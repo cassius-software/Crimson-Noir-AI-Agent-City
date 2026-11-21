@@ -1,0 +1,4 @@
+# The model ladder's licence texts are kept byte for byte as their official repositories carry them (seven with CRLF
+# line ends, one with LF), so git converts neither on checkout: src/09_Cognition/modelLadder.test.ts compares each
+# file's git blob id with the one Hugging Face gives.
+third_party/model-ladder/LICENSE* -text

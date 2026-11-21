@@ -53,6 +53,7 @@
     ],
     "thirdParty": {
       "llama.cpp": { "licence": "MIT", "text": "LICENSE", "carries": ["NOTICE"] },
+      "model-ladder": { "licence": "Apache-2.0", "text": "LICENSE", "carries": ["LICENSE.Qwen3.6-35B-A3B", "NOTICE", "SHA256SUMS"] },
       "moonshine-tiny-en": { "licence": "MIT", "text": "LICENSE", "carries": ["NOTICE", "SHA256SUMS"] },
       "onnxruntime-web": { "licence": "MIT", "text": "1.31.1/LICENSE", "carries": ["1.31.1/NOTICE", "1.31.1/SHA256SUMS", "1.31.1/ThirdPartyNotices.txt"] },
       "qwen2.5-0.5b-instruct": { "licence": "Apache-2.0", "text": "LICENSE", "carries": ["NOTICE", "SHA256SUMS"] },
