@@ -2276,8 +2276,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           chat: personChat(local, peopleThink),
           speaker,
           who: (row) => talkWho(row, roster.byAgent(row), r.recruits.find((v) => v.agent === row) ?? null, voiceOf(row)),
-          // The staring setter: a no-op until heads can be told whom to face (its one call site in the page).
-          partner: noop,
+          // The staring setter: the person talked with looks the player in the eye, their head easing round on opening and
+          // back on closing (engine.ts setTalkingTo, its one call site in the page).
+          partner: (row) => e.setTalkingTo(row),
           onOpen: (on) => {
             talkingRef.current = on
             setTalking(on)

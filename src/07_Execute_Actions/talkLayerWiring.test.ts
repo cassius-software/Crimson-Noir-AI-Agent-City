@@ -15,7 +15,8 @@
  * staring call on opening and one
  * on closing, and keeps the console's files from importing any of it. On the page (App.tsx): the controller is ticked
  * right after the engine's frame, read by the HUD before the announcer, offered every heard line Sloane would get
- * before she gets it, built once over the engine's host with the raw router and the one staring adapter, blocked by
+ * before she gets it, built once over the engine's host with the raw router and the one staring adapter (the engine's
+ * setTalkingTo, so the person talked with turns to the player), blocked by
  * the page's own cards and the pad's menu (never by the on-screen keys, which type into its field), and disposed with
  * the microphone's wiring; Sloane holds her tongue while it talks, the walk's
  * card steps aside for its panel, and her card's visible condition is left as it was. The panel keeps a plain text
@@ -129,6 +130,13 @@ test('engine: a region\'s window buildings hide a person as the city\'s do (its 
   assert.equal(count(ENGINE, /wallsBetween\(this\.talkBoxes/g), 1)
 })
 
+test('engine: the followed person\'s feet are measured against the player\'s, so a conversation across floors closes before the gaze lets go', () => {
+  const scan = between(ENGINE, '  private talkScan(', '  private talkLabelAt(')
+  // y is the followed row's feet height (talkAt, else the pose copy), the same height nearestPeople holds to the floor.
+  assert.match(scan, /\n\s*out\.curD = Math\.hypot\(x - eye\.x, z - eye\.z\)\n(?:\s*\/\/[^\n]*\n)*\s*out\.curRise = y - eye\.feetY\n/)
+  assert.equal(count(ENGINE, /out\.curRise =/g), 1)
+})
+
 test('engine: a browser voice\'s caption is kept alive until its stop, where the person stands now', () => {
   const caption = method(ENGINE, '  private talkCaption(row: number, label: string, on: boolean): void {')
   assert.match(caption, /if \(on\) \{\n\s*c\.row = row\n\s*c\.label = String\(label\)\n\s*c\.at = this\.audio\.clock\n\s*\} else if \(c\.row === row\) c\.row = -1\n/, 'recorded on its start, let go on its stop')
@@ -230,7 +238,9 @@ test('App: one controller over the engine\'s host, with the raw router, the one 
   assert.match(made, /\n {10}speaker,\n/, 'Sloane\'s own speaker: one mouth, so the echo guard and barge-in cover people')
   assert.match(made, /who: \(row\) => talkWho\(row, roster\.byAgent\(row\), r\.recruits\.find\(\(v\) => v\.agent === row\) \?\? null, voiceOf\(row\)\),/)
   assert.equal(count(APP, /partner:/g), 1, 'the staring setter has one adapter in the page')
-  assert.match(made, /\n {10}partner: noop,\n/, 'a no-op until heads can be told whom to face')
+  assert.match(made, /\n {10}partner: \(row\) => e\.setTalkingTo\(row\),\n/, 'the engine is told whom the person talked with is, on opening, and nobody, on closing, so their head turns to the player')
+  assert.equal(count(APP, /\.setTalkingTo\(/g), 1, 'and nothing else in the page names anyone')
+  assert.equal(count(read('./talk.ts'), /setTalkingTo/g), 0, 'the controller reaches the engine through its partner option alone')
   assert.match(made, /onOpen: \(on\) => \{\n\s*talkingRef\.current = on\n\s*setTalking\(on\)\n\s*if \(on\) noteRef\.current\('talk'\)\n\s*\},/, 'an opening is the tutorial\'s talk')
   assert.match(made, /onSloane: \(text\) => setHeard\(\{ id: \+\+heardId, text \}\),/, 'a line typed to Sloane reaches her card as a heard one does')
   assert.match(made, /toast: \(title, body\) => e\.toast\(title, body\),/)

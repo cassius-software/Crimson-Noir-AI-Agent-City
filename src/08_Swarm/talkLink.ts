@@ -14,31 +14,53 @@
  * - `linkStep` is the link: a pure reducer from the link and one event (a scan, a press, an ending, being blocked) to
  *   the next link and, only when a conversation closes, why it closed. A nominee is shown only after TALK_CONFIRM
  *   scans in a row, and replaced only by one clearly better (below TALK_SWITCH of its score) on as many. A shown
- *   person stays while they are there, within TALK_KEEP and unwalled. The partner of a conversation that just closed
- *   is not offered again for TALK_AGAIN_MS, and a running player is offered nobody. An open conversation never
- *   changes partner: it closes when the partner is gone, past TALK_RELEASE, past TALK_KEEP while nothing is in
- *   progress, or behind a wall for TALK_WALLED_MS.
+ *   person stays while they are there, within TALK_KEEP, on the floor and unwalled. The partner of a conversation
+ *   that just closed is not offered again for TALK_AGAIN_MS, and a running player is offered nobody. An open
+ *   conversation never changes partner: it closes when the partner is gone, past TALK_RELEASE, past TALK_KEEP while
+ *   nothing is in progress, off the floor (TALK_FLOOR, once the scan gives the partner's rise), or behind a wall for
+ *   TALK_WALLED_MS. TALK_RELEASE and TALK_FLOOR sit inside the reach and the floor the partner's gaze keeps to
+ *   (talkGaze.ts), so a conversation closes before the engine stops the partner's head turning to the player.
  * Pure: no three, no DOM, no clock of its own (a scan carries the caller's `now`), no randomness, and the scan
  * allocates nothing. The controller (07_Execute_Actions/talk.ts) drives it; the engine fills the scans.
  * What breaks if it is removed? Nobody can be talked to.
  */
-import { RELEASE_DISTANCE, SUMMON_ACCEPT } from '../03_Spawn_Agents/skills.ts'
+import { SUMMON_ACCEPT } from '../03_Spawn_Agents/skills.ts'
+import { TALK } from '../03_Spawn_Agents/talkGaze.ts'
 import { HIDDEN_Y } from '../07_Execute_Actions/contact.ts'
 
 /**
- * Farthest a person may stand from the player to be offered, m (over the ground). It is inside the head's gaze reach
- * (humanoid.ts GAZE.reach, 4.5 m), so the person offered can turn their head to the player.
+ * Farthest a person may stand from the player to be offered, m (over the ground). It is inside the gaze's reach
+ * (talkGaze.ts TALK.leash, 8.5 m), so the person offered can turn their head to the player.
  */
 export const TALK_REACH = 4
-/** Farthest a person's feet may be above or below the player's for them to share a floor, m. */
+/**
+ * Farthest a person's feet may be above or below the player's for them to share a floor, m: nobody farther is offered,
+ * a person shown is dropped and an open conversation closes (TalkScan.curRise). The gaze keeps to the floor by eye
+ * height (talkGaze.ts TALK.floor, 2.5 m between the player's eye and the person's), and a player's eye may sit 0.6 m
+ * higher or 0.4 m lower over their feet than a person's (head.ts EYE_RANGE), so it lets go once the feet are 1.9 m
+ * apart at the least: this is half a metre and more inside that, and a conversation closes first.
+ */
 export const TALK_FLOOR = 1.2
 /**
  * A shown person stays offered within this, and an open conversation with nothing in progress holds within it, m: the
  * distance a summoned person is accepted from (skills.ts SUMMON_ACCEPT).
  */
 export const TALK_KEEP = SUMMON_ACCEPT
-/** An open conversation closes past this, whatever is in progress, m: where a recruit's tether breaks (skills.ts). */
-export const TALK_RELEASE = RELEASE_DISTANCE
+/**
+ * How far inside the gaze's reach an open conversation closes, m. The engine stops the person a conversation names
+ * from looking at the player once they stand past that reach (talkGaze.ts TALK.leash, 8.5 m), and they are not named
+ * again until the next conversation, so the conversation must close first or a head could stop turning mid-
+ * conversation and never turn back. The scan comes every TALK_SCAN_MS (250 ms) and the crowd copy the gaze reads may be
+ * as old again (engine.ts CROWD_COPY_MS): a person at a pedestrian's top speed (3 m/s) moves 0.75 m in that time, and a
+ * running player (5.2 m/s) and that person, moving apart and back, change the distance by about a metre within half a
+ * scan. Two metres covers both.
+ */
+export const TALK_GAZE_MARGIN = 2
+/**
+ * An open conversation closes past this, whatever is in progress, m: TALK_GAZE_MARGIN inside the gaze's reach, 6.5 m,
+ * where the head's gaze is still whole (humanoid.ts GAZE.near), so a partner looks at the player all the while they talk.
+ */
+export const TALK_RELEASE = TALK.leash - TALK_GAZE_MARGIN
 /** At most this many people come back from one scan, nearest first. */
 export const TALK_POOL = 8
 /** Walls are asked about for this many of a scan's best-scored people at most (each ask casts a ray). */
@@ -108,6 +130,11 @@ export interface TalkScan {
   /** Where the followed row stands, m (NaN when none): what the chip's and the panel's bearing are measured to. */
   curX: number
   curZ: number
+  /**
+   * How far the followed row's feet stand above the player's, m (below is negative; NaN when no row is followed or the
+   * engine gives no reading, which keeps the floor rule out of it): past TALK_FLOOR they are on another floor.
+   */
+  curRise: number
 }
 
 /** Why a conversation closed. */
@@ -152,7 +179,7 @@ export interface TalkStep {
 export const LINK_OFF: TalkLink = Object.freeze({ mode: 'off', pend: -1, pendN: 0, last: -1, lastAt: Number.NaN })
 
 const NOBODY: Readonly<TalkScan> = Object.freeze({
-  best: -1, bestScore: Infinity, curD: Number.NaN, curWalls: 0, curScore: Infinity, curGone: true, curX: Number.NaN, curZ: Number.NaN,
+  best: -1, bestScore: Infinity, curD: Number.NaN, curWalls: 0, curScore: Infinity, curGone: true, curX: Number.NaN, curZ: Number.NaN, curRise: Number.NaN,
 })
 
 /** A scan with no nominee and no row followed: `out` reset in place (the engine starts each scan from it), or a new one. */
@@ -224,13 +251,13 @@ const closed = (row: number, at: number, why: TalkEnd): TalkStep => ({ link: off
  * - any + blocked: off. Leaving open says 'away'.
  * - off + scan: a nominee that has led TALK_CONFIRM scans in a row is shown (near). The partner of the conversation
  *   that just closed does not count for TALK_AGAIN_MS, and nobody counts while the player runs.
- * - near + scan: the person shown stays while they are not gone, within TALK_KEEP and unwalled; when they are not,
- *   the link turns to a nominee confirmed by this scan, or off. Someone else replaces them only after leading
- *   clearly (below TALK_SWITCH of their score) for TALK_CONFIRM scans in a row.
+ * - near + scan: the person shown stays while they are not gone, within TALK_KEEP, on the floor (TALK_FLOOR) and
+ *   unwalled; when they are not, the link turns to a nominee confirmed by this scan, or off. Someone else replaces
+ *   them only after leading clearly (below TALK_SWITCH of their score) for TALK_CONFIRM scans in a row.
  * - near + press: open, with the person shown. off + press and open + press change nothing (while open, the
  *   controller decides what a press means: focus the field or close).
- * - open + scan: gone closes with 'gone'; past TALK_RELEASE, or past TALK_KEEP while idle, with 'walked'; a wall for
- *   TALK_WALLED_MS, with 'walked'. Otherwise it stays, and it never changes partner.
+ * - open + scan: gone closes with 'gone'; past TALK_RELEASE, off the floor (TALK_FLOOR), or past TALK_KEEP while
+ *   idle, with 'walked'; a wall for TALK_WALLED_MS, with 'walked'. Otherwise it stays, and it never changes partner.
  * - open + end: off, with that reason. near or off + end: off, with no reason (no conversation closed).
  */
 export function linkStep(link: TalkLink, ev: TalkEvent): TalkStep {
@@ -258,7 +285,7 @@ function offering(link: Exclude<TalkLink, { mode: 'open' }>, ev: Extract<TalkEve
     lastAt = Number.NaN
   }
   const shown = link.mode === 'near' ? link.row : -1
-  const holds = shown >= 0 && !s.curGone && s.curD <= TALK_KEEP && !(s.curWalls >= 1)
+  const holds = shown >= 0 && !s.curGone && s.curD <= TALK_KEEP && !(Math.abs(s.curRise) > TALK_FLOOR) && !(s.curWalls >= 1)
   const best = s.best
   // While someone shown holds, a nominee counts only when it is someone else and clearly better.
   const counts = best >= 0 && best !== last && !ev.running && (!holds || (best !== shown && s.bestScore < TALK_SWITCH * s.curScore))
@@ -272,7 +299,7 @@ function offering(link: Exclude<TalkLink, { mode: 'open' }>, ev: Extract<TalkEve
 function talking(row: number, walledSince: number, ev: Extract<TalkEvent, { e: 'scan' }>): TalkStep {
   const s = ev.s, now = ev.now
   if (s.curGone || Number.isNaN(s.curD)) return closed(row, now, 'gone')
-  if (s.curD > TALK_RELEASE || (ev.idle && s.curD > TALK_KEEP)) return closed(row, now, 'walked')
+  if (s.curD > TALK_RELEASE || Math.abs(s.curRise) > TALK_FLOOR || (ev.idle && s.curD > TALK_KEEP)) return closed(row, now, 'walked')
   if (!(s.curWalls >= 1)) return { link: open(row, Number.NaN), ended: null }
   const since = Number.isNaN(walledSince) ? now : walledSince
   if (now - since >= TALK_WALLED_MS) return closed(row, now, 'walked')

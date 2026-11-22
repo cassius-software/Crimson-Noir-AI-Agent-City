@@ -31,7 +31,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { TALK_AGAIN_MS, TALK_REACH, TALK_SCAN_MS, type TalkEnd, type TalkEye } from '../08_Swarm/talkLink.ts'
+import { TALK_AGAIN_MS, TALK_KEEP, TALK_REACH, TALK_RELEASE, TALK_SCAN_MS, type TalkEnd, type TalkEye } from '../08_Swarm/talkLink.ts'
 import { fillLine, LINES, openerFor, talkWho, type TalkWho } from '../08_Swarm/talkLines.ts'
 import { ConciergeSpeaker, type ConciergeOut, type PersonVoice, type SynthLike, type SynthVoice, type Tier, type UtteranceLike } from './onboarding/speaker.ts'
 import type { Voice } from './operator.ts'
@@ -706,7 +706,7 @@ test('an Esc on the page that clears a draft the field let go of leaves the conv
   assert.deepEqual(r.toasts, [['Talk', `${who7().label} went back to their day.`]])
 
   const w = await drafted()
-  w.r.h.people.set(7, { d: 7 })
+  w.r.h.people.set(7, { d: (TALK_KEEP + TALK_RELEASE) / 2 })
   await w.r.step(2 * TALK_SCAN_MS)
   assert.equal(w.r.ctl.ui().state, 'open', 'a draft holds past 6 m')
   pageEsc(w.keep)
@@ -752,7 +752,7 @@ test('blocked closes as away, with no toast and the voice cut; blocked while off
   assert.deepEqual(offered.h.follows, [7, -1])
 })
 
-test('the endings the player did not choose are toasted: walked on, had to go, back to their day; a busy one holds to 12 m', async () => {
+test('the endings the player did not choose are toasted: walked on, had to go, back to their day; a busy one holds to TALK_RELEASE (6.5 m)', async () => {
   const w = rig()
   await w.open()
   w.h.people.set(7, { d: 7 })
@@ -769,12 +769,13 @@ test('the endings the player did not choose are toasted: walked on, had to go, b
   const busy = rig()
   await busy.open()
   busy.ctl.send('what do you do for work?')
-  busy.h.people.set(7, { d: 7 })
+  busy.h.people.set(7, { d: (TALK_KEEP + TALK_RELEASE) / 2 })
   await busy.step(2 * TALK_SCAN_MS)
   assert.equal(busy.ctl.ui().state, 'open', 'a reply on its way holds past 6 m')
-  busy.h.people.set(7, { d: 13 })
+  // Past TALK_RELEASE, still well inside the gaze's reach (8.5 m), so the head is turned until the close.
+  busy.h.people.set(7, { d: 7 })
   await busy.step(TALK_SCAN_MS + 50)
-  assert.equal(busy.ctl.ui().state, 'off')
+  assert.equal(busy.ctl.ui().state, 'off', 'past 6.5 m a reply on its way does not hold')
   assert.equal(busy.ch.calls[0].signal.aborted, false, 'given up late, not stopped')
   assert.deepEqual(busy.toasts, [['Talk', `${who7().label} walked on.`]])
 })

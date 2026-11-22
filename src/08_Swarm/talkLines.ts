@@ -109,21 +109,44 @@ const PEOPLE = 'i|you|u|ya|we|they|he|she'
 /** A question word before a verb or a word that asks with it ('what do', 'where is', "who's", 'how far', 'what to'). */
 const ASK_WH = '(?:where|what|how|who|why|when|which) (?:s|re|do|does|did|is|are|was|were|can|could|will|would|should|have|has|about|else|time|kind|sort|far|long|much|many|to)|whats|wheres|hows|whos|whys'
 /**
- * A question anywhere in the line: a verb before its subject or a question word before a verb. A question word with a
- * subject after it is not one ("that's what I needed", "that's how it goes"). This and every pattern after it read the
- * screen's normal form of the line (lower case, letters and digits, single spaces) padded with a space at each end, so
- * ' bye ' is a whole word and "I'm" reads 'i m'. None looks behind, which Safari before 16.4 cannot parse: what comes
- * before a match is read in code.
+ * A question anywhere in the line, which a thanks gives way to: a verb before its subject or a question word before a
+ * verb. A question word with a subject after it is not one ("that's what I needed", "that's how it goes"). This and
+ * every pattern of words after it read the screen's normal form of the line (lower case, letters and digits, single
+ * spaces) padded with a space at each end, so ' bye ' is a whole word and "I'm" reads 'i m'; CLAUSE and TRAILING alone
+ * read the line as typed. None looks behind, which Safari before 16.4 cannot parse: what comes before a match is read
+ * in code.
  */
 const ASKS = new RegExp(` (?:(?:${ASK_VERBS}) (?:${PEOPLE}|it)|${ASK_WH}) `)
+
+/** The question words ("what's" reads 'what s'; a typed "whats" stays one word). */
+const WH = 'what|where|when|why|who|whom|whose|which|how|whats|wheres|whens|whys|whos|hows'
+/** Every verb that asks when it comes before a person: ASK_VERBS and the rest ('had I', "couldn't you", "weren't they"). */
+const AUX = `${ASK_VERBS}|had|couldn t|wouldn t|shouldn t|wasn t|weren t|haven t|hasn t|hadn t|mustn t`
 /**
- * A clause that opens as a question, after the small words people put first, a farewell among them ('ok, but what do
- * you do', 'bye for now, do you work here', 'can you say goodbye', 'is this where we say goodbye'). Only a question
- * opens this way: "that's what I needed" and 'I know where to go' hold a question word as a relative and ask nothing.
- * 'it', 'this', 'that' and 'there' are subjects only after the verbs that can ask with them, so 'do it, bye' or 'have
- * it your way, bye' is no question. A clause opening with 'why' asks ('why say goodbye'), unless it is 'why not'.
+ * The verbs that ask when they come before 'it', 'this', 'that' or 'there' ('is it far', 'can that wait', 'was there
+ * time'). 'do', 'did', 'have' and 'has' are not among them: in a plain statement they take 'it' as their object ('I did
+ * it', 'then do it', 'have it your way').
  */
-const OPENS_ASKING = new RegExp(`^(?: (?:ok|okay|alright|right|well|and|but|oh|hey|hi|hello|then|now|also|anyway|actually|wait|sorry|thanks|thank you|cheers|no|yes|yeah|um|uh|please|by the way|btw|(?:bye|goodbye|good bye|byebye|farewell|cya)(?: for now| for today)?))* (?:(?:${ASK_VERBS}) (?:${PEOPLE})|(?:does|did|can|could|will|would|should|shall|may|might|must|is|was|has|doesn t|didn t|won t|can t|isn t|wasn t) (?:it|this|that|there)|(?:are|were|aren t|weren t) (?:these|those|there)|${ASK_WH}|why(?! not )) `)
+const ASK_IT = 'is|are|was|were|isn t|aren t|wasn t|weren t|does|doesn t|can|could|can t|couldn t|will|would|won t|wouldn t|should|shouldn t|shall|may|might|must'
+const IT = 'it|this|that|there|these|those'
+/** The small words a clause may open with before what it says ('ok, but', 'so', 'excuse me', 'by the way'). */
+const HEAD_WORDS = 'ok|okay|alright|right|well|and|but|so|oh|hey|hi|hello|then|now|also|anyway|actually|wait|sorry|thanks|thank you|cheers|no|yes|yeah|um|uh|hmm|please|really|excuse me|pardon me|by the way|btw'
+/**
+ * Words that are never a name (a person, a pointer, a verb that asks, a word that joins, a word that talks about a
+ * farewell instead of saying it), so a name before a farewell or a question ('Mira, bye', 'Mira where is it') is told
+ * from the first word of a sentence ('I did it').
+ */
+const NOT_NAME_WORDS = `${WH}|${PEOPLE}|${AUX}|${ASK_IT}|if|whether|me|my|your|his|her|our|us|them|their|it|its|this|that|these|those|there|here|a|an|the|some|any|no|not|never|nor|and|or|but|so|to|of|for|in|at|on|with|from|about|by|into|out|up|down|off|over|away|back|around|say|says|said|saying|kiss|party|don|doesn|didn|won|cannot|couldn|wouldn|shouldn|isn|aren|wasn|weren|haven|hasn|hadn|mustn|s|t|re|ll|d|m|ve`
+const NOT_NAME = new Set(NOT_NAME_WORDS.split('|'))
+/** One word that may be a name or a vocative ('Mira', 'boss'). */
+const NAME = `(?!(?:${NOT_NAME_WORDS}) )[a-z]+`
+/**
+ * A clause that opens as a question, after the small words a clause may open with and maybe a name ('ok, but what do
+ * you do', 'Mira, where is it', 'so do I have to go', 'is it far'): a question word, a verb before a person, or a verb
+ * that asks before 'it'. A statement opens with its subject ("that's what I needed", 'I did it') or a verb that does
+ * not ask ('then do it', 'have it your way', 'got it').
+ */
+const OPENS = new RegExp(`^(?: (?:${HEAD_WORDS}))*(?: ${NAME}(?: (?:${HEAD_WORDS}))*)? (?:${WH}|(?:${AUX}) (?:${PEOPLE})|(?:${ASK_IT}) (?:${IT})) `)
 /**
  * A question word, a verb and its subject, in that order, anywhere: only a question turns them round ('so what do you
  * do', 'which way is it', 'what time is it'); a relative keeps the subject first ("that's what you do", 'that's how it
@@ -136,66 +159,90 @@ const WH_TURNED = new RegExp(` (?:where|what|how|who|why|when|which)(?: (?:way|f
  */
 const ASKED_FOR = / (?:tell|show|teach|remind|explain|wonder|wondering)(?: me| us)? (?:where|what|how|who|why|when|which|if|whether) /
 /**
- * The words before a 'have to go', in its own clause, that make it a question of where or whether to go, not a
- * goodbye: a question word (or 'if', 'whether') and maybe one word more, a person, and the 'have to go' ('not sure
- * where I need to go', 'how far I have to go', 'I wonder if I really need to go'). 'Now I know what you do, I need to
- * go' has a verb between and still says goodbye.
+ * Anything in a clause that might make the line a question, or hold more to say, when no clause is a farewell alone: a
+ * question word, 'if' or 'whether', a verb before a person or one that asks before 'it', a request to be told ('tell
+ * me', 'show me', 'I wonder'), what the person makes of it ('you think', 'you mean', 'any chance'), or a farewell taken
+ * back ('wait', 'hold on', 'one more thing', 'a question'). A spoken line has no question mark, so these are all it has.
  */
-const GO_ASKED = new RegExp(` (?:where|what|how|who|why|when|which|if|whether)(?: \\S+)? (?:${PEOPLE}|it)(?: (?:really|still|just|actually|even|also|first|then|ll|d|probably|definitely))? $`)
-/** The words before a farewell word that make it a word talked about, not said: 'no idea how to say goodbye'. */
-const SAY_ASKED = / (?:how|when|where|why)(?: \S+)? to say $/
+const MAY_ASK = new RegExp(` (?:${WH}|if|whether|(?:${AUX}) (?:${PEOPLE})|(?:${ASK_IT}) (?:${IT})|(?:tell|show|teach|remind) (?:me|us)|explain|wonder|wondering|wondered|(?:you|u|ya) (?:think|mean|sure|reckon|suppose)|any chance|wait|hold on|hang on|one more thing|question|before (?:i|you) go|by the way|btw) `)
 /** What splits a typed line into clauses: the end of a sentence, a comma, a colon or a dash. */
 const CLAUSE = /[.,;:!?…。！？，；：]+|\s[-–—]+\s|[–—]/
-/** Words that may trail a farewell: 'goodbye for now', 'see you then, boss', 'bye all'. */
-const BYE_TAIL = '(?: (?:now|then|for now|for today|tomorrow|boss|friend|pal|mate|everyone|everybody|all|folks))*'
+/** What may trail a line after its last word (spaces, quotes, emoji): anything but a letter, a digit or a question mark. */
+const TRAILING = /[^\p{L}\p{N}?？]+$/u
+/** The farewell words. */
+const BYE_WORD = 'bye|goodbye|good bye|byebye|bye bye|farewell|cya'
+/** The farewells that close a conversation whatever else the line says, when a clause holds nothing else. */
+const FAREWELL = `${BYE_WORD}|laters|see (?:you|ya)(?: later| around| there| next time| when i see (?:you|ya))?|take care(?: of yourself)?|good night|goodnight|catch (?:you|ya) later|talk (?:to you )?(?:later|soon)`
 /**
- * A farewell that ends the line: 'ok, bye', 'thanks, take care', 'I have to go now', "I'll see you around". The first
- * group is a 'see you' farewell, the second a 'have to go' one, whose word before is read in code.
+ * Words that may trail a farewell: 'goodbye for now', 'see you then, boss', 'bye all', 'take care, thanks'. Not 'ok',
+ * which may ask after one ('I have to go, OK?').
  */
-const BYE_END = new RegExp(` (?:(see (?:you|ya)(?: later| around| soon| then| tomorrow| next time| again)?)|((?:gotta|got to|have to|need to|must|should|better) (?:go|run|get going|head off|be going|be off))|bye|goodbye|good bye|byebye|bye bye|farewell|cya|laters|take care(?: of yourself)?|good night|goodnight|catch (?:you|ya) later|talk (?:to you )?(?:later|soon)|i m off|i m leaving|i ll be off|i ll be going)${BYE_TAIL} $`)
+const BYE_TAIL = '(?: (?:now|then|for now|for today|tomorrow|again|soon|boss|friend|pal|mate|buddy|man|everyone|everybody|all|guys|folks|thanks|thank you|thank u|thx|cheers))*'
+/** The small words a farewell alone may open with: 'ok, bye', 'well, goodbye', 'thanks, take care'. */
+const BYE_LEAD = '(?: (?:ok|okay|k|well|alright|all right|right|so|oh|and|anyway|anyways|then|now|thanks|thank you|thank u|thx|cheers|great|cool|sure|yeah|yes|yep|no))*'
+/** A clause that is a farewell and nothing more but its small words. */
+const BARE = new RegExp(`^${BYE_LEAD} (?:${FAREWELL})${BYE_TAIL} $`)
 /** A line that is only 'later' or 'so long' (with an 'ok' or a 'thanks' before), which mean goodbye only alone. */
-const BYE_ALONE = new RegExp(`^(?: (?:ok|okay|alright|right|well|so|thanks|cheers))* (?:later|so long)${BYE_TAIL} $`)
-/** A farewell word at the head of the line: 'bye, Mira', 'goodbye and good luck'. */
-const BYE_HEAD = /^(?: (?:ok|okay|alright|right|well|so|thanks|thank you|cheers))* (?:bye|goodbye|good bye|byebye|farewell|cya) /
-/** The word before 'see you' that makes it no goodbye: 'nice to see you', 'I see you', 'I can see you', "can't see you". */
-const SEE_NOT_AFTER = new Set(['to', 'i', 'we', 'they', 'he', 'she', 'can', 'could', 'cannot', 't', 'not', 'still', 'never'])
+const BYE_ALONE = new RegExp(`^(?: (?:ok|okay|alright|right|well|so|thanks|thank you|cheers))* (?:later|so long)${BYE_TAIL} $`)
+/** A farewell word at the head of the line: 'bye, Mira', 'goodbye and good luck' (not 'farewell', as often a noun: 'farewell party'). */
+const BYE_HEAD = /^(?: (?:ok|okay|alright|right|well|so|thanks|thank you|cheers))* (?:bye|goodbye|good bye|byebye|cya) /
+/**
+ * A farewell that ends a clause: 'ok, bye', 'I have to go now', "I'll see you around", 'gotta go'. The first group is
+ * a 'see you' farewell, the second a 'have to go' one and the third a farewell word, each read with the word before.
+ */
+const BYE_END = new RegExp(` (?:(see (?:you|ya)(?: later| around| there| next time)?)|((?:gotta|got to|have to|need to|must|should|better) (?:go|run|get going|head off|be going|be off))|(${BYE_WORD})|laters|take care(?: of yourself)?|good night|goodnight|catch (?:you|ya) later|talk (?:to you )?(?:later|soon)|i m off|i m leaving|i ll be off|i ll be going)${BYE_TAIL} $`)
+/**
+ * The word before 'see you' that makes it no goodbye: 'nice to see you', 'I see you', 'I can see you', "can't see you",
+ * 'let me see you', 'I did see you', 'I wanna see you'.
+ */
+const SEE_NOT_AFTER = new Set(['to', 'i', 'we', 'they', 'he', 'she', 'me', 'us', 'can', 'could', 'cannot', 't', 'not', 'still', 'never', 'did', 'wanna'])
 /** The word before 'have to go' that makes it someone else's going, not the player's: 'you need to go'. */
 const GO_NOT_AFTER = new Set(['you', 'u', 'ya', 'they', 'he', 'she', 'it'])
+/** The word before a farewell word that makes it a word talked about, not said: "don't say goodbye", 'I hate the goodbye'. */
+const SAY_NOT_AFTER = new Set(['say', 'says', 'said', 'saying', 'a', 'the', 'my', 'your', 'our', 'his', 'her', 'their', 'this', 'that'])
 
-/**
- * Whether the line asks something: it ends with a question mark, a question word turns a verb and its subject round
- * anywhere in it, it asks to be told something, or one of its clauses (`clauses`, split at its punctuation; a spoken
- * line is one clause) opens as a question. `raw` is the line as typed or heard, `t` its padded normal form.
- */
-function asking(raw: string, t: string, clauses: readonly string[]): boolean {
-  const end = raw.replace(/[^\p{L}\p{N}?？]+$/u, '')
-  if (end.endsWith('?') || end.endsWith('？') || WH_TURNED.test(t) || ASKED_FOR.test(t)) return true
-  return clauses.some((c) => OPENS_ASKING.test(c))
+/** Whether clause `c` (padded normal form) is a farewell alone, maybe with a name first or last ('bye Mira', 'Mira bye'). */
+function bare(c: string): boolean {
+  if (BARE.test(c)) return true
+  const words = c.trim().split(' ')
+  if (words.length < 2 || words.length > 8) return false
+  const named = (w: string): boolean => /^[a-z]{2,}$/.test(w) && !NOT_NAME.has(w)
+  return (named(words[0]) && BARE.test(` ${words.slice(1).join(' ')} `)) || (named(words[words.length - 1]) && BARE.test(` ${words.slice(0, -1).join(' ')} `))
+}
+
+/** Whether clause `c` ends with the player's own farewell: 'I have to go', never 'you have to go' or 'nice to see you'. */
+function closes(c: string): boolean {
+  const m = BYE_END.exec(c)
+  if (!m) return false
+  const before = c.slice(0, m.index)
+  const prior = before.slice(before.lastIndexOf(' ') + 1)
+  return !((m[1] && SEE_NOT_AFTER.has(prior)) || (m[2] && GO_NOT_AFTER.has(prior)) || (m[3] && SAY_NOT_AFTER.has(prior)))
 }
 
 /**
- * Whether the line says goodbye: a farewell ends it, or it is only 'later' or 'so long', or a farewell word heads it,
- * and it asks nothing. A question word that asks nothing is no bar ("thanks, that's what I needed, bye", 'OK, I know
- * where to go now, bye'), but one in the farewell's own clause that asks where or whether to go is ('tell me where I
- * need to go'), as is one that asks how to say it ('tell me how to say goodbye'). So 'where do I need to go?', 'do I
- * have to go far?', 'bye, what do you do?', 'nice to see you', 'I can see you' and 'can you take care of this?' go on
- * to their own intents, and only a line that really closes the conversation does.
+ * Whether the line says goodbye, which closes the conversation. The rule leans one way on purpose: a goodbye missed
+ * costs the player a press of Done, a goodbye wrongly heard cuts them off mid-question. `raw` is the line as typed or
+ * heard, split into clauses at its punctuation (a spoken line has none and is one clause); `t` is its padded normal
+ * form. Never a goodbye when the line ends with a question mark, a clause opens as a question, a question word turns a
+ * verb and its subject round, or it asks to be told something.
+ * - For sure: the line is only 'later' or 'so long', or its last clause is a farewell alone (with small words, a name
+ *   or 'boss': "Thanks, that's what I needed. Bye!", "I'll tell you what, bye", 'ok bye', 'bye Mira', 'thanks, take
+ *   care'). A farewell alone as the first clause counts too when nothing after it might ask (MAY_ASK, or a question
+ *   mark): 'bye, where is the station' and 'bye, wait, one more thing' stay open.
+ * - Otherwise only when nothing in the line might ask (MAY_ASK, or a question mark anywhere) and a farewell heads it
+ *   or ends one of its clauses as the player's own: 'I have to go now', 'gotta go, see you', 'I need to go, thanks',
+ *   'goodbye and good luck'. So every spoken 'so do I have to go', 'where exactly do I need to go' or 'ok I know where
+ *   to go now bye' stays open, and so do 'nice to see you', 'you need to go' and "don't say goodbye".
  */
 function farewell(raw: string, t: string): boolean {
+  const end = raw.replace(TRAILING, '')
+  if (end.endsWith('?') || end.endsWith('？')) return false
   const clauses = raw.split(CLAUSE).map((part) => ` ${normalise(part)} `).filter((c) => c !== '  ')
-  if (asking(raw, t, clauses)) return false
-  if (BYE_ALONE.test(t) || BYE_HEAD.test(t)) return true
-  const m = BYE_END.exec(t)
-  if (!m) return false
-  const before = t.slice(0, m.index)
-  const prior = before.slice(before.lastIndexOf(' ') + 1)
-  if (m[1] && SEE_NOT_AFTER.has(prior)) return false
-  if (m[2] && GO_NOT_AFTER.has(prior)) return false
-  // What stands before the farewell in its own clause (the last); the whole line if punctuation split the farewell.
-  const own = clauses.at(-1) ?? t
-  const n = BYE_END.exec(own)
-  const lead = `${n ? own.slice(0, n.index) : before} `
-  return !(m[2] ? GO_ASKED : SAY_ASKED).test(lead)
+  if (clauses.length === 0 || ASKED_FOR.test(t) || WH_TURNED.test(t) || clauses.some((c) => OPENS.test(c))) return false
+  if (BYE_ALONE.test(t) || bare(clauses[clauses.length - 1])) return true
+  const mayAsk = (some: readonly string[]): boolean => /[?？]/.test(raw) || some.some((c) => MAY_ASK.test(c))
+  if (bare(clauses[0])) return !mayAsk(clauses.slice(1))
+  return !mayAsk(clauses) && (BYE_HEAD.test(t) || clauses.some(closes))
 }
 
 /** Thanks, which wins over everything but a goodbye unless the line also asks something ('no thanks, what do you do?'). */

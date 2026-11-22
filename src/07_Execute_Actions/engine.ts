@@ -2483,11 +2483,12 @@ export class Engine {
   /**
    * Name the person the operator is talking to, by their index (the crowd frame's row that is theirs), or null when the
    * conversation ends: while it lasts they look the operator in the eye, their head easing round to them and back
-   * again after (talkGaze.ts). Nobody is named until a caller names them (the proximity talk with whoever is nearest
-   * is to call it; nothing calls it yet). Anything that is not a pedestrian's index (the operator's own figure among
-   * them) names nobody. The engine ends a conversation by itself once its person stands out of reach of the operator
-   * or on another floor (talkGaze.ts withinTalk), so a conversation nobody closed cannot leave anyone looking; from a
-   * car nobody looks, and the person looks again if the operator gets out beside them.
+   * again after (talkGaze.ts). The conversation with the person near (talk.ts) names them on opening and nobody on
+   * closing, through the page's one adapter (App.tsx). Anything that is not a pedestrian's index (the operator's own
+   * figure among them) names nobody. The engine stops naming them by itself once they stand out of reach of the
+   * operator or on another floor (talkGaze.ts withinTalk), so a conversation nobody closed cannot leave anyone looking;
+   * the conversation closes before that (talkLink.ts TALK_RELEASE sits inside the reach). From a car nobody looks, and
+   * the person looks again if the operator gets out beside them.
    */
   setTalkingTo(agent: number | null): void {
     this.talkingTo = agent !== null && Number.isInteger(agent) && agent > PLAYER_INDEX && agent < this.options.agents ? agent : -1
@@ -2868,6 +2869,8 @@ export class Engine {
     out.curX = x
     out.curZ = z
     out.curD = Math.hypot(x - eye.x, z - eye.z)
+    // Their feet against the player's, so a conversation across floors closes before the gaze lets go (talkLink.ts).
+    out.curRise = y - eye.feetY
     out.curGone = jumped || !(current > 0 && current < this.options.agents) || !Number.isFinite(x + y + z) || !(y > HIDDEN_Y) || this.wornAgents.includes(current)
     if (out.curGone) return
     out.curWalls = this.talkWalls(x, y, z, 2)

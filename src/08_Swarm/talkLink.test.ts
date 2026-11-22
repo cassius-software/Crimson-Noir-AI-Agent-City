@@ -10,28 +10,35 @@
  * replaced only by one clearly better on two, kept between TALK_REACH and TALK_KEEP, not offered again for two
  * seconds after a conversation with them, and never offered to a running player. An open conversation never changes
  * partner and closes for the right reason (walked, gone, away, or the one it was given), and only a conversation's
- * closing gives a reason. A seeded fuzz of 20,000 steps holds the same rules on any order of events, and the file is
+ * closing gives a reason. It closes inside the reach and the floor the partner's gaze keeps to (talkGaze.ts), by a
+ * margin a walk or a run away and back cannot cross between two scans, so the partner's head never stops turning while
+ * the conversation lasts. A seeded fuzz of 20,000 steps holds the same rules on any order of events, and the file is
  * pinned pure (no three, no DOM, no clock, contact.ts's own HIDDEN_Y).
  * What breaks if it is removed? The label could flicker between two people, offer someone behind a wall, upstairs
- * or the player's own body, switch partner in the middle of a reply, or close a conversation with no reason to toast,
- * unnoticed.
+ * or the player's own body, switch partner in the middle of a reply, close a conversation with no reason to toast, or
+ * leave a partner looking away for the rest of a conversation, unnoticed.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
+import { PEDESTRIAN_MAX_SPEED } from '../03_Spawn_Agents/crowdSensor.ts'
 import { GAZE } from '../03_Spawn_Agents/humanoid.ts'
 import { WARDROBE } from '../03_Spawn_Agents/look.ts'
-import { RELEASE_DISTANCE, SUMMON_ACCEPT } from '../03_Spawn_Agents/skills.ts'
+import { SUMMON_ACCEPT } from '../03_Spawn_Agents/skills.ts'
+import { TALK, withinTalk } from '../03_Spawn_Agents/talkGaze.ts'
 import { HIDDEN_Y } from '../07_Execute_Actions/contact.ts'
+import { EYE_RANGE } from '../07_Execute_Actions/head.ts'
 import { RUN, WALK } from '../07_Execute_Actions/simProtocol.ts'
 import {
-  blankScan, CHEST_AT, HEAD_AT, LABEL_ABOVE, linkStep, LINK_OFF, nearestPeople, TALK_AGAIN_MS, TALK_CONFIRM, TALK_FLOOR, TALK_JUMP, TALK_KEEP, TALK_POOL,
-  TALK_REACH, TALK_RELEASE, TALK_RUN, TALK_SCAN_MS, TALK_SWITCH, TALK_WALL_CHECKS, TALK_WALLED_MS, talkScore,
+  blankScan, CHEST_AT, HEAD_AT, LABEL_ABOVE, linkStep, LINK_OFF, nearestPeople, TALK_AGAIN_MS, TALK_CONFIRM, TALK_FLOOR, TALK_GAZE_MARGIN, TALK_JUMP, TALK_KEEP,
+  TALK_POOL, TALK_REACH, TALK_RELEASE, TALK_RUN, TALK_SCAN_MS, TALK_SWITCH, TALK_WALL_CHECKS, TALK_WALLED_MS, talkScore,
   type TalkEnd, type TalkEvent, type TalkEye, type TalkLink, type TalkScan, type TalkStep,
 } from './talkLink.ts'
 
 const SOURCE = readFileSync(new URL('./talkLink.ts', import.meta.url), 'utf8')
+/** How often the engine copies the crowd's poses, which the gaze reads, ms (engine.ts CROWD_COPY_MS, read as text: Node cannot run the engine). */
+const CROWD_COPY_MS = Number(/^const CROWD_COPY_MS = (\d+)$/m.exec(readFileSync(new URL('../07_Execute_Actions/engine.ts', import.meta.url), 'utf8'))?.[1])
 /** The source without its comments (a line comment starts at // not preceded by a colon, as in URLs). */
 const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 const ENDS: readonly TalkEnd[] = ['done', 'bye', 'walked', 'gone', 'away', 'idle', 'sloane', 'dispose']
@@ -82,15 +89,24 @@ const nearTo = (row: number, now = 0): TalkLink => after(LINK_OFF, [scan({ best:
 /** A conversation with `row`, opened from their being shown. */
 const openWith = (row: number, now = 0): TalkLink => linkStep(nearTo(row, now), press).link
 
-test('the reaches nest: offered within TALK_REACH, inside the gaze reach; kept within TALK_KEEP (SUMMON_ACCEPT); released past TALK_RELEASE (RELEASE_DISTANCE)', () => {
+test('the reaches nest: offered within TALK_REACH, kept within TALK_KEEP (SUMMON_ACCEPT), released past TALK_RELEASE, all inside the gaze\'s reach and floor', () => {
   assert.equal(TALK_REACH, 4)
   assert.ok(TALK_REACH < GAZE.reach, 'a person offered can turn their head to the player')
   assert.equal(TALK_KEEP, SUMMON_ACCEPT)
   assert.equal(TALK_KEEP, 6)
-  assert.equal(TALK_RELEASE, RELEASE_DISTANCE)
-  assert.equal(TALK_RELEASE, 12)
   assert.ok(TALK_REACH < TALK_KEEP && TALK_KEEP < TALK_RELEASE)
+  // The engine stops the named person looking once they stand past TALK.leash: every conversation closes before.
+  assert.equal(TALK.leash, GAZE.reach)
+  assert.equal(TALK_GAZE_MARGIN, 2)
+  assert.equal(TALK_RELEASE, TALK.leash - TALK_GAZE_MARGIN)
+  assert.equal(TALK_RELEASE, 6.5)
+  assert.ok(TALK_RELEASE + 0.5 <= TALK.leash, 'at least half a metre inside the gaze\'s reach')
+  assert.ok(TALK_RELEASE <= GAZE.near, 'the gaze is whole for as long as a conversation holds')
+  // The gaze keeps to the floor by eye height; a player's eye sits higher or lower over their feet than a person's.
+  const gazeFloor = TALK.floor - Math.max(EYE_RANGE[1] - TALK.eyeHeight, TALK.eyeHeight - EYE_RANGE[0])
+  assert.ok(Math.abs(gazeFloor - 1.9) < 1e-9, `${gazeFloor}`)
   assert.equal(TALK_FLOOR, 1.2)
+  assert.ok(TALK_FLOOR + 0.5 <= gazeFloor, 'off the floor, a conversation closes before the gaze lets go')
   assert.equal(TALK_POOL, 8)
   assert.equal(TALK_WALL_CHECKS, 3)
   assert.ok(TALK_WALL_CHECKS <= TALK_POOL)
@@ -225,8 +241,8 @@ test('talkScore puts straight ahead before the screen\'s edge, the same either s
 
 test('blankScan leaves no nominee and no row followed, in place or new', () => {
   const s = blankScan()
-  assert.deepEqual(s, { best: -1, bestScore: Infinity, curD: Number.NaN, curWalls: 0, curScore: Infinity, curGone: true, curX: Number.NaN, curZ: Number.NaN })
-  const out: TalkScan = { best: 4, bestScore: 1, curD: 2, curWalls: 1, curScore: 2, curGone: false, curX: 1, curZ: 1 }
+  assert.deepEqual(s, { best: -1, bestScore: Infinity, curD: Number.NaN, curWalls: 0, curScore: Infinity, curGone: true, curX: Number.NaN, curZ: Number.NaN, curRise: Number.NaN })
+  const out: TalkScan = { best: 4, bestScore: 1, curD: 2, curWalls: 1, curScore: 2, curGone: false, curX: 1, curZ: 1, curRise: 0.5 }
   assert.equal(blankScan(out), out, 'reset in place')
   assert.deepEqual(out, s)
   assert.ok(Object.isFrozen(LINK_OFF))
@@ -268,7 +284,7 @@ test('linkStep, near + scan: someone else replaces the person shown only below T
   assert.deepEqual(shapes(run(shown, [unseen(250), unseen(500)])), ['near 5', 'near 6'])
 })
 
-test('linkStep, near + scan: the person shown stays while there, within TALK_KEEP and unwalled, past TALK_REACH too', () => {
+test('linkStep, near + scan: the person shown stays while there, within TALK_KEEP, on the floor and unwalled, past TALK_REACH too', () => {
   const shown = nearTo(5)
   // Beyond the reach they were offered at, still within TALK_KEEP and off screen: kept.
   assert.deepEqual(shapes(run(shown, [scan(at(4.5), 250), scan(at(5.9, { curScore: Infinity }), 500), scan(at(TALK_KEEP), 750)])), ['near 5', 'near 5', 'near 5'])
@@ -277,6 +293,10 @@ test('linkStep, near + scan: the person shown stays while there, within TALK_KEE
   assert.deepEqual(shapes([linkStep(shown, scan(at(2, { curWalls: 1 }), 250))]), ['off'])
   assert.deepEqual(shapes([linkStep(shown, scan(at(2, { curGone: true }), 250))]), ['off'])
   assert.deepEqual(shapes([linkStep(shown, scan(at(Number.NaN), 250))]), ['off'])
+  // Off the floor, above or below: off. On it, or with no reading of it: kept.
+  assert.deepEqual(shapes([linkStep(shown, scan(at(2, { curRise: TALK_FLOOR + 0.1 }), 250))]), ['off'])
+  assert.deepEqual(shapes([linkStep(shown, scan(at(2, { curRise: -TALK_FLOOR - 0.1 }), 250))]), ['off'])
+  assert.deepEqual(shapes([linkStep(shown, scan(at(2, { curRise: TALK_FLOOR }), 250)), linkStep(shown, scan(at(2, { curRise: Number.NaN }), 250))]), ['near 5', 'near 5'])
   // Dropped with a nominee already counted once: the nominee confirmed by this scan is shown instead.
   const counted = linkStep(shown, scan({ ...at(3), best: 6, bestScore: 1 }, 250)).link
   assert.equal(shape(counted), 'near 5')
@@ -349,14 +369,68 @@ test('linkStep, open + scan: walked past TALK_RELEASE always, past TALK_KEEP onl
   const talking = openWith(5)
   const busy = (d: number) => scan(at(d), 250, { idle: false })
   const idle = (d: number) => scan(at(d), 250, { idle: true })
-  assert.deepEqual(shapes([linkStep(talking, busy(11.9))]), ['open 5'])
+  assert.deepEqual(shapes([linkStep(talking, busy(TALK_RELEASE - 0.1))]), ['open 5'])
   assert.deepEqual(shapes([linkStep(talking, busy(TALK_RELEASE))]), ['open 5'])
-  assert.deepEqual(shapes([linkStep(talking, busy(12.1))]), ['off (walked)'])
+  assert.deepEqual(shapes([linkStep(talking, busy(TALK_RELEASE + 0.1))]), ['off (walked)'])
+  assert.deepEqual(shapes([linkStep(talking, busy(7))]), ['off (walked)'], 'well inside the gaze\'s reach, a reply in progress or not')
   assert.deepEqual(shapes([linkStep(talking, busy(Infinity))]), ['off (walked)'])
   assert.deepEqual(shapes([linkStep(talking, busy(6.1))]), ['open 5'], 'a reply in progress holds to TALK_RELEASE')
   assert.deepEqual(shapes([linkStep(talking, idle(6.1))]), ['off (walked)'])
   assert.deepEqual(shapes([linkStep(talking, idle(TALK_KEEP))]), ['open 5'])
   assert.deepEqual(shapes([linkStep(talking, idle(5.9))]), ['open 5'])
+})
+
+test('linkStep, open + scan: off the floor past TALK_FLOOR, above or below, closes with walked, a reply in progress or not', () => {
+  const talking = openWith(5)
+  for (const idle of [false, true]) {
+    const rise = (r: number) => scan(at(2, { curRise: r }), 250, { idle })
+    assert.deepEqual(shapes([linkStep(talking, rise(TALK_FLOOR + 0.01))]), ['off (walked)'])
+    assert.deepEqual(shapes([linkStep(talking, rise(-TALK_FLOOR - 0.01))]), ['off (walked)'])
+    assert.deepEqual(shapes([linkStep(talking, rise(30))]), ['off (walked)'], 'a ride to a sky floor')
+    assert.deepEqual(shapes([linkStep(talking, rise(TALK_FLOOR)), linkStep(talking, rise(-TALK_FLOOR)), linkStep(talking, rise(0.3))]), ['open 5', 'open 5', 'open 5'])
+    assert.deepEqual(shapes([linkStep(talking, rise(Number.NaN))]), ['open 5'], 'no reading of the floor holds by the other rules')
+  }
+  // Gone still wins: a respawn is not a walk.
+  assert.equal(linkStep(talking, scan(at(2, { curGone: true, curRise: 30 }), 250)).ended, 'gone')
+})
+
+test('a conversation always closes before the engine stops the partner\'s head turning: walking or running away and back, at every phase of the scan and the crowd copy', () => {
+  // The engine (engine.ts lookAtOperator) stops naming the partner, until the next conversation, the first frame
+  // withinTalk says false: it reads the crowd copy, refreshed every CROWD_COPY_MS, against the player's eye. The scan
+  // measures where the partner stands now, every TALK_SCAN_MS, after the frame. The player walks or runs off along x,
+  // the partner walks the other way at a pedestrian's top speed, and both turn back at any frame from 4 m inside the
+  // gaze's reach to a metre past it: a conversation still open after a scan never follows a dropped head.
+  assert.equal(CROWD_COPY_MS, 250)
+  const frame = 1000 / 60, start = 2
+  let runs = 0
+  for (const player of [WALK, RUN]) {
+    const apart = player + PEDESTRIAN_MAX_SPEED
+    const first = ((TALK.leash - 4 - start) / apart) * 1000, last = ((TALK.leash + 1 - start) / apart) * 1000
+    for (let turn = first; turn <= last; turn += frame) {
+      for (const scanPhase of [0, 0.25, 0.5, 0.75]) {
+        for (const copyPhase of [0, 0.3, 0.6, 0.9]) {
+          const pose = new Float32Array(8)
+          let px = 0, qx = -start, link: TalkLink = openWith(1), dropped = false
+          pose.set([qx, 0, 0, 0], 4)
+          let nextScan = scanPhase * TALK_SCAN_MS, nextCopy = copyPhase * CROWD_COPY_MS
+          for (let t = 0; t < 4000 && link.mode === 'open'; t += frame) {
+            const dir = t < turn ? 1 : -1
+            px += (dir * player * frame) / 1000
+            qx -= (dir * PEDESTRIAN_MAX_SPEED * frame) / 1000
+            if (t >= nextCopy) { pose.set([qx, 0, 0, 0], 4); nextCopy += CROWD_COPY_MS }
+            if (withinTalk(pose, 1, { x: px, y: TALK.eyeHeight, z: 0 }) === false) dropped = true
+            if (t < nextScan) continue
+            nextScan += TALK_SCAN_MS
+            const d = Math.abs(px - qx)
+            link = linkStep(link, scan(at(d, { curRise: 0 }), t, { idle: false })).link
+            assert.ok(!(dropped && link.mode === 'open'), `${player} m/s, back at ${turn.toFixed(0)} ms, phases ${scanPhase}/${copyPhase}: held at ${d.toFixed(2)} m with the head let go`)
+          }
+          runs++
+        }
+      }
+    }
+  }
+  assert.ok(runs > 500, `${runs} runs`)
 })
 
 test('linkStep, open + scan: a wall for TALK_WALLED_MS closes with walked; a clear sight resets the count', () => {
@@ -429,8 +503,9 @@ test('linkStep, a seeded fuzz of 20,000 steps: a reason only on leaving open, al
       // The nominee mostly holds from one scan to the next, as people do.
       if (rng() < 0.3) best = pick([-1, -1, 1, 2, 3, 7])
       const s: TalkScan = {
-        best, bestScore: best >= 0 ? rng() * 6 : Infinity, curD: pick([0.5, 3, 4.5, 5.9, 6.5, 11, 13, Number.NaN]), curWalls: pick([0, 0, 0, 0, 1, 2]),
+        best, bestScore: best >= 0 ? rng() * 6 : Infinity, curD: pick([0.5, 3, 4.5, 5.9, 6.2, 6.5, 6.6, 11, 13, Number.NaN]), curWalls: pick([0, 0, 0, 0, 1, 2]),
         curScore: rng() < 0.2 ? Infinity : rng() * 6, curGone: rng() < 0.04, curX: rng() * 10, curZ: rng() * 10,
+        curRise: pick([0, 0, 0, 0, 0.4, -0.8, 1.2, -1.3, 4, Number.NaN]),
       }
       ev = { e: 'scan', s, idle: rng() < 0.5, running: rng() < 0.1, now }
     }
@@ -449,6 +524,11 @@ test('linkStep, a seeded fuzz of 20,000 steps: a reason only on leaving open, al
       assert.equal(ended, null, `${where}: a reason only on leaving open`)
     }
     if (link.mode === 'open' && next.mode === 'open') assert.equal(next.row, link.row, `${where}: open never changes partner`)
+    if (link.mode === 'open' && next.mode === 'open' && ev.e === 'scan') {
+      // A conversation that outlives a scan has its partner inside the gaze's reach and floor, with the margins to spare.
+      assert.ok(ev.s.curD <= TALK_RELEASE && TALK_RELEASE + 0.5 <= TALK.leash, `${where}: held at ${ev.s.curD} m`)
+      assert.ok(!(Math.abs(ev.s.curRise) > TALK_FLOOR), `${where}: held ${ev.s.curRise} m off the floor`)
+    }
     if (next.mode === 'open' && link.mode !== 'open') {
       assert.ok(link.mode === 'near' && ev.e === 'press' && next.row === link.row, `${where}: open only by a press on the person shown`)
     }
@@ -472,7 +552,9 @@ test('talkLink.ts is pure and opens as every source does: no three, no DOM, no c
   assert.match(SOURCE, /Why does this file exist\?/)
   assert.match(SOURCE, /What breaks if it is removed\?/)
   const specifiers = [...CODE.matchAll(/\bfrom\s+'([^']+)'|\bimport\s*\(/g)].map((m) => m[1] ?? 'dynamic import')
-  assert.deepEqual(specifiers, ['../03_Spawn_Agents/skills.ts', '../07_Execute_Actions/contact.ts'])
+  assert.deepEqual(specifiers, ['../03_Spawn_Agents/skills.ts', '../03_Spawn_Agents/talkGaze.ts', '../07_Execute_Actions/contact.ts'])
+  assert.match(CODE, /import \{ TALK \} from '\.\.\/03_Spawn_Agents\/talkGaze\.ts'/, 'the gaze\'s own reach and floor, never a copy that could drift')
+  assert.doesNotMatch(CODE, /TALK_RELEASE = \d/, 'the release is measured from the gaze\'s reach')
   assert.match(CODE, /import \{ HIDDEN_Y \} from '\.\.\/07_Execute_Actions\/contact\.ts'/)
   assert.doesNotMatch(CODE, /\bHIDDEN_Y\s*=|-\s*50\b/, 'no copy of the fold that could drift')
   assert.doesNotMatch(CODE, /\b(?:document|window|globalThis|performance|Date|setTimeout|setInterval|requestAnimationFrame|localStorage)\b|Math\.random/)
