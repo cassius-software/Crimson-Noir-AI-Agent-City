@@ -11,8 +11,9 @@
  *   The layer takes no pointer and clips at its edges. It carries the text size's zoom like every other overlay, so
  *   its size, the label's width and the transform are all in the zoom's own lengths and the label lands on the head.
  * - TalkPanel: the conversation itself, in places of its own beside Sloane's chip (PANEL_AT: her card's care for the
- *   touch buttons, the stick, the minimap and the first walk's card, and never over her chip or the HUD's captions):
- *   the person's name, line, bearing and distance, a Done button, the transcript, the status line, and a plain text
+ *   touch buttons, the stick, the minimap and the first walk's card, never over her chip, and over the HUD's captions
+ *   only where 11 rem is not left above them; where it must lie over the minimap the microphone's badge stands in its
+ *   head): the person's name, line, bearing and distance, a Done button, the transcript, the status line, and a plain text
  *   field. Enter sends (never while an input method is still composing); Esc clears the field and, empty, ends the
  *   conversation, from the field or from anywhere but another text field (talkField.ts). The field is focused when
  *   the controller asks and no other text field holds the keyboard, types nothing for the repeats of a key held as it
@@ -133,46 +134,62 @@ export interface TalkPanelProps {
  *   under WIDE_CLEAR_REM across (at the zoom) has no such room: there the panel takes her column and her chip is
  *   tucked away. On a wide screen the card never runs past the screen's top: past that its transcript gives way.
  * - Upright (tall, and tallTouch over the touch buttons): under her chip (--chip-bottom, published while it stands
- *   under the minimap, as the first walk's compact card stands), down to the HUD's chips at the foot (--hud-foot, so
- *   the captions are never under it) and the touch buttons.
- * - Sideways with the touch buttons (short): between the thumbs (clear of the stick's zone, which is not zoomed, unless
- *   that would leave under 16 rem, as her card gives up the stick's inner edge), above the HUD's chips at the foot. No
- *   band there is clear of her chip and still tall enough to read a reply in, so her chip is tucked away while the
- *   conversation is open (TalkPanel's data-chip-tucked; it stays mounted, so a line said to her still reaches her) and
- *   comes back as it closes.
- * - A short window without them (shortRaised): centred and raised over the bottom-centre prompts, under her chip.
- * - Where the band under her chip is short of 11 rem (a large text size on a small phone, measured by PROBE_AT),
- *   her chip is tucked too and the panel takes the whole height (the *Tucked places), over the HUD's header and
- *   minimap, which take no taps. The probe reads the screen alone (never the HUD's chips at the foot, which come and
- *   go with the captions), so her chip never blinks during a conversation.
+ *   under the minimap, as the first walk's compact card stands), down to the HUD's chips at the foot (--hud-foot) and
+ *   the touch buttons and the stick's zone (--touch-top, --touch-stick-top).
+ * - Sideways with the touch buttons (short): between the thumbs, clear of the stick's zone (12.5 rem of the touch layer,
+ *   which is not zoomed) and of the buttons, narrowing down to 10 rem (the head, and a field with room for a few words
+ *   beside Send) before it gives up the stick's inner edge; and left of the minimap's column too (its 7 rem and the
+ *   frame's) where that still leaves 10 rem, so the minimap and the microphone's badge stay in view. No band there is
+ *   clear of her chip and still tall enough to read a reply in, so her chip is tucked away while the conversation is
+ *   open (TalkPanel's data-chip-tucked; it stays mounted, so a line said to her still reaches her) and comes back as it
+ *   closes.
+ * - A short window without them (shortRaised): centred and raised over the bottom-centre prompts, under her chip, and
+ *   narrowing (down to 10 rem) to keep clear of the minimap's column on its right.
+ * - Where the band under her chip is short of 11 rem (a large text size on a small phone, measured by PROBE_AT), her
+ *   chip is tucked too and the panel stands under the minimap instead (the *Map places); where even that band is short
+ *   of 11 rem, it takes the whole height (the *Tucked places), left of the minimap's column (its 7 rem and the frame's)
+ *   where that still leaves 18 rem across, else over the HUD's header and minimap.
+ *   The probes read the screen alone (never the HUD's chips at the foot, which come and go with the captions), so her
+ *   chip never blinks during a conversation.
+ * - The captions (--hud-foot): every compact place ends above the HUD's chips at the foot while 11 rem is left above
+ *   them, and stands over them where it is not, so a caption never hides the panel's field. Where they stand at the
+ *   frame's foot it drops to the foot at once (no caption cut through by its edge); above a phone's stick, beside the
+ *   buttons, it goes down only as far as 11 rem needs.
+ * Where a place lies over the minimap all the same (the whole height, or a phone held sideways at a large text size), the
+ * microphone's badge stands in the panel's head (Conversation's mic slot), so its switch and light are never under it.
  * The panel is a column whose head (name and Done) and field (and Send) never give way: the transcript, the status and
  * microphone lines do, and only where even the head and field outrun the band does the panel scroll.
  */
 const PANEL_AT = {
   wide: 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[calc(max(1.25rem,env(safe-area-inset-left))_+_18.5rem)] right-[max(max(1.25rem,env(safe-area-inset-right)),min(calc(max(1.25rem,env(safe-area-inset-right))_+_15.25rem),calc(100%_-_max(1.25rem,env(safe-area-inset-left))_-_40.5rem)))] mx-auto flex w-auto max-w-[38rem] flex-col justify-end',
   wideBeside: 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[calc(max(1.25rem,env(safe-area-inset-left))_+_18.5rem)] right-[calc(max(1.25rem,env(safe-area-inset-right))_+_20.75rem)] mx-auto flex w-auto max-w-[38rem] flex-col justify-end',
-  tall: 'top-[max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)))] max-w-[28rem] overflow-y-auto overscroll-contain',
-  tallTouch: 'top-[max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--hud-foot,0px)_/_var(--ui-zoom,1)))_-_0.5rem)] max-w-[28rem] overflow-y-auto overscroll-contain',
-  tallTucked: 'top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)))] max-w-[28rem] overflow-y-auto overscroll-contain',
-  tallTouchTucked: 'top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--hud-foot,0px)_/_var(--ui-zoom,1)))_-_0.5rem)] max-w-[28rem] overflow-y-auto overscroll-contain',
-  short: 'bottom-[max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))] left-[max(calc(env(safe-area-inset-left,0px)_+_0.75rem),min(calc(env(safe-area-inset-left,0px)_+_calc(12.5rem_/_var(--ui-zoom,1))),calc(100%_-_calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_-_16rem)))] right-[calc(calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_+_0.5rem)] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_max(0.75rem,env(safe-area-inset-top)))] max-w-[28rem] overflow-y-auto overscroll-contain',
-  shortRaised: 'bottom-[max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[18rem] -translate-x-1/2 overflow-y-auto overscroll-contain',
-  shortRaisedTucked: 'bottom-[max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_max(0.75rem,env(safe-area-inset-top)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[18rem] -translate-x-1/2 overflow-y-auto overscroll-contain',
+  tall: 'top-[max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh))))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  tallTouch: 'top-[max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_max(calc(max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1)))_+_0.5rem),min(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_11rem))))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  tallMap: 'top-[calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh))))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  tallTouchMap: 'top-[calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)_-_max(calc(max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1)))_+_0.5rem),min(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)_-_11rem))))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  tallTucked: 'top-[max(0.75rem,env(safe-area-inset-top))] right-[calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0px,calc(calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_18rem)_*_10000),7.5rem))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(0.75rem,env(safe-area-inset-top))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh))))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  tallTouchTucked: 'top-[max(0.75rem,env(safe-area-inset-top))] right-[calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0px,calc(calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_18rem)_*_10000),7.5rem))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_max(calc(max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1)))_+_0.5rem),min(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_11rem))))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  short: '[--talk-r:calc(calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_+_0.5rem_+_clamp(0px,calc(calc(100%_-_calc(env(safe-area-inset-left,0px)_+_calc(12.5rem_/_var(--ui-zoom,1)))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_10rem)_*_10000),calc(calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))_-_0.5rem)))] bottom-[max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(0.75rem,env(safe-area-inset-top))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))] left-[max(calc(env(safe-area-inset-left,0px)_+_0.75rem),min(calc(env(safe-area-inset-left,0px)_+_calc(12.5rem_/_var(--ui-zoom,1))),calc(100%_-_var(--talk-r)_-_10rem)))] right-(--talk-r) mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(0.75rem,env(safe-area-inset-top))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))_-_max(0.75rem,env(safe-area-inset-top)))] max-w-[28rem] overflow-y-auto overscroll-contain',
+  shortRaised: 'bottom-[max(max(0.75rem,env(safe-area-inset-bottom)),calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_clamp(0px,calc(calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_+_11rem_+_max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_clamp(0px,calc(calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_+_11rem_+_max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))_-_max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[max(10rem,min(18rem,calc(100%_-_2_*_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem))))] -translate-x-1/2 overflow-y-auto overscroll-contain',
+  shortRaisedTucked: 'bottom-[max(max(0.75rem,env(safe-area-inset-bottom)),calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_clamp(0px,calc(calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_+_11rem_+_max(0.75rem,env(safe-area-inset-top))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(max(0.75rem,env(safe-area-inset-bottom)),calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_-_clamp(0px,calc(calc(max(calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem),calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem))_+_11rem_+_max(0.75rem,env(safe-area-inset-top))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))_-_max(0.75rem,env(safe-area-inset-top)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[max(10rem,min(18rem,calc(100%_-_2_*_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem))))] -translate-x-1/2 overflow-y-auto overscroll-contain',
 } as const
 /** The least window across, in rem of the zoom, for the wide column right of her chip: her chip's 19.75 rem, the
  *  column's 22 rem and the frame's 1.25 rem. */
 const WIDE_CLEAR_REM = 43
 /** The card in a wide column: its own height, but never past the screen's top (the frame's insets and the column's
- *  least spacer off the viewport less the on-screen keys). */
-const WIDE_CARD = 'shrink-0 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain'
+ *  least spacer, WIDE_SPACER, which is 5 rem in a window of at least 1,100 x 600, off the viewport less the on-screen
+ *  keys). */
+const WIDE_CARD = 'shrink-0 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
 /**
- * The band under her chip (the same top as the place, the touch buttons or the screen's foot as its foot) less 11 rem,
- * the least that holds the panel's head, a few lines and its field, never below nothing: an element whose height is
- * 0 says the band is too short, at any zoom.
+ * The band under her chip (the same top as the place, the touch buttons and the stick's zone or the screen's foot as its
+ * foot) less 11 rem, the least that holds the panel's head, a few lines and its field, never below nothing: an element
+ * whose height is 0 says the band is too short, at any zoom. Upright, the band under the minimap the same way (*Map).
  */
 const PROBE_AT = {
   tall: 'h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_max(0.75rem,env(safe-area-inset-bottom))_-_11rem))]',
-  tallTouch: 'h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1))_-_0.5rem_-_11rem))]',
+  tallTouch: 'h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))_-_max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1)))_-_0.5rem_-_11rem))]',
+  tallMap: 'h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)_-_max(0.75rem,env(safe-area-inset-bottom))_-_11rem))]',
+  tallTouchMap: 'h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)_-_max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1)))_-_0.5rem_-_11rem))]',
   shortRaised: 'h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(max(0.75rem,env(safe-area-inset-bottom))_+_4.5rem)_-_max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem))_-_11rem))]',
 } as const
 
@@ -210,6 +227,17 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', dark = f
     sized?.observe(el)
     return () => sized?.disconnect()
   }, [])
+  // Upright, whether the band under the minimap is too short as well (PROBE_AT *Map): then the whole height.
+  const [crampedMap, setCrampedMap] = useState(false)
+  const mapAt = layout === 'tall' ? (overlay ? PROBE_AT.tallTouchMap : PROBE_AT.tallMap) : null
+  const mapProbe = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    const read = () => setCrampedMap(el.offsetHeight < 1)
+    read()
+    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null
+    sized?.observe(el)
+    return () => sized?.disconnect()
+  }, [])
   // Her chip is tucked away while the conversation stands where it would lie over it (index.css data-chip-tucked),
   // before the panel is painted, and comes back as it closes or the panel goes.
   const tucked = open && (wide ? !clear : (layout === 'short' && overlay) || cramped)
@@ -219,8 +247,11 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', dark = f
     root.setAttribute('data-chip-tucked', '')
     return () => root.removeAttribute('data-chip-tucked')
   }, [tucked])
+  // Upright: under her chip; her chip tucked, under the minimap; and where even that is short, the whole height.
   const place = layout === 'tall'
-    ? (overlay ? (tucked ? PANEL_AT.tallTouchTucked : PANEL_AT.tallTouch) : tucked ? PANEL_AT.tallTucked : PANEL_AT.tall)
+    ? (overlay
+      ? (!tucked ? PANEL_AT.tallTouch : crampedMap ? PANEL_AT.tallTouchTucked : PANEL_AT.tallTouchMap)
+      : (!tucked ? PANEL_AT.tall : crampedMap ? PANEL_AT.tallTucked : PANEL_AT.tallMap))
     : overlay ? PANEL_AT.short : tucked ? PANEL_AT.shortRaisedTucked : PANEL_AT.shortRaised
   const at = wide ? `relative ${WIDE_CARD}` : `absolute ${place}`
   const card = open && <Conversation talk={talk} ui={ui} family={family} dark={dark} at={at} tight={!wide} compact={compact} voice={voice} />
@@ -228,6 +259,7 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', dark = f
     <div className="ui-zoom pointer-events-none absolute inset-0 z-[31] font-sans text-[13px] antialiased">
       <p className="sr-only" role="status" aria-live="polite" data-talk="said">{open && <span key={ui.saidId}>{ui.said}</span>}</p>
       {open && probeAt && <div ref={probe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${probeAt}`} data-talk="probe" />}
+      {open && mapAt && <div ref={mapProbe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${mapAt}`} data-talk="probe-map" />}
       {card && (wide ? <div className={!clear ? WIDE_COLUMN : beside && roomy ? PANEL_AT.wideBeside : PANEL_AT.wide}>{card}<div aria-hidden className={WIDE_SPACER} /></div> : card)}
     </div>
   )
@@ -269,7 +301,9 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
   }, [talk, ui.focus, gate])
   // Esc that reaches the page from anywhere but a text field finishes, a draft cleared first (talkField.ts
   // escapeAction): after a sent line the field has let go, and the Done button's Esc still holds. The field's own Esc
-  // is handled and stopped there, so it is never seen twice.
+  // is handled and stopped there, so it is never seen twice. A draft cleared here is heard with the field's real focus
+  // (FieldDraft.clear): the field is not where this Esc came from, and an empty field nobody is in leaves the
+  // conversation free to close for being idle.
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       const act = escapeAction(e, keep.text)
@@ -278,7 +312,7 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
       if (act === 'end') talk.end('done')
       else {
         setDraft('')
-        keep.type('')
+        keep.clear(document.activeElement === field.current)
       }
     }
     document.addEventListener('keydown', esc)
@@ -309,6 +343,55 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
       root.removeProperty('--talk-top')
     }
   }, [compact])
+  // On a compact screen, whether it lies over the HUD's minimap (the whole height upright, or held sideways at a large
+  // text size), and over a line of the HUD's captions (where 11 rem is not left above them). Neither box moves when the
+  // badge leaves the minimap's corner or the captions are hidden, so neither answer flips back on that.
+  const [overMap, setOverMap] = useState(false)
+  const [overCaptions, setOverCaptions] = useState(false)
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!compact || !el) return
+    const meets = (a: DOMRect, b: DOMRect) => b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+    const check = () => {
+      const a = el.getBoundingClientRect()
+      const map = document.querySelector('[data-hud="minimap"]')?.getBoundingClientRect()
+      setOverMap(!!map && meets(a, map))
+      setOverCaptions(Array.from(document.querySelectorAll('[data-hud="foot"] [data-hint="captions"] > *'), (line) => line.getBoundingClientRect()).some((line) => meets(a, line)))
+    }
+    check()
+    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(check) : null
+    sized?.observe(el)
+    // A change of the text size or of the HUD's published edges (written onto <html>'s style), and where its entrance
+    // comes to rest.
+    const restyled = typeof MutationObserver === 'function' ? new MutationObserver(check) : null
+    restyled?.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    el.addEventListener('transitionend', check)
+    window.addEventListener('resize', check)
+    return () => {
+      sized?.disconnect()
+      restyled?.disconnect()
+      el.removeEventListener('transitionend', check)
+      window.removeEventListener('resize', check)
+      setOverMap(false)
+      setOverCaptions(false)
+    }
+  }, [compact])
+  // Meanwhile the microphone's badge (Hud.tsx MicBadge) stands in the head's slot rather than under the panel: its switch
+  // and its light stay in view and take a tap. And the captions it lies over step aside (index.css data-talk-captions)
+  // rather than show cut through by its edge: the transcript has the person's words. Set before paint, let go as the
+  // panel goes.
+  useLayoutEffect(() => {
+    if (!overMap) return
+    const root = document.documentElement
+    root.setAttribute('data-talk-mic', '')
+    return () => root.removeAttribute('data-talk-mic')
+  }, [overMap])
+  useLayoutEffect(() => {
+    if (!overCaptions) return
+    const root = document.documentElement
+    root.setAttribute('data-talk-captions', '')
+    return () => root.removeAttribute('data-talk-captions')
+  }, [overCaptions])
   // The newest line in view.
   useLayoutEffect(() => {
     const el = list.current
@@ -375,6 +458,8 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
             {far && <> · <span aria-hidden>{far.arrow} </span>{far.metres} m<span className="sr-only"> {far.word}</span></>}
           </span>
         </div>
+        {/* The microphone's badge, while the panel lies over the minimap (Hud.tsx MicBadge): no box of its own when empty. */}
+        <span className="contents" data-talk="mic-slot" />
         <button type="button" onClick={() => talk.end('done')} className={`flex shrink-0 items-center gap-1.5 rounded-full border py-1 text-[12px] font-medium ${done ? 'pr-1 pl-3' : 'px-3'} ${chip}`} data-talk="done">
           Done{done && <GlyphKey glyph={done} kind={family === 'keyboard' ? 'key' : glyphKind('talk', family, hand)} />}
         </button>

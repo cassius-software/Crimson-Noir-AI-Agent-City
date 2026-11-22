@@ -148,8 +148,9 @@ const [ORC_BEFORE, ORC_AFTER] = ORC_NOTICE.split(ORC_REGISTRATION)
  *  Desktop: a column from just below the centre of view down to the HUD frame. The card stands at its foot
  *  on a spacer that clears the bottom-centre prompts; in a short window the spacer gives way first (down to
  *  the capture hint, which has its key row only under the HUD's ROOMY query, repeated here), so the card
- *  stays below the centre unless it is taller than the whole column. */
-export const WIDE_COLUMN = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 flex w-[min(38rem,max(22rem,calc(100%_-_30.5rem)))] -translate-x-1/2 flex-col justify-end'
+ *  stays below the centre unless it is taller than the whole column. It keeps 22 rem across where it can, but never
+ *  more than the frame less its insets on both sides (at 200 % text a window 640 to 703 px across has no 24.5 rem). */
+export const WIDE_COLUMN = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 flex w-[min(38rem,max(22rem,calc(100%_-_30.5rem)),calc(100%_-_2_*_max(max(1.25rem,env(safe-area-inset-left)),max(1.25rem,env(safe-area-inset-right)))))] -translate-x-1/2 flex-col justify-end'
 /** The same column while the first walk's card stands on the right of a wide screen (onboarding/FirstWalk.tsx AT.wide: 20
  *  rem wide, 1.25 rem in): it spans from the minimap's clearance to 0.75 rem short of that card, centred there up to 38
  *  rem, so the two stand side by side instead of the card lying over the right end of Sloane's (her Continue button
@@ -157,6 +158,10 @@ export const WIDE_COLUMN = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,en
  *  22.75 rem is left; in a narrower window the walk's card steps aside while this card is open instead. */
 export const WIDE_BESIDE = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[15.25rem] right-[calc(max(1.25rem,env(safe-area-inset-right))_+_20.75rem)] mx-auto flex w-auto max-w-[38rem] flex-col justify-end'
 export const WIDE_SPACER = 'h-[8.5rem] min-h-[3.25rem] shrink [@media(min-width:1100px)_and_(min-height:600px)]:min-h-[5rem]'
+/** Her card in a wide column: its own height, but never past the screen's top (the frame's insets and the spacer's least
+ *  height off the viewport less the on-screen keys, at the text size's zoom); past that it scrolls, as her compact places
+ *  do. Without it her Controls card at 150 % text ran 155 px off the top of a 900 x 600 window. */
+const WIDE_CARD_AT = 'relative shrink-0 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
 const CARD_AT = {
   tall: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_max(0.75rem,env(safe-area-inset-bottom)))] max-w-[28rem] overflow-y-auto overscroll-contain',
   tallTouch: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1))_-_0.5rem)] max-w-[28rem] overflow-y-auto overscroll-contain',
@@ -164,10 +169,15 @@ const CARD_AT = {
   shortDriving: 'bottom-[calc(calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_+_0.5rem)] left-[max(calc(env(safe-area-inset-left,0px)+0.75rem),min(calc(env(safe-area-inset-left,0px)+12.5rem),calc(100%_-_max(0.75rem,env(safe-area-inset-right))_-_15.5rem)))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_-_0.5rem_-_max(0.75rem,env(safe-area-inset-top)))] max-w-[28rem] overflow-y-auto overscroll-contain',
   shortRaised: 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-bottom))_-_4.5rem_-_max(0.75rem,env(safe-area-inset-top)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[18rem] -translate-x-1/2 overflow-y-auto overscroll-contain',
 } as const
+/** Her chip's places. compact, under the minimap: up to 18 rem, but never wider than the frame less its insets on both
+ *  sides, so at a large text size on a phone (150 % on a 390 px screen, 200 % on a 430 px one) it never runs off the
+ *  left edge. shortTouch, a phone held sideways: up to 18 rem between the HUD's left column and the minimap's, and at
+ *  least 10.5 rem, but never past the frame's left inset (at 200 % on a 568 x 320 screen it ran 32 px off). Narrowed,
+ *  the words of her goal button give way first, down to her mark; then Controls and Look eat into their own padding. */
 const CHIP_AT = {
   wide: 'bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+13.75rem)] left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]',
-  compact: 'right-[max(0.75rem,env(safe-area-inset-right))] max-w-[18rem]',
-  shortTouch: '[--chip-top:min(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem))] [--chip-right:calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0rem,calc((max(0.75rem,env(safe-area-inset-top))_+_7.25rem_-_var(--chip-top))_*_100),7.5rem))] [--chip-left:max(calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem),min(calc(calc(var(--hud-right,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem_+_clamp(0px,calc((calc(var(--hud-row-bottom,0px)_/_var(--ui-zoom,1))_+_0.25rem_-_var(--chip-top))_*_10000),100vw))))] top-(--chip-top) right-(--chip-right) max-w-[max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left))))]',
+  compact: 'right-[max(0.75rem,env(safe-area-inset-right))] max-w-[min(18rem,calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_max(0.75rem,env(safe-area-inset-right))))]',
+  shortTouch: '[--chip-top:min(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem))] [--chip-right:calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0rem,calc((max(0.75rem,env(safe-area-inset-top))_+_7.25rem_-_var(--chip-top))_*_100),7.5rem))] [--chip-left:max(calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem),min(calc(calc(var(--hud-right,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem_+_clamp(0px,calc((calc(var(--hud-row-bottom,0px)_/_var(--ui-zoom,1))_+_0.25rem_-_var(--chip-top))_*_10000),100vw))))] top-(--chip-top) right-(--chip-right) max-w-[min(max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left)))),calc(100%_-_var(--chip-right)_-_max(0.75rem,env(safe-area-inset-left))))]',
 } as const
 /** The compact chip's top (inline, not a class, because the same expression is published as --chip-bottom): under
  *  the minimap, or the speed chip at the wheel, and under the HUD's panels (--hud-bottom, from Hud.tsx) when they
@@ -856,17 +866,20 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         <span className={`truncate ${muted}`}>{compact ? 'Your name?' : 'What should I call you?'}</span>
       </>
     )
+    // In a chip narrower than its words (CHIP_AT.compact at a large text size) the goal button gives way first, all but
+    // alone (1,000 times the others' share), down to her mark (1.875 rem: its padding and the 24 px mark); only then do
+    // Controls and Look narrow, into their own padding before their words, which clip rather than run over a neighbour.
     const buttons = (
       <>
-        <button type="button" onClick={openGoal} className="flex min-w-0 items-center gap-2 py-1 pr-2.5 pl-1" data-concierge="chip">
+        <button type="button" onClick={openGoal} className="flex min-w-[1.875rem] shrink-[1000] items-center gap-2 py-1 pr-2.5 pl-1" data-concierge="chip">
           <SloaneMark size={24} />
           <span className="truncate font-semibold">Tell {SLOANE.name} a goal</span>
         </button>
-        <button type="button" onClick={() => open('help')} className={`shrink-0 border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-controls">
+        <button type="button" onClick={() => open('help')} className={`min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-controls">
           Controls
         </button>
         {onLook && (
-          <button type="button" onClick={onLook} className={`shrink-0 border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-look">
+          <button type="button" onClick={onLook} className={`min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-look">
             Look
           </button>
         )}
@@ -906,7 +919,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     : mood === 'back' ? <>Welcome back, <bdi className="font-semibold">{name}</bdi>. Your avatar is ready whenever you are.</>
     : <>No problem — you can tell me later. Here’s how to get around.</>
   const wide = layout === 'wide'
-  const at = wide ? 'relative shrink-0' : `absolute ${layout === 'tall' ? (overlay ? CARD_AT.tallTouch : CARD_AT.tall) : !overlay ? CARD_AT.shortRaised : driving ? CARD_AT.shortDriving : CARD_AT.short}`
+  const at = wide ? WIDE_CARD_AT : `absolute ${layout === 'tall' ? (overlay ? CARD_AT.tallTouch : CARD_AT.tall) : !overlay ? CARD_AT.shortRaised : driving ? CARD_AT.shortDriving : CARD_AT.short}`
   const tight = layout === 'short'
   // Desktop: three columns. Phones: the full list in two columns, the three tips as a wrapping row (short).
   const list = layout === 'wide' ? 'grid grid-cols-3 gap-x-4 gap-y-2' : view === 'help' ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'flex flex-wrap gap-x-4 gap-y-2'

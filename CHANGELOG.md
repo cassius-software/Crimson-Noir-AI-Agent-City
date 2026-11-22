@@ -24,56 +24,72 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   microphone or type (`src/08_Swarm/talkLink.ts`, `talkLines.ts`; `src/07_Execute_Actions/talk.ts`, `talkField.ts`,
   `TalkLayer.tsx`; the engine's side in `engine.ts`). Where no place is clear of her chip (a phone held
   sideways, a large text size on a small phone, a narrow window) her chip is tucked away while the conversation is
-  open, still mounted, and comes back when it closes. They chat and do no work: a change to the city stays Sloane's, a
-  spoken request for a skill still reaches the recruiter first, and a typed line never recruits. A reply comes from a
-  model only when it is ready and cheap to ask (a model server on this machine, or the model in this page or the app
-  once loaded on a desktop with a discrete GPU), never from the `claude` provider, and otherwise, or after 5 s, from
-  original scripted lines for their role. The cognition router itself keeps a passer-by's reply off the gateway
-  (`router.ts` `RouterRequest` with `cloud: false`, set by `onboarding/voice.ts` `personChat`): before any look, once
-  auto has found the gateway, after the server it found stops answering, and with `claude` chosen, the script answers
-  and no request reaches the gateway. A hired agent with a provider voice is heard at their head; everyone else speaks
-  in an offline browser voice of their own, quieter with distance, with a caption saying where that lasts until they
-  stop and follows them as they walk. A voice that never finishes gives the turn back after 10 s plus 0.15 s a
+  open, still mounted, and comes back when it closes. On a small phone at a large text size the panel then stands under
+  the minimap, and takes the whole height only where even that band is short; where it has to lie over the minimap the
+  microphone's badge moves into the panel's head, a tap away, and back to its corner as the panel goes. Where 11 rem is
+  not left above the HUD's captions at the foot the panel stands over them, so its field stays in view, and the
+  captions are hidden until it closes or rises above them. They chat and do no work: a change to the city stays
+  Sloane's, a spoken request for a skill still reaches the recruiter first, and a typed line never recruits. A reply
+  comes from a model only when it is ready and cheap to ask (a model server on this machine, or the model in this page
+  or the app once loaded on a desktop with a discrete GPU), never from the `claude` provider, and otherwise, or after
+  5 s, from original scripted lines for their role. The cognition router itself keeps a passer-by's reply off the
+  gateway (`router.ts` `RouterRequest` with `cloud: false`, set by `onboarding/voice.ts` `personChat`): before any look,
+  once auto has found the gateway, after the server it found stops answering, and with `claude` chosen, the script
+  answers and no request reaches the gateway. A hired agent with a provider voice is heard at their head; everyone else
+  speaks in an offline browser voice of their own, quieter with distance, with a caption saying where that lasts until
+  they stop and follows them as they walk. A voice that never finishes gives the turn back after 10 s plus 0.15 s a
   character. The conversation ends on Done, Esc (from the field, the Done button or the page, never from another text
   field; with text in the field the first Esc clears it), the pad's button again, a goodbye (a line that ends or opens
-  with one and asks nothing: "where do I need to go?" and "nice to see you" are not goodbyes), a line to Sloane (which
-  goes on to her), walking away, a wall, a car, a card, the console, the pad's menu, a hidden HUD or tab, or a minute of
-  nothing. Done, Esc, the pad's button, a line to Sloane, a car, a card, the console, the pad's menu and a hidden HUD
-  or tab cut the person off; walking away, a wall and their leaving let a line already being heard finish, and drop a
-  hired agent's line still being prepared. MANUAL.md, Talking to people, has the details.
+  with one and asks nothing, typed or spoken: "thanks, that's what I needed, bye" closes; "where do I need to go?",
+  "bye, what do you do", "see you later?" and "nice to see you" do not), a line to Sloane (which goes on to her),
+  walking away, a wall, a car, a card, the console, the pad's menu, a hidden HUD or tab, or a minute of nothing. Done,
+  Esc, the pad's button, a line to Sloane, a car, a card, the console, the pad's menu and a hidden HUD or tab cut the
+  person off; walking away, a wall and their leaving let a line already being heard finish, and drop a hired agent's
+  line still being prepared. The screen reader's opening line ends with how to finish, by how the conversation was
+  opened: Escape after `T`, the same button again after the pad's, Done after a tap on the chip, a goodbye after a
+  spoken greeting. MANUAL.md, Talking to people, has the details.
   - **What the tests check.** Who is offered and when the offer moves (`talkLink.test.ts`, with a 20,000-step fuzz:
     a conversation never changes person and closes only with a reason); every scripted line for every role, skill and
     time of day passes the 14A screen, never reads as a recruitment request and keeps to three short sentences, which
-    lines close as a goodbye and which do not, a thanks that asks something answered as its question, and a roster name
-    with a `$` in it said as written (`talkLines.test.ts`); the controller's openings, endings, timers, the model's
-    patience, a request queued behind Sloane's answer given up at once, a reply that reads as a recruitment request
-    replaced, a greeting or a question that only sounds like a farewell answered with the conversation left open, a
-    voice that never ends handing the turn back, a hired agent's line still being prepared dropped at a walk, and the
-    label written only when it moves and kept inside the screen by its width and height (`talk.test.ts`);
-    the field's draft after a sent line, Esc from the page, `T` from a focused button, a held key's repeats and the
-    panel's places beside Sloane's chip (`talkLayer.test.ts`); how a talk press was made, kept as it is queued
-    (`input.test.ts`); a passer-by's reply never sending any request to the Claude gateway (`router.auto.test.ts`,
-    `chat.test.ts`); the person's voice tiers in Sloane's speaker, the line that names Sloane, the T key, the pad's
-    buttons for both hands and each hand, the glyphs and the screen reader's line for each hand, and the HUD's snapshot
-    field; and the wiring in `App.tsx` and `engine.ts`, read as source, with the caption kept alive driven through the
-    real caption track (`talkLayerWiring.test.ts`). The browser smoke test's desktop scenario opens a conversation with
-    a stand-in partner (`window.__SIM__.talk`) by `T` while a button holds the focus, checks that the field takes the
-    keyboard, that `T` held on types nothing into it and that the panel stands clear of Sloane's chip at 960x540, sends
-    "hi" and waits for the scripted reply, checks that the field lets go and that Esc closes the conversation, then
-    opens it again and closes it with Done; its phone scenario checks the chip and the panel on foot at fourteen phone
-    and tablet views, the panel judged by the rules of Sloane's card and never over her chip (clear of it, or her chip
-    tucked away and back once it closes), and at 200 % text at six phone views, upright and sideways, with the field
-    and Send in view. Both scenarios passed in a local Chromium on the software adapter; CI's browser jobs run them too.
+    lines close as a goodbye and which do not, typed and spoken (a what or where that asks nothing never holds a goodbye
+    back; a spoken question with no question mark does), a thanks that asks something answered as its question, and a
+    roster name with a `$` in it said as written (`talkLines.test.ts`); the controller's openings, endings, timers, the
+    model's patience, a request queued behind Sloane's answer given up at once, a reply that reads as a recruitment
+    request replaced, a greeting or a question that only sounds like a farewell answered with the conversation left
+    open, a voice that never ends handing the turn back, a hired agent's line still being prepared dropped at a walk,
+    the screen reader's opening line after `T`, the pad, a tap and a greeting, the idle close and the 6 m walk-away
+    after an Esc from the page clears a draft, and the label written only when it moves and kept inside the screen by
+    its width and height (`talk.test.ts`); the field's draft after a sent line, Esc from the page, `T` from a focused
+    button, a held key's repeats and the panel's places beside Sloane's chip, with the microphone's badge never under
+    it, its field in view over the captions at any text size, the stick and the minimap kept clear where 10 rem is left,
+    her column and her card kept on screen, and her chip never wider than the frame (`talkLayer.test.ts`); how a talk
+    press was made, kept as it is queued (`input.test.ts`); a passer-by's reply never sending any request to the Claude
+    gateway (`router.auto.test.ts`, `chat.test.ts`); the person's voice tiers in Sloane's speaker, the line that names
+    Sloane, the T key, the pad's buttons for both hands and each hand, the glyphs and the screen reader's line for each
+    hand, and the HUD's snapshot field; and the wiring in `App.tsx` and `engine.ts`, read as source, with the caption
+    kept alive driven through the real caption track (`talkLayerWiring.test.ts`). The browser smoke test's desktop
+    scenario opens a conversation with a stand-in partner (`window.__SIM__.talk`) by `T` while a button holds the focus,
+    checks that the field takes the keyboard, that `T` held on types nothing into it and that the panel stands clear of
+    Sloane's chip at 960x540, sends "hi" and waits for the scripted reply, checks that the field lets go and that Esc
+    closes the conversation, then opens it again and closes it with Done; its phone scenario checks the chip and the
+    panel on foot at fourteen phone and tablet views, the panel judged by the rules of Sloane's card and never over her
+    chip (clear of it, or her chip tucked away and back once it closes), the microphone's badge on screen and a tap away
+    while the panel stands (in its corner or in the panel's head) and back in its corner after, and the stick wherever
+    the band between the thumbs holds 10 rem; and at 200 % text at six phone views and 150 % at five, upright and
+    sideways, Sloane's chip on screen and, with no, two and three caption lines at the foot, the field and Send in view.
+    Both scenarios passed in a local Chromium on the software adapter; CI's browser jobs run them too.
   - **Not verified.** Real browser voices and their timing, an iPhone's Safari, Firefox, Android and any phone; the
     voice placed at a hired agent's head by ear; echo and barge-in on laptop speakers; screen readers; soft keyboards
     over the panel; a small model keeping to the person it plays. Heads do not yet turn to the person you talk with:
     that waits for another change. Not in a headset or for players 2 to 4 of a split screen.
-  - **Known.** On a phone held sideways at 150 % or 200 % text the panel lies over the inner edge of the stick's zone
-    (seen at 874x402 and 667x375 at 200 %, and 640x360 at 150 %), as Sloane's card gives up that edge rather than
-    shrink under 16 rem between the thumbs; the smoke test does not judge the stick at those sizes. At 200 % text a
-    window 640 to 703 px across and at least 500 px tall runs the panel past both of its sides (22 px each at 660x520),
-    as Sloane's card's column already does there. The screen reader's opening line says "Escape to finish" on every
-    device.
+  - **Known.** Held sideways at a large text size where less than 10 rem is left between the stick's zone and the
+    buttons (568x320 at 150 %; 568x320, 640x360 and 667x375 at 200 %), the panel lies over the inner edge of the
+    stick's zone, and so does Sloane's chip on foot (and by 2 px at 640x360 at 150 %): the band above the stick is
+    shorter than the panel's head and field there. Everywhere else held sideways the panel narrows down to 10 rem to
+    stay clear of the stick, and the smoke test judges the stick wherever that band holds 10 rem. A window 640 to
+    703 px across and about 520 px tall at 150 % or 200 % text does not hold the wide HUD: it overlaps itself, and the
+    panel and Sloane's card cover the microphone's pill there (`V` still switches it). At 200 % text a window 500 to
+    547 px tall runs Sloane's chip off the top of a wide screen (28 px at 640x520, 8 px at 960x540).
 
 - **One readout says which brain Sloane is using.** `src/09_Cognition/brainReadout.ts` answers, read-only, which
   brain answers Sloane (a model server on this machine, the gateway to the Claude API, which answers from off this
@@ -2656,6 +2672,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **Sloane's chip and her card ran off the screen at a large text size.** Under the minimap on a phone
+  (`src/07_Execute_Actions/Concierge.tsx` `CHIP_AT.compact`) her chip kept 18 rem, anchored at the right, so at 150 %
+  text it ran 38 px off the left edge of a 390x844 screen and 53 px off a 375x667 window, and at 200 % 143 px off a
+  430x932 screen, her goal button with it; held sideways its 10.5 rem floor ran it 32 px off a 568x320 screen at 200 %.
+  It is now never wider than the frame less its insets: narrowed, the words of her goal button give way first, down to
+  her mark, and then Controls and Look narrow into their own padding, so on a screen 320 px across at 200 % they keep
+  their words. In a wide column her card had no height limit and ran off the top at a large text size (her Controls
+  card by 155 px in a 900x600 window at 150 %); it now scrolls past the frame and the spacer's least height, and the
+  column keeps 1.25 rem in from both sides of a window 640 to 703 px across at 200 % (it ran 22 px past each side at
+  660x520). `talkLayer.test.ts` pins both, and the browser smoke's phone scenario checks her chip on screen at 200 %
+  and 150 % text at eleven views.
 
 - **Sloane's first-walk lines and her quiet watch's nudges waited for a slow frame.** The two hooks
   (`onboarding/useFirstWalk.ts`, `onboarding/useMentor.ts`) wrote their default clock inline, a new function on every

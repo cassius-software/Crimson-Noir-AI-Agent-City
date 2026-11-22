@@ -10,7 +10,8 @@
  * word rules (the FORBIDDEN regex the wiring tests share, the brands and real places compliance.test.ts refuses, and
  * the unarmed regex conduct.test.ts holds the city to), each read from the file that owns it so the two never drift.
  * It also pins that the choice is deterministic and varied, how lines are read for intent (a goodbye, which closes the
- * conversation, only in a line that really says one, and a thanks that asks something answered for its question),
+ * conversation, only in a line that really says one and asks nothing, typed or spoken, a what or where that asks
+ * nothing never holding one back, and a thanks that asks something answered for its question),
  * that a slot's value goes in word for word (a roster name such as 'Ca$$h'), which lines greet the person near (never
  * Sloane's, never plain talk), that a pedestrian's label is the engine's own caption form and their voice is never
  * Sloane's, and the prompt's bounds.
@@ -311,6 +312,33 @@ test('intentOf hears a goodbye only in a line that closes the conversation, and 
     ['thanks for the help', 'thanks'], ['thanks for your work', 'thanks'], ["thanks, that's what I needed", 'thanks'], ['thanks, hi', 'thanks'],
   ]
   for (const [text, want] of thanking) assert.equal(intentOf(text), want, JSON.stringify(text))
+})
+
+test('intentOf: a question word that asks nothing never holds back a goodbye, typed or spoken; a real question does, spoken too', () => {
+  // Each says goodbye with a what, where, how or when in it that asks nothing: it must close the conversation.
+  const relative = [
+    "Thanks, that's what I needed. Bye!", "Alright, that's what I wanted to know. Bye!", "That's how it goes. Bye", 'Bye, see you when you get back',
+    "I'll tell you what, bye", 'Thanks for telling me how it works, goodbye', 'Great, now I know what to do, thanks bye', 'OK I know where to go now, bye',
+    'Got it, I know what to do. See you!', 'Great, now I know what you do. See you later', "That's what I wanted, I have to go now",
+    'Now I know what you do, I need to go', 'I know what to say, bye', 'I know what is going on, bye', "that's what did it for me, bye", 'what a nice day, bye',
+    "Okay, I know where I'm going now. Bye!", 'I know where I need to go, bye', 'Thanks, now I see how it works. Talk later', 'why not, bye',
+  ]
+  // A recogniser hears no punctuation: the same lines as words alone, in lower case.
+  const spoken = relative.map((l) => l.replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase())
+  for (const text of [...relative, ...spoken]) assert.equal(intentOf(text), 'bye', JSON.stringify(text))
+  // A verb before its subject that asks nothing ('I did it', 'do it') is no question either.
+  for (const text of ['I did it, bye', "let's do it, bye", 'Then do it, bye', 'Have it your way, bye', 'That is it, bye', 'Thanks, will do, bye', 'Do take care']) {
+    assert.equal(intentOf(text), 'bye', JSON.stringify(text))
+  }
+  // A real question, typed with its mark or spoken without one, holds the conversation open and is answered.
+  const asked: [string, Intent][] = [
+    ['bye what do you do', 'work'], ['can you say goodbye', 'other'], ['how do you say bye', 'other'], ['is this where we say goodbye', 'other'],
+    ['tell me how to say goodbye', 'other'], ['why say goodbye', 'other'], ['bye for now can you help me', 'help'], ['which way is it, bye', 'other'],
+    ['tell me where I need to go, bye', 'other'], ['I wonder if I need to go', 'other'], ['not sure where exactly I need to go', 'other'], ['how come I have to go', 'other'],
+    ['see you later?', 'other'], ['I have to go?', 'other'], ["nice chatting, what's your name, bye", 'who'], ['ok but what about you, bye', 'who'],
+    ['bye, where are you going', 'other'], ['what time is it, see you', 'other'], ['show me how it works, bye', 'other'], ['so what do you do, take care', 'work'],
+  ]
+  for (const [text, want] of asked) assert.equal(intentOf(text), want, JSON.stringify(text))
 })
 
 test('greets: a greeting or a hired agent\'s name at the head of the line, never a line to Sloane and never plain talk', () => {

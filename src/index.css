@@ -454,6 +454,21 @@ html[data-chip-tucked] [data-concierge-pill] {
   visibility: hidden;
 }
 
+/* The words beside the microphone's badge (07_Execute_Actions/Hud.tsx micWordsChip) while the badge stands in a
+   conversation's panel, which lies over the minimap then (TalkLayer.tsx data-talk-mic): no chip beside an empty corner;
+   the panel's transcript has what was said. */
+html[data-talk-mic] [data-mic-chip] {
+  visibility: hidden;
+}
+
+/* The HUD's captions at the foot while a conversation's panel stands over them (TalkLayer.tsx data-talk-captions: a
+   compact screen with no 11 rem left above them, where the panel keeps its head and field in view): stepped aside,
+   never cut through by the panel's edge; the transcript has the person's words, and they come back as it closes or
+   rises above them. Hidden, so the strip keeps its size and the panel its place. */
+html[data-talk-captions] [data-hud='foot'] [data-hint='captions'] {
+  visibility: hidden;
+}
+
 /* The label over the head of the person near enough to talk to (07_Execute_Actions/TalkLayer.tsx TalkLabel; its look
    is in its classes). talk.ts moves it by its transform alone, every frame, so it is a layer of its own and nothing
    in it lays out the page; it starts hidden until talk.ts gives it a place. In high contrast it is white on black with

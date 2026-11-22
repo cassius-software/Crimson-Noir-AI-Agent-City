@@ -7,7 +7,8 @@
  * - FieldDraft: the field's text as the controller (talk.ts setDraft) must hear it. React's state lags a render behind,
  *   and the blur that lets go of the keyboard after a sent line fires inside the send handler, so a blur reading that
  *   state told the controller the line just sent was still in the field: the conversation was never idle again. The
- *   latest text is kept here at once, a sent line empties it before the field lets go, and every report reads it.
+ *   latest text is kept here at once, a sent line empties it before the field lets go, and every report reads it. A
+ *   draft cleared by an Esc from outside the field is heard with the field's real focus, not as typed into.
  * - mayFocus: a focus request (T, or a pad with the microphone shut) takes the keyboard unless another text field holds
  *   it. A focused button gives it up: most browsers leave a clicked button focused, and the letters typed for the
  *   person would otherwise reach the city's keys (G for ghost view, E into a car).
@@ -40,10 +41,20 @@ export class FieldDraft {
     return this.#text
   }
 
-  /** Typed into, or cleared by Esc: heard with the field focused. */
+  /** Typed into, or cleared by its own Esc: heard with the field focused. */
   type(text: string): void {
     this.#text = text
     this.#sink.setDraft(text, true)
+  }
+
+  /**
+   * Emptied by an Esc that reached the page from outside the field (escapeAction's 'clear'): heard focused or not as
+   * `focused` says, since the field need not hold the keyboard then. Reported as focused, an empty field nobody is in
+   * would keep the conversation from ever being idle.
+   */
+  clear(focused: boolean): void {
+    this.#text = ''
+    this.#sink.setDraft('', focused)
   }
 
   /** The field took the keyboard. */

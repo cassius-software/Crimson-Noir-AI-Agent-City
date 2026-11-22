@@ -6,14 +6,17 @@
  * fakes: a host whose scans are scripted by who stands where, a PersonChat whose replies the test settles by hand
  * (noting each prompt and stop signal), a speaker whose lines end when the test says, and an injected clock. The
  * transitions: nobody, someone offered, a conversation, the person thinking, speaking and listening again. A key opens
- * with the field focused and a tap does not; a stale chip opens nobody; a greeting opens and is the first turn, and
+ * with the field focused and a tap does not, and the screen reader is told to finish with Esc only after a key (the
+ * same button on a pad, Done after a tap, a goodbye by voice); a stale chip opens nobody; a greeting opens and is the
+ * first turn, and
  * other talk is left for Sloane; a line said to Sloane closes the conversation and goes to her. The staring setter is
  * told once on opening and once on every ending, never for a person only offered and never per tick. The replies: a
  * request queued behind Sloane's is stopped and the script answers; patience gives the script the turn and leaves a
  * loading request to stop itself at its first words, which are never shown; a new line stops a streaming reply and
  * asks again; a turn while a late request holds the model takes the script; a refused turn gets a deflection and is
  * forgotten by the model; a reply that reads as a recruitment request is never shown or said; every other failure
- * falls back. The endings: a goodbye is said and then closes, 60 s idle closes, a card or a car closes as 'away',
+ * falls back. The endings: a goodbye is said and then closes, 60 s idle closes (and still does after an Esc on the
+ * page cleared a draft the field had let go of, as does the 6 m walk-away), a card or a car closes as 'away',
  * the endings the player did not choose are toasted, and no timer is left after an ending or dispose. A line already
  * heard finishes after a walk; one still being synthesised (with Sloane's real speaker) is dropped, never said in a
  * browser voice after the close; a voice that never ends gives the turn back after a time for its length, so a
@@ -39,6 +42,7 @@ import {
   WAITING_PHASE,
   type TalkClock, type TalkHost, type TalkLabelEl, type TalkOptions,
 } from './talk.ts'
+import { escapeAction, FieldDraft } from './talkField.ts'
 
 const SOURCE = readFileSync(new URL('./talk.ts', import.meta.url), 'utf8')
 /** The source without its comments (a line comment starts at // not preceded by a colon, as in URLs). */
@@ -318,6 +322,27 @@ test('a key opens with the field focused, a tap never does, and a pad does only 
     assert.equal(p.ctl.ui().state, 'open')
     assert.equal(p.ctl.ui().focus, mic ? h : h + 1, `pad with the microphone ${mic ? 'open' : 'closed'}`)
   }
+})
+
+test('the screen reader\'s opening line says how to finish by how the conversation opened: Esc after T, the same button on a pad, Done after a tap, a goodbye by voice', async () => {
+  const who = who7()
+  const lead = (finish: string): string => `Talking to ${who.label}, ${who.skill} and ${who.skill2}. Speak or type; ${finish}.`
+  const opened: [string, string][] = []
+  for (const how of ['keyboard', 'pad', 'tap'] as const) {
+    const r = rig()
+    await r.near()
+    r.ctl.press(how, r.ctl.ui().serial)
+    assert.equal(r.ctl.ui().state, 'open')
+    opened.push([how, r.ctl.ui().said])
+    assert.equal(r.ctl.ui().said, `${lead({ keyboard: 'Escape to finish', pad: 'press the same button again to finish', tap: 'Done to finish' }[how])} ${who.name}: ${openerFor(who, 12)}`, how)
+  }
+  const v = rig()
+  await v.near()
+  assert.equal(v.ctl.hear('hi there'), true)
+  assert.equal(v.ctl.ui().said, lead('say goodbye to finish'), 'a greeting opens it with no opener, the lead alone')
+  opened.push(['voice', v.ctl.ui().said])
+  // Only a keyboard has an Esc to name: a touch screen or a pad is never told to press one.
+  for (const [how, said] of opened) assert.equal(said.includes('Escape'), how === 'keyboard', `${how}: ${said}`)
 })
 
 test('a stale chip opens nobody: a tap must carry the serial of the proposal it showed', async () => {
@@ -646,6 +671,48 @@ test('60 s with nothing going on closes the conversation; a draft in the field k
   d.ctl.setDraft('I was going to say', true)
   await d.step(IDLE_MS + 1000)
   assert.equal(d.ctl.ui().state, 'open')
+})
+
+test('an Esc on the page that clears a draft the field let go of leaves the conversation idle: it still closes after 60 s, and past 6 m', async () => {
+  // What the panel's page listener does (TalkLayer.tsx): escapeAction, then FieldDraft.clear with the field's real
+  // focus. Here the Esc comes from the Send button, so the field is not focused.
+  const pageEsc = (keep: FieldDraft): void => {
+    const act = escapeAction({ key: 'Escape', defaultPrevented: false, isComposing: false, target: { tagName: 'BUTTON' } as unknown as EventTarget }, keep.text)
+    assert.equal(act, 'clear')
+    keep.clear(false)
+  }
+  /** Opened with T, a few letters typed, then Tab to Send: the field lets go with its draft. */
+  const drafted = async () => {
+    const r = rig()
+    await r.near()
+    r.ctl.press('keyboard')
+    const keep = new FieldDraft(r.ctl)
+    keep.focus()
+    keep.type('hel')
+    keep.blur()
+    await flush()
+    assert.equal(r.ctl.ui().turn, 'listening')
+    return { r, keep }
+  }
+
+  const { r, keep } = await drafted()
+  await r.step(IDLE_MS + 1000)
+  assert.equal(r.ctl.ui().state, 'open', 'a draft keeps it open')
+  pageEsc(keep)
+  await r.step(IDLE_MS - 500)
+  assert.equal(r.ctl.ui().state, 'open', 'the minute counts from the clear')
+  await r.step(1000)
+  assert.equal(r.ctl.ui().state, 'off')
+  assert.deepEqual(r.toasts, [['Talk', `${who7().label} went back to their day.`]])
+
+  const w = await drafted()
+  w.r.h.people.set(7, { d: 7 })
+  await w.r.step(2 * TALK_SCAN_MS)
+  assert.equal(w.r.ctl.ui().state, 'open', 'a draft holds past 6 m')
+  pageEsc(w.keep)
+  await w.r.step(TALK_SCAN_MS + 50)
+  assert.equal(w.r.ctl.ui().state, 'off')
+  assert.deepEqual(w.r.toasts, [['Talk', `${who7().label} walked on.`]])
 })
 
 test('blocked closes as away, with no toast and the voice cut; blocked while offered lets go; nothing opens while blocked', async () => {

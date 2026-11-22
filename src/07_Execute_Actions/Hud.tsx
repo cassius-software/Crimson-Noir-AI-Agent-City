@@ -26,6 +26,7 @@
  * What breaks if it is removed? The player loses location, time, speed, signals and control hints.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { isOpen, phaseWord, pillLabel, pillWord, type MicMeter } from '../04_Connect_Hardware/microphone.ts'
 import { CITY, CITY_SIZE, LAKE, districtOfLot } from '../01_Initialize_World/city.ts'
 import { drawRooms, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
@@ -819,7 +820,10 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
  * and the pill's coloured dot at its shoulder (green while it hears speech, amber while Sloane speaks, blue while it
  * listens, red when it could not open or sends nothing); no meter. A device that is open and sends nothing has a
  * dashed stroke the other way. A tap does what the pill's does, and its accessible name is the pill's. The words the
- * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip).
+ * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation's panel lies
+ * over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>), the badge stands in
+ * the panel's head instead (its mic slot), the same button, so its switch and light are never under the panel; it
+ * comes back to the minimap's corner as the panel goes.
  */
 function MicBadge({ voice, onMic, panel }: {
   voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string
@@ -829,7 +833,8 @@ function MicBadge({ voice, onMic, panel }: {
   const quiet = voice.silent === true && voice.phase === 'listening' && !voice.speaking
   const hushed = !quiet && voice.hushed === true && voice.phase === 'listening' && !voice.speaking
   const dot = voice.phase === 'speech' ? 'bg-emerald-400' : quiet ? 'bg-rose-500' : open && voice.speaking ? 'bg-amber-400' : open ? 'bg-sky-500' : failed ? 'bg-rose-500' : 'bg-slate-400'
-  return (
+  const slot = useSyncExternalStore(talkMicSubscribe, talkMicSlot, noTalkMicSlot)
+  const badge = (
     <button
       type="button"
       onClick={onMic}
@@ -849,6 +854,22 @@ function MicBadge({ voice, onMic, panel }: {
       <span className={`absolute top-0 right-0 h-2 w-2 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse' : ''}`} />
     </button>
   )
+  return slot ? createPortal(badge, slot) : badge
+}
+
+/** The conversation panel's slot for the badge while it lies over the minimap (TalkLayer.tsx: data-talk-mic on <html>,
+ *  and the slot in its head), or null: an external store on <html>'s attribute. */
+function talkMicSubscribe(onChange: () => void): () => void {
+  if (typeof MutationObserver !== 'function') return () => {}
+  const watch = new MutationObserver(onChange)
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-talk-mic'] })
+  return () => watch.disconnect()
+}
+function talkMicSlot(): HTMLElement | null {
+  return document.documentElement.hasAttribute('data-talk-mic') ? document.querySelector<HTMLElement>('[data-talk="mic-slot"]') : null
+}
+function noTalkMicSlot(): HTMLElement | null {
+  return null
 }
 
 /**

@@ -6,16 +6,18 @@
  * talkField.ts), which Node cannot render. The field's rules run here for real: a line sent with Enter leaves the
  * controller an empty, unfocused field even though the blur that lets go of the keyboard fires inside the send; a
  * focus request moves the keyboard off a focused button but never out of another text field; Esc from anywhere but a
- * text field finishes (a draft cleared first); the repeats of a key held as the field took the keyboard type nothing.
+ * text field finishes (a draft cleared first, heard with the field's real focus, so the idle close still comes); the
+ * repeats of a key held as the field took the keyboard type nothing.
  * The panel is then pinned at its source: it uses those rules (the blur and focus read the kept text, Esc listens on
  * the page, the focus request asks mayFocus, the field's keys pass the gate), names the pad hand's talk button, stands
  * in places of its own clear of Sloane's chip (under it upright, left of it on a wide screen, her chip tucked away
  * where no band holds a conversation, and back when it closes), above the HUD's captions, with every window length
- * divided by the text size's zoom, and as a column whose head and field never give way.
+ * divided by the text size's zoom, and as a column whose head and field never give way; her chip is never wider than
+ * the frame.
  * What breaks if it is removed? A conversation that never closes for being idle after a typed line, T that leaves the
  * keyboard on a button so the letters fire the city's keys, an Esc keycap that does nothing after a sent line, a field
- * filling with t's, a left-handed player told to press a dead button, or the panel back over Sloane's chip or the
- * captions, all with every other test green.
+ * filling with t's, a left-handed player told to press a dead button, the panel back over Sloane's chip or the
+ * captions, or her chip off the edge of a phone at a large text size, all with every other test green.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -70,7 +72,26 @@ test('a line sent by touch (the field keeps the keyboard) leaves an empty, focus
   assert.deepEqual(s.last, ['and you?', false], 'a blur with a draft keeps it: not idle while something is typed')
   keep.focus()
   assert.deepEqual(s.last, ['and you?', true])
+  // The field's own Esc (it holds the keyboard): heard as typed into, focused.
   keep.type('')
+  assert.deepEqual(s.last, ['', true])
+})
+
+test('Esc on the page with a draft but the field let go (Tab to Send, a click on the city) clears it unfocused: the idle close still comes', () => {
+  const s = sink()
+  const keep = new FieldDraft(s)
+  keep.focus()
+  keep.type('hel')
+  keep.blur()
+  assert.deepEqual(s.last, ['hel', false], 'not idle while a draft stands')
+  // escapeAction says 'clear' (the Esc came from the Send button), and the panel clears with the field's real focus.
+  keep.clear(false)
+  assert.equal(keep.text, '')
+  assert.deepEqual(s.last, ['', false])
+  assert.ok(s.idle, 'an empty field nobody is in: the minute without anything going on and the 6 m walk-away both count')
+  // From a page Esc while the field still holds the keyboard (none reaches the page then, but the report stays true).
+  keep.type('again')
+  keep.clear(true)
   assert.deepEqual(s.last, ['', true])
 })
 
@@ -123,6 +144,10 @@ test('the panel keeps its field by those rules: the kept text on focus, blur and
   assert.match(conv, /document\.addEventListener\('keydown', esc\)/, 'Esc on the page')
   assert.match(conv, /return \(\) => document\.removeEventListener\('keydown', esc\)/, 'let go with the panel')
   assert.match(conv, /const act = escapeAction\(e, keep\.text\)/)
+  // The page's Esc clears with the field's real focus, never as if typed into (which reads as focused for good).
+  const pageEsc = between(conv, 'const esc = (e: KeyboardEvent) => {', "document.addEventListener('keydown', esc)")
+  assert.match(pageEsc, /setDraft\(''\)\n\s+keep\.clear\(document\.activeElement === field\.current\)/)
+  assert.doesNotMatch(pageEsc, /keep\.type\(/)
   assert.match(conv, /if \(!mayFocus\(document\.activeElement, \(el\) => panel\.current\?\.contains\(el\) === true\)\) return\n\s+gate\.focused\(\)\n\s+field\.current\?\.focus\(\{ preventScroll: true \}\)/)
   assert.doesNotMatch(conv, /instanceof HTMLCanvasElement/, 'no list of what may hold the focus: only a text field keeps it')
   const onKey = between(conv, 'const onKey = ', '\n  }\n')
@@ -201,4 +226,136 @@ test('the panel is a column whose head and field never give way; on a wide scree
   assert.match(conv, /root\.removeProperty\('--talk-top'\)/)
   assert.match(HUD, /const talking = talk !== undefined && talk\.state !== 'near'/)
   assert.match(HUD, /\$\{talking \? 'bottom-\[min\(calc\(calc\(calc\(100dvh_-_var\(--talk-top,50dvh\)\)_\/_var\(--ui-zoom,1\)\)_-_max\(1\.25rem,env\(safe-area-inset-bottom\)\)_\+_0\.5rem\),calc\(100%_-_2\.5rem\)\)\]' : wideRow > 2/, 'the wide strip 0.5 rem above the panel\'s head, never off the frame')
+})
+
+test('the microphone\'s badge is never under the panel: upright her chip tucked, the panel stands under the minimap, and where it must lie over it the badge stands in its head', () => {
+  const at = between(LAYER, 'const PANEL_AT = {', '} as const')
+  const place = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(at)?.[1] ?? ''
+  const probes = between(LAYER, 'const PROBE_AT = {', '} as const')
+  const probe = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(probes)?.[1] ?? ''
+  // Under the minimap's column (the frame's 0.75 rem and its 7.5 rem), measured by a probe of its own.
+  const map = 'calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)'
+  for (const name of ['tallMap', 'tallTouchMap']) {
+    assert.ok(place(name).startsWith(`top-[${map}]`), `${name}: under the minimap`)
+    assert.ok(place(name).includes(`_-_${map}_-_`), `${name}: its height under the same top`)
+    assert.ok(probe(name).startsWith(`h-[max(0px,calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_${map}_-_`) && probe(name).endsWith('_-_11rem))]'), `${name}: the band under the minimap less 11 rem`)
+  }
+  const panel = between(LAYER, 'export function TalkPanel(', '\n  return (\n')
+  assert.match(panel, /const mapAt = layout === 'tall' \? \(overlay \? PROBE_AT\.tallTouchMap : PROBE_AT\.tallMap\) : null/)
+  assert.match(panel, /const read = \(\) => setCrampedMap\(el\.offsetHeight < 1\)/)
+  assert.match(panel, /\? \(!tucked \? PANEL_AT\.tallTouch : crampedMap \? PANEL_AT\.tallTouchTucked : PANEL_AT\.tallTouchMap\)\n\s+: \(!tucked \? PANEL_AT\.tall : crampedMap \? PANEL_AT\.tallTucked : PANEL_AT\.tallMap\)\)/, 'under her chip, else under the minimap, else the whole height')
+  assert.match(LAYER, /\{open && mapAt && <div ref=\{mapProbe\} aria-hidden className=\{`invisible absolute top-0 left-0 w-px \$\{mapAt\}`\} data-talk="probe-map" \/>\}/)
+  // The whole height: left of the minimap's column (its 7 rem, the frame's 0.75 rem and 0.5 rem apart) where 18 rem is left.
+  for (const name of ['tallTucked', 'tallTouchTucked']) assert.ok(place(name).includes('right-[calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0px,calc(calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_18rem)_*_10000),7.5rem))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto'), `${name}: clear of the minimap where the window is wide enough`)
+  // Where it lies over the minimap all the same, the badge goes into the head's slot (the same button), and comes back.
+  const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
+  assert.match(conv, /const map = document\.querySelector\('\[data-hud="minimap"\]'\)\?\.getBoundingClientRect\(\)\n\s+setOverMap\(!!map && meets\(a, map\)\)/)
+  assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overMap\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-mic', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-mic'\)\n\s+\}, \[overMap\]\)/, 'before paint, and let go as the panel goes')
+  assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">[^]*?<span className="contents" data-talk="mic-slot" \/>\n\s+<button type="button" onClick=\{\(\) => talk\.end\('done'\)\}/, 'in the head, beside Done')
+  assert.match(HUD, /import \{ createPortal \} from 'react-dom'/)
+  const badge = between(HUD, 'function MicBadge(', '\nfunction talkMicSubscribe(')
+  assert.match(badge, /const slot = useSyncExternalStore\(talkMicSubscribe, talkMicSlot, noTalkMicSlot\)/)
+  assert.match(badge, /return slot \? createPortal\(badge, slot\) : badge\n\}/, 'the same button, in the slot or on the minimap\'s corner')
+  assert.match(HUD, /watch\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['data-talk-mic'\] \}\)/)
+  assert.match(HUD, /return document\.documentElement\.hasAttribute\('data-talk-mic'\) \? document\.querySelector<HTMLElement>\('\[data-talk="mic-slot"\]'\) : null/)
+  assert.match(CSS, /html\[data-talk-mic\] \[data-mic-chip\] \{\n\s+visibility: hidden;\n\}/, 'no words beside an empty corner')
+})
+
+test('the panel\'s head and field stay in view at any text size: 11 rem above the captions, or over them with the captions stepped aside', () => {
+  const at = between(LAYER, 'const PANEL_AT = {', '} as const')
+  const place = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(at)?.[1] ?? ''
+  const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
+  const lift = 'calc(calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))_+_0.5rem)'
+  // Where the captions stand at the frame's foot: above them while 11 rem is left, else at the foot at once.
+  const step = (top: string, hard: string, up: string) => `max(${hard},calc(${up}_-_clamp(0px,calc(calc(${up}_+_11rem_+_${top}_-_${H})_*_10000),100vh)))`
+  const under = 'max(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(var(--chip-bottom,0px)_+_0.5rem))'
+  const map = 'calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem)'
+  const top = 'max(0.75rem,env(safe-area-inset-top))'
+  const foot = 'max(0.75rem,env(safe-area-inset-bottom))'
+  for (const [name, t] of [['tall', under], ['tallMap', map], ['tallTucked', top]] as const) {
+    assert.ok(place(name).includes(`max-h-[calc(${H}_-_${t}_-_${step(t, foot, lift)})]`), `${name}: down to the captions while 11 rem is left, else the foot`)
+  }
+  const shortFoot = step(top, foot, lift)
+  assert.ok(place('short').includes(`bottom-[${shortFoot}]`) && place('short').includes(`max-h-[calc(${H}_-_${shortFoot}_-_${top})]`), 'short: the same')
+  const raise = `max(calc(${foot}_+_4.5rem),${lift})`
+  const chipTop = 'max(max(0.75rem,env(safe-area-inset-top)),calc(var(--chip-bottom,0px)_+_0.5rem))'
+  for (const [name, t] of [['shortRaised', chipTop], ['shortRaisedTucked', top]] as const) {
+    const b = step(t, foot, raise)
+    assert.ok(place(name).includes(`bottom-[${b}]`) && place(name).includes(`max-h-[calc(${H}_-_${b}_-_${t})]`), `${name}: over the prompts and captions while 11 rem is left, else the foot`)
+  }
+  // Above a phone's stick, beside the buttons: down only as far as 11 rem needs, never into the buttons or the stick.
+  const hard = 'calc(max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1)))_+_0.5rem)'
+  for (const [name, t] of [['tallTouch', under], ['tallTouchMap', map], ['tallTouchTucked', top]] as const) {
+    assert.ok(place(name).includes(`max-h-[calc(${H}_-_${t}_-_max(${hard},min(${lift},calc(${H}_-_${t}_-_11rem))))]`), `${name}: 11 rem kept above the buttons and the stick`)
+  }
+  for (const name of ['tallMap', 'tallTouchMap']) {
+    assert.ok(place(name).includes('calc(var(--hud-foot,0px)_/_var(--ui-zoom,1))') && place(name).includes('overflow-y-auto'), `${name}: like every compact place`)
+  }
+  // The captions it stands over step aside (hidden, so the strip keeps its size and the panel its place).
+  const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
+  assert.match(conv, /setOverCaptions\(Array\.from\(document\.querySelectorAll\('\[data-hud="foot"\] \[data-hint="captions"\] > \*'\), \(line\) => line\.getBoundingClientRect\(\)\)\.some\(\(line\) => meets\(a, line\)\)\)/, 'line by line, not the strip\'s padding')
+  assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overCaptions\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-captions', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-captions'\)\n\s+\}, \[overCaptions\]\)/)
+  assert.match(conv, /restyled\?\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['style'\] \}\)/, 'asked again as the HUD publishes its foot')
+  assert.match(CSS, /html\[data-talk-captions\] \[data-hud='foot'\] \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
+})
+
+test('the panel keeps off the stick\'s zone and the minimap where 10 rem is left, and her column never runs off a narrow frame', () => {
+  const at = between(LAYER, 'const PANEL_AT = {', '} as const')
+  const place = (name: string): string => new RegExp(`\\n  ${name}: '([^']*)'`).exec(at)?.[1] ?? ''
+  const probes = between(LAYER, 'const PROBE_AT = {', '} as const')
+  const stick = 'calc(var(--touch-stick-top,0px)_/_var(--ui-zoom,1))'
+  // Upright with the touch buttons: above the stick's zone as well as the buttons, and the probe reads the same band.
+  for (const name of ['tallTouch', 'tallTouchMap', 'tallTouchTucked']) assert.ok(place(name).includes(`max(calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1)),${stick})`), `${name}: above the stick`)
+  for (const name of ['tallTouch', 'tallTouchMap']) assert.ok(new RegExp(`\\n  ${name}: '[^']*max\\(calc\\(var\\(--touch-top,0\\.75rem\\)_/_var\\(--ui-zoom,1\\)\\),calc\\(var\\(--touch-stick-top,0px\\)_/_var\\(--ui-zoom,1\\)\\)\\)_-_0\\.5rem_-_11rem\\)\\)\\]'`).test(probes), `${name}'s probe: the same band`)
+  // Sideways: right of the stick's 12.5 rem (the touch layer is not zoomed) down to 10 rem across, left of the minimap's
+  // column where that still leaves 10 rem, else left of the buttons alone.
+  const short = place('short')
+  const left = 'calc(env(safe-area-inset-left,0px)_+_calc(12.5rem_/_var(--ui-zoom,1)))'
+  const column = 'calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)'
+  const buttons = 'calc(var(--touch-left,12rem)_/_var(--ui-zoom,1))'
+  assert.ok(short.startsWith(`[--talk-r:calc(${buttons}_+_0.5rem_+_clamp(0px,calc(calc(100%_-_${left}_-_${column}_-_10rem)_*_10000),calc(${column}_-_${buttons}_-_0.5rem)))]`), 'short: its right edge')
+  assert.ok(short.includes(`left-[max(calc(env(safe-area-inset-left,0px)_+_0.75rem),min(${left},calc(100%_-_var(--talk-r)_-_10rem)))] right-(--talk-r)`), 'short: its left edge gives up the stick\'s inner edge only below 10 rem')
+  for (const name of ['shortRaised', 'shortRaisedTucked']) assert.ok(place(name).includes(`min-w-[max(10rem,min(18rem,calc(100%_-_2_*_${column})))]`), `${name}: narrowing to 10 rem, clear of the minimap's column`)
+  // Her column (Concierge.tsx, the panel's own where a wide window has no room right of her chip): 22 rem where it can,
+  // never wider than the frame less its insets.
+  const col = /export const WIDE_COLUMN = '([^']*)'/.exec(CONCIERGE)?.[1] ?? ''
+  assert.ok(col.includes('w-[min(38rem,max(22rem,calc(100%_-_30.5rem)),calc(100%_-_2_*_max(max(1.25rem,env(safe-area-inset-left)),max(1.25rem,env(safe-area-inset-right)))))]'), 'at 200 % text a window 640 to 703 px across has no 24.5 rem')
+  assert.ok(col.includes('left-1/2') && col.includes('-translate-x-1/2'), 'centred, so the cap keeps both sides in')
+})
+
+test('in a wide column her card and the panel never run past the screen\'s top: past the frame and the spacer\'s least height they scroll', () => {
+  const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
+  const frame = 'max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))'
+  const cap = `max-h-[calc(${H}_-_${frame}_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(${H}_-_${frame}_-_5rem)]`
+  // The spacer under the card: 3.25 rem at least, 5 rem in a window of at least 1,100 x 600.
+  assert.match(CONCIERGE, /export const WIDE_SPACER = 'h-\[8\.5rem\] min-h-\[3\.25rem\] shrink \[@media\(min-width:1100px\)_and_\(min-height:600px\)\]:min-h-\[5rem\]'/)
+  assert.equal(/\nconst WIDE_CARD_AT = '([^']*)'/.exec(CONCIERGE)?.[1], `relative shrink-0 ${cap}`, 'her card')
+  assert.match(CONCIERGE, /const at = wide \? WIDE_CARD_AT : `absolute /)
+  assert.equal(/\nconst WIDE_CARD = '([^']*)'/.exec(LAYER)?.[1], `shrink-0 ${cap}`, 'the panel')
+  assert.match(LAYER, /const at = wide \? `relative \$\{WIDE_CARD\}` : `absolute \$\{place\}`/)
+})
+
+test('her chip never runs off a narrow frame: at most the frame less its insets, her goal\'s words giving way first', () => {
+  // Under the minimap at 150 % text on a 390 px phone, or 200 % on a 430 px one, 18 rem is wider than the frame: anchored
+  // at the right, her chip ran 38 and 143 px off the left edge, her goal button with it.
+  const compact = /\n  compact: '([^']*)'/.exec(between(CONCIERGE, 'const CHIP_AT = {', '} as const'))?.[1] ?? ''
+  assert.ok(compact.startsWith('right-[max(0.75rem,env(safe-area-inset-right))] '), 'anchored at the right, 0.75 rem in')
+  assert.ok(compact.includes(' max-w-[min(18rem,calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_max(0.75rem,env(safe-area-inset-right))))]'), 'never wider than the frame less its insets on both sides')
+  assert.ok(!compact.includes('max-w-[18rem]'), 'no bare 18 rem')
+  // Held sideways her chip keeps 10.5 rem between the HUD's column and the minimap's, but never past the frame's left
+  // inset: at 200 % text on a 568 x 320 screen its floor ran it 32 px off the left edge.
+  const sideways = /\n  shortTouch: '([^']*)'/.exec(between(CONCIERGE, 'const CHIP_AT = {', '} as const'))?.[1] ?? ''
+  assert.ok(sideways.endsWith(' right-(--chip-right) max-w-[min(max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left)))),calc(100%_-_var(--chip-right)_-_max(0.75rem,env(safe-area-inset-left))))]'), 'sideways: on screen at any text size')
+  // Narrowed, the goal button gives way first (all but alone), down to its padding and her 24 px mark, and the words of
+  // Controls and Look only after, into their padding first, clipped rather than over a neighbour.
+  const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
+  assert.match(chip, /className="flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 py-1 pr-2\.5 pl-1" data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
+  for (const which of ['controls', 'look']) {
+    const button = new RegExp(`className=\\{\`([^\`]*)\`\\} data-concierge="chip-${which}"`).exec(chip)?.[1] ?? ''
+    assert.ok(button.startsWith('min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 '), `${which}: narrows, clipped`)
+    assert.ok(!button.includes('shrink-0'), `${which}: no longer holds the chip wider than the frame`)
+  }
+  // The panel and the first walk's card read her chip's foot alone (--chip-bottom, from its height), which its width
+  // never moves.
+  assert.match(CONCIERGE, /root\.setProperty\('--chip-bottom', `calc\(\$\{footOf\} \+ \$\{Math\.round\(el\.offsetHeight\)\}px\)`\)/)
 })

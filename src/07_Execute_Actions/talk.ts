@@ -86,6 +86,17 @@ export const NOBODY_LINE = 'Nobody close enough to talk to. Walk up to someone.'
 
 /** How a conversation was asked for: T, the pad's talk button, or a tap on the chip. */
 export type TalkHow = 'keyboard' | 'pad' | 'tap'
+/**
+ * How the screen reader's opening line says to finish, by how the conversation was opened (a greeting opens it by
+ * voice): Esc after T, the same button again on a pad, Done after a tap on the chip (there may be no Esc key on a
+ * touch screen), and a goodbye after a spoken greeting. A goodbye and Done end it from any of them.
+ */
+const FINISH_HINT: Readonly<Record<TalkHow | 'voice', string>> = Object.freeze({
+  keyboard: 'Escape to finish',
+  pad: 'press the same button again to finish',
+  tap: 'Done to finish',
+  voice: 'say goodbye to finish',
+})
 /** What the person does in an open conversation: listening to the player, thinking of a reply, or saying it. */
 export type TalkTurn = 'listening' | 'thinking' | 'speaking'
 
@@ -615,7 +626,7 @@ export class TalkController {
     if (real) this.#link(row)
     this.#o.onOpen(true)
     if (how === 'keyboard' || (how === 'pad' && !(this.#o.micOpen?.() ?? false))) this.#focus++
-    const lead = `Talking to ${who.label}, ${who.skill} and ${who.skill2}. Speak or type; Escape to finish.`
+    const lead = `Talking to ${who.label}, ${who.skill} and ${who.skill2}. Speak or type; ${FINISH_HINT[how]}.`
     if (how === 'voice') {
       this.#announce(lead)
       this.#emit()
