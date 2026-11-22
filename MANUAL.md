@@ -241,6 +241,7 @@ drives a player of its own, entering, leaving and righting its own car (see Spli
 | `?lite=1`, `?lite=0` | Forces the lite profile on any device, or keeps it off one the profile would make lite (default: the device profile decides; see Autoscaling) |
 | `?kernel=lite`, `?kernel=narrow`, `?kernel=full` | The first crowd kernel the GPU is asked for, where absent the full one (the light one on a Mali Bifrost GPU) or what this browser remembers of this GPU. The page writes `?kernel=lite` itself when it starts again after the full kernel took the GPU down; `?kernel=full` asks for everything again (see When the city cannot start or stops) |
 | `?map=city` | The procedural city (people and traffic); `?map=lakefront` the generated metropolis; `?region=on` the embedded surveyed map. With neither, the console's `map` choice, else the onboarding's metropolis, else the city |
+| `?place=the-east-bluffs` | Which of Lakefront Metro's five regions you start in (`lakefront-metropolis`, `west-sprawl`, `the-east-bluffs`, `north-ridge`, `the-grand-ravine`), ahead of the onboarding's answer; default: the onboarding's, else Lakefront Metropolis. It only says where to stand: `?map=lakefront` chooses the map (see The surveyed map) |
 | `?time=17` | Start hour (default 17:00, golden hour) |
 | `?day=24` | Real minutes per simulated day |
 | `?scale=1` | Base pixel ratio |
@@ -301,8 +302,9 @@ Sanctuary, a Ring-0 executive console deck (a room; the First Law's Sanctuary in
 is unrelated). Every room has eight workstations in two rows; a share of the GPU crowd (one pedestrian in about 205,
 never fewer than one in eight) is dealt one of the 128 stations and works there in shifts of 5 minutes in every 8,
 walking the streets to the doorway, in to the station and back out; the HUD's "At work indoors" counts them and the
-minimap draws the rooms. Lakefront Metro gets the same rooms on up to sixteen lots of its street window (seed 1337's
-metropolis fills all sixteen: twelve transit hubs and four more), chosen from its pack by `region/workplaces.ts`. For
+minimap draws the rooms. Lakefront Metro gets the same sixteen rooms, shared out with its shops and homes over all five
+of its regions (`region/placement.ts`; see The surveyed map), and its crowd works in those that stand in its street
+window. For
 another thread (a swarm that sends people to work), the engine keeps the rooms as two flat tables, built once:
 `window.__SIM__.engine.workplaceTable` (with `?debug`) is a `Float32Array` of 16 rows of 8 floats, `kind, x, y, z,
 doorX, doorZ, doorYaw, stations` (row *i* is kind *i*; `kind` is −1 and the rest 0 where this map has no such room;
@@ -440,9 +442,9 @@ workplace, with a counter and a mirror at the back and its own fixtures: mannequ
 the tattoo studio, gait rails at the atelier, display cases at the watch shop, and seven scale models of the city's
 homes on plinths at the design house. The minimap draws them in teal. Pedestrians walk past them, not in.
 
-Lakefront Metro has the same five shops (`01_Initialize_World/region/shops.ts`), on the lots of its street window
-nearest where you start, once its workplaces have taken theirs: every doorway on a two-way street with a sidewalk you
-can walk to from the start, never on the landmark's lot or in the lake. Each lot is hollowed as a workplace's is
+Lakefront Metro has the same five shops, one in each of its five regions (`01_Initialize_World/region/placement.ts`,
+with its workplaces and homes; see The surveyed map): every doorway on a two-way street with a sidewalk, never on the
+landmark's lot, a ravine's floor or in the lake. Each lot is hollowed as a workplace's is
 (`regionWorld.ts` `hollowLots`): what stood there is put out of sight, the ceiling slab takes the podium's height and
 finish, a tower that stood on the podium is carried on the slab, and the floor and the forecourt are paved. The
 physics worker is handed the same lots and builds the same glass, so a car left in a shop puts its driver down clear
@@ -524,12 +526,11 @@ through, under the tower's own slab. You furnish it like the home below, with it
 floor finish, Rest and Staff. Its walls are its windows, so the Walls tab has nothing to finish. A deed you do not own
 shows a staged floor.
 
-Lakefront Metro has the seven homes too (`01_Initialize_World/region/homes.ts`), on lots of its street window once its
-workplaces and shops have taken theirs, hollowed the same way. The seven nearest free lots to your start are chosen
-first, and among them the grander homes get the better-built ones (if a podium that carries a tower is among them, the
-grandest home there takes it), so a home's name does not promise a view of the lake or a tower there, and no home there
-has a sky floor; a window with too few lots has fewer homes, and the surveyed region has none. A region home's card
-names the streets it stands on.
+Lakefront Metro has the seven homes too (`01_Initialize_World/region/placement.ts`), at least one in each of its five
+regions, each set where its name says it stands as far as the map allows (a tower's foot downtown, the bluffs, the
+shore, a hub's podium on the ridge), and hollowed the same way. A home's name still does not promise a view of the
+lake or a tower there, and no home there has a sky floor; a map with too few lots has fewer homes, and the surveyed
+region has none. A region home's card names the streets it stands on.
 
 On foot inside a home, the HUD shows **For sale**, the home's name, its level and its price, or **Furnish** and the
 name of a home you own. E (unless a car is in reach), B, the pad's south button (with no car near) or a tap on that chip opens the
@@ -690,20 +691,43 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
   fleet is seated on rings laid over the window's whole cells (disjoint rectangles whose every side is a car street,
   the zero-jam rule of `tracks.ts` kept) and the lamps, trees and signal poles stand along the window's streets. Every
   street cars use is two lanes, one each way; a bridge's shore walls are cut for its width. Beyond the window the
-  metropolis is still quiet. The window has its **transit map** too (`region/transit.ts`, pure: the page and the
+  streets are still quiet: no people, cars or lamps there yet, though the places stand there (next).
+  **Its places are the whole map's** (`region/placement.ts`): the sixteen indoor workplaces, five shops and seven homes
+  are shared out over all five regions, every region given a shop, at least one home and at least two workplaces of
+  the kinds that suit it (Lakefront Metropolis the executive console deck, the clearing floor, the server vault and
+  the digital twin studio round the towers; West Sprawl the robotics lab, the micro-fab, the warehouse and the fleet
+  bay; The East Bluffs the prep line, the acoustics chamber, the disaster recovery sim centre and two homes on the
+  bluffs; North Ridge the control tower, the gait lab, the microgrid control room and the sky-mansion; The Grand
+  Ravine the greenhouse, the operations and dispatch centre and the brownstone). Each
+  region's heart is the middle of its tallest cluster; its shop stands within three lots of it with two more places
+  near it (within two lots wherever its region has a free one), and the rest are spread at least two lots from every other place, never on neighbouring
+  lots, a ravine's floor, the landmark's lot or in the lake. The lots do not depend on where the visitor starts, so a
+  place is on the same corner whichever region was chosen. **The visitor starts in the region they chose**
+  (`regionWorld.ts` `regionStart`): on the sidewalk across the street from that region's shop, five metres along it
+  so no street tree or lamp stands at your shoulder, facing along the street toward the region's heart (the
+  metropolis's visitor stands a few blocks from The Spire, under 300 m on every tested seed). `?place=<slug>` chooses the
+  region for one visit, ahead of the onboarding's answer. The HUD's street line leads with the region you stand in
+  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. Not there yet: the
+  people, the cars, the lamps and the painted light still live only in the street window round the start, so a place
+  outside it stands on an empty street and has nobody at work in it, and nobody from the crowd can be walked out to
+  it; after dark a shop or home there is unlit inside (the painted light covers the window and its margin only, and
+  paints no floor on a lot its edge runs through), while a workplace's own ceiling lights still come on wherever the
+  tier lights lamps. On the fifteen starts of the three tested seeds a start's window holds one to four of the
+  workplaces, one or two shops and up to two homes. A window that travels with the visitor is the next step.
+  The window has its **transit map** too (`region/transit.ts`, pure: the page and the
   physics worker build it from the same seed, window, craft boxes and bounds): an elevated train loop on the 9 m deck
   round the city's own corridor where every side of it has a sidewalk, else the largest walkable rectangle of the
   window (at least 4 blocks a side), with four mid-side stations and guideway columns at the window's own 3.9 m kerb;
   drone corridors at 40 and 46 m over every walkable 4-block cell; the plane racetrack at 400 m, centred on the window
   and held inside the region, moved by whole blocks off The Spire; VTOL routes between rooftop pads of the window's own
   buildings, in the city's band of 24 to 60 m roofs where the window has them and in a second band over the map's
-  towers (roofs of 60 to 140 m, flown between at 150 and 160 m; a window with no such roofs has none: seed 7's east
-  bluffs and north ridge); zebra crossings on every walkable arm of every intersection, as paint over the asphalt;
+  towers (roofs of 60 to 140 m, flown between at 150 and 160 m; a window where no four such roofs make a clear loop has none: seed 7's east
+  bluffs); zebra crossings on every walkable arm of every intersection, as paint over the asphalt;
   the plaza lots (the hubs' squares) paved at the sidewalks' height; a harbour ferry pier from the lake shore nearest
   the window, 60 m out over the water with railings and a berth platform at its end, the shore wall opened for it
   (no vessel sails yet); and a STOL strip, 300 × 24 m of asphalt with threshold bars and a centreline on the open land
   nearest the window, clear of everything built (the planes keep the racetrack and do not land). No subterranean
-  line: a track has one height. `transit.test.ts` proves all of it on fourteen windows of three seeds, the craft to
+  line: a track has one height. `transit.test.ts` proves all of it on fifteen windows of three seeds, the craft to
   the same INV-1 envelopes as the city's. The visitor's answers are saved, so the next visit opens on the same city at the chosen region;
   `?map=city` or `?region=off` opens the procedural city, `?onboarding=0` skips the onboarding (the expert path) and
   `?onboarding=1` shows it again. The structural layouts, one JSON file per region with an index naming The Spire and
@@ -1346,8 +1370,11 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
   business-casual wardrobe; the console's words, the four laws of the Ring-0 kernel and the bounded Crimson Noir Script VM).
   The first card also reads your machine in three rows: the device (a phone, a laptop or desktop, a workstation) and
   its graphics, as the engine sized the city for at boot; the picture tier the city runs at now (it follows the
-  quality governor), with a bar from Lite to Peak; and Sloane, ready to plan. It asks nothing of the network or the
-  model. It has **no
+  quality governor), with a bar from Lite to Peak; and Sloane as the brain readout has her: *Thinking on this device*
+  (the model kept in this page, or the one the app carries), *Thinking with a model on this machine* (a model server
+  here), *Thinking off this machine* (the gateway), else her default model's progress while it comes, else *Ready to
+  plan*, which her scripted planner always is. The row's title is the readout's whole line, the same one `ask` prints
+  as its brain row. Reading it asks nothing of the network or the model. It has **no
   close button, no skip and no key that puts it away**; the card says so. Sloane says each line aloud when the sound is on, and the configured model may reword a
   line when it answers in time and keeps the key or command the line needs.
 - **The six stages** (`src/09_Cognition/firstWalk.ts`), each finished by what the page sees, never by a button:
@@ -1456,11 +1483,18 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   what the planted leg cannot span at the ends of a stride; a person who stops stands with their feet together),
   swings the arms with the speed against the legs, turns the chest and the head, blends its two bones, then applies
   the spring-damper tilt, the stature, the heading and the place, with the normals carried through the same
-  arithmetic, so a wide shoulder is lit as the round thing it is. Pedestrians look you in the eye when you stand in
-  front of them on foot within about two and a half metres (the look fades out by four and a half; from a car
-  nobody is looked at), and look the way they are going otherwise, the head leading a turn. The CPU runs the same
-  arithmetic for the card's silhouette, its face view and the tests, so the body the card draws is the body the
-  street draws, to the number.
+  arithmetic, so a wide shoulder is lit as the round thing it is. Pedestrians do not stare: a person looks you in
+  the eye only while you are talking to them, which on this build means a recruit standing by at your side (called
+  over, facing you, not sent to a rally point). The engine can also name the one person a conversation is with
+  (`setTalkingTo`), ready for the proximity talk with whoever is nearest; nothing on this build calls it yet. Their
+  head and chest turn round to you over about 0.4 s and back over about 0.6 s once it ends; they hold your eye out
+  to six and a half metres and let it go by eight and a half, where a named conversation also ends by itself, as it
+  does on another floor; from a car nobody looks. When you get into a car, ride to another floor or are moved more
+  than about a metre in a moment, their head turns back from where you stood instead of swinging after you, and
+  someone you are still talking to then turns round to where you are now. Walking round behind someone you are
+  talking to, you see their head swing back to the front. Everyone else looks the way they are going, the head
+  leading a turn and staying ahead when they step backwards. The CPU runs the same arithmetic for the card's
+  silhouette, its face view and the tests, so the body the card draws is the body the street draws, to the number.
 - **The face.** The skull is twelve-sided rings from the chin to the crown, each ring in a region (the chin, the
   jaw, the cheekbones, the brow line), and the features are small lofted pillows laid on the skull's own front: two
   eyes (a white with an iris in front), two brows, a nose rooted on the skull, the lips, two ears. Seven face
@@ -1788,8 +1822,8 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   person's joints sit a few centimetres off its shapes for as long as the fall lasts (`?rigs=capsules` shows the rig
   bare), and the network ghosts keep the base body. The
   face is still: no expression, no blink, no lip movement when someone speaks, and the eyes look where the head
-  looks. The hair is a shape, not strands, and facial hair is paint on the face (the long beard is a shape). Heads turn to you and to the way their owner
-  goes, not to other pedestrians or cars; the feet stay planted from half a metre a second up and shuffle a little
+  looks. The hair is a shape, not strands, and facial hair is paint on the face (the long beard is a shape). Heads turn to the way their owner goes,
+  and to you only while you are talking to them, not to other pedestrians or cars; the feet stay planted from half a metre a second up and shuffle a little
   under it while a stride shrinks to standing. Whether agent 0's hashed look and `lookFromSeed(0)` agree on the GPU
   is a browser check not yet made (see Browser support); the skinned body and its face have been looked at on a
   software WebGPU adapter and in CI's screenshots, not yet on a real GPU.
@@ -2112,7 +2146,8 @@ while you type.
   choose. A `?map=` or `?region=` word in the URL still wins for that visit.
 - `rooms` lists the indoor workplaces of the map you are on (see The city): one row each, in slot order, with the slot
   (the kind's id, the row of `engine.workplaceTable`), the kind, the lot (`k,m`), the doorway's `x z` in metres, the
-  station count and the name; sixteen in the procedural city, the lots the window gave in Lakefront Metro, `rooms:
+  station count and the name; sixteen in the procedural city, the sixteen shared out over Lakefront Metro's five
+  regions there, `rooms:
   none` on the surveyed region, and refused in the console-alone shell, which has no city. Read-only: it touches
   nothing but the rows the bridge hands it.
 - `render off` stops drawing: the canvas is cleared to black once and the HUD shows `RENDER OFF · console only ·
@@ -2894,9 +2929,10 @@ them that answers (`auto`):
   stands loaded stays that answer's. The console's asks and the swarm's steps run over it as over the model in this
   page (it has no address for the loopback rule to judge), and the cloud fallback never moves its prompts (`off: the
   model inside this app is never moved to the gateway`). Where the page has no such app around it (a browser), or the
-  app runs no model (the Windows and macOS apps answer the runner's commands with none), it lists nothing and an
-  answer is told there is none, so the script stands in. The Linux app (its `.deb`, `.rpm` and `.AppImage`) has the
-  runner and carries Qwen2.5 1.5B Instruct for it (The Linux app's model, below).
+  app runs no model (the Windows app answers the runner's commands with none), it lists nothing and an answer is told
+  there is none, so the script stands in. The Linux app (its `.deb`, `.rpm` and `.AppImage`) and the macOS app (its
+  `.dmg` and zipped `.app`) have the runner and carry Qwen2.5 1.5B Instruct for it (The Linux app's model, The macOS
+  app's model, below).
 - **`inpage`**: a model file you keep in this page, run by the page itself on this device (`09_Cognition/inPage.ts`,
   llama.cpp compiled to WebAssembly). No server, no address and no request: see A model in this page, below. It takes
   no server and no key (`ask connect inpage` alone chooses it), and picking a file switches to it.
@@ -3275,7 +3311,8 @@ Qwen2.5 0.5B Instruct, which the page gets by itself unless another provider or 
 kept (a model server on this machine still answers first), or in one tap on Sloane's card (The site's model, below).
 The Windows app's installer carries Qwen2.5 1.5B Instruct beside the app, and the NixOS package's launcher serves it
 beside its page; the page gets it the same way (The app's model, The launcher's model, below). The Linux app's packages
-carry the same file, but there the app runs it itself (`native`, above; The Linux app's model, below).
+and the macOS app carry the same file, but there the app runs it itself (`native`, above; The Linux app's model, The
+macOS app's model, below).
 `dist/index.html`, the bare .exe and the OS media carry none. The parts:
 `09_Cognition/inPage.ts` (the provider), `inPagePlan.ts` (the table below), `inPageCaps.ts` (what the browser offers),
 `gguf.ts` (the header check), `modelStore.ts` (keeping the file), `siteModel.ts` (the site's model) and
@@ -3420,8 +3457,9 @@ carry the same file, but there the app runs it itself (`native`, above; The Linu
   counted as verified above: `windows-app.yml` building the NSIS installer and the .msi with the model and checking
   each is at least nine tenths of its size, whose first runs are the pull request that adds it. Not verified: the
   installed app on a physical Windows machine, the copy's speed over the shell's text answers (about 240 reads), and
-  how well and how fast the 1.5B model converses. The Windows arm64 app (from the build matrix) and the Mac, Android
-  and iPhone apps carry no model yet; the Linux app carries the same file and runs it itself (the next entry).
+  how well and how fast the 1.5B model converses. The Windows arm64 app (from the build matrix) and the Android and
+  iPhone apps carry no model yet; the Linux and macOS apps carry the same file and run it themselves (the next two
+  entries).
 - **The Linux app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/runner.rs` over `native/llm`,
   `tools/build/linuxAudit.mjs`). The Linux app's `.deb`, `.rpm` and `.AppImage` (the build matrix's `linux-x64` and
   `linux-arm64`) carry the same file, `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` (986,048,768 bytes, about 0.9 GB; each
@@ -3461,7 +3499,7 @@ carry the same file, but there the app runs it itself (`native`, above; The Linu
     within the minute the card keeps asking (When the city cannot start).
 
   What is verified: the overlay naming the model, its licence and notice, and llama.cpp's texts for every Linux package
-  (`siteModel.test.ts`), the build steps, the Linux-only feature and the checks' order (`buildMatrix.test.ts`), each
+  (`siteModel.test.ts`), the build steps, the Linux jobs' feature and the checks' order (`buildMatrix.test.ts`), each
   check of `linuxAudit.mjs` and that each can fail (`linuxAudit.test.ts`), the packaged run's script
   (`nativeRunner.test.ts`) and the runner's own Rust tests. Rehearsed in the container that wrote it, with the tiny
   test model in place of the real one: a release build as `.deb`, `.rpm` and `.AppImage`, each package passing the
@@ -3475,6 +3513,60 @@ carry the same file, but there the app runs it itself (`native`, above; The Linu
   real model and need GLIBC_2.34 at most, and the installed x86-64 app answered with the real model, in its console
   too, where `ask stop` typed after the first words stopped the answer (24 of 24 checks). Not verified: the app on a
   real Linux desktop, how fast it answers there, and how fast it answers on Arm.
+- **The macOS app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/runner.rs` over `native/llm`,
+  `tools/build/macAudit.mjs`, `tools/build/macos-slices.cmake`). The macOS app (the build matrix's `macos-universal`:
+  one universal `.app` for Apple silicon and Intel, published as a `.dmg` and as a zipped `.app`) carries the same
+  file, `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`, and runs it in its own process as the Linux app does: both slices of its
+  shell are built with the `native-runner` feature, and the page asks it through `native` (above).
+  - In the app the file is `Crimson Noir Agent City.app/Contents/Resources/models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`,
+    with its `LICENSE` and `NOTICE` beside it, and llama.cpp's licence and notice are in
+    `Contents/Resources/licenses/llama.cpp/`. The app checks the file's size and SHA-256 once and stamps the check in
+    its data folder; nothing is copied into the page's storage. The `.dmg` and the zip are about 1 GB each.
+  - It needs macOS 11 (Big Sur) or later: both slices are built for it (`bundle.macOS.minimumSystemVersion` in
+    `src-tauri/tauri.conf.json`, and the same `MACOSX_DEPLOYMENT_TARGET` for Rust, cc and CMake).
+  - On Apple silicon the plan puts every layer on the GPU through Metal (`GPU` in `runner.rs`; ggml's Metal backend is
+    compiled into that slice with its shaders embedded, which `macAudit.mjs slices` checks); no Mac has run it yet. On
+    an Intel Mac the plan keeps the processor alone: that slice is built without Metal, and llama.cpp's CPU code in it
+    is built for processors with AVX2, FMA, F16C and BMI2 (about 2013 on, as on Linux x86-64). On an Intel Mac without
+    them the app still opens, but its model does not start: Sloane's card says "The model inside this app couldn’t
+    start:" and that the processor is older than the app's model needs.
+  - The app is neither signed nor notarized, so Gatekeeper refuses it at the first opening (macOS may call it damaged).
+    In Terminal, `xattr -dr com.apple.quarantine` on the `.app` clears that. On macOS 15 and later the only other
+    way is System Settings › Privacy & Security › Open Anyway after the refusal; right-click › Open works only up to
+    macOS 14. None of this has been tried on a Mac.
+  - The build matrix's macOS job fetches and checks the file as the Linux jobs do, and fails before any upload unless
+    `tools/build/macAudit.mjs` passes six checks. `package`: the `.app`, the `.app` inside the `.dmg` (attached
+    read-only) and the `.app` inside the zip each hold the model at exactly its size with its licence and notice and
+    llama.cpp's texts, nothing holds the tiny test model, and the `.dmg` and the zip are each under GitHub's 2 GiB.
+    `archs`: `lipo -archs` lists arm64 and x86_64. `libraries`: every library either slice loads (`otool -L`) is
+    macOS's own, under `/System/Library/` or `/usr/lib/`, none is OpenSSL, curl or OpenMP, and an `@rpath` library
+    must be inside the app. `minos`: neither slice needs a macOS newer than 11.0 (`otool -l`). `symbols`: each slice's
+    Apple linker map (which `src-tauri/build.rs` writes) keeps none of the download, HTTP or subprocess code of
+    llama.cpp's common library, the binary holds none of its strings, and neither slice imports a network call
+    (`nm -u -m`). `slices`: llama.cpp's build output shows Metal and no x86 flag for arm64, no Metal and the six x86
+    flags for x86_64, and only the arm64 slice holds Metal's shader strings.
+  - `native-llm.yml`'s Apple silicon job reads a few greedy tokens of the 1.5B model with the macOS plan (every layer on
+    the GPU) and prints the devices llama.cpp found and where the model's weights went, read from llama.cpp's own log of
+    its weight buffers (the GPU only when a buffer that is not the processor's holds some, so a listed GPU is not taken
+    as proof); a runner without Metal does not fail it, an answer without a token, or with no such log line, does.
+  - The city needs WebGPU from WKWebView, macOS's web view. Where it gives none, the app shows the recovery card,
+    which names WebKit; the console alone (Track B) reaches the same runner. Neither has been seen on a Mac.
+
+  What is verified: the six checks of `macAudit.mjs`, each passing a good input and failing a bad one by name, run end
+  to end over small universal Mach-O binaries built in the container with clang, ld64.lld and llvm-lipo and read with
+  llvm-otool, llvm-lipo and llvm-nm, which print as Apple's tools do (`macAudit.test.ts`; the `.dmg` is the one input
+  not made there). ld64.lld's map names archive members in classic ld64's form (`lib.rlib(member.o)`), so ld-prime's
+  (`lib.rlib[N](member.o)`, Xcode 15 on, the macOS runner's linker) is pinned from a fixture and from those maps
+  rewritten to it; the parse of a real ld-prime map is not verified until CI runs. Also verified: the build step, the
+  overlay, the per-slice settings as literals (the build step's four variables, and `macos-slices.cmake`'s condition,
+  FORCE lines and status lines), the build cache's key and the job's steps and their order (`buildMatrix.test.ts`); the
+  runner compiled for Linux and macOS alone, the plan's GPU on Apple silicon alone, the desktop test's plan, and how it
+  reads where the weights went from llama.cpp's log lines (Rust tests, `desktopShell.test.ts`, `nativeRunner.test.ts`).
+  llama.cpp's CMake configuration was run in the container for each slice as Darwin with `macos-slices.cmake`: the
+  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the six
+  checks and runs the 1.5B model on Apple silicon; none of that had run when this was written. Not verified: the macOS
+  build itself, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper with this unsigned
+  app.
 - **The launcher's model** (`siteModel.ts` `APP_MODEL` and `launcherServes`, `tools/nix/model.nix`,
   `tools/web/launch.mjs`, App.tsx's `launcherSource`). The NixOS package, the one `nix run` starts and the module
   installs, carries the app's model too, so Sloane talks from the first launch on a Linux desktop as well: the same
@@ -4665,7 +4757,7 @@ releases, byte for byte (the same seats, drivers and paint from the same stream)
   the window's middle held inside the region (and moved by whole blocks when The Spire comes within the envelope's
   half-length of it), and the VTOL routes from the window's **craft boxes**: the rectangular buildings on the window's
   lots and the ring of lots round them, every building that reaches into the racetrack's envelope, and the region's
-  plan, which the page computes from the pack it drew and sends in the init (`SimInit.craftBoxes`, at most 4,096,
+  plan where it stands on those same lots, which the page computes from the pack it drew and sends in the init (`SimInit.craftBoxes`, at most 4,096,
   judged in the worker like every other field), since the worker holds the pack's walls and not its boxes.
   `vtolRoutes(boxes, cells, band)` takes the window's cells and a band of roofs: the city's (24 to 60 m, cruising at
   75 and 85) where the window has such roofs, and a second over a generated map's towers (60 to 140 m, cruising at
@@ -4748,20 +4840,23 @@ The current build (below) carries the same three files from every commit on main
   `hid_list` answers an empty list and the other four an error, so the page's code is one and the same. **Not yet
   tried on a physical Windows machine with a controller**: the Rust is type-checked for the Windows target (the
   Windows app workflow builds it), the page side is proved against a fake shell with the real driver end to end.
-- **The model the app runs itself.** Built with the `native-runner` cargo feature on Linux, the shell runs the model
-  it carries as the resource `models/<file>` itself (`src-tauri/src/runner.rs` over `native/llm`) and lends the page
-  three commands: `native_model` (what it carries and how that stands), `native_generate` (one answer, its events on a
-  Tauri channel of its own) and `native_stop` (a stop by the answer's number; one that reaches the app before its
-  answer's request is kept and stops that answer as it arrives). The file is checked against its pin once and stamped
-  in the app's data folder; without the file no runner starts; a page that starts loading stops every answer it asked
-  for; and `app_model` answers nothing there, so the page never copies a model in. The Linux release builds turn the
-  feature on (the build matrix passes `--features native-runner` for `linux-x64` and `linux-arm64` alone; The Linux
-  app's model). Every other build (Windows, macOS, and a Linux build without the feature, such as `npm run app:build`:
-  the feature is off by default) registers the same three commands, which answer that there is none. Where the runner
-  is compiled, `main` first sets `GGML_NO_BACKTRACE`, so a failed check inside llama.cpp ends the app without starting
-  a debugger on it. `native-e2e.yml` runs the shell's own Rust tests and clippy with the runner and without it,
-  builds the Linux app with the runner and the tiny test model, and asks it through the page's own `shellRunner` and
-  `createNativeMind` inside the page in WebKitGTK (`tools/browser/nativeE2e.mjs`).
+- **The model the app runs itself.** Built with the `native-runner` cargo feature on Linux or macOS, the shell runs
+  the model it carries as the resource `models/<file>` itself (`src-tauri/src/runner.rs` over `native/llm`) and lends
+  the page three commands: `native_model` (what it carries and how that stands), `native_generate` (one answer, its
+  events on a Tauri channel of its own) and `native_stop` (a stop by the answer's number; one that reaches the app
+  before its answer's request is kept and stops that answer as it arrives). The file is checked against its pin once
+  and stamped in the app's data folder; without the file no runner starts; a page that starts loading stops every
+  answer it asked for; and `app_model` answers nothing there, so the page never copies a model in. The Linux and macOS
+  release builds turn the feature on (the build matrix passes `--features native-runner` for `linux-x64`, `linux-arm64`
+  and `macos-universal` alone; The Linux app's model, The macOS app's model): the plan keeps the processor alone on
+  Linux and on an Intel Mac and puts every layer on the GPU through Metal on Apple silicon (not yet run on a Mac). Every
+  other build (Windows, the phones, and a Linux or macOS build without the feature, such as `npm run app:build`: the
+  feature is off by default) registers the same three commands, which answer that there is none. Where the runner is
+  compiled, `main` first sets `GGML_NO_BACKTRACE`, so a failed check inside llama.cpp ends the app without starting a
+  debugger on it.
+  `native-e2e.yml` runs the shell's own Rust tests and clippy with the runner and without it, builds the Linux app
+  with the runner and the tiny test model, and asks it through the page's own `shellRunner` and `createNativeMind`
+  inside the page in WebKitGTK (`tools/browser/nativeE2e.mjs`).
 - **The air gap holds.** The page's policy and its loopback gate are unchanged in the app: Tauri's own IPC fetch is
   refused by the gate like any other host and Tauri falls back to its message channel, which is how the title bar's
   and the controller's commands travel. Nothing in the app reaches a host but this machine.
@@ -4792,7 +4887,7 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
 | `windows-arm64` | the same, cross-compiled (`--target aarch64-pc-windows-msvc`) | Windows x64 | built by the workflow; not run on a Windows on Arm machine |
 | `linux-x64` | `.deb`, `.rpm` and `.AppImage`, each with the native runner and Sloane's model | Linux x64 with WebKitGTK 4.1 and GTK 3 development packages, cmake and libclang, and the model in `src-tauri/models/` | built by the workflow on `ubuntu-22.04`, the packages checked, and the `.deb` installed on the runner and asked for one short answer under a virtual display; not installed on a desktop; WebGPU in WebKitGTK unverified |
 | `linux-arm64` | `.deb`, `.rpm` and `.AppImage`, each with the native runner and Sloane's model | a Linux arm64 machine (no cross-compilation: WebKitGTK must be the target's own), with the same | built by the workflow on `ubuntu-22.04-arm` and the packages checked; not run on a device |
-| `macos-universal` | one universal `.app` (Apple silicon and Intel; zipped) and `.dmg`, unsigned and not notarized | macOS with Xcode | built by the workflow; not opened on a Mac. Gatekeeper asks once: right-click › Open, or `xattr -d com.apple.quarantine` |
+| `macos-universal` | one universal `.app` (Apple silicon and Intel; zipped) and `.dmg`, unsigned and not notarized, each with the native runner and Sloane's model, for macOS 11 or later | macOS with Xcode and cmake, and the model in `src-tauri/models/` | CI builds it on `macos-15` and checks the `.app`, the `.dmg`, the zip and both slices (`tools/build/macAudit.mjs`), and fails on any check; not yet run when this was written; not opened on a Mac. Gatekeeper refuses it at first: `xattr -dr com.apple.quarantine` on the `.app`, or Privacy & Security › Open Anyway (macOS 15 on; right-click › Open up to 14); not tried on a Mac |
 | `android-apk` | an arm64-v8a `.apk`, signed with the Android debug key (so a phone with "install unknown apps" takes it), or with the keystore `CRIMSON_ANDROID_KEYSTORE` names (`…_PASSWORD`, `CRIMSON_ANDROID_KEY_ALIAS`, `…_KEY_PASSWORD`) | any OS with the Android SDK, an NDK and Java 17 (`ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`) | built by the workflow; not installed on a phone. WebGPU in the Android System WebView needs Android 12 or later and a current WebView |
 | `ios-ipa` | an arm64 `.ipa`, unsigned (`tauri ios build --no-sign`: Xcode's archive with code signing off, `Payload/*.app` zipped) | macOS with Xcode | built by the workflow (best effort: its failure does not fail the run); not run on a device. It cannot be installed as it is: a device needs it re-signed (a free Apple ID with a sideloading tool, seven days at a time; a paid developer account for TestFlight or the App Store). The home-screen web copy (below) needs none of that |
 | `uefi-x64` | `BOOTX64.EFI`, and `crimson_noir_os.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted in QEMU with OVMF by the workflow; the release media still come from `build-release.yml`, which does the same before it publishes |
@@ -4825,7 +4920,10 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
   Linux job first fetches and checks Sloane's model, then checks its packages, their glibc floor and the binary
   (`tools/build/linuxAudit.mjs`; The Linux app's model), and the x86-64 job installs its `.deb` on the runner and asks
   the installed app for one answer of at most 16 tokens through the page's own code in WebKitGTK under Xvfb
-  (`tools/browser/nativeE2e.mjs --packaged`). Each job publishes its files as the artifact `matrix-<id>` and its report;
+  (`tools/browser/nativeE2e.mjs --packaged`). The macOS job fetches and checks the same model, builds both slices with
+  the runner, and checks the `.app`, its `.dmg` and its zip, both slices, their libraries, their lowest macOS, their
+  symbols and how each slice was built (`tools/build/macAudit.mjs`; The macOS app's model); nothing starts the built
+  app there. Each job publishes its files as the artifact `matrix-<id>` and its report;
   a summary job lays the nine targets out in the run's summary, naming `windows-x64` as `windows-app.yml`'s. On a `v*`
   tag the files go onto the tag's release after `build-release.yml` has created it (the same wait as `windows-app.yml`),
   all but the x86-64 media, which `build-release.yml` publishes under the same names; `build-release.yml` dispatches
