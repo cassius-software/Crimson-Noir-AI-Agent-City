@@ -11,7 +11,7 @@
  *   as ribbons at their surveyed widths, with centre lines and lane dashes, a patch of plain asphalt (and of plain
  *   pavement) over every junction where two ribbons would otherwise share one plane; water; the ground. Each surface
  *   lies at its own height (SURFACE), and that height alone keeps it over the one below: see SURFACE for why no
- *   polygon offset is used; after dark the asphalt, the pavement and the lawn glow with the window's painted light
+ *   polygon offset is used; after dark the asphalt, the pavement and the lawn glow with the map's painted light
  *   (region/paintedLight.ts: the lamps' pools, the shopfronts' spill and the rooms' lit floors, one picture, one
  *   texture sample), wherever no real light stands in for it;
  * - the physics: every wall as a segment with its height, the lake's shoreline as a low wall, and the region's edge;
@@ -472,8 +472,9 @@ export const START_LEAD = CITY.pitch / 8
 // ---------------------------------------------------------------- meshes
 
 /**
- * The window's painted light as the materials read it (region/paintedLight.ts bakes the picture; world.ts hands it
- * over with the night, where the real lamp light reaches and whether the rooms' fixtures are off).
+ * The painted light as the materials read it (region/paintedLight.ts bakes the picture of the map, or of a street
+ * window for a map too big; world.ts hands it over with the night, where the real lamp light reaches and whether the
+ * rooms' fixtures are off).
  */
 export interface RegionPaint {
   /** The picture's place and size (paintedLight.ts PaintedLight), without its bytes. */
@@ -828,7 +829,7 @@ export function regionFrontages(pack: RegionPack, l: RegionLayout, around: Rect,
   return out
 }
 
-/** The rectangle a street window's painted picture covers (paintedLight.ts: the window and PAINT_MARGIN round it). */
+/** The rectangle a street grid's painted picture covers (paintedLight.ts: the grid, the map's or a window's, and PAINT_MARGIN round it). */
 export function paintBounds(w: { originX: number; originZ: number; blocks: number }): Rect {
   return { x0: w.originX - PAINT_MARGIN, z0: w.originZ - PAINT_MARGIN, x1: w.originX + w.blocks * CITY.pitch + PAINT_MARGIN, z1: w.originZ + w.blocks * CITY.pitch + PAINT_MARGIN }
 }
@@ -958,7 +959,7 @@ function quad(b: Buffers, r: Rect, y: number): void {
  * window): the STOL strip's paving, as a road ribbon of one lane (no centre line, no dashes), and every painted
  * marking (the crossings' stripes, the strip's bars and centreline) as quads at SURFACE.marking in one mesh of one
  * material; the pier's boxes come as the plan (world.ts), not here. `paint` (a region with a street window): the
- * window's painted light, which the asphalt, the pavement and the lawn glow with after dark.
+ * painted light, which the asphalt, the pavement and the lawn glow with after dark.
  */
 export function regionMeshes(pack: RegionPack, l: RegionLayout, fbm: FbmSet, night: UniformNode<'float', number>, matrixMode: UniformNode<'vec4', Vector4> | null = null, transit: Pick<RegionTransit, 'markings' | 'strip'> | null = null, paint: RegionPaint | null = null): RegionScene {
   const meshes: Mesh[] = []

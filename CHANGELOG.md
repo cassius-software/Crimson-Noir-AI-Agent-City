@@ -2545,6 +2545,33 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   ground under the lamps has no painted pool (Lite, which lights no real lamp, shows glowing lamp heads over unpainted
   ground there), and the people and cars still live in the window. Unverified on a real phone or GPU.
 
+- **Lakefront Metro's painted night light covers the whole map: a pool under every lamp, and every room and shop lit
+  inside, wherever they stand.** The painted light (the light a region's ground takes where no real lamp light
+  reaches, and all the light a Lite phone has after dark) was one picture of the 640 m street window, so past it the
+  map's lamps stood over unpainted ground and the rooms and shops out there were dark inside. Now the picture is the
+  whole map's (`region/paintedLight.ts` `paintGrid`: the map's street grid when it is at most `PAINT_MAX_BLOCKS`, 64
+  blocks, a side, else the window), baked once at boot from every lamp the page draws (22,864 on seed 1337's metropolis),
+  every lit frontage (15,560) and all 28 rooms, shops and homes, at a texel every 2 m (`PAINT_TEXEL`, with `PAINT_MARGIN` 24 m):
+  1304 texels a side, 8.65 MiB with its mips on every tier (the window's was 2.35 MiB; the test that held it under
+  2.5 MiB now holds it under 9.5 MiB). The shader is unchanged (one texture sample, `shadowShaders.test.ts`), so the
+  pools still fade inside the real light and past each view's prop reach. Two things a 2 m texel would show are drawn
+  so they do not: a facade's foot (each frontage's spill runs one texel into its own solid, which nobody sees, so the
+  foot reads 0.74 or more, against the law's 0.94, wherever the wall falls between texel centres, where a dark band of 0.07
+  would be), and a seam round a lot's glass (the glass lies on texel centres and its texel takes the glass's spill,
+  while the floor falls to nothing over the last texel inside it). Under a head the pool reads 0.92 or more at every
+  phase, and on the map's streets the pools read within 0.05 of the exact law at 2,000 places. The bake reads its laws
+  from tables (`poolAt`, the new `spillAt`) and lights a rectangle's four walls in one pass: in Node here the map's
+  bake takes about 115 to 160 ms (the window's, a texel a metre, took about 66). `World.paintStats` gives the
+  picture's size and the boot's bake time, and the boot logs it (`[paint]`, console.debug). Tests: `paintedLight.test.ts`
+  rewritten for 2 m texels (20: every texel of a lamp's pool, a rectangle's spill, an L's and a turned square's, and a
+  lot's floor against the laws; a head at 64 phases; a facade's foot at 16; the light across a lot's glass; the map's
+  every lamp, crossing and missing street; the oracle at 2,000 places; every lot lit and nothing painted within two
+  texels of the edge on seeds 1337 and 7 and North Ridge), and in `propTiles.test.ts` every lamp the world draws over its
+  pool on a full and a Lite world, whose pictures are the same bytes; the browser smoke checks the page's picture is
+  1304 texels a side. PAGE_LINE. Not there yet: a home's floor finish covers the paint on its floor, as in the window;
+  the people and cars still live in the window. Unverified on a real phone or GPU: how the 2 m picture looks, and what
+  the bake and the 9 MB cost a phone.
+
 - **The first walk's machine card says which brain Sloane is using.** Its Sloane row read "Ready to plan" whatever
   answered; it now reads the brain readout (`src/09_Cognition/brainReadout.ts` `readBrain`, from memory) where the row
   is drawn: "Thinking on this device" for the model kept in the page or the one the app carries, "Thinking with a model
