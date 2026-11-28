@@ -444,7 +444,7 @@ centre, and on the lakefront row, facing the lake, **Aethelgard Ink Studio** in 
 Design House** in its eastern half. Each is a glass-walled room like a
 workplace, with a counter and a mirror at the back and its own fixtures: mannequins and rails at the tailor, chairs at
 the tattoo studio, gait rails at the atelier, display cases at the watch shop, and seven scale models of the city's
-homes on plinths at the design house. The minimap draws them in teal. Pedestrians walk past them, not in.
+homes on plinths at the design house. The minimap draws their floors in amber. Pedestrians walk past them, not in.
 
 Lakefront Metro has the same five shops, one in each of its five regions (`01_Initialize_World/region/placement.ts`,
 with its workplaces and homes; see The surveyed map): every doorway on a two-way street with a sidewalk, never on the
@@ -522,8 +522,8 @@ home has one deed, sold at Lintel & Lumen Design House:
 Each home is a glass room built like a shop, with the ceiling slab in the building's own finish. The grander the home,
 the deeper the room: a solid wall stands behind a smaller one, so the Micro-Loft is 9.3 m deep and the two grandest
 24.9 m, all of them 24.9 m wide. Two concrete planters stand in every doorway: a person walks between them, and no car
-fits. Anyone can walk into any home, in either map and in a network room. The minimap draws a home on sale in violet
-and one you own in gold.
+fits. Anyone can walk into any home, in either map and in a network room. The minimap draws a home on sale as a
+light outline and one you own filled in green.
 
 A sky floor is a 15.6 m square room with clear glass on all four sides, which you see through and cannot walk
 through, under the tower's own slab. You furnish it like the home below, with its own 16 pieces and caps, its own
@@ -1107,7 +1107,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
 
 - **Boot:** the page is black with the mark from its first paint. There are no loading bars or
   text. Once the city is running it fades from black into the first-person view at golden hour.
-- **Sloane, the concierge** (they/them), introduces themselves on a frosted-glass card and asks what to
+- **Sloane, the concierge** (they/them), introduces themselves on a black glass card and asks what to
   call you. The name field is already focused: type and press Enter (Esc skips).
   - The name labels your avatar in the HUD and is kept in this browser only (`localStorage`, key
     `civic-simulation:profile:v1`). A returning visitor is welcomed back by name without the question.
@@ -1204,12 +1204,26 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   - `mic` in the console prints the microphone's state and the recogniser's; `mic on` and `mic off` are the switch,
     and `mic on`, once the microphone is open, also asks for the pack again, past a data saver's wait or an earlier
     failure.
+- **The glass** (`brand/STYLE.md`, `src/brand/tokens.css`). Everything laid over the city (the HUD, Sloane's card,
+  the shops, a home, the wardrobe, the first walk, the ways out, the thumb controls, the pad's menu, the console) is
+  one smoked black glass: the city blurred and dimmed behind ink, a hairline edge lit along the top, a crimson light
+  falling from it, text in titanium. It is the same at noon and at midnight; the cards no longer turn white by day.
+  A panel (the HUD's kind) is the lighter weight, a card that is read the darker one. One filled crimson button is
+  a card's main action; the chosen one of a set has a crimson edge and wash; a keyboard, a pad or a switch landing on
+  a control rings it. Whatever is pressed is at least 36 px under a mouse and 48 px under a finger. The glass is
+  solid, with nothing blurred behind it, on the lite profile (a phone's GPU has no frame to spare for the blur),
+  while no city is running (the onboarding, a way out: nothing lies behind a card), in a browser without
+  `backdrop-filter`, and where the system asks for reduced transparency (in the browsers that pass that on); solid
+  is the darker of the two. A glass surface that is itself pressed (a HUD chip, a thumb control) wears its focus ring
+  inside its own edge, so the ring shows against any sky. `src/brand/brand.test.ts` works out from the token file that text on
+  the glass holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white behind it. How the glass looks over the
+  real city on a real display, and what the blur costs on a real phone above the lite profile, are unverified.
 - **Accessibility** (`07_Execute_Actions/access.ts`). Four settings, kept between visits (key
   `civic-simulation:access:v1`) and set for one visit in the URL (a URL's setting stays for that visit: changing
   another setting keeps only the one changed). Changing any of them never restarts the city. **High contrast** (`access contrast high`, the touch
   Menu's High contrast item, `?contrast=high`; `auto`, the default, follows the operating system's own contrast
   switch) flattens every card (the HUD, Sloane's card and chip, the wardrobe, the action card, the way-out card, the
-  shops' card, the onboarding's and the first walk's ink cards) to white on black with solid borders, no frosted glass and a thick yellow focus ring; light buttons turn black on white,
+  shops' card, the onboarding's and the first walk's ink cards) to white on black with solid borders, no glass and a thick yellow focus ring; buttons turn black on white,
   the chosen one of a set (a wardrobe pill, a pressed toggle) white on black with a thick ring, and the status dots
   (a traffic signal's lights, the recording dot) keep their colours. A **colour-vision filter**
   (`access vision protan|deutan|tritan`, `?vision=`) is the post chain's last matrix over the finished frame: a
@@ -4762,7 +4776,7 @@ The realm's `meta` carries `kind` beside `suv`; the HUD names the kind when you 
   sidewalk's inner strip 5.2 m from the street's centreline on the right-hand side of travel, 15 m or 25 m along a
   block side (clear of the lamps and the tree), facing along the lane, and only where the lot's boxes leave a car's
   footprint clear. The AI traffic passes a bay without queueing behind it and without its bonnet rays finding it,
-  and a pedestrian walks round it. The minimap draws a bay car green. These are the only cars a player may enter
+  and a pedestrian walks round it. The minimap draws a bay car in the lightest grey, brighter than the traffic. These are the only cars a player may enter
   (the realm's door, the console's `intent`, and a network room's garage agree): a car in traffic has a driver, and
   walking up to one gets a toast, "that car has a driver". A bay car you leave stands where you left it; when a
   network room starts, or the room's held cars overflow, it goes back to its bay. `parking.test.ts` checks the
@@ -4927,7 +4941,7 @@ The current build (below) carries the same three files from every commit on main
   folder; both need the WebView2 runtime, which Windows 10 and 11 carry (the installer fetches it if a machine has
   none).
 - **The window.** It has no system decorations: the page draws the title bar (`src/07_Execute_Actions/TitleBar.tsx`),
-  a frosted glass strip in the brand's tokens over a backdrop blur, draggable, with minimise, maximise and close
+  a strip of the page's own black glass (the panel weight of `brand/STYLE.md`), draggable, with minimise, maximise and close
   through Tauri's window API; the capabilities file (`src-tauri/capabilities/default.json`) admits exactly those
   window commands, and the shell's own five controller commands below, and nothing else of the host. On Windows 11
   the window asks for Mica behind the strip; a Windows that
@@ -5804,8 +5818,8 @@ The mark is the city's skyline from the cover art (`docs/cover.jpg`): an ink rou
 five towers in titanium, the tallest with a spire, and one crimson street line under them. `MonolithLogo.tsx` draws
 it and `MONOLITH_SVG` in `brand.ts` carries it for the favicon and the boot splash (both keep the name of the earlier
 Monolith mark); the Windows app's icons and the home-screen icons are rendered from the same shapes.
-The design system is Crimson Noir (`brand/STYLE.md`): Vantablack and anodized titanium surfaces with one crimson
-line, the system face, a 4pt grid. Its tokens are `brand/tokens.json`, the page reads them from
+The design system is Crimson Noir (`brand/STYLE.md`): black glass over the city, anodized titanium text, one crimson
+light, the system face, a 4pt grid. Its tokens are `brand/tokens.json`, the page reads them from
 `src/brand/tokens.css` (custom properties and Tailwind utilities), the marks are in `brand/marks/`, and
 `brand/preview.html` shows them; the Crimson Terminal's colours are the same tokens.
 Trademark notes on the earlier candidate names are in the operator notes of `NOTICE.md`. Commission a clearance

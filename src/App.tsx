@@ -29,7 +29,7 @@ import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
 import { HUSHED_DETAIL, isOpen as micIsOpen, Microphone, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
-import { accessBridge, accessFromQuery, applyAccess, CAPTION_PX, cycleScale, highContrast, keepAccess, loadAccess, saveAccess, toggleContrast, type AccessSettings } from './07_Execute_Actions/access.ts'
+import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, highContrast, keepAccess, loadAccess, saveAccess, toggleContrast, type AccessSettings } from './07_Execute_Actions/access.ts'
 import { browserDwellEnv, DwellClicker } from './04_Connect_Hardware/dwell.ts'
 import { browserScanEnv, Scanner } from './04_Connect_Hardware/scanning.ts'
 import { Announcer } from './07_Execute_Actions/announcer.ts'
@@ -799,7 +799,7 @@ function TtyShell({ vram }: { vram: string | null }) {
   return (
     <main className="relative h-full w-full overflow-hidden bg-black">
       <div ref={back} data-way-out="" className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-[10000]">
-        <button type="button" onClick={() => reboot('gui')} className="min-h-11 rounded-xl border border-white/25 bg-black/80 px-4 py-2 font-sans text-sm font-semibold text-slate-200 outline-none ring-white/40 hover:bg-white/10 focus-visible:ring-4">
+        <button type="button" onClick={() => reboot('gui')} className="noir-button min-h-11 bg-noir-ink-3 text-sm hover:bg-noir-titanium-800 active:bg-noir-titanium-800 focus:outline-2 focus:outline-offset-2 focus:outline-noir-crimson-tint pointer-coarse:min-h-[var(--noir-hit)]">
           Back to the city
         </button>
       </div>
@@ -980,6 +980,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const termOpenRef = useRef(false)
   const termRef = useRef<TerminalHandle>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
+  // The glass (brand/tokens.css html[data-glass='solid']): solid on the lite profile, which has no frame to spare for
+  // the blur, and solid while there is no city (the onboarding, a way out: nothing lies behind a card to blur).
+  useEffect(() => { applyGlass(engine ? glassOf(engine.profile) : 'solid', document.documentElement) }, [engine])
   const [bridge, setBridge] = useState<TerminalBridge | null>(null)
   // The pad's own menu (PadMenu.tsx), opened and closed by the pad's menu button (the engine's onPadUi).
   const [padMenu, setPadMenu] = useState(false)
@@ -2528,7 +2531,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   ] : []
 
   return (
-    <main ref={mainRef} className="relative h-full w-full overflow-hidden bg-slate-900">
+    <main ref={mainRef} className="relative h-full w-full overflow-hidden bg-noir-ink">
       <canvas ref={canvasRef} className="block h-full w-full touch-none" />
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}

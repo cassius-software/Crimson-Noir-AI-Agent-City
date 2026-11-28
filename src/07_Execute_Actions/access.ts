@@ -266,6 +266,26 @@ export function applyAccess(s: AccessSettings, prefersMore: boolean, root: RootL
   root.style.setProperty('--ui-zoom', String(s.scale / 100))
 }
 
+/** The page's glass (brand/tokens.css): the city blurred behind it, or solid ink with nothing blurred. */
+export type Glass = 'glass' | 'solid'
+
+/**
+ * Which glass this machine gets. The lite profile (governor.ts DeviceProfile.lite: an entry-level phone GPU, or
+ * `?lite=1`) has no frame to spare for blurring the city behind every panel, so its glass is solid; any other machine
+ * blurs. Read from the profile, which is fixed for a city, never from the live tier: the glass must not flip as the
+ * governor moves. A browser without backdrop-filter and a system asking for reduced transparency are the
+ * stylesheet's own to answer.
+ */
+export function glassOf(profile: { readonly lite: boolean }): Glass {
+  return profile.lite ? 'solid' : 'glass'
+}
+
+/** Writes the glass onto the page's root: `data-glass="solid"` (tokens.css keys on it), or no attribute at all. */
+export function applyGlass(glass: Glass, root: { dataset: { glass?: string } }): void {
+  if (glass === 'solid') root.dataset.glass = 'solid'
+  else delete root.dataset.glass
+}
+
 /**
  * What to keep after a change: the kept settings with only the fields the change made differ from the live ones written
  * over them, so a setting the URL gave for one visit (?ui=200) is not written down by a later switch of something else,

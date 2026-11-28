@@ -424,7 +424,7 @@ test('the Rest tab: the panel shows the host\'s words (hooks.rest.offer), never 
   assert.ok(visit.includes("this.say(this.io.hooks.rest?.take(this.home) ?? 'Resting is not offered here')"))
   // The panel: the host's lines as they come, then the hint; the card computes nothing of a rest.
   assert.ok(src.includes('const restId = `home-rest-${home}`'))
-  assert.ok(src.includes("{visit.tab === REST_TAB && ( <div id={restId} className={`mt-3 rounded-2xl border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest> {(hooks.rest?.offer(home).lines ?? ['Resting is not offered here']).map((line) => <p key={line}>{line}</p>)}"))
+  assert.ok(src.includes("{visit.tab === REST_TAB && ( <div id={restId} className={`mt-3 rounded-noir-control border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest> {(hooks.rest?.offer(home).lines ?? ['Resting is not offered here']).map((line) => <p key={line}>{line}</p>)}"))
   assert.ok(src.includes(`{"Enter, Space, the pad's south button or Rest below rests here."}`))
   assert.ok(!/progress\.ts'|progression\.ts'|restBonus|homeRest|restAtHome|pageProgress|comfortOf/.test(src), 'nothing of the keeper or the rules in the card')
   assert.ok(!/progress\.ts'|progression\.ts'|restBonus|homeRest|restAtHome|pageProgress/.test(visit), 'nor in the visit')
@@ -558,7 +558,7 @@ test('the Staff tab: a strip of the player\'s agents with where each is, and a l
   assert.ok(src.includes('staff: visit.staffMarks(), seat: seat?.p ?? null'))
   assert.ok(src.includes('the cursor at ${where}${staffTab ? `; ${visit.staffMarks().length} of ${visit.stations(fit).length} workstations staffed` : \'\'}`}'))
   assert.ok(src.includes('const f = (o.hand && footprint(o.hand)) ?? (o.seat && footprint(o.seat)) ?? { c: o.cursor.c, r: o.cursor.r, cols: 1, rows: 1 }'))
-  assert.ok(src.includes('staff: \'#7c3aed\','))
+  assert.ok(src.includes('staff: \'#e7e9ec\','))
   // An agent out with the player is a faded disc, so the plan never shows someone the room shows empty; the alpha is
   // put back before the piece in hand is drawn.
   const marks = src.slice(src.indexOf('for (const m of o.staff) {'), src.indexOf('// The piece in hand'))

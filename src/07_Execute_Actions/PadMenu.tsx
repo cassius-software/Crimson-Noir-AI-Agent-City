@@ -105,7 +105,7 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
         role="menu"
         aria-label="Menu"
         data-pad-menu=""
-        className="pointer-events-auto relative flex max-h-full w-[min(20rem,100%)] flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-black/70 p-2 text-white shadow-2xl backdrop-blur-md"
+        className="noir-glass-card pointer-events-auto relative flex max-h-full w-[min(20rem,100%)] flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2"
       >
         {items.map((it, i) => (
           <button
@@ -116,13 +116,13 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
             aria-checked={it.on}
             data-at={i === here ? '' : undefined}
             onClick={() => { setAt(i); choose(i) }}
-            className={`h-11 shrink-0 rounded-xl px-4 text-left text-[14px] font-semibold tracking-tight outline-none ${i === here ? 'ring-4 ring-[#ffd400]' : ''} ${it.on ? 'bg-white/80 text-slate-900' : 'hover:bg-white/10'}`}
+            className={`noir-control h-11 shrink-0 rounded-noir-control px-4 text-left text-[14px] font-semibold tracking-tight ${i === here ? 'outline-none ring-4 ring-[#ffd400]' : ''}`}
           >
             {it.on === undefined ? it.label : `${it.label} · ${it.on ? 'On' : 'Off'}`}
           </button>
         ))}
-        {note && <p role="status" className="px-3 py-2 text-[13px] leading-snug text-amber-200">{note}</p>}
-        <p className="px-3 pt-1 pb-0.5 text-[12px] text-slate-300">
+        {note && <p role="status" className="px-3 py-2 text-[13px] leading-snug text-noir-amber">{note}</p>}
+        <p className="px-3 pt-1 pb-0.5 text-[12px] text-noir-titanium-300">
           <b className="text-white">{names(family, ['press'])}</b> choose · <b className="text-white">{names(family, ['close', 'enter'])}</b> close
         </p>
       </div>

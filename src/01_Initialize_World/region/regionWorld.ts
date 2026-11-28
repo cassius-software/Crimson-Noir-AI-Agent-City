@@ -341,10 +341,13 @@ export class RegionPlaces {
 
   /**
    * The minimap's layer: water, then buildings, then streets (each at its carriageway width), within `radius` of (x, z),
-   * drawn in the engine's metres on a context already transformed to them.
+   * drawn in the engine's metres on a context already transformed to them. The palette's own hexes (brand/tokens.css)
+   * over the HUD's ink field, one dark look: water ink-2 behind a titanium-600 shoreline, footprints ink-3, and the
+   * streets titanium-800, which carry the map here (a parked car's titanium-100 and the traffic's titanium-400 read on
+   * them). Both values of `dark` draw the same.
    */
   drawMap(ctx: CanvasRenderingContext2D, x: number, z: number, radius: number, dark: boolean): void {
-    ctx.fillStyle = dark ? '#0c2a3a' : '#9cc9dd'
+    ctx.fillStyle = dark ? '#0a0a0e' : '#0a0a0e'
     for (const poly of this.water) {
       ctx.beginPath()
       for (const ring of poly) {
@@ -352,8 +355,12 @@ export class RegionPlaces {
         ctx.closePath()
       }
       ctx.fill('evenodd')
+      // The shoreline: ink-2 on ink is a shade nobody sees, so a titanium-600 line says where the land ends.
+      ctx.strokeStyle = dark ? '#5a5a60' : '#5a5a60'
+      ctx.lineWidth = 2
+      ctx.stroke()
     }
-    ctx.fillStyle = dark ? '#1e293b' : '#cfd3d9'
+    ctx.fillStyle = dark ? '#121216' : '#121216'
     for (const i of this.buildings.near(x, z, radius)) {
       const r = this.rings[i]
       ctx.beginPath()
@@ -361,7 +368,7 @@ export class RegionPlaces {
       ctx.closePath()
       ctx.fill()
     }
-    ctx.strokeStyle = dark ? '#334155' : '#ffffff'
+    ctx.strokeStyle = dark ? '#2c2e36' : '#2c2e36'
     ctx.lineCap = 'round'
     for (const i of this.roads.near(x, z, radius)) {
       const pts = this.roadPts[i]

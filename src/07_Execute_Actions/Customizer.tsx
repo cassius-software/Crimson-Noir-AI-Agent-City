@@ -53,7 +53,7 @@ export interface CustomizerProps {
   /** Called with every change; the host wears it at once and keeps it. */
   onChange(look: Look): void
   onClose(): void
-  /** Optional: the HUD's night glass (snapshot.customer.daylight < 0.35). */
+  /** Optional: once the hour's glass (night or day). The glass is one black now, so it picks nothing; the host may still pass it. */
   dark?: boolean
   /** Optional: the player's own agents, and the roster that keeps them (the host re-renders on its changes). */
   agents?: readonly AgentIdentity[]
@@ -156,22 +156,49 @@ const randomSeed = (): number => {
 
 const hex6 = (n: number) => `#${n.toString(16).padStart(6, '0')}`
 
-/** The card's glass, by daylight. */
-interface Theme { muted: string; rule: string; pill: string; pillOn: string; ring: string; field: string; primary: string }
+/**
+ * What stands on the card's glass (brand/tokens.css), the same at every hour. A pill is a control a finger can press
+ * (as tall and as wide as --noir-hit); the chosen one takes its crimson edge and wash from its aria state, so `pillOn`
+ * is the same control. A locked option keeps its words at full strength inside a dashed edge. `ring` marks the chosen
+ * swatch: white over a gap of ink, since a swatch may itself be red. A refusal is said in the bright crimson, and a
+ * refused field wears a crimson edge. Done is the card's one filled button.
+ */
+interface Theme { muted: string; rule: string; pill: string; pillOn: string; locked: string; ring: string; field: string; refused: string; primary: string }
 
-function themeOf(dark: boolean): Theme {
+function themeOf(_dark: boolean): Theme {
   return {
-    muted: dark ? 'text-slate-300/80' : 'text-slate-500',
-    rule: dark ? 'border-white/10' : 'border-slate-900/10',
-    pill: dark ? 'border-white/15 bg-white/10 hover:bg-white/20' : 'border-slate-900/15 bg-white/60 hover:bg-white',
-    pillOn: dark ? 'border-white bg-white text-slate-900' : 'border-slate-900 bg-slate-900 text-white',
-    ring: dark ? 'ring-white' : 'ring-slate-900',
-    field: dark
-      ? 'border-white/15 bg-slate-950/40 text-slate-50 placeholder:text-slate-400 focus:border-white/40'
-      : 'border-slate-900/15 bg-white/85 text-slate-900 placeholder:text-slate-400 focus:border-slate-900/40',
-    primary: dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white',
+    muted: 'text-noir-titanium-300',
+    rule: 'border-noir-divider',
+    pill: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
+    pillOn: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
+    locked: 'border-dashed text-noir-titanium-300 opacity-100',
+    ring: 'ring-white ring-offset-noir-ink',
+    field: 'noir-field aria-invalid:border-noir-crimson',
+    refused: 'text-noir-crimson-bright',
+    primary: 'noir-button-primary',
   }
 }
+
+/**
+ * A row's label stands as tall as the first line of what it names, so the two share a centre line: a pill (as tall as
+ * --noir-hit), or a swatch.
+ */
+const LABEL = 'flex min-h-[var(--noir-hit)] w-20 shrink-0 items-center'
+const LABEL_SWATCH = 'flex min-h-7 w-20 shrink-0 items-center pointer-coarse:min-h-10'
+
+/**
+ * A swatch: its own colour in a hairline, 28px under a mouse and 40px under a finger (48px with the gap beside it).
+ * It is not a noir-control, which high contrast lifts to white: a swatch's colour is what it says. Its focus ring
+ * stands outside the chosen one's white ring, so both show at once.
+ */
+const SWATCH = 'h-7 w-7 overflow-hidden rounded-full border border-noir-control-edge pointer-coarse:h-10 pointer-coarse:w-10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-noir-crimson-tint'
+
+/**
+ * The plate a preview stands on. The body and the face are drawn in the look's own colours, most of them dark cloth
+ * that black glass would swallow, so each stands on mid titanium in a hairline: of the palette's own greys it loses
+ * the fewest of the wardrobe's cloths, skins and hairs. The ground line is ink on it.
+ */
+const STAGE = 'rounded-noir-control border border-noir-control-edge bg-noir-titanium-400 text-noir-ink'
 
 // --- The silhouette ---------------------------------------------------------------------------------------------
 
@@ -257,7 +284,7 @@ function SilhouetteView({ rings, paint, title }: { rings: readonly SilhouetteRin
   const right = rings.reduce((v, r) => Math.max(v, r.right + 0.02), 0.6)
   const top = rings.reduce((v, r) => Math.max(v, r.y + 0.02), 2.12)
   return (
-    <svg viewBox={`${m(left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143" role="img" aria-label={title} data-silhouette={title.toLowerCase()}>
+    <svg viewBox={`${m(left)} ${m(-top)} ${m(right - left)} ${m(top + 0.08)}`} width="78" height="143" role="img" aria-label={title} data-silhouette={title.toLowerCase()} className={STAGE}>
       <line x1="-0.5" y1="0" x2="0.5" y2="0" stroke="currentColor" strokeOpacity="0.25" strokeWidth="0.008" />
       {bands.map((b, i) => <polygon key={i} points={b.points} fill={b.fill} stroke={b.fill} strokeWidth="0.006" strokeLinejoin="round" />)}
     </svg>
@@ -284,11 +311,11 @@ function Silhouette({ look, t }: { look: Look; t: Theme }) {
     <div className="flex items-end gap-4" data-row="silhouette">
       <div className="flex flex-col items-center gap-1">
         <SilhouetteView rings={views.front} paint={paint} title="Front" />
-        <span className={`text-[10px] font-semibold tracking-wider uppercase ${t.muted}`}>Front</span>
+        <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Front</span>
       </div>
       <div className="flex flex-col items-center gap-1">
         <SilhouetteView rings={views.side} paint={paint} title="Side" />
-        <span className={`text-[10px] font-semibold tracking-wider uppercase ${t.muted}`}>Side</span>
+        <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Side</span>
       </div>
       <p className={`max-w-[14rem] pb-4 text-[11px] leading-snug ${t.muted}`}>
         {`${shape.height.toFixed(2)} m, standing. The same rings the city draws; the tie, the bag and hose as hashed keep the street's own colours; shoe styles and finishes, the tie's and the bag's styles, the watch, the pin, rolled sleeves and tattoos show in the city, not in this outline; the umbrella, the headphones and the heel show in both.`}
@@ -315,7 +342,7 @@ function FaceView({ rings, paint, title }: { rings: readonly SilhouetteRing[]; p
   const w = Math.max(0.3, right - left + 0.04)
   const h = top - bottom + 0.04
   return (
-    <svg viewBox={`${m(cx - w / 2)} ${m(-top - 0.02)} ${m(w)} ${m(h)}`} width="96" height={Math.round((96 * h) / w)} role="img" aria-label={title} data-face={title.toLowerCase()}>
+    <svg viewBox={`${m(cx - w / 2)} ${m(-top - 0.02)} ${m(w)} ${m(h)}`} width="96" height={Math.round((96 * h) / w)} role="img" aria-label={title} data-face={title.toLowerCase()} className={STAGE}>
       {bands.map((b, i) => <polygon key={i} points={b.points} fill={b.fill} stroke={b.fill} strokeWidth="0.0015" strokeLinejoin="round" />)}
     </svg>
   )
@@ -335,11 +362,11 @@ function Face({ look, t }: { look: Look; t: Theme }) {
     <div className="flex items-end gap-4" data-row="face">
       <div className="flex flex-col items-center gap-1">
         <FaceView rings={views.front} paint={paint} title="Face" />
-        <span className={`text-[10px] font-semibold tracking-wider uppercase ${t.muted}`}>Face</span>
+        <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Face</span>
       </div>
       <div className="flex flex-col items-center gap-1">
         <FaceView rings={views.side} paint={paint} title="Profile" />
-        <span className={`text-[10px] font-semibold tracking-wider uppercase ${t.muted}`}>Profile</span>
+        <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Profile</span>
       </div>
       <p className={`max-w-[14rem] pb-4 text-[11px] leading-snug ${t.muted}`}>
         The head's own rings, up close. The eyes keep the colour the street gives them; the age, the undertone, facial hair short of a long beard and a prosthetic show on the street alone.
@@ -395,8 +422,8 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
   const [zone, setZone] = useState<LookSlot>(() => CARD_ZONES.find((z) => worn[z.slot] > 0)?.slot ?? 'tattooHand')
   const design = worn[zone]
   const family = design > 0 ? TATTOO_MOTIFS[design - 1].family : null
-  const label = `w-20 shrink-0 pt-1 text-[11px] font-semibold tracking-wider uppercase ${t.muted}`
-  const pill = (on: boolean) => `rounded-full border px-2.5 py-0.5 text-[12px] ${on ? t.pillOn : t.pill}`
+  const label = `${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`
+  const pill = (on: boolean) => `rounded-full px-2.5 py-0.5 text-[12px] ${on ? t.pillOn : t.pill}`
   // The family's designs a shop still sells (lookLock.ts): a family opens on its first design that is free or bought.
   const designLocks = family === null ? [] : TATTOO_BY_FAMILY[family].map((id) => (id === design ? null : lockOf(zone, id)))
   const firstOpen = (f: number): number => TATTOO_BY_FAMILY[f].find((id) => lockOf(zone, id) === null) ?? TATTOO_BY_FAMILY[f][0]
@@ -450,8 +477,8 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
             {TATTOO_BY_FAMILY[family].map((id, k) => {
               const line = designLocks[k]
               return (
-                <button key={id} type="button" role="radio" aria-checked={id === design} aria-disabled={line ? true : undefined} title={line ? lockWords(line) : undefined} onClick={() => set(zone, id)} className={`${pill(id === design)}${line ? ' opacity-70' : ''}`} data-locked={line ? line.id : undefined}>
-                  {line && <><LockGlyph />{' '}</>}{designName(id)}{line && <span className="ml-1 opacity-80">· {credits(line.price)}</span>}
+                <button key={id} type="button" role="radio" aria-checked={id === design} aria-disabled={line ? true : undefined} title={line ? lockWords(line) : undefined} onClick={() => set(zone, id)} className={`${pill(id === design)}${line ? ` ${t.locked}` : ''}`} data-locked={line ? line.id : undefined}>
+                  {line && <><LockGlyph />{' '}</>}{designName(id)}{line && <span className="ml-1">· {credits(line.price)}</span>}
                 </button>
               )
             })}
@@ -516,11 +543,14 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
     const options = lookOptions(body, slot, worn.layer)
     const current = worn[slot]
     const locks = options.map((_, i) => (i === current ? null : lockOf(withLookSlot(worn, slot, i))))
+    // Swatches keep 8px between them (they are smaller than a pill); a row of nothing else has a label as tall as one.
+    const swatches = options.some((o) => o.hex !== null)
+    const swatchesOnly = options.every((o) => o.hex !== null)
     return (
       <Fragment key={slot}>
         <div className="mb-2 flex items-start gap-3" data-slot={slot}>
-          <div className={`w-20 shrink-0 pt-1 text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>{slotLabel(slot, body, worn.layer)}</div>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label={slotLabel(slot, body, worn.layer)}>
+          <div className={`${swatchesOnly ? LABEL_SWATCH : LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>{slotLabel(slot, body, worn.layer)}</div>
+          <div className={`flex min-w-0 flex-1 flex-wrap items-center ${swatches ? 'gap-2' : 'gap-1.5'}`} role="radiogroup" aria-label={slotLabel(slot, body, worn.layer)}>
             {options.map((o, i) => {
               const on = i === current
               const line = locks[i]
@@ -538,7 +568,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                     title={line ? `${o.name}: ${lockWords(line)}` : o.name}
                     onClick={() => set(slot, i)}
                     style={{ backgroundColor: hex6(o.hex) }}
-                    className={`h-6 w-6 overflow-hidden rounded-full border border-black/20 ${on ? `ring-2 ring-offset-1 ${t.ring}` : ''}`}
+                    className={`${SWATCH}${line ? ' border-dashed' : ''}${on ? ` ring-2 ring-offset-2 ${t.ring}` : ''}`}
                     data-locked={line ? line.id : undefined}
                   >
                     {line && <span className="flex h-full w-full items-center justify-center bg-black/45 text-white"><LockGlyph /></span>}
@@ -554,15 +584,15 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   aria-disabled={line ? true : undefined}
                   title={line ? lockWords(line) : undefined}
                   onClick={() => set(slot, i)}
-                  className={`rounded-full border px-2.5 py-0.5 text-[12px] capitalize ${on ? t.pillOn : t.pill}${line ? ' opacity-70' : ''}`}
+                  className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${on ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
                   data-locked={line ? line.id : undefined}
                 >
                   {line && <><LockGlyph />{' '}</>}
                   {hex !== null && (
-                    <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-black/20 align-middle" style={{ backgroundColor: hex6(hex) }} />
+                    <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-noir-control-edge align-middle" style={{ backgroundColor: hex6(hex) }} />
                   )}
                   {o.name}
-                  {line && <span className="ml-1 normal-case opacity-80">· {credits(line.price)}</span>}
+                  {line && <span className="ml-1 normal-case">· {credits(line.price)}</span>}
                 </button>
               )
             })}
@@ -591,15 +621,15 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             type="button"
             onClick={() => wearAll(p.look)}
             aria-pressed={formatLookCode(p.look) === code6}
-            className={`rounded-full border px-2.5 py-1 text-[12px] capitalize ${formatLookCode(p.look) === code6 ? t.pillOn : t.pill}`}
+            className={`rounded-full px-2.5 py-1 text-[12px] capitalize ${formatLookCode(p.look) === code6 ? t.pillOn : t.pill}`}
           >
             {p.name}
           </button>
         ))}
-        <button type="button" onClick={() => wearAll(lookFromSeed(randomSeed()))} className={`rounded-full border px-2.5 py-1 text-[12px] ${t.pill}`} data-action="randomise">
+        <button type="button" onClick={() => wearAll(lookFromSeed(randomSeed()))} className={`rounded-full px-2.5 py-1 text-[12px] ${t.pill}`} data-action="randomise">
           Randomise
         </button>
-        <button type="button" onClick={() => wearAll(lookFromSeed(seed))} className={`rounded-full border px-2.5 py-1 text-[12px] ${t.pill}`} data-action="reset">
+        <button type="button" onClick={() => wearAll(lookFromSeed(seed))} className={`rounded-full px-2.5 py-1 text-[12px] ${t.pill}`} data-action="reset">
           Reset
         </button>
       </div>
@@ -648,9 +678,9 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   onChange={(e) => set(slot, Number(e.target.value))}
                   aria-label={slotLabel(slot, body, worn.layer)}
                   aria-valuetext={options[current].name}
-                  className="min-w-0 flex-1 accent-current"
+                  className="min-h-[var(--noir-hit)] min-w-0 flex-1 accent-noir-crimson focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
                 />
-                <span className={`w-14 shrink-0 text-right font-mono text-[12px] ${t.muted}`} data-slider-value>{shown}</span>
+                <span className={`w-14 shrink-0 text-right font-noir-mono text-[12px] ${t.muted}`} data-slider-value>{shown}</span>
               </div>
             )
             // The builds head the body sliders (each sets the frame's four; any moved after is the person's own).
@@ -659,7 +689,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
               return (
                 <Fragment key={slot}>
                   <div className="mb-2 flex items-start gap-3" data-row="build">
-                    <div className={`w-20 shrink-0 pt-1 text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Build</div>
+                    <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Build</div>
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Build">
                       {LOOK_BUILDS.map((b) => (
                         <button
@@ -668,7 +698,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                           role="radio"
                           aria-checked={on?.name === b.name}
                           onClick={() => choose(withBuild(worn, b.name), 'build')}
-                          className={`rounded-full border px-2.5 py-0.5 text-[12px] capitalize ${on?.name === b.name ? t.pillOn : t.pill}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${on?.name === b.name ? t.pillOn : t.pill}`}
                         >
                           {b.name}
                         </button>
@@ -686,7 +716,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                 <Fragment key={slot}>
                   <div className={`mb-3 mt-3 border-t pt-3 ${t.rule}`}><Face look={worn} t={t} /></div>
                   <div className="mb-2 flex items-start gap-3" data-row="face-shape">
-                    <div className={`w-20 shrink-0 pt-1 text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Face shape</div>
+                    <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Face shape</div>
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Face shape">
                       {LOOK_FACE_SHAPES.map((f) => (
                         <button
@@ -695,7 +725,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                           role="radio"
                           aria-checked={shape?.name === f.name}
                           onClick={() => choose(withFaceShape(worn, f.name), 'face-shape')}
-                          className={`rounded-full border px-2.5 py-0.5 text-[12px] capitalize ${shape?.name === f.name ? t.pillOn : t.pill}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${shape?.name === f.name ? t.pillOn : t.pill}`}
                         >
                           {f.name}
                         </button>
@@ -720,7 +750,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             return (
               <Fragment key={slot}>
                 <div className="mb-2 flex items-start gap-3" data-row="garment">
-                  <div className={`w-20 shrink-0 pt-1 text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Garment</div>
+                  <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Garment</div>
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Garment">
                     {garments.map(({ g, next, line }) => (
                       <button
@@ -731,10 +761,10 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                         aria-disabled={line ? true : undefined}
                         title={line ? lockWords(line) : undefined}
                         onClick={() => choose(next, 'garment')}
-                        className={`rounded-full border px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}${line ? ' opacity-70' : ''}`}
+                        className={`rounded-full px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
                         data-locked={line ? line.id : undefined}
                       >
-                        {line && <><LockGlyph />{' '}</>}{g.name}{line && <span className="ml-1 opacity-80">· {credits(line.price)}</span>}
+                        {line && <><LockGlyph />{' '}</>}{g.name}{line && <span className="ml-1">· {credits(line.price)}</span>}
                       </button>
                     ))}
                   </div>
@@ -751,7 +781,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             return (
               <Fragment key={slot}>
                 <div className="mb-2 flex items-start gap-3" data-row="lowerGarment">
-                  <div className={`w-20 shrink-0 pt-1 text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>{worn.body === 3 ? 'Skirts' : 'Trousers'}</div>
+                  <div className={`${LABEL} text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>{worn.body === 3 ? 'Skirts' : 'Trousers'}</div>
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-label={worn.body === 3 ? 'Skirts' : 'Trousers'}>
                     {LOOK_LOWER_GARMENTS.filter((g) => lowerGarmentFits(worn, g)).map((g) => (
                       <button
@@ -760,7 +790,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                         role="radio"
                         aria-checked={wearing?.name === g.name}
                         onClick={() => choose(withGarment(worn, g.name), 'lowerGarment')}
-                        className={`rounded-full border px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}`}
+                        className={`rounded-full px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}`}
                       >
                         {g.name}
                       </button>
@@ -778,8 +808,8 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
       <div className={`mt-2 border-t pt-3 ${t.rule}`} data-row="code">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>Code</span>
-          <code className="break-all rounded-md border border-current/15 px-2 py-0.5 font-mono text-[12px]" data-look-code>{code6}</code>
-          <button type="button" onClick={copy} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`}>{copied === code6 ? 'Copied' : 'Copy'}</button>
+          <code className="break-all rounded-noir-control border border-noir-control-edge bg-noir-control px-2 py-0.5 font-noir-mono text-[12px]" data-look-code>{code6}</code>
+          <button type="button" onClick={copy} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`}>{copied === code6 ? 'Copied' : 'Copy'}</button>
           <form onSubmit={wearCode} className="flex min-w-0 items-center gap-1.5">
             <input
               value={code}
@@ -789,12 +819,12 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
               aria-invalid={refused || undefined}
               spellCheck={false}
               autoComplete="off"
-              className={`w-56 max-w-full rounded-md border px-2 py-0.5 font-mono text-[12px] outline-none ${t.field}`}
+              className={`w-56 max-w-full px-2 py-0.5 font-noir-mono text-[12px] ${t.field}`}
             />
-            <button type="submit" className={`rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`}>Wear</button>
+            <button type="submit" className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`}>Wear</button>
           </form>
         </div>
-        {refused && <p className={`mt-1 text-[11px] ${t.muted}`} role="alert">That is not a look code from this wardrobe.</p>}
+        {refused && <p className={`mt-1 text-[11px] ${t.refused}`} role="alert">That is not a look code from this wardrobe.</p>}
       </div>
     </>
   )
@@ -822,19 +852,19 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
     <div data-agent={id.name}>
       <p className={`mt-2 text-[12px] ${t.muted}`} data-agent-hired={id.agent ?? ''}>
         {id.agent === null
-          ? <>Not hired yet. In the console (~): <code className="font-mono">agent hire {id.name} &lt;skill&gt;</code> asks someone nearby over as {id.name}.</>
-          : <>Hired as pedestrian {id.agent}: they answer <code className="font-mono">ask</code> and <code className="font-mono">say</code> as {id.name}.</>}
+          ? <>Not hired yet. In the console (~): <code className="font-noir-mono">agent hire {id.name} &lt;skill&gt;</code> asks someone nearby over as {id.name}.</>
+          : <>Hired as pedestrian {id.agent}: they answer <code className="font-noir-mono">ask</code> and <code className="font-noir-mono">say</code> as {id.name}.</>}
       </p>
       <div className="mt-3 flex items-start gap-3">
-        <div className={`w-20 shrink-0 pt-1 ${label}`}>Pronouns</div>
+        <div className={`${LABEL} ${label}`}>Pronouns</div>
         <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" role="radiogroup" aria-label="Pronouns">
           {PRONOUNS.map((p) => (
-            <button key={p} type="button" role="radio" aria-checked={id.pronouns === p} onClick={() => change('pronouns', p)} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${id.pronouns === p ? t.pillOn : t.pill}`}>{p}</button>
+            <button key={p} type="button" role="radio" aria-checked={id.pronouns === p} onClick={() => change('pronouns', p)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.pronouns === p ? t.pillOn : t.pill}`}>{p}</button>
           ))}
         </div>
       </div>
       <div className="mt-2 flex items-start gap-3">
-        <div className={`w-20 shrink-0 pt-1 ${label}`}>Role</div>
+        <div className={`${LABEL} ${label}`}>Role</div>
         <input
           value={role}
           onChange={(e) => setRole(e.target.value)}
@@ -844,15 +874,15 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
           placeholder="What they are for, in your words"
           aria-label="Role"
           autoComplete="off"
-          className={`min-w-0 flex-1 rounded-md border px-2 py-0.5 text-[12px] outline-none ${t.field}`}
+          className={`min-w-0 flex-1 px-2 py-0.5 text-[12px] ${t.field}`}
         />
       </div>
       <div className="mt-2 flex items-start gap-3">
-        <div className={`w-20 shrink-0 pt-1 ${label}`}>Voice</div>
+        <div className={`${LABEL} ${label}`}>Voice</div>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Voice profile">
             {VOICE_PROFILES.map((p) => (
-              <button key={p.name} type="button" role="radio" aria-checked={id.voice === p.name} title={p.blurb} onClick={() => change('voice', p.name)} className={`rounded-full border px-2.5 py-0.5 text-[12px] capitalize ${id.voice === p.name ? t.pillOn : t.pill}`}>{p.name}</button>
+              <button key={p.name} type="button" role="radio" aria-checked={id.voice === p.name} title={p.blurb} onClick={() => change('voice', p.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${id.voice === p.name ? t.pillOn : t.pill}`}>{p.name}</button>
             ))}
           </div>
           <form onSubmit={(e) => { e.preventDefault(); if (voiceText.trim()) change('voice', voiceText) }} className="flex items-center gap-1.5">
@@ -863,20 +893,20 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
               aria-label="A provider voice"
               spellCheck={false}
               autoComplete="off"
-              className={`w-56 max-w-full rounded-md border px-2 py-0.5 text-[12px] outline-none ${t.field}`}
+              className={`w-56 max-w-full px-2 py-0.5 text-[12px] ${t.field}`}
             />
-            <button type="submit" className={`rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`}>Use</button>
+            <button type="submit" className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`}>Use</button>
             {onHear && (
-              <button type="button" onClick={() => onHear(id.voice, `Hi, I’m ${id.name}.${id.role ? ` ${id.role[0].toUpperCase()}${id.role.slice(1)}, at your service.` : ''}`)} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-hear" title="Hear this voice (the city's sound must be on)">Hear</button>
+              <button type="button" onClick={() => onHear(id.voice, `Hi, I’m ${id.name}.${id.role ? ` ${id.role[0].toUpperCase()}${id.role.slice(1)}, at your service.` : ''}`)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-hear" title="Hear this voice (the city's sound must be on)">Hear</button>
             )}
           </form>
         </div>
       </div>
-      {refused && <p className={`mt-2 text-[11px] ${t.muted}`} role="alert">{refused}</p>}
+      {refused && <p className={`mt-2 text-[11px] ${t.refused}`} role="alert">{refused}</p>}
       <div className={`mt-3 flex flex-wrap items-center gap-2 border-t pt-3 ${t.rule}`}>
         <span className={label}>Look</span>
-        <button type="button" onClick={() => wear(null)} aria-pressed={id.look === null} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${id.look === null ? t.pillOn : t.pill}`} data-action="agent-hash">As the city dresses them</button>
-        <button type="button" onClick={onForget} className={`ml-auto rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">Forget {id.name}</button>
+        <button type="button" onClick={() => wear(null)} aria-pressed={id.look === null} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.look === null ? t.pillOn : t.pill}`} data-action="agent-hash">As the city dresses them</button>
+        <button type="button" onClick={onForget} className={`ml-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">Forget {id.name}</button>
       </div>
       <LookEditor worn={worn} seed={seed} onChange={wear} t={t} />
     </div>
@@ -910,9 +940,6 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
   const worn = look ?? lookFromSeed(seed)
   const body = worn.body as LookBody
   const t = themeOf(dark)
-  const glass = dark
-    ? 'border-white/10 bg-slate-900/70 text-slate-50 shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
-    : 'border-white/70 bg-white/80 text-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.28)]'
   const current = tab === 'you' ? null : agents.find((a) => a.name === tab) ?? null
   const showing = current ? 'agent' : 'you'
   const addAgent = (e: FormEvent) => {
@@ -938,7 +965,7 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
   }
 
   return (
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-4 font-sans text-[13px] antialiased">
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-4 font-noir-text text-[13px] antialiased">
       <aside
         ref={cardRef}
         tabIndex={-1}
@@ -947,7 +974,7 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
         aria-label={current ? `${current.name}'s look` : 'Your look'}
         data-customizer={body}
         data-customizer-tab={showing}
-        className={`pointer-events-auto flex max-h-full w-[min(36rem,100%)] flex-col rounded-3xl border backdrop-blur-2xl backdrop-saturate-150 ${glass} outline-none`}
+        className="pointer-events-auto flex max-h-full w-[min(36rem,100%)] flex-col rounded-noir-panel noir-glass-card outline-none"
       >
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">
@@ -958,14 +985,14 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
                 : 'Everything here is what the city already wears. Each change is worn at once: your eye never sees itself, but your shadow and everyone else do.'}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full border px-2.5 py-1 text-[12px] ${t.pill}`}>×</button>
+          <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] ${t.pill}`}>×</button>
         </div>
 
         {roster && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5 px-5" role="tablist" aria-label="Who to dress" data-row="tabs">
-            <button type="button" role="tab" aria-selected={tab === 'you'} onClick={() => setTab('you')} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${tab === 'you' ? t.pillOn : t.pill}`}>You</button>
+            <button type="button" role="tab" aria-selected={tab === 'you'} onClick={() => setTab('you')} className={`rounded-full px-2.5 py-0.5 text-[12px] ${tab === 'you' ? t.pillOn : t.pill}`}>You</button>
             {agents.map((a) => (
-              <button key={a.name} type="button" role="tab" aria-selected={tab === a.name} onClick={() => setTab(a.name)} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${tab === a.name ? t.pillOn : t.pill}`} data-agent-tab={a.name}>
+              <button key={a.name} type="button" role="tab" aria-selected={tab === a.name} onClick={() => setTab(a.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${tab === a.name ? t.pillOn : t.pill}`} data-agent-tab={a.name}>
                 {a.name}
               </button>
             ))}
@@ -979,14 +1006,14 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
                   aria-label="A new agent’s name"
                   aria-invalid={newRefused !== null || undefined}
                   autoComplete="off"
-                  className={`w-36 rounded-md border px-2 py-0.5 text-[12px] outline-none ${t.field}`}
+                  className={`w-36 px-2 py-0.5 text-[12px] ${t.field}`}
                 />
-                <button type="submit" className={`rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-new">Add</button>
+                <button type="submit" className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-new">Add</button>
               </form>
             )}
           </div>
         )}
-        {newRefused && <p className={`mt-1 px-5 text-[11px] ${t.muted}`} role="alert">{newRefused}</p>}
+        {newRefused && <p className={`mt-1 px-5 text-[11px] ${t.refused}`} role="alert">{newRefused}</p>}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-2">
           {current && roster
@@ -995,7 +1022,7 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
         </div>
 
         <div className={`flex justify-end border-t px-5 py-3 ${t.rule}`}>
-          <button type="button" onClick={onClose} className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold ${t.primary}`} data-action="done">Done</button>
+          <button type="button" onClick={onClose} className={t.primary} data-action="done">Done</button>
         </div>
       </aside>
     </div>

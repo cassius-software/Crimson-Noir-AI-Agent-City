@@ -1499,7 +1499,7 @@ export class Engine {
   }
 
   /** The minimap's layer in a region (its water, buildings and streets near a point, then its workplaces, shops and homes
-   * over the footprints they were hollowed from, as the city's map draws its own, the homes the player owns in gold);
+   * over the footprints they were hollowed from, as the city's map draws its own, the homes the player owns filled in go);
    * null in the procedural city. */
   get mapLayer(): ((ctx: CanvasRenderingContext2D, x: number, z: number, radius: number, dark: boolean) => void) | null {
     const p = this.places, rooms = this.rooms, shops = this.shops, homes = this.homes
