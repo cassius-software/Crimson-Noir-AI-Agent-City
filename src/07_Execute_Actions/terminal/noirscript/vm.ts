@@ -292,6 +292,13 @@ export interface CompiledFn {
   /** The most cells the operand stack holds at once, from the compiler's depth tracking. */
   readonly maxStack: number
   readonly retCells: number
+  /**
+   * Only when compiled with a line table (meant for a program file; a noir line never has one): (pc, source line)
+   * pairs, flat, with pcs strictly increasing, each the start of an order, the first at 0 (a top level with no
+   * statements has no pairs). The orders from one pair's pc up to the next pair's are the code of its line. The code
+   * is the same with the table as without it.
+   */
+  readonly lines?: Int32Array
 }
 
 export interface Arena { readonly cells: number; readonly i32: Int32Array; readonly u32: Uint32Array; readonly f32: Float32Array }

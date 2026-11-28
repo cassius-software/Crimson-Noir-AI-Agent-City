@@ -13,19 +13,24 @@
  * adversarial shapes, the console lessons' lines and a few probes, at the console's, the elite tier's and a lane's
  * limits too), block by block, so that the file surface slice 2 adds cannot move a noir line by a byte. A slicing check
  * then runs the same corpora in quanta (vm.ts `begin` and `resume`) and asks for exactly what the run in one go gives.
+ * A line-table check compiles them once more with the table a program file is to keep (compiler.ts `lines`) and asks
+ * for the same code words as without it, and for a table that names the line of every statement.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
- * tests until a player found it, and a change to what a noir line gives, or a run that pauses giving other numbers than
- * the same run in one go, could pass unnoticed.
+ * tests until a player found it, and a change to what a noir line gives, a run that pauses giving other numbers than
+ * the same run in one go, or a file's line table that moved its code, could pass unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Block, Expr, Stmt } from './ast.ts'
+import type { CompiledLine } from './compiler.ts'
 import { compile } from './compiler.ts'
 import type { NoirHost, NoirLimits, NoirResult, NoirTables, NoirWrites } from './index.ts'
 import { ELITE_LIMITS, EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, LANE_LIMITS, NoirSession, TYPE_NAMES } from './index.ts'
 import { parse } from './parser.ts'
+import type { Checked } from './types.ts'
 import { check } from './types.ts'
-import type { Arena, ResumeOutput, RunInput, RunOutput } from './vm.ts'
-import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, begin, execute, makeArena, resume } from './vm.ts'
+import type { Arena, CompiledFn, ResumeOutput, RunInput, RunOutput } from './vm.ts'
+import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, OPERANDS, begin, execute, makeArena, resume } from './vm.ts'
 
 /** Small limits keep a runaway case to a fraction of a millisecond; the properties hold for any limits. */
 const FUZZ_LIMITS: NoirLimits = Object.freeze({ steps: 20_000, out: 4_096, cells: 65_536, depth: 64 })
@@ -889,4 +894,175 @@ test('slicing: every corpus line run in quanta of 7, 64 and 4096 steps (a 20000-
   assert.ok(counts.grammar.ran > 150 && counts.adversarial.ran > 5 && counts.grammarFine.ran > 20, `${seen}: the corpora should reach the VM`)
   assert.ok(counts.grammar.paused > 150 && counts.grammarFine.paused > 40, `${seen}: the sliced runs should pause`)
   assert.ok(counts.grammar.gas + counts.adversarial.gas > 10 && counts.grammarFine.gas > 0, `${seen}: some sliced runs should meet the budget`)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The line table, against the code without it
+
+// What this guards: a program in a file is to be compiled with a line table (compiler.ts `lines`), so that a failure
+// can name the line it happened on; a noir line never is. The table sits beside the code: compiled with it, every
+// line of the corpora must give the same code words, pools, frame and ceiling (or the same error) as without it, and
+// the table must be well formed and name the line of every statement, block tail and `else if` of its function.
+
+/** A source compiled alone, as a fresh session would, with or without the table: the line and tree, or the error. */
+function compiledAlone(src: string, lines: boolean): { line: CompiledLine; checked: Checked } | { error: string } {
+  try {
+    const checked = check(parse(src), { globals: new Map(), fns: new Map(), nextFnIndex: 0 })
+    const layout = lines ? { globalTop: 0, cells: FUZZ_LIMITS.cells, lineCells: FUZZ_LIMITS.cells, lines: true } : { globalTop: 0, cells: FUZZ_LIMITS.cells, lineCells: FUZZ_LIMITS.cells }
+    return { line: compile(checked, layout), checked }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** The line an expression starts on: a binary operator and `as` sit after their left side. */
+function startLine(e: Expr): number {
+  let x = e
+  while (x.kind === 'binary' || x.kind === 'cast') x = x.kind === 'binary' ? x.l : x.e
+  return x.line
+}
+
+/**
+ * The lines a function's table names. `must`: each statement's but a loop's or a bare block's, each block tail's first
+ * line and each `else if`'s, whose code starts with an order of their own, so that the line is named from that order
+ * on. `late`: a loop's, which has no order before its body and is named from its jump back. `may`: a bare block's,
+ * which has no order at all but can still be named over what follows it.
+ */
+interface Expected { readonly must: Set<number>; readonly late: Set<number>; readonly may: Set<number> }
+
+function stmtLines(s: Stmt, x: Expected): void {
+  ;(s.kind === 'block' ? x.may : s.kind === 'loop' ? x.late : x.must).add(s.line)
+  switch (s.kind) {
+    case 'let': exprLines(s.init, x); return
+    case 'assign': if (s.index !== null) exprLines(s.index, x); exprLines(s.value, x); return
+    case 'if':
+      exprLines(s.cond, x)
+      blockLines(s.then, x)
+      if (s.else !== null) { if ('kind' in s.else) stmtLines(s.else, x); else blockLines(s.else, x) }
+      return
+    case 'while': exprLines(s.cond, x); blockLines(s.body, x); return
+    case 'loop': blockLines(s.body, x); return
+    case 'for': exprLines(s.from, x); exprLines(s.to, x); blockLines(s.body, x); return
+    case 'return': if (s.value !== null) exprLines(s.value, x); return
+    case 'block': blockLines(s.block, x); return
+    case 'expr': exprLines(s.e, x); return
+    case 'break': case 'continue': return
+  }
+}
+
+function blockLines(b: Block, x: Expected): void {
+  for (const s of b.stmts) stmtLines(s, x)
+  if (b.tail !== null) { x.must.add(startLine(b.tail)); exprLines(b.tail, x) }
+}
+
+function exprLines(e: Expr, x: Expected): void {
+  switch (e.kind) {
+    case 'unary': case 'cast': case 'field': exprLines(e.e, x); return
+    case 'binary': exprLines(e.l, x); exprLines(e.r, x); return
+    case 'call': for (const a of e.args) exprLines(a, x); return
+    case 'index': exprLines(e.e, x); exprLines(e.index, x); return
+    case 'method': exprLines(e.e, x); for (const a of e.args) exprLines(a, x); return
+    case 'fill': exprLines(e.value, x); return
+    case 'array': for (const a of e.elems) exprLines(a, x); return
+    case 'query': exprLines(e.where, x); return
+    case 'if':
+      exprLines(e.cond, x)
+      blockLines(e.then, x)
+      if ('stmts' in e.else) blockLines(e.else, x)
+      else { x.must.add(e.else.line); exprLines(e.else, x) }
+      return
+    default: return
+  }
+}
+
+/**
+ * What is wrong with a function's table, or null: its shape, its pcs (each an order start, decoded with OPERANDS), and
+ * its lines against `x`. Code is emitted in the order it is written, so the `must` lines are first named in ascending
+ * order; one named first further on was noted after its statement's start.
+ */
+function tableFault(fn: CompiledFn, x: Expected, lastLine: number): string | null {
+  const t = fn.lines
+  if (t === undefined) return 'no table'
+  if (t.length % 2 !== 0) return `odd length ${t.length}`
+  const starts = new Set<number>()
+  for (let pc = 0; pc < fn.code.length;) {
+    starts.add(pc)
+    const n = OPERANDS[fn.code[pc]!]!
+    pc += 1 + (n < 0 ? 1 + fn.code[pc + 1]! : n)
+  }
+  const named = new Set<number>()
+  let lastFirst = 0
+  for (let k = 0; k < t.length; k += 2) {
+    const pc = t[k]!
+    const line = t[k + 1]!
+    if (k === 0 && pc !== 0) return `the first pc is ${pc}`
+    if (k > 0 && pc <= t[k - 2]!) return `pc ${pc} after pc ${t[k - 2]}`
+    if (!starts.has(pc) || pc >= fn.code.length) return `pc ${pc} is not an order start`
+    if (line < 1 || line > lastLine) return `line ${line} outside 1-${lastLine}`
+    if (k > 0 && line === t[k - 1]) return `line ${line} twice in a row`
+    if (!x.must.has(line) && !x.late.has(line) && !x.may.has(line)) return `line ${line} is no statement's`
+    if (!named.has(line) && x.must.has(line)) {
+      if (line < lastFirst) return `line ${line} is first named after line ${lastFirst}`
+      lastFirst = line
+    }
+    named.add(line)
+  }
+  for (const line of [...x.must, ...x.late]) if (!named.has(line)) return `line ${line} is missing`
+  return null
+}
+
+/** A compiled function without its table, for comparing with the same function compiled without one. */
+function withoutTable(fn: CompiledFn): Omit<CompiledFn, 'lines'> {
+  const { lines: _lines, ...rest } = fn
+  return rest
+}
+
+test('line table: every corpus line compiled with a line table gives the code, pools, frame and ceiling (or the error) it gives without one, and a table whose pcs strictly increase from 0, each an order start, naming every statement\'s line', () => {
+  const grammar = corpus(0x110, 1200, program).map((l) => l.src)
+  const sources = [
+    ...corpus(0xc0ffee, 1200, soup).map((l) => l.src),
+    ...grammar,
+    // The grammar programs again with every space a line break (they hold no comment and no string with a space), so
+    // that statements, tails, operators and `else if`s fall on lines of their own.
+    ...grammar.map((src) => src.replaceAll(' ', '\n')),
+    ...adversarial().map((l) => l.src),
+    ...PROBES,
+    ...LESSON_LINES.map((l) => l.slice('noir'.length).trim()).filter((l) => l !== 'words').map((l) => (l.startsWith('asm ') ? l.slice(3).trim() : l)),
+  ]
+  const count = { compiled: 0, refused: 0, multiline: 0, fns: 0 }
+  for (const [i, src] of sources.entries()) {
+    const why = `source ${i}: ${JSON.stringify(src.length > 300 ? `${src.slice(0, 300)}...` : src)}`
+    const plain = compiledAlone(src, false)
+    const lined = compiledAlone(src, true)
+    if ('error' in plain || 'error' in lined) {
+      assert.deepEqual(lined, plain, `${why}: compiled one way and not the other, or with another error`)
+      count.refused++
+      continue
+    }
+    count.compiled++
+    const lastLine = src.split('\n').length
+    const pairs: [CompiledFn, CompiledFn, Expected][] = []
+    for (const [k, f] of lined.checked.fns.entries()) {
+      const x: Expected = { must: new Set([f.body.end.line]), late: new Set(), may: new Set() }
+      blockLines(f.body, x)
+      pairs.push([plain.line.fns[k]!, lined.line.fns[k]!, x])
+    }
+    const top: Expected = { must: new Set(), late: new Set(), may: new Set() }
+    for (const it of lined.checked.program.items) if (it.kind !== 'fn') stmtLines(it, top)
+    pairs.push([plain.line.main, lined.line.main, top])
+    assert.equal(lined.line.fns.length, plain.line.fns.length, why)
+    for (const [without, withTable, x] of pairs) {
+      assert.equal('lines' in without, false, `${why}: ${without.name} has a table it did not ask for`)
+      assert.deepEqual(withoutTable(withTable), without, `${why}: ${without.name} differs beside its table`)
+      const fault = tableFault(withTable, x, lastLine)
+      assert.equal(fault, null, `${why}: ${withTable.name}: ${fault}`)
+      if (new Set(Array.from(withTable.lines!).filter((_, k) => k % 2 === 1)).size > 1) count.multiline++
+    }
+    assert.deepEqual([lined.line.globals.map((g) => g.slot), lined.line.globalTop, lined.line.defined], [plain.line.globals.map((g) => g.slot), plain.line.globalTop, plain.line.defined], why)
+    count.fns += lined.line.fns.length
+  }
+  const seen = JSON.stringify(count)
+  // About 400 of the sources compile and 3,200 are refused; nearly 300 tables span more than one line.
+  assert.ok(count.compiled > 300 && count.refused > 2_000, `${seen}: the corpora should reach both the compiler and the checker's errors`)
+  assert.ok(count.multiline > 200 && count.fns > 150, `${seen}: the tables should span lines and functions`)
 })
