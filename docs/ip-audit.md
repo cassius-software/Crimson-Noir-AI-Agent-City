@@ -403,7 +403,8 @@ kept as the record of how each tree was first read, with what the registry has s
   `tray-icon`, an optional Tauri feature this app does not turn on, so no build compiles them (`cargo tree --target
   x86_64-unknown-linux-gnu -i libappindicator` prints nothing, with the runner's feature or without it). The Windows
   installer and executable compile neither, since the tray and the webview come from `windows`/`webview2-com`
-  (Microsoft's WebView2 runtime is a system component, not redistributed). `libdbus-sys` therefore needs a decision
+  (Microsoft's WebView2 runtime is a system component, not redistributed; the small loader that finds it is linked
+  into the program, and §8 records its terms). `libdbus-sys` therefore needs a decision
   (the Tauri project's own position is that dynamic linking to it is fine; counsel should confirm it for a proprietary
   product), and `libappindicator` would need one if the tray feature is ever turned on. The AppImage also carries a
   copy of `libdbus-1.so.3` itself, with its package's copyright file (an `unsquashfs` listing of the AppImage the
@@ -526,36 +527,82 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
    covered by `NOTICE.txt`). Most Rust applications ship this way and it is rarely pursued, but it is a duty in the
    licences' own words. Now `tools/license/notices.mjs` writes `src-tauri/notices/RUST-CRATES.txt` from the same
    `cargo metadata`, the crates' own packages and the Rust toolchain: all 426 crates of the apps' lockfile (every
-   platform's, so each app's file names more crates than that app links, never fewer), the 220 distinct licence,
-   copyright and notice texts they ship, the source location of each MPL-2.0 crate, for the 41 crates whose
-   packages have no licence text of their own their authors and the text of the licence taken, and the Rust
-   project's own statement of the standard library's copyrights for the rustc the apps are built with (1.97.0). The
-   app's program holds the file whole and every package ships it as `licenses/RUST-CRATES.txt`; CI fails when the
-   file is not what the registry and the toolchain give or when a build does not hold it.
+   platform's, so each app's file names more crates than that app links, never fewer), the 238 distinct licence,
+   copyright and notice texts, the source location of each MPL-2.0 crate, for the 41 crates whose packages have no
+   licence text of their own their authors and the text of the licence taken, and the Rust project's own statement
+   of the standard library's copyrights for the rustc the apps are built with (1.97.0). The app's program holds the
+   file whole and every package ships it as `licenses/RUST-CRATES.txt`; CI fails when the file is not what the
+   registry and the toolchain give or when a build does not hold it.
 
-   **Licence files inside a package.** Fourteen licence files sit below the top folder of five packages and cover
-   something the package carries, not the crate. Each is accounted for by a rule in `tools/license/policy.json`
-   (`notices.nested`), and a file without a rule stops the tool. Reproduced (six): llama.cpp's licence and those of
-   four libraries it carries (`llama-cpp-sys-2`), and the Unicode data licence of the tables `regex-syntax`
-   compiles into every app. One of those four, cpp-httplib, is reproduced although the Linux and macOS audits show
-   its code is not in those apps (no kept symbol of it in the linker's map, none of its strings in the program):
-   the text costs nothing, and that audit covers those two platforms alone. Named and not reproduced (eight), because no app is built with what they cover:
-   - `hidapi` carries the HIDAPI library in C, which its authors offer under any one of three licences, one of them
-     the GPL version 3. The crate compiles that C source on Windows only without its `windows-native` feature. The
-     apps take the crate for Windows alone and with that feature, where it is Rust over the system's own HID
-     interface, so no app holds any of that C code and the choice among the three licences never arises.
-   - `libdbus-sys` carries the D-Bus library's source for its `vendored` feature, which is off. The Linux app
-     loads the D-Bus library the system provides (already among the questions for counsel below).
-   - `tracing-core` carries a copy of a once cell that it compiles only without `std`; the apps take it with `std`.
+   A package can carry other people's work in three ways its manifest does not declare. The tool accepts none of
+   them unread: each file must fall under a rule in `tools/license/policy.json` (`notices`) written by a person who
+   read it, and a file without a rule stops the tool. Two independent reviews of the first version are why there
+   are three kinds and not one; what follows is the state after both.
 
-   Each of those three statements is a condition the tool reads from cargo's answer on every run (the feature that
-   is on, the feature that is off, the one platform the crate is taken for). When a dependency change makes one
-   untrue, `crate-licences` fails and names the rule.
+   **Licence files inside a package** (`notices.nested`). Fourteen sit below the top folder of five packages.
+   Reproduced (ten): llama.cpp's licence and those of four libraries it carries (`llama-cpp-sys-2`); the Unicode
+   data licence of the tables `regex-syntax` compiles into every app; the licence of the copy of the `spin` crate's
+   once cell and mutex that `tracing-core` compiles where it is taken without `std`, as both Windows apps take it;
+   and HIDAPI's notice with its BSD-style and original licences (below). One of llama.cpp's four, cpp-httplib, is
+   reproduced although the Linux and macOS audits show its code is not in those apps (no kept symbol of it in the
+   linker's map, none of its strings in the program): the text costs nothing, and that audit covers those two
+   platforms alone. Named and not reproduced (four):
+   - `hidapi` carries the HIDAPI library in C, which its authors offer under any one of three licences. The third,
+     the GPL version 3, is not one this product takes, so its text is left out and the other two are reproduced.
+   - `libdbus-sys` carries the D-Bus library's source for its `vendored` feature, which is off, so none of it is
+     compiled. The Linux app links the D-Bus library as a shared library: the system's own for the `.deb` and the
+     `.rpm`, and for the AppImage a copy it carries with that library's own copyright file (§3, and among the
+     questions for counsel below).
+
+   **Notices written inside source files** (`notices.inSource`). A notice does not always have a file of its own.
+   Every file of every package (25,329 files) is searched for the wordings by which the BSD licences, the MIT
+   License and the ISC licence ask that their notice go with copies, for a notice that asks to be preserved, for
+   the names of the GNU licences and the Mozilla Public License, and for copyright tags in SPDX's form. It finds
+   244 files. 200 are under the D-Bus source above. 27 have their notice reproduced, 15 distinct texts: a queue in
+   `futures-channel` under Dmitry Vyukov's BSD-style terms; in llama.cpp, the JSON library by Niels Lohmann, the
+   matrix multiplication from Mozilla's llamafile, xxHash, the stb image reader, and the headers of two backends
+   this build leaves off (Huawei's CANN, Arm's KleidiAI); four routines of FreeBSD's C library under Sun
+   Microsystems' notice in `minimal-lexical`; `memoffset`'s own licence at the head of its files, one of which names
+   a second author its licence file does not; and code copied between Rust crates under their MIT notices
+   (`schemars`, `schemars_derive`, `uuid`). 17 are left out with a reason each: fifteen files of HIDAPI's C source,
+   which no app compiles (the crate is taken for Windows alone, with its `windows-native` feature, checked in each
+   Windows app's build); one document that quotes a licence; and one build script (below). **What this search does
+   not do:** it knows those wordings and no others. A notice in other words, or one that exists only upstream and
+   was dropped when the code was copied, is not found by it, and the notices file says so in its sixth section.
+
+   **Files that are already built** (`notices.binaries`). 2,829 files in 15 crates are libraries, objects or
+   programs, not source. 2,810 are import libraries for toolchains no app is built with (`winapi-*-gnu` and version
+   0.42 of the `windows_*` crates; no app's build takes those crates, which cargo is asked on every run), and most
+   of the rest are fixtures of crates' own tests. One is somebody else's work that the apps are built with:
+   **Microsoft's WebView2 loader**. The `webview2-com-sys` crate carries it for three kinds of processor with no
+   terms of its own, and the Windows apps link `WebView2LoaderStatic.lib` into their program. Its nine files are
+   byte for byte those of the NuGet package Microsoft.Web.WebView2 1.0.3800.47, which gives them under a BSD-style
+   licence with a notice file. Both are committed under `src-tauri/notices/carried/` and reproduced in the seventh
+   section; the rule holds the SHA-256 of each of the nine files, so a new loader stops the tool until its terms
+   are read again.
+
+   **Two things about `hidapi` that a check cannot settle.** (a) No app compiles HIDAPI's C, but what the Windows
+   apps are built with in its place, the crate's `src/windows_native`, is written after that C source: its
+   descriptor code names HIDAPI's `hidapi_descriptor_reconstruct.h` as where its types come from, and comments
+   elsewhere follow the C library's behaviour. Whether that makes it a derived work of HIDAPI is counsel's reading.
+   The notices reproduce HIDAPI's notice and the two licences this product can take either way, so the answer does
+   not change what ships. (b) The crate's manifest declares MIT, and its `build.rs` is still headed by a notice
+   placing it under the GPL version 3 or later (copyright 2015, the crate's first author). A build script runs on
+   the machine that builds the Windows app and none of it is in the app, so nothing under that header is
+   distributed; the disagreement between the header and the manifest is the crate's own, and is recorded here so
+   that counsel sees it.
+
+   Every "no app is built with it" above is a condition the tool reads from cargo on every run. A feature that
+   must be on is looked for in each app's own build (`cargo tree` for every Rust target of the seven app builds),
+   because cargo's one answer for all platforms lists a feature when any platform has it on; that difference is
+   how the first version came to leave out the `spin` licence for the Windows apps. A feature that must be off and
+   the one platform a crate is taken for are read from the one answer, where a wrong answer can only be a refusal.
+   When a dependency change makes a condition untrue, `crate-licences` fails and names the rule.
 
    What it does not settle: whether a notice inside the program and a file in the package is enough in every
    store's eyes (the phones' stores have their own rules for showing licences); whether the standard library's
-   statement for all of its platforms is the right form for each app; and the reading of each licence, which is
-   counsel's.
+   statement for all of its platforms is the right form for each app; notices the search above cannot see; and the
+   reading of each licence, which is counsel's.
 5. **The cover picture.** `docs/cover.jpg` carries Content Credentials (a C2PA manifest) signed by Google's media
    services, so it was made or last edited with one of Google's generative image tools. Julian supplied it and it
    was committed on 16 October 2026. Which tool and which plan made it is not recorded, so its terms for commercial
@@ -571,5 +618,7 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
 - the cover picture's tool and terms, and whether to replace it before anything is sold (point 5);
 - the MPL-2.0 reading of §3, and the position on the LGPL system libraries the AppImage carries and the Linux app
   links (a written offer of their source, or a pointer to the distribution's), §3's `libdbus` question with them;
+- the two `hidapi` points of point 4: whether its Windows backend is a derived work of HIDAPI (the notices carry
+  HIDAPI's terms either way), and the GPL heading of its build script against the MIT its manifest declares;
 - clearance of the product's name and of the names in §7 in the trademark registers, which no web search replaces;
 - the ORC question of §4.

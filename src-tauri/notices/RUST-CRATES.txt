@@ -4,10 +4,12 @@ Crimson Noir Agent City's apps for Windows, Linux, macOS, Android and iOS are bu
 open-source Rust crates listed here: 426 crates, each used as its authors published it, under the
 licence they give it. Not every crate is in every platform's app. This file reproduces the licence,
 copyright and notice files those crates ship in their own packages, at the top of a package and
-inside it. Where a crate offers a choice of licences, every text it ships is here, so the choice
-stays the reader's. A text is left out only where it covers a part of a package that no app is built
-with, and section 5 names each such file and says why. It is written by tools/license/notices.mjs
-from src-tauri/Cargo.lock and the crates' packages, not by hand.
+inside it, and the notices found written inside their source files. Where a crate offers a choice of
+licences, every text it ships is here, so the choice stays the reader's. A text is left out only
+where it covers a part of a package that no app is built with, or is one of several licences a part
+is offered under and not one this product takes, and sections 5 and 6 name each such file and say
+why. It is written by tools/license/notices.mjs from src-tauri/Cargo.lock and the crates' packages,
+not by hand.
 
 These notices are about the crates and the Rust standard library alone. The app itself is
 proprietary; the page inside it carries its own notices for what it is built with, and the model an
@@ -476,11 +478,11 @@ selectors 0.38.0
   project: https://github.com/servo/stylo
 
 ----------------------------------------------------------------------------------------------------
-3. THE TEXTS THE CRATES SHIP (220 distinct)
+3. THE TEXTS THE CRATES SHIP (238 distinct)
 ----------------------------------------------------------------------------------------------------
 
 ----------------------------------------------------------------------------------------------------
-Text 1 of 220
+Text 1 of 238
 LICENSE-0BSD of adler2 2.0.1
 ----------------------------------------------------------------------------------------------------
 
@@ -498,7 +500,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 2 of 220
+Text 2 of 238
 LICENSE-APACHE of adler2 2.0.1, cargo-platform 0.1.9, proc-macro-crate 1.3.1,
   proc-macro-crate 2.0.2, proc-macro-crate 3.5.0
 ----------------------------------------------------------------------------------------------------
@@ -706,7 +708,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 3 of 220
+Text 3 of 238
 LICENSE-MIT of adler2 2.0.1, anyhow 1.0.104, atomic-waker 1.1.2, camino 1.2.6, cargo-platform 0.1.9,
   cargo_metadata 0.19.2, displaydoc 0.2.7, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.10,
   fastrand 2.5.0, itoa 1.0.18, minimal-lexical 0.2.1, num_enum 0.7.6, num_enum_derive 0.7.6,
@@ -746,7 +748,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 4 of 220
+Text 4 of 238
 COPYING of aho-corasick 1.1.5, byteorder 1.5.0, jiff 0.2.38, jiff-core 0.1.1, jiff-static 0.2.38,
   jiff-tzdb 0.1.9, jiff-tzdb-platform 0.1.3, memchr 2.8.3, same-file 1.0.6, walkdir 2.5.0,
   winapi-util 0.1.11
@@ -757,7 +759,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 
 ----------------------------------------------------------------------------------------------------
-Text 5 of 220
+Text 5 of 238
 LICENSE-MIT of aho-corasick 1.1.5, byteorder 1.5.0, jiff 0.2.38, jiff-core 0.1.1,
   jiff-static 0.2.38, jiff-tzdb 0.1.9, jiff-tzdb-platform 0.1.3, memchr 2.8.3, walkdir 2.5.0
 ----------------------------------------------------------------------------------------------------
@@ -785,7 +787,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 6 of 220
+Text 6 of 238
 UNLICENSE of aho-corasick 1.1.5, byteorder 1.5.0, jiff 0.2.38, jiff-core 0.1.1, jiff-static 0.2.38,
   jiff-tzdb 0.1.9, jiff-tzdb-platform 0.1.3, memchr 2.8.3, same-file 1.0.6, walkdir 2.5.0,
   winapi-util 0.1.11
@@ -817,7 +819,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 
 ----------------------------------------------------------------------------------------------------
-Text 7 of 220
+Text 7 of 238
 LICENSE of alloc-no-stdlib 3.0.0, brotli-decompressor 6.0.1
 LICENSE.BSD-3-Clause of brotli 9.0.0
 ----------------------------------------------------------------------------------------------------
@@ -836,7 +838,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Text 8 of 220
+Text 8 of 238
 LICENSE-APACHE of android_system_properties 0.1.6
 ----------------------------------------------------------------------------------------------------
 
@@ -855,7 +857,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 9 of 220
+Text 9 of 238
 LICENSE-MIT of android_system_properties 0.1.6
 ----------------------------------------------------------------------------------------------------
 
@@ -881,7 +883,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 10 of 220
+Text 10 of 238
 LICENSE-APACHE of anyhow 1.0.104, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.10, itoa 1.0.18,
   libc 0.2.190, num_enum 0.7.6, num_enum_derive 0.7.6, prettyplease 0.2.37, proc-macro2 1.0.107,
   quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.3, rustversion 1.0.23,
@@ -1069,7 +1071,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ----------------------------------------------------------------------------------------------------
-Text 11 of 220
+Text 11 of 238
 COPYRIGHT of atk 0.18.2, cairo-rs 0.18.5, gdk 0.18.2, gdk-pixbuf 0.18.5, gdkx11 0.18.2, gio 0.18.4,
   glib 0.18.5, glib-macros 0.18.5, gtk 0.18.2, gtk3-macros 0.18.2, pango 0.18.3
 ----------------------------------------------------------------------------------------------------
@@ -1090,7 +1092,7 @@ LGPL or other licenses. For more information check the license of each GNOME
 library.
 
 ----------------------------------------------------------------------------------------------------
-Text 12 of 220
+Text 12 of 238
 LICENSE of atk 0.18.2, atk-sys 0.18.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, gdk 0.18.2,
   gdk-pixbuf 0.18.5, gdk-pixbuf-sys 0.18.0, gdk-sys 0.18.2, gdkwayland-sys 0.18.2, gdkx11 0.18.2,
   gdkx11-sys 0.18.2, gio 0.18.4, gio-sys 0.18.1, glib 0.18.5, glib-macros 0.18.5, glib-sys 0.18.1,
@@ -1117,7 +1119,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 13 of 220
+Text 13 of 238
 LICENSE-APACHE of atomic-waker 1.1.2, autocfg 1.5.1, base64 0.21.7, base64 0.22.1, base64 0.23.1,
   bitflags 1.3.2, bitflags 2.13.2, bs58 0.5.1, bumpalo 3.20.3, camino 1.2.6, cc 1.8.0, cexpr 0.6.0,
   cfg-if 1.0.5, cmake 0.1.58, core-foundation 0.10.1, core-foundation-sys 0.8.7,
@@ -1343,7 +1345,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 14 of 220
+Text 14 of 238
 LICENSE-THIRD-PARTY of atomic-waker 1.1.2
 ----------------------------------------------------------------------------------------------------
 
@@ -1394,7 +1396,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 15 of 220
+Text 15 of 238
 LICENSE-MIT of autocfg 1.5.1
 ----------------------------------------------------------------------------------------------------
 
@@ -1425,7 +1427,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 16 of 220
+Text 16 of 238
 LICENSE-MIT of base64 0.21.7, base64 0.22.1
 ----------------------------------------------------------------------------------------------------
 
@@ -1452,7 +1454,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 17 of 220
+Text 17 of 238
 LICENSE-MIT of base64 0.23.1
 ----------------------------------------------------------------------------------------------------
 
@@ -1479,7 +1481,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 18 of 220
+Text 18 of 238
 LICENSE of bindgen 0.72.1
 ----------------------------------------------------------------------------------------------------
 
@@ -1514,7 +1516,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Text 19 of 220
+Text 19 of 238
 LICENSE-APACHE of bit-set 0.8.0, bit-vec 0.8.0, cfg-expr 0.15.8, defmt 1.1.1, defmt-macros 1.1.1,
   minimal-lexical 0.2.1
 ----------------------------------------------------------------------------------------------------
@@ -1722,7 +1724,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 20 of 220
+Text 20 of 238
 LICENSE-MIT of bit-set 0.8.0, bit-vec 0.8.0
 ----------------------------------------------------------------------------------------------------
 
@@ -1753,7 +1755,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 21 of 220
+Text 21 of 238
 LICENSE-MIT of bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.34, num-traits 0.2.19,
   regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11
 ----------------------------------------------------------------------------------------------------
@@ -1785,7 +1787,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 22 of 220
+Text 22 of 238
 LICENSE-APACHE of block-buffer 0.10.4, cpufeatures 0.2.17, crypto-common 0.1.7, digest 0.10.7,
   sha2 0.10.9
 ----------------------------------------------------------------------------------------------------
@@ -1993,7 +1995,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 23 of 220
+Text 23 of 238
 LICENSE-MIT of block-buffer 0.10.4
 ----------------------------------------------------------------------------------------------------
 
@@ -2024,7 +2026,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 24 of 220
+Text 24 of 238
 LICENSE.MIT of brotli 9.0.0
 ----------------------------------------------------------------------------------------------------
 
@@ -2049,7 +2051,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 25 of 220
+Text 25 of 238
 LICENSE-MIT of bs58 0.5.1
 ----------------------------------------------------------------------------------------------------
 
@@ -2075,7 +2077,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 26 of 220
+Text 26 of 238
 LICENSE-MIT of bumpalo 3.20.3
 ----------------------------------------------------------------------------------------------------
 
@@ -2106,7 +2108,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 27 of 220
+Text 27 of 238
 LICENSE-APACHE of bytemuck 1.25.2
 ----------------------------------------------------------------------------------------------------
 
@@ -2173,7 +2175,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 28 of 220
+Text 28 of 238
 LICENSE-MIT of bytemuck 1.25.2
 ----------------------------------------------------------------------------------------------------
 
@@ -2188,7 +2190,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 29 of 220
+Text 29 of 238
 LICENSE-ZLIB of bytemuck 1.25.2
 LICENSE-ZLIB.md of tinyvec 1.13.3
 ----------------------------------------------------------------------------------------------------
@@ -2206,7 +2208,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-Text 30 of 220
+Text 30 of 238
 LICENSE of bytes 1.12.1
 ----------------------------------------------------------------------------------------------------
 
@@ -2237,7 +2239,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 31 of 220
+Text 31 of 238
 LICENSE of cargo_toml 1.0.1
 ----------------------------------------------------------------------------------------------------
 
@@ -2445,7 +2447,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 32 of 220
+Text 32 of 238
 LICENSE-MIT of cc 1.8.0, cfg-if 1.0.5, cmake 0.1.58, find-msvc-tools 0.1.14, jobserver 0.1.35,
   js-sys 0.3.106, pkg-config 0.3.34, socket2 0.6.5, toml_datetime 0.6.3, wasm-bindgen 0.2.129,
   wasm-bindgen-futures 0.4.79, wasm-bindgen-macro 0.2.129, wasm-bindgen-macro-support 0.2.129,
@@ -2479,7 +2481,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 33 of 220
+Text 33 of 238
 COPYRIGHT-RUST.txt of cesu8 1.1.0
 ----------------------------------------------------------------------------------------------------
 
@@ -2907,7 +2909,7 @@ their own copyright notices and license terms:
   copyright itself, held by the contributor.
 
 ----------------------------------------------------------------------------------------------------
-Text 34 of 220
+Text 34 of 238
 LICENSE-MIT of cexpr 0.6.0
 ----------------------------------------------------------------------------------------------------
 
@@ -2938,7 +2940,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 35 of 220
+Text 35 of 238
 LICENSE of cfb 0.14.0
 ----------------------------------------------------------------------------------------------------
 
@@ -2965,7 +2967,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 36 of 220
+Text 36 of 238
 LICENSE-MIT of cfg-expr 0.15.8
 ----------------------------------------------------------------------------------------------------
 
@@ -2996,7 +2998,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 37 of 220
+Text 37 of 238
 LICENSE.txt of chrono 0.4.45
 ----------------------------------------------------------------------------------------------------
 
@@ -3241,7 +3243,7 @@ limitations under the License.
 ~~~~
 
 ----------------------------------------------------------------------------------------------------
-Text 38 of 220
+Text 38 of 238
 LICENSE.txt of clang-sys 1.9.1
 LICENSE-APACHE of embed_plist 1.2.2, serialize-to-javascript 0.1.2,
   serialize-to-javascript-impl 0.1.2, siphasher 1.0.4, utf8_iter 1.0.4
@@ -3451,7 +3453,7 @@ LICENSE-APACHE.md of tinyvec 1.13.3
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 39 of 220
+Text 39 of 238
 LICENSE of combine 4.6.8
 ----------------------------------------------------------------------------------------------------
 
@@ -3478,7 +3480,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 40 of 220
+Text 40 of 238
 LICENSE-APACHE of cookie 0.18.2
 ----------------------------------------------------------------------------------------------------
 
@@ -3686,7 +3688,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 41 of 220
+Text 41 of 238
 LICENSE-MIT of cookie 0.18.2
 ----------------------------------------------------------------------------------------------------
 
@@ -3718,7 +3720,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 42 of 220
+Text 42 of 238
 LICENSE-MIT of core-foundation 0.10.1, core-foundation-sys 0.8.7, core-graphics 0.25.0,
   core-graphics-types 0.2.0, string_cache 0.9.0, string_cache_codegen 0.6.1
 ----------------------------------------------------------------------------------------------------
@@ -3750,7 +3752,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 43 of 220
+Text 43 of 238
 COPYRIGHT of core-graphics 0.25.0
 ----------------------------------------------------------------------------------------------------
 
@@ -3761,7 +3763,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 
 ----------------------------------------------------------------------------------------------------
-Text 44 of 220
+Text 44 of 238
 LICENSE-MIT of cpufeatures 0.2.17
 ----------------------------------------------------------------------------------------------------
 
@@ -3792,7 +3794,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 45 of 220
+Text 45 of 238
 LICENSE-APACHE of crc32fast 1.5.2, foreign-types 0.5.0, foreign-types-macros 0.2.4,
   foreign-types-shared 0.3.1, hex 0.4.3, jni-sys 0.3.1, jni-sys 0.4.1, json-patch 4.2.0,
   serde_spanned 0.6.9, toml 0.8.2, toml_edit 0.19.15, toml_edit 0.20.2, winapi 0.3.9
@@ -4001,7 +4003,7 @@ LICENSE-APACHE of crc32fast 1.5.2, foreign-types 0.5.0, foreign-types-macros 0.2
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 46 of 220
+Text 46 of 238
 LICENSE-MIT of crc32fast 1.5.2
 ----------------------------------------------------------------------------------------------------
 
@@ -4028,7 +4030,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 47 of 220
+Text 47 of 238
 LICENSE-MIT of crossbeam-channel 0.5.17, crossbeam-utils 0.8.23
 ----------------------------------------------------------------------------------------------------
 
@@ -4061,7 +4063,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 48 of 220
+Text 48 of 238
 LICENSE-THIRD-PARTY of crossbeam-channel 0.5.17
 ----------------------------------------------------------------------------------------------------
 
@@ -4660,7 +4662,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 49 of 220
+Text 49 of 238
 LICENSE-MIT of crypto-common 0.1.7
 ----------------------------------------------------------------------------------------------------
 
@@ -4691,7 +4693,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 50 of 220
+Text 50 of 238
 LICENSE of cssparser 0.37.0, cssparser-macros 0.7.1, dtoa-short 0.3.5
 ----------------------------------------------------------------------------------------------------
 
@@ -5070,7 +5072,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ----------------------------------------------------------------------------------------------------
-Text 51 of 220
+Text 51 of 238
 LICENSE-APACHE of ctor 1.0.13
 LICENSE of dpi 0.1.2, tao 0.37.1
 ----------------------------------------------------------------------------------------------------
@@ -5278,7 +5280,7 @@ Apache License
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 52 of 220
+Text 52 of 238
 LICENSE-MIT of ctor 1.0.13
 LICENSE-MIT.md of tinyvec 1.13.3
 ----------------------------------------------------------------------------------------------------
@@ -5290,7 +5292,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 53 of 220
+Text 53 of 238
 LICENSE of darling 0.24.1, darling_core 0.24.1, darling_macro 0.24.1
 ----------------------------------------------------------------------------------------------------
 
@@ -5317,7 +5319,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 54 of 220
+Text 54 of 238
 LICENSE-APACHE of dbus 0.9.12, libdbus-sys 0.2.7
 ----------------------------------------------------------------------------------------------------
 
@@ -5524,7 +5526,7 @@ Apache License
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 55 of 220
+Text 55 of 238
 LICENSE-MIT of dbus 0.9.12, libdbus-sys 0.2.7
 ----------------------------------------------------------------------------------------------------
 
@@ -5549,7 +5551,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 56 of 220
+Text 56 of 238
 LICENSE-MIT of defmt 1.1.1, defmt-macros 1.1.1
 ----------------------------------------------------------------------------------------------------
 
@@ -5580,7 +5582,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 57 of 220
+Text 57 of 238
 LICENSE-Apache of deranged 0.5.8
 ----------------------------------------------------------------------------------------------------
 
@@ -5787,7 +5789,7 @@ LICENSE-Apache of deranged 0.5.8
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 58 of 220
+Text 58 of 238
 LICENSE-MIT of deranged 0.5.8
 ----------------------------------------------------------------------------------------------------
 
@@ -5812,7 +5814,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 59 of 220
+Text 59 of 238
 LICENSE of derive_more 2.1.1, derive_more-impl 2.1.1
 ----------------------------------------------------------------------------------------------------
 
@@ -5839,7 +5841,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 60 of 220
+Text 60 of 238
 LICENSE-MIT of digest 0.10.7
 ----------------------------------------------------------------------------------------------------
 
@@ -5870,7 +5872,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 61 of 220
+Text 61 of 238
 LICENSE-APACHE of dirs 7.0.0, dirs-sys 0.5.0
 ----------------------------------------------------------------------------------------------------
 
@@ -6050,7 +6052,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 
 ----------------------------------------------------------------------------------------------------
-Text 62 of 220
+Text 62 of 238
 LICENSE-MIT of dirs 7.0.0, dirs-sys 0.5.0
 ----------------------------------------------------------------------------------------------------
 
@@ -6075,7 +6077,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 63 of 220
+Text 63 of 238
 LICENSE of dom_query 0.28.0
 ----------------------------------------------------------------------------------------------------
 
@@ -6108,7 +6110,7 @@ derived from the "nipper" project (https://github.com/importcjj/nipper),
 developed by Chen Jiaju, licensed under the MIT License and the Apache License 2.0 (dual licensed).
 
 ----------------------------------------------------------------------------------------------------
-Text 64 of 220
+Text 64 of 238
 LICENSE-LIBM-MIT of dpi 0.1.2
 ----------------------------------------------------------------------------------------------------
 
@@ -6165,7 +6167,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 
 ----------------------------------------------------------------------------------------------------
-Text 65 of 220
+Text 65 of 238
 LICENSE of dunce 1.0.5
 ----------------------------------------------------------------------------------------------------
 
@@ -6292,7 +6294,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 ----------------------------------------------------------------------------------------------------
-Text 66 of 220
+Text 66 of 238
 LICENSE-MIT of either 1.19.0, itertools 0.13.0, serde_with 3.24.0, serde_with_macros 3.24.0
 ----------------------------------------------------------------------------------------------------
 
@@ -6323,7 +6325,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 67 of 220
+Text 67 of 238
 LICENSE of embed-resource 3.0.12
 ----------------------------------------------------------------------------------------------------
 
@@ -6350,7 +6352,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 68 of 220
+Text 68 of 238
 LICENSE-MIT of embed_plist 1.2.2
 ----------------------------------------------------------------------------------------------------
 
@@ -6377,7 +6379,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 69 of 220
+Text 69 of 238
 LICENSE-APACHE of enumflags2 0.7.12
 ----------------------------------------------------------------------------------------------------
 
@@ -6451,7 +6453,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 70 of 220
+Text 70 of 238
 LICENSE-MIT of enumflags2 0.7.12
 ----------------------------------------------------------------------------------------------------
 
@@ -6482,7 +6484,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 71 of 220
+Text 71 of 238
 LICENSE-APACHE of enumflags2_derive 0.7.12
 ----------------------------------------------------------------------------------------------------
 
@@ -6556,7 +6558,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 72 of 220
+Text 72 of 238
 LICENSE-MIT of enumflags2_derive 0.7.12
 ----------------------------------------------------------------------------------------------------
 
@@ -6587,7 +6589,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 73 of 220
+Text 73 of 238
 LICENSE-MIT of equivalent 1.0.2
 ----------------------------------------------------------------------------------------------------
 
@@ -6618,7 +6620,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 74 of 220
+Text 74 of 238
 LICENSE-APACHE of fdeflate 0.3.7, field-offset 0.3.6, pin-project-lite 0.2.17,
   portable-atomic 1.15.0, portable-atomic-util 0.2.8
 LICENSE-APACHE.md of miniz_oxide 0.8.9, miniz_oxide 0.9.1, raw-window-handle 0.6.2
@@ -6806,7 +6808,7 @@ LICENSE-APACHE-2.0 of tauri 2.12.3, tauri-build 2.7.2, tauri-codegen 2.7.2, taur
    END OF TERMS AND CONDITIONS
 
 ----------------------------------------------------------------------------------------------------
-Text 75 of 220
+Text 75 of 238
 LICENSE-MIT of fdeflate 0.3.7
 ----------------------------------------------------------------------------------------------------
 
@@ -6837,7 +6839,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 76 of 220
+Text 76 of 238
 LICENSE-MIT of field-offset 0.3.6
 ----------------------------------------------------------------------------------------------------
 
@@ -6864,7 +6866,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 77 of 220
+Text 77 of 238
 LICENSE-MIT of flate2 1.1.10
 ----------------------------------------------------------------------------------------------------
 
@@ -6895,7 +6897,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 78 of 220
+Text 78 of 238
 LICENSE-MIT of fnv 1.0.7
 ----------------------------------------------------------------------------------------------------
 
@@ -6926,7 +6928,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 79 of 220
+Text 79 of 238
 LICENSE of foldhash 0.2.0
 ----------------------------------------------------------------------------------------------------
 
@@ -6951,7 +6953,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-Text 80 of 220
+Text 80 of 238
 LICENSE-MIT of foreign-types 0.5.0, foreign-types-macros 0.2.4, foreign-types-shared 0.3.1
 ----------------------------------------------------------------------------------------------------
 
@@ -6976,7 +6978,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 81 of 220
+Text 81 of 238
 LICENSE-MIT of form_urlencoded 1.2.2
 ----------------------------------------------------------------------------------------------------
 
@@ -7007,7 +7009,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 82 of 220
+Text 82 of 238
 LICENSE-APACHE of futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34,
   futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34,
   futures-util 0.3.34
@@ -7217,7 +7219,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 83 of 220
+Text 83 of 238
 LICENSE-MIT of futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34,
   futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34,
   futures-util 0.3.34
@@ -7251,7 +7253,38 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 84 of 220
+Text 84 of 238
+src/mpsc/queue.rs (the notice in it) of futures-channel 0.3.34
+----------------------------------------------------------------------------------------------------
+
+Copyright (c) 2010-2011 Dmitry Vyukov. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+   1. Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+
+   2. Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY DMITRY VYUKOV "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL DMITRY VYUKOV OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The views and conclusions contained in the software and documentation are
+those of the authors and should not be interpreted as representing official
+policies, either expressed or implied, of Dmitry Vyukov.
+
+----------------------------------------------------------------------------------------------------
+Text 85 of 238
 LICENSE of generic-array 0.14.7
 ----------------------------------------------------------------------------------------------------
 
@@ -7278,7 +7311,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 85 of 220
+Text 86 of 238
 LICENSE-APACHE of getrandom 0.3.4, getrandom 0.4.3
 ----------------------------------------------------------------------------------------------------
 
@@ -7485,7 +7518,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 86 of 220
+Text 87 of 238
 LICENSE-MIT of getrandom 0.3.4
 ----------------------------------------------------------------------------------------------------
 
@@ -7517,7 +7550,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 87 of 220
+Text 88 of 238
 LICENSE-MIT of getrandom 0.4.3
 ----------------------------------------------------------------------------------------------------
 
@@ -7549,7 +7582,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 88 of 220
+Text 89 of 238
 LICENSE-MIT of hashbrown 0.12.3, hashbrown 0.17.1
 ----------------------------------------------------------------------------------------------------
 
@@ -7580,7 +7613,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 89 of 220
+Text 90 of 238
 LICENSE-MIT of heck 0.4.1, heck 0.5.0, unicode-segmentation 1.13.3
 ----------------------------------------------------------------------------------------------------
 
@@ -7611,7 +7644,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 90 of 220
+Text 91 of 238
 LICENSE-MIT of hex 0.4.3
 ----------------------------------------------------------------------------------------------------
 
@@ -7637,7 +7670,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 91 of 220
+Text 92 of 238
 LICENSE.txt of hidapi 2.6.7
 ----------------------------------------------------------------------------------------------------
 
@@ -7659,7 +7692,72 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 92 of 220
+Text 93 of 238
+etc/hidapi/LICENSE-bsd.txt of hidapi 2.6.7
+----------------------------------------------------------------------------------------------------
+
+Copyright (c) 2010, Alan Ott, Signal 11 Software
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of Signal 11 Software nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------------------------------------
+Text 94 of 238
+etc/hidapi/LICENSE-orig.txt of hidapi 2.6.7
+----------------------------------------------------------------------------------------------------
+
+ HIDAPI - Multi-Platform library for
+ communication with HID devices.
+
+ Copyright 2009, Alan Ott, Signal 11 Software.
+ All Rights Reserved.
+
+ This software may be used by anyone for any reason so
+ long as the copyright notice in the source files
+ remains intact.
+
+----------------------------------------------------------------------------------------------------
+Text 95 of 238
+etc/hidapi/LICENSE.txt of hidapi 2.6.7
+----------------------------------------------------------------------------------------------------
+
+HIDAPI can be used under one of three licenses.
+
+1. The GNU General Public License, version 3.0, in LICENSE-gpl3.txt
+2. A BSD-Style License, in LICENSE-bsd.txt.
+3. The more liberal original HIDAPI license. LICENSE-orig.txt
+
+The license chosen is at the discretion of the user of HIDAPI. For example:
+1. An author of GPL software would likely use HIDAPI under the terms of the
+GPL.
+
+2. An author of commercial closed-source software would likely use HIDAPI
+under the terms of the BSD-style license or the original HIDAPI license.
+
+----------------------------------------------------------------------------------------------------
+Text 96 of 238
 LICENSE-MIT of html5ever 0.39.0, markup5ever 0.39.0, web_atoms 0.2.6
 ----------------------------------------------------------------------------------------------------
 
@@ -7690,7 +7788,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 93 of 220
+Text 97 of 238
 LICENSE-APACHE of http 1.5.0
 ----------------------------------------------------------------------------------------------------
 
@@ -7897,7 +7995,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 94 of 220
+Text 98 of 238
 LICENSE-MIT of http 1.5.0
 ----------------------------------------------------------------------------------------------------
 
@@ -7928,7 +8026,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 95 of 220
+Text 99 of 238
 LICENSE of http-body 1.1.0, http-body-util 0.1.5
 ----------------------------------------------------------------------------------------------------
 
@@ -7959,7 +8057,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 96 of 220
+Text 100 of 238
 LICENSE-MIT of httparse 1.10.1
 ----------------------------------------------------------------------------------------------------
 
@@ -7984,7 +8082,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 97 of 220
+Text 101 of 238
 LICENSE of hyper 1.12.0
 ----------------------------------------------------------------------------------------------------
 
@@ -8009,7 +8107,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 98 of 220
+Text 102 of 238
 LICENSE of hyper-util 0.1.21
 ----------------------------------------------------------------------------------------------------
 
@@ -8034,7 +8132,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 99 of 220
+Text 103 of 238
 LICENSE-APACHE of iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8241,7 +8339,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 100 of 220
+Text 104 of 238
 LICENSE-MIT of iana-time-zone 0.1.65, iana-time-zone-haiku 0.1.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8272,7 +8370,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 101 of 220
+Text 105 of 238
 LICENSE of ico 0.5.0
 ----------------------------------------------------------------------------------------------------
 
@@ -8299,7 +8397,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 102 of 220
+Text 106 of 238
 LICENSE of icu_collections 2.3.0, icu_locale_core 2.3.0, icu_normalizer 2.3.0,
   icu_normalizer_data 2.3.0, icu_properties 2.3.0, icu_properties_data 2.3.0, icu_provider 2.3.1,
   litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.4, writeable 0.6.4, yoke 0.8.3, yoke-derive 0.8.4,
@@ -8354,7 +8452,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ----------------------------------------------------------------------------------------------------
-Text 103 of 220
+Text 107 of 238
 LICENSE of ident_case 1.0.1
 ----------------------------------------------------------------------------------------------------
 
@@ -8379,7 +8477,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 104 of 220
+Text 108 of 238
 LICENSE-MIT of idna 1.1.0, percent-encoding 2.3.2, url 2.5.8
 ----------------------------------------------------------------------------------------------------
 
@@ -8410,7 +8508,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 105 of 220
+Text 109 of 238
 LICENSE-MIT of idna_adapter 1.2.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8441,7 +8539,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 106 of 220
+Text 110 of 238
 LICENSE-MIT of indexmap 1.9.3, indexmap 2.14.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8472,7 +8570,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 107 of 220
+Text 111 of 238
 LICENSE of infer 0.22.0
 ----------------------------------------------------------------------------------------------------
 
@@ -8499,7 +8597,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 108 of 220
+Text 112 of 238
 LICENSE-APACHE of ipnet 2.12.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8706,7 +8804,7 @@ LICENSE-APACHE of ipnet 2.12.2
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 109 of 220
+Text 113 of 238
 LICENSE-MIT of ipnet 2.12.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8719,7 +8817,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 110 of 220
+Text 114 of 238
 LICENSE of javascriptcore-rs 1.1.2
 ----------------------------------------------------------------------------------------------------
 
@@ -8747,7 +8845,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 111 of 220
+Text 115 of 238
 LICENSE of javascriptcore-rs-sys 1.1.1, soup3 0.5.0, soup3-sys 0.5.0
 ----------------------------------------------------------------------------------------------------
 
@@ -8774,7 +8872,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 112 of 220
+Text 116 of 238
 LICENSE-MIT of jni 0.21.1
 ----------------------------------------------------------------------------------------------------
 
@@ -8801,7 +8899,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 113 of 220
+Text 117 of 238
 LICENSE-MIT of jni-sys 0.3.1, jni-sys 0.4.1
 ----------------------------------------------------------------------------------------------------
 
@@ -8826,7 +8924,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 114 of 220
+Text 118 of 238
 LICENSE-MIT of json-patch 4.2.0
 ----------------------------------------------------------------------------------------------------
 
@@ -8853,7 +8951,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 115 of 220
+Text 119 of 238
 LICENSE-APACHE of jsonptr 0.7.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9060,7 +9158,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 116 of 220
+Text 120 of 238
 LICENSE-MIT of jsonptr 0.7.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9087,7 +9185,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 117 of 220
+Text 121 of 238
 LICENSE-MIT of keyboard-types 0.8.3
 ----------------------------------------------------------------------------------------------------
 
@@ -9112,7 +9210,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 118 of 220
+Text 122 of 238
 LICENSE-MIT of libappindicator 0.9.0
 ----------------------------------------------------------------------------------------------------
 
@@ -9140,7 +9238,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 119 of 220
+Text 123 of 238
 LICENSE-MIT of libc 0.2.190
 ----------------------------------------------------------------------------------------------------
 
@@ -9171,7 +9269,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 120 of 220
+Text 124 of 238
 LICENSE of libloading 0.7.4, libloading 0.8.9
 ----------------------------------------------------------------------------------------------------
 
@@ -9189,7 +9287,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 121 of 220
+Text 125 of 238
 LICENSE of libredox 0.1.25
 ----------------------------------------------------------------------------------------------------
 
@@ -9216,7 +9314,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 122 of 220
+Text 126 of 238
 llama.cpp/LICENSE of llama-cpp-sys-2 0.1.161
 ----------------------------------------------------------------------------------------------------
 
@@ -9243,7 +9341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 123 of 220
+Text 127 of 238
 llama.cpp/vendor/cpp-httplib/LICENSE of llama-cpp-sys-2 0.1.161
 ----------------------------------------------------------------------------------------------------
 
@@ -9270,7 +9368,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 124 of 220
+Text 128 of 238
 llama.cpp/vendor/hash/rotate-bits/LICENSE.md of llama-cpp-sys-2 0.1.161
 ----------------------------------------------------------------------------------------------------
 
@@ -9297,14 +9395,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 125 of 220
+Text 129 of 238
 llama.cpp/vendor/hash/sha256/LICENSE of llama-cpp-sys-2 0.1.161
 ----------------------------------------------------------------------------------------------------
 
 2010-06-11 : Igor Pavlov : Public domain
 
 ----------------------------------------------------------------------------------------------------
-Text 126 of 220
+Text 130 of 238
 llama.cpp/vendor/hash/xxhash/LICENSE of llama-cpp-sys-2 0.1.161
 ----------------------------------------------------------------------------------------------------
 
@@ -9336,7 +9434,233 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Text 127 of 220
+Text 131 of 238
+llama.cpp/ggml/include/ggml-cann.h (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cann/acl_tensor.cpp (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cann/acl_tensor.h (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cann/aclnn_ops.cpp (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cann/aclnn_ops.h (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cann/common.h (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cann/ggml-cann.cpp (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 132 of 238
+llama.cpp/ggml/src/ggml-cpu/kleidiai/kernels.cpp (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cpu/kleidiai/kernels.h (the notice in it) of llama-cpp-sys-2 0.1.161
+llama.cpp/ggml/src/ggml-cpu/kleidiai/kleidiai.cpp (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+SPDX-FileCopyrightText: Copyright 2025-2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+SPDX-License-Identifier: MIT
+
+----------------------------------------------------------------------------------------------------
+Text 133 of 238
+llama.cpp/ggml/src/ggml-cpu/kleidiai/kleidiai.h (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+SPDX-FileCopyrightText: Copyright 2025 Arm Limited and/or its affiliates <open-source-office@arm.com>
+SPDX-License-Identifier: MIT
+
+----------------------------------------------------------------------------------------------------
+Text 134 of 238
+llama.cpp/ggml/src/ggml-cpu/llamafile/sgemm.cpp (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+Copyright 2024 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 135 of 238
+llama.cpp/vendor/hash/xxhash/xxhash.c (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+xxHash - Extremely Fast Hash algorithm
+Copyright (C) 2012-2023 Yann Collet
+
+BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+     copyright notice, this list of conditions and the following disclaimer
+     in the documentation and/or other materials provided with the
+     distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+You can contact the author at:
+  - xxHash homepage: https://www.xxhash.com
+  - xxHash source repository: https://github.com/Cyan4973/xxHash
+
+----------------------------------------------------------------------------------------------------
+Text 136 of 238
+llama.cpp/vendor/hash/xxhash/xxhash.h (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+xxHash - Extremely Fast Hash algorithm
+Header File
+Copyright (C) 2012-2023 Yann Collet
+
+BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+     copyright notice, this list of conditions and the following disclaimer
+     in the documentation and/or other materials provided with the
+     distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+You can contact the author at:
+  - xxHash homepage: https://www.xxhash.com
+  - xxHash source repository: https://github.com/Cyan4973/xxHash
+
+----------------------------------------------------------------------------------------------------
+Text 137 of 238
+llama.cpp/vendor/nlohmann/json.hpp (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+SPDX-FileCopyrightText: 2013 - 2025 Niels Lohmann <https://nlohmann.me>
+SPDX-License-Identifier: MIT
+
+SPDX-FileCopyrightText: 2013 - 2025 Niels Lohmann <https://nlohmann.me>
+SPDX-FileCopyrightText: 2016 - 2021 Evan Nemerson <evan@nemerson.com>
+SPDX-License-Identifier: MIT
+
+SPDX-FileCopyrightText: 2013 - 2025 Niels Lohmann <https://nlohmann.me>
+SPDX-FileCopyrightText: 2018 The Abseil Authors
+SPDX-License-Identifier: MIT
+
+SPDX-FileCopyrightText: 2008 - 2009 Björn Hoehrmann <bjoern@hoehrmann.de>
+SPDX-FileCopyrightText: 2013 - 2025 Niels Lohmann <https://nlohmann.me>
+SPDX-License-Identifier: MIT
+
+SPDX-FileCopyrightText: 2009 Florian Loitsch <https://florian.loitsch.com/>
+SPDX-FileCopyrightText: 2013 - 2025 Niels Lohmann <https://nlohmann.me>
+SPDX-License-Identifier: MIT
+
+----------------------------------------------------------------------------------------------------
+Text 138 of 238
+llama.cpp/vendor/nlohmann/json_fwd.hpp (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+SPDX-FileCopyrightText: 2013 - 2025 Niels Lohmann <https://nlohmann.me>
+SPDX-License-Identifier: MIT
+
+----------------------------------------------------------------------------------------------------
+Text 139 of 238
+llama.cpp/vendor/stb/stb_image.h (the notice in it) of llama-cpp-sys-2 0.1.161
+----------------------------------------------------------------------------------------------------
+
+This software is available under 2 licenses -- choose whichever you prefer.
+------------------------------------------------------------------------------
+ALTERNATIVE A - MIT License
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+------------------------------------------------------------------------------
+ALTERNATIVE B - Public Domain (www.unlicense.org)
+This is free and unencumbered software released into the public domain.
+Anyone is free to copy, modify, publish, use, compile, sell, or distribute this
+software, either in source code form or as a compiled binary, for any purpose,
+commercial or non-commercial, and by any means.
+In jurisdictions that recognize copyright laws, the author or authors of this
+software dedicate any and all copyright interest in the software to the public
+domain. We make this dedication for the benefit of the public at large and to
+the detriment of our heirs and successors. We intend this dedication to be an
+overt act of relinquishment in perpetuity of all present and future rights to
+this software under copyright law.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 140 of 238
 LICENSE-MIT of lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12, rustc_version 0.4.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9367,8 +9691,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 128 of 220
+Text 141 of 238
 LICENSE of memoffset 0.9.1
+src/lib.rs (the notice in it) of memoffset 0.9.1
+src/offset_of.rs (the notice in it) of memoffset 0.9.1
+src/span_of.rs (the notice in it) of memoffset 0.9.1
 ----------------------------------------------------------------------------------------------------
 
 Copyright (c) 2017 Gilad Naaman
@@ -9392,7 +9719,32 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 129 of 220
+Text 142 of 238
+src/raw_field.rs (the notice in it) of memoffset 0.9.1
+----------------------------------------------------------------------------------------------------
+
+Copyright (c) 2020 Gilad Naaman, Ralf Jung
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 143 of 238
 LICENSE-MIT of mime 0.3.17
 ----------------------------------------------------------------------------------------------------
 
@@ -9417,7 +9769,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 130 of 220
+Text 144 of 238
 LICENSE.md of minimal-lexical 0.2.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9460,7 +9812,55 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Text 131 of 220
+Text 145 of 238
+src/libm.rs (the notice in it) of minimal-lexical 0.2.1
+----------------------------------------------------------------------------------------------------
+
+origin: FreeBSD /usr/src/lib/msun/src/e_powf.c
+
+Conversion to float by Ian Lance Taylor, Cygnus Support, ian@cygnus.com.
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+origin: FreeBSD /usr/src/lib/msun/src/e_sqrtf.c
+
+Conversion to float by Ian Lance Taylor, Cygnus Support, ian@cygnus.com.
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+origin: FreeBSD /usr/src/lib/msun/src/e_pow.c
+
+====================================================
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+origin: FreeBSD /usr/src/lib/msun/src/e_sqrt.c
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+----------------------------------------------------------------------------------------------------
+Text 146 of 238
 LICENSE of miniz_oxide 0.8.9, miniz_oxide 0.9.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9491,7 +9891,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 132 of 220
+Text 147 of 238
 LICENSE-MIT.md of miniz_oxide 0.8.9, miniz_oxide 0.9.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9521,7 +9921,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 133 of 220
+Text 148 of 238
 LICENSE-ZLIB.md of miniz_oxide 0.8.9, miniz_oxide 0.9.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9541,7 +9941,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-Text 134 of 220
+Text 149 of 238
 LICENSE of mio 1.2.4
 ----------------------------------------------------------------------------------------------------
 
@@ -9566,7 +9966,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 135 of 220
+Text 150 of 238
 LICENSE-MIT of muda 0.20.0, tray-icon 0.25.1
 ----------------------------------------------------------------------------------------------------
 
@@ -9593,7 +9993,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 136 of 220
+Text 151 of 238
 LICENSE.spdx of muda 0.20.0
 ----------------------------------------------------------------------------------------------------
 
@@ -9618,7 +10018,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ----------------------------------------------------------------------------------------------------
-Text 137 of 220
+Text 152 of 238
 LICENSE-MIT of new_debug_unreachable 1.0.6
 ----------------------------------------------------------------------------------------------------
 
@@ -9649,7 +10049,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 138 of 220
+Text 153 of 238
 LICENSE of nom 7.1.3
 ----------------------------------------------------------------------------------------------------
 
@@ -9675,7 +10075,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 139 of 220
+Text 154 of 238
 LICENSE-MIT of num-conv 0.2.2
 ----------------------------------------------------------------------------------------------------
 
@@ -9700,7 +10100,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 140 of 220
+Text 155 of 238
 LICENSE-BSD of num_enum 0.7.6, num_enum_derive 0.7.6
 ----------------------------------------------------------------------------------------------------
 
@@ -9733,7 +10133,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------------------------------
-Text 141 of 220
+Text 156 of 238
 LICENSE.txt of option-ext 0.2.0
 ----------------------------------------------------------------------------------------------------
 
@@ -10112,7 +10512,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ----------------------------------------------------------------------------------------------------
-Text 142 of 220
+Text 157 of 238
 LICENSE of phf 0.13.1, phf_codegen 0.13.1, phf_generator 0.13.1, phf_macros 0.13.1,
   phf_shared 0.13.1
 ----------------------------------------------------------------------------------------------------
@@ -10139,7 +10539,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 143 of 220
+Text 158 of 238
 LICENCE of plist 1.10.1
 ----------------------------------------------------------------------------------------------------
 
@@ -10164,7 +10564,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 144 of 220
+Text 159 of 238
 LICENSE-MIT of png 0.17.16, png 0.18.1
 ----------------------------------------------------------------------------------------------------
 
@@ -10195,7 +10595,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 145 of 220
+Text 160 of 238
 LICENSE-Apache of powerfmt 0.2.1
 ----------------------------------------------------------------------------------------------------
 
@@ -10402,7 +10802,7 @@ LICENSE-Apache of powerfmt 0.2.1
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 146 of 220
+Text 161 of 238
 LICENSE-MIT of powerfmt 0.2.1
 ----------------------------------------------------------------------------------------------------
 
@@ -10427,7 +10827,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 147 of 220
+Text 162 of 238
 LICENSE of precomputed-hash 0.1.1
 ----------------------------------------------------------------------------------------------------
 
@@ -10454,7 +10854,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 148 of 220
+Text 163 of 238
 LICENSE-APACHE of proc-macro-error 1.0.4, proc-macro-error-attr 1.0.4
 ----------------------------------------------------------------------------------------------------
 
@@ -10661,7 +11061,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 149 of 220
+Text 164 of 238
 LICENSE-MIT of proc-macro-error 1.0.4, proc-macro-error-attr 1.0.4
 ----------------------------------------------------------------------------------------------------
 
@@ -10688,7 +11088,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 150 of 220
+Text 165 of 238
 LICENSE-MIT.md of quick-xml 0.42.0
 ----------------------------------------------------------------------------------------------------
 
@@ -10717,7 +11117,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 151 of 220
+Text 166 of 238
 AUTHORS of r-efi 5.3.0
 ----------------------------------------------------------------------------------------------------
 
@@ -10797,7 +11197,7 @@ AUTHORS: (ordered alphabetically)
         Trevor Gross <tmgross@umich.edu>
 
 ----------------------------------------------------------------------------------------------------
-Text 152 of 220
+Text 167 of 238
 AUTHORS of r-efi 6.0.0
 ----------------------------------------------------------------------------------------------------
 
@@ -10878,7 +11278,7 @@ AUTHORS: (ordered alphabetically)
         Trevor Gross <tmgross@umich.edu>
 
 ----------------------------------------------------------------------------------------------------
-Text 153 of 220
+Text 168 of 238
 LICENSE-MIT.md of raw-window-handle 0.6.2
 ----------------------------------------------------------------------------------------------------
 
@@ -10905,7 +11305,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 154 of 220
+Text 169 of 238
 LICENSE-ZLIB.md of raw-window-handle 0.6.2
 ----------------------------------------------------------------------------------------------------
 
@@ -10922,7 +11322,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-Text 155 of 220
+Text 170 of 238
 LICENSE of redox_syscall 0.5.18
 ----------------------------------------------------------------------------------------------------
 
@@ -10950,7 +11350,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 156 of 220
+Text 171 of 238
 LICENSE of redox_users 0.5.3
 ----------------------------------------------------------------------------------------------------
 
@@ -10977,7 +11377,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 157 of 220
+Text 172 of 238
 src/unicode_tables/LICENSE-UNICODE of regex-syntax 0.8.11
 ----------------------------------------------------------------------------------------------------
 
@@ -11040,7 +11440,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 
 ----------------------------------------------------------------------------------------------------
-Text 158 of 220
+Text 173 of 238
 LICENSE-APACHE of reqwest 0.13.5
 ----------------------------------------------------------------------------------------------------
 
@@ -11247,7 +11647,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 159 of 220
+Text 174 of 238
 LICENSE-MIT of reqwest 0.13.5
 ----------------------------------------------------------------------------------------------------
 
@@ -11272,7 +11672,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 160 of 220
+Text 175 of 238
 LICENSE-MIT of same-file 1.0.6, winapi-util 0.1.11
 ----------------------------------------------------------------------------------------------------
 
@@ -11299,7 +11699,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 161 of 220
+Text 176 of 238
 LICENSE of schemars 0.8.22, schemars 0.9.0, schemars 1.2.2, schemars_derive 0.8.22
 ----------------------------------------------------------------------------------------------------
 
@@ -11326,7 +11726,42 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 162 of 220
+Text 177 of 238
+src/_private/regex_syntax.rs (the notice in it) of schemars 0.9.0, schemars 1.2.2
+src/regex_syntax.rs (the notice in it) of schemars_derive 0.8.22
+----------------------------------------------------------------------------------------------------
+
+Copied from regex_syntax crate to avoid pulling in the whole crate just for a utility function
+https://github.com/rust-lang/regex/blob/431c4e4867e1eb33eb39b23ed47c9934b2672f8f/regex-syntax/src/lib.rs
+
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 178 of 238
 LICENSE-MIT of scopeguard 1.2.0
 ----------------------------------------------------------------------------------------------------
 
@@ -11357,7 +11792,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 163 of 220
+Text 179 of 238
 LICENSE-MIT of serde_spanned 0.6.9, serde_spanned 1.1.2, toml 0.8.2, toml 1.1.8+spec-1.1.0,
   toml_datetime 1.1.2+spec-1.1.0, toml_edit 0.19.15, toml_edit 0.20.2, toml_edit 0.25.17+spec-1.1.0,
   toml_parser 1.1.5+spec-1.1.0, toml_writer 1.1.3+spec-1.1.0
@@ -11384,7 +11819,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 164 of 220
+Text 180 of 238
 LICENSE-APACHE of serde_spanned 1.1.2, toml 1.1.8+spec-1.1.0, toml_datetime 1.1.2+spec-1.1.0,
   toml_edit 0.25.17+spec-1.1.0, toml_parser 1.1.5+spec-1.1.0, toml_writer 1.1.3+spec-1.1.0
 ----------------------------------------------------------------------------------------------------
@@ -11592,7 +12027,7 @@ LICENSE-APACHE of serde_spanned 1.1.2, toml 1.1.8+spec-1.1.0, toml_datetime 1.1.
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 165 of 220
+Text 181 of 238
 LICENSE-MIT of serialize-to-javascript 0.1.2, serialize-to-javascript-impl 0.1.2
 ----------------------------------------------------------------------------------------------------
 
@@ -11619,7 +12054,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 166 of 220
+Text 182 of 238
 LICENSE-MIT of sha2 0.10.9
 ----------------------------------------------------------------------------------------------------
 
@@ -11652,7 +12087,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 167 of 220
+Text 183 of 238
 LICENSE-APACHE of shlex 1.3.0, shlex 2.0.1
 ----------------------------------------------------------------------------------------------------
 
@@ -11671,7 +12106,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 168 of 220
+Text 184 of 238
 LICENSE-MIT of shlex 1.3.0, shlex 2.0.1
 ----------------------------------------------------------------------------------------------------
 
@@ -11698,7 +12133,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 169 of 220
+Text 185 of 238
 LICENSE.md of simd-adler32 0.3.10
 ----------------------------------------------------------------------------------------------------
 
@@ -11725,7 +12160,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 170 of 220
+Text 186 of 238
 COPYING of siphasher 1.0.4
 ----------------------------------------------------------------------------------------------------
 
@@ -11738,7 +12173,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 
 ----------------------------------------------------------------------------------------------------
-Text 171 of 220
+Text 187 of 238
 LICENSE of slab 0.4.12
 ----------------------------------------------------------------------------------------------------
 
@@ -11769,7 +12204,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 172 of 220
+Text 188 of 238
 LICENSE-MIT of smallvec 1.16.3
 ----------------------------------------------------------------------------------------------------
 
@@ -11800,7 +12235,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 173 of 220
+Text 189 of 238
 LICENSE-APACHE of softbuffer 0.4.8
 ----------------------------------------------------------------------------------------------------
 
@@ -12007,7 +12442,7 @@ Apache License
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 174 of 220
+Text 190 of 238
 LICENSE-MIT of softbuffer 0.4.8
 ----------------------------------------------------------------------------------------------------
 
@@ -12032,7 +12467,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 175 of 220
+Text 191 of 238
 LICENSE-MIT of stable_deref_trait 1.2.1
 ----------------------------------------------------------------------------------------------------
 
@@ -12063,7 +12498,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 176 of 220
+Text 192 of 238
 LICENSE of strsim 0.11.1
 ----------------------------------------------------------------------------------------------------
 
@@ -12092,7 +12527,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 177 of 220
+Text 193 of 238
 LICENSE-APACHE of swift-rs 1.0.9
 ----------------------------------------------------------------------------------------------------
 
@@ -12299,7 +12734,7 @@ LICENSE-APACHE of swift-rs 1.0.9
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 178 of 220
+Text 194 of 238
 LICENSE-MIT of swift-rs 1.0.9
 ----------------------------------------------------------------------------------------------------
 
@@ -12324,7 +12759,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 179 of 220
+Text 195 of 238
 LICENSE of synstructure 0.14.0
 ----------------------------------------------------------------------------------------------------
 
@@ -12337,7 +12772,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 180 of 220
+Text 196 of 238
 LICENSE.spdx of tao 0.37.1
 ----------------------------------------------------------------------------------------------------
 
@@ -12361,7 +12796,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ----------------------------------------------------------------------------------------------------
-Text 181 of 220
+Text 197 of 238
 LICENSE-MIT of tao-macros 0.1.4
 ----------------------------------------------------------------------------------------------------
 
@@ -12388,7 +12823,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 182 of 220
+Text 198 of 238
 LICENSE.spdx of tao-macros 0.1.4
 ----------------------------------------------------------------------------------------------------
 
@@ -12413,7 +12848,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ----------------------------------------------------------------------------------------------------
-Text 183 of 220
+Text 199 of 238
 LICENSE of target-lexicon 0.12.16
 LICENSE-Apache-2.0_WITH_LLVM-exception of wasi 0.11.1+wasi-snapshot-preview1,
   wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1
@@ -12639,7 +13074,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 
 ----------------------------------------------------------------------------------------------------
-Text 184 of 220
+Text 200 of 238
 LICENSE-MIT of tauri 2.12.3, tauri-build 2.7.2, tauri-codegen 2.7.2, tauri-macros 2.7.2,
   tauri-runtime 2.12.1, tauri-runtime-wry 2.12.1, tauri-utils 2.10.1
 ----------------------------------------------------------------------------------------------------
@@ -12667,7 +13102,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 185 of 220
+Text 201 of 238
 LICENSE of tauri-winres 0.3.6
 ----------------------------------------------------------------------------------------------------
 
@@ -12701,7 +13136,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 186 of 220
+Text 202 of 238
 LICENSE-MIT of tendril 0.5.1
 ----------------------------------------------------------------------------------------------------
 
@@ -12732,7 +13167,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 187 of 220
+Text 203 of 238
 LICENSE-MIT of time 0.3.55, time-core 0.1.9, time-macros 0.2.32
 ----------------------------------------------------------------------------------------------------
 
@@ -12757,7 +13192,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 188 of 220
+Text 204 of 238
 LICENSE of tokio 1.53.2, tokio-util 0.7.20
 ----------------------------------------------------------------------------------------------------
 
@@ -12784,7 +13219,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 189 of 220
+Text 205 of 238
 LICENSE of tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3
 ----------------------------------------------------------------------------------------------------
 
@@ -12815,7 +13250,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 190 of 220
+Text 206 of 238
 LICENSE of tower-http 0.6.11
 ----------------------------------------------------------------------------------------------------
 
@@ -12846,7 +13281,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 191 of 220
+Text 207 of 238
 LICENSE of tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36
 ----------------------------------------------------------------------------------------------------
 
@@ -12877,7 +13312,34 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 192 of 220
+Text 208 of 238
+src/spin/LICENSE of tracing-core 0.1.36
+----------------------------------------------------------------------------------------------------
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mathijs van de Nes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 209 of 238
 LICENSE.spdx of tray-icon 0.25.1
 ----------------------------------------------------------------------------------------------------
 
@@ -12902,7 +13364,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ----------------------------------------------------------------------------------------------------
-Text 193 of 220
+Text 210 of 238
 LICENSE of try-lock 0.2.5
 ----------------------------------------------------------------------------------------------------
 
@@ -12928,14 +13390,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 194 of 220
+Text 211 of 238
 LICENSE of typenum 1.20.1
 ----------------------------------------------------------------------------------------------------
 
 MIT OR Apache-2.0
 
 ----------------------------------------------------------------------------------------------------
-Text 195 of 220
+Text 212 of 238
 LICENSE-APACHE of typenum 1.20.1
 ----------------------------------------------------------------------------------------------------
 
@@ -13142,7 +13604,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 196 of 220
+Text 213 of 238
 LICENSE-MIT of typenum 1.20.1
 ----------------------------------------------------------------------------------------------------
 
@@ -13169,7 +13631,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 197 of 220
+Text 214 of 238
 LICENSE-UNICODE of unicode-ident 1.0.26
 ----------------------------------------------------------------------------------------------------
 
@@ -13214,7 +13676,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ----------------------------------------------------------------------------------------------------
-Text 198 of 220
+Text 215 of 238
 COPYRIGHT of unicode-segmentation 1.13.3
 ----------------------------------------------------------------------------------------------------
 
@@ -13227,7 +13689,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 
 ----------------------------------------------------------------------------------------------------
-Text 199 of 220
+Text 216 of 238
 LICENSE of urlpattern 0.6.0
 ----------------------------------------------------------------------------------------------------
 
@@ -13254,7 +13716,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 200 of 220
+Text 217 of 238
 COPYRIGHT of utf8_iter 1.0.4
 ----------------------------------------------------------------------------------------------------
 
@@ -13302,7 +13764,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
 ----------------------------------------------------------------------------------------------------
-Text 201 of 220
+Text 218 of 238
 LICENSE-MIT of utf8_iter 1.0.4
 ----------------------------------------------------------------------------------------------------
 
@@ -13333,7 +13795,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 202 of 220
+Text 219 of 238
 LICENSE-MIT of uuid 1.28.0
 ----------------------------------------------------------------------------------------------------
 
@@ -13365,7 +13827,41 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 203 of 220
+Text 220 of 238
+src/rng.rs (the notice in it) of uuid 1.28.0
+----------------------------------------------------------------------------------------------------
+
+Vendored from `getrandom`: https://github.com/rust-random/getrandom/blob/ce3b017fdee0233c6ecd61e68b96a84bf6f911bf/src/backends/wasm_js.rs
+
+Copyright (c) 2018-2024 The rust-random Project Developers
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+Text 221 of 238
 LICENSE of version-compare 0.2.1
 ----------------------------------------------------------------------------------------------------
 
@@ -13390,7 +13886,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 204 of 220
+Text 222 of 238
 LICENSE-MIT of version_check 0.9.5
 ----------------------------------------------------------------------------------------------------
 
@@ -13415,7 +13911,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 205 of 220
+Text 223 of 238
 LICENSE of vswhom 0.1.0, vswhom-sys 0.1.3
 ----------------------------------------------------------------------------------------------------
 
@@ -13442,7 +13938,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 206 of 220
+Text 224 of 238
 LICENSE of want 0.3.2
 ----------------------------------------------------------------------------------------------------
 
@@ -13467,7 +13963,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 207 of 220
+Text 225 of 238
 LICENSE-APACHE of web-time 1.1.0
 ----------------------------------------------------------------------------------------------------
 
@@ -13674,7 +14170,7 @@ LICENSE-APACHE of web-time 1.1.0
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 208 of 220
+Text 226 of 238
 LICENSE-MIT of web-time 1.1.0
 ----------------------------------------------------------------------------------------------------
 
@@ -13701,7 +14197,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 209 of 220
+Text 227 of 238
 LICENSE of webkit2gtk 2.0.2
 ----------------------------------------------------------------------------------------------------
 
@@ -13727,7 +14223,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 210 of 220
+Text 228 of 238
 LICENSE of webkit2gtk-sys 2.0.2
 ----------------------------------------------------------------------------------------------------
 
@@ -13751,7 +14247,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 211 of 220
+Text 229 of 238
 LICENSE-MIT of winapi 0.3.9
 ----------------------------------------------------------------------------------------------------
 
@@ -13776,7 +14272,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 212 of 220
+Text 230 of 238
 LICENSE-MIT of window-vibrancy 0.8.1
 ----------------------------------------------------------------------------------------------------
 
@@ -13803,7 +14299,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 213 of 220
+Text 231 of 238
 LICENSE.spdx of window-vibrancy 0.8.1
 ----------------------------------------------------------------------------------------------------
 
@@ -13828,7 +14324,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ----------------------------------------------------------------------------------------------------
-Text 214 of 220
+Text 232 of 238
 license-apache-2.0 of windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2,
   windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1,
   windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.45.0,
@@ -14041,7 +14537,7 @@ license-apache-2.0 of windows 0.62.2, windows-collections 0.3.2, windows-core 0.
    limitations under the License.
 
 ----------------------------------------------------------------------------------------------------
-Text 215 of 220
+Text 233 of 238
 license-mit of windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2,
   windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1,
   windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.45.0, windows-sys 0.61.2,
@@ -14074,7 +14570,7 @@ license-mit of windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, w
     SOFTWARE
 
 ----------------------------------------------------------------------------------------------------
-Text 216 of 220
+Text 234 of 238
 LICENSE-MIT of winnow 0.5.40, winnow 1.0.4
 ----------------------------------------------------------------------------------------------------
 
@@ -14098,7 +14594,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 217 of 220
+Text 235 of 238
 LICENSE of winreg 0.56.0
 ----------------------------------------------------------------------------------------------------
 
@@ -14123,7 +14619,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 218 of 220
+Text 236 of 238
 LICENSE-MIT of wry 0.57.0
 ----------------------------------------------------------------------------------------------------
 
@@ -14150,7 +14646,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-Text 219 of 220
+Text 237 of 238
 LICENSE.spdx of wry 0.57.0
 ----------------------------------------------------------------------------------------------------
 
@@ -14176,7 +14672,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ----------------------------------------------------------------------------------------------------
-Text 220 of 220
+Text 238 of 238
 LICENSE of zlib-rs 0.6.8
 ----------------------------------------------------------------------------------------------------
 
@@ -14498,7 +14994,8 @@ winapi-x86_64-pc-windows-gnu 0.4.0
   notice:   Copyright (c) Peter Atashian <retep998@gmail.com>
 
 ----------------------------------------------------------------------------------------------------
-The MIT License, for each crate above taken under it, with the copyright notice given beside the crate
+The MIT License, for each crate above taken under it, with the copyright notice given beside the
+crate, and for the source files of section 6 whose copyright tags name it
 ----------------------------------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -14526,20 +15023,28 @@ SOFTWARE.
 A file below the top of a package covers something the package carries inside it, such as a library
 written in another language or tables made from someone else's data, and not the crate as a whole.
 Each is listed here with what it covers. Its text is among those above unless no app is built with
-the part it covers; then the text is left out, and the reason is given. Every such reason rests on
-how cargo resolved the crate (its features, the platform it is taken for), which is read again each
-time this file is written.
+the part it covers, or it is one of several licences that part is offered under and not one this
+product takes; then the text is left out, and the reason is given. A reason that rests on how cargo
+resolved the crate is checked again each time this file is written: a feature that must be on is
+looked for in every app's own build, and a feature that must be off in cargo's answer for all
+platforms at once.
 
 hidapi 2.6.7
   etc/hidapi/LICENSE-bsd.txt
-  etc/hidapi/LICENSE-gpl3.txt
   etc/hidapi/LICENSE-orig.txt
   etc/hidapi/LICENSE.txt
-    covers: the HIDAPI library in C that this package carries, offered by its authors under any one
-            of three licences
-    text:   not reproduced, because no app is built with it. This crate compiles the C library on
-            Windows only without its windows-native feature, and the apps take the crate for Windows
-            alone, with that feature: there it is Rust over the system's own HID interface.
+    covers: the HIDAPI library in C that this package carries, which its authors offer under any one
+            of three licences. No app compiles the C, but what the Windows apps are built with in
+            its place, the crate's src/windows_native, is HIDAPI's own Windows source carried over
+            into Rust, so HIDAPI's notice and the texts of the two licences this product can take
+            are reproduced
+    text:   reproduced above
+  etc/hidapi/LICENSE-gpl3.txt
+    covers: the GNU General Public License, version 3: one of the three licences HIDAPI is offered
+            under
+    text:   not reproduced, because it is a licence this product does not take. HIDAPI may be used
+            under any one of three licences, and this product does not take this one. The other two,
+            LICENSE-bsd.txt and LICENSE-orig.txt, are reproduced above.
 
 libdbus-sys 0.2.7
   vendor/dbus/AUTHORS
@@ -14547,7 +15052,9 @@ libdbus-sys 0.2.7
   vendor/dbus/COPYING
     covers: the D-Bus library's source, which this package carries for its vendored feature
     text:   not reproduced, because no app is built with it. The vendored feature is off, so nothing
-            of that source is compiled: the Linux app loads the D-Bus library the system provides.
+            of that source is compiled: the Linux app links the D-Bus library as a shared library,
+            the system's own for the .deb and the .rpm, and for the AppImage a copy that it carries
+            with that library's own copyright file.
 
 llama-cpp-sys-2 0.1.161
   llama.cpp/LICENSE
@@ -14558,10 +15065,12 @@ llama-cpp-sys-2 0.1.161
   llama.cpp/vendor/hash/rotate-bits/LICENSE.md
   llama.cpp/vendor/hash/sha256/LICENSE
   llama.cpp/vendor/hash/xxhash/LICENSE
-    covers: libraries llama.cpp carries inside it (cpp-httplib, xxHash, a SHA-256 routine and
-            rotate-bits); this crate's build compiles llama.cpp's common library, whose parts the
-            linker keeps or drops, so their texts are reproduced whether or not any of their code is
-            left in an app
+    covers: libraries llama.cpp carries inside it that come with a licence file of their own:
+            cpp-httplib, which llama.cpp's common library is built with, and xxHash, a SHA-256
+            routine and rotate-bits, which only its multimodal tools use, a part this crate builds
+            with its mtmd feature alone. Their texts are reproduced whether or not any of their code
+            is left in an app; section 6 lists the libraries beside them whose notice stands inside
+            a source file
     text:   reproduced above
 
 regex-syntax 0.8.11
@@ -14572,12 +15081,384 @@ regex-syntax 0.8.11
 
 tracing-core 0.1.36
   src/spin/LICENSE
-    covers: a copy of the spin crate's once cell inside this crate
-    text:   not reproduced, because no app is built with it. This crate compiles that copy only
-            without its std feature, and the apps take it with std.
+    covers: a copy of the spin crate's once cell and mutex inside this crate, which it compiles
+            where it is taken without its std feature, as the Windows apps take it
+    text:   reproduced above
 
 ----------------------------------------------------------------------------------------------------
-6. THE RUST STANDARD LIBRARY (rustc 1.97.0)
+6. NOTICES WRITTEN INSIDE SOURCE FILES (244)
+----------------------------------------------------------------------------------------------------
+
+A notice does not always have a file of its own: where a crate has taken code from another project,
+that project's notice may stand at the head of a source file, or inside it. Every file of every
+package was searched for the wording by which the BSD licences, the MIT License and the ISC licence
+ask that their notice go with copies, for a notice that asks to be preserved, for the names of the
+GNU licences and of the Mozilla Public License (in a crate that is not itself under it), and for
+copyright tags in SPDX's form. A notice in any other words is not found by this search. Each file it
+found is listed here with what its notice covers. The notice is among the texts above, under the
+file's name and "(the notice in it)", unless no app is built with the file; then the reason is
+given.
+
+futures-channel 0.3.34
+  src/mpsc/queue.rs
+    covers: a queue this crate takes from Dmitry Vyukov's design, under his own BSD-style terms
+    text:   reproduced above
+
+hidapi 2.6.7
+  build.rs
+    covers: the crate's build script, whose heading still places it under the GNU General Public
+            License, version 3 or later, though the crate's manifest declares MIT
+    text:   not reproduced, because no app is built with it. It is the crate's build script: cargo
+            compiles and runs it on the machine that builds the Windows app, and no code of it is in
+            the app. That its heading and the crate's declared licence disagree is recorded in
+            docs/ip-audit.md for counsel.
+  etc/hidapi/hidapi/hidapi.h
+  etc/hidapi/libusb/hid.c
+  etc/hidapi/libusb/hidapi_libusb.h
+  etc/hidapi/libusb/hidapi_thread_pthread.h
+  etc/hidapi/linux/hid.c
+  etc/hidapi/mac/hid.c
+  etc/hidapi/mac/hidapi_darwin.h
+  etc/hidapi/windows/hid.c
+  etc/hidapi/windows/hidapi_cfgmgr32.h
+  etc/hidapi/windows/hidapi_descriptor_reconstruct.c
+  etc/hidapi/windows/hidapi_descriptor_reconstruct.h
+  etc/hidapi/windows/hidapi_hidclass.h
+  etc/hidapi/windows/hidapi_hidpi.h
+  etc/hidapi/windows/hidapi_hidsdi.h
+  etc/hidapi/windows/hidapi_winapi.h
+    covers: the source files of the HIDAPI library in C, each headed by HIDAPI's own notice naming
+            its three licences
+    text:   not reproduced, because no app is built with it. This crate compiles the C library on
+            Windows only without its windows-native feature, and the apps take the crate for Windows
+            alone, with that feature. HIDAPI's notice and licence texts are reproduced all the same:
+            section 5 says why.
+
+libdbus-sys 0.2.7
+  200 files under vendor/dbus
+    text:   not reproduced, because no app is built with that folder: section 5 says why.
+
+llama-cpp-sys-2 0.1.161
+  llama.cpp/examples/retrieval/README.md
+    covers: the written-out sample output of an example program, which quotes llama.cpp's own
+            licence
+    text:   not reproduced, because no app is built with it. It is a document, not code.
+  llama.cpp/ggml/include/ggml-cann.h
+  llama.cpp/ggml/src/ggml-cann/acl_tensor.cpp
+  llama.cpp/ggml/src/ggml-cann/acl_tensor.h
+  llama.cpp/ggml/src/ggml-cann/aclnn_ops.cpp
+  llama.cpp/ggml/src/ggml-cann/aclnn_ops.h
+  llama.cpp/ggml/src/ggml-cann/common.h
+  llama.cpp/ggml/src/ggml-cann/ggml-cann.cpp
+    covers: ggml's backend for Huawei's CANN, headed by llama.cpp's own licence; this crate's build
+            does not turn that backend on, and the notice is reproduced all the same
+    text:   reproduced above
+  llama.cpp/ggml/src/ggml-cpu/kleidiai/kernels.cpp
+  llama.cpp/ggml/src/ggml-cpu/kleidiai/kernels.h
+  llama.cpp/ggml/src/ggml-cpu/kleidiai/kleidiai.cpp
+  llama.cpp/ggml/src/ggml-cpu/kleidiai/kleidiai.h
+    covers: ggml's use of Arm's KleidiAI kernels, an option this crate's build leaves off; the tags
+            are reproduced all the same
+    text:   its copyright tags are reproduced above. They name the MIT licence, whose text follows
+            section 4.
+  llama.cpp/ggml/src/ggml-cpu/llamafile/sgemm.cpp
+    covers: ggml's matrix multiplication for processors, taken from Mozilla's llamafile and compiled
+            into the Linux and macOS apps
+    text:   reproduced above
+  llama.cpp/vendor/hash/xxhash/xxhash.c
+  llama.cpp/vendor/hash/xxhash/xxhash.h
+    covers: xxHash, which only llama.cpp's multimodal tools use; the notice at the head of its
+            files, the same terms as its licence file
+    text:   reproduced above
+  llama.cpp/vendor/nlohmann/json.hpp
+  llama.cpp/vendor/nlohmann/json_fwd.hpp
+    covers: the JSON library by Niels Lohmann and the code of others inside it, which llama.cpp's
+            common library is built with
+    text:   its copyright tags are reproduced above. They name the MIT licence, whose text follows
+            section 4.
+  llama.cpp/vendor/stb/stb_image.h
+    covers: the stb image reader, which only llama.cpp's multimodal tools use; its authors offer it
+            under the MIT License or as public domain
+    text:   reproduced above
+
+memoffset 0.9.1
+  src/lib.rs
+  src/offset_of.rs
+  src/raw_field.rs
+  src/span_of.rs
+    covers: the crate's own licence at the head of its source files; one of them names a second
+            author, whom the crate's licence file does not
+    text:   reproduced above
+
+minimal-lexical 0.2.1
+  src/libm.rs
+    covers: four mathematical routines that come, by way of the Rust libm crate, from FreeBSD's C
+            library, each under Sun Microsystems' notice
+    text:   reproduced above
+
+schemars 0.9.0
+  src/_private/regex_syntax.rs
+    covers: a function this crate copies from the regex-syntax crate, under that crate's MIT notice
+    text:   reproduced above
+
+schemars 1.2.2
+  src/_private/regex_syntax.rs
+    covers: a function this crate copies from the regex-syntax crate, under that crate's MIT notice
+    text:   reproduced above
+
+schemars_derive 0.8.22
+  src/regex_syntax.rs
+    covers: a function this crate copies from the regex-syntax crate, under that crate's MIT notice
+    text:   reproduced above
+
+uuid 1.28.0
+  src/rng.rs
+    covers: code for web browsers that this crate takes from the getrandom crate, under that crate's
+            MIT notice
+    text:   reproduced above
+
+----------------------------------------------------------------------------------------------------
+7. FILES THAT ARE ALREADY BUILT (2829)
+----------------------------------------------------------------------------------------------------
+
+A package may also carry files that are already built: libraries, objects or programs, not source
+code. Each is listed here with what it is, as a person found it by looking. Where it says no app is
+built with such a file, the reason rests on cargo's answer for each app's own build or on where the
+file lies in its package, and is checked each time this file is written. Where such a file is
+somebody else's work and the package gives no terms for it, the terms it was published under are
+reproduced below the list, from where its makers publish them; they were read for the very files the
+package carries, which are told by their SHA-256.
+
+libloading 0.7.4
+  2 files under tests
+    covers: two small libraries that the crate's own tests load
+    use:    none: no app is built with it. They lie among the package's tests, which cargo does not
+            build for a crate that depends on it.
+
+libloading 0.8.9
+  2 files under tests
+    covers: two small libraries that the crate's own tests load
+    use:    none: no app is built with it. They lie among the package's tests, which cargo does not
+            build for a crate that depends on it.
+
+system-deps 6.2.2
+  1 file under src/tests/lib
+    covers: a small static library that the crate's own tests link. The crate itself is a tool other
+            crates' build scripts run while the Linux app is built
+
+webview2-com-sys 0.39.1
+  9 files under arm64, x64, x86
+    covers: Microsoft's WebView2 loader, as the Microsoft.Web.WebView2 SDK 1.0.3800.47 publishes it
+            (the same bytes), for three kinds of processor. The Windows apps link
+            WebView2LoaderStatic.lib into their program. The package gives no terms for these files
+    terms:  reproduced below, from the NuGet package Microsoft.Web.WebView2 1.0.3800.47
+            (https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47), which holds these
+            same files with its LICENSE.txt and NOTICE.txt
+
+winapi-i686-pc-windows-gnu 0.4.0
+  1387 files under lib
+    covers: import libraries for the GNU toolchain on 32-bit Windows: each tells a linker which of
+            the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the Windows apps are
+            built with Microsoft's toolchain.
+
+winapi-x86_64-pc-windows-gnu 0.4.0
+  1416 files under lib
+    covers: import libraries for the GNU toolchain on 64-bit Windows: each tells a linker which of
+            the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the Windows apps are
+            built with Microsoft's toolchain.
+
+windows_aarch64_gnullvm 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+windows_aarch64_msvc 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+windows_i686_gnu 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+windows_i686_msvc 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+windows_x86_64_gnu 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+windows_x86_64_gnullvm 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+windows_x86_64_msvc 0.42.2
+  1 file under lib
+    covers: the import library of version 0.42 of the windows crate for one toolchain: it tells a
+            linker which of the system's libraries holds a function
+    use:    none: no app is built with it. No app's build takes this crate: the apps reach Windows
+            through later versions of the windows crates, which carry no such file.
+
+wit-bindgen 0.57.1
+  4 files under src/rt, wasi-cli@0.2.0.wasm
+    covers: objects and an interface description that the crate's authors built for WebAssembly
+            targets
+    use:    none: no app is built with it. No app's build takes this crate: no app is built for
+            WebAssembly.
+
+wry 0.57.0
+  1 file under examples
+    covers: a small WebAssembly module used by one of the crate's example programs
+    use:    none: no app is built with it. It lies among the package's examples, which cargo does
+            not build for a crate that depends on it.
+
+----------------------------------------------------------------------------------------------------
+LICENSE.txt, for what webview2-com-sys 0.39.1 carries, from the NuGet package Microsoft.Web.WebView2
+1.0.3800.47 (https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47), which holds these
+same files with its LICENSE.txt and NOTICE.txt
+----------------------------------------------------------------------------------------------------
+
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------------------------------------
+NOTICE.txt, for what webview2-com-sys 0.39.1 carries, from the NuGet package Microsoft.Web.WebView2
+1.0.3800.47 (https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47), which holds these
+same files with its LICENSE.txt and NOTICE.txt
+----------------------------------------------------------------------------------------------------
+
+NOTICES AND INFORMATION
+Do Not Translate or Localize
+
+This software incorporates material from third parties. Microsoft makes certain
+open source code available at https://3rdpartysource.microsoft.com, or you may
+send a check or money order for US $5.00, including the product name, the open
+source component name, and version number, to:
+
+Source Code Compliance Team
+Microsoft Corporation
+One Microsoft Way
+Redmond, WA 98052
+USA
+
+Notwithstanding any other terms, you may reverse engineer this software to the
+extent required to debug changes to any libraries licensed under the GNU Lesser
+General Public License.
+
+----------------------------------------------------------------
+
+Antlr3.Runtime 3.5.2-rc1 - BSD 3-Clause
+
+[The "BSD license"]
+Copyright (c) 2011 The ANTLR Project
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+ 3. Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------
+
+---------------------------------------------------------
+
+StringTemplate4 4.0.9-rc1 - BSD 3-Clause
+
+[The "BSD license"]
+Copyright (c) 2011 The ANTLR Project
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+ 3. Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------
+
+----------------------------------------------------------------------------------------------------
+8. THE RUST STANDARD LIBRARY (rustc 1.97.0)
 ----------------------------------------------------------------------------------------------------
 
 Every app is also built with the Rust standard library and the crates that library is itself built

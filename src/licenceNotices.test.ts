@@ -8,9 +8,11 @@
  * reads what it built for it. This holds each link without cargo: the committed file names every crate of the
  * lockfile once, under the licence the inventory records, with the source of each MPL-2.0 crate; how the file is
  * made is pinned on small sets (one copy of a text many crates share, a crate that ships no text, the licence taken
- * when one is offered, a stand-in text only from a crate of that very licence); the check of a built file reads a
- * plain binary and a zip archive alike; and the shell, its config, the audits and the workflows all name the same
- * file. The registry half (the committed file against the crates' own packages) needs cargo and a network, so it is
+ * when one is offered, a stand-in text only from a crate of that very licence; a licence file inside a package, a
+ * notice written inside a source file and a file that is already built each going in under a rule of the policy, or
+ * staying out for a reason that cargo's answer for each app's own build must bear out); the check of a built file
+ * reads a plain binary and a zip archive alike; and the shell, its config, the audits and the workflows all name the
+ * same file. The registry half (the committed file against the crates' own packages) needs cargo and a network, so it is
  * part of CI's `crate-licences` check, pinned here by its place in checks.sh.
  * What breaks if it is removed? A dependency added without its notice, or a package that stopped carrying the file,
  * reaches a release unseen.
@@ -26,29 +28,36 @@ import { deflateRawSync } from 'node:zlib'
 // Computed specifiers: both are tooling under tools/, outside the page's build, loaded as the test's own modules.
 const NOTICES: string = '../tools/license/notices.mjs'
 const GATE: string = '../tools/license/gate.mjs'
+const MATRIX: string = '../tools/build/matrix.mjs'
 const n = await import(NOTICES)
 const g = await import(GATE)
+const matrix = await import(MATRIX)
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 
 const COMMITTED = read(n.NOTICES_FILE)
 const MIT = n.mitBody()
 
-interface Pkg { id: string; name: string; version: string; license: string | null; authors?: string[]; repository?: string | null; source: string | null; manifest_path: string; license_file?: string | null }
-interface Nested { names: string[]; covers: string; built: boolean; why: string | null }
-interface Rec { name: string; version: string; licence: string | null; authors: string[]; repository: string | null; features: string[]; targets: string[]; licenceFile: string | null; files: { name: string; text: string }[]; nested?: Nested[] }
+interface Pkg { id: string; name: string; version: string; license: string | null; authors?: string[]; repository?: string | null; source: string | null; manifest_path: string; license_file?: string | null; targets: { kind: string[]; src_path: string }[] }
+interface Nested { names: string[]; covers: string; built: boolean; taken: boolean; why: string | null }
+interface Inside { names: string[]; covers: string | null; built: boolean; why: string | null; licences: string[] | null; folder?: string }
+interface Carried { under: string[]; count: number; covers: string; built: boolean; why: string | null; from: string | null; texts: { name: string; text: string }[] }
+interface Rec { name: string; version: string; licence: string | null; authors: string[]; repository: string | null; features: string[]; targets: string[]; licenceFile: string | null; script: string | null; files: { name: string; text: string }[]; sources: { name: string; clauses: string[]; lines: string[] }[]; binaries: { name: string; sha256: string }[]; nested?: Nested[]; inside?: Inside[]; carried?: Carried[] }
+/** What account() is given besides the nested rules. */
+interface With { inSource?: unknown[]; binaries?: unknown[]; builds?: Map<string, { build: string; triple: string; features: string[] }[]> | null; text?: ((path: string) => string) | null }
 
 /**
  * A registry that exists only here: each crate's folder with the files given (a name may hold folders), and cargo's
- * answer naming them, with the features each was resolved with and the platforms it is taken for (`null`: any).
+ * answer naming them, with the features each was resolved with, the platforms it is taken for (`null`: any) and its
+ * build script where it has one (`script`, a path inside the package).
  */
-function registry(crates: { name: string; version?: string; licence?: string | null; authors?: string[]; repository?: string | null; files?: Record<string, string>; source?: string | null; licenseFile?: string; features?: string[]; targets?: (string | null)[] }[]) {
+function registry(crates: { name: string; version?: string; licence?: string | null; authors?: string[]; repository?: string | null; files?: Record<string, string>; source?: string | null; licenseFile?: string; features?: string[]; targets?: (string | null)[]; script?: string }[]) {
   const disk = new Map<string, Record<string, string>>()
   const packages: Pkg[] = crates.map((c) => {
     const version = c.version ?? '1.0.0'
     const dir = `/registry/${c.name}-${version}`
     disk.set(dir, { 'Cargo.toml': '[package]', 'README.md': 'read me', ...(c.files ?? {}) })
-    return { id: `${c.name} ${version}`, name: c.name, version, license: c.licence === undefined ? 'MIT' : c.licence, authors: c.authors ?? [], repository: c.repository ?? null, source: c.source === undefined ? 'registry+https://github.com/rust-lang/crates.io-index' : c.source, manifest_path: `${dir}/Cargo.toml`, license_file: c.licenseFile ?? null }
+    return { id: `${c.name} ${version}`, name: c.name, version, license: c.licence === undefined ? 'MIT' : c.licence, authors: c.authors ?? [], repository: c.repository ?? null, source: c.source === undefined ? 'registry+https://github.com/rust-lang/crates.io-index' : c.source, manifest_path: `${dir}/Cargo.toml`, license_file: c.licenseFile ?? null, targets: [{ kind: ['lib'], src_path: `${dir}/src/lib.rs` }, ...(c.script ? [{ kind: ['custom-build'], src_path: `${dir}/${c.script}` }] : [])] }
   })
   const nodes = [
     { id: 'the app 0.0.0', features: [] as string[], deps: crates.map((c, i) => ({ pkg: packages[i].id, dep_kinds: (c.targets ?? [null]).map((target) => ({ kind: null, target })) })) },
@@ -64,6 +73,16 @@ function registry(crates: { name: string; version?: string; licence?: string | n
 type Spec = Parameters<typeof registry>[0][number]
 const records = (crates: Parameters<typeof registry>[0]): Rec[] => { const r = registry(crates); return n.crateRecords(r.metadata, r.fs) }
 const mitOf = (who: string) => `MIT License\n\nCopyright (c) ${who}\n\n${MIT}\n`
+/** What each app is built with, as builtWith gives it: for a crate ("name version"), each build that takes it, its Rust target and the features it has there. */
+const builtIn = (crates: Record<string, [build: string, triple: string, features: string[]][]>) => new Map(Object.entries(crates).map(([id, uses]) => [id, uses.map(([build, triple, features]) => ({ build, triple, features }))]))
+const WIN_X64: [string, string] = ['windows-x64', 'x86_64-pc-windows-msvc']
+const WIN_ARM: [string, string] = ['windows-arm64', 'aarch64-pc-windows-msvc']
+/** account() must throw, and its one message must hold every pattern: everything wrong is named at once. */
+const refuses = (crates: Spec[], nested: unknown[], opts: With, ...patterns: RegExp[]) => assert.throws(() => n.account(records(crates), nested, opts), (e: Error) => { for (const p of patterns) assert.match(e.message, p); return true })
+/** `fn` must throw, and its message itself (not "Error: ..." as assert.throws shows a pattern) must hold every pattern. */
+const says = (fn: () => unknown, ...patterns: RegExp[]) => assert.throws(fn, (e: Error) => { for (const p of patterns) assert.match(e.message, p); return true })
+/** One of the file's texts by the line that names it ("<file> of <crate> <version>"), up to the rule that ends it. */
+const textUnder = (file: string, head: string) => { const at = file.indexOf(`\n${head}`); assert.ok(at > 0, head); const from = file.indexOf(`\n${'-'.repeat(100)}\n\n`, at) + 103; return file.slice(from, file.indexOf(`\n\n${'-'.repeat(100)}\n`, from)) }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The committed file
@@ -114,40 +133,187 @@ test('the committed notices say where the source of each MPL-2.0 crate is, numbe
 })
 
 test('the committed notices account for every file from inside a package by a rule of the policy, and leave a text out only with a reason', () => {
-  const rules: { crate: string; under: string; covers: string; built?: boolean; why?: string; needs?: Record<string, unknown> }[] = g.loadPolicy().notices.nested
-  const section = COMMITTED.slice(COMMITTED.indexOf('\n5. FILES FROM INSIDE A PACKAGE'), COMMITTED.indexOf('\n6. THE RUST STANDARD LIBRARY'))
+  const rules: { crate: string; under: string; covers: string; built?: boolean; taken?: boolean; why?: string; needs?: Record<string, unknown>; instead?: string[] }[] = g.loadPolicy().notices.nested
+  const section = COMMITTED.slice(COMMITTED.indexOf('\n5. FILES FROM INSIDE A PACKAGE'), COMMITTED.indexOf('\n6. NOTICES WRITTEN INSIDE SOURCE FILES'))
   const texts = COMMITTED.slice(COMMITTED.indexOf('\n3. THE TEXTS THE CRATES SHIP'), COMMITTED.indexOf('\n4. CRATES WITH NO LICENCE TEXT OF THEIR OWN'))
-  const groups = [...section.matchAll(/^((?: {2}\S.*\n)+) {4}covers: ([^]*?)\n {4}text: {3}(reproduced above|not reproduced, because no app is built with it\.[^]*?)\n(?= {2}\S|\n)/gm)]
+  const groups = [...section.matchAll(/^((?: {2}\S.*\n)+) {4}covers: ([^]*?)\n {4}text: {3}(reproduced above|not reproduced, because (?:no app is built with it|it is a licence this product does not take)\.[^]*?)\n(?= {2}\S|\n)/gm)]
   const files = groups.flatMap((m) => m[1].trim().split(/\n\s+/))
   assert.match(section, new RegExp(`^5\\. FILES FROM INSIDE A PACKAGE \\(${files.length}\\)$`, 'm'))
   assert.ok(files.length >= 10 && groups.length === rules.length, 'one group for each rule, and no rule that covers nothing')
+  const named = (name: string) => new RegExp(`^${name.replace(/[.+]/g, '\\$&')} of \\S`, 'm').test(texts)
   for (const m of groups) {
     const names = m[1].trim().split(/\n\s+/)
     const rule = rules.find((r) => names.every((name) => name === r.under || name.startsWith(`${r.under}/`)) && m[2].replace(/\s+/g, ' ') === r.covers)
     assert.ok(rule, `${names[0]}: what it covers is the policy's own sentence`)
     const kept = m[3] === 'reproduced above'
-    assert.equal(kept, rule.built !== false, names[0])
+    assert.equal(kept, rule.built !== false && rule.taken !== false, names[0])
     // A text that is reproduced has its file named over a text of section 3; one that is left out is named nowhere there.
-    for (const name of names) assert.equal(new RegExp(`^${name.replace(/[.+]/g, '\\$&')} of \\S`, 'm').test(texts), kept, name)
-    if (!kept) {
+    for (const name of names) assert.equal(named(name), kept, name)
+    if (rule.built === false) {
       assert.equal(m[3].replace(/\s+/g, ' '), `not reproduced, because no app is built with it. ${rule.why}`)
       assert.ok(rule.why && Object.keys(rule.needs ?? {}).length > 0, `${rule.under}: a reason, and what cargo is asked to make it so`)
     }
+    if (rule.taken === false) {
+      assert.equal(m[3].replace(/\s+/g, ' '), `not reproduced, because it is a licence this product does not take. ${rule.why}`)
+      assert.ok(rule.why && rule.instead && rule.instead.length > 0, `${rule.under}: a reason, and the licences taken in its place`)
+      for (const other of rule.instead) assert.ok(named(other), `${other}: a licence taken instead is reproduced`)
+    }
   }
-  // The Unicode data licence of the tables compiled into every app is one of the texts, and no text of a licence the
-  // gate refuses is in the file: a library an app is not built with does not put its terms into the app's program.
+  // The Unicode data licence of the tables compiled into every app is one of the texts; so are the terms of what the
+  // Windows apps are built with: the copy of spin's once cell that tracing-core compiles there, and HIDAPI, whose
+  // Windows source the hidapi crate carries over into Rust.
   assert.match(texts, /^src\/unicode_tables\/LICENSE-UNICODE of regex-syntax \S+$/m)
   assert.match(COMMITTED, /UNICODE, INC\. LICENSE AGREEMENT - DATA FILES AND SOFTWARE/)
-  // (A crate may name such a licence as one it also offers, and the MPL names them as secondary licences: it is the
-  // licence's own text that is looked for, by the sentence each of them opens with.)
-  for (const opening of [/Everyone is permitted to copy and distribute verbatim copies\s+of this license document/i, /Server Side Public License\s+VERSION \d/i, /Creative Commons Attribution-(?:NonCommercial|ShareAlike)[^\n]*\n+[^\n]*Public License/i]) assert.doesNotMatch(COMMITTED, opening)
+  assert.match(texts, /^src\/spin\/LICENSE of tracing-core \S+$/m)
+  for (const name of ['etc/hidapi/LICENSE.txt', 'etc/hidapi/LICENSE-bsd.txt', 'etc/hidapi/LICENSE-orig.txt']) assert.ok(named(name), name)
+  assert.match(textUnder(COMMITTED, 'etc/hidapi/LICENSE-bsd.txt of hidapi '), /Copyright \(c\) 2010, Alan Ott, Signal 11 Software/)
+  const left = rules.filter((r) => r.built === false || r.taken === false).map((r) => `${r.crate} ${r.under}`)
+  assert.deepEqual(left, ['hidapi etc/hidapi/LICENSE-gpl3.txt', 'libdbus-sys vendor/dbus'], 'the texts left out, each read by a person: a new one is a new reading')
+  // No text of a licence the gate refuses is in the file. (A crate may name such a licence as one it also offers, the
+  // MPL names them as secondary licences, and section 5 names the one HIDAPI is also offered under: it is the
+  // licence's own text that is looked for, by the words each opens with, whatever the line breaks. Each pattern is
+  // first held to the opening as its publisher prints it, so a pattern that cannot match is not a pass.)
+  const openings: [RegExp, string[]][] = [
+    [/Everyone is permitted to copy and distribute verbatim copies of this license document/i, ['                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n\n Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>\n Everyone is permitted to copy and distribute verbatim copies\n of this license document, but changing it is not allowed.', '                  GNU LESSER GENERAL PUBLIC LICENSE\n                       Version 2.1, February 1999\n\n Everyone is permitted to copy and distribute verbatim copies\n of this license document, but changing it is not allowed.']],
+    [/Server Side Public License VERSION \d/i, ['                     Server Side Public License\n                     VERSION 1, OCTOBER 16, 2018']],
+    [/Creative Commons Attribution-(?:NonCommercial|ShareAlike|NoDerivatives)\S* \d\.\d International Public License|Attribution-(?:NonCommercial|ShareAlike|NoDerivs)\S* \d\.\d (?:Unported|Generic)/i, [
+      'Creative Commons Attribution-ShareAlike 4.0 International Public\nLicense\n\nBy exercising the Licensed Rights (defined below), You accept and agree',
+      'Creative Commons Attribution-NonCommercial 4.0 International Public\nLicense',
+      'Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International\nPublic License',
+      'Creative Commons Attribution-NoDerivatives 4.0 International Public\nLicense',
+      'Creative Commons Legal Code\n\nAttribution-ShareAlike 3.0 Unported',
+      'Creative Commons Legal Code\n\nAttribution-NonCommercial 2.0 Generic',
+    ]],
+  ]
+  const flat: string = n.words(COMMITTED)
+  for (const [pattern, samples] of openings) {
+    for (const sample of samples) assert.match(n.words(sample), pattern, 'the pattern finds the opening it is written for')
+    assert.doesNotMatch(flat, pattern)
+  }
+})
+
+test('the committed notices reproduce the notices written inside source files, each under a rule of the policy, and say what the search does not find', () => {
+  const rules: { crate: string; under: string | string[]; covers: string; built?: boolean; why?: string; needs?: Record<string, unknown>; spdx?: boolean; licences?: string[]; from?: string; to?: string }[] = g.loadPolicy().notices.inSource
+  const section = COMMITTED.slice(COMMITTED.indexOf('\n6. NOTICES WRITTEN INSIDE SOURCE FILES'), COMMITTED.indexOf('\n7. FILES THAT ARE ALREADY BUILT'))
+  const texts = COMMITTED.slice(COMMITTED.indexOf('\n3. THE TEXTS THE CRATES SHIP'), COMMITTED.indexOf('\n4. CRATES WITH NO LICENCE TEXT OF THEIR OWN'))
+  assert.ok(n.words(section).includes('A notice in any other words is not found by this search.'), 'the search knows its wordings and no others, and the file says so')
+  // Crate by crate: the files a rule names, then what they cover and what became of the notice; or a count of files
+  // under a folder that section 5 already says no app is built with.
+  const crates = [...section.matchAll(/^(\S+) (\d\S*)\n((?: {2,}\S.*\n)+)/gm)]
+  let count = 0
+  const seen = new Set<unknown>()
+  for (const c of crates) {
+    const groups = [...c[3].matchAll(/((?: {2}\S.*\n)+?)(?: {4}covers: ([^]*?)\n)? {4}text: {3}([^]*?)\n(?= {2}\S|$)/g)]
+    assert.ok(groups.length > 0, c[1])
+    for (const m of groups) {
+      const names = m[1].trim().split(/\n\s+/)
+      const folder = /^(\d+) files? under (\S+)$/.exec(names[0])
+      if (folder) {
+        count += Number(folder[1])
+        assert.equal(m[3].replace(/\s+/g, ' '), 'not reproduced, because no app is built with that folder: section 5 says why.')
+        const over = (g.loadPolicy().notices.nested as { crate: string; under: string; built?: boolean }[]).find((r) => r.crate === c[1] && r.under === folder[2])
+        assert.equal(over?.built, false, `${c[1]} ${folder[2]}: a rule of section 5 that says no app is built with the folder`)
+        continue
+      }
+      count += names.length
+      const unders = (r: (typeof rules)[number]) => (Array.isArray(r.under) ? r.under : [r.under])
+      const rule = rules.find((r) => r.crate === c[1] && m[2]?.replace(/\s+/g, ' ') === r.covers && names.every((name) => unders(r).some((u) => name === u || name.startsWith(`${u}/`))))
+      assert.ok(rule, `${c[1]} ${names[0]}: what it covers is the policy's own sentence`)
+      seen.add(rule)
+      const heads = names.map((name) => new RegExp(`^${name.replace(/[.+]/g, '\\$&')} \\(the notice in it\\) of \\S`, 'm').test(texts))
+      if (rule.built === false) {
+        assert.equal(m[3].replace(/\s+/g, ' '), `not reproduced, because no app is built with it. ${rule.why}`)
+        assert.ok(rule.why && Object.keys(rule.needs ?? {}).length > 0, `${c[1]} ${names[0]}`)
+        assert.deepEqual(heads, names.map(() => false), `${names[0]}: left out`)
+      } else {
+        assert.equal(m[3].replace(/\s+/g, ' '), rule.spdx ? `its copyright tags are reproduced above. They name the ${rule.licences!.join(', ')} licence, whose text follows section 4.` : 'reproduced above')
+        assert.deepEqual(heads, names.map(() => true), `${names[0]}: reproduced under the file's own name`)
+      }
+    }
+  }
+  assert.match(section, new RegExp(`^6\\. NOTICES WRITTEN INSIDE SOURCE FILES \\(${count}\\)$`, 'm'))
+  assert.equal(seen.size, rules.length, 'every rule is seen at work, and no rule covers nothing')
+  // The notices themselves, by a name or a condition each must hold.
+  const notice = (file: string, crate: string) => textUnder(COMMITTED, `${file} (the notice in it) of ${crate} `)
+  assert.match(notice('src/mpsc/queue.rs', 'futures-channel'), /^Copyright \(c\) 2010-2011 Dmitry Vyukov\. All rights reserved\.\n[^]*Redistributions in binary form must reproduce[^]*either expressed or implied, of Dmitry Vyukov\.$/)
+  assert.match(notice('llama.cpp/ggml/src/ggml-cpu/llamafile/sgemm.cpp', 'llama-cpp-sys-2'), /^Copyright 2024 Mozilla Foundation\n[^]*The above copyright notice and this permission notice shall be[^]*SOFTWARE\.$/)
+  assert.match(notice('llama.cpp/vendor/nlohmann/json.hpp', 'llama-cpp-sys-2'), /^SPDX-FileCopyrightText: 2013 - \d{4} Niels Lohmann <https:\/\/nlohmann\.me>\nSPDX-License-Identifier: MIT\n\n/)
+  assert.doesNotMatch(notice('llama.cpp/vendor/nlohmann/json.hpp', 'llama-cpp-sys-2'), /^SPDX-License-Identifier: (?!MIT$)/m, 'every tag names the one licence whose text the file prints for them')
+  assert.match(notice('llama.cpp/ggml/src/ggml-cpu/kleidiai/kleidiai.h', 'llama-cpp-sys-2'), /^SPDX-FileCopyrightText: Copyright \d{4}[^\n]* Arm Limited[^\n]*\nSPDX-License-Identifier: MIT$/m)
+  assert.equal(notice('src/libm.rs', 'minimal-lexical').split('Sun Microsystems, Inc. All rights reserved.').length - 1, 4, 'four routines, each under its own notice')
+  assert.match(notice('src/libm.rs', 'minimal-lexical'), /is preserved\.$/)
+  assert.match(notice('src/raw_field.rs', 'memoffset'), /^Copyright \(c\) 2020 Gilad Naaman, Ralf Jung\n/)
+  assert.match(notice('src/rng.rs', 'uuid'), /Permission is hereby granted/)
+  assert.ok(n.words(COMMITTED).includes(`${'-'.repeat(100)} The MIT License, for each crate above taken under it, with the copyright notice given beside the crate, and for the source files of section 6 whose copyright tags name it ${'-'.repeat(100)} Permission is hereby granted, free of charge`), 'the text the copyright tags name is in the file, and its heading says it is for them too')
+  // The one header that names a licence the gate refuses is the build script's, and it is left out with its reason.
+  assert.match(n.words(section), /hidapi \S+ build\.rs covers: the crate's build script, whose heading still places it under the GNU General Public License, version 3 or later, though the crate's manifest declares MIT text: not reproduced, because no app is built with it\. It is the crate's build script/)
+})
+
+test('the committed notices name every file that is already built, and reproduce the terms of the one the Windows apps link', () => {
+  const rules: { crate: string; under: string | string[]; covers: string; built?: boolean; why?: string; needs?: Record<string, unknown>; texts?: string[]; from?: string; sha256?: Record<string, string> }[] = g.loadPolicy().notices.binaries
+  const section = COMMITTED.slice(COMMITTED.indexOf('\n7. FILES THAT ARE ALREADY BUILT'), COMMITTED.indexOf('\n8. THE RUST STANDARD LIBRARY'))
+  const groups = [...section.matchAll(/^(\S+) (\d\S*)\n {2}(\d+) files? under ([^]*?)\n {4}covers: ([^]*?)\n(?: {4}use: {4}none: no app is built with it\. ([^]*?)\n)?(?: {4}terms: {2}reproduced below, from ([^]*?)\n)?(?=\n)/gm)]
+  assert.match(section, new RegExp(`^7\\. FILES THAT ARE ALREADY BUILT \\(${groups.reduce((sum, m) => sum + Number(m[3]), 0)}\\)$`, 'm'))
+  const flat = (text: string | undefined) => text?.replace(/\s+/g, ' ')
+  const unders = (r: (typeof rules)[number]) => (Array.isArray(r.under) ? r.under : [r.under])
+  const seen = new Set<unknown>()
+  for (const m of groups) {
+    const rule = rules.find((r) => r.crate === m[1] && unders(r).join(', ') === flat(m[4]) && r.covers === flat(m[5]))
+    assert.ok(rule, `${m[1]} ${m[4]}: what it is, in the policy's own sentence`)
+    seen.add(rule)
+    assert.equal(flat(m[6]), rule.built === false ? rule.why : undefined, `${m[1]}: no app is built with it only where the rule says so, for its reason`)
+    if (rule.built === false) assert.ok(rule.why && Object.keys(rule.needs ?? {}).length > 0, m[1])
+    assert.equal(flat(m[7]), rule.texts ? rule.from : undefined, m[1])
+  }
+  assert.equal(seen.size, rules.length, 'every rule is seen at work')
+  // One file of them is somebody else's work that an app is built with: the WebView2 loader the Windows apps link.
+  // Its terms are committed beside the notices, as its SDK publishes them, and reproduced whole; the rule holds the
+  // hash of each of the nine files they were read for, so another loader is another reading.
+  const used = rules.filter((r) => r.built !== false && r.texts)
+  assert.deepEqual(used.map((r) => r.crate), ['webview2-com-sys'])
+  const loader = used[0]
+  assert.deepEqual(loader.texts, ['src-tauri/notices/carried/webview2-sdk-1.0.3800.47/LICENSE.txt', 'src-tauri/notices/carried/webview2-sdk-1.0.3800.47/NOTICE.txt'])
+  assert.match(loader.from!, /Microsoft\.Web\.WebView2 1\.0\.3800\.47/)
+  for (const path of loader.texts!) {
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    assert.match(section, new RegExp(`^${name.replace('.', '\\.')}, for what webview2-com-sys \\S+ carries, from the NuGet package`, 'm'))
+    assert.ok(section.includes(`\n\n${n.clean(read(path))}\n`), `${name}: reproduced as it is committed`)
+  }
+  assert.match(n.words(section), /The name of Microsoft Corporation, or the names of its contributors may not be used to endorse or promote products/)
+  const hashed = Object.keys(loader.sha256!).sort()
+  assert.deepEqual(hashed, ['arm64', 'x64', 'x86'].flatMap((arch) => ['WebView2Loader.dll', 'WebView2Loader.dll.lib', 'WebView2LoaderStatic.lib'].map((file) => `${arch}/${file}`)).sort())
+  for (const hash of Object.values(loader.sha256!)) assert.match(hash, /^[0-9a-f]{64}$/)
+  // Every other rule that does not say "no app is built with it" is for a file no app can hold: said in its sentence.
+  assert.deepEqual(rules.filter((r) => r.built !== false && !r.texts).map((r) => r.crate), ['system-deps'])
+})
+
+test('the builds a rule is judged in are the apps the build matrix builds: the same targets, the same features', () => {
+  const apps: { id: string; plan: (o: { version: string; out: string }) => { kind: string; cmd?: string; argv?: string[] }[] }[] = matrix.TARGETS.filter((t: { id: string }) => !t.id.startsWith('uefi-'))
+  assert.deepEqual(n.BUILDS.map((b: { id: string }) => b.id), apps.map((t) => t.id), 'every app target, and no other')
+  // A build with no --target is for the machine it runs on.
+  const host: Record<string, string> = { 'windows-x64': 'x86_64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu' }
+  for (const t of apps) {
+    const steps = t.plan({ version: '1.0.0', out: '/nowhere' }).filter((s) => s.kind === 'run')
+    const build = steps.find((s) => /tauri\.js$/.test(s.argv![0]) && s.argv!.includes('build'))
+    assert.ok(build, t.id)
+    const after = (flag: string) => (build.argv!.includes(flag) ? build.argv![build.argv!.indexOf(flag) + 1] : null)
+    const added = steps.filter((s) => s.cmd === 'rustup').flatMap((s) => s.argv!.slice(2))
+    const b = n.BUILDS.find((x: { id: string }) => x.id === t.id)
+    assert.deepEqual(b.features, after('--features')?.split(',') ?? [], `${t.id}: the features its build passes`)
+    assert.deepEqual(b.triples, added.length > 0 ? added : [host[t.id]], `${t.id}: the Rust targets it is compiled for`)
+    if (after('--target')) assert.ok(added.length > 0, `${t.id}: a build for another machine adds its targets first`)
+  }
+  // Windows x64 is built by its own workflow, with no feature either; and no config turns a feature on behind cargo.
+  assert.match(read('.github/workflows/windows-app.yml'), /^ {10}npm run app:build -- --config src-tauri\/tauri\.model\.conf\.json$/m)
+  assert.equal(JSON.parse(read('package.json')).scripts['app:build'], 'tauri build')
+  for (const name of ['tauri.conf.json', 'tauri.model.conf.json', 'tauri.tiny.conf.json']) assert.equal(JSON.parse(read(`src-tauri/${name}`)).build?.features, undefined, name)
 })
 
 test('the committed notices end with the Rust standard library\'s own, of the rustc every workflow builds with', () => {
-  const at = COMMITTED.indexOf('\n6. THE RUST STANDARD LIBRARY (rustc ')
+  const at = COMMITTED.indexOf('\n8. THE RUST STANDARD LIBRARY (rustc ')
   assert.ok(at > 0)
   const section = COMMITTED.slice(at)
-  const version = /^6\. THE RUST STANDARD LIBRARY \(rustc (\d+\.\d+\.\d+)\)$/m.exec(section)![1]
+  const version = /^8\. THE RUST STANDARD LIBRARY \(rustc (\d+\.\d+\.\d+)\)$/m.exec(section)![1]
   const pinned = ['ci.yml', 'build-matrix.yml', 'windows-app.yml', 'native-e2e.yml', 'build-release.yml'].map((name) => [name, /^ {2}RUST_TOOLCHAIN: '([^']+)'$/m.exec(read(`.github/workflows/${name}`))?.[1]])
   for (const [name, toolchain] of pinned) assert.equal(toolchain, version, `${name} builds with the rustc whose notices the file holds: after a change of toolchain run node tools/license/notices.mjs --write`)
   assert.match(section, new RegExp(`for rustc ${version.replace(/\./g, '\\.')}, the\\s+toolchain the apps are built with`))
@@ -242,7 +408,7 @@ test('a crate\'s record reaches into its package: files in its folders by their 
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('files from inside a package go in only under a rule: what they cover, and whether an app is built with it, which cargo\'s answer must bear out', () => {
+test('files from inside a package go in only under a rule: what they cover, and whether an app is built with it', () => {
   const set: Spec[] = [
     { name: 'tables', files: { LICENSE: 'the crate\'s', 'src/data/LICENSE-DATA': 'the data\'s terms' } },
     { name: 'binding', features: ['native'], targets: ['cfg(windows)'], files: { 'LICENSE.txt': 'the binding\'s', 'etc/lib/LICENSE.txt': 'three licences', 'etc/lib/LICENSE-gpl3.txt': 'a licence the gate refuses', 'etc/libfoo/NOTICE': 'another library' } },
@@ -253,15 +419,17 @@ test('files from inside a package go in only under a rule: what they cover, and 
     { crate: 'binding', under: 'etc/lib', covers: 'the library in C', built: false, why: 'It is compiled only without native.', needs: { features: ['native'], target: 'cfg(windows)' } },
     { crate: 'binding', under: 'etc/libfoo/', covers: 'another library' },
   ]
-  const done: Rec[] = n.account(records(set), rules)
+  const builds = builtIn({ 'binding 1.0.0': [[...WIN_X64, ['native']], [...WIN_ARM, ['native', 'more']]] })
+  const done: Rec[] = n.account(records(set), rules, { builds })
   const [binding, plain, tables] = done
   assert.deepEqual(binding.files.map((f) => f.name), ['LICENSE.txt', 'etc/libfoo/NOTICE'], 'what no app is built with is not reproduced; a folder\'s rule does not reach a folder that only starts like it')
   assert.deepEqual(binding.nested, [
-    { names: ['etc/lib/LICENSE-gpl3.txt', 'etc/lib/LICENSE.txt'], covers: 'the library in C', built: false, why: 'It is compiled only without native.' },
-    { names: ['etc/libfoo/NOTICE'], covers: 'another library', built: true, why: null },
+    { names: ['etc/lib/LICENSE-gpl3.txt', 'etc/lib/LICENSE.txt'], covers: 'the library in C', built: false, taken: true, why: 'It is compiled only without native.' },
+    { names: ['etc/libfoo/NOTICE'], covers: 'another library', built: true, taken: true, why: null },
   ])
   assert.deepEqual([plain.nested, plain.files.length, tables.files.map((f) => f.name)], [[], 1, ['LICENSE', 'src/data/LICENSE-DATA']])
-  assert.deepEqual(tables.nested, [{ names: ['src/data/LICENSE-DATA'], covers: 'the tables', built: true, why: null }])
+  assert.deepEqual(tables.nested, [{ names: ['src/data/LICENSE-DATA'], covers: 'the tables', built: true, taken: true, why: null }])
+  assert.deepEqual([binding.inside, binding.carried, plain.inside, plain.carried], [[], [], [], []])
 
   const text: string = n.notices(done, { mit: MIT })
   assert.match(text, /^5\. FILES FROM INSIDE A PACKAGE \(4\)$/m)
@@ -269,35 +437,311 @@ test('files from inside a package go in only under a rule: what they cover, and 
   assert.match(text, /^src\/data\/LICENSE-DATA of tables 1\.0\.0\n-{100}\n\nthe data's terms$/m)
   assert.equal(text.includes('a licence the gate refuses'), false)
   assert.equal(text.includes('three licences'), false)
-  assert.ok(n.words(text).includes('A text is left out only where it covers a part of a package that no app is built with, and section 5 names each such file and says why.'))
+  assert.ok(n.words(text).includes('A text is left out only where it covers a part of a package that no app is built with, or is one of several licences a part is offered under and not one this product takes, and sections 5 and 6 name each such file and say why.'))
   assert.match(text, /^4\. CRATES WITH NO LICENCE TEXT OF THEIR OWN \(0\)$/m, 'each of the three has a licence file of its own at its top')
-  assert.match(n.notices(records([{ name: 'plain', files: { LICENSE: 'plain' } }]), { mit: MIT }), /^5\. FILES FROM INSIDE A PACKAGE \(0\)\n-{100}\n\nNo crate ships a licence, copyright or notice file below the top of its package\.\n$/m)
+  // With nothing inside any package, each of the three sections says so.
+  const bare: string = n.notices(n.account(records([{ name: 'plain', files: { LICENSE: 'plain' } }])), { mit: MIT })
+  assert.match(bare, /^5\. FILES FROM INSIDE A PACKAGE \(0\)\n-{100}\n\nNo crate ships a licence, copyright or notice file below the top of its package\.\n\n-{100}\n6\. NOTICES WRITTEN INSIDE SOURCE FILES \(0\)\n-{100}\n\nA notice does not always have a file of its own/m)
+  assert.match(bare, /A notice in any other words is not found by this search\. It found\nnone\.\n\n-{100}\n7\. FILES THAT ARE ALREADY BUILT \(0\)\n-{100}\n\nNo package carries a library, an object or a program that is already built\.\n$/)
 
   // Everything wrong is named at once, and nothing is written.
-  const fails = (crates: Spec[], with_: unknown[], ...patterns: RegExp[]) => assert.throws(() => n.account(records(crates), with_), (e: Error) => { for (const p of patterns) assert.match(e.message, p); return true })
-  fails(set, rules.slice(1), /^tables 1\.0\.0 ships src\/data\/LICENSE-DATA, which no rule of tools\/license\/policy\.json \(notices\.nested\) accounts for: read it, then record what it covers and whether the apps are built with it$/m)
-  fails(set, [...rules, { crate: 'gone', under: 'vendor', covers: 'a crate no longer in the lockfile' }], /^the rule for gone vendor covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json$/m)
-  fails(set, [rules[0], { ...rules[1], needs: {} }, rules[2]], /^the rule for binding etc\/lib says the apps are not built with it, so it must say why and name what makes it so \(needs\)$/m)
-  fails(set, [rules[0], { crate: 'binding', under: 'etc/lib', covers: 'the library in C', built: false, needs: { features: ['native'] } }, rules[2]], /must say why/)
-  fails(set, [{ crate: 'tables', under: 'src/data/LICENSE-DATA' }, rules[1], rules[2]], /^the rule for tables src\/data\/LICENSE-DATA must name a crate, a file or folder under it, and what that covers$/m)
-  // The conditions are read from cargo's answer: a feature switched off, a feature switched on, another platform.
-  const moved = (over: Partial<Spec>) => set.map((c) => (c.name === 'binding' ? { ...c, ...over } : c))
-  fails(moved({ features: [] }), rules, /^binding 1\.0\.0: the rule for etc\/lib says the apps are not built with it, but its feature native is off$/m)
-  fails(moved({ targets: [null] }), rules, /^binding 1\.0\.0: the rule for etc\/lib says the apps are not built with it, but it is taken for \*, not for cfg\(windows\) alone$/m)
-  fails(moved({ targets: ['cfg(windows)', 'cfg(unix)'] }), rules, /but it is taken for cfg\(unix\) and cfg\(windows\), not for cfg\(windows\) alone$/m)
-  const lacks = [rules[0], { crate: 'binding', under: 'etc/lib', covers: 'the library in C', built: false, why: 'vendored is off.', needs: { lacks: ['vendored'] } }, rules[2]]
-  assert.equal(n.account(records(set), lacks)[0].nested![0].built, false)
-  fails(moved({ features: ['native', 'vendored'] }), lacks, /but its feature vendored is on$/m)
+  refuses(set, rules.slice(1), { builds }, /^tables 1\.0\.0 ships src\/data\/LICENSE-DATA, which no rule of tools\/license\/policy\.json \(notices\.nested\) accounts for: read it, then record what it covers and whether the apps are built with it$/m)
+  refuses(set, [...rules, { crate: 'gone', under: 'vendor', covers: 'a crate no longer in the lockfile' }], { builds }, /^the rule for gone vendor covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json \(notices\.nested\)$/m)
+  refuses(set, [{ crate: 'tables', under: 'src/data/LICENSE-DATA' }, rules[1], rules[2]], { builds }, /^the rule for tables src\/data\/LICENSE-DATA must name a crate, a file or folder under it, and what that covers$/m)
+  refuses(set, [rules[0], { crate: 'binding', under: 'etc/lib', covers: 'the library in C', built: false, needs: { features: ['native'] } }, rules[2]], { builds }, /^the rule for binding etc\/lib says no app is built with it, so it must say why$/m)
+  refuses(set, [rules[0], { ...rules[1], needs: {} }, rules[2]], { builds }, /^the rule for binding etc\/lib says no app is built with it, so it must name what makes it so \(needs\)$/m)
+  // A rule that reproduces its text rests on no condition, so one written beside it would never be checked.
+  refuses(set, [{ ...rules[0], needs: { lacks: ['x'] } }, rules[1], rules[2]], { builds }, /^the rule for tables src\/data\/LICENSE-DATA reproduces its text, so it has no use for needs or instead: say built or taken is false, or take them out$/m)
+  // A rule reaches its own crate alone: the same path inside another crate's package is another reading.
+  const twins: Spec[] = [{ name: 'one', files: { LICENSE: 'one', 'vendor/x/LICENSE': 'x, as one carries it' } }, { name: 'two', files: { LICENSE: 'two', 'vendor/x/LICENSE': 'x, as two carries it' } }]
+  refuses(twins, [{ crate: 'one', under: 'vendor/x', covers: 'x' }], {}, /^two 1\.0\.0 ships vendor\/x\/LICENSE, which no rule of tools\/license\/policy\.json \(notices\.nested\) accounts for/m)
+  assert.throws(() => n.account(records(twins), [{ crate: 'one', under: 'vendor/x', covers: 'x' }]), (e: Error) => !/^one 1\.0\.0/m.test(e.message) && e.message.split('\n').length === 1)
+  const both: Rec[] = n.account(records(twins), [{ crate: 'one', under: 'vendor/x', covers: 'x in one' }, { crate: 'two', under: 'vendor/x', covers: 'x in two' }])
+  assert.deepEqual(both.map((c) => c.nested![0].covers), ['x in one', 'x in two'])
   // The file is never written from records nobody accounted for.
   assert.throws(() => n.notices(records(set), { mit: MIT }), /binding 1\.0\.0 ships files from inside its package that no rule has accounted for: pass the crates through account\(\) first/)
 
   // The policy's own rules are whole.
   const policy = g.loadPolicy().notices
   assert.ok(policy.why.length > 100 && Array.isArray(policy.combined))
-  for (const r of policy.nested) {
+  for (const r of [...policy.nested, ...policy.inSource, ...policy.binaries]) {
     assert.ok(r.crate && r.under && r.covers, JSON.stringify(r))
     if (r.built === false) assert.ok(r.why && Object.keys(r.needs).length > 0, `${r.crate} ${r.under}`)
+    if (r.taken === false) assert.ok(r.why && r.instead.length > 0, `${r.crate} ${r.under}`)
   }
+})
+
+test('"no app is built with it" must name what makes it so, and cargo\'s answer for each app\'s own build must bear it out', () => {
+  const set: Spec[] = [{ name: 'binding', features: ['native'], targets: ['cfg(windows)'], files: { 'LICENSE.txt': 'the binding\'s', 'etc/lib/LICENSE.txt': 'the library\'s' } }]
+  const rule = (needs: unknown) => [{ crate: 'binding', under: 'etc/lib', covers: 'the library in C', built: false, why: 'It is not compiled.', needs }]
+  const on = builtIn({ 'binding 1.0.0': [[...WIN_X64, ['native']], [...WIN_ARM, ['native']]] })
+  const moved = (over: Partial<Spec>) => set.map((c) => ({ ...c, ...over }))
+  assert.equal(n.account(records(set), rule({ features: ['native'], target: 'cfg(windows)' }), { builds: on })[0].nested![0].built, false)
+
+  // A feature that must be on is looked for in every app's own build. cargo's one answer for all platforms lists a
+  // feature when any platform has it on: here it says "native" is on, and the Windows arm64 build has it off.
+  const offInOne = builtIn({ 'binding 1.0.0': [[...WIN_X64, ['native']], [...WIN_ARM, []]] })
+  assert.deepEqual(records(set)[0].features, ['native'], 'cargo\'s answer for all platforms at once')
+  refuses(set, rule({ features: ['native'] }), { builds: offInOne }, /^binding 1\.0\.0: the rule for binding etc\/lib says no app is built with it, but its feature native is off in the windows-arm64 build \(aarch64-pc-windows-msvc\)$/)
+  // A crate compiled twice in one build, once as a build dependency with other features: each time counts.
+  const twice = builtIn({ 'binding 1.0.0': [[...WIN_X64, ['native']], [...WIN_X64, ['std']]] })
+  refuses(set, rule({ features: ['native'] }), { builds: twice }, /but its feature native is off in the windows-x64 build \(x86_64-pc-windows-msvc\)$/)
+  // Without the builds there is nothing to read it from, and that is a refusal, not a pass.
+  refuses(set, rule({ features: ['native'] }), {}, /^binding 1\.0\.0: the rule for binding etc\/lib says no app is built with it, but what each app is built with was not given, and a feature that is on, or a crate no app takes, is read from there$/)
+  refuses(set, rule({ absent: true }), { builds: null }, /what each app is built with was not given/)
+  // A crate no app's build takes at all: `absent` holds, and stops holding with the first build that takes it.
+  assert.equal(n.account(records(set), rule({ absent: true }), { builds: builtIn({ 'other 1.0.0': [[...WIN_X64, []]] }) })[0].nested![0].built, false)
+  refuses(set, rule({ absent: true }), { builds: on }, /but the windows-x64 build takes it \(x86_64-pc-windows-msvc\)\n.*but the windows-arm64 build takes it \(aarch64-pc-windows-msvc\)$/)
+  // A feature that must be off, and the one platform, are read from cargo's answer for all platforms, where a wrong
+  // answer can only be a refusal.
+  refuses(moved({ targets: [null] }), rule({ target: 'cfg(windows)' }), { builds: on }, /^binding 1\.0\.0: the rule for binding etc\/lib says no app is built with it, but it is taken for \*, not for cfg\(windows\) alone$/)
+  refuses(moved({ targets: ['cfg(windows)', 'cfg(unix)'] }), rule({ target: 'cfg(windows)' }), { builds: on }, /but it is taken for cfg\(unix\) and cfg\(windows\), not for cfg\(windows\) alone$/)
+  assert.equal(n.account(records(set), rule({ lacks: ['vendored'] }))[0].nested![0].built, false, 'needs no build to be read')
+  refuses(moved({ features: ['native', 'vendored'] }), rule({ lacks: ['vendored'] }), {}, /but its feature vendored is on$/)
+
+  // A condition this does not check is not a condition: a mistyped name, an empty list, a value of the wrong kind.
+  const says = 'the rule for binding etc/lib says no app is built with it, so '
+  const unread = (needs: unknown, message: string) => assert.throws(() => n.account(records(set), rule(needs), { builds: on }), (e: Error) => { assert.equal(e.message, `${says}${message}`); return true })
+  unread({ feature: ['native'] }, 'its needs names feature, which is not a condition this checks (features, lacks, target, absent)')
+  unread({ features: [] }, 'its needs.features must be a list of feature names')
+  unread({ features: 'native' }, 'its needs.features must be a list of feature names')
+  unread({ lacks: [''] }, 'its needs.lacks must be a list of feature names')
+  unread({ target: '' }, 'its needs.target must be the one platform the crate is taken for, as cargo writes it')
+  unread({ target: ['cfg(windows)'] }, 'its needs.target must be the one platform the crate is taken for, as cargo writes it')
+  unread({ absent: 'yes' }, 'its needs.absent must be true')
+  unread({ script: true }, 'its needs names script, which is not a condition this checks (features, lacks, target, absent)')
+  unread(['native'], 'it must name what makes it so (needs)')
+  unread(undefined, 'it must name what makes it so (needs)')
+})
+
+test('a licence that is on offer and not taken stays out only beside the ones that are; where two rules reach a file, the closer one decides', () => {
+  const set: Spec[] = [{ name: 'binding', files: { 'LICENSE.txt': 'the binding\'s', 'etc/lib/LICENSE.txt': 'any one of three', 'etc/lib/LICENSE-bsd.txt': 'the BSD one', 'etc/lib/LICENSE-orig.txt': 'the original one', 'etc/lib/LICENSE-gpl3.txt': 'a licence the gate refuses' } }]
+  const folder = { crate: 'binding', under: 'etc/lib', covers: 'the library' }
+  const one = { crate: 'binding', under: 'etc/lib/LICENSE-gpl3.txt', covers: 'one of its three licences', taken: false, why: 'Another is taken.', instead: ['etc/lib/LICENSE-bsd.txt', 'etc/lib/LICENSE-orig.txt'] }
+  for (const rules of [[folder, one], [one, folder]]) {
+    const [binding]: Rec[] = n.account(records(set), rules)
+    assert.deepEqual(binding.files.map((f) => f.name), ['LICENSE.txt', 'etc/lib/LICENSE-bsd.txt', 'etc/lib/LICENSE-orig.txt', 'etc/lib/LICENSE.txt'], 'whatever order the rules come in')
+    assert.deepEqual(binding.nested!.map((g_) => [g_.names, g_.built, g_.taken, g_.why]).sort(), [[['etc/lib/LICENSE-bsd.txt', 'etc/lib/LICENSE-orig.txt', 'etc/lib/LICENSE.txt'], true, true, null], [['etc/lib/LICENSE-gpl3.txt'], true, false, 'Another is taken.']])
+    const text: string = n.notices([binding], { mit: MIT })
+    assert.match(text, /^ {2}etc\/lib\/LICENSE-gpl3\.txt\n {4}covers: one of its three licences\n {4}text: {3}not reproduced, because it is a licence this product does not take\. Another is taken\.\n/m)
+    assert.equal(text.includes('a licence the gate refuses'), false)
+    assert.match(text, /^etc\/lib\/LICENSE-bsd\.txt of binding 1\.0\.0\n-{100}\n\nthe BSD one$/m)
+  }
+  // The licences taken instead must be there to read: a name that is not a reproduced file of the crate is refused.
+  refuses(set, [folder, { ...one, instead: ['etc/lib/LICENSE-mit.txt'] }], {}, /^binding 1\.0\.0: the rule for binding etc\/lib\/LICENSE-gpl3\.txt names etc\/lib\/LICENSE-mit\.txt as a licence taken instead, and that file is not among the texts reproduced for the crate$/)
+  refuses(set, [{ ...folder, built: false, why: 'Not compiled.', needs: { lacks: ['c'] } }, one], {}, /names etc\/lib\/LICENSE-bsd\.txt as a licence taken instead, and that file is not among the texts reproduced/)
+  for (const broken of [{ ...one, instead: undefined }, { ...one, instead: [] }, { ...one, why: undefined }]) refuses(set, [folder, broken], {}, /^the rule for binding etc\/lib\/LICENSE-gpl3\.txt says its licence is not the one taken, so it must say why and name the files of the licences that are \(instead\)$/)
+  refuses(set, [folder, { ...one, built: false, needs: { lacks: ['c'] } }], {}, /^the rule for binding etc\/lib\/LICENSE-gpl3\.txt gives two reasons to leave its text out: one decides$/)
+  // A closer rule that says "not built" takes its files out of the folder's rule, and the folder's still stand.
+  const [split]: Rec[] = n.account(records(set), [folder, { crate: 'binding', under: 'etc/lib/LICENSE-gpl3.txt', covers: 'a part no app has', built: false, why: 'Off.', needs: { lacks: ['gpl'] } }])
+  assert.deepEqual(split.files.map((f) => f.name), ['LICENSE.txt', 'etc/lib/LICENSE-bsd.txt', 'etc/lib/LICENSE-orig.txt', 'etc/lib/LICENSE.txt'])
+})
+
+test('a notice written inside a source file is found by its wording, and goes in as the excerpt a rule marks, or stays out for a reason', () => {
+  const bsd = (who: string) => [`// Copyright (c) 2010 ${who}. All rights reserved.`, '// Redistribution and use in source and binary forms, with or without', '// modification, are permitted provided that the following conditions are met:', '//', '//    1. Redistributions of source code must retain the above copyright notice.', '//    2. Redistributions in binary', '//       form must reproduce the above copyright notice.', '//', '// THIS SOFTWARE IS PROVIDED "AS IS".']
+  const queue = [...bsd('Some Author'), '', 'pub fn queue() {}', ''].join('\n')
+  const set: Spec[] = [{ name: 'taker', files: { LICENSE: 'the crate\'s', 'src/queue.rs': queue, 'src/lib.rs': 'pub mod queue; // Redistributions are mentioned, the condition is not' } }]
+  // The search: the wording, whatever comment marks and line breaks split it; a word of it alone is no find.
+  const [found] = records(set)
+  assert.deepEqual(found.sources.map((s) => [s.name, s.clauses]), [['src/queue.rs', ['BSD']]])
+  assert.deepEqual(found.sources[0].lines, queue.split('\n'))
+  assert.deepEqual(found.files.map((f) => f.name), ['LICENSE'], 'a notice file is read as a file, not searched')
+  assert.equal(n.prose(' * Redistributions in binary\r\n * form must reproduce\n#   the above'), 'Redistributions in binary form must reproduce the above')
+  const holds = (text: string) => n.clausesIn(Buffer.from(text))
+  assert.deepEqual(holds('/* Permission is granted. The above copyright notice and this\n * permission notice (including the next paragraph) shall be included in all copies. */'), ['MIT'])
+  assert.deepEqual(holds('# Permission to use is granted, provided that the above copyright notice\n# and this permission notice appear in all copies.'), ['ISC'])
+  assert.deepEqual(holds('; Permission to use is granted, provided that this notice\n; is preserved.'), ['a notice to be preserved'])
+  assert.deepEqual(holds('// under the terms of the GNU Lesser General Public License'), ['GPL'])
+  assert.deepEqual(holds('// This Source Code Form is subject to the terms of the Mozilla Public\n// License, v. 2.0.'), ['MPL'])
+  assert.deepEqual(holds('// SPDX-FileCopyrightText: 2020 Some One'), ['SPDX copyright'])
+  assert.deepEqual(holds('Redistributions in binary form must reproduce; The above copyright notice and this permission notice shall be included'), ['BSD', 'MIT'])
+  assert.deepEqual(holds('the General Public License of GNU; Permission; Mozilla; preserved'), [], 'the words of a wording, not the wording')
+  assert.deepEqual(n.clausesIn(Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0]), Buffer.from('Redistributions in binary form must reproduce')])), [], 'a file with a zero byte near its start is not text')
+  assert.deepEqual(n.CLAUSES.map((c: { id: string }) => c.id), ['BSD', 'MIT', 'ISC', 'a notice to be preserved', 'GPL', 'MPL', 'SPDX copyright'])
+  // A crate under the Mozilla Public License says so at the head of its own files: its own licence, not a find.
+  const header = '// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.\n'
+  assert.deepEqual(records([{ name: 'own', licence: 'MPL-2.0', files: { 'src/lib.rs': header } }, { name: 'other', licence: 'MIT', files: { 'src/lib.rs': header } }]).map((c) => c.sources.map((s) => s.clauses)), [[['MPL']], []], 'in a crate under another licence it is one')
+
+  // No rule: named, with what was found. A rule that marks where the notice runs: the excerpt, without its comment marks.
+  refuses(set, [], {}, /^taker 1\.0\.0: src\/queue\.rs holds a notice inside it \(BSD\) which no rule of tools\/license\/policy\.json \(notices\.inSource\) accounts for: read it, then record what it covers, and where its notice runs or why no app is built with the file$/)
+  const rule = { crate: 'taker', under: 'src/queue.rs', covers: 'a queue from another project', from: 'Copyright (c) 2010', to: 'PROVIDED "AS IS"' }
+  const notice = (who: string) => `Copyright (c) 2010 ${who}. All rights reserved.\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n   1. Redistributions of source code must retain the above copyright notice.\n   2. Redistributions in binary\n      form must reproduce the above copyright notice.\n\nTHIS SOFTWARE IS PROVIDED "AS IS".`
+  const [taker]: Rec[] = n.account(records(set), [], { inSource: [rule] })
+  assert.deepEqual(taker.files, [{ name: 'LICENSE', text: 'the crate\'s' }, { name: 'src/queue.rs (the notice in it)', text: notice('Some Author') }])
+  assert.deepEqual(taker.inside, [{ names: ['src/queue.rs'], covers: 'a queue from another project', built: true, why: null, licences: null }])
+  const text: string = n.notices([taker], { mit: MIT })
+  assert.match(text, /^6\. NOTICES WRITTEN INSIDE SOURCE FILES \(1\)$/m)
+  assert.match(text, /^taker 1\.0\.0\n {2}src\/queue\.rs\n {4}covers: a queue from another project\n {4}text: {3}reproduced above\n$/m)
+  assert.ok(text.includes(`\nsrc/queue.rs (the notice in it) of taker 1.0.0\n${'-'.repeat(100)}\n\n${notice('Some Author')}\n`))
+  assert.match(text, /^4\. CRATES WITH NO LICENCE TEXT OF THEIR OWN \(0\)$/m, 'a notice from inside a file is not the crate\'s own licence text, and does not stand in for one')
+  // The same kind of notice several times in one file: each that starts with the rule's words, a repeat only once.
+  const many = (files: Record<string, string>, r: unknown = rule): Rec => n.account(records([{ name: 'taker', files: { LICENSE: 'the crate\'s', ...files } }]), [], { inSource: [r] })[0]
+  const thrice = [...bsd('First Author'), 'fn a() {}', ...bsd('Second Author'), 'fn b() {}', ...bsd('First Author'), 'fn c() {}'].join('\n')
+  assert.equal(many({ 'src/queue.rs': thrice }).files[1].text, `${notice('First Author')}\n\n${notice('Second Author')}`)
+  // What is left of the file must hold no notice: a second one in other words is not passed over.
+  const second = `${queue}\n/* Permission is hereby granted. The above copyright notice and this permission notice shall be included in all copies. */\n`
+  says(() => many({ 'src/queue.rs': second }), /^taker 1\.0\.0: src\/queue\.rs holds a notice \(MIT\) outside what the rule for taker src\/queue\.rs reproduces: a file with two notices needs each accounted for$/)
+  // The rule's words are the file's, or the file has changed since it was read.
+  says(() => many({ 'src/queue.rs': queue }, { ...rule, from: 'Copyright (c) 2011' }), /^taker 1\.0\.0: src\/queue\.rs does not hold the words the rule for taker src\/queue\.rs gives for where its notice starts \("Copyright \(c\) 2011"\): read the file again$/)
+  assert.throws(() => many({ 'src/queue.rs': queue }, { ...rule, to: 'IN THE SOFTWARE.' }), /gives for where its notice ends \("IN THE SOFTWARE\."\): read the file again$/)
+  // One rule for a folder, or for several places: each file under it is cut by the same words.
+  const folder: Rec = many({ 'src/a/one.rs': queue, 'src/b/two.rs': queue.replace('Some Author', 'Another Author') }, { ...rule, under: ['src/a', 'src/b/two.rs'] })
+  assert.deepEqual(folder.files.slice(1), [{ name: 'src/a/one.rs (the notice in it)', text: notice('Some Author') }, { name: 'src/b/two.rs (the notice in it)', text: notice('Another Author') }])
+  assert.deepEqual(folder.inside![0].names, ['src/a/one.rs', 'src/b/two.rs'])
+
+  // A rule says one thing of the notice, and says it whole.
+  const broken = (r: unknown, message: RegExp) => says(() => many({ 'src/queue.rs': queue }, r), message)
+  broken({ ...rule, spdx: true, licences: ['MIT'] }, /^the rule for taker src\/queue\.rs must say one thing of the notice inside the file: where it runs \(from, to\), that it is SPDX tags \(spdx\), or that no app is built with the file \(built: false\)$/)
+  broken({ crate: 'taker', under: 'src/queue.rs', covers: 'a queue' }, /must say one thing of the notice inside the file/)
+  broken({ ...rule, to: undefined }, /^the rule for taker src\/queue\.rs must give words of the line its notice starts at \(from\) and of the line it ends at \(to\)$/)
+  broken({ crate: 'taker', under: 'src/queue.rs', covers: 'a queue', spdx: true }, /^the rule for taker src\/queue\.rs reproduces SPDX tags, so it must name the licences they may name \(licences\)$/)
+  broken({ crate: 'taker', under: 'src/queue.rs', from: 'a', to: 'b' }, /must name a crate, a file or folder under it, and what that covers$/)
+  says(() => n.account(records(set), [], { inSource: [rule, { ...rule, crate: 'gone' }] }), /^the rule for gone src\/queue\.rs covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json \(notices\.inSource\)$/)
+  // Records with a find in them are never printed unaccounted.
+  assert.throws(() => n.notices(records(set), { mit: MIT }), /taker 1\.0\.0 ships files from inside its package that no rule has accounted for/)
+})
+
+test('copyright tags in a source file go in as the tags, under the licences a rule lists; a build script, a document and a folder no app is built with stay out, each for its reason', () => {
+  const tagged = ['//     __ _____ _____ _____', '// SPDX-FileCopyrightText: 2013 - 2025 A Person <https://example.invalid>', '// SPDX-License-Identifier: MIT', '', 'namespace json {', '// SPDX-FileCopyrightText: 2009 Someone Else', '// SPDX-FileCopyrightText: 2013 - 2025 A Person <https://example.invalid>', '// SPDX-License-Identifier: MIT', '}', '/* SPDX-FileCopyrightText: 2013 - 2025 A Person <https://example.invalid> */', '/* SPDX-License-Identifier: MIT */', ''].join('\n')
+  const one = (files: Record<string, string>, inSource: unknown[], more: Partial<Spec> = {}, nested: unknown[] = [], opts: With = {}): Rec => n.account(records([{ name: 'carrier', files: { LICENSE: 'the crate\'s', ...files }, ...more }]), nested, { inSource, ...opts })[0]
+  const spdx = { crate: 'carrier', under: 'vendor/json', covers: 'a JSON library', spdx: true, licences: ['MIT'] }
+  const json = one({ 'vendor/json/json.hpp': tagged }, [spdx])
+  assert.deepEqual(json.files[1], { name: 'vendor/json/json.hpp (the notice in it)', text: 'SPDX-FileCopyrightText: 2013 - 2025 A Person <https://example.invalid>\nSPDX-License-Identifier: MIT\n\nSPDX-FileCopyrightText: 2009 Someone Else\nSPDX-FileCopyrightText: 2013 - 2025 A Person <https://example.invalid>\nSPDX-License-Identifier: MIT' }, 'each distinct group of tags once, the licence line with it')
+  assert.deepEqual(json.inside, [{ names: ['vendor/json/json.hpp'], covers: 'a JSON library', built: true, why: null, licences: ['MIT'] }])
+  const text: string = n.notices([json], { mit: MIT })
+  assert.match(text, /^carrier 1\.0\.0\n {2}vendor\/json\/json\.hpp\n {4}covers: a JSON library\n {4}text: {3}its copyright tags are reproduced above\. They name the MIT licence, whose text follows\n {12}section 4\.\n$/m)
+  assert.match(text, /^-{100}\nThe MIT License, for the source files of section 6 whose copyright tags name it\n-{100}\n\nPermission is hereby granted, free of charge/m, 'the licence the tags name is printed, though no crate is taken under it for want of a text')
+  assert.equal(text.split('Permission is hereby granted').length - 1, 1)
+  // A licence the rule does not list is a new reading; one whose text this cannot print is refused before it is promised.
+  says(() => one({ 'vendor/json/json.hpp': tagged.replace('SPDX-License-Identifier: MIT */', 'SPDX-License-Identifier: Apache-2.0 */') }, [spdx]), /^carrier 1\.0\.0: vendor\/json\/json\.hpp names the licence Apache-2\.0 in an SPDX tag, which the rule for carrier vendor\/json does not list \(licences\): read what comes under it$/)
+  const bsdTags = one({ 'vendor/json/json.hpp': tagged.replace(/Identifier: MIT/g, 'Identifier: BSD-3-Clause') }, [{ ...spdx, licences: ['BSD-3-Clause'] }])
+  says(() => n.notices([bsdTags], { mit: MIT }), /^a source file's SPDX tags name the licence BSD-3-Clause: where its text comes from has to be decided before the tags are reproduced$/)
+  // A notice in other words beside the tags is not covered by them.
+  assert.throws(() => one({ 'vendor/json/json.hpp': `${tagged}// Redistributions in binary form must reproduce the above copyright notice.\n` }, [spdx]), /holds a notice \(BSD\) outside what the rule for carrier vendor\/json reproduces/)
+
+  // The build script: cargo runs it on the machine that builds, and none of it is in the app. Only the file cargo
+  // names as the build script passes for one.
+  const gpl = '// This program is free software: you can redistribute it under the terms of the GNU General Public License.\nfn main() {}\n'
+  const script = { crate: 'carrier', under: 'build.rs', covers: 'the build script', built: false, why: 'It runs on the build machine.', needs: { script: true } }
+  const built = one({ 'build.rs': gpl }, [script], { script: 'build.rs' })
+  assert.deepEqual([built.script, built.files.length, built.inside], ['build.rs', 1, [{ names: ['build.rs'], covers: 'the build script', built: false, why: 'It runs on the build machine.', licences: null }]])
+  assert.match(n.notices([built], { mit: MIT }), /^ {2}build\.rs\n {4}covers: the build script\n {4}text: {3}not reproduced, because no app is built with it\. It runs on the build machine\.\n/m)
+  // (A crate cargo names no build script for has none, whatever a file is called.)
+  says(() => one({ 'build.rs': gpl }, [script]), /^carrier 1\.0\.0: the rule for carrier build\.rs says no app is built with it, but build\.rs is not its build script$/)
+  assert.throws(() => one({ 'src/main.rs': gpl, 'build.rs': 'fn main() {}' }, [{ ...script, under: 'src/main.rs' }], { script: 'build.rs' }), /but src\/main\.rs is not its build script$/)
+  // A document: a licence quoted in it is a quotation. Only a file named as one passes.
+  const quoted = 'The program prints:\n\n    The above copyright notice and this permission notice shall be included in all copies.\n'
+  const doc = { crate: 'carrier', under: 'examples', covers: 'sample output', built: false, why: 'It is a document.', needs: { prose: true } }
+  assert.equal(one({ 'examples/out/README.md': quoted }, [doc]).inside![0].built, false)
+  assert.throws(() => one({ 'examples/out/README.md': quoted, 'examples/out/main.c': `/* ${quoted} */` }, [doc]), /but examples\/out\/main\.c is not a document$/)
+  for (const name of ['README.md', 'NOTES.markdown', 'out.txt', 'index.rst', 'guide.adoc']) assert.match(name, n.PROSE)
+  for (const name of ['main.c', 'lib.rs', 'README', 'page.html', 'txt.rs']) assert.doesNotMatch(name, n.PROSE)
+  // A condition of the other kinds serves here too, judged the same way.
+  const cond = { crate: 'carrier', under: 'etc', covers: 'the C source', built: false, why: 'Not compiled.', needs: { features: ['native'] } }
+  assert.equal(one({ 'etc/hid.c': gpl }, [cond], {}, [], { builds: builtIn({ 'carrier 1.0.0': [[...WIN_X64, ['native']]] }) }).inside![0].built, false)
+  assert.throws(() => one({ 'etc/hid.c': gpl }, [cond], {}, [], { builds: builtIn({ 'carrier 1.0.0': [[...WIN_X64, []]] }) }), /but its feature native is off in the windows-x64 build/)
+  says(() => one({ 'etc/hid.c': gpl }, [{ ...cond, needs: { tests: true } }]), /^the rule for carrier etc says no app is built with it, so its needs names tests, which is not a condition this checks \(features, lacks, target, absent, script, prose\)$/)
+
+  // A folder that a rule of section 5 says no app is built with takes its source files with it: counted, not listed.
+  const vendored = [{ crate: 'carrier', under: 'vendor/c', covers: 'a library in C', built: false, why: 'The system\'s is linked.', needs: { lacks: ['vendored'] } }]
+  const under = one({ 'vendor/c/COPYING': 'the library\'s terms', 'vendor/c/a.c': gpl, 'vendor/c/deep/b.c': gpl }, [], {}, vendored)
+  assert.deepEqual(under.inside, [{ names: ['vendor/c/a.c', 'vendor/c/deep/b.c'], covers: null, built: false, why: null, folder: 'vendor/c', licences: null }])
+  const listed: string = n.notices([under], { mit: MIT })
+  assert.match(listed, /^6\. NOTICES WRITTEN INSIDE SOURCE FILES \(2\)$/m)
+  assert.match(listed, /^carrier 1\.0\.0\n {2}2 files under vendor\/c\n {4}text: {3}not reproduced, because no app is built with that folder: section 5 says why\.\n$/m)
+  // It is the "not built" that carries over: under a folder whose licence file is reproduced, a find still needs its rule.
+  says(() => one({ 'vendor/c/COPYING': 'the library\'s terms', 'vendor/c/a.c': gpl }, [], {}, [{ crate: 'carrier', under: 'vendor/c', covers: 'a library in C' }]), /^carrier 1\.0\.0: vendor\/c\/a\.c holds a notice inside it \(GPL\) which no rule of tools\/license\/policy\.json \(notices\.inSource\) accounts for/)
+  // And a rule of its own for a file there decides before the folder does.
+  const own = one({ 'vendor/c/COPYING': 'the library\'s terms', 'vendor/c/a.c': gpl, 'vendor/c/b.c': gpl }, [{ crate: 'carrier', under: 'vendor/c/b.c', covers: 'one file of it', built: false, why: 'Its own reason.', needs: { lacks: ['vendored'] } }], {}, vendored)
+  assert.deepEqual(own.inside!.map((g_) => [g_.names, g_.folder ?? null, g_.why]), [[['vendor/c/b.c'], null, 'Its own reason.'], [['vendor/c/a.c'], 'vendor/c', null]])
+})
+
+test('a file that is already built goes in only under a rule: what it is, whether an app is built with it, and the terms of somebody else\'s work read for those very bytes', () => {
+  const set: Spec[] = [{ name: 'loader', files: { LICENSE: 'the crate\'s', 'x64/Loader.lib': 'the loader, for x64', 'arm64/Loader.lib': 'the loader, for arm64', 'tests/fixture.dll': 'a test library', 'src/lib.rs': 'code' } }]
+  const [raw] = records(set)
+  const sha = Object.fromEntries(raw.binaries.map((b) => [b.name, b.sha256]))
+  assert.deepEqual(Object.keys(sha), ['arm64/Loader.lib', 'tests/fixture.dll', 'x64/Loader.lib'], 'by their names: a library, an object, a program')
+  for (const hash of Object.values(sha)) assert.match(hash, /^[0-9a-f]{64}$/)
+  assert.notEqual(sha['x64/Loader.lib'], sha['arm64/Loader.lib'])
+  for (const name of ['a.lib', 'b.DLL', 'libc.so', 'libc.dylib', 'x.o', 'x.obj', 'tool.exe', 'mod.wasm', 'libx.rlib', 'libx.a']) assert.match(name, n.PREBUILT)
+  for (const name of ['a.rs', 'lib', 'so.txt', 'x.object', 'exe.md', 'a.c']) assert.doesNotMatch(name, n.PREBUILT)
+
+  const tests = { crate: 'loader', under: 'tests', covers: 'a library its tests load', built: false, why: 'Tests are not built for a dependant.', needs: { tests: true } }
+  const terms = { 'notices/carried/sdk/LICENSE.txt': 'Copyright (C) The Loader\'s Makers.\r\n\r\nRedistribution is permitted.\r\n', 'notices/carried/sdk/NOTICE.txt': 'What the loader is built from.\n' }
+  const read_: string[] = []
+  const text = (path: string) => { read_.push(path); return terms[path as keyof typeof terms] }
+  const libs = { crate: 'loader', under: ['arm64', 'x64'], covers: 'the loader its makers publish', texts: Object.keys(terms), from: 'the makers\' own package 1.2.3 (https://example.invalid/sdk/1.2.3)', sha256: { 'arm64/Loader.lib': sha['arm64/Loader.lib'], 'x64/Loader.lib': sha['x64/Loader.lib'] } }
+  // No rule: named, one line for the crate however many files.
+  refuses(set, [], {}, /^loader 1\.0\.0 carries 3 files \(arm64\/Loader\.lib the first\), already built, which no rule of tools\/license\/policy\.json \(notices\.binaries\) accounts for: find out what it is and under which terms it comes, then record it$/)
+  refuses(set, [], { binaries: [libs], text }, /^loader 1\.0\.0 carries tests\/fixture\.dll, already built, which no rule/)
+
+  read_.length = 0
+  const [loader]: Rec[] = n.account(records(set), [], { binaries: [tests, libs], text })
+  assert.deepEqual(loader.carried, [
+    { under: ['arm64', 'x64'], count: 2, covers: 'the loader its makers publish', built: true, why: null, from: 'the makers\' own package 1.2.3 (https://example.invalid/sdk/1.2.3)', texts: [{ name: 'LICENSE.txt', text: 'Copyright (C) The Loader\'s Makers.\n\nRedistribution is permitted.' }, { name: 'NOTICE.txt', text: 'What the loader is built from.' }] },
+    { under: ['tests'], count: 1, covers: 'a library its tests load', built: false, why: 'Tests are not built for a dependant.', from: null, texts: [] },
+  ])
+  assert.deepEqual(read_, Object.keys(terms), 'the committed copies, by the paths the rule gives')
+  assert.deepEqual(loader.files.map((f) => f.name), ['LICENSE'], 'the terms are printed in their own section, not among the crates\' texts')
+  const out: string = n.notices([loader], { mit: MIT })
+  assert.match(out, /^7\. FILES THAT ARE ALREADY BUILT \(3\)$/m)
+  assert.match(out, /^loader 1\.0\.0\n {2}2 files under arm64, x64\n {4}covers: the loader its makers publish\n {4}terms: {2}reproduced below, from the makers' own package 1\.2\.3 \(https:\/\/example\.invalid\/sdk\/1\.2\.3\)\n {2}1 file under tests\n {4}covers: a library its tests load\n {4}use: {4}none: no app is built with it\. Tests are not built for a dependant\.\n\n-{100}\nLICENSE\.txt, for what loader 1\.0\.0 carries, from the makers' own package 1\.2\.3\n\(https:\/\/example\.invalid\/sdk\/1\.2\.3\)\n-{100}\n\nCopyright \(C\) The Loader's Makers\.\n\nRedistribution is permitted\.\n\n-{100}\nNOTICE\.txt, for what loader 1\.0\.0 carries, from the makers' own package 1\.2\.3\n\(https:\/\/example\.invalid\/sdk\/1\.2\.3\)\n-{100}\n\nWhat the loader is built from\.\n$/m)
+  // A rule with no terms records what a person found, and prints no more than that.
+  const plain: Rec[] = n.account(records(set), [], { binaries: [tests, { crate: 'loader', under: ['arm64', 'x64'], covers: 'a small library of the crate\'s own' }] })
+  assert.deepEqual(plain[0].carried![0], { under: ['arm64', 'x64'], count: 2, covers: 'a small library of the crate\'s own', built: true, why: null, from: null, texts: [] })
+  assert.doesNotMatch(n.notices(plain, { mit: MIT }), /terms: {2}reproduced below/)
+
+  // The terms were read for those very bytes: another file under the rule, or a hash for a file that is gone, is another reading.
+  const other = set.map((c) => ({ ...c, files: { ...c.files, 'x64/Loader.lib': 'a newer loader' } }))
+  refuses(other, [], { binaries: [tests, libs], text }, /^loader 1\.0\.0: x64\/Loader\.lib is not the file the rule for loader arm64, x64 was written for \(its SHA-256 is [0-9a-f]{64}\): read the terms of what the package carries now, then record them$/)
+  const added = set.map((c) => ({ ...c, files: { ...c.files, 'x64/LoaderStatic.lib': 'one more' } }))
+  refuses(added, [], { binaries: [tests, libs], text }, /^loader 1\.0\.0: x64\/LoaderStatic\.lib is not the file the rule for loader arm64, x64 was written for/)
+  refuses(set, [], { binaries: [tests, { ...libs, sha256: { ...libs.sha256, 'x86/Loader.lib': 'f'.repeat(64) } }], text }, /^loader 1\.0\.0: the rule for loader arm64, x64 gives a hash for x86\/Loader\.lib, which the package does not carry$/)
+  // A rule that gives terms gives them whole, and they can be read.
+  for (const cut of [{ ...libs, from: undefined }, { ...libs, sha256: undefined }, { ...libs, texts: [] }]) refuses(set, [], { binaries: [tests, cut], text }, /^the rule for loader arm64, x64 gives the terms of what it covers, so it must name their committed copies \(texts\), where they were read \(from\) and the hash of each file they were read for \(sha256\)$/)
+  refuses(set, [], { binaries: [tests, libs] }, /^the rule for loader arm64, x64 names committed texts, and nothing was given to read them with$/)
+  refuses(set, [], { binaries: [tests, { ...libs, built: false, why: 'x', needs: { absent: true } }], text }, /^the rule for loader arm64, x64 says no app is built with it and gives its terms: one decides$/)
+  refuses(set, [], { binaries: [tests, { crate: 'loader', under: ['arm64', 'x64'], covers: 'x', needs: { absent: true } }] }, /^the rule for loader arm64, x64 names needs without saying that no app is built with it \(built: false\)$/)
+  // "No app is built with it": where the file lies, or cargo's answer for each app's build.
+  refuses(set, [], { binaries: [{ ...tests, under: ['tests', 'arm64', 'x64'] }] }, /^loader 1\.0\.0: the rule for loader tests, arm64, x64 says no app is built with it, but arm64\/Loader\.lib is not among the package's own tests, examples or benchmarks\n.*but x64\/Loader\.lib is not among the package's own tests, examples or benchmarks$/)
+  for (const where of ['examples/a.wasm', 'benches/b.o']) assert.equal(n.account(records([{ name: 'loader', files: { [where]: 'x' } }]), [], { binaries: [{ ...tests, under: where.split('/')[0] }] })[0].carried![0].built, false)
+  const absent = { crate: 'loader', under: ['arm64', 'x64'], covers: 'import libraries for another toolchain', built: false, why: 'No app takes the crate.', needs: { absent: true } }
+  assert.equal(n.account(records(set), [], { binaries: [tests, absent], builds: builtIn({}) })[0].carried![0].built, false)
+  refuses(set, [], { binaries: [tests, absent], builds: builtIn({ 'loader 1.0.0': [[...WIN_ARM, []]] }) }, /^loader 1\.0\.0: the rule for loader arm64, x64 says no app is built with it, but the windows-arm64 build takes it \(aarch64-pc-windows-msvc\)$/)
+  refuses(set, [], { binaries: [tests, { ...absent, needs: { prose: true } }] }, /so its needs names prose, which is not a condition this checks \(features, lacks, target, absent, tests\)$/)
+  refuses(set, [], { binaries: [tests, libs, { ...tests, crate: 'gone' }], text }, /^the rule for gone tests covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json \(notices\.binaries\)$/)
+  assert.throws(() => n.notices(records(set), { mit: MIT }), /loader 1\.0\.0 ships files from inside its package that no rule has accounted for/)
+})
+
+test('what each app is built with is cargo\'s own answer for its platform: one question for each Rust target of each build', () => {
+  const asked: string[][] = []
+  const tree = ['crimson-noir-app v1.0.0 (/repo/src-tauri)|native-runner', 'alpha v1.2.3|alloc,std', 'beta v0.4.0|', 'alpha v1.2.3|alloc,std (*)', 'alpha v1.2.3|std', 'derive v2.0.0 (proc-macro)|default', 'beta v0.4.0| (*)', ''].join('\n')
+  const run = (cmd: string, args: string[]) => { asked.push([cmd, ...args]); return { status: 0, stdout: tree, stderr: '' } }
+  const builds = n.builtWith(run)
+  const triples: string[] = n.BUILDS.flatMap((b: { triples: string[] }) => b.triples)
+  assert.equal(asked.length, triples.length)
+  assert.deepEqual(asked.map((a) => a[8]), triples, 'each target of each build, in order')
+  const manifest = join(ROOT, n.WORKSPACE, 'Cargo.toml')
+  assert.deepEqual(asked[0], ['cargo', 'tree', '--locked', '--manifest-path', manifest, '--edges', 'normal,build', '--target', 'x86_64-pc-windows-msvc', '--prefix', 'none', '--format', '{p}|{f}'], 'the lockfile as it stands; what is compiled into the app and what builds it, not its tests')
+  assert.deepEqual(asked.find((a) => a[8] === 'x86_64-unknown-linux-gnu')!.slice(13), ['--features', 'native-runner'], 'with the features that app is built with')
+  assert.deepEqual(asked.filter((a) => a.includes('--features')).map((a) => a[8]), ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-apple-darwin'])
+  // Each time a crate is compiled in a build, with the features it has that time; a repeat cargo marks is not one.
+  assert.deepEqual(builds.get('alpha 1.2.3').slice(0, 2), [{ build: 'windows-x64', triple: 'x86_64-pc-windows-msvc', features: ['alloc', 'std'] }, { build: 'windows-x64', triple: 'x86_64-pc-windows-msvc', features: ['std'] }])
+  assert.equal(builds.get('alpha 1.2.3').length, 2 * triples.length)
+  assert.deepEqual(builds.get('beta 0.4.0')[0], { build: 'windows-x64', triple: 'x86_64-pc-windows-msvc', features: [] })
+  assert.equal(builds.get('beta 0.4.0').length, triples.length)
+  assert.deepEqual(builds.get('derive 2.0.0')[0].features, ['default'], 'a crate cargo labels (a path, a proc-macro) is read by its name and version')
+  assert.deepEqual(builds.get('crimson-noir-app 1.0.0')[0].features, ['native-runner'])
+  assert.deepEqual(builds.get('alpha 1.2.3').filter((b: { build: string }) => b.build === 'macos-universal').map((b: { triple: string }) => b.triple), ['aarch64-apple-darwin', 'aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-apple-darwin'], 'a build for two processors is asked about each')
+  // A crate one platform's build takes and another's does not.
+  const perTarget = (_cmd: string, args: string[]) => ({ status: 0, stdout: args[7].includes('windows') ? 'app v1.0.0|\nwin-only v1.0.0|a\n' : 'app v1.0.0|\n', stderr: '' })
+  assert.deepEqual(n.builtWith(perTarget).get('win-only 1.0.0').map((b: { build: string }) => b.build), ['windows-x64', 'windows-arm64'])
+  assert.deepEqual(n.builtWith(perTarget, [{ id: 'only', triples: ['riscv64gc-unknown-linux-gnu'], features: ['a', 'b'] }]).get('app 1.0.0'), [{ build: 'only', triple: 'riscv64gc-unknown-linux-gnu', features: [] }])
+  // cargo not answering, or answering in a form this does not read, is never an empty answer.
+  says(() => n.builtWith(() => ({ status: 101, stdout: '', stderr: 'error: failed to load\nCaused by: the lock file needs to be updated but --locked was passed\n' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) failed: error: failed to load \| Caused by: the lock file needs to be updated but --locked was passed$/)
+  says(() => n.builtWith(() => ({ error: new Error('spawn cargo ENOENT'), status: null, stdout: '', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) failed: spawn cargo ENOENT$/)
+  says(() => n.builtWith(() => ({ status: 0, stdout: 'alpha v1.2.3|std\n├── beta v0.4.0\n', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) printed a line this does not read: ├── beta v0\.4\.0$/)
+  says(() => n.builtWith(() => ({ status: 0, stdout: '\n', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) named no crate$/)
 })
 
 test('the file: one copy of a text many crates share, under each name it is shipped as; the same file whatever order cargo answers in', () => {
@@ -365,10 +809,22 @@ test('a crate that ships no text is listed with its authors and the licence take
   assert.match(n.notices(records([{ name: 'odd', files: { 'TERMS.txt': 'terms' }, licenseFile: 'TERMS.txt' }]), { mit: MIT }), /^4\. CRATES WITH NO LICENCE TEXT OF THEIR OWN \(0\)$/m)
   // Under several licences at once with fewer licence files than licences: looked at, not passed over.
   const two = { name: 'two', licence: 'MIT AND BSD-3-Clause', files: { 'LICENSE-MIT': mitOf('Two') } }
-  assert.throws(() => n.notices(records([two]), { mit: MIT }), /two 1\.0\.0 is under MIT AND BSD-3-Clause, 2 licences at once, and ships 1 licence file: if that one file holds every text, name the crate in tools\/license\/policy\.json \(notices\.combined\); if not, a text is missing/)
+  says(() => n.notices(records([two]), { mit: MIT }), /^two 1\.0\.0 is under MIT AND BSD-3-Clause, which asks for several licences at once and names 2, and it ships 1 licence file: if that file holds every text it asks for, name the crate in tools\/license\/policy\.json \(notices\.combined\); if not, a text is missing$/)
   assert.match(n.notices(records([two]), { mit: MIT, combined: ['two'] }), /^two 1\.0\.0 \| MIT AND BSD-3-Clause \| /m)
   assert.match(n.notices(records([{ ...two, files: { 'LICENSE-MIT': mitOf('Two'), 'LICENSE-BSD': 'bsd' } }]), { mit: MIT }), /^3\. THE TEXTS THE CRATES SHIP \(2 distinct\)$/m)
-  assert.match(n.notices(records([{ name: 'choice', licence: '(MIT OR Apache-2.0) AND Unicode-3.0', files: { 'LICENSE-MIT': mitOf('C'), 'LICENSE-UNICODE': 'unicode' } }]), { mit: MIT }), /^1\. THE CRATES \(1\)$/m, 'one text for each licence of the smallest set it may be taken under')
+  // Every licence the expression names is counted, the alternatives of an OR beside the AND too: with a file for each
+  // side of the OR and none for the licence the AND asks for, the count would otherwise be met and the text missed.
+  const choice = { name: 'choice', licence: '(MIT OR Apache-2.0) AND Unicode-3.0' }
+  says(() => n.notices(records([{ ...choice, files: { 'LICENSE-MIT': mitOf('C'), 'LICENSE-APACHE': 'apache' } }]), { mit: MIT }), /^choice 1\.0\.0 is under \(MIT OR Apache-2\.0\) AND Unicode-3\.0, which asks for several licences at once and names 3, and it ships 2 licence files: if those files hold every text it asks for, name the crate/)
+  assert.match(n.notices(records([{ ...choice, files: { 'LICENSE-MIT': mitOf('C'), 'LICENSE-APACHE': 'apache', 'LICENSE-UNICODE': 'unicode' } }]), { mit: MIT }), /^3\. THE TEXTS THE CRATES SHIP \(3 distinct\)$/m)
+  assert.match(n.notices(records([{ ...choice, files: { 'LICENSE-MIT': mitOf('C'), 'LICENSE-UNICODE': 'unicode' } }]), { mit: MIT, combined: ['choice'] }), /^1\. THE CRATES \(1\)$/m, 'a person has read the two files and found every text it asks for')
+  // An expression with no AND asks for one licence, however many it offers: one file is enough.
+  assert.match(n.notices(records([{ name: 'offer', licence: 'MIT OR Apache-2.0 OR Zlib', files: { LICENSE: mitOf('O') } }]), { mit: MIT }), /^1\. THE CRATES \(1\)$/m)
+  assert.deepEqual(n.licencesOf('MIT'), { ids: ['MIT'], several: false })
+  assert.deepEqual(n.licencesOf('MIT OR Apache-2.0 OR MIT'), { ids: ['MIT', 'Apache-2.0'], several: false }, 'each licence once')
+  assert.deepEqual(n.licencesOf('(MIT OR Apache-2.0) AND Unicode-3.0'), { ids: ['MIT', 'Apache-2.0', 'Unicode-3.0'], several: true })
+  assert.deepEqual(n.licencesOf('Zlib OR (MIT AND Apache-2.0)'), { ids: ['Zlib', 'MIT', 'Apache-2.0'], several: true }, 'an AND anywhere in it')
+  assert.deepEqual(n.licencesOf('Apache-2.0 WITH LLVM-exception OR MIT'), { ids: ['Apache-2.0', 'MIT'], several: false }, 'an exception is not another licence')
 })
 
 test('the MIT License is printed for other crates only while it is, word for word, the text crates themselves ship', () => {
@@ -456,7 +912,8 @@ test('the standard library\'s notices are the toolchain\'s own page as plain tex
   // In the file it is the last section, under the rustc it came with.
   const withStd: string = n.notices(records([{ name: 'plain', files: { LICENSE: 'plain' } }]), { mit: MIT, std: { version: '1.97.0', text } })
   assert.ok(withStd.endsWith(`${text}\n`))
-  assert.match(withStd, /^-{100}\n6\. THE RUST STANDARD LIBRARY \(rustc 1\.97\.0\)\n-{100}\n\nEvery app is also built with the Rust standard library and the crates that library is itself built/m)
+  assert.match(withStd, /^-{100}\n8\. THE RUST STANDARD LIBRARY \(rustc 1\.97\.0\)\n-{100}\n\nEvery app is also built with the Rust standard library and the crates that library is itself built/m)
+  assert.deepEqual([...withStd.matchAll(/^-{100}\n(\d)\. [A-Z][A-Z ]+[A-Z](?: \([^)\n]*\))?(?: \d\.\d)?\n-{100}$/gm)].map((m) => Number(m[1])), [1, 2, 3, 4, 5, 6, 7, 8], 'eight sections, in order')
   assert.match(withStd, /^These notices are about the crates and the Rust standard library alone\./m)
   const without: string = n.notices(records([{ name: 'plain', files: { LICENSE: 'plain' } }]), { mit: MIT })
   assert.doesNotMatch(without, /THE RUST STANDARD LIBRARY/)
@@ -572,17 +1029,21 @@ test('the command line: --write writes what the registry and the toolchain give,
       { name: 'carrier', features: ['system'], files: { LICENSE: mitOf('the authors of carrier'), 'vendor/c/COPYING': 'the terms of a library in C' } },
     ]
     const policy = { nested: [{ crate: 'carrier', under: 'vendor/c', covers: 'a library in C', built: false, why: 'The system\'s copy is linked.', needs: { features: ['system'] } }], combined: [] }
-    // The tool's world: cargo's answer, a rustc with its page below its sysroot, and the registry's folders.
-    const world = (crates: Spec[], rustc = '1.97.0') => {
+    // The tool's world: cargo's two answers (the crates of the lockfile; for each app's build, the crates it takes and
+    // their features there, here the same for every build), a rustc with its page below its sysroot, the registry's
+    // folders, and the files committed under the repository's root (`committed`).
+    const world = (crates: Spec[], rustc = '1.97.0', committed: Record<string, string> = {}) => {
       const { metadata, fs } = registry(crates)
       const asked: string[][] = []
+      const tree = crates.map((c) => `${c.name} v${c.version ?? '1.0.0'}|${(c.features ?? []).join(',')}`).join('\n')
       const run = (cmd: string, args: string[]) => {
         asked.push([cmd, ...args])
-        if (cmd === 'cargo') return { status: 0, stdout: JSON.stringify(metadata), stderr: '' }
+        if (cmd === 'cargo') return { status: 0, stdout: args[0] === 'tree' ? `${tree}\n` : JSON.stringify(metadata), stderr: '' }
         return { status: 0, stdout: args[0] === '--version' ? `rustc ${rustc} (0123456789 2026-08-06)\n` : '/sysroot\n', stderr: '' }
       }
       const std = join('/sysroot', n.STD_FILE)
-      return { metadata, asked, run, fs: { list: fs.list, read: (path: string) => (path === std ? stdHtml() : fs.read(path)) } }
+      const kept = new Map(Object.entries(committed).map(([file, text]) => [join(root, file), text]))
+      return { metadata, asked, run, fs: { list: fs.list, read: (path: string) => (path === std ? stdHtml() : kept.get(path) ?? fs.read(path)) } }
     }
     const w = world(set)
     const run = (argv: string[], over: Record<string, unknown> = {}) => { const lines: string[] = []; const code = n.main(argv, { run: w.run, log: (l: string) => lines.push(l), fs: w.fs, root, policy, ...over }); return { code, lines } }
@@ -595,14 +1056,18 @@ test('the command line: --write writes what the registry and the toolchain give,
     assert.match(wrote.lines[0], /^crate-notices: 12 crates and the standard library of rustc 1\.97\.0, \d+ bytes written to src-tauri\/notices\/RUST-CRATES\.txt$/)
     const file = join(root, n.NOTICES_FILE)
     const written = readFileSync(file, 'utf8')
-    assert.equal(written, n.notices(n.account(n.crateRecords(w.metadata, w.fs), policy.nested), { mit: MIT, std: { version: '1.97.0', text: n.stdText(stdHtml()) } }))
+    assert.equal(written, n.notices(n.account(n.crateRecords(w.metadata, w.fs), policy.nested, { builds: n.builtWith(w.run) }), { mit: MIT, std: { version: '1.97.0', text: n.stdText(stdHtml()) } }))
     assert.equal(wrote.lines[0], `crate-notices: 12 crates and the standard library of rustc 1.97.0, ${Buffer.byteLength(written)} bytes written to src-tauri/notices/RUST-CRATES.txt`)
     assert.match(written, /^carrier 1\.0\.0\n {2}vendor\/c\/COPYING\n {4}covers: a library in C\n {4}text: {3}not reproduced, because no app is built with it\. The system's copy is linked\.\n$/m, 'the policy\'s rules are applied')
     assert.equal(written.includes('the terms of a library in C'), false)
-    assert.match(written, /^6\. THE RUST STANDARD LIBRARY \(rustc 1\.97\.0\)$/m)
+    assert.match(written, /^8\. THE RUST STANDARD LIBRARY \(rustc 1\.97\.0\)$/m)
     const cargo = w.asked.find((a) => a[0] === 'cargo')!
     assert.deepEqual(cargo.slice(0, 6), ['cargo', 'metadata', '--locked', '--all-features', '--format-version', '1'], 'every feature on, so the crates are the lockfile\'s')
     assert.equal(cargo[7], join(ROOT, n.WORKSPACE, 'Cargo.toml'))
+    // And each app's own build is asked about, once for each of its Rust targets, on every run.
+    const trees = w.asked.filter((a) => a[0] === 'cargo' && a[1] === 'tree')
+    assert.deepEqual(trees.slice(0, 8).map((a) => a[8]), n.BUILDS.flatMap((b: { triples: string[] }) => b.triples))
+    assert.equal(trees.length % 8, 0)
     const same = run(['--check'])
     assert.equal(same.code, 0)
     assert.equal(same.lines[0], `crate-notices: 12 crates and the standard library of rustc 1.97.0, ${Buffer.byteLength(written)} bytes, as the registry and the toolchain give them`)
@@ -625,6 +1090,15 @@ test('the command line: --write writes what the registry and the toolchain give,
     const failed = run(['--check'], { run: () => ({ status: 101, stdout: '', stderr: 'error: failed to download\nCaused by: network' }) })
     assert.equal(failed.code, 2, 'cargo could not answer: not a pass, and not a finding')
     assert.match(failed.lines[0], /^crate-notices: cargo metadata for src-tauri failed: /)
+    // The same when it answers for the lockfile and not for an app's build.
+    const noTree = run(['--check'], { run: (cmd: string, args: string[]) => (cmd === 'cargo' && args[0] === 'tree' ? { status: 101, stdout: '', stderr: 'error: the target is not known' } : w.run(cmd, args)) })
+    assert.deepEqual([noTree.code, noTree.lines], [2, ['crate-notices: cargo tree for windows-x64 (x86_64-pc-windows-msvc) failed: error: the target is not known']])
+    // A feature the rule needs on, off in the apps' builds: the rule no longer holds, and the run says in which build.
+    const off = world(set.map((c) => (c.name === 'carrier' ? { ...c, features: [] } : c)))
+    const unheld = run(['--check'], { run: off.run, fs: off.fs })
+    assert.equal(unheld.code, 1)
+    assert.equal(unheld.lines[0], 'crate-notices: carrier 1.0.0: the rule for carrier vendor/c says no app is built with it, but its feature system is off in the windows-x64 build (x86_64-pc-windows-msvc)')
+    assert.equal(unheld.lines.length, n.BUILDS.flatMap((b: { triples: string[] }) => b.triples).length, 'and in each of the others')
     const noRustc = run(['--check'], { run: (cmd: string, args: string[]) => (cmd === 'rustc' ? { status: 1, stdout: '', stderr: 'no toolchain' } : w.run(cmd, args)) })
     assert.deepEqual([noRustc.code, noRustc.lines], [1, ['crate-notices: rustc --version failed: no toolchain']])
     const few = world(set.slice(3))
@@ -636,14 +1110,50 @@ test('the command line: --write writes what the registry and the toolchain give,
     assert.equal(unruled.code, 1)
     assert.deepEqual(unruled.lines, [
       'crate-notices: carrier 1.0.0 ships vendor/c/COPYING, which no rule of tools/license/policy.json (notices.nested) accounts for: read it, then record what it covers and whether the apps are built with it',
-      'crate-notices: the rule for gone x covers no file of the lockfile\'s crates: take it out of tools/license/policy.json',
+      'crate-notices: the rule for gone x covers no file of the lockfile\'s crates: take it out of tools/license/policy.json (notices.nested)',
     ])
     assert.equal(readFileSync(file, 'utf8'), written)
-    // With no policy given, the repository's own is read.
+    // With no policy given, the repository's own is read, all three kinds of its rules.
     const own: string[] = []
     assert.equal(n.main(['--check'], { run: w.run, log: (l: string) => own.push(l), fs: w.fs, root }), 1)
     assert.match(own.join('\n'), /^crate-notices: carrier 1\.0\.0 ships vendor\/c\/COPYING, which no rule/m)
-    assert.match(own.join('\n'), /^crate-notices: the rule for regex-syntax src\/unicode_tables\/LICENSE-UNICODE covers no file of the lockfile's crates/m)
+    assert.match(own.join('\n'), /^crate-notices: the rule for regex-syntax src\/unicode_tables\/LICENSE-UNICODE covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json \(notices\.nested\)$/m)
+    assert.match(own.join('\n'), /^crate-notices: the rule for futures-channel src\/mpsc\/queue\.rs covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json \(notices\.inSource\)$/m)
+    assert.match(own.join('\n'), /^crate-notices: the rule for webview2-com-sys arm64, x64, x86 covers no file of the lockfile's crates: take it out of tools\/license\/policy\.json \(notices\.binaries\)$/m)
+    let loaded = 0
+    assert.equal(n.main(['--check'], { run: w.run, log: () => {}, fs: w.fs, root, load: () => { loaded += 1; return { notices: policy } } }), 0)
+    assert.equal(loaded, 1, 'through the reader it is given')
+
+    // Every part of the policy's notices reaches the file: the rules for notices inside source files and for files
+    // already built, the committed terms (read from under the root), and the crates whose files hold several licences.
+    const more: Spec[] = [
+      ...set,
+      { name: 'taker', files: { LICENSE: mitOf('the authors of taker'), 'src/queue.rs': '// Copyright (c) 2010 A Queue\'s Author.\n// Redistributions in binary form must reproduce the above copyright notice.\nfn q() {}\n' } },
+      { name: 'loader', files: { LICENSE: mitOf('the authors of loader'), 'x64/Loader.lib': 'the loader' } },
+      { name: 'two', licence: 'MIT AND BSD-3-Clause', files: { 'LICENSE-MIT': `${mitOf('the authors of two')}\nand the BSD licence's text` } },
+    ]
+    const wide = world(more, '1.97.0', { 'src-tauri/notices/carried/sdk/LICENSE.txt': 'The loader\'s own terms.\n' })
+    const loaderHash: string = n.crateRecords(wide.metadata, wide.fs).find((c: Rec) => c.name === 'loader').binaries[0].sha256
+    const whole = {
+      ...policy,
+      inSource: [{ crate: 'taker', under: 'src/queue.rs', covers: 'a queue', from: 'Copyright (c) 2010', to: 'must reproduce' }],
+      binaries: [{ crate: 'loader', under: 'x64', covers: 'a loader', texts: ['src-tauri/notices/carried/sdk/LICENSE.txt'], from: 'its makers\' package', sha256: { 'x64/Loader.lib': loaderHash } }],
+      combined: ['two'],
+    }
+    const all = run(['--write'], { run: wide.run, fs: wide.fs, policy: whole })
+    assert.deepEqual([all.code, all.lines.length], [0, 1], all.lines.join('\n'))
+    const full = readFileSync(file, 'utf8')
+    assert.match(full, /^src\/queue\.rs \(the notice in it\) of taker 1\.0\.0\n-{100}\n\nCopyright \(c\) 2010 A Queue's Author\.\nRedistributions in binary form must reproduce the above copyright notice\.$/m)
+    assert.match(full, /^LICENSE\.txt, for what loader 1\.0\.0 carries, from its makers' package\n-{100}\n\nThe loader's own terms\.$/m)
+    assert.match(full, /^two 1\.0\.0 \| MIT AND BSD-3-Clause \| /m)
+    // Each of the three is needed: without its part of the policy the run stops and says which.
+    for (const [part, message] of [['inSource', /^crate-notices: taker 1\.0\.0: src\/queue\.rs holds a notice inside it \(BSD\) which no rule of tools\/license\/policy\.json \(notices\.inSource\) accounts for/], ['binaries', /^crate-notices: loader 1\.0\.0 carries x64\/Loader\.lib, already built, which no rule of tools\/license\/policy\.json \(notices\.binaries\) accounts for/], ['combined', /^crate-notices: two 1\.0\.0 is under MIT AND BSD-3-Clause, which asks for several licences at once and names 2, and it ships 1 licence file/]] as const) {
+      const without = run(['--write'], { run: wide.run, fs: wide.fs, policy: { ...whole, [part]: undefined } })
+      assert.equal(without.code, 1, part)
+      assert.match(without.lines[0], message)
+    }
+    assert.equal(readFileSync(file, 'utf8'), full, 'and nothing is written')
+    writeFileSync(file, written)
 
     // carried: the committed file of this root, looked for in each file named.
     mkdirSync(join(root, 'out'))
@@ -655,7 +1165,9 @@ test('the command line: --write writes what the registry and the toolchain give,
     writeFileSync(empty, Buffer.alloc(5000, 7))
     const cut = join(root, 'out', 'cut.exe')
     writeFileSync(cut, Buffer.concat([Buffer.alloc(4000, 9), Buffer.from(written).subarray(0, -1)]))
-    const held = run(['carried', exe, apk, file])
+    // It runs on the build machines with the committed file alone: the policy is not read and cargo is not asked.
+    const alone = { load: () => { throw new Error('the policy was read') }, run: () => { throw new Error('a program was run') }, policy: null }
+    const held = run(['carried', exe, apk, file], alone)
     assert.equal(held.code, 0)
     assert.equal(held.lines[0], `crate-notices: ${exe} holds the ${Buffer.byteLength(written)} bytes of src-tauri/notices/RUST-CRATES.txt`)
     assert.equal(held.lines[1], `crate-notices: ${apk} holds the ${Buffer.byteLength(written)} bytes of src-tauri/notices/RUST-CRATES.txt (inside lib/arm64-v8a/libapp.so, assets/licenses/RUST-CRATES.txt)`)

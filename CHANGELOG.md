@@ -18,38 +18,69 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **Every app now carries the notices of the Rust crates it is built with.** The licence gate's first run found
   that the app packages carried notices for the model, llama.cpp and the page's bundled JavaScript, and none for the
   Rust crates linked into the app itself, whose licences ask that their copyright notice and licence text travel
-  with every copy. `tools/license/notices.mjs` now writes `src-tauri/notices/RUST-CRATES.txt` (1,043,395 bytes) from
-  the apps' lockfile, the crates' own packages and the Rust toolchain: the 426 crates with the licence each
-  declares; where the source of each of the five MPL-2.0 crates is; the 220 distinct licence, copyright and notice
-  texts the packages ship (each once, under the crates and file names that ship it); for the 41 crates whose
-  packages have no licence text of their own, their authors and the text of the licence taken; the 14 licence files
-  that sit inside a package and cover something it carries, each accounted for by a rule in
-  `tools/license/policy.json`; and the Rust project's own statement of the standard library's copyrights for rustc
-  1.97.0, the toolchain every workflow builds with. Six of those 14 texts are reproduced: llama.cpp's and four of
-  the libraries it carries, and the Unicode data licence of the tables `regex-syntax` compiles into every app. The
-  other eight cover code no app is built with (HIDAPI's C source, a vendored copy of D-Bus, a copy of a once cell);
-  each is still named, with the reason, and its rule names the cargo feature or platform that makes it so, which
-  the tool checks against cargo's answer on every run. A licence file no rule accounts for, a crate from anywhere
-  but crates.io, and a licence file that is not UTF-8 each stop the run, so a person decides. The file travels two
-  ways: compiled into the app's program (`src-tauri/src/notices.rs`), so the
-  bare Windows `.exe` and the library inside a phone's package hold it whole, and as `licenses/RUST-CRATES.txt`
-  among every package's resources. Three checks keep it true: ci's `crate-licences` fails when the committed file is
-  not what the registry and the toolchain give (`--check`), the build matrix and the Windows workflow read what they
-  built and fail when the notices are not inside whole (`carried`, an `.apk` or `.ipa` read as the archive it is),
-  and the Linux and macOS package checks fail on a package without the file at its committed size. `.gitattributes`
-  keeps git from converting the file's line ends, since it is compared byte for byte on every runner. An independent
-  review of the first version found eleven faults, fixed before it was offered for merging. The ones that changed the
-  file: licence files below a package's top folder were never read; a crate whose only notice file is a list of
-  authors got neither a licence text nor a place among the crates without one; and the standard library's notices
-  were missing. With the nested files named, the notices hold the name of cpp-httplib's licence file, a string the
-  Linux and macOS audits look for in the program as a sign of llama.cpp's HTTP code; the audits now set the
-  notices aside, whole copies only, before that scan, and still read everything else. CI on the first version
-  showed each app build holding the notices whole: the Windows executables,
-  the Linux and macOS programs, the macOS app's resource, the `.apk`, both the program and the resource inside the
-  `.ipa`, and the shell's own unit test. Run here before CI on this version: the generator against the registry
-  and the toolchain (426 crates, rustc 1.97.0, 1,043,395 bytes) and `src/licenceNotices.test.ts` (17 tests). It is
-  a machine check and not legal advice; whether a notice inside the program and a file in the package is all each
-  phone store asks for is not settled by it.
+  with every copy. `tools/license/notices.mjs` now writes `src-tauri/notices/RUST-CRATES.txt` (1,088,455 bytes) from
+  the apps' lockfile, the crates' own packages and the Rust toolchain, in eight sections: the 426 crates with the
+  licence each declares; where the source of each of the five MPL-2.0 crates is; the 238 distinct licence, copyright
+  and notice texts (each once, under the crates and file names that ship it); for the 41 crates whose packages have
+  no licence text of their own, their authors and the text of the licence taken; the 14 licence files that sit
+  inside a package and cover something it carries; the notices written inside source files; the files in a package
+  that are already built; and the Rust project's own statement of the standard library's copyrights for rustc
+  1.97.0, the toolchain every workflow builds with. Nothing a package carries inside it goes in or stays out on the
+  tool's own word: each such file must fall under a rule in `tools/license/policy.json` (`notices`) written by a
+  person who read it, and a file no rule accounts for, a crate from anywhere but crates.io, and a licence file that
+  is not UTF-8 each stop the run. Of the 14 licence files inside packages, ten are reproduced: llama.cpp's and four
+  of the libraries it carries, the Unicode data licence of the tables `regex-syntax` compiles into every app,
+  HIDAPI's notice with the two of its three licences this product can take, and the licence of the copy of the
+  `spin` crate's code that `tracing-core` compiles into the Windows apps. Four are named and left out, with the
+  reason: the third licence HIDAPI is offered under (the GPL, which this product does not take), and three files
+  of the D-Bus source that `libdbus-sys` carries for a feature that is off. The file travels two ways: compiled into
+  the app's program (`src-tauri/src/notices.rs`), so the bare Windows `.exe` and the library inside a phone's
+  package hold it whole, and as `licenses/RUST-CRATES.txt` among every package's resources. Three checks keep it
+  true: ci's `crate-licences` fails when the committed file is not what the registry and the toolchain give
+  (`--check`), the build matrix and the Windows workflow read what they built and fail when the notices are not
+  inside whole (`carried`, an `.apk` or `.ipa` read as the archive it is), and the Linux and macOS package checks
+  fail on a package without the file at its committed size. `.gitattributes` keeps git from converting the file's
+  line ends, since it is compared byte for byte on every runner.
+
+  Two independent reviews were run before it was offered for merging. The first found eleven faults, among them
+  that licence files below a package's top folder were never read and that the standard library's notices were
+  missing. The second found thirteen more, and what it changed is the larger part of this entry:
+  - A rule said no app is built with `tracing-core`'s copy of `spin` because the crate's `std` feature is on. It is
+    off in both Windows apps: cargo's one answer for all platforms lists a feature when any platform has it on. A
+    feature a rule needs on is now looked for in each app's own build (`cargo tree` for every Rust target of the
+    seven app builds, with the features each is built with), and that licence is reproduced.
+  - The Windows apps link Microsoft's WebView2 loader, which the `webview2-com-sys` crate carries as files already
+    built, with no terms of its own in the package. Every file of that kind in every package (2,829 in 15 crates,
+    nearly all of them import libraries for toolchains no app is built with) must now fall under a rule that says
+    what it is. The loader's nine files are byte for byte those of Microsoft's SDK package 1.0.3800.47, whose
+    licence and notice are committed under `src-tauri/notices/carried/` and reproduced; the rule holds the SHA-256
+    of each file, so a new loader is a new reading.
+  - A notice can stand inside a source file with no file of its own: `futures-channel` carries a queue under
+    Dmitry Vyukov's BSD-style terms that way. Every file of every package is now searched for the wordings by which
+    the BSD, MIT and ISC licences ask that their notice go with copies, for a notice that asks to be preserved, for
+    the names of the GNU licences and the Mozilla Public License, and for SPDX copyright tags. It found 244 files:
+    200 under the D-Bus source no app is built with, 17 more left out with a reason each (HIDAPI's C source, a build
+    script, a document), and 27 whose notices are now reproduced as 15 distinct texts, among them those of the JSON
+    library, the matrix multiplication from Mozilla's llamafile and the hash that llama.cpp carries, and four
+    routines from FreeBSD's C library under Sun Microsystems' notice. The search knows those wordings and no
+    others, and the file says so.
+  - The `hidapi` crate's Windows backend is Rust written after HIDAPI's own C source, so "no app holds HIDAPI's
+    code" was too strong: HIDAPI's notice and its BSD-style and original licences are reproduced. The crate's build
+    script is still headed by a GPL notice though its manifest declares MIT; the script runs on the build machine
+    and is not in the app, and the disagreement is recorded in `docs/ip-audit.md` for counsel.
+  - A rule's reason for leaving a text out is held to a form the tool checks: a mistyped condition, an empty list,
+    or a condition on a rule that reproduces its text is refused. A crate under several licences at once is counted
+    against every licence its expression names.
+
+  With licence files inside packages named, the notices hold the name of cpp-httplib's licence file, a string the
+  Linux and macOS audits look for in the program as a sign of llama.cpp's HTTP code; the audits set the notices
+  aside, whole copies only, before that scan, and still read everything else. What CI showed, on the version
+  before the second review's changes: every check passed, with each app build holding the notices whole (the
+  Windows executables, the Linux and macOS programs, the macOS app's resource, the `.apk`, and both the program
+  and the resource inside the `.ipa`). Run here before CI on this version: the generator against the registry and
+  the toolchain (426 crates, rustc 1.97.0, 1,088,455 bytes, `--check` passing) and `src/licenceNotices.test.ts`
+  (26 tests). It is a machine check and not legal advice; whether a notice inside the program and a file in the
+  package is all each phone store asks for is not settled by it.
 
 - **Nightglass slice 2, first part: Lens shaders lowered to WGSL, proved against the reference renderer.** A new
   `wgsl.ts` in `src/07_Execute_Actions/terminal/nightglass/` turns a verified Lens module of any stage (compute,
