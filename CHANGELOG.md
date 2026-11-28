@@ -15,6 +15,133 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The web copy is opened in a real Safari on every change** (`.github/workflows/iphone.yml`,
+  `tools/browser/safari.mjs`). ci's browser job fakes an iPhone inside Chrome, which shows the page's layout and
+  words for an iPhone and nothing about WebKit. The new workflow serves the built web copy on the runner and drives
+  Safari itself through safaridriver, in four jobs: Safari in the iOS Simulator, Safari on macOS 15, and two on
+  macOS 26, each on a Mac of its own: the city, and a drawing probe (seventeen small pieces of the renderer's work,
+  each on a GPU device of its own, read back where there is a pixel to read). A probe first finds what the browser
+  offers, and that decides what the page owes it: a browser with a working GPU owes a running city; one with no
+  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that names no other browser.
+  **What CI has shown** (the runs of 2026-11-21 and 22): Safari 26.5 in the iOS Simulator, which WebKit gives no
+  adapter, loads the page, runs its script to the end with no error and gets the no-adapter card in an iPhone's
+  words; Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says macOS 26 brings it; Safari 27.2 on
+  macOS 26 gives the page and a worker a GPU device, reads a compute pass back right, and on a Mac of its own draws
+  all seventeen kinds of work the probe has. **What CI has not shown is the city running in Safari.** A hosted Mac's
+  GPU is a virtual one (WebKit gives a virtual Mac WebGPU only under its own switch, `WebKitAllowWebGPUOnVMs`), and
+  on every start there the page's device was lost within five seconds, with no words from WebKit. The Mac's kernel
+  log says why: `GPU hang: AppleParavirtGPU`, restarts of the GPU, then `Deny submissions/ignore
+  app[com.apple.WebKit]`; the same hang once came during the probe's own small drawing, when the probe still shared
+  a Mac with the city. So where the kernel writes that hang down (`--virtual-gpu`, `hangOf`),
+  the check reports what it took as NOT JUDGED, a warning on the run, never a pass and never the page's failure,
+  says when the hang came and during what, and still requires the page to be left with words and Restart; on a Mac
+  that is no virtual machine nothing is excused. `--trace` keeps the WebGPU calls of a start, the page's and its
+  workers', and a run with a failed or unjudged check prints the crash reports and the system log's account of
+  Safari's GPU process. Pinned by `safariCheck.test.ts`. Not verified on a real iPhone, iPad or Mac.
+- **Every app now carries the notices of the Rust crates it is built with.** The licence gate's first run found
+  that the app packages carried notices for the model, llama.cpp and the page's bundled JavaScript, and none for the
+  Rust crates linked into the app itself, whose licences ask that their copyright notice and licence text travel
+  with every copy. `tools/license/notices.mjs` now writes `src-tauri/notices/RUST-CRATES.txt` (1,108,151 bytes) from
+  the apps' lockfile, the crates' own packages and the Rust toolchain, in eight sections: the 426 crates with the
+  licence each declares; where the source of each of the five MPL-2.0 crates is; the 253 distinct licence, copyright
+  and notice texts (each once, under the crates and file names that ship it); for the 41 crates whose packages have
+  no licence text of their own, their authors and the text of the licence taken; the 14 licence files that sit
+  inside a package and cover something it carries; the notices written inside source files; the files in a package
+  that are already built; and the Rust project's own statement of the standard library's copyrights for rustc
+  1.97.0, the toolchain every workflow builds with. Nothing a package carries inside it goes in or stays out on the
+  tool's own word: each such file must fall under a rule in `tools/license/policy.json` (`notices`) that records a
+  reading of it, and a file no rule accounts for, a crate from anywhere but crates.io, and a licence file that
+  is not UTF-8 each stop the run. Of the 14 licence files inside packages, ten are reproduced: llama.cpp's and four
+  of the libraries it carries, the Unicode data licence of the tables `regex-syntax` compiles into every app,
+  HIDAPI's notice with the two of its three licences this product can take, and the licence of the copy of the
+  `spin` crate's code that `tracing-core` compiles into the Windows apps. Four are named and left out, with the
+  reason: the third licence HIDAPI is offered under (the GPL, which this product does not take), and three files
+  of the D-Bus source that `libdbus-sys` carries for a feature that is off. The file travels two ways: compiled into
+  the app's program (`src-tauri/src/notices.rs`), so the bare Windows `.exe` and the library inside a phone's
+  package hold it whole, and as `licenses/RUST-CRATES.txt` among every package's resources. Three checks keep it
+  true: ci's `crate-licences` fails when the committed file is not what the registry and the toolchain give
+  (`--check`), the build matrix and the Windows workflow read what they built and fail when the notices are not
+  inside whole (`carried`, an `.apk` or `.ipa` read as the archive it is), and the Linux and macOS package checks
+  fail on a package without the file at its committed size. `.gitattributes` keeps git from converting the file's
+  line ends, since it is compared byte for byte on every runner.
+
+  Three independent reviews were run before it was offered for merging. The first found eleven faults, among them
+  that licence files below a package's top folder were never read and that the standard library's notices were
+  missing. The second found thirteen more, and what it changed is the larger part of this entry:
+  - A rule said no app is built with `tracing-core`'s copy of `spin` because the crate's `std` feature is on. It is
+    off in both Windows apps: cargo's one answer for all platforms lists a feature when any platform has it on. A
+    feature a rule needs on is now looked for in each app's own build (`cargo tree` for every Rust target of the
+    seven app builds, with the features each is built with and the one the Tauri command line adds to every
+    build), and that licence is reproduced.
+  - The Windows apps link Microsoft's WebView2 loader, which the `webview2-com-sys` crate carries as files already
+    built, with no terms of its own in the package. Every file of that kind in every package (2,829 in 15 crates,
+    nearly all of them import libraries in crates no app's build takes) must now fall under a rule that says what
+    it is and holds its SHA-256. The loader's nine files are byte for byte those of Microsoft's SDK package 1.0.3800.47, whose
+    licence and notice are committed under `src-tauri/notices/carried/` and reproduced; the rule holds the SHA-256
+    of each file, so a new loader is a new reading.
+  - A notice can stand inside a source file with no file of its own: `futures-channel` carries a queue under
+    Dmitry Vyukov's BSD-style terms that way. Every text file of every package that is neither a licence file nor
+    the crate's own manifest (20,878 of 25,329 files) is now searched for the wordings by which the BSD, MIT and
+    ISC licences ask that their notice go with copies, for a notice that asks to be preserved, for the names of
+    the GNU licences and the Mozilla Public License, and for SPDX copyright tags; the third review added three
+    wordings, below. It finds 298 files: 202 under the D-Bus source no app is built with, 12 more left out with a
+    reason each (HIDAPI's C source for other systems, a build script, four documents), and 84 whose notices are
+    reproduced as 30 distinct texts, among them those of the JSON library, the matrix multiplication from Mozilla's
+    llamafile and the hash that llama.cpp carries, and four routines from FreeBSD's C library under Sun
+    Microsystems' notice. The search knows those wordings and no others, and the file says so.
+  - The `hidapi` crate's Windows backend is Rust written after HIDAPI's own C source, so "no app holds HIDAPI's
+    code" was too strong: HIDAPI's notice, the headings of its Windows source (which name its authors) and its
+    BSD-style and original licences are reproduced. The crate's build
+    script is still headed by a GPL notice though its manifest declares MIT; the script runs on the build machine
+    and is not in the app, and the disagreement is recorded in `docs/ip-audit.md` for counsel.
+  - A rule's reason for leaving a text out is held to a form the tool checks: a mistyped condition, an empty list,
+    or a condition on a rule that reproduces its text is refused. A crate under several licences at once is counted
+    against every licence its expression names.
+
+  The third review found notices the search had no words for, and places where the tool or its documents said
+  more than was so:
+  - **Notices in other words.** `tao`, which every app is built with, carries the W3C's licence for the key names
+    it takes from the UI Events specification, and that licence asks for its full notice where users can see it;
+    `dtoa`, which the Android app is built with, carries RapidJSON's notice, of Tencent and Milo Yip; `glib`,
+    `tauri`, `brotli` and llama.cpp carry copyright lines with only a licence's name beside them. The search now also knows the W3C's
+    wording, a copyright line with the name of the MIT, a BSD or the ISC licence beside it, and the GNU licences
+    by their short names, and reads through the marks of code kept in comments. Fifteen rules were added, and
+    thirteen of them reproduce a notice. The text of the MIT License after section 4 now says it is also for notices that
+    name it without giving it.
+  - **What the search still cannot find** is code that says which project it was written after and carries no
+    notice of it. Five such places are known and named in `docs/ip-audit.md` (in `muda`, `wry` and `tauri`'s
+    Android files, `zmij` and `simd-adler32`); their origins' notices are not in the packages and are not
+    reproduced. That is left for the owner and counsel.
+  - A built file is now known by how its bytes begin as well as by its name, and every rule for one holds its
+    hash. Licence files under more names are read (`NOTICES`, `THIRD-PARTY-NOTICES`, `MIT-LICENSE`, anything in a
+    `LICENSES/` folder). An SPDX licence tag is read wherever it stands in its line. A notice that is not UTF-8
+    stops the run. A folder's "no app is built with it" is tried for every version of the crate that carries the
+    folder's source. Cargo is asked with the feature the Tauri command line adds to every build.
+  - One reader of the four broke the tool in 244 ways to see which tests would notice; 82 went unnoticed. Tests
+    were added for every such break that could let a notice or a condition slip (26 of them were tried again
+    afterwards and each now fails a test); breaks that only move a blank line are still not held. The same reader's
+    findings added three checks: a feature a rule names must be one the crate declares (a mistyped name made "no
+    app is built with it" true for ever), an excerpt must hold a copyright line, and a committed copy of terms may
+    not be empty. A test now holds the first and last line of every excerpt, what every "no app is built with it"
+    rests on, and the hashes of the committed WebView2 terms.
+  - The documents no longer say that a person read each file. The rules record readings made while the tool was
+    built; the tool holds each rule to its file and cannot judge the reading, and no lawyer has reviewed them.
+    Two sentences in the shipped notices that no check holds were taken out (about the AppImage's copy of the
+    D-Bus library, and a pointer to a document the apps do not carry).
+
+  With licence files inside packages named, the notices hold the name of cpp-httplib's licence file, a string the
+  Linux and macOS audits look for in the program as a sign of llama.cpp's HTTP code; the audits set the notices
+  aside, whole copies only, before that scan, and still read everything else. What CI showed, on the version
+  before the third review's changes: every check passed, with each app build holding the notices whole (the
+  Windows executables, the Linux and macOS programs, the macOS app's resource, the `.apk`, and both the program
+  and the resource inside the `.ipa`). An earlier run had stopped in `crate-licences`: the workflows set
+  `CARGO_TERM_COLOR=always`, cargo painted the mark it puts on a crate it has already listed, and the tool does
+  not read a painted line. It now tells cargo not to paint (`--color never`), and a test holds the flag. Run here
+  before CI on this version: the generator against the registry and the toolchain (426 crates, rustc 1.97.0,
+  1,108,151 bytes, `--check` passing, with and without that variable) and `src/licenceNotices.test.ts` (26
+  tests). It is a machine check and not legal advice; whether a notice inside the program and a file in the
+  package is all each phone store asks for is not settled by it.
+
 - **The console has files, programs and a shell of its own.** The Ring-0 console (`~`, and full screen at `?boot=tty`)
   now carries a small operating system of its own behind the same prompt (`src/07_Execute_Actions/terminal/os/`). A
   console command typed alone runs exactly as before (`oslayer.test.ts` compares twelve of them with a console that has
@@ -138,7 +265,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   (retaken from this commit's image in QEMU), two notes that spelled that mark, and rain mode still called by a
   film's name in a heading and two sentences of the manual, one entry here and the comments of 22 source files (no
   identifier, label or behaviour changed). Found and not fixed here, recorded in `docs/ip-audit.md` §8: the app packages carry no
-  notices for the Rust crates linked into them (the next change generates that file); the boot file of the
+  notices for the Rust crates linked into them (the entry above this one closes that); the boot file of the
   published release tagged `stable-beta` still contains the terminal's earlier name; and where the cover picture
   came from is unrecorded, which the gate prints as an open question on every run. Not checked by this: clearance
   of names in the trademark registers, and anything a lawyer has to read.
@@ -2790,6 +2917,44 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   ground under the lamps has no painted pool (Lite, which lights no real lamp, shows glowing lamp heads over unpainted
   ground there), and the people and cars still live in the window. Unverified on a real phone or GPU.
 
+- **Lakefront Metro's painted night light covers the whole map: a pool under every lamp, and every room and shop lit
+  inside, wherever they stand.** The painted light (the light a region's ground takes where no real lamp light
+  reaches, and all the light a Lite phone has after dark) was one picture of the 640 m street window, so past it the
+  map's lamps stood over unpainted ground and the rooms and shops out there were dark inside. Now the picture is the
+  whole map's (`region/paintedLight.ts` `paintGrid`: the map's street grid when it is at most `PAINT_MAX_BLOCKS`, 64
+  blocks, a side, else the window), baked once at boot from every lamp the page draws (22,864 on seed 1337's metropolis),
+  every lit frontage (15,560) and all 28 rooms, shops and homes, at a texel every 2 m (`PAINT_TEXEL`, with `PAINT_MARGIN` 24 m):
+  1304 texels a side, 8.65 MiB with its mips on every tier (the window's was 2.35 MiB; the test that held it under
+  2.5 MiB now holds the most a painted map can be under 9.5 MiB). The shader still takes one texture sample
+  (`shadowShaders.test.ts`), so the pools still fade inside the real light and past each view's prop reach. Two things a 2 m texel would show are drawn
+  so they do not: a facade's foot (each frontage's spill runs one texel into its own solid, which nobody sees, so the
+  foot reads 0.74 or more, against the law's 0.94, wherever the wall falls between texel centres, where a dark band of 0.07
+  would be), and a seam round a lot's glass (the glass lies on texel centres and its texel takes the glass's spill,
+  while the floor falls to nothing over the last texel inside it). The filter carries that texel's spill up to 2 m
+  into the room, which on a workplace's floor would be a painted rim under its real fixtures, so the pavement there
+  carries a `fixtures` attribute (`regionWorld.ts` `hollowLots` marks a room's own floor, `paintedGlow` reads it) and
+  the spill goes out with the floor's own paint while the fixtures are lit; across the doorway, where no wall stands on
+  the glass's line, a jointless sill over the threshold (at the junction patches' height, running `SILL`, 0.25 m, past
+  the glass onto the forecourt, so what shows under its edge from outside is forecourt) takes `fixtures` from 1 inside
+  to 0 at the glass's outer face, so the spill comes back over the glass wall's half metre instead of at an edge. A
+  lamp's painted pool still reaches in through the glass. Under a head the pool reads above 0.91 at
+  every one of 1,024 phases, and on the map's streets the pools read within 0.05 of the exact law at 2,000 places. The bake reads its laws
+  from tables (`poolAt`, the new `spillAt`) and lights a rectangle's four walls in one pass: in Node here the map's
+  bake takes about 115 to 160 ms (the window's, a texel a metre, took about 66). `World.paintStats` gives the
+  picture's size and the boot's bake time, and the boot logs it (`[paint]`, console.debug). Tests: `paintedLight.test.ts`
+  rewritten for 2 m texels (22: every texel of a lamp's pool, a rectangle's spill, an L's and a turned square's, and a
+  lot's floor against the laws; a head at 1,024 phases; a facade's foot at 16; the light across a lot's glass; a
+  workplace's floor without spill or floor paint while its fixtures are lit and no step across its doorway, by the
+  shader's sum copied; the pavement's `fixtures` on exactly the rooms' floors and sills, every sill's four triangles
+  covering it and facing up, and the pavement's node graph multiplying the spill alone by it; the
+  map's every lamp, crossing and missing street; the oracle at 2,000 places; every lot lit and nothing painted within
+  two texels of the edge on seeds 1337 and 7 and North Ridge), and in `propTiles.test.ts` every lamp the world draws over
+  its pool on a full and a Lite world, whose pictures are the same bytes; the browser smoke checks the page's picture is
+  1304 texels a side. `dist/index.html` grows by 2,282 bytes, from 12,411,788 to 12,414,070; the limit in
+  `tools/verify/page_dist.mjs` is unchanged. Not there yet: a home's floor finish covers the paint on its floor, as in the window;
+  the people and cars still live in the window. Unverified on a real phone or GPU: how the 2 m picture looks, and what
+  the bake and the 9 MB cost a phone.
+
 - **The first walk's machine card says which brain Sloane is using.** Its Sloane row read "Ready to plan" whatever
   answered; it now reads the brain readout (`src/09_Cognition/brainReadout.ts` `readBrain`, from memory) where the row
   is drawn: "Thinking on this device" for the model kept in the page or the one the app carries, "Thinking with a model
@@ -3100,6 +3265,70 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **No recovery card sends an iPhone or iPad to Chrome.** A visitor on an iPhone without WebGPU got a card whose last
+  line opened with "a current Chrome, Edge or Brave", and another browser there was told to open Safari. Every browser
+  on an iPhone is Safari's engine, and WebKit turns WebGPU on for all of them from iOS 26, so both lines sent the reader
+  somewhere that changes nothing. `bootFailure.ts` now words that line for the device in hand (`webgpuLine`): an
+  iPhone or iPad is told that iOS 26 or iPadOS 26 brings WebGPU and that another browser does not add it; a Mac is
+  told Safari on macOS 26 or newer, or a current Chrome, Edge or Brave (Safari's own number is not enough: Safari 27
+  on macOS 15 has no WebGPU); everything else keeps the old line, with Safari named by its system. Chrome, Firefox,
+  Edge and an app's built-in browser on an iPhone hear of the iOS update first and of Safari second
+  (`iosBefore26` reads the system token, which is frozen at 18_6 and later from iOS 26 on), and the page's own
+  watchdog in `index.html` says the same, an iPad that asks for the desktop site included: it says it is a Mac
+  (Safari's default on an iPad), and is known by its touch points, as `platformOf` knows it. Shown in CI by
+  `iphone.yml`: Safari in the iOS Simulator (which is given no GPU) gets the card for that, and the check fails on
+  any card there that names another browser; Safari 27.2 on macOS 15 gets the card that says macOS 26 brings WebGPU.
+  Not verified on a real iPhone.
+- **A build step that downloads is run again before it fails its target.** Maven Central answered 429 to one Android
+  build on 2026-11-21, which failed that target for the commit. `tools/build/matrix.mjs` now marks the steps that
+  download as they run (`rustup target add`, and the Android and iOS builds, where Gradle and Xcode fetch their
+  packages) and runs such a step again a minute later, once (rustup twice), before the target fails; a build that is
+  really broken fails each time and still fails. Pinned in `buildMatrix.test.ts`. Not yet seen to rescue a build:
+  no package host has refused one since.
+- **The macOS build makes its disk image again when a try leaves it unmade.** On 2026-11-22 one of the two macOS
+  builds of one commit failed (`matrix / macos-universal`, run 44983349249) while the other passed, and the failed
+  job passed when it was run again with nothing changed. What its log shows: Tauri's `bundle_dmg.sh` failed eleven
+  seconds in, where the two builds that passed took 23 and 28 seconds over it; Tauri printed only that the script
+  failed (by its source it prints the script's own words only when verbose); and the job's cleanup ended a
+  `diskimages-helper` process, which the builds that passed did not leave. The likeliest reading, not proved, since
+  the script's words were not kept: it stopped before its compression with an image still attached, at the unmount it
+  gives three tries and about six seconds. `tools/build/matrix.mjs` now runs the macOS bundle step again, a minute
+  later and up to twice, only when an `.app` is there, Tauri wrote its disk image script during this step and no
+  `.dmg` was made (`dmgAlone`: a failed compile, or a failure while the `.app` is put together, is not tried again).
+  Before each new try it detaches the image the failed one left attached (`hdiutil info`, read by `leftImages`) and
+  removes every `.dmg` left beside the `.app`, the working image and one still being written (`detachLeft`; a whole
+  `.dmg` is never there, since Tauri moves it to a folder of its own); a clearing up that fails is said and does not
+  stop the next try. The new tries are verbose, so a failure that stays says why. One loop (`tried`) now runs these
+  and the downloading steps. Pinned in `buildMatrix.test.ts`, in Node, the clearing up against a stand-in for
+  `hdiutil`. An independent review found three faults in this, fixed with it: the test could not tell when the step
+  began from now, a slip that would have switched the retry off unnoticed; nothing held where the clearing up looks
+  on a Mac; and a clearing up that threw would have ended the tries under its own error. Two narrowings it asked for
+  are taken though neither case is shown to happen: the script as the mark that the disk image was begun, and every
+  `.dmg` beside the `.app`, not the working one alone. Not verified on a Mac: no build there has needed a second try
+  since, so neither the detach nor what `hdiutil` prints there has been seen.
+- **The publisher asks again when a first read of GitHub loses its connection.** The same run's `dry-run` job failed
+  next, at its first call: `gh api releases/tags/current` got no answer (`dial tcp ...:443: i/o timeout`); run again
+  with nothing changed, it passed. `tools/build/current.mjs` read the release, main's tip and ci's list of runs once
+  each, with no second try, though its comparisons and its read of the release's record already had three. Those
+  three reads now go through the same three tries (`attempt`: a lost connection or a 5xx is asked again; an answer of
+  GitHub's with a 4xx status, a 404 or a 403, is not), wherever `pick`, `web-pick`, `web-confirm` and `publish` make
+  them, with the caller's wait between tries, a tip nobody handed in included; where a tag points (`tagAt`), read
+  inside the tag's move, is left as it was. The `sync` check already asked three times through a wrapper of its own
+  (`patient`), and its comparisons and its read of the record, which try three times themselves, were so asked nine
+  times: it now hands the publisher's reads its bare `gh`, so each is asked three times, as its header says (nine
+  dials, at the half minute one took to time out that day, would outlast the check's ten-minute job before it could
+  say it could not look). Pinned in `currentBuild.test.ts` with that day's words from `gh` (the dry run plans through
+  one timeout, a third timeout in a row is thrown with those words, and the test fails without the change) and in
+  `syncCheck.test.ts` (GitHub out of reach: three asks a read). The same review found the nine tries, a tip read
+  without the caller's wait and sentences here that said more than was shown; all are mended. Not yet seen to rescue
+  a run: no read of GitHub has lost its connection since.
+- **The current downloads say what an iPhone should use.** The release notes said of the `.ipa` only that it "must be
+  re-signed", and its row read like an iPhone build. They now carry a line of their own: on an iPhone or iPad, open
+  the web copy in Safari (iOS 26 or newer); the `.ipa` is unsigned, no iPhone installs it as it is, and it is a build
+  for a developer to sign with an Apple developer account. They also say that the city has not been seen running in
+  Safari yet: nobody has tried a real iPhone, and the Macs that check every change have virtual graphics that cannot
+  draw it. The table's row is named "unsigned: for a developer to sign, not to install".
 
 - **Lakefront Metro's ferry pier never opens with a guideway column inside it.** At the new waterfront start of
   Lakefront Metropolis two columns of the elevated loop stood inside the pier's railings (columns every 8 m on the
