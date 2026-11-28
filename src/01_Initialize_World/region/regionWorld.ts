@@ -80,6 +80,8 @@ export const SURFACE = Object.freeze({
   /** Painted markings (region/transit.ts: the zebra crossings, the strip's bars and centreline), over the asphalt and the junctions they lie on. */
   marking: 0.055,
 })
+/** Metres a workplace doorway's sill (regionMeshes) runs past its glass wall's outer face, onto the forecourt. */
+export const SILL = 0.25
 /**
  * The longest piece, m, any of those surfaces is drawn in: the ground is a grid of cells this wide, a water polygon
  * is cut into the cells it covers, a ribbon's segments are split to this length. A rasteriser interpolates a pixel's
@@ -1049,23 +1051,38 @@ export function regionMeshes(pack: RegionPack, l: RegionLayout, fbm: FbmSet, nig
   const walkJunctions = buffers(...walkKeys), roadJunctions = buffers('across', 'dist', 'lanes', 'twoWay', 'halfWidth')
   junctions(ribbons, walkJunctions, SURFACE.sidewalkJunction, (r) => r.walkHalf, { dist: 0 })
   // A workplace's doorway, where the room's floor (whose `fixtures` drops the glass's spill while they are lit) meets
-  // the forecourt (which keeps it) with no wall standing on the line: a patch over the floor at the junctions' height,
-  // its `fixtures` falling from 1 on the room's side to 0 on the forecourt's, so the spill comes back across the
-  // threshold instead of at a hard edge. Its sides lie against the doorway wall's two pieces. Only where it is painted.
+  // the forecourt (which keeps it) with no wall standing on the line: a patch over them at the junctions' height, a
+  // jointless sill as a junction's patch is, its `fixtures` falling from 1 on the room's side of the glass wall to 0 on
+  // its outer face and 0 on to its edge SILL past it, so the spill comes back across the threshold instead of at a hard
+  // edge. Its sides lie against the doorway wall's two pieces, and past the wall on the forecourt, whose light is the
+  // same; seen low from the forecourt, what shows under its outer edge is forecourt too, never the room's floor. Only
+  // where it is painted.
   if (glow) {
     for (const f of l.floors ?? []) {
       const t = f.threshold
       if (!t) continue
-      const ends = [t.x0 * t.out.x + t.z0 * t.out.z, t.x1 * t.out.x + t.z1 * t.out.z]
-      const lo = Math.min(...ends), hi = Math.max(...ends)
-      const i = walkJunctions.pos.length / 3
-      for (const [x, z] of [[t.x0, t.z0], [t.x0, t.z1], [t.x1, t.z0], [t.x1, t.z1]]) {
-        walkJunctions.pos.push(x, SURFACE.sidewalkJunction, z)
-        walkJunctions.nor.push(0, 1, 0)
-        walkJunctions.extra.dist.push(0)
-        walkJunctions.extra.fixtures.push((hi - (x * t.out.x + z * t.out.z)) / (hi - lo))
+      const o = t.out, a = { x: o.z, z: -o.x }
+      const along = (x: number, z: number) => x * o.x + z * o.z, across = (x: number, z: number) => x * a.x + z * a.z
+      const inner = Math.min(along(t.x0, t.z0), along(t.x1, t.z1)), outer = Math.max(along(t.x0, t.z0), along(t.x1, t.z1))
+      const sides = [across(t.x0, t.z0), across(t.x1, t.z1)]
+      const rows = [[inner, 1], [outer, 0], [outer + SILL, 0]] as const
+      const i = walkJunctions.pos.length / 3, at: Pt[] = []
+      for (const [s, fixtures] of rows) {
+        for (const c of sides) {
+          const p: Pt = [s * o.x + c * a.x, s * o.z + c * a.z]
+          at.push(p)
+          walkJunctions.pos.push(p[0], SURFACE.sidewalkJunction, p[1])
+          walkJunctions.nor.push(0, 1, 0)
+          walkJunctions.extra.dist.push(0)
+          walkJunctions.extra.fixtures.push(fixtures)
+        }
       }
-      walkJunctions.idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
+      // Two quads, each two triangles wound up-facing (the cross product's y positive, as the junctions' fans are).
+      for (const [p, q, r] of [[0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4]]) {
+        const A = at[p], B = at[q], C = at[r]
+        const up = (B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]) > 0
+        walkJunctions.idx.push(i + p, up ? i + q : i + r, up ? i + r : i + q)
+      }
     }
   }
   const junctionCount = junctions(ribbons, roadJunctions, SURFACE.roadJunction, (r) => r.half, { across: 0, dist: 0, lanes: 0, twoWay: 0, halfWidth: 1 })

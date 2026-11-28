@@ -24,7 +24,7 @@ import { uniform } from 'three/tsl'
 import { CITY } from '../city.ts'
 import { LAMP, lampHead } from '../cityLights.ts'
 import { FbmSet } from '../fbmTexture.ts'
-import { ROOM, toWorld } from '../interiors.ts'
+import { ROOM, toLocal, toWorld } from '../interiors.ts'
 import { ZONE, generateLakefront, type Zone } from '../lakefront.ts'
 import { WALK_BLOCKS, packOf } from '../lakefrontPack.ts'
 import type { Pt } from './clip.ts'
@@ -40,7 +40,7 @@ registerHooks({
     return { format: 'module', source: `export default ${JSON.stringify(text)}`, shortCircuit: true }
   },
 })
-const { PAINT_LIGHT, RegionPlaces, SURFACE, hollowLots, layoutOf, paintBounds, paintTexture, regionFrontages, regionMeshes, regionStart } = await import('./regionWorld.ts')
+const { PAINT_LIGHT, RegionPlaces, SILL, SURFACE, hollowLots, layoutOf, paintBounds, paintTexture, regionFrontages, regionMeshes, regionStart } = await import('./regionWorld.ts')
 const { regionTransit } = await import('./transit.ts')
 
 const P = CITY.pitch
@@ -314,7 +314,7 @@ test('a workplace\'s floor takes no spill and no floor paint while its real fixt
   // Out through a doorway (here on the glass at +x), no wall stands on the glass's line: the floor's `fixtures` 1
   // meets the forecourt's 0 there. The threshold's patch takes it from 1 on the room's side of the glass wall to 0 on
   // the forecourt's (regionWorld.ts regionMeshes), so with the fixtures lit the light rises across the threshold's
-  // half metre and never steps. Without the patch it would step by more than half the surface's own colour at the line.
+  // half metre and never steps. Without the patch it would step by more than two fifths of the surface's own colour.
   const h = CITY.lotHalf
   const fixturesAt = (u: number, threshold: boolean): number => (u < face ? 1 : u > h ? 0 : threshold ? (h - u) / ROOM.wall : 1)
   const across = (threshold: boolean): number => {
@@ -624,21 +624,36 @@ test('the pavement knows a workplace\'s floor: its vertices carry `fixtures` 1 t
       assert.ok(found, `the room at ${r.cx},${r.cz}: its corner ${sx},${sz} is marked`)
     }
   }
-  // Each room's doorway: a patch at the junctions' height, from the glass wall's inner face to its outer one between the
-  // two pieces of the doorway wall, its `fixtures` 1 on the room's side and 0 on the forecourt's. Every other junction
-  // patch is 0.
+  // Each room's doorway: a sill at the junctions' height, from the glass wall's inner face to SILL past its outer one
+  // between the two pieces of the doorway wall, its `fixtures` 1 on the room's side, 0 at the glass's outer face and on
+  // past it. Every other junction patch is 0. Its triangles cover it whole, every one facing up.
   const patches = named('RegionSidewalkJunctions').geometry, pat = patches.getAttribute('position'), junctions = patches.getAttribute('fixtures')
   assert.ok(junctions && junctions.count === pat.count)
+  const key = (x: number, z: number) => `${x.toFixed(3)},${z.toFixed(3)}`
   const doorway = new Map<string, number>()
   for (const r of hollow.rooms) {
-    for (const [u, value] of [[h - ROOM.wall, 1], [h, 0]] as const) for (const v of [-ROOM.door, ROOM.door]) { const w = toWorld(r, u, v); doorway.set(`${w.x.toFixed(3)},${w.z.toFixed(3)}`, value) }
+    for (const [u, value] of [[h - ROOM.wall, 1], [h, 0], [h + SILL, 0]] as const) for (const v of [-ROOM.door, ROOM.door]) { const w = toWorld(r, u, v); doorway.set(key(w.x, w.z), value) }
   }
   let corners = 0
   for (let i = 0; i < pat.count; i++) {
-    const key = `${pat.getX(i).toFixed(3)},${pat.getZ(i).toFixed(3)}`, f = junctions.getX(i)
-    if (doorway.has(key) && Math.abs(pat.getY(i) - SURFACE.sidewalkJunction) < 1e-9) { assert.equal(f, doorway.get(key), `the doorway's corner ${key}`); corners++ } else assert.equal(f, 0, `junction vertex ${i} (${key})`)
+    const k = key(pat.getX(i), pat.getZ(i)), f = junctions.getX(i)
+    if (doorway.has(k) && Math.abs(pat.getY(i) - SURFACE.sidewalkJunction) < 1e-9) { assert.equal(f, doorway.get(k), `the doorway's corner ${k}`); corners++ } else assert.equal(f, 0, `junction vertex ${i} (${k})`)
   }
-  assert.equal(corners, 4 * hollow.rooms.length, 'every room has its threshold, four corners each')
+  assert.equal(corners, 6 * hollow.rooms.length, 'every room has its sill, six corners each')
+  const index = patches.getIndex()!
+  for (const r of hollow.rooms) {
+    let area = 0, triangles = 0
+    for (let t = 0; t < index.count; t += 3) {
+      const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)].map((i) => ({ x: pat.getX(i), z: pat.getZ(i), ...toLocal(r, pat.getX(i), pat.getZ(i)) }))
+      if (![a, b, c].every((p) => p.u >= h - ROOM.wall - 1e-6 && p.u <= h + SILL + 1e-6 && Math.abs(p.v) <= ROOM.door + 1e-6)) continue
+      const cross = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z)
+      assert.ok(cross > 0, `the room at ${r.cx},${r.cz}: a sill's triangle faces up`)
+      area += cross / 2
+      triangles++
+    }
+    assert.equal(triangles, 4, `the room at ${r.cx},${r.cz}: its sill in four triangles`)
+    near(area, (ROOM.wall + SILL) * 2 * ROOM.door, 1e-6, `the room at ${r.cx},${r.cz}: its sill covered whole`)
+  }
   // Unpainted, the pavement carries no such attribute.
   const dark = regionMeshes(hollow.pack, drawn, fbm, paint.night, null, transit).meshes
   assert.equal(dark.find((m) => m.name === 'RegionSidewalks')!.geometry.getAttribute('fixtures'), undefined)
