@@ -9,14 +9,16 @@
  * (every failure is `error` text and never an internal one), a run never takes more than `limits.steps` steps, the
  * session answers `print(1)` afterwards, and a twin session fed the same lines gives the same results. Every case is
  * reproducible from its seed and index; the generator is a copy of the repository's mulberry32, kept inside the folder
- * because nothing here may import from outside it.
+ * because nothing here may import from outside it. A golden digest, last, pins what those lines give (with the
+ * adversarial shapes, the console lessons' lines and a few probes, at the console's, the elite tier's and a lane's
+ * limits too), block by block, so that the file surface slice 2 adds cannot move a noir line by a byte.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
- * tests until a player found it.
+ * tests until a player found it, and a change to what a noir line gives could pass unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { NoirHost, NoirLimits, NoirResult, NoirTables } from './index.ts'
-import { EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, NoirSession, TYPE_NAMES } from './index.ts'
+import type { NoirHost, NoirLimits, NoirResult, NoirTables, NoirWrites } from './index.ts'
+import { ELITE_LIMITS, EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, LANE_LIMITS, NoirSession, TYPE_NAMES } from './index.ts'
 
 /** Small limits keep a runaway case to a fraction of a millisecond; the properties hold for any limits. */
 const FUZZ_LIMITS: NoirLimits = Object.freeze({ steps: 20_000, out: 4_096, cells: 65_536, depth: 64 })
@@ -476,4 +478,302 @@ test('random hosts: tables with odd counts, lengths and values, writes that thro
   }
   usable(s, 'random hosts')
   assert.deepEqual(s.run(probes[0]!, { tables: () => EMPTY_TABLES }, FUZZ_LIMITS).out, ['0 0 0 false 0 0 0 col<f32>[0] col<i32>[0]'])
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The line surface, pinned by a golden digest
+
+// What this guards: slice 2 gives Crimson Noir Script a second surface, programs kept in files, with words, types and
+// orders that only a file has. That file surface must leave the line surface byte for byte as it was: every noir line
+// typed at the console gives the same output, error, step count, fault and defined names, and `noir asm` the same
+// listing or error. The digests below were computed on the language code of b1250e7 and must never move.
+
+/** Programs per digest, so a failure names the run of programs (by index) whose results changed. */
+const BLOCK = 50
+const FNV_BASIS = 0x811c9dc5
+const FNV_PRIME = 0x01000193
+
+/** FNV-1a, 32 bits, over the UTF-16LE bytes of a text, so every code unit counts, a lone surrogate too. */
+function fnv1a(hash: number, text: string): number {
+  let h = hash
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h = Math.imul(h ^ (c & 0xff), FNV_PRIME) >>> 0
+    h = Math.imul(h ^ (c >>> 8), FNV_PRIME) >>> 0
+  }
+  return h
+}
+
+const hex = (h: number): string => h.toString(16).padStart(8, '0')
+
+/** One line's canonical text: what `asm` gave (out, error), then what `run` gave (out, error, steps, fault, defined). */
+const canon = (listing: NoirResult, r: NoirResult): string =>
+  `${JSON.stringify([listing.out, listing.error ?? null, r.out, r.error ?? null, r.steps, r.fault ?? null, r.defined])}\n`
+
+interface Line { readonly src: string; readonly host: NoirHost | null | undefined }
+
+/**
+ * One entry per block of 50 lines, `label first-last digest`. Each line is listed by `asm` and then run, with `limits`
+ * when given (as the console passes the elite tier's). The session from `open` is renewed at every block, as the fuzz
+ * properties renew theirs every 50 cases, so a line also meets what the lines before it in its block defined; with
+ * `each`, every line gets a fresh one.
+ */
+function blockDigests(label: string, lines: readonly Line[], open: () => NoirSession, limits?: NoirLimits, each = false): string[] {
+  const entries: string[] = []
+  let s = open()
+  let h = FNV_BASIS
+  for (let i = 0; i < lines.length; i++) {
+    if (i % BLOCK === 0) h = FNV_BASIS
+    if (i > 0 && (each || i % BLOCK === 0)) s = open()
+    const { src, host: h0 } = lines[i]!
+    const listing = s.asm(src)
+    const r = limits === undefined ? s.run(src, h0) : s.run(src, h0, limits)
+    h = fnv1a(h, canon(listing, r))
+    if (i % BLOCK === BLOCK - 1 || i === lines.length - 1) entries.push(`${label} ${i - (i % BLOCK)}-${i} ${hex(h)}`)
+  }
+  return entries
+}
+
+/** The first `count` cases of a fuzz property, made exactly as `property` makes them: the source, then its random host. */
+function corpus(seed: number, count: number, make: (g: Gen) => string): Line[] {
+  const g = gen(seed)
+  const lines: Line[] = []
+  for (let i = 0; i < count; i++) {
+    const src = make(g)
+    lines.push({ src, host: host(hostData(g)) })
+  }
+  return lines
+}
+
+/** The city of session.test.ts's fake host, copied here (a test cannot import another): ten crowd rows, three cars. */
+const CITY: NoirTables = {
+  crowd: { n: 10, x: Float32Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), z: Float32Array.from([0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 3.5, -3.5, 4.5, -4.5]) },
+  cars: { n: 3, x: Float32Array.of(0, 10, 20), z: Float32Array.of(0, -10, 5), heading: Float32Array.of(0, 1.5, 3), speed: Float32Array.of(3, 6, 9.5), mode: Int32Array.of(0, 1, 2) },
+  kernel: { law1: 1, law2: 2, law3: 3, flips: 4, shielded: true },
+  frame: { fps: 60, ms: 16.5, p95: 20.25 },
+}
+/** Its writes, as the fake answers them. */
+const CITY_WRITES: NoirWrites = {
+  tune: (_key, value) => value * 2,
+  intent: (car) => car === 1,
+  cull: (density) => density + 1,
+  steer: (feature, value) => { if (feature === 'boom') throw new Error('steer refused'); return -value },
+}
+/** The elite tier's host at the console: the city and its four writes. */
+const ELITE_HOST: NoirHost = { tables: () => CITY, write: CITY_WRITES }
+/** A lane's host, as 08_Swarm/lanes.ts builds it: the city, `intent` alone, the operator's knobs refused. */
+const LANE_HOST: NoirHost = {
+  tables: () => CITY,
+  write: { intent: CITY_WRITES.intent, tune: () => { throw new Error('not a lane knob') }, cull: () => { throw new Error('not a lane knob') }, steer: () => { throw new Error('not a lane knob') } },
+  locked: 'lane: no write surface',
+}
+
+/**
+ * The ten console lessons' lines (lessons.ts as of b1250e7), copied as text so that a later edit to a lesson does not
+ * move the digest. They run in order on one session, as at the console, through the noir command's own split: words,
+ * asm and a line to run.
+ */
+const LESSON_LINES: readonly string[] = [
+  'noir print("hello");',
+  'noir print(2 + 3);',
+  'noir print(2 + 3 * 4, (2 + 3) * 4);',
+  'noir let apples = 3; print(apples);',
+  'noir print(apples + 2);',
+  'noir apples = 4;',
+  'noir let mut count = 0; print(count);',
+  'noir count += 1; print(count);',
+  'noir print(7 / 2, 7.0 / 2.0);',
+  'noir let cats = 3; let cake = 1.5; print(cats + cake);',
+  'noir let cats = 3; let cake = 1.5; print(cats as f32 + cake);',
+  'noir print(0u - 1u);',
+  'noir print(3 > 2, 2 > 3);',
+  'noir for i in 0..3 { print(i); }',
+  'noir let n = 7; if n % 2 == 0 { print("even"); } else { print("odd"); }',
+  'noir let mut total = 0; for i in 1..=10 { total += i; } print(total);',
+  'noir let mut k = 1; while k < 100 { k *= 2; } print(k);',
+  'noir fn sq(x: i32) -> i32 { x * x } print(sq(4));',
+  'noir print(sq(sq(3)));',
+  'noir fn sign(x: i32) -> i32 { if x > 0 { 1 } else if x < 0 { -1 } else { 0 } } print(sign(-5), sign(0), sign(9));',
+  'noir words',
+  'noir print(crowd.n, cars.n);',
+  'noir print(query cars where mode == 2);',
+  'noir print(frame.fps, kernel.law1);',
+  'noir crowd = 1;',
+  'noir loop { }',
+  'noir let a = [1, 2, 3]; print(a[3]);',
+  'noir print(1); print(10 / 0); print(2);',
+  'noir fn down(n: i32) -> i32 { down(n + 1) } print(down(0));',
+  'noir print(0b0110 & 0b0011, 0b0110 | 0b0011);',
+  'noir print(1 << 3, 40 >> 2);',
+  'noir print(popcount(0b1011u));',
+  'noir print(f32x4(1, 2, 3, 4) + f32x4(10, 20, 30, 40));',
+  'noir print(f32x4(1, 2, 3, 4) * splat_f32x4(2.0));',
+  'noir print(hsum(f32x4(1, 2, 3, 4)));',
+  'noir print(load_f32x4(crowd.x, 0));',
+  'noir asm print(1 + 2);',
+  'noir asm print(1.5 + 2.5);',
+  'noir asm for i in 0..3 { print(i); }',
+]
+
+/** The lessons' digest on one console session (LIMITS) with the given host: `words` is its list, `asm X` the listing of X. */
+function lessonDigest(label: string, h0: NoirHost | null): string {
+  const s = new NoirSession()
+  let h = FNV_BASIS
+  for (const line of LESSON_LINES) {
+    const rest = line.slice('noir'.length).trim()
+    if (rest === 'words') h = fnv1a(h, `${JSON.stringify(s.words())}\n`)
+    else if (rest.startsWith('asm ')) {
+      const listing = s.asm(rest.slice(3).trim())
+      h = fnv1a(h, `${JSON.stringify([listing.out, listing.error ?? null])}\n`)
+    } else h = fnv1a(h, canon(s.asm(rest), s.run(rest, h0)))
+  }
+  return `${label} 0-${LESSON_LINES.length - 1} ${hex(h)}`
+}
+
+/** The adversarial shapes of the test above, as text (that test keeps its own list and its own pinned errors). */
+function adversarial(): Line[] {
+  return [
+    `print(${'('.repeat(5000)}1${')'.repeat(5000)});`,
+    `print(${'-'.repeat(20000)}1);`,
+    '{'.repeat(5000) + '}'.repeat(5000),
+    `let q = ${'['.repeat(3000)}1${']'.repeat(3000)};`,
+    `print(${'abs('.repeat(3000)}1${')'.repeat(3000)});`,
+    `let t: ${'['.repeat(400)}i32${'; 1]'.repeat(400)} = 1;`,
+    `if true ${'{ if true '.repeat(300)}{ }${' }'.repeat(300)}`,
+    `print(${Array(3000).fill('1').join(' + ')});`,
+    `print(${Array(2000).fill('1').join(', ')});`,
+    ' '.repeat(100_000),
+    'x'.repeat(100_000),
+    `print(${'"a'.repeat(50)});`,
+    '"\u0000ÿ\ud800"',
+    'let é = 1;',
+    'print(1);\r\nprint(2);\r\n',
+    '/*'.repeat(100),
+    'fn f() -> i32 { f() } print(f());',
+    'loop { let a = [0; 1000]; }',
+    'let mut i = 0u; loop { i += 1u; if i == 0u { break; } }',
+    'for i in -2147483648..2147483647 { }',
+    'fn f(a: [i32; 1048576]) { } f([0; 1048576]);',
+    'let a = [[0; 1024]; 1024]; print(a[0][0]);',
+    'print([0; 1048576].len(), [[0; 1048576]; 1048576].len());',
+    `fn f(${Array.from({ length: 200 }, (_, i) => `p${i}: i32`).join(', ')}) -> i32 { p0 } print(f(${Array(200).fill('1').join(', ')}));`,
+    `print(${Array.from({ length: 300 }, (_, i) => `(${i} as f32)`).join(' + ')});`,
+    `if true { } ${'else if true { } '.repeat(5000)}`,
+    `let x = if true { 1 } ${'else if true { 1 } '.repeat(3000)}else { 2 };`,
+    `let mut q = 0; ${'q = q + 1; '.repeat(3000)}print(q);`,
+  ].map((src) => ({ src, host: null }))
+}
+
+/**
+ * Lines that reach the city, its writes and the first walk's exam (the random-host probes above, and three exam
+ * calls), then lines built from the words, types and `#!` that only a program file is to have. On a line each must
+ * keep giving what it gives now: a working name, or the error it has always had.
+ */
+const PROBES: readonly string[] = [
+  'print(crowd.n, cars.n, kernel.law1, kernel.shielded, frame.fps, frame.ms, frame.p95, crowd.x, cars.mode);',
+  'let mut t = 0.0; for i in 0..crowd.n { t += crowd.x[i] + crowd.z[i]; } print(t, query crowd where x > z);',
+  'let mut acc = splat_f32x4(0.0); let mut i = 0; while i < cars.n { acc = acc + load_f32x4(cars.speed, i); i += 4; } print(acc, load_i32x4(cars.mode, 1), query cars where mode == 1 && speed > 0.0);',
+  'print(tune("k", 1.0), intent(0, 0.5, 0.0, 0.0), cull(0.5), steer("s", -1.0));',
+  'print(cars.speed[cars.n - 1], crowd.x[0]);',
+  'print(verify_ring0());',
+  'print(spawn_subagents(24, "sim2real_workplaces"));',
+  'print(1); print(unlock_city(1u, 1)); print(2);',
+  'exit(1);',
+  'eprint(1);',
+  'let exit = 3; print(exit);',
+  'let read_byte = 1; let has_input = 2; let put_byte = 3; let arg_count = 4; let read_i32 = 5; let eprintln = 6; print(read_byte + has_input + put_byte + arg_count + read_i32 + eprintln);',
+  '#!/bin/cns\nprint(1);',
+  'let x: u8 = 1;',
+  'let u8 = 1; let struct = 2; print(u8 + struct);',
+  'let m = [[0; 2]; 2]; m[1][0] = 3;',
+  'print(arg_count(), arg_i32(0), arg_f32(0), read_byte(), has_input(), read_i32(), read_f32());',
+  'put_byte(65); eprintln(1);',
+]
+
+/** The pinned digests, computed on b1250e7. A changed entry names its corpus and the index range of its block. */
+const GOLDEN: readonly string[] = [
+  'token soup 0-49 1c134005',
+  'token soup 50-99 895e994d',
+  'token soup 100-149 5dfac2b5',
+  'token soup 150-199 fb1fb05d',
+  'token soup 200-249 25548fa5',
+  'token soup 250-299 7a44e255',
+  'token soup 300-349 b1a55cc5',
+  'token soup 350-399 26a85add',
+  'token soup 400-449 a4d7bff5',
+  'token soup 450-499 aada70ed',
+  'token soup 500-549 ef753345',
+  'token soup 550-599 05aa05e5',
+  'token soup 600-649 d264d2dd',
+  'token soup 650-699 a884c7fd',
+  'token soup 700-749 1719ea95',
+  'token soup 750-799 25c0eeb5',
+  'token soup 800-849 44cbe97d',
+  'token soup 850-899 52e510ad',
+  'token soup 900-949 81dedb1d',
+  'token soup 950-999 406d73bd',
+  'token soup 1000-1049 cc88dca5',
+  'token soup 1050-1099 52dee31d',
+  'token soup 1100-1149 75f55265',
+  'token soup 1150-1199 507feddd',
+  'grammar 0-49 291f2aa4',
+  'grammar 50-99 d6fb7baf',
+  'grammar 100-149 1bb7e892',
+  'grammar 150-199 c4f96d1b',
+  'grammar 200-249 ca94536d',
+  'grammar 250-299 84caf157',
+  'grammar 300-349 5d6d2810',
+  'grammar 350-399 9caee3ec',
+  'grammar 400-449 a7040897',
+  'grammar 450-499 949b4786',
+  'grammar 500-549 46fac7c7',
+  'grammar 550-599 5cd00c04',
+  'grammar 600-649 79c5bbd7',
+  'grammar 650-699 c96bad9b',
+  'grammar 700-749 fc3736fd',
+  'grammar 750-799 bc6b6033',
+  'grammar 800-849 b9872153',
+  'grammar 850-899 501683e7',
+  'grammar 900-949 67ea0a68',
+  'grammar 950-999 84fc6e24',
+  'grammar 1000-1049 4c7ae6e4',
+  'grammar 1050-1099 d96930c8',
+  'grammar 1100-1149 93970f85',
+  'grammar 1150-1199 3c17f350',
+  'adversarial 0-27 4a1c0900',
+  'lessons, no city 0-38 879f2997',
+  'lessons, a city 0-38 9033ca9b',
+  'grammar, elite 0-49 e39c1d55',
+  'grammar, elite 50-99 a23147c3',
+  'grammar, elite 100-149 4db7e097',
+  'grammar, elite 150-199 644fc101',
+  'grammar, lane 0-49 74ff765d',
+  'grammar, lane 50-99 a23147c3',
+  'grammar, lane 100-149 25c796bf',
+  'grammar, lane 150-199 4f865dcd',
+  'probes, console 0-17 69c8435d',
+  'probes, elite 0-17 f6b458a4',
+  'probes, lane 0-17 058bb476',
+]
+
+test('golden digest: every noir line of the fuzz corpora, the adversarial shapes, the lessons and the probes, at the fuzz, console, elite and lane limits, gives exactly what it gave on b1250e7', () => {
+  const fuzz = (): NoirSession => new NoirSession(FUZZ_LIMITS)
+  const prompt = (): NoirSession => new NoirSession()
+  const lane = (): NoirSession => new NoirSession(LANE_LIMITS, { tableRoom: true })
+  const grammar = corpus(0x110, 1200, program)
+  const subset = grammar.slice(0, 200)
+  const probes = (h0: NoirHost): Line[] => PROBES.map((src) => ({ src, host: h0 }))
+  const actual = [
+    ...blockDigests('token soup', corpus(0xc0ffee, 1200, soup), fuzz, FUZZ_LIMITS),
+    ...blockDigests('grammar', grammar, fuzz, FUZZ_LIMITS),
+    ...blockDigests('adversarial', adversarial(), fuzz, FUZZ_LIMITS),
+    lessonDigest('lessons, no city', null),
+    lessonDigest('lessons, a city', { tables: () => CITY }),
+    ...blockDigests('grammar, elite', subset.map(({ src }) => ({ src, host: ELITE_HOST })), prompt, ELITE_LIMITS),
+    ...blockDigests('grammar, lane', subset.map(({ src }) => ({ src, host: LANE_HOST })), lane),
+    ...blockDigests('probes, console', probes({ tables: () => CITY }), prompt, undefined, true),
+    ...blockDigests('probes, elite', probes(ELITE_HOST), prompt, ELITE_LIMITS, true),
+    ...blockDigests('probes, lane', probes(LANE_HOST), lane, undefined, true),
+  ]
+  assert.deepEqual(actual, GOLDEN)
 })
