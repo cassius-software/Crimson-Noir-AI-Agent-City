@@ -5920,39 +5920,52 @@ by platform, what a check shows, what a person has seen, and what nothing shows 
 It is written by a tool and held to the repository. The data is `tools/verify/support.json`;
 `node tools/verify/support.mjs --write` writes the lines between the two markers below from it, and
 `src/supportTable.test.ts` fails, with every test run, when
-- a check the data names is gone: the workflow step is no longer in its job, the test or scenario is no longer in
-  its file, or the step that runs it is no longer there (a step that was commented out counts as gone);
+- a line the data names is gone. In a workflow that is one line of the named job: a step's name, the line of a job
+  that calls another workflow, a build-target entry, a line of a step's script. Elsewhere it is a test's title, a
+  scenario's check or a line of a script. A comment is not that line, nor is a step or a job switched off with
+  `if: false`, nor a test skipped where it is named; and a text that stands on two lines is refused, because one of
+  them could go and nobody would be told;
+- a step is said to run a file and the data's list of steps (`runs`) does not bear it out. That list says once for
+  each step which files it runs, and names the lines that make it so: the step's own command, then the line of the
+  script that command reaches. Those lines are held to the repository like any proof;
+- a cell says "yes" and every check it names is in a workflow that runs only for a tag, on a schedule or by hand;
 - a cell says a check shows something and names no check, or says nothing shows it and does not say what would;
-- a real device is claimed by a check (a hosted runner is not the device);
+- a real device is claimed by a check (a hosted runner is not the device), or a person's run is anchored to
+  anything but the sentence that records it (the lines below quote those sentences, and do not count);
 - a target the build matrix builds has no row;
+- the data holds a field the tool does not read, or a key written twice, so that something it says would be lost;
 - the lines below are not what the data gives.
 
-So a claim here cannot outlive its proof without a red run. What the tool cannot judge is whether a named check
-proves as much as the note beside it says. That reading was made by a person when the row was written, and is made
-again when the check changes. Nor is a green cell a promise for hardware no check has: where the last column says
-"no", nobody has reported the platform working on a real device, and only such a report can change it.
+So a claim here cannot outlive the line that names its proof without a red run. What the tool cannot judge is
+whether that check still runs as it did when the row was written (a condition written another way can switch a step
+off under its name, a test can be skipped from another line, a path filter can stop matching) and whether it proves
+as much as the note beside it says. That reading is not the tool's. It was made by the AI assistant that wrote the
+rows and gone over, row by row, in an independent review by the same kind of assistant, whose 22 findings on the
+rows were answered; no person has signed it off, and it has to be made again whenever a check changes. Nor is a
+"yes" a promise for hardware no check has: where the last column says "no", no sentence in this repository records a
+person seeing the platform work on a real device, and only such a record can change it.
 
 <!-- support-table: begin (written by `node tools/verify/support.mjs --write` from tools/verify/support.json; edit that file, not these lines) -->
 
 | Platform | Built | Package checked | Started | Keys and mouse | Touch | Gamepad | Auto-scaling | Default model | Real device |
 |---|---|---|---|---|---|---|---|---|---|
 | Web copy: Chrome, Edge or Brave on a desktop | yes | yes | yes | yes | in part | in part | yes | in part | by hand |
-| Web copy: Firefox on a desktop | yes | yes | no | no | no | no | in part | no | no |
+| Web copy: Firefox on a desktop | yes | yes | no | no | no | in part | in part | no | no |
 | Web copy: Safari on a Mac | yes | yes | no | no | n/a | no | in part | no | no |
 | Web copy: a browser on an Android phone | yes | yes | in part | in part | in part | in part | in part | in part | by hand |
 | Web copy: Safari on an iPhone or iPad | yes | yes | in part | in part | in part | in part | in part | no | no |
-| Web copy: a headset's browser (WebXR) | yes | yes | no | n/a | in part | in part | in part | no | no |
+| Web copy: a headset's browser (WebXR) | yes | yes | no | no | in part | in part | in part | no | no |
 | Windows app, x64 | yes | in part | no | no | no | no | in part | in part | by hand |
 | Windows app, arm64 | yes | in part | no | no | no | no | in part | no | no |
-| Linux app, x64 | yes | yes | yes | in part | no | no | in part | yes | no |
+| Linux app, x64 | yes | yes | in part | in part | no | no | in part | yes | no |
 | Linux app, arm64 | yes | yes | no | no | no | no | no | in part | no |
 | macOS app, universal | yes | yes | no | no | n/a | no | in part | in part | no |
 | Android app (.apk) | yes | in part | no | no | no | no | no | no | no |
 | iPhone app (.ipa, unsigned) | in part | in part | no | no | no | no | no | no | no |
 | NixOS launcher (the flake) | yes | yes | in part | yes | no | in part | yes | in part | no |
-| Crimson Noir OS, UEFI x86-64 | yes | yes | yes | yes | n/a | n/a | in part | n/a | no |
-| Crimson Noir OS, UEFI arm64 | yes | yes | yes | yes | n/a | n/a | in part | n/a | no |
-| Crimson Noir OS, UEFI RISC-V 64 | yes | yes | yes | yes | n/a | n/a | in part | n/a | no |
+| Crimson Noir OS, UEFI x86-64 | yes | in part | yes | yes | n/a | n/a | in part | n/a | no |
+| Crimson Noir OS, UEFI arm64 | yes | in part | yes | yes | n/a | n/a | in part | n/a | no |
+| Crimson Noir OS, UEFI RISC-V 64 | yes | in part | yes | yes | n/a | n/a | in part | n/a | no |
 
 The columns:
 - **Built**: CI builds this platform's copy from the commit.
@@ -5966,15 +5979,17 @@ The columns:
 - **Real device**: a person has seen it work on a real device.
 
 The words:
-- **yes**: a check named in the data shows it for this platform, on every change or on every push to main.
+- **yes**: a check named in the data shows it for this platform, in a workflow that runs for pull requests or on main
+  (not only for a tag, on a schedule or by hand); the note says when that is not every change.
 - **in part**: a named check shows a part of it, or shows it in a stand-in (a desktop browser set to a phone's size,
   a test fed a device's readings, an emulator); the note says which.
 - **by hand**: a person saw it, and a sentence in this repository records that; no check repeats it.
 - **no**: nothing shows it; the note says what would.
-- **n/a**: the question does not apply to this platform.
+- **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (280 proofs for 17 platforms), and a test
-fails when a named check is renamed or removed. Below, platform by platform, is everything that is not a plain yes.
+Every "yes" and "in part" names its check in `tools/verify/support.json` (276 proofs for 17 platforms; 7 more are
+sentences that record a person's run), and a test fails when a named line is renamed, removed or commented out.
+Below, platform by platform, is every cell that is not a plain yes.
 
 **Web copy: Chrome, Edge or Brave on a desktop** (`web-chromium-desktop`)
 - Built: yes. One build serves every browser. Each pull request and push to main builds the page and holds it to a
@@ -5985,16 +6000,16 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
 - Started: yes. Every change. Linux Chrome only, headless, on a software adapter with a light load (512 people, no
   onboarding, no sound). Never Edge, Brave, Windows or macOS. Still to show: The desktop scenario on Windows and
   macOS runners and in Edge and Brave; one run with the default load; one run of the published address.
-- Keys and mouse: yes. Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, B, Esc, Enter, tilde,
-  arrows in a home, a mouse drag. Other keys and mouse capture untried. Still to show: A, S, D, the arrows on foot,
-  Shift, Space, R, V, H and a captured-mouse look added to the desktop scenario.
+- Keys and mouse: yes. Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, B, Y, Q, Z, 4, 5, Esc,
+  Enter, tilde, arrows in a home, a drag, clicks. Mouse capture untried. Still to show: A, S, D, the arrows on foot,
+  Shift, Space, R, V, H, Q as a ping, the bracket keys and a captured-mouse look added to the desktop scenario.
 - Touch: in part. No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone
   profile; the touch laptop rule is a Node test on fake events. Still to show: A desktop-profile scenario with touch
   points beside a mouse (a touch laptop), or a real two-in-one. Shown by: `tools/browser/smoke.mjs`, "phone: the
   virtual stick walks the avatar" (run by `ci.yml`, job `browser`, "scenarios in Chrome (a desktop, an iPhone, a
   file, Ultra and Peak, lite, the console alone"); `src/04_Connect_Hardware/input.test.ts`, "a touch laptop: a finger
   brings the touch overlay, the mouse moving again puts it away" (run by `ci.yml`, job `page`, "tsc, oxlint, the test
-  suite, the build, the smoke test").
+  suite, the build, the smoke test, the agent").
 - Gamepad: in part. A script replaces the browser's gamepad list on every page: no real pad, no browser mapping.
   Sticks, the south button, the d-pad and the console keys only. Still to show: A virtual pad device under a headed
   Chrome, or a real pad; triggers, shoulders and the pad's menu pressed in the city. Shown by:
@@ -6006,7 +6021,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   starting on Ultra, card layout up to 1366 px wide. No real GPU. Still to show: A real GPU to see a tier held;
   layouts at 1080p, 4K and 200 % text are not measured in a browser.
 - Default model: in part. On each publish the real model is checked against its pin. In Chrome only a 153 KB stand-in
-  is fetched, kept and answers; the real model never answers in CI. Still to show: A browser run that loads the real
+  is fetched, kept and answers; the real one answers in no browser. Still to show: A browser run that loads the real
   pinned model and gets an answer; a check that fails when the published address does not serve it. Shown by:
   `web.yml`, job `build`, "model beside the page (dist-web/models/ only), checked against the pin";
   `tools/browser/smoke.mjs`, "sitemodel: a fresh browser gets the model by itself: a toast says it is kept",
@@ -6032,9 +6047,12 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   it: The desktop scenario's keys and mouse sent to a real Firefox.
 - Touch: no. No Firefox run. Touch is driven only in Chrome under a phone profile. What would show it: A Firefox run
   with touch events, or a real Firefox on a touch screen.
-- Gamepad: no. No Firefox run. A pad without the standard mapping, as Firefox on Linux reports some pads, is tried
-  only as a script in Chrome. What would show it: A real pad, or a virtual one, read through Firefox's own gamepad
-  list.
+- Gamepad: in part. Node tests only, fed what Firefox reports of a pad: its id format, no standard mapping, triggers
+  at 0 until pressed. No Firefox run, no real pad. Still to show: A real pad, or a virtual one, read through
+  Firefox's own gamepad list. Shown by: `src/04_Connect_Hardware/gamepad.test.ts`, "a browser that reports untouched
+  triggers as 0 (Firefox) gets the full layout once they have been pressed", "pad ids: Chromium and Firefox
+  vendor/product, clean names" (all run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke
+  test, the agent").
 - Auto-scaling: in part. Node tests only, fed two things Firefox reports: no memory figure and no connection facts.
   No Firefox user agent row, and nothing runs in Firefox. Still to show: A headless Firefox run with WebGPU on that
   reads the page hints, tier and layout; a profile row with what Firefox really reports. Shown by:
@@ -6059,6 +6077,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   page WebGPU; otherwise a real Mac.
 - Keys and mouse: no. No Safari run, so no key or mouse event ever reaches the page in that engine. What would show
   it: The desktop scenario's keys and mouse sent to Safari on macOS.
+- Touch: n/a. A Mac has no touch screen.
 - Gamepad: no. No Safari run; the browser's own gamepad list is never read there. What would show it: A real pad read
   through Safari on a Mac.
 - Auto-scaling: in part. Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium, and
@@ -6111,8 +6130,8 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   `tools/browser/smoke.mjs`, "lite: the governor starts it at tier -1, labelled Lite, in auto with the lite profile",
   "lite: the hardware class is phone (a lite profile sizes as a phone)", "prompt is served by the on-screen keys, the
   phone" (all run by `ci.yml`, job `browser`, "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak,
-  lite, the console alone, the model in the page"); `src/05_Observe_Environment/governor.test.ts`, "profile: phones
-  and tablets" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke test, the agent").
+  lite, the console alone"); `src/05_Observe_Environment/governor.test.ts`, "profile: phones and tablets" (run by
+  `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke test, the agent").
 - Default model: in part. A 153 KB stand-in is picked by a touch tap and loads under the Android profile, and answers
   under the iPhone profile. The real model is pin-checked on publish. Still to show: Chrome on a real Android phone
   fetching the site's model and answering; the manual says neither was tried on a real phone. Shown by:
@@ -6149,7 +6168,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   driven; Run, Ping, Brake, Handbrake and Reset are never tapped. Still to show: The untapped buttons added to the
   scenario; Safari's own touch handling needs a real iPhone. Shown by: `tools/browser/smoke.mjs`, "phone: the virtual
   stick walks the avatar", "phone: a drag on the right half turns the head", "phone: Clock +1 h moves the clock an
-  hour on", "phone: the Enter car button enters the nearest car" (all run by `ci.yml`, job `browser`, "scenarios in
+  hour on", "'phone: the Enter car button enters the nearest car'" (all run by `ci.yml`, job `browser`, "scenarios in
   Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone").
 - Gamepad: in part. Stand-in twice over: Chrome as an iPhone, and a script in place of the pad. It shows the pad's
   glyphs beside the touch buttons; the pad never walks there. Still to show: A pad paired with a real iPhone or iPad
@@ -6162,9 +6181,9 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   the governor keeps a phone at Medium or below", "phone and tablet views, every control is on screen and clear of
   the others", "chip moved up to the top row, clear of everything, its button reachable and on top" (all run by
   `ci.yml`, job `browser`, "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console
-  alone, the model in the page"); `src/05_Observe_Environment/governorPhone.test.ts`, "phone 1: Safari 26 on the
-  phone profiles as a phone: Low start, Medium cap, the phone crowd" (run by `ci.yml`, job `page`, "tsc, oxlint, the
-  test suite, the build, the smoke test, the agent").
+  alone"); `src/05_Observe_Environment/governorPhone.test.ts`, "phone 1: Safari 26 on the phone profiles as a phone:
+  Low start, Medium cap, the phone crowd" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the
+  smoke test, the agent").
 - Default model: no. The manual says Safari cannot run the in-page model yet. CI's iPhone profile is Chrome, which
   can, so its model checks show nothing about an iPhone. What would show it: Safari gaining the WebAssembly pieces
   the runtime asks for, then a real iPhone; until then a check of what its runtime row says.
@@ -6181,31 +6200,34 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
 - Started: no. No browser enters a headset session in any workflow. Node tests on a fake session cover only the
   request, its refusals and its end. What would show it: A headset browser that binds WebXR to WebGPU, on a real
   headset; the manual says none has run it.
+- Keys and mouse: no. The console's xr vr, typed, is one of the two ways into a session (the other is the menu's
+  Headset item). No check presses a key in a headset browser. What would show it: A headset browser with a keyboard:
+  xr vr typed in the console starting the session, and the keys read while it presents.
 - Touch: in part. Hands, pinches and screen taps stand in for touch. Node tests feed fake hand poses to the page's
   mapper and see a tap or a walk. No browser, no session. Still to show: A real headset with hand tracking; a browser
   run with a fake session would show the wiring, not the tracking. Shown by:
   `src/04_Connect_Hardware/xrInput.test.ts`, "a quick still pinch is a tap; a slow one, a moved one, one that lost
-  its pose" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke test");
+  its pose" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke test, the agent");
   `src/07_Execute_Actions/xrSession.test.ts`, "a phone screen and a gaze button tap on any press" (run by `ci.yml`,
-  job `page`, "tsc, oxlint, the test suite, the build, the smoke test").
+  job `page`, "tsc, oxlint, the test suite, the build, the smoke test, the agent").
 - Gamepad: in part. Node tests only: fake headset controllers are fed to the page's mapper, which walks, turns,
   drives and pings. No browser, no session, no headset. Still to show: Real headset controllers in a headset browser;
   a script standing in for the session in Chrome would show the wiring only. Shown by:
   `src/04_Connect_Hardware/xrInput.test.ts`, "controllers are xr-standard tracked pointers with axes; hands,
   styluses, screens, gazes and pinches are pointers", "every registry controller shape, as a pair and alone in either
   hand or none, can walk, turn", "a pair drives: right trigger throttles, squeeze brakes, the lower face button
-  pings, the upper enters" (all run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke
-  test").
+  pings, the upper enters" (all run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke test,
+  the agent").
 - Auto-scaling: in part. Node tests only (source checks, fakes): under a headset the post chain is off, every frame
-  is shown, on-screen keys offered. No headset profile row or wording. Still to show: A headset with WebXR and
+  is shown, the on-screen keys fold. No headset profile row or wording. Still to show: A headset with WebXR and
   WebGPU: none of it has run on one, and a stand-in would need the WebGPU binding the session asks for. Shown by:
   `src/07_Execute_Actions/xrWiring.test.ts`, "under a headset: the canvas resize waits, the post chain and the ghost
   are off, the pacer passes every frame through" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the
   build, the smoke test, the agent"); `src/07_Execute_Actions/cinema.test.ts`, "pacer passthrough: every tick is
   presented (a headset shows each of its frames)" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the
-  build, the smoke test, the agent"); `src/04_Connect_Hardware/keyboardSense.test.ts`, "a pad or a headset in the
-  hand gets the keys for every field" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the
-  smoke test, the agent").
+  build, the smoke test, the agent"); `src/04_Connect_Hardware/keysWiring.test.ts`, "a card that must be answered
+  first closes the pad" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke test, the
+  agent").
 - Default model: no. No headset browser runs in any workflow, so nothing shows the model fetched or answering there.
   What would show it: A headset browser fetching the site's model and answering, seen by a person or on a device
   farm.
@@ -6295,9 +6317,14 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   .AppImage built on an x64 Linux runner.
 - Package checked: yes. On main after ci passes: all three packages listed for the model, licence files and notices;
   the .deb held to a system library floor and to no network code.
-- Started: yes. On main after ci passes: the installed .deb starts under a virtual display and its page script runs.
-  City or recovery card not asserted; only the .deb starts. Still to show: A runner web view with GPU drawing, to
-  assert the city; steps that start the .AppImage and install the .rpm.
+- Started: in part. Installed .deb only, on main after ci passes: page script and console run under a virtual
+  display. City not seen: the manual says WebKitGTK tried has no WebGPU. Still to show: A runner web view with GPU
+  drawing, to assert the city; steps that start the .AppImage and install the .rpm. Shown by: `build-matrix.yml`, job
+  `build`, "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK";
+  `tools/browser/nativeE2e.mjs`, "page ran its module (window.__bootDone, main.tsx)", "the console alone opens
+  (?boot=tty, its full-screen terminal, its module ran) and draws no city" (all run by `build-matrix.yml`, job
+  `build`, "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK");
+  `native-e2e.yml`, job `e2e`, "The end-to-end run inside the app".
 - Keys and mouse: in part. A driver types commands with Enter into the app's console and reads the answers. No city
   control is driven; the one click happens only on the recovery card. Still to show: The city drawn in the app on the
   runner, then walk, look and drive keys and the mouse driven there. Shown by: `tools/browser/nativeE2e.mjs`,
@@ -6320,9 +6347,9 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   `e2e`, "Rust tests and clippy, with the runner and the tiny model, then as every shipped build compiles it").
 - Default model: yes. On main after ci passes: the packages hold the model at its pinned size and the installed .deb
   app gives one short answer from it on the processor.
-- Real device: no. No record of a run on a real desktop: the app has only run on the CI runner, under a virtual
-  display. What would show it: A Linux desktop with a GPU; the manual says not installed on a desktop, and GPU
-  drawing in the app's web view is unverified.
+- Real device: no. No record of a run on a real desktop: the only runs recorded are on the CI runner, under a virtual
+  display, and in the container that built it. What would show it: A Linux desktop with a GPU; the manual says not
+  installed on a desktop, and GPU drawing in the app's web view is unverified.
 
 **Linux app, arm64** (`linux-arm64`)
 - Built: yes. On main after ci passes, and on pull requests that touch the shell or build tools: built natively on an
@@ -6360,9 +6387,10 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   window and page, or a person on a Mac.
 - Keys and mouse: no. Never started, so no key or mouse input reaches it. What would show it: A way to drive the page
   inside the started macOS app (no workflow has one), or a person on a Mac.
+- Touch: n/a. A Mac has no touch screen, so the touch controls do not apply to this app.
 - Gamepad: no. Never started, so no gamepad is driven in it. What would show it: A Mac with a controller.
-- Auto-scaling: in part. Model plan only: an arm64 Mac runner loads the carried model with a copy of the app plan
-  (GPU on), when model code changes. The app itself is never started. Still to show: A Mac that opens the app: tier,
+- Auto-scaling: in part. Model plan only, when model code changes: an arm64 Mac runner loads the pinned model under a
+  copy of the app plan. GPU asked, not required. App never started. Still to show: A Mac that opens the app: tier,
   sizes and wording in its web view are unchecked, and no test has that web view hints. Shown by: `native-llm.yml`,
   job `test`, "desktop plan, a few tokens of its greedy answer, and where its weights went"; `build-matrix.yml`, job
   `build`, "Metal in the Apple silicon slice alone, and AVX2-class code in the Intel slice".
@@ -6381,13 +6409,13 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   cross-compiled and signed with a debug key.
 - Package checked: in part. The .apk is read as an archive only for the open-source notices and must be under 2 GiB.
   Nothing checks the page inside, the signature or that it installs. Still to show: A step that verifies the
-  signature and lists the page and libraries inside the .apk, or an install on an emulator. Shown by:
-  `build-matrix.yml`, job `build`, "What was built holds the notices of the Rust crates it is built with, whole";
-  `build-matrix.yml`, job `build`, "android-apk) files=(out/android-apk/*.apk)"; `build-matrix.yml`, job `build`,
-  "Every file the target made is under 2 GiB, the most GitHub takes for one release asset";
-  `src/licenceNotices.test.ts`, "a built file holds the notices when they are inside it whole: a text file, a binary,
-  or an entry of a zip archive" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the smoke
-  test, the agent").
+  signature and lists the page and libraries inside the .apk, or an install of it on an arm64 phone or an emulator
+  that takes arm64 apps. Shown by: `build-matrix.yml`, job `build`, "What was built holds the notices of the Rust
+  crates it is built with, whole"; `build-matrix.yml`, job `build`, "android-apk) files=(out/android-apk/*.apk)";
+  `build-matrix.yml`, job `build`, "Every file the target made is under 2 GiB, the most GitHub takes for one release
+  asset"; `src/licenceNotices.test.ts`, "a built file holds the notices when they are inside it whole: a text file, a
+  binary, or an entry of a zip archive" (run by `ci.yml`, job `page`, "tsc, oxlint, the test suite, the build, the
+  smoke test, the agent").
 - Started: no. The .apk is never installed or started; no workflow has an emulator. What would show it: An emulator
   job with an x86-64 build of the same app (the shipped .apk is arm64 only), or an Android phone.
 - Keys and mouse: no. Never started, so no key or mouse input reaches it. What would show it: An emulator or a device
@@ -6397,8 +6425,8 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
 - Gamepad: no. Never started, so no gamepad is driven in it. What would show it: An Android phone or tablet with a
   controller paired.
 - Auto-scaling: no. Built only. No check starts the app, no test has its web view hints (the Android rows are for the
-  browser), and no phone build compiles the model runner. What would show it: An Android emulator on a runner that
-  installs the .apk and reads the page hints, tier and layout; its web view may lack WebGPU.
+  browser), and no phone build compiles the model runner. What would show it: An emulator job with an x86-64 build of
+  the app (the shipped .apk is arm64 only) that reads the page hints, tier and layout; its web view may lack WebGPU.
 - Default model: no. The .apk carries no model and no model runner (the manual says not yet), and nothing runs a
   model in this app. What would show it: A model carried or fetched in the app, then one answer on a phone or in an
   emulator.
@@ -6449,7 +6477,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   `nix.yml`, job `vm`, "The Ollama option in a NixOS VM (ollama.service on 127.0.0.1:11434, its origins,
   OLLAMA_ORIGINS, cloud off)"; `src/desktopLauncher.test.ts`, "Chrome gets its own profile, an app window, WebGPU,
   and exactly one --enable-features list with Vulkan in it" (run by `ci.yml`, job `page`, "tsc, oxlint, the test
-  suite, the build, the smoke test").
+  suite, the build, the smoke test, the agent").
 - Keys and mouse: yes. On every pull request and push to main: keys and mouse injected into the package's own
   browser, headless on a software GPU, same page bytes. No pointer lock.
 - Touch: no. No touch scenario runs in the package's browser; its desktop one only shows the input is keyboard and
@@ -6478,12 +6506,21 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
 **Crimson Noir OS, UEFI x86-64** (`uefi-x64`)
 - Built: yes. Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools.
   The ci workflow itself never compiles the image.
-- Package checked: yes. After ci passes on main: baked twice and compared, partition table verified; the published
-  image's disk GUID is held to its commit. ESP files are not listed.
+- Package checked: in part. After ci passes on main: baked twice and compared, partition table verified, published
+  disk GUID held to its commit. The files on the ESP are never listed. Still to show: A step that lists the image's
+  ESP with mtools and compares the boot file, containment.nix, containment.lock and NOTICE.TXT with the files the
+  bake copied in. Shown by: `build-matrix.yml`, job `build`, "Bake the UEFI media again from a clean build; the bytes
+  must be the same"; `build-matrix.yml`, job `build`, "*) triple=x86_64-unknown-uefi;
+  media=../out/uefi-x64/crimson_noir_os; efi=../out/uefi-x64/BOOTX64.EFI"; `crimson_noir_os/tools/build-image.sh`,
+  "sgdisk -v "$disk" | grep -q "No problems found"" (run by `build-matrix.yml`, job `build`, "Bake the UEFI media
+  again from a clean build; the bytes must be the same"); `sync.yml`, job `check`, "Is everything published built
+  from one commit?".
 - Started: yes. After ci passes on each push to main: booted in QEMU, not on a physical machine, to self-test,
   tutorial, terminal and power-off. Serial log only, no picture.
 - Keys and mouse: yes. After ci passes on main, in QEMU: Enter, golden and halt go to an emulated PS/2 keyboard and
   their effects are read back. Ten keys only; no USB keyboard.
+- Touch: n/a. The OS has no touch input by design: a keyboard is its only control.
+- Gamepad: n/a. The OS has no gamepad or pointer input by design: a keyboard is its only control.
 - Auto-scaling: in part. The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size,
   unasserted. Host tests cover the shared renderer, not the screen. Still to show: Boots at several screen sizes that
   assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.
@@ -6493,6 +6530,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   registry and held to the policy; then the OS workspace"); `crimson_noir_os/crates/noir_core/src/scene.rs`, "fn
   the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows" (run by `ci.yml`, job `rust`, "read from
   the registry and held to the policy; then the OS workspace").
+- Default model: n/a. The OS carries no language model and has no network; its agents are arithmetic kernels.
 - Real device: no. Never booted on a physical machine, and the OS README says so. Every boot is QEMU with a software
   CPU, 512 MiB of memory and one core. What would show it: A UEFI x86-64 PC with Secure Boot off, started from the
   released image on a USB stick, with a keyboard its firmware presents as PS/2, and the result recorded.
@@ -6500,12 +6538,20 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
 **Crimson Noir OS, UEFI arm64** (`uefi-arm64`)
 - Built: yes. Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools.
   The ci workflow itself never compiles the image.
-- Package checked: yes. After ci passes on main: baked twice and compared, partition table verified; the published
-  image's disk GUID is held to its commit. ESP files are not listed.
+- Package checked: in part. After ci passes on main: baked twice and compared, partition table verified, published
+  disk GUID held to its commit. The files on the ESP are never listed. Still to show: A step that lists the image's
+  ESP with mtools and compares the boot file, containment.nix, containment.lock and NOTICE.TXT with the files the
+  bake copied in. Shown by: `build-matrix.yml`, job `build`, "Bake the UEFI media again from a clean build; the bytes
+  must be the same"; `build-matrix.yml`, job `build`, "uefi-arm64) triple=aarch64-unknown-uefi;
+  media=../out/uefi-arm64/crimson_noir_os-aarch64"; `crimson_noir_os/tools/build-image.sh`, "sgdisk -v "$disk" | grep
+  -q "No problems found"" (run by `build-matrix.yml`, job `build`, "Bake the UEFI media again from a clean build; the
+  bytes must be the same"); `sync.yml`, job `check`, "Is everything published built from one commit?".
 - Started: yes. After ci passes on each push to main: booted in QEMU, not on a physical machine, to self-test,
   tutorial, terminal and power-off. Serial log only, no picture.
 - Keys and mouse: yes. After ci passes on main, in QEMU: Enter, golden and halt go over the serial console, the only
   keyboard here. Ten keys only; no escape sequences are sent.
+- Touch: n/a. The OS has no touch input by design: a keyboard is its only control.
+- Gamepad: n/a. The OS has no gamepad or pointer input by design: a keyboard is its only control.
 - Auto-scaling: in part. The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size,
   unasserted. Host tests cover the shared renderer, not the screen. Still to show: Boots at several screen sizes that
   assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.
@@ -6515,6 +6561,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   registry and held to the policy; then the OS workspace"); `crimson_noir_os/crates/noir_core/src/scene.rs`, "fn
   the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows" (run by `ci.yml`, job `rust`, "read from
   the registry and held to the policy; then the OS workspace").
+- Default model: n/a. The OS carries no language model and has no network; its agents are arithmetic kernels.
 - Real device: no. Never booted on a physical machine, and the OS README says so. Every boot is QEMU with a software
   CPU, 512 MiB of memory and one core. What would show it: An Arm machine with UEFI, ACPI with a serial console table
   and a framebuffer, started from the image and driven over its serial line, and the result recorded.
@@ -6522,12 +6569,20 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
 **Crimson Noir OS, UEFI RISC-V 64** (`uefi-riscv64`)
 - Built: yes. Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools.
   The ci workflow itself never compiles the image.
-- Package checked: yes. After ci passes on main: baked twice and compared, partition table verified; the published
-  image's disk GUID is held to its commit. ESP files are not listed.
+- Package checked: in part. After ci passes on main: baked twice and compared, partition table verified, published
+  disk GUID held to its commit. The files on the ESP are never listed. Still to show: A step that lists the image's
+  ESP with mtools and compares the boot file, containment.nix, containment.lock and NOTICE.TXT with the files the
+  bake copied in. Shown by: `build-matrix.yml`, job `build`, "Bake the UEFI media again from a clean build; the bytes
+  must be the same"; `build-matrix.yml`, job `build`, "uefi-riscv64) triple=riscv64gc-unknown-none-elf;
+  media=../out/uefi-riscv64/crimson_noir_os-riscv64"; `crimson_noir_os/tools/build-image.sh`, "sgdisk -v "$disk" |
+  grep -q "No problems found"" (run by `build-matrix.yml`, job `build`, "Bake the UEFI media again from a clean
+  build; the bytes must be the same"); `sync.yml`, job `check`, "Is everything published built from one commit?".
 - Started: yes. After ci passes on each push to main: booted in QEMU, not on a physical machine, to self-test,
   tutorial, terminal and power-off. Serial log only, no picture.
 - Keys and mouse: yes. After ci passes on main, in QEMU: Enter, golden and halt go over the serial console, the only
   keyboard here. Ten keys only; no escape sequences are sent.
+- Touch: n/a. The OS has no touch input by design: a keyboard is its only control.
+- Gamepad: n/a. The OS has no gamepad or pointer input by design: a keyboard is its only control.
 - Auto-scaling: in part. The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size,
   unasserted. Host tests cover the shared renderer, not the screen. Still to show: Boots at several screen sizes that
   assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.
@@ -6537,6 +6592,7 @@ fails when a named check is renamed or removed. Below, platform by platform, is 
   registry and held to the policy; then the OS workspace"); `crimson_noir_os/crates/noir_core/src/scene.rs`, "fn
   the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows" (run by `ci.yml`, job `rust`, "read from
   the registry and held to the policy; then the OS workspace").
+- Default model: n/a. The OS carries no language model and has no network; its agents are arithmetic kernels.
 - Real device: no. Never booted on a physical machine, and the OS README says so. Every boot is QEMU with a software
   CPU, 512 MiB of memory and one core. What would show it: A RISC-V board whose UEFI firmware offers a framebuffer,
   started from the image and driven over its serial console, and the result recorded.
@@ -6555,8 +6611,9 @@ To read with the table:
   iOS job cannot turn a run red at all.
 - The Linux x64 app is the only app any check starts, under a virtual display with software drawing. No check has
   seen the 3D city, a city control, a touch or a gamepad inside any app.
-- The UEFI checks run before a merge only for pull requests that touch the OS or the build tools; otherwise they run
-  after ci passes on main.
+- The UEFI images are built, baked a second time and booted in QEMU before a merge only for pull requests that touch
+  a path build-matrix.yml or current.yml lists (the OS, the app shell, the model runner and pin, the package files,
+  the build tools and a few more); any other change gets them only after ci passes on main.
 - Every boot of Crimson Noir OS in CI is QEMU with a software processor, 512 MiB of memory and one core, read from
   the serial log alone. No picture is taken, so a black or badly scaled screen would pass.
 - The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS
@@ -6564,9 +6621,10 @@ To read with the table:
 - Text size is never chosen for a device (100 % unless set by hand), and there is no device class for a TV, a
   handheld or a headset.
 - The governor's rules on frame times, the text size steps and the tutorial wording for each kind of input are Node
-  tests that hold for every row; they are not listed in each cell.
-- Anchors that name a step by a part of its name do so where the whole name is longer than a line of this table or
-  holds a character the data would have to escape.
+  tests of the page: they hold for every row that runs the page, not for Crimson Noir OS, and are not listed in each
+  cell.
+- Some anchors name a step by a part of its name, not the whole. The part must stand on exactly one line of the named
+  job and be at least 12 characters long; a change to the rest of the name goes unnoticed.
 
 <!-- support-table: end -->
 

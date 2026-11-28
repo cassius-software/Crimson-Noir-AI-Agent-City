@@ -18,20 +18,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **What is proven on which platform, as a table a test keeps honest.** `MANUAL.md` has a new section, *What is
   proven on which platform*: 17 platforms (the web copy in six kinds of browser, the seven apps, the NixOS launcher
   and the three UEFI images of Crimson Noir OS) against nine kinds of proof (built, package checked, started, keys
-  and mouse, touch, gamepad, auto-scaling, default model, real device). Of its 153 cells, 42 say a check shows it,
-  38 that a check shows a part of it or shows it in a stand-in, 3 rest on a person's recorded run, 58 say nothing
-  shows it and what would, and 12 do not apply. The data is `tools/verify/support.json`: 280 proofs, each a workflow
-  step inside its job, or a test or scenario together with the step that runs it. `tools/verify/support.mjs` writes
-  the section from the data, and `src/supportTable.test.ts` fails when a named check has been renamed, removed or
-  commented out, when a cell claims something and names no check, when a real device is claimed by a check, when a
-  target of the build matrix has no row, or when the manual's lines are not what the data gives. What the table
-  says plainly: every browser run in CI is headless Chrome or Chromium on a Linux runner with a software adapter (no
-  Firefox, no Safari, no real GPU); the iPhone and the Android phone in CI are that Chrome given a phone's user
-  agent, size and touch; of the seven apps only the Linux x64 one is ever started; every boot of Crimson Noir OS is
-  QEMU; and three rows alone have any recorded run on a real device (the web copy headless on one integrated GPU,
-  the web copy on one Android phone, the Windows x64 installer on one laptop). No check was added or changed by
-  this: it states what the existing ones show. The tool holds each claim to a check that exists; whether that check
-  proves as much as the row says is a reading made by people, here by four readers of the workflows and tests.
+  and mouse, touch, gamepad, auto-scaling, default model, real device). Of its 153 cells, 38 say a check shows it,
+  43 that a check shows a part of it or shows it in a stand-in, 3 rest on a person's recorded run, 58 say nothing
+  shows it and what would, and 11 do not apply, each with its reason. The data is `tools/verify/support.json`: 283
+  proofs. 276 name a line that stands for a check: a line of a workflow job (a step's name, the line of a job that
+  calls another workflow, a build-target entry, a line of a step's script), or a test's title, a scenario's check or
+  a line of a script together with the workflow step that runs it. 7 name the sentence that records a person's run.
+  Which step runs which files is said once, in the data's `runs` (twelve steps), each with the lines that make it
+  so. `tools/verify/support.mjs` writes the section from the data, and `src/supportTable.test.ts` fails when a
+  named line has been renamed, removed or commented out, when it stands on two lines, when its step or job is
+  switched off with `if: false` or its test is skipped where it is named, when a step is said to run a file its
+  entry does not list, when a "yes" rests only on workflows that run for a tag, on a schedule or by hand, when a
+  cell claims something and names no check, when a real device is claimed by a check, when a person's run is
+  anchored to the table's own quotation of it, when a target of the build matrix has no row, when the data holds a
+  field the tool does not read or a key twice, or when the manual's lines are not what the data gives. What the
+  table says plainly: every browser run in CI is headless Chrome or Chromium on a Linux runner with a software
+  adapter (no Firefox, no Safari, no real GPU); the iPhone and the Android phone in CI are that Chrome given a
+  phone's user agent, size and touch; of the seven apps only the Linux x64 one is ever started, and its city is
+  never seen there; every boot of Crimson Noir OS is QEMU, and the files on its boot partition are never listed;
+  and three rows alone have any recorded run on a real device (the web copy headless on one integrated GPU, the web
+  copy on one Android phone, the Windows x64 installer on one laptop). No check was added or changed by this: it
+  states what the existing ones show. The tool holds each claim to a line that exists; whether that check still
+  runs as it did and proves as much as the row says is a reading the tool cannot make. It was made by the author of
+  this change, an AI assistant, and gone over in one independent review of every row and of the tool by the same
+  kind of assistant: 22 findings on the rows and 19 on the tool and its tests, all held by a second reader and all
+  answered here (four "yes" turned to "in part": the package check of the three UEFI images and the Linux app's
+  start; one "no" to "in part"; one "n/a" to "no"; the rest wording, anchors and remarks). No person has signed it
+  off. Run here before CI: the test file's 10 tests, and 140 deliberate breaks of the tool, each of which fails a
+  test.
 
 - **Every app now carries the notices of the Rust crates it is built with.** The licence gate's first run found
   that the app packages carried notices for the model, llama.cpp and the page's bundled JavaScript, and none for the
