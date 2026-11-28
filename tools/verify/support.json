@@ -1,0 +1,3217 @@
+{
+  "rows": [
+    {
+      "id": "web-chromium-desktop",
+      "name": "Web copy: Chrome, Edge or Brave on a desktop",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "One build serves every browser. Each pull request and push to main builds the page and holds it to a single file within its size budget.",
+          "proofs": [
+            {
+              "what": "On every pull request and push to main the page job builds the page and fails unless the build is one index.html within its size budget.",
+              "file": ".github/workflows/ci.yml",
+              "text": "tsc, oxlint, the test suite, the build, the smoke test",
+              "job": "page"
+            },
+            {
+              "what": "The check run after that build: the folder holds exactly index.html, no model file, at most the byte budget, only the reviewed hosts.",
+              "file": "tools/verify/page_dist.mjs",
+              "text": "DIR holds exactly index.html: the product is one self-contained file",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "On every change the speech job builds the installable web copy (the page with its manifest, icons and service worker) before Chrome opens it.",
+              "file": ".github/workflows/ci.yml",
+              "text": "The web copy, with the pack beside it",
+              "job": "speech"
+            },
+            {
+              "what": "After each green ci on main the publish workflow builds the web copy again from the commit it picked, stamped with that commit.",
+              "file": ".github/workflows/web.yml",
+              "text": "The single-file build, made installable (manifest, icons, offline service worker), with the commit it is",
+              "job": "build"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main only: after each publish and hourly, a sync check compares the published copy's commit stamp with the newest green commit. Page bytes are not compared.",
+          "needs": "A check that fetches the published page and compares it with a build of the commit it names.",
+          "proofs": [
+            {
+              "what": "After each publish on main and every hour, reads the published copy's commit stamp and build word and turns red unless they name the newest commit ci passed on.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit? (the web copy",
+              "job": "check"
+            },
+            {
+              "what": "The publish workflow picks only the newest commit on main that ci passed on, so the published copy is a commit ci has checked.",
+              "file": ".github/workflows/web.yml",
+              "text": "The newest commit on main that ci passed on",
+              "job": "pick"
+            },
+            {
+              "what": "Before each upload every file of the web copy, the model and the speech pack included, is summed and the publish fails over 950 MB.",
+              "file": ".github/workflows/web.yml",
+              "text": "The web copy, the model included, is at most 950 MB",
+              "job": "build"
+            },
+            {
+              "what": "On every change Chrome opens the web copy built from the commit, reads its manifest, loads its icons and installs its service worker.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: the service worker installs and activates",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "ci",
+          "note": "Every change. Linux Chrome only, headless, on a software adapter with a light load (512 people, no onboarding, no sound). Never Edge, Brave, Windows or macOS.",
+          "needs": "The desktop scenario on Windows and macOS runners and in Edge and Brave; one run with the default load; one run of the published address.",
+          "proofs": [
+            {
+              "what": "Headless Chrome on the runner loads the built page at 960x540 and the city boots and draws on the software WebGPU adapter.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: the city boots on the software WebGPU adapter",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "In the same run the crowd simulation keeps advancing after the boot.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: the crowd simulation advances",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Opened from disk with no server, the built page still runs the city in Chrome.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "file: the city runs from dist/index.html with no server",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "The desktop, Ultra and launcher scenarios run again in the Chromium the NixOS package carries, on every change.",
+              "file": ".github/workflows/nix.yml",
+              "text": "desktop, Ultra and launcher scenarios in the package",
+              "job": "flake"
+            }
+          ]
+        },
+        "keys": {
+          "state": "ci",
+          "note": "Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, B, Esc, Enter, tilde, arrows in a home, a mouse drag. Other keys and mouse capture untried.",
+          "needs": "A, S, D, the arrows on foot, Shift, Space, R, V, H and a captured-mouse look added to the desktop scenario.",
+          "proofs": [
+            {
+              "what": "A real key event for W, held, walks the avatar more than half a metre.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: W walks the avatar",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "A mouse drag with the button held turns the head.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: dragging the mouse turns the head",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "The E key enters the nearest parked car; W then drives it and E leaves it.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: E enters the nearest car",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "The tilde key opens the console, a typed command answers, and typing W there moves nobody.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: the tilde key opens the Ring-0 console",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "partial",
+          "note": "No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone profile; the touch laptop rule is a Node test on fake events.",
+          "needs": "A desktop-profile scenario with touch points beside a mouse (a touch laptop), or a real two-in-one.",
+          "proofs": [
+            {
+              "what": "Injected touch events drive the virtual stick in this same Chrome, but under a phone profile (iPhone user agent, 874x402), not a desktop one.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: the virtual stick walks the avatar",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "A Node test on fake events shows the touch laptop rule: a finger brings the touch overlay, the mouse moving again puts it away.",
+              "file": "src/04_Connect_Hardware/input.test.ts",
+              "text": "a touch laptop: a finger brings the touch overlay, the mouse moving again puts it away",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "pad": {
+          "state": "partial",
+          "note": "A script replaces the browser's gamepad list on every page: no real pad, no browser mapping. Sticks, the south button, the d-pad and the console keys only.",
+          "needs": "A virtual pad device under a headed Chrome, or a real pad; triggers, shoulders and the pad's menu pressed in the city.",
+          "proofs": [
+            {
+              "what": "In Chrome a script pad's left stick walks the avatar and its right stick turns the head.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "left stick walks the avatar",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "With two script pads in split screen, one without the standard mapping walks player 1 once a face button wakes it.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "split: a pad without the standard mapping walks player 1 (read by position)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "On the console alone a script pad raises the on-screen keys, types with A and steps with the d-pad.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "On the recovery card a script pad's d-pad moves the focus and A opens the console.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "A on Open the console opens the console shell (?boot=tty)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "scale": {
+          "state": "ci",
+          "note": "On every change, headless Chromium on a software adapter: class, tier range, a faked big card starting on Ultra, card layout up to 1366 px wide. No real GPU.",
+          "needs": "A real GPU to see a tier held; layouts at 1080p, 4K and 200 % text are not measured in a browser.",
+          "proofs": [
+            {
+              "what": "On the software adapter the page keeps the automatic range Minimal to Ultra, with no GPU timings and no Peak rule.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: a device that is not a Peak candidate keeps the range Minimal..Ultra",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "With a big discrete card and 16 threads faked before the page loads, it profiles as a discrete desktop and starts on Ultra.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "peak: it profiles as a discrete desktop starting on Ultra, never above",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "The first walk card and the open question of the guide are measured at five window sizes from 960x540 to 1366x657 and never overlap.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "open question stands beside the walk",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "A desktop window with no touch gets the keyboard and mouse as its input supplier, so the prompts name keys.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: the input supplier is the keyboard and mouse",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "partial",
+          "note": "On each publish the real model is checked against its pin. In Chrome only a 153 KB stand-in is fetched, kept and answers; the real model never answers in CI.",
+          "needs": "A browser run that loads the real pinned model and gets an answer; a check that fails when the published address does not serve it.",
+          "proofs": [
+            {
+              "what": "On every publish the real model is placed beside the page and checked against the pinned size and SHA-256; a mismatch fails the publish.",
+              "file": ".github/workflows/web.yml",
+              "text": "model beside the page (dist-web/models/ only), checked against the pin",
+              "job": "build"
+            },
+            {
+              "what": "On the web copy in Chrome the page fetches the model served beside it with no click, keeps it and loads it; the model is a 153 KB stand-in.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "sitemodel: a fresh browser gets the model by itself: a toast says it is kept",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "On the next visit the kept stand-in model answers Sloane and the site is asked for nothing more.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "sitemodel: on the next visit Sloane answers with the model the page got, asking this site for nothing more",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "A stand-in model file picked at the console is kept, loaded on two threads and answers in Chrome.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "inpage: ask design: hi is answered by the model in this page:",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "hardware": {
+          "state": "hand",
+          "note": "Recorded by hand: headless Brave on one integrated GPU at 1280x720, 75 to 85 fps. No sentence records a visible window, Chrome, Edge, Windows or macOS.",
+          "needs": "A person playing the published copy in Chrome or Edge on a named computer, and a dated sentence recording it.",
+          "proofs": [
+            {
+              "what": "The manual records the page verified by hand in headless Brave on a real integrated GPU: boot, console, governor, sound.",
+              "file": "MANUAL.md",
+              "text": "Verified in headless Brave (WebGPU, AMD GCN-5 integrated GPU"
+            },
+            {
+              "what": "The manual records the default load measured over 150 s under the cinema camera in headless Brave on that same real machine.",
+              "file": "MANUAL.md",
+              "text": "Under the cinema camera, measured in headless Brave on this machine (AMD integrated GPU):"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "web-firefox-desktop",
+      "name": "Web copy: Firefox on a desktop",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "One build serves every browser. Each pull request and push to main builds the page and holds it to a single file within its size budget.",
+          "proofs": [
+            {
+              "what": "On every pull request and push to main the page job builds the page and fails unless the build is one index.html within its size budget.",
+              "file": ".github/workflows/ci.yml",
+              "text": "tsc, oxlint, the test suite, the build, the smoke test",
+              "job": "page"
+            },
+            {
+              "what": "The check run after that build: the folder holds exactly index.html, no model file, at most the byte budget, only the reviewed hosts.",
+              "file": "tools/verify/page_dist.mjs",
+              "text": "DIR holds exactly index.html: the product is one self-contained file",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "On every change the speech job builds the installable web copy (the page with its manifest, icons and service worker) before Chrome opens it.",
+              "file": ".github/workflows/ci.yml",
+              "text": "The web copy, with the pack beside it",
+              "job": "speech"
+            },
+            {
+              "what": "After each green ci on main the publish workflow builds the web copy again from the commit it picked, stamped with that commit.",
+              "file": ".github/workflows/web.yml",
+              "text": "The single-file build, made installable (manifest, icons, offline service worker), with the commit it is",
+              "job": "build"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main only: after each publish and hourly, a sync check compares the published copy's commit stamp with the newest green commit. Page bytes are not compared.",
+          "needs": "A check that fetches the published page and compares it with a build of the commit it names.",
+          "proofs": [
+            {
+              "what": "After each publish on main and every hour, reads the published copy's commit stamp and build word and turns red unless they name the newest commit ci passed on.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit? (the web copy",
+              "job": "check"
+            },
+            {
+              "what": "The publish workflow picks only the newest commit on main that ci passed on, so the published copy is a commit ci has checked.",
+              "file": ".github/workflows/web.yml",
+              "text": "The newest commit on main that ci passed on",
+              "job": "pick"
+            },
+            {
+              "what": "Before each upload every file of the web copy, the model and the speech pack included, is summed and the publish fails over 950 MB.",
+              "file": ".github/workflows/web.yml",
+              "text": "The web copy, the model included, is at most 950 MB",
+              "job": "build"
+            },
+            {
+              "what": "On every change Chrome opens the web copy built from the commit, reads its manifest, loads its icons and installs its service worker.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: the service worker installs and activates",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "No Firefox engine loads the page in any workflow. Only the recovery card's words for a Firefox user agent are tested, in Node and in Chrome posing as Firefox.",
+          "needs": "A real Firefox started by the harness, which speaks only Chrome's protocol today, on a runner whose Firefox gives WebGPU."
+        },
+        "keys": {
+          "state": "none",
+          "note": "No Firefox run, so no key or mouse event ever reaches the page in that engine.",
+          "needs": "The desktop scenario's keys and mouse sent to a real Firefox."
+        },
+        "touch": {
+          "state": "none",
+          "note": "No Firefox run. Touch is driven only in Chrome under a phone profile.",
+          "needs": "A Firefox run with touch events, or a real Firefox on a touch screen."
+        },
+        "pad": {
+          "state": "none",
+          "note": "No Firefox run. A pad without the standard mapping, as Firefox on Linux reports some pads, is tried only as a script in Chrome.",
+          "needs": "A real pad, or a virtual one, read through Firefox's own gamepad list."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Node tests only, fed two things Firefox reports: no memory figure and no connection facts. No Firefox user agent row, and nothing runs in Firefox.",
+          "needs": "A headless Firefox run with WebGPU on that reads the page hints, tier and layout; a profile row with what Firefox really reports.",
+          "proofs": [
+            {
+              "what": "A Node test types in a big card with no memory figure, as Firefox reports none, and the machine still sizes as a workstation.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "Safari and Firefox report no memory",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: a browser that says nothing of the connection, as Firefox does, is not held back from getting the default model.",
+              "file": "src/09_Cognition/siteAuto.test.ts",
+              "text": "Firefox, Safari, Brave: nothing said, nothing held",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "none",
+          "note": "The manual says Firefox lacks WebAssembly pieces the in-page model needs, so the script answers there. No Firefox run shows either outcome.",
+          "needs": "Firefox gaining the pieces the runtime asks for; until then a Firefox run showing that the script answers and the reason is named."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No sentence in the repository records the web copy seen in Firefox on a real computer.",
+          "needs": "A person opening the published copy in a current Firefox and a sentence recording what it showed."
+        }
+      }
+    },
+    {
+      "id": "web-safari-mac",
+      "name": "Web copy: Safari on a Mac",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "One build serves every browser. Each pull request and push to main builds the page and holds it to a single file within its size budget.",
+          "proofs": [
+            {
+              "what": "On every pull request and push to main the page job builds the page and fails unless the build is one index.html within its size budget.",
+              "file": ".github/workflows/ci.yml",
+              "text": "tsc, oxlint, the test suite, the build, the smoke test",
+              "job": "page"
+            },
+            {
+              "what": "The check run after that build: the folder holds exactly index.html, no model file, at most the byte budget, only the reviewed hosts.",
+              "file": "tools/verify/page_dist.mjs",
+              "text": "DIR holds exactly index.html: the product is one self-contained file",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "On every change the speech job builds the installable web copy (the page with its manifest, icons and service worker) before Chrome opens it.",
+              "file": ".github/workflows/ci.yml",
+              "text": "The web copy, with the pack beside it",
+              "job": "speech"
+            },
+            {
+              "what": "After each green ci on main the publish workflow builds the web copy again from the commit it picked, stamped with that commit.",
+              "file": ".github/workflows/web.yml",
+              "text": "The single-file build, made installable (manifest, icons, offline service worker), with the commit it is",
+              "job": "build"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main only: after each publish and hourly, a sync check compares the published copy's commit stamp with the newest green commit. Page bytes are not compared.",
+          "needs": "A check that fetches the published page and compares it with a build of the commit it names.",
+          "proofs": [
+            {
+              "what": "After each publish on main and every hour, reads the published copy's commit stamp and build word and turns red unless they name the newest commit ci passed on.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit? (the web copy",
+              "job": "check"
+            },
+            {
+              "what": "The publish workflow picks only the newest commit on main that ci passed on, so the published copy is a commit ci has checked.",
+              "file": ".github/workflows/web.yml",
+              "text": "The newest commit on main that ci passed on",
+              "job": "pick"
+            },
+            {
+              "what": "Before each upload every file of the web copy, the model and the speech pack included, is summed and the publish fails over 950 MB.",
+              "file": ".github/workflows/web.yml",
+              "text": "The web copy, the model included, is at most 950 MB",
+              "job": "build"
+            },
+            {
+              "what": "On every change Chrome opens the web copy built from the commit, reads its manifest, loads its icons and installs its service worker.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: the service worker installs and activates",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "No Safari, and no other browser of its engine, loads the web copy in any workflow; every browser job runs on Linux.",
+          "needs": "Safari driven by its own driver on a macOS runner, if the runner's GPU gives the page WebGPU; otherwise a real Mac."
+        },
+        "keys": {
+          "state": "none",
+          "note": "No Safari run, so no key or mouse event ever reaches the page in that engine.",
+          "needs": "The desktop scenario's keys and mouse sent to Safari on macOS."
+        },
+        "touch": {
+          "state": "na",
+          "note": "A Mac has no touch screen."
+        },
+        "pad": {
+          "state": "none",
+          "note": "No Safari run; the browser's own gamepad list is never read there.",
+          "needs": "A real pad read through Safari on a Mac."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium, and without touch is not taken for a tablet. Nothing runs in Safari.",
+          "needs": "A macOS runner driving Safari to read what it really reports, the tier and the layout; a real Mac for frame rate.",
+          "proofs": [
+            {
+              "what": "A Node test types in a Safari on Mac user agent with an empty adapter line: a desktop of unknown GPU class that starts on Medium.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "userAgent: MAC_SAFARI }), { mobile: false, gpuClass:",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: the same user agent with no touch points is a Mac, not a tablet that asks for the desktop site.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "maxTouchPoints: 0 }).mobile, false)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: a big card with no memory figure, as Safari reports none, still sizes as a workstation.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "Safari and Firefox report no memory",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: a browser that says nothing of the connection, as Safari does, is not held back from getting the default model.",
+              "file": "src/09_Cognition/siteAuto.test.ts",
+              "text": "Firefox, Safari, Brave: nothing said, nothing held",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "none",
+          "note": "The manual says Safari lacks WebAssembly pieces the in-page model needs, so the script answers there. No Safari run shows either outcome.",
+          "needs": "Safari gaining the pieces the runtime asks for; until then a Safari run showing that the script answers and the reason is named."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No sentence in the repository records the web copy seen in Safari on a real Mac.",
+          "needs": "A person opening the published copy in Safari 26 on a Mac and a sentence recording what it showed."
+        }
+      }
+    },
+    {
+      "id": "web-android",
+      "name": "Web copy: a browser on an Android phone",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "One build serves every browser. Each pull request and push to main builds the page and holds it to a single file within its size budget.",
+          "proofs": [
+            {
+              "what": "On every pull request and push to main the page job builds the page and fails unless the build is one index.html within its size budget.",
+              "file": ".github/workflows/ci.yml",
+              "text": "tsc, oxlint, the test suite, the build, the smoke test",
+              "job": "page"
+            },
+            {
+              "what": "The check run after that build: the folder holds exactly index.html, no model file, at most the byte budget, only the reviewed hosts.",
+              "file": "tools/verify/page_dist.mjs",
+              "text": "DIR holds exactly index.html: the product is one self-contained file",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "On every change the speech job builds the installable web copy (the page with its manifest, icons and service worker) before Chrome opens it.",
+              "file": ".github/workflows/ci.yml",
+              "text": "The web copy, with the pack beside it",
+              "job": "speech"
+            },
+            {
+              "what": "After each green ci on main the publish workflow builds the web copy again from the commit it picked, stamped with that commit.",
+              "file": ".github/workflows/web.yml",
+              "text": "The single-file build, made installable (manifest, icons, offline service worker), with the commit it is",
+              "job": "build"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main only: after each publish and hourly, a sync check compares the published copy's commit stamp with the newest green commit. Page bytes are not compared.",
+          "needs": "A check that fetches the published page and compares it with a build of the commit it names.",
+          "proofs": [
+            {
+              "what": "After each publish on main and every hour, reads the published copy's commit stamp and build word and turns red unless they name the newest commit ci passed on.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit? (the web copy",
+              "job": "check"
+            },
+            {
+              "what": "The publish workflow picks only the newest commit on main that ci passed on, so the published copy is a commit ci has checked.",
+              "file": ".github/workflows/web.yml",
+              "text": "The newest commit on main that ci passed on",
+              "job": "pick"
+            },
+            {
+              "what": "Before each upload every file of the web copy, the model and the speech pack included, is summed and the publish fails over 950 MB.",
+              "file": ".github/workflows/web.yml",
+              "text": "The web copy, the model included, is at most 950 MB",
+              "job": "build"
+            },
+            {
+              "what": "On every change Chrome opens the web copy built from the commit, reads its manifest, loads its icons and installs its service worker.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: the service worker installs and activates",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "partial",
+          "note": "Stand-in: Linux Chrome given an Android phone's user agent, client hints, touch screen and a faked phone GPU name, on a software adapter. No Android system.",
+          "needs": "Chrome in an Android emulator whose GPU gives WebGPU, or a real phone on a device farm.",
+          "proofs": [
+            {
+              "what": "Chrome on the runner is given an Android phone's user agent, client hints, 412x915 touch screen and a faked phone GPU name before the page loads.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: the page sees the faked phone (adapter, client hints, memory, pixel ratio)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under that Android profile, with the profile's own crowd and cars, frames are drawn and the crowd runs.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: frames are drawn and the crowd runs",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Every crowd kernel, the lighter ones a phone GPU may be given included, compiles under Chrome's WebGPU on the software adapter (second browser job only).",
+              "file": "tools/browser/kernels.mjs",
+              "text": "kernels.mjs: every pass of every kernel compiled",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "keys": {
+          "state": "partial",
+          "note": "Under the Android profile only console text is typed, as injected key events. The page's on-screen keys are shown there but never tapped.",
+          "needs": "Taps on the on-screen keys under the Android profile; a real phone's own keyboard needs the device.",
+          "proofs": [
+            {
+              "what": "Under the Android profile the console command hardware is typed as injected key events and answers with the phone class.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: hardware names the phone class, the lite profile and its 2,500 lanes",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the Android profile the console prompt is served by the page's own on-screen keys, shown or offered; no key is tapped.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "prompt is served by the on-screen keys, the phone",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "partial",
+          "note": "Under the Android profile only Menu taps are driven. Stick, look and Enter car are driven in the same engine under the iPhone profile. No Android system.",
+          "needs": "Stick, look, Run, Ping and the car buttons tapped under the Android profile; then an emulator or a real phone.",
+          "proofs": [
+            {
+              "what": "Under the Android profile injected touch taps on Menu and then Console open the console.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: the Menu opens the console",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "In the same engine under the iPhone profile, injected touches on the virtual stick walk the avatar.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: the virtual stick walks the avatar",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "In the same engine under the iPhone profile, a touch drag on the right half of the screen turns the head.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: a drag on the right half turns the head",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "pad": {
+          "state": "partial",
+          "note": "No pad under the Android profile. In the same engine a script pad shows its glyphs beside the touch buttons (iPhone profile) and walks (desktop profile).",
+          "needs": "A pad paired with a real Android phone; no emulation reaches Android's own gamepad list.",
+          "proofs": [
+            {
+              "what": "In Chrome under the iPhone profile a script pad paired with the phone shows pad glyphs while the touch buttons stay.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: a paired pad shows its glyphs and the touch buttons stay",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "In Chrome under the desktop profile a script pad's left stick walks the avatar.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "left stick walks the avatar",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Headless Chromium posing as an Android phone (user agent, touch, a faked entry-level GPU) boots on Lite; Node rows for other phone GPUs. No Android device.",
+          "needs": "An Android emulator or phone running its own browser with WebGPU, to read the real adapter line, tier and touch layout.",
+          "proofs": [
+            {
+              "what": "Headless Chromium posing as an entry-level Android phone starts on the Lite tier, in auto, with the lite profile.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: the governor starts it at tier -1, labelled Lite, in auto with the lite profile",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "The same emulated phone is sized as the phone hardware class.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: the hardware class is phone (a lite profile sizes as a phone)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "On the emulated phone the console prompt is served by the page on-screen keys, with the phone keyboard kept down.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "prompt is served by the on-screen keys, the phone",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "A Node test types in Android user agents with flagship, mid-range and entry-level phone GPU lines and pins the start tier of each.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "profile: phones and tablets",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "partial",
+          "note": "A 153 KB stand-in is picked by a touch tap and loads under the Android profile, and answers under the iPhone profile. The real model is pin-checked on publish.",
+          "needs": "Chrome on a real Android phone fetching the site's model and answering; the manual says neither was tried on a real phone.",
+          "proofs": [
+            {
+              "what": "Under the Android profile a stand-in model picked from the touch Menu loads on the processor with the lite plan's threads and context.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "lite: ask file load runs it on the processor,",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "In the same engine under the iPhone profile the kept stand-in model answers offline at a phone's token limit.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: with the host gone the model kept in this page answers:",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "On every publish the real model is placed beside the page and checked against the pinned size and SHA-256; a mismatch fails the publish.",
+              "file": ".github/workflows/web.yml",
+              "text": "model beside the page (dist-web/models/ only), checked against the pin",
+              "job": "build"
+            }
+          ]
+        },
+        "hardware": {
+          "state": "hand",
+          "note": "One entry-level phone on record: the city ran there in another Chromium browser while Chrome itself gave the page no graphics adapter. No tablet.",
+          "needs": "Chrome itself running the city on a real Android phone, and a tablet; a sentence recording each.",
+          "proofs": [
+            {
+              "what": "The changelog records that on one real Android phone another Chromium browser ran the city while Chrome gave the page no graphics adapter.",
+              "file": "CHANGELOG.md",
+              "text": "the same phone ran the city, and the card said Chrome"
+            },
+            {
+              "what": "The changelog records a fault found on a real Android phone (its GPU taken back while the city loaded in the background) and its fix.",
+              "file": "CHANGELOG.md",
+              "text": "Found on a real Android phone: a GPU the phone took back while the city loaded in"
+            },
+            {
+              "what": "The manual says the rule that starts such phones on the light crowd kernel rests on that one phone.",
+              "file": "MANUAL.md",
+              "text": "The rule rests on that one phone and is untried on other Bifrost GPUs."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "web-iphone",
+      "name": "Web copy: Safari on an iPhone or iPad",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "One build serves every browser. Each pull request and push to main builds the page and holds it to a single file within its size budget.",
+          "proofs": [
+            {
+              "what": "On every pull request and push to main the page job builds the page and fails unless the build is one index.html within its size budget.",
+              "file": ".github/workflows/ci.yml",
+              "text": "tsc, oxlint, the test suite, the build, the smoke test",
+              "job": "page"
+            },
+            {
+              "what": "The check run after that build: the folder holds exactly index.html, no model file, at most the byte budget, only the reviewed hosts.",
+              "file": "tools/verify/page_dist.mjs",
+              "text": "DIR holds exactly index.html: the product is one self-contained file",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "On every change the speech job builds the installable web copy (the page with its manifest, icons and service worker) before Chrome opens it.",
+              "file": ".github/workflows/ci.yml",
+              "text": "The web copy, with the pack beside it",
+              "job": "speech"
+            },
+            {
+              "what": "After each green ci on main the publish workflow builds the web copy again from the commit it picked, stamped with that commit.",
+              "file": ".github/workflows/web.yml",
+              "text": "The single-file build, made installable (manifest, icons, offline service worker), with the commit it is",
+              "job": "build"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main only: after each publish and hourly, a sync check compares the published copy's commit stamp with the newest green commit. Page bytes are not compared.",
+          "needs": "A check that fetches the published page and compares it with a build of the commit it names.",
+          "proofs": [
+            {
+              "what": "After each publish on main and every hour, reads the published copy's commit stamp and build word and turns red unless they name the newest commit ci passed on.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit? (the web copy",
+              "job": "check"
+            },
+            {
+              "what": "The publish workflow picks only the newest commit on main that ci passed on, so the published copy is a commit ci has checked.",
+              "file": ".github/workflows/web.yml",
+              "text": "The newest commit on main that ci passed on",
+              "job": "pick"
+            },
+            {
+              "what": "Before each upload every file of the web copy, the model and the speech pack included, is summed and the publish fails over 950 MB.",
+              "file": ".github/workflows/web.yml",
+              "text": "The web copy, the model included, is at most 950 MB",
+              "job": "build"
+            },
+            {
+              "what": "On every change Chrome opens the web copy built from the commit, reads its manifest, loads its icons and installs its service worker.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: the service worker installs and activates",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "partial",
+          "note": "Stand-in: Linux Chrome with an iPhone user agent, screen size and touch emulation. Chrome's engine, not Safari's; nothing of Safari's engine runs the page.",
+          "needs": "Safari on a real iPhone or iPad; a simulator on a macOS runner would show layout but not the phone's GPU.",
+          "proofs": [
+            {
+              "what": "Chrome with an iPhone user agent, an 874x402 screen and touch emulation boots the city, and the page treats it as a touch device.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: an iPhone is treated as a touch device",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the same iPhone profile the installable web copy installs its service worker and its second load is cross-origin isolated.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: from the second load the worker serves the page, isolated (the shared-memory bridge)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "With the host closed the city starts from the offline copy with touch controls up, still in Chrome posing as an iPhone.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: with the host gone the city starts from the offline copy of the new build, isolated, touch controls up",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "keys": {
+          "state": "partial",
+          "note": "Stand-in as for start. Console text is typed as injected keys and a mouse move leaves the touch controls up. An iPad with keyboard or trackpad is untried.",
+          "needs": "An iPad with a keyboard and trackpad in Safari; the manual says this was not yet tried.",
+          "proofs": [
+            {
+              "what": "Under the iPhone profile a mouse moved over the page leaves the touch controls on screen.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: a mouse moving over a touch-first screen keeps the touch controls",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the iPhone profile the exit program is typed into the console as injected key events and ends the first walk.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "walkphone: the exit program typed in the console ends the walk from stage",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "partial",
+          "note": "Stand-in: Chrome as an iPhone with injected touches. Stick, look, Menu items and Enter car are driven; Run, Ping, Brake, Handbrake and Reset are never tapped.",
+          "needs": "The untapped buttons added to the scenario; Safari's own touch handling needs a real iPhone.",
+          "proofs": [
+            {
+              "what": "Under the iPhone profile injected touches on the virtual stick walk the avatar.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: the virtual stick walks the avatar",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the iPhone profile a touch drag on the right half of the screen turns the head.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: a drag on the right half turns the head",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the iPhone profile a tap on the Menu item Clock +1 h moves the city clock an hour on.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: Clock +1 h moves the clock an hour on",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the iPhone profile a tap on the Enter car button enters the nearest car.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: the Enter car button enters the nearest car",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "pad": {
+          "state": "partial",
+          "note": "Stand-in twice over: Chrome as an iPhone, and a script in place of the pad. It shows the pad's glyphs beside the touch buttons; the pad never walks there.",
+          "needs": "A pad paired with a real iPhone or iPad in Safari.",
+          "proofs": [
+            {
+              "what": "In Chrome under the iPhone profile a script pad paired with the phone shows pad glyphs while the touch buttons stay.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: a paired pad shows its glyphs and the touch buttons stay",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Headless Chromium posing as an iPhone (user agent, touch, 874x402): tier cap, touch layout at 14 views; a Node test with Safari hints. Nothing runs in Safari.",
+          "needs": "A real iPhone in Safari: no runner is one, and no emulator stands in for its GPU, heat or memory.",
+          "proofs": [
+            {
+              "what": "Headless Chromium with an iPhone user agent and touch: the governor keeps the tier at Medium or below.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone: the governor keeps a phone at Medium or below",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "Under the same emulation the touch overlay is measured at 14 phone and tablet views: every control on screen and clear of the others.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "phone and tablet views, every control is on screen and clear of the others",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            },
+            {
+              "what": "A Node test types in the hints Safari gives on an iPhone: a phone profile that starts on Low, is capped at Medium and gets 8,000 pedestrians.",
+              "file": "src/05_Observe_Environment/governorPhone.test.ts",
+              "text": "phone 1: Safari 26 on the phone profiles as a phone: Low start, Medium cap, the phone crowd",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "Under the same emulation the first walk card stays clear of every control at 125 % and 175 % text on two phone sizes.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "chip moved up to the top row, clear of everything, its button reachable and on top",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "none",
+          "note": "The manual says Safari cannot run the in-page model yet. CI's iPhone profile is Chrome, which can, so its model checks show nothing about an iPhone.",
+          "needs": "Safari gaining the WebAssembly pieces the runtime asks for, then a real iPhone; until then a check of what its runtime row says."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No sentence records the web copy on a real iPhone or iPad; the manual lists the iPhone paths as not verified.",
+          "needs": "A person with an iPhone on Safari 26 and a sentence recording the city, the touch controls and Add to Home Screen."
+        }
+      }
+    },
+    {
+      "id": "web-headset",
+      "name": "Web copy: a headset's browser (WebXR)",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "One build serves every browser. Each pull request and push to main builds the page and holds it to a single file within its size budget.",
+          "proofs": [
+            {
+              "what": "On every pull request and push to main the page job builds the page and fails unless the build is one index.html within its size budget.",
+              "file": ".github/workflows/ci.yml",
+              "text": "tsc, oxlint, the test suite, the build, the smoke test",
+              "job": "page"
+            },
+            {
+              "what": "The check run after that build: the folder holds exactly index.html, no model file, at most the byte budget, only the reviewed hosts.",
+              "file": "tools/verify/page_dist.mjs",
+              "text": "DIR holds exactly index.html: the product is one self-contained file",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "On every change the speech job builds the installable web copy (the page with its manifest, icons and service worker) before Chrome opens it.",
+              "file": ".github/workflows/ci.yml",
+              "text": "The web copy, with the pack beside it",
+              "job": "speech"
+            },
+            {
+              "what": "After each green ci on main the publish workflow builds the web copy again from the commit it picked, stamped with that commit.",
+              "file": ".github/workflows/web.yml",
+              "text": "The single-file build, made installable (manifest, icons, offline service worker), with the commit it is",
+              "job": "build"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main only: after each publish and hourly, a sync check compares the published copy's commit stamp with the newest green commit. Page bytes are not compared.",
+          "needs": "A check that fetches the published page and compares it with a build of the commit it names.",
+          "proofs": [
+            {
+              "what": "After each publish on main and every hour, reads the published copy's commit stamp and build word and turns red unless they name the newest commit ci passed on.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit? (the web copy",
+              "job": "check"
+            },
+            {
+              "what": "The publish workflow picks only the newest commit on main that ci passed on, so the published copy is a commit ci has checked.",
+              "file": ".github/workflows/web.yml",
+              "text": "The newest commit on main that ci passed on",
+              "job": "pick"
+            },
+            {
+              "what": "Before each upload every file of the web copy, the model and the speech pack included, is summed and the publish fails over 950 MB.",
+              "file": ".github/workflows/web.yml",
+              "text": "The web copy, the model included, is at most 950 MB",
+              "job": "build"
+            },
+            {
+              "what": "On every change Chrome opens the web copy built from the commit, reads its manifest, loads its icons and installs its service worker.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "pwa: the service worker installs and activates",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone",
+                "job": "browser"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "No browser enters a headset session in any workflow. Node tests on a fake session cover only the request, its refusals and its end.",
+          "needs": "A headset browser that binds WebXR to WebGPU, on a real headset; the manual says none has run it."
+        },
+        "keys": {
+          "state": "na",
+          "note": "A headset is driven by its controllers, hands and gaze; those are counted under pad and touch."
+        },
+        "touch": {
+          "state": "partial",
+          "note": "Hands, pinches and screen taps stand in for touch. Node tests feed fake hand poses to the page's mapper and see a tap or a walk. No browser, no session.",
+          "needs": "A real headset with hand tracking; a browser run with a fake session would show the wiring, not the tracking.",
+          "proofs": [
+            {
+              "what": "A Node test feeds fake hand poses to the page's headset mapper: a quick still pinch is a tap, a slow or moved one is not.",
+              "file": "src/04_Connect_Hardware/xrInput.test.ts",
+              "text": "a quick still pinch is a tap; a slow one, a moved one, one that lost its pose",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test on a fake session shows a phone screen and a gaze button tap on any press.",
+              "file": "src/07_Execute_Actions/xrSession.test.ts",
+              "text": "a phone screen and a gaze button tap on any press",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "pad": {
+          "state": "partial",
+          "note": "Node tests only: fake headset controllers are fed to the page's mapper, which walks, turns, drives and pings. No browser, no session, no headset.",
+          "needs": "Real headset controllers in a headset browser; a script standing in for the session in Chrome would show the wiring only.",
+          "proofs": [
+            {
+              "what": "A Node test sorts fake input sources: tracked controllers with axes are controllers; hands, styluses, screens, gazes and pinches are pointers.",
+              "file": "src/04_Connect_Hardware/xrInput.test.ts",
+              "text": "controllers are xr-standard tracked pointers with axes; hands, styluses, screens, gazes and pinches are pointers",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test shows every known controller shape, paired or alone, can walk, turn, enter and leave a car, ping and drive.",
+              "file": "src/04_Connect_Hardware/xrInput.test.ts",
+              "text": "every registry controller shape, as a pair and alone in either hand or none, can walk, turn",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test shows a controller pair drives: the right trigger throttles, the squeeze brakes, the face buttons ping and enter.",
+              "file": "src/04_Connect_Hardware/xrInput.test.ts",
+              "text": "a pair drives: right trigger throttles, squeeze brakes, the lower face button pings, the upper enters",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Node tests only (source checks, fakes): under a headset the post chain is off, every frame is shown, on-screen keys offered. No headset profile row or wording.",
+          "needs": "A headset with WebXR and WebGPU: none of it has run on one, and a stand-in would need the WebGPU binding the session asks for.",
+          "proofs": [
+            {
+              "what": "A Node test reads the engine source: under a headset the post chain is off and the frame pacer passes every frame through.",
+              "file": "src/07_Execute_Actions/xrWiring.test.ts",
+              "text": "under a headset: the canvas resize waits, the post chain and the ghost are off, the pacer passes every frame through",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: with the pacer in passthrough, as under a headset, every tick is presented instead of 24 a second.",
+              "file": "src/07_Execute_Actions/cinema.test.ts",
+              "text": "pacer passthrough: every tick is presented (a headset shows each of its frames)",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: when a headset acted last, the page offers its on-screen keys for every text field.",
+              "file": "src/04_Connect_Hardware/keyboardSense.test.ts",
+              "text": "a pad or a headset in the hand gets the keys for every field",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "none",
+          "note": "No headset browser runs in any workflow, so nothing shows the model fetched or answering there.",
+          "needs": "A headset browser fetching the site's model and answering, seen by a person or on a device farm."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "The manual says none of the headset path has been run on a physical headset.",
+          "needs": "A person with a headset whose browser binds WebXR to WebGPU, and a sentence recording what they saw."
+        }
+      }
+    },
+    {
+      "id": "windows-x64",
+      "name": "Windows app, x64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On every pull request and every push to main a Windows runner builds the installer, the .msi and the bare .exe. Nothing built is started.",
+          "proofs": [
+            {
+              "what": "A Windows runner builds the page, compiles the app in release mode and bundles the installer with the model.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "The page, then the app (npm run build, cargo build --release, the NSIS installer with the model)",
+              "job": "build"
+            },
+            {
+              "what": "The same job packages the .msi from the binary it has just built.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "The .msi from the same binary (tauri bundle packages it without compiling",
+              "job": "build"
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls this Windows build for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/windows-app.yml",
+              "job": "windows"
+            }
+          ]
+        },
+        "package": {
+          "state": "partial",
+          "note": "The bare .exe is read for the open-source notices. The installer and the .msi are only counted and sized (over nine tenths of the model), never opened.",
+          "needs": "A step that lists or installs the installer and the .msi and checks the model, its licence files and the app inside.",
+          "proofs": [
+            {
+              "what": "Exactly one installer and one .msi must exist for the version, each larger than nine tenths of the pinned model; neither is opened.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "Collect the installers and the bare executable",
+              "job": "build"
+            },
+            {
+              "what": "The bare .exe must hold the committed open-source notices whole.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "The bare executable holds the notices of the Rust crates it is built with, whole",
+              "job": "build"
+            },
+            {
+              "what": "Every file to publish must be under 2 GiB.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "Every file to publish is under 2 GiB, the most GitHub takes for one release asset",
+              "job": "build"
+            },
+            {
+              "what": "A unit test holds both build workflows to the step that reads what was built for the notices.",
+              "file": "src/licenceNotices.test.ts",
+              "text": "CI reads the registry for the notices, and the build matrix and the Windows workflow read what they built for them",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "Built on every change and never started: no window, no page load in the app's web view.",
+          "needs": "A job on the Windows runner that starts the built .exe under a driver and checks that the page loaded."
+        },
+        "keys": {
+          "state": "none",
+          "note": "No key press or mouse click is ever sent to the Windows app; its own title bar buttons are never clicked.",
+          "needs": "A launch job on the Windows runner that presses keys and clicks inside the started app."
+        },
+        "touch": {
+          "state": "none",
+          "note": "No touch input is ever sent to the Windows app.",
+          "needs": "A touch-screen Windows device, or touch events injected into the started app by a launch job."
+        },
+        "pad": {
+          "state": "none",
+          "note": "No gamepad is driven in the app. Its controller bridge is compiled for Windows and never run; only a unit test with a fake shell covers the page side.",
+          "needs": "A Windows machine with a controller plugged in; a launch job could only feed the page a fake pad."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Node tests only: the Windows web view user agent with the shell markers and a big card profiles as a desktop on Ultra. Nothing runs in the app web view.",
+          "needs": "A Windows runner that installs and starts the app and reads the tier, class and layout inside its web view.",
+          "proofs": [
+            {
+              "what": "A Node test sets the app shell markers and the Windows web view user agent: the same profile as a browser tab, Ultra and 14,000 pedestrians.",
+              "file": "src/05_Observe_Environment/governorDesktop.test.ts",
+              "text": "profile: the same machine in the native Tauri v2 shell is recognised (process.host) and profiles as the desktop it is",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: the app window is told from a browser tab by the shell markers, and profiles as a desktop with the full crowd.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "host: a Tauri v2 window is told from a browser tab, by what Tauri injects",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test with a fake shell: the app starts its default model from the file it carries, with no connection needed.",
+              "file": "src/09_Cognition/siteAuto.test.ts",
+              "text": "start: the same steps over the model it carries, with no connection, in the app",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: the GPU memory figure the app reads skips adapters under 3.5 GiB, sums the rest and rounds down to 0.1 GB.",
+              "file": "src/09_Cognition/modelFit.test.ts",
+              "text": "adapters under 3.5 GiB are not counted, the rest summed as the launcher sums",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "partial",
+          "note": "Carried half only: the model is checked byte for byte before the build and each installer must exceed nine tenths of its size. The app is never asked.",
+          "needs": "A job that installs the installer, starts the app and gets one answer from the carried model, or a person doing so.",
+          "proofs": [
+            {
+              "what": "The pinned model file is checked byte for byte and placed with its licence files before the Windows build.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "Checked byte for byte, then into src-tauri/models/ with its LICENSE and NOTICE (on every build, a cached file too)",
+              "job": "build"
+            },
+            {
+              "what": "Each installer must be larger than nine tenths of the pinned model, which stands in for finding the model inside it.",
+              "file": ".github/workflows/windows-app.yml",
+              "text": "Collect the installers and the bare executable",
+              "job": "build"
+            },
+            {
+              "what": "A unit test with a fake shell shows the page reading the carried file piece by piece in order; it does not run the Windows app.",
+              "file": "src/07_Execute_Actions/desktopShell.test.ts",
+              "text": "shellModelFetch: the one file, read by read in order, each piece asked only once the last is taken",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "hardware": {
+          "state": "hand",
+          "note": "The manual records the installer and the bare .exe run on the owner's laptop. It says the .msi, the carried model and the controller are untried there.",
+          "needs": "A dated run of the current installer on a Windows machine: the city, the controls, the carried model answering, the .msi installed.",
+          "proofs": [
+            {
+              "what": "The manual's build table records that the installer and the bare .exe were run on the owner's laptop, and that the .msi was not installed yet.",
+              "file": "MANUAL.md",
+              "text": "the installer and `.exe` run on Julian's laptop"
+            },
+            {
+              "what": "The readme says that of all the builds only the Windows app has been run on a device.",
+              "file": "README.md",
+              "text": "only the Windows app has been run on a device"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "windows-arm64",
+      "name": "Windows app, arm64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On main after ci passes, and on pull requests that touch the shell or build tools: cross-compiled on an x64 Windows runner.",
+          "proofs": [
+            {
+              "what": "The build job runs the build script for its target; for windows-arm64 it cross-compiles the installer, the .msi and the bare .exe.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The build job's list of targets names windows-arm64, on a Windows runner.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "- target: windows-arm64",
+              "job": "build"
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "partial",
+          "note": "Only the bare arm64 .exe is read, for the open-source notices, and each file must be under 2 GiB. The installer and the .msi are never opened.",
+          "needs": "A step that lists the installer and the .msi for the app inside; installing them needs a Windows on Arm machine.",
+          "proofs": [
+            {
+              "what": "What was built must hold the committed open-source notices whole.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "What was built holds the notices of the Rust crates it is built with, whole",
+              "job": "build"
+            },
+            {
+              "what": "For windows-arm64 the file read for the notices is the bare arm64 .exe.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "windows-arm64) files=(out/windows-arm64/crimson-noir-app_*.exe)",
+              "job": "build"
+            },
+            {
+              "what": "Every file the target made must be under 2 GiB.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Every file the target made is under 2 GiB, the most GitHub takes for one release asset",
+              "job": "build"
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "Cross-compiled on an x64 runner, which cannot run an arm64 program; the app is never started.",
+          "needs": "A Windows on Arm machine or CI runner; no workflow uses one."
+        },
+        "keys": {
+          "state": "none",
+          "note": "Never started, so no key or mouse input reaches it.",
+          "needs": "A Windows on Arm machine or CI runner, then keys and mouse driven in the started app."
+        },
+        "touch": {
+          "state": "none",
+          "note": "Never started, so no touch input reaches it.",
+          "needs": "A Windows on Arm tablet or touch laptop."
+        },
+        "pad": {
+          "state": "none",
+          "note": "Never started, so no gamepad is driven in it.",
+          "needs": "A Windows on Arm machine with a controller plugged in."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Node tests only: the same Windows web view row (with an x64 card) and an Arm laptop GPU row typed as a browser tab (Medium). Never both; no run on Arm.",
+          "needs": "A Windows on Arm runner or laptop that starts the app; a test row with the shell markers and the Arm GPU together.",
+          "proofs": [
+            {
+              "what": "A Node test types in an Arm laptop GPU adapter line under a Windows user agent: integrated class, starting on Medium.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "qualcomm / adreno-x1",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test sets the app shell markers and the Windows web view user agent; the card typed in is a big x64 one, not an Arm GPU.",
+              "file": "src/05_Observe_Environment/governorDesktop.test.ts",
+              "text": "profile: the same machine in the native Tauri v2 shell is recognised (process.host) and profiles as the desktop it is",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "A Node test: the app window is told from a browser tab by the shell markers.",
+              "file": "src/05_Observe_Environment/governor.test.ts",
+              "text": "host: a Tauri v2 window is told from a browser tab, by what Tauri injects",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "none",
+          "note": "This package carries no model and no model runner (the manual says not yet), and nothing runs a model in this app.",
+          "needs": "A model carried or fetched in this app, then one answer on a Windows on Arm machine."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No record of a run on a real machine.",
+          "needs": "A Windows on Arm machine; the manual says built by the workflow, not run on one."
+        }
+      }
+    },
+    {
+      "id": "linux-x64",
+      "name": "Linux app, x64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On main after ci passes, and on pull requests that touch the shell or build tools: .deb, .rpm and .AppImage built on an x64 Linux runner.",
+          "proofs": [
+            {
+              "what": "The build job runs the build script for its target; for linux-x64 it builds the .deb, the .AppImage and the .rpm with the model inside.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "A unit test holds the workflow to one job for every target but Windows x64, linux-x64 among them, each on a runner of its own.",
+              "file": "src/buildMatrix.test.ts",
+              "text": "the workflow: every buildable target but Windows x64 on a runner of its own, the same command a person runs",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main after ci passes: all three packages listed for the model, licence files and notices; the .deb held to a system library floor and to no network code.",
+          "proofs": [
+            {
+              "what": "The .deb, the .rpm and the .AppImage are each listed and must hold the model at its pinned size with its licence files, and no test model.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The Linux packages carry the model, its LICENSE and NOTICE where the runner looks",
+              "job": "build"
+            },
+            {
+              "what": "Every program file the .deb installs must need no newer system library than the stated floor.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The glibc floor of every file the .deb installs",
+              "job": "build"
+            },
+            {
+              "what": "The shipped binary must keep no download, HTTP or subprocess code of its model library and import no network call.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "common library in the shipped binary, and no network import",
+              "job": "build"
+            },
+            {
+              "what": "The built program must hold the committed open-source notices whole.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "What was built holds the notices of the Rust crates it is built with, whole",
+              "job": "build"
+            }
+          ]
+        },
+        "start": {
+          "state": "ci",
+          "note": "On main after ci passes: the installed .deb starts under a virtual display and its page script runs. City or recovery card not asserted; only the .deb starts.",
+          "needs": "A runner web view with GPU drawing, to assert the city; steps that start the .AppImage and install the .rpm.",
+          "proofs": [
+            {
+              "what": "The x64 job installs the .deb it has just built on the runner and starts the installed app under a virtual display.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+              "job": "build"
+            },
+            {
+              "what": "Inside the installed app the page's own script has run, checked through the driver attached to the app's web view.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "page ran its module (window.__bootDone, main.tsx)",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            },
+            {
+              "what": "On pull requests and pushes to main that touch the shell or its page modules, a debug build of the app is started and driven the same way.",
+              "file": ".github/workflows/native-e2e.yml",
+              "text": "The end-to-end run inside the app",
+              "job": "e2e"
+            }
+          ]
+        },
+        "keys": {
+          "state": "partial",
+          "note": "A driver types commands with Enter into the app's console and reads the answers. No city control is driven; the one click happens only on the recovery card.",
+          "needs": "The city drawn in the app on the runner, then walk, look and drive keys and the mouse driven there.",
+          "proofs": [
+            {
+              "what": "In the installed app, operator unlock typed into the console through the driver's keys unlocks the operator tier.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "operator unlock, typed into the console, grants the ask of Sloane",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            },
+            {
+              "what": "In the installed app, ask hello typed into the console is put to the carried model and answered there.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "ask hello, typed into the console, is put to Sloane",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            },
+            {
+              "what": "In the debug app too, the typing happens in the console alone, which is asserted to draw no city, so no city control is exercised.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "the console alone opens (?boot=tty, its full-screen terminal, its module ran) and draws no city",
+              "via": {
+                "file": ".github/workflows/native-e2e.yml",
+                "text": "The end-to-end run inside the app",
+                "job": "e2e"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "none",
+          "note": "No touch input is ever sent to the Linux app.",
+          "needs": "A touch-screen Linux machine, or touch events injected into the started app once the city draws there."
+        },
+        "pad": {
+          "state": "none",
+          "note": "No gamepad, real or faked, is driven in the Linux app.",
+          "needs": "A Linux machine with a controller, or a fake pad fed to the page inside the started app once the city draws there."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Model plan only (processor, 1 to 8 threads), in the installed app after ci passes on main. Tier, sizes, wording: nothing; no test has the web view hints.",
+          "needs": "A web view with WebGPU on the runner and the same run asserting tier, class and layout; a Node row with the Linux web view hints.",
+          "proofs": [
+            {
+              "what": "The installed .deb, asked for one answer in its own web view on an x64 runner, reports the plan of a computer: processor alone, 1 to 8 threads.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "(the processor, 1-8 threads)",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            },
+            {
+              "what": "In the installed app the page names the app itself as the server and the carried file as its model.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "the mind names this app and the carried file",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            },
+            {
+              "what": "A Rust test of the shell on an x64 Linux runner: 8,192 context, 512 batch, GPU off, threads within the cap. Runs only when shell or model paths change.",
+              "file": "src-tauri/src/runner.rs",
+              "text": "fn the_plan_is_what_the_page_asks_on_a_computer_with_the_gpu_on_apple_silicon_alone",
+              "via": {
+                "file": ".github/workflows/native-e2e.yml",
+                "text": "Rust tests and clippy, with the runner and the tiny model, then as every shipped build compiles it",
+                "job": "e2e"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "ci",
+          "note": "On main after ci passes: the packages hold the model at its pinned size and the installed .deb app gives one short answer from it on the processor.",
+          "proofs": [
+            {
+              "what": "Each of the three packages is listed and must hold the model at exactly its pinned size, with its licence files.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The Linux packages carry the model, its LICENSE and NOTICE where the runner looks",
+              "job": "build"
+            },
+            {
+              "what": "The installed app is asked for one short answer from the model it carries, and once more through its console.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+              "job": "build"
+            },
+            {
+              "what": "In the installed app the runner reports exactly the carried file and size and reaches ready once the file is checked.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "status reaches ready once the carried file is checked",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            },
+            {
+              "what": "In the installed app the page's own model path returns an answer with text from the carried model.",
+              "file": "tools/browser/nativeE2e.mjs",
+              "text": "the mind answers with text",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK",
+                "job": "build"
+              }
+            }
+          ]
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No record of a run on a real desktop: the app has only run on the CI runner, under a virtual display.",
+          "needs": "A Linux desktop with a GPU; the manual says not installed on a desktop, and GPU drawing in the app's web view is unverified."
+        }
+      }
+    },
+    {
+      "id": "linux-arm64",
+      "name": "Linux app, arm64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On main after ci passes, and on pull requests that touch the shell or build tools: built natively on an arm64 Linux runner.",
+          "proofs": [
+            {
+              "what": "The build job runs the build script for its target; for linux-arm64 it builds the .deb, the .AppImage and the .rpm with the model inside.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The build job gives linux-arm64 an arm64 Linux runner, so the app is compiled natively and not cross-compiled.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "runner: ubuntu-22.04-arm",
+              "job": "build"
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main after ci passes, on the arm64 runner: the three packages listed for the model and notices, the system library floor, no network code.",
+          "proofs": [
+            {
+              "what": "On the arm64 job too, the .deb, the .rpm and the .AppImage are each listed and must hold the model at its pinned size with its licence files.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The Linux packages carry the model, its LICENSE and NOTICE where the runner looks",
+              "job": "build"
+            },
+            {
+              "what": "Every program file the arm64 .deb installs must need no newer system library than the stated floor.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The glibc floor of every file the .deb installs",
+              "job": "build"
+            },
+            {
+              "what": "The shipped arm64 binary must keep no download, HTTP or subprocess code of its model library and import no network call.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "common library in the shipped binary, and no network import",
+              "job": "build"
+            },
+            {
+              "what": "The built program must hold the committed open-source notices whole.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "What was built holds the notices of the Rust crates it is built with, whole",
+              "job": "build"
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "The steps that install the .deb and start the app are limited to linux-x64; the arm64 app is never started.",
+          "needs": "The same install-and-ask steps run on the arm64 runner, or a person with an arm64 Linux machine."
+        },
+        "keys": {
+          "state": "none",
+          "note": "Never started, so no key or mouse input reaches it.",
+          "needs": "The x64 console run repeated on the arm64 runner, then city controls once the city draws there."
+        },
+        "touch": {
+          "state": "none",
+          "note": "Never started, so no touch input reaches it.",
+          "needs": "An arm64 Linux device with a touch screen."
+        },
+        "pad": {
+          "state": "none",
+          "note": "Never started, so no gamepad is driven in it.",
+          "needs": "An arm64 Linux machine with a controller."
+        },
+        "scale": {
+          "state": "none",
+          "note": "Built and its packages audited on an arm64 runner, never started. No check runs a scaling decision on arm64 and no test has the web view hints.",
+          "needs": "Install and start the .deb on the arm64 runner as the x64 job does, and a web view with WebGPU to read the tier and layout."
+        },
+        "model": {
+          "state": "partial",
+          "note": "Carried half only: the arm64 packages are listed for the model at its pinned size. It never answers in the arm64 app; the carried model is not run on arm64.",
+          "needs": "The install-and-ask steps on the arm64 runner, or a person with an arm64 Linux machine.",
+          "proofs": [
+            {
+              "what": "On the arm64 job each of the three packages is listed and must hold the model at exactly its pinned size, with its licence files.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The Linux packages carry the model, its LICENSE and NOTICE where the runner looks",
+              "job": "build"
+            },
+            {
+              "what": "When the runner library or the model pin changes, the library alone answers on an arm64 Linux runner with a smaller real model, not the carried one.",
+              "file": ".github/workflows/native-llm.yml",
+              "text": "The real-model tests (turn markers, template, an answer that ends by itself, the kept context)",
+              "job": "test"
+            },
+            {
+              "what": "The runner library's test job runs on three runners, an arm64 Linux one among them.",
+              "file": ".github/workflows/native-llm.yml",
+              "text": "runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]",
+              "job": "test"
+            }
+          ]
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No record of a run on a real machine.",
+          "needs": "An arm64 Linux machine or board with a display; the manual says the packages are checked, not run on a device."
+        }
+      }
+    },
+    {
+      "id": "macos-universal",
+      "name": "macOS app, universal",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On main after ci passes, and on pull requests that touch the shell or build tools: both slices built on a macOS runner into one .app and .dmg.",
+          "proofs": [
+            {
+              "what": "The build job runs the build script for its target; for macos-universal it builds both slices into one .app and a .dmg with the model inside.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The build job's list of targets names macos-universal, on a macOS runner.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "- target: macos-universal",
+              "job": "build"
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On main after ci passes: .app, .dmg and zip checked for the model, licence files and notices; then both slices, their libraries, lowest macOS and symbols.",
+          "proofs": [
+            {
+              "what": "The .app, the .app inside the .dmg and the zip must each hold the model at its pinned size with its licence files, and each file is under 2 GiB.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The macOS app, its .dmg and its zip carry the model, its LICENSE and NOTICE where the runner looks",
+              "job": "build"
+            },
+            {
+              "what": "The app's binary must hold both slices, arm64 and x86-64.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Both slices in the macOS app",
+              "job": "build"
+            },
+            {
+              "what": "Each slice may load only macOS's own libraries, none from outside the app.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "libraries in either slice, nothing from Homebrew and no @rpath library outside the app (otool -L)",
+              "job": "build"
+            },
+            {
+              "what": "Neither slice may need a newer macOS than the app promises, 11.0.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "No slice needs a newer macOS than the app promises, 11.0",
+              "job": "build"
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "The workflow's own header says nothing starts the built macOS app: no window, no page load, the first-open refusal untried.",
+          "needs": "A step on the macOS runner that opens the built .app and checks its window and page, or a person on a Mac."
+        },
+        "keys": {
+          "state": "none",
+          "note": "Never started, so no key or mouse input reaches it.",
+          "needs": "A way to drive the page inside the started macOS app (no workflow has one), or a person on a Mac."
+        },
+        "touch": {
+          "state": "na",
+          "note": "A Mac has no touch screen, so the touch controls do not apply to this app."
+        },
+        "pad": {
+          "state": "none",
+          "note": "Never started, so no gamepad is driven in it.",
+          "needs": "A Mac with a controller."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "Model plan only: an arm64 Mac runner loads the carried model with a copy of the app plan (GPU on), when model code changes. The app itself is never started.",
+          "needs": "A Mac that opens the app: tier, sizes and wording in its web view are unchecked, and no test has that web view hints.",
+          "proofs": [
+            {
+              "what": "On an arm64 Mac runner the desktop model answers a few tokens under a copy of the app plan; the test does not fail when no GPU is found.",
+              "file": ".github/workflows/native-llm.yml",
+              "text": "desktop plan, a few tokens of its greedy answer, and where its weights went",
+              "job": "test"
+            },
+            {
+              "what": "The built app was compiled with the GPU backend in its arm64 slice alone and with plain processor code in its other slice, as the plan of each expects.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Metal in the Apple silicon slice alone, and AVX2-class code in the Intel slice",
+              "job": "build"
+            }
+          ]
+        },
+        "model": {
+          "state": "partial",
+          "note": "Carried half: .app, .dmg and zip hold the model at its pinned size. It answers only in the runner library alone on an arm64 Mac runner, never in the app.",
+          "needs": "One answer from the built app on a Mac; the x86-64 slice is never run anywhere.",
+          "proofs": [
+            {
+              "what": "The .app, the .app inside the .dmg and the zip must each hold the model at exactly its pinned size, with its licence files.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "The macOS app, its .dmg and its zip carry the model, its LICENSE and NOTICE where the runner looks",
+              "job": "build"
+            },
+            {
+              "what": "When the runner library or the model pin changes, the library alone reads a few tokens from the carried model on an arm64 Mac runner.",
+              "file": ".github/workflows/native-llm.yml",
+              "text": "a few tokens of its greedy answer, and where its weights went",
+              "job": "test"
+            },
+            {
+              "what": "That test loads the carried model with the desktop plan and asks for a few tokens; it is the library, not the app, and passes without a GPU.",
+              "file": "native/llm/tests/desktop.rs",
+              "text": "fn desktop_model_answers_a_few_greedy_tokens_with_the_desktop_plan",
+              "via": {
+                "file": ".github/workflows/native-llm.yml",
+                "text": "a few tokens of its greedy answer, and where its weights went",
+                "job": "test"
+              }
+            }
+          ]
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No record of a run on a Mac.",
+          "needs": "A Mac of each kind (Apple silicon, x86-64); the manual says not opened on a Mac, and the first-open workarounds are untried."
+        }
+      }
+    },
+    {
+      "id": "android-apk",
+      "name": "Android app (.apk)",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On main after ci passes, and on pull requests that touch the shell or build tools: an arm64 .apk, cross-compiled and signed with a debug key.",
+          "proofs": [
+            {
+              "what": "The build job runs the build script for its target; for android-apk it cross-compiles an arm64 .apk and signs it with a debug key.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The build job's list of targets names android-apk.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "- target: android-apk",
+              "job": "build"
+            },
+            {
+              "what": "The Android job is given the toolchain an Android build needs before it builds.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Java 17 and the NDK the runner carries, for the Android shell",
+              "job": "build"
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "partial",
+          "note": "The .apk is read as an archive only for the open-source notices and must be under 2 GiB. Nothing checks the page inside, the signature or that it installs.",
+          "needs": "A step that verifies the signature and lists the page and libraries inside the .apk, or an install on an emulator.",
+          "proofs": [
+            {
+              "what": "What was built must hold the committed open-source notices whole; the phone packages are read as archives.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "What was built holds the notices of the Rust crates it is built with, whole",
+              "job": "build"
+            },
+            {
+              "what": "For android-apk the file read for the notices is the .apk itself.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "android-apk) files=(out/android-apk/*.apk)",
+              "job": "build"
+            },
+            {
+              "what": "Every file the target made must be under 2 GiB.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Every file the target made is under 2 GiB, the most GitHub takes for one release asset",
+              "job": "build"
+            },
+            {
+              "what": "A unit test shows the notices reader finds the text inside an entry of a zip archive, stored or deflated, which is how this package is read.",
+              "file": "src/licenceNotices.test.ts",
+              "text": "a built file holds the notices when they are inside it whole: a text file, a binary, or an entry of a zip archive",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "The .apk is never installed or started; no workflow has an emulator.",
+          "needs": "An emulator job with an x86-64 build of the same app (the shipped .apk is arm64 only), or an Android phone."
+        },
+        "keys": {
+          "state": "none",
+          "note": "Never started, so no key or mouse input reaches it.",
+          "needs": "An emulator or a device with a keyboard attached, and the app started there."
+        },
+        "touch": {
+          "state": "none",
+          "note": "Touch is this app's main control, and no check ever sends a touch to it.",
+          "needs": "An emulator job that sends taps and drags to the started app, or an Android phone."
+        },
+        "pad": {
+          "state": "none",
+          "note": "Never started, so no gamepad is driven in it.",
+          "needs": "An Android phone or tablet with a controller paired."
+        },
+        "scale": {
+          "state": "none",
+          "note": "Built only. No check starts the app, no test has its web view hints (the Android rows are for the browser), and no phone build compiles the model runner.",
+          "needs": "An Android emulator on a runner that installs the .apk and reads the page hints, tier and layout; its web view may lack WebGPU."
+        },
+        "model": {
+          "state": "none",
+          "note": "The .apk carries no model and no model runner (the manual says not yet), and nothing runs a model in this app.",
+          "needs": "A model carried or fetched in the app, then one answer on a phone or in an emulator."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No record of a run on a phone.",
+          "needs": "An Android 12 or later phone with a current system web view; the manual says not installed on a phone."
+        }
+      }
+    },
+    {
+      "id": "ios-ipa",
+      "name": "iPhone app (.ipa, unsigned)",
+      "cells": {
+        "build": {
+          "state": "partial",
+          "note": "Best effort: an unsigned .ipa is built on a macOS runner on main after ci passes, but a failed iOS job does not fail the run.",
+          "needs": "The iOS job made required, so a broken build turns the run red.",
+          "proofs": [
+            {
+              "what": "The build job runs the build script for its target; for ios-ipa it archives the app with signing off into an unsigned .ipa.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "A target marked best effort, which is ios-ipa alone, may fail without failing the run.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "continue-on-error: ${{ matrix.bestEffort == true }}",
+              "job": "build"
+            },
+            {
+              "what": "A unit test holds the publisher to treating a missing iOS build as no failure.",
+              "file": "src/currentBuild.test.ts",
+              "text": "the iOS build missing is no failure",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            },
+            {
+              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "partial",
+          "note": "Only when the build succeeded: the .ipa is read as an archive for the open-source notices and must be under 2 GiB. Nothing else inside it is checked.",
+          "needs": "A required build, then a step that lists the app and the page inside the .ipa.",
+          "proofs": [
+            {
+              "what": "What was built must hold the committed open-source notices whole; the phone packages are read as archives.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "What was built holds the notices of the Rust crates it is built with, whole",
+              "job": "build"
+            },
+            {
+              "what": "For ios-ipa the file read for the notices is the .ipa itself.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "ios-ipa) files=(out/ios-ipa/*.ipa)",
+              "job": "build"
+            },
+            {
+              "what": "Every file the target made must be under 2 GiB.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Every file the target made is under 2 GiB, the most GitHub takes for one release asset",
+              "job": "build"
+            },
+            {
+              "what": "A unit test shows the notices reader finds the text inside an entry of a zip archive, stored or deflated, which is how this package is read.",
+              "file": "src/licenceNotices.test.ts",
+              "text": "a built file holds the notices when they are inside it whole: a text file, a binary, or an entry of a zip archive",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "none",
+          "note": "The .ipa is never run: it is unsigned, and no workflow has a simulator.",
+          "needs": "A simulator build of the same app run on the macOS runner, or the .ipa re-signed and installed on an iPhone."
+        },
+        "keys": {
+          "state": "none",
+          "note": "Never started, so no key input reaches it.",
+          "needs": "A simulator or an iPad with a keyboard, and the app started there."
+        },
+        "touch": {
+          "state": "none",
+          "note": "Touch is this app's main control, and no check ever sends a touch to it.",
+          "needs": "A simulator run with a test that taps and drags, or an iPhone."
+        },
+        "pad": {
+          "state": "none",
+          "note": "Never started, so no gamepad is driven in it.",
+          "needs": "An iPhone or iPad with a controller paired."
+        },
+        "scale": {
+          "state": "none",
+          "note": "Built only, unsigned and best effort. No check starts it and no test has its web view hints; the iPhone rows are for Safari, and it carries no model.",
+          "needs": "A real iPhone with the app re-signed; a simulator on a macOS runner could read the hints but not stand in for the GPU."
+        },
+        "model": {
+          "state": "none",
+          "note": "The .ipa carries no model and no model runner (the manual says not yet), and nothing runs a model in this app.",
+          "needs": "A model carried or fetched in the app, then one answer on an iPhone or in a simulator."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No record of a run on an iPhone.",
+          "needs": "An iPhone and a signing identity to re-sign the .ipa; the manual says not run on a device, and not installable as it is."
+        }
+      }
+    },
+    {
+      "id": "nixos",
+      "name": "NixOS launcher (the flake)",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "On every pull request and push to main, for x86_64-linux: the page built from source in the sandbox and the launcher package. aarch64-linux is never built.",
+          "proofs": [
+            {
+              "what": "nix flake check builds the page from source in Nix's sandbox and the launcher package around it with the pinned model, and evaluates the NixOS module.",
+              "file": ".github/workflows/nix.yml",
+              "text": "nix flake check (the page, the launcher package with",
+              "job": "flake"
+            },
+            {
+              "what": "The flake's checks are the page and the launcher package themselves, so nix flake check builds both.",
+              "file": "flake.nix",
+              "text": "inherit (self.packages.${system}) page crimson-noir-agent-city;",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "nix flake check (the page, the launcher package with",
+                "job": "flake"
+              }
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "On every pull request and push to main: the packaged page equals the npm build and the model matches its pin. The menu entry and icon are never opened.",
+          "proofs": [
+            {
+              "what": "The page inside the Nix package is compared byte for byte with the page npm builds from the same commit.",
+              "file": ".github/workflows/nix.yml",
+              "text": "The page Nix built is the page npm builds",
+              "job": "flake"
+            },
+            {
+              "what": "The pinned model file is checked by SHA-256 and must sit at the store path the package's own fetch names, so the package holds those bytes.",
+              "file": ".github/workflows/nix.yml",
+              "text": "fetch gives it (checked by its SHA-256 first)",
+              "job": "flake"
+            },
+            {
+              "what": "The NixOS module is evaluated on a minimal system: launcher installed, graphics on, controller rules named, package refused until allowed. Nothing is built or run.",
+              "file": "flake.nix",
+              "text": "Only the configuration is evaluated; no system is built and nothing runs.",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "nix flake check (the page, the launcher package with",
+                "job": "flake"
+              }
+            }
+          ]
+        },
+        "start": {
+          "state": "partial",
+          "note": "The packaged command's check mode draws the city headless in the package's browser on a software GPU, on a plain Linux runner. The app window is never opened.",
+          "needs": "A NixOS VM or desktop test that enables the launcher, starts it and finds the app window with the city drawing; a hardware GPU cannot be emulated.",
+          "proofs": [
+            {
+              "what": "The packaged command's --check serves the Nix page from the launcher's own server and boots the city headless in the package's browser: frames drawn, isolated, no exception.",
+              "file": ".github/workflows/nix.yml",
+              "text": "The packaged command boots the city (crimson-noir-agent-city --check)",
+              "job": "flake"
+            },
+            {
+              "what": "A NixOS virtual machine importing the flake's module boots with only the model server option on, and that service comes up on loopback. The launcher is not in it.",
+              "file": ".github/workflows/nix.yml",
+              "text": "The Ollama option in a NixOS VM (ollama.service on 127.0.0.1:11434, its origins, OLLAMA_ORIGINS, cloud off)",
+              "job": "vm"
+            },
+            {
+              "what": "A Node test holds the switches of the real launch as text: own profile, an app window, WebGPU and one feature list with Vulkan. No window is opened.",
+              "file": "src/desktopLauncher.test.ts",
+              "text": "Chrome gets its own profile, an app window, WebGPU, and exactly one --enable-features list with Vulkan in it",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "keys": {
+          "state": "ci",
+          "note": "On every pull request and push to main: keys and mouse injected into the package's own browser, headless on a software GPU, same page bytes. No pointer lock.",
+          "proofs": [
+            {
+              "what": "The browser smoke's desktop scenario runs in the browser the Nix package carries, not the runner's, on the page proven equal to the packaged one.",
+              "file": ".github/workflows/nix.yml",
+              "text": "desktop, Ultra and launcher scenarios in the package",
+              "job": "flake"
+            },
+            {
+              "what": "In that scenario a held W key must move the avatar more than half a metre.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: W walks the avatar",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "In that scenario a mouse drag must turn the camera's yaw.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: dragging the mouse turns the head",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "In that scenario the E key must put the avatar in the nearest car, and W then drives it.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: E enters the nearest car",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "none",
+          "note": "No touch scenario runs in the package's browser; its desktop one only shows the input is keyboard and mouse. Touch is driven in the ci workflow's browser alone.",
+          "needs": "The smoke's touch scenarios run in the package's browser in nix.yml, and a NixOS machine with a touchscreen for the real thing."
+        },
+        "pad": {
+          "state": "partial",
+          "note": "A stand-in pad: the page's gamepad list is replaced by a script, in the package's browser. The module's controller rules are named, never applied.",
+          "needs": "A real controller on a NixOS machine, or a VM test that applies the udev rules to a virtual HID device; the browser's own gamepad path is never driven.",
+          "proofs": [
+            {
+              "what": "With a scripted pad in place of the browser's gamepad list, the left stick must walk the avatar, in the package's browser.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "left stick walks the avatar",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "With the same scripted pad, the right stick must turn the camera.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "right stick turns the head",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "The module check asserts by name that the controller's udev rules package is among the system's udev packages; the rules are not applied to a device.",
+              "file": "flake.nix",
+              "text": "crimson-noir-dualsense-udev-rules",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "nix flake check (the page, the launcher package with",
+                "job": "flake"
+              }
+            }
+          ]
+        },
+        "scale": {
+          "state": "ci",
+          "note": "On every change the smoke desktop scenario runs in the Chromium the package carries, on a software adapter. The GPU memory probe runs only in Node with a stub.",
+          "needs": "A NixOS machine with a real GPU: no card is probed and no tier is held on one; the runner is not a NixOS system.",
+          "proofs": [
+            {
+              "what": "In the Chromium the package carries, the page keeps the automatic range Minimal to Ultra with no Peak rule on the software adapter.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: a device that is not a Peak candidate keeps the range Minimal..Ultra",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "In the same Chromium a window with no touch gets the keyboard and mouse as its input supplier.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "desktop: the input supplier is the keyboard and mouse",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "Opened as the launcher opens it, the page takes the model the launcher serves by itself, with no click; a tiny stand-in file is served.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "launcher: it asked the launcher for the manifest and the model, once each, with no click",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            },
+            {
+              "what": "A Node test with a stubbed probe: the launcher adds the GPU memory figure to the page address unless one was typed on the command line.",
+              "file": "src/desktopLauncher.test.ts",
+              "text": "withVram: vram= on the command line wins, vram=0 included; else the probe",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "tsc, oxlint, the test suite, the build, the smoke test, the agent",
+                "job": "page"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "partial",
+          "note": "The real model is carried and checked by hash, path and size, and a tiny stand-in is fetched and loaded in the package's browser. No model is asked a question.",
+          "needs": "A step that loads the real model in the package's browser and asks it one question; how fast it answers needs a NixOS machine with a GPU.",
+          "proofs": [
+            {
+              "what": "The pinned 0.9 GB model is checked by SHA-256 and put at the store path the package's fetch names, so the package is built with the real file.",
+              "file": ".github/workflows/nix.yml",
+              "text": "fetch gives it (checked by its SHA-256 first)",
+              "job": "flake"
+            },
+            {
+              "what": "In the packaged command's check the page's own fetch reads the model's manifest and a HEAD of the model, whose length must be the pinned size.",
+              "file": ".github/workflows/nix.yml",
+              "text": "The packaged command boots the city (crimson-noir-agent-city --check)",
+              "job": "flake"
+            },
+            {
+              "what": "In the package's browser, opened as the launcher opens it, the page fetches a tiny stand-in model from the launcher's server with no click, keeps it and loads it.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "launcher: it asked the launcher for the manifest and the model, once each, with no click",
+              "via": {
+                "file": ".github/workflows/nix.yml",
+                "text": "desktop, Ultra and launcher scenarios in the package",
+                "job": "flake"
+              }
+            }
+          ]
+        },
+        "hardware": {
+          "state": "none",
+          "note": "No run on a real NixOS desktop is recorded. MANUAL.md lists the hardware GPU, the browser sandbox, the menu entry and the controller rules as not verified.",
+          "needs": "A NixOS desktop with a hardware GPU: nix run or the module, the app window with the browser sandbox on, WebGPU on Vulkan, and the result recorded."
+        }
+      }
+    },
+    {
+      "id": "uefi-x64",
+      "name": "Crimson Noir OS, UEFI x86-64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools. The ci workflow itself never compiles the image.",
+          "proofs": [
+            {
+              "what": "The build matrix job for uefi-x64 compiles the UEFI application for x86-64 from the commit and makes its disk image and ISO.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The uefi-x64 target of the build script: cargo builds the boot crate for x86-64 and build-image.sh makes the media; the job runs exactly this target.",
+              "file": "tools/build/matrix.mjs",
+              "text": "Crimson Noir OS, UEFI x86-64: BOOTX64.EFI, and the .img and .iso media",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Build the target (the page once, then the shell)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After ci passes on main, current.yml calls the build matrix with that commit, so this job runs for every commit main keeps green.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            },
+            {
+              "what": "On a release tag the x86-64 image and ISO are baked again from the tagged commit with no cache restored.",
+              "file": ".github/workflows/build-release.yml",
+              "text": "Bake the disk image and the ISO",
+              "job": "bake"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "After ci passes on main: baked twice and compared, partition table verified; the published image's disk GUID is held to its commit. ESP files are not listed.",
+          "proofs": [
+            {
+              "what": "The media are baked a second time after cleaning the boot crate; the disk image, the ISO and the UEFI application must be byte for byte the first bake.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Bake the UEFI media again from a clean build; the bytes must be the same",
+              "job": "build"
+            },
+            {
+              "what": "The second bake and the comparison name this row's files: the x86-64 triple, its media and its boot file.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "*) triple=x86_64-unknown-uefi; media=../out/uefi-x64/crimson_noir_os; efi=../out/uefi-x64/BOOTX64.EFI",
+              "job": "build"
+            },
+            {
+              "what": "Each bake ends with sgdisk verifying the disk image's partition table; the bake fails unless it reports no problems.",
+              "file": "crimson_noir_os/tools/build-image.sh",
+              "text": "sgdisk -v \"$disk\" | grep -q \"No problems found\"",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Bake the UEFI media again from a clean build; the bytes must be the same",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After each publish and every hour, the published disk image's GPT disk GUID must be the one the recorded commit bakes for this architecture.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit?",
+              "job": "check"
+            }
+          ]
+        },
+        "start": {
+          "state": "ci",
+          "note": "After ci passes on each push to main: booted in QEMU, not on a physical machine, to self-test, tutorial, terminal and power-off. Serial log only, no picture.",
+          "proofs": [
+            {
+              "what": "The disk image boots under UEFI firmware in QEMU to SELFTEST PASS, plays the whole tutorial, opens the terminal and powers off; the ISO boots to SELFTEST PASS.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "The boot step names this row's machine and media: the x86-64 emulator and this target's image and ISO.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "*) arch=x86_64; media=../out/uefi-x64/crimson_noir_os ;;",
+              "job": "build"
+            },
+            {
+              "what": "boot_test.py starts a q35 PC with the image as a disk and the ISO as a CD-ROM, under UEFI firmware for that machine.",
+              "file": "crimson_noir_os/tools/boot_test.py",
+              "text": "/usr/share/OVMF/OVMF_CODE_4M.fd",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "On a release tag the baked x86-64 image is booted the same way before anything is published.",
+              "file": ".github/workflows/build-release.yml",
+              "text": "Boot the disk image (self-test, tutorial, terminal, power-off)",
+              "job": "bake"
+            }
+          ]
+        },
+        "keys": {
+          "state": "ci",
+          "note": "After ci passes on main, in QEMU: Enter, golden and halt go to an emulated PS/2 keyboard and their effects are read back. Ten keys only; no USB keyboard.",
+          "proofs": [
+            {
+              "what": "In the booted image Enter opens the terminal, golden must answer MATCH and halt must log POWER OFF and stop the machine, each typed as key presses.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "boot_test.py presses each key through the emulator monitor's sendkey, into the PS/2 keyboard the image polls.",
+              "file": "crimson_noir_os/tools/boot_test.py",
+              "text": "def type_text(sock, text):",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "A host cargo test feeds the shared terminal core its key codes (characters, Backspace, Enter, Up, Page Up, Esc) and checks the line, recall and scrollback.",
+              "file": "crimson_noir_os/crates/noir_core/src/term.rs",
+              "text": "fn keys_edit_recall_and_scroll",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            },
+            {
+              "what": "On a release tag the same keys are typed into the baked x86-64 image before anything is published.",
+              "file": ".github/workflows/build-release.yml",
+              "text": "Boot the disk image (self-test, tutorial, terminal, power-off)",
+              "job": "bake"
+            }
+          ]
+        },
+        "touch": {
+          "state": "na",
+          "note": "The OS has no touch input by design: a keyboard is its only control."
+        },
+        "pad": {
+          "state": "na",
+          "note": "The OS has no gamepad or pointer input by design: a keyboard is its only control."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size, unasserted. Host tests cover the shared renderer, not the screen.",
+          "needs": "Boots at several screen sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.",
+          "proofs": [
+            {
+              "what": "Each boot runs the image's own screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; the size chosen is not asserted.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "A host cargo test validates a 320x200 render target with a 256x256 floor and draws the terminal's map inside it without a fault.",
+              "file": "crimson_noir_os/crates/noir_core/src/term.rs",
+              "text": "fn a_large_floor_on_a_small_screen_draws_its_map_inside_the_screen",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            },
+            {
+              "what": "A host cargo test holds the room's triangle budget on every floor size the configuration validator allows.",
+              "file": "crimson_noir_os/crates/noir_core/src/scene.rs",
+              "text": "fn the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "na",
+          "note": "The OS carries no language model and has no network; its agents are arithmetic kernels."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "Never booted on a physical machine, and the OS README says so. Every boot is QEMU with a software CPU, 512 MiB of memory and one core.",
+          "needs": "A UEFI x86-64 PC with Secure Boot off, started from the released image on a USB stick, with a keyboard its firmware presents as PS/2, and the result recorded."
+        }
+      }
+    },
+    {
+      "id": "uefi-arm64",
+      "name": "Crimson Noir OS, UEFI arm64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools. The ci workflow itself never compiles the image.",
+          "proofs": [
+            {
+              "what": "The build matrix job for uefi-arm64 compiles the UEFI application for aarch64 from the commit and makes its disk image and ISO.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The uefi-arm64 target of the build script: cargo builds the boot crate for aarch64 and build-image.sh makes the media; the job runs exactly this target.",
+              "file": "tools/build/matrix.mjs",
+              "text": "Crimson Noir OS, UEFI aarch64: BOOTAA64.EFI, and the .img and .iso media",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Build the target (the page once, then the shell)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After ci passes on main, current.yml calls the build matrix with that commit, so this job runs for every commit main keeps green.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "After ci passes on main: baked twice and compared, partition table verified; the published image's disk GUID is held to its commit. ESP files are not listed.",
+          "proofs": [
+            {
+              "what": "The media are baked a second time after cleaning the boot crate; the disk image, the ISO and the UEFI application must be byte for byte the first bake.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Bake the UEFI media again from a clean build; the bytes must be the same",
+              "job": "build"
+            },
+            {
+              "what": "The second bake and the comparison name this row's files: the aarch64 triple, its media and its boot file.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "uefi-arm64) triple=aarch64-unknown-uefi; media=../out/uefi-arm64/crimson_noir_os-aarch64",
+              "job": "build"
+            },
+            {
+              "what": "Each bake ends with sgdisk verifying the disk image's partition table; the bake fails unless it reports no problems.",
+              "file": "crimson_noir_os/tools/build-image.sh",
+              "text": "sgdisk -v \"$disk\" | grep -q \"No problems found\"",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Bake the UEFI media again from a clean build; the bytes must be the same",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After each publish and every hour, the published disk image's GPT disk GUID must be the one the recorded commit bakes for this architecture.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit?",
+              "job": "check"
+            }
+          ]
+        },
+        "start": {
+          "state": "ci",
+          "note": "After ci passes on each push to main: booted in QEMU, not on a physical machine, to self-test, tutorial, terminal and power-off. Serial log only, no picture.",
+          "proofs": [
+            {
+              "what": "The disk image boots under UEFI firmware in QEMU to SELFTEST PASS, plays the whole tutorial, opens the terminal and powers off; the ISO boots to SELFTEST PASS.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "The boot step names this row's machine and media: the aarch64 emulator and this target's image and ISO.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "uefi-arm64) arch=aarch64; media=../out/uefi-arm64/crimson_noir_os-aarch64 ;;",
+              "job": "build"
+            },
+            {
+              "what": "boot_test.py starts an Arm virt machine with the image as a virtio disk and the ISO as a SCSI CD-ROM, under UEFI firmware for that machine.",
+              "file": "crimson_noir_os/tools/boot_test.py",
+              "text": "/usr/share/AAVMF/AAVMF_CODE.fd",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After ci passes on main, current.yml calls the build matrix with that commit, so this boot runs for every commit main keeps green.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "keys": {
+          "state": "ci",
+          "note": "After ci passes on main, in QEMU: Enter, golden and halt go over the serial console, the only keyboard here. Ten keys only; no escape sequences are sent.",
+          "proofs": [
+            {
+              "what": "In the booted image Enter opens the terminal, golden must answer MATCH and halt must log POWER OFF and stop the machine, each typed over the serial line.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "The boot step that types those keys names this row's machine and media: the aarch64 emulator and this target's image.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "uefi-arm64) arch=aarch64; media=../out/uefi-arm64/crimson_noir_os-aarch64 ;;",
+              "job": "build"
+            },
+            {
+              "what": "boot_test.py writes each key as a byte on the serial line, which is this architecture's keyboard.",
+              "file": "crimson_noir_os/tools/boot_test.py",
+              "text": "def type_serial(line, text):",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "A host cargo test feeds the shared terminal core its key codes (characters, Backspace, Enter, Up, Page Up, Esc) and checks the line, recall and scrollback.",
+              "file": "crimson_noir_os/crates/noir_core/src/term.rs",
+              "text": "fn keys_edit_recall_and_scroll",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "na",
+          "note": "The OS has no touch input by design: a keyboard is its only control."
+        },
+        "pad": {
+          "state": "na",
+          "note": "The OS has no gamepad or pointer input by design: a keyboard is its only control."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size, unasserted. Host tests cover the shared renderer, not the screen.",
+          "needs": "Boots at several screen sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.",
+          "proofs": [
+            {
+              "what": "Each boot runs the image's own screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; the size chosen is not asserted.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "A host cargo test validates a 320x200 render target with a 256x256 floor and draws the terminal's map inside it without a fault.",
+              "file": "crimson_noir_os/crates/noir_core/src/term.rs",
+              "text": "fn a_large_floor_on_a_small_screen_draws_its_map_inside_the_screen",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            },
+            {
+              "what": "A host cargo test holds the room's triangle budget on every floor size the configuration validator allows.",
+              "file": "crimson_noir_os/crates/noir_core/src/scene.rs",
+              "text": "fn the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "na",
+          "note": "The OS carries no language model and has no network; its agents are arithmetic kernels."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "Never booted on a physical machine, and the OS README says so. Every boot is QEMU with a software CPU, 512 MiB of memory and one core.",
+          "needs": "An Arm machine with UEFI, ACPI with a serial console table and a framebuffer, started from the image and driven over its serial line, and the result recorded."
+        }
+      }
+    },
+    {
+      "id": "uefi-riscv64",
+      "name": "Crimson Noir OS, UEFI RISC-V 64",
+      "cells": {
+        "build": {
+          "state": "ci",
+          "note": "Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools. The ci workflow itself never compiles the image.",
+          "proofs": [
+            {
+              "what": "The build matrix job for uefi-riscv64 compiles the UEFI application for riscv64 from the commit and makes its disk image and ISO.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Build the target (the page once, then the shell)",
+              "job": "build"
+            },
+            {
+              "what": "The uefi-riscv64 target of the build script: cargo builds the boot crate for riscv64 and build-image.sh makes the media; the job runs exactly this target.",
+              "file": "tools/build/matrix.mjs",
+              "text": "Crimson Noir OS, UEFI riscv64: BOOTRISCV64.EFI, and the .img and .iso media",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Build the target (the page once, then the shell)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After ci passes on main, current.yml calls the build matrix with that commit, so this job runs for every commit main keeps green.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "package": {
+          "state": "ci",
+          "note": "After ci passes on main: baked twice and compared, partition table verified; the published image's disk GUID is held to its commit. ESP files are not listed.",
+          "proofs": [
+            {
+              "what": "The media are baked a second time after cleaning the boot crate; the disk image, the ISO and the UEFI application must be byte for byte the first bake.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Bake the UEFI media again from a clean build; the bytes must be the same",
+              "job": "build"
+            },
+            {
+              "what": "The second bake and the comparison name this row's files: the riscv64 triple, its media and its boot file.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "uefi-riscv64) triple=riscv64gc-unknown-none-elf; media=../out/uefi-riscv64/crimson_noir_os-riscv64",
+              "job": "build"
+            },
+            {
+              "what": "Each bake ends with sgdisk verifying the disk image's partition table; the bake fails unless it reports no problems.",
+              "file": "crimson_noir_os/tools/build-image.sh",
+              "text": "sgdisk -v \"$disk\" | grep -q \"No problems found\"",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Bake the UEFI media again from a clean build; the bytes must be the same",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After each publish and every hour, the published disk image's GPT disk GUID must be the one the recorded commit bakes for this architecture.",
+              "file": ".github/workflows/sync.yml",
+              "text": "Is everything published built from one commit?",
+              "job": "check"
+            }
+          ]
+        },
+        "start": {
+          "state": "ci",
+          "note": "After ci passes on each push to main: booted in QEMU, not on a physical machine, to self-test, tutorial, terminal and power-off. Serial log only, no picture.",
+          "proofs": [
+            {
+              "what": "The disk image boots under UEFI firmware in QEMU to SELFTEST PASS, plays the whole tutorial, opens the terminal and powers off; the ISO boots to SELFTEST PASS.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "The boot step names this row's machine and media: the riscv64 emulator and this target's image and ISO.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "uefi-riscv64) arch=riscv64; media=../out/uefi-riscv64/crimson_noir_os-riscv64 ;;",
+              "job": "build"
+            },
+            {
+              "what": "boot_test.py starts a RISC-V virt machine with the image as a virtio disk and the ISO as a SCSI CD-ROM, under UEFI firmware for that machine.",
+              "file": "crimson_noir_os/tools/boot_test.py",
+              "text": "/usr/share/qemu-efi-riscv64/RISCV_VIRT_CODE.fd",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "After ci passes on main, current.yml calls the build matrix with that commit, so this boot runs for every commit main keeps green.",
+              "file": ".github/workflows/current.yml",
+              "text": "uses: ./.github/workflows/build-matrix.yml",
+              "job": "matrix"
+            }
+          ]
+        },
+        "keys": {
+          "state": "ci",
+          "note": "After ci passes on main, in QEMU: Enter, golden and halt go over the serial console, the only keyboard here. Ten keys only; no escape sequences are sent.",
+          "proofs": [
+            {
+              "what": "In the booted image Enter opens the terminal, golden must answer MATCH and halt must log POWER OFF and stop the machine, each typed over the serial line.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "The boot step that types those keys names this row's machine and media: the riscv64 emulator and this target's image.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "uefi-riscv64) arch=riscv64; media=../out/uefi-riscv64/crimson_noir_os-riscv64 ;;",
+              "job": "build"
+            },
+            {
+              "what": "boot_test.py writes each key as a byte on the serial line, which is this architecture's keyboard.",
+              "file": "crimson_noir_os/tools/boot_test.py",
+              "text": "def type_serial(line, text):",
+              "via": {
+                "file": ".github/workflows/build-matrix.yml",
+                "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+                "job": "build"
+              }
+            },
+            {
+              "what": "A host cargo test feeds the shared terminal core its key codes (characters, Backspace, Enter, Up, Page Up, Esc) and checks the line, recall and scrollback.",
+              "file": "crimson_noir_os/crates/noir_core/src/term.rs",
+              "text": "fn keys_edit_recall_and_scroll",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            }
+          ]
+        },
+        "touch": {
+          "state": "na",
+          "note": "The OS has no touch input by design: a keyboard is its only control."
+        },
+        "pad": {
+          "state": "na",
+          "note": "The OS has no gamepad or pointer input by design: a keyboard is its only control."
+        },
+        "scale": {
+          "state": "partial",
+          "note": "The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size, unasserted. Host tests cover the shared renderer, not the screen.",
+          "needs": "Boots at several screen sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.",
+          "proofs": [
+            {
+              "what": "Each boot runs the image's own screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; the size chosen is not asserted.",
+              "file": ".github/workflows/build-matrix.yml",
+              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "job": "build"
+            },
+            {
+              "what": "A host cargo test validates a 320x200 render target with a 256x256 floor and draws the terminal's map inside it without a fault.",
+              "file": "crimson_noir_os/crates/noir_core/src/term.rs",
+              "text": "fn a_large_floor_on_a_small_screen_draws_its_map_inside_the_screen",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            },
+            {
+              "what": "A host cargo test holds the room's triangle budget on every floor size the configuration validator allows.",
+              "file": "crimson_noir_os/crates/noir_core/src/scene.rs",
+              "text": "fn the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows",
+              "via": {
+                "file": ".github/workflows/ci.yml",
+                "text": "read from the registry and held to the policy; then the OS workspace",
+                "job": "rust"
+              }
+            }
+          ]
+        },
+        "model": {
+          "state": "na",
+          "note": "The OS carries no language model and has no network; its agents are arithmetic kernels."
+        },
+        "hardware": {
+          "state": "none",
+          "note": "Never booted on a physical machine, and the OS README says so. Every boot is QEMU with a software CPU, 512 MiB of memory and one core.",
+          "needs": "A RISC-V board whose UEFI firmware offers a framebuffer, started from the image and driven over its serial console, and the result recorded."
+        }
+      }
+    }
+  ],
+  "remarks": [
+    "Every browser run in CI is Chrome or Chromium on a Linux runner, headless, on a software adapter. No Firefox, Safari, Edge, Brave, Windows, macOS, Android system or real GPU runs the web copy in any workflow.",
+    "The iPhone and the Android phone in CI are that same Chrome given a user agent, a screen size and touch emulation, and every gamepad is a script in place of the browser's gamepad list.",
+    "No workflow opens the published address in a browser. The sync check reads the published copy's commit stamp, not its bytes.",
+    "Only the Windows x64 app is built on every pull request. The other six apps are built after each green ci run on main, and on pull requests that touch the shell or the build tools, so a change to the page alone reaches them after the merge.",
+    "A failed app build after a merge blocks nothing: that run is red and the current release keeps the older files. The iOS job cannot turn a run red at all.",
+    "The Linux x64 app is the only app any check starts, under a virtual display with software drawing. No check has seen the 3D city, a city control, a touch or a gamepad inside any app.",
+    "The UEFI checks run before a merge only for pull requests that touch the OS or the build tools; otherwise they run after ci passes on main.",
+    "Every boot of Crimson Noir OS in CI is QEMU with a software processor, 512 MiB of memory and one core, read from the serial log alone. No picture is taken, so a black or badly scaled screen would pass.",
+    "The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS virtual machine in CI enables only the model server option.",
+    "Text size is never chosen for a device (100 % unless set by hand), and there is no device class for a TV, a handheld or a headset.",
+    "The governor's rules on frame times, the text size steps and the tutorial wording for each kind of input are Node tests that hold for every row; they are not listed in each cell.",
+    "Anchors that name a step by a part of its name do so where the whole name is longer than a line of this table or holds a character the data would have to escape."
+  ]
+}
