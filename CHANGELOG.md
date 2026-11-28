@@ -37,6 +37,29 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   line is judged (one yes after its output, at three clock speeds) and when it is not; the browser smoke's `tty` scenario runs lesson 11's first
   two lines through the shell in Chrome.
 
+- **The web copy is opened in a real Safari on every change** (`.github/workflows/iphone.yml`,
+  `tools/browser/safari.mjs`). ci's browser job fakes an iPhone inside Chrome, which shows the page's layout and
+  words for an iPhone and nothing about WebKit. The new workflow serves the built web copy on the runner and drives
+  Safari itself through safaridriver, in four jobs: Safari in the iOS Simulator, Safari on macOS 15, and two on
+  macOS 26, each on a Mac of its own: the city, and a drawing probe (seventeen small pieces of the renderer's work,
+  each on a GPU device of its own, read back where there is a pixel to read). A probe first finds what the browser
+  offers, and that decides what the page owes it: a browser with a working GPU owes a running city; one with no
+  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that names no other browser.
+  **What CI has shown** (the runs of 2026-11-21 and 22): Safari 26.5 in the iOS Simulator, which WebKit gives no
+  adapter, loads the page, runs its script to the end with no error and gets the no-adapter card in an iPhone's
+  words; Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says macOS 26 brings it; Safari 27.2 on
+  macOS 26 gives the page and a worker a GPU device, reads a compute pass back right, and on a Mac of its own draws
+  all seventeen kinds of work the probe has. **What CI has not shown is the city running in Safari.** A hosted Mac's
+  GPU is a virtual one (WebKit gives a virtual Mac WebGPU only under its own switch, `WebKitAllowWebGPUOnVMs`), and
+  on every start there the page's device was lost within five seconds, with no words from WebKit. The Mac's kernel
+  log says why: `GPU hang: AppleParavirtGPU`, restarts of the GPU, then `Deny submissions/ignore
+  app[com.apple.WebKit]`; the same hang once came during the probe's own small drawing, when the probe still shared
+  a Mac with the city. So where the kernel writes that hang down (`--virtual-gpu`, `hangOf`),
+  the check reports what it took as NOT JUDGED, a warning on the run, never a pass and never the page's failure,
+  says when the hang came and during what, and still requires the page to be left with words and Restart; on a Mac
+  that is no virtual machine nothing is excused. `--trace` keeps the WebGPU calls of a start, the page's and its
+  workers', and a run with a failed or unjudged check prints the crash reports and the system log's account of
+  Safari's GPU process. Pinned by `safariCheck.test.ts`. Not verified on a real iPhone, iPad or Mac.
 - **Every app now carries the notices of the Rust crates it is built with.** The licence gate's first run found
   that the app packages carried notices for the model, llama.cpp and the page's bundled JavaScript, and none for the
   Rust crates linked into the app itself, whose licences ask that their copyright notice and licence text travel
@@ -3264,6 +3287,70 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **No recovery card sends an iPhone or iPad to Chrome.** A visitor on an iPhone without WebGPU got a card whose last
+  line opened with "a current Chrome, Edge or Brave", and another browser there was told to open Safari. Every browser
+  on an iPhone is Safari's engine, and WebKit turns WebGPU on for all of them from iOS 26, so both lines sent the reader
+  somewhere that changes nothing. `bootFailure.ts` now words that line for the device in hand (`webgpuLine`): an
+  iPhone or iPad is told that iOS 26 or iPadOS 26 brings WebGPU and that another browser does not add it; a Mac is
+  told Safari on macOS 26 or newer, or a current Chrome, Edge or Brave (Safari's own number is not enough: Safari 27
+  on macOS 15 has no WebGPU); everything else keeps the old line, with Safari named by its system. Chrome, Firefox,
+  Edge and an app's built-in browser on an iPhone hear of the iOS update first and of Safari second
+  (`iosBefore26` reads the system token, which is frozen at 18_6 and later from iOS 26 on), and the page's own
+  watchdog in `index.html` says the same, an iPad that asks for the desktop site included: it says it is a Mac
+  (Safari's default on an iPad), and is known by its touch points, as `platformOf` knows it. Shown in CI by
+  `iphone.yml`: Safari in the iOS Simulator (which is given no GPU) gets the card for that, and the check fails on
+  any card there that names another browser; Safari 27.2 on macOS 15 gets the card that says macOS 26 brings WebGPU.
+  Not verified on a real iPhone.
+- **A build step that downloads is run again before it fails its target.** Maven Central answered 429 to one Android
+  build on 2026-11-21, which failed that target for the commit. `tools/build/matrix.mjs` now marks the steps that
+  download as they run (`rustup target add`, and the Android and iOS builds, where Gradle and Xcode fetch their
+  packages) and runs such a step again a minute later, once (rustup twice), before the target fails; a build that is
+  really broken fails each time and still fails. Pinned in `buildMatrix.test.ts`. Not yet seen to rescue a build:
+  no package host has refused one since.
+- **The macOS build makes its disk image again when a try leaves it unmade.** On 2026-11-22 one of the two macOS
+  builds of one commit failed (`matrix / macos-universal`, run 44983349249) while the other passed, and the failed
+  job passed when it was run again with nothing changed. What its log shows: Tauri's `bundle_dmg.sh` failed eleven
+  seconds in, where the two builds that passed took 23 and 28 seconds over it; Tauri printed only that the script
+  failed (by its source it prints the script's own words only when verbose); and the job's cleanup ended a
+  `diskimages-helper` process, which the builds that passed did not leave. The likeliest reading, not proved, since
+  the script's words were not kept: it stopped before its compression with an image still attached, at the unmount it
+  gives three tries and about six seconds. `tools/build/matrix.mjs` now runs the macOS bundle step again, a minute
+  later and up to twice, only when an `.app` is there, Tauri wrote its disk image script during this step and no
+  `.dmg` was made (`dmgAlone`: a failed compile, or a failure while the `.app` is put together, is not tried again).
+  Before each new try it detaches the image the failed one left attached (`hdiutil info`, read by `leftImages`) and
+  removes every `.dmg` left beside the `.app`, the working image and one still being written (`detachLeft`; a whole
+  `.dmg` is never there, since Tauri moves it to a folder of its own); a clearing up that fails is said and does not
+  stop the next try. The new tries are verbose, so a failure that stays says why. One loop (`tried`) now runs these
+  and the downloading steps. Pinned in `buildMatrix.test.ts`, in Node, the clearing up against a stand-in for
+  `hdiutil`. An independent review found three faults in this, fixed with it: the test could not tell when the step
+  began from now, a slip that would have switched the retry off unnoticed; nothing held where the clearing up looks
+  on a Mac; and a clearing up that threw would have ended the tries under its own error. Two narrowings it asked for
+  are taken though neither case is shown to happen: the script as the mark that the disk image was begun, and every
+  `.dmg` beside the `.app`, not the working one alone. Not verified on a Mac: no build there has needed a second try
+  since, so neither the detach nor what `hdiutil` prints there has been seen.
+- **The publisher asks again when a first read of GitHub loses its connection.** The same run's `dry-run` job failed
+  next, at its first call: `gh api releases/tags/current` got no answer (`dial tcp ...:443: i/o timeout`); run again
+  with nothing changed, it passed. `tools/build/current.mjs` read the release, main's tip and ci's list of runs once
+  each, with no second try, though its comparisons and its read of the release's record already had three. Those
+  three reads now go through the same three tries (`attempt`: a lost connection or a 5xx is asked again; an answer of
+  GitHub's with a 4xx status, a 404 or a 403, is not), wherever `pick`, `web-pick`, `web-confirm` and `publish` make
+  them, with the caller's wait between tries, a tip nobody handed in included; where a tag points (`tagAt`), read
+  inside the tag's move, is left as it was. The `sync` check already asked three times through a wrapper of its own
+  (`patient`), and its comparisons and its read of the record, which try three times themselves, were so asked nine
+  times: it now hands the publisher's reads its bare `gh`, so each is asked three times, as its header says (nine
+  dials, at the half minute one took to time out that day, would outlast the check's ten-minute job before it could
+  say it could not look). Pinned in `currentBuild.test.ts` with that day's words from `gh` (the dry run plans through
+  one timeout, a third timeout in a row is thrown with those words, and the test fails without the change) and in
+  `syncCheck.test.ts` (GitHub out of reach: three asks a read). The same review found the nine tries, a tip read
+  without the caller's wait and sentences here that said more than was shown; all are mended. Not yet seen to rescue
+  a run: no read of GitHub has lost its connection since.
+- **The current downloads say what an iPhone should use.** The release notes said of the `.ipa` only that it "must be
+  re-signed", and its row read like an iPhone build. They now carry a line of their own: on an iPhone or iPad, open
+  the web copy in Safari (iOS 26 or newer); the `.ipa` is unsigned, no iPhone installs it as it is, and it is a build
+  for a developer to sign with an Apple developer account. They also say that the city has not been seen running in
+  Safari yet: nobody has tried a real iPhone, and the Macs that check every change have virtual graphics that cannot
+  draw it. The table's row is named "unsigned: for a developer to sign, not to install".
 
 - **Lakefront Metro's ferry pier never opens with a guideway column inside it.** At the new waterfront start of
   Lakefront Metropolis two columns of the elevated loop stood inside the pier's railings (columns every 8 m on the
