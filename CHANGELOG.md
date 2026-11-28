@@ -50,6 +50,57 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   and the toolchain (426 crates, rustc 1.97.0, 1,043,395 bytes) and `src/licenceNotices.test.ts` (17 tests). It is
   a machine check and not legal advice; whether a notice inside the program and a file in the package is all each
   phone store asks for is not settled by it.
+
+- **Nightglass slice 2, first part: Lens shaders lowered to WGSL, proved against the reference renderer.** A new
+  `wgsl.ts` in `src/07_Execute_Actions/terminal/nightglass/` turns a verified Lens module of any stage (compute,
+  vertex, fragment) into WGSL text, pure and deterministic: a typed tree printed in one regular form, every value a
+  typed `let`, literals as exact bit patterns. It makes WGSL compute what the reference renderer computes wherever the
+  spec pins a result, without leaning on the freedoms WGSL leaves an implementation: NaN rules in min, max, clamp,
+  step and sign tested on the bits; saturating float-to-integer casts; exact integer-to-float; integer division and
+  remainder by zero; round half to even; the library exact at its edges (zeros, infinities, NaN, domains); loops held
+  to 65,536 turns with a counter per depth; raw word blocks; images (texel, put, extent, and sample with an explicit
+  level or an implicit one from the raw coordinate's fine rates, a NaN rate giving the lowest level); derivatives;
+  discard with helper lanes; the vertex entry's attribute limits, which read zero where the reference reads none, and
+  its position started as NaN where a path leaves it unwritten; flat ports; and the 208-byte hidden block the back end
+  will bind at set 3. What WGSL may approximate (the library's accuracy, filtering, the implicit level's arithmetic)
+  is named in the spec's ledger. `index.ts` exports `toWgsl`, `positionSure` and `WGSL_HIDDEN`. Only the `stepwise`
+  arithmetic option is still refused, by name. The limits change for the GPU back end: 11 uniform bindings in a
+  stage (WebGPU's 12, less one the back end keeps), at most 8,064 bytes of shader variables (WGSL's 8,192 less 128 for
+  loop counters), and a fragment lens that reads `front-facing` counts it as one of the 16 values between stages; the
+  spec's Limits paragraph names all three limits below WebGPU's defaults, and a test holds it to the code. A WGSL
+  parser, checker and evaluator in `lowered.test.ts` runs every lowered module in two modes, one resolving each WGSL
+  freedom as the reference does and one taking each the wrong way, and compares it with the reference renderer: 400
+  seeded compute modules (1,360,243 words bit for bit, 39,263 approximated components within WGSL's accuracy rules),
+  nine hand-written families over special values, and 120 modules each of images and raw words, vertices and
+  fragment quads. An independent four-way review with a skeptic per reviewer confirmed 12 of 23 findings (one
+  sampling bug, one spec sentence, ten test gaps found by planting mutations), all fixed here, and a second pass of
+  103 planted mutations led to tests that hold the differential's own checker to the ledger. 438 tests in the folder.
+  Nothing in the page uses it yet: the WebGPU back end and the browser check that compares its pictures with the
+  reference renderer's are the second part of slice 2.
+
+- **Ten console lessons in Crimson Noir Script: the tutorial's second stage.** After the first walk ends at the
+  console, `tutorial` lists ten optional lessons (your first line; names that remember; kinds of numbers; choosing and
+  repeating; your own words; reading the city; the walls; switches inside numbers; four at once; under the hood), and
+  `tutorial <n>` starts one (`src/07_Execute_Actions/terminal/lessons.ts`). The banner the console prints when the walk
+  ends now says so in a third line. Each lesson opens with the five W's (who, what, when, where, why) in words a
+  five-year-old follows, then gives one line to type at a time, on a row of its own. When the line typed is the
+  lesson's (spaces aside) and the console prints what the lesson says it prints, the lesson says what just happened and
+  gives the next line; a line of the visitor's own passes without a word, even one that prints the same thing. A
+  `noir` line that stops with an error gets a pointer back to the line on every try, and the lesson's own line doing
+  something else is told so, with `tutorial hint` saying what it needs. `tutorial hint`, `next` and `stop` steer a
+  lesson. Finished lessons are marked in the list and kept in the page's storage (`civic-simulation:lessons:v1`,
+  through the bridge's new optional `lessons` store, in the city and in the console alone), merged with what is stored
+  on every read and write, so a console opened before the city was up, or a second tab, never wipes kept marks.
+  `tutorial` alone now lists the lessons under the walk's stage; the exit program moved to `tutorial program` only. No
+  lesson asks for the ~, ^ or ` characters, because on some keyboards those keys close the console. `lessons.test.ts`
+  runs every lesson line through the real console and checks the output the lesson states: with no city and with a
+  small city, in a fresh console and all ten in one console. It also pins what the lessons say about the language (a
+  new `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is taken as `3.0`, a `fn` anywhere on a line
+  but never inside `{ }`, the million-step wall, one `f32x4` sum being one order, `noir asm print(1 + 2);` being five
+  orders that cost five steps), that every try which needs an earlier line says so in its hint, the pointer on tries
+  that stop, the yes given only for the lesson's own line, and the marks merged across two consoles. The `tty` browser
+  smoke lists the lessons, runs lesson 1 line by line in Chrome, and sees its finished mark kept and listed.
+
 - **A licence gate on every pull request, and what its first run found.** `tools/license/gate.mjs` holds the
   repository to `tools/license/policy.json`: every Rust crate of the six lockfiles is on a committed list
   (`tools/license/crates.json`, 550 crates) under a licence the policy allows (the permissive family, and MPL-2.0
@@ -133,6 +184,58 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   first publish of the new target (see the entry above); and three places still counted nine targets. Not booted on
   RISC-V hardware, where the screen needs a firmware that offers the graphics output protocol; a riscv64 build of
   the page's desktop app is not part of this.
+- **The web copy's model download resumes where it stopped.** Where a worker of the page can open a synchronous handle
+  onto the page's storage (Chromium browsers), the site's model no longer downloads into memory first: the page
+  fetches, and the worker that copies a picked file writes what arrives into `agent-city-models/<id>/<file>.part` with
+  a note beside it, `part.json` (the pin, the bytes written, the server's validator and the SHA-256 so far,
+  `integrity.ts` now saves and resumes a running hash). It writes 8 MiB at a time and flushes the part before each
+  note, so a dropped connection, the Stop, a halt of the city or the page's end leaves a part the next try picks up,
+  and a killed tab loses what was not yet noted: up to 8 MiB in the worker's buffer and about 16 MiB more that the
+  page had sent on to it (`AHEAD_BYTES`). The next try asks only for the rest, with `Range` and `If-Range` (the strong
+  ETag, else `Last-Modified` when there is no ETag; never a weak ETag or a compressed body), and goes on only on a 206
+  whose `Content-Range` starts where the part ends and totals the pin's size; a 200 starts over from the first byte,
+  and a 416 or a range that does not fit is asked once more whole. The size and SHA-256 of the whole file are still
+  the only gate before `meta.json`; a part that fails is deleted, and one that passes is renamed into place (or named
+  by `meta.json` where the browser cannot rename). A note is trusted only when the pin, a validator, an age under 7
+  days and the part's length agree, and the part's bytes, read back and hashed again from the first, come to exactly
+  the hash state the note saved: a byte changed on disk anywhere since starts the download over (a part of this model
+  near its end is about 398 MB read and hashed once before the rest is asked for). Bytes written in a visit are hashed
+  as they arrive, not read back. A download holds a Web Lock for its pin as well as its directory's, so another tab of
+  the city that asks for the same model meanwhile is told another tab is downloading it, and once that tab has kept
+  it, that it is kept (the next try chooses it); a kept model's directory is never written as a part (it is looked at
+  again under the lock, and the worker opens no part beside a `meta.json`). The store keeps one part per pin the page
+  is built with and sweeps the rest; a part is never a kept model; the room check counts only the rest;
+  `ask file forget <file>` removes that file's parts. The card says when the next try asks only for the rest, and the
+  brain readout says held, and why, with its count starting where the part ends. Where no such handle opens, or the
+  page has no storage it may write, the download is the one before, into memory first (its `App.tsx` wiring now shares
+  the progress and the stop with the new path). The app's and the launcher's copies take the new path but give no
+  validator, so they start over. The page still fetches only its own origin; the worker fetches nothing. After a
+  deploy, `web.yml` asks the model's first byte, and its second under `If-Range`, and warns (never fails) when either
+  is not a 206, the ETag is weak or missing, or the deploy changed the ETag of an unchanged model (the ETag it had is
+  read just before the deploy). The look at the ETag before the deploy and the range look after it have a time limit
+  each (2 and 3 minutes), and every call to the site in the deploy job has one, the older look after it at the
+  manifest and the size now among them (20 s a call, the manifest asked six times at most; that look has no limit of
+  its own), so a slow site holds the deploy 2 minutes at most and cannot hold the job after it without end.
+  `native-e2e.yml` also runs on a change to `modelPart.ts`, now among the modules the console's router imports. Tests:
+  `modelPart.test.ts` (8, new: the write and note order, hold and kill, every refused note, a byte changed on disk
+  anywhere in a part, at the real 8 MiB write too), `siteModel.test.ts` (23, 6 new: a server on this machine that
+  answers 206, ignores the range, changes its ETag, gives only `Last-Modified`, a weak ETag or gzip, answers 416 or
+  another range, or cuts off mid-write; a flipped byte after a resume is refused and the part deleted; a whole part
+  with a byte changed on disk is asked again whole), `modelStore.test.ts` (32, 11 new: the worker's writes, hold and
+  pick-up, the sweep, forget, the commit with and without a rename, the old path where no handle opens, the rest's
+  room check; two tabs that start the same download at once, a model kept by one tab as the other opens its part, and
+  the worker refusing a kept model's directory), `integrity.test.ts` (7, 1 new), `inPage.test.ts` (forgetting a part
+  by name) and `webApp.test.ts` (1 new: the time limits of the workflow's looks at the site). The browser smoke's
+  `sitemodel` scenario, in Chromium, stops the page's own download at a fifth and finds the part and the readout's
+  held, picks it up on the next visit with a 206 from that byte, has the server drop the connection two fifths in,
+  finishes on the next click with each missing byte sent once, and still refuses a flipped byte. Not verified: the new
+  `web.yml` steps, and the older look's new limits, on CI until CI runs them (they ran only against a fake site and a
+  fake `gh`; the test reads only their time limits), whether GitHub Pages answers ranges with a 206 or keeps an ETag
+  across deploys (the workflow only warns), the part path in Firefox, Safari, WebView2 and Chrome on Android, a
+  full-size (397,808,192-byte) download and resume and how long its read-back hash takes in a browser, the rename
+  fallback and handles whose calls return promises outside the Node fakes, storage running out partway and two tabs
+  contending for a part in a real browser, and a tab killed mid-write in a real browser; the download where no handle
+  opens (the one before) is now run only by the Node tests, no longer by the browser smoke.
 - **CI refuses a web copy or a release file too big to publish.** The new `tools/verify/site_budget.mjs` has two
   commands, each printing one line per check with the size and the limit and exiting 1 with the folder or file named.
   `site <dir>` sums every file of the web copy, at any depth, and fails above 950,000,000 bytes (GitHub Pages
