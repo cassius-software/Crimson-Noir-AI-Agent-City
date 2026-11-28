@@ -429,7 +429,7 @@ test('a "yes" rests on a workflow that runs for pull requests or on main', () =>
   ] as [string, boolean | null][]) assert.equal(s.runsOnChange(yaml), runs, yaml)
   assert.deepEqual([...s.eventsOf('on:\n  push:\n    branches: [main]\n    paths-ignore:\n      - docs/**\n  schedule:\n    - cron: \'7 3 * * *\'\n  workflow_dispatch: ~\njobs:\n')].map(([e, set]: [string, Map<string, string>]) => [e, [...set.keys()]]), [['push', ['branches', 'paths-ignore']], ['schedule', ['-']], ['workflow_dispatch', []]])
   // Every workflow of the repository is read, and each answer is the one a reader of its "on:" gives.
-  const AT_A_CHANGE = ['build-matrix.yml', 'ci.yml', 'current.yml', 'native-e2e.yml', 'native-llm.yml', 'nix.yml', 'selfheal.yml', 'site-model.yml', 'sync.yml', 'web.yml', 'windows-app.yml']
+  const AT_A_CHANGE = ['build-matrix.yml', 'ci.yml', 'current.yml', 'iphone.yml', 'native-e2e.yml', 'native-llm.yml', 'nix.yml', 'selfheal.yml', 'site-model.yml', 'sync.yml', 'web.yml', 'windows-app.yml']
   const workflows = readdirSync(join(ROOT, '.github/workflows')).filter((f) => /\.ya?ml$/.test(f)).sort()
   assert.deepEqual(workflows, [...AT_A_CHANGE, 'build-release.yml', 'fuzz.yml'].sort(), 'a new workflow is read here by hand before the table rests on it')
   for (const file of workflows) assert.equal(s.runsOnChange(read(`.github/workflows/${file}`)), AT_A_CHANGE.includes(file), AT_A_CHANGE.includes(file) ? file : `${file} runs for a tag, on a schedule or by hand`)

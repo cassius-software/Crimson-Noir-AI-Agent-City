@@ -5980,7 +5980,7 @@ does not always name who ran it.
 |---|---|---|---|---|---|---|---|---|---|
 | Web copy: Chrome, Edge or Brave on a desktop | yes | yes | yes | yes | in part | in part | yes | in part | by hand |
 | Web copy: Firefox on a desktop | yes | yes | no | no | no | in part | in part | no | no |
-| Web copy: Safari on a Mac | yes | yes | no | no | n/a | no | in part | no | no |
+| Web copy: Safari on a Mac | yes | yes | in part | no | n/a | no | in part | no | no |
 | Web copy: a browser on an Android phone | yes | yes | in part | in part | in part | in part | in part | in part | by hand |
 | Web copy: Safari on an iPhone or iPad | yes | yes | in part | in part | in part | in part | in part | no | no |
 | Web copy: a headset's browser (WebXR) | yes | yes | no | no | in part | in part | in part | no | no |
@@ -6017,7 +6017,7 @@ The words:
 - **no**: nothing shows it; the note says what would.
 - **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (278 proofs for 17 platforms; 7 more are
+Every "yes" and "in part" names its check in `tools/verify/support.json` (283 proofs for 17 platforms; 7 more are
 sentences that record a run on a real device), and a test fails when a named line is renamed or removed, or is
 commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each
 check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a
@@ -6104,25 +6104,29 @@ plain yes.
 - Package checked: yes. On main only: after each publish and hourly, a sync check compares the published copy's
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
-- Started: no. No Safari, and no other browser of its engine, loads the web copy in any workflow; every browser job
-  runs on Linux. What would show it: Safari driven by its own driver on a macOS runner, if the runner's GPU gives the
-  page WebGPU; otherwise a real Mac.
-- Keys and mouse: no. No Safari run, so no key or mouse event ever reaches the page in that engine. What would show
-  it: The desktop scenario's keys and mouse sent to Safari on macOS.
+- Started: in part. Every change, on hosted Macs: Safari must draw the probe's pieces on macOS 26 and get the
+  no-WebGPU card on macOS 15. The city's start there is not judged. Still to show: A Mac with a real GPU: the hosted
+  one is virtual, and the manual says it hung at every start of the city, which the check then marks not judged.
+  Shown by: `tools/browser/safari.mjs`, `this browser has a GPU for WebGPU, as this runner is expected to give it`,
+  `Safari draws each kind of work the city's renderer asks of a GPU`, `a Mac with no WebGPU in Safari is told macOS
+  26 brings it`, `the city runs (${want.why})` (all run by `iphone.yml`, job `mac`, `The web copy in Safari on this
+  Mac`).
+- Keys and mouse: no. The Safari runs open the page and read what it shows; they send it no key and no mouse event.
+  What would show it: The desktop scenario's keys and mouse sent to Safari on macOS.
 - Touch: n/a. A Mac has no touch screen.
-- Gamepad: no. No Safari run; the browser's own gamepad list is never read there. What would show it: A real pad read
-  through Safari on a Mac.
-- Auto-scaling: in part. Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium, and
-  without touch is not taken for a tablet. Nothing runs in Safari. Still to show: A macOS runner driving Safari to
-  read what it really reports, the tier and the layout; a real Mac for frame rate. Shown by:
+- Gamepad: no. The Safari runs read no gamepad: the browser's own gamepad list is never read there. What would show
+  it: A real pad read through Safari on a Mac.
+- Auto-scaling: in part. Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium and,
+  without touch, is no tablet. The Safari runs judge no tier. Still to show: The Safari run on macOS 26 judging the
+  tier and the layout Safari is given; a real Mac for frame rate. Shown by:
   `src/05_Observe_Environment/governor.test.ts`, `userAgent: MAC_SAFARI }), { mobile: false, gpuClass:`,
   `maxTouchPoints: 0 }).mobile, false)`, `Safari and Firefox report no memory` (all run by `ci.yml`, job `page`,
   `tsc, oxlint, the test suite, the build, the smoke test, the agent`); `src/09_Cognition/siteAuto.test.ts`,
   `Firefox, Safari, Brave: nothing said, nothing held` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite,
   the build, the smoke test, the agent`).
 - Default model: no. The manual says Safari lacks WebAssembly pieces the in-page model needs, so the script answers
-  there. No Safari run shows either outcome. What would show it: Safari gaining the pieces the runtime asks for;
-  until then a Safari run showing that the script answers and the reason is named.
+  there. The Safari runs ask for no answer, so show neither. What would show it: Safari gaining the pieces the
+  runtime asks for; until then the Safari run showing that the script answers and the reason is named.
 - Real device: no. No sentence in the repository records the web copy seen in Safari on a real Mac. What would show
   it: A person opening the published copy in Safari 26 on a Mac and a sentence recording what it showed.
 
@@ -6183,32 +6187,34 @@ plain yes.
 - Package checked: yes. On main only: after each publish and hourly, a sync check compares the published copy's
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
-- Started: in part. Stand-in: Linux Chrome with an iPhone user agent, screen size and touch emulation. Chrome's
-  engine, not Safari's; nothing of Safari's engine runs the page. Still to show: Safari on a real iPhone or iPad; a
-  simulator on a macOS runner would show layout but not the phone's GPU. Shown by: `tools/browser/smoke.mjs`, `phone:
-  an iPhone is treated as a touch device`, `pwa: from the second load the worker serves the page, isolated (the
-  shared-memory bridge)`, `pwa: with the host gone the city starts from the offline copy of the new build, isolated,
-  touch controls up` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra
-  and Peak, lite, the console alone`).
-- Keys and mouse: in part. Stand-in as for start. Console text is typed as injected keys and a mouse move leaves the
-  touch controls up. An iPad with keyboard or trackpad is untried. Still to show: An iPad with a keyboard and
+- Started: in part. Safari in the iOS Simulator, which has no GPU, must load the page and get the no-adapter card.
+  The city itself boots only in Chrome posing as an iPhone. Still to show: Safari on a real iPhone or iPad: no check
+  runs the city in Safari on iOS, since the Simulator gives the page no GPU. Shown by: `tools/browser/safari.mjs`,
+  `the page’s script ran to its end`, `the card sends an iPhone to no other browser, and says what brings WebGPU`
+  (all run by `iphone.yml`, job `iphone`, `The web copy in Safari on an iPhone, in the iOS Simulator`);
+  `tools/browser/smoke.mjs`, `phone: an iPhone is treated as a touch device`, `pwa: with the host gone the city
+  starts from the offline copy of the new build, isolated, touch controls up` (all run by `ci.yml`, job `browser`,
+  `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
+- Keys and mouse: in part. Stand-in: Chrome posing as an iPhone. Console text is typed as injected keys and a mouse
+  move leaves the touch controls up. An iPad's keyboard is untried. Still to show: An iPad with a keyboard and
   trackpad in Safari; the manual says this was not yet tried. Shown by: `tools/browser/smoke.mjs`, `phone: a mouse
   moving over a touch-first screen keeps the touch controls`, `walkphone: the exit program typed in the console ends
   the walk from stage` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra
   and Peak, lite, the console alone`).
 - Touch: in part. Stand-in: Chrome as an iPhone with injected touches. Stick, look, Menu items and Enter car are
   driven; Run, Ping, Brake, Handbrake and Reset are never tapped. Still to show: The untapped buttons added to the
-  scenario; Safari's own touch handling needs a real iPhone. Shown by: `tools/browser/smoke.mjs`, `phone: the virtual
-  stick walks the avatar`, `phone: a drag on the right half turns the head`, `phone: Clock +1 h moves the clock an
-  hour on`, `'phone: the Enter car button enters the nearest car'` (all run by `ci.yml`, job `browser`, `scenarios in
-  Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
+  scenario; Safari's own touch handling needs a real iPhone, since no city runs in the Simulator. Shown by:
+  `tools/browser/smoke.mjs`, `phone: the virtual stick walks the avatar`, `phone: a drag on the right half turns the
+  head`, `phone: Clock +1 h moves the clock an hour on`, `'phone: the Enter car button enters the nearest car'` (all
+  run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
+  console alone`).
 - Gamepad: in part. Stand-in twice over: Chrome as an iPhone, and a script in place of the pad. It shows the pad's
   glyphs beside the touch buttons; the pad never walks there. Still to show: A pad paired with a real iPhone or iPad
   in Safari. Shown by: `tools/browser/smoke.mjs`, `phone: a paired pad shows its glyphs and the touch buttons stay`
   (run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
   console alone`).
-- Auto-scaling: in part. Headless Chromium posing as an iPhone (user agent, touch, 874x402): tier cap, touch layout
-  at 14 views; a Node test with Safari hints. Nothing runs in Safari. Still to show: A real iPhone in Safari: no
+- Auto-scaling: in part. Chromium posing as an iPhone (user agent, touch, 874x402): tier cap, touch layout at 14
+  views; a Node test with Safari hints. The Safari run judges neither. Still to show: A real iPhone in Safari: no
   runner is one, and no emulator stands in for its GPU, heat or memory. Shown by: `tools/browser/smoke.mjs`, `phone:
   the governor keeps a phone at Medium or below`, `phone and tablet views, every control is on screen and clear of
   the others`, `chip moved up to the top row, clear of everything, its button reachable and on top` (all run by
@@ -6480,8 +6486,9 @@ plain yes.
   asset`; `src/licenceNotices.test.ts`, `a built file holds the notices when they are inside it whole: a text file, a
   binary, or an entry of a zip archive` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the
   smoke test, the agent`).
-- Started: no. The .ipa is never run: it is unsigned, and no workflow has a simulator. What would show it: A
-  simulator build of the same app run on the macOS runner, or the .ipa re-signed and installed on an iPhone.
+- Started: no. The .ipa is never run: it is unsigned, and the one iOS Simulator in CI opens the web copy in Safari,
+  never this app. What would show it: A simulator build of the same app run on the macOS runner, or the .ipa
+  re-signed and installed on an iPhone.
 - Keys and mouse: no. Never started, so no key input reaches it. What would show it: A simulator or an iPad with a
   keyboard, and the app started there.
 - Touch: no. Touch is this app's main control, and no check ever sends a touch to it. What would show it: A simulator
@@ -6630,10 +6637,16 @@ plain yes.
   started from the image and driven over its serial console, and the result recorded.
 
 To read with the table:
-- Every browser run in CI is Chrome or Chromium on a Linux runner, headless, on a software adapter. No Firefox,
-  Safari, Edge, Brave, Windows, macOS, Android system or real GPU runs the web copy in any workflow.
-- The iPhone and the Android phone in CI are that same Chrome given a user agent, a screen size and touch emulation,
-  and every gamepad is a script in place of the browser's gamepad list.
+- Every browser run in CI but one workflow's is Chrome or Chromium on a Linux runner, headless, on a software
+  adapter. That one opens the web copy in Safari on hosted Macs and in the iOS Simulator. No Firefox, Edge, Brave,
+  Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or a hosted Mac's
+  virtual one.
+- Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome given a user agent, a screen
+  size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in
+  place of the browser's gamepad list.
+- The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed, a drawing probe and the
+  city's start on macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU ended in a hang,
+  which the check marks not judged, so no check has seen the city run in Safari.
 - No workflow opens the published address in a browser. The sync check reads the published copy's commit stamp, not
   its bytes.
 - Only the Windows x64 app is built on every pull request. The other six apps are built after each green ci run on

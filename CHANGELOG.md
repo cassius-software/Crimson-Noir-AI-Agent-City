@@ -19,13 +19,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   proven on which platform*: 17 platforms (the web copy in six kinds of browser, the seven apps, the NixOS launcher
   and the three UEFI images of Crimson Noir OS) against nine kinds of proof (built, package checked, started, keys
   and mouse, touch, gamepad, auto-scaling, default model, real device). Of its 153 cells, 38 say a check shows it,
-  43 that a check shows a part of it or shows it in a stand-in, 3 rest on a recorded run on a real device, 58 say
+  44 that a check shows a part of it or shows it in a stand-in, 3 rest on a recorded run on a real device, 57 say
   nothing shows it and what would, and 11 do not apply, each with its reason. The data is
-  `tools/verify/support.json`: 285 proofs. 278 name a line that stands for a check: a line of a workflow job (a
+  `tools/verify/support.json`: 290 proofs. 283 name a line that stands for a check: a line of a workflow job (a
   step's name, the line of a job that calls another workflow, a build-target entry, a line of a step's script), or a
   test's title, a scenario's check or a line of a script together with the workflow step that runs it. 7 name the
   sentence of a document that records a run on a real device. Which step runs which files is said once, in the
-  data's `runs` (twelve steps), each with the lines that make it so. `tools/verify/support.mjs` writes the section
+  data's `runs` (fourteen steps), each with the lines that make it so. `tools/verify/support.mjs` writes the section
   from the data, and `src/supportTable.test.ts` fails when a named line has been renamed or removed; when it stands
   on two lines; when it is a comment (in a workflow a line that starts with `#` or what follows ` #`; elsewhere a
   line that starts with the comment mark of the file's kind, or a line of a block comment opened on a line of its
@@ -38,8 +38,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   recorded run is anchored to the table's own quotation of it; when a target of the build matrix has no row; when
   the data holds a field the tool does not read, a key twice, or a name, note or remark Markdown would read as
   markup; or when the manual's lines are not what the data gives. What the table says plainly: every browser run in
-  CI is headless Chrome or Chromium on a Linux runner with a software adapter (no Firefox, no Safari, no real GPU);
-  the iPhone and the Android phone in CI are that Chrome given a phone's user agent, size and touch; of the seven
+  CI but the Safari check's is headless Chrome or Chromium on a Linux runner with a software adapter (no Firefox,
+  no real GPU); the Safari check opens the web copy on hosted Macs and in the iOS Simulator, judges its start and
+  nothing after it, and has not seen the city run there; wherever the city does run for an iPhone or an Android
+  phone in CI, it is that Chrome given a phone's user agent, size and touch; of the seven
   apps only the Linux x64 one is ever started, and its city is never seen there; every boot of Crimson Noir OS is
   QEMU, and the files on its boot partition are never listed; and three rows alone have any recorded run on a real
   device (the web copy headless on one integrated GPU, the web copy on one Android phone, the Windows x64 installer

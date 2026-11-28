@@ -454,13 +454,39 @@
           ]
         },
         "start": {
-          "state": "none",
-          "note": "No Safari, and no other browser of its engine, loads the web copy in any workflow; every browser job runs on Linux.",
-          "needs": "Safari driven by its own driver on a macOS runner, if the runner's GPU gives the page WebGPU; otherwise a real Mac."
+          "state": "partial",
+          "note": "Every change, on hosted Macs: Safari must draw the probe's pieces on macOS 26 and get the no-WebGPU card on macOS 15. The city's start there is not judged.",
+          "needs": "A Mac with a real GPU: the hosted one is virtual, and the manual says it hung at every start of the city, which the check then marks not judged.",
+          "proofs": [
+            {
+              "what": "On macOS 26 the run fails unless Safari gives the page a GPU for WebGPU, on the page and in a worker; a GPU hang the kernel logged makes it not judged.",
+              "file": "tools/browser/safari.mjs",
+              "text": "this browser has a GPU for WebGPU, as this runner is expected to give it",
+              "via": "safari-mac"
+            },
+            {
+              "what": "On macOS 26, on a Mac of its own, Safari must draw each kind of work the drawing probe has, each on a GPU device of its own; a logged hang makes it not judged.",
+              "file": "tools/browser/safari.mjs",
+              "text": "Safari draws each kind of work the city's renderer asks of a GPU",
+              "via": "safari-mac"
+            },
+            {
+              "what": "Where Safari has no WebGPU, as on macOS 15, the page must show the card for exactly that, and the card must say macOS 26 brings it.",
+              "file": "tools/browser/safari.mjs",
+              "text": "a Mac with no WebGPU in Safari is told macOS 26 brings it",
+              "via": "safari-mac"
+            },
+            {
+              "what": "Where the probe finds a GPU the city must run with its crowd advancing. A GPU hang the kernel logged makes this not judged: a warning, never a pass.",
+              "file": "tools/browser/safari.mjs",
+              "text": "the city runs (${want.why})",
+              "via": "safari-mac"
+            }
+          ]
         },
         "keys": {
           "state": "none",
-          "note": "No Safari run, so no key or mouse event ever reaches the page in that engine.",
+          "note": "The Safari runs open the page and read what it shows; they send it no key and no mouse event.",
           "needs": "The desktop scenario's keys and mouse sent to Safari on macOS."
         },
         "touch": {
@@ -469,13 +495,13 @@
         },
         "pad": {
           "state": "none",
-          "note": "No Safari run; the browser's own gamepad list is never read there.",
+          "note": "The Safari runs read no gamepad: the browser's own gamepad list is never read there.",
           "needs": "A real pad read through Safari on a Mac."
         },
         "scale": {
           "state": "partial",
-          "note": "Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium, and without touch is not taken for a tablet. Nothing runs in Safari.",
-          "needs": "A macOS runner driving Safari to read what it really reports, the tier and the layout; a real Mac for frame rate.",
+          "note": "Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium and, without touch, is no tablet. The Safari runs judge no tier.",
+          "needs": "The Safari run on macOS 26 judging the tier and the layout Safari is given; a real Mac for frame rate.",
           "proofs": [
             {
               "what": "A Node test types in a Safari on Mac user agent with an empty adapter line: a desktop of unknown GPU class that starts on Medium.",
@@ -505,8 +531,8 @@
         },
         "model": {
           "state": "none",
-          "note": "The manual says Safari lacks WebAssembly pieces the in-page model needs, so the script answers there. No Safari run shows either outcome.",
-          "needs": "Safari gaining the pieces the runtime asks for; until then a Safari run showing that the script answers and the reason is named."
+          "note": "The manual says Safari lacks WebAssembly pieces the in-page model needs, so the script answers there. The Safari runs ask for no answer, so show neither.",
+          "needs": "Safari gaining the pieces the runtime asks for; until then the Safari run showing that the script answers and the reason is named."
         },
         "hardware": {
           "state": "none",
@@ -815,19 +841,25 @@
         },
         "start": {
           "state": "partial",
-          "note": "Stand-in: Linux Chrome with an iPhone user agent, screen size and touch emulation. Chrome's engine, not Safari's; nothing of Safari's engine runs the page.",
-          "needs": "Safari on a real iPhone or iPad; a simulator on a macOS runner would show layout but not the phone's GPU.",
+          "note": "Safari in the iOS Simulator, which has no GPU, must load the page and get the no-adapter card. The city itself boots only in Chrome posing as an iPhone.",
+          "needs": "Safari on a real iPhone or iPad: no check runs the city in Safari on iOS, since the Simulator gives the page no GPU.",
           "proofs": [
             {
-              "what": "Chrome with an iPhone user agent, an 874x402 screen and touch emulation boots the city, and the page treats it as a touch device.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "phone: an iPhone is treated as a touch device",
-              "via": "ci-browser"
+              "what": "On every change Safari in the iOS Simulator opens the web copy, and the page's script must run to its end there. No GPU there, so no city.",
+              "file": "tools/browser/safari.mjs",
+              "text": "the page’s script ran to its end",
+              "via": "safari-iphone"
             },
             {
-              "what": "Under the same iPhone profile the installable web copy installs its service worker and its second load is cross-origin isolated.",
+              "what": "The card that Safari gets there must be the one for what the probe found, name no other browser for an iPhone, and say that iOS 26 brings WebGPU.",
+              "file": "tools/browser/safari.mjs",
+              "text": "the card sends an iPhone to no other browser, and says what brings WebGPU",
+              "via": "safari-iphone"
+            },
+            {
+              "what": "Stand-in: Chrome with an iPhone user agent, an 874x402 screen and touch emulation boots the city, and the page treats it as a touch device.",
               "file": "tools/browser/smoke.mjs",
-              "text": "pwa: from the second load the worker serves the page, isolated (the shared-memory bridge)",
+              "text": "phone: an iPhone is treated as a touch device",
               "via": "ci-browser"
             },
             {
@@ -840,7 +872,7 @@
         },
         "keys": {
           "state": "partial",
-          "note": "Stand-in as for start. Console text is typed as injected keys and a mouse move leaves the touch controls up. An iPad with keyboard or trackpad is untried.",
+          "note": "Stand-in: Chrome posing as an iPhone. Console text is typed as injected keys and a mouse move leaves the touch controls up. An iPad's keyboard is untried.",
           "needs": "An iPad with a keyboard and trackpad in Safari; the manual says this was not yet tried.",
           "proofs": [
             {
@@ -860,7 +892,7 @@
         "touch": {
           "state": "partial",
           "note": "Stand-in: Chrome as an iPhone with injected touches. Stick, look, Menu items and Enter car are driven; Run, Ping, Brake, Handbrake and Reset are never tapped.",
-          "needs": "The untapped buttons added to the scenario; Safari's own touch handling needs a real iPhone.",
+          "needs": "The untapped buttons added to the scenario; Safari's own touch handling needs a real iPhone, since no city runs in the Simulator.",
           "proofs": [
             {
               "what": "Under the iPhone profile injected touches on the virtual stick walk the avatar.",
@@ -903,7 +935,7 @@
         },
         "scale": {
           "state": "partial",
-          "note": "Headless Chromium posing as an iPhone (user agent, touch, 874x402): tier cap, touch layout at 14 views; a Node test with Safari hints. Nothing runs in Safari.",
+          "note": "Chromium posing as an iPhone (user agent, touch, 874x402): tier cap, touch layout at 14 views; a Node test with Safari hints. The Safari run judges neither.",
           "needs": "A real iPhone in Safari: no runner is one, and no emulator stands in for its GPU, heat or memory.",
           "proofs": [
             {
@@ -1963,7 +1995,7 @@
         },
         "start": {
           "state": "none",
-          "note": "The .ipa is never run: it is unsigned, and no workflow has a simulator.",
+          "note": "The .ipa is never run: it is unsigned, and the one iOS Simulator in CI opens the web copy in Safari, never this app.",
           "needs": "A simulator build of the same app run on the macOS runner, or the .ipa re-signed and installed on an iPhone."
         },
         "keys": {
@@ -2920,11 +2952,44 @@
           "text": "python3 -I tools/boot_test.py \"$media.img\" --arch \"$arch\" --timeout 300 --wait \"SELFTEST PASS\""
         }
       ]
+    },
+    {
+      "id": "safari-mac",
+      "file": ".github/workflows/iphone.yml",
+      "job": "mac",
+      "text": "The web copy in Safari on this Mac",
+      "paths": [
+        "tools/browser/safari.mjs"
+      ],
+      "by": [
+        {
+          "file": ".github/workflows/iphone.yml",
+          "job": "mac",
+          "text": "node tools/browser/safari.mjs --web dist-web --target mac"
+        }
+      ]
+    },
+    {
+      "id": "safari-iphone",
+      "file": ".github/workflows/iphone.yml",
+      "job": "iphone",
+      "text": "The web copy in Safari on an iPhone, in the iOS Simulator",
+      "paths": [
+        "tools/browser/safari.mjs"
+      ],
+      "by": [
+        {
+          "file": ".github/workflows/iphone.yml",
+          "job": "iphone",
+          "text": "node tools/browser/safari.mjs --web dist-web --target iphone"
+        }
+      ]
     }
   ],
   "remarks": [
-    "Every browser run in CI is Chrome or Chromium on a Linux runner, headless, on a software adapter. No Firefox, Safari, Edge, Brave, Windows, macOS, Android system or real GPU runs the web copy in any workflow.",
-    "The iPhone and the Android phone in CI are that same Chrome given a user agent, a screen size and touch emulation, and every gamepad is a script in place of the browser's gamepad list.",
+    "Every browser run in CI but one workflow's is Chrome or Chromium on a Linux runner, headless, on a software adapter. That one opens the web copy in Safari on hosted Macs and in the iOS Simulator. No Firefox, Edge, Brave, Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or a hosted Mac's virtual one.",
+    "Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome given a user agent, a screen size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in place of the browser's gamepad list.",
+    "The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed, a drawing probe and the city's start on macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU ended in a hang, which the check marks not judged, so no check has seen the city run in Safari.",
     "No workflow opens the published address in a browser. The sync check reads the published copy's commit stamp, not its bytes.",
     "Only the Windows x64 app is built on every pull request. The other six apps are built after each green ci run on main, and on pull requests that touch the shell or the build tools, so a change to the page alone reaches them after the merge.",
     "A failed app build after a merge blocks nothing: that run is red and the current release keeps the older files. The iOS job cannot turn a run red at all.",
