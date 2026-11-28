@@ -8,18 +8,18 @@
  * tools/verify/support.mjs holds it to the repository; this runs that check with every test run and pins how it
  * judges: a cell says CI shows something only while it names a check that is still there, on exactly one live line
  * (a line of a workflow job that is no comment and is not switched off; a test or scenario that is not commented
- * out or skipped, with the step that runs its file, which the data's list of steps must bear out), a "yes" rests on
- * a workflow that runs for pull requests or on main, a person's own run is anchored to the sentence that records
- * it and not to the table's own quotation of it, "nothing shows it" must say what would, a real device is never a
- * check's to claim, every target the build matrix builds has a row, nothing the data says is dropped unread, and
- * the manual's section is exactly what the data gives.
+ * out and cannot be skipped, with the step that runs its file, which the data's list of steps must bear out), a
+ * "yes" rests on a workflow that runs for pull requests or on main, a run on a real device is anchored to the
+ * sentence that records it and not to the table's own quotation of it, "nothing shows it" must say what would, a
+ * real device is never a check's to claim, every target the build matrix builds has a row, nothing the data says is
+ * dropped unread or printed as markup, and the manual's section is exactly what the data gives.
  * What breaks if it is removed? A step is renamed or a test deleted, and the manual goes on saying it proves a
  * platform works.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,7 +63,7 @@ test('the support table holds: every proof it names is still in the repository, 
   for (const run of DATA.runs ?? []) { note(run); run.by.forEach(note) }
   assert.ok(named.size >= 8, 'the data names jobs of at least eight workflows')
   for (const [file, jobs] of named) {
-    const all = read(file)!.split('\n')
+    const all = read(file)!.replace(/\r\n/g, '\n').split('\n')
     const taken = new Set<number>()
     for (const job of jobs) {
       const block: string[] = s.jobBlock(all.join('\n'), job)
@@ -99,7 +99,41 @@ test('the manual carries the table the data gives, and the command line agrees',
 const CI = '.github/workflows/ci.yml'
 const APP = '.github/workflows/app.yml'
 const RELEASE = '.github/workflows/release.yml'
-/** A small repository that exists only here: three workflows, a test file, a scenario file and a document. */
+const ODD = '.github/workflows/odd.yml'
+const TWIN = '.github/workflows/twin.yml'
+const FLOW = '.github/workflows/flow.yml'
+/** Valid workflow text in the spellings a hand writes less often: every way a step or a job is switched off, a list
+ *  of steps under the key itself, wide indents, and three lists of steps the tool does not read. */
+const ODD_LINES = [
+  'on: [push]', 'jobs:',
+  '  quoted:', '    steps:',
+  '      - name: A step switched off in quotes', '        if: \'false\'', '        run: x',
+  '      - name: A step switched off with spaces after', '        if: false   ', '        run: x',
+  '      - name: A step switched off in a tight expression', '        if: ${{false}}', '        run: x',
+  '      - if: false', '        name: A step that opens with its condition', '        run: x',
+  '      - name: A step switched off with two spaces before the word', '        if:  false', '        run: x',
+  '      -   if: false', '          name: A step whose wide dash opens with its condition', '          run: x',
+  '      - name: A live step before a blank line', '        run: x',
+  '', '      # a comment between two steps',
+  '      - name: A step switched off after a blank line and a comment', '        if: "${{ false }}"', '        run: x',
+  '      - name: A live step whose script says it is off', '        run: |', '          if: \'false\'',
+  '  flat:', '    steps:   # the list, with its dashes under the key', '    # a comment before the first step',
+  '    - if: false', '      name: A flat step that is switched off', '      run: x',
+  '    - name: A flat step that runs', '      run: y',
+  '  wide:', '      if: false   # until the runner is back', '      steps:', '          - name: A step of a job with wide indents', '            run: x',
+  '  spaced:', '    if: "false"  ', '    steps:', '      - name: A step of a job switched off in quotes, with spaces after', '        run: x',
+  '  doubled:', '    if:  false', '    steps:', '      - name: A step of a job switched off with two spaces before the word', '        run: x',
+  '  wider:', '      steps:', '          - name: A live step of a job with wide indents', '            run: x',
+  '          -   name: A step with a wide dash, switched off', '              if: false', '              run: x',
+  '  named:', '    steps: &shared', '      - name: A step of a list with a name of its own', '        run: x',
+  '  lone:', '    steps:', '      -', '        name: A step whose dash stands alone', '        run: x',
+  '  inline:', '    steps: [{ name: A step written on the line of its key, run: x }]',
+  '  rust:', '    steps:',
+  '      - name: The plain native tests of the workspace', '        run: cargo test --locked --workspace',
+  '      - name: The native tests that need the model', '        run: cargo test --locked -- --ignored',
+  '      - name: Every native test, the ignored ones too', '        run: cargo test --locked -- --include-ignored',
+]
+/** A small repository that exists only here: six workflows, test files, a scenario file, scripts and a document. */
 const FILES: Record<string, string> = {
   [CI]: [
     'name: ci', 'on: [push]', 'jobs:',
@@ -119,21 +153,49 @@ const FILES: Record<string, string> = {
   ].join('\n'),
   [APP]: ['on:', '  pull_request:', '    paths:', '      - src-tauri/**', 'jobs:', '  build:', '    strategy:', '      matrix:', '        include:', '          - target: windows-x64-installer', '    steps:', '      - name: Build the installer for this target', '        run: x'].join('\n'),
   [RELEASE]: ['on:', '  push:', '    tags: [\'v*\']', '  workflow_dispatch:', 'jobs:', '  bake:', '    steps:', '      - name: Bake the release media for the tag', '        run: x'].join('\n'),
+  [ODD]: ODD_LINES.join('\n'),
+  [TWIN]: ['on: [push]', 'jobs:', '  page:', '    runs-on: ubuntu-24.04', '    steps:', '      - name: Run the tests of the twin', '        run: npm test --twin'].join('\n'),
+  [FLOW]: 'on: { push: { branches: [main] } }\njobs:\n  only:\n    steps:\n      - name: A step of a workflow whose triggers are in braces\n        run: x\n',
+  '.github/workflows/sub/deep.yml': 'jobs:\n  deep:\n    steps:\n      - name: A step of a file GitHub does not run\n',
   'src/tier.test.ts': [
     'test(\'a phone with a small GPU gets the lite profile\', () => {})',
     '// test(\'a phone with no GPU gets the software profile\', () => {})',
-    ' * test(\'a watch gets no profile at all, said in a block comment\', () => {})',
+    '/**', ' * test(\'a watch gets no profile at all, said in a block comment\', () => {})', ' */',
     'test.skip(\'a tablet gets the standard profile\', () => {})',
     'test(\'a laptop gets the high profile\', { skip: true }, () => {})',
     'test(\'a console gets the elite profile\', () => {})',
     'test(\'a console gets the elite profile, twice over\', () => {})',
     '#[test] fn a_rust_attribute_line_is_code() {}',
+    'test.todo(\'a headset gets the standard profile\')',
+    'test(\'a television gets the high profile\', { todo: true }, () => {})',
+    'test(\'a kiosk gets the lite profile\', { skip:true }, () => {})',
+    '  it.skip(\'a fridge gets no profile at all\', () => {})',
+    'test(\'a car gets the lite profile\', { skip: !process.env.CAR && \'no car here\' }, () => {})',
+    'test(\'a desk gets the high profile\', { skip: false }, () => {})',
+    'xit(\'a lamp gets the lite profile\', () => {})',
+    'stream.skip(\'a chair is no test, so nothing skips it\')',
+    '/* test(\'a wall gets the standard profile, in a block of one line\', () => {}) */',
+    'test(\'a floor gets the standard profile, after a block of one line\', () => {})',
+    '    /*', 'test(\'a door gets the standard profile, inside a block comment\', () => {})', '    and its end */ test(\'a roof gets nothing: it stands after the end of a block\')',
+    'test(\'a window gets the standard profile, after a block comment\', () => {})',
+    '* 2 // a line that starts with a star, with a star gets the double profile',
+    '',
+  ].join('\n'),
+  'native/tests/model.rs': [
+    '#[test]', 'fn the_plan_fits_the_memory() {}',
+    '#[test]', '#[ignore = "needs the model file"]', 'fn the_model_answers_a_greeting() {}',
+    '#[ignore]', '/// A doc comment between the attribute and the test.', '#[test]', 'fn the_model_answers_twice() {}',
+    '#[test] #[ignore] fn the_model_answers_on_one_line() {}',
+    '// #[test] fn a_rust_test_someone_commented_out() {}',
+    '#[test]', 'fn the_plan_still_fits_after_the_model() {}',
     '',
   ].join('\n'),
   'tools/browser/smoke.mjs': 'const SCENARIOS = { walkphone: { label: \'a walk on a phone-sized screen with touch\' } }\n',
   'docs/site.yml': 'jobs:\n  pages:\n    steps:\n      - name: A page of the documentation site\n',
-  'tools/check.sh': '# check the page on every phone we own\nnode tools/verify/page.mjs --every-phone\n',
-  'MANUAL.md': 'The installer was run on the owner\'s Windows laptop on 3 October.\n',
+  'tools/check.sh': '# check the page on every phone we own\nnode tools/verify/page.mjs --every-phone\n#[ -f page.html ] && node tools/verify/page.mjs --an-old-guard\n',
+  'tools/package.nix': '/* checkPhase = "node tools/check.mjs --in-a-block";\n*/\n  # checkPhase = "node tools/check.mjs --after-a-hash";\n  // { checkPhase = "node tools/check.mjs --after-two-slashes"; }\n',
+  'tools/steps.txt': '#!keep: a line of a file of no known kind that begins like a shebang\n * a starred line of a file of no known kind\n',
+  'MANUAL.md': 'The installer was run on the owner\'s Windows laptop on 3 October.\n\n* The phone ran the city on 4 October, a record kept in a list.\n# The tablet ran the city on 5 October, a record kept in a heading.\n',
 }
 const fake = (path: string) => FILES[path] ?? null
 const step = (text: string, job = 'page', file = CI): Proof => ({ what: 'what the step shows', file, job, text })
@@ -153,6 +215,8 @@ const dataOf = (rows: Row[], runs: Run[] = [TESTS, SMOKE]): Data => {
 const wrong = (cells: Record<string, Cell>, targets: string[] = []): string[] => s.problems(dataOf([row(cells)]), { read: fake, targets })
 const GONE = 'the check was renamed, moved or removed, so read what shows this now and correct the row'
 const TWICE = 'an anchor stands on one line, so that removing the check is noticed: name more of the line'
+/** What a name, a note or a remark must be, as the tool says it. */
+const PLAIN = 'with no space at either end, no long dash, none of the manual\'s own marks and nothing Markdown reads as markup (*, `, \\, ~~, __, a tag)'
 
 test('a cell says CI shows something only while it names a check that is still there, on one live line of its job', () => {
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [step('Build the page and check its one file')] }) }), [])
@@ -180,6 +244,31 @@ test('a cell says CI shows something only while it names a check that is still t
   assert.deepEqual(wrong({ start: cell('ci', { proofs: [step('A step of a job that never runs', 'asleep')] }) }), [`thing start, proof 1: the job that holds "A step of a job that never runs" in ${CI} is switched off (if: false): a check that never runs shows nothing`])
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [step('- name: Lint the page, first pass')] }) }), [], 'the step after a switched-off one is its own')
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [step('Write the settings the app reads')] }) }), [], 'the words if: false inside a step\'s script are not its condition')
+  // Switched off is switched off in every spelling: quoted, with spaces after it, as a tight expression, on the
+  // step's dash line, after a blank line and a comment, in a list whose dashes stand under the key, at any indent.
+  const odd = (text: string, job = 'quoted') => wrong({ start: cell('ci', { proofs: [step(text, job, ODD)] }) })
+  const off = (what: string, text: string) => [`thing start, proof 1: the ${what} that holds ${JSON.stringify(text)} in ${ODD} is switched off (if: false): a check that never runs shows nothing`]
+  for (const text of ['A step switched off in quotes', 'A step switched off with spaces after', 'A step switched off in a tight expression', 'A step that opens with its condition', 'A step switched off after a blank line and a comment', 'A step switched off with two spaces before the word', 'A step whose wide dash opens with its condition']) assert.deepEqual(odd(text), off('step', text))
+  assert.deepEqual(odd('A live step before a blank line'), [])
+  assert.deepEqual(odd('A live step whose script says it is off'), [], 'quoted words in a script are not the step\'s condition either')
+  assert.deepEqual(odd('A flat step that is switched off', 'flat'), off('step', 'A flat step that is switched off'), 'the step is off, and it is the step that is said to be')
+  assert.deepEqual(odd('A flat step that runs', 'flat'), [], 'a step that opens with if: false does not switch its whole job off')
+  assert.deepEqual(odd('A step of a job with wide indents', 'wide'), off('job', 'A step of a job with wide indents'), 'a job\'s settings stand where its first one stands, whatever the indent')
+  assert.deepEqual(odd('A step of a job switched off in quotes, with spaces after', 'spaced'), off('job', 'A step of a job switched off in quotes, with spaces after'))
+  assert.deepEqual(odd('A step of a job switched off with two spaces before the word', 'doubled'), off('job', 'A step of a job switched off with two spaces before the word'))
+  assert.deepEqual(odd('A live step of a job with wide indents', 'wider'), [])
+  assert.deepEqual(odd('A step with a wide dash, switched off', 'wider'), off('step', 'A step with a wide dash, switched off'), 'a step\'s settings stand where the text after its dash begins')
+  // A list of steps the tool does not read is said, not passed: it could not tell a switched-off step there.
+  const unread = (text: string, job: string) => [`thing start, proof 1: the steps of job ${job} in ${ODD} are written in a way this tool does not read (it reads "steps:" alone on its line, then items that start with "- "), so it cannot tell whether the step that holds ${JSON.stringify(text)} is switched off`]
+  assert.deepEqual(odd('A step of a list with a name of its own', 'named'), unread('A step of a list with a name of its own', 'named'))
+  assert.deepEqual(odd('A step whose dash stands alone', 'lone'), unread('A step whose dash stands alone', 'lone'))
+  assert.deepEqual(odd('A step written on the line of its key', 'inline'), unread('A step written on the line of its key', 'inline'))
+  // A text that stands only in a comment is said to: the check was not renamed, it was commented out.
+  const DEAD = 'it stands only in a comment, and a check that is commented out shows nothing'
+  assert.deepEqual(wrong({ start: cell('ci', { proofs: [step('Check the page on a real phone')] }) }), [`thing start, proof 1: no line of job page in ${CI} holds "Check the page on a real phone": ${DEAD} (a line that starts with "#", or what follows " #")`])
+  assert.deepEqual(wrong({ start: cell('ci', { proofs: [step('Check the page in every browser')] }) }), [`thing start, proof 1: no line of job page in ${CI} holds "Check the page in every browser": ${DEAD} (a line that starts with "#", or what follows " #")`])
+  // Only a file of .github/workflows itself is a workflow: GitHub runs nothing from a folder below it.
+  assert.deepEqual(wrong({ start: cell('ci', { proofs: [step('A step of a file GitHub does not run', 'deep', '.github/workflows/sub/deep.yml')] }) }), ['thing start, proof 1: .github/workflows/sub/deep.yml is not a workflow, so it has no job; name the step that runs it under via', 'thing start, proof 1: .github/workflows/sub/deep.yml is not a workflow, so the proof names under via the step that runs it, one of the data\'s runs (there are none yet)'])
   // A line of the job that is in no step anchors too: a build-target entry, a setting.
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [step('- target: windows-x64-installer', 'build', APP)] }) }), [])
   // A text short enough to match by accident, or broken over lines, is no anchor.
@@ -229,9 +318,54 @@ test('a test or a scenario is a proof with the step that runs it, and the list o
   assert.match(wrong(part([{ ...title, text: 'a phone with no GPU gets the software profile' }]))[0], /^thing scale, proof 1: no line of src\/tier\.test\.ts holds "a phone with no GPU gets the software profile"/, 'a test someone commented out')
   assert.match(wrong(part([{ ...title, text: 'a watch gets no profile at all, said in a block comment' }]))[0], /^thing scale, proof 1: no line of src\/tier\.test\.ts holds/, 'a line of a block comment')
   assert.match(wrong(part([{ what: 'x', file: 'tools/check.sh', text: 'check the page on every phone we own', via: 'tests' }]))[0], /^thing scale, proof 1: no line of tools\/check\.sh holds/, 'a comment of a script')
-  assert.deepEqual(wrong(part([{ ...title, text: 'a_rust_attribute_line_is_code' }])), [], '#[ opens an attribute, not a comment')
-  assert.deepEqual(wrong(part([{ ...title, text: 'a tablet gets the standard profile' }])), ['thing scale, proof 1: the line of src/tier.test.ts that holds "a tablet gets the standard profile" is a test that is skipped: a check that never runs shows nothing'])
-  assert.match(wrong(part([{ ...title, text: 'a laptop gets the high profile' }]))[0], /is a test that is skipped/)
+  assert.deepEqual(wrong(part([{ ...title, text: 'a_rust_attribute_line_is_code' }])), [], 'in a script of the page # opens no comment')
+  const SKIPPED = (text: string) => [`thing scale, proof 1: the line of src/tier.test.ts that holds ${JSON.stringify(text)} is a test that is skipped, or can be (skip, todo): a check that may not run shows nothing`]
+  for (const text of ['a tablet gets the standard profile', 'a laptop gets the high profile', 'a headset gets the standard profile', 'a television gets the high profile', 'a kiosk gets the lite profile', 'a fridge gets no profile at all', 'a lamp gets the lite profile']) assert.deepEqual(wrong(part([{ ...title, text }])), SKIPPED(text))
+  assert.deepEqual(wrong(part([{ ...title, text: 'a car gets the lite profile' }])), SKIPPED('a car gets the lite profile'), 'a test skipped under a condition can be skipped: the tool cannot tell when')
+  assert.deepEqual(wrong(part([{ ...title, text: 'a desk gets the high profile' }])), [], 'skip: false skips nothing')
+  assert.deepEqual(wrong(part([{ ...title, text: 'a chair is no test, so nothing skips it' }])), [], 'another thing\'s .skip( is not a test\'s')
+  // A block comment is a comment to its last line, and nothing after it is.
+  const DEAD = 'it stands only in a comment, and a check that is commented out shows nothing'
+  for (const text of ['a wall gets the standard profile, in a block of one line', 'a door gets the standard profile, inside a block comment', 'a roof gets nothing: it stands after the end of a block', 'a phone with no GPU gets the software profile']) assert.deepEqual(wrong(part([{ ...title, text }])), [`thing scale, proof 1: no line of src/tier.test.ts holds ${JSON.stringify(text)}: ${DEAD}`], text)
+  for (const text of ['a floor gets the standard profile, after a block of one line', 'a window gets the standard profile, after a block comment', 'with a star gets the double profile']) assert.deepEqual(wrong(part([{ ...title, text }])), [], text)
+  assert.deepEqual(s.liveLines('a.ts', ['x', '  /* a', 'b', 'c */ d', 'e', '/* f */', 'g', '// h', '# i', '* j']), [true, false, false, false, true, false, true, false, true, true])
+  assert.deepEqual(s.liveLines('a.rs', ['#[test]', '#![no_std]', '// x', '/// doc', 'fn a() {}', '*total += 1;', '# not Rust, and no comment']), [true, true, false, false, true, true, true])
+  assert.deepEqual(s.liveLines('a.py', ['#!/usr/bin/env python3', '# x', '#[x]', '// floor division is code', 'x = 1  # after code']), [false, false, false, true, true], 'in a script every line that starts with # is a comment, and a comment after code is not seen')
+  assert.deepEqual(s.liveLines('a.nix', ['/* a', 'b */', '# c', '// d', 'e']), [false, false, false, true, true])
+  assert.deepEqual(s.liveLines('notes', ['#!x', '#[x]', '# y', ' * z', '// w', '/* v */', 'u']), [true, true, false, false, false, false, true], 'a file of no known kind: every mark, with #! and #[ left as code')
+  // The same in a script, a package file and a file of no known kind, each run by a step that is said to run it.
+  const SCRIPTS: Run = { id: 'scripts', file: CI, job: 'page', text: 'Lint the page, second pass', paths: ['tools/*.sh', 'tools/*.nix', 'tools/*.txt'], by: [{ file: CI, job: 'page', text: 'run: npx oxlint --fix' }] }
+  const script = (file: string, text: string): string[] => s.problems({ rows: [row(part([{ what: 'x', file, text, via: 'scripts' }]))], runs: [SCRIPTS] }, { read: fake })
+  const dead = (file: string, text: string) => [`thing scale, proof 1: no line of ${file} holds ${JSON.stringify(text)}: ${DEAD}`]
+  assert.deepEqual(script('tools/check.sh', 'node tools/verify/page.mjs --every-phone'), [])
+  assert.deepEqual(script('tools/check.sh', 'node tools/verify/page.mjs --an-old-guard'), dead('tools/check.sh', 'node tools/verify/page.mjs --an-old-guard'), 'in a shell script #[ opens a comment like any #')
+  assert.deepEqual(script('tools/package.nix', 'node tools/check.mjs --in-a-block'), dead('tools/package.nix', 'node tools/check.mjs --in-a-block'))
+  assert.deepEqual(script('tools/package.nix', 'node tools/check.mjs --after-a-hash'), dead('tools/package.nix', 'node tools/check.mjs --after-a-hash'))
+  assert.deepEqual(script('tools/package.nix', 'node tools/check.mjs --after-two-slashes'), [], 'two slashes are an operator there')
+  assert.deepEqual(script('tools/steps.txt', 'a file of no known kind that begins like a shebang'), [])
+  assert.deepEqual(script('tools/steps.txt', 'a starred line of a file of no known kind'), dead('tools/steps.txt', 'a starred line of a file of no known kind'))
+  // A Rust test marked #[ignore] runs only in a step that asks for those, and such a step runs no other test.
+  const cargo = (id: string, name: string, command: string): Run => ({ id, file: ODD, job: 'rust', text: name, paths: ['native/tests/*.rs'], by: [{ file: ODD, job: 'rust', text: command }] })
+  const BARE = cargo('bare', 'The plain native tests of the workspace', 'run: cargo test --locked --workspace')
+  const IGNORED = cargo('ignored', 'The native tests that need the model', 'run: cargo test --locked -- --ignored')
+  const BOTH = cargo('both', 'Every native test, the ignored ones too', 'cargo test --locked -- --include-ignored')
+  const rust = (text: string, run: Run): string[] => s.problems({ rows: [row(part([{ what: 'x', file: 'native/tests/model.rs', text, via: run.id }]))], runs: [run] }, { read: fake })
+  assert.deepEqual(rust('fn the_plan_fits_the_memory', BARE), [])
+  assert.deepEqual(rust('fn the_plan_still_fits_after_the_model', BARE), [], 'an attribute belongs to the test under it, not to every test below')
+  for (const text of ['fn the_model_answers_a_greeting', 'fn the_model_answers_twice', 'fn the_model_answers_on_one_line']) {
+    assert.deepEqual(rust(text, BARE), ['thing scale, proof 1: the line of native/tests/model.rs is a test marked #[ignore], and no line of the step bare asks for those (--ignored): a check that does not run shows nothing'], text)
+    assert.deepEqual(rust(text, IGNORED), [], text)
+    assert.deepEqual(rust(text, BOTH), [], text)
+  }
+  assert.deepEqual(rust('fn the_plan_fits_the_memory', IGNORED), ['thing scale, proof 1: the step ignored runs only the tests marked #[ignore] (--ignored), and the line of native/tests/model.rs is not one: the step does not run it'])
+  assert.deepEqual(rust('fn the_plan_fits_the_memory', BOTH), [])
+  assert.deepEqual(rust('fn a_rust_test_someone_commented_out', BARE), dead('native/tests/model.rs', 'fn a_rust_test_someone_commented_out'))
+  assert.deepEqual(rust('fn a_rust_test_someone_commented_out', IGNORED), dead('native/tests/model.rs', 'fn a_rust_test_someone_commented_out'), 'a line that is not there is said once')
+  // A document is the record of a run, never a check: not the proof of a "yes" or an "in part", with a step or without.
+  const DOCS: Run = { ...SCRIPTS, id: 'docs', paths: ['*.md'] }
+  const record: Proof = { what: 'x', file: 'MANUAL.md', text: 'run on the owner\'s Windows laptop' }
+  assert.deepEqual(s.problems({ rows: [row(part([title, { ...record, via: 'docs' }]))], runs: [TESTS, DOCS] }, { read: fake }).sort(), ['runs docs: no proof names it under via: take the entry out', 'thing scale, proof 2: MANUAL.md is a document, and a document is not a check: "partial" names a workflow step, a test or a line of a script'])
+  assert.deepEqual(wrong({ scale: cell('ci', { proofs: [record] }) }), ['thing scale, proof 1: MANUAL.md is a document, and a document is not a check: "ci" names a workflow step, a test or a line of a script'])
   assert.deepEqual(wrong(part([{ ...title, text: 'a console gets the elite profile' }])), [`thing scale, proof 1: 2 lines of src/tier.test.ts hold "a console gets the elite profile": ${TWICE}`])
   assert.deepEqual(wrong(part([{ ...title, text: 'a console gets the elite profile\'' }])), [], 'named with its closing quote, it is one line')
 
@@ -249,9 +383,18 @@ test('a test or a scenario is a proof with the step that runs it, and the list o
   for (const paths of [[], [''], ['../src/**'], 'src/**/*.test.ts']) assert.deepEqual(one({ ...TESTS, paths }).slice(0, 1), ['runs tests: paths lists the files the step runs, each a path from the repository\'s root (* and ** stand for any name)'], JSON.stringify(paths))
   for (const by of [[], undefined, Array.from({ length: 5 }, () => TESTS.by[0])]) assert.deepEqual(one({ ...TESTS, by }), ['runs tests: by names one to four lines that show the step runs those files: its own command first, then the line of the script that command reaches'])
   assert.deepEqual(one({ ...TESTS, by: [null] }), ['runs tests, line 1 of by: not a line'])
-  assert.deepEqual(one({ ...TESTS, by: [{ file: CI, job: 'page', text: 'run: npm run build' }] }), ['runs tests, line 1 of by: the first line is the step\'s own command, so it stands inside the step named "Run the tests"'])
-  assert.deepEqual(one({ ...TESTS, by: [{ file: CI, job: 'browser', text: 'run: node tools/browser/smoke.mjs' }] }), ['runs tests, line 1 of by: the first line is the step\'s own command, so it stands inside the step named "Run the tests"'])
-  assert.deepEqual(one({ ...TESTS, text: 'Build the page and check its one file', by: [{ file: CI, job: 'browser', text: 'run: node tools/browser/smoke.mjs' }] }), ['runs tests, line 1 of by: the first line is the step\'s own command, so it stands inside the step named "Build the page and check its one file"'], 'a line of another job, though it is as far down its job as the step is down its own')
+  const FIRST = (name: string) => [`runs tests, line 1 of by: the first line is the step's own command: another line than ${JSON.stringify(name)}, inside the step that line names`]
+  assert.deepEqual(one({ ...TESTS, by: [{ file: CI, job: 'page', text: 'run: npm run build' }] }), FIRST('Run the tests'), 'a line of the step before')
+  assert.deepEqual(one({ ...TESTS, by: [{ file: CI, job: 'page', text: 'run: npx oxlint --fix' }] }), FIRST('Run the tests'), 'a line of a step after')
+  assert.deepEqual(one({ ...TESTS, by: [{ file: CI, job: 'browser', text: 'run: node tools/browser/smoke.mjs' }] }), FIRST('Run the tests'))
+  assert.deepEqual(one({ ...TESTS, text: 'Build the page and check its one file', by: [{ file: CI, job: 'browser', text: 'run: node tools/browser/smoke.mjs' }] }), FIRST('Build the page and check its one file'), 'a line of another job, though it is as far down its job as the step is down its own')
+  assert.deepEqual(one({ ...TESTS, file: ODD, job: 'rust', text: 'Every native test, the ignored ones too', by: [{ file: ODD, job: 'flat', text: '      run: y' }] }), FIRST('Every native test, the ignored ones too'), 'a line of another job that stands just as far down its job as the step\'s command does')
+  assert.deepEqual(one({ ...TESTS, text: 'Build the page and check its one file', by: [{ file: TWIN, job: 'page', text: 'run: npm test --twin' }] }), FIRST('Build the page and check its one file'), 'a line of another workflow, though its job has the same name and the line stands as far down as the step\'s command')
+  assert.deepEqual(one({ ...TESTS, by: [{ file: TWIN, job: 'page', text: 'run: npm test --twin' }] }), FIRST('Run the tests'))
+  assert.deepEqual(one({ ...TESTS, by: [{ file: CI, job: 'page', text: 'Run the tests' }] }), FIRST('Run the tests'), 'the step\'s name again shows nothing about what the step runs')
+  assert.deepEqual(one({ ...TESTS, by: [...TESTS.by, ...TESTS.by] }), ['runs tests, line 2 of by: the same line as an earlier one: each line shows one more thing'])
+  assert.deepEqual(one({ ...TESTS, by: [...TESTS.by, { file: TWIN, job: 'page', text: 'run: npm test' }] }), [], 'the same words on a line of another file are another line')
+  assert.deepEqual(one({ ...TESTS, by: [...TESTS.by, { file: 'MANUAL.md', text: 'run on the owner\'s Windows laptop' }] }), ['runs tests, line 2 of by: a document runs nothing: name the line of the workflow or the script'])
   assert.match(one({ ...TESTS, by: [{ file: CI, job: 'page', text: 'run: npm run test' }] })[0], /^runs tests, line 1 of by: no line of job page in /)
   assert.deepEqual(one({ ...TESTS, by: [...TESTS.by, { file: 'tools/check.sh', text: 'node tools/verify/page.mjs --every-phone' }] }), [], 'a further line may be in the script the command reaches')
   assert.match(one({ ...TESTS, by: [...TESTS.by, { file: 'tools/check.sh', text: 'node tools/verify/page.mjs --no-phone' }] })[0], /^runs tests, line 2 of by: no line of tools\/check\.sh holds/)
@@ -268,14 +411,38 @@ test('a "yes" rests on a workflow that runs for pull requests or on main', () =>
     ['on:\n  push:\n    branches: [main]\njobs:\n', true], ['on:\n  push:\njobs:\n', true], ['on:\n  push:\n    branches: [main]\n    tags: [\'v*\']\njobs:\n', true],
     ['on:\n  push:\n    tags: [\'v*\']\n  workflow_dispatch:\njobs:\n', false], ['on:\n  schedule:\n    - cron: \'7 3 * * *\'\n  workflow_dispatch:\njobs:\n', false],
     ['on:\n  workflow_call:\n    inputs:\n      push:\n        type: string\njobs:\n', false], ['on:\n  # pull_request:\n  workflow_dispatch:\njobs:\n', false],
-    ['\'on\':\n  pull_request:\njobs:\n', true], ['name: x\njobs:\n  push:\n    steps: []\n', false], ['on:\n  workflow_dispatch:\nenv:\n  pull_request: 1\njobs:\n', false],
-  ] as [string, boolean][]) assert.equal(s.runsOnChange(yaml), runs, yaml)
-  for (const file of ['ci.yml', 'current.yml', 'build-matrix.yml', 'web.yml', 'nix.yml', 'windows-app.yml', 'native-e2e.yml', 'native-llm.yml', 'sync.yml']) assert.equal(s.runsOnChange(read(`.github/workflows/${file}`)), true, file)
-  for (const file of ['build-release.yml', 'fuzz.yml']) assert.equal(s.runsOnChange(read(`.github/workflows/${file}`)), false, `${file} runs for a tag, on a schedule or by hand`)
+    ['\'on\':\n  pull_request:\njobs:\n', true], ['on:\n  workflow_dispatch:\nenv:\n  pull_request: 1\njobs:\n', false],
+    // A push for tags alone, however it is written: in braces, with wide or narrow indents, in quotes, under a comment.
+    ['on:\n  push: { tags: [\'v*\'] }\njobs:\n', false], ['on:\n    push:\n        tags:\n            - \'v*\'\njobs:\n', false], ['on:\n push:\n  tags: [v1]\njobs:\n', false],
+    ['on:\n  "push":\n    "tags": [\'v*\']\njobs:\n', false], ['on:\n  push:   # every push\n    # but only these\n    tags: [\'v*\']\njobs:\n', false],
+    ['on:\n  push: { branches: [main], tags: [\'v*\'] }\njobs:\n', true], ['on:\n  push:\n    branches:\n      - main\njobs:\n', true], ['on:\n  push:\n    branches: [\'**\']\njobs:\n', true],
+    // A push to another branch, a pull request that is only closed or labelled, another event with a like name.
+    ['on:\n  push:\n    branches: [gh-pages]\njobs:\n', false], ['on:\n  push:\n    branches:\n      - gh-pages\n      - docs\njobs:\n', false],
+    ['on:\n  pull_request:\n    types: [closed]\njobs:\n', false], ['on:\n  pull_request:\n    types: [opened, synchronize]\njobs:\n', true], ['on:\n  pull_request:\n    types: [opened]\njobs:\n', true], ['on:\n  pull_request:\n    types: [synchronize]\njobs:\n', true], ['on:\n  pull_request:\n    types:\n      - labeled\n      - reopened\njobs:\n', true],
+    ['on:\n  push:\n    tags: [\'v*\']\n  pull_request:\n    types: [labeled]\njobs:\n', false], ['on:\n  pull_request_target:\njobs:\n', false],
+    ['on:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n        type: string\njobs:\n', false],
+    // A list of dashes under the key.
+    ['on:\n  - push\n  - workflow_dispatch\njobs:\n', true], ['on:\n  - workflow_dispatch\n  - \'schedule\'\njobs:\n', false], ['on: push # main\njobs:\n', true],
+    // Not read, and said so: no "on:", the whole of it in braces, a list that runs on to the next line, a value where a mapping belongs.
+    ['name: x\njobs:\n  push:\n    steps: []\n', null], ['on: { push: { branches: [main] } }\njobs:\n', null], ['on: [workflow_dispatch,\n  push]\njobs:\n', null], ['on:\n  push: main\njobs:\n', null], ['on: [push, pull-request]\njobs:\n', null],
+    ['on:\n  push:\n    branches: [main]\n pull_request:\njobs:\n', null], ['on:\njobs:\n', null], ['on:\n  - push: {}\njobs:\n', null],
+  ] as [string, boolean | null][]) assert.equal(s.runsOnChange(yaml), runs, yaml)
+  assert.deepEqual([...s.eventsOf('on:\n  push:\n    branches: [main]\n    paths-ignore:\n      - docs/**\n  schedule:\n    - cron: \'7 3 * * *\'\n  workflow_dispatch: ~\njobs:\n')].map(([e, set]: [string, Map<string, string>]) => [e, [...set.keys()]]), [['push', ['branches', 'paths-ignore']], ['schedule', ['-']], ['workflow_dispatch', []]])
+  // Every workflow of the repository is read, and each answer is the one a reader of its "on:" gives.
+  const AT_A_CHANGE = ['build-matrix.yml', 'ci.yml', 'current.yml', 'native-e2e.yml', 'native-llm.yml', 'nix.yml', 'selfheal.yml', 'site-model.yml', 'sync.yml', 'web.yml', 'windows-app.yml']
+  const workflows = readdirSync(join(ROOT, '.github/workflows')).filter((f) => /\.ya?ml$/.test(f)).sort()
+  assert.deepEqual(workflows, [...AT_A_CHANGE, 'build-release.yml', 'fuzz.yml'].sort(), 'a new workflow is read here by hand before the table rests on it')
+  for (const file of workflows) assert.equal(s.runsOnChange(read(`.github/workflows/${file}`)), AT_A_CHANGE.includes(file), AT_A_CHANGE.includes(file) ? file : `${file} runs for a tag, on a schedule or by hand`)
   const bake = step('Bake the release media for the tag', 'bake', RELEASE)
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [bake] }) }), ['thing build: says "ci", and every proof is in a workflow that runs only for a tag, on a schedule or by hand: "yes" is for what pull requests or main show'])
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [bake, step('Build the installer for this target', 'build', APP)] }) }), [], 'one proof in a workflow that runs for pull requests is enough')
   assert.deepEqual(wrong({ build: cell('partial', { note: 'For a tag only.', proofs: [bake] }) }), [], '"in part" may rest on a release build: its note says so')
+  // A workflow whose "on:" the tool cannot read holds no "yes", alone or beside one it can read.
+  const braces = step('A step of a workflow whose triggers are in braces', 'only', FLOW)
+  const UNREAD = `thing build: says "ci", and this tool cannot read when ${FLOW} runs (its "on:" is missing, or written in a way it does not read), so it cannot hold the "yes" to a workflow that runs for changes`
+  assert.deepEqual(wrong({ build: cell('ci', { proofs: [braces] }) }), [UNREAD])
+  assert.deepEqual(wrong({ build: cell('ci', { proofs: [braces, step('Build the installer for this target', 'build', APP)] }) }), [UNREAD])
+  assert.deepEqual(wrong({ build: cell('partial', { note: 'In part.', proofs: [braces] }) }), [], '"in part" does not ask when')
   // A test's workflow is that of the step that runs it.
   assert.deepEqual(wrong({ scale: cell('ci', { proofs: [{ what: 'x', file: 'src/tier.test.ts', text: 'a phone with a small GPU gets the lite profile', via: 'tests' }] }) }), [])
   const tagged: Run = { id: 'tests', file: RELEASE, job: 'bake', text: 'Bake the release media for the tag', paths: ['src/**/*.test.ts'], by: [{ file: RELEASE, job: 'bake', text: '        run: x' }] }
@@ -286,19 +453,20 @@ test('a person\'s run is anchored to the sentence that records it; nothing shown
   const sentence: Proof = { what: 'the installer run by its owner', file: 'MANUAL.md', text: 'run on the owner\'s Windows laptop' }
   assert.deepEqual(wrong({ hardware: cell('hand', { note: 'The owner, on his laptop.', proofs: [sentence] }) }), [])
   assert.match(wrong({ hardware: cell('hand', { note: 'The owner.', proofs: [{ ...sentence, text: 'run on the owner\'s Linux laptop' }] }) })[0], /^thing hardware, proof 1: no line of MANUAL\.md holds/)
-  assert.deepEqual(wrong({ hardware: cell('hand', { proofs: [sentence] }) }), ['thing hardware: says "hand", so its note says who saw what'])
+  for (const text of ['The phone ran the city on 4 October', 'The tablet ran the city on 5 October']) assert.deepEqual(wrong({ hardware: cell('hand', { note: 'The owner.', proofs: [{ ...sentence, text }] }) }), [], 'a sentence in a list or a heading is a sentence: a document has no comments')
+  assert.deepEqual(wrong({ hardware: cell('hand', { proofs: [sentence] }) }), ['thing hardware: says "hand", so its note says what was run on the device'])
   assert.deepEqual(wrong({ hardware: cell('hand', { note: 'The owner.' }) }), ['thing hardware: says "hand", so it names one to four proofs, and it names 0'])
-  assert.deepEqual(wrong({ hardware: cell('hand', { note: 'The owner.', proofs: [step('Build the page and check its one file')] }) }), ['thing hardware, proof 1: a person\'s run is anchored to the sentence of a document (.md) that records it, not to a check'])
+  assert.deepEqual(wrong({ hardware: cell('hand', { note: 'The owner.', proofs: [step('Build the page and check its one file')] }) }), ['thing hardware, proof 1: a run on a real device is anchored to the sentence of a document (.md) that records it, not to a check'])
   assert.match(wrong({ hardware: cell('hand', { note: 'The owner.', proofs: [{ what: 'x', file: 'src/tier.test.ts', text: 'a phone with a small GPU gets the lite profile' }] }) })[0], /anchored to the sentence of a document/)
-  assert.match(s.problems({ rows: [row({ hardware: cell('hand', { note: 'The owner.', proofs: [{ ...sentence, via: 'tests' }] }), scale: cell('partial', { note: 'A test.', proofs: [{ what: 'x', file: 'src/tier.test.ts', text: 'a phone with a small GPU gets the lite profile', via: 'tests' }] }) })], runs: [TESTS] }, { read: fake })[0], /^thing hardware, proof 1: a person's run is anchored to the sentence of a document/, 'a recorded run has no step that runs it')
+  assert.match(s.problems({ rows: [row({ hardware: cell('hand', { note: 'The owner.', proofs: [{ ...sentence, via: 'tests' }] }), scale: cell('partial', { note: 'A test.', proofs: [{ what: 'x', file: 'src/tier.test.ts', text: 'a phone with a small GPU gets the lite profile', via: 'tests' }] }) })], runs: [TESTS] }, { read: fake })[0], /^thing hardware, proof 1: a run on a real device is anchored to the sentence of a document/, 'a recorded run has no step that runs it')
   // The section the tool writes quotes each recorded sentence: that quotation is no record.
   const quoted = (manual: string) => s.problems({ rows: [row({ hardware: cell('hand', { note: 'The owner.', proofs: [sentence] }) })] }, { read: (p: string) => (p === 'MANUAL.md' ? manual : fake(p)) })
-  const section = `${s.BEGIN}\n- Real device: by hand. Recorded in: \`MANUAL.md\`, "run on the owner's Windows laptop".\n${s.END}\n`
+  const section = `${s.BEGIN}\n- Real device: by hand. Recorded in: \`MANUAL.md\`, \`run on the owner's Windows laptop\`.\n${s.END}\n`
   assert.deepEqual(quoted(`${FILES['MANUAL.md']}\n${section}`), [])
   assert.deepEqual(quoted(`The installer has not been run.\n\n${section}`), [`thing hardware, proof 1: no line of MANUAL.md holds "run on the owner's Windows laptop": ${GONE}`])
   assert.deepEqual(quoted(`${section}\n${FILES['MANUAL.md']}`), [], 'a record after the section counts as one before it does')
   assert.deepEqual(quoted(`${FILES['MANUAL.md']}\nIt was run on the owner's Windows laptop again in November.\n`), [], 'a sentence recorded twice is still recorded')
-  for (const state of ['ci', 'partial']) assert.ok(wrong({ hardware: cell(state, { note: 'A runner.', proofs: [step('- name: Run the tests')] }) }).includes('thing hardware: a real device is seen by a person ("hand") or not at all ("none"), or the question does not apply ("na"): a check on a hosted runner is not the device'), state)
+  for (const state of ['ci', 'partial']) assert.ok(wrong({ hardware: cell(state, { note: 'A runner.', proofs: [step('- name: Run the tests')] }) }).includes('thing hardware: a real device is shown by a recorded run on one ("hand") or not at all ("none"), or the question does not apply ("na"): a check on a hosted runner is not the device'), state)
   const NEEDS = 'thing start: says nothing shows it, so it must say what would (needs), in more than 10 characters'
   assert.deepEqual(wrong({ start: cell('none') }), [NEEDS])
   assert.deepEqual(wrong({ start: cell('none', { note: 'Nothing starts it.' }) }), [NEEDS], 'a note is not what would show it')
@@ -314,15 +482,16 @@ test('a person\'s run is anchored to the sentence that records it; nothing shown
   assert.deepEqual(wrong({ pad: cell('constructor') }), [`thing pad: ${STATE}`])
   assert.deepEqual(wrong({ start: { state: ['ci'] as unknown as string } }), [`thing start: ${STATE}`], 'a list holding the word is not the word: it would print "yes" with no proof')
   assert.deepEqual(wrong({ hardware: { state: ['partial'] as unknown as string } }), [`thing hardware: ${STATE}`])
-  // Notes are one short line each, in plain words, and cannot end the manual's section from inside it.
-  assert.match(wrong({ start: cell('none', { needs: 'x'.repeat(161) }) })[0], /^thing start: its needs is one line of at most 160 characters/)
+  // Notes are one short line each, in plain words, and cannot end the manual's section from inside it or be read as markup there.
+  const NOTE = [`thing pad: its note is one line of at most 160 characters, ${PLAIN}`]
+  const NEED = [`thing start: its needs is one line of at most 160 characters, ${PLAIN}`]
+  assert.deepEqual(wrong({ start: cell('none', { needs: 'x'.repeat(161) }) }), NEED)
   assert.deepEqual(wrong({ start: cell('none', { needs: 'x'.repeat(160) }) }), [])
-  assert.match(wrong({ pad: cell('na', { note: 'No pad — none at all.' }) })[0], /^thing pad: its note is one line of at most 160 characters, without a long dash or one of the manual's own marks$/)
-  assert.match(wrong({ pad: cell('na', { note: 'two\nlines' }) })[0], /its note is one line/)
-  assert.match(wrong({ start: cell('none', { needs: 'A scenario — with a long dash in it.' }) })[0], /^thing start: its needs is one line/)
-  assert.match(wrong({ start: cell('none', { needs: 'two\nlines of what would show it' }) })[0], /^thing start: its needs is one line/)
-  assert.match(wrong({ start: cell('none', { needs: 'See <!-- support-table: end --> for more.' }) })[0], /^thing start: its needs is one line of at most 160 characters, without a long dash or one of the manual's own marks$/)
-  assert.match(wrong({ pad: cell('na', { note: 'It ends --> here.' }) })[0], /its note is one line/)
+  for (const note of ['No pad — none at all.', 'two\nlines', 'It ends --> here.', 'It has *no* pad.', 'It has no `pad`.', 'It has <b>no</b> pad.', 'It has no pad\\.', 'It has __no__ pad.', 'It has ~~a~~ no pad.', ' It has no pad.', 'It has no pad. ', 'It has no pad.\t']) assert.deepEqual(wrong({ pad: cell('na', { note }) }), NOTE, JSON.stringify(note))
+  assert.deepEqual(wrong({ pad: cell('na', { note: 'It is 2 * 3 keys wide.' }) }), NOTE, 'a star is refused wherever it stands')
+  assert.deepEqual(wrong({ pad: cell('na', { note: 'It has fewer than 3 < 4 keys, and 5 > 4.' }) }), [], 'a "<" before a space opens no tag')
+  for (const needs of ['A scenario — with a long dash in it.', 'two\nlines of what would show it', 'See <!-- support-table: end --> for more.', 'A scenario that presses `E` at a door.', '  A scenario that presses a key.']) assert.deepEqual(wrong({ start: cell('none', { needs }) }), NEED, JSON.stringify(needs))
+  assert.deepEqual(wrong({ pad: cell('na', { note: '   ' }) }), NOTE, 'a note of spaces alone is refused')
 })
 
 test('every platform answers every kind, once; every target has a row; nothing the data says is dropped unread', () => {
@@ -337,8 +506,9 @@ test('every platform answers every kind, once; every target has a row; nothing t
   assert.deepEqual(of({ rows: [] }), ['the data names no platform (rows)'])
   assert.deepEqual(of([whole]), ['the data is an object with rows, runs and remarks'])
   assert.deepEqual(of(null), ['the data is an object with rows, runs and remarks'])
-  const NAME = 'thing: a row has a name a reader knows the platform by, on one line and without "|" (it stands in a table)'
-  for (const name of ['A | B', '', 'a\nb', 7, 'A thing <!-- here']) assert.deepEqual(of({ rows: [{ ...whole, name }] }), [NAME], JSON.stringify(name))
+  const NAME = `thing: a row has a name a reader knows the platform by, of at most 60 characters, without "|", "<" or ">" (it stands in a table), ${PLAIN}`
+  for (const name of ['A | B', '', 'a\nb', 7, 'A thing <!-- here', 'x'.repeat(61), 'A <b>thing</b>', 'A thing > B', 'A thing < B', ' A thing', 'A thing ', 'A *thing*', 'A `thing`', 'A thing \u2014 B', 'A__thing__', 'A \\ thing']) assert.deepEqual(of({ rows: [{ ...whole, name }] }), [NAME], JSON.stringify(name))
+  assert.deepEqual(of({ rows: [{ ...whole, name: 'x'.repeat(60) }] }), [])
   assert.deepEqual(of({ rows: [{ ...whole, id: '' }] }), ['a row has no id'])
   for (const id of ['a`|b', 'Web Copy', 'uefi_x64']) assert.deepEqual(of({ rows: [{ ...whole, id }] }), [`${id}: an id is small letters, digits and "-", as the build matrix writes its targets`])
   for (const id of matrix.IDS as string[]) assert.match(id, /^[a-z0-9-]+$/, 'the build matrix\'s own ids are written so')
@@ -349,11 +519,10 @@ test('every platform answers every kind, once; every target has a row; nothing t
   assert.deepEqual(wrong({ build: { ...cell('ci', { proofs: [step('Build the page and check its one file')] }), notes: 'Linux only, never Windows.' } as Cell }), ['thing build: "notes" is not a field here (state, note, needs, proofs), so what it says would be lost'])
   assert.deepEqual(wrong({ start: { ...cell('none', { needs: 'A Windows run of it.' }), need: 'x' } as Cell }), ['thing start: "need" is not a field here (state, note, needs, proofs), so what it says would be lost'])
   assert.deepEqual(wrong({ build: cell('ci', { proofs: [{ ...step('Build the page and check its one file'), vai: 'tests', disabled: true } as Proof] }) }), ['thing build, proof 1: "vai" is not a field here (what, file, text, job, via), so what it says would be lost', 'thing build, proof 1: "disabled" is not a field here (what, file, text, job, via), so what it says would be lost'])
-  // Remarks are a list of one-line sentences.
-  assert.match(of({ rows: [whole], remarks: ['fine', 'two\nlines'] })[0], /^a remark is one line/)
-  assert.match(of({ rows: [whole], remarks: [''] })[0], /^a remark is one line of at most 400 characters/)
-  assert.match(of({ rows: [whole], remarks: ['x'.repeat(401)] })[0], /^a remark is one line/)
-  assert.deepEqual(of({ rows: [whole], remarks: ['x'.repeat(400)] }), [])
+  // Remarks are a list of one-line sentences in plain words, none of which Markdown would read as a list, a heading or a quotation.
+  const REMARK = (r: string) => [`a remark is one line of at most 400 characters that does not begin like a list item, a heading or a quotation, ${PLAIN}: ${JSON.stringify(r.slice(0, 60))}`]
+  for (const r of ['two\nlines', '', 'x'.repeat(401), '# A heading by accident', '###### deep', '> a quotation', '>=4 GB of memory is asked for.', '- a list item', '+ another', '1. first', '2) second', 'It has *stars*.', 'It has a `tick`.', 'A <b>tag</b>.', ' a space before', 'a space after ', '~~~ a fence']) assert.deepEqual(of({ rows: [whole], remarks: ['fine', r] }), REMARK(r), JSON.stringify(r))
+  for (const r of ['x'.repeat(400), '#hashtag is a word', '-5 degrees is a number', '10.5 inches is a size', 'A hosted runner has no GPU: 2 > 1, and 1 < 2.']) assert.deepEqual(of({ rows: [whole], remarks: [r] }), [], r)
   assert.deepEqual(of({ rows: [whole], remarks: 'one remark' }), ['remarks is a list of sentences'])
   assert.deepEqual(of({ rows: [whole], remarks: { a: 1 } }), ['remarks is a list of sentences'])
   // Everything wrong is named at once.
@@ -393,7 +562,20 @@ test('a job\'s lines are its own: from its key to the next job, whatever stands 
   assert.deepEqual(s.stepAround(flat, 3), { start: 2, end: 4 })
   assert.deepEqual(s.stepAround(flat, 5), { start: 4, end: 6 })
   assert.equal(s.stepAround(flat, 6), null)
+  assert.deepEqual(s.stepAround(['  a:', '    steps:', '      - name: one', '        run: x', '    timeout-minutes: 5'], 3), { start: 2, end: 4 }, 'a step ends where a line stands less deep than its dash')
   assert.equal(s.stepAround(['  a:', '    with:', '      steps:', '        - name: not a step'], 3), null, 'a key named steps deeper in the job is not its list of steps')
+  // Wide indents: a job's settings stand where its first line stands, and a step's where the text after its dash does.
+  const odd = (job: string): string[] => s.jobBlock(FILES[ODD], job)
+  assert.deepEqual(s.stepAround(odd('wider'), 3), { start: 2, end: 4 })
+  assert.deepEqual(s.stepAround(odd('wider'), 5), { start: 4, end: 7 })
+  assert.deepEqual(s.stepAround(odd('flat'), 4), { start: 3, end: 6 }, 'a comment before the first step is no step')
+  // Lists of steps the tool does not read: it says so (false) and never guesses a step.
+  for (const job of ['named', 'lone', 'inline']) assert.equal(s.stepAround(odd(job), odd(job).length - 1), false, job)
+  assert.equal(s.stepAround(odd('named'), 1), false, 'the key itself, when it is not written plainly')
+  assert.equal(s.stepAround(odd('named'), 0), null, 'the job\'s first line stands before its steps')
+  assert.equal(s.stepAround(['  a:', '    \'steps\':', '      - name: one'], 2), false, 'a quoted key is the key, and is not read')
+  assert.equal(s.stepAround(['  a:', '    steps:', '      name: one', '      run: x'], 2), false, 'what stands under the key and is no list')
+  assert.equal(s.stepAround(['  a:', '    steps:', '    timeout-minutes: 5'], 2), null, 'a key with nothing under it, and a setting after it')
 })
 
 test('the manual\'s section: the table, what the words mean, and below it every cell that is not a plain yes', () => {
@@ -421,8 +603,11 @@ test('the manual\'s section: the table, what the words mean, and below it every 
   assert.ok(text.endsWith(`\n\nTo read with the table:\n- A hosted runner has no GPU.\n\n${s.END}`))
   assert.match(text, /^- \*\*in part\*\*: a named check shows a part of it, or shows it in a stand-in/m)
   assert.match(text, /^- \*\*yes\*\*: a check named in the data shows it for this platform, in a workflow that runs for pull requests or on main$/m)
-  // The proofs of checks are counted apart from the sentences that record a person's run.
-  assert.ok(text.includes('\n\nEvery "yes" and "in part" names its check in `tools/verify/support.json` (21 proofs for 3 platforms; 1 more is a\nsentence that records a person\'s run), and a test fails when a named line is renamed, removed or commented out.\nBelow, platform by platform, is every cell that is not a plain yes.\n\n'), text)
+  assert.match(text, /^- \*\*by hand\*\*: a sentence in this repository records a run on a real device, and no check repeats it; the note says\n {2}what was run and what the sentence leaves out\.$/m)
+  assert.match(text, /^- \*\*Real device\*\*: a recorded run on a real device shows it working\.$/m)
+  // The proofs of checks are counted apart from the sentences that record a run on a real device, and the sentence
+  // says which comments the tool sees and where what each check shows is written.
+  assert.ok(text.includes('\n\nEvery "yes" and "in part" names its check in `tools/verify/support.json` (21 proofs for 3 platforms; 1 more is a\nsentence that records a run on a real device), and a test fails when a named line is renamed or removed, or is\ncommented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each\ncheck is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a\nplain yes.\n\n'), text)
   const plain: string = s.table({ rows: [row({ build: cell('ci', { proofs: [step('Build the page and check its one file')] }) })] })
   assert.ok(plain.includes('(1 proof for 1 platform), and a test fails'), 'no person\'s run, no clause for one')
   // A plain yes is not repeated below; a yes with a caveat or with something still to show is, without its proof; the
@@ -433,12 +618,12 @@ test('the manual\'s section: the table, what the words mean, and below it every 
     '- Started: yes. Under an emulator, not on a machine.',
     '- Keys and mouse: n/a. It has no such control.',
     '- Touch: in part. A desktop browser set to a phone\'s size. Still to show: A run in the phone\'s own browser. Shown by:',
-    '  `tools/browser/smoke.mjs`, "a walk on a phone-sized screen with touch" (run by `ci.yml`, job `browser`, "Smoke the',
-    '  city in headless Chrome").',
+    '  `tools/browser/smoke.mjs`, `a walk on a phone-sized screen with touch` (run by `ci.yml`, job `browser`, `Smoke the',
+    '  city in headless Chrome`).',
     '- Gamepad: no. What would show it: A scenario that drives a gamepad.',
     '- Auto-scaling: n/a. It has no such control.',
     '- Default model: n/a. It has no such control.',
-    '- Real device: by hand. The owner, on his laptop. Recorded in: `MANUAL.md`, "run on the owner\'s Windows laptop".',
+    '- Real device: by hand. The owner, on his laptop. Recorded in: `MANUAL.md`, `run on the owner\'s Windows laptop`.',
     '',
     '**Another thing** (`second`)',
     '- Real device: no. What would show it: A person with the device.',
@@ -449,20 +634,23 @@ test('the manual\'s section: the table, what the words mean, and below it every 
   ].join('\n')), text)
   for (const line of text.split('\n').filter((l) => !l.startsWith('|') && !l.startsWith('<!--'))) assert.ok(line.length <= 117, line)
   const runs = new Map([[SMOKE.id, SMOKE], [TESTS.id, TESTS]])
-  assert.equal(s.whereOf(step('Run the tests')), '`ci.yml`, job `page`, "Run the tests"')
+  assert.equal(s.whereOf(step('Run the tests')), '`ci.yml`, job `page`, `Run the tests`')
   // Several checks of one file that one step runs are named together, and the step once; another step keeps them apart.
   const smoke = (text: string, via = 'smoke'): Proof => ({ what: 'a check of the smoke', file: 'tools/browser/smoke.mjs', text, via })
   const said = (text: string): Proof => ({ what: 'a sentence', file: 'MANUAL.md', text })
   assert.equal(s.whereAll([smoke('one check of the walk'), step('Run the tests'), smoke('another check of it'), said('a sentence'), said('another sentence')], runs),
-    '`tools/browser/smoke.mjs`, "one check of the walk", "another check of it" (all run by `ci.yml`, job `browser`, "Smoke the city in headless Chrome"); `ci.yml`, job `page`, "Run the tests"; `MANUAL.md`, "a sentence", "another sentence"')
+    '`tools/browser/smoke.mjs`, `one check of the walk`, `another check of it` (all run by `ci.yml`, job `browser`, `Smoke the city in headless Chrome`); `ci.yml`, job `page`, `Run the tests`; `MANUAL.md`, `a sentence`, `another sentence`')
   assert.equal(s.whereAll([smoke('one check of the walk')], runs), s.whereOf(smoke('one check of the walk'), runs))
-  assert.equal(s.whereOf(smoke('one check of the walk'), runs), '`tools/browser/smoke.mjs`, "one check of the walk" (run by `ci.yml`, job `browser`, "Smoke the city in headless Chrome")')
-  assert.equal(s.whereAll([smoke('one check of the walk'), smoke('another check of it', 'tests')], runs), `${s.whereOf(smoke('one check of the walk'), runs)}; \`tools/browser/smoke.mjs\`, "another check of it" (run by \`ci.yml\`, job \`page\`, "Run the tests")`)
-  assert.equal(s.whereAll([step('Run the tests'), step('Run the tests')], runs), '`ci.yml`, job `page`, "Run the tests"; `ci.yml`, job `page`, "Run the tests"', 'workflow steps are each their own')
+  assert.equal(s.whereOf(smoke('one check of the walk'), runs), '`tools/browser/smoke.mjs`, `one check of the walk` (run by `ci.yml`, job `browser`, `Smoke the city in headless Chrome`)')
+  assert.equal(s.whereAll([smoke('one check of the walk'), smoke('another check of it', 'tests')], runs), `${s.whereOf(smoke('one check of the walk'), runs)}; \`tools/browser/smoke.mjs\`, \`another check of it\` (run by \`ci.yml\`, job \`page\`, \`Run the tests\`)`)
+  assert.equal(s.whereAll([step('Run the tests'), step('Run the tests')], runs), '`ci.yml`, job `page`, `Run the tests`; `ci.yml`, job `page`, `Run the tests`', 'workflow steps are each their own')
+  // A text that holds what Markdown reads as markup is printed as it stands, inside a span that holds it.
+  assert.equal(s.whereOf(step('run: echo "a `b` *c* <d>" | tee')), '`ci.yml`, job `page`, ``run: echo "a `b` *c* <d>" | tee``')
+  // A question set aside may still say what would show it, and that is printed.
+  assert.ok(s.table({ rows: [row({ pad: cell('na', { note: 'It has no pad.', needs: 'A pad, should one ever be made for it.' }) })] }).includes('\n- Gamepad: n/a. It has no pad. Still to show: A pad, should one ever be made for it.\n'))
 
-  // No folded line begins with a word Markdown reads as a list item, a heading or a quotation: the word before it
-  // comes down with it.
-  for (const opener of ['-', '+', '*', '>', '#', '###', '1.', '2)']) {
+  // No folded line begins with a word Markdown reads as the start of a block: the word before it comes down with it.
+  for (const opener of ['-', '+', '>', '#', '###', '1.', '2)', '>=4', '=', '--']) {
     const needs = `${'word '.repeat(12)}words reaches the fold ${opener} and more words follow it here to the end`
     const folded: string = s.table({ rows: [row({ start: cell('none', { needs }) })] })
     const at = folded.split('\n').findIndex((l) => l.startsWith('- Started: no.'))
@@ -472,6 +660,31 @@ test('the manual\'s section: the table, what the words mean, and below it every 
   }
   const unfolded: string = s.table({ rows: [row({ start: cell('none', { needs: `${'word '.repeat(12)}words reaches the fold x and more words follow it here to the end` }) })] })
   assert.ok(unfolded.includes(' the fold\n  x and more words follow it here to the end.'), 'any other word starts the line as it falls')
+  // The same wherever the fold falls, for every such word, for two of them together, and inside a code span, which
+  // Markdown reads for blocks before it reads it as code.
+  const OPENERS = ['-', '+', '*', '>', '#', '######', '1.', '2)', '12.', '>=4', '>quoted', '=', '===', '--', '---', '***', '___', '```', '````sh', '~~~', '<div>', '<!doctype', '</p>']
+  for (const opener of [...OPENERS, '- >', '# 1. -']) {
+    let pulled = 0
+    for (let j = 1; j <= 24; j++) {
+      const before = 'x'.repeat(j)
+      const text = `${'word '.repeat(20)}${before} ${opener} and more words follow it here to the end of the line`
+      const lines: string[] = s.fold(text, '  ')
+      assert.equal(lines.map((l) => l.trim()).join(' '), text, 'every word is kept, in its order')
+      for (const line of lines.slice(1)) {
+        assert.ok(line.startsWith('  ') && !line.startsWith('   '), line)
+        assert.ok(!OPENERS.includes(line.trim().split(' ')[0]), `${JSON.stringify(opener)} after ${j}: a line begins ${JSON.stringify(line.slice(0, 20))}`)
+      }
+      for (const line of lines) assert.ok(line.length <= 117 + before.length + 1 + opener.length, line)
+      if (lines.some((l) => l.trim().startsWith(`${before} ${opener} `))) pulled++
+    }
+    assert.ok(pulled >= 1, `${JSON.stringify(opener)}: at some width the word would have begun a line, and the word before it came down`)
+  }
+  assert.deepEqual(s.fold('one two', '  '), ['one two'])
+  assert.deepEqual(s.fold(`${'a'.repeat(117)} b`, '  '), ['a'.repeat(117), '  b'])
+  assert.deepEqual(s.fold(`${'a'.repeat(117)} - b`, '  '), ['a'.repeat(117), '  - b'], 'a first line of one word has nothing to send down: the only case a line begins so')
+  for (const word of ['-5', '#hashtag', '10.5', '1.x', '=x', '--flag', '**bold', '__x', '``two', '~~x']) assert.equal(s.fold(`${'a'.repeat(110)} bbbb ${word} c`, '  ')[1], `  ${word} c`, `${word} opens nothing`)
+  // A text printed as code: a span fenced by one backtick more than its longest run.
+  for (const [text, span] of [['plain', '`plain`'], ['with ` one', '``with ` one``'], ['`starts', '`` `starts ``'], ['ends`', '`` ends` ``'], ['two `` here', '```two `` here```'], ['``` fence', '```` ``` fence ````'], ['`', '`` ` ``'], [' spaced ', '`  spaced  `'], [' led', '` led`'], ['a*b_c<d>[e](f)', '`a*b_c<d>[e](f)`']]) assert.equal(s.span(text), span, text)
 
   // Placing it: between the two marker lines, which the document holds once each and in order.
   const doc = `# Manual\n\nBefore.\n\n${s.BEGIN}\nold\n${s.END}\n\nAfter.\n`
@@ -526,6 +739,9 @@ test('the command line: it checks, it writes only on --write, and anything wrong
     assert.match(gone.lines[0], /^support: thing build, proof 1: no line of job page in \.github\/workflows\/ci\.yml holds "Build the page and check its one file"/)
     assert.equal(gone.lines[1], 'support: uefi-x64: the build matrix builds it and no row says what is proven of it')
     assert.equal(readFileSync(join(root, 'MANUAL.md'), 'utf8'), manual)
+    const shown = run(['--table'])
+    assert.equal(shown.code, 1, 'a table from data that is wrong is not printed as if it were right')
+    assert.ok(shown.lines.length === 1 && shown.lines[0].startsWith('support: thing build, proof 1: no line of job page'), shown.lines.join('\n'))
     for (const argv of [['--frobnicate'], ['--write', 'x']]) assert.deepEqual(run(argv), { code: 1, lines: ['usage: node tools/verify/support.mjs [--write | --table]'] })
 
     // Started as a program, it takes the build matrix's own targets: a copy of the script beside a build matrix
@@ -540,5 +756,15 @@ test('the command line: it checks, it writes only on --write, and anything wrong
     put('tools/build/matrix.mjs', 'export const IDS = [\'thing\']\n')
     const passed = spawnSync(process.execPath, [join(root, 'tools/verify/support.mjs')], { encoding: 'utf8' })
     assert.deepEqual([passed.status, passed.stdout], [0, 'support: 1 platform, every proof anchored, and the manual\'s table is current\n'])
+    // Reached through a link, it is still the program: it checks, and does not end at once with a pass that checked nothing.
+    const link = join(root, 'support-link.mjs')
+    let linked = true
+    try { symlinkSync(join(root, 'tools/verify/support.mjs'), link) } catch { linked = false }
+    if (linked) {
+      const through = spawnSync(process.execPath, [link], { encoding: 'utf8' })
+      assert.deepEqual([through.status, through.stdout], [0, 'support: 1 platform, every proof anchored, and the manual\'s table is current\n'], through.stderr)
+      put('tools/build/matrix.mjs', 'export const IDS = [\'thing\', \'uefi-x64\']\n')
+      assert.equal(spawnSync(process.execPath, [link], { encoding: 'utf8' }).status, 1, 'and it fails through the link as it fails directly')
+    }
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

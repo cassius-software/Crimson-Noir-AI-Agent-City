@@ -1121,7 +1121,7 @@
               "job": "build"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls this Windows build for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls this Windows build with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/windows-app.yml",
               "job": "windows"
@@ -1275,7 +1275,7 @@
               "job": "build"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls the build workflow with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/build-matrix.yml",
               "job": "matrix"
@@ -1385,7 +1385,7 @@
               "via": "ci-page"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls the build workflow with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/build-matrix.yml",
               "job": "matrix"
@@ -1455,7 +1455,7 @@
         },
         "keys": {
           "state": "partial",
-          "note": "A driver types commands with Enter into the app's console and reads the answers. No city control is driven; the one click happens only on the recovery card.",
+          "note": "After ci passes on main, and when the shell changes: a driver types console commands and reads the answers. No city control; one click, on the recovery card.",
           "needs": "The city drawn in the app on the runner, then walk, look and drive keys and the mouse driven there.",
           "proofs": [
             {
@@ -1571,7 +1571,7 @@
               "job": "build"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls the build workflow with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/build-matrix.yml",
               "job": "matrix"
@@ -1686,7 +1686,7 @@
               "job": "build"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls the build workflow with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/build-matrix.yml",
               "job": "matrix"
@@ -1763,7 +1763,7 @@
         },
         "model": {
           "state": "partial",
-          "note": "Carried half: .app, .dmg and zip hold the model at its pinned size. It answers only in the runner library alone on an arm64 Mac runner, never in the app.",
+          "note": "Carried: .app, .dmg and zip hold the model at its pinned size. It answers only when runner code or the model pin changes, in the runner library on an arm64 Mac.",
           "needs": "One answer from the built app on a Mac; the x86-64 slice is never run anywhere.",
           "proofs": [
             {
@@ -1820,7 +1820,7 @@
               "job": "build"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls the build workflow with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/build-matrix.yml",
               "job": "matrix"
@@ -1923,7 +1923,7 @@
               "via": "ci-page"
             },
             {
-              "what": "After each commit on main that passes ci, the current-build workflow calls the build workflow for that very commit.",
+              "what": "After ci passes on main, the current-build workflow calls the build workflow with the newest commit ci passed on; in a burst of merges an older green commit can be passed over.",
               "file": ".github/workflows/current.yml",
               "text": "uses: ./.github/workflows/build-matrix.yml",
               "job": "matrix"
@@ -2201,10 +2201,10 @@
           "note": "Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools. The ci workflow itself never compiles the image.",
           "proofs": [
             {
-              "what": "The build matrix job for uefi-x64 compiles the UEFI application for x86-64 from the commit and makes its disk image and ISO.",
+              "what": "The build matrix has an entry for uefi-x64, and its job compiles the UEFI application for x86-64 from the commit and makes the disk image and ISO.",
               "file": ".github/workflows/build-matrix.yml",
-              "text": "Build the target (the page once, then the shell)",
-              "job": "build"
+              "job": "build",
+              "text": "- target: uefi-x64"
             },
             {
               "what": "The uefi-x64 target of the build script: cargo builds the boot crate for x86-64 and build-image.sh makes the media; the job runs exactly this target.",
@@ -2276,7 +2276,7 @@
             {
               "what": "boot_test.py starts a q35 PC with the image as a disk and the ISO as a CD-ROM, under UEFI firmware for that machine.",
               "file": "crimson_noir_os/tools/boot_test.py",
-              "text": "/usr/share/OVMF/OVMF_CODE_4M.fd",
+              "text": "readonly=on,file={OVMF_CODE}",
               "via": "uefi-boot"
             },
             {
@@ -2294,7 +2294,7 @@
             {
               "what": "In the booted image Enter opens the terminal, golden must answer MATCH and halt must log POWER OFF and stop the machine, each typed as key presses.",
               "file": ".github/workflows/build-matrix.yml",
-              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "text": "--step 'type:golden\\n' --step wait:MATCH --step 'type:halt\\n' --step 'wait:POWER OFF' --step exit",
               "job": "build"
             },
             {
@@ -2370,6 +2370,12 @@
           "note": "Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools. The ci workflow itself never compiles the image.",
           "proofs": [
             {
+              "what": "The build matrix has an entry for uefi-arm64: the job that builds it runs once for this target.",
+              "file": ".github/workflows/build-matrix.yml",
+              "job": "build",
+              "text": "- target: uefi-arm64"
+            },
+            {
               "what": "The build matrix job for uefi-arm64 compiles the UEFI application for aarch64 from the commit and makes its disk image and ISO.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
@@ -2439,7 +2445,7 @@
             {
               "what": "boot_test.py starts an Arm virt machine with the image as a virtio disk and the ISO as a SCSI CD-ROM, under UEFI firmware for that machine.",
               "file": "crimson_noir_os/tools/boot_test.py",
-              "text": "/usr/share/AAVMF/AAVMF_CODE.fd",
+              "text": "readonly=on,file={AAVMF_CODE}",
               "via": "uefi-boot"
             },
             {
@@ -2457,7 +2463,7 @@
             {
               "what": "In the booted image Enter opens the terminal, golden must answer MATCH and halt must log POWER OFF and stop the machine, each typed over the serial line.",
               "file": ".github/workflows/build-matrix.yml",
-              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "text": "--step 'type:golden\\n' --step wait:MATCH --step 'type:halt\\n' --step 'wait:POWER OFF' --step exit",
               "job": "build"
             },
             {
@@ -2533,6 +2539,12 @@
           "note": "Built after ci passes on each push to main, and on pull requests that touch the OS or the build tools. The ci workflow itself never compiles the image.",
           "proofs": [
             {
+              "what": "The build matrix has an entry for uefi-riscv64: the job that builds it runs once for this target.",
+              "file": ".github/workflows/build-matrix.yml",
+              "job": "build",
+              "text": "- target: uefi-riscv64"
+            },
+            {
               "what": "The build matrix job for uefi-riscv64 compiles the UEFI application for riscv64 from the commit and makes its disk image and ISO.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
@@ -2602,7 +2614,7 @@
             {
               "what": "boot_test.py starts a RISC-V virt machine with the image as a virtio disk and the ISO as a SCSI CD-ROM, under UEFI firmware for that machine.",
               "file": "crimson_noir_os/tools/boot_test.py",
-              "text": "/usr/share/qemu-efi-riscv64/RISCV_VIRT_CODE.fd",
+              "text": "readonly=on,file={RISCV_CODE}",
               "via": "uefi-boot"
             },
             {
@@ -2620,7 +2632,7 @@
             {
               "what": "In the booted image Enter opens the terminal, golden must answer MATCH and halt must log POWER OFF and stop the machine, each typed over the serial line.",
               "file": ".github/workflows/build-matrix.yml",
-              "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
+              "text": "--step 'type:golden\\n' --step wait:MATCH --step 'type:halt\\n' --step 'wait:POWER OFF' --step exit",
               "job": "build"
             },
             {
@@ -2727,7 +2739,7 @@
         {
           "file": ".github/workflows/ci.yml",
           "job": "browser",
-          "text": "sh tools/selfheal/checks.sh page-build page-browser"
+          "text": "sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || '' }}"
         },
         {
           "file": "tools/selfheal/checks.sh",
@@ -2736,6 +2748,11 @@
         {
           "file": "tools/selfheal/checks.sh",
           "text": "page-kernels)  node tools/browser/kernels.mjs ;;"
+        },
+        {
+          "file": ".github/workflows/ci.yml",
+          "job": "browser",
+          "text": "shard: [1, 2]"
         }
       ]
     },
@@ -2745,7 +2762,8 @@
       "job": "rust",
       "text": "read from the registry and held to the policy; then the OS workspace",
       "paths": [
-        "crimson_noir_os/crates/**/*.rs"
+        "crimson_noir_os/crates/noir_core/src/scene.rs",
+        "crimson_noir_os/crates/noir_core/src/term.rs"
       ],
       "by": [
         {
@@ -2813,7 +2831,7 @@
       "job": "e2e",
       "text": "Rust tests and clippy, with the runner and the tiny model, then as every shipped build compiles it",
       "paths": [
-        "src-tauri/src/**/*.rs"
+        "src-tauri/src/runner.rs"
       ],
       "by": [
         {

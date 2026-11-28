@@ -17,20 +17,29 @@
  * live line of it, so that removing the check is noticed.
  *   In a workflow the line is one of the named job: a step's name, the `uses:` line of a job that calls another
  *   workflow, a build-target entry, a line of a step's script. A comment does not count, at the start of a line or
- *   after it, and neither does a step or a job switched off with `if: false`.
- *   In any other file the line is a test's title, a scenario's check or a line of a script. A comment line does not
- *   count, nor a test skipped on that line. Such a proof also names, under `via`, the step that runs the file: one
- *   of the data's `runs`, which say once for each step which files it runs and by which lines (the step's own
- *   command, then the line of the script that command reaches), each of them anchored like a proof.
+ *   after it, and neither does a step or a job switched off with `if: false`, bare, quoted or as an expression.
+ *   In any other file the line is a test's title, a scenario's check or a line of a script. A comment does not
+ *   count: a line that starts with the comment mark of the file's kind, or any line of a block comment opened on a
+ *   line of its own. Nor does a test that is skipped on that line or can be (`.skip(`, `.todo(`, a skip or todo
+ *   option). Such a proof also names, under `via`, the step that runs the file: one of the data's `runs`, which say
+ *   once for each step which files it runs and by which lines (the step's own command, then the line of the script
+ *   that command reaches), each of them anchored like a proof. A Rust test marked `#[ignore]` counts only under a
+ *   step whose lines ask for those tests (`--ignored`), and such a step counts for no other test of the file.
  * "ci" needs one proof in a workflow that runs for pull requests or on main, not only for a tag, on a schedule or by
- * hand. "hand" is a person's own run, anchored to the sentence of a document that records it; the table's own lines
- * in the manual do not count. "none" must say what would show it. A real device is never "ci": a hosted runner is
- * not the owner's phone. When a step is renamed or a test deleted, the proof no longer anchors and the run fails, so
- * the table is corrected in the same change.
+ * hand; a workflow whose `on:` this cannot read is reported, not guessed. "hand" is a run on a real device that no
+ * check repeats, anchored to the sentence of a document that records it; the table's own lines in the manual do not
+ * count, and a document is never the proof of a "ci" or a "partial". "none" must say what would show it. A real
+ * device is never "ci": a hosted runner is not the owner's phone. When a step is renamed or a test deleted, the
+ * proof no longer anchors and the run fails, so the table is corrected in the same change.
  * What it cannot do: it holds a claim to a line of text. It cannot tell whether the check still runs as it did when
- * the row was written (a condition written another way, a test skipped from another line, a path filter that no
- * longer matches), nor whether the check proves as much as the sentence beside it says. That reading is not this
- * tool's: it is made when the row is written and again whenever the check changes.
+ * the row was written, nor whether the check proves as much as the sentence beside it says. In particular: `via`
+ * holds a proof to a file the step runs, not to the part of that file the step's own switches select (`--only`,
+ * `--packaged`); a comment after code on its line, a block comment opened after code and a string that spans lines
+ * are not seen; of a workflow's `on:` the events, a pull request's types and a push's branches and tags are read,
+ * not its path filters, nor which workflow a `workflow_run` follows, nor a job's or step's `if:` other than a plain
+ * false. That reading is not this tool's: it is made when the row is written and again whenever the check changes.
+ * What each proof is said to show (`what`) is kept in the data, for whoever reads the row there; the manual prints
+ * where each proof is.
  * What breaks if it is removed? The manual's table of what is proven goes stale the first time a workflow changes,
  * and nobody is told.
  */
@@ -59,7 +68,7 @@ export const KINDS = Object.freeze([
   { id: 'pad', head: 'Gamepad', asks: 'CI drives a gamepad in it and sees the effect' },
   { id: 'scale', head: 'Auto-scaling', asks: 'CI runs its auto-scaling decisions: quality tier, sizes, tutorial wording, default model' },
   { id: 'model', head: 'Default model', asks: 'CI shows the default local model is carried and answers' },
-  { id: 'hardware', head: 'Real device', asks: 'a person has seen it work on a real device' },
+  { id: 'hardware', head: 'Real device', asks: 'a recorded run on a real device shows it working' },
 ])
 /** A cell's state, and the word the table prints for it. */
 export const STATES = Object.freeze({ ci: 'yes', partial: 'in part', hand: 'by hand', none: 'no', na: 'n/a' })
@@ -67,23 +76,41 @@ export const STATES = Object.freeze({ ci: 'yes', partial: 'in part', hand: 'by h
 const MEANS = Object.freeze({
   ci: 'a check named in the data shows it for this platform, in a workflow that runs for pull requests or on main (not only for a tag, on a schedule or by hand); the note says when that is not every change',
   partial: 'a named check shows a part of it, or shows it in a stand-in (a desktop browser set to a phone\'s size, a test fed a device\'s readings, an emulator); the note says which',
-  hand: 'a person saw it, and a sentence in this repository records that; no check repeats it',
+  hand: 'a sentence in this repository records a run on a real device, and no check repeats it; the note says what was run and what the sentence leaves out',
   none: 'nothing shows it; the note says what would',
   na: 'the question does not apply to this platform; the note says why',
 })
 const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
 /** A line of a workflow that is only a comment: a step someone commented out is not a step. */
 const COMMENT = /^\s*#/
-/** In a file that is neither a workflow nor a document: a line that is only a comment (`#[` and `#!` are code). */
-const REMARK = /^\s*(?:\/\/|\/\*|\*|#(?![[!]))/
-/** A test switched off on the line that names it. */
-const SKIPPED = /\.(?:skip|todo)\(|\b(?:skip|todo):\s*true\b/
-/** A step or a job switched off under its name. */
-const OFF = /^\s*(?:- )?if:\s*(?:false|\$\{\{\s*false\s*\}\})$/
+/**
+ * How a comment is written, by the file's kind: `slashes` for `//` lines, `blocks` for a block opened by a line that
+ * starts with a slash and a star, `hash` for `#` lines. A kind this does not know gets all three, with `#[` and `#!`
+ * left as code and a line that starts with a star taken for a comment's.
+ */
+const MARKS_OF = [
+  [/\.(?:[cm]?[jt]sx?|rs|c|h|cc|cpp|go|java|kt|swift|wgsl|css)$/, { slashes: true, blocks: true }],
+  [/\.nix$/, { hash: true, blocks: true }],
+  [/\.(?:sh|bash|py|toml|ya?ml|ps1|rb|pl|cfg|ini)$|(?:^|\/)(?:Dockerfile|Makefile)[^/]*$/, { hash: true }],
+]
+const ANY_MARK = { slashes: true, blocks: true, hash: true, loose: true }
+/** A test switched off, or one that can be, on the line that names it: `.skip(`, `.todo(`, `xit(`, or a skip or
+ *  todo option that is not a plain false. (Rust's `#[ignore]` is read apart: a step may ask for just those tests.) */
+const SKIPPED = /\b(?:test|it|describe|suite)\.(?:skip|todo)\(|\bx(?:it|test|describe)\(|\b(?:skip|todo)["']?\s*:(?!\s*false\b)/
+/** `if: false` as a workflow writes it: bare, quoted or as an expression. */
+const FALSE = String.raw`(['"]?)(?:false|\$\{\{\s*false\s*\}\})\1`
+/** A job switched off under its name, and a step (whose `if:` may stand on its dash line). */
+const JOB_OFF = new RegExp(String.raw`^\s*if:\s*${FALSE}\s*$`)
+const STEP_OFF = new RegExp(String.raw`^\s*(?:-\s+)?if:\s*${FALSE}\s*$`)
 /** What would end or reopen the manual's section if a text carried it there. */
 const MARKS = /<!--|-->|support-table:/
-/** A word Markdown reads as the start of a list item, a heading or a quotation when a line begins with it. */
-const OPENER = /^(?:[-+*>]|#{1,6}|\d+[.)])$/
+/**
+ * A word Markdown reads as the start of a block when a line begins with it: a list item, a heading or the line under
+ * one, a rule, a quotation, a fence, a tag.
+ */
+const OPENER = /^(?:(?:[+*]|[-=]+|[_*]{3,}|#{1,6}|\d+[.)])$|[<>]|`{3}|~{3})/
+/** What Markdown would read as markup in a sentence written for the table: emphasis, a code span, an escape, a tag. */
+const MARKUP = /[*`\\]|__|~~|<[A-Za-z/!?]/
 const ID = /^[a-z0-9-]+$/
 const NOTE = 160
 const WHAT = 200
@@ -111,53 +138,106 @@ export function jobBlock(yaml, job) {
   return lines.slice(at, stop)
 }
 
+/** How far in a job's own settings stand: the depth of the first line under its name. */
+const keyDepth = (block) => { const first = block.find((l, i) => i > 0 && !empty(l)); return first === undefined ? depth(block[0]) + 2 : depth(first) }
+const dashed = (line) => /^-(?:\s|$)/.test(line.trimStart())
+
 /**
  * The step that holds line `at` of a job's block: where the item of the job's `steps:` list starts and where it
  * ends, as indexes into the block. Null when the line is in no step (a job's own setting, a build-target entry).
+ * False when the job has steps and this cannot read them (a list written on the key's own line or under a name of
+ * its own, an item whose dash stands alone): the caller then says so, since it cannot tell which step a line is in.
  */
 export function stepAround(block, at) {
-  const key = depth(block[0]) + 2
-  const steps = block.findIndex((l) => depth(l) === key && /^\s+steps:\s*(#.*)?$/.test(l))
-  if (steps < 0 || at <= steps) return null
+  const key = keyDepth(block)
+  const steps = block.findIndex((l, i) => i > 0 && depth(l) === key && !COMMENT.test(l) && /^\s*(?:steps|'steps'|"steps")\s*:/.test(l))
+  if (steps < 0 || at < steps) return null
+  if (!/^\s*steps:$/.test(bare(block[steps]).trimEnd())) return false
+  if (at === steps) return null
   const first = block.findIndex((l, i) => i > steps && !empty(l))
-  if (first < 0 || !block[first].trimStart().startsWith('- ')) return null
+  if (first < 0) return null
+  if (!dashed(block[first])) return depth(block[first]) > key ? false : null
   const item = depth(block[first])
   let start = -1
   for (let i = first; i <= at; i++) {
     if (empty(block[i])) continue
-    const dash = block[i].trimStart().startsWith('- ')
-    if (depth(block[i]) < item || (depth(block[i]) === item && !dash)) return null
+    if (depth(block[i]) < item || (depth(block[i]) === item && !dashed(block[i]))) return null
     if (depth(block[i]) === item) start = i
   }
+  if (block[start].trim() === '-') return false
   let end = block.length
   for (let i = start + 1; i < block.length; i++) if (!empty(block[i]) && depth(block[i]) <= item) { end = i; break }
   return { start, end }
 }
 
+const unquoted = (word) => word.trim().replace(/^(['"])(.*)\1$/, '$2')
+/** The keys of a mapping written on one line, `{ a: 1, b: [x] }`, each with the text that follows it. */
+const flowKeys = (text) => new Map([...text.matchAll(/[{,]\s*['"]?([A-Za-z_-]+)['"]?\s*:([^,}]*(?:\[[^\]]*\])?)/g)].map((m) => [m[1], m[2]]))
+
 /**
- * Whether a workflow runs for changes: its `on:` holds `pull_request`, `workflow_run`, or a `push` that is not for
- * tags alone. A workflow that runs only for a tag, on a schedule, by hand or when another calls it does not. Path
- * filters are not read: when a workflow runs for some changes only, the cell's note says so.
+ * The events a workflow's `on:` names, each with its settings and the text written for them; null when `on:` is
+ * missing or written in a way this does not read. Read: one event or a whole list on the key's own line, a list of
+ * dashes under it, and a mapping under it whose events carry their settings below them or in braces on their own line,
+ * with or without quotes, at any depth.
  */
-export function runsOnChange(yaml) {
+export function eventsOf(yaml) {
   const lines = linesOf(yaml)
-  const at = lines.findIndex((l) => /^(?:on|'on'|"on"):/.test(l))
-  if (at < 0) return false
-  const inline = bare(lines[at]).replace(/^[^:]+:/, '').trim()
-  if (inline !== '') return inline.replace(/^\[|\]$/g, '').split(',').map((e) => e.trim()).some((e) => ['pull_request', 'workflow_run', 'push'].includes(e))
+  const at = lines.findIndex((l) => /^(?:on|'on'|"on")\s*:/.test(l))
+  if (at < 0) return null
   const events = new Map()
-  let event = null
+  const inline = bare(lines[at]).replace(/^[^:]+:/, '').trim()
+  if (inline !== '') {
+    if (inline.startsWith('{') || inline.startsWith('[') !== inline.endsWith(']')) return null
+    for (const e of inline.replace(/^\[|\]$/g, '').split(',')) if (unquoted(e) !== '') events.set(unquoted(e), new Map())
+    return /^[A-Za-z_]+$/.test([...events.keys()].join('')) ? events : null
+  }
+  let top = -1, event = null, under = -1
   for (let i = at + 1; i < lines.length; i++) {
     if (empty(lines[i])) continue
     if (/^\S/.test(lines[i])) break
-    const name = /^ {2}([A-Za-z_]+):/.exec(lines[i])
-    if (name) { event = new Set(); events.set(name[1], event); continue }
-    const setting = /^ {4}([A-Za-z_-]+):/.exec(lines[i])
-    if (setting && event) event.add(setting[1])
+    const line = bare(lines[i]), d = depth(line)
+    if (top < 0) top = d
+    if (d < top) return null
+    if (d === top) {
+      const dash = /^\s*-\s+(\S.*)$/.exec(line)
+      const name = dash ? null : /^\s*(['"]?)([A-Za-z_]+)\1\s*:(.*)$/.exec(line)
+      if (dash && /^['"]?[A-Za-z_]+['"]?$/.test(dash[1].trim())) { events.set(unquoted(dash[1]), new Map()); event = null; continue }
+      if (!name) return null
+      const value = name[3].trim()
+      if (value !== '' && value !== '~' && value !== 'null' && !value.startsWith('{')) return null
+      event = value.startsWith('{') ? flowKeys(value) : new Map()
+      events.set(name[2], event)
+      under = -1
+      continue
+    }
+    if (event === null) return null
+    if (under < 0) under = d
+    const setting = d === under ? /^\s*(['"]?)([A-Za-z_-]+)\1\s*:(.*)$/.exec(line) : null
+    // A schedule's entries are a list under the event: kept as one setting, so the lines below them have a place.
+    if (d === under && dashed(line)) event.set('-', `${event.get('-') ?? ''} ${line.trim()}`)
+    else if (setting) event.set(setting[2], setting[3])
+    else if (d > under && event.size > 0) { const last = [...event.keys()].at(-1); event.set(last, `${event.get(last)} ${line.trim()}`) } else return null
   }
-  if (events.has('pull_request') || events.has('workflow_run')) return true
+  return events.size > 0 ? events : null
+}
+
+/**
+ * Whether a workflow runs for changes: its `on:` holds `pull_request` (for a pull request that is opened or
+ * changed, not only one that is closed or labelled), a `push` that reaches main (not one for tags alone, nor for
+ * other branches), or `workflow_run`. A workflow that runs only for a tag, on a schedule, by hand or when another
+ * calls it does not. Null when `on:` cannot be read (eventsOf). Not read: path filters, which workflow a
+ * `workflow_run` follows and with what result, and a job's own `if:`. When a workflow runs for some changes only,
+ * the cell's note says so.
+ */
+export function runsOnChange(yaml) {
+  const events = eventsOf(yaml)
+  if (events === null) return null
+  const pr = events.get('pull_request')
+  if (pr !== undefined && (!pr.has('types') || /\b(?:opened|synchronize|reopened)\b/.test(pr.get('types')))) return true
+  if (events.has('workflow_run')) return true
   const push = events.get('push')
-  return push !== undefined && (push.has('branches') || !push.has('tags'))
+  if (push === undefined) return false
+  return push.has('branches') ? /\bmain\b|\*/.test(push.get('branches')) : !push.has('tags')
 }
 
 // A path pattern as a test: one star is any run of characters inside a folder, two stars any run at all, and two
@@ -167,9 +247,36 @@ const glob = (pattern) => new RegExp(`^${pattern.split('**/').map((a) => a.split
 const pathProblem = (file) => (/^\/|\\|^[A-Za-z]:/.test(file) || file.split('/').some((seg) => seg === '' || seg === '.' || seg === '..') ? `${JSON.stringify(file)} is not a path from the repository's root: no leading /, no ./ or ../, no backslash` : null)
 
 /**
+ * For a file that is neither a workflow nor a document: which of its lines are code, not comment. A comment is a
+ * line that starts with the file kind's mark (MARKS_OF), or any line of a block that a line opened with a slash and
+ * a star, to the line that closes it. Not seen: a comment after code on its line, a block opened after code, a
+ * string that spans lines.
+ */
+export function liveLines(file, lines) {
+  const marks = MARKS_OF.find(([kind]) => kind.test(file))?.[1] ?? ANY_MARK
+  let block = false
+  return lines.map((line) => {
+    const t = line.trimStart()
+    if (block) { block = !t.includes('*/'); return false }
+    if (marks.blocks && t.startsWith('/*')) { block = !t.slice(2).includes('*/'); return false }
+    if (marks.slashes && t.startsWith('//')) return false
+    if (marks.hash && t.startsWith('#') && !(marks.loose && /^#[[!]/.test(t))) return false
+    return !(marks.loose && t.startsWith('*'))
+  })
+}
+
+/** In a Rust file: whether line `at`, or the attributes and doc comments above it, hold `#[ignore`. */
+const ignoredAt = (lines, at) => {
+  if (/#\[ignore\b/.test(lines[at])) return true
+  for (let i = at - 1; i >= 0 && /^\s*(?:#\[|\/\/\/)/.test(lines[i]); i--) if (/#\[ignore\b/.test(lines[i])) return true
+  return false
+}
+
+/**
  * Where an anchor `{ file, text, job? }` stands, and what is wrong with it: the file is there, and the text stands on
  * exactly one live line of it (of the job, in a workflow). For a workflow the answer carries the job's lines and the
- * index of that line, so a caller can ask which step it is in.
+ * index of that line, so a caller can ask which step it is in; for a Rust file whose line was found, whether it is
+ * a test marked `#[ignore]` (null for any other file).
  */
 function locate(a, read, label) {
   if (typeof a?.file !== 'string' || a.file === '' || typeof a?.text !== 'string') return { problems: [`${label}: an anchor names a file and a text`] }
@@ -183,6 +290,7 @@ function locate(a, read, label) {
   const body = read(a.file)
   if (body === null) return { problems: [...out, `${label}: ${a.file} is not in the repository`] }
   const gone = 'the check was renamed, moved or removed, so read what shows this now and correct the row'
+  const dead = 'it stands only in a comment, and a check that is commented out shows nothing'
   const twice = 'an anchor stands on one line, so that removing the check is noticed: name more of the line'
   if (WORKFLOW.test(a.file)) {
     if (typeof a.job !== 'string' || a.job === '') return { problems: [...out, `${label}: ${a.file} is a workflow, so the proof must name the job that holds the step (job)`] }
@@ -190,12 +298,15 @@ function locate(a, read, label) {
     if (block === null) return { problems: [...out, `${label}: ${a.file} has no job ${a.job}`] }
     if (/\s#/.test(a.text)) return { problems: [...out, `${label}: the text ${said} holds " #", where a workflow line's comment starts: name another part of the line`] }
     const found = block.flatMap((l, i) => (!COMMENT.test(l) && bare(l).includes(a.text) ? [i] : []))
-    if (found.length === 0) return { problems: [...out, `${label}: no line of job ${a.job} in ${a.file} holds ${said}: ${gone}`] }
+    if (found.length === 0) return { problems: [...out, `${label}: no line of job ${a.job} in ${a.file} holds ${said}: ${block.some((l) => l.includes(a.text)) ? `${dead} (a line that starts with "#", or what follows " #")` : gone}`] }
     if (found.length > 1) return { problems: [...out, `${label}: ${found.length} lines of job ${a.job} in ${a.file} hold ${said}: ${twice}`] }
     const at = found[0]
     const step = stepAround(block, at)
-    const jobOff = block.some((l, i) => i > 0 && depth(l) === depth(block[0]) + 2 && OFF.test(bare(l)))
-    const stepOff = step !== null && block.slice(step.start, step.end).some((l) => depth(l) <= depth(block[step.start]) + 2 && OFF.test(bare(l)))
+    if (step === false) return { problems: [...out, `${label}: the steps of job ${a.job} in ${a.file} are written in a way this tool does not read (it reads "steps:" alone on its line, then items that start with "- "), so it cannot tell whether the step that holds ${said} is switched off`] }
+    const jobOff = block.some((l, i) => i > 0 && depth(l) === keyDepth(block) && JOB_OFF.test(bare(l)))
+    // A step's own settings stand where the text after its dash begins.
+    const inner = step === null ? -1 : depth(block[step.start]) + 1 + depth(block[step.start].trimStart().slice(1))
+    const stepOff = step !== null && block.slice(step.start, step.end).some((l, i) => (i === 0 || depth(l) === inner) && STEP_OFF.test(bare(l)))
     if (jobOff || stepOff) out.push(`${label}: the ${jobOff ? 'job' : 'step'} that holds ${said} in ${a.file} is switched off (if: false): a check that never runs shows nothing`)
     return { problems: out, block, at, step }
   }
@@ -208,15 +319,17 @@ function locate(a, read, label) {
     const end = lines.findIndex((l) => l.includes(END))
     if (begin >= 0 && end > begin) lines = [...lines.slice(0, begin), ...lines.slice(end + 1)]
   }
-  const found = lines.filter((l) => (document || !REMARK.test(l)) && l.includes(a.text))
-  if (found.length === 0) out.push(`${label}: no line of ${a.file} holds ${said}: ${gone}`)
+  const live = document ? lines.map(() => true) : liveLines(a.file, lines)
+  const found = lines.flatMap((l, i) => (live[i] && l.includes(a.text) ? [i] : []))
+  if (found.length === 0) out.push(`${label}: no line of ${a.file} holds ${said}: ${lines.some((l) => l.includes(a.text)) ? dead : gone}`)
   else if (!document && found.length > 1) out.push(`${label}: ${found.length} lines of ${a.file} hold ${said}: ${twice}`)
-  else if (!document && SKIPPED.test(found[0])) out.push(`${label}: the line of ${a.file} that holds ${said} is a test that is skipped: a check that never runs shows nothing`)
-  return { problems: out }
+  else if (!document && SKIPPED.test(lines[found[0]])) out.push(`${label}: the line of ${a.file} that holds ${said} is a test that is skipped, or can be (skip, todo): a check that may not run shows nothing`)
+  // A Rust test marked #[ignore] runs only in a step that asks for those: the caller holds it to the step.
+  return { problems: out, ignored: found.length === 1 && /\.rs$/.test(a.file) ? ignoredAt(lines, found[0]) : null }
 }
 
-const words = (v, max) => typeof v === 'string' && v.length <= max && !/[\r\n\u2014]/.test(v) && !MARKS.test(v)
-const PLAIN = 'without a long dash or one of the manual\'s own marks'
+const words = (v, max) => typeof v === 'string' && v.length <= max && v === v.trim() && !/[\r\n\u2014]/.test(v) && !MARKS.test(v) && !MARKUP.test(v)
+const PLAIN = 'with no space at either end, no long dash, none of the manual\'s own marks and nothing Markdown reads as markup (*, `, \\, ~~, __, a tag)'
 
 /**
  * The data's `runs`: which workflow step runs which files, said once for each step. Returns what is wrong with them
@@ -241,13 +354,18 @@ function runsOf(data, read) {
     if (here.block && here.step === null) out.push(`${label}: ${JSON.stringify(run.text)} stands in no step of job ${run.job}: what runs a file is a step`)
     if (!Array.isArray(run.paths) || run.paths.length === 0 || run.paths.some((p) => typeof p !== 'string' || p === '' || pathProblem(p))) out.push(`${label}: paths lists the files the step runs, each a path from the repository's root (* and ** stand for any name)`)
     if (!Array.isArray(run.by) || run.by.length < 1 || run.by.length > 4) { out.push(`${label}: by names one to four lines that show the step runs those files: its own command first, then the line of the script that command reaches`); return }
+    const said = new Set()
     run.by.forEach((line, j) => {
       const at = `${label}, line ${j + 1} of by`
       if (!line || typeof line !== 'object') { out.push(`${at}: not a line`); return }
       out.push(...keysOf(line, ['file', 'text', 'job'], at))
+      if (typeof line.file === 'string' && /\.md$/.test(line.file)) { out.push(`${at}: a document runs nothing: name the line of the workflow or the script`); return }
       const there = locate(line, read, at)
       out.push(...there.problems)
-      if (j === 0 && here.step && !(line.file === run.file && line.job === run.job && there.at >= here.step.start && there.at < here.step.end)) out.push(`${at}: the first line is the step's own command, so it stands inside the step named ${JSON.stringify(run.text)}`)
+      const key = JSON.stringify([line.file, line.job ?? null, line.text])
+      if (said.has(key)) out.push(`${at}: the same line as an earlier one: each line shows one more thing`)
+      said.add(key)
+      if (j === 0 && here.step && !(line.file === run.file && line.job === run.job && there.at >= here.step.start && there.at < here.step.end && there.at !== here.at)) out.push(`${at}: the first line is the step's own command: another line than ${JSON.stringify(run.text)}, inside the step that line names`)
     })
   })
   return { out, byId }
@@ -274,7 +392,7 @@ export function problems(data, { read, targets = [] }) {
     if (seen.has(id)) out.push(`${id}: listed twice`)
     seen.add(id)
     out.push(...keysOf(row, ['id', 'name', 'cells'], id))
-    if (typeof row.name !== 'string' || row.name === '' || /[|\r\n]/.test(row.name) || MARKS.test(row.name)) out.push(`${id}: a row has a name a reader knows the platform by, on one line and without "|" (it stands in a table)`)
+    if (!words(row.name, 60) || row.name === '' || /[|<>]/.test(row.name)) out.push(`${id}: a row has a name a reader knows the platform by, of at most 60 characters, without "|", "<" or ">" (it stands in a table), ${PLAIN}`)
     else if (names.has(row.name)) out.push(`${id}: another row is already named ${JSON.stringify(row.name)}: a reader could not tell the two apart`)
     names.add(row.name)
     const cells = row.cells && typeof row.cells === 'object' ? row.cells : {}
@@ -292,10 +410,10 @@ export function problems(data, { read, targets = [] }) {
       if (!words(needs, NOTE)) out.push(`${at}: its needs is one line of at most ${NOTE} characters, ${PLAIN}`)
       if (!Array.isArray(proofs)) { out.push(`${at}: proofs is a list`); continue }
       const shown = cell.state === 'ci' || cell.state === 'partial'
-      if (kind.id === 'hardware' && shown) out.push(`${at}: a real device is seen by a person ("hand") or not at all ("none"), or the question does not apply ("na"): a check on a hosted runner is not the device`)
+      if (kind.id === 'hardware' && shown) out.push(`${at}: a real device is shown by a recorded run on one ("hand") or not at all ("none"), or the question does not apply ("na"): a check on a hosted runner is not the device`)
       if (shown || cell.state === 'hand') {
         if (proofs.length < 1 || proofs.length > 4) out.push(`${at}: says "${cell.state}", so it names one to four proofs, and it names ${proofs.length}`)
-        if (cell.state !== 'ci' && note === '') out.push(`${at}: says "${cell.state}", so its note says ${cell.state === 'partial' ? 'which part is shown, or in which stand-in' : 'who saw what'}`)
+        if (cell.state !== 'ci' && note === '') out.push(`${at}: says "${cell.state}", so its note says ${cell.state === 'partial' ? 'which part is shown, or in which stand-in' : 'what was run on the device'}`)
       } else {
         if (proofs.length > 0) out.push(`${at}: says "${cell.state}" and names a proof: one of the two is wrong`)
         if (cell.state === 'none' && typeof needs === 'string' && needs.length <= 10) out.push(`${at}: says nothing shows it, so it must say what would (needs), in more than 10 characters`)
@@ -307,14 +425,17 @@ export function problems(data, { read, targets = [] }) {
         if (!p || typeof p !== 'object') { out.push(`${label}: not a proof`); return }
         out.push(...keysOf(p, ['what', 'file', 'text', 'job', 'via'], label))
         if (!words(p.what, WHAT) || p.what === '') out.push(`${label}: says what the check shows (what), in one line of at most ${WHAT} characters, ${PLAIN}`)
-        out.push(...locate(p, read, label).problems)
+        const here = locate(p, read, label)
+        out.push(...here.problems)
         if (typeof p.file !== 'string' || p.file === '') return
         const workflow = WORKFLOW.test(p.file)
         if (cell.state === 'hand') {
-          if (p.via !== undefined || !/\.md$/.test(p.file)) out.push(`${label}: a person's run is anchored to the sentence of a document (.md) that records it, not to a check`)
+          if (p.via !== undefined || !/\.md$/.test(p.file)) out.push(`${label}: a run on a real device is anchored to the sentence of a document (.md) that records it, not to a check`)
         } else if (workflow) {
           if (p.via !== undefined) out.push(`${label}: a workflow step is run by its own workflow, so it has no via`)
           flows.push(p.file)
+        } else if (/\.md$/.test(p.file)) {
+          out.push(`${label}: ${p.file} is a document, and a document is not a check: "${cell.state}" names a workflow step, a test or a line of a script`)
         } else if (typeof p.via !== 'string' || !runs.byId.has(p.via)) {
           out.push(`${label}: ${p.file} is not a workflow, so the proof names under via the step that runs it, one of the data's runs (${[...runs.byId.keys()].join(', ') || 'there are none yet'})`)
         } else {
@@ -322,32 +443,41 @@ export function problems(data, { read, targets = [] }) {
           used.add(p.via)
           flows.push(run.file)
           if (Array.isArray(run.paths) && !run.paths.some((g) => typeof g === 'string' && glob(g).test(p.file))) out.push(`${label}: the step ${p.via} is not said to run ${p.file} (it runs ${run.paths.join(', ')}): name the step that does, or read that step and add the path to its entry`)
+          // cargo's --ignored runs the tests marked #[ignore] and no others; --include-ignored runs both.
+          const asks = (flag) => Array.isArray(run.by) && run.by.some((l) => typeof l?.text === 'string' && l.text.split(/\s+/).includes(flag))
+          if (here.ignored && !asks('--ignored') && !asks('--include-ignored')) out.push(`${label}: the line of ${p.file} is a test marked #[ignore], and no line of the step ${p.via} asks for those (--ignored): a check that does not run shows nothing`)
+          if (here.ignored === false && asks('--ignored')) out.push(`${label}: the step ${p.via} runs only the tests marked #[ignore] (--ignored), and the line of ${p.file} is not one: the step does not run it`)
         }
       })
-      const bodies = flows.map((f) => read(f)).filter((y) => y !== null)
-      if (cell.state === 'ci' && bodies.length > 0 && !bodies.some((y) => runsOnChange(y))) out.push(`${at}: says "ci", and every proof is in a workflow that runs only for a tag, on a schedule or by hand: "yes" is for what pull requests or main show`)
+      if (cell.state === 'ci') {
+        const answers = [...new Set(flows)].filter((f) => read(f) !== null).map((f) => [f, runsOnChange(read(f))])
+        for (const [f, answer] of answers) if (answer === null) out.push(`${at}: says "ci", and this tool cannot read when ${f} runs (its "on:" is missing, or written in a way it does not read), so it cannot hold the "yes" to a workflow that runs for changes`)
+        if (answers.length > 0 && answers.every(([, answer]) => answer === false)) out.push(`${at}: says "ci", and every proof is in a workflow that runs only for a tag, on a schedule or by hand: "yes" is for what pull requests or main show`)
+      }
     }
   }
   for (const id of runs.byId.keys()) if (!used.has(id)) out.push(`runs ${id}: no proof names it under via: take the entry out`)
   for (const id of targets) if (!seen.has(id)) out.push(`${id}: the build matrix builds it and no row says what is proven of it`)
   if (data.remarks !== undefined && !Array.isArray(data.remarks)) out.push('remarks is a list of sentences')
-  else for (const r of data.remarks ?? []) if (!words(r, 400) || r === '') out.push(`a remark is one line of at most 400 characters, ${PLAIN}: ${JSON.stringify(String(r).slice(0, 60))}`)
+  else for (const r of data.remarks ?? []) if (!words(r, 400) || r === '' || OPENER.test(r.split(' ')[0])) out.push(`a remark is one line of at most 400 characters that does not begin like a list item, a heading or a quotation, ${PLAIN}: ${JSON.stringify(String(r).slice(0, 60))}`)
   return out
 }
 
 /**
  * `text` in lines of at most WIDTH columns, each after the first indented by `indent`. A line never begins with a
- * word Markdown would read as a list item, a heading or a quotation: the word before it goes down with it.
+ * word Markdown would read as the start of a block (OPENER), though the text be inside a code span: the words before
+ * it go down with it, until one that is none of these begins the line.
  */
-function fold(text, indent = '') {
+export function fold(text, indent = '') {
   const lines = []
   let line = []
   const lead = () => (lines.length === 0 ? '' : indent)
   for (const word of text.split(' ')) {
     if (line.length > 0 && lead().length + line.join(' ').length + 1 + word.length > WIDTH) {
-      const carried = OPENER.test(word) && line.length > 1 ? [line.pop()] : []
+      const next = [word]
+      while (OPENER.test(next[0]) && line.length > 1) next.unshift(line.pop())
       lines.push(lead() + line.join(' '))
-      line = [...carried, word]
+      line = next
     } else line.push(word)
   }
   lines.push(lead() + line.join(' '))
@@ -356,14 +486,25 @@ function fold(text, indent = '') {
 
 const stop = (text) => (/[.!?]$/.test(text) ? text : `${text}.`)
 
-const stepOf = (a) => `\`${a.file.replace('.github/workflows/', '')}\`, job \`${a.job}\`, "${a.text}"`
+/**
+ * A text as a Markdown code span, so nothing in it is read as markup: fenced by one backtick more than its longest
+ * run, and set off by a space where it begins or ends with a backtick, or begins and ends with a space (a renderer
+ * takes one space off each end of such a span).
+ */
+export function span(text) {
+  const fence = '`'.repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1)
+  const pad = /^`|`$|^ .* $/.test(text) ? ' ' : ''
+  return `${fence}${pad}${text}${pad}${fence}`
+}
+
+const stepOf = (a) => `\`${a.file.replace('.github/workflows/', '')}\`, job \`${a.job}\`, ${span(a.text)}`
 const byId = (data) => new Map((Array.isArray(data?.runs) ? data.runs : []).map((r) => [r.id, r]))
 
 /** Where a proof is, in words: the workflow, job and line, or the file and the step that runs it (one of `runs`). */
 export function whereOf(p, runs = new Map()) {
   if (WORKFLOW.test(p.file)) return stepOf(p)
   const run = runs.get(p.via)
-  return run ? `\`${p.file}\`, "${p.text}" (run by ${stepOf(run)})` : `\`${p.file}\`, "${p.text}"`
+  return run ? `\`${p.file}\`, ${span(p.text)} (run by ${stepOf(run)})` : `\`${p.file}\`, ${span(p.text)}`
 }
 
 /**
@@ -381,7 +522,7 @@ export function whereAll(proofs, runs = new Map()) {
   return groups.map((g) => {
     if (g.texts.length === 1) return whereOf(g.first, runs)
     const run = runs.get(g.first.via)
-    return `\`${g.first.file}\`, ${g.texts.map((t) => `"${t}"`).join(', ')}${run ? ` (all run by ${stepOf(run)})` : ''}`
+    return `\`${g.first.file}\`, ${g.texts.map(span).join(', ')}${run ? ` (all run by ${stepOf(run)})` : ''}`
   }).join('; ')
 }
 
@@ -390,8 +531,8 @@ const count = (data) => `${data.rows.length} platform${data.rows.length === 1 ? 
 /**
  * The manual's section, from BEGIN to END: the table (one line for each platform, one column for each kind), what
  * each word means, and below it, platform by platform, every cell that is not a plain yes: a yes with something
- * still to show, what is shown only in part and by which check, what a person saw and where that is recorded, what
- * nothing shows and what would, and why a question does not apply.
+ * still to show, what is shown only in part and by which check, what was run on a real device and where that is
+ * recorded, what nothing shows and what would, and why a question does not apply.
  */
 export function table(data) {
   const runs = byId(data)
@@ -403,7 +544,7 @@ export function table(data) {
   const tally = (states) => data.rows.reduce((sum, row) => sum + KINDS.reduce((m, k) => m + (states.includes(row.cells[k.id].state) ? (row.cells[k.id].proofs ?? []).length : 0), 0), 0)
   const checks = tally(['ci', 'partial'])
   const records = tally(['hand'])
-  out.push('', ...fold(`Every "yes" and "in part" names its check in \`${DATA}\` (${checks} proof${checks === 1 ? '' : 's'} for ${count(data)}${records === 0 ? '' : records === 1 ? '; 1 more is a sentence that records a person\'s run' : `; ${records} more are sentences that record a person's run`}), and a test fails when a named line is renamed, removed or commented out. Below, platform by platform, is every cell that is not a plain yes.`))
+  out.push('', ...fold(`Every "yes" and "in part" names its check in \`${DATA}\` (${checks} proof${checks === 1 ? '' : 's'} for ${count(data)}${records === 0 ? '' : records === 1 ? '; 1 more is a sentence that records a run on a real device' : `; ${records} more are sentences that record a run on a real device`}), and a test fails when a named line is renamed or removed, or is commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a plain yes.`))
   for (const row of data.rows) {
     const lines = []
     for (const k of KINDS) {
