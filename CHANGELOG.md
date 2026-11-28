@@ -2806,6 +2806,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
+- **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
+  `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated
+  `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file stays open until
+  he does, because the plan it was made under and its terms for commercial use are still unread and it shows the
+  earlier title. And he asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the
+  terminal's first name; only the owner's account can delete a release, and it was still published that day.
+  Nothing a build ships changes.
+
 - **The first walk explains each stage as to a five-year-old, with the five W's.** Each card's plain line is now
   written for a five-year-old (it was for an eight-year-old), and its button answers **who, what, when, where and why**
   one at a time, naming the next one (Who?, What?, When?, Where?, Why?), in place of five ever-deeper whys
