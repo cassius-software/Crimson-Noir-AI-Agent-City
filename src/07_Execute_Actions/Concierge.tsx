@@ -18,7 +18,8 @@
  * turn, where anything that maps to the city is a goal again. Where no model answers, Sloane says so plainly and offers
  * the ways to get one (a model file kept in this page, a server on this computer); nothing is sent and nothing applied.
  * The card then settles into a small chip that offers the goal dialogue and reopens the full control list.
- * The ORC Notice is the card's fine print (on a phone held in landscape, only in the full list).
+ * The ORC Notice is the card's fine print (on a phone held in landscape, or a desktop window short at a large text
+ * size, only in the full list).
  * What breaks if it is removed? Nobody is greeted, the avatar never gets a name or seed, first-time
  * players get no controls help, a goal has nowhere to go, and the ORC Notice is no longer shown in the
  * running product.
@@ -161,10 +162,10 @@ export const WIDE_SPACER = 'h-[8.5rem] min-h-[3.25rem] shrink [@media(min-width:
 /** Her card in a wide column: its own height, but never past the screen's top (the frame's insets and the spacer's least
  *  height off the viewport less the on-screen keys, at the text size's zoom). Without it her Controls card at 150 % text
  *  ran 155 px off the top of a 900 x 600 window. Past that height it is a column whose head (Close), field and buttons
- *  keep their size while what lies between them (her line, the goals, the tips) gives way and scrolls, and the fine print
- *  under them shrinks to two lines that scroll; only where even those outrun it does the whole card scroll. Scrolled as
- *  one block, her goal field (focused without a scroll) stood below the card's foot at 1280 x 720 and 200 % text, with
- *  Continue and Cancel, and typing scrolled Close off its top. */
+ *  keep their size while what lies between them (her line, the goals, the tips) gives way and scrolls, the fine print
+ *  under them first shrinking to two lines that scroll (or waiting in the full list: NOTICE_ROOM_REM); only where even
+ *  those outrun it does the whole card scroll. Scrolled as one block, her goal field (focused without a scroll) stood
+ *  below the card's foot at 1280 x 720 and 200 % text, with Continue and Cancel, and typing scrolled Close off its top. */
 const WIDE_CARD_AT = 'relative flex shrink-0 flex-col max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
 const CARD_AT = {
   tall: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_max(0.75rem,env(safe-area-inset-bottom)))] max-w-[28rem] overflow-y-auto overscroll-contain',
@@ -245,6 +246,15 @@ export function besideRoom(zoom: number): ReturnType<typeof mediaStore> {
 // oxlint-disable-next-line react/only-export-components -- the conversation's panel (TalkLayer.tsx) asks its room of the same stores
 export function roomAcross(rem: number, zoom: number): ReturnType<typeof mediaStore> {
   return roomStore(`(min-width: ${Math.round(rem * 16 * Math.max(1, zoom))}px)`)
+}
+/** The least window height, in rem of the zoom, where her wide card keeps the ORC Notice under every view: her goals
+ *  whole above the field with the notice's two lines under it (about 22 rem of card under the frame's insets and the
+ *  column's least spacer, 7.5 rem). Below it the notice closes the full list instead, as on a phone held sideways: under
+ *  every view at 200 % text it left her lines 9 of their 205 px (in the zoom's own px) at 700 x 500, her goals and her
+ *  answers all but hidden, and 91 at 1280 x 720. */
+const NOTICE_ROOM_REM = 30
+function roomTall(rem: number, zoom: number): ReturnType<typeof mediaStore> {
+  return roomStore(`(min-height: ${Math.round(rem * 16 * Math.max(1, zoom))}px)`)
 }
 
 function isEditable(t: EventTarget | null): boolean {
@@ -356,6 +366,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
   const roomy = useSyncExternalStore(room.subscribe, room.matches, room.server)
+  const tall = roomTall(NOTICE_ROOM_REM, zoom)
+  const noticeRoom = useSyncExternalStore(tall.subscribe, tall.matches, tall.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
   const landscape = useSyncExternalStore(LANDSCAPE.subscribe, LANDSCAPE.matches, LANDSCAPE.server)
   const [view, setView] = useState<View>(() => (goal ? 'goal' : profile ? 'greet' : 'ask'))
@@ -938,8 +950,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // keycap over its neighbour's words). Phones: the full list in two columns, the three tips as a wrapping row (short).
   const list = layout === 'wide' ? 'grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-2' : view === 'help' ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'flex flex-wrap gap-x-4 gap-y-2'
   // A phone in landscape has ~180 px under the centre line: there the ORC Notice waits in the full list
-  // (one tap on the chip) instead of lifting the first cards into the centre of view.
-  const notice = !tight || view === 'help'
+  // (one tap on the chip) instead of lifting the first cards into the centre of view. So it does in a wide window short
+  // at the text size's zoom (NOTICE_ROOM_REM), closing the list's lines and scrolling with them.
+  const noticeInList = wide && !noticeRoom
+  const notice = (!tight && !noticeInList) || view === 'help'
+  const orc = ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>
   const gap = tight ? 'mt-2' : 'mt-3'
   const field = dark
     ? 'border-white/15 bg-slate-950/40 text-slate-50 placeholder:text-slate-400 focus:border-white/40'
@@ -1159,6 +1174,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 )}
               </div>
             )}
+
+            {notice && noticeInList && (
+              <p className={`mt-3.5 border-t pt-2.5 text-[10px] leading-snug ${rule} ${muted}`} data-notice="orc">
+                {orc}
+              </p>
+            )}
           </div>
 
           {view === 'ask' && (
@@ -1253,9 +1274,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         </div>
       )}
 
-      {notice && (
-        <p className={`${tight ? 'mt-2 pt-2' : 'mt-3.5 pt-2.5'} ${wide ? 'min-h-[calc(2.75em_+_11px)] shrink-[8] overflow-y-auto overscroll-contain' : ''} border-t text-[10px] leading-snug ${rule} ${muted}`} data-notice="orc">
-          {ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>}
+      {notice && !noticeInList && (
+        <p className={`${tight ? 'mt-2 pt-2' : 'mt-3.5 pt-2.5'} ${wide ? 'min-h-[calc(2.75em_+_11px)] shrink-[1000] overflow-y-auto overscroll-contain' : ''} border-t text-[10px] leading-snug ${rule} ${muted}`} data-notice="orc">
+          {orc}
         </p>
       )}
     </aside>

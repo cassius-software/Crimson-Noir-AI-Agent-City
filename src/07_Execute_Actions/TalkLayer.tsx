@@ -345,15 +345,17 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
     const el = panel.current
     if (!el) return
     const meets = (a: DOMRect, b: DOMRect) => b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => check()) : null
     const check = () => {
       const a = el.getBoundingClientRect()
-      const mic = Array.from(document.querySelectorAll('[data-hud="minimap"], [data-mic-pill]'), (e) => e.getBoundingClientRect())
-      setOverMap(mic.some((m) => meets(a, m)))
+      const mics = document.querySelectorAll('[data-hud="minimap"], [data-mic-pill]')
+      // Asked again as one of them changes size, too: the pill widens with its words (a sentence heard, as one talks).
+      for (const m of mics) sized?.observe(m)
+      setOverMap(Array.from(mics, (e) => e.getBoundingClientRect()).some((m) => meets(a, m)))
       setOverCaptions(Array.from(document.querySelectorAll('[data-hud="foot"] [data-hint="captions"] > *, [data-hud="captions"] [data-hint="captions"] > *'), (line) => line.getBoundingClientRect()).some((line) => meets(a, line)))
     }
-    check()
-    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(check) : null
     sized?.observe(el)
+    check()
     // A change of the text size or of the HUD's published edges (written onto <html>'s style, a wide strip's among them),
     // and where its entrance comes to rest.
     const restyled = typeof MutationObserver === 'function' ? new MutationObserver(check) : null

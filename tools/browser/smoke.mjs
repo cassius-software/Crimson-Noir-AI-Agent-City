@@ -1221,16 +1221,23 @@ const CHIP_REACH = `(() => { ${BOX_REACH}
 /**
  * A page expression: Sloane's goal view with its field holding the keyboard, or null otherwise: her card's box, the
  * field's, Continue's and Close's, and whether the field and Continue (`seen`), and Close (`closeSeen`), lie wholly
- * inside the part of her card the window shows.
+ * inside the part of her card the window shows; and whether her line and the first goal to try (`linesSeen`) lie
+ * wholly inside the part of her lines' scrolling box (Concierge.tsx data-card-body) that shows.
  */
 const GOAL_SEEN = `(() => { ${BOX_REACH}
   const card = document.querySelector('aside[data-concierge]'), f = document.activeElement
   if (!card || !f || f.getAttribute('aria-label') !== 'Your goal' || !card.contains(f)) return null
   const c = box(card), shown = { l: Math.max(c.l, 0), t: Math.max(c.t, 0), r: Math.min(c.r, innerWidth), b: Math.min(c.b, innerHeight) }
-  const within = (a) => !!a && a.l >= shown.l - 1 && a.t >= shown.t - 1 && a.r <= shown.r + 1 && a.b <= shown.b + 1
+  const inside = (a, o) => !!a && !!o && a.l >= o.l - 1 && a.t >= o.t - 1 && a.r <= o.r + 1 && a.b <= o.b + 1
+  const within = (a) => inside(a, shown)
   const go = f.form && f.form.querySelector('button[type="submit"]'), close = card.querySelector('button[aria-label="Close"]')
   const field = box(f), cont = go && box(go), shut = close && box(close)
-  return { card: c, field, go: cont, close: shut, seen: within(field) && within(cont), closeSeen: within(shut) } })()`
+  const scroller = card.querySelector('[data-card-body]'), s = scroller ? box(scroller) : c
+  const lines = { l: Math.max(shown.l, s.l), t: Math.max(shown.t, s.t), r: Math.min(shown.r, s.r), b: Math.min(shown.b, s.b) }
+  const said = card.querySelector('p[aria-live]'), first = card.querySelector('[data-chip="goal"]')
+  const line = said && box(said), goal = first && box(first)
+  return { card: c, field, go: cont, close: shut, seen: within(field) && within(cont), closeSeen: within(shut),
+    lines, line, goal, linesSeen: inside(line, lines) && inside(goal, lines) } })()`
 /**
  * A page expression: where the microphone's switch is a click away with a conversation open: the HUD's pill
  * (Hud.tsx MicPill, data-hint="voice" outside the panel) while it shows, otherwise its stand-in in the panel's head
@@ -1241,6 +1248,23 @@ const MIC_REACH = `(() => { ${BOX_REACH}
   const shown = !!pill && getComputedStyle(pill).visibility !== 'hidden' && pill.getBoundingClientRect().width > 0
   const at = shown ? pill : standIn
   return { at: shown ? 'pill' : standIn ? 'panel' : 'none', box: at ? box(at) : null, reach: reach(at) } })()`
+/**
+ * A page expression: MIC_REACH, with `over` (the pill shows with any part of it under the panel, its light or its
+ * switch half covered) and `ok` (a click away, and not over).
+ */
+const MIC_CLEAR = `(() => { const m = ${MIC_REACH}, p = document.querySelector('[data-talk="panel"]')?.getBoundingClientRect(), b = m.box
+  const over = m.at === 'pill' && !!p && !!b && b.l < p.right - 1 && p.left < b.r - 1 && b.t < p.bottom - 1 && p.top < b.b - 1
+  return { ...m, over, ok: m.reach && !over } })()`
+/**
+ * Page code standing in for a long sentence heard while one talks: the HUD's pill (Hud.tsx MicPill) showing it, as
+ * wide as its column lets it grow (the real words come from a recogniser the smoke has none of). PILL_WORD_BACK puts
+ * the pill's own word back.
+ */
+const PILL_WORDS = `(() => { const s = document.querySelector('[data-mic-pill] .truncate'); if (!s) return false
+  if (window.__smokePillWord === undefined) window.__smokePillWord = s.textContent
+  s.textContent = 'Heard: where exactly is the train station from here, and is it far to walk?'; return true })()`
+const PILL_WORD_BACK = `(() => { const s = document.querySelector('[data-mic-pill] .truncate'); if (s && window.__smokePillWord !== undefined) s.textContent = window.__smokePillWord
+  delete window.__smokePillWord; return true })()`
 /**
  * A page expression: the conversation's panel, and each of the HUD's caption strips that shows (Hud.tsx captionStrip:
  * the wide layout's, or the one at the foot) with its lines and whether it is put out of sight while the panel stands
@@ -1474,9 +1498,11 @@ const SCENARIOS = {
       // 700x500 and 960x540 on screen with each of its buttons a click away (Concierge.tsx CHIP_AT.wide: its fixed foot
       // stood it 48 px past the top of a 700x500 window, Controls out of reach); her goal view at 1280x720 with its
       // field, which takes the keyboard, and Continue wholly inside her card, and Close still there once something is
-      // typed (WIDE_CARD_AT: the card scrolled as one block, the field and Continue below its foot). At 200 % and at
-      // 150 %, a conversation of eight lines with three caption lines: the microphone's switch a click away (the panel
-      // lay over the HUD's pill at 900x600; Hud.tsx MicBadge stands in the panel's head then), and every caption line on
+      // typed (WIDE_CARD_AT: the card scrolled as one block, the field and Continue below its foot), and her line and
+      // the first goal to try in view above it (the ORC Notice under every view left them a sliver). At 200 % and at
+      // 150 %, a conversation of eight lines with three caption lines: the microphone's switch a click away and no pill in
+      // view under the panel, also widened by a long sentence (the panel lay over the HUD's pill at 900x600; Hud.tsx
+      // MicBadge stands in the panel's head then, and TalkLayer.tsx asks again as the pill grows), and every caption line on
       // screen and clear of the panel unless put out of sight while it stands (Hud.tsx: the strip lifted above the panel
       // ran off the top of the window, 36 px at 1100x600 and 150 %).
       {
@@ -1512,9 +1538,16 @@ const SCENARIOS = {
             await p.waitFor(`document.querySelectorAll('[data-hint="captions"] > *').length >= 3`, 15_000).catch(() => heard.push(`${at}: no caption lines`))
             await p.frames(3)
             await p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 5_000).catch(() => {})
-            const mic = await p.waitFor(`(() => { const m = ${MIC_REACH}; return m.reach && m })()`, 5_000).catch(() => p.eval(MIC_REACH))
-            if (!mic.reach) mics.push(`${at}: ${JSON.stringify(mic)}`)
-            micAt.push(`${at} ${mic.at}`)
+            const mic = await p.waitFor(`(() => { const m = ${MIC_CLEAR}; return m.ok && m })()`, 5_000).catch(() => p.eval(MIC_CLEAR))
+            if (!mic.ok) mics.push(`${at}: ${JSON.stringify(mic)}`)
+            // And with the pill as wide as a long sentence heard makes it, as one talks: asked only as the panel moved, a
+            // pill that grew under its edge stayed there (at 1366x768 and 200 % it grew to 880 px under a panel from 331 px,
+            // its switch out of reach); TalkLayer.tsx asks again as the pill changes size.
+            if (!(await p.eval(PILL_WORDS))) mics.push(`${at}: no pill to widen`)
+            await p.frames(3)
+            const grown = await p.waitFor(`(() => { const m = ${MIC_CLEAR}; return m.ok && m })()`, 5_000).catch(() => p.eval(MIC_CLEAR))
+            if (!grown.ok) mics.push(`${at} with a long sentence in the pill: ${JSON.stringify(grown)}`)
+            micAt.push(`${at} ${mic.at}, widened ${grown.at}`)
             const m = await p.eval(TALK_CAPTIONS)
             if (!m) { heard.push(`${at}: the conversation went`); continue }
             if (m.said < 8) heard.push(`${at}: ${m.said} lines in the transcript`)
@@ -1530,6 +1563,7 @@ const SCENARIOS = {
             const inner = await p.eval(TALK_INNER)
             if (!inner || !inner.every((r) => r && r.t >= m.panel.t - 1 && r.b <= m.panel.b + 1)) heard.push(`${at}: the field or Send is not wholly in the panel ${JSON.stringify({ panel: m.panel, inner })}`)
           }
+          await p.eval(PILL_WORD_BACK)
           await p.eval(CAPTIONS_OFF)
           await p.eval(`window.__SIM__.talk(null)`)
           await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
@@ -1570,11 +1604,16 @@ const SCENARIOS = {
           }
           check(!!goal && goal.seen && !!typed && typed.seen && typed.closeSeen, 'desktop: at 1280x720 and 200 % text Sloane\'s goal view shows its field, which holds the keyboard, and Continue wholly inside her card, and Close too once something is typed',
             goal ? JSON.stringify({ goal, typed }) : opened ? 'the goal field never took the keyboard' : 'no chip to click')
+          // And what she says above it: with the ORC Notice under every view her lines had 91 of their 205 px (the zoom's
+          // own) here, the first goal to try cut by the box's foot, and 9 at 700x500; in a window this short at the text
+          // size the notice waits in the Controls list instead (Concierge.tsx NOTICE_ROOM_REM).
+          check(!!goal && goal.linesSeen, 'desktop: at 1280x720 and 200 % text her line and the first goal to try lie wholly in view in her goal view',
+            goal ? JSON.stringify({ lines: goal.lines, line: goal.line, goal: goal.goal }) : 'no goal view')
 
           await converse(200, [[1280, 720], [1024, 640], [900, 600]])
           if (await textSize(150)) await converse(150, [[1100, 600], [1280, 720]])
           else heard.push('access text 150 did not take')
-          check(mics.length === 0, 'desktop: with a conversation open at 200 % text (1280x720, 1024x640, 900x600) and at 150 % (1100x600, 1280x720), a click at the microphone\'s pill (or its stand-in in the panel\'s head) lands on its switch', (mics.length ? mics : micAt).join('; '))
+          check(mics.length === 0, 'desktop: with a conversation open at 200 % text (1280x720, 1024x640, 900x600) and at 150 % (1100x600, 1280x720), a click at the microphone\'s pill (or its stand-in in the panel\'s head) lands on its switch, and no pill in view lies under the panel, also with a long sentence in it', (mics.length ? mics : micAt).join('; '))
           check(heard.length === 0, 'desktop: a conversation of eight lines with three caption lines at 200 % text (1280x720, 1024x640, 900x600) and at 150 % (1100x600, 1280x720) keeps every caption line on screen and clear of its panel (or out of sight while it stands), its field and Send in it', (heard.length ? heard : heardAt).join('; '))
         }
         await size(960, 540)
