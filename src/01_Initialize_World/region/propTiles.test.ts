@@ -18,8 +18,9 @@
  *   round the focus and round each camera that follows; a tier step glides the reach (REACH_GLIDE metres a second of
  *   the realm's clock, a step counting at most REACH_STEP_MAX seconds) with nothing rebuilt; each tile's instances are
  *   its run's props; the sensors are the window's; a dissolve mark re-uploads only the tiles it touches; a lit lamp's
- *   real light is dimmed by propKeep round the view being drawn; the painted pools are the window's lamps', none cut
- *   at the picture's edge, and fade by the props' focus and reach; a surveyed region with no window draws no prop; the
+ *   real light is dimmed by propKeep round the view being drawn; the painted pools are the map's lamps', every lamp the
+ *   world draws over its own pool on a full and a lite world alike, none cut at the picture's edge, and fade by the
+ *   props' focus and reach; a surveyed region with no window draws no prop; the
  *   city's furniture is its three meshes as ever, always drawn and never folded.
  * What breaks if it is removed? A prop could be drawn twice or not at all, a tile or a tier's band of props could pop
  * up in plain view, a lamp's light could shine where no pole stands, the trees of the window could change size at its
@@ -37,6 +38,7 @@ import { ZONE, generateLakefront } from '../lakefront.ts'
 import { packOf } from '../lakefrontPack.ts'
 import { LITE, PEAK, TIERS } from '../../05_Observe_Environment/governor.ts'
 import { regionPlacement } from './placement.ts'
+import { PAINT_MARGIN, PAINT_TEXEL, paintAt } from './paintedLight.ts'
 import { PROP_FOLD, TILE, TILE_BLOCKS, propKeep, tileDistance2, tileFurniture, tileWithin, tilesWithin, type TiledFurniture } from './propTiles.ts'
 import { SEG, WINDOW_GEOMETRY, mapStreetGrid, streetGridOf, treeScale, windowFurniture, windowOf, type StreetGrid } from './streets.ts'
 
@@ -417,22 +419,38 @@ test('the world: a region\'s lit lamps shine only as far as their poles stand ro
   assert.equal(lite.scene.children.filter((o) => o instanceof PointLight).length, 0, 'lite: no lamp light at all')
 })
 
-test('the world: the painted pools are the window\'s lamps\', none cut at the picture\'s edge, and fade with the props round the view being drawn', () => {
+test('the world: every lamp it draws stands over its own painted pool, on a full and a lite world alike, none cut at the picture\'s edge, and the pools fade with the props round the view being drawn', () => {
   for (const seed of [1337, 7]) {
     const { pack, layout, g } = metropolis(seed)
     const placed = regionPlacement(pack, layout, seed)!
     const start = regionStart(pack, layout, new RegionPlaces(pack, layout), placed)
     const streets = streetGridOf(pack, layout.offset, start)!
+    const pictureOf = (world: ReturnType<typeof buildWorld>) => {
+      const roads = world.scene.children.find((o) => o.name === 'RegionRoads') as Mesh
+      const nodes = nodesOf(roads.material as object)
+      const texture = (nodes.find((n) => (n as { isTextureNode?: boolean; value?: { name?: string } }).isTextureNode && (n as { value: { name: string } }).value.name === 'paintedLight') as { value: DataTexture }).value
+      return { nodes, image: texture.image as { data: Uint8Array<ArrayBuffer>; width: number; height: number } }
+    }
     const world = buildWorld(offlineRenderer(), seed, { pack, layout, streets, map: g })
-    const roads = world.scene.children.find((o) => o.name === 'RegionRoads') as Mesh
-    const nodes = nodesOf(roads.material as object)
-    const picture = (nodes.find((n) => (n as { isTextureNode?: boolean; value?: { name?: string } }).isTextureNode && (n as { value: { name: string } }).value.name === 'paintedLight') as { value: DataTexture }).value
-    const { data, width: S } = picture.image as { data: Uint8Array; width: number }
-    // The ring just inside the picture's dark edge holds no pool: every lamp painted is the window's, each pool whole
-    // inside the margin (the map's lamps past the window would be cut there, a bright step on every street leaving it).
+    const { nodes, image } = pictureOf(world)
+    const { data, width: S } = image
+    // The whole map's picture (paintedLight.ts paintGrid), and the world says so.
+    assert.equal(S, (g.blocks * P + 2 * PAINT_MARGIN) / PAINT_TEXEL, `seed ${seed}: the map's 64 blocks and the margin`)
+    assert.equal(image.height, S)
+    assert.equal(world.paintStats?.size, S)
+    assert.ok(world.paintStats!.ms > 0)
+    // Every lamp the world draws stands over its pool: the map's lamps, everywhere on it, not the window's alone.
+    const picture = { originX: g.originX - PAINT_MARGIN, originZ: g.originZ - PAINT_MARGIN, size: S, data }
+    let dimmest = 1
+    for (const lamp of world.furniture.lamps) { const [hx, , hz] = lampHead(lamp); dimmest = Math.min(dimmest, paintAt(picture, hx, hz)[0]) }
+    assert.ok(world.furniture.lamps.length > 20_000 && dimmest > 0.9, `seed ${seed}: the dimmest of ${world.furniture.lamps.length} lamps' pools reads ${dimmest}`)
+    // The ring just inside the picture's dark edge holds no pool: each pool whole inside the margin.
     let ring = 0
     for (let k = 1; k < S - 1; k++) for (const [x, z] of [[1, k], [S - 2, k], [k, 1], [k, S - 2]]) ring = Math.max(ring, data[(z * S + x) * 4])
     assert.equal(ring, 0, `seed ${seed}: no pool reaches the picture's edge`)
+    // A lite world (which lights no lamp at all: the paint is all the light it has) paints the very same picture.
+    const lite = buildWorld(offlineRenderer(), seed, { pack, layout, streets, map: g }, LITE_WORLD)
+    assert.ok(pictureOf(lite).image.data.length === data.length && pictureOf(lite).image.data.every((b, i) => b === data[i]), `seed ${seed}: the lite world's picture is the full world's`)
     // The asphalt's glow reads the props' focus and reach: the view being drawn's.
     const uniforms = nodes.filter((n) => (n as { isUniformNode?: boolean }).isUniformNode) as { value: unknown }[]
     const focus = () => uniforms.filter((u) => u.value instanceof Vector2).map((u) => (u.value as Vector2).toArray().join(','))

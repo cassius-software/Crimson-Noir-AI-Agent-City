@@ -30,7 +30,7 @@ import { uniform } from 'three/tsl'
 import { createRng } from '../../02_Define_The_Rules/degrees.ts'
 import { CITY, STYLE, type Building } from '../city.ts'
 import { FbmSet } from '../fbmTexture.ts'
-import { ROOM, WORKPLACE_KINDS, targetCorner, toWorld, workplacesAt, type Side, type WorkplaceLot } from '../interiors.ts'
+import { ROOM, WORKPLACE_KINDS, doorDir, targetCorner, toWorld, workplacesAt, type Side, type WorkplaceLot } from '../interiors.ts'
 import { ZONE, generateLakefront } from '../lakefront.ts'
 import { packOf } from '../lakefrontPack.ts'
 import { LOT, STREET } from '../macroCity.ts'
@@ -464,9 +464,9 @@ test('the hollow pack draws its hidden buildings no more: the vertices drop by e
     const rect = (a: { x: number; z: number }, b: { x: number; z: number }) => ({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) })
     const edge = CITY.pitch / 2 - 3.3 - 2.2
     assert.deepEqual(h.floors, h.rooms.flatMap((r) => [
-      rect(toWorld(r, -CITY.lotHalf, -CITY.lotHalf), toWorld(r, CITY.lotHalf, CITY.lotHalf)),
+      { ...rect(toWorld(r, -CITY.lotHalf, -CITY.lotHalf), toWorld(r, CITY.lotHalf, CITY.lotHalf)), fixtures: true, threshold: { ...rect(toWorld(r, CITY.lotHalf - 0.5, -2), toWorld(r, CITY.lotHalf, 2)), out: doorDir(r.side) } },
       rect(toWorld(r, CITY.lotHalf, -2.5), toWorld(r, edge, 2.5)),
-    ]), `${at}: the floors`)
+    ]), `${at}: the floors (a room's own marked as under its fixtures, with its doorway's threshold through the glass)`)
   }
 })
 

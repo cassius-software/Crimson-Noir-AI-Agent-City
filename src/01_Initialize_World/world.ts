@@ -30,7 +30,7 @@ import { CITY, CITY_CENTER, LAKE, STYLE, generateBuildings, streetFurniture, typ
 import { FbmSet } from './fbmTexture.ts'
 import { sunAt, type SunState } from './solar.ts'
 import { SURFACE_PIECE, paintBounds, paintTexture, regionFrontages, regionMeshes, type RegionLayout, type RegionPaint, type RegionScene } from './region/regionWorld.ts'
-import { SPILL, bakePaintedLight, type PaintInput } from './region/paintedLight.ts'
+import { PAINT_TEXEL, SPILL, bakePaintedLight, paintGrid, type PaintInput } from './region/paintedLight.ts'
 import type { RegionTransit } from './region/transit.ts'
 import type { RegionPack } from './region/pack.ts'
 import { windowFurniture, type StreetGrid } from './region/streets.ts'
@@ -278,6 +278,8 @@ export interface World {
   follow(camera: PerspectiveCamera): void
   /** The region drawn instead of the procedural city (?region), with its counts; null for the city. */
   region: RegionScene | null
+  /** A region's painted light (region/paintedLight.ts): its texels a side and the boot's bake, ms; null without one. */
+  paintStats: { size: number; ms: number } | null
   /**
    * The code dissolve (codeDissolve.ts) of the props: per-prop amounts the engine writes when the user's body is
    * inside a lamp, a tree or a signal pole (slot i is furniture list index i, whichever tile's mesh draws it). Empty in
@@ -636,11 +638,11 @@ function furnitureMeshes(f: Furniture, fbm: FbmSet, night: UniformNode<'float', 
  * region's workplaces, regionWorld.ts hollowLots: each room's glass shell, furniture and ceiling slab, and what the slab
  * carries, and a region's pier), drawn, walled and rasterised as the city's are, and `rooms`, the workplaces among
  * them, whose ceilings get fixtures (the city's are its seed's, interiors.ts workplaces); `transit` (region/transit.ts)
- * adds the window's painted crossings and its strip to the region's meshes; `interiors`, every lot of the window that
- * is a room, a shop or a home (`fixtures`: its ceiling hangs real lights, as a workplace's does), for the window's
- * painted light (region/paintedLight.ts), which a region with a street window always has; `map`, the whole map's street
- * grid (region/streets.ts mapStreetGrid), along every street of which the region's lamps, trees and signals stand, drawn
- * in tiles by distance (World.setPropReach; without it, the window's). `detail`: FULL_WORLD, or LITE_WORLD for a lite
+ * adds the window's painted crossings and its strip to the region's meshes; `interiors`, every lot of the map that
+ * is a room, a shop or a home (`fixtures`: its ceiling hangs real lights, as a workplace's does), for the painted light
+ * (region/paintedLight.ts), which a region with a street window always has; `map`, the whole map's street grid
+ * (region/streets.ts mapStreetGrid), along every street of which the region's lamps, trees and signals stand, drawn in
+ * tiles by distance (World.setPropReach; without it, the window's), and over which the light is painted (paintGrid). `detail`: FULL_WORLD, or LITE_WORLD for a lite
  * device profile.
  */
 export function buildWorld(renderer: WebGPURenderer, seed: number, region: { pack: RegionPack; layout: RegionLayout; streets?: StreetGrid | null; map?: StreetGrid | null; plan?: readonly Building[]; rooms?: readonly Workplace[]; transit?: RegionTransit | null; interiors?: PaintInput['interiors'] } | null = null, detail: Readonly<WorldDetail> = FULL_WORLD): World {
@@ -800,18 +802,23 @@ export function buildWorld(renderer: WebGPURenderer, seed: number, region: { pac
   // A generated region's props are drawn by distance (showProps below): the focus of the view being drawn and the reach.
   const propFocus = uniform(new Vector2(NO_REAL_LIGHT, NO_REAL_LIGHT))
   const propReach = uniform(0)
-  // The window's painted light (region/paintedLight.ts): the lamps' pools, the frontages' spill and the lit floors,
-  // baked once into one picture the region's ground reads. The pools are the window's lamps' (sensors: the picture
-  // holds each of their pools whole, PAINT_MARGIN), fading inside the real light's reach, as the city ground's do, and
-  // past the prop reach, as their poles fold (propKeep); the floors under real fixtures show only while those are off
-  // (setLampLights).
+  // The map's painted light (region/paintedLight.ts): the lamps' pools, the frontages' spill and the lit floors, baked
+  // once into one picture the region's ground reads, over the grid paintGrid picks (the whole map, whose lamps the page
+  // draws; a map too big paints its window and the window's lamps, sensors). The picture holds each pool whole
+  // (PAINT_MARGIN). The pools fade inside the real light's reach, as the city ground's do, and past the prop reach, as
+  // their poles fold (propKeep); the floors under real fixtures show only while those are off (setLampLights).
   const paintFloors = uniform(1)
   let paint: RegionPaint | null = null
-  if (region?.streets) {
+  let paintStats: World['paintStats'] = null
+  const paintOn = region ? paintGrid(region.map ?? null, region.streets ?? null) : null
+  if (region && paintOn) {
+    const baking = performance.now()
     const picture = bakePaintedLight({
-      window: region.streets, lamps: sensors.lamps, interiors: region.interiors ?? [],
-      frontages: regionFrontages(region.pack, region.layout, paintBounds(region.streets), SPILL.reach),
+      window: paintOn, lamps: paintOn === propGrid ? furniture.lamps : sensors.lamps, interiors: region.interiors ?? [],
+      frontages: regionFrontages(region.pack, region.layout, paintBounds(paintOn), SPILL.reach),
     })
+    paintStats = { size: picture.size, ms: performance.now() - baking }
+    console.debug('[paint]', `${picture.size}² at ${PAINT_TEXEL} m, ${Math.round(paintStats.ms)} ms`)
     const map = paintTexture(picture)
     renderer.initTexture(map)
     paint = {
@@ -1014,5 +1021,5 @@ export function buildWorld(renderer: WebGPURenderer, seed: number, region: { pac
     dimBeyondReach(other.position.x, other.position.z)
   }
 
-  return { scene, camera, boxes, furniture, sensors, night, realLight, signalClock, matrixMode, sun, setTextureSize, setLampLights, setPropReach, setShadowTaps, tuning, resorted: region ? [] : [buildings], follow, setHomes, region: regionScene, dissolve, update }
+  return { scene, camera, boxes, furniture, sensors, night, realLight, signalClock, matrixMode, sun, setTextureSize, setLampLights, setPropReach, setShadowTaps, tuning, resorted: region ? [] : [buildings], follow, setHomes, paintStats, region: regionScene, dissolve, update }
 }
