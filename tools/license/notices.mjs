@@ -223,7 +223,9 @@ export function builtWith(run = spawnSync, builds = BUILDS) {
   const out = new Map()
   for (const b of builds) {
     for (const triple of b.triples) {
-      const args = ['tree', '--locked', '--manifest-path', join(ROOT, WORKSPACE, 'Cargo.toml'), '--edges', 'normal,build', '--target', triple, '--prefix', 'none', '--format', '{p}|{f}', ...(b.features.length ? ['--features', b.features.join(',')] : [])]
+      // `--color never`: the workflows set CARGO_TERM_COLOR=always, and cargo then paints the "(*)" of a crate it has
+      // already listed, which is not a line this reads. The flag wins over the environment.
+      const args = ['tree', '--locked', '--manifest-path', join(ROOT, WORKSPACE, 'Cargo.toml'), '--edges', 'normal,build', '--target', triple, '--prefix', 'none', '--format', '{p}|{f}', ...(b.features.length ? ['--features', b.features.join(',')] : []), '--color', 'never']
       const r = run('cargo', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
       if (r.error || r.status !== 0) throw new Error(`cargo tree for ${b.id} (${triple}) failed: ${r.error?.message ?? String(r.stderr).trim().split('\n').slice(-3).join(' | ')}`)
       const seen = new Set()

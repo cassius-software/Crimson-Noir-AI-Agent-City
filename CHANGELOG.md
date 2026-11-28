@@ -79,8 +79,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   Windows executables, the Linux and macOS programs, the macOS app's resource, the `.apk`, and both the program
   and the resource inside the `.ipa`). Run here before CI on this version: the generator against the registry and
   the toolchain (426 crates, rustc 1.97.0, 1,088,455 bytes, `--check` passing) and `src/licenceNotices.test.ts`
-  (26 tests). It is a machine check and not legal advice; whether a notice inside the program and a file in the
-  package is all each phone store asks for is not settled by it.
+  (26 tests). CI's first run of this version stopped in that check: the workflows set `CARGO_TERM_COLOR=always`,
+  cargo painted the mark it puts on a crate it has already listed, and the tool does not read a painted line. It
+  now tells cargo not to paint (`--color never`), and a test holds the flag. It is a machine check and not legal
+  advice; whether a notice inside the program and a file in the package is all each phone store asks for is not
+  settled by it.
 
 - **Nightglass slice 2, first part: Lens shaders lowered to WGSL, proved against the reference renderer.** A new
   `wgsl.ts` in `src/07_Execute_Actions/terminal/nightglass/` turns a verified Lens module of any stage (compute,

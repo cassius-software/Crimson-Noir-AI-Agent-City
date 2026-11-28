@@ -722,8 +722,8 @@ test('what each app is built with is cargo\'s own answer for its platform: one q
   assert.equal(asked.length, triples.length)
   assert.deepEqual(asked.map((a) => a[8]), triples, 'each target of each build, in order')
   const manifest = join(ROOT, n.WORKSPACE, 'Cargo.toml')
-  assert.deepEqual(asked[0], ['cargo', 'tree', '--locked', '--manifest-path', manifest, '--edges', 'normal,build', '--target', 'x86_64-pc-windows-msvc', '--prefix', 'none', '--format', '{p}|{f}'], 'the lockfile as it stands; what is compiled into the app and what builds it, not its tests')
-  assert.deepEqual(asked.find((a) => a[8] === 'x86_64-unknown-linux-gnu')!.slice(13), ['--features', 'native-runner'], 'with the features that app is built with')
+  assert.deepEqual(asked[0], ['cargo', 'tree', '--locked', '--manifest-path', manifest, '--edges', 'normal,build', '--target', 'x86_64-pc-windows-msvc', '--prefix', 'none', '--format', '{p}|{f}', '--color', 'never'], 'the lockfile as it stands; what is compiled into the app and what builds it, not its tests; unpainted, whatever CARGO_TERM_COLOR says')
+  assert.deepEqual(asked.find((a) => a[8] === 'x86_64-unknown-linux-gnu')!.slice(13), ['--features', 'native-runner', '--color', 'never'], 'with the features that app is built with')
   assert.deepEqual(asked.filter((a) => a.includes('--features')).map((a) => a[8]), ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-apple-darwin'])
   // Each time a crate is compiled in a build, with the features it has that time; a repeat cargo marks is not one.
   assert.deepEqual(builds.get('alpha 1.2.3').slice(0, 2), [{ build: 'windows-x64', triple: 'x86_64-pc-windows-msvc', features: ['alloc', 'std'] }, { build: 'windows-x64', triple: 'x86_64-pc-windows-msvc', features: ['std'] }])
@@ -742,6 +742,9 @@ test('what each app is built with is cargo\'s own answer for its platform: one q
   says(() => n.builtWith(() => ({ error: new Error('spawn cargo ENOENT'), status: null, stdout: '', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) failed: spawn cargo ENOENT$/)
   says(() => n.builtWith(() => ({ status: 0, stdout: 'alpha v1.2.3|std\n├── beta v0.4.0\n', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) printed a line this does not read: ├── beta v0\.4\.0$/)
   says(() => n.builtWith(() => ({ status: 0, stdout: '\n', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) named no crate$/)
+  // What CI met first: the workflows set CARGO_TERM_COLOR=always, and cargo paints the mark of a repeat. A painted
+  // line is still not read as something else; cargo is told not to paint (the flag above).
+  says(() => n.builtWith(() => ({ status: 0, stdout: 'alpha v1.2.3|std\nalpha v1.2.3|std \u001b[33m\u001b[2m(*)\u001b[39m\u001b[22m\n', stderr: '' })), /^cargo tree for windows-x64 \(x86_64-pc-windows-msvc\) printed a line this does not read: alpha v1\.2\.3\|std .\[33m.\[2m\(\*\)/)
 })
 
 test('the file: one copy of a text many crates share, under each name it is shipped as; the same file whatever order cargo answers in', () => {
