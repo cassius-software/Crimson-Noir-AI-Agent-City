@@ -59,7 +59,10 @@ launcher's model). `dist/index.html` itself carries no model and asks for none.
 The city needs WebGPU:
 
 - **Desktop and Android:** a current Chrome, Edge or Brave.
-- **iPhone, iPad and Mac:** Safari 26.
+- **iPhone and iPad:** iOS 26 or iPadOS 26, or newer. Every browser there is Safari's engine, so Chrome or Firefox on
+  an iPhone gets WebGPU from the same update and adds nothing on an older iOS.
+- **Mac:** Safari on macOS 26 or newer (Safari's own number is not enough: Safari 27 on macOS 15 has no WebGPU), or a
+  current Chrome, Edge or Brave.
 
 The crowd runs as WGSL compute and has no WebGL path. `?boot=tty` opens the Ring-0 console alone, with no WebGPU
 at all, where Sloane still answers through a model on this machine or in the app (see Track B under Ring-0 console).
@@ -327,13 +330,19 @@ Minimal and 155 m on Peak; beyond the farthest lit lamp the ground shows the pai
 lit by its light or by its pool, never both. The same lamps light Lakefront Metro, whose lamps stand along every street
 of its map, so the lit ones are the nearest to you wherever you walk (chosen from the lamps in 40 m cells,
 `cityLights.ts` `LampIndex`, the same lamps a sort of all 23,000 would choose). Its ground beyond their reach is lit by
-paint too inside its street window, from a picture rather than from the grid: the window seen from
-above, a texel a metre, baked once at boot from what stands there (`01_Initialize_World/region/paintedLight.ts`) and
-read by the lawn, the pavement, the asphalt and the road markings with one texture sample. It holds the pool under
+paint too, all over the map, from a picture rather than from the grid: the whole map seen from above, a texel every
+two metres (1304 texels a side, about 9 MB on the graphics card with its smaller copies, on every device), baked once
+at boot from what stands there (`01_Initialize_World/region/paintedLight.ts`) and read by the lawn, the pavement, the
+asphalt and the road markings with one texture sample. It holds the pool under
 every lamp's head (the spread of a point of light at the head's height: half at 4.5 m, an eighth at 10 m, gone at
 16 m, so a crossing between eight lamps is lit and the middle of a block is not black), the light every glazed ground
 floor spills on the ground before it (shopfronts, and the glass round every room, shop and home, out to 10 m), and the
-lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. In Lakefront Metro a
+lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. The coarser texel never
+shows as a dark line at a facade's foot or round a room's glass: each building's light runs a texel into its own walls,
+where nobody sees it, and every lot's glass lies on a texel's centre; a workplace's floor drops the glass's spill and
+its own painted light while its ceiling fixtures are lit, so no painted rim lies inside its glass (the spill comes back
+across the doorway's threshold, and a street lamp's pool still reaches in through the glass, as its real light would).
+In Lakefront Metro a
 lamp's light, real or painted, goes with its pole: past the prop reach (Autoscaling) the pole folds into the street and
 its light and pool fade with it, round each split-screen viewport's own head, so no light lies under a lamp that is not
 drawn. Every indoor workplace
@@ -718,13 +727,11 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
   so no street tree or lamp stands at your shoulder, facing along the street toward the region's heart (the
   metropolis's visitor stands a few blocks from The Spire, under 300 m on every tested seed). `?place=<slug>` chooses the
   region for one visit, ahead of the onboarding's answer. The HUD's street line leads with the region you stand in
-  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. Not there yet: the
-  people, the cars and the painted light still live only in the street window round the start, so a place
-  outside it stands on an empty street and has nobody at work in it, and nobody from the crowd can be walked out to
-  it; after dark a shop or home there is unlit inside (the painted light covers the window and its margin only, and
-  paints no floor on a lot its edge runs through), and the street there is lit only by the real lamp light round you
-  (none on Lite, where the lamp heads glow over ground with no painted pools), while a workplace's own ceiling lights still come on
-  wherever the tier lights lamps. On the fifteen starts of the three tested seeds a start's window holds one to four of the
+  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. After dark the painted
+  light lies under every lamp of the map and lights the floor of every room and shop, wherever it stands (a home's
+  floor finish covers the paint on its floor, as it did in the window). Not there yet: the people and the cars still live only in the street window
+  round the start, so a place outside it stands on an empty street and has nobody at work in it, and nobody from the
+  crowd can be walked out to it. On the fifteen starts of the three tested seeds a start's window holds one to four of the
   workplaces, one or two shops and up to two homes. A window that travels with the visitor is the next step.
   The window has its **transit map** too (`region/transit.ts`, pure: the page and the
   physics worker build it from the same seed, window, craft boxes and bounds): an elevated train loop on the 9 m deck
@@ -5322,8 +5329,13 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
 
 ## On an iPhone (the web app)
 
-The latest iPhone plays the whole city in Safari, on its own GPU: Safari 26 (iOS 26) turns WebGPU on by default, and
-the page picks the phone's tier itself (Autoscaling). Safari gives WebGPU only to a secure page, one served over
+An iPhone or iPad is meant to play the whole city in Safari, on its own GPU, from iOS 26 and iPadOS 26 on: they are
+the first to turn WebGPU on by default, and the page picks the phone's tier itself (Autoscaling). **Nobody has run it
+on a real iPhone yet**, so how it looks and how fast it runs there is not known; what is checked on every change, in
+Safari itself, is under Browser support and what is verified (In Safari). An iPhone on an older iOS gets a card that
+says it needs iOS 26, and Chrome, Firefox and Edge there are Safari's engine: they get WebGPU from the same update and
+add nothing before it. The `.ipa` the build matrix makes is no way in: it is unsigned, and no iPhone installs an
+unsigned app (Build matrix, `ios-ipa`). Safari gives WebGPU only to a secure page, one served over
 https: the Files app only previews `dist/index.html`, and the page served over plain http on the home network
 (`http://192.168.1.20:4173`) gets no WebGPU and shows no city. `npm run build:web` writes `dist-web/`, the same page made installable
 by `tools/web/pwa.mjs`:
@@ -5713,7 +5725,10 @@ bar and no reload of their own, so the page carries its own way out.
   its top right, which a pad's A or a tap presses. The cards let go of the mouse if the city held it (pointer lock),
   and Enter on Details opens it. Under **Details** are the raw message and
   one line (build, adapter, user agent) to copy into a bug report. Where WebGPU itself is what is missing, the card
-  ends with what the city needs: a current Chrome, Edge or Brave on desktop or Android, or Safari 26.
+  ends with what the city needs, in the device's own words: an iPhone or iPad is told that iOS 26 brings WebGPU and
+  that another browser does not add it (they are all Safari's engine there, so no card sends an iPhone to Chrome); a
+  Mac is told Safari on macOS 26 or newer, or a current Chrome, Edge or Brave; everything else a current Chrome, Edge
+  or Brave on desktop or Android, or Safari on iOS 26, iPadOS 26, macOS 26 or newer.
 - **The console still talks to Sloane.** Where the app's own runner says the model it carries is ready (`native_model`
   answers with the file and a ready or loaded status) and the provider kept is `auto` or `native`, the card adds one
   line under its buttons: "This app carries Sloane's model, and the console talks to her without the city: open it,
@@ -5786,8 +5801,11 @@ bar and no reload of their own, so the page carries its own way out.
   "Android 10; K" and a version ending in `.0.0.0` in its user agent whatever the phone is.
 - **What it tells whom.** An insecure address (plain http to another machine, such as `http://192.168.1.20:4173`) is
   named as the problem, not the browser. Without WebGPU, an iPhone before iOS 26 is told it needs iOS 26 (which
-  runs on iPhone 11, iPhone SE (2nd generation) and newer); Safari 26 with WebGPU off is pointed at Lockdown Mode
-  and the feature flag; another browser on iOS, or an app's built-in browser, is sent to Safari; Android Chrome to
+  runs on iPhone 11, iPhone SE (2nd generation) and newer); Safari on iOS 26 or newer with WebGPU off is pointed at
+  Lockdown Mode and the feature flag; another browser on iOS, or an app's built-in browser, is told about iOS 26
+  first (WebKit turns WebGPU on for every browser there from iOS 26, so one without it is most often an older iOS,
+  where Safari has none either) and about Safari second, for an app's browser that leaves WebGPU off; Safari on a
+  Mac is told macOS 26 brings WebGPU, whatever Safari's own number; Android Chrome to
   an update, an Android app's built-in browser to Chrome; Firefox to `dom.webgpu.enabled`; Chrome on Linux with no
   adapter to `chrome://gpu` and its Vulkan flags (and NixOS's `hardware.graphics.enable`). An Android browser with
   WebGPU but no adapter (other than an app's built-in browser, which is sent to Chrome with the Open in Chrome button,
@@ -5963,6 +5981,79 @@ lockfile changes, `node tools/license/gate.mjs crates --write` rewrites the list
 brought in. The gate is not legal advice: it proves the files match the policy, not that the policy is enough.
 `docs/ip-audit.md` (§8) records what its first run found and what is left for the owner and a lawyer.
 
+**The notices of the Rust crates inside the apps.** The apps for Windows, Linux, macOS, Android and iOS are built
+with open-source Rust crates, and most of their licences ask that the copyright notice and the licence text travel
+with every copy. `src-tauri/notices/RUST-CRATES.txt` is those notices, in eight sections: one line for each crate of
+`src-tauri/Cargo.lock` with the licence it declares and where it is published; where the source of each MPL-2.0
+crate is, exactly as used; every licence, copyright and notice file the crates ship in their own packages, each
+distinct text once, under the crates and file names that ship it; for a crate whose package has no licence text of
+its own, its authors, the licence taken and that licence's text; the licence files that sit inside a package, below
+its top folder; the notices written inside source files; the files in a package that are already built; and the
+Rust standard library's own notices. Nobody writes it by hand: `node tools/license/notices.mjs --write` writes it
+from the lockfile, the crates' packages and the Rust toolchain, and CI's `crate-licences` check (`--check`) fails
+when the committed file is not what they give, so a changed lockfile cannot go out with stale notices.
+
+A package can carry other people's work in three ways that its manifest does not declare, and the tool takes none
+of them on its own word. Each must be accounted for by a rule in `tools/license/policy.json` (`notices`) that
+records a reading of the file, and anything without a rule stops the run. The tool holds a rule to the file it
+names (the words its notice starts and ends with, a built file's hash, the condition under which no app is built
+with it) and cannot judge the reading itself. The rules in the repository were written while the tool was built,
+with each file open; no lawyer has reviewed them, and `docs/ip-audit.md` (§8) says what is left for one.
+
+- **A licence file inside the package** (`notices.nested`) covers something the package carries, not the crate as a
+  whole: a library in C or C++, or tables made from someone else's data. The rule says what the file covers, and its
+  text is reproduced. A rule may instead say that no app is built with what the file covers, or that the text is one
+  of several licences the part is offered under and not one this product takes (then it names the files of the
+  licences that are, which must be reproduced); the text is left out, and the file is still named in the fifth
+  section with the reason.
+- **A notice written inside a source file** (`notices.inSource`), where a crate has taken code from another project
+  and the notice came with it at the head of a file. Every text file of every package, but for its licence files
+  and the crate's own manifest, is searched for the wording by which the BSD licences, the MIT License, the ISC
+  licence and the W3C's licence ask that their notice go with copies, for a notice that asks to be preserved, for a
+  copyright line with the name of the MIT, a BSD or the ISC licence beside it, for the names of the GNU licences
+  (in full or in short) and of the Mozilla Public License, and for copyright tags in SPDX's form. The rule gives
+  words of the lines where the notice starts and ends, and that excerpt is reproduced under the file's name; it
+  must hold a copyright line, and what is left of the file must hold no other notice. The search knows those wordings and no others: a notice in other
+  words is not found, and neither is code that names the project it was written after and carries no notice of
+  it. The sixth section says so, and `docs/ip-audit.md` names the cases of the second kind that are known.
+- **A file that is already built** (`notices.binaries`): a library, an object, a program, known by its name or by
+  how its bytes begin. The rule says what it is and gives the SHA-256 of every file that was read for, so another
+  file is another reading. Where it is somebody else's work that an app is built with and the package gives no
+  terms for it, the rule also names a committed copy of the terms it was published under
+  (`src-tauri/notices/carried/`), which is reproduced, with where they were read. Today that is one thing:
+  Microsoft's WebView2 loader, which the Windows apps link from the `webview2-com-sys` crate.
+
+"No app is built with it" must name what makes it so, and cargo is asked on every run. A cargo feature that must be
+on is looked for in each app's own build (`cargo tree` for each Rust target of each app, with the features that app
+is built with and the one the Tauri command line adds to every build, `tauri/custom-protocol`; the list is `BUILDS`
+in the tool, held to the build matrix by a test), because cargo's one answer for all platforms says a feature is on
+when any platform has it on. A feature that must be off and the one
+platform a crate is taken for are read from that one answer, where a wrong answer can only be a refusal; a feature
+a rule names must be one the crate declares, so a mistyped name cannot pass for a feature that is off. Other
+reasons are that no app's build takes the crate at all, that the file is the crate's build script, that it is a
+document, or that it lies among the package's own tests and examples. The day a dependency change makes a reason
+untrue, the check fails instead of the notices going stale. One limit: for a crate that only build scripts and
+macros use, cargo answers for the machine the check runs on, not for the machine the app is built on. Nothing of
+such a crate is in an app, and no rule rests on one. A crate that comes from anywhere but crates.io, and a licence
+file or a notice that is not UTF-8, stop the run too: both are decisions for a person.
+
+The standard library is not in the lockfile, yet every app is built with it. Its notices are the Rust project's own
+statement (`share/doc/rust/COPYRIGHT-library.html` in the toolchain), reduced to plain text, for the rustc the
+workflows pin (`RUST_TOOLCHAIN`). `--check` on a machine with another rustc says so and stops, since that rustc's
+statement is not the one the apps are built with; after the pinned version changes, write the file again with the
+new toolchain. The statement does not depend on the machine: for 1.97.0 it is the same file, byte for byte, in the
+toolchains for Linux x86-64, Windows x86-64 and macOS arm64.
+
+The file travels two ways. It is compiled into the app's own program
+(`src-tauri/src/notices.rs`), so a copy that is one file and nothing else, the bare Windows `.exe` or the library
+inside a phone's package, still holds it whole as plain text. And it is among every package's resources as
+`licenses/RUST-CRATES.txt` (`src-tauri/tauri.conf.json` `bundle.resources`): beside the program in a Windows
+install, under `usr/lib/Crimson Noir Agent City/` in the Linux packages, in `Contents/Resources/` of the macOS app.
+The build matrix reads what it built (`node tools/license/notices.mjs carried <file>...`, an `.apk` or `.ipa` read
+as the archive it is) and fails when the notices are not inside whole, and the Linux and macOS package checks fail
+on a package without the file at its committed size. The boot media of Crimson Noir OS are not part of this: they
+link two crates, which `NOTICE.txt` covers. Like the gate, this is a machine check and not legal advice.
+
 ## Browser support and what is verified
 
 Verified in headless Brave (WebGPU, AMD GCN-5 integrated GPU, 1280×720), about 75–85 fps:
@@ -6069,6 +6160,30 @@ the production page finds no physics object in the page and has every crafted me
   `ask vram 16`, the refusal of 5000, and `ask vram auto`.
 - **Not verified:** a real GPU, a real Ollama (growing a context included), the NixOS probe on hardware, and the
   Windows app's DXGI reading on a real Windows machine (built by CI, not run).
+
+**In Safari (unreleased).** What is proved, and where:
+- **In Node, on every CI run:** `safariCheck.test.ts` pins the check itself (`tools/browser/safari.mjs`): what a
+  browser's probe makes the page owe it, the judgement of a page's end (a card for a browser with no GPU must be the
+  one for exactly that, and on an iPhone must name no other browser), the static host, the tracer of WebGPU calls on
+  the page and in a worker, the reading of a Mac's crash reports and system log, and the workflow's own lines.
+  `bootWatchdog.test.ts` and `bootFailure.test.ts` pin the cards' words for an iPhone, an iPad (one that says it is a
+  Mac included) and a Mac.
+- **In Safari, on every change (`iphone.yml`):** the built web copy, served on the runner, driven through
+  safaridriver. Safari 26.5 in the iOS Simulator (the iPhone's own WebKit build, user agent, screen and touch) loads
+  the page, runs its script to the end with no error and, given no GPU adapter there, gets the no-adapter card in an
+  iPhone's words, with no other browser named. Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says
+  macOS 26 brings it. Safari 27.2 on macOS 26 gives the page and a worker a GPU device and reads a compute pass back
+  right; on a Mac of its own, a drawing probe draws seventeen small pieces of the renderer's work, each on a device
+  of its own.
+- **Not judged on GitHub's Macs: the city running in Safari.** Their GPU is a virtual one. On every start there the
+  page's device was lost within five seconds, and the Mac's kernel log names the cause: the virtual GPU hung, was
+  restarted, and the kernel then took no more GPU work from Safari. The check reads that from the kernel's own lines
+  and reports the city as NOT JUDGED, a warning on the run: not passed, and not the page's failure. With the GPU gone
+  the page must still show its card or its still-starting line, with Restart, and that is checked.
+- **Not verified:** a real iPhone, iPad or Mac. On a Mac with macOS 26, `sudo safaridriver --enable` once, then
+  `npm run build:web` and `node tools/browser/safari.mjs --web dist-web --target mac --needs-gpu` is the same check
+  with nothing excused: there the city must run. On an iPhone, the live web copy in Safari on iOS 26 is the test, and
+  a card's Details line (the build, the adapter, the browser) is what to send back if it shows one.
 
 For 1.4.0-beta.1 (Agent City v1.0 Stable Beta), in this environment: a Linux container with Node 22, and a
 headless Chromium whose only WebGPU adapter is software.
