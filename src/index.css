@@ -456,16 +456,19 @@ html[data-chip-tucked] [data-concierge-pill] {
 
 /* The words beside the microphone's badge (07_Execute_Actions/Hud.tsx micWordsChip) while the badge stands in a
    conversation's panel, which lies over the minimap then (TalkLayer.tsx data-talk-mic): no chip beside an empty corner;
-   the panel's transcript has what was said. */
-html[data-talk-mic] [data-mic-chip] {
+   the panel's transcript has what was said. And the microphone's pill (a wide screen, or the HUD hidden) while the panel
+   lies over it and the badge stands in for it in the panel's head: hidden, keeping its place, so the HUD's column does
+   not move and no switch shows half under the panel. */
+html[data-talk-mic] [data-mic-chip],
+html[data-talk-mic] [data-mic-pill] {
   visibility: hidden;
 }
 
-/* The HUD's captions at the foot while a conversation's panel stands over them (TalkLayer.tsx data-talk-captions: a
-   compact screen with no 11 rem left above them, where the panel keeps its head and field in view): stepped aside,
-   never cut through by the panel's edge; the transcript has the person's words, and they come back as it closes or
-   rises above them. Hidden, so the strip keeps its size and the panel its place. */
-html[data-talk-captions] [data-hud='foot'] [data-hint='captions'] {
+/* The HUD's captions while a conversation's panel stands over them (TalkLayer.tsx data-talk-captions: no 11 rem left
+   above them, where the panel keeps its head and field in view, at the foot of a compact screen or a wide screen's
+   strip): stepped aside, never cut through by the panel's edge; the transcript has the person's words, and they come
+   back as it closes or rises above them. Hidden, so the strip keeps its size and the panel its place. */
+html[data-talk-captions] :is([data-hud='foot'], [data-hud='captions']) [data-hint='captions'] {
   visibility: hidden;
 }
 

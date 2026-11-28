@@ -151,6 +151,38 @@ function publishFoot(el: HTMLDivElement | null) {
   }
 }
 
+/** The wide layout's caption strip while a conversation is open: its top over the frame's foot in window pixels, as it
+ *  stands (--hud-captions) and the highest since the window took its size and the text size its zoom
+ *  (--hud-captions-peak, latched like the compact foot), which the conversation's panel stands above while 11 rem is
+ *  left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked again as
+ *  the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
+let captionsPeak: FootPeak | null = null
+function publishCaptions(el: HTMLDivElement | null) {
+  if (!el) return
+  const root = document.documentElement.style
+  const publish = () => {
+    const frame = el.offsetParent?.getBoundingClientRect()
+    if (!frame) return
+    const top = Math.round(frame.bottom - el.getBoundingClientRect().top)
+    root.setProperty('--hud-captions', `${top}px`)
+    const next = nextFootPeak(captionsPeak, `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'}`, top)
+    if (next !== captionsPeak) root.setProperty('--hud-captions-peak', `${next.peak}px`)
+    captionsPeak = next
+  }
+  publish()
+  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null
+  sized?.observe(el)
+  const moved = typeof MutationObserver === 'function' ? new MutationObserver(publish) : null
+  moved?.observe(el, { attributes: true, attributeFilter: ['class'] })
+  window.addEventListener('resize', publish)
+  return () => {
+    sized?.disconnect()
+    moved?.disconnect()
+    window.removeEventListener('resize', publish)
+    root.removeProperty('--hud-captions')
+  }
+}
+
 /** The capture chip steps aside once the player has covered this much ground: by then they know the controls
  *  (and Sloane's chip lists them all). */
 const HINT_UNTIL_METRES = 30
@@ -363,6 +395,10 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const micShown = voice && (micOpen || (visible && (!compact || micNeeded)))
   const micPill = micShown && <MicPill voice={voice} mic={mic} onMic={onMic} contrast={highContrast} panel={panel} muted={muted} dark={dark} />
   const micBadge = micShown && visible && compact && <MicBadge voice={voice} onMic={onMic} panel={panel} />
+  // Wherever the pill is what shows (a wide screen, or the HUD hidden), the badge stands in for it in a conversation's
+  // head while the panel lies over the pill (TalkLayer.tsx data-talk-mic; index.css hides the pill meanwhile, keeping its
+  // place): nothing at all otherwise.
+  const micStandIn = micShown && !(visible && compact) && <MicBadge voice={voice} onMic={onMic} panel={panel} slotOnly />
   // The badge has no room for words: on a compact layout the sentence last understood, or where the page's own
   // recogniser stands while nothing reads words yet ("words 40%", "no words"), stands in a small chip beside the badge,
   // inside the minimap's box (so it moves nothing: not Sloane's chip, not the speedometer), and only while there is one
@@ -502,6 +538,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       {/* Each sentence understood, told once: a region of its own, so the state above is not told again when the pill's
           quote goes, and a sentence said twice is told twice (a zero-width space alternates with the count). */}
       <span className="sr-only" aria-live="polite" data-mic-heard>{voice?.heardText ? `Heard: ${voice.heardText}${(voice.heard ?? 0) % 2 === 1 ? '\u200b' : ''}` : ''}</span>
+      {micStandIn}
       {visible && !compact && (
         <div className={FRAME_WIDE}>
           <div className="absolute top-0 left-0 flex flex-col items-start gap-2">
@@ -600,12 +637,14 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
           </div>
 
           {(enterPrompt || shopChip || homeChip || talkChip) && <div className="absolute bottom-20 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">{shopChip}{homeChip}{talkChip}{enterPrompt}</div>}
-          {/* The captions above the enter prompt, clear of the minimap and the speed panel like the capture chip. A row of
-              two or three chips (someone to talk to beside a car, in a shop or a home) lifts them 3 rem a chip, so the
-              strip never lies over a chip it would hide. While a conversation is open its panel stands over that line
-              (TalkLayer.tsx, its column under the centre of view), so they stand 0.5 rem above the panel's head, which
-              it publishes in window pixels as --talk-top (the centre of view until it has), never off the frame's top. */}
-          {captionStrip && <div className={`absolute ${talking ? 'bottom-[min(calc(calc(calc(100dvh_-_var(--talk-top,50dvh))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-bottom))_+_0.5rem),calc(100%_-_2.5rem))]' : wideRow > 2 ? 'bottom-56' : wideRow > 1 ? 'bottom-44' : 'bottom-32'} left-1/2 w-max max-w-[calc(100%_-_34rem)] -translate-x-1/2`}>{captionStrip}</div>}
+          {/* The captions above the enter prompt, clear of the minimap and the speed panel like the capture chip, and at
+              least 16 rem across (or the frame's width), so a narrow window at a large text size still reads a line. A
+              row of two or three chips (someone to talk to beside a car, in a shop or a home) lifts them 3 rem a chip, so
+              the strip never lies over a chip it would hide. They stay here while a conversation is open: its panel
+              stands above them where 11 rem is left over them (publishCaptions, TalkLayer.tsx), and where it is not it
+              stands over them and they step aside (index.css data-talk-captions). Lifted over the panel's head instead,
+              they ran off the frame's top, under the panel and over the HUD's own panels at 150 % and 200 % text. */}
+          {captionStrip && <div ref={talking ? publishCaptions : undefined} className={`absolute ${wideRow > 2 ? 'bottom-56' : wideRow > 1 ? 'bottom-44' : 'bottom-32'} left-1/2 w-max max-w-[max(calc(100%_-_34rem),min(100%,16rem))] -translate-x-1/2`} data-hud="captions">{captionStrip}</div>}
           {/* Clear of the minimap (13 rem) and the speed panel on either side. */}
           {captureHint && (
             <div className="absolute bottom-0 left-1/2 w-max max-w-[calc(100%_-_34rem)] -translate-x-1/2">{captureChip(roomy)}</div>
@@ -801,6 +840,7 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
       className={`pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${panel}`}
       data-hint="voice"
       data-mic={voice.phase}
+      data-mic-pill
     >
       <span className={`h-2 w-2 shrink-0 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse' : ''}`} />
       <span className="truncate">{pillWord(voice.phase, voice.speaking, quiet, hushed)}</span>
@@ -823,10 +863,12 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
  * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation's panel lies
  * over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>), the badge stands in
  * the panel's head instead (its mic slot), the same button, so its switch and light are never under the panel; it
- * comes back to the minimap's corner as the panel goes.
+ * comes back to the minimap's corner as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the
+ * HUD hidden) and the panel lies over it (a window too narrow for the panel beside Sloane's chip, at a large text size),
+ * the badge stands in the head the same way while the pill is hidden, and is nothing at all otherwise.
  */
-function MicBadge({ voice, onMic, panel }: {
-  voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string
+function MicBadge({ voice, onMic, panel, slotOnly = false }: {
+  voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string; slotOnly?: boolean
 }) {
   const open = isOpen(voice.phase)
   const failed = voice.phase === 'blocked' || voice.phase === 'error' || voice.phase === 'unavailable'
@@ -854,7 +896,7 @@ function MicBadge({ voice, onMic, panel }: {
       <span className={`absolute top-0 right-0 h-2 w-2 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse' : ''}`} />
     </button>
   )
-  return slot ? createPortal(badge, slot) : badge
+  return slot ? createPortal(badge, slot) : slotOnly ? null : badge
 }
 
 /** The conversation panel's slot for the badge while it lies over the minimap (TalkLayer.tsx: data-talk-mic on <html>,

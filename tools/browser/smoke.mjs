@@ -1147,6 +1147,66 @@ const TALK_CHIP = `(() => { const b = document.querySelector('[data-hint="talk"]
   return { name: b.getAttribute('aria-label') ?? '', label: b.querySelector('bdi')?.textContent ?? '' } })()`
 /** A page expression: the conversation's transcript, oldest first: who said each line ('you' or 'them') and its words. */
 const TALK_LINES = `[...document.querySelectorAll('[data-talk="transcript"] > li')].map((li) => ({ who: li.getAttribute('data-who'), text: li.querySelector(':scope > bdi')?.textContent ?? '' }))`
+/** Page code: `box(e)`, an element's box; `reach(e)`, whether a click at its centre lands on it, inside the window. */
+const BOX_REACH = `const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom } }
+  const reach = (e) => { if (!e || getComputedStyle(e).visibility === 'hidden') return false; const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+    return r.width > 0 && x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight && e.contains(document.elementFromPoint(x, y)) }`
+/**
+ * A page expression: Sloane's chip with its buttons (Controls, her goal, Look), its box and whether a click at the
+ * centre of each button lands on it; null while the chip is away, tucked, or still the one asking for a name.
+ */
+const CHIP_REACH = `(() => { ${BOX_REACH}
+  const pill = document.querySelector('[data-concierge-pill]'), controls = document.querySelector('[data-concierge="chip-controls"]')
+  if (!pill || !controls || getComputedStyle(pill).visibility === 'hidden' || pill.getBoundingClientRect().width === 0) return null
+  const parts = ['chip-controls', 'chip', 'chip-look'].map((k) => document.querySelector('[data-concierge="' + k + '"]')).filter(Boolean)
+  return { ...box(pill), parts: parts.map((e) => ({ name: e.getAttribute('data-concierge'), hit: reach(e) })) } })()`
+/**
+ * A page expression: Sloane's goal view with its field holding the keyboard, or null otherwise: her card's box, the
+ * field's, Continue's and Close's, and whether the field and Continue (`seen`), and Close (`closeSeen`), lie wholly
+ * inside the part of her card the window shows.
+ */
+const GOAL_SEEN = `(() => { ${BOX_REACH}
+  const card = document.querySelector('aside[data-concierge]'), f = document.activeElement
+  if (!card || !f || f.getAttribute('aria-label') !== 'Your goal' || !card.contains(f)) return null
+  const c = box(card), shown = { l: Math.max(c.l, 0), t: Math.max(c.t, 0), r: Math.min(c.r, innerWidth), b: Math.min(c.b, innerHeight) }
+  const within = (a) => !!a && a.l >= shown.l - 1 && a.t >= shown.t - 1 && a.r <= shown.r + 1 && a.b <= shown.b + 1
+  const go = f.form && f.form.querySelector('button[type="submit"]'), close = card.querySelector('button[aria-label="Close"]')
+  const field = box(f), cont = go && box(go), shut = close && box(close)
+  return { card: c, field, go: cont, close: shut, seen: within(field) && within(cont), closeSeen: within(shut) } })()`
+/**
+ * A page expression: where the microphone's switch is a click away with a conversation open: the HUD's pill
+ * (Hud.tsx MicPill, data-hint="voice" outside the panel) while it shows, otherwise its stand-in in the panel's head
+ * (TalkLayer.tsx's mic slot, Hud.tsx MicBadge); `at` names which, `reach` whether a click at its centre lands on it.
+ */
+const MIC_REACH = `(() => { ${BOX_REACH}
+  const all = [...document.querySelectorAll('[data-hint="voice"]')], pill = all.find((e) => !e.closest('[data-talk="panel"]')), standIn = all.find((e) => !!e.closest('[data-talk="panel"]'))
+  const shown = !!pill && getComputedStyle(pill).visibility !== 'hidden' && pill.getBoundingClientRect().width > 0
+  const at = shown ? pill : standIn
+  return { at: shown ? 'pill' : standIn ? 'panel' : 'none', box: at ? box(at) : null, reach: reach(at) } })()`
+/**
+ * A page expression: the conversation's panel, and each of the HUD's caption strips that shows (Hud.tsx captionStrip:
+ * the wide layout's, or the one at the foot) with its lines and whether it is put out of sight while the panel stands
+ * (index.css data-talk-captions); null with no panel.
+ */
+const TALK_CAPTIONS = `(() => { ${BOX_REACH}
+  const panel = document.querySelector('[data-talk="panel"]'); if (!panel) return null
+  const strips = [...document.querySelectorAll('[data-hint="captions"]')].filter((e) => e.getBoundingClientRect().width > 0)
+  return { w: innerWidth, h: innerHeight, panel: box(panel), strips: strips.map((e) => ({ ...box(e), hidden: getComputedStyle(e).visibility === 'hidden', lines: [...e.children].map(box) })),
+    said: document.querySelectorAll('[data-talk="transcript"] > li').length } })()`
+/**
+ * A page expression: three caption lines of nearby speech put through the engine's own captions (captions.ts, as a
+ * conversation's partner and two passers-by would speak), the HUD showing them as it does any sound's. Captions are
+ * silent under audio=0 (engine.ts clears them while the audio does not run), so the audio's status reads as running
+ * until CAPTIONS_OFF puts it back.
+ */
+const CAPTIONS_ON = `(() => { const e = window.__SIM__.engine; if (!window.__smokeAudioStatus) window.__smokeAudioStatus = e.audio.status
+  const real = window.__smokeAudioStatus; e.audio.status = function () { return { ...real.call(this), state: 'running' } }
+  e.captions.clear()
+  const p = e.rig.pose, said = ['the station is two blocks north, past the bakery on the corner', 'are you new around here?', 'mind the tram lines when you cross']
+  for (let i = 0; i < 3; i++) e.captions.push({ kind: 'speech', phase: 'start', source: 900 + i, x: p.x + 1 + i, z: p.z + 2, t: e.audio.clock, label: said[i], agent: 900 + i }, p)
+  return true })()`
+/** A page expression: CAPTIONS_ON undone, the captions cleared and the audio's own status back. */
+const CAPTIONS_OFF = `(() => { const e = window.__SIM__.engine; e.captions.clear(); if (window.__smokeAudioStatus) { e.audio.status = window.__smokeAudioStatus; delete window.__smokeAudioStatus } return true })()`
 
 const SCENARIOS = {
   async desktop(chrome, origin) {
@@ -1350,6 +1410,118 @@ const SCENARIOS = {
         await p.tap('KeyE', 'e', 69)
         const out = await p.waitFor(`window.__SIM__.snapshot().input.mode === 'foot'`, 30_000).then(() => true, () => false)
         check(out, 'desktop: E leaves the car')
+      }
+
+      // Large text on a wide screen, where each of these broke. At 200 % (access text 200, the largest): Sloane's chip at
+      // 700x500 and 960x540 on screen with each of its buttons a click away (Concierge.tsx CHIP_AT.wide: its fixed foot
+      // stood it 48 px past the top of a 700x500 window, Controls out of reach); her goal view at 1280x720 with its
+      // field, which takes the keyboard, and Continue wholly inside her card, and Close still there once something is
+      // typed (WIDE_CARD_AT: the card scrolled as one block, the field and Continue below its foot). At 200 % and at
+      // 150 %, a conversation of eight lines with three caption lines: the microphone's switch a click away (the panel
+      // lay over the HUD's pill at 900x600; Hud.tsx MicBadge stands in the panel's head then), and every caption line on
+      // screen and clear of the panel unless put out of sight while it stands (Hud.tsx: the strip lifted above the panel
+      // ran off the top of the window, 36 px at 1100x600 and 150 %).
+      {
+        const within = (a, w, h) => !!a && a.l >= -1 && a.t >= -1 && a.r <= w + 1 && a.b <= h + 1
+        const meets = (a, b) => !!a && !!b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1
+        const size = (width, height) => p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+        /** Sets the text size at the console, as a person would; true once the page holds it. */
+        const textSize = async (pct) => {
+          if (!(await p.openConsole())) return false
+          const said = await p.command(`access text ${pct}`, new RegExp(`text\\s+${pct} %`))
+          await p.tap('Escape', 'Escape', 27)
+          await p.waitFor(`!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).catch(() => {})
+          return !!said && await p.waitFor(`getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim() === '${pct / 100}'`, 10_000).then(() => true, () => false)
+        }
+        const mics = [], heard = [], micAt = [], heardAt = []
+        /** A conversation of eight lines opened at the text size `pct`, three caption lines heard in each of the windows `sizes`. */
+        const converse = async (pct, sizes) => {
+          await size(...sizes[0])
+          await p.eval(`window.__SIM__.talk('open')`)
+          const talking = await p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 15_000).then(() => true, () => false)
+          if (!talking) { mics.push(`${pct} %: the conversation did not open`); return }
+          for (let i = 0; i < 4; i++) {
+            await p.eval(`document.querySelector(${JSON.stringify(TALK_FIELD)})?.focus()`)
+            await p.type(['hello there, how are you doing today?', 'what is this place?', 'where is the station?', 'thanks a lot'][i])
+            await p.b.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' })
+            await p.b.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+            await p.waitFor(`(() => { const l = ${TALK_LINES}; return l.filter((x) => x.who === 'you').length > ${i} && l[l.length - 1].who === 'them' })()`, 20_000).catch(() => {})
+          }
+          for (const [width, height] of sizes) {
+            const at = `${width}x${height} at ${pct} %`
+            await size(width, height)
+            await p.eval(CAPTIONS_ON)
+            await p.waitFor(`document.querySelectorAll('[data-hint="captions"] > *').length >= 3`, 15_000).catch(() => heard.push(`${at}: no caption lines`))
+            await p.frames(3)
+            await p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 5_000).catch(() => {})
+            const mic = await p.waitFor(`(() => { const m = ${MIC_REACH}; return m.reach && m })()`, 5_000).catch(() => p.eval(MIC_REACH))
+            if (!mic.reach) mics.push(`${at}: ${JSON.stringify(mic)}`)
+            micAt.push(`${at} ${mic.at}`)
+            const m = await p.eval(TALK_CAPTIONS)
+            if (!m) { heard.push(`${at}: the conversation went`); continue }
+            if (m.said < 8) heard.push(`${at}: ${m.said} lines in the transcript`)
+            if (!m.strips.some((x) => x.lines.length >= 3)) heard.push(`${at}: no strip of three caption lines`)
+            heardAt.push(`${at}: panel ${Math.round(m.panel.t)}..${Math.round(m.panel.b)}, captions ${m.strips.map((x) => x.hidden ? 'out of sight' : `${Math.round(x.t)}..${Math.round(x.b)}`).join(', ') || 'none'}`)
+            if (!within(m.panel, width, height)) heard.push(`${at}: the panel runs off screen ${JSON.stringify(m.panel)}`)
+            for (const x of m.strips) {
+              if (x.hidden) continue
+              if (x.lines.some((l) => !within(l, width, height))) heard.push(`${at}: a caption line runs off screen ${JSON.stringify(x.lines)}`)
+              if (x.lines.some((l) => meets(l, m.panel))) heard.push(`${at}: a caption line under the panel ${JSON.stringify({ panel: m.panel, lines: x.lines })}`)
+              if (x.r - x.l < 120) heard.push(`${at}: the captions only ${Math.round(x.r - x.l)} px across`)
+            }
+            const inner = await p.eval(TALK_INNER)
+            if (!inner || !inner.every((r) => r && r.t >= m.panel.t - 1 && r.b <= m.panel.b + 1)) heard.push(`${at}: the field or Send is not wholly in the panel ${JSON.stringify({ panel: m.panel, inner })}`)
+          }
+          await p.eval(CAPTIONS_OFF)
+          await p.eval(`window.__SIM__.talk(null)`)
+          await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
+        }
+        const zoomed = await textSize(200)
+        check(zoomed, 'desktop: access text 200 at the console sets the largest text')
+        if (zoomed) {
+          // Her chip with its buttons: any card still open is closed first, and a name she still asks for is skipped, as a
+          // person would.
+          for (let i = 0; i < 8 && !(await p.eval(CHIP_REACH)); i++) {
+            await p.eval(`(() => { const b = [...document.querySelectorAll('aside[data-concierge] button')].find((x) => x.getAttribute('aria-label') === 'Close' || ['Skip', 'Cancel', 'Done'].includes(x.textContent.trim()))
+              if (b) b.click(); else document.querySelector('button[data-concierge-pill]')?.click() })()`)
+            await p.frames(2)
+          }
+          const chips = [], chipAt = []
+          for (const [width, height] of [[700, 500], [960, 540]]) {
+            await size(width, height)
+            await p.frames(3)
+            const chip = await p.waitFor(`(() => { const c = ${CHIP_REACH}; return c && c.parts.every((x) => x.hit) && c })()`, 10_000).catch(() => p.eval(CHIP_REACH))
+            if (!chip) chips.push(`${width}x${height}: no chip`)
+            else if (!within(chip, width, height) || chip.parts.length < 2 || chip.parts.some((x) => !x.hit)) chips.push(`${width}x${height}: ${JSON.stringify(chip)}`)
+            if (chip) chipAt.push(`${width}x${height} at ${Math.round(chip.t)}..${Math.round(chip.b)}`)
+          }
+          check(chips.length === 0, 'desktop: at 200 % text Sloane\'s chip stands on screen in a 700x500 and a 960x540 window, each of its buttons a click away', (chips.length ? chips : chipAt).join('; '))
+
+          // Her goal view at 1280x720.
+          await size(1280, 720)
+          await p.frames(3)
+          const opened = await clickOn(p, '[data-concierge="chip"]', 20_000)
+          const goal = opened && await p.waitFor(GOAL_SEEN, 10_000).catch(() => null)
+          let typed = null
+          if (goal) {
+            await p.type('make it night')
+            await p.frames(3)
+            typed = await p.eval(GOAL_SEEN)
+            await p.tap('Escape', 'Escape', 27)
+            await p.waitFor(`!document.querySelector('aside[data-concierge]')`, 10_000).catch(() => {})
+          }
+          check(!!goal && goal.seen && !!typed && typed.seen && typed.closeSeen, 'desktop: at 1280x720 and 200 % text Sloane\'s goal view shows its field, which holds the keyboard, and Continue wholly inside her card, and Close too once something is typed',
+            goal ? JSON.stringify({ goal, typed }) : opened ? 'the goal field never took the keyboard' : 'no chip to click')
+
+          await converse(200, [[1280, 720], [1024, 640], [900, 600]])
+          if (await textSize(150)) await converse(150, [[1100, 600], [1280, 720]])
+          else heard.push('access text 150 did not take')
+          check(mics.length === 0, 'desktop: with a conversation open at 200 % text (1280x720, 1024x640, 900x600) and at 150 % (1100x600, 1280x720), a click at the microphone\'s pill (or its stand-in in the panel\'s head) lands on its switch', (mics.length ? mics : micAt).join('; '))
+          check(heard.length === 0, 'desktop: a conversation of eight lines with three caption lines at 200 % text (1280x720, 1024x640, 900x600) and at 150 % (1100x600, 1280x720) keeps every caption line on screen and clear of its panel (or out of sight while it stands), its field and Send in it', (heard.length ? heard : heardAt).join('; '))
+        }
+        await size(960, 540)
+        if (zoomed) check(await textSize(100), 'desktop: access text 100 puts the text size back')
+        await p.frames(3)
       }
       const e = await p.snap()
       check(e.errors.length === 0, 'desktop: the engine recorded no error', e.errors.join(' | ').slice(0, 300))

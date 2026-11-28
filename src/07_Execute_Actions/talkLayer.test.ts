@@ -13,11 +13,15 @@
  * in places of its own clear of Sloane's chip (under it upright, left of it on a wide screen, her chip tucked away
  * where no band holds a conversation, and back when it closes), above the HUD's captions, with every window length
  * divided by the text size's zoom, and as a column whose head and field never give way; her chip is never wider than
- * the frame.
+ * the frame. On a wide screen at a large text size: her card is such a column too, her chip never passes the frame's
+ * top, the captions keep their place with the panel above them (or step aside), and the microphone's pill has a stand-in
+ * in the panel's head wherever the panel lies over it.
  * What breaks if it is removed? A conversation that never closes for being idle after a typed line, T that leaves the
  * keyboard on a button so the letters fire the city's keys, an Esc keycap that does nothing after a sent line, a field
  * filling with t's, a left-handed player told to press a dead button, the panel back over Sloane's chip or the
- * captions, or her chip off the edge of a phone at a large text size, all with every other test green.
+ * captions, or her chip off the edge of a phone at a large text size, all with every other test green; on a desktop at
+ * 200 % text her goal field below her card's foot, her chip off the top, captions off the frame or over the HUD, and
+ * the microphone's switch under the panel.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -168,7 +172,7 @@ test('the pad hand\'s talk button is what the label, the HUD\'s chip and Done na
 })
 
 test('the panel stands in places of its own, clear of Sloane\'s chip: under it upright, left of it wide, her chip tucked where no band holds it', () => {
-  assert.match(LAYER, /import \{ besideRoom, roomAcross, SHORT, SMALL, WIDE_COLUMN, WIDE_SPACER \} from '\.\/Concierge\.tsx'/, 'not her card\'s places: her card replaces her chip, the panel stands beside it')
+  assert.match(LAYER, /import \{ besideRoom, roomAcross, SHORT, SMALL, WIDE_COLUMN \} from '\.\/Concierge\.tsx'/, 'not her card\'s places: her card replaces her chip, the panel stands beside it')
   assert.doesNotMatch(LAYER, /CARD_AT\./)
   // Her column only where a wide window has no room right of her chip, and then her chip is tucked.
   assert.match(LAYER, /className=\{!clear \? WIDE_COLUMN : beside && roomy \? PANEL_AT\.wideBeside : PANEL_AT\.wide\}/)
@@ -215,17 +219,18 @@ test('her chip is tucked (hidden, never unmounted) only while the panel needs it
   assert.equal(chip.match(/ref=\{chipRef\}[^>]*data-concierge-pill>/g)?.length, 2, 'both of her pills (asking a name, and her buttons)')
 })
 
-test('the panel is a column whose head and field never give way; on a wide screen the HUD\'s captions stand above its head', () => {
+test('the panel is a column whose head and field never give way; on a wide screen the HUD\'s captions keep their place and it stands above them', () => {
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
   assert.match(conv, /className=\{`pointer-events-auto \$\{at\} flex flex-col /)
   assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">/, 'the name and Done')
   assert.match(conv, /<form onSubmit=\{submit\} className="mt-2 flex shrink-0 items-center gap-2">/, 'the field and Send')
   assert.match(conv, /min-h-0 shrink flex-col gap-1 overflow-y-auto overscroll-contain text-\[13px\] leading-snug`\} data-talk="transcript"/, 'the transcript gives way')
   for (const what of ['status', 'mic']) assert.match(conv, new RegExp(`min-h-0 shrink-\\[\\d\\] overflow-hidden [^\`]*\`\\} data-talk="${what}"`), `the ${what} line gives way`)
-  assert.match(conv, /root\.setProperty\('--talk-top', `\$\{Math\.round\(el\.getBoundingClientRect\(\)\.top\)\}px`\)/)
-  assert.match(conv, /root\.removeProperty\('--talk-top'\)/)
+  // The wide strip is no longer lifted over the panel's head: lifted, it ran off the frame's top, under the panel and over
+  // the HUD's own panels at 150 % and 200 % text. It keeps its place, and the panel stands above it (the last tests).
+  assert.ok(!LAYER.includes('--talk-top') && !HUD.includes('--talk-top'), 'no head published, no strip lifted to it')
   assert.match(HUD, /const talking = talk !== undefined && talk\.state !== 'near'/)
-  assert.match(HUD, /\$\{talking \? 'bottom-\[min\(calc\(calc\(calc\(100dvh_-_var\(--talk-top,50dvh\)\)_\/_var\(--ui-zoom,1\)\)_-_max\(1\.25rem,env\(safe-area-inset-bottom\)\)_\+_0\.5rem\),calc\(100%_-_2\.5rem\)\)\]' : wideRow > 2/, 'the wide strip 0.5 rem above the panel\'s head, never off the frame')
+  assert.match(HUD, /\{captionStrip && <div ref=\{talking \? publishCaptions : undefined\} className=\{`absolute \$\{wideRow > 2 \? 'bottom-56' : wideRow > 1 \? 'bottom-44' : 'bottom-32'\} left-1\/2 /, 'the same place with a conversation open as without')
 })
 
 test('the microphone\'s badge is never under the panel: upright her chip tucked, the panel stands under the minimap, and where it must lie over it the badge stands in its head', () => {
@@ -249,16 +254,16 @@ test('the microphone\'s badge is never under the panel: upright her chip tucked,
   for (const name of ['tallTucked', 'tallTouchTucked']) assert.ok(place(name).includes('right-[calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0px,calc(calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_18rem)_*_10000),7.5rem))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto'), `${name}: clear of the minimap where the window is wide enough`)
   // Where it lies over the minimap all the same, the badge goes into the head's slot (the same button), and comes back.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /const map = document\.querySelector\('\[data-hud="minimap"\]'\)\?\.getBoundingClientRect\(\)\n\s+setOverMap\(!!map && meets\(a, map\)\)/)
+  assert.match(conv, /const mic = Array\.from\(document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\), \(e\) => e\.getBoundingClientRect\(\)\)\n\s+setOverMap\(mic\.some\(\(m\) => meets\(a, m\)\)\)/)
   assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overMap\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-mic', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-mic'\)\n\s+\}, \[overMap\]\)/, 'before paint, and let go as the panel goes')
   assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">[^]*?<span className="contents" data-talk="mic-slot" \/>\n\s+<button type="button" onClick=\{\(\) => talk\.end\('done'\)\}/, 'in the head, beside Done')
   assert.match(HUD, /import \{ createPortal \} from 'react-dom'/)
   const badge = between(HUD, 'function MicBadge(', '\nfunction talkMicSubscribe(')
   assert.match(badge, /const slot = useSyncExternalStore\(talkMicSubscribe, talkMicSlot, noTalkMicSlot\)/)
-  assert.match(badge, /return slot \? createPortal\(badge, slot\) : badge\n\}/, 'the same button, in the slot or on the minimap\'s corner')
+  assert.match(badge, /return slot \? createPortal\(badge, slot\) : slotOnly \? null : badge\n\}/, 'the same button, in the slot or on the minimap\'s corner')
   assert.match(HUD, /watch\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['data-talk-mic'\] \}\)/)
   assert.match(HUD, /return document\.documentElement\.hasAttribute\('data-talk-mic'\) \? document\.querySelector<HTMLElement>\('\[data-talk="mic-slot"\]'\) : null/)
-  assert.match(CSS, /html\[data-talk-mic\] \[data-mic-chip\] \{\n\s+visibility: hidden;\n\}/, 'no words beside an empty corner')
+  assert.match(CSS, /html\[data-talk-mic\] \[data-mic-chip\],\nhtml\[data-talk-mic\] \[data-mic-pill\] \{\n\s+visibility: hidden;\n\}/, 'no words beside an empty corner')
 })
 
 test('the panel\'s head and field stay in view at any text size: 11 rem above the captions, or over them with the captions stepped aside', () => {
@@ -293,10 +298,10 @@ test('the panel\'s head and field stay in view at any text size: 11 rem above th
   }
   // The captions it stands over step aside (hidden, so the strip keeps its size and the panel its place).
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /setOverCaptions\(Array\.from\(document\.querySelectorAll\('\[data-hud="foot"\] \[data-hint="captions"\] > \*'\), \(line\) => line\.getBoundingClientRect\(\)\)\.some\(\(line\) => meets\(a, line\)\)\)/, 'line by line, not the strip\'s padding')
+  assert.match(conv, /setOverCaptions\(Array\.from\(document\.querySelectorAll\('\[data-hud="foot"\] \[data-hint="captions"\] > \*, \[data-hud="captions"\] \[data-hint="captions"\] > \*'\), \(line\) => line\.getBoundingClientRect\(\)\)\.some\(\(line\) => meets\(a, line\)\)\)/, 'line by line, not the strip\'s padding')
   assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overCaptions\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-captions', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-captions'\)\n\s+\}, \[overCaptions\]\)/)
   assert.match(conv, /restyled\?\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['style'\] \}\)/, 'asked again as the HUD publishes its foot')
-  assert.match(CSS, /html\[data-talk-captions\] \[data-hud='foot'\] \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
+  assert.match(CSS, /html\[data-talk-captions\] :is\(\[data-hud='foot'\], \[data-hud='captions'\]\) \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
 })
 
 test('the panel keeps off the stick\'s zone and the minimap where 10 rem is left, and her column never runs off a narrow frame', () => {
@@ -323,15 +328,18 @@ test('the panel keeps off the stick\'s zone and the minimap where 10 rem is left
   assert.ok(col.includes('left-1/2') && col.includes('-translate-x-1/2'), 'centred, so the cap keeps both sides in')
 })
 
-test('in a wide column her card and the panel never run past the screen\'s top: past the frame and the spacer\'s least height they scroll', () => {
+test('in a wide column her card and the panel never run past the screen\'s top: past the frame and the spacer\'s least height, what lies between their head and field gives way', () => {
   const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
   const frame = 'max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))'
   const cap = `max-h-[calc(${H}_-_${frame}_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(${H}_-_${frame}_-_5rem)]`
   // The spacer under the card: 3.25 rem at least, 5 rem in a window of at least 1,100 x 600.
   assert.match(CONCIERGE, /export const WIDE_SPACER = 'h-\[8\.5rem\] min-h-\[3\.25rem\] shrink \[@media\(min-width:1100px\)_and_\(min-height:600px\)\]:min-h-\[5rem\]'/)
-  assert.equal(/\nconst WIDE_CARD_AT = '([^']*)'/.exec(CONCIERGE)?.[1], `relative shrink-0 ${cap}`, 'her card')
+  assert.equal(/\nconst WIDE_CARD_AT = '([^']*)'/.exec(CONCIERGE)?.[1], `relative flex shrink-0 flex-col ${cap}`, 'her card (a column: the last tests)')
   assert.match(CONCIERGE, /const at = wide \? WIDE_CARD_AT : `absolute /)
-  assert.equal(/\nconst WIDE_CARD = '([^']*)'/.exec(LAYER)?.[1], `shrink-0 ${cap}`, 'the panel')
+  // The panel's least spacer is its own: 3.25 rem (5 rem), or the clearance over the HUD's captions where 11 rem is left.
+  const step = /\nconst WIDE_SPACER_TALK = 'h-\[max\(8\.5rem,[^\]]*\)\] min-h-\[max\(3\.25rem,(.*)\)\] shrink /.exec(LAYER)?.[1] ?? ''
+  assert.ok(step.length > 0)
+  assert.equal(/\nconst WIDE_CARD = '([^']*)'/.exec(LAYER)?.[1], `shrink-0 ${cap.replace('_-_3.25rem)]', `_-_max(3.25rem,${step}))]`).replace('_-_5rem)]', `_-_max(5rem,${step}))]`)}`, 'the panel')
   assert.match(LAYER, /const at = wide \? `relative \$\{WIDE_CARD\}` : `absolute \$\{place\}`/)
 })
 
@@ -358,4 +366,100 @@ test('her chip never runs off a narrow frame: at most the frame less its insets,
   // The panel and the first walk's card read her chip's foot alone (--chip-bottom, from its height), which its width
   // never moves.
   assert.match(CONCIERGE, /root\.setProperty\('--chip-bottom', `calc\(\$\{footOf\} \+ \$\{Math\.round\(el\.offsetHeight\)\}px\)`\)/)
+})
+
+test('her wide card is a column: Close above and her field with its buttons below never scroll away, only what lies between them', () => {
+  // At 1280 x 720 and 200 % text her goal field (focused without a scroll) stood at 532 to 610 px under a card ending at
+  // 520, with Continue and Cancel, and typing scrolled Close off its top: the card scrolled as one block.
+  const card = between(CONCIERGE, '  const card = (\n    <aside', '\n  return (\n')
+  assert.match(card, /<div className=\{wide \? 'flex min-h-0 gap-3' : 'flex gap-3'\}>\n\s+<SloaneMark size=\{tight \? 28 : 32\} speaking \/>\n\s+<div className=\{wide \? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'\}>\n\s+<div className="flex shrink-0 items-center gap-2 leading-tight">/, 'her mark beside a column whose head keeps its size')
+  // The lines between scroll in a box of their own, which is also the containing block of their positioned words (a
+  // keycap's spoken name), or those would make the whole card scroll; on a phone the wrapper is no box at all.
+  assert.match(card, /<div ref=\{bodyRef\} className=\{wide \? 'relative -mx-1 -mb-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1' : 'contents'\} data-card-body>/)
+  const body = between(card, 'data-card-body>', '\n          </div>\n\n          {view === \'ask\' && (')
+  for (const inside of ['<p aria-live="polite"', 'data-chips=', 'data-chat=', 'data-brief', '{tips.length > 0 && (', "{view === 'help' && ("]) assert.ok(body.includes(inside), `${inside} gives way`)
+  assert.ok(!body.includes('<form'), 'no field in the part that scrolls')
+  // Every field and its buttons after it, never giving way.
+  const forms = card.slice(card.indexOf("\n          </div>\n\n          {view === 'ask' && ("))
+  assert.equal(forms.match(/<form onSubmit=\{submit(?:Goal)?\} className=[^>]*\bshrink-0\b/g)?.length, 3, 'the name, the goal and the conversation\'s')
+  assert.match(forms, /className=\{`\$\{chatTop \? 'mt-2' : gap\} flex shrink-0 items-center gap-2`\}/, 'the usual gap under her line where nothing stands over the conversation\'s field')
+  assert.match(card, /<div className=\{chatTop \? gap : undefined\} data-chat=\{talk\?\.state \?\? 'none'\}>/, 'the conversation\'s state stays on the card for the smoke run, with no margin of its own when empty')
+  assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped'\n/)
+  // The fine print shrinks to two lines that scroll before the card itself would; the site's strip keeps its size.
+  assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[8\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[10px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
+  assert.match(card, /flex shrink-0 items-center gap-3 border-t \$\{rule\}`\} data-site-strip=/)
+  // Each view and question starts with her line in view.
+  assert.match(CONCIERGE, /useLayoutEffect\(\(\) => \{\n\s+bodyRef\.current\?\.scrollTo\(\{ top: 0 \}\)\n\s+\}, \[view, dialogue\.step, dialogue\.brief\]\)/)
+  // Three tips across only where each has 10 rem: at 700 x 500 and 200 % each keycap ran over its neighbour's words.
+  assert.match(CONCIERGE, /const list = layout === 'wide' \? 'grid grid-cols-\[repeat\(auto-fill,minmax\(10rem,1fr\)\)\] gap-x-4 gap-y-2' :/)
+})
+
+test('her chip never slides in from the left as her wide card closes: the column is never reused for it', () => {
+  // The column and the chip's pill are both a div in the same place: reused, the pill kept the column's translate (half
+  // its width to the left) and its transition slid it back, starting 175 px off the left edge at 700 x 500 and 150 %.
+  const ret = CONCIERGE.slice(CONCIERGE.indexOf('    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans text-[13px] antialiased">'))
+  assert.match(ret, /\{wide \? <div key="column" className=\{beside && roomy \? WIDE_BESIDE : WIDE_COLUMN\}>\{card\}<div aria-hidden className=\{WIDE_SPACER\} \/><\/div> : card\}/)
+  assert.ok(/-translate-x-1\/2/.test(/export const WIDE_COLUMN = '([^']*)'/.exec(CONCIERGE)?.[1] ?? ''), 'the column is the one with a translate')
+  const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
+  assert.match(chip, /const pill = `pointer-events-auto absolute \$\{at\} [^`]*\$\{enter\}`/, 'and the pill is the one with a transition on it')
+  assert.match(CONCIERGE, /const enter = 'transition-\[opacity,translate\] /)
+})
+
+test('her wide chip never runs past the frame\'s top: above the minimap where there is room, else under the frame\'s top inset', () => {
+  // At 200 % text it ran 48 px off the top of a 700 x 500 window (Controls out of reach), 28 px off 640 x 520, 8 px off
+  // 960 x 540 and 1 px off 1280 x 547.
+  const wide = /\n  wide: '([^']*)'/.exec(between(CONCIERGE, 'const CHIP_AT = {', '} as const'))?.[1] ?? ''
+  assert.ok(wide.startsWith('bottom-[min(calc(max(1.25rem,env(safe-area-inset-bottom))_+_13.75rem),calc(100%_-_max(1.25rem,env(safe-area-inset-top))_-_2.125rem))] '), wide)
+  assert.ok(wide.endsWith(' left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]'), 'at the left, up to 18 rem: the panel\'s column right of it still clears it')
+  // 2.125 rem is the pill's height: her 24 px mark with 4 px over and under it (py-1) and its border.
+  const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
+  assert.match(chip, /className="flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 py-1 pr-2\.5 pl-1" data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
+  assert.match(chip, /className=\{`\$\{pill\} gap-2 py-1 pr-3\.5 pl-1`\}/, 'the pill that asks a name: the same height')
+  assert.match(chip, /flex items-center rounded-full border text-\[12px\]/)
+})
+
+test('on a wide screen the HUD\'s captions keep their place during a conversation, with the panel above them or over them stepped aside, never off the frame', () => {
+  // Lifted over the panel's head they ran off the frame's top and under the panel (1100 x 600 at 150 % with eight lines
+  // said and three captions: -36 to 90 px; 1280 x 720 at 200 %: from -49 px) and over the HUD's header and readout
+  // (1366 x 768 at 150 %), and at 200 % in a 900 px window they had no width at all.
+  assert.match(HUD, /left-1\/2 w-max max-w-\[max\(calc\(100%_-_34rem\),min\(100%,16rem\)\)\] -translate-x-1\/2`\} data-hud="captions">\{captionStrip\}<\/div>\}/, 'clear of the corners, but 16 rem across at least (or the frame)')
+  // The strip's top over the frame's foot is published while a conversation is open, latched at its highest for the
+  // window's size and the text size (the panel would jump with every sound otherwise), asked again as it grows, moves or
+  // the window changes size, and let go (the live value) as the conversation ends.
+  const pub = between(HUD, 'function publishCaptions(', '\n/** The capture chip')
+  assert.match(pub, /const top = Math\.round\(frame\.bottom - el\.getBoundingClientRect\(\)\.top\)\n\s+root\.setProperty\('--hud-captions', `\$\{top\}px`\)/)
+  assert.match(pub, /const next = nextFootPeak\(captionsPeak, `\$\{sizeOf\(\)\} \$\{root\.getPropertyValue\('--ui-zoom'\) \|\| '1'\}`, top\)\n\s+if \(next !== captionsPeak\) root\.setProperty\('--hud-captions-peak', `\$\{next\.peak\}px`\)/)
+  assert.match(pub, /new ResizeObserver\(publish\)/)
+  assert.match(pub, /moved\?\.observe\(el, \{ attributes: true, attributeFilter: \['class'\] \}\)/, 'a chip in the row under it moves it without a resize')
+  assert.match(pub, /return \(\) => \{[^}]*root\.removeProperty\('--hud-captions'\)\n\s+\}/)
+  assert.ok(!/removeProperty\('--hud-captions-peak'\)/.test(HUD), 'the latch outlives the conversation, as the compact foot\'s does')
+  // The panel's spacer stands 0.5 rem above that peak while 11 rem is left over it (else its usual least), and its card
+  // stops at the same spacer, so it never runs past the frame's top either way.
+  const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
+  const clear = 'calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)'
+  const step = `calc(${clear}_-_clamp(0px,calc(calc(${clear}_+_11rem_+_max(1.25rem,env(safe-area-inset-top))_+_max(1.25rem,env(safe-area-inset-bottom))_-_${H})_*_10000),100vh))`
+  assert.equal(/\nconst WIDE_SPACER_TALK = '([^']*)'/.exec(LAYER)?.[1], `h-[max(8.5rem,${clear})] min-h-[max(3.25rem,${step})] shrink [@media(min-width:1100px)_and_(min-height:600px)]:min-h-[max(5rem,${step})]`)
+  assert.match(LAYER, /\{card\}<div aria-hidden className=\{WIDE_SPACER_TALK\} \/><\/div> : card\)\}/)
+  const card = /\nconst WIDE_CARD = '([^']*)'/.exec(LAYER)?.[1] ?? ''
+  assert.ok(card.includes(`_-_max(3.25rem,${step}))]`) && card.includes(`_-_max(5rem,${step}))]`), 'the card ends at the same least spacer')
+  // Where it stands over them all the same, a line it meets steps the strip aside; the panel asks on every layout.
+  const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
+  assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+const el = panel\.current\n\s+if \(!el\) return\n\s+const meets = /, 'not on a compact screen alone')
+  assert.ok(conv.includes(`'[data-hud="foot"] [data-hint="captions"] > *, [data-hud="captions"] [data-hint="captions"] > *'`))
+  assert.match(CSS, /html\[data-talk-captions\] :is\(\[data-hud='foot'\], \[data-hud='captions'\]\) \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
+})
+
+test('on a wide screen the microphone\'s pill is never under the panel: where the panel lies over it, the badge stands in for it in the panel\'s head', () => {
+  // At 200 % text in a window too narrow for the panel beside her chip (900 x 600, 853 x 533, 800 x 600, 700 x 500, and
+  // its right part at 960 x 540 and 1024 x 640) the centred column lay over the pill, its switch out of reach.
+  assert.match(HUD, /data-hint="voice"\n\s+data-mic=\{voice\.phase\}\n\s+data-mic-pill\n\s+>/, 'the pill is marked as itself (the badge shares data-hint)')
+  assert.match(HUD, /const micStandIn = micShown && !\(visible && compact\) && <MicBadge voice=\{voice\} onMic=\{onMic\} panel=\{panel\} slotOnly \/>/, 'wherever the pill is what shows')
+  assert.match(HUD, /data-mic-heard>[^\n]*<\/span>\n\s+\{micStandIn\}\n/)
+  const badge = between(HUD, 'function MicBadge(', '\nfunction talkMicSubscribe(')
+  assert.match(badge, /slotOnly = false \}: \{/)
+  assert.match(badge, /return slot \? createPortal\(badge, slot\) : slotOnly \? null : badge\n\}/, 'nothing at all while the panel is not over the pill')
+  // The panel asks of the pill as of the minimap, on every layout, and the pill is hidden (its place kept) meanwhile.
+  const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
+  assert.ok(conv.includes(`document.querySelectorAll('[data-hud="minimap"], [data-mic-pill]')`))
+  assert.match(CSS, /html\[data-talk-mic\] \[data-mic-chip\],\nhtml\[data-talk-mic\] \[data-mic-pill\] \{\n\s+visibility: hidden;\n\}/)
 })

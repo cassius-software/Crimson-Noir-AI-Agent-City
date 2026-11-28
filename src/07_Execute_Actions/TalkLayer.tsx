@@ -12,14 +12,14 @@
  *   its size, the label's width and the transform are all in the zoom's own lengths and the label lands on the head.
  * - TalkPanel: the conversation itself, in places of its own beside Sloane's chip (PANEL_AT: her card's care for the
  *   touch buttons, the stick, the minimap and the first walk's card, never over her chip, and over the HUD's captions
- *   only where 11 rem is not left above them; where it must lie over the minimap the microphone's badge stands in its
- *   head): the person's name, line, bearing and distance, a Done button, the transcript, the status line, and a plain text
- *   field. Enter sends (never while an input method is still composing); Esc clears the field and, empty, ends the
+ *   only where 11 rem is not left above them; where it must lie over the minimap or the microphone's pill, the
+ *   microphone's badge stands in its head): the person's name, line, bearing and distance, a Done button, the
+ *   transcript, the status line, and a plain text field. Enter sends (never while an input method is still composing); Esc clears the field and, empty, ends the
  *   conversation, from the field or from anywhere but another text field (talkField.ts). The field is focused when
  *   the controller asks and no other text field holds the keyboard, types nothing for the repeats of a key held as it
  *   took it, is blurred when the conversation closes, and the conversation closes as 'away' when the page is hidden.
  *   Each opening and each finished reply is told once to a screen reader through a polite status line. On a wide
- *   screen the open panel publishes its head (--talk-top) so the HUD's captions stand above it.
+ *   screen the panel stands above the HUD's captions where 11 rem is left over them.
  * There is no key grid here: any keyboard (a system's, a phone's, a virtual one) types into the plain field.
  * What breaks if it is removed? Nobody near shows a label, an open conversation has no panel, and there is nowhere
  * to type to the person or read what they said.
@@ -27,7 +27,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { isOpen } from '../04_Connect_Hardware/microphone.ts'
 import type { SipocSnapshot } from '../05_Observe_Environment/telemetry.ts'
-import { besideRoom, roomAcross, SHORT, SMALL, WIDE_COLUMN, WIDE_SPACER } from './Concierge.tsx'
+import { besideRoom, roomAcross, SHORT, SMALL, WIDE_COLUMN } from './Concierge.tsx'
 import { glyph, glyphKind, type GlyphFamily } from './glyphs.ts'
 import { GlyphKey } from './Hud.tsx'
 import { HEARD_MAX } from './onboarding/heard.ts'
@@ -156,7 +156,9 @@ export interface TalkPanelProps {
  *   frame's foot it drops to the foot at once (no caption cut through by its edge); above a phone's stick, beside the
  *   buttons, it goes down only as far as 11 rem needs.
  * Where a place lies over the minimap all the same (the whole height, or a phone held sideways at a large text size), the
- * microphone's badge stands in the panel's head (Conversation's mic slot), so its switch and light are never under it.
+ * microphone's badge stands in the panel's head (Conversation's mic slot), so its switch and light are never under it; so
+ * does it for the HUD's pill where the wide column lies over that (a window under WIDE_CLEAR_REM across at the zoom).
+ * On a wide screen the captions stay at the foot and the card stands above them while 11 rem is left (WIDE_SPACER_TALK).
  * The panel is a column whose head (name and Done) and field (and Send) never give way: the transcript, the status and
  * microphone lines do, and only where even the head and field outrun the band does the panel scroll.
  */
@@ -176,10 +178,17 @@ const PANEL_AT = {
 /** The least window across, in rem of the zoom, for the wide column right of her chip: her chip's 19.75 rem, the
  *  column's 22 rem and the frame's 1.25 rem. */
 const WIDE_CLEAR_REM = 43
-/** The card in a wide column: its own height, but never past the screen's top (the frame's insets and the column's
- *  least spacer, WIDE_SPACER, which is 5 rem in a window of at least 1,100 x 600, off the viewport less the on-screen
- *  keys). */
-const WIDE_CARD = 'shrink-0 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
+/**
+ * Under the card in a wide column, its spacer (Concierge.tsx WIDE_SPACER's, which clears the bottom-centre prompts: 8.5
+ * rem, giving way down to 3.25 rem, or 5 rem in a window of at least 1,100 x 600), but standing 0.5 rem above the HUD's
+ * captions (their top over the frame's foot, latched at its highest: Hud.tsx publishCaptions, --hud-captions-peak) while
+ * 11 rem is left above them, so a conversation never hides them where it has room; where it has not, it gives way as
+ * ever and the captions it then lies over step aside (data-talk-captions). The same step as the compact places'.
+ */
+const WIDE_SPACER_TALK = 'h-[max(8.5rem,calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem))] min-h-[max(3.25rem,calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(1.25rem,env(safe-area-inset-top))_+_max(1.25rem,env(safe-area-inset-bottom))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))] shrink [@media(min-width:1100px)_and_(min-height:600px)]:min-h-[max(5rem,calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(1.25rem,env(safe-area-inset-top))_+_max(1.25rem,env(safe-area-inset-bottom))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh)))]'
+/** The card in a wide column: its own height, but never past the screen's top (the frame's insets and the spacer's least
+ *  height, WIDE_SPACER_TALK, off the viewport less the on-screen keys): past that its transcript gives way. */
+const WIDE_CARD = 'shrink-0 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_max(3.25rem,calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(1.25rem,env(safe-area-inset-top))_+_max(1.25rem,env(safe-area-inset-bottom))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh))))] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_max(5rem,calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_-_clamp(0px,calc(calc(calc(calc(var(--hud-captions-peak,0px)_/_var(--ui-zoom,1))_+_0.5rem)_+_11rem_+_max(1.25rem,env(safe-area-inset-top))_+_max(1.25rem,env(safe-area-inset-bottom))_-_calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1)))_*_10000),100vh))))]'
 /**
  * The band under her chip (the same top as the place, the touch buttons and the stick's zone or the screen's foot as its
  * foot) less 11 rem, the least that holds the panel's head, a few lines and its field, never below nothing: an element
@@ -260,7 +269,7 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', dark = f
       <p className="sr-only" role="status" aria-live="polite" data-talk="said">{open && <span key={ui.saidId}>{ui.said}</span>}</p>
       {open && probeAt && <div ref={probe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${probeAt}`} data-talk="probe" />}
       {open && mapAt && <div ref={mapProbe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${mapAt}`} data-talk="probe-map" />}
-      {card && (wide ? <div className={!clear ? WIDE_COLUMN : beside && roomy ? PANEL_AT.wideBeside : PANEL_AT.wide}>{card}<div aria-hidden className={WIDE_SPACER} /></div> : card)}
+      {card && (wide ? <div className={!clear ? WIDE_COLUMN : beside && roomy ? PANEL_AT.wideBeside : PANEL_AT.wide}>{card}<div aria-hidden className={WIDE_SPACER_TALK} /></div> : card)}
     </div>
   )
 }
@@ -324,45 +333,29 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
     const a = document.activeElement
     if (a instanceof HTMLElement && panel.current?.contains(a)) a.blur()
   }), [talk])
-  // On a wide screen its head, in window pixels, as --talk-top: the HUD's captions stand above it (Hud.tsx), not under it.
-  useLayoutEffect(() => {
-    const el = panel.current
-    if (compact || !el) return
-    const root = document.documentElement.style
-    const publish = () => root.setProperty('--talk-top', `${Math.round(el.getBoundingClientRect().top)}px`)
-    publish()
-    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null
-    sized?.observe(el)
-    // Again where its entrance (a short slide up) comes to rest.
-    el.addEventListener('transitionend', publish)
-    window.addEventListener('resize', publish)
-    return () => {
-      sized?.disconnect()
-      el.removeEventListener('transitionend', publish)
-      window.removeEventListener('resize', publish)
-      root.removeProperty('--talk-top')
-    }
-  }, [compact])
-  // On a compact screen, whether it lies over the HUD's minimap (the whole height upright, or held sideways at a large
-  // text size), and over a line of the HUD's captions (where 11 rem is not left above them). Neither box moves when the
-  // badge leaves the minimap's corner or the captions are hidden, so neither answer flips back on that.
+  // Whether it lies over the microphone's switch: on a compact screen the HUD's minimap, whose corner holds its badge (the
+  // whole height upright, or held sideways at a large text size); on a wide one, or with the HUD hidden, its pill (a
+  // window too narrow for the panel beside her chip, at a large text size, centres it over the HUD's left column). And
+  // whether it lies over a line of the HUD's captions: at the foot of a compact screen where 11 rem is not left above
+  // them, or a wide screen's strip where the panel cannot stand above it. No box moves when the badge leaves the
+  // minimap's corner or the pill and the captions are hidden, so no answer flips back on that.
   const [overMap, setOverMap] = useState(false)
   const [overCaptions, setOverCaptions] = useState(false)
   useLayoutEffect(() => {
     const el = panel.current
-    if (!compact || !el) return
+    if (!el) return
     const meets = (a: DOMRect, b: DOMRect) => b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
     const check = () => {
       const a = el.getBoundingClientRect()
-      const map = document.querySelector('[data-hud="minimap"]')?.getBoundingClientRect()
-      setOverMap(!!map && meets(a, map))
-      setOverCaptions(Array.from(document.querySelectorAll('[data-hud="foot"] [data-hint="captions"] > *'), (line) => line.getBoundingClientRect()).some((line) => meets(a, line)))
+      const mic = Array.from(document.querySelectorAll('[data-hud="minimap"], [data-mic-pill]'), (e) => e.getBoundingClientRect())
+      setOverMap(mic.some((m) => meets(a, m)))
+      setOverCaptions(Array.from(document.querySelectorAll('[data-hud="foot"] [data-hint="captions"] > *, [data-hud="captions"] [data-hint="captions"] > *'), (line) => line.getBoundingClientRect()).some((line) => meets(a, line)))
     }
     check()
     const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(check) : null
     sized?.observe(el)
-    // A change of the text size or of the HUD's published edges (written onto <html>'s style), and where its entrance
-    // comes to rest.
+    // A change of the text size or of the HUD's published edges (written onto <html>'s style, a wide strip's among them),
+    // and where its entrance comes to rest.
     const restyled = typeof MutationObserver === 'function' ? new MutationObserver(check) : null
     restyled?.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
     el.addEventListener('transitionend', check)
