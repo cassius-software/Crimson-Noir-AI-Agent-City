@@ -326,13 +326,19 @@ Minimal and 155 m on Peak; beyond the farthest lit lamp the ground shows the pai
 lit by its light or by its pool, never both. The same lamps light Lakefront Metro, whose lamps stand along every street
 of its map, so the lit ones are the nearest to you wherever you walk (chosen from the lamps in 40 m cells,
 `cityLights.ts` `LampIndex`, the same lamps a sort of all 23,000 would choose). Its ground beyond their reach is lit by
-paint too inside its street window, from a picture rather than from the grid: the window seen from
-above, a texel a metre, baked once at boot from what stands there (`01_Initialize_World/region/paintedLight.ts`) and
-read by the lawn, the pavement, the asphalt and the road markings with one texture sample. It holds the pool under
+paint too, all over the map, from a picture rather than from the grid: the whole map seen from above, a texel every
+two metres (1304 texels a side, about 9 MB on the graphics card with its smaller copies, on every device), baked once
+at boot from what stands there (`01_Initialize_World/region/paintedLight.ts`) and read by the lawn, the pavement, the
+asphalt and the road markings with one texture sample. It holds the pool under
 every lamp's head (the spread of a point of light at the head's height: half at 4.5 m, an eighth at 10 m, gone at
 16 m, so a crossing between eight lamps is lit and the middle of a block is not black), the light every glazed ground
 floor spills on the ground before it (shopfronts, and the glass round every room, shop and home, out to 10 m), and the
-lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. In Lakefront Metro a
+lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. The coarser texel never
+shows as a dark line at a facade's foot or round a room's glass: each building's light runs a texel into its own walls,
+where nobody sees it, and every lot's glass lies on a texel's centre; a workplace's floor drops the glass's spill and
+its own painted light while its ceiling fixtures are lit, so no painted rim lies inside its glass (the spill comes back
+across the doorway's threshold, and a street lamp's pool still reaches in through the glass, as its real light would).
+In Lakefront Metro a
 lamp's light, real or painted, goes with its pole: past the prop reach (Autoscaling) the pole folds into the street and
 its light and pool fade with it, round each split-screen viewport's own head, so no light lies under a lamp that is not
 drawn. Every indoor workplace
@@ -717,13 +723,11 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
   so no street tree or lamp stands at your shoulder, facing along the street toward the region's heart (the
   metropolis's visitor stands a few blocks from The Spire, under 300 m on every tested seed). `?place=<slug>` chooses the
   region for one visit, ahead of the onboarding's answer. The HUD's street line leads with the region you stand in
-  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. Not there yet: the
-  people, the cars and the painted light still live only in the street window round the start, so a place
-  outside it stands on an empty street and has nobody at work in it, and nobody from the crowd can be walked out to
-  it; after dark a shop or home there is unlit inside (the painted light covers the window and its margin only, and
-  paints no floor on a lot its edge runs through), and the street there is lit only by the real lamp light round you
-  (none on Lite, where the lamp heads glow over ground with no painted pools), while a workplace's own ceiling lights still come on
-  wherever the tier lights lamps. On the fifteen starts of the three tested seeds a start's window holds one to four of the
+  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. After dark the painted
+  light lies under every lamp of the map and lights the floor of every room and shop, wherever it stands (a home's
+  floor finish covers the paint on its floor, as it did in the window). Not there yet: the people and the cars still live only in the street window
+  round the start, so a place outside it stands on an empty street and has nobody at work in it, and nobody from the
+  crowd can be walked out to it. On the fifteen starts of the three tested seeds a start's window holds one to four of the
   workplaces, one or two shops and up to two homes. A window that travels with the visitor is the next step.
   The window has its **transit map** too (`region/transit.ts`, pure: the page and the
   physics worker build it from the same seed, window, craft boxes and bounds): an elevated train loop on the 9 m deck
@@ -5866,6 +5870,79 @@ every crate's licence from the registry with `cargo metadata` and fails when the
 lockfile changes, `node tools/license/gate.mjs crates --write` rewrites the list, and its diff shows what the change
 brought in. The gate is not legal advice: it proves the files match the policy, not that the policy is enough.
 `docs/ip-audit.md` (§8) records what its first run found and what is left for the owner and a lawyer.
+
+**The notices of the Rust crates inside the apps.** The apps for Windows, Linux, macOS, Android and iOS are built
+with open-source Rust crates, and most of their licences ask that the copyright notice and the licence text travel
+with every copy. `src-tauri/notices/RUST-CRATES.txt` is those notices, in eight sections: one line for each crate of
+`src-tauri/Cargo.lock` with the licence it declares and where it is published; where the source of each MPL-2.0
+crate is, exactly as used; every licence, copyright and notice file the crates ship in their own packages, each
+distinct text once, under the crates and file names that ship it; for a crate whose package has no licence text of
+its own, its authors, the licence taken and that licence's text; the licence files that sit inside a package, below
+its top folder; the notices written inside source files; the files in a package that are already built; and the
+Rust standard library's own notices. Nobody writes it by hand: `node tools/license/notices.mjs --write` writes it
+from the lockfile, the crates' packages and the Rust toolchain, and CI's `crate-licences` check (`--check`) fails
+when the committed file is not what they give, so a changed lockfile cannot go out with stale notices.
+
+A package can carry other people's work in three ways that its manifest does not declare, and the tool takes none
+of them on its own word. Each must be accounted for by a rule in `tools/license/policy.json` (`notices`) that
+records a reading of the file, and anything without a rule stops the run. The tool holds a rule to the file it
+names (the words its notice starts and ends with, a built file's hash, the condition under which no app is built
+with it) and cannot judge the reading itself. The rules in the repository were written while the tool was built,
+with each file open; no lawyer has reviewed them, and `docs/ip-audit.md` (§8) says what is left for one.
+
+- **A licence file inside the package** (`notices.nested`) covers something the package carries, not the crate as a
+  whole: a library in C or C++, or tables made from someone else's data. The rule says what the file covers, and its
+  text is reproduced. A rule may instead say that no app is built with what the file covers, or that the text is one
+  of several licences the part is offered under and not one this product takes (then it names the files of the
+  licences that are, which must be reproduced); the text is left out, and the file is still named in the fifth
+  section with the reason.
+- **A notice written inside a source file** (`notices.inSource`), where a crate has taken code from another project
+  and the notice came with it at the head of a file. Every text file of every package, but for its licence files
+  and the crate's own manifest, is searched for the wording by which the BSD licences, the MIT License, the ISC
+  licence and the W3C's licence ask that their notice go with copies, for a notice that asks to be preserved, for a
+  copyright line with the name of the MIT, a BSD or the ISC licence beside it, for the names of the GNU licences
+  (in full or in short) and of the Mozilla Public License, and for copyright tags in SPDX's form. The rule gives
+  words of the lines where the notice starts and ends, and that excerpt is reproduced under the file's name; it
+  must hold a copyright line, and what is left of the file must hold no other notice. The search knows those wordings and no others: a notice in other
+  words is not found, and neither is code that names the project it was written after and carries no notice of
+  it. The sixth section says so, and `docs/ip-audit.md` names the cases of the second kind that are known.
+- **A file that is already built** (`notices.binaries`): a library, an object, a program, known by its name or by
+  how its bytes begin. The rule says what it is and gives the SHA-256 of every file that was read for, so another
+  file is another reading. Where it is somebody else's work that an app is built with and the package gives no
+  terms for it, the rule also names a committed copy of the terms it was published under
+  (`src-tauri/notices/carried/`), which is reproduced, with where they were read. Today that is one thing:
+  Microsoft's WebView2 loader, which the Windows apps link from the `webview2-com-sys` crate.
+
+"No app is built with it" must name what makes it so, and cargo is asked on every run. A cargo feature that must be
+on is looked for in each app's own build (`cargo tree` for each Rust target of each app, with the features that app
+is built with and the one the Tauri command line adds to every build, `tauri/custom-protocol`; the list is `BUILDS`
+in the tool, held to the build matrix by a test), because cargo's one answer for all platforms says a feature is on
+when any platform has it on. A feature that must be off and the one
+platform a crate is taken for are read from that one answer, where a wrong answer can only be a refusal; a feature
+a rule names must be one the crate declares, so a mistyped name cannot pass for a feature that is off. Other
+reasons are that no app's build takes the crate at all, that the file is the crate's build script, that it is a
+document, or that it lies among the package's own tests and examples. The day a dependency change makes a reason
+untrue, the check fails instead of the notices going stale. One limit: for a crate that only build scripts and
+macros use, cargo answers for the machine the check runs on, not for the machine the app is built on. Nothing of
+such a crate is in an app, and no rule rests on one. A crate that comes from anywhere but crates.io, and a licence
+file or a notice that is not UTF-8, stop the run too: both are decisions for a person.
+
+The standard library is not in the lockfile, yet every app is built with it. Its notices are the Rust project's own
+statement (`share/doc/rust/COPYRIGHT-library.html` in the toolchain), reduced to plain text, for the rustc the
+workflows pin (`RUST_TOOLCHAIN`). `--check` on a machine with another rustc says so and stops, since that rustc's
+statement is not the one the apps are built with; after the pinned version changes, write the file again with the
+new toolchain. The statement does not depend on the machine: for 1.97.0 it is the same file, byte for byte, in the
+toolchains for Linux x86-64, Windows x86-64 and macOS arm64.
+
+The file travels two ways. It is compiled into the app's own program
+(`src-tauri/src/notices.rs`), so a copy that is one file and nothing else, the bare Windows `.exe` or the library
+inside a phone's package, still holds it whole as plain text. And it is among every package's resources as
+`licenses/RUST-CRATES.txt` (`src-tauri/tauri.conf.json` `bundle.resources`): beside the program in a Windows
+install, under `usr/lib/Crimson Noir Agent City/` in the Linux packages, in `Contents/Resources/` of the macOS app.
+The build matrix reads what it built (`node tools/license/notices.mjs carried <file>...`, an `.apk` or `.ipa` read
+as the archive it is) and fails when the notices are not inside whole, and the Linux and macOS package checks fail
+on a package without the file at its committed size. The boot media of Crimson Noir OS are not part of this: they
+link two crates, which `NOTICE.txt` covers. Like the gate, this is a machine check and not legal advice.
 
 ## Browser support and what is verified
 
