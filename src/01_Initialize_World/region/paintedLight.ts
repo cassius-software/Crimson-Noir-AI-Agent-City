@@ -196,9 +196,9 @@ export function bakePaintedLight(input: PaintInput): PaintedLight {
   // rounded by its two walls); the brightest wall wins, since two walls of one frontage light one pavement. A texel on
   // the wall's own line is lit (a lot's glass lies on texel centres: the header). `apron`: how far the light also runs
   // into the solid behind the wall, by the distance to it, as a mirror: a frontage's is a texel, so the filter reads
-  // the foot of a facade near the law (four fifths of it or more) wherever the wall falls between two texel centres
-  // (the solid hides the apron; a place outside a building is nearer some wall of it, whose light is brighter, than the
-  // apron of another); a lot's glass has none, because its inside is a floor in plain view.
+  // the foot of a facade near the law (about four fifths of it at worst) wherever the wall falls between two texel
+  // centres (the solid hides the apron; a place outside a building is nearer some wall of it, whose light is brighter,
+  // than the apron of another); a lot's glass has none, because its inside is a floor in plain view.
   const wall = (a: Pt, b: Pt, outLeft: boolean, apron: number): void => {
     const ex = b[0] - a[0], ez = b[1] - a[1], len = Math.hypot(ex, ez)
     if (!(len > 1e-3)) return

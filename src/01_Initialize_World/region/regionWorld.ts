@@ -30,7 +30,7 @@ import {
 import { abs, attribute, float, fract, length, mix, positionWorld, smoothstep, step, texture, vec2, vec3 } from 'three/tsl'
 import { CITY, STYLE, type Building } from '../city.ts'
 import type { FbmSet } from '../fbmTexture.ts'
-import { ROOM, toWorld, workplacesAt, type Side, type Workplace, type WorkplaceLot } from '../interiors.ts'
+import { ROOM, doorDir, toWorld, workplacesAt, type Side, type Workplace, type WorkplaceLot } from '../interiors.ts'
 import { homesAt, type Home, type HomeLot } from '../properties.ts'
 import { shopsAt, type Shop, type ShopLot } from '../storefronts.ts'
 import { buildingMaterial, waterMaterial, type RealLight } from '../materials.ts'
@@ -110,8 +110,13 @@ export interface RegionLayout {
   floors?: Floor[]
 }
 
-/** A paved floor (RegionLayout.floors). `fixtures`: a workplace's room, under its ceiling's real fixtures (paintedGlow). */
-export interface Floor extends Rect { fixtures?: true }
+/**
+ * A paved floor (RegionLayout.floors). `fixtures`: a workplace's room, under its ceiling's real fixtures (paintedGlow).
+ * `threshold`: that room's doorway, the strip through its glass wall, `out` the way out (a unit vector along x or z).
+ */
+export interface Floor extends Rect { fixtures?: true; threshold?: Threshold }
+/** A doorway's strip through its glass wall, from the room's side to the forecourt's, `out` the way out. */
+export interface Threshold extends Rect { out: { x: number; z: number } }
 
 export function layoutOf(pack: RegionPack): RegionLayout {
   const b = pack.bounds
@@ -543,7 +548,9 @@ export function paintTexture(p: PaintedLight): DataTexture {
  * floor shows only while its fixtures are off, a shop's and a home's always (no light hangs there). The glass of a lot
  * lies on a texel centre and that texel takes the glass's full spill, which the filter carries up to a texel into the
  * room: on a workplace's floor (the pavement's `fixtures`) that spill goes out with the floor's own paint while the
- * fixtures are lit, so no painted band lies along the inside of its glass under the real light.
+ * fixtures are lit, so no painted band lies along the inside of its glass under the real light, and across its doorway
+ * the threshold's patch brings it back over the half metre the glass wall is thick (regionMeshes). A lamp's pool still
+ * reaches in through the glass, as the real light of a lamp would.
  */
 function paintedGlow(paint: RegionPaint): Glow {
   const p = positionWorld
@@ -1041,6 +1048,26 @@ export function regionMeshes(pack: RegionPack, l: RegionLayout, fbm: FbmSet, nig
   // The junctions: plain pavement over the sidewalks' crossings, plain asphalt over the carriageways'.
   const walkJunctions = buffers(...walkKeys), roadJunctions = buffers('across', 'dist', 'lanes', 'twoWay', 'halfWidth')
   junctions(ribbons, walkJunctions, SURFACE.sidewalkJunction, (r) => r.walkHalf, { dist: 0 })
+  // A workplace's doorway, where the room's floor (whose `fixtures` drops the glass's spill while they are lit) meets
+  // the forecourt (which keeps it) with no wall standing on the line: a patch over the floor at the junctions' height,
+  // its `fixtures` falling from 1 on the room's side to 0 on the forecourt's, so the spill comes back across the
+  // threshold instead of at a hard edge. Its sides lie against the doorway wall's two pieces. Only where it is painted.
+  if (glow) {
+    for (const f of l.floors ?? []) {
+      const t = f.threshold
+      if (!t) continue
+      const ends = [t.x0 * t.out.x + t.z0 * t.out.z, t.x1 * t.out.x + t.z1 * t.out.z]
+      const lo = Math.min(...ends), hi = Math.max(...ends)
+      const i = walkJunctions.pos.length / 3
+      for (const [x, z] of [[t.x0, t.z0], [t.x0, t.z1], [t.x1, t.z0], [t.x1, t.z1]]) {
+        walkJunctions.pos.push(x, SURFACE.sidewalkJunction, z)
+        walkJunctions.nor.push(0, 1, 0)
+        walkJunctions.extra.dist.push(0)
+        walkJunctions.extra.fixtures.push((hi - (x * t.out.x + z * t.out.z)) / (hi - lo))
+      }
+      walkJunctions.idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
+    }
+  }
   const junctionCount = junctions(ribbons, roadJunctions, SURFACE.roadJunction, (r) => r.half, { across: 0, dist: 0, lanes: 0, twoWay: 0, halfWidth: 1 })
   const pavement = moded(sidewalkMaterial(fbm, glow)), asphalt = moded(asphaltMaterial(fbm, glow))
   add(geometryOf(walks), pavement, 'RegionSidewalks', false, 3)
@@ -1075,7 +1102,7 @@ export interface HollowRegion {
    * furniture, and what stood above its ceiling slab.
    */
   plan: Building[]
-  /** The rooms', the shops' and the homes' floors and forecourts, for RegionLayout.floors (a room's own floor marked `fixtures`). */
+  /** The rooms', the shops' and the homes' floors and forecourts, for RegionLayout.floors (a room's own floor marked `fixtures`, with its doorway's threshold). */
   floors: Floor[]
   rooms: Workplace[]
   /** The shops (storefronts.ts shopsAt) on the shop lots, their slabs in their podiums' height and finish. */
@@ -1099,7 +1126,8 @@ export interface HollowRegion {
  *   is dropped with the rest.
  * - Each room's floor (its whole lot, the doorway's threshold too) and its forecourt (the doorway's width and half a
  *   metre either side, out to the sidewalk's edge of the street it faces) are paved, at the sidewalks' height: the
- *   ground under them is lawn. A workplace's own floor is marked `fixtures` (its ceiling hangs real lights: paintedGlow).
+ *   ground under them is lawn. A workplace's own floor is marked `fixtures` (its ceiling hangs real lights: paintedGlow),
+ *   with its doorway's threshold (regionMeshes).
  */
 export function hollowLots(pack: RegionPack, l: RegionLayout, lots: readonly WorkplaceLot[], shopLots: readonly ShopLot[] = [], homeLots: readonly HomeLot[] = []): HollowRegion {
   const chosen = new Set([...lots, ...shopLots, ...homeLots].map(({ k, m }) => `${k},${m}`))
@@ -1131,7 +1159,8 @@ export function hollowLots(pack: RegionPack, l: RegionLayout, lots: readonly Wor
       if (b.height >= top + 3.3 - 1e-6 && rings.length === 1 && isRect(rings[0])) plan.push({ box: [b.x0, top, b.z0, b.x1, b.height, b.z1], style: buildingStyle(pack, l, b.i) })
     }
     const own = rect(toWorld(room, -h, -h), toWorld(room, h, h))
-    floors.push(fixtures ? { ...own, fixtures: true } : own, rect(toWorld(room, h, -ROOM.door - 0.5), toWorld(room, edge, ROOM.door + 0.5)))
+    const threshold = (): Threshold => ({ ...rect(toWorld(room, h - ROOM.wall, -ROOM.door), toWorld(room, h, ROOM.door)), out: doorDir(room.side) })
+    floors.push(fixtures ? { ...own, fixtures: true, threshold: threshold() } : own, rect(toWorld(room, h, -ROOM.door - 0.5), toWorld(room, edge, ROOM.door + 0.5)))
   }
   for (const room of rooms) {
     const { top, finish } = slabOf(room.k, room.m)

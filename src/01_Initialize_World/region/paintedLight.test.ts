@@ -24,7 +24,7 @@ import { uniform } from 'three/tsl'
 import { CITY } from '../city.ts'
 import { LAMP, lampHead } from '../cityLights.ts'
 import { FbmSet } from '../fbmTexture.ts'
-import { ROOM } from '../interiors.ts'
+import { ROOM, toWorld } from '../interiors.ts'
 import { ZONE, generateLakefront, type Zone } from '../lakefront.ts'
 import { WALK_BLOCKS, packOf } from '../lakefrontPack.ts'
 import type { Pt } from './clip.ts'
@@ -40,7 +40,7 @@ registerHooks({
     return { format: 'module', source: `export default ${JSON.stringify(text)}`, shortCircuit: true }
   },
 })
-const { PAINT_LIGHT, RegionPlaces, hollowLots, layoutOf, paintBounds, paintTexture, regionFrontages, regionMeshes, regionStart } = await import('./regionWorld.ts')
+const { PAINT_LIGHT, RegionPlaces, SURFACE, hollowLots, layoutOf, paintBounds, paintTexture, regionFrontages, regionMeshes, regionStart } = await import('./regionWorld.ts')
 const { regionTransit } = await import('./transit.ts')
 
 const P = CITY.pitch
@@ -289,11 +289,13 @@ test('no dark seam runs round a lot\'s glass: the floor\'s light hands over to t
   }
 })
 
-test('a workplace\'s floor takes no paint while its real fixtures are lit, not even the spill its glass leaves inside', () => {
+test('a workplace\'s floor takes no spill and no floor paint while its real fixtures are lit, and its doorway hands the spill back without an edge', () => {
   // The glass's texel takes its full spill, and the filter carries it up to a texel into the room: three quarters of it
   // at the glass's inner face, more in a corner. Under real fixtures that band would be a painted rim along the inside
   // of the glass, so the pavement of a workplace's floor (its `fixtures`, 1: regionWorld.ts paintedGlow) drops it with
-  // the floor's own paint while they are lit, and takes both while they are off.
+  // the floor's own paint while they are lit, and takes both while they are off. (A lamp's pool still reaches in
+  // through the glass, as a real lamp's light would: no lamp stands in this scene.) The sum below is the shader's,
+  // copied: the next test holds the shader to it, and the geometry to the `fixtures` used here.
   const room = { cx: 2000 + 2.5 * P, cz: 3000 + 3.5 * P, fixtures: true }
   const p = bakePaintedLight(scene({ interiors: [room] }))
   const face = CITY.lotHalf - ROOM.wall
@@ -309,6 +311,23 @@ test('a workplace\'s floor takes no paint while its real fixtures are lit, not e
   }
   // Outside the glass the pavement and the lawn take the spill as baked, whatever the fixtures do.
   for (const d of [0.5, 2.5, 5]) { const v = paintAt(p, room.cx + CITY.lotHalf + d, room.cz); near(glow(v, 0, 0), PAINT_LIGHT.spill.gain * spillAt(d), 0.04, `${d} m out`) }
+  // Out through a doorway (here on the glass at +x), no wall stands on the glass's line: the floor's `fixtures` 1
+  // meets the forecourt's 0 there. The threshold's patch takes it from 1 on the room's side of the glass wall to 0 on
+  // the forecourt's (regionWorld.ts regionMeshes), so with the fixtures lit the light rises across the threshold's
+  // half metre and never steps. Without the patch it would step by more than half the surface's own colour at the line.
+  const h = CITY.lotHalf
+  const fixturesAt = (u: number, threshold: boolean): number => (u < face ? 1 : u > h ? 0 : threshold ? (h - u) / ROOM.wall : 1)
+  const across = (threshold: boolean): number => {
+    let worst = 0, last = Number.NaN
+    for (let u = h - 3; u <= h + 3 + 1e-9; u += 0.01) {
+      const light = glow(paintAt(p, room.cx + u, room.cz), 0, fixturesAt(u, threshold))
+      if (Number.isFinite(last)) worst = Math.max(worst, Math.abs(light - last))
+      last = light
+    }
+    return worst
+  }
+  assert.ok(across(true) < 0.015, `with the threshold the light moves at most ${across(true)} a centimetre`)
+  assert.ok(across(false) > 0.4, `without it, a step of ${across(false)}`)
 })
 
 test('a lot the picture\'s edge runs through paints no floor at all, never one lit to a line, and its glass still spills inside', () => {
@@ -605,15 +624,43 @@ test('the pavement knows a workplace\'s floor: its vertices carry `fixtures` 1 t
       assert.ok(found, `the room at ${r.cx},${r.cz}: its corner ${sx},${sz} is marked`)
     }
   }
-  const junctions = named('RegionSidewalkJunctions').geometry.getAttribute('fixtures')
-  assert.ok(junctions && Array.from(junctions.array).every((v) => v === 0), 'no junction patch is a floor')
+  // Each room's doorway: a patch at the junctions' height, from the glass wall's inner face to its outer one between the
+  // two pieces of the doorway wall, its `fixtures` 1 on the room's side and 0 on the forecourt's. Every other junction
+  // patch is 0.
+  const patches = named('RegionSidewalkJunctions').geometry, pat = patches.getAttribute('position'), junctions = patches.getAttribute('fixtures')
+  assert.ok(junctions && junctions.count === pat.count)
+  const doorway = new Map<string, number>()
+  for (const r of hollow.rooms) {
+    for (const [u, value] of [[h - ROOM.wall, 1], [h, 0]] as const) for (const v of [-ROOM.door, ROOM.door]) { const w = toWorld(r, u, v); doorway.set(`${w.x.toFixed(3)},${w.z.toFixed(3)}`, value) }
+  }
+  let corners = 0
+  for (let i = 0; i < pat.count; i++) {
+    const key = `${pat.getX(i).toFixed(3)},${pat.getZ(i).toFixed(3)}`, f = junctions.getX(i)
+    if (doorway.has(key) && Math.abs(pat.getY(i) - SURFACE.sidewalkJunction) < 1e-9) { assert.equal(f, doorway.get(key), `the doorway's corner ${key}`); corners++ } else assert.equal(f, 0, `junction vertex ${i} (${key})`)
+  }
+  assert.equal(corners, 4 * hollow.rooms.length, 'every room has its threshold, four corners each')
   // Unpainted, the pavement carries no such attribute.
   const dark = regionMeshes(hollow.pack, drawn, fbm, paint.night, null, transit).meshes
   assert.equal(dark.find((m) => m.name === 'RegionSidewalks')!.geometry.getAttribute('fixtures'), undefined)
   // The pavement's glow reads it, with the fixtures' switch; the lawn's, the asphalt's and the markings' do not.
   const reads = (name: string) => nodesOf(named(name).material).some((n) => (n as { _attributeName?: string })._attributeName === 'fixtures')
-  assert.ok(reads('RegionSidewalks') && nodesOf(named('RegionSidewalks').material).includes(floors), 'the pavement')
+  assert.ok(reads('RegionSidewalks'), 'the pavement')
   for (const name of ['RegionGround', 'RegionRoads', 'RegionMarkings']) assert.ok(!reads(name), name)
+  // And it reads it where the spill is taken: the picture's green times (1 − (1 − floors) · fixtures), found in the
+  // pavement's own node graph.
+  // (three keeps each operator's result in a VarNode: what it holds is the operator.)
+  type Op = { op?: string; aNode?: unknown; bNode?: unknown; components?: string; _attributeName?: string; isVarNode?: boolean; node?: unknown }
+  const held = (n: unknown): Op | undefined => { let x = n as Op | undefined; while (x?.isVarNode) x = x.node as Op; return x }
+  const graph = nodesOf(named('RegionSidewalks').material).map(held) as Op[]
+  const isFixtures = (n: unknown) => held(n)?._attributeName === 'fixtures'
+  const isOff = (n: unknown) => held(n)?.op === '-' && held(held(n)!.bNode) === held(floors)
+  const share = graph.find((n) => n.op === '*' && ((isFixtures(n.aNode) && isOff(n.bNode)) || (isFixtures(n.bNode) && isOff(n.aNode))))
+  const gate = share && graph.find((n) => n.op === '-' && held(n.bNode) === share)
+  const gated = gate && graph.find((n) => n.op === '*' && held(n.bNode) === gate)
+  assert.ok(gated, 'the spill times one less the fixtures\' share while they are lit')
+  // three names a swizzle by xyzw: the picture's green is its y.
+  const channels = (nodesOf({ spilt: gated.aNode }) as (Op & { isTextureNode?: boolean })[]).filter((n) => n.components !== undefined && (held(n.node) as { isTextureNode?: boolean } | undefined)?.isTextureNode)
+  assert.ok(channels.length > 0 && channels.every((n) => n.components === 'y'), `and what it multiplies is the picture's green alone, the spill (${channels.map((n) => n.components)}): the pools and the floors stay out of it`)
   // The sum, as the shader takes it: the spill times one less the fixtures' share while they are lit (source pins).
   const region = readFileSync(new URL('./regionWorld.ts', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.ok(region.includes('return (base, fixtures) => base.mul(fixtures ? pools.add(spilt.mul(float(1).sub(float(1).sub(paint.floors).mul(fixtures)))).add(floors).mul(shown) : lit)'))

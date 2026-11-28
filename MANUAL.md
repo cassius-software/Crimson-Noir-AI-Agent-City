@@ -335,8 +335,10 @@ every lamp's head (the spread of a point of light at the head's height: half at 
 floor spills on the ground before it (shopfronts, and the glass round every room, shop and home, out to 10 m), and the
 lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. The coarser texel never
 shows as a dark line at a facade's foot or round a room's glass: each building's light runs a texel into its own walls,
-where nobody sees it, and every lot's glass lies on a texel's centre; a workplace's floor drops all its paint, the
-glass's spill included, while its ceiling fixtures are lit, so no painted rim lies inside its glass. In Lakefront Metro a
+where nobody sees it, and every lot's glass lies on a texel's centre; a workplace's floor drops the glass's spill and
+its own painted light while its ceiling fixtures are lit, so no painted rim lies inside its glass (the spill comes back
+across the doorway's threshold, and a street lamp's pool still reaches in through the glass, as its real light would).
+In Lakefront Metro a
 lamp's light, real or painted, goes with its pole: past the prop reach (Autoscaling) the pole folds into the street and
 its light and pool fade with it, round each split-screen viewport's own head, so no light lies under a lamp that is not
 drawn. Every indoor workplace
