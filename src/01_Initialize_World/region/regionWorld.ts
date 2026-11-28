@@ -47,6 +47,11 @@ import { buildingLot, slabPodium, type LotBuilding } from './workplaces.ts'
 
 type F = Node<'float'>
 type V3 = Node<'vec3'>
+/**
+ * The painted light a surface of colour `base` takes (paintedGlow). `fixtures`, given by the pavement alone: 1 on a
+ * workplace's floor (its vertices' attribute), 0 elsewhere.
+ */
+type Glow = (base: V3, fixtures?: F) => V3
 
 /** Where the region's south-west corner sits in the engine's frame: clear of the procedural grid (0..640 m). */
 export const REGION_CORNER = Object.freeze({ x: 2000, z: 2000 })
@@ -102,8 +107,11 @@ export interface RegionLayout {
   /** The region in the engine's frame. */
   bounds: Rect
   /** Ground paved as sidewalk besides the streets', in the engine's frame: the workplaces' floors (hollowLots). */
-  floors?: Rect[]
+  floors?: Floor[]
 }
+
+/** A paved floor (RegionLayout.floors). `fixtures`: a workplace's room, under its ceiling's real fixtures (paintedGlow). */
+export interface Floor extends Rect { fixtures?: true }
 
 export function layoutOf(pack: RegionPack): RegionLayout {
   const b = pack.bounds
@@ -532,9 +540,12 @@ export function paintTexture(p: PaintedLight): DataTexture {
  * the coarser mips, which average lit texels in, as far as the ground goes. The pools fade inside the real light's
  * reach (a lamp is lit by its light or by its pool, never both) and past the prop reach (their lamps fold there: the
  * smoothstep of propTiles.ts propKeep, taken at the ground's place); the spill has no real light anywhere; a workplace's
- * floor shows only while its fixtures are off, a shop's and a home's always (no light hangs there).
+ * floor shows only while its fixtures are off, a shop's and a home's always (no light hangs there). The glass of a lot
+ * lies on a texel centre and that texel takes the glass's full spill, which the filter carries up to a texel into the
+ * room: on a workplace's floor (the pavement's `fixtures`) that spill goes out with the floor's own paint while the
+ * fixtures are lit, so no painted band lies along the inside of its glass under the real light.
  */
-function paintedGlow(paint: RegionPaint): (base: V3) => V3 {
+function paintedGlow(paint: RegionPaint): Glow {
   const p = positionWorld
   const uv = p.xz.sub(vec2(paint.originX, paint.originZ)).div(paint.size * PAINT_TEXEL)
   const picture = texture(paint.map, uv).setName('paintedLight')
@@ -543,11 +554,12 @@ function paintedGlow(paint: RegionPaint): (base: V3) => V3 {
   const beyondReal = smoothstep(paint.real.radius.mul(0.75).max(1), paint.real.radius.max(1.5), length(p.xz.sub(paint.real.focus)))
   const drawn = paint.props ? float(1).sub(smoothstep(paint.props.reach.sub(PROP_FOLD), paint.props.reach, length(p.xz.sub(paint.props.focus)))) : float(1)
   const { pool, spill, floor } = PAINT_LIGHT
-  const light = vec3(...pool.color).mul(picture.r.mul(beyondReal).mul(drawn).mul(pool.gain))
-    .add(vec3(...spill.color).mul(picture.g.mul(spill.gain)))
-    .add(vec3(...floor.color).mul(picture.b.mul(paint.floors).add(picture.a).mul(floor.gain)))
-  const lit = light.mul(inside.mul(paint.night))
-  return (base) => base.mul(lit)
+  const pools = vec3(...pool.color).mul(picture.r.mul(beyondReal).mul(drawn).mul(pool.gain))
+  const spilt = vec3(...spill.color).mul(picture.g.mul(spill.gain))
+  const floors = vec3(...floor.color).mul(picture.b.mul(paint.floors).add(picture.a).mul(floor.gain))
+  const shown = inside.mul(paint.night)
+  const lit = pools.add(spilt).add(floors).mul(shown)
+  return (base, fixtures) => base.mul(fixtures ? pools.add(spilt.mul(float(1).sub(float(1).sub(paint.floors).mul(fixtures)))).add(floors).mul(shown) : lit)
 }
 
 /**
@@ -556,7 +568,7 @@ function paintedGlow(paint: RegionPaint): (base: V3) => V3 {
  * world position like the carriageways', so the patch is seamless with them. `glow`: the painted light (paintedGlow),
  * on the asphalt and its paint alike.
  */
-function asphaltMaterial(fbm: FbmSet, glow: ((base: V3) => V3) | null): MeshStandardNodeMaterial {
+function asphaltMaterial(fbm: FbmSet, glow: Glow | null): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial()
   const p = positionWorld
   const across = attribute('across', 'float') as unknown as F // −1 … 1 over the carriageway
@@ -583,8 +595,11 @@ function asphaltMaterial(fbm: FbmSet, glow: ((base: V3) => V3) | null): MeshStan
   return m
 }
 
-/** Concrete sidewalk slabs with joints every 1.5 m along the street (a junction patch, at `dist` 0, has none). `glow`: the painted light. */
-function sidewalkMaterial(fbm: FbmSet, glow: ((base: V3) => V3) | null): MeshStandardNodeMaterial {
+/**
+ * Concrete sidewalk slabs with joints every 1.5 m along the street (a junction patch, at `dist` 0, has none). `glow`: the
+ * painted light, told by the `fixtures` attribute where the pavement is a workplace's floor.
+ */
+function sidewalkMaterial(fbm: FbmSet, glow: Glow | null): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial()
   const p = positionWorld
   const dist = attribute('dist', 'float') as unknown as F
@@ -593,12 +608,12 @@ function sidewalkMaterial(fbm: FbmSet, glow: ((base: V3) => V3) | null): MeshSta
   const colour = mix(vec3(0.5, 0.49, 0.46), vec3(0.58, 0.57, 0.54), n).mul(float(1).sub(joint.mul(0.3)))
   m.colorNode = colour
   m.roughnessNode = float(0.9)
-  if (glow) m.emissiveNode = glow(colour)
+  if (glow) m.emissiveNode = glow(colour, attribute('fixtures', 'float') as unknown as F)
   return m
 }
 
 /** The ground between streets and buildings: lawns and bare earth. `glow`: the painted light (a frontage's spill falls on the lawn before it). */
-function groundMaterial(fbm: FbmSet, glow: ((base: V3) => V3) | null): MeshStandardNodeMaterial {
+function groundMaterial(fbm: FbmSet, glow: Glow | null): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial()
   const p = positionWorld
   const a = fbm.sample(p.xz.div(11)).r, b = fbm.sample(p.xz.div(1.7)).g
@@ -938,7 +953,7 @@ export interface RegionScene {
 }
 
 /** Painted road markings: near-white, rough, the paint of a zebra crossing or a runway's bars. `glow`: the painted light (a crossing under a lamp is the brightest thing on the road). */
-function markingMaterial(glow: ((base: V3) => V3) | null): MeshStandardNodeMaterial {
+function markingMaterial(glow: Glow | null): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial()
   const colour = vec3(0.8, 0.8, 0.77)
   m.colorNode = colour
@@ -987,7 +1002,9 @@ export function regionMeshes(pack: RegionPack, l: RegionLayout, fbm: FbmSet, nig
   add(ground.rotateX(-Math.PI / 2).translate((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2), moded(groundMaterial(fbm, glow)), 'RegionGround', false, 1)
   add(waterGeometry(pack, l, SURFACE.water), moded(waterMaterial(fbm)), 'RegionWater', false, 2)
   // Roads: sidewalks under the carriageways, each surface at its SURFACE height and nothing else keeping them apart.
-  const walks = buffers('dist'), roads = buffers('across', 'dist', 'lanes', 'twoWay', 'halfWidth')
+  // The pavement's `fixtures` (1 on a workplace's floor, sidewalkMaterial) only where it is painted.
+  const walkKeys = glow ? ['dist', 'fixtures'] : ['dist']
+  const walks = buffers(...walkKeys), roads = buffers('across', 'dist', 'lanes', 'twoWay', 'halfWidth')
   const ribbons: RoadRibbon[] = []
   for (let i = 0; i < pack.roads.cls.length; i++) {
     const cls = pack.roads.cls[i]
@@ -1002,8 +1019,8 @@ export function regionMeshes(pack: RegionPack, l: RegionLayout, fbm: FbmSet, nig
   }
   // The paved floors (the workplaces' rooms and forecourts): each a ribbon along x, at the sidewalks' height.
   for (const f of l.floors ?? []) {
-    const z = (f.z0 + f.z1) / 2
-    ribbon(walks, [[f.x0, z], [f.x1, z]], (f.z1 - f.z0) / 2, SURFACE.sidewalk, (_s, dist) => ({ dist }))
+    const z = (f.z0 + f.z1) / 2, fixtures = f.fixtures ? 1 : 0
+    ribbon(walks, [[f.x0, z], [f.x1, z]], (f.z1 - f.z0) / 2, SURFACE.sidewalk, (_s, dist) => ({ dist, fixtures }))
   }
   // The plazas (pack.plazas, a generated map's plaza lots: one rectangle each, inside the lot's square, so it never
   // overlaps a sidewalk ribbon): paved at the sidewalks' height, the lawn under them.
@@ -1022,7 +1039,7 @@ export function regionMeshes(pack: RegionPack, l: RegionLayout, fbm: FbmSet, nig
     ribbon(roads, [a, bb], half, SURFACE.road, (across, dist) => ({ across, dist, lanes: 1, twoWay: 0, halfWidth: half }))
   }
   // The junctions: plain pavement over the sidewalks' crossings, plain asphalt over the carriageways'.
-  const walkJunctions = buffers('dist'), roadJunctions = buffers('across', 'dist', 'lanes', 'twoWay', 'halfWidth')
+  const walkJunctions = buffers(...walkKeys), roadJunctions = buffers('across', 'dist', 'lanes', 'twoWay', 'halfWidth')
   junctions(ribbons, walkJunctions, SURFACE.sidewalkJunction, (r) => r.walkHalf, { dist: 0 })
   const junctionCount = junctions(ribbons, roadJunctions, SURFACE.roadJunction, (r) => r.half, { across: 0, dist: 0, lanes: 0, twoWay: 0, halfWidth: 1 })
   const pavement = moded(sidewalkMaterial(fbm, glow)), asphalt = moded(asphaltMaterial(fbm, glow))
@@ -1058,8 +1075,8 @@ export interface HollowRegion {
    * furniture, and what stood above its ceiling slab.
    */
   plan: Building[]
-  /** The rooms', the shops' and the homes' floors and forecourts, for RegionLayout.floors. */
-  floors: Rect[]
+  /** The rooms', the shops' and the homes' floors and forecourts, for RegionLayout.floors (a room's own floor marked `fixtures`). */
+  floors: Floor[]
   rooms: Workplace[]
   /** The shops (storefronts.ts shopsAt) on the shop lots, their slabs in their podiums' height and finish. */
   shops: Shop[]
@@ -1082,7 +1099,7 @@ export interface HollowRegion {
  *   is dropped with the rest.
  * - Each room's floor (its whole lot, the doorway's threshold too) and its forecourt (the doorway's width and half a
  *   metre either side, out to the sidewalk's edge of the street it faces) are paved, at the sidewalks' height: the
- *   ground under them is lawn.
+ *   ground under them is lawn. A workplace's own floor is marked `fixtures` (its ceiling hangs real lights: paintedGlow).
  */
 export function hollowLots(pack: RegionPack, l: RegionLayout, lots: readonly WorkplaceLot[], shopLots: readonly ShopLot[] = [], homeLots: readonly HomeLot[] = []): HollowRegion {
   const chosen = new Set([...lots, ...shopLots, ...homeLots].map(({ k, m }) => `${k},${m}`))
@@ -1102,24 +1119,25 @@ export function hollowLots(pack: RegionPack, l: RegionLayout, lots: readonly Wor
     return p ? { top: Math.max(p.height, least), finish: buildingStyle(pack, l, p.i) } : { top: least, finish: STYLE.mixed }
   }
   const rooms = workplacesAt(lots, (k, m) => slabOf(k, m).top)
-  const plan: Building[] = [], floors: Rect[] = []
+  const plan: Building[] = [], floors: Floor[] = []
   const rect = (a: { x: number; z: number }, b: { x: number; z: number }): Rect => ({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) })
   // The sidewalk's edge, m from the lot's centre: the street's centre half a pitch out, less a two-lane carriageway's
   // half and the sidewalk (fromMacro.ts: every street a car uses has two lanes).
   const h = CITY.lotHalf, edge = CITY.pitch / 2 - roadWidth(ROAD_CLASS.local, 2).carriage / 2 - SIDEWALK
   // A lot's tower carried on its slab, and its floor and forecourt paved: a room's, a shop's and a home's alike.
-  const carry = (room: { k: number; m: number; cx: number; cz: number; side: Side }, top: number) => {
+  const carry = (room: { k: number; m: number; cx: number; cz: number; side: Side }, top: number, fixtures = false) => {
     for (const b of on.get(`${room.k},${room.m}`) ?? []) {
       const rings = polygonAt(pack.buildings, b.i)
       if (b.height >= top + 3.3 - 1e-6 && rings.length === 1 && isRect(rings[0])) plan.push({ box: [b.x0, top, b.z0, b.x1, b.height, b.z1], style: buildingStyle(pack, l, b.i) })
     }
-    floors.push(rect(toWorld(room, -h, -h), toWorld(room, h, h)), rect(toWorld(room, h, -ROOM.door - 0.5), toWorld(room, edge, ROOM.door + 0.5)))
+    const own = rect(toWorld(room, -h, -h), toWorld(room, h, h))
+    floors.push(fixtures ? { ...own, fixtures: true } : own, rect(toWorld(room, h, -ROOM.door - 0.5), toWorld(room, edge, ROOM.door + 0.5)))
   }
   for (const room of rooms) {
     const { top, finish } = slabOf(room.k, room.m)
     room.shell[5] = { ...room.shell[5], style: finish }
     plan.push(...room.shell, ...room.furniture)
-    carry(room, top)
+    carry(room, top, true)
   }
   const shops = shopsAt(shopLots, (k, m) => { const s = slabOf(k, m); return { top: s.top, style: s.finish } })
   for (const shop of shops) {

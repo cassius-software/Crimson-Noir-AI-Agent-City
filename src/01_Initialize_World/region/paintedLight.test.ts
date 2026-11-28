@@ -136,17 +136,21 @@ test('a lamp paints its pool under its head, every texel by the law', () => {
   }
   assert.equal(paintAt(p, hx + POOL.reach + 2 * T, hz)[0], 0, 'nothing past its reach')
   assert.equal(paintAt(p, hx, hz - POOL.reach - 2 * T)[0], 0)
-  // Wherever the head falls between texel centres, the filter reads it bright: at worst the middle of four centres,
-  // the law at the half-diagonal of a texel.
-  let dimmest = 1
-  for (let a = 0; a < 8; a++) {
-    for (let b = 0; b < 8; b++) {
-      const moved: [number, number, number] = [lamp[0] + (a * T) / 8, lamp[1] + (b * T) / 8, lamp[2]]
-      const [mx, , mz] = lampHead(moved)
-      dimmest = Math.min(dimmest, paintAt(bakePaintedLight(scene({ lamps: [moved] })), mx, mz)[0])
+  // Wherever the head falls between texel centres, the filter reads it bright: about the law at the half-diagonal of a
+  // texel, at worst. 1,024 phases, a sixteenth of a metre apart along each axis: four bakes of 256 lamps 36 m apart, so
+  // no two pools meet (POOL.reach 16), each at lamp's phase on the grid plus its own.
+  assert.ok(36 > 2 * POOL.reach, 'the lamps\' pools do not meet')
+  let dimmest = 1, phases = 0
+  for (let qa = 0; qa < 2; qa++) {
+    for (let qb = 0; qb < 2; qb++) {
+      const lamps: [number, number, number][] = []
+      for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) lamps.push([2030 + 36 * a + ((2 * a + qa) * T) / 32, 3033.9 + 36 * b + ((2 * b + qb) * T) / 32, Math.PI])
+      const many = bakePaintedLight(scene({ lamps }))
+      for (const l of lamps) { const [mx, , mz] = lampHead(l); dimmest = Math.min(dimmest, paintAt(many, mx, mz)[0]); phases++ }
     }
   }
-  assert.ok(dimmest > poolAt((T * Math.SQRT2) / 2) - 2 / 255 && dimmest > 0.91, `the dimmest head over 64 phases reads ${dimmest}`)
+  assert.equal(phases, 1024)
+  assert.ok(dimmest > poolAt((T * Math.SQRT2) / 2) - 2 / 255 && dimmest > 0.91, `the dimmest head over 1,024 phases reads ${dimmest}`)
 })
 
 test('two pools that meet brighten each other and never pass full', () => {
@@ -194,9 +198,10 @@ test('a frontage spills light on the ground before it and a texel into its own s
   near(paintAt(a, 2122.5, 3122.5)[1], spillAt(Math.hypot(2.5, 2.5)), 0.03, 'off a corner')
 })
 
-test('a facade\'s foot is lit by the law wherever its wall falls between two texel centres', () => {
+test('a facade\'s foot is lit near the law wherever its wall falls between two texel centres', () => {
   // A building 20 m by 12 m, moved an eighth of a metre at a time across two texels: 0.25 m before the middle of each
-  // wall the filter reads near the law there (0.94), never the dark band a texel behind the wall would leave (0.07).
+  // wall the filter reads 0.74 or more, against the law's 0.94 there, never the dark band a texel behind the wall would
+  // leave (0.07).
   let dimmest = 1
   for (let k = 0; k < 16; k++) {
     const s = (k * T) / 16
@@ -205,7 +210,7 @@ test('a facade\'s foot is lit by the law wherever its wall falls between two tex
     const cx = (rect[0] + rect[2]) / 2, cz = (rect[1] + rect[3]) / 2
     for (const [x, z] of [[cx, rect[1] - 0.25], [cx, rect[3] + 0.25], [rect[0] - 0.25, cz], [rect[2] + 0.25, cz]]) dimmest = Math.min(dimmest, paintAt(p, x, z)[1])
   }
-  assert.ok(dimmest >= 0.7, `the dimmest facade foot over 16 phases reads ${dimmest} (the law: ${spillAt(0.25)})`)
+  assert.ok(dimmest >= 0.74, `the dimmest facade foot over 16 phases reads ${dimmest} (the law: ${spillAt(0.25)})`)
 })
 
 test('a frontage that is not a rectangle square to the axes is lit wall by wall, by the same law', () => {
@@ -282,6 +287,28 @@ test('no dark seam runs round a lot\'s glass: the floor\'s light hands over to t
       for (let d = 11; d <= 14; d += 0.125) assert.ok(light(d) >= floor, `the lot at ${lot.cx},${lot.cz}, ${d} m out along ${ux},${uz}: ${light(d)} against ${floor}`)
     }
   }
+})
+
+test('a workplace\'s floor takes no paint while its real fixtures are lit, not even the spill its glass leaves inside', () => {
+  // The glass's texel takes its full spill, and the filter carries it up to a texel into the room: three quarters of it
+  // at the glass's inner face, more in a corner. Under real fixtures that band would be a painted rim along the inside
+  // of the glass, so the pavement of a workplace's floor (its `fixtures`, 1: regionWorld.ts paintedGlow) drops it with
+  // the floor's own paint while they are lit, and takes both while they are off.
+  const room = { cx: 2000 + 2.5 * P, cz: 3000 + 3.5 * P, fixtures: true }
+  const p = bakePaintedLight(scene({ interiors: [room] }))
+  const face = CITY.lotHalf - ROOM.wall
+  assert.ok(paintAt(p, room.cx + face, room.cz)[1] > 0.7 && paintAt(p, room.cx + face, room.cz + face)[1] > 0.9, 'the band is there')
+  // paintedGlow's sum for the spill and the floors, as the pavement takes it (no pool lies in this scene).
+  const glow = (v: number[], floors: number, fixtures: number): number => PAINT_LIGHT.spill.gain * v[1] * (1 - (1 - floors) * fixtures) + PAINT_LIGHT.floor.gain * (v[2] * floors + v[3])
+  for (let dx = -face; dx <= face; dx += 0.25) {
+    for (let dz = -face; dz <= face; dz += 0.25) {
+      const v = paintAt(p, room.cx + dx, room.cz + dz)
+      assert.equal(glow(v, 0, 1), 0, `fixtures lit: no paint on the floor at ${dx},${dz}`)
+      assert.ok(glow(v, 1, 1) > 0.4, `fixtures off: the paint stands in for them at ${dx},${dz}`)
+    }
+  }
+  // Outside the glass the pavement and the lawn take the spill as baked, whatever the fixtures do.
+  for (const d of [0.5, 2.5, 5]) { const v = paintAt(p, room.cx + CITY.lotHalf + d, room.cz); near(glow(v, 0, 0), PAINT_LIGHT.spill.gain * spillAt(d), 0.04, `${d} m out`) }
 })
 
 test('a lot the picture\'s edge runs through paints no floor at all, never one lit to a line, and its glass still spills inside', () => {
@@ -444,7 +471,7 @@ test('the map: the pools are within a stated distance of the exact law everywher
     worst = Math.max(worst, Math.abs(paintAt(picture, x, z)[0] - exact(x, z)))
     checked++
   }
-  assert.ok(worst <= 0.06, `the pools read within ${worst.toFixed(3)} of the exact law at 2,000 places`)
+  assert.ok(worst <= 0.05, `the pools read within ${worst.toFixed(3)} of the exact law at 2,000 places`)
 })
 
 test('the map: every room, shop and home is lit inside, on every seed and region tried, and nothing is painted at the picture\'s edge', () => {
@@ -502,7 +529,9 @@ test('the picture is a texture the ground can read at any distance: bytes as bak
   assert.ok(tex.version > 0, 'marked for upload')
   // What every device holds for it, a lite phone too: the most a map PAINT_MAX_BLOCKS a side can be, under 9.5 MiB
   // with its mips (Lakefront's: 1304 texels a side, 8.65 MiB).
-  assert.ok(picture.size <= (PAINT_MAX_BLOCKS * P + 2 * PAINT_MARGIN) / T)
+  const most = (PAINT_MAX_BLOCKS * P + 2 * PAINT_MARGIN) / T
+  assert.ok(most * most * 4 * (4 / 3) < 9.5 * 1024 * 1024, `the most a painted map can be: ${most} texels a side and a third again of mips`)
+  assert.ok(picture.size <= most)
   assert.ok((picture.data.length * 4) / 3 < 9.5 * 1024 * 1024, `${picture.data.length} bytes and a third again of mips`)
 })
 
@@ -527,6 +556,69 @@ test('the region\'s lawn, pavement, asphalt and road markings glow by the pictur
   // The strengths: each a share of the surface's own colour, the pools the city ground's own.
   assert.deepEqual(PAINT_LIGHT.pool, { color: [1.0, 0.8, 0.55], gain: 0.7 })
   for (const k of ['pool', 'spill', 'floor'] as const) assert.ok(PAINT_LIGHT[k].gain > 0 && PAINT_LIGHT[k].gain <= 1 && PAINT_LIGHT[k].color.every((c) => c > 0 && c <= 1), k)
+})
+
+/** Every node a material's nodes reach (three's Node.getChildren): what its shaders read. */
+function nodesOf(material: object): object[] {
+  const out: object[] = [], seen = new Set<object>()
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object' || seen.has(n) || !(n as { isNode?: boolean }).isNode) return
+    seen.add(n)
+    out.push(n)
+    for (const c of (n as { getChildren(): Iterable<unknown> }).getChildren()) walk(c)
+  }
+  for (const v of Object.values(material)) walk(v)
+  return out
+}
+
+test('the pavement knows a workplace\'s floor: its vertices carry `fixtures` 1 there and 0 everywhere else, and only its glow reads it', () => {
+  const { hollow, layout, window: streets, picture } = METROPOLIS
+  const fbm = new FbmSet(1, [64])
+  const transit = regionTransit(hollow.pack, layout, streets)
+  const floors = uniform(1)
+  const paint = { originX: picture.originX, originZ: picture.originZ, size: picture.size, map: paintTexture(picture), night: uniform(1), real: { focus: uniform(new Vector2()), radius: uniform(0) }, floors }
+  const drawn = { ...layout, floors: hollow.floors }
+  // hollowLots marks a room's own floor, never its forecourt, a shop's or a home's.
+  assert.deepEqual(hollow.floors.map((f) => f.fixtures === true), [...hollow.rooms.flatMap(() => [true, false]), ...[...hollow.shops, ...hollow.homes].flatMap(() => [false, false])])
+  const lit = regionMeshes(hollow.pack, drawn, fbm, paint.night, null, transit, paint).meshes
+  const named = (n: string) => lit.find((m) => m.name === n)!
+  const walks = named('RegionSidewalks').geometry, at = walks.getAttribute('position'), fixtures = walks.getAttribute('fixtures')
+  assert.ok(fixtures && fixtures.count === at.count, 'one value a vertex')
+  const h = CITY.lotHalf, inSquare = (x: number, z: number, c: { cx: number; cz: number }) => Math.abs(x - c.cx) <= h + 1e-6 && Math.abs(z - c.cz) <= h + 1e-6
+  const perRoom = new Map(hollow.rooms.map((r) => [r, 0]))
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i), z = at.getZ(i), f = fixtures.getX(i)
+    assert.ok(f === 0 || f === 1, `vertex ${i}: ${f}`)
+    if (f === 0) continue
+    const room = hollow.rooms.find((r) => inSquare(x, z, r))
+    assert.ok(room, `vertex ${i} (${x},${z}) is marked and lies on no workplace's floor`)
+    perRoom.set(room, perRoom.get(room)! + 1)
+    for (const other of [...hollow.shops, ...hollow.homes]) assert.ok(!inSquare(x, z, other), `vertex ${i} is marked on a shop's or a home's floor`)
+  }
+  // Every room's floor is marked, its four corners too, and every one alike (the same ribbon).
+  const counts = [...perRoom.values()]
+  assert.ok(counts.length > 0 && counts.every((c) => c >= 4 && c === counts[0]), `marked vertices by room: ${counts}`)
+  for (const r of hollow.rooms) {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      let found = false
+      for (let i = 0; i < at.count && !found; i++) found = fixtures.getX(i) === 1 && Math.abs(at.getX(i) - (r.cx + sx * h)) < 1e-4 && Math.abs(at.getZ(i) - (r.cz + sz * h)) < 1e-4
+      assert.ok(found, `the room at ${r.cx},${r.cz}: its corner ${sx},${sz} is marked`)
+    }
+  }
+  const junctions = named('RegionSidewalkJunctions').geometry.getAttribute('fixtures')
+  assert.ok(junctions && Array.from(junctions.array).every((v) => v === 0), 'no junction patch is a floor')
+  // Unpainted, the pavement carries no such attribute.
+  const dark = regionMeshes(hollow.pack, drawn, fbm, paint.night, null, transit).meshes
+  assert.equal(dark.find((m) => m.name === 'RegionSidewalks')!.geometry.getAttribute('fixtures'), undefined)
+  // The pavement's glow reads it, with the fixtures' switch; the lawn's, the asphalt's and the markings' do not.
+  const reads = (name: string) => nodesOf(named(name).material).some((n) => (n as { _attributeName?: string })._attributeName === 'fixtures')
+  assert.ok(reads('RegionSidewalks') && nodesOf(named('RegionSidewalks').material).includes(floors), 'the pavement')
+  for (const name of ['RegionGround', 'RegionRoads', 'RegionMarkings']) assert.ok(!reads(name), name)
+  // The sum, as the shader takes it: the spill times one less the fixtures' share while they are lit (source pins).
+  const region = readFileSync(new URL('./regionWorld.ts', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  assert.ok(region.includes('return (base, fixtures) => base.mul(fixtures ? pools.add(spilt.mul(float(1).sub(float(1).sub(paint.floors).mul(fixtures)))).add(floors).mul(shown) : lit)'))
+  assert.ok(region.includes("if (glow) m.emissiveNode = glow(colour, attribute('fixtures', 'float') as unknown as F)"))
+  assert.ok(region.includes("const floors = vec3(...floor.color).mul(picture.b.mul(paint.floors).add(picture.a).mul(floor.gain))"))
 })
 
 test('the world bakes the picture over the grid paintGrid picks and hands it to the region; the engine sends the lit lots (source pins)', () => {

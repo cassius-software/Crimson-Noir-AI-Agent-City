@@ -24,9 +24,11 @@
  * the light it paints is soft (a pool is 32 m across, a spill 10 m deep), so PAINT_TEXEL is 2 m. Two things would show
  * the coarser texel and are drawn so they do not: the light at a facade's foot (the wall falls anywhere between two
  * texel centres, and the texel behind it would be dark: each frontage's spill runs one texel into its own solid, which
- * no one sees, so the filter reads the foot by the law whatever the phase) and the light across a lot's glass (the
- * glass of every lot lies on a texel centre, PAINT_MARGIN and the lots' grid keep it there, and that texel takes both
- * the glass's spill and the floor's edge, so no dark seam runs round a room).
+ * no one sees, so whatever the phase the filter reads the foot near the law, at worst about four fifths of it) and the
+ * light across a lot's glass (the glass of every lot lies on a texel centre, PAINT_MARGIN and the lots' grid keep it
+ * there, and that texel takes both the glass's spill and the floor's edge, so no dark seam runs round a room; the
+ * filter carries that spill up to a texel inside, which a workplace's floor drops while its real fixtures are lit,
+ * regionWorld.ts paintedGlow).
  * A floor is painted only on a lot the picture holds whole: a lot the picture's edge ran through would be lit to a
  * straight line across the room and dark past it. The map's picture holds every lot; the window's (a map too big)
  * does not hold the lots of the ring of blocks round it. Such a lot's glass still spills on the ground the picture
@@ -194,9 +196,9 @@ export function bakePaintedLight(input: PaintInput): PaintedLight {
   // rounded by its two walls); the brightest wall wins, since two walls of one frontage light one pavement. A texel on
   // the wall's own line is lit (a lot's glass lies on texel centres: the header). `apron`: how far the light also runs
   // into the solid behind the wall, by the distance to it, as a mirror: a frontage's is a texel, so the filter reads
-  // the foot of a facade by the law wherever the wall falls between two texel centres (the solid hides the apron; a
-  // place outside a building is nearer some wall of it, whose light is brighter, than the apron of another); a lot's
-  // glass has none, because its inside is a floor in plain view.
+  // the foot of a facade near the law (four fifths of it or more) wherever the wall falls between two texel centres
+  // (the solid hides the apron; a place outside a building is nearer some wall of it, whose light is brighter, than the
+  // apron of another); a lot's glass has none, because its inside is a floor in plain view.
   const wall = (a: Pt, b: Pt, outLeft: boolean, apron: number): void => {
     const ex = b[0] - a[0], ez = b[1] - a[1], len = Math.hypot(ex, ez)
     if (!(len > 1e-3)) return

@@ -464,9 +464,9 @@ test('the hollow pack draws its hidden buildings no more: the vertices drop by e
     const rect = (a: { x: number; z: number }, b: { x: number; z: number }) => ({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) })
     const edge = CITY.pitch / 2 - 3.3 - 2.2
     assert.deepEqual(h.floors, h.rooms.flatMap((r) => [
-      rect(toWorld(r, -CITY.lotHalf, -CITY.lotHalf), toWorld(r, CITY.lotHalf, CITY.lotHalf)),
+      { ...rect(toWorld(r, -CITY.lotHalf, -CITY.lotHalf), toWorld(r, CITY.lotHalf, CITY.lotHalf)), fixtures: true },
       rect(toWorld(r, CITY.lotHalf, -2.5), toWorld(r, edge, 2.5)),
-    ]), `${at}: the floors`)
+    ]), `${at}: the floors (a room's own marked as under its fixtures)`)
   }
 })
 
