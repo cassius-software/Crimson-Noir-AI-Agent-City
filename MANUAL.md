@@ -326,13 +326,19 @@ Minimal and 155 m on Peak; beyond the farthest lit lamp the ground shows the pai
 lit by its light or by its pool, never both. The same lamps light Lakefront Metro, whose lamps stand along every street
 of its map, so the lit ones are the nearest to you wherever you walk (chosen from the lamps in 40 m cells,
 `cityLights.ts` `LampIndex`, the same lamps a sort of all 23,000 would choose). Its ground beyond their reach is lit by
-paint too inside its street window, from a picture rather than from the grid: the window seen from
-above, a texel a metre, baked once at boot from what stands there (`01_Initialize_World/region/paintedLight.ts`) and
-read by the lawn, the pavement, the asphalt and the road markings with one texture sample. It holds the pool under
+paint too, all over the map, from a picture rather than from the grid: the whole map seen from above, a texel every
+two metres (1304 texels a side, about 9 MB on the graphics card with its smaller copies, on every device), baked once
+at boot from what stands there (`01_Initialize_World/region/paintedLight.ts`) and read by the lawn, the pavement, the
+asphalt and the road markings with one texture sample. It holds the pool under
 every lamp's head (the spread of a point of light at the head's height: half at 4.5 m, an eighth at 10 m, gone at
 16 m, so a crossing between eight lamps is lit and the middle of a block is not black), the light every glazed ground
 floor spills on the ground before it (shopfronts, and the glass round every room, shop and home, out to 10 m), and the
-lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. In Lakefront Metro a
+lit floor inside every room, shop and home. A street the map left out has no lamps and no pool. The coarser texel never
+shows as a dark line at a facade's foot or round a room's glass: each building's light runs a texel into its own walls,
+where nobody sees it, and every lot's glass lies on a texel's centre; a workplace's floor drops the glass's spill and
+its own painted light while its ceiling fixtures are lit, so no painted rim lies inside its glass (the spill comes back
+across the doorway's threshold, and a street lamp's pool still reaches in through the glass, as its real light would).
+In Lakefront Metro a
 lamp's light, real or painted, goes with its pole: past the prop reach (Autoscaling) the pole folds into the street and
 its light and pool fade with it, round each split-screen viewport's own head, so no light lies under a lamp that is not
 drawn. Every indoor workplace
@@ -717,13 +723,11 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
   so no street tree or lamp stands at your shoulder, facing along the street toward the region's heart (the
   metropolis's visitor stands a few blocks from The Spire, under 300 m on every tested seed). `?place=<slug>` chooses the
   region for one visit, ahead of the onboarding's answer. The HUD's street line leads with the region you stand in
-  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. Not there yet: the
-  people, the cars and the painted light still live only in the street window round the start, so a place
-  outside it stands on an empty street and has nobody at work in it, and nobody from the crowd can be walked out to
-  it; after dark a shop or home there is unlit inside (the painted light covers the window and its margin only, and
-  paints no floor on a lot its edge runs through), and the street there is lit only by the real lamp light round you
-  (none on Lite, where the lamp heads glow over ground with no painted pools), while a workplace's own ceiling lights still come on
-  wherever the tier lights lamps. On the fifteen starts of the three tested seeds a start's window holds one to four of the
+  ("The East Bluffs · street & cross street") and changes as you walk from one into the next. After dark the painted
+  light lies under every lamp of the map and lights the floor of every room and shop, wherever it stands (a home's
+  floor finish covers the paint on its floor, as it did in the window). Not there yet: the people and the cars still live only in the street window
+  round the start, so a place outside it stands on an empty street and has nobody at work in it, and nobody from the
+  crowd can be walked out to it. On the fifteen starts of the three tested seeds a start's window holds one to four of the
   workplaces, one or two shops and up to two homes. A window that travels with the visitor is the next step.
   The window has its **transit map** too (`region/transit.ts`, pure: the page and the
   physics worker build it from the same seed, window, craft boxes and bounds): an elevated train loop on the 9 m deck

@@ -144,7 +144,8 @@
  *   its street window with the workplaces the page picked from the pack and the HUD counting who is at work, at
  *   Medium, the first tier with shadows, so the sun's shadow pass draws the region's buildings and its shaders build;
  *   its 28 places stand in all five regions, the visitor starts in Lakefront Metropolis with the HUD's line led by its
- *   name, and again with ?place=the-grand-ravine in The Grand Ravine, the places on the same lots;
+ *   name, and again with ?place=the-grand-ravine in The Grand Ravine, the places on the same lots; its painted night
+ *   light is the whole map's (1304 texels a side);
  * - homes: the seven homes of seed 1337 and their deeds, on the progression keeper (nothing here costs a credit): B in
  *   Lintel & Lumen Design House opens its card, the Micro-Loft's deed is claimed for nothing and the Pierside's asks for
  *   level 6, Go home puts the avatar on the sidewalk in front of the loft's doorway, W walks it in through the
@@ -3306,6 +3307,10 @@ const SCENARIOS = {
           people: s.process.pedestrians, working: s.process.working, errors: window.__SIM__.errors().slice(0, 5) } })()`)
       check(r.region && r.window, 'lakefront: ?map=lakefront walks the generated metropolis through its street window', `region ${r.region}, window ${r.window}`)
       check(r.people > 0, 'lakefront: the window has people', `${r.people} pedestrians`)
+      // The painted night light covers the whole map (region/paintedLight.ts paintGrid): 64 blocks and 24 m round them, a
+      // texel every 2 m, baked at boot and uploaded with its mips without an error.
+      const paint = await p.eval('window.__SIM__.engine.world.paintStats')
+      check(paint && paint.size === 1304 && paint.ms > 0, 'lakefront: the painted light is the whole map\'s, 1304 texels a side', JSON.stringify(paint))
       // Sixteen: the placement shares all sixteen out over the whole map (region/placement.ts; placement.test.ts pins
       // seed 1337's lots), and every one is drawn and handed to the worker; the crowd commutes to those on the window.
       check(r.drawn === 16 && r.crowd === 16, 'lakefront: sixteen indoor workplaces drawn, and sixteen reached the worker\'s crowd', `${r.drawn} drawn, ${r.crowd} in the worker's crowd`)
