@@ -823,7 +823,7 @@ away; everything else dims behind the code. `G` again, or `ghost off`, fades it 
   `?post=0` there is no chain, and `ghost on` says so; the same while the screen is split (see Split screen) and on
   a lite profile, whose boot never compiles the chain (`?lite=0` brings it back; see Autoscaling).
 
-## Matrix mode
+## Rain mode
 
 `M`, or `rain on` in the console, turns every surface of the city into falling green code, drawn in world space by
 the surfaces' own materials (`01_Initialize_World/matrixMesh.wgsl`, bound by `matrixMode.ts`): a roof takes its
@@ -831,10 +831,10 @@ columns from its (x, z), a wall from its own plane, so the code sits on the faca
 props, the cars and the people and moves with them as the camera moves. The sky is never touched: it is drawn as
 ever. `M` again, or `rain off`, restores every surface at once.
 
-- **One global state.** Both pipelines read one word, `global_state` = (time, matrix mode, floating origin x, z),
+- **One global state.** Both pipelines read one word, `global_state` = (time, rain mode, floating origin x, z),
   defined once (`01_Initialize_World/globalState.ts`): the materials' uniform, and the crowd's `Params.global`
   (`03_Spawn_Agents/crowd.wgsl`), so the drawing and the simulation cannot disagree about the mode.
-- **Physics.** In matrix mode every pedestrian's physics mask drops to the static world's layer alone
+- **Physics.** In rain mode every pedestrian's physics mask drops to the static world's layer alone
   (`crowd.wgsl physicsMaskFor`): the ground still holds them at street level and the lots and the city's edge still
   keep them out of the buildings, while the other pedestrians and the cars pass through them with no push, no
   stagger and no step back. The First-Law sensing is untouched: a car still sees whoever is in its path, and the
@@ -1318,7 +1318,9 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   the size and SHA-256 the page was built with, keeps it in this browser exactly as a picked file is kept, and chooses
   it (A model in this page, The site's model). While it comes, a line and a bar on the card show the megabytes and then
   the copy into the page (a hairline on Sloane's chip shows the same), and **Stop** ends the download and keeps
-  nothing; a download that ends short says why on the card. Once the model is kept, the last thing you said is asked again by itself, and the wait reads "Starting the model…
+  no model (where the page can, what arrived waits for the next try, which asks only for the rest); a download that
+  ends short says why on the card. Once the model is kept, the last thing you said is asked again by itself, and the
+  wait reads "Starting the model…
   the first answer takes longer". Where nothing serves that model beside the page (the bare Windows .exe, `dist/index.html`
   opened from a file or from a local server, the NixOS launcher and the flake), or where this browser cannot run a
   model in the page, no such button shows; the Windows app's installer offers its own instead, **Get the model · 940
@@ -1469,7 +1471,8 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
   "Team 24 · 16 workplaces". `unlock_city(seal, swarm)` opens the city for a seal that matches the live one and a swarm
   of one or more, refuses with its reason otherwise, and after the pass answers that the city is already yours. After
   each line the console prints what the doors said. In the console shell (`?boot=tty`) there is no city and no exam: the
-  three words answer so. `tutorial [status|program]` reads the stage and the program; there is no `tutorial off`.
+  three words answer so. `tutorial status` reads the stage and `tutorial program` the program; there is no `tutorial off`.
+  `tutorial` alone reads the stage and lists the console lessons (below).
 - **Debug hooks** (`?debug`): `__SIM__.walk()` is the stage on the card (`null` when off or passed) and
   `__SIM__.walkNote(event)` reports an event into it, for the browser smoke. Its `walk` scenario does the whole walk
   on the accessible path in CI's Chrome (the machine rows, the console opened early passing nothing, every button,
@@ -1481,6 +1484,46 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
 - **Verified:** the stage engine, the switch and the store, the page wiring and the lines' plainness, admissibility
   and brand scrub are pinned by the node tests. How the card stands on a real phone, a pad and a screen reader is
   unverified.
+
+### The console lessons (the tutorial's second stage)
+
+The first walk ends at the console; from there the second stage is optional, a set of ten short lessons in Crimson
+Noir Script, typed in the console itself (`src/07_Execute_Actions/terminal/lessons.ts`). The banner the console prints
+when the walk ends says so ("When you like, tutorial lists ten short lessons in Crimson Noir Script."). They work the
+same in the city's console and in the console alone (`?boot=tty`), where the city's tables are empty and their numbers
+read 0.
+
+- **`tutorial`** prints the walk's stage, then the ten lessons, each marked "(finished)" once finished: 1 your first
+  line, 2 names that remember (`let`, `let mut` and the session's memory), 3 kinds of numbers (i32, u32, f32, bool and
+  `as`), 4 choosing and repeating (`if`, `for`, `while`), 5 your own words (`fn`), 6 reading the city (`crowd`, `cars`,
+  `kernel`, `frame` and `query`), 7 the walls (the step budget, list edges, a stop keeping what printed before it, call
+  depth), 8 switches inside numbers (`&`, `|`, `<<`, `>>`, `popcount`), 9 four at once (`f32x4`, `splat_f32x4`, `hsum`,
+  `load_f32x4`), 10 under the hood (`noir asm`).
+- **`tutorial <n>`** starts lesson n. It opens with the five W's (who, what, when, where, why), each answered in words a
+  five-year-old follows, and then gives one line to type, on a row of its own under "try 1 of 3, type this line:".
+  The console runs the line as it always does; when it is the lesson's line (spaces aside) and prints what the lesson
+  says it prints, the lesson says what just happened ("yes: …") and gives the next line. A line of your own passes
+  without a word, even one that prints the same thing; a `noir` line that stops with an error, on any try (one that is
+  meant to stop too), gets a pointer back to the line, and the lesson's own line doing something else (a name it needs
+  forgotten by `noir reset`, say) is told so, with `tutorial hint` saying what it needs. After the last line the lesson
+  is finished and names the next one.
+- **`tutorial hint`** gives the line again with a tip, **`tutorial next`** skips it (skipping the last line finishes the
+  lesson), **`tutorial stop`** ends the lesson where it was, and starting another lesson replaces the running one.
+- **The finished marks** are kept in the page's local storage (`civic-simulation:lessons:v1`, in the city and in the
+  console alone); a browser that refuses storage keeps them for the visit. The console merges its marks with the
+  stored ones every time it reads or writes them, so a console opened before the city was up, or a second tab, never
+  wipes marks already kept.
+- **Names the lessons leave behind:** lessons 2 to 5 and 7 make names (`apples`, `count`, `cats`, `cake`, `n`,
+  `total`, `k`, `sq`, `sign`, `a`, `down`), which stay in the console's session like any other until a new `let` or
+  `fn` of the same name, `noir reset`, or a reload.
+- **No lesson asks for the ~, ^ or ` characters:** on some keyboards those keys open and close the city's console.
+- **Verified:** every line a lesson asks for, and the output it says that line prints, is run through the real
+  console in `lessons.test.ts`: in a console with no city and in one with a small city, each lesson in a fresh console
+  and all ten one after another in one console. The same file pins what the lessons say about the language: a new
+  `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is taken as `3.0`, a `fn` can come anywhere on a
+  line but never inside `{ }`, the million-step wall, one `f32x4` sum being one order, and `noir asm print(1 + 2);`
+  being five orders that cost five steps. The browser smoke's `tty` scenario lists the lessons, runs lesson 1 line by
+  line in Chrome and sees its finished mark kept and listed.
 
 ## The character customizer
 
@@ -3385,14 +3428,15 @@ macOS app's model, below).
     on the way stops it, and a download the connection cut (the browser offline, or now on mobile data) counts as a
     pause, not a try that ended short: a toast says it waits ("Sloane's model waits: this device is on mobile data; the
     page gets it on a later visit, or now with the button on Sloane's card"). A provider or a model of your own chosen
-    while it comes ends it too, keeping nothing. It keeps and chooses the model without changing the provider, so under
-    `auto` a model server on this machine (Ollama, llama.cpp, an OpenAI-compatible server) still answers first, and a
-    toast says so ("… is kept in this page (379 MB): it answers whenever no model server on this machine does", and on
-    a computer "and it is loading"); the Claude gateway, which `auto` asks after a model kept in the page, no longer
-    answers under `auto` once it is kept, so choose it by name (`ask provider claude`) to keep it first, which also
-    holds the page back. A try that ends short says why in a toast too, and the card still offers the tap. A **Stop** is
-    remembered in this browser (`civic-simulation:sitemodel:auto:v1`), and from then on the page waits for the tap; a
-    halt of the city stops a download under way;
+    while it comes ends it too, keeping no model (what arrived waits as a part, below). It keeps and chooses the model
+    without changing the provider, so under `auto` a model server on this machine (Ollama, llama.cpp, an
+    OpenAI-compatible server) still answers first, and a toast says so ("… is kept in this page (379 MB): it answers
+    whenever no model server on this machine does", and on a computer "and it is loading"); the Claude gateway, which
+    `auto` asks after a model kept in the page, no longer answers under `auto` once it is kept, so choose it by name
+    (`ask provider claude`) to keep it first, which also holds the page back. A try that ends short says why in a toast
+    too, and the card still offers the tap. A **Stop** is remembered in this browser
+    (`civic-simulation:sitemodel:auto:v1`), and from then on the page waits for the tap; a halt of the city stops a
+    download under way;
   - otherwise, when Sloane's card first says no model answers, the page asks for `models/manifest.json` once a visit
     (again later only if the site could not be reached or answered with an error), and offers the model only when the
     manifest names exactly the pin the page was built with. Only the web copy asks (the page that names a web app
@@ -3400,20 +3444,62 @@ macOS app's model, below).
     iPhone today), on `dist/index.html` however it is opened or served, or on a page not served over http or https;
   - the tap checks, in this order: that this browser can run a model in the page, that no file is being kept already,
     whether this browser keeps the model already (then it is only chosen, and nothing is downloaded), that the device's
-    limits admit it (How large a model, below), and that the page's storage has room for it with 64 MB spare. Only
-    then is it downloaded, so nothing comes that could not be kept or run here. While it downloads, a pick from the
-    Menu, a drop or `ask file` is refused (it says to wait for the download or stop it on Sloane's card) and keeps
-    nothing, so neither copy throws the other away;
+    limits admit it (How large a model, below), and that the page's storage has room for it with 64 MB spare (for what
+    is left of it, when part of it is there to pick up). Only then is it downloaded, so nothing comes that could not be
+    kept or run here. While it downloads, a pick from the Menu, a drop or `ask file` is refused (it says to wait for the
+    download or stop it on Sloane's card) and keeps nothing, so neither copy throws the other away;
   - it comes only from a `models/` file beside the page on the page's own site (`siteModel.ts siteUrl`: never the
     origin's root, which on GitHub Pages is another site), through the page's guarded fetch, outside the browser's
     HTTP cache. It is counted and hashed with SHA-256 as it streams (`02_Define_The_Rules/integrity.ts
-    sha256Stream`), refused the moment it runs past the pinned size, and becomes a file only once every byte has
-    arrived and the hash is the pin's. A short or broken download, a different file or an HTTP error (a 429 says too
-    many downloads for now) keeps nothing, and the card says why;
-  - it is then kept and chosen exactly as a picked file is (the header check, the copy into the page's storage, a
-    computer's load at once), with the provider `inpage` when you tapped for it, and the card asks the last turn again
-    if the conversation on it found no model (a reply on its way, stopped or held is left as it is). **Stop** ends the
-    download; the copy into the page, once begun, runs to its end;
+    sha256Stream`) and refused the moment it runs past the pinned size. Where a worker of the page can write its
+    storage, what arrives goes straight into a part file there (below); elsewhere it becomes a file only once every
+    byte has arrived. Either way it is kept as a model only once every byte is there and the size and the hash are the
+    pin's: a different file or a long one is deleted. An HTTP error (a 429 says too many downloads for now) keeps
+    nothing new, a short or broken download keeps only what arrived, as a part, and the card says why;
+  - a download that stopped goes on from where it stopped, where a worker can write the page's storage
+    (`siteModel.ts downloadSiteModel`, `09_Cognition/modelPart.ts`, `modelStore.ts openPart`). The page fetches, and
+    the worker that copies a picked file (`modelStore.worker.ts`) writes what arrives into
+    `agent-city-models/<id>/<file>.part` in the page's storage, with a note beside it, `part.json`: the pin it is for,
+    how many bytes are written, the server's validator and the SHA-256 so far. It writes 8 MiB at a time and flushes
+    the part before each note, so the note never says more than the part holds. A dropped connection, the **Stop**, a
+    halt of the city and the page's end each write what arrived first; a tab that is closed or killed loses what was
+    not yet noted, at most about 24 MiB: up to 8 MiB buffered in the worker, and about 16 MiB more (`AHEAD_BYTES`) the
+    page had sent on to it. The next try asks only for the rest: `Range` from where the part ends, with `If-Range` set
+    to the server's strong ETag, or to its `Last-Modified` when it gives no ETag at all (never a weak ETag, and never
+    a body the server compressed). It goes on only on a 206 whose `Content-Range` starts where the part ends and runs
+    to the pin's size; a 200 (the server ignored the range, or the file changed) starts over from the first byte, and
+    so do a 416 and a 206 that does not fit, asked once more without a range. A note is trusted only when everything
+    agrees: the same pin, a validator, saved within 7 days, a part at least that long, and the part's bytes up to
+    there, read back and hashed again from the first, coming to exactly the hash state the note saved, so a byte
+    changed on disk anywhere since starts the download over (a part of this model near its end is about 398 MB read
+    and hashed once, before the rest is asked for). The hash goes on from that state over the bytes that come after,
+    hashed as they arrive (they are not read back), so the check at the end covers every byte of the file, and only it
+    writes `meta.json`: the part is renamed to the model's name (where the browser cannot rename a file of its
+    storage, `meta.json` names the part file) and the note removed. The card says when the next try asks only for the
+    rest ("the download stopped at 62,796 of 156,992 bytes: try again, and the next try asks this site only for the
+    rest"), the brain readout says the model is held and why, and its count starts where the part ends. A download
+    holds a lock for its pin (a Web Lock, which every tab of the page's origin sees) as well as its directory's:
+    another tab of the city that asks for the same model meanwhile is told "another tab of the city is downloading
+    this model into the page just now: wait for it to finish there", and once that tab has kept it, "another tab of
+    the city has just kept this model in the page: try again to choose it" (the next try chooses it, and nothing is
+    downloaded twice). A kept model's directory is never written as a part: it is looked at again under its lock, and
+    the worker opens no part beside a `meta.json`. A part is never a kept model: the store keeps one part for each pin
+    the page is built with (the site's model and the app's), the one that has come furthest, and every look at it
+    sweeps the rest (a part for another pin, or saved more than 7 days ago). `ask file forget <file>` removes that
+    file's parts (a download under way is left to finish or stop), and forgetting every model removes them all. The
+    room check counts only what is left to come. The app's and the launcher's copies go into a part the same way, but
+    neither gives a validator, so one that stopped starts over;
+  - which browsers take that path: the part needs a worker's synchronous handle onto the page's storage
+    (`createSyncAccessHandle`). Chrome, Edge and the other Chromium browsers have it (the browser smoke runs it in
+    Chromium); Firefox and Safari offer it too by their own documentation, but run no model in the page today (Which
+    browsers, below), so they download nothing. Where it is missing, or the page gets no storage it may write (a
+    private window, for one), the page downloads as before: into a file held in memory, then copied into the page's
+    storage as a picked file is, with nothing to pick up if it stops (the browser smoke no longer runs this way);
+  - it is then kept and chosen as a picked file is (the header check; then the part committed where it lies, or, with
+    no part, the copy into the page's storage; a computer's load at once), with the provider `inpage` when you tapped
+    for it, and the card asks the last turn again if the conversation on it found no model (a reply on its way,
+    stopped or held is left as it is). **Stop** ends the download and leaves what arrived to be picked up; the keep,
+    once begun, runs to its end;
   - the service worker leaves `models/` to the network (On an iPhone, below), so its cache holds no second copy: the
     page's storage keeps the one.
 
@@ -3422,7 +3508,14 @@ macOS app's model, below).
   dist-web` (`check --from <folder>` only checks it). Every full download counts against the site's bandwidth: GitHub
   Pages has a soft limit of 100 GB a month, about 250 full downloads of this model, so after a publish the web
   workflow only reads the served manifest and the size the site reports for the model, and never downloads the model
-  itself. What is verified: the pin, the manifest, the address rule, the checked download (a flipped byte, a short
+  itself. It also asks for the model's first byte, and its second under `If-Range` with the ETag the site gave, and
+  warns (never fails) when either is not a 206 of that byte, when the ETag is weak or missing, or when the deploy
+  changed the ETag of a model that did not change: a download stopped before such a deploy starts over after it. The
+  look at the ETag before the publish and the range looks after it have a time limit each, and every call the workflow
+  makes to the site has one, the look at the manifest and the size included (20 s a call, the manifest asked six times
+  at most; that look has no limit of its own), so a slow site holds the publish 2 minutes at most and cannot hold the
+  workflow after it without end.
+  What is verified: the pin, the manifest, the address rule, the checked download (a flipped byte, a short
   body, a long one, a broken connection, an HTTP error, a stop) and the placing, in `siteModel.test.ts`,
   `integrity.test.ts`, `webApp.test.ts` and `chat.test.ts`; the page's own start in `siteAuto.test.ts` (each reason it
   holds back, in order, before the site is asked for anything; the wait until the page is seen; the facts read again
@@ -3433,8 +3526,27 @@ macOS app's model, below).
   machine with a tiny model standing in under a swapped pin, the page getting it by itself with no click, asking
   nothing off its site until Sloane is spoken to, its Stop and that the Stop is remembered on the next visit, a fresh
   browser keeping it by itself and Sloane answering with it, a flipped byte ending the page's own try with a toast and
-  the card's tap still offered, and the tap. Not verified: a real download from GitHub Pages (its compression, the type it serves the file as, its rate limits), how
-  well and how fast this model converses, and any real phone or GPU.
+  the card's tap still offered, and the tap. The part path is verified in `modelPart.test.ts` (8 MiB writes, each
+  flushed before its note; what a stop leaves, and a kill between writes; every way a note is refused, a byte changed
+  on disk anywhere in a part among them, at the real 8 MiB write too), `siteModel.test.ts` against a server on this
+  machine that answers a range with a 206, ignores it, changes its ETag, gives only `Last-Modified`, a weak ETag or a
+  compressed body, answers 416 or another range, or cuts off partway through a write (and a whole part with a byte
+  changed on disk, asked again whole), and `modelStore.test.ts` (the worker's writes, the hold and the pick-up, the
+  sweep, forget, the commit with and without a rename, the old path where no handle opens, and two tabs: the same
+  download started in both at once, a model kept by one as the other opens its part, and the worker refusing a kept
+  model's directory); the browser smoke's `sitemodel` scenario stops the page's own download at a fifth and finds the
+  part and the readout's held, picks it up on the next visit with a 206, has the server drop the connection two fifths
+  in, and finishes on the next click with each byte the part lacked sent once. Not verified: a real download from
+  GitHub Pages (its compression, the type it serves the file as, its rate limits, whether it answers a range with a
+  206 and keeps a model's ETag from one deploy to the next, which the web workflow only warns about), the web
+  workflow's range and ETag looks themselves, and the new time limits on the calls of its look at the manifest and the
+  size, until CI runs them (they ran only against a fake site and a fake `gh`, and `webApp.test.ts` reads only their
+  time limits), the part path in Firefox, Safari, the Windows app's WebView2 and Chrome on Android, a full-size
+  (397,808,192-byte) download and resume and how long the read-back hash takes in a browser, the rename fallback
+  (`meta.json` naming the part file) and handles whose calls return promises anywhere but the Node tests' fakes, the
+  storage running out partway and two tabs contending for a part in a real browser, a tab killed while it writes, the
+  download where no synchronous handle opens (now run only by `modelStore.test.ts` and `siteModel.test.ts`, no longer
+  by the browser smoke), how well and how fast this model converses, and any real phone or GPU.
 - **The app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/model.rs`, `07_Execute_Actions/desktopShell.ts`).
   The Windows app's installer and its .msi carry one model beside the app, so Sloane talks from the first launch with
   no model server and nothing to download: Qwen2.5 1.5B Instruct at Q4_K_M (`Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`,
@@ -3659,13 +3771,14 @@ macOS app's model, below).
   the same way.
 - **Where the file is kept.** In the browser's own storage for this page (its origin private file system, under
   `agent-city-models/`), on this device only. Keeping is a copy: the file you picked stays where it was, so the device
-  holds the model twice until you delete the original. Before the copy the browser is asked how much room is left, and
-  a model that would leave less than 64 MB free is refused with both sizes. The copy counts only once every byte is
-  written, so one cut short (a closed tab, a full disk) is swept at the next look, and the page asks the browser to
-  keep its storage, which it may refuse. Each way of opening the city is an origin of its own with storage of its own:
-  the preview, the NixOS launcher, the Windows app and the web copy each keep their own files. Where the browser keeps
-  no files for the page (a private window, for one), the file is held for this visit only, and the storage row says so
-  and why. A file the browser has cleared since is reported as gone: choose it again.
+  holds the model twice until you delete the original (the site's model and the app's are not copied: they go straight
+  in, as a part until every byte is checked; The site's model, above). Before the copy the browser is asked how much
+  room is left, and a model that would leave less than 64 MB free is refused with both sizes. The copy counts only once
+  every byte is written, so one cut short (a closed tab, a full disk) is swept at the next look, and the page asks the
+  browser to keep its storage, which it may refuse. Each way of opening the city is an origin of its own with storage of
+  its own: the preview, the NixOS launcher, the Windows app and the web copy each keep their own files. Where the
+  browser keeps no files for the page (a private window, for one), the file is held for this visit only, and the storage
+  row says so and why. A file the browser has cleared since is reported as gone: choose it again.
 - **At the console.** `ask file` and `ask gpu` work without `operator unlock`, since neither sends a prompt:
   - `ask file`: choose and keep a file (above);
   - `ask file load`: load the chosen file now, and say where it runs and how long it took (it also clears the crash
@@ -3743,7 +3856,9 @@ macOS app's model, below).
   `10_Network/airgap.test.ts` pins. On the web copy the page makes two requests of its own for the site's model, both
   GETs to the site the page came from and neither carrying anything of yours (no prompt, no key, no file): the
   manifest, once a visit, once the city is on screen or when Sloane's card first says no model answers, and the model
-  itself, by the page once the city is on screen or when you tap for it (The site's model, above). The runtime's workers are made from `blob:` URLs and live under the page's
+  itself, by the page once the city is on screen or when you tap for it (The site's model, above), or only the rest
+  of it, with `Range` and `If-Range`, when a download of it stopped (a third request only when the site sends a range
+  that does not fit, asking it again whole). The runtime's workers are made from `blob:` URLs and live under the page's
   Content-Security-Policy, which admits no host but the page's own and this machine. The kept files and their settings
   stay in this browser's storage for the page's origin, readable by whatever can read that origin's storage: on the
   public web copy that origin, `cassius-software.github.io`, is shared by every Pages site of the organization (On an
@@ -4909,6 +5024,7 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
 | `ios-ipa` | an arm64 `.ipa`, unsigned (`tauri ios build --no-sign`: Xcode's archive with code signing off, `Payload/*.app` zipped) | macOS with Xcode | built by the workflow (best effort: its failure does not fail the run); not run on a device. It cannot be installed as it is: a device needs it re-signed (a free Apple ID with a sideloading tool, seven days at a time; a paid developer account for TestFlight or the App Store). The home-screen web copy (below) needs none of that |
 | `uefi-x64` | `BOOTX64.EFI`, and `crimson_noir_os.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted in QEMU with OVMF by the workflow; the release media still come from `build-release.yml`, which does the same before it publishes |
 | `uefi-arm64` | `BOOTAA64.EFI`, and `crimson_noir_os-aarch64.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted by the workflow on QEMU's Arm `virt` machine with edk2 (AAVMF): the self-test with the x86-64 image's fingerprint, the tutorial, the terminal typed over the serial line, power-off. Not booted on Arm hardware. The keyboard is the serial console (below) |
+| `uefi-riscv64` | `BOOTRISCV64.EFI`, and `crimson_noir_os-riscv64.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted by the workflow on QEMU's RISC-V `virt` machine with edk2 over OpenSBI: the self-test with the build's fingerprint, the tutorial, the terminal typed over the serial line, power-off. Not booted on a RISC-V machine. The keyboard is the serial console, and the firmware must offer a framebuffer (below) |
 
 - **Flags.** `--list` prints the table with what this machine can build; `--targets a,b` names targets (one it cannot
   build, or that fails, exits 1), `--targets all` builds every target it can and skips the rest with a note,
@@ -4916,15 +5032,31 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
   commands and builds nothing; `--out <dir>` (default `out/matrix`) is where each target's files land, in
   `<dir>/<id>/`, with `<dir>/matrix.json` saying what was built, skipped or failed and why; `--skip-page` keeps the
   `dist/` already there. On Windows: `npm run build:matrix -- --targets windows-x64,windows-arm64`.
-- **Crimson Noir OS on aarch64.** The bootable image is one system on two machines: `crimson_noir_os/boot/src/arch.rs`
-  picks the machine layer, `arch/x86_64.rs` (COM1, the TSC, a GDT and IDT, the PS/2 keyboard) or `arch/aarch64.rs`
+- **Crimson Noir OS on aarch64.** The bootable image is one system on three machines: `crimson_noir_os/boot/src/arch.rs`
+  picks the machine layer, `arch/x86_64.rs` (COM1, the TSC, a GDT and IDT, the PS/2 keyboard), `arch/aarch64.rs`
   (the UART the firmware's ACPI SPCR table names, a PL011 or an SBSA generic UART; the generic timer; the image's own
-  exception vectors at EL1 or EL2, every exception to the fault screen), and everything else is shared. An Arm machine
+  exception vectors at EL1 or EL2, every exception to the fault screen) or `arch/riscv64.rs` (next), and everything
+  else is shared. An Arm machine
   has no PS/2 controller and the image has no USB stack, so on aarch64 the keyboard is the serial console: type into
   the serial line (a terminal's arrows and Page Up/Down work). Boot it at home with
   `python3 crimson_noir_os/tools/boot_test.py out/matrix/uefi-arm64/crimson_noir_os-aarch64.img --arch aarch64
   --wait "SELFTEST PASS"` (QEMU's `virt` machine, a Cortex-A72, edk2's AAVMF firmware and a ramfb screen). A machine
   whose firmware publishes no SPCR table, or whose console UART is a 16550, boots with no log and no keys.
+- **Crimson Noir OS on riscv64.** Rust has no riscv64 UEFI target and its linker writes no RISC-V PE file, so this
+  image is built for the bare-metal target `riscv64gc-unknown-none-elf` (a 64-bit RISC-V processor with the usual
+  extensions, floating point among them), linked position-independent at address 0 by the image's own linker script
+  (`boot/riscv64.ld`) and written out flat by the same linker behind a PE32+ header laid out by hand in
+  `arch/riscv64.rs`. A firmware loads that file as any UEFI application and relocates nothing, so the image's entry
+  applies its own relocations before any Rust runs, and returns the firmware's load error if it meets one it cannot
+  place. After the firmware lets go, the log and the keys go through the SBI console (the supervisor interface under
+  every RISC-V UEFI firmware: its Debug Console extension, or the older console calls), the clock is the `time`
+  register, and the image's own trap vector sends every exception to the fault screen. The keyboard is the serial
+  console, as on aarch64, through the same decoder. Boot it at home with
+  `python3 crimson_noir_os/tools/boot_test.py out/matrix/uefi-riscv64/crimson_noir_os-riscv64.img --arch riscv64
+  --wait "SELFTEST PASS"` (QEMU's `virt` machine, QEMU's own OpenSBI, edk2 from Debian's `qemu-efi-riscv64`, and a
+  ramfb screen). What it needs from a real machine, and what has not been tried: a UEFI firmware (edk2 or U-Boot's;
+  only edk2 has loaded it) that offers a framebuffer (GOP), which many RISC-V boards do not, and there the image stops
+  with its "no graphics output" message; a processor with floating point; and nothing here has run on RISC-V hardware.
 - **What is not made, and why.** Signing and notarization: there is no Apple Developer or Windows code-signing
   account, so SmartScreen, Gatekeeper and iOS each ask or refuse as described above. A `linux-arm64` build on an x64
   machine, or any iOS or macOS build off a Mac. A static ELF of the app: the Linux shell links WebKitGTK and GTK, which
@@ -4941,7 +5073,7 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
   the runner, and checks the `.app`, its `.dmg` and its zip, both slices, their libraries, their lowest macOS, their
   symbols and how each slice was built (`tools/build/macAudit.mjs`; The macOS app's model); nothing starts the built
   app there. Each job publishes its files as the artifact `matrix-<id>` and its report;
-  a summary job lays the nine targets out in the run's summary, naming `windows-x64` as `windows-app.yml`'s. On a `v*`
+  a summary job lays the ten targets out in the run's summary, naming `windows-x64` as `windows-app.yml`'s. On a `v*`
   tag the files go onto the tag's release after `build-release.yml` has created it (the same wait as `windows-app.yml`),
   all but the x86-64 media, which `build-release.yml` publishes under the same names; `build-release.yml` dispatches
   this workflow for a tag it makes itself. `current.yml` calls it with each commit on main that ci passes, for the
@@ -4971,8 +5103,8 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
 ## The current build
 
 Every download follows `main`, as the web copy does. Each time ci passes on a commit on main, the `current` workflow
-(`.github/workflows/current.yml`) builds all nine targets of the build matrix from that commit, the Windows x64 app
-through `windows-app.yml` and the other eight through `build-matrix.yml` (both called with the commit), and
+(`.github/workflows/current.yml`) builds all ten targets of the build matrix from that commit, the Windows x64 app
+through `windows-app.yml` and the other nine through `build-matrix.yml` (both called with the commit), and
 `tools/build/current.mjs` puts the files on one GitHub pre-release, **Crimson Noir: Agent City, current build**, under
 the tag `current`: <https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/current>. The next green
 commit replaces them the same way. It is not a numbered release: the latest numbered release keeps its "Latest" label,
@@ -4984,8 +5116,9 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
   macOS `.dmg` and zipped `.app`, the Android `.apk` (with the `.apk.idsig` apksigner writes beside it, its v4
   signature for streaming installs; a phone does not need it), the iOS `.ipa`, Crimson Noir OS's x86-64 media
   (`BOOTX64.EFI`, `crimson_noir_os.img`, `crimson_noir_os.iso`, with `containment.nix`, `containment.lock`,
-  `NOTICE.txt` and `LICENSE`, as a numbered release carries them) and its aarch64 media (`BOOTAA64.EFI`,
-  `crimson_noir_os-aarch64.img` and `.iso`), then `SHA256SUMS` over every built file and `current.json`, which records
+  `NOTICE.txt` and `LICENSE`, as a numbered release carries them), its aarch64 media (`BOOTAA64.EFI`,
+  `crimson_noir_os-aarch64.img` and `.iso`) and its riscv64 media (`BOOTRISCV64.EFI`, `crimson_noir_os-riscv64.img`
+  and `.iso`), then `SHA256SUMS` over every built file and `current.json`, which records
   the commit, run and time that made each target's files. The notes list every file with its commit. The apps' file
   names carry the version in `package.json` at the commit they were built from (`1.0.0-stable-beta` today; the `.rpm`
   as `1.0.0-0.stable.beta`); the zipped `.app`, the OS media and their notices carry none. The commit, and each
@@ -5006,9 +5139,15 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
 - **It never steps back.** Only a commit on main that ci passed on is built, and it is published only while it is
   still on main and at least as new as what the release holds (asked again after the build). When the release's
   record cannot be read, or GitHub cannot say whether a commit is on main or compare it with the release's, nothing is
-  written and the run is red. One run at a time, and one waiting: a run that comes while another waits takes its
-  place, and whichever run starts builds the newest commit on main that ci passed on, so during a burst of merges the
-  release follows the last green commit. The one exception is "Re-run failed jobs", which keeps the commit an earlier
+  written and the run is red. The ci run that starts a run counts by GitHub's answer for that very run, asked for by
+  its id and its attempt (a run that is run again keeps its id, and the attempt that ended is the one that passed),
+  because the list of ci's runs can trail a run that has just ended: on 21 November 2026 it did, and a run ended
+  green having built nothing for a commit ci had just passed on. A run that GitHub does not show as ci, finished and
+  passed on main in this repository is never taken on the workflow's word: the newest commit ci's list shows is
+  built all the same, with a warning, and when that builds nothing the run is red, because the commit that run
+  passed on may have been passed over. One run at a time, and one waiting: a run that comes while another waits
+  takes its place, and whichever run starts builds the newest commit on main that ci passed on, so during a burst of
+  merges the release follows the last green commit. The one exception is "Re-run failed jobs", which keeps the commit an earlier
   attempt picked: such a re-run turns red unless the release then holds the newest green commit (or GitHub says it
   holds a newer one), and red too when GitHub cannot answer, so someone runs the workflow by hand.
 - **The record.** `current.json` goes up first under the name `current.next.json`, and that copy is deleted once
@@ -5018,9 +5157,10 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
   record, or its files were deleted by hand) gets an empty `current.json` before any file. A commit counts as
   published only when the release holds exactly what its record says, `SHA256SUMS` lists those files, and the notes
   name the commit and that publish's time; otherwise the next run builds it again.
-- **Uploads.** A file whose bytes did not change is not uploaded again: usually `BOOTX64.EFI`, `BOOTAA64.EFI` and the
-  four notices. The UEFI media are reproducible only for one commit, because each `.img` and `.iso` carries its
-  commit's time and GUIDs, so those four files are uploaded again with every commit, as are the apps.
+- **Uploads.** A file whose bytes did not change is not uploaded again: usually `BOOTX64.EFI`, `BOOTAA64.EFI`,
+  `BOOTRISCV64.EFI` and the four notices. The UEFI media are reproducible only for one commit, because each `.img`
+  and `.iso` carries its commit's time and GUIDs, so those six files are uploaded again with every commit, as are the
+  apps.
 - **The tag.** `current` is put at the commit before any file is written. GitHub is reported (not yet seen here) to
   let the workflow's own token move a tag only when no workflow file changed between the two commits, and to let it
   make one at a commit whose workflow files match main's tip; so when a move is refused, the release is set on a
@@ -5036,6 +5176,37 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
 - **By hand.** Actions › current › Run workflow, on main, only when an automatic run failed: it builds the newest
   commit on main that ci passed on, and with "force" even when the release already holds that commit. Retry a failed
   run this way (or with "Re-run all jobs"), not with "Re-run failed jobs".
+- **In step with the web copy.** The web copy and the downloads are published by two workflows, each after the same
+  green ci, and either can skip, wait or fail without the other. The `sync` workflow (`.github/workflows/sync.yml`,
+  `tools/build/sync.mjs`) looks at what is published and turns red when it does not all come from one commit, the
+  newest on main that ci passed on. It reads the web copy's `build.json` (the commit it was built from, below) and
+  `build.txt`, asked for past every cache; `current.json` (the commit of the publish and of each target's files) and
+  whether a staged record is still there; where the tag `current` points; each recorded file's size and SHA-256 as
+  GitHub holds it; and the first two sectors of each UEFI disk image, whose disk GUID
+  `crimson_noir_os/tools/build-image.sh` derives from the commit it bakes, so the image itself says which commit it
+  is. Behind is not red while something can still mend it: ci passed less than ten minutes ago and no run of that
+  publisher begun since has ended (a publisher's own run is its answer, so the look that run's end starts sees a
+  run that built nothing at once); a run of the publisher has not ended (GitHub gives a run's creation alone, so a
+  run counts while it is younger than its jobs' limits and three hours of waiting for runners: 3 hours 35 minutes
+  for web, 5 hours 25 minutes for current); the web copy was published less than fifteen minutes ago, by a web run
+  whose deploy step ran (GitHub Pages may serve the copy before for ten); or the thing has never been published at
+  all (a copy from before copies were stamped, a target new to the build matrix) and ci is still running on a newer
+  commit, since it arrives with the first publish of a commit that has it. While a
+  current run has not ended, a file that is not yet the one the record names is behind too, not broken: a publish
+  moves the tag, then replaces each file under its own name, and writes the record last. Otherwise each thing that
+  is behind is one red line with the commit it is at and what to do, and when main's newest green commit, the web
+  copy or the release could not be read (each read of GitHub and of the site is made three times) the run is red as
+  well, since "could not look" is not "in step". Warnings, not red: the iOS build, best effort everywhere; a disk
+  image whose first sectors could not be read (its size and SHA-256 are still held against the record); and the tag
+  where the last publish left it because GitHub refused to move it (the record says so, and the next publish tries
+  again). When the runs cannot be listed, nothing counts as on its way, and that is said. The run's summary is a
+  table of every published thing and its commit.
+  It runs after each run of web or current on main, every hour (GitHub may start a scheduled run late), and by hand
+  (Actions > sync > Run workflow); it only reads, with read access alone. It mends nothing by itself: a red run says
+  which publisher to run by hand. Both publishers follow one rule, the newest commit on main that ci passed on,
+  main's tip or not (`tools/build/current.mjs`: `pick` for the downloads, `web-pick` for the web copy), so a commit
+  ci failed on at the tip holds neither of them back. Not yet seen: the workflow on main (its first runs are this
+  change's own pull request, which only reports).
 - **On a pull request** that touches the workflow, its tool, `windows-app.yml` or `build-matrix.yml`, it builds
   everything the same way and runs the publish step as a dry run with read-only access: the run's summary shows the
   notes it would write, and the log what it would upload, keep and delete.
@@ -5103,10 +5274,19 @@ by `tools/web/pwa.mjs`:
 Serve the folder over https, open the address in Safari, then Share > Add to Home Screen: the city opens full screen
 from its icon, with the touch controls (Controls). Two ways to serve it:
 - **GitHub Pages (a public address).** Once, in GitHub: the repository's Settings > Pages > Source: GitHub Actions.
-  From then on `.github/workflows/web.yml` publishes main by itself each time ci passes on main: the commit ci
-  tested, and only while it is still main's tip, so during a burst of merges it publishes once, after the last one's
-  ci passes, and never a commit ci has not passed. Actions > web > Run workflow publishes main by hand, without
-  waiting for ci. The city is at `https://cassius-software.github.io/Crimson-Noir-AI-Agent-City/`, for anyone with
+  From then on `.github/workflows/web.yml` publishes main by itself each time ci passes on main: the newest commit
+  on main that ci passed on, whether or not main has moved on since (`tools/build/current.mjs web-pick`, the rule
+  the downloads follow; until 22 November 2026 only main's tip was published, and on a day of merges the copy stood
+  still for hours behind commits ci had passed). Just before the deploy it asks again (`web-confirm`): when ci has
+  since passed on a newer commit, that commit's own run publishes it and this one stops, so the copy never steps
+  back and never shows a commit ci has not passed. Actions > web > Run workflow, on main, publishes the same
+  commit by hand; with "tip" ticked it publishes main as it is, without waiting for ci, for the day ci itself is
+  what is broken. Each publish puts `build.json` beside the page: the commit the copy is built from, the version, the
+  build's name as `build.txt` gives it, the ci run that passed on that commit (empty for a run by hand with "tip")
+  and the run that published it. The page and its worker never read it and the worker never keeps it (it always comes from the
+  network), and it is no part of the build's name, so the same page is the same build whatever it says; a build made
+  on your own machine has none. It is what the `sync` workflow reads to tell whether the web copy and the downloads
+  come from one commit (The current build, In step with the web copy). The city is at `https://cassius-software.github.io/Crimson-Noir-AI-Agent-City/`, for anyone with
   the address (the repository and its releases are public already). GitHub serves the files and runs nothing. Each
   publish also puts the site's model in `models/` beside the page (A model in this page, The site's model): fetched
   from Hugging Face at its pinned revision, kept in the workflow's cache by its pin, and checked against the pin's
@@ -5662,6 +5842,19 @@ entry and build) is proprietary, copyright (c) 2026 Julian Cassius Subban, all r
 `docs/`, the container build, the publish script and the Nix flake) is open source under MIT (`LICENSES/MIT.txt`); the game
 mechanics are offered under the ORC License (`NOTICE.md`). Every source file opens with its licence header, and
 `node tools/license/headers.mjs check` (CI's `license-headers` check) fails on a file without one.
+
+**The licence gate.** `node tools/license/gate.mjs` holds the repository to `tools/license/policy.json`, and
+`src/licenceGate.test.ts` runs it with every test run. It fails on four things a machine can see: a Rust crate, in
+any of the six lockfiles, that the committed list (`tools/license/crates.json`) does not name or names under a
+licence the policy does not allow (the permissive family, and MPL-2.0 for five crates by name); a name from the
+policy's list of other owners' names in any text file; a picture, icon or packed data file with no entry saying
+where it came from and whose it is; and a directory under `third_party/` without its licence text and notices. It
+also prints what the policy marks as open, a question only the owner can answer; today that is where the cover
+picture came from. CI's Rust job adds `crate-licences` (`node tools/license/gate.mjs crates --check`), which reads
+every crate's licence from the registry with `cargo metadata` and fails when the committed list differs. After a
+lockfile changes, `node tools/license/gate.mjs crates --write` rewrites the list, and its diff shows what the change
+brought in. The gate is not legal advice: it proves the files match the policy, not that the policy is enough.
+`docs/ip-audit.md` (§8) records what its first run found and what is left for the owner and a lawyer.
 
 ## Browser support and what is verified
 

@@ -92,6 +92,192 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     547 px tall runs Sloane's chip off the top of a wide screen (28 px at 640x520, 8 px at 960x540).
 
 
+
+- **Nightglass slice 2, first part: Lens shaders lowered to WGSL, proved against the reference renderer.** A new
+  `wgsl.ts` in `src/07_Execute_Actions/terminal/nightglass/` turns a verified Lens module of any stage (compute,
+  vertex, fragment) into WGSL text, pure and deterministic: a typed tree printed in one regular form, every value a
+  typed `let`, literals as exact bit patterns. It makes WGSL compute what the reference renderer computes wherever the
+  spec pins a result, without leaning on the freedoms WGSL leaves an implementation: NaN rules in min, max, clamp,
+  step and sign tested on the bits; saturating float-to-integer casts; exact integer-to-float; integer division and
+  remainder by zero; round half to even; the library exact at its edges (zeros, infinities, NaN, domains); loops held
+  to 65,536 turns with a counter per depth; raw word blocks; images (texel, put, extent, and sample with an explicit
+  level or an implicit one from the raw coordinate's fine rates, a NaN rate giving the lowest level); derivatives;
+  discard with helper lanes; the vertex entry's attribute limits, which read zero where the reference reads none, and
+  its position started as NaN where a path leaves it unwritten; flat ports; and the 208-byte hidden block the back end
+  will bind at set 3. What WGSL may approximate (the library's accuracy, filtering, the implicit level's arithmetic)
+  is named in the spec's ledger. `index.ts` exports `toWgsl`, `positionSure` and `WGSL_HIDDEN`. Only the `stepwise`
+  arithmetic option is still refused, by name. The limits change for the GPU back end: 11 uniform bindings in a
+  stage (WebGPU's 12, less one the back end keeps), at most 8,064 bytes of shader variables (WGSL's 8,192 less 128 for
+  loop counters), and a fragment lens that reads `front-facing` counts it as one of the 16 values between stages; the
+  spec's Limits paragraph names all three limits below WebGPU's defaults, and a test holds it to the code. A WGSL
+  parser, checker and evaluator in `lowered.test.ts` runs every lowered module in two modes, one resolving each WGSL
+  freedom as the reference does and one taking each the wrong way, and compares it with the reference renderer: 400
+  seeded compute modules (1,360,243 words bit for bit, 39,263 approximated components within WGSL's accuracy rules),
+  nine hand-written families over special values, and 120 modules each of images and raw words, vertices and
+  fragment quads. An independent four-way review with a skeptic per reviewer confirmed 12 of 23 findings (one
+  sampling bug, one spec sentence, ten test gaps found by planting mutations), all fixed here, and a second pass of
+  103 planted mutations led to tests that hold the differential's own checker to the ledger. 438 tests in the folder.
+  Nothing in the page uses it yet: the WebGPU back end and the browser check that compares its pictures with the
+  reference renderer's are the second part of slice 2.
+
+- **Ten console lessons in Crimson Noir Script: the tutorial's second stage.** After the first walk ends at the
+  console, `tutorial` lists ten optional lessons (your first line; names that remember; kinds of numbers; choosing and
+  repeating; your own words; reading the city; the walls; switches inside numbers; four at once; under the hood), and
+  `tutorial <n>` starts one (`src/07_Execute_Actions/terminal/lessons.ts`). The banner the console prints when the walk
+  ends now says so in a third line. Each lesson opens with the five W's (who, what, when, where, why) in words a
+  five-year-old follows, then gives one line to type at a time, on a row of its own. When the line typed is the
+  lesson's (spaces aside) and the console prints what the lesson says it prints, the lesson says what just happened and
+  gives the next line; a line of the visitor's own passes without a word, even one that prints the same thing. A
+  `noir` line that stops with an error gets a pointer back to the line on every try, and the lesson's own line doing
+  something else is told so, with `tutorial hint` saying what it needs. `tutorial hint`, `next` and `stop` steer a
+  lesson. Finished lessons are marked in the list and kept in the page's storage (`civic-simulation:lessons:v1`,
+  through the bridge's new optional `lessons` store, in the city and in the console alone), merged with what is stored
+  on every read and write, so a console opened before the city was up, or a second tab, never wipes kept marks.
+  `tutorial` alone now lists the lessons under the walk's stage; the exit program moved to `tutorial program` only. No
+  lesson asks for the ~, ^ or ` characters, because on some keyboards those keys close the console. `lessons.test.ts`
+  runs every lesson line through the real console and checks the output the lesson states: with no city and with a
+  small city, in a fresh console and all ten in one console. It also pins what the lessons say about the language (a
+  new `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is taken as `3.0`, a `fn` anywhere on a line
+  but never inside `{ }`, the million-step wall, one `f32x4` sum being one order, `noir asm print(1 + 2);` being five
+  orders that cost five steps), that every try which needs an earlier line says so in its hint, the pointer on tries
+  that stop, the yes given only for the lesson's own line, and the marks merged across two consoles. The `tty` browser
+  smoke lists the lessons, runs lesson 1 line by line in Chrome, and sees its finished mark kept and listed.
+
+- **A licence gate on every pull request, and what its first run found.** `tools/license/gate.mjs` holds the
+  repository to `tools/license/policy.json`: every Rust crate of the six lockfiles is on a committed list
+  (`tools/license/crates.json`, 550 crates) under a licence the policy allows (the permissive family, and MPL-2.0
+  for five crates of the Tauri stack by name; nothing share-alike or non-commercial), no text file holds a name from
+  the policy's list of other owners' names, every picture, icon and packed data file has a recorded origin, and
+  every directory under `third_party/` carries its licence text and notices. `src/licenceGate.test.ts` runs it with
+  the tests, and ci's Rust job gains `crate-licences`, which reads each crate's licence from the registry with
+  `cargo metadata` and fails when the committed list differs (run here: 550 crates of 6 workspaces, 0 wrong). It is
+  not legal advice: it refuses the mistakes a machine can see. Its first run found, and this change fixes: two
+  screenshots of Crimson Noir OS that still showed the terminal's earlier name, which held a film franchise's mark
+  (retaken from this commit's image in QEMU), two notes that spelled that mark, and rain mode still called by a
+  film's name in a heading and two sentences of the manual, one entry here and the comments of 22 source files (no
+  identifier, label or behaviour changed). Found and not fixed here, recorded in `docs/ip-audit.md` §8: the app packages carry no
+  notices for the Rust crates linked into them (the next change generates that file); the boot file of the
+  published release tagged `stable-beta` still contains the terminal's earlier name; and where the cover picture
+  came from is unrecorded, which the gate prints as an open question on every run. Not checked by this: clearance
+  of names in the trademark registers, and anything a lawyer has to read.
+- **A check that the web copy and every download come from one commit, and the fault that let them part.** On
+  21 November 2026 the web copy, the downloads and main stood at three commits for close to five hours while every
+  run was green. Two causes. The `current` workflow picked its commit from the list of ci's runs that passed, and
+  that list trailed the run that had just ended by some seconds, so a run built nothing for a commit ci had passed on
+  and ended green: it now asks GitHub for the ci run that started it, by its id and its attempt
+  (`tools/build/current.mjs` `choose`, `pick --tested --attempt`), and builds that commit when GitHub's answer for
+  the run says ci, finished and passed on main in this repository. When the answer says anything else, the newest
+  commit the list shows is built all the same, with a warning, and the run is red, not green, when that builds
+  nothing. The other cause was the web workflow publishing a tested commit only while it was main's tip: on a day of
+  merges the tip is seldom the commit a ci run just passed on, so the copy waited for a later run that might fail or
+  be hours away. `web.yml` now takes its commit from the same tool (`current.mjs web-pick`): the newest commit on
+  main that ci passed on, the tip or not, asked again just before the deploy (`web-confirm`), where a copy that a
+  newer green commit has overtaken stops, so the copy never steps back. A run by hand publishes that same commit;
+  with "tip" ticked it publishes main as it is, as a run by hand did before.
+  The web copy now says which commit it is: each publish by `web.yml` puts `build.json` beside the page (commit,
+  version, the build's name, the ci run and the publishing run; `tools/web/pwa.mjs`), outside the page, the worker's
+  copy and the build's name, so the same page is still the same build byte for byte. A new workflow, `sync`
+  (`.github/workflows/sync.yml`, `tools/build/sync.mjs`), runs after each run of web or current on main, every hour
+  and by hand, with read access alone, and turns red when the web copy's `build.json`, the release's `current.json`,
+  any required target, the tag `current`, a recorded file's size or SHA-256, or the disk GUID inside a UEFI disk
+  image (which `build-image.sh` derives from the commit) does not name the newest commit on main that ci passed on,
+  unless something is still on its way to mend it (a publisher's run that has not ended, its files replaced one by
+  one among that; a publish minutes old; or, for what has never been published at all, such as a copy from before
+  copies were stamped or a target new to the build matrix, ci still running on a newer commit, since that arrives
+  with the first publish of a commit that has it). A publisher's run that ended having
+  built nothing is its answer, so the look that run's end starts is red at once. Main's newest green commit, the web
+  copy or the release unread after three tries is red too; a disk image unread is a warning. It mends nothing by
+  itself: its red lines say which workflow to run by hand. A unit test now holds the product's version equal wherever it is typed again
+  (`package.json`, `src/brand.ts`, `src-tauri/Cargo.toml`, both lock files) and Crimson Noir OS's own version equal
+  across its crates and containment files. Shown by unit tests against stand-ins for GitHub and the site (the day's
+  three states among them, and a look in the middle of a publish), by the disk GUID of the image published for
+  `ad3b3b9`, read from the release, being the one that commit derives, and by the pull request's own `sync` run,
+  which read the real site and release and said what was so: the web copy unstamped with a web run not ended, the
+  downloads a commit behind with a current run not ended, both disk images read. Not yet seen: the `sync` workflow on
+  main, a publish that carries `build.json`, and the `web` and `current` workflows started by a ci run under the new
+  rule (a pull request cannot start them); the first web copy published after this change is the first with a stamp,
+  and until then the check reports the web copy as unstamped, waiting while ci runs on the merge.
+- **Crimson Noir OS boots on riscv64 (`uefi-riscv64`), the build matrix's tenth target.** Rust has no riscv64 UEFI
+  target and its linker writes no RISC-V PE file, so the boot crate is built for the bare-metal target
+  `riscv64gc-unknown-none-elf`, linked position-independent at address 0 (`crimson_noir_os/boot/riscv64.ld`) and
+  written out flat behind a PE32+ header laid out by hand in `boot/src/arch/riscv64.rs` (machine 0x5064, subsystem 10,
+  no relocation directory). The firmware relocates nothing, so the entry applies the image's own relative relocations
+  before any Rust runs, and returns the firmware's load error if it meets a kind it cannot place. After
+  ExitBootServices the serial line is the SBI console (its Debug Console extension, or the legacy console calls where
+  that is missing), the clock the `time` CSR, and the image's own trap vector (`stvec`) sends every exception to the
+  fault screen with its cause, value and return address. The keyboard is the serial console, as on aarch64; the
+  decoder the two machines share moved to `arch/serial_keys.rs`. Everything above the machine layer is shared, and
+  the compute self-test reaches the other two images' fingerprint (0x83765bab). `build-image.sh` takes the target
+  (`BOOTRISCV64.EFI` on the ESP; the media's identity names the architecture, so the other two media's are unchanged)
+  and refuses a file with no PE header; `boot_test.py --arch riscv64` boots QEMU's RISC-V `virt` machine with edk2, a
+  ramfb screen and the serial line on a socket it types into; build-matrix.yml's third UEFI job bakes the media twice,
+  compares the bytes, and boots the disk image through the tutorial and the terminal to power-off and the ISO to the
+  self-test; the rolling `current` pre-release takes `crimson_noir_os-riscv64.img`, `.iso` and `BOOTRISCV64.EFI`
+  with the other targets' files; and the `sync` check asks the riscv64 image which commit it is, as it does the
+  other two. Checked in QEMU here: the riscv64 disk image through the whole boot test
+  (`SELFTEST PASS`, the tutorial passed, `golden` matched, powered off), the ISO to the self-test, a second clean bake
+  byte for byte, a forced breakpoint and a forced bad load on the fault screen, the terminal's 640 by 360 picture
+  pixel for pixel the x86-64 image's, and the x86-64 and aarch64 images through the same boot test after the change
+  (the x86-64 application's bytes are the ones main builds). An independent review of this change found five small
+  faults, fixed with it and changing no byte of the image: the linker script reached a hosted riscv64 build too (the
+  workspace's tests on a RISC-V Linux machine would not have linked); on OpenSBI each log line ends CR CR LF, which
+  the source now says and `boot_test.py` folds when it prints the log; `boot_test.py` left its work folder, with the
+  firmware's variable store, behind on every run; the `sync` check would have been red from the merge until the
+  first publish of the new target (see the entry above); and three places still counted nine targets. Not booted on
+  RISC-V hardware, where the screen needs a firmware that offers the graphics output protocol; a riscv64 build of
+  the page's desktop app is not part of this.
+- **The web copy's model download resumes where it stopped.** Where a worker of the page can open a synchronous handle
+  onto the page's storage (Chromium browsers), the site's model no longer downloads into memory first: the page
+  fetches, and the worker that copies a picked file writes what arrives into `agent-city-models/<id>/<file>.part` with
+  a note beside it, `part.json` (the pin, the bytes written, the server's validator and the SHA-256 so far,
+  `integrity.ts` now saves and resumes a running hash). It writes 8 MiB at a time and flushes the part before each
+  note, so a dropped connection, the Stop, a halt of the city or the page's end leaves a part the next try picks up,
+  and a killed tab loses what was not yet noted: up to 8 MiB in the worker's buffer and about 16 MiB more that the
+  page had sent on to it (`AHEAD_BYTES`). The next try asks only for the rest, with `Range` and `If-Range` (the strong
+  ETag, else `Last-Modified` when there is no ETag; never a weak ETag or a compressed body), and goes on only on a 206
+  whose `Content-Range` starts where the part ends and totals the pin's size; a 200 starts over from the first byte,
+  and a 416 or a range that does not fit is asked once more whole. The size and SHA-256 of the whole file are still
+  the only gate before `meta.json`; a part that fails is deleted, and one that passes is renamed into place (or named
+  by `meta.json` where the browser cannot rename). A note is trusted only when the pin, a validator, an age under 7
+  days and the part's length agree, and the part's bytes, read back and hashed again from the first, come to exactly
+  the hash state the note saved: a byte changed on disk anywhere since starts the download over (a part of this model
+  near its end is about 398 MB read and hashed once before the rest is asked for). Bytes written in a visit are hashed
+  as they arrive, not read back. A download holds a Web Lock for its pin as well as its directory's, so another tab of
+  the city that asks for the same model meanwhile is told another tab is downloading it, and once that tab has kept
+  it, that it is kept (the next try chooses it); a kept model's directory is never written as a part (it is looked at
+  again under the lock, and the worker opens no part beside a `meta.json`). The store keeps one part per pin the page
+  is built with and sweeps the rest; a part is never a kept model; the room check counts only the rest;
+  `ask file forget <file>` removes that file's parts. The card says when the next try asks only for the rest, and the
+  brain readout says held, and why, with its count starting where the part ends. Where no such handle opens, or the
+  page has no storage it may write, the download is the one before, into memory first (its `App.tsx` wiring now shares
+  the progress and the stop with the new path). The app's and the launcher's copies take the new path but give no
+  validator, so they start over. The page still fetches only its own origin; the worker fetches nothing. After a
+  deploy, `web.yml` asks the model's first byte, and its second under `If-Range`, and warns (never fails) when either
+  is not a 206, the ETag is weak or missing, or the deploy changed the ETag of an unchanged model (the ETag it had is
+  read just before the deploy). The look at the ETag before the deploy and the range look after it have a time limit
+  each (2 and 3 minutes), and every call to the site in the deploy job has one, the older look after it at the
+  manifest and the size now among them (20 s a call, the manifest asked six times at most; that look has no limit of
+  its own), so a slow site holds the deploy 2 minutes at most and cannot hold the job after it without end.
+  `native-e2e.yml` also runs on a change to `modelPart.ts`, now among the modules the console's router imports. Tests:
+  `modelPart.test.ts` (8, new: the write and note order, hold and kill, every refused note, a byte changed on disk
+  anywhere in a part, at the real 8 MiB write too), `siteModel.test.ts` (23, 6 new: a server on this machine that
+  answers 206, ignores the range, changes its ETag, gives only `Last-Modified`, a weak ETag or gzip, answers 416 or
+  another range, or cuts off mid-write; a flipped byte after a resume is refused and the part deleted; a whole part
+  with a byte changed on disk is asked again whole), `modelStore.test.ts` (32, 11 new: the worker's writes, hold and
+  pick-up, the sweep, forget, the commit with and without a rename, the old path where no handle opens, the rest's
+  room check; two tabs that start the same download at once, a model kept by one tab as the other opens its part, and
+  the worker refusing a kept model's directory), `integrity.test.ts` (7, 1 new), `inPage.test.ts` (forgetting a part
+  by name) and `webApp.test.ts` (1 new: the time limits of the workflow's looks at the site). The browser smoke's
+  `sitemodel` scenario, in Chromium, stops the page's own download at a fifth and finds the part and the readout's
+  held, picks it up on the next visit with a 206 from that byte, has the server drop the connection two fifths in,
+  finishes on the next click with each missing byte sent once, and still refuses a flipped byte. Not verified: the new
+  `web.yml` steps, and the older look's new limits, on CI until CI runs them (they ran only against a fake site and a
+  fake `gh`; the test reads only their time limits), whether GitHub Pages answers ranges with a 206 or keeps an ETag
+  across deploys (the workflow only warns), the part path in Firefox, Safari, WebView2 and Chrome on Android, a
+  full-size (397,808,192-byte) download and resume and how long its read-back hash takes in a browser, the rename
+  fallback and handles whose calls return promises outside the Node fakes, storage running out partway and two tabs
+  contending for a part in a real browser, and a tab killed mid-write in a real browser; the download where no handle
+  opens (the one before) is now run only by the Node tests, no longer by the browser smoke.
 - **CI refuses a web copy or a release file too big to publish.** The new `tools/verify/site_budget.mjs` has two
   commands, each printing one line per check with the size and the limit and exiting 1 with the folder or file named.
   `site <dir>` sums every file of the web copy, at any depth, and fails above 950,000,000 bytes (GitHub Pages
@@ -3504,10 +3690,10 @@ built by the two release workflows on that tag.
 
 ### Added
 
-- **Matrix mode** ([#17](https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/pull/17)): world-space falling code on every surface, as triplanar functions inside the
+- **Rain mode** ([#17](https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/pull/17)): world-space falling code on every surface, as triplanar functions inside the
   page's three.js node materials (`src/01_Initialize_World/matrixMesh.wgsl`); one global state word (time, mode,
   floating origin) packed into the materials' uniform and the crowd's parameters; toggled with the M key or `rain on`
-  in the console. In matrix mode pedestrians drop to the static-world collision bit, so people and cars pass through
+  in the console. In rain mode pedestrians drop to the static-world collision bit, so people and cars pass through
   each other while the ground and lots still hold; the floating origin snaps the camera to whole metres. Lakefront
   meshes take the mode through the region path. Unverified from the cloud (no GPU): the shaders compiling and their
   look on a real device.
