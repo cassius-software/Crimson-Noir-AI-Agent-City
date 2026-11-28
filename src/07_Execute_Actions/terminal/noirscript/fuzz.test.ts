@@ -11,14 +11,21 @@
  * reproducible from its seed and index; the generator is a copy of the repository's mulberry32, kept inside the folder
  * because nothing here may import from outside it. A golden digest, last, pins what those lines give (with the
  * adversarial shapes, the console lessons' lines and a few probes, at the console's, the elite tier's and a lane's
- * limits too), block by block, so that the file surface slice 2 adds cannot move a noir line by a byte.
+ * limits too), block by block, so that the file surface slice 2 adds cannot move a noir line by a byte. A slicing check
+ * then runs the same corpora in quanta (vm.ts `begin` and `resume`) and asks for exactly what the run in one go gives.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
- * tests until a player found it, and a change to what a noir line gives could pass unnoticed.
+ * tests until a player found it, and a change to what a noir line gives, or a run that pauses giving other numbers than
+ * the same run in one go, could pass unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { compile } from './compiler.ts'
 import type { NoirHost, NoirLimits, NoirResult, NoirTables, NoirWrites } from './index.ts'
 import { ELITE_LIMITS, EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, LANE_LIMITS, NoirSession, TYPE_NAMES } from './index.ts'
+import { parse } from './parser.ts'
+import { check } from './types.ts'
+import type { Arena, ResumeOutput, RunInput, RunOutput } from './vm.ts'
+import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, begin, execute, makeArena, resume } from './vm.ts'
 
 /** Small limits keep a runaway case to a fraction of a millisecond; the properties hold for any limits. */
 const FUZZ_LIMITS: NoirLimits = Object.freeze({ steps: 20_000, out: 4_096, cells: 65_536, depth: 64 })
@@ -776,4 +783,110 @@ test('golden digest: every noir line of the fuzz corpora, the adversarial shapes
     ...blockDigests('probes, lane', probes(LANE_HOST), lane, undefined, true),
   ]
   assert.deepEqual(actual, GOLDEN)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Runs that pause, against the run in one go
+
+// What this guards: a program in a file is to run in turns, a quantum of steps at a time (vm.ts begin and resume), and
+// `execute` is itself one resume with no quota. Cut into any quanta, a run must print the same lines, fail with the
+// same error and fault, take the same steps and leave the same bytes in its arena as the same run in one go.
+
+/**
+ * A corpus line compiled alone, as a fresh session compiles it, with its host's surface as the session passes it; null
+ * when it does not compile. A host whose tables throw gives empty tables here (the session would answer the throw and
+ * not run the line), so that the line still runs both ways.
+ */
+function runnable(line: Line, limits: NoirLimits): Omit<RunInput, 'arena'> | null {
+  let compiled
+  try {
+    compiled = compile(check(parse(line.src), { globals: new Map(), fns: new Map(), nextFnIndex: 0 }), { globalTop: 0, cells: limits.cells, lineCells: limits.cells })
+  } catch {
+    return null
+  }
+  const h = line.host
+  let tables: NoirTables = EMPTY_TABLES
+  try {
+    tables = h?.tables() ?? EMPTY_TABLES
+  } catch {
+    // Empty tables, as above.
+  }
+  const write = h?.write
+  const exam = h?.exam
+  return {
+    fns: compiled.fns, main: compiled.main, globalTop: compiled.globalTop, tables,
+    write: typeof write === 'object' && write !== null ? write : undefined, locked: h?.locked ?? DEFAULT_LOCKED,
+    exam: typeof exam === 'object' && exam !== null ? exam : undefined, noExam: h?.noExam ?? DEFAULT_NO_EXAM,
+    limits,
+  }
+}
+
+/** Runs `base` on `arena`, zeroed first, in quanta of `quantum` until it ends or fails. A resume that never advances fails the test. */
+function sliced(base: Omit<RunInput, 'arena'>, arena: Arena, quantum: number): { r: ResumeOutput; resumes: number } {
+  arena.i32.fill(0)
+  const input: RunInput = { ...base, arena }
+  const st = begin(input)
+  for (let resumes = 1; resumes <= base.limits.steps + 2; resumes++) {
+    const r = resume(input, st, quantum)
+    if (r.paused !== true) return { r, resumes }
+  }
+  return assert.fail(`quantum ${quantum}: the run never ended`)
+}
+
+/** The first cell at which two arenas differ, or -1. */
+function firstDiff(a: Int32Array, b: Int32Array): number {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return i
+  return -1
+}
+
+/** What a run gave, for comparing: its output, error, steps and fault. */
+const ran = (r: RunOutput): unknown => ({ out: r.out, error: r.error ?? null, steps: r.steps, fault: r.fault ?? null })
+
+/**
+ * Every line of `lines` that compiles, run once by `execute` and once per quantum through begin and resume, each on a
+ * zeroed arena of `limits.cells`. Counts the lines that ran, the sliced runs that paused at least once, and the lines
+ * that met the budget.
+ */
+function slicing(label: string, lines: readonly Line[], limits: NoirLimits, quanta: readonly number[]): { ran: number; paused: number; gas: number } {
+  const whole = makeArena(limits.cells)
+  const cut = makeArena(limits.cells)
+  const count = { ran: 0, paused: 0, gas: 0 }
+  for (let i = 0; i < lines.length; i++) {
+    const base = runnable(lines[i]!, limits)
+    if (base === null) continue
+    count.ran++
+    whole.i32.fill(0)
+    const one = execute({ ...base, arena: whole })
+    if (one.fault === 'gas') count.gas++
+    for (const quantum of quanta) {
+      const { r, resumes } = sliced(base, cut, quantum)
+      const why = `${label} ${i}, quantum ${quantum}: ${JSON.stringify(lines[i]!.src)}`
+      assert.equal(r.paused, undefined, why)
+      assert.deepEqual(ran(r), ran(one), why)
+      const at = firstDiff(whole.i32, cut.i32)
+      assert.equal(at, -1, `${why}: the arenas differ at cell ${at}`)
+      if (resumes > 1) count.paused++
+    }
+  }
+  return count
+}
+
+test('slicing: every corpus line run in quanta of 7, 64 and 4096 steps (a 20000-step budget), and the first 200 of each corpus in quanta of 1 and 2 (5000), gives the output, error, steps, fault and arena of the run in one go', () => {
+  const soups = corpus(0xc0ffee, 1200, soup)
+  const programs = corpus(0x110, 1200, program)
+  const narrow: NoirLimits = { ...FUZZ_LIMITS, steps: 5_000 }
+  assert.equal(FUZZ_LIMITS.steps, 20_000)
+  const counts = {
+    soup: slicing('token soup', soups, FUZZ_LIMITS, [7, 64, 4096]),
+    grammar: slicing('grammar', programs, FUZZ_LIMITS, [7, 64, 4096]),
+    adversarial: slicing('adversarial', adversarial(), FUZZ_LIMITS, [7, 64, 4096]),
+    soupFine: slicing('token soup', soups.slice(0, 200), narrow, [1, 2]),
+    grammarFine: slicing('grammar', programs.slice(0, 200), narrow, [1, 2]),
+  }
+  // Most corpus lines carry a fault the checker refuses (the soups all do); what compiles must still reach the VM in
+  // numbers, pause, and meet the budget while sliced.
+  const seen = JSON.stringify(counts)
+  assert.ok(counts.grammar.ran > 150 && counts.adversarial.ran > 5 && counts.grammarFine.ran > 20, `${seen}: the corpora should reach the VM`)
+  assert.ok(counts.grammar.paused > 150 && counts.grammarFine.paused > 40, `${seen}: the sliced runs should pause`)
+  assert.ok(counts.grammar.gas + counts.adversarial.gas > 10 && counts.grammarFine.gas > 0, `${seen}: some sliced runs should meet the budget`)
 })

@@ -5,7 +5,7 @@
  * Why does this file exist? It is Crimson Noir Script's bytecode VM: the opcode set, the arena the programs run in, and
  * the interpreter loop that runs one compiled line against the session's functions and globals and a snapshot of the
  * city's columns. There is no JIT and no dynamic code: the VM is a switch over an Int32Array, bounded in steps, output,
- * memory and call depth, and it never throws out of `execute`.
+ * memory and call depth, and it never throws out of `execute` or `resume`.
  * What breaks if it is removed? Compiled Crimson Noir Script has nothing to run on.
  *
  * BYTECODE. A program is an Int32Array of instructions: an opcode, then its inline operands (OPERANDS says how
@@ -49,6 +49,13 @@
  * (>>> 0), f32 rounds after every operation. Limits reach `execute` sane (saneLimits): finite, non-negative, capped.
  * A bound that ends a run is named in the result's `fault` as well as its error text (gas, bounds, memory, depth,
  * output), so a host running a lane a tick (LANE_LIMITS, MAX_OPS_PER_TICK) can isolate the lane on it.
+ *
+ * PAUSES. A run can stop between two orders and go on later: `begin` sets it up (the arena's snapshot, the first
+ * frame) into a RunState, and `resume` runs it on for a quota of steps, then saves where it stands and answers
+ * `paused`. The loop makes one comparison per order either way, against the lower of the budget and the quota's end;
+ * at the budget it fails by name, at the quota's end it pauses. A pause takes no step and changes nothing, so a run
+ * cut into any quanta takes the same steps, prints the same lines and leaves the same arena as the run in one go.
+ * `execute` is that one go (a resume with no quota), so a line runs exactly the code a paused run does.
  */
 import type { NoirFault, Ty } from './ast.ts'
 import { NoirError, tyWidth } from './ast.ts'
@@ -397,34 +404,119 @@ function popcount(v: number): number {
 const saturateI32 = (x: number): number => (x !== x ? 0 : x >= 2147483647 ? 2147483647 : x <= -2147483648 ? -2147483648 : Math.trunc(x))
 const saturateU32 = (x: number): number => (x !== x ? 0 : x >= 4294967295 ? 4294967295 : x <= 0 ? 0 : Math.trunc(x))
 
+/** What a resume gave: the run's outcome once it ended or failed, or `paused` with its output and steps so far. */
+export interface ResumeOutput extends RunOutput { readonly paused?: true }
+
 /**
- * Runs `main` to its final RET. Never throws: a NoirError ends the run with its message; anything else (which the
- * compiler's invariants rule out, or an allocation the machine refuses) is reported as an internal error rather
- * than escaping.
+ * A run between two resumes. `begin` makes one and only `resume` changes it. The registers below may be read (as of
+ * the last stop: resume.test.ts checks the frame invariants between orders with them); the rest of the run is kept
+ * out of sight.
  */
-export function execute(input: RunInput): RunOutput {
-  const { arena, fns, main, limits, write } = input
-  const { i32, u32, f32 } = arena
+export interface RunState {
+  /** The function running, the index of its next order, its frame's first cell and the operand stack's top. */
+  readonly fn: CompiledFn
+  readonly pc: number
+  readonly fp: number
+  readonly sp: number
+  /** How many calls are open below the running function. */
+  readonly depth: number
+  readonly steps: number
+}
+
+/** A RunState as resume keeps it. */
+interface Run {
+  fn: CompiledFn
+  pc: number
+  fp: number
+  sp: number
+  depth: number
+  steps: number
+  printed: number
+  /** The run's outcome once it ended or failed: every later resume answers it again. Null while it can go on. */
+  done: RunOutput | null
+  /** The first cell the frames may not reach. */
+  bound: number
+  readonly out: string[]
+  readonly regs: Int32Array
+  readonly frameFn: CompiledFn[]
+  framePc: Int32Array
+  frameFp: Int32Array
+}
+
+/** A run's outcome when a throw ended it: a NoirError's message (and its fault, for a bound), anything else an internal error. */
+function stopped(e: unknown, out: string[], steps: number): RunOutput {
+  if (e instanceof NoirError) return e.fault === null ? { out, error: e.message, steps } : { out, error: e.message, steps, fault: e.fault }
+  return { out, error: `internal error: ${e instanceof Error ? e.message : String(e)}`, steps }
+}
+
+/**
+ * Sets a run up without taking a step: the snapshot of the tables above the globals, the register file, and main's
+ * frame above the tables. Never throws: a setup that fails (the arena too small) is the run's outcome, which the
+ * first resume answers.
+ */
+export function begin(input: RunInput): RunState {
+  const { arena, main, limits } = input
   // The tables may use the whole arena (the session grew it to the largest `cells` it was asked for and keeps it);
   // the frames get at most this run's limits.cells above them, so a default line in a grown arena stays a default line.
   const cells = arena.cells
-  let bound = cells
-  const out: string[] = []
-  let printed = 0
-  let steps = 0
   const regBuf = new ArrayBuffer(REG_COUNT * 4)
-  const regs = new Int32Array(regBuf)
-  const regsF32 = new Float32Array(regBuf)
-  const frameFn: CompiledFn[] = []
-  let framePc = NONE_I32
-  let frameFp = NONE_I32
-  let depth = 0
-  let fn = main
-  let code = main.code
-  let strs = main.strs
-  let pc = 0
-  let fp = 0
-  let sp = 0
+  const run: Run = { fn: main, pc: 0, fp: 0, sp: 0, depth: 0, steps: 0, printed: 0, done: null, bound: cells, out: [], regs: new Int32Array(regBuf), frameFn: [], framePc: NONE_I32, frameFp: NONE_I32 }
+  try {
+    run.framePc = new Int32Array(limits.depth)
+    run.frameFp = new Int32Array(limits.depth)
+    const top = snapshot(input.tables, arena, input.globalTop, cells, run.regs, new Float32Array(regBuf))
+    run.fp = align16(top)
+    run.bound = Math.min(cells, run.fp + limits.cells)
+    run.sp = run.fp + main.frameSize
+    if (run.sp + main.maxStack > run.bound) fail('memory exhausted', 'memory')
+  } catch (e) {
+    run.done = stopped(e, run.out, 0)
+  }
+  return run
+}
+
+/**
+ * Runs `main` to its final RET: one resume with no quota. Never throws: a NoirError ends the run with its message;
+ * anything else (which the compiler's invariants rule out, or an allocation the machine refuses) is reported as an
+ * internal error rather than escaping.
+ */
+export function execute(input: RunInput): RunOutput {
+  return resume(input, begin(input), Infinity)
+}
+
+/**
+ * Runs `state` on from where it stopped for at most `quota` more steps (an order that moves many cells may pass the
+ * quota by its cost, as it may pass nothing else), then pauses before the next order. The budget still ends the run
+ * by name at exactly limits.steps, whatever the quota. A quota counts whole steps: below 1, or not a number, it takes
+ * none. After the run ended or failed, every resume answers that same outcome and does nothing. Never throws. `input`
+ * must be the one the state began with.
+ */
+export function resume(input: RunInput, state: RunState, quota: number): ResumeOutput {
+  const st = state as Run
+  if (st.done !== null) return st.done
+  const { arena, fns, limits, write } = input
+  const { i32, u32, f32 } = arena
+  const bound = st.bound
+  const out = st.out
+  const regs = st.regs
+  const frameFn = st.frameFn
+  const framePc = st.framePc
+  const frameFp = st.frameFp
+  let printed = st.printed
+  let steps = st.steps
+  let depth = st.depth
+  let fn = st.fn
+  let code = fn.code
+  let strs = fn.strs
+  let pc = st.pc
+  let fp = st.fp
+  let sp = st.sp
+  // The first order boundary at or past `stop` is where this resume ends: a failure at the budget, else a pause. It is
+  // the lower of limits.steps and steps + quota, written so that a quota reaching the budget (execute's Infinity) leaves
+  // limits.steps itself: a min with Infinity would make every order's comparison one of floats, measurably slower.
+  const stop = quota >= limits.steps - steps ? limits.steps : steps + (quota > 0 ? Math.floor(quota) : 0)
+  // The registers are saved by hand at each way out (pause, end, failure) rather than by a closure, so that the loop
+  // keeps them in locals.
   const hostCall = <R>(call: () => R): R => {
     if (write === undefined) fail(input.locked)
     try {
@@ -449,15 +541,12 @@ export function execute(input: RunInput): RunOutput {
     if (steps >= limits.steps) { steps = limits.steps; fail(`step budget exhausted (${limits.steps})`, 'gas') }
   }
   try {
-    framePc = new Int32Array(limits.depth)
-    frameFp = new Int32Array(limits.depth)
-    const tableTop = snapshot(input.tables, arena, input.globalTop, cells, regs, regsF32)
-    fp = align16(tableTop)
-    bound = Math.min(cells, fp + limits.cells)
-    sp = fp + main.frameSize
-    if (sp + main.maxStack > bound) fail('memory exhausted', 'memory')
     for (;;) {
-      if (steps >= limits.steps) fail(`step budget exhausted (${limits.steps})`, 'gas')
+      if (steps >= stop) {
+        if (stop >= limits.steps) fail(`step budget exhausted (${limits.steps})`, 'gas')
+        st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+        return { out, steps, paused: true }
+      }
       steps++
       const op = code[pc++]!
       switch (op) {
@@ -645,7 +734,10 @@ export function execute(input: RunInput): RunOutput {
           const src = sp - w
           for (let k = 0; k < w; k++) i32[fp + k] = i32[src + k]!
           sp = fp + w
-          if (depth === 0) return { out, steps }
+          if (depth === 0) {
+            st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+            return (st.done = { out, steps })
+          }
           depth--
           fn = frameFn[depth]!
           code = fn.code
@@ -815,7 +907,7 @@ export function execute(input: RunInput): RunOutput {
       }
     }
   } catch (e) {
-    if (e instanceof NoirError) return e.fault === null ? { out, error: e.message, steps } : { out, error: e.message, steps, fault: e.fault }
-    return { out, error: `internal error: ${e instanceof Error ? e.message : String(e)}`, steps }
+    st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+    return (st.done = stopped(e, out, steps))
   }
 }
