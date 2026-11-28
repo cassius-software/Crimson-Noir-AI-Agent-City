@@ -5767,8 +5767,11 @@ from the lockfile, the crates' packages and the Rust toolchain, and CI's `crate-
 when the committed file is not what they give, so a changed lockfile cannot go out with stale notices.
 
 A package can carry other people's work in three ways that its manifest does not declare, and the tool takes none
-of them on its own word. Each must be accounted for by a rule in `tools/license/policy.json` (`notices`), written
-by a person who read the file, and anything without a rule stops the run.
+of them on its own word. Each must be accounted for by a rule in `tools/license/policy.json` (`notices`) that
+records a reading of the file, and anything without a rule stops the run. The tool holds a rule to the file it
+names (the words its notice starts and ends with, a built file's hash, the condition under which no app is built
+with it) and cannot judge the reading itself. The rules in the repository were written while the tool was built,
+with each file open; no lawyer has reviewed them, and `docs/ip-audit.md` (§8) says what is left for one.
 
 - **A licence file inside the package** (`notices.nested`) covers something the package carries, not the crate as a
   whole: a library in C or C++, or tables made from someone else's data. The rule says what the file covers, and its
@@ -5777,27 +5780,35 @@ by a person who read the file, and anything without a rule stops the run.
   licences that are, which must be reproduced); the text is left out, and the file is still named in the fifth
   section with the reason.
 - **A notice written inside a source file** (`notices.inSource`), where a crate has taken code from another project
-  and the notice came with it at the head of a file. Every file of every package is searched for the wording by
-  which the BSD licences, the MIT License and the ISC licence ask that their notice go with copies, for a notice
-  that asks to be preserved, for the names of the GNU licences and of the Mozilla Public License, and for copyright
-  tags in SPDX's form. The rule gives words of the lines where the notice starts and ends, and that excerpt is
-  reproduced under the file's name; what is left of the file must hold no other notice. The search knows those
-  wordings and no others: a notice in other words is not found, and the sixth section says so.
-- **A file that is already built** (`notices.binaries`): a library, an object, a program. The rule says what it is.
-  Where it is somebody else's work that an app is built with and the package gives no terms for it, the rule names
-  a committed copy of the terms it was published under (`src-tauri/notices/carried/`), which is reproduced, with
-  where they were read and the SHA-256 of every file they were read for, so another file is another reading. Today
-  that is one thing: Microsoft's WebView2 loader, which the Windows apps link from the `webview2-com-sys` crate.
+  and the notice came with it at the head of a file. Every text file of every package, but for its licence files
+  and the crate's own manifest, is searched for the wording by which the BSD licences, the MIT License, the ISC
+  licence and the W3C's licence ask that their notice go with copies, for a notice that asks to be preserved, for a
+  copyright line with the name of the MIT, a BSD or the ISC licence beside it, for the names of the GNU licences
+  (in full or in short) and of the Mozilla Public License, and for copyright tags in SPDX's form. The rule gives
+  words of the lines where the notice starts and ends, and that excerpt is reproduced under the file's name; it
+  must hold a copyright line, and what is left of the file must hold no other notice. The search knows those wordings and no others: a notice in other
+  words is not found, and neither is code that names the project it was written after and carries no notice of
+  it. The sixth section says so, and `docs/ip-audit.md` names the cases of the second kind that are known.
+- **A file that is already built** (`notices.binaries`): a library, an object, a program, known by its name or by
+  how its bytes begin. The rule says what it is and gives the SHA-256 of every file that was read for, so another
+  file is another reading. Where it is somebody else's work that an app is built with and the package gives no
+  terms for it, the rule also names a committed copy of the terms it was published under
+  (`src-tauri/notices/carried/`), which is reproduced, with where they were read. Today that is one thing:
+  Microsoft's WebView2 loader, which the Windows apps link from the `webview2-com-sys` crate.
 
 "No app is built with it" must name what makes it so, and cargo is asked on every run. A cargo feature that must be
 on is looked for in each app's own build (`cargo tree` for each Rust target of each app, with the features that app
-is built with; the list is `BUILDS` in the tool, held to the build matrix by a test), because cargo's one answer
-for all platforms says a feature is on when any platform has it on. A feature that must be off and the one
-platform a crate is taken for are read from that one answer, where a wrong answer can only be a refusal. Other
+is built with and the one the Tauri command line adds to every build, `tauri/custom-protocol`; the list is `BUILDS`
+in the tool, held to the build matrix by a test), because cargo's one answer for all platforms says a feature is on
+when any platform has it on. A feature that must be off and the one
+platform a crate is taken for are read from that one answer, where a wrong answer can only be a refusal; a feature
+a rule names must be one the crate declares, so a mistyped name cannot pass for a feature that is off. Other
 reasons are that no app's build takes the crate at all, that the file is the crate's build script, that it is a
 document, or that it lies among the package's own tests and examples. The day a dependency change makes a reason
-untrue, the check fails instead of the notices going stale. A crate that comes from anywhere but crates.io, and a
-licence file that is not UTF-8, stop the run too: both are decisions for a person.
+untrue, the check fails instead of the notices going stale. One limit: for a crate that only build scripts and
+macros use, cargo answers for the machine the check runs on, not for the machine the app is built on. Nothing of
+such a crate is in an app, and no rule rests on one. A crate that comes from anywhere but crates.io, and a licence
+file or a notice that is not UTF-8, stop the run too: both are decisions for a person.
 
 The standard library is not in the lockfile, yet every app is built with it. Its notices are the Rust project's own
 statement (`share/doc/rust/COPYRIGHT-library.html` in the toolchain), reduced to plain text, for the rustc the

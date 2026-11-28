@@ -40,12 +40,15 @@
  * that must be on is looked for in each app's own build (BUILDS, `cargo tree` for its platform), because cargo's one
  * answer for all platforms says a feature is on when any of them has it on.
  * Two more things a package can carry have no file of their own to find. A notice written inside a source file,
- * where a crate has taken code from another project: every file of every package is searched for the wordings in
- * CLAUSES, and each file found must fall under a rule (notices.inSource) that marks where its notice runs, so it is
- * reproduced, or says why no app is built with the file. And a file that is already built (a library, an object):
- * each must fall under a rule (notices.binaries) that says what it is, and where it is somebody else's work that the
- * package gives no terms for, the rule names a committed copy of those terms, which is reproduced, with the hash of
- * each file it was read for. The search knows the wordings it is given and no others; that is said in the file.
+ * where a crate has taken code from another project: every text file of every package, but for the licence files
+ * above and the crate's own manifest, is searched for the wordings in CLAUSES, and each file found must fall under a
+ * rule (notices.inSource) that marks where its notice runs, so it is reproduced, or says why no app is built with
+ * the file. And a file that is already built (a library, an object, known by its name or by how its bytes begin):
+ * each must fall under a rule (notices.binaries) that says what it is and gives the hash of each file that was read
+ * for, and where it is somebody else's work that the package gives no terms for, the rule names a committed copy of
+ * those terms, which is reproduced. The search knows the wordings it is given and no others, and it does not find
+ * code that names where it was taken from and carries no notice; both are said in the file.
+ * The rules record readings of the files; this tool holds each to the file it names and cannot judge the reading.
  * Last, the Rust standard library, which every app links and no lockfile names: the Rust project's own statement of
  * its copyrights and licences, from the toolchain that builds the apps (share/doc/rust/COPYRIGHT-library.html),
  * reduced to plain text.
@@ -72,24 +75,42 @@ export const TITLE = 'THIRD-PARTY NOTICES: THE RUST CRATES THIS APP IS BUILT WIT
  * A file of a crate's package that is reproduced, by its name without its folders: the name says what it is, and it
  * is not source code, a build script or a picture.
  */
-export const NOTICE_FILE = /^(?!.*\.(?:rs|toml|json|lock|py|sh|ya?ml|js|ts|c|h|cc|cpp|hpp|cmake|in|go|java|kt|swift|m|mm|cs|rb|bat|ps1|css|xml|html|pdf|png|svg)$)(?:licen[sc]e|copying|copyright|notice|unlicense|authors|patents)(?:[-_.].*)?$/i
+export const NOTICE_FILE = /^(?!.*\.(?:rs|toml|json|lock|py|sh|ya?ml|js|ts|c|h|cc|cpp|hpp|cmake|in|go|java|kt|swift|m|mm|cs|rb|bat|ps1|css|xml|html|pdf|png|svg)$)(?:(?:third[-_ ]?party[-_ ]?)?(?:licen[sc]es?|copying|copyrights?|notices?|unlicense|authors|patents)(?:[-_.].*)?|[a-z0-9.+_-]+[-_]licen[sc]e(?:\.(?:txt|md))?)$/i
+/** A folder whose every file is a licence's text, whatever the file is called (the REUSE layout: LICENSES/MIT.txt). */
+export const NOTICE_FOLDER = /(?:^|\/)licenses\/[^/]+$/i
 /** Of those, a file whose name says it is a licence's text, not a list of authors, a copyright line or a notice. */
-export const LICENCE_TEXT = /^(?!.*\.spdx$)(?:licen[sc]e|copying|unlicense)/i
+export const LICENCE_TEXT = /^(?!.*\.spdx$)(?:licen[sc]e|copying|unlicense|[a-z0-9.+_-]+[-_]licen[sc]e(?:\.(?:txt|md))?$)/i
 /** The one place a crate may come from: the addresses this file prints are crates.io's. */
 export const CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
 /** Where a Rust toolchain keeps its own statement of the standard library's copyrights, below its sysroot. */
 export const STD_FILE = 'share/doc/rust/COPYRIGHT-library.html'
-/** A file of a package that is already built (a library, an object, a program), by its name: nothing to read. */
+/** A file of a package that is already built (a library, an object, a program), by its name: nothing to read. builtBytes knows one by its bytes. */
 export const PREBUILT = /\.(?:a|lib|dll|so|dylib|o|obj|exe|wasm|rlib)$/i
+/**
+ * A built file by its first bytes, whatever it is called (a versioned libfoo.so.1, a .jar, a program with no
+ * extension): ELF, a Windows program (MZ, with a zero byte early on, which no text has), Mach-O in either byte order
+ * and its fat form (the bytes a Java class starts with too), an ar archive, WebAssembly, a zip (a .jar, an .aar, an
+ * .apk) and Android's dex.
+ */
+export function builtBytes(bytes) {
+  const head = bytes.subarray(0, 8)
+  const starts = (...b) => b.every((v, i) => head[i] === v)
+  if (starts(0x7f, 0x45, 0x4c, 0x46) || starts(0x00, 0x61, 0x73, 0x6d) || starts(0x50, 0x4b, 0x03, 0x04)) return true
+  if (starts(0xfe, 0xed, 0xfa, 0xce) || starts(0xfe, 0xed, 0xfa, 0xcf) || starts(0xce, 0xfa, 0xed, 0xfe) || starts(0xcf, 0xfa, 0xed, 0xfe) || starts(0xca, 0xfe, 0xba, 0xbe)) return true
+  if (head.toString('latin1') === '!<arch>\n' || head.subarray(0, 4).toString('latin1') === 'dex\n') return true
+  return starts(0x4d, 0x5a) && bytes.subarray(0, 512).includes(0)
+}
 /** A file that is a document, by its name: it is never compiled, so a licence quoted in it is a quotation. */
 export const PROSE = /\.(?:md|markdown|txt|rst|adoc)$/i
 /**
  * The wordings looked for inside a package's other files, where a notice can stand that no file's name announces:
- * the condition of the BSD licences, of the MIT License and of the ISC licence that their notice go with copies, a
- * notice that asks to be preserved, the names of the GNU licences and of the Mozilla Public License, and a copyright
- * tag in SPDX's form. `hint` is a word of the wording that no line break can split, looked for in the file's bytes
- * first; `words` is tried against the file with its comment marks and line breaks taken out (prose). A notice in
- * other words is not found: the file says so.
+ * the condition of the BSD licences, of the MIT License, of the ISC licence and of the W3C's licence that their
+ * notice go with copies, a notice that asks to be preserved, a copyright line with the name of the MIT, a BSD or the
+ * ISC licence beside it, the names of the GNU licences (in full and in short) and of the Mozilla Public License, and
+ * a copyright tag in SPDX's form. `hint` is a word of the wording that no line break can split, looked for in the
+ * file's bytes first; `words` is tried against the file with its comment marks and line breaks taken out (prose). A
+ * notice in other words is not found, and neither is code that names the project it was written after and carries
+ * no notice of it: the file says so.
  */
 export const CLAUSES = Object.freeze([
   { id: 'BSD', hint: 'Redistributions', words: /Redistributions in binary form must reproduce/ },
@@ -97,8 +118,11 @@ export const CLAUSES = Object.freeze([
   { id: 'ISC', hint: 'ermission', words: /provided that the above copyright notice and this permission notice appear in all copies/ },
   { id: 'a notice to be preserved', hint: 'preserved', words: /provided that this notice is preserved/ },
   { id: 'GPL', hint: 'GNU', words: /GNU (?:Affero |Lesser |Library )?General Public License/ },
+  { id: 'a GNU licence by its short name', hint: 'GPL', words: /\b[AL]?GPL(?:-| ?v?)\d/ },
   { id: 'MPL', hint: 'Mozilla', words: /subject to the terms of the Mozilla Public License/ },
   { id: 'SPDX copyright', hint: 'SPDX-FileCopyrightText', words: /SPDX-FileCopyrightText/ },
+  { id: 'W3C', hint: 'ALL copies', words: /provided that you include the following on ALL copies/ },
+  { id: 'a licence named beside a copyright', hint: 'opyright', words: /\b(?:MIT|BSD|ISC)[- ][Ll]icen[cs]ed?\b[^.]{0,20}\. Copyright\b|\bCopyright\b[^.]{0,120}\. (?:All [Rr]ights [Rr]eserved\. )?(?:Distributed under (?:the )?)?(?:MIT|BSD|ISC) [Ll]icen[cs]e\b|[Ll]icensed under the (?:MIT|BSD|ISC) [Ll]icense\b/ },
 ])
 /**
  * The apps as they are built (tools/build/matrix.mjs, and windows-app.yml for Windows x64): each with the Rust
@@ -114,6 +138,13 @@ export const BUILDS = Object.freeze([
   { id: 'android-apk', triples: ['aarch64-linux-android'], features: [] },
   { id: 'ios-ipa', triples: ['aarch64-apple-ios'], features: [] },
 ])
+/**
+ * What the Tauri command line adds to the features of every `tauri build` behind the workflow's back: it tells the
+ * `tauri` crate to serve the page from inside the program. Cargo is asked with it, so that what is read is the build
+ * and not the build less one feature. (Today it changes the feature lists of `tauri` and `tauri-macros` and adds no
+ * crate; a test holds the name to the command line the builds run.)
+ */
+export const CLI_FEATURES = Object.freeze(['tauri/custom-protocol'])
 /** The licence taken for a crate that ships no text, in this order of preference among those it offers. */
 export const PREFERENCE = Object.freeze(['MIT', 'MIT-0', '0BSD', 'ISC', 'Zlib', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'Unlicense', 'CC0-1.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'Apache-2.0', 'MPL-2.0'])
 const RULE = '-'.repeat(100)
@@ -131,7 +162,7 @@ export const words = (text) => String(text).replace(/\s+/g, ' ').trim()
 export const prose = (text) => String(text).split('\n').map((l) => l.replace(/^[\s/*#;!|>%-]+/, '')).join(' ').replace(/\s+/g, ' ')
 
 /** One line of a notice as it is printed: without the comment mark it starts with and the one it may end with. */
-const uncomment = (line) => line.replace(/^\s*(?:\/\/[/!]?|\/\*+|\*+\/|\*+|#+|;+)?[ \t]?/, '').replace(/\s*\*+\/\s*$/, '')
+const uncomment = (line) => line.replace(/^\s*(?:(?:\/\/[/!]?[ \t]?)+|(?:\/\*+|\*+\/|\*+|#+|;+)[ \t]?)?/, '').replace(/\s*\*+\/\s*$/, '')
 
 /** The clauses (CLAUSES, by id) a file's bytes hold; none for a file with a zero byte near its start: it is not text. */
 export function clausesIn(bytes) {
@@ -152,7 +183,8 @@ const ownTexts = (c) => c.files.filter((f) => f.name === c.licenceFile || (!nest
 /**
  * The crates of `cargo metadata`'s answer that come from the registry, each with what its manifest says, the features
  * and the platforms cargo resolved it for (one answer for every platform at once: a feature is listed when any of them
- * has it on), its build script, and three things read from its package at any depth: the notice files (those at its
+ * has it on), the features it has at all (`declared`: those its manifest names and its optional dependencies, which a
+ * rule's feature names are held to), its build script, and three things read from its package at any depth: the notice files (those at its
  * top first), the other files that hold a notice inside them (`sources`: each with the CLAUSES found and its lines),
  * and the files that are already built (`binaries`: each with its SHA-256). A crate under the Mozilla Public License
  * says so at the head of its own files, which is its own licence and not a find.
@@ -176,7 +208,7 @@ export function crateRecords(metadata, fs = DISK) {
     if (p.source !== CRATES_IO) throw new Error(`${p.name} ${p.version} comes from ${p.source}, not from crates.io: where it is published and where its source is has to be decided before it is listed`)
     const dir = dirname(p.manifest_path)
     const all = fs.list(dir)
-    const names = all.filter((n) => NOTICE_FILE.test(base(n)))
+    const names = all.filter((n) => NOTICE_FILE.test(base(n)) || NOTICE_FOLDER.test(n))
     if (p.license_file && !names.includes(p.license_file)) names.push(p.license_file)
     names.sort((a, b) => order(nestedName(a) ? 1 : 0, nestedName(b) ? 1 : 0) || order(a.toLowerCase(), b.toLowerCase()) || order(a, b))
     const files = names.map((name) => ({ name, text: clean(fs.read(join(dir, name))) })).filter((f) => f.text !== '')
@@ -185,15 +217,18 @@ export function crateRecords(metadata, fs = DISK) {
     const binaries = []
     for (const name of all) {
       if (names.includes(name)) continue
+      // The manifest (and cargo's copy of the one its author wrote) declares the crate's own licence, which section 1
+      // prints and the gate judges: naming a licence there is no notice found inside a file.
+      if (name === 'Cargo.toml' || name === 'Cargo.toml.orig') continue
       const held = bytes(join(dir, name))
-      if (PREBUILT.test(name)) { binaries.push({ name, sha256: createHash('sha256').update(held).digest('hex') }); continue }
+      if (PREBUILT.test(name) || builtBytes(held)) { binaries.push({ name, sha256: createHash('sha256').update(held).digest('hex') }); continue }
       const clauses = clausesIn(held).filter((id) => !(id === 'MPL' && ownMpl))
       if (clauses.length > 0) sources.push({ name, clauses, lines: held.toString('utf8').replace(/\r\n?/g, '\n').split('\n') })
     }
     const built = (p.targets ?? []).find((t) => (t.kind ?? []).includes('custom-build'))?.src_path
     out.push({
       name: p.name, version: p.version, licence: p.license ?? null, licenceFile: p.license_file ?? null, authors: p.authors ?? [], repository: p.repository ?? p.homepage ?? null,
-      features: [...(nodes.get(p.id)?.features ?? [])].sort(), targets: [...(targets.get(p.id) ?? [])].sort(), script: built ? relative(dir, built).replace(/\\/g, '/') : null, files,
+      features: [...(nodes.get(p.id)?.features ?? [])].sort(), declared: [...new Set([...Object.keys(p.features ?? {}), ...(p.dependencies ?? []).filter((d) => d.optional).map((d) => d.rename ?? d.name)])].sort(), targets: [...(targets.get(p.id) ?? [])].sort(), script: built ? relative(dir, built).replace(/\\/g, '/') : null, files,
       sources: sources.sort((a, b) => order(a.name, b.name)), binaries: binaries.sort((a, b) => order(a.name, b.name)),
     })
   }
@@ -218,6 +253,11 @@ const DISK = {
  * `cargo tree` resolves each crate with there, normal and build dependencies alike (a crate can be compiled more than
  * once in one build, with different features: each is listed). Keyed by "name version"; a crate a build does not
  * take is not listed for it. This is cargo's own resolution for one platform, which `cargo metadata` does not give.
+ * It is exact for what is compiled into the app. What a build compiles for its own use (build scripts, macros and
+ * what they depend on) cargo judges by the machine it runs on, so for those crates the answer is that of the machine
+ * running this check and not of the machine the app is built on: a crate that only a build script on Windows takes
+ * is not listed here on Linux. Nothing of such a crate is in an app; a rule that rests on one is still better not
+ * written.
  */
 export function builtWith(run = spawnSync, builds = BUILDS) {
   const out = new Map()
@@ -225,7 +265,7 @@ export function builtWith(run = spawnSync, builds = BUILDS) {
     for (const triple of b.triples) {
       // `--color never`: the workflows set CARGO_TERM_COLOR=always, and cargo then paints the "(*)" of a crate it has
       // already listed, which is not a line this reads. The flag wins over the environment.
-      const args = ['tree', '--locked', '--manifest-path', join(ROOT, WORKSPACE, 'Cargo.toml'), '--edges', 'normal,build', '--target', triple, '--prefix', 'none', '--format', '{p}|{f}', ...(b.features.length ? ['--features', b.features.join(',')] : []), '--color', 'never']
+      const args = ['tree', '--locked', '--manifest-path', join(ROOT, WORKSPACE, 'Cargo.toml'), '--edges', 'normal,build', '--target', triple, '--prefix', 'none', '--format', '{p}|{f}', '--features', [...b.features, ...CLI_FEATURES].join(','), '--color', 'never']
       const r = run('cargo', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
       if (r.error || r.status !== 0) throw new Error(`cargo tree for ${b.id} (${triple}) failed: ${r.error?.message ?? String(r.stderr).trim().split('\n').slice(-3).join(' | ')}`)
       const seen = new Set()
@@ -244,6 +284,11 @@ export function builtWith(run = spawnSync, builds = BUILDS) {
   return out
 }
 
+/**
+ * A line that says whose a work is: "Copyright" with a year, (c) or the sign after it on the line, or the sign or (c)
+ * with a year. The word alone is in every licence's conditions ("the above copyright notice") and is not one.
+ */
+const STATEMENT = /\bcopyright\b[^\n]{0,40}?(?:\(c\)|©|\b(?:19|20)\d{2}\b)|(?:\(c\)|©)\s*(?:19|20)\d{2}/i
 /** The conditions a rule of each kind may rest "no app is built with this" on. */
 const NEEDS = Object.freeze({ nested: ['features', 'lacks', 'target', 'absent'], inSource: ['features', 'lacks', 'target', 'absent', 'script', 'prose'], binaries: ['features', 'lacks', 'target', 'absent', 'tests'] })
 /** Where cargo keeps what it builds for a package's own tests, examples and benchmarks, never for a crate that depends on it. */
@@ -265,7 +310,8 @@ function needsProblems(needs, allowed) {
 /**
  * What a rule's conditions for "no app is built with this" find untrue of a crate. A feature that must be on is
  * looked for in each app's own build (`builds`, from builtWith), every time the crate is compiled there, and so is
- * `absent`, which holds when no app's build takes the crate at all; a feature that must be off, and the one
+ * `absent`, which holds when no app's build takes the crate at all (for a crate only build scripts and macros use,
+ * as the machine running this sees it: see builtWith); a feature that must be off, and the one
  * platform, in cargo's answer for all platforms, where a wrong answer can only be a refusal. `names` are the files
  * the rule covers: `script` holds when each is the crate's build script (cargo runs it on the build machine),
  * `prose` when each is a document, `tests` when each lies where a package keeps its own tests, examples and
@@ -273,6 +319,8 @@ function needsProblems(needs, allowed) {
  */
 function unmet(c, needs, builds, names) {
   const out = new Set()
+  // A feature the crate does not have is never on, so "lacks" would hold of a mistyped name for ever.
+  for (const f of [...(needs.features ?? []), ...(needs.lacks ?? [])]) if (!(c.declared ?? []).includes(f)) out.add(`its needs names the feature ${f}, which the crate does not declare`)
   if ((needs.features || needs.absent) && !builds) out.add('what each app is built with was not given, and a feature that is on, or a crate no app takes, is read from there')
   else {
     for (const b of builds?.get(key(c)) ?? []) for (const f of needs.features ?? []) if (!b.features.includes(f)) out.add(`its feature ${f} is off in the ${b.build} build (${b.triple})`)
@@ -302,7 +350,7 @@ function unmet(c, needs, builds, names) {
  *     false` with `why` and `needs` leaves it out (also `script`: the file is the build script; `prose`: the file is
  *     a document). A file no such rule reaches is accounted for when a nested rule says no app is built with its
  *     folder.
- *   binaries: a file that is already built. `{ crate, under, covers }` records what it is, as a person found it.
+ *   binaries: a file that is already built. `{ crate, under, covers }` records what it is, as a reading of it found.
  *     `built: false` with `why` and `needs` adds that no app is built with it, checked as above (also `tests`: it
  *     lies among the package's own tests, examples or benchmarks). `texts` names committed copies of the terms it
  *     came under, reproduced, with `from` saying where they were read and `sha256` the hash of every file covered,
@@ -338,6 +386,7 @@ export function account(crates, rules = [], { inSource = [], binaries = [], buil
     else if (r.built === false) problems.push(...unbuilt(r, 'inSource'))
     else if (r.spdx === true) { if (!strings(r.licences)) problems.push(`${label(r)} reproduces SPDX tags, so it must name the licences they may name (licences)`) }
     else if (typeof r.from !== 'string' || r.from === '' || typeof r.to !== 'string' || r.to === '') problems.push(`${label(r)} must give words of the line its notice starts at (from) and of the line it ends at (to)`)
+    if (ways === 1 && r.built !== false && (r.needs !== undefined || r.why !== undefined)) problems.push(`${label(r)} reproduces its notice, so it has no use for needs or why: say built is false, or take them out`)
   }
   for (const r of binaries) {
     if (!named(r)) { problems.push(`${label(r)} must name a crate, a file or folder under it, and what that covers`); continue }
@@ -346,6 +395,7 @@ export function account(crates, rules = [], { inSource = [], binaries = [], buil
     if (r.built === false && r.texts !== undefined) problems.push(`${label(r)} says no app is built with it and gives its terms: one decides`)
     else if (r.texts !== undefined && (!strings(r.texts) || typeof r.from !== 'string' || r.from === '' || typeof r.sha256 !== 'object' || r.sha256 === null)) problems.push(`${label(r)} gives the terms of what it covers, so it must name their committed copies (texts), where they were read (from) and the hash of each file they were read for (sha256)`)
     else if (r.texts !== undefined && !text) problems.push(`${label(r)} names committed texts, and nothing was given to read them with`)
+    else if (r.built !== false && r.texts === undefined && (typeof r.sha256 !== 'object' || r.sha256 === null)) problems.push(`${label(r)} records what a built file is, so it must give the hash of each file it was read for (sha256): another file is another reading`)
   }
   if (problems.length) throw new Error(problems.join('\n'))
 
@@ -375,7 +425,13 @@ export function account(crates, rules = [], { inSource = [], binaries = [], buil
       const rule = ruleFor(inSource, c, s.name)
       if (rule) { group(found, rule, s); continue }
       const over = ruleFor(rules, c, s.name)
-      if (over && over.built === false) { if (!under.has(over)) under.set(over, []); under.get(over).push(s.name); continue }
+      if (over && over.built === false) {
+        // The rule is tried for this crate here as well: another version of the crate can carry the folder's
+        // source without the licence file that would have brought the rule's conditions up above.
+        if (!under.has(over)) { under.set(over, []); used.add(over); if (!groups.has(over)) for (const no of unmet(c, over.needs, builds, [])) problems.push(`${key(c)}: ${label(over)} says no app is built with it, but ${no}`) }
+        under.get(over).push(s.name)
+        continue
+      }
       problems.push(`${key(c)}: ${s.name} holds a notice inside it (${s.clauses.join(', ')}) which no rule of tools/license/policy.json (notices.inSource) accounts for: read it, then record what it covers, and where its notice runs or why no app is built with the file`)
     }
     const inside = [...found].map(([rule, hits]) => {
@@ -386,14 +442,17 @@ export function account(crates, rules = [], { inSource = [], binaries = [], buil
         let kept
         let rest
         if (rule.spdx === true) {
-          const tagged = (l) => /SPDX-[A-Za-z-]+:/.test(l)
+          const tagged = (l) => /SPDX-[A-Za-z-]+:/i.test(l)
           const blocks = []
           let run = []
           for (const l of [...s.lines, '']) {
             if (tagged(l)) run.push(uncomment(l).trim())
             else if (run.length > 0) { blocks.push(run.join('\n')); run = [] }
           }
-          for (const id of blocks.join('\n').split('\n').map((l) => /^SPDX-License-Identifier:\s*(.+)$/.exec(l)?.[1]).filter(Boolean)) if (!rule.licences.includes(id)) problems.push(`${key(c)}: ${s.name} names the licence ${id} in an SPDX tag, which ${label(rule)} does not list (licences): read what comes under it`)
+          // The identifier wherever it stands in its line (after code, inside <!-- -->, in either case), not only at its start.
+          const ids = s.lines.map((l) => /SPDX-License-Identifier:\s*(.+?)\s*(?:\*+\/|-->)?\s*$/i.exec(l)?.[1]).filter(Boolean)
+          for (const id of ids) if (!rule.licences.includes(id)) problems.push(`${key(c)}: ${s.name} names the licence ${id} in an SPDX tag, which ${label(rule)} does not list (licences): read what comes under it`)
+          if (ids.length === 0) problems.push(`${key(c)}: ${s.name} has SPDX tags and none names a licence, so ${label(rule)} cannot say which licence they come under: read the file, and give where its notice runs (from, to) instead`)
           kept = [...new Set(blocks)].join('\n\n')
           rest = s.lines.filter((l) => !tagged(l))
         } else {
@@ -413,6 +472,9 @@ export function account(crates, rules = [], { inSource = [], binaries = [], buil
           rest = s.lines.filter((_, i) => !cuts.some(([from, to]) => i >= from && i <= to))
         }
         if (kept === '') { problems.push(`${key(c)}: ${label(rule)} finds no notice to reproduce in ${s.name}`); continue }
+        // A notice names whose it is. An excerpt with no such line was cut after it: the rule's words have moved.
+        if (rule.spdx !== true && !STATEMENT.test(kept)) { problems.push(`${key(c)}: what ${label(rule)} reproduces from ${s.name} holds no copyright line: a notice names whose it is, so read where it starts again`); continue }
+        if (kept.includes('\uFFFD')) { problems.push(`${key(c)}: ${s.name} is not UTF-8 where its notice stands: how it is read has to be decided before it is reproduced`); continue }
         const more = clausesIn(Buffer.from(rest.join('\n'), 'utf8')).filter((id) => !(id === 'MPL' && mpl(c)))
         if (more.length > 0) { problems.push(`${key(c)}: ${s.name} holds a notice (${more.join(', ')}) outside what ${label(rule)} reproduces: a file with two notices needs each accounted for`); continue }
         files.push({ name: `${s.name} (the notice in it)`, text: kept })
@@ -436,7 +498,9 @@ export function account(crates, rules = [], { inSource = [], binaries = [], buil
         for (const name of Object.keys(rule.sha256)) if (!hits.some((b) => b.name === name)) problems.push(`${key(c)}: ${label(rule)} gives a hash for ${name}, which the package does not carry`)
       }
       if (rule.built === false) for (const no of unmet(c, rule.needs, builds, hits.map((b) => b.name))) problems.push(`${key(c)}: ${label(rule)} says no app is built with it, but ${no}`)
-      return { under: unders(rule), count: hits.length, covers: rule.covers, built: rule.built !== false, why: rule.why ?? null, from: rule.from ?? null, texts: (rule.texts ?? []).map((path) => ({ name: base(path), text: clean(text(path)) })) }
+      const texts = (rule.texts ?? []).map((path) => ({ name: base(path), text: clean(text(path)) }))
+      for (const [i, t] of texts.entries()) if (t.text === '') problems.push(`${label(rule)} names ${rule.texts[i]}, which holds no text: the terms it was read for are not there`)
+      return { under: unders(rule), count: hits.length, covers: rule.covers, built: rule.built !== false, why: rule.why ?? null, from: rule.from ?? null, texts }
     })
     return { ...c, files, nested, inside, carried }
   })
@@ -507,8 +571,8 @@ const mpl = (c) => /\bMPL-/.test(c.licence ?? '')
  * and the same text for the same records.
  * Throws when a crate has no declared licence; when it ships no licence text of its own and none can be given for
  * the licence taken; and when its expression asks for several licences at once (an AND anywhere in it) and it ships
- * fewer licence files than the expression names licences, so a text that may be missing is looked at by a person and
- * not passed over: the alternatives of an OR beside the AND are counted too, because two files for the two sides of
+ * fewer licence files than the expression names licences, so a text that may be missing is looked at and not passed
+ * over: the alternatives of an OR beside the AND are counted too, because two files for the two sides of
  * the OR would otherwise stand in for the text the AND asks for.
  */
 export function notices(crates, { mit, std = null, combined = [] }) {
@@ -556,7 +620,10 @@ export function notices(crates, { mit, std = null, combined = [] }) {
   // The licences that SPDX tags inside source files name: MIT's text is printed after section 4; no other is known.
   const tagged = [...new Set(noticed.flatMap((c) => c.inside.flatMap((g) => g.licences ?? [])))]
   for (const id of tagged) if (id !== 'MIT') throw new Error(`a source file's SPDX tags name the licence ${id}: where its text comes from has to be decided before the tags are reproduced`)
-  const mitPrinted = stand.some((s) => s.ids.includes('MIT')) || tagged.includes('MIT')
+  // A notice from inside a source file can name the MIT License and leave its text to a file the excerpt does not
+  // hold ("MIT license.", "see the LICENSE file"): the text printed after section 4 is for those too, and says so.
+  const named = crates.some((c) => c.files.some((f) => f.name.endsWith(' (the notice in it)') && /\bMIT\b/.test(f.text) && !/SPDX-License-Identifier/.test(f.text) && !/Permission is hereby granted/.test(words(f.text))))
+  const mitPrinted = stand.some((s) => s.ids.includes('MIT')) || tagged.includes('MIT') || named
 
   say(TITLE, '')
   say(...para(`Crimson Noir Agent City's apps for Windows, Linux, macOS, Android and iOS are built with the open-source Rust crates listed here: ${crates.length} crates, each used as its authors published it, under the licence they give it. Not every crate is in every platform's app. This file reproduces the licence, copyright and notice files those crates ship in their own packages, at the top of a package and inside it, and the notices found written inside their source files. Where a crate offers a choice of licences, every text it ships is here, so the choice stays the reader's. A text is left out only where it covers a part of a package that no app is built with, or is one of several licences a part is offered under and not one this product takes, and sections 5 and 6 name each such file and say why. It is written by tools/license/notices.mjs from src-tauri/Cargo.lock and the crates' packages, not by hand.`))
@@ -602,8 +669,8 @@ export function notices(crates, { mit, std = null, combined = [] }) {
     }
   }
   if (mitPrinted) {
-    const uses = [stand.some((s) => s.ids.includes('MIT')) ? 'for each crate above taken under it, with the copyright notice given beside the crate' : null, tagged.includes('MIT') ? 'for the source files of section 6 whose copyright tags name it' : null].filter(Boolean)
-    say(...(bare.length === 0 ? [''] : []), RULE, ...fold('The MIT License,', uses.join(', and ').split(' ')), RULE, '', clean(mit))
+    const uses = [stand.some((s) => s.ids.includes('MIT')) ? 'for each crate above taken under it, with the copyright notice given beside the crate' : null, tagged.includes('MIT') ? 'for the source files of section 6 whose copyright tags name it' : null, named ? 'for the notices of section 6 that name it and do not give its text' : null].filter(Boolean)
+    say(...(bare.length === 0 ? [''] : []), RULE, ...fold('The MIT License,', (uses.length > 1 ? `${uses.slice(0, -1).join(', ')}, and ${uses.at(-1)}` : uses.join('')).split(' ')), RULE, '', clean(mit))
   }
 
   const files = inside.reduce((sum, c) => sum + c.nested.reduce((m, g) => m + g.names.length, 0), 0)
@@ -626,7 +693,7 @@ export function notices(crates, { mit, std = null, combined = [] }) {
 
   const found = noticed.reduce((sum, c) => sum + c.inside.reduce((m, g) => m + g.names.length, 0), 0)
   say(RULE, `6. NOTICES WRITTEN INSIDE SOURCE FILES (${found})`, RULE, '')
-  say(...para(`A notice does not always have a file of its own: where a crate has taken code from another project, that project's notice may stand at the head of a source file, or inside it. Every file of every package was searched for the wording by which the BSD licences, the MIT License and the ISC licence ask that their notice go with copies, for a notice that asks to be preserved, for the names of the GNU licences and of the Mozilla Public License (in a crate that is not itself under it), and for copyright tags in SPDX's form. A notice in any other words is not found by this search.${found === 0 ? ' It found none.' : ' Each file it found is listed here with what its notice covers. The notice is among the texts above, under the file\'s name and "(the notice in it)", unless no app is built with the file; then the reason is given.'}`), '')
+  say(...para(`A notice does not always have a file of its own: where a crate has taken code from another project, that project's notice may stand at the head of a source file, or inside it. Every file of every package that is text, and is neither one of the licence files above nor the crate's own manifest, was searched for the wording by which the BSD licences, the MIT License, the ISC licence and the W3C's licence ask that their notice go with copies, for a notice that asks to be preserved, for a copyright line with the name of the MIT, a BSD or the ISC licence beside it, for the names of the GNU licences, in full or in short, and of the Mozilla Public License (in a crate that is not itself under it), and for copyright tags in SPDX's form. A notice in any other words is not found by this search, and neither is code that names the project it was written after and carries no notice of it.${found === 0 ? ' It found none.' : ' Each file it found is listed here with what its notice covers. The notice is among the texts above, under the file\'s name and "(the notice in it)", unless no app is built with the file; then the reason is given.'}`), '')
   for (const c of noticed) {
     say(key(c))
     for (const g of c.inside) {
@@ -648,7 +715,7 @@ export function notices(crates, { mit, std = null, combined = [] }) {
   say(RULE, `7. FILES THAT ARE ALREADY BUILT (${builtFiles})`, RULE, '')
   if (carrying.length === 0) say('No package carries a library, an object or a program that is already built.', '')
   else {
-    say(...para('A package may also carry files that are already built: libraries, objects or programs, not source code. Each is listed here with what it is, as a person found it by looking. Where it says no app is built with such a file, the reason rests on cargo\'s answer for each app\'s own build or on where the file lies in its package, and is checked each time this file is written. Where such a file is somebody else\'s work and the package gives no terms for it, the terms it was published under are reproduced below the list, from where its makers publish them; they were read for the very files the package carries, which are told by their SHA-256.'), '')
+    say(...para('A package may also carry files that are already built: libraries, objects or programs, not source code. Each is listed here with what it is, as it was found by looking at the file. Where it says no app is built with such a file, the reason rests on cargo\'s answer for each app\'s own build or on where the file lies in its package, and is checked each time this file is written. Where such a file is somebody else\'s work and the package gives no terms for it, the terms it was published under are reproduced below the list, from where its makers publish them; they were read for the very files the package carries, which are told by their SHA-256.'), '')
     for (const c of carrying) {
       say(key(c))
       for (const g of c.carried) {
