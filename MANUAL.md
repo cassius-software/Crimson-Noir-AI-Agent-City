@@ -3840,13 +3840,12 @@ defaults above unless given):
   holds three of the `NOTICE`'s statements about the repositories: it fails if an official repository has a NOTICE
   file at its root, if bartowski's has a licence or NOTICE file of its own at its root, or if either names a licence
   other than apache-2.0. It also fetches the two smallest rungs whole and hashes every byte.
+- It passed on its first run in CI, on 28 November 2026: all 63 checks (every revision, size, SHA-256, licence blob
+  id and licence text above, and those three statements) held against Hugging Face, and the 0.8B and the 2B, fetched
+  whole, matched their pins.
 
 **Not verified:**
 
-- The `model-ladder` workflow, until CI runs it: until then no revision, size, SHA-256 or licence blob id here, and
-  none of those three statements of the `NOTICE` (no NOTICE file in Qwen's, no licence or NOTICE file of bartowski's
-  own, apache-2.0 named by each), has been checked against Hugging Face by anything but the reading that wrote them
-  down.
 - That none of Qwen's repositories is gated, as the ladder above says: `tools/web/modelLadder.mjs check` does not
   test it.
 - Every number in the rule against real hardware.

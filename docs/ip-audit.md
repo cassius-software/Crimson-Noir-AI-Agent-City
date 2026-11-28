@@ -319,13 +319,13 @@ It is weights, not code, none of it is in the repository, and no build carries o
   `LICENSE.Qwen3.6-35B-A3B` what Qwen/Qwen3.6-35B-A3B carries (the same text with LF line ends). Each copy's git blob
   id is the one Hugging Face lists for that repository's `LICENSE`, which the test checks offline and the
   `model-ladder` workflow checks against Hugging Face, with the text itself compared byte for byte. bartowski's
-  repositories name their licence as apache-2.0 and carry no licence file of their own. The same workflow checks
-  three of the `NOTICE`'s statements about the repositories, each at its pinned revision (`tools/web/modelLadder.mjs
-  check`): it fails if the root of an official repository lists a NOTICE file, if the root of one of bartowski's
-  lists a licence or NOTICE file, or if either repository's information on Hugging Face names a licence other than
-  apache-2.0. Until CI runs that workflow (it had not when this was written, on 22 November 2026), nothing has checked
-  these statements, the pins or the blob ids against Hugging Face but the reading that wrote them down. That none of
-  the official repositories is gated is not among the three: the check does not test it, and it rests on that reading.
+  repositories name their licence as apache-2.0 and carry no licence file of their own. The same workflow checks three
+  of the `NOTICE`'s statements about the repositories, each at its pinned revision (`tools/web/modelLadder.mjs
+  check`): it fails if the root of an official repository lists a NOTICE file, if the root of one of bartowski's lists
+  a licence or NOTICE file, or if either repository's information on Hugging Face names a licence other than
+  apache-2.0. That workflow passed on its first run in CI, on 28 November 2026: every pin, blob id and licence text,
+  and those three statements, held at the pinned revisions. That none of the official repositories is gated is not
+  among the three: the check does not test it, and it rests on that reading.
 - **Section 4(b).** Each file is a conversion of Qwen's weights (format and precision changed by the quantization);
   the `NOTICE` says so and that the product would use each exactly as published.
 - **Names.** "Qwen" is claimed by Alibaba as a trademark (a US application, pending). The ladder uses the models'

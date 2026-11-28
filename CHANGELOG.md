@@ -43,11 +43,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   397B-A17B), a small GPU never lowering the pick, the speed floor at its edge, the build's offer, the ceiling, the
   cap and steps down, nonsense readings, the tool passing the pins and failing each kind of drift by name, the tool
   failing by name each of those three statements that does not hold, and the workflow asking Hugging Face only.
-  Documented in MANUAL.md and docs/ip-audit.md. Not verified: the workflow until CI runs it (until then the pins and
-  those three statements rest on the reading that wrote them down); that none of the official repositories is gated,
-  which the tool does not check; every number in the rule on real hardware; that the runtimes the builds carry load
-  these files (their llama.cpp has the `qwen35` architecture, but none of these files was run); the working-memory and
-  fixed-state estimates.
+  Documented in MANUAL.md and docs/ip-audit.md. The workflow passed on this change's pull request (28 November 2026):
+  all 63 checks against Hugging Face, and the 0.8B and the 2B, fetched whole, match their pins. Not verified: that
+  none of the official repositories is gated, which the tool does not check; every number in the rule on real
+  hardware; that the runtimes the builds carry load these files (their llama.cpp has the `qwen35` architecture, but
+  none of these files was run); the working-memory and fixed-state estimates.
 
 - **Nightglass slice 2, first part: Lens shaders lowered to WGSL, proved against the reference renderer.** A new
   `wgsl.ts` in `src/07_Execute_Actions/terminal/nightglass/` turns a verified Lens module of any stage (compute,
