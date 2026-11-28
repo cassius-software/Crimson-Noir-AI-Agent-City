@@ -1484,43 +1484,66 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
 
 ### The console lessons (the tutorial's second stage)
 
-The first walk ends at the console; from there the second stage is optional, a set of ten short lessons in Crimson
-Noir Script, typed in the console itself (`src/07_Execute_Actions/terminal/lessons.ts`). The banner the console prints
-when the walk ends says so ("When you like, tutorial lists ten short lessons in Crimson Noir Script."). They work the
-same in the city's console and in the console alone (`?boot=tty`), where the city's tables are empty and their numbers
-read 0.
+The first walk ends at the console; from there the second stage is optional, sixteen short lessons typed in the
+console itself (`src/07_Execute_Actions/terminal/lessons.ts`): ten in Crimson Noir Script, then six on the console's
+files, programs and shell (see "Files, programs and the shell"). The banner the console prints when the walk ends says
+so ("When you like, tutorial lists sixteen short lessons: Crimson Noir Script, then files and the shell."). They work
+the same in the city's console and in the console alone (`?boot=tty`), where the city's tables are empty and their
+numbers read 0.
 
-- **`tutorial`** prints the walk's stage, then the ten lessons, each marked "(finished)" once finished: 1 your first
-  line, 2 names that remember (`let`, `let mut` and the session's memory), 3 kinds of numbers (i32, u32, f32, bool and
-  `as`), 4 choosing and repeating (`if`, `for`, `while`), 5 your own words (`fn`), 6 reading the city (`crowd`, `cars`,
-  `kernel`, `frame` and `query`), 7 the walls (the step budget, list edges, a stop keeping what printed before it, call
-  depth), 8 switches inside numbers (`&`, `|`, `<<`, `>>`, `popcount`), 9 four at once (`f32x4`, `splat_f32x4`, `hsum`,
-  `load_f32x4`), 10 under the hood (`noir asm`).
+- **`tutorial`** prints the walk's stage, then the lessons under two headings, each marked "(finished)" once finished.
+  In Crimson Noir Script: 1 your first line, 2 names that remember (`let`, `let mut` and the session's memory), 3 kinds
+  of numbers (i32, u32, f32, bool and `as`), 4 choosing and repeating (`if`, `for`, `while`), 5 your own words (`fn`),
+  6 reading the city (`crowd`, `cars`, `kernel`, `frame` and `query`), 7 the walls (the step budget, list edges, a stop
+  keeping what printed before it, call depth), 8 switches inside numbers (`&`, `|`, `^`, `~`, `<<`, `>>`, `popcount`),
+  9 four at once (`f32x4`, `splat_f32x4`, `hsum`, `load_f32x4`), 10 under the hood (`noir asm`). On files and the
+  shell: 11 where you are (`ls`, `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `ls`, `rm`,
+  and what is kept between visits), 13 joining programs (pipes with `wc`, `tr`, `seq`, `grep`, `sort`, `head`, and
+  `man -k`), 14 names in the shell (variables, `${#name}`, quotes, `$(( ))`, `$( )`), 15 loops and questions (`for`,
+  `if test`, `&&`, `||`, `$?`, `*`), 16 your own program (a script: `#!/bin/sh`, `sh`, `chmod +x`, `ls -l`).
 - **`tutorial <n>`** starts lesson n. It opens with the five W's (who, what, when, where, why), each answered in words a
   five-year-old follows, and then gives one line to type, on a row of its own under "try 1 of 3, type this line:".
-  The console runs the line as it always does; when it is the lesson's line (spaces aside) and prints what the lesson
-  says it prints, the lesson says what just happened ("yes: …") and gives the next line. A line of your own passes
-  without a word, even one that prints the same thing; a `noir` line that stops with an error, on any try (one that is
-  meant to stop too), gets a pointer back to the line, and the lesson's own line doing something else (a name it needs
-  forgotten by `noir reset`, say) is told so, with `tutorial hint` saying what it needs. After the last line the lesson
-  is finished and names the next one.
+  The console runs the line as it always does; when it is the lesson's line and prints what the lesson says it prints,
+  the lesson says what just happened ("yes: …") and gives the next line. A `noir` line counts as the lesson's with its
+  spaces aside; a shell line counts as the shell reads it, so the spaces beside `|`, `;`, `&`, `<` and `>` (outside
+  quotes) are yours to leave out, and every other space counts (`ls /bin` and `ls/bin` are different lines). A shell
+  line is judged once the shell is back at its prompt, after everything the line printed, however long it took (a slow
+  phone); a line typed before then means the slower one is not judged. A line of your own passes without a word, even
+  one that prints the same thing; a line of the same command that stops with an error (any `noir` line in a `noir`
+  lesson, an `ls` for an `ls` line), on any try (one that is meant to stop too), gets a pointer back to the line, and
+  the lesson's own line doing something else (a name it needs forgotten by `noir reset`, a folder it needs not made
+  yet) is told so, with `tutorial hint` saying what it needs. After the last line the lesson is finished and names the
+  next one.
 - **`tutorial hint`** gives the line again with a tip, **`tutorial next`** skips it (skipping the last line finishes the
   lesson), **`tutorial stop`** ends the lesson where it was, and starting another lesson replaces the running one.
 - **The finished marks** are kept in the page's local storage (`civic-simulation:lessons:v1`, in the city and in the
   console alone); a browser that refuses storage keeps them for the visit. The console merges its marks with the
   stored ones every time it reads or writes them, so a console opened before the city was up, or a second tab, never
   wipes marks already kept.
-- **Names the lessons leave behind:** lessons 2 to 5 and 7 make names (`apples`, `count`, `cats`, `cake`, `n`,
+- **What the lessons leave behind:** lessons 2 to 5 and 7 make names (`apples`, `count`, `cats`, `cake`, `n`,
   `total`, `k`, `sq`, `sign`, `a`, `down`), which stay in the console's session like any other until a new `let` or
-  `fn` of the same name, `noir reset`, or a reload.
-- **No lesson asks for the ~, ^ or ` characters:** on some keyboards those keys open and close the city's console.
+  `fn` of the same name, `noir reset`, or a reload. Lessons 14 and 15 set the shell's `pet`, `n` and `f`, which last until set again or the
+  page reloads. Lessons 12 and 16 write their files only under `~/lessons` (lesson 12's `note.txt`, which it
+  removes again at its end, and lesson 16's script `hi`), and since that is in your home folder, the script is kept
+  between visits; lessons 11 and 12 move the shell's folder (`cd`), and nothing else is changed.
+- **Nothing to type closes the console:** no lesson line holds a backtick or starts with `^`, since on some keyboards
+  that key, pressed alone on an empty line, closes the city's console. Lines may hold `~` and `^` after their first
+  character, where the console types them.
+- **A shell lesson needs the console's shell,** which both consoles have; a console without one prints the lesson whole
+  and says it cannot run its lines.
 - **Verified:** every line a lesson asks for, and the output it says that line prints, is run through the real
-  console in `lessons.test.ts`: in a console with no city and in one with a small city, each lesson in a fresh console
-  and all ten one after another in one console. The same file pins what the lessons say about the language: a new
-  `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is taken as `3.0`, a `fn` can come anywhere on a
-  line but never inside `{ }`, the million-step wall, one `f32x4` sum being one order, and `noir asm print(1 + 2);`
-  being five orders that cost five steps. The browser smoke's `tty` scenario lists the lessons, runs lesson 1 line by
-  line in Chrome and sees its finished mark kept and listed.
+  console in `lessons.test.ts`, with its operating layer on: in a console with no city and in one with a small city,
+  each lesson in a fresh console, all sixteen one after another in one console, twice, and each shell lesson after a
+  `cd` elsewhere and a name already set; the language lessons also in a console with no shell. The same file pins what
+  the lessons say about the language (a new `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is
+  taken as `3.0`, a `fn` can come anywhere on a line but never inside `{ }`, the million-step wall, one `f32x4` sum
+  being one order, `noir asm print(1 + 2);` being five orders that cost five steps) and about the shell (`cd` alone goes
+  home, `>` starts a file afresh, `&&` runs on only after a command worked, `$((7 / 2))` is 3, a `#` at a word's start
+  begins a note the shell skips, a script's path is refused until `chmod +x` while `sh` runs it anyway, a script in
+  `~/bin` runs by its name, the home folder outlives a reload and `/tmp` does not), that no shell lesson writes outside
+  `~/lessons`, and that a shell line still going after its first moment is judged when it ends. The browser smoke's
+  `tty` scenario lists the lessons, runs lesson 1 line by line in Chrome and sees its finished mark kept and listed, and
+  runs lesson 11's first two lines through the shell.
 
 ## The character customizer
 
@@ -2406,7 +2429,8 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The shell runs at most 32 console commands a turn; past that a loop waits for the next turn, so it never
   floods the city or holds the page.
 - **First steps.** `man intro`, `ls /bin`, `man ls`, `cat README`, `pwd`, `cd /tmp`, `echo hi > note`, `cat note`,
-  `ls /bin | wc -l`, `for f in *.txt; do wc -l < "$f"; done`.
+  `ls /bin | wc -l`, `for f in *.txt; do wc -l < "$f"; done`. Or `tutorial 11`, the first of six lessons on all this
+  (see "The console lessons").
 - **The shell** (`man sh`): quotes, `NAME=value`, `$NAME` and the `${NAME:-word}` forms, `export`, `$(command)`,
   whole-number sums `$((2 + 3 * 4))`, patterns `*`, `?`, `[a-z]`, pipes, `>`, `>>`, `<`, `2>`, `2>&1`, `<< WORD`, `;`,
   `&&`, `||`, `&`, `{ a; b; }`, `if`, `while`, `until`, `for`, `test` and `[ ]`, and `jobs`, `fg`, `wait` and `stop %1`

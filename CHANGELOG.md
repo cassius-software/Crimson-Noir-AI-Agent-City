@@ -15,6 +15,24 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Six console lessons on files and the shell, and `^` and `~` in the bits lesson.** After the ten lessons in Crimson
+  Noir Script, `tutorial` now lists six more under their own heading, "on files and the shell": 11 where you are (`ls`,
+  `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `rm`, and what is kept between visits),
+  13 joining programs (pipes, and `man -k`), 14 names in the shell (variables, quotes, `$(( ))`, `$( )`), 15 loops and
+  questions (`for`, `if test`, `&&`, `||`, `$?`, `*`), and 16 your own program (a script made runnable with
+  `chmod +x`). Each opens with the five W's in words a five-year-old follows, like the first ten, and writes only under
+  `~/lessons`. Lesson 8 gains `^` and `~` (two lines; since the console layer the key left of 1 closes the console only
+  from an empty line, so no lesson line starts with `^` or holds a backtick). A shell line is judged once the shell is
+  back at its prompt, after everything it printed, even when it takes longer than its first moment (a slow phone), and
+  it counts as the lesson's as the shell reads it: the spaces beside `|`, `;`, `&`, `<` and `>` outside quotes are the
+  visitor's to leave out. The walk's banner now says "sixteen short lessons: Crimson Noir Script, then files and the
+  shell", and `tutorial` groups the list under two headings. `lessons.test.ts` runs every line of every lesson through
+  the real console with its operating layer on (no city and a small city, each lesson in a fresh console, all sixteen in
+  one console twice, each shell lesson after a `cd` elsewhere and a name already set), checks the shell facts the
+  lessons state, that no shell lesson writes outside `~/lessons`, that the home folder outlives a reload and `/tmp` does
+  not, and that a slow line gets one yes after its output; the browser smoke's `tty` scenario runs lesson 11's first
+  two lines through the shell in Chrome.
+
 - **The console has files, programs and a shell of its own.** The Ring-0 console (`~`, and full screen at `?boot=tty`)
   now carries a small operating system of its own behind the same prompt (`src/07_Execute_Actions/terminal/os/`). A
   console command typed alone runs exactly as before (`oslayer.test.ts` compares twelve of them with a console that has

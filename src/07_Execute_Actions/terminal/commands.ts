@@ -137,7 +137,7 @@ const CORE = [
   { name: 'rooms', usage: 'rooms', summary: 'the indoor workplaces of this map: slot, kind, lot, doorway, stations and name (the city has sixteen; the metropolis the lots its window gave)' },
   { name: 'r0', usage: 'r0 <words...>|r0 reset|r0 words', summary: "the console's own stack machine (Turing-complete, sandboxed: it reaches nothing of the city)" },
   { name: 'noir', usage: 'noir <source>|noir reset|noir words|noir asm <source>', summary: "Crimson Noir Script, the console's typed, compiled language (a bounded bytecode VM with lane types; reads the city's columns as copies; its writes need the elite tier)" },
-  { name: 'tutorial', usage: 'tutorial [<n>|hint|next|stop|status|program]', summary: "the console lessons in Crimson Noir Script (tutorial lists them, tutorial <n> starts one), and Sloane's first walk: the stage you are on, and the three-line program that ends it from any stage" },
+  { name: 'tutorial', usage: 'tutorial [<n>|hint|next|stop|status|program]', summary: "the console lessons, in Crimson Noir Script and then on files and the shell (tutorial lists them, tutorial <n> starts one), and Sloane's first walk: the stage you are on, and the three-line program that ends it from any stage" },
   { name: 'exit', usage: 'exit', summary: 'close the console (also Esc, or the key left of 1 on an empty line)' },
 ] as const
 
@@ -335,6 +335,8 @@ export class OsSession {
   private readonly owed: (() => boolean)[] = []
   /** Secrets console commands took from the shell since the console last asked (takeSecrets), each once. */
   private secrets = new Set<string>()
+  /** A wait for the line typed last to finish (whenDone): what it printed so far, and what answers it then. */
+  private awaiting: { readonly seen: Line[]; readonly then: (printed: readonly Line[]) => readonly Line[] } | null = null
   /** What the layer printed, in order, each entry one result for the console to show. */
   private readonly queue: CommandResult[] = []
   /** The entries of the queue that are this class's own (lines only), which later lines may join. */
@@ -566,6 +568,7 @@ export class OsSession {
     }
     this.take(this.system.run(PUMP_STEPS, deadline))
     this.spent += this.clock() - start
+    this.answerWait()
     // A saved disk that failed its checks is copied under another name before anything is saved over it; if the copy
     // cannot be kept, the stored one is left alone and this visit's files are not kept.
     if (!this.aside && this.system.state === 'refused' && this.system.refused !== null && this.store !== null) {
@@ -675,8 +678,40 @@ export class OsSession {
   /** The next result to show, oldest first; null when everything printed has been shown. */
   next(): CommandResult | null {
     const r = this.queue.shift() ?? null
-    if (r !== null) this.own.delete(r)
+    if (r !== null) {
+      this.own.delete(r)
+      this.awaiting?.seen.push(...r.lines)
+    }
     return r
+  }
+
+  /** The lines of everything printed and not shown yet, in order (`next` still hands each result over). */
+  queued(): Line[] {
+    return this.queue.flatMap((r) => r.lines)
+  }
+
+  /**
+   * Waits for the line just typed to finish (the shell back at its prompt, with nothing left to run), then hands `then`
+   * everything that line printed (`seen`, what was shown of it already, and all shown since) and says what it answers,
+   * after everything the line printed. A running lesson judges a shell line this way when it is still going after its
+   * first moment (a slow device, a pipe that took longer). One wait at a time: a new one, or `forgetLine`, drops it.
+   */
+  whenDone(seen: readonly Line[], then: (printed: readonly Line[]) => readonly Line[]): void {
+    this.awaiting = { seen: [...seen], then }
+  }
+
+  /** Drops the wait for a line to finish (a new line was typed before it did). */
+  forgetLine(): void {
+    this.awaiting = null
+  }
+
+  /** The wait whenDone set, once the line it waits for has finished: it is answered, and ends. */
+  private answerWait(): void {
+    const w = this.awaiting
+    if (w === null || !this.system.atPrompt || !this.system.idle) return
+    this.awaiting = null
+    const said = w.then([...w.seen, ...this.queued()])
+    if (said.length > 0) this.tell(said)
   }
 
   /** Whether a call to `pump` would move anything: a task can run, or something printed waits to be shown. */
@@ -2413,6 +2448,7 @@ const HANDLERS: Record<Name, Handler> = {
       const n = Number(a)
       if (n < 1 || n > LESSONS.length) return fail(`tutorial: there is no lesson ${a}; there are ${LESSONS.length} (tutorial lists them)`)
       if (!session) return { lines: lessonWhole(n) }
+      if (LESSONS[n - 1]!.shell && !session.os) return { lines: [...lessonWhole(n), sys('this console has no files or shell of its own, so it cannot run these lines')] }
       finishedOf(b, session)
       return { lines: lessonStart(session.lesson!, n) }
     }
@@ -2996,6 +3032,8 @@ export function run(input: string, bridge: TerminalBridge, history: readonly str
   if (os) {
     os.bridge = bridge
     os.history = history
+    // A lesson waiting for an earlier shell line to finish (OsSession.whenDone) no longer judges it: this line came first.
+    os.forgetLine()
     // The line as the history will keep it (Terminal.submit stores the same), for `history` run by the shell. A
     // program's input never enters the history, so the line whose command reads it stays the one listed.
     const capturing = os.system.capturing
@@ -3022,7 +3060,7 @@ export function run(input: string, bridge: TerminalBridge, history: readonly str
   // which runs here exactly as it always has (`echo` is the shell's: it expands what it is given). A line that starts
   // with a console command and holds an operator (a pipe, a redirection, a list) is the shell's too, and the shell
   // runs the console command inside it.
-  if (os && head && !(head[1] !== 'echo' && Object.hasOwn(HANDLERS, head[1]) && !hasOperator(input))) return shellLine(os, input, bridge)
+  if (os && head && !(head[1] !== 'echo' && Object.hasOwn(HANDLERS, head[1]) && !hasOperator(input))) return shellLine(os, input, bridge, session)
   const words = tokenize(input)
   if (!words) return fail('ash: syntax error: unterminated quoted string')
   if (!words.length) return { lines: [] }
@@ -3033,25 +3071,43 @@ export function run(input: string, bridge: TerminalBridge, history: readonly str
 
 /**
  * Hands a typed line to the operating layer's shell, gives it a moment, and answers with the first of what it
- * printed (the rest, and what arrives later, waits in `os.next()` for a host that follows the layer). With `earn`,
- * a line that finished without an error and combined programs earns the check a shell line earns (progress.ts),
- * once, after everything the line printed; the console commands it ran earn none of their own.
+ * printed (the rest, and what arrives later, waits in `os.next()` for a host that follows the layer). With `earn`
+ * (a line typed at the prompt, not a program's input), a running lesson judges the line once the shell is back at its
+ * prompt: now, or when it gets there (OsSession.whenDone), after everything the line printed. And a line that finished
+ * now without an error and combined programs earns the check a shell line earns (progress.ts), once, after everything
+ * the line printed and the lesson's words; the console commands it ran earn none of their own.
  */
-function shellLine(os: OsSession, input: string, earn: TerminalBridge | null): CommandResult {
+function shellLine(os: OsSession, input: string, earn: TerminalBridge | null, session: ReplSession | null = null): CommandResult {
   if (!os.system.type(input)) return fail('ash: too many lines are waiting to be read: wait for the running command, or press Ctrl+C')
   os.pump(LINE_MS, true)
   const r = os.next() ?? { lines: [] }
-  const p = earn?.progress
-  // Finished: the shell is back at its prompt with nothing left to run, and what it printed holds no error.
-  if (!p || !os.system.atPrompt || !os.system.idle || !os.clean(r)) return r
+  // Finished: the shell is back at its prompt with nothing left to run.
+  const done = os.system.atPrompt && os.system.idle
+  let said: Line[] = []
+  const lesson = earn && session?.lesson?.active ? session.lesson : null
+  if (earn && lesson) {
+    const judge = (printed: readonly Line[]): Line[] => {
+      finishedOf(earn, session)
+      const after = lessonAfter(lesson, input, printed)
+      if (after.finished !== null) keepFinished(earn, lesson)
+      return after.lines
+    }
+    if (done) said = judge([...r.lines, ...os.queued()])
+    else os.whenDone(r.lines, judge)
+  }
   let check: Line[] = []
-  try { check = p.command('sh', [input]).map(out) } catch { /* a progression that throws costs the line nothing */ }
-  if (!check.length) return r
+  const p = earn?.progress
+  // The check needs what the line printed to hold no error.
+  if (p && done && os.clean(r)) {
+    try { check = p.command('sh', [input]).map(out) } catch { /* a progression that throws costs the line nothing */ }
+  }
+  const after = [...said, ...check]
+  if (!after.length) return r
   if (os.busy) {
-    os.tell(check)
+    os.tell(after)
     return r
   }
-  return { ...r, lines: [...r.lines, ...check] }
+  return { ...r, lines: [...r.lines, ...after] }
 }
 
 /**

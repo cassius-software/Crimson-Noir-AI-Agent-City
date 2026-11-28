@@ -1390,7 +1390,7 @@ test('a host digest that answers the seal itself, not as a promise, still seals 
   assert.deepEqual(all('cat a', b, next), ['kept'])
 })
 
-test('the console lessons run the same with the operating layer on: every line each of the ten asks for gets its yes, and all ten are marked finished', () => {
+test('the console lessons run the same with the operating layer on: every line each lesson asks for gets its yes (the shell lessons\' lines through the shell), and all are marked finished', () => {
   const kept: { value: string | null } = { value: null }
   const b: TerminalBridge = { ...city(), lessons: { load: () => kept.value, save: (v) => { kept.value = v } } }
   const s = replSession(host())
