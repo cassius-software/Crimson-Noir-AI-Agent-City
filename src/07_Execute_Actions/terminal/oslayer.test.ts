@@ -657,6 +657,8 @@ test('wiring: the page hands both consoles the one disk store; the terminal give
   assert.match(term, /os\.system\.interrupt\(\)/)
   // Ctrl+C and Ctrl+D are the person's own turns: a fresh share, even right after an answer arrived.
   assert.match(term, /os\.system\.interrupt\(\)\n\s*os\.pump\(OS_TURN_MS, true\)/)
+  // A line a lesson waits on stops with it, so the lesson never judges a stopped line (lessons.test.ts).
+  assert.match(term, /os\.lineStopped\(\)\n\s*os\.system\.interrupt\(\)/)
   assert.match(term, /os\.system\.end\(\)\n\s*os\.pump\(OS_TURN_MS, true\)/)
   assert.match(term, /if \(el\.value === ''\) \{ if \(!e\.repeat\) endInput\(\) \}/)
   assert.match(term, /window\.addEventListener\('pagehide', flush\)/)

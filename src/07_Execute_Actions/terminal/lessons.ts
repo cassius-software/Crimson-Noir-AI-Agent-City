@@ -13,7 +13,9 @@
  * the line. `tutorial hint` says the line again with a tip, `tutorial next` skips it, `tutorial stop` ends the lesson,
  * and a finished lesson is marked in the list (kept by the host through the bridge's `lessons` store, so the marks
  * outlive a reload where it keeps them; the console merges its marks with the store's on every read and write, so two
- * tabs never wipe each other's). A shell line is judged once the shell is back at its prompt, however long that takes.
+ * tabs never wipe each other's). A shell line is judged once the shell is back at its prompt with every typed line read,
+ * however long that takes and whatever a background job is doing, unless Ctrl+C stopped it, the lesson moved on, or
+ * another line was typed behind it (commands.ts shellLine).
  * Nothing here is taught that the console does not do: every line a lesson asks for, and the output it says that line
  * gives, is run through the real console in lessons.test.ts, alone and after every lesson before it, with the operating
  * layer on. No lesson line holds a backtick or starts with ^: on some keyboards that key, pressed on an empty line,
@@ -48,7 +50,7 @@ export interface Lesson {
   readonly ws: FiveWs
   readonly tries: readonly Try[]
   /** A lesson about the console's files, programs and shell: it needs the operating layer, and is listed under its own heading. */
-  readonly shell?: true
+  readonly kind?: 'shell'
 }
 
 /** The host's store for the finished marks (App.tsx: the page's local storage under LESSONS_KEY). */
@@ -223,7 +225,7 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
   },
   {
     title: 'where you are',
-    shell: true,
+    kind: 'shell',
     ws: [
       'You, and the shell: the helper inside the console that finds files and runs programs.',
       'Folders hold files and more folders, like boxes inside boxes. A path such as /usr/share says which boxes to open, one after another.',
@@ -241,7 +243,7 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
   },
   {
     title: 'files that stay',
-    shell: true,
+    kind: 'shell',
     ws: [
       'You: you make the files, and the console keeps them for you.',
       'A file is words kept under a name, like a note in a box. mkdir makes a folder, > and >> fill a file, cat reads it out, rm takes it away.',
@@ -253,13 +255,13 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
       { type: 'mkdir -p ~/lessons && cd ~/lessons && pwd', out: ['/home/operator/lessons'], then: 'mkdir made the folder lessons in your home folder, and cd went in. -p means it is fine if it is there already; && runs the next command only when the one before it worked.', hint: `${TYPE_LINE} -p goes right after mkdir, with a space between.` },
       { type: 'echo hello > ~/lessons/note.txt; cat ~/lessons/note.txt', out: ['hello'], then: '> sent what echo printed into the file note.txt instead of onto the screen, and cat read the file back out. > starts the file afresh each time.', hint: `${TYPE_LINE} It needs the line before it, which made the lessons folder.` },
       { type: 'echo goodbye >> ~/lessons/note.txt; cat ~/lessons/note.txt', out: ['hello', 'goodbye'], then: '>> adds to the end of a file and keeps what was there: hello, then goodbye.', hint: `${TYPE_LINE} It needs the line before it, which wrote hello into note.txt.` },
-      { type: 'ls ~/lessons', like: /(?:^|\s)note\.txt(?:\s|$)/, then: 'ls shows the note in the lessons folder. It is in your home folder, so it will still be there on your next visit.', hint: `${TYPE_LINE} It needs the lines before it, which made the folder and the note.` },
+      { type: 'ls ~/lessons', like: /(?:^|\s)note\.txt(?:\s|$)/, then: 'ls shows the note in the lessons folder. It is in your home folder, so if you kept it, it would be there on your next visit (when the browser lets the page keep it). The next line takes it away.', hint: `${TYPE_LINE} It needs the lines before it, which made the folder and the note.` },
       { type: 'rm ~/lessons/note.txt; cat ~/lessons/note.txt', err: /^cat: \/home\/operator\/lessons\/note\.txt: no such file or directory$/, then: 'rm took the file away, so cat found nothing to read. rm does not ask first, and nothing brings a file back once it is gone, so use it with care.', hint: `${TYPE_LINE} It needs the lines before it, which made note.txt. This one is meant to stop with an error.` },
     ],
   },
   {
     title: 'joining programs',
-    shell: true,
+    kind: 'shell',
     ws: [
       'The programs in /bin, 67 of them, each good at one small job.',
       'A pipe, the | sign: it hands what one program prints to the next one, which reads it, like children passing a note down a row.',
@@ -271,23 +273,23 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
       { type: 'ls /bin | wc -l', out: ['67'], then: 'ls put the names of the programs into the pipe, one to a line, and wc -l counted the lines: 67 programs.', hint: `${TYPE_LINE} The | is the straight line that stands up, and the l after the dash is a small L.` },
       { type: 'echo hello | tr a-z A-Z', out: ['HELLO'], then: 'tr changed each small letter, a to z, into its capital, A to Z, as the word went through the pipe.', hint: TYPE_LINE },
       { type: 'seq 10 | grep 1', out: ['1', '10'], then: 'seq counted from 1 to 10, one number to a line, and grep let through only the lines with a 1 in them: 1 and 10.', hint: TYPE_LINE },
-      { type: 'seq 10 | sort -n -r | head -n 3', out: ['10', '9', '8'], then: 'Three programs, two pipes: sort -n -r put the numbers biggest first, and head -n 3 kept the first three.', hint: `${TYPE_LINE} -n means as numbers, and -r means the other way round.` },
-      { type: 'man -k count', like: /(?:^|\n)wc\s+count\b/, then: 'man -k finds the programs whose manual page talks about a word. man and a name, like man wc, reads that page: what the program does, and what it does not.', hint: TYPE_LINE },
+      { type: 'seq 10 | sort -n -r | head -n 3', out: ['10', '9', '8'], then: 'Three programs, two pipes: sort -n -r put the numbers biggest first, and head -n 3 kept the first three.', hint: `${TYPE_LINE} For sort, -n means as numbers and -r means the other way round; for head, -n 3 means the first 3 lines.` },
+      { type: 'man -k count', like: /(?:^|\n)wc\s+count\b/, then: 'man -k looks for a word in each manual page’s name and one-line summary: wc’s summary says count. man and a name, like man wc, prints that whole page: what it does, and how.', hint: TYPE_LINE },
     ],
   },
   {
     title: 'names in the shell',
-    shell: true,
+    kind: 'shell',
     ws: [
       'The shell, which keeps words under a name, works out sums, and fills a line with what a command printed.',
       'A variable: a name that holds words. pet=cat sets it, and $pet in a later word stands for what it holds.',
-      'From the line you set it until you set it again, or the page reloads and a new shell starts.',
+      'From the line you set it until you set it again, take it away with unset pet, or the page reloads and a new shell starts.',
       'In the shell’s memory, which every line you type shares.',
       'So you name a thing once and use it on line after line, like let in Crimson Noir Script.',
     ],
     tries: [
       { type: 'pet=cat; echo "my pet is a $pet"', out: ['my pet is a cat'], then: 'pet=cat made a variable, and the shell put cat where $pet was, before echo ran.', hint: `${TYPE_LINE} No spaces round the =, and the double quotes count.` },
-      { type: 'echo "$pet has ${#pet} letters"', out: ['cat has 3 letters'], then: 'The variable is still there on a new line. ${#pet} counts the letters it holds.', hint: `${TYPE_LINE} It needs the line before it, which made pet.` },
+      { type: 'echo "$pet has ${#pet} letters"', out: ['cat has 3 letters'], then: 'The variable is still there on a new line. ${#pet} counts the characters it holds, one for each letter, space or mark: c, a and t make 3.', hint: `${TYPE_LINE} It needs the line before it, which made pet.` },
       { type: "echo 'my pet is a $pet'", out: ['my pet is a $pet'], then: 'Single quotes keep everything inside just as it is, so $pet stays a $ and three letters. Double quotes fill it in.', hint: `${TYPE_LINE} The quotes are the single ones, on both sides.` },
       { type: 'echo $((6 * 7))', out: ['42'], then: '$(( )) works out a sum with whole numbers: 6 times 7 is 42. Whole numbers only, so $((7 / 2)) is 3.', hint: `${TYPE_LINE} Two round brackets open after the $, and two close at the end.` },
       { type: 'echo "there are $(ls /bin | wc -l) programs"', out: ['there are 67 programs'], then: '$( ) runs the command inside it first, then puts what it printed into the line, so echo had the 67 to print.', hint: TYPE_LINE },
@@ -295,7 +297,7 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
   },
   {
     title: 'loops and questions',
-    shell: true,
+    kind: 'shell',
     ws: [
       'The shell, doing a job again and again, or only when a question says yes.',
       'for does a job once for each word; if asks a question once; && and || go by whether the command before them worked.',
@@ -308,25 +310,25 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
       { type: 'if test -d /bin; then echo "/bin is a folder"; fi', out: ['/bin is a folder'], then: 'test -d asks: is there a folder at this path? The answer was yes, so the part after then ran. fi, which is if backwards, ends it.', hint: TYPE_LINE },
       { type: 'mkdir /bin/x || echo "/bin is read-only"', out: ['/bin is read-only'], err: /^mkdir: \/bin\/x: read-only file system$/, then: 'Nothing can be added to /bin, so mkdir said no, and || ran what comes after it. && is the other way round: what comes after it runs only if the first worked.', hint: `${TYPE_LINE} This one is meant to stop with an error, and then print a line.` },
       { type: 'cat /bin/nothing; echo $?', out: ['1'], err: /^cat: \/bin\/nothing: no such file or directory$/, then: 'Every command ends with a number, kept in $?: 0 means it worked, and any other number means it did not. cat found no such file, so its number was 1.', hint: `${TYPE_LINE} This one is meant to stop with an error, and then print a number.` },
-      { type: 'for f in /bin/ca*; do echo $f; done', out: ['/bin/cal', '/bin/cat'], then: '* stands for any letters, or none, so /bin/ca* became every name in /bin that starts with ca: cal and cat, in order.', hint: TYPE_LINE },
+      { type: 'for f in /bin/ca*; do echo $f; done', out: ['/bin/cal', '/bin/cat'], then: '* stands for any letters, numbers or marks in a name, or none, so /bin/ca* became every name in /bin that starts with ca: cal and cat, in order.', hint: TYPE_LINE },
     ],
   },
   {
     title: 'your own program',
-    shell: true,
+    kind: 'shell',
     ws: [
       'You, writing a program of your own out of shell lines.',
       'A script: a text file of shell lines that runs like a program, like a recipe card. Its first line names who reads it: /bin/sh, the shell.',
-      'Whenever you would type the same lines again: write them down once, then run them by the file’s name.',
+      'Whenever you would type the same lines again: write them down once, then run them all by the file’s path.',
       'In the file ~/lessons/hi, which this lesson writes, and which is kept with the rest of your home folder.',
       'So a job of many lines becomes one short word of your own.',
     ],
     tries: [
       { type: "mkdir -p ~/lessons; echo '#!/bin/sh' > ~/lessons/hi; cat ~/lessons/hi", out: ['#!/bin/sh'], then: 'The first line of a script names who reads it: /bin/sh, the shell. The single quotes matter: without them the # would start a note that the shell skips.', hint: `${TYPE_LINE} Keep the single quotes round the first line of the script.` },
-      { type: "echo 'echo hello from my script' >> ~/lessons/hi; cat ~/lessons/hi", out: ['#!/bin/sh', 'echo hello from my script'], then: '>> added a second line: the command the script will run. The quotes keep it in one piece, so the whole command went in.', hint: `${TYPE_LINE} It needs the line before it, which started the file hi.` },
+      { type: "echo 'echo hello from my script' >> ~/lessons/hi; cat ~/lessons/hi", out: ['#!/bin/sh', 'echo hello from my script'], then: '>> added a second line to the end of the file: the command the script will run. One > would have emptied the file first and left only this line.', hint: `${TYPE_LINE} It needs the line before it, which started the file hi.` },
       { type: 'sh ~/lessons/hi', out: ['hello from my script'], then: 'sh is the shell itself, as a program: hand it a script and it runs the lines one by one, even when the file is not marked to run.', hint: `${TYPE_LINE} It needs the lines before it, which wrote the script.` },
       { type: 'chmod +x ~/lessons/hi; ~/lessons/hi', out: ['hello from my script'], then: 'chmod +x marked the file to run, so its path alone runs it now, like a program in /bin. A script you put in ~/bin runs by its name alone.', hint: `${TYPE_LINE} It needs the lines that wrote the script.` },
-      { type: 'ls -l ~/lessons/hi', like: /^-rwx\S* root \d+ [^\n]* \/home\/operator\/lessons\/hi$/, then: 'ls -l shows who may do what: r read, w write, x run. The first rwx is yours, the owner’s, and its x is what chmod +x turned on.', hint: `${TYPE_LINE} The l after the dash is a small L. It needs the lines before it, which wrote the script and marked it to run.` },
+      { type: 'ls -l ~/lessons/hi', like: /^-rwx\S* root \d+ [^\n]* \/home\/operator\/lessons\/hi$/, then: 'ls -l shows r read, w write and x run for the owner (root, which is you), the group and everyone else. As root, r and w never stop you, but a file runs only with an x: chmod +x turned it on.', hint: `${TYPE_LINE} The l after the dash is a small L. It needs the lines before it, which wrote the script and marked it to run.` },
     ],
   },
 ] satisfies Lesson[])
@@ -342,32 +344,102 @@ const out = (text: string): Line => ({ kind: 'out', text })
 const sys = (text: string): Line => ({ kind: 'sys', text })
 
 const lessonOf = (n: number): Lesson => LESSONS[n - 1]!
-/** The console command a line runs (noir, with asm, words and reset, is one; for the shell, its first word), for the pointer back and for how a line is compared. */
-const commandOf = (line: string): string => /^\S+/.exec(line.trim())?.[0] ?? ''
+/**
+ * The console command a line runs (noir, with asm, words and reset, is one; for the shell, its first word, which ends at
+ * a blank, a sign or an =, so `pet=cat;` and `pet = cat` both start with pet), for the pointer back and for how a line
+ * is compared.
+ */
+const commandOf = (line: string): string => /^[^\s;|&<>=]+/.exec(line.trim())?.[0] ?? ''
 /** A line as the lesson compares it: runs of blanks as one, at neither end. */
 const squeeze = (line: string): string => line.trim().replace(/\s+/g, ' ')
 /** A `noir` line as the lesson compares it: squeezed, and no space beside a bracket or a sign (a semicolon still counts). */
 const bare = (line: string): string => squeeze(line).replace(/ ?([^\w ]) ?/g, '$1')
 /**
- * A shell line as the lesson compares it: squeezed, and no space beside | ; & < or > outside quotes, where the shell
- * reads the line the same with or without one (`ls /bin|wc -l` is `ls /bin | wc -l`). Every other space counts, since
- * the shell ends a word there (`ls /bin` and `ls/bin` are different lines), and a quote keeps what is inside it.
+ * A shell line as the lesson compares it, as the shell reads it. Outside quotes, a run of blanks is one blank, and a blank
+ * with | ; & < or > on exactly one side is dropped (`ls /bin|wc -l` is `ls /bin | wc -l`), while one between two of them
+ * stays (`& &` is not `&&`), as does one between a number and < or > (`echo 2 > f` is not `echo 2>f`). Inside $(( )),
+ * every blank is dropped (`$((6*7))` is `$(( 6 * 7 ))`). Inside quotes, everything is kept as typed (`"my  pet"` prints
+ * two blanks), except that a $( ) inside double quotes is a command again, read as above. A row break outside quotes
+ * (a loop typed over several rows) is a ; where it ends a command, and a blank after a sign or after do, then, else or {.
+ * Every other blank counts, since the shell ends a word there (`ls /bin` and `ls/bin` are different lines).
  */
 function shellBare(line: string): string {
-  const s = squeeze(line)
+  const s = line.trim()
+  const blank = (c: string | undefined): boolean => c === ' ' || c === '\t'
   const sign = (c: string | undefined): boolean => c !== undefined && '|;&<>'.includes(c)
+  // What is open, innermost last: a quote, a $( ) command or a $(( )) sum, with the round brackets open inside it and,
+  // for a command, where its words start in `kept`.
+  const open: { kind: "'" | '"' | '$(' | '$(('; depth: number; at: number }[] = []
   let kept = ''
-  let quote = ''
-  for (let i = 0; i < s.length; i++) {
+  let i = 0
+  while (i < s.length) {
     const c = s[i]!
-    if (quote !== '') {
-      if (c === quote) quote = ''
-    } else if (c === "'" || c === '"') {
-      quote = c
-    } else if (c === ' ' && (sign(s[i + 1]) || sign(kept[kept.length - 1]))) {
+    const top = open[open.length - 1]
+    if (top?.kind === "'") {
+      if (c === "'") open.pop()
+      kept += c
+      i++
+      continue
+    }
+    if (top?.kind === '$((') {
+      if (c === ')' && top.depth === 0 && s[i + 1] === ')') {
+        open.pop()
+        kept += '))'
+        i += 2
+        continue
+      }
+      if (c === '(') top.depth++
+      else if (c === ')' && top.depth > 0) top.depth--
+      if (!blank(c)) kept += c
+      i++
+      continue
+    }
+    if (c === '\\' && i + 1 < s.length) {
+      kept += s.slice(i, i + 2)
+      i += 2
+      continue
+    }
+    if (s.startsWith('$((', i)) {
+      open.push({ kind: '$((', depth: 0, at: 0 })
+      kept += '$(('
+      i += 3
+      continue
+    }
+    if (s.startsWith('$(', i)) {
+      kept += '$('
+      open.push({ kind: '$(', depth: 0, at: kept.length })
+      i += 2
+      continue
+    }
+    if (top?.kind === '"') {
+      if (c === '"') open.pop()
+      kept += c
+      i++
+      continue
+    }
+    // At the top of the line, or inside a $( ) command: read as the shell reads a command.
+    if (c === "'" || c === '"') {
+      open.push({ kind: c, depth: 0, at: 0 })
+    } else if (top?.kind === '$(' && c === '(') {
+      top.depth++
+    } else if (top?.kind === '$(' && c === ')') {
+      if (top.depth > 0) top.depth--
+      else open.pop()
+    } else if (blank(c) || c === '\n' || c === '\r') {
+      let j = i
+      let row = false
+      while (blank(s[j]) || s[j] === '\n' || s[j] === '\r') row ||= !blank(s[j++])
+      const next = s[j]
+      const edge = next === undefined || (top?.kind === '$(' && (kept.length === top.at || (next === ')' && top.depth === 0)))
+      // A row break ends a command, as ; does, except after a sign or a word that asks for more (do, then, else, {).
+      if (row && !edge && !sign(kept[kept.length - 1]) && !/(?:^|[\s;|&(])(?:do|then|else|\{)$/.test(kept)) kept += ';'
+      const number = (next === '<' || next === '>') && /(?:^|[\s|;&<>(])\d+$/.test(kept)
+      if (!edge && (number || sign(kept[kept.length - 1]) === sign(next))) kept += ' '
+      i = j
       continue
     }
     kept += c
+    i++
   }
   return kept
 }
@@ -423,7 +495,7 @@ export function lessonList(finished: ReadonlySet<number>): Line[] {
   const rows: Line[] = []
   let heading = ''
   LESSONS.forEach((l, i) => {
-    const h = l.shell ? SHELL_HEADING : LANGUAGE_HEADING
+    const h = l.kind === 'shell' ? SHELL_HEADING : LANGUAGE_HEADING
     if (h !== heading) rows.push(out(`  ${(heading = h)}`))
     rows.push(out(`    ${String(i + 1).padStart(pad)}  ${l.title}${finished.has(i + 1) ? '  (finished)' : ''}`))
   })

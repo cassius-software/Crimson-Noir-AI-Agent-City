@@ -1505,10 +1505,17 @@ numbers read 0.
   five-year-old follows, and then gives one line to type, on a row of its own under "try 1 of 3, type this line:".
   The console runs the line as it always does; when it is the lesson's line and prints what the lesson says it prints,
   the lesson says what just happened ("yes: …") and gives the next line. A `noir` line counts as the lesson's with its
-  spaces aside; a shell line counts as the shell reads it, so the spaces beside `|`, `;`, `&`, `<` and `>` (outside
-  quotes) are yours to leave out, and every other space counts (`ls /bin` and `ls/bin` are different lines). A shell
-  line is judged once the shell is back at its prompt, after everything the line printed, however long it took (a slow
-  phone); a line typed before then means the slower one is not judged. A line of your own passes without a word, even
+  spaces aside; a shell line counts as the shell reads it: outside quotes, a space beside one of `|`, `;`, `&`, `<` and
+  `>` is yours to leave out, but one between two of them keeps them apart (`& &` is not `&&`), as does one between a
+  number and `<` or `>` (`echo 2 > f` is not `echo 2>f`); inside `$(( ))` every space is yours to leave out; inside
+  quotes every space counts, as the shell prints it, except inside a `$( )`, which is read like any command; a loop or
+  an `if` typed over several rows (Enter after `do`, or Shift+Enter) counts as the one line; and every other space
+  counts (`ls /bin` and `ls/bin` are different lines). A shell line is judged once the shell is back at its prompt with
+  every typed line read, after everything the line printed, however long it took (a slow phone), and even while a job
+  left in the background (`&`) still runs. While it runs, an empty Enter, `tutorial hint`, the list or a `noir` line
+  changes nothing; but it is not judged after Ctrl+C or the Stop button, or once the lesson has moved on (`tutorial
+  next`, `stop` or `<n>`), and a shell line typed while another still runs waits behind it, so neither of the two is
+  judged: type the lesson's line again at the prompt. A line of your own passes without a word, even
   one that prints the same thing; a line of the same command that stops with an error (any `noir` line in a `noir`
   lesson, an `ls` for an `ls` line), on any try (one that is meant to stop too), gets a pointer back to the line, and
   the lesson's own line doing something else (a name it needs forgotten by `noir reset`, a folder it needs not made
@@ -1522,8 +1529,8 @@ numbers read 0.
   wipes marks already kept.
 - **What the lessons leave behind:** lessons 2 to 5 and 7 make names (`apples`, `count`, `cats`, `cake`, `n`,
   `total`, `k`, `sq`, `sign`, `a`, `down`), which stay in the console's session like any other until a new `let` or
-  `fn` of the same name, `noir reset`, or a reload. Lessons 14 and 15 set the shell's `pet`, `n` and `f`, which last until set again or the
-  page reloads. Lessons 12 and 16 write their files only under `~/lessons` (lesson 12's `note.txt`, which it
+  `fn` of the same name, `noir reset`, or a reload. Lessons 14 and 15 set the shell's `pet`, `n` and `f`, which last until set again, `unset`, or
+  the page reloads. Lessons 12 and 16 write their files only under `~/lessons` (lesson 12's `note.txt`, which it
   removes again at its end, and lesson 16's script `hi`), and since that is in your home folder, the script is kept
   between visits; lessons 11 and 12 move the shell's folder (`cd`), and nothing else is changed.
 - **Nothing to type closes the console:** no lesson line holds a backtick or starts with `^`, since on some keyboards
@@ -1540,8 +1547,11 @@ numbers read 0.
   being one order, `noir asm print(1 + 2);` being five orders that cost five steps) and about the shell (`cd` alone goes
   home, `>` starts a file afresh, `&&` runs on only after a command worked, `$((7 / 2))` is 3, a `#` at a word's start
   begins a note the shell skips, a script's path is refused until `chmod +x` while `sh` runs it anyway, a script in
-  `~/bin` runs by its name, the home folder outlives a reload and `/tmp` does not), that no shell lesson writes outside
-  `~/lessons`, and that a shell line still going after its first moment is judged when it ends. The browser smoke's
+  `~/bin` runs by its name, `man -k` searches only the pages' names and one-line summaries, `${#name}` counts every
+  character, `unset` takes a name away, `*` matches any characters, the home folder outlives a reload and `/tmp` does
+  not), that no shell lesson writes outside `~/lessons`, how a shell line is compared, and when it is judged: a line
+  still going after its first moment when it ends, also with a background job running and over several rows; not after
+  Ctrl+C, a line typed behind it or a lesson moved on. The browser smoke's
   `tty` scenario lists the lessons, runs lesson 1 line by line in Chrome and sees its finished mark kept and listed, and
   runs lesson 11's first two lines through the shell.
 

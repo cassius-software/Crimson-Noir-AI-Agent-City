@@ -23,14 +23,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `chmod +x`). Each opens with the five W's in words a five-year-old follows, like the first ten, and writes only under
   `~/lessons`. Lesson 8 gains `^` and `~` (two lines; since the console layer the key left of 1 closes the console only
   from an empty line, so no lesson line starts with `^` or holds a backtick). A shell line is judged once the shell is
-  back at its prompt, after everything it printed, even when it takes longer than its first moment (a slow phone), and
-  it counts as the lesson's as the shell reads it: the spaces beside `|`, `;`, `&`, `<` and `>` outside quotes are the
-  visitor's to leave out. The walk's banner now says "sixteen short lessons: Crimson Noir Script, then files and the
+  back at its prompt with every typed line read, after everything it printed, even when it takes longer than its first
+  moment (a slow phone) or a background job still runs; an empty Enter or a hint meanwhile changes nothing, while
+  Ctrl+C, a lesson moved on or a line typed behind it means it is not judged. It counts as the lesson's as the shell
+  reads it: outside quotes a space beside `|`, `;`, `&`, `<` or `>` is the visitor's to leave out (but `& &` is not
+  `&&`), inside `$(( ))` every space is, inside quotes every space counts, and a loop typed over several rows counts as
+  the one line. The walk's banner now says "sixteen short lessons: Crimson Noir Script, then files and the
   shell", and `tutorial` groups the list under two headings. `lessons.test.ts` runs every line of every lesson through
   the real console with its operating layer on (no city and a small city, each lesson in a fresh console, all sixteen in
   one console twice, each shell lesson after a `cd` elsewhere and a name already set), checks the shell facts the
-  lessons state, that no shell lesson writes outside `~/lessons`, that the home folder outlives a reload and `/tmp` does
-  not, and that a slow line gets one yes after its output; the browser smoke's `tty` scenario runs lesson 11's first
+  lessons state (`man -k`, `${#name}`, `unset`, `*`, `>` and `>>` among them), that no shell lesson writes outside
+  `~/lessons`, that the home folder outlives a reload and `/tmp` does not, how a shell line is compared, and when a slow
+  line is judged (one yes after its output, at three clock speeds) and when it is not; the browser smoke's `tty` scenario runs lesson 11's first
   two lines through the shell in Chrome.
 
 - **The console has files, programs and a shell of its own.** The Ring-0 console (`~`, and full screen at `?boot=tty`)

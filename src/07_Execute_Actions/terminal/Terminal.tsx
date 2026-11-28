@@ -580,6 +580,8 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
   const interrupt = () => {
     const os = session.current?.os
     if (!os) return
+    // A line a lesson waits on is stopped too, so it is never judged.
+    os.lineStopped()
     os.system.interrupt()
     os.pump(OS_TURN_MS, true)
     follow()
