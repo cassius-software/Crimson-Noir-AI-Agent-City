@@ -1,0 +1,616 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? It pins the browser check's scenes and its rules for "close enough" in Node (design
+ * section 15.4), so that what the page later compares is itself known good:
+ * - the gallery: every scene of nightglassScenes.ts run on softBackend(), its output pinned by SHA-256, run twice to
+ *   the same bytes, and checked for sense (no one-colour picture, a class for every word, every picture equal to
+ *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so);
+ * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
+ *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
+ *   budgets bite, and `exact` tells -0 from +0;
+ * - the grid scenes' geometry (every edge at least 1/8 pixel from every pixel centre), WGSL_ACCURACY at spot inputs,
+ *   the corpus lowering without a throw, and the byte form the page posts;
+ * - the import closure, walked from nightglassCheck.ts (the module the check's stub page imports): every file the
+ *   page loads is a relative `.ts` path inside the Nightglass folder or this one, with no bare specifier and no
+ *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way).
+ * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
+ * compare the GPU with a reference nobody reviewed; a comparison could quietly accept everything, or refuse what the
+ * design allows; and the page could fail to load a file the stripper refuses or a bare import it cannot resolve.
+ */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import * as nodeModule from 'node:module'
+import { dirname, relative, resolve, sep } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
+import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
+import { SCENES, SCENE_PIPELINES, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
+import type { Tri } from './nightglassScenes.ts'
+
+const soft = () => createInstance({ backends: [softBackend()] })
+const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
+
+// ---------------------------------------------------------------------------------------------------
+// The gallery
+
+/**
+ * Each scene's output on the reference renderer, by SHA-256 of its canonical bytes: packOutput's form with every word
+ * whose class is `nan` written as 0x7fc00000. Which NaN an operation gives is not pinned (docs/nightglass.md), and
+ * Node 22's and Node 24's Math functions give NaNs of different signs. A change that moves a hash is a deliberate,
+ * reviewed update; the failure lists each picture's and word list's own hash, so the review sees which one moved.
+ */
+const GALLERY: { readonly [scene: string]: string } = {
+  'clears': '537c4be09ad725198844867b55dbac6aeccce58c33cb721833a78e23d6534196',
+  'memory': '4ce7823190e3e77d6c8662839166d207767d1435c30c7aa52b2f3a95868d00bd',
+  'quads': '9c65a7edff0ac0dae635089247596cb577c64c7d4111306a5b2e47fc6fa011b2',
+  'facing': 'fa76498d5fb47e1fdc64b9954c0306c0772f8887c3fb725bae5be631c7aff7c5',
+  'triangles': '59b85f07094aaebe0a0a6c081d75c581d92a6764fed67aa609c59fe1715798ea',
+  'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
+  'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
+  'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
+  'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
+  'constants': '9879fff93be0cd59c148b03cd5c77d01a0e856d2ec5bb89776cf396f97ea5e61',
+  'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
+}
+
+const QUIET_NAN = 0x7fc00000
+
+function canonical(out: SceneOutput): SceneOutput {
+  return { pictures: out.pictures, words: out.words.map((w) => ({ ...w, words: w.words.map((x, i) => (w.classes[i].c === 'nan' ? QUIET_NAN : x)) })) }
+}
+
+/** Each picture's and word list's own hash, for a failure message. */
+function itemHashes(out: SceneOutput): string {
+  const c = canonical(out)
+  return [
+    ...c.pictures.map((p) => `picture '${p.name}' (${p.width} x ${p.height} ${p.format}): ${sha(p.bytes)}`),
+    ...c.words.map((w) => `words '${w.name}' (${w.words.length}): ${sha(new Uint8Array(w.words.buffer, w.words.byteOffset, w.words.byteLength))}`),
+  ].join('\n  ')
+}
+
+/** How many different texels a picture holds. */
+function distinctTexels(p: ScenePicture): number {
+  const size = FORMATS[p.format].bytes
+  const seen = new Set<string>()
+  for (let i = 0; i < p.width * p.height; i++) seen.add(Array.from(p.bytes.subarray(i * size, (i + 1) * size)).join(','))
+  return seen.size
+}
+
+test('gallery: the scenes are the eleven of PR 7, in the design\'s order, each naming its rules and approximations', () => {
+  assert.deepEqual(SCENES.map((s) => s.name), ['clears', 'memory', 'quads', 'facing', 'triangles', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings'])
+  assert.deepEqual(Object.keys(GALLERY), SCENES.map((s) => s.name), 'every scene has a pinned hash, and only the scenes')
+  for (const s of SCENES) {
+    assert.ok(s.rules.some((r) => !/^A\d+/.test(r)), `${s.name} names a pinned rule`)
+    assert.ok(s.rules.some((r) => /^A\d+/.test(r)), `${s.name} names an approximation`)
+    assert.equal(s.grid.length > 0, s.rules.includes('A1 (grid)'), `${s.name}: a grid scene, and only a grid scene, names A1 (grid)`)
+  }
+})
+
+for (const scene of SCENES) {
+  test(`gallery: ${scene.name} on the reference renderer`, async () => {
+    const out = await scene.run(soft())
+    const again = await scene.run(soft())
+    assert.equal(sha(packOutput(again)), sha(packOutput(out)), 'two runs give the same bytes')
+    assert.ok(out.pictures.length + out.words.length > 0, 'it hands back something')
+    const names = [...out.pictures.map((p) => p.name), ...out.words.map((w) => w.name)]
+    assert.equal(new Set(names).size, names.length, 'names are unique')
+    for (const p of out.pictures) {
+      assert.equal(p.bytes.length, p.width * p.height * FORMATS[p.format].bytes, `${p.name}: tight rows`)
+      assert.ok(p.width <= 64 && p.height <= 64, `${p.name}: at most 64 x 64`)
+      assert.ok(distinctTexels(p) >= 2, `${p.name}: not one colour (a GPU that drew nothing could match a one-colour picture)`)
+      if (scene.grid.length > 0) assert.equal(scene.tolerance(p).edge, 0, `${p.name}: a grid scene's coverage is exact`)
+    }
+    for (const w of out.words) {
+      assert.equal(w.classes.length, w.words.length, `${w.name}: a class for every word`)
+      assert.ok(w.words.some((x) => x !== 0), `${w.name}: not all zero`)
+    }
+    for (const v of compareOutput(out, out, scene.tolerance)) {
+      if ('picture' in v) {
+        assert.ok(v.picture.ok, `${v.name} against itself: ${v.picture.why}`)
+        assert.equal(v.picture.max, 0, `${v.name} against itself`)
+      } else assert.ok(v.words.ok, `${v.name} against itself: ${v.words.why}`)
+    }
+    assert.equal(sha(packOutput(canonical(out))), GALLERY[scene.name], `${scene.name} moved; its items now hash as:\n  ${itemHashes(out)}`)
+  })
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Pictures
+
+/** A picture of a format from each texel's channels, in the format's stored units (bytes, half bits, floats, u32). */
+function picture(format: Format, width: number, height: number, texel: (x: number, y: number) => readonly number[]): ScenePicture {
+  const f = FORMATS[format]
+  const bytes = new Uint8Array(width * height * f.bytes)
+  const view = new DataView(bytes.buffer)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const t = texel(x, y)
+      for (let c = 0; c < f.channels; c++) {
+        const at = (y * width + x) * f.bytes + c * f.channelBytes
+        const v = t[c] ?? t[0]
+        if (f.channelBytes === 1) view.setUint8(at, v)
+        else if (f.channelBytes === 2) view.setUint16(at, v, true)
+        else if (f.kind === 'float' || format === 'depth32f') view.setFloat32(at, v, true)
+        else view.setUint32(at, v >>> 0, true)
+      }
+    }
+  }
+  return { name: 'p', format, width, height, bytes }
+}
+
+const tolOf = (cls: PixelClass, edge = 0, steps?: ImageTolerance['steps']): ImageTolerance => ({ cls, edge, ...(steps === undefined ? {} : { steps }) })
+/** The reference with one pixel (x, y) changed to `v`. */
+const poke = (format: Format, base: number, v: number, at: readonly [number, number] = [5, 7]) => picture(format, 16, 16, (x, y) => [x === at[0] && y === at[1] ? v : base])
+const next32 = (x: number): number => f32Of(wordOf(x) + 1)
+
+test('compareImage: each class accepts at its bound and refuses one step past it', () => {
+  const cases: readonly { cls: PixelClass; format: Format; ref: number; at: number; past: number }[] = [
+    { cls: { c: 'u8', k: 1 }, format: 'rgba8', ref: 100, at: 101, past: 102 },
+    { cls: { c: 'u8', k: 2 }, format: 'rgba8-srgb', ref: 100, at: 98, past: 97 },
+    { cls: { c: 'f16', k: 1 }, format: 'rgba16f', ref: 0x3c00, at: 0x3c01, past: 0x3c02 },
+    { cls: { c: 'f16', k: 2 }, format: 'r16f', ref: 0x8001, at: 0x0001, past: 0x0002 },
+    { cls: { c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }, format: 'rgba32f', ref: 1, at: 1 + 2 ** -16, past: next32(1 + 2 ** -16) },
+    { cls: { c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }, format: 'r32f', ref: 0, at: 2 ** -20, past: next32(2 ** -20) },
+    { cls: { c: 'depth16', k: 1 }, format: 'depth16', ref: 1000, at: 1001, past: 1002 },
+    { cls: { c: 'depth32', abs: 2 ** -20 }, format: 'depth32f', ref: 0.5, at: 0.5 + 2 ** -20, past: next32(0.5 + 2 ** -20) },
+    { cls: { c: 'exact' }, format: 'r32u', ref: 7, at: 7, past: 8 },
+  ]
+  for (const k of cases) {
+    const ref = poke(k.format, k.ref, k.ref)
+    const atBound = compareImage(ref, poke(k.format, k.ref, k.at), tolOf(k.cls))
+    assert.ok(atBound.ok, `${k.cls.c} on ${k.format} at its bound: ${atBound.why}`)
+    assert.equal(atBound.outliers, 0)
+    const past = compareImage(ref, poke(k.format, k.ref, k.past), tolOf(k.cls, 1))
+    assert.equal(past.ok, false, `${k.cls.c} on ${k.format} one step past its bound`)
+    assert.deepEqual([past.outliers, past.outside, past.mask, past.at], [1, 1, 0, [5, 7]], `${k.cls.c}: the reference is flat, so the outlier is outside the (empty) mask`)
+  }
+})
+
+test('compareImage: exact tells -0 from +0; the f32 class does not', () => {
+  const ref = picture('r32f', 8, 8, () => [0])
+  const gpu = picture('r32f', 8, 8, (x, y) => [x === 3 && y === 3 ? -0 : 0])
+  assert.equal(compareImage(ref, gpu, tolOf({ c: 'exact' })).ok, false)
+  assert.ok(compareImage(ref, gpu, tolOf({ c: 'f32', rel: 2 ** -16, abs: 2 ** -20 })).ok)
+})
+
+test('compareImage: NaN matches NaN only; a NaN against a number is infinitely far', () => {
+  const cls: PixelClass = { c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }
+  const ref = poke('r32f', 1, Number.NaN)
+  assert.ok(compareImage(ref, poke('r32f', 1, Number.NaN), tolOf(cls)).ok)
+  const v = compareImage(ref, poke('r32f', 1, 1), tolOf(cls))
+  assert.equal(v.ok, false)
+  assert.equal(v.max, Infinity)
+})
+
+/** A 64 x 64 rgba8 reference: 0 left of column 32, 255 from it. Its edge mask is columns 30 to 33. */
+const edgeRef = (): ScenePicture => picture('rgba8', 64, 64, (x) => [x < 32 ? 0 : 255])
+/** The edge reference with the pixels `at` flipped. */
+function edgeGpu(at: readonly (readonly [number, number])[]): ScenePicture {
+  const flip = new Set(at.map(([x, y]) => y * 64 + x))
+  return picture('rgba8', 64, 64, (x, y) => [(x < 32) !== flip.has(y * 64 + x) ? 0 : 255])
+}
+const column = (x: number, n: number, from = 0): [number, number][] => Array.from({ length: n }, (_, i) => [x, from + i])
+
+test('compareImage: the edge mask is the reference\'s edges, grown by one pixel', () => {
+  const u8 = tolOf({ c: 'u8', k: 1 }, 1)
+  const ref = edgeRef()
+  const inside = compareImage(ref, edgeGpu([[30, 0], [31, 1], [32, 2], [33, 3]]), u8)
+  assert.ok(inside.ok, inside.why)
+  assert.deepEqual([inside.mask, inside.outliers, inside.outside], [256, 4, 0])
+  const beyond = compareImage(ref, edgeGpu([[29, 0]]), u8)
+  assert.equal(beyond.ok, false, 'column 29 is two pixels from the edge')
+  assert.equal(beyond.outside, 1)
+  // An edge only the GPU drew makes no mask: a flat reference with a GPU edge fails, however large the budget.
+  const flat = picture('rgba8', 64, 64, () => [0])
+  const gpuEdge = picture('rgba8', 64, 64, (x) => [x < 32 ? 0 : 255])
+  const v = compareImage(flat, gpuEdge, u8)
+  assert.equal(v.ok, false)
+  assert.deepEqual([v.mask, v.outside], [0, 32 * 64])
+})
+
+test('compareImage: a neighbourhood seeds the mask only when it spans more than 4 x the class', () => {
+  const u8 = tolOf({ c: 'u8', k: 1 }, 1)
+  const ramp = (step: number) => picture('rgba8', 64, 64, (x) => [x * step])
+  const off = (step: number) => picture('rgba8', 64, 64, (x, y) => [x * step + (x === 10 && y === 10 ? 2 : 0)])
+  // Step 2: a 3 x 3 neighbourhood spans 4 = 4 x 1, not more, so there is no mask and the outlier is outside it.
+  const gentle = compareImage(ramp(2), off(2), u8)
+  assert.deepEqual([gentle.ok, gentle.mask, gentle.outside], [false, 0, 1])
+  // Step 3: it spans 6, so the whole ramp is mask and the one outlier is allowed.
+  const steep = compareImage(ramp(3), off(3), u8)
+  assert.deepEqual([steep.ok, steep.mask, steep.outside], [true, 64 * 64, 0])
+})
+
+test('compareImage: the 1 % budget bites', () => {
+  const edge = tolOf({ c: 'u8', k: 1 }, 0.01)
+  const ref = edgeRef()
+  const n = Math.floor(0.01 * 64 * 64)
+  assert.equal(n, 40)
+  assert.ok(compareImage(ref, edgeGpu(column(32, n)), edge).ok, '40 outliers: at the budget')
+  const v = compareImage(ref, edgeGpu(column(32, n + 1)), edge)
+  assert.equal(v.ok, false)
+  assert.match(v.why, /more than 1 % of 4096/)
+  assert.doesNotMatch(v.why, /edge mask/, 'well inside the mask\'s share')
+  const grid = compareImage(ref, edgeGpu([[32, 0]]), tolOf({ c: 'u8', k: 1 }, 0))
+  assert.equal(grid.ok, false, 'a grid scene (edge 0) allows no outlier at all')
+})
+
+test('compareImage: the 25 % budget of the mask bites', () => {
+  const loose = tolOf({ c: 'u8', k: 1 }, 1)
+  const ref = edgeRef()
+  const quarter = MASK_SHARE * 256
+  assert.equal(quarter, 64)
+  assert.ok(compareImage(ref, edgeGpu(column(32, 64)), loose).ok, '64 outliers: a quarter of the 256-pixel mask')
+  const v = compareImage(ref, edgeGpu([...column(32, 64), [31, 0]]), loose)
+  assert.equal(v.ok, false)
+  assert.match(v.why, /more than 25 % of the 256 px edge mask/)
+})
+
+test('compareImage: steps allows a share of pixels within one step anywhere; nothing further', () => {
+  const steps = tolOf({ c: 'u8', k: 0 }, 0, { within: 1, share: 0.01 })
+  const ref = picture('rgba8', 64, 64, () => [80])
+  const off = (n: number, by: number) => picture('rgba8', 64, 64, (x, y) => [y * 64 + x < n ? 80 + by : 80])
+  const ok = compareImage(ref, off(40, 1), steps)
+  assert.deepEqual([ok.ok, ok.stepped, ok.outliers], [true, 40, 0])
+  assert.equal(compareImage(ref, off(41, 1), steps).ok, false)
+  assert.equal(compareImage(ref, off(1, 2), steps).ok, false, 'two steps is an outlier')
+})
+
+test('compareImage: a different size or format, or a class that does not read the format, fails', () => {
+  const u8 = tolOf({ c: 'u8', k: 1 })
+  const ref = picture('rgba8', 8, 8, () => [1])
+  assert.equal(compareImage(ref, picture('rgba8', 8, 4, () => [1]), u8).ok, false)
+  assert.equal(compareImage(ref, picture('bgra8', 8, 8, () => [1]), u8).ok, false)
+  assert.equal(compareImage(picture('r32f', 8, 8, () => [1]), picture('r32f', 8, 8, () => [1]), u8).ok, false)
+  assert.equal(compareImage(ref, { ...ref, bytes: ref.bytes.subarray(1) }, u8).ok, false, 'bytes short of the size')
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Words
+
+const w32 = (...xs: number[]): Uint32Array => Uint32Array.from(xs.map((x) => x >>> 0))
+const f32w = (x: number): number => wordOf(x)
+/** The word of 1.0. */
+const ONE = wordOf(1)
+
+test('compareWords: each class accepts at its bound and refuses one step past it', () => {
+  const one = ONE
+  const cases: readonly { cls: WordClass; ref: number; at: number; past: number }[] = [
+    { cls: { c: 'exact' }, ref: 0x12345678, at: 0x12345678, past: 0x12345679 },
+    { cls: { c: 'ulp', k: 3 }, ref: one, at: one + 3, past: one + 4 },
+    { cls: { c: 'ulp', k: 2 }, ref: 0x80000001, at: 0x00000001, past: 0x00000002 },
+    { cls: { c: 'abs', e: 2 ** -10 }, ref: one, at: f32w(1 + 2 ** -10), past: f32w(1 + 2 ** -10) + 1 },
+    { cls: { c: 'chain', k: 1, sum: 4 }, ref: one, at: f32w(1 + 2 ** -20), past: f32w(1 + 2 ** -20) + 1 },
+    { cls: { c: 'fma', ab: 2 }, ref: one, at: f32w(1 + 2 ** -22), past: f32w(1 + 2 ** -22) + 1 },
+    { cls: { c: 'acc', fn: 'sin', x: [1] }, ref: f32w(Math.sin(1)), at: f32w(Math.sin(1) + 2 ** -11 - 2 ** -20), past: f32w(Math.sin(1) + 2 ** -11 + 2 ** -20) },
+  ]
+  for (const k of cases) {
+    assert.ok(compareWords(w32(k.ref), w32(k.at), [k.cls]).ok, `${k.cls.c} at its bound`)
+    const v = compareWords(w32(k.ref), w32(k.past), [k.cls])
+    assert.deepEqual([v.ok, v.bad, v.first], [false, 1, 0], `${k.cls.c} one step past`)
+  }
+})
+
+test('compareWords: exact tells -0 from +0; nan takes any NaN and nothing else', () => {
+  assert.equal(compareWords(w32(0), w32(0x80000000), [{ c: 'exact' }]).ok, false)
+  assert.ok(compareWords(w32(0x7fc00000), w32(0xffc00001), [{ c: 'nan' }]).ok)
+  assert.equal(compareWords(w32(0x7fc00000), w32(0x7f800000), [{ c: 'nan' }]).ok, false, 'infinity is not NaN')
+  assert.ok(compareWords(w32(0x7fc00000), w32(0xff800001), [{ c: 'ulp', k: 0 }]).ok, 'a float class takes NaN for NaN')
+  assert.equal(compareWords(w32(f32w(Infinity)), w32(f32w(3.4028234663852886e38)), [{ c: 'ulp', k: 1 }]).ok, false, 'an infinity only matches itself')
+})
+
+test('compareWords: sub takes the reference, a zero for a subnormal, or the flushed alternative', () => {
+  const sub = 0x00400000
+  const ref = w32(sub, ONE, 0)
+  const cls: WordClass[] = [{ c: 'sub', alt: 1 }, { c: 'exact' }, { c: 'exact' }]
+  const at = (g: number) => compareWords(ref, w32(g, ONE, 0), cls).ok
+  assert.ok(at(sub))
+  assert.ok(at(0))
+  assert.ok(at(0x80000000), 'a zero of either sign')
+  assert.ok(at(ONE), 'the operation with its subnormal inputs flushed')
+  assert.equal(at(ONE + 1), false)
+  assert.equal(compareWords(w32(sub), w32(ONE), [{ c: 'sub', alt: -1 }]).ok, false, 'no alternative')
+  assert.equal(compareWords(w32(ONE), w32(0), [{ c: 'sub', alt: -1 }]).ok, false, 'a zero only where the reference is subnormal')
+})
+
+test('compareWords: acc skips a word where WGSL gives no bound; the verdict counts', () => {
+  const v = compareWords(w32(f32w(0.5), 0xdeadbeef, 3), w32(f32w(0.5), 0, 4), [{ c: 'acc', fn: 'sqrt', x: [0.25] }, { c: 'acc', fn: 'cos', x: [4] }, { c: 'exact' }])
+  assert.deepEqual([v.ok, v.words, v.bad, v.skipped, v.first], [false, 3, 1, 1, 2])
+  assert.match(v.why, /word 2 \(exact\): GPU 0x00000004, reference 0x00000003/)
+  assert.equal(compareWords(w32(1, 2), w32(1), [{ c: 'exact' }, { c: 'exact' }]).ok, false, 'a word short')
+  assert.equal(compareWords(w32(1), w32(1), []).ok, false, 'a class short')
+})
+
+test('compareOutput: a picture or word list the GPU run lacks fails; classes come from the reference', () => {
+  const ref: SceneOutput = { pictures: [{ ...picture('rgba8', 4, 4, () => [9]), name: 'a' }], words: [{ name: 'w', words: w32(QUIET_NAN), classes: [{ c: 'nan' }] }] }
+  const gpu: SceneOutput = { pictures: [], words: [{ name: 'w', words: w32(0xffc00000), classes: [{ c: 'exact' }] }] }
+  const v = compareOutput(ref, gpu, () => tolOf({ c: 'exact' }))
+  assert.deepEqual(v.map((x) => [x.name, 'picture' in x ? x.picture.ok : x.words.ok]), [['a', false], ['w', true]])
+})
+
+test('packOutput and unpackOutput: a round trip keeps pictures, words and classes, NaN and -0 included', () => {
+  const out: SceneOutput = {
+    pictures: [picture('rgba16f', 3, 2, (x, y) => [x * 7 + y]), { ...picture('depth32f', 2, 2, () => [0.25]), name: 'q' }],
+    words: [
+      { name: 'w', words: w32(1, 0xffffffff, 0x80000000), classes: [{ c: 'exact' }, { c: 'acc', fn: 'pow', x: [Number.NaN, -0] }, { c: 'chain', k: 2, sum: Infinity }] },
+      { name: 'empty', words: w32(), classes: [] },
+    ],
+  }
+  const back = unpackOutput(packOutput(out))
+  assert.deepEqual(back, out)
+  const cls = back.words[0].classes[1]
+  assert.ok(cls.c === 'acc' && Number.isNaN(cls.x[0]) && Object.is(cls.x[1], -0))
+  const bytes = packOutput(out)
+  assert.throws(() => unpackOutput(bytes.subarray(0, bytes.length - 1)), /shorter than the header says/)
+  assert.throws(() => unpackOutput(Uint8Array.from([...bytes, 0])), /follow what the header lists/)
+  assert.throws(() => unpackOutput(bytes.subarray(0, 3)), /fewer than 4 bytes/)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Grid geometry
+
+test('grid scenes keep every edge of their shapes at least 1/8 pixel from every pixel centre', () => {
+  const grids = SCENES.filter((s) => s.grid.length > 0)
+  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'blend', 'texel-extent', 'storage', 'constants', 'bindings'])
+  for (const s of grids) {
+    const least = edgeClearance(s.grid, 64, 64)
+    assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
+  }
+})
+
+test('edgeClearance measures the distance from pixel centres to the edges', () => {
+  const tri = (a: [number, number], b: [number, number], c: [number, number]): Tri => [a, b, c]
+  const close = (a: number, b: number) => Math.abs(a - b) < 1e-12
+  // x + y = 4.5 against centres whose x + y is a whole number: half a pixel along the diagonal.
+  assert.ok(close(edgeClearance([[tri([0, 0], [4.5, 0], [0, 4.5])]], 8, 8), Math.SQRT1_2 / 2))
+  assert.ok(close(edgeClearance([[tri([1, 1], [5.5, 1], [1, 5.5])]], 8, 8), Math.SQRT1_2 / 2))
+  assert.equal(edgeClearance([[tri([0, 0], [4, 0], [0, 4])]], 8, 8), 0, 'x + y = 4 passes through (2.5, 1.5)')
+  assert.equal(edgeClearance([[tri([2.5, 0], [2.5, 4], [6, 4])]], 8, 8), 0, 'an edge through a centre')
+  assert.equal(edgeClearance([[tri([2.375, 0], [2.375, 4], [6.375, 0])]], 8, 8), 0.125, 'x = 2.375 is 1/8 from x = 2.5')
+  assert.ok(edgeClearance([[tri([2.38, 0], [2.38, 4], [6.38, 0])]], 8, 8) < 0.125)
+  // A square from (2, 2) to (6, 6) as two triangles: their shared diagonal x + y = 8 passes through (3.5, 4.5).
+  const halves = [tri([2, 2], [6, 2], [2, 6]), tri([6, 2], [6, 6], [2, 6])]
+  assert.equal(edgeClearance([halves], 8, 8), 0.5, 'inside one shape the shared diagonal is no edge of the picture')
+  assert.equal(edgeClearance([[halves[0]], [halves[1]]], 8, 8), 0, 'between two shapes it is')
+  assert.equal(edgeClearance([[halves[0], tri([6, 2], [2, 6], [6, 6])]], 8, 8), 0, 'an edge run the same way twice is not shared')
+})
+
+// ---------------------------------------------------------------------------------------------------
+// WGSL_ACCURACY
+
+const span = (v: Interval | null): readonly [number, number] => {
+  assert.ok(v !== null, 'a bound')
+  return [v.lo, v.hi]
+}
+const holds = (v: Interval | null, x: number): boolean => v !== null && v.lo <= x && x <= v.hi
+
+test('WGSL_ACCURACY: the table\'s bounds at spot inputs', () => {
+  const A = WGSL_ACCURACY
+  // sin and cos: absolute 2^-11 inside [-pi, pi], nothing outside.
+  assert.deepEqual(span(A.sin([1])), [Math.sin(1) - 2 ** -11, Math.sin(1) + 2 ** -11])
+  assert.deepEqual(span(A.cos([0])), [1 - 2 ** -11, 1 + 2 ** -11])
+  assert.equal(A.cos([4]), null)
+  assert.equal(A.sin([3.5]), null)
+  // exp and exp2: 3 + 2 abs(x) ULP; nothing where the result overflows.
+  assert.deepEqual(span(A.exp([1])), [Math.exp(1) - 5 * 2 ** -22, Math.exp(1) + 5 * 2 ** -22])
+  assert.deepEqual(span(A.exp2([10])), [1024 - 23 * 2 ** -13, 1024 + 23 * 2 ** -13])
+  assert.ok(A.exp([88]) !== null)
+  assert.equal(A.exp([89]), null)
+  assert.equal(A.exp([100]), null)
+  // log and log2: absolute 2^-21 inside [0.5, 2], 3 ULP outside, nothing at or below zero.
+  assert.deepEqual(span(A.log([1.5])), [Math.log(1.5) - 2 ** -21, Math.log(1.5) + 2 ** -21])
+  assert.deepEqual(span(A.log([8])), [Math.log(8) - 3 * 2 ** -22, Math.log(8) + 3 * 2 ** -22])
+  assert.deepEqual(span(A.log2([4])), [2 - 3 * 2 ** -22, 2 + 3 * 2 ** -22])
+  assert.equal(A.log([0]), null)
+  assert.equal(A.log([-1]), null)
+  // inverseSqrt: 2 ULP; sqrt inherited from 1 / inverseSqrt (2.5 ULP more).
+  assert.deepEqual(span(A.rsqrt([4])), [0.5 - 2 * 2 ** -24, 0.5 + 2 * 2 ** -24])
+  assert.equal(A.rsqrt([0]), null)
+  const sq = span(A.sqrt([4]))
+  assert.ok(sq[0] < 2 && sq[1] > 2 && sq[1] - sq[0] < 2 ** -18)
+  assert.equal(A.sqrt([-1]), null)
+  // atan and atan2: 4096 ULP; atan2 bounds nothing with a zero argument.
+  assert.deepEqual(span(A.atan2([1, 1])), [Math.atan2(1, 1) - 4096 * 2 ** -24, Math.atan2(1, 1) + 4096 * 2 ** -24])
+  assert.equal(ulpOf(Math.atan2(1, 1)), 2 ** -24)
+  assert.equal(A.atan2([1, 0]), null)
+  assert.equal(A.atan2([0, 1]), null)
+  assert.deepEqual(span(A.atan([1])), [Math.atan(1) - 4096 * 2 ** -24, Math.atan(1) + 4096 * 2 ** -24])
+  // asin and acos: at least the absolute bound; nothing outside [-1, 1].
+  const as = span(A.asin([0.5]))
+  assert.ok(as[0] <= Math.PI / 6 - 6.81e-5 && as[1] >= Math.PI / 6 + 6.81e-5)
+  assert.equal(A.acos([2]), null)
+  // pow: inherited from exp2(y log2(x)); a negative base only with a whole exponent.
+  assert.equal(A.pow([-8, 1 / 3]), null)
+  assert.equal(A.pow([0, 2]), null)
+  assert.ok(holds(A.pow([-2, 3]), -8) && span(A.pow([-2, 3]))[1] < 0, 'an odd exponent keeps the sign')
+  assert.ok(holds(A.pow([-2, 2]), 4))
+  assert.ok(holds(A.pow([2, 0.5]), Math.SQRT2))
+  // length, normalize, distance: inherited.
+  const len = span(A.length([3, 4]))
+  assert.ok(len[0] < 5 && len[1] > 5 && len[1] - len[0] < 2 ** -17)
+  assert.ok(holds(A.length([-2]), 2))
+  assert.ok(holds(A.normalize([3, 4], 1), 0.8))
+  assert.ok(holds(A.normalize([3, 4]), 0.6))
+  assert.equal(A.normalize([0, 0], 0), null)
+  assert.ok(holds(A.distance([1, 1, 4, 5]), 5))
+  assert.ok(holds(A.tan([0.5]), Math.tan(0.5)))
+})
+
+test('ulpOf: the gap between f32 values', () => {
+  assert.equal(ulpOf(1), 2 ** -23)
+  assert.equal(ulpOf(1.5), 2 ** -23)
+  assert.equal(ulpOf(2), 2 ** -22)
+  assert.equal(ulpOf(-0.75), 2 ** -24)
+  assert.equal(ulpOf(2 ** -130), 2 ** -149)
+  assert.equal(ulpOf(Infinity), Infinity)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The corpus
+
+test('corpus: every scene pipeline, the families, the goldens, the bounds, 32 fuzzed modules and the kernels', () => {
+  const entries = corpus()
+  const names = entries.map((e) => e.name)
+  assert.equal(new Set(names).size, names.length, 'names are unique')
+  const count = (prefix: string) => names.filter((n) => n.startsWith(prefix)).length
+  assert.equal(count('scene: '), SCENE_PIPELINES.length)
+  assert.ok(SCENE_PIPELINES.length > 0)
+  for (const family of ['unary', 'binary', 'ternary', 'convert', 'build']) assert.ok(count(`family: ${family} `) > 0, `the ${family} family`)
+  assert.ok(count('golden: ') >= 20)
+  assert.equal(count('bounds: '), 4)
+  assert.equal(count('fuzz: '), 32)
+  assert.deepEqual(names.filter((n) => n.startsWith('kernel: ')), ['kernel: draws', 'kernel: dispatches'])
+  for (const e of entries) {
+    assert.ok(e.modules.length >= 1 && e.modules.length <= 2, e.name)
+    if (e.kind === 'render') assert.ok(e.buffers !== undefined && e.outputs !== undefined, `${e.name}: a render entry carries its vertex buffers and outputs`)
+    for (const m of e.modules) assert.equal(m.options.arithmetic, 'native', `${e.name}: only native arithmetic until PR 10`)
+  }
+})
+
+test('corpus: every entry lowers to WGSL without a throw, the same twice', () => {
+  const entries = corpus()
+  const first = entries.map((e) => lowerEntry(e))
+  const again = corpus().map((e) => lowerEntry(e))
+  assert.deepEqual(again, first)
+  entries.forEach((e, i) => {
+    const code = first[i]
+    assert.equal(code.length, e.modules.length)
+    e.modules.forEach((m, j) => assert.ok(code[j].includes(`@${m.module.stage}`), `${e.name}: a ${m.module.stage} entry point`))
+  })
+})
+
+test('fuzzModule: a seed gives one module; different seeds give different modules', () => {
+  const lower = (seed: number): string => {
+    const module = fuzzModule(seed)
+    const storage = module.resources.map((r) => (r.kind === 'storage' ? (r.writable ? 'read_write' as const : 'read' as const) : null))
+    return lowerEntry({ name: 'f', kind: 'compute', modules: [{ module, options: { storage, outputs: [], vertexRate: 0, live: null, arithmetic: 'native' } }] })[0]
+  }
+  assert.equal(lower(7), lower(7))
+  assert.notEqual(lower(7), lower(8))
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The import closure (design section 15.4; section 14.1 serves these files to the page with types stripped)
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const ALLOWED = ['src/07_Execute_Actions/terminal/nightglass', 'src/01_Initialize_World'].map((d) => resolve(ROOT, d) + sep)
+/**
+ * The check's own entry: the one module the stub page of tools/browser/nightglass.mjs imports (nightglassCheck.test.ts
+ * holds the stub to it). The walk starts there, so it covers every file the page loads: the scenes and the comparison
+ * it imports, the back end, the planner, the encoder and the kernels, the Nightglass folder.
+ */
+const CHECK_ENTRY = 'src/01_Initialize_World/nightglassCheck.ts'
+
+/** Static imports and re-exports (over several lines too), side-effect imports, and dynamic imports. */
+const STATIC = /(?:^|;)[ \t]*(?:import|export)\b((?:(?!\n[ \t]*(?:import|export)\b)[^;'"`])*?)\bfrom\s*['"]([^'"]+)['"]/gm
+const BARE = /(?:^|;)[ \t]*import\s*['"]([^'"]+)['"]/gm
+const DYNAMIC = /\bimport\s*\(\s*([^)]*?)\s*\)/g
+/** A relative path to a `.ts` file, with no query (`?raw`) and no fragment. */
+const RELATIVE_TS = /^\.\.?\/[^?#]*\.ts$/
+
+/** The source with comments blanked (line breaks kept) and strings left as they are. */
+function uncommented(src: string): string {
+  let out = ''
+  let state: 'code' | 'line' | 'block' | "'" | '"' | '`' = 'code'
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    const next = src[i + 1]
+    if (state === 'code') {
+      if (c === '/' && next === '/') state = 'line'
+      else if (c === '/' && next === '*') state = 'block'
+      else if (c === "'" || c === '"' || c === '`') state = c
+      out += state === 'line' || state === 'block' ? ' ' : c
+    } else if (state === 'line') {
+      if (c === '\n') state = 'code'
+      out += c === '\n' ? c : ' '
+    } else if (state === 'block') {
+      if (c === '*' && next === '/') {
+        out += '  '
+        i++
+        state = 'code'
+      } else out += c === '\n' ? c : ' '
+    } else {
+      out += c
+      if (c === '\\') {
+        out += next ?? ''
+        i++
+      } else if (c === state || (c === '\n' && state !== '`')) state = 'code'
+    }
+  }
+  return out
+}
+
+/** Every specifier a source names (type-only imports included, since the rule is for every specifier). */
+function specifiers(src: string): string[] {
+  const text = uncommented(src)
+  const out = [...text.matchAll(STATIC)].map((m) => m[2]).concat([...text.matchAll(BARE)].map((m) => m[1]))
+  for (const m of text.matchAll(DYNAMIC)) {
+    const literal = /^(['"])([^'"]+)\1$/.exec(m[1])
+    out.push(literal === null ? `(computed: ${m[1]})` : literal[2])
+  }
+  return out
+}
+
+test('import closure: the walk sees every form of import', () => {
+  const src = [
+    "import { a,\n  b } from './x.ts'",
+    "import type { C } from \"../y.ts\"",
+    "export * from './z.ts'; import './side.ts'",
+    "// import { no } from './commented.ts'",
+    "/* import { no } from './blocked.ts' */",
+    "const s = 'import nothing from here'",
+    "const m = await import('./late.ts')",
+    "import raw from './shader.wgsl?raw'",
+    "import { thing } from 'some-package'",
+  ].join('\n')
+  assert.deepEqual(specifiers(src).sort(), ['../y.ts', './late.ts', './shader.wgsl?raw', './side.ts', './x.ts', './z.ts', 'some-package'].sort())
+  assert.ok(RELATIVE_TS.test('./x.ts') && RELATIVE_TS.test('../07_Execute_Actions/terminal/nightglass/index.ts'))
+  for (const bad of ['some-package', 'node:fs', './shader.wgsl?raw', './a.ts?raw', '/abs/a.ts', './a.js', './a']) assert.equal(RELATIVE_TS.test(bad), false, bad)
+})
+
+test('import closure: from nightglassCheck.ts, relative .ts paths inside the two folders, no bare specifier, no ?raw, and the type stripper accepts every file', () => {
+  const strip = (nodeModule as { stripTypeScriptTypes?: (code: string, options: { mode: 'strip' }) => string }).stripTypeScriptTypes
+  assert.equal(typeof strip, 'function', `Node ${process.version} has module.stripTypeScriptTypes (22.13 or later)`)
+  assert.ok(existsSync(resolve(ROOT, CHECK_ENTRY)), `${CHECK_ENTRY} exists`)
+  const seen = new Set<string>()
+  const todo = [resolve(ROOT, CHECK_ENTRY)]
+  const faults: string[] = []
+  while (todo.length > 0) {
+    const file = todo.pop() as string
+    if (seen.has(file)) continue
+    seen.add(file)
+    const src = readFileSync(file, 'utf8')
+    try {
+      strip?.(src, { mode: 'strip' })
+    } catch (e) {
+      faults.push(`${relative(ROOT, file)}: the type stripper refuses it (${(e as Error).message})`)
+    }
+    for (const spec of specifiers(src)) {
+      if (!RELATIVE_TS.test(spec)) {
+        faults.push(`${relative(ROOT, file)}: '${spec}' is not a relative .ts path`)
+        continue
+      }
+      const found = resolve(dirname(file), spec)
+      if (!ALLOWED.some((d) => found.startsWith(d))) faults.push(`${relative(ROOT, file)}: '${spec}' leaves the two folders`)
+      else if (!existsSync(found)) faults.push(`${relative(ROOT, file)}: '${spec}' does not exist`)
+      else todo.push(found)
+    }
+  }
+  assert.deepEqual(faults, [])
+  const reached = [...seen].map((f) => relative(ROOT, f).split(sep).join('/'))
+  for (const f of [
+    'src/01_Initialize_World/nightglassScenes.ts', 'src/01_Initialize_World/nightglassCompare.ts', 'src/01_Initialize_World/nightglassKernels.ts',
+    'src/01_Initialize_World/nightglassGpu.ts', 'src/01_Initialize_World/nightglassEncode.ts', 'src/01_Initialize_World/nightglassPlan.ts',
+    'src/01_Initialize_World/gpuPipelines.ts', 'src/01_Initialize_World/gpuDevice.ts', 'src/07_Execute_Actions/terminal/nightglass/index.ts',
+    'src/07_Execute_Actions/terminal/nightglass/soft.ts', 'src/07_Execute_Actions/terminal/nightglass/wgsl.ts',
+  ]) {
+    assert.ok(reached.includes(f), `the walk reaches ${f}`)
+  }
+  // Node-only files never reach the page: the fake, and every test.
+  assert.deepEqual(reached.filter((f) => f.endsWith('.node.ts') || f.endsWith('.test.ts')), [])
+})

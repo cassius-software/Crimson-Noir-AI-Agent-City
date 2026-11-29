@@ -6,7 +6,9 @@
  * failed check's output into failures a patch can be aimed at. Each checker prints failures its own way; this file
  * knows the four the pipeline runs and turns each into the same record: which check, which test or diagnostic, the
  * message, and the source file and line it points at (the test's own location for a node test, the panic site for
- * a cargo test, the diagnostic's position for tsc, oxlint and a Kani harness). Pure: text in, records out; no I/O.
+ * a cargo test, the diagnostic's position for tsc, oxlint and a Kani harness). The Nightglass browser check
+ * (page-nightglass) points a failed scene at the scenes and a corpus message at the lowering. Pure: text in, records
+ * out; no I/O.
  * The signature of a set of failures (`signature`) is what the loop breaker compares between attempts: the same
  * failing tests with the same messages mean a patch changed nothing that mattered.
  * What breaks if it is removed? The agent has nothing to map to the syntax tree and nothing to tell apart.
@@ -102,6 +104,32 @@ export function parseKani(text, crateDir = '') {
   return out
 }
 
+/** The tail of a check's output as one failure: what a check with no parser of its own, or no line it knows, gives. */
+function tail(check, text) {
+  return [failure(check, check, text.split('\n').filter((l) => l.trim()).slice(-20).join('\n'))]
+}
+
+/**
+ * The Nightglass browser check (tools/browser/nightglass.mjs): each `nightglass: <scene> FAIL (...)` line is a failure
+ * of that scene, pointed at src/01_Initialize_World/nightglassScenes.ts; each `nightglass: corpus FAIL <entry>:
+ * <message>` line (the entry's own name may hold colons; the message starts with the compiler's severity or the
+ * check's word for what refused it) one of the corpus, pointed at the lowering, wgsl.ts; each `nightglass: error`
+ * line (a WebGPU error, a page exception, a refused prepare, the run's time limit) one of the check's page,
+ * nightglassCheck.ts. Output with none of them (no Chrome, a bad option) gives the tail, as an unknown check does.
+ */
+export function parseNightglass(text) {
+  const out = []
+  for (const line of text.split('\n')) {
+    const corpus = /^nightglass: corpus FAIL (.+?): ((?:error|warning|info|refused|lowering|WebGPU)\b.*)$/.exec(line)
+    if (corpus) { out.push(failure('page-nightglass', `corpus ${corpus[1]}`, corpus[2], 'src/07_Execute_Actions/terminal/nightglass/wgsl.ts')); continue }
+    const scene = /^nightglass: (\S+) FAIL \((.*)\)$/.exec(line)
+    if (scene && scene[1] !== 'corpus') { out.push(failure('page-nightglass', scene[1], scene[2], 'src/01_Initialize_World/nightglassScenes.ts')); continue }
+    const error = /^nightglass: error (.*)$/.exec(line)
+    if (error) out.push(failure('page-nightglass', 'page', error[1], 'src/01_Initialize_World/nightglassCheck.ts'))
+  }
+  return out.length > 0 ? out : tail('page-nightglass', text)
+}
+
 /** The parser for a check's name (tools/selfheal/checks.sh). Unknown checks get one failure carrying the tail of the output. */
 export function parse(check, text, root = '') {
   switch (check) {
@@ -111,7 +139,8 @@ export function parse(check, text, root = '') {
     case 'page-tsc': return parseTsc(text)
     case 'page-lint': return parseOxlint(text)
     case 'fvps-kani': return parseKani(text)
-    default: return [failure(check, check, text.split('\n').filter((l) => l.trim()).slice(-20).join('\n'))]
+    case 'page-nightglass': return parseNightglass(text)
+    default: return tail(check, text)
   }
 }
 
