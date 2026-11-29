@@ -56,10 +56,20 @@
  * at the budget it fails by name, at the quota's end it pauses. A pause takes no step and changes nothing, so a run
  * cut into any quanta takes the same steps, prints the same lines and leaves the same arena as the run in one go.
  * `execute` is that one go (a resume with no quota), so a line runs exactly the code a paused run does.
+ *
+ * FILES. A program kept in a file (program.ts) runs with `RunInput.file`: its arguments, its standard input (input.ts)
+ * and a queue of what it wrote, lines for fd 1 and 2 and byte runs for fd 1 in the order written. Ten orders are its
+ * alone (ARGC to READ_F32, after the line's last); a noir line never has `file`, and one of them on a line run is an
+ * internal error, as an unknown order is. On a file run PRINT goes to the queue too, and a resume pauses once it has
+ * queued 65,536 characters (TURN_OUT), so one turn never piles up more. A read whose input has not arrived yet puts pc
+ * back on its order, takes back its step and stops with `input`; the host gives more input and resumes, and the order
+ * runs again, so the steps never depend on how the input arrives. EXIT ends the run with a status.
  */
 import type { NoirFault, Ty } from './ast.ts'
 import { NoirError, tyWidth } from './ast.ts'
 import { formatCells } from './format.ts'
+import type { InputBuffer } from './input.ts'
+import { MORE, wordF32, wordI32 } from './input.ts'
 
 // ----------------------------------------------------------------------------------------------------
 // The host surface
@@ -241,6 +251,9 @@ export const Op = Object.freeze({
   PRINT: 113, //           n t1..tn     the n values → ; one output line
   // The first walk's exam (NoirExam): the seal → u32; n role → i32 asked; seal swarm → bool.
   VERIFY_RING0: 114, SPAWN_SUBAGENTS: 115, UNLOCK_CITY: 116,
+  // A program file's own orders (RunInput.file): → the argument count; i → argument i as i32; i → as f32;
+  // status → (ends the run); like PRINT, to fd 2; b → (one byte to fd 1); → a byte or -1; → bool; → i32; → f32.
+  ARGC: 117, ARG_I32: 118, ARG_F32: 119, EXIT: 120, EPRINT: 121, PUT_BYTE: 122, READ_BYTE: 123, HAS_INPUT: 124, READ_I32: 125, READ_F32: 126,
 } as const)
 
 export type Opcode = (typeof Op)[keyof typeof Op]
@@ -252,10 +265,11 @@ export const OP_NAMES: readonly string[] = Object.freeze((() => {
   return names
 })())
 
-/** Inline operand count per opcode; -1 means the first operand is a count of further operands (PRINT). */
+/** Inline operand count per opcode; -1 means the first operand is a count of further operands (PRINT, EPRINT). */
 export const OPERANDS: Int8Array = (() => {
   const counts = new Int8Array(OP_NAMES.length).fill(1)
-  const zero: Opcode[] = [Op.COL_LEN, Op.NOT_BOOL, Op.MASK, Op.POPCNT, Op.CLZ, Op.CTZ, Op.ROTL, Op.ROTR, Op.MORTON2, Op.DEMORTON2X, Op.DEMORTON2Y, Op.TUNE, Op.INTENT, Op.CULL, Op.STEER, Op.VERIFY_RING0, Op.SPAWN_SUBAGENTS, Op.UNLOCK_CITY]
+  const zero: Opcode[] = [Op.COL_LEN, Op.NOT_BOOL, Op.MASK, Op.POPCNT, Op.CLZ, Op.CTZ, Op.ROTL, Op.ROTR, Op.MORTON2, Op.DEMORTON2X, Op.DEMORTON2Y, Op.TUNE, Op.INTENT, Op.CULL, Op.STEER, Op.VERIFY_RING0, Op.SPAWN_SUBAGENTS, Op.UNLOCK_CITY,
+    Op.ARGC, Op.ARG_I32, Op.ARG_F32, Op.EXIT, Op.PUT_BYTE, Op.READ_BYTE, Op.HAS_INPUT, Op.READ_I32, Op.READ_F32]
   const two: Opcode[] = [Op.LOAD_LOCAL, Op.STORE_LOCAL, Op.LOAD_GLOBAL, Op.STORE_GLOBAL, Op.FILL, Op.QCOL, Op.QACC]
   const three: Opcode[] = [Op.INDEX, Op.FILL_LOCAL, Op.FILL_GLOBAL, Op.QNEXT]
   const four: Opcode[] = [Op.LOAD_LOCAL_ELEM, Op.STORE_LOCAL_ELEM, Op.LOAD_GLOBAL_ELEM, Op.STORE_GLOBAL_ELEM]
@@ -264,6 +278,7 @@ export const OPERANDS: Int8Array = (() => {
   for (const o of three) counts[o] = 3
   for (const o of four) counts[o] = 4
   counts[Op.PRINT] = -1
+  counts[Op.EPRINT] = -1
   return counts
 })()
 
@@ -311,6 +326,19 @@ export function makeArena(cells: number): Arena {
 /** Rounds up to a 16-cell (64-byte) boundary. */
 export const align16 = (cells: number): number => (cells + 15) & ~15
 
+/** What a program file's run wrote, in order: a line for fd 1 or 2, or a run of bytes for fd 1 that put_byte extends. */
+export type Written = { readonly fd: 1 | 2; readonly text: string } | { readonly fd: 1; readonly bytes: number[] }
+
+/** A program file's surface (RunInput.file; a noir line has none): its arguments, its standard input, and what it wrote since the host last took it. */
+export interface FileSurface {
+  readonly args: readonly string[]
+  readonly input: InputBuffer
+  readonly written: Written[]
+}
+
+/** The characters (a line and its end, or a byte) a file run's resume queues before it pauses, so one turn's output stays bounded. */
+export const TURN_OUT = 65_536
+
 export interface RunInput {
   readonly arena: Arena
   readonly fns: readonly CompiledFn[]
@@ -322,12 +350,20 @@ export interface RunInput {
   readonly exam: NoirExam | undefined
   readonly noExam: string
   readonly limits: NoirLimits
+  /** Only for a program kept in a file: its arguments, input and output queue. Absent on every noir line. */
+  readonly file?: FileSurface
 }
 
-/** `fault`: which bound ended the run, when one did (ast.ts NoirFault); absent for a run that ended or a plain error. */
-export interface RunOutput { readonly out: string[]; readonly error?: string; readonly steps: number; readonly fault?: NoirFault }
+/**
+ * `fault`: which bound ended the run, when one did (ast.ts NoirFault); absent for a run that ended or a plain error.
+ * `exit`: the status, n & 255, that a file run's exit(n) ended it with; absent for every other end.
+ */
+export interface RunOutput { readonly out: string[]; readonly error?: string; readonly steps: number; readonly fault?: NoirFault; readonly exit?: number }
 
 function fail(message: string, fault: NoirFault | null = null): never { throw new NoirError(message, fault) }
+
+/** A program file's order met on a run with no file surface: an internal error, in the words of an unknown order. */
+function badOrder(op: number): never { throw new NoirError(`internal error: bad opcode ${op}`) }
 
 /** A table's row count as the host states it: NaN and anything below one give 0; Infinity is as many as the columns hold. */
 const rowsOf = (n: unknown): number => (typeof n === 'number' && n > 0 ? Math.floor(n) : 0)
@@ -411,13 +447,18 @@ function popcount(v: number): number {
 const saturateI32 = (x: number): number => (x !== x ? 0 : x >= 2147483647 ? 2147483647 : x <= -2147483648 ? -2147483648 : Math.trunc(x))
 const saturateU32 = (x: number): number => (x !== x ? 0 : x >= 4294967295 ? 4294967295 : x <= 0 ? 0 : Math.trunc(x))
 
-/** What a resume gave: the run's outcome once it ended or failed, or `paused` with its output and steps so far. */
-export interface ResumeOutput extends RunOutput { readonly paused?: true }
+/**
+ * What a resume gave: the run's outcome once it ended or failed, or `paused` with its output and steps so far, or (a
+ * file run only) `input`: it needs more of its standard input, or its end, before it can go on.
+ */
+export interface ResumeOutput extends RunOutput { readonly paused?: true; readonly input?: true }
 
 /**
  * A run between two resumes. `begin` makes one and only `resume` changes it. The registers below may be read (as of
- * the last stop: resume.test.ts checks the frame invariants between orders with them); the rest of the run is kept
- * out of sight.
+ * the last stop: resume.test.ts checks the frame invariants between orders with them; openCall reads the open calls);
+ * the rest of the run is kept out of sight. After an order failed, pc is past that order's start, inside it or just
+ * after it, so that the line table's last pc below it is that order's (program.ts names a failure's line so); after
+ * the setup failed, no order ran and pc is 0.
  */
 export interface RunState {
   /** The function running, the index of its next order, its frame's first cell and the operand stack's top. */
@@ -483,6 +524,17 @@ export function begin(input: RunInput): RunState {
 }
 
 /**
+ * One of a run's open calls as of its last stop, counted from the innermost (k = 0 is the call into the running
+ * function, k = depth - 1 the call main made): the function called, the function that called it, and the pc it returns
+ * to there (the order after the CALL). A failure names the lines of its calls with it. `k` must be below `state.depth`.
+ */
+export function openCall(state: RunState, k: number): { readonly callee: CompiledFn; readonly caller: CompiledFn; readonly pc: number } {
+  const st = state as Run
+  const d = st.depth - 1 - k
+  return { callee: k === 0 ? st.fn : st.frameFn[d + 1]!, caller: st.frameFn[d]!, pc: st.framePc[d]! }
+}
+
+/**
  * Runs `main` to its final RET: one resume with no quota. Never throws: a NoirError ends the run with its message;
  * anything else (which the compiler's invariants rule out, or an allocation the machine refuses) is reported as an
  * internal error rather than escaping.
@@ -496,12 +548,15 @@ export function execute(input: RunInput): RunOutput {
  * quota by its cost, as it may pass nothing else), then pauses before the next order. The budget still ends the run
  * by name at exactly limits.steps, whatever the quota. A quota counts whole steps: below 1, or not a number, it takes
  * none. After the run ended or failed, every resume answers that same outcome and does nothing. Never throws. `input`
- * must be the one the state began with.
+ * must be the one the state began with. A file run also pauses once this resume has queued TURN_OUT characters, and
+ * stops with `input` at a read its input cannot answer yet, before that order and without its step.
  */
 export function resume(input: RunInput, state: RunState, quota: number): ResumeOutput {
   const st = state as Run
   if (st.done !== null) return st.done
-  const { arena, fns, limits, write } = input
+  const { arena, fns, limits, write, file } = input
+  /** The characters this resume has queued on a file run, against TURN_OUT. */
+  let queued = 0
   const { i32, u32, f32 } = arena
   const bound = st.bound
   const out = st.out
@@ -550,7 +605,10 @@ export function resume(input: RunInput, state: RunState, quota: number): ResumeO
   try {
     for (;;) {
       if (steps >= stop) {
-        if (stop >= limits.steps) fail(`step budget exhausted (${limits.steps})`, 'gas')
+        // At the budget the order at pc cannot run, and the run fails on it: its pc is kept one past that order's start,
+        // inside it, as for a failure inside an order, so that a failure's line (the order before its pc, program.ts)
+        // is this order's, even when a jump brought the run here.
+        if (stop >= limits.steps) { pc++; fail(`step budget exhausted (${limits.steps})`, 'gas') }
         st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
         return { out, steps, paused: true }
       }
@@ -891,7 +949,9 @@ export function resume(input: RunInput, state: RunState, quota: number): ResumeO
           sp--
           break
         }
-        case Op.PRINT: {
+        case Op.PRINT:
+        case Op.EPRINT: {
+          if (op === Op.EPRINT && file === undefined) badOrder(op)
           const n = code[pc++]!
           const types = fn.types
           let total = 0
@@ -907,7 +967,79 @@ export function resume(input: RunInput, state: RunState, quota: number): ResumeO
           const line = parts.join(' ')
           printed += line.length + 1
           if (printed > limits.out) fail(`output limit exhausted (${limits.out})`, 'output')
-          out.push(line)
+          if (file === undefined) { out.push(line); break }
+          file.written.push({ fd: op === Op.PRINT ? 1 : 2, text: line })
+          queued += line.length + 1
+          if (queued >= TURN_OUT) {
+            st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+            return { out, steps, paused: true }
+          }
+          break
+        }
+        // A program file's orders. A read that cannot be answered yet goes back to its own start (the reads have no
+        // operands, so that is pc - 1) and gives its step back, so that it runs again, whole, once the host has given
+        // more input.
+        case Op.ARGC: {
+          if (file === undefined) badOrder(op)
+          i32[sp++] = file.args.length
+          break
+        }
+        case Op.ARG_I32:
+        case Op.ARG_F32: {
+          if (file === undefined) badOrder(op)
+          const args = file.args
+          const i = i32[sp - 1]!
+          if (i < 0 || i >= args.length) outOfBounds(i, args.length, 0)
+          if (op === Op.ARG_I32) i32[sp - 1] = wordI32(args[i]!, `argument ${i}`)
+          else f32[sp - 1] = wordF32(args[i]!, `argument ${i}`)
+          break
+        }
+        case Op.EXIT: {
+          if (file === undefined) badOrder(op)
+          const status = i32[--sp]! & 255
+          st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+          return (st.done = { out, steps, exit: status })
+        }
+        case Op.PUT_BYTE: {
+          if (file === undefined) badOrder(op)
+          const b = i32[--sp]! & 255
+          printed++
+          if (printed > limits.out) fail(`output limit exhausted (${limits.out})`, 'output')
+          const written = file.written
+          const last = written[written.length - 1]
+          if (last !== undefined && 'bytes' in last) last.bytes.push(b)
+          else written.push({ fd: 1, bytes: [b] })
+          if (++queued >= TURN_OUT) {
+            st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+            return { out, steps, paused: true }
+          }
+          break
+        }
+        case Op.READ_BYTE:
+        case Op.HAS_INPUT: {
+          if (file === undefined) badOrder(op)
+          const r = op === Op.READ_BYTE ? file.input.byte() : file.input.has()
+          if (r === MORE) {
+            pc--
+            steps--
+            st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+            return { out, steps, input: true }
+          }
+          i32[sp++] = r
+          break
+        }
+        case Op.READ_I32:
+        case Op.READ_F32: {
+          if (file === undefined) badOrder(op)
+          const w = file.input.word()
+          if (w === MORE) {
+            pc--
+            steps--
+            st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+            return { out, steps, input: true }
+          }
+          if (op === Op.READ_I32) i32[sp++] = wordI32(w, 'input word')
+          else f32[sp++] = wordF32(w, 'input word')
           break
         }
         default: fail(`internal error: bad opcode ${op}`)

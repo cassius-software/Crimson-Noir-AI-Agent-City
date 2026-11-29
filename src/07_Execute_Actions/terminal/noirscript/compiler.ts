@@ -18,7 +18,8 @@
  * function also keeps a line table beside its code: the source line of every statement, block tail and `else if`,
  * noted at the pc of its first order, the enclosing statement's line again where a nested block ends, and the
  * closing brace's line for a function's RET, so that every order falls under the line it was written on. The code
- * words are the same with the table as without it.
+ * words are the same with the table as without it. A program file's eprint and eprintln (print-kind calls to fd 2)
+ * become EPRINT, which takes the same operands as PRINT.
  * What breaks if it is removed? The checked tree has no way to become instructions the VM can run.
  */
 import type { AssignOp, BinOp, Block, Call, Decl, Expr, FnDecl, IfExpr, Stmt, Ty } from './ast.ts'
@@ -533,7 +534,7 @@ class Compiler {
     for (const a of e.args) { this.expr(a); argCells += tyWidth(tyOf(a)) }
     switch (r.kind) {
       case 'print': {
-        this.b.emit(Op.PRINT, e.args.length)
+        this.b.emit(r.fd === 2 ? Op.EPRINT : Op.PRINT, e.args.length)
         for (const a of e.args) this.b.emit(this.b.type(tyOf(a)))
         this.b.pop(argCells)
         return

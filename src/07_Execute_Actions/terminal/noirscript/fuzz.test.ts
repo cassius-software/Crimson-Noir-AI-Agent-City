@@ -14,18 +14,22 @@
  * limits too), block by block, so that the file surface slice 2 adds cannot move a noir line by a byte. A slicing check
  * then runs the same corpora in quanta (vm.ts `begin` and `resume`) and asks for exactly what the run in one go gives.
  * A line-table check compiles them once more with the table a program file is to keep (compiler.ts `lines`) and asks
- * for the same code words as without it, and for a table that names the line of every statement.
+ * for the same code words as without it, and for a table that names the line of every statement. A file-surface check
+ * last runs seeded programs kept in files (program.ts) that use every word only a file has, with random arguments and
+ * random input cut into random pieces at random quanta, and asks that none throws or fails with an internal error and
+ * that each gives what the same run gives with its input all at once and in one go.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
  * tests until a player found it, and a change to what a noir line gives, a run that pauses giving other numbers than
- * the same run in one go, or a file's line table that moved its code, could pass unnoticed.
+ * the same run in one go, a file's line table that moved its code, or a program in a file that read its input
+ * differently in pieces, could pass unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, Expr, Stmt } from './ast.ts'
 import type { CompiledLine } from './compiler.ts'
 import { compile } from './compiler.ts'
-import type { NoirHost, NoirLimits, NoirResult, NoirTables, NoirWrites } from './index.ts'
-import { ELITE_LIMITS, EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, LANE_LIMITS, NoirSession, TYPE_NAMES } from './index.ts'
+import type { NoirHost, NoirLimits, NoirOut, NoirProgram, NoirResult, NoirStop, NoirTables, NoirWrites } from './index.ts'
+import { ELITE_LIMITS, EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, LANE_LIMITS, NoirSession, TYPE_NAMES, compileProgram } from './index.ts'
 import { parse } from './parser.ts'
 import type { Checked } from './types.ts'
 import { check } from './types.ts'
@@ -1065,4 +1069,157 @@ test('line table: every corpus line compiled with a line table gives the code, p
   // About 400 of the sources compile and 3,200 are refused; nearly 300 tables span more than one line.
   assert.ok(count.compiled > 300 && count.refused > 2_000, `${seen}: the corpora should reach both the compiler and the checker's errors`)
   assert.ok(count.multiline > 200 && count.fns > 150, `${seen}: the tables should span lines and functions`)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Programs in files, fuzzed
+
+// What this guards: a program kept in a file (program.ts) has words a noir line does not (its arguments, its input,
+// put_byte, eprint, exit), runs in turns and reads its input in whatever pieces it arrives. Seeded programs that use
+// them all, with random arguments and random input given in random pieces at random quanta, must never throw out of
+// compileProgram or resume and never fail with an internal error, and each must give the same output, stop and steps
+// as the same run given all of its input at once and resumed in one go.
+
+/** The words only a program file has, each of which the corpus must use in programs that compile and run. */
+const FILE_WORDS: readonly string[] = ['arg_count', 'arg_i32', 'arg_f32', 'exit', 'read_byte', 'put_byte', 'has_input', 'read_i32', 'read_f32', 'eprint', 'eprintln']
+
+/** One statement built on a file word, its expressions from the grammar generator above. */
+function fileStmt(g: Gen, ctx: Ctx): string {
+  const int = (): string => expr(g, ctx, 'i32', 1)
+  const named = (ty: Ty): string => {
+    const v = fresh(ctx)
+    ctx.vars.push({ name: v, ty, mut: true })
+    return v
+  }
+  switch (g.int(0, 11)) {
+    case 0: return 'print(arg_count());'
+    case 1: return `let mut ${named('i32')} = arg_i32(${g.bool(0.8) ? g.int(-1, 3) : int()});`
+    case 2: return `let mut ${named('f32')} = arg_f32(${g.int(-1, 3)});`
+    case 3: return g.bool(0.2) ? `exit(${int()});` : `if ${expr(g, ctx, 'bool', 1)} { exit(${int()}); }`
+    case 4: return `let mut ${named('i32')} = read_byte();`
+    case 5: return `put_byte(${g.bool(0.7) ? g.int(-300, 300) : int()});`
+    case 6: { const c = fresh(ctx); return `let mut ${c} = 0; while has_input() && ${c} < ${g.int(1, 20)} { ${c} += 1; print(read_i32()); }` }
+    case 7: { const c = fresh(ctx); return `let mut ${c} = read_byte(); while ${c} >= 0 { put_byte(${c}); ${c} = read_byte(); }` }
+    case 8: return `let mut ${named('f32')} = read_f32();`
+    case 9: {
+      const args: string[] = []
+      for (let i = g.int(0, 3); i > 0; i--) args.push(g.bool(0.2) ? '"err"' : expr(g, ctx, g.pick(TYPES), 1))
+      return `${g.pick(['eprint', 'eprintln'])}(${args.join(', ')});`
+    }
+    case 10: return `if has_input() { print(read_i32() + ${int()}); }`
+    default: return 'print(has_input(), read_byte());'
+  }
+}
+
+/** A program file: a fn or two (one reading the input), then statements, most of them on file words, sometimes an exit
+ *  at the end; some start with #!. */
+function fileProgram(g: Gen): string {
+  const ctx: Ctx = { vars: [], fns: [], loop: false, ret: null, names: { n: 0 } }
+  const parts: string[] = []
+  for (let i = g.int(0, 1); i > 0; i--) parts.push(fnDecl(g, ctx, parts.length))
+  if (g.bool(0.4)) {
+    const k = parts.length
+    ctx.fns.push({ name: `f${k}`, params: [], ret: 'i32' })
+    parts.push(`fn f${k}() -> i32 { if has_input() { read_i32() } else { eprintln("none"); -1 } }`)
+  }
+  for (let i = g.int(2, 8); i > 0; i--) parts.push(g.bool(0.65) ? fileStmt(g, ctx) : stmt(g, ctx, 2))
+  if (g.bool(0.25)) parts.push(`exit(${g.int(-2, 300)});`)
+  const src = parts.join(g.bool(0.7) ? '\n' : ' ')
+  return g.bool(0.2) ? `#!/bin/cns\n${src}` : src
+}
+
+const ARGS: readonly string[] = ['0', '1', '-5', '+7', '42', '2147483647', '2147483648', '-0', 'x', '', ' 5', '1.5', '.5', '-2e3', '1e39', 'nan']
+const INPUT_WORDS: readonly string[] = ['0', '7', '-12', '+3', '2147483647', '2147483648', '1.5', '-.25', '1e39', 'x', 'nan', 'ÿ', '9'.repeat(64), '1'.repeat(65), ' ', '\n', '\t', '\r\n', '  ']
+
+/** A random standard input: words and whitespace, a few random bytes; sometimes none at all. */
+function randomInput(g: Gen): Uint8Array {
+  const parts: number[] = []
+  for (let i = g.int(0, 30); i > 0; i--) {
+    if (g.bool(0.1)) { parts.push(g.int(0, 255)); continue }
+    const word = g.pick(INPUT_WORDS)
+    for (let k = 0; k < word.length; k++) parts.push(word.charCodeAt(k) & 255)
+    if (g.bool(0.7)) parts.push(g.pick([32, 10, 9]))
+  }
+  return Uint8Array.from(parts)
+}
+
+/** A run's output with the byte runs that takes split merged again, so two runs cut differently compare equal. */
+function joined(written: readonly NoirOut[]): string[] {
+  const out: string[] = []
+  for (const w of written) {
+    if ('text' in w) out.push(`${w.fd}:${w.text}`)
+    else if (out.length > 0 && out[out.length - 1]!.startsWith('b:')) out[out.length - 1] += `,${Array.from(w.bytes).join(',')}`
+    else out.push(`b:${Array.from(w.bytes).join(',')}`)
+  }
+  return out
+}
+
+/** Runs a program with `quantum` steps a turn, giving its input in the pieces `sizes` names (then its end). Never lets a throw pass silently. */
+function fileRun(p: NoirProgram, args: readonly string[], input: Uint8Array, sizes: readonly number[], quantum: number, limits: NoirLimits): { stop: NoirStop; out: string[]; steps: number } {
+  const run = p.start({ args, limits })
+  const written: NoirOut[] = []
+  let at = 0
+  let piece = 0
+  for (let k = 0; k < limits.steps + input.length + 10; k++) {
+    const stop = run.resume(quantum)
+    written.push(...run.take())
+    if (stop.kind === 'paused') continue
+    if (stop.kind === 'input') {
+      if (at < input.length) {
+        const size = sizes[piece++ % sizes.length]!
+        run.give(input.subarray(at, Math.min(input.length, at + size)))
+        at += size
+      } else run.give(null)
+      continue
+    }
+    return { stop, out: joined(written), steps: run.steps }
+  }
+  return assert.fail('the run never ended')
+}
+
+test('file surface: 800 seeded programs using every file word, with random arguments and random input in random pieces at random quanta, never throw, never fail with an internal error, and give what the run in one go gives', () => {
+  const g = gen(0xf11e)
+  const limits: NoirLimits = { ...FUZZ_LIMITS, out: Number.MAX_SAFE_INTEGER }
+  const count = { compiled: 0, refused: 0, ended: 0, failed: 0, exited: 0, inputs: 0 }
+  const used = new Set<string>()
+  for (let i = 0; i < 800; i++) {
+    const src = fileProgram(g)
+    const args = Array.from({ length: g.int(0, 4) }, () => g.pick(ARGS))
+    const input = randomInput(g)
+    const sizes = Array.from({ length: g.int(1, 4) }, () => g.pick([1, 1, 2, 3, 7, 64, 4096]))
+    const quantum = g.pick([1, 3, 64, 1000, Infinity])
+    const why = `program ${i} (${JSON.stringify(args)}, ${input.length} bytes of input, pieces ${sizes.join('/')}, quantum ${quantum}): ${JSON.stringify(src)}`
+    try {
+      const c = compileProgram(src, 'fuzz.cns')
+      if (!c.ok) {
+        count.refused++
+        assert.ok(c.shown.length >= 1 && c.shown[0]!.startsWith('fuzz.cns:'), why)
+        assert.ok(!c.shown[0]!.includes('internal error'), `${c.shown[0]} on ${why}`)
+        continue
+      }
+      count.compiled++
+      const cut = fileRun(c.program, args, input, sizes, quantum, limits)
+      const whole = fileRun(c.program, args, input, [Math.max(1, input.length)], Infinity, limits)
+      assert.ok(Number.isInteger(cut.steps) && cut.steps >= 0 && cut.steps <= limits.steps, `${cut.steps} steps on ${why}`)
+      if (cut.stop.kind === 'failed') {
+        assert.ok(!cut.stop.error.startsWith('internal error'), `${cut.stop.error} on ${why}`)
+        assert.ok(cut.stop.shown[0]!.startsWith('fuzz.cns'), why)
+        count.failed++
+      } else if (cut.stop.kind === 'ended') {
+        count.ended++
+        if (cut.stop.status !== 0) count.exited++
+      } else assert.fail(`the run stopped with ${cut.stop.kind} on ${why}`)
+      assert.deepEqual(cut, whole, `cut into pieces and quanta, the run differs from the run in one go on ${why}`)
+      if (input.length > 0 && /read_|has_input/.test(src)) count.inputs++
+      for (const word of FILE_WORDS) if (new RegExp(`\\b${word}\\(`).test(src)) used.add(word)
+    } catch (e) {
+      throw new Error(`file surface failed on ${why}: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
+    }
+  }
+  const seen = JSON.stringify(count)
+  // About a third compile (the grammar's statements carry their faults, and a city write is refused in a file), and of
+  // those about a third end, a tenth with an exit status, and the rest fail on an argument, the input or a bound.
+  assert.ok(count.compiled > 200 && count.refused > 100, `${seen}: many programs should compile, and many be refused`)
+  assert.ok(count.ended > 60 && count.failed > 100 && count.exited > 15 && count.inputs > 150, `${seen}: the runs should end, fail, exit and read input`)
+  assert.deepEqual([...used].sort(), [...FILE_WORDS].sort(), 'every file word is used by a program that ran')
 })

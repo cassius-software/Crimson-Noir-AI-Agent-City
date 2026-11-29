@@ -1,0 +1,231 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? It compiles and runs a Crimson Noir Script program kept in a file: the language's file
+ * surface, beside the noir line's. `compileProgram` checks and compiles the whole file in an environment of its own
+ * (the file's words, no writes to the city, no exam; a first line starting '#!' reads as an empty line), with a line
+ * table beside the code, and answers a program or the first error, named by file, line and column, with the source line
+ * and a caret under the column. A program starts runs: each has a fresh arena of its own (never a session's, never
+ * another run's), a copy of the city's tables when the host gives one, its arguments, its standard input and a queue of
+ * what it writes. A run goes in turns: `resume` runs a quota of steps and answers paused (go on), input (give more
+ * input first), ended (with a status) or failed: the error after the file's name and the line of the order that failed,
+ * that source line, and the calls that led there, innermost first. The host writes out what `take` gives and passes
+ * what it reads to `give`. Neither `compileProgram` nor `resume` throws.
+ * What breaks if it is removed? A program kept in a file has nothing to compile it or run it.
+ */
+import type { NoirFault } from './ast.ts'
+import { NoirError } from './ast.ts'
+import type { CompiledLine } from './compiler.ts'
+import { compile } from './compiler.ts'
+import { InputBuffer } from './input.ts'
+import { parse } from './parser.ts'
+import { check } from './types.ts'
+import type { CompiledFn, FileSurface, NoirLimits, NoirTables, RunInput, RunState } from './vm.ts'
+import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, EMPTY_TABLES, OPERANDS, Op, begin, makeArena, openCall, resume as resumeState, saneLimits } from './vm.ts'
+
+/** The most characters a program file may hold (the host refuses a bigger file by its bytes before reading it). */
+export const MAX_SOURCE = 32_768
+/** A program file's limits: a line's arena and depth, a step budget its turns share, no total output cap (output streams). */
+export const FILE_LIMITS: NoirLimits = Object.freeze({ steps: 100_000_000, out: Number.MAX_SAFE_INTEGER, cells: 262_144, depth: 1_024 })
+
+/** The longest source line a message shows; a longer one is left out. */
+const SHOWN_LINE = 120
+/** The calls a failure names before it counts the rest. */
+const SHOWN_CALLS = 8
+
+export type NoirCompiled =
+  | { readonly ok: true; readonly program: NoirProgram }
+  | { readonly ok: false; readonly line: number; readonly col: number; readonly shown: readonly string[] }
+// shown: 'NAME:L:C: message', then the source line (tabs as single spaces), then a caret; lines over 120 characters are
+// not shown. A refusal with no place (a source too large, memory) has line and col 0 and reads 'NAME: message'.
+
+export interface NoirProgram {
+  /** Whether its code reads the city (a table, column, scalar or query): only then does a host take a snapshot. */
+  readonly usesTables: boolean
+  /** A fresh run with an arena of its own: never a session's, never another run's. */
+  start(opts: NoirStart): NoirRun
+}
+
+export interface NoirStart {
+  readonly args: readonly string[]
+  /** Copied into the arena before the first order; EMPTY_TABLES when absent. */
+  readonly tables?: NoirTables
+  /** Made sane against FILE_LIMITS (saneLimits). */
+  readonly limits?: Partial<NoirLimits>
+}
+
+export type NoirStop =
+  | { readonly kind: 'paused' } // quota or turn output spent: resume again
+  | { readonly kind: 'input' } // needs more standard input: give(), then resume
+  | { readonly kind: 'ended'; readonly status: number } // 0 at its end, n & 255 for exit(n)
+  | { readonly kind: 'failed'; readonly error: string; readonly line: number; readonly fault?: NoirFault; readonly shown: readonly string[] }
+// shown: 'NAME:L: error', the source line, then '  in fn F, called from NAME:L' innermost first (at most 8, then
+// '  ... and N more'). L is 0, and the first line 'NAME: error', when no order had run (the arena too small to start).
+
+export type NoirOut = { readonly fd: 1 | 2; readonly text: string } | { readonly fd: 1; readonly bytes: Uint8Array }
+
+export interface NoirRun {
+  /** Runs at most `quota` more steps (an order's own moves may pass it, as on a line). Never throws. After ended or failed it returns that stop again. */
+  resume(quota: number): NoirStop
+  /** What it wrote since the last take, in order: lines for fd 1 and 2, raw bytes for fd 1 (put_byte runs merged). */
+  take(): readonly NoirOut[]
+  /** Appends standard input; null marks its end (for good). */
+  give(input: Uint8Array | null): void
+  readonly steps: number
+}
+
+const PAUSED: NoirStop = Object.freeze({ kind: 'paused' })
+const INPUT: NoirStop = Object.freeze({ kind: 'input' })
+const NOTHING: readonly NoirOut[] = Object.freeze([])
+
+/**
+ * Source line `line` (from 1) as a message shows it: after four spaces, with a final carriage return dropped and each
+ * tab as one space, so that a caret below lines up with the column. None when there is no such line or it is longer
+ * than SHOWN_LINE characters.
+ */
+function shownLine(source: string, line: number): string[] {
+  if (line < 1) return []
+  let text = source.split('\n')[line - 1]
+  if (text === undefined) return []
+  if (text.endsWith('\r')) text = text.slice(0, -1)
+  text = text.replaceAll('\t', ' ')
+  return text.length > SHOWN_LINE ? [] : [`    ${text}`]
+}
+
+/** The line of the order before `pc` in `fn`: the line table's last pair whose pc is below it (0 when none is). */
+function lineBefore(fn: CompiledFn, pc: number): number {
+  const t = fn.lines
+  let line = 0
+  if (t !== undefined) for (let k = 0; k < t.length && t[k]! < pc; k += 2) line = t[k + 1]!
+  return line
+}
+
+/** The orders that read the city's snapshot: a table's rows, a column, a scalar, a column's element, length or lanes, and a query's loop. */
+const CITY_ORDERS: ReadonlySet<number> = new Set<number>([Op.TABLE_COL, Op.TABLE_N, Op.TABLE_SCALAR, Op.COL_ELEM, Op.COL_LEN, Op.COL_LOAD, Op.QNEXT, Op.QCOL])
+
+/** Whether any order of `fn` reads the city, its code decoded order by order (an operand never counts as an order). */
+function readsCity(fn: CompiledFn): boolean {
+  const code = fn.code
+  for (let pc = 0; pc < code.length;) {
+    const op = code[pc]!
+    if (CITY_ORDERS.has(op)) return true
+    const n = OPERANDS[op] ?? 0
+    pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
+  }
+  return false
+}
+
+/**
+ * Checks and compiles the whole file in a fresh environment; a first line starting '#!' reads as empty, its line end
+ * kept. `name` is how messages name the file. Never throws.
+ */
+export function compileProgram(source: string, name: string): NoirCompiled {
+  const text = String(source)
+  const label = String(name)
+  if (text.length > MAX_SOURCE) return Object.freeze({ ok: false, line: 0, col: 0, shown: Object.freeze([`${label}: source too large (${text.length} characters; the most is ${MAX_SOURCE})`]) })
+  // A '#!' line names the file's interpreter for the kernel; to the language it is an empty line, so the lines below
+  // keep their numbers.
+  const nl = text.indexOf('\n')
+  const src = text.startsWith('#!') ? (nl < 0 ? '' : text.slice(nl)) : text
+  let compiled: CompiledLine
+  try {
+    const checked = check(parse(src), { globals: new Map(), fns: new Map(), nextFnIndex: 0, file: true })
+    compiled = compile(checked, { globalTop: 0, cells: FILE_LIMITS.cells, lineCells: FILE_LIMITS.cells, lines: true })
+  } catch (e) {
+    const message = e instanceof NoirError ? e.message : `internal error: ${e instanceof Error ? e.message : String(e)}`
+    const at = /^(\d+):(\d+): /.exec(message)
+    if (at === null) return Object.freeze({ ok: false, line: 0, col: 0, shown: Object.freeze([`${label}: ${message}`]) })
+    const line = Number(at[1])
+    const col = Number(at[2])
+    const shown = [`${label}:${message}`, ...shownLine(text, line)]
+    if (shown.length > 1) shown.push(`${' '.repeat(3 + col)}^`)
+    return Object.freeze({ ok: false, line, col, shown: Object.freeze(shown) })
+  }
+  return Object.freeze({ ok: true, program: new FileProgram(compiled, label, text) })
+}
+
+class FileProgram implements NoirProgram {
+  readonly usesTables: boolean
+  private readonly compiled: CompiledLine
+  private readonly name: string
+  private readonly source: string
+
+  constructor(compiled: CompiledLine, name: string, source: string) {
+    this.compiled = compiled
+    this.name = name
+    this.source = source
+    this.usesTables = compiled.fns.some(readsCity) || readsCity(compiled.main)
+  }
+
+  start(opts: NoirStart): NoirRun {
+    return new FileRun(this.compiled, this.name, this.source, opts)
+  }
+}
+
+class FileRun implements NoirRun {
+  private readonly name: string
+  private readonly source: string
+  private readonly file: FileSurface
+  private readonly input: RunInput
+  private readonly state: RunState
+  /** The stop the run ended or failed with, which every later resume answers; null while it can go on. */
+  private final: NoirStop | null = null
+
+  constructor(compiled: CompiledLine, name: string, source: string, opts: NoirStart) {
+    this.name = name
+    this.source = source
+    const limits = saneLimits(opts.limits, FILE_LIMITS)
+    let arena
+    try {
+      arena = makeArena(limits.cells)
+    } catch {
+      // The machine would not give the cells: with none, a program that needs any fails to start, as "memory exhausted".
+      arena = makeArena(0)
+    }
+    this.file = { args: Array.from(opts.args, String), input: new InputBuffer(), written: [] }
+    this.input = {
+      arena, fns: compiled.fns, main: compiled.main, globalTop: compiled.globalTop, tables: opts.tables ?? EMPTY_TABLES,
+      write: undefined, locked: DEFAULT_LOCKED, exam: undefined, noExam: DEFAULT_NO_EXAM, limits, file: this.file,
+    }
+    this.state = begin(this.input)
+  }
+
+  get steps(): number {
+    return this.state.steps
+  }
+
+  resume(quota: number): NoirStop {
+    if (this.final !== null) return this.final
+    const r = resumeState(this.input, this.state, quota)
+    if (r.input === true) return INPUT
+    if (r.paused === true) return PAUSED
+    if (r.error === undefined) return (this.final = Object.freeze({ kind: 'ended', status: r.exit ?? 0 }))
+    return (this.final = this.failed(r.error, r.fault))
+  }
+
+  take(): readonly NoirOut[] {
+    const written = this.file.written
+    if (written.length === 0) return NOTHING
+    return Object.freeze(written.splice(0).map((w): NoirOut => ('bytes' in w ? Object.freeze({ fd: 1, bytes: Uint8Array.from(w.bytes) }) : w)))
+  }
+
+  give(input: Uint8Array | null): void {
+    this.file.input.give(input)
+  }
+
+  /** The failed stop: the error on the line of the order that ran last, that line, and each open call's line, innermost first. */
+  private failed(error: string, fault: NoirFault | undefined): NoirStop {
+    const st = this.state
+    const name = this.name
+    const line = lineBefore(st.fn, st.pc)
+    const shown = line > 0 ? [`${name}:${line}: ${error}`, ...shownLine(this.source, line)] : [`${name}: ${error}`]
+    for (let k = 0; k < Math.min(st.depth, SHOWN_CALLS); k++) {
+      const call = openCall(st, k)
+      shown.push(`  in fn ${call.callee.name}, called from ${name}:${lineBefore(call.caller, call.pc)}`)
+    }
+    if (st.depth > SHOWN_CALLS) shown.push(`  ... and ${st.depth - SHOWN_CALLS} more`)
+    Object.freeze(shown)
+    return Object.freeze(fault === undefined ? { kind: 'failed', error, line, shown } : { kind: 'failed', error, line, fault, shown })
+  }
+}

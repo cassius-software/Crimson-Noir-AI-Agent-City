@@ -147,11 +147,12 @@ export type FieldRef =
   | { readonly kind: 'scalar'; readonly scalarId: number }
   | { readonly kind: 'lane'; readonly lane: number }
 
-/** What a call resolved to. A `form` is the chosen overload of an intrinsic; `print` formats any arguments. */
+/** What a call resolved to. A `form` is the chosen overload of an intrinsic; `print` formats any arguments (to fd 2
+ *  with `fd: 2`, a program file's eprint and eprintln; a print call has no `fd`). */
 export type CallRef =
   | { readonly kind: 'fn'; readonly sig: FnSig }
   | { readonly kind: 'intrinsic'; readonly code: readonly number[]; readonly ret: Ty }
-  | { readonly kind: 'print' }
+  | { readonly kind: 'print'; readonly fd?: 2 }
 
 interface Node extends Pos {
   /** The type the checker found; the compiler reads it. */
