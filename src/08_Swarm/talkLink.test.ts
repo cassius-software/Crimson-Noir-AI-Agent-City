@@ -11,9 +11,11 @@
  * seconds after a conversation with them, and never offered to a running player. An open conversation never changes
  * partner and closes for the right reason (walked, gone, away, or the one it was given), and only a conversation's
  * closing gives a reason. It closes inside the reach and the floor the partner's gaze keeps to (talkGaze.ts), by a
- * margin a walk or a run away and back cannot cross between two scans, so the partner's head never stops turning while
- * the conversation lasts. A seeded fuzz of 20,000 steps holds the same rules on any order of events, and the file is
- * pinned pure (no three, no DOM, no clock, contact.ts's own HIDDEN_Y).
+ * margin worked out from the run, a pedestrian's top speed, the scan's schedule and the crowd copy's, which a walk or
+ * a run away (and back) cannot cross between two scans at 30 to 240 frames a second, jitter and all, so the partner's
+ * head never stops turning while the conversation lasts. A seeded fuzz of 20,000 steps holds the same rules on any
+ * order of events, and the file is pinned pure (no three, no DOM, no clock, contact.ts's own HIDDEN_Y, the speeds'
+ * own constants).
  * What breaks if it is removed? The label could flicker between two people, offer someone behind a wall, upstairs
  * or the player's own body, switch partner in the middle of a reply, close a conversation with no reason to toast, or
  * leave a partner looking away for the rest of a conversation, unnoticed.
@@ -39,6 +41,8 @@ import {
 const SOURCE = readFileSync(new URL('./talkLink.ts', import.meta.url), 'utf8')
 /** How often the engine copies the crowd's poses, which the gaze reads, ms (engine.ts CROWD_COPY_MS, read as text: Node cannot run the engine). */
 const CROWD_COPY_MS = Number(/^const CROWD_COPY_MS = (\d+)$/m.exec(readFileSync(new URL('../07_Execute_Actions/engine.ts', import.meta.url), 'utf8'))?.[1])
+/** The copy interval talkLink.ts reckons its gaze margin with (its own COPY_MS, read as text: it is not exported). */
+const COPY_MS = Number(/^const COPY_MS = (\d+)$/m.exec(SOURCE)?.[1])
 /** The source without its comments (a line comment starts at // not preceded by a colon, as in URLs). */
 const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 const ENDS: readonly TalkEnd[] = ['done', 'bye', 'walked', 'gone', 'away', 'idle', 'sloane', 'dispose']
@@ -97,9 +101,18 @@ test('the reaches nest: offered within TALK_REACH, kept within TALK_KEEP (SUMMON
   assert.ok(TALK_REACH < TALK_KEEP && TALK_KEEP < TALK_RELEASE)
   // The engine stops the named person looking once they stand past TALK.leash: every conversation closes before.
   assert.equal(TALK.leash, GAZE.reach)
-  assert.equal(TALK_GAZE_MARGIN, 2)
+  // The margin is the worst a run away can open between two scans, rounded up to 0.1 m (talkLink.ts): the player at
+  // RUN and the partner the other way at a pedestrian's top speed, for the longest gap between two scans at 30 frames a
+  // second, the partner read from a crowd copy as old as it may be. Recomputed here from the same constants.
+  assert.equal(COPY_MS, CROWD_COPY_MS, 'talkLink.ts reckons with the engine\'s own copy interval')
+  assert.ok(RUN > PEDESTRIAN_MAX_SPEED, 'the player is the faster')
+  const frame30 = 1000 / 30, gap = TALK_SCAN_MS + frame30, age = CROWD_COPY_MS + 2 * frame30
+  const worst = (RUN * gap + PEDESTRIAN_MAX_SPEED * Math.max(gap, age - gap)) / 1000
+  assert.ok(Math.abs(worst - 2.3233) < 1e-3, `${worst}`)
+  assert.equal(TALK_GAZE_MARGIN, Math.ceil(worst * 10) / 10)
+  assert.equal(TALK_GAZE_MARGIN, 2.4)
   assert.equal(TALK_RELEASE, TALK.leash - TALK_GAZE_MARGIN)
-  assert.equal(TALK_RELEASE, 6.5)
+  assert.equal(TALK_RELEASE, 6.1)
   assert.ok(TALK_RELEASE + 0.5 <= TALK.leash, 'at least half a metre inside the gaze\'s reach')
   assert.ok(TALK_RELEASE <= GAZE.near, 'the gaze is whole for as long as a conversation holds')
   // The gaze keeps to the floor by eye height; a player's eye sits higher or lower over their feet than a person's.
@@ -374,8 +387,9 @@ test('linkStep, open + scan: walked past TALK_RELEASE always, past TALK_KEEP onl
   assert.deepEqual(shapes([linkStep(talking, busy(TALK_RELEASE + 0.1))]), ['off (walked)'])
   assert.deepEqual(shapes([linkStep(talking, busy(7))]), ['off (walked)'], 'well inside the gaze\'s reach, a reply in progress or not')
   assert.deepEqual(shapes([linkStep(talking, busy(Infinity))]), ['off (walked)'])
-  assert.deepEqual(shapes([linkStep(talking, busy(6.1))]), ['open 5'], 'a reply in progress holds to TALK_RELEASE')
-  assert.deepEqual(shapes([linkStep(talking, idle(6.1))]), ['off (walked)'])
+  const between = (TALK_KEEP + TALK_RELEASE) / 2
+  assert.deepEqual(shapes([linkStep(talking, busy(between))]), ['open 5'], 'a reply in progress holds to TALK_RELEASE')
+  assert.deepEqual(shapes([linkStep(talking, idle(between))]), ['off (walked)'])
   assert.deepEqual(shapes([linkStep(talking, idle(TALK_KEEP))]), ['open 5'])
   assert.deepEqual(shapes([linkStep(talking, idle(5.9))]), ['open 5'])
 })
@@ -394,43 +408,66 @@ test('linkStep, open + scan: off the floor past TALK_FLOOR, above or below, clos
   assert.equal(linkStep(talking, scan(at(2, { curGone: true, curRise: 30 }), 250)).ended, 'gone')
 })
 
-test('a conversation always closes before the engine stops the partner\'s head turning: walking or running away and back, at every phase of the scan and the crowd copy', () => {
-  // The engine (engine.ts lookAtOperator) stops naming the partner, until the next conversation, the first frame
-  // withinTalk says false: it reads the crowd copy, refreshed every CROWD_COPY_MS, against the player's eye. The scan
-  // measures where the partner stands now, every TALK_SCAN_MS, after the frame. The player walks or runs off along x,
-  // the partner walks the other way at a pedestrian's top speed, and both turn back at any frame from 4 m inside the
-  // gaze's reach to a metre past it: a conversation still open after a scan never follows a dropped head.
+test('a conversation always closes before the engine stops the partner\'s head turning: walking or running away, or away and back, at 30 to 240 frames a second with and without jitter, at every phase of the scan and the crowd copy', () => {
+  // Each frame, as the page runs it: the positions move on; a state that comes CROWD_COPY_MS or more after the last
+  // copy is copied (engine.ts received: copiedAt = now); the gaze reads that copy against the player's eye and stops
+  // naming the partner, until the next conversation, the first frame withinTalk says false (engine.ts lookAtOperator);
+  // then the controller scans if TALK_SCAN_MS or more has passed since its last scan (talk.ts tick: scanAt = now),
+  // measuring where the partner stands now. The player walks or runs off along x; the partner walks the other way at a
+  // pedestrian's top speed, or after the player. In no run is the head let go in a frame before the frame whose scan
+  // closes the conversation.
   assert.equal(CROWD_COPY_MS, 250)
-  const frame = 1000 / 60, start = 2
+  const pose = new Float32Array(8)
   let runs = 0
-  for (const player of [WALK, RUN]) {
-    const apart = player + PEDESTRIAN_MAX_SPEED
-    const first = ((TALK.leash - 4 - start) / apart) * 1000, last = ((TALK.leash + 1 - start) / apart) * 1000
-    for (let turn = first; turn <= last; turn += frame) {
-      for (const scanPhase of [0, 0.25, 0.5, 0.75]) {
-        for (const copyPhase of [0, 0.3, 0.6, 0.9]) {
-          const pose = new Float32Array(8)
-          let px = 0, qx = -start, link: TalkLink = openWith(1), dropped = false
-          pose.set([qx, 0, 0, 0], 4)
-          let nextScan = scanPhase * TALK_SCAN_MS, nextCopy = copyPhase * CROWD_COPY_MS
-          for (let t = 0; t < 4000 && link.mode === 'open'; t += frame) {
-            const dir = t < turn ? 1 : -1
-            px += (dir * player * frame) / 1000
-            qx -= (dir * PEDESTRIAN_MAX_SPEED * frame) / 1000
-            if (t >= nextCopy) { pose.set([qx, 0, 0, 0], 4); nextCopy += CROWD_COPY_MS }
-            if (withinTalk(pose, 1, { x: px, y: TALK.eyeHeight, z: 0 }) === false) dropped = true
-            if (t < nextScan) continue
-            nextScan += TALK_SCAN_MS
-            const d = Math.abs(px - qx)
-            link = linkStep(link, scan(at(d, { curRise: 0 }), t, { idle: false })).link
-            assert.ok(!(dropped && link.mode === 'open'), `${player} m/s, back at ${turn.toFixed(0)} ms, phases ${scanPhase}/${copyPhase}: held at ${d.toFixed(2)} m with the head let go`)
+  /** One run, failing if the head is let go in a frame before the one that closes the conversation. Both turn back at `turn`, ms. */
+  const race = (hz: number, jitter: number, rng: () => number, player: number, partner: number, start: number, scanPhase: number, copyFrames: number, turn: number, until: number): void => {
+    const frame = 1000 / hz
+    let px = 0, qx = -start, copy = qx, link: TalkLink = openWith(1), droppedAt = -1, closedAt = -1
+    let scanAt = -scanPhase * TALK_SCAN_MS, copiedAt = scanAt + copyFrames * frame, t = 0
+    while (t < until && link.mode === 'open') {
+      const dt = frame + (jitter ? (rng() * 2 - 1) * jitter : 0)
+      t += dt
+      const dir = t < turn ? 1 : -1
+      px += (dir * player * dt) / 1000
+      qx += (dir * partner * dt) / 1000
+      if (!(t - copiedAt < CROWD_COPY_MS)) { copy = qx; copiedAt = t }
+      pose[4] = copy
+      if (droppedAt < 0 && withinTalk(pose, 1, { x: px, y: TALK.eyeHeight, z: 0 }) === false) droppedAt = t
+      if (t - scanAt < TALK_SCAN_MS) continue
+      scanAt = t
+      link = linkStep(link, scan(at(Math.abs(px - qx), { curRise: 0 }), t, { idle: false })).link
+      if (link.mode !== 'open') closedAt = t
+    }
+    runs++
+    const where = `${hz} Hz ±${jitter} ms, ${player} m/s and ${partner} m/s from ${start.toFixed(2)} m, back at ${turn.toFixed(0)} ms, scan phase ${scanPhase}, copy ${copyFrames} frames after`
+    assert.ok(droppedAt < 0 || (closedAt >= 0 && droppedAt >= closedAt), `${where}: the head let go at ${droppedAt.toFixed(1)} ms, the conversation closed at ${closedAt.toFixed(1)} ms`)
+  }
+  // Walking away, running away, and running from a partner who follows at a pedestrian's top speed.
+  const ways: readonly (readonly [number, number])[] = [[WALK, -PEDESTRIAN_MAX_SPEED], [RUN, -PEDESTRIAN_MAX_SPEED], [RUN, PEDESTRIAN_MAX_SPEED]]
+  for (const hz of [30, 60, 120, 144, 165, 240]) {
+    for (const jitter of [0, 0.5]) {
+      const rng = createRng(hz * 10 + jitter * 2)
+      for (const [player, partner] of ways) {
+        const apart = player - partner
+        // Straight away: the start in 2 cm steps, so some scan finds the partner just inside TALK_RELEASE, and the copy
+        // taken from a frame before the scan to a few after it (one frame before is the worst).
+        for (let start = 2; start < 2 + (apart * TALK_SCAN_MS) / 1000; start += 0.02) {
+          for (const scanPhase of [0, 0.37]) {
+            for (const copyFrames of [-1, 0, 1, 3, 7]) race(hz, jitter, rng, player, partner, start, scanPhase, copyFrames, Infinity, 3000)
           }
-          runs++
+        }
+        // Away and back: both turn round at any of 40 moments from 4 m inside the gaze's reach to a metre past it.
+        const first = ((TALK.leash - 4 - 2) / apart) * 1000, last = ((TALK.leash + 1 - 2) / apart) * 1000
+        for (let k = 0; k <= 40; k++) {
+          const turn = first + ((last - first) * k) / 40
+          for (const scanPhase of [0, 0.5]) {
+            for (const copyFrames of [-1, 4]) race(hz, jitter, rng, player, partner, 2, scanPhase, copyFrames, turn, turn + 1000)
+          }
         }
       }
     }
   }
-  assert.ok(runs > 500, `${runs} runs`)
+  assert.ok(runs > 20000, `${runs} runs`)
 })
 
 test('linkStep, open + scan: a wall for TALK_WALLED_MS closes with walked; a clear sight resets the count', () => {
@@ -503,7 +540,7 @@ test('linkStep, a seeded fuzz of 20,000 steps: a reason only on leaving open, al
       // The nominee mostly holds from one scan to the next, as people do.
       if (rng() < 0.3) best = pick([-1, -1, 1, 2, 3, 7])
       const s: TalkScan = {
-        best, bestScore: best >= 0 ? rng() * 6 : Infinity, curD: pick([0.5, 3, 4.5, 5.9, 6.2, 6.5, 6.6, 11, 13, Number.NaN]), curWalls: pick([0, 0, 0, 0, 1, 2]),
+        best, bestScore: best >= 0 ? rng() * 6 : Infinity, curD: pick([0.5, 3, 4.5, 5.9, 6, 6.05, 6.1, 6.2, 6.6, 11, 13, Number.NaN]), curWalls: pick([0, 0, 0, 0, 1, 2]),
         curScore: rng() < 0.2 ? Infinity : rng() * 6, curGone: rng() < 0.04, curX: rng() * 10, curZ: rng() * 10,
         curRise: pick([0, 0, 0, 0, 0.4, -0.8, 1.2, -1.3, 4, Number.NaN]),
       }
@@ -552,9 +589,13 @@ test('talkLink.ts is pure and opens as every source does: no three, no DOM, no c
   assert.match(SOURCE, /Why does this file exist\?/)
   assert.match(SOURCE, /What breaks if it is removed\?/)
   const specifiers = [...CODE.matchAll(/\bfrom\s+'([^']+)'|\bimport\s*\(/g)].map((m) => m[1] ?? 'dynamic import')
-  assert.deepEqual(specifiers, ['../03_Spawn_Agents/skills.ts', '../03_Spawn_Agents/talkGaze.ts', '../07_Execute_Actions/contact.ts'])
+  assert.deepEqual(specifiers, ['../03_Spawn_Agents/crowdSensor.ts', '../03_Spawn_Agents/skills.ts', '../03_Spawn_Agents/talkGaze.ts', '../07_Execute_Actions/contact.ts', '../07_Execute_Actions/simProtocol.ts'])
   assert.match(CODE, /import \{ TALK \} from '\.\.\/03_Spawn_Agents\/talkGaze\.ts'/, 'the gaze\'s own reach and floor, never a copy that could drift')
   assert.doesNotMatch(CODE, /TALK_RELEASE = \d/, 'the release is measured from the gaze\'s reach')
+  // The margin is worked out from the speeds where they are set, never a number that could drift from them.
+  assert.match(CODE, /import \{ PEDESTRIAN_MAX_SPEED \} from '\.\.\/03_Spawn_Agents\/crowdSensor\.ts'/)
+  assert.match(CODE, /import \{ RUN \} from '\.\.\/07_Execute_Actions\/simProtocol\.ts'/)
+  assert.doesNotMatch(CODE, /TALK_GAZE_MARGIN = \d/, 'the margin is worked out, not written down')
   assert.match(CODE, /import \{ HIDDEN_Y \} from '\.\.\/07_Execute_Actions\/contact\.ts'/)
   assert.doesNotMatch(CODE, /\bHIDDEN_Y\s*=|-\s*50\b/, 'no copy of the fold that could drift')
   assert.doesNotMatch(CODE, /\b(?:document|window|globalThis|performance|Date|setTimeout|setInterval|requestAnimationFrame|localStorage)\b|Math\.random/)

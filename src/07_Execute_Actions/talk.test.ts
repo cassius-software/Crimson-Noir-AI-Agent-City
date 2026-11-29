@@ -752,7 +752,7 @@ test('blocked closes as away, with no toast and the voice cut; blocked while off
   assert.deepEqual(offered.h.follows, [7, -1])
 })
 
-test('the endings the player did not choose are toasted: walked on, had to go, back to their day; a busy one holds to TALK_RELEASE (6.5 m)', async () => {
+test('the endings the player did not choose are toasted: walked on, had to go, back to their day; a busy one holds to TALK_RELEASE (6.1 m)', async () => {
   const w = rig()
   await w.open()
   w.h.people.set(7, { d: 7 })
@@ -775,7 +775,7 @@ test('the endings the player did not choose are toasted: walked on, had to go, b
   // Past TALK_RELEASE, still well inside the gaze's reach (8.5 m), so the head is turned until the close.
   busy.h.people.set(7, { d: 7 })
   await busy.step(TALK_SCAN_MS + 50)
-  assert.equal(busy.ctl.ui().state, 'off', 'past 6.5 m a reply on its way does not hold')
+  assert.equal(busy.ctl.ui().state, 'off', 'past 6.1 m a reply on its way does not hold')
   assert.equal(busy.ch.calls[0].signal.aborted, false, 'given up late, not stopped')
   assert.deepEqual(busy.toasts, [['Talk', `${who7().label} walked on.`]])
 })
