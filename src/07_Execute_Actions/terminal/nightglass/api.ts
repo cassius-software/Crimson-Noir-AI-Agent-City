@@ -759,6 +759,8 @@ export interface Backend {
  * it may still refuse (the GPU lost, memory exhausted) it refuses with a Fault of code `device` or `memory`. A
  * submit either refuses before any of its work runs (nothing changed, and the device goes on) or, if it stops part
  * way, reports the device lost from then on through lost() before it raises: the core cannot undo work that ran.
+ * A device lost after a submit was taken (a GPU's can be lost while its work runs) drops that submit: the back end
+ * calls its `dropped` in place of `done`, and the core lets go of what the submit held without signalling its fence.
  */
 export interface BackendDevice {
   allocate(kind: MemoryKindName, size: number): Handle
@@ -778,8 +780,18 @@ export interface BackendDevice {
   createLens(module: LensModule): Handle
   createRenderPipeline(info: RenderPipelineInfo, layout: Handle, vertex: Handle, fragment: Handle | null): Handle
   createComputePipeline(layout: Handle, lens: Handle): Handle
-  /** Runs the work in order; calls `done` once all of it has finished and readback memory can be invalidated. */
-  submit(lists: readonly (readonly Command[])[], done: () => void): void
+  /**
+   * Runs the work in order; calls `done` once all of it has finished and readback memory can be invalidated. Once the
+   * submit is taken (it returned, or it reports the device lost before it raises), exactly one of `done` and `dropped`
+   * is called for it: `dropped` when the device is lost before the work finished, at the loss or later, from inside
+   * a call or outside one. A back end that only ever loses the device inside submit, and raises, never calls it.
+   */
+  submit(lists: readonly (readonly Command[])[], done: () => void, dropped: () => void): void
   destroy(handle: Handle): void
   lost(): string | null
+  /**
+   * The device is destroyed: every object it made was destroyed first (newest first, memory last), and no call reaches
+   * the back end after. The back end frees whatever it kept for the device beyond those objects.
+   */
+  close(): void
 }

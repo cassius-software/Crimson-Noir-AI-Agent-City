@@ -266,6 +266,58 @@ test('a back end that refuses a submit gets it undone; a back end Fault passes t
   refuses(() => queue.submit([{ lists: [list] }]), 'lifetime', /queue 0\.0 submit: the device is destroyed/)
 })
 
+test('a back end that loses the device after it took submits drops them: lists ready, objects let go, fences unsignalled and free, the device destroyable', () => {
+  const { r, list, queue, fence, data, set, pool } = work()
+  r.fake.auto = false
+  const second = copyList(r, 0, 'second')
+  const s = r.device.createSemaphore()
+  const f2 = r.device.createFence({ label: 'f2' })
+  queue.submit([{ lists: [list], signal: [s] }], fence)
+  queue.submit([{ lists: [second], wait: [{ semaphore: s, stages: ['copy'] }] }], f2)
+  const signalled: string[] = []
+  fence.onSignal(() => signalled.push('f'))
+  assert.deepEqual([list.state, second.state, (data as BufferImpl).pending, waiting(fence), waiting(f2)], ['pending', 'pending', 1, true, true])
+  // Checks on: while the work is in flight nothing it uses goes, and neither does the device.
+  refuses(() => r.device.destroy(), 'lifetime', /submitted work is still in flight/)
+  const done = r.fake.waiting[0]
+  r.fake.lose('the GPU was reset')
+  assert.deepEqual([list.state, second.state, (list as CommandListImpl).pending, (data as BufferImpl).pending], ['ready', 'ready', 0, 0])
+  assert.deepEqual([fence.signalled, waiting(fence), f2.signalled, waiting(f2), (s as SemaphoreImpl).pending], [false, false, false, false, 0])
+  // A done that comes after the drop does nothing: the fence is never signalled.
+  done()
+  assert.deepEqual([fence.signalled, signalled, list.pending], [false, [], 0])
+  refuses(() => queue.submit([{ lists: [list] }], fence), 'device', /the device is lost \(the GPU was reset\)/)
+  fence.reset()
+  set.destroy()
+  pool.destroy()
+  data.destroy()
+  r.device.destroy()
+  assert.ok(r.device.destroyed)
+})
+
+test('a drop after done, or a second one, does nothing; a submit the back end drops inside its own call and then refuses is let go once', () => {
+  const { r, list, queue, fence } = work()
+  r.fake.auto = false
+  queue.submit([{ lists: [list] }], fence)
+  const dropped = r.fake.dropping[0]
+  r.fake.finish()
+  assert.deepEqual([fence.signalled, list.state], [true, 'ready'])
+  dropped()
+  dropped()
+  assert.deepEqual([fence.signalled, list.state, (list as CommandListImpl).pending], [true, 'ready', 0])
+  // Dropped inside submit, then refused: the core lets it go once, not twice.
+  fence.reset()
+  const fake = r.fake
+  fake.submit = (_lists, _done, drop) => {
+    drop()
+    drop()
+    fake.lostReason = 'lost inside the submit'
+    throw new Fault('device', 'lost inside the submit')
+  }
+  refuses(() => queue.submit([{ lists: [list] }], fence), 'device', /lost inside the submit/)
+  assert.deepEqual([list.state, (list as CommandListImpl).pending, waiting(fence)], ['ready', 0, false])
+})
+
 test('fence callbacks run in order once the work is done, outside any refusal handling, each whatever one raised', () => {
   const { r, list, queue, fence } = work()
   refuses(() => fence.onSignal('soon' as never), 'invalid', /fence "f" onSignal: the callback is a function, not "soon"/)
@@ -332,8 +384,8 @@ test('fence callbacks held while another call runs all run when it lets go, thou
   // The back end finishes everything it holds, the new submit included, inside submit().
   const fake = r.fake
   const submit = fake.submit.bind(fake)
-  fake.submit = (lists, done) => {
-    submit(lists, done)
+  fake.submit = (lists, done, dropped) => {
+    submit(lists, done, dropped)
     fake.finish()
   }
   // The submit was handed over; f1's callback raises its own error once every held callback, f2's too, has run.

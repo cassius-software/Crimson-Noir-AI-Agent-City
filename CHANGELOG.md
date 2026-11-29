@@ -15,6 +15,35 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Nightglass slice 2, second part: the WebGPU back end, tested on a strict fake of WebGPU.** Five files in
+  `src/01_Initialize_World/`, outside the air-gapped folder, let the host hand Nightglass the page's WebGPU device.
+  `nightglassGpu.ts` has `prepareNightglassGpu`, which checks the device before anything is built, and
+  `webgpuBackend`, whose device keeps the core's back-end contract: memory and heap budgets, buffers, images, views,
+  samplers, binding sets, a pipeline layout per pipeline (an empty group where no lens reads a set, the hidden block
+  at set 3), pipelines compiled from Lens through `toWgsl` without blocking, a submit held until its pipelines are
+  ready with its bytes taken at once, fences, and the device lost on every WebGPU error path. `nightglassPlan.ts` is a
+  pure planner: a submitted list becomes passes, binding changes, uploads, copies and readbacks through staging, with
+  inline constants in shared pages; part of a depth image goes through a scratch colour image, because WebGPU copies
+  depth only whole. `nightglassEncode.ts` turns the plan into encoder calls, and `nightglassKernels.ts` holds the
+  checks indirect draws and dispatches will need, as Lens kernels tested against the reference renderer. Not yet
+  supported on WebGPU, and refused before any work runs with code `device` while the device goes on: indirect draws
+  and dispatches, copies within one buffer or one image level, and two storage bindings of one resource that overlap
+  with one of them writable in a draw or dispatch (WebGPU refuses that; the spec allows it and the reference renderer
+  runs it). The core changes with it: a float clear that would round to an infinity in a 16- or 32-bit float image
+  is refused (`invalid`) on every back end, as the spec now says; the back-end contract gains `dropped`, so a submit
+  cut off by a lost device lets go of its objects and leaves its fence free to reset, and `close`, so destroying a
+  device frees what its back end pooled. The tests run on `nightglassFake.node.ts`, a strict fake of the WebGPU
+  objects and calls the back end uses: real bytes for buffers and images; copies, clears, mapping and resolves run
+  for real; draws and dispatches recorded with the state each sees; and 331 rules of the WebGPU specification, each
+  refused as WebGPU refuses it, with an accepted twin beside it. Locally, not in CI: all 331 rules and 18 byte cases
+  gave the same verdicts in headless Chromium on its software adapter (Chromium departs from the specification in
+  two declared places, where the fake keeps the specification's behaviour). An independent four-way review with a
+  skeptic per reviewer confirmed 24 findings, all fixed here, each with a test that failed first. They include a
+  submit left unsettled when the device was lost, pooled buffers never freed, an infinite clear that Chromium
+  refuses, and test gaps found by planting mutations in the fake, the planner and the encoder. 888 tests across the
+  folder and the four new test files. Nothing in the page uses it yet, and no real GPU has run it: the browser check
+  that compares the WebGPU back end's pictures with the reference renderer's comes next.
+
 - **Talk to the person near you.** Walk up to a passer-by, someone you asked over or one of your hired agents, and
   the nearest within 4 m on your floor, on screen and with no wall between (a generated region's buildings count as
   walls, as the city's do) is offered: a label over their head with their name, their line and the key, and a
