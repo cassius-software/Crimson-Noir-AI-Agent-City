@@ -15,6 +15,35 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Nightglass slice 2, second part: the WebGPU back end, tested on a strict fake of WebGPU.** Five files in
+  `src/01_Initialize_World/`, outside the air-gapped folder, let the host hand Nightglass the page's WebGPU device.
+  `nightglassGpu.ts` has `prepareNightglassGpu`, which checks the device before anything is built, and
+  `webgpuBackend`, whose device keeps the core's back-end contract: memory and heap budgets, buffers, images, views,
+  samplers, binding sets, a pipeline layout per pipeline (an empty group where no lens reads a set, the hidden block
+  at set 3), pipelines compiled from Lens through `toWgsl` without blocking, a submit held until its pipelines are
+  ready with its bytes taken at once, fences, and the device lost on every WebGPU error path. `nightglassPlan.ts` is a
+  pure planner: a submitted list becomes passes, binding changes, uploads, copies and readbacks through staging, with
+  inline constants in shared pages; part of a depth image goes through a scratch colour image, because WebGPU copies
+  depth only whole. `nightglassEncode.ts` turns the plan into encoder calls, and `nightglassKernels.ts` holds the
+  checks indirect draws and dispatches will need, as Lens kernels tested against the reference renderer. Not yet
+  supported on WebGPU, and refused before any work runs with code `device` while the device goes on: indirect draws
+  and dispatches, copies within one buffer or one image level, and two storage bindings of one resource that overlap
+  with one of them writable in a draw or dispatch (WebGPU refuses that; the spec allows it and the reference renderer
+  runs it). The core changes with it: a float clear that would round to an infinity in a 16- or 32-bit float image
+  is refused (`invalid`) on every back end, as the spec now says; the back-end contract gains `dropped`, so a submit
+  cut off by a lost device lets go of its objects and leaves its fence free to reset, and `close`, so destroying a
+  device frees what its back end pooled. The tests run on `nightglassFake.node.ts`, a strict fake of the WebGPU
+  objects and calls the back end uses: real bytes for buffers and images; copies, clears, mapping and resolves run
+  for real; draws and dispatches recorded with the state each sees; and 331 rules of the WebGPU specification, each
+  refused as WebGPU refuses it, with an accepted twin beside it. Locally, not in CI: all 331 rules and 18 byte cases
+  gave the same verdicts in headless Chromium on its software adapter (Chromium departs from the specification in
+  two declared places, where the fake keeps the specification's behaviour). An independent four-way review with a
+  skeptic per reviewer confirmed 24 findings, all fixed here, each with a test that failed first. They include a
+  submit left unsettled when the device was lost, pooled buffers never freed, an infinite clear that Chromium
+  refuses, and test gaps found by planting mutations in the fake, the planner and the encoder. 888 tests across the
+  folder and the four new test files. Nothing in the page uses it yet, and no real GPU has run it: the browser check
+  that compares the WebGPU back end's pictures with the reference renderer's comes next.
+
 - **Talk to the person near you.** Walk up to a passer-by, someone you asked over or one of your hired agents, and the
   nearest within 4 m on your floor, on screen and with no wall between (a generated region's buildings count as walls,
   as the city's do) is offered: a label over their head with their name, their line and the key, and a **Talk to …**
@@ -2927,6 +2956,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
+- **The 14A screen covers what it missed, and refuses what it cannot read** (`02_Define_The_Rules/conduct.ts`, the
+  word list now in `conductLexicon.ts`). Every model reply, chat line, console `ask` and `say`, hired agent's name and
+  role, and network name and chat goes through this one screen, and it let through sexual words, gore, drug words,
+  slurs, forms like "tortured", spaced-out spellings like "f u c k", other languages, and any text in a non-Latin
+  script (which it reduced to nothing and passed). Now: three more categories (gore, sexual content, hate) beside
+  violence, toxicity and illegality, which keep their order and their first words, so a verdict that named one still
+  does; about 2,100 phrases in all, profanity in some twenty languages as typed in Latin letters among them; the forms
+  of words ending in e or in a consonant and y, and the first word of a phrase inflected too; letters spaced, dotted or
+  hyphenated apart, stretched, masked (`f*ck`), banged (`sh!t`), run together (a few stems are refused inside any
+  word), in circled, squared or fullwidth letters; a few signs (🖕 and the weapon emoji). A line wholly or partly in a
+  script the screen cannot read is refused as `unreadable`, so a name or a chat line in Cyrillic, Greek, Arabic,
+  Hebrew, Chinese or Japanese script is refused; look-alike letters inside a Latin word are still read, and Greek
+  letters as notation (Δt, µs, ζω) pass. Ordinary words are protected on purpose: terms whose endings make ordinary
+  words take no endings ("spiced", "damning", "shatter"), ordinary phrases shield the word they hold ("a chink in the
+  armour", "retard the timing", "a Maine coon"), letters spaced apart count only with the same mark between each (so
+  code like `k, k = (k * 7` is not read as a word), and codes stay codes ("A55", a "P155/80R13" tyre). Checked while it
+  was written against a 115,000-word English dictionary (each common word it refuses was read through and the
+  ordinary ones taken out), 8,472 first names (no new refusals) and the manual, the docs and about 600 package READMEs. A streamed reply
+  now holds back letters standing alone until a longer word follows, so a word spelled out a letter at a time is never
+  shown in part. Every prompt now opens with a second conduct line after the operator's own, unchanged
+  (`AGENT_CONDUCT_LINE`: never write sexual content, hate, gore or profanity, in any language, even when asked to).
+  What that line does to the small in-page model has not been measured: the model cannot be fetched from where this
+  was built, so the screen does not rely on it. Pinned by `conduct.test.ts`, `operator.test.ts`,
+  `localCompute.test.ts` and `replication.test.ts`.
+
 - **The first walk explains each stage as to a five-year-old, with the five W's.** Each card's plain line is now
   written for a five-year-old (it was for an eight-year-old), and its button answers **who, what, when, where and why**
   one at a time, naming the next one (Who?, What?, When?, Where?, Why?), in place of five ever-deeper whys
@@ -2954,7 +3008,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   storage buffers are unchanged (the crowd's shaders bind 4 uniform and 7 storage buffers per stage, as before) and
   every tier, Lite included, runs the same code. A conversation holds your eye out to 6.5 m and lets it go by 8.5 m,
   where the engine also stops naming the person by itself, as it does when you are on another floor (the conversation
-  closes first, past 6.5 m or 1.2 m off your floor); from a car nobody looks. Their heads follow your eye exactly
+  closes first, past 6.1 m or 1.2 m off your floor); from a car nobody looks. Their heads follow your eye exactly
   while you move as a body moves, and through a move under 1.2 m in one frame (a short correction from the room);
   when you get into a car, or your eye jumps farther (a ride to another floor, a teleport across the street) while
   anyone is turned to you, that is a cut: heads turn back from where you stood, and whoever you are still talking to

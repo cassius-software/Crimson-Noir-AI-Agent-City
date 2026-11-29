@@ -458,7 +458,7 @@ test('a clear load fills every texel of the view\'s level and layer; keep and an
     b.sync(l, [[img, 'color'], [wide.image, 'color'], [ints.image, 'color'], [depth.image, 'depth']])
     l.beginPass({ colors: [color(view, 'clear', [1, 0.5, 0.25, 0])] })
     l.endPass()
-    l.beginPass({ colors: [color(wide.view, 'clear', [0.5, -2, 65504, 1e6])] })
+    l.beginPass({ colors: [color(wide.view, 'clear', [0.5, -2, 65504, -65519])] })
     l.endPass()
     l.beginPass({ colors: [color(ints.view, 'clear', [4000000000, 0, 0, 0])] })
     l.endPass()
@@ -468,8 +468,9 @@ test('a clear load fills every texel of the view\'s level and layer; keep and an
   assert.deepEqual(Array.from(b.read(img, 1, 1)), picture(4, 2, () => [255, 128, 64, 0]))
   assert.deepEqual(Array.from(b.read(img, 1, 0)), new Array(4 * 2 * 4).fill(0), 'another layer is untouched')
   assert.deepEqual(Array.from(b.read(img, 0, 1)), new Array(8 * 4 * 4).fill(0), 'another level is untouched')
-  // Half floats: 0.5, -2 and 65504 exactly, and 1e6 past the largest half: infinity.
-  assert.deepEqual(Array.from(new Uint16Array(b.read(wide.image).buffer)), picture(3, 2, () => [0x3800, 0xc000, 0x7bff, 0x7c00]))
+  // Half floats: 0.5, -2 and 65504 exactly, and -65519 rounded to the largest negative half (a clear that would round
+  // to an infinity is refused when it is recorded: commands.test.ts).
+  assert.deepEqual(Array.from(new Uint16Array(b.read(wide.image).buffer)), picture(3, 2, () => [0x3800, 0xc000, 0x7bff, 0xfbff]))
   assert.deepEqual(Array.from(new Uint32Array(b.read(ints.image).buffer)), new Array(6).fill(4000000000))
   assert.deepEqual(floats(b.read(depth.image)), new Array(6).fill(0.75))
   // keep and any keep what was there; a draw then covers only part of the picture.
@@ -485,7 +486,7 @@ test('a clear load fills every texel of the view\'s level and layer; keep and an
     l.draw(6)
     l.endPass()
   })
-  assert.deepEqual(Array.from(new Uint16Array(b.read(wide.image).buffer)), picture(3, 2, (x) => (x === 0 ? [0x3400, 0x3400, 0x3400, 0x3c00] : [0x3800, 0xc000, 0x7bff, 0x7c00])))
+  assert.deepEqual(Array.from(new Uint16Array(b.read(wide.image).buffer)), picture(3, 2, (x) => (x === 0 ? [0x3400, 0x3400, 0x3400, 0x3c00] : [0x3800, 0xc000, 0x7bff, 0xfbff])))
 })
 
 test('a flat triangle covers exactly the pixels whose centres are inside, and two triangles sharing an edge cover each pixel once', () => {
