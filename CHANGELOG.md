@@ -2962,7 +2962,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `brand/STYLE.md` and `brand/preview.html` are rewritten for the glass.
   The browser smoke reads the glass as the browser computed it, on the software WebGPU adapter: on the lite profile
   the root carries `data-glass="solid"` and no panel or card (the first walk's included) has a backdrop filter; with
-  `?lite=0` every one of them blurs. `dist/index.html` shrinks by 7,512 bytes, from 12,846,508 to 12,838,996; the limit in
+  `?lite=0` every one of them blurs. `dist/index.html` shrinks by 7,513 bytes, from 12,873,078 to 12,865,565; the limit in
   `tools/verify/page_dist.mjs` is unchanged. How the glass looks over the city on a real display, what the blur costs
   on a real phone above the lite profile, and a player's own switch for the glass (Safari passes on no
   reduced-transparency setting) are not in this change: the first two are unverified, the third is to come.

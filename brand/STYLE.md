@@ -120,7 +120,8 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
   offset 2px.
 - Whatever is pressed is at least 36 px tall and wide under a mouse and 48 px under a finger (`--noir-hit`), where a
   measured phone layout allows it. Left smaller on purpose, because their geometry is box-tested on phones and
-  tablets: the HUD's mic pill (about 30 px) and, in its compact layout, its chips and mic badge, Sloane's chip parts and her card's Close (whose pressable area is 44 px), the first
+  tablets: the HUD's mic pill (about 30 px) and, in its compact layout, its chips and mic badge, Sloane's chip parts and
+  her card's Close (whose pressable area is 44 px), a conversation's Done (pressable 8 px past its edge), the first
   walk's buttons on a phone, wardrobe swatches (40 px under a finger), the Menu sheet's rows (44 px) and the console's
   touch buttons (40 px).
 
