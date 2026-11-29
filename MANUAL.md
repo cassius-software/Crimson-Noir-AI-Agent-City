@@ -1510,43 +1510,76 @@ the exit program run); `?boot=tty` never shows it (there is no city to walk).
 
 ### The console lessons (the tutorial's second stage)
 
-The first walk ends at the console; from there the second stage is optional, a set of ten short lessons in Crimson
-Noir Script, typed in the console itself (`src/07_Execute_Actions/terminal/lessons.ts`). The banner the console prints
-when the walk ends says so ("When you like, tutorial lists ten short lessons in Crimson Noir Script."). They work the
-same in the city's console and in the console alone (`?boot=tty`), where the city's tables are empty and their numbers
-read 0.
+The first walk ends at the console; from there the second stage is optional, sixteen short lessons typed in the
+console itself (`src/07_Execute_Actions/terminal/lessons.ts`): ten in Crimson Noir Script, then six on the console's
+files, programs and shell (see "Files, programs and the shell"). The banner the console prints when the walk ends says
+so ("When you like, tutorial lists sixteen short lessons: Crimson Noir Script, then files and the shell."). They work
+the same in the city's console and in the console alone (`?boot=tty`), where the city's tables are empty and their
+numbers read 0.
 
-- **`tutorial`** prints the walk's stage, then the ten lessons, each marked "(finished)" once finished: 1 your first
-  line, 2 names that remember (`let`, `let mut` and the session's memory), 3 kinds of numbers (i32, u32, f32, bool and
-  `as`), 4 choosing and repeating (`if`, `for`, `while`), 5 your own words (`fn`), 6 reading the city (`crowd`, `cars`,
-  `kernel`, `frame` and `query`), 7 the walls (the step budget, list edges, a stop keeping what printed before it, call
-  depth), 8 switches inside numbers (`&`, `|`, `<<`, `>>`, `popcount`), 9 four at once (`f32x4`, `splat_f32x4`, `hsum`,
-  `load_f32x4`), 10 under the hood (`noir asm`).
+- **`tutorial`** prints the walk's stage, then the lessons under two headings, each marked "(finished)" once finished.
+  In Crimson Noir Script: 1 your first line, 2 names that remember (`let`, `let mut` and the session's memory), 3 kinds
+  of numbers (i32, u32, f32, bool and `as`), 4 choosing and repeating (`if`, `for`, `while`), 5 your own words (`fn`),
+  6 reading the city (`crowd`, `cars`, `kernel`, `frame` and `query`), 7 the walls (the step budget, list edges, a stop
+  keeping what printed before it, call depth), 8 switches inside numbers (`&`, `|`, `^`, `~`, `<<`, `>>`, `popcount`),
+  9 four at once (`f32x4`, `splat_f32x4`, `hsum`, `load_f32x4`), 10 under the hood (`noir asm`). On files and the
+  shell: 11 where you are (`ls`, `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `ls`, `rm`,
+  and what is kept between visits), 13 joining programs (pipes with `wc`, `tr`, `seq`, `grep`, `sort`, `head`, and
+  `man -k`), 14 names in the shell (variables, `${#name}`, quotes, `$(( ))`, `$( )`), 15 loops and questions (`for`,
+  `if test`, `&&`, `||`, `$?`, `*`), 16 your own program (a script: `#!/bin/sh`, `sh`, `chmod +x`, `ls -l`).
 - **`tutorial <n>`** starts lesson n. It opens with the five W's (who, what, when, where, why), each answered in words a
   five-year-old follows, and then gives one line to type, on a row of its own under "try 1 of 3, type this line:".
-  The console runs the line as it always does; when it is the lesson's line (spaces aside) and prints what the lesson
-  says it prints, the lesson says what just happened ("yes: …") and gives the next line. A line of your own passes
-  without a word, even one that prints the same thing; a `noir` line that stops with an error, on any try (one that is
-  meant to stop too), gets a pointer back to the line, and the lesson's own line doing something else (a name it needs
-  forgotten by `noir reset`, say) is told so, with `tutorial hint` saying what it needs. After the last line the lesson
-  is finished and names the next one.
+  The console runs the line as it always does; when it is the lesson's line and prints what the lesson says it prints,
+  the lesson says what just happened ("yes: …") and gives the next line. A `noir` line counts as the lesson's with its
+  spaces aside; a shell line counts as the shell reads it: outside quotes, a space beside one of `|`, `;`, `&`, `<` and
+  `>` is yours to leave out, but one between two of them keeps them apart (`& &` is not `&&`), as does one between a
+  number and `<` or `>` (`echo 2 > f` is not `echo 2>f`); inside `$(( ))` every space is yours to leave out; inside
+  quotes every space counts, as the shell prints it, except inside a `$( )`, which is read like any command; a loop or
+  an `if` typed over several rows (Enter after `do`, or Shift+Enter) counts as the one line; and every other space
+  counts (`ls /bin` and `ls/bin` are different lines). A shell line is judged once the shell is back at its prompt with
+  every typed line read, after everything the line printed, however long it took (a slow phone), and even while a job
+  left in the background (`&`) still runs. While it runs, an empty Enter, `tutorial hint`, the list or a `noir` line
+  changes nothing; but it is not judged after Ctrl+C or the Stop button, or once the lesson has moved on (`tutorial
+  next`, `stop` or `<n>`), and a shell line typed while another still runs waits behind it, so neither of the two is
+  judged: type the lesson's line again at the prompt. A line of your own passes without a word, even
+  one that prints the same thing; a line of the same command that stops with an error (any `noir` line in a `noir`
+  lesson, an `ls` for an `ls` line), on any try (one that is meant to stop too), gets a pointer back to the line, and
+  the lesson's own line doing something else (a name it needs forgotten by `noir reset`, a folder it needs not made
+  yet) is told so, with `tutorial hint` saying what it needs. After the last line the lesson is finished and names the
+  next one.
 - **`tutorial hint`** gives the line again with a tip, **`tutorial next`** skips it (skipping the last line finishes the
   lesson), **`tutorial stop`** ends the lesson where it was, and starting another lesson replaces the running one.
 - **The finished marks** are kept in the page's local storage (`civic-simulation:lessons:v1`, in the city and in the
   console alone); a browser that refuses storage keeps them for the visit. The console merges its marks with the
   stored ones every time it reads or writes them, so a console opened before the city was up, or a second tab, never
   wipes marks already kept.
-- **Names the lessons leave behind:** lessons 2 to 5 and 7 make names (`apples`, `count`, `cats`, `cake`, `n`,
+- **What the lessons leave behind:** lessons 2 to 5 and 7 make names (`apples`, `count`, `cats`, `cake`, `n`,
   `total`, `k`, `sq`, `sign`, `a`, `down`), which stay in the console's session like any other until a new `let` or
-  `fn` of the same name, `noir reset`, or a reload.
-- **No lesson asks for the ~, ^ or ` characters:** on some keyboards those keys open and close the city's console.
+  `fn` of the same name, `noir reset`, or a reload. Lessons 14 and 15 set the shell's `pet`, `n` and `f`, which last until set again, `unset`, or
+  the page reloads. Lessons 12 and 16 write their files only under `~/lessons` (lesson 12's `note.txt`, which it
+  removes again at its end, and lesson 16's script `hi`), and since that is in your home folder, the script is kept
+  between visits; lessons 11 and 12 move the shell's folder (`cd`), and nothing else is changed.
+- **Nothing to type closes the console:** no lesson line holds a backtick or starts with `^`, since on some keyboards
+  that key, pressed alone on an empty line, closes the city's console. Lines may hold `~` and `^` after their first
+  character, where the console types them.
+- **A shell lesson needs the console's shell,** which both consoles have; a console without one prints the lesson whole
+  and says it cannot run its lines.
 - **Verified:** every line a lesson asks for, and the output it says that line prints, is run through the real
-  console in `lessons.test.ts`: in a console with no city and in one with a small city, each lesson in a fresh console
-  and all ten one after another in one console. The same file pins what the lessons say about the language: a new
-  `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is taken as `3.0`, a `fn` can come anywhere on a
-  line but never inside `{ }`, the million-step wall, one `f32x4` sum being one order, and `noir asm print(1 + 2);`
-  being five orders that cost five steps. The browser smoke's `tty` scenario lists the lessons, runs lesson 1 line by
-  line in Chrome and sees its finished mark kept and listed.
+  console in `lessons.test.ts`, with its operating layer on: in a console with no city and in one with a small city,
+  each lesson in a fresh console, all sixteen one after another in one console, twice, and each shell lesson after a
+  `cd` elsewhere and a name already set; the language lessons also in a console with no shell. The same file pins what
+  the lessons say about the language (a new `let` makes a new name while `=` is refused, a bare `3` beside `1.5` is
+  taken as `3.0`, a `fn` can come anywhere on a line but never inside `{ }`, the million-step wall, one `f32x4` sum
+  being one order, `noir asm print(1 + 2);` being five orders that cost five steps) and about the shell (`cd` alone goes
+  home, `>` starts a file afresh, `&&` runs on only after a command worked, `$((7 / 2))` is 3, a `#` at a word's start
+  begins a note the shell skips, a script's path is refused until `chmod +x` while `sh` runs it anyway, a script in
+  `~/bin` runs by its name, `man -k` searches only the pages' names and one-line summaries, `${#name}` counts every
+  character, `unset` takes a name away, `*` matches any characters, the home folder outlives a reload and `/tmp` does
+  not), that no shell lesson writes outside `~/lessons`, how a shell line is compared, and when it is judged: a line
+  still going after its first moment when it ends, also with a background job running and over several rows; not after
+  Ctrl+C, a line typed behind it or a lesson moved on. The browser smoke's
+  `tty` scenario lists the lessons, runs lesson 1 line by line in Chrome and sees its finished mark kept and listed, and
+  runs lesson 11's first two lines through the shell.
 
 ## The character customizer
 
@@ -2447,7 +2480,8 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The shell runs at most 32 console commands a turn; past that a loop waits for the next turn, so it never
   floods the city or holds the page.
 - **First steps.** `man intro`, `ls /bin`, `man ls`, `cat README`, `pwd`, `cd /tmp`, `echo hi > note`, `cat note`,
-  `ls /bin | wc -l`, `for f in *.txt; do wc -l < "$f"; done`.
+  `ls /bin | wc -l`, `for f in *.txt; do wc -l < "$f"; done`. Or `tutorial 11`, the first of six lessons on all this
+  (see "The console lessons").
 - **The shell** (`man sh`): quotes, `NAME=value`, `$NAME` and the `${NAME:-word}` forms, `export`, `$(command)`,
   whole-number sums `$((2 + 3 * 4))`, patterns `*`, `?`, `[a-z]`, pipes, `>`, `>>`, `<`, `2>`, `2>&1`, `<< WORD`, `;`,
   `&&`, `||`, `&`, `{ a; b; }`, `if`, `while`, `until`, `for`, `test` and `[ ]`, and `jobs`, `fg`, `wait` and `stop %1`
@@ -4074,6 +4108,96 @@ macOS app's model, below).
   iPhone, The shared address), and that applies to models kept there too, the site's model included (its SHA-256 is
   checked as it arrives, not each time it is loaded from storage). The cloud fallback never moves this model's
   prompts to the gateway: its row reads `off: the model in this page is never moved to the gateway`.
+
+### The model ladder (the biggest model each machine can run)
+
+Every build is to choose its local model by the machine it runs on: the biggest one the machine can just about run,
+from a phone to a server of several big GPUs. This change records the ladder it chooses from and the rule that picks a
+rung (`src/09_Cognition/modelLadder.ts`); **no build uses either yet**. The web copy still serves Qwen2.5 0.5B
+Instruct, and the desktop apps and the NixOS package still carry Qwen2.5 1.5B Instruct, as above. The slices after
+this one read each machine's memory, fetch the picked rung, and move each build onto it.
+
+**The ladder.** Eight rungs, smallest first, every one Alibaba Cloud's Qwen team's model under the Apache License 2.0
+(Copyright 2026 Alibaba Cloud, none gated), each at Q4_K_M as bartowski quantized it, used unchanged:
+
+| Rung | Model | Files | Bytes | Parameters (active a token) |
+| --- | --- | --- | ---: | --- |
+| `q0.8b` | Qwen3.5 0.8B | 1 | 579,615,840 | 0.8B |
+| `q2b` | Qwen3.5 2B | 1 | 1,396,198,496 | 2B |
+| `q4b` | Qwen3.5 4B | 1 | 3,013,027,808 | 4B |
+| `q9b` | Qwen3.5 9B | 1 | 6,169,341,984 | 9B |
+| `q27b` | Qwen3.8 27B | 1 | 17,442,399,968 | 27B |
+| `q35b-a3b` | Qwen3.6 35B-A3B | 1 | 22,285,080,192 | 35B (3B) |
+| `q122b-a10b` | Qwen3.5 122B-A10B | 2 | 77,616,511,296 | 122B (10B) |
+| `q397b-a17b` | Qwen3.5 397B-A17B | 7 | 248,259,061,152 | 397B (17B) |
+
+Each rung is pinned by its Hugging Face repository and revision and every file's size and SHA-256. Hugging Face is the
+only place a build may fetch a model from (decided on 21 November 2026), and it keeps nothing whose size and SHA-256
+are not exactly the pin's. `third_party/model-ladder/` holds the licence texts byte for byte as the official
+repositories carry them: `LICENSE` (seven of them, CRLF line ends) and `LICENSE.Qwen3.6-35B-A3B` (LF), with a
+`NOTICE` and `SHA256SUMS`. `.gitattributes` keeps git from converting either text on checkout. Only one layer in four
+of these models keeps a key-value cache (the rest keep a fixed state), so the 0.8B keeps 12,288 bytes a token of
+context and 384 MiB at 32,768 tokens. From 4B up the chat template thinks unless it is sent `enable_thinking=false`.
+The name is used only to say which model a rung is.
+
+**The rule** (`pickRung`). Every number is a starting value, not a measurement on real hardware:
+
+- **What a rung needs:** its weights, plus its context's key-value cache (4,096 tokens on a phone, 8,192 on a desktop,
+  32,768 on a server), plus its fixed state, plus working memory (512 MiB, or 5% of the weights if more).
+- **What the machine gives:**
+  - On GPUs: their free memory less the larger of 1 GiB and 10%, and less what the city holds there.
+  - In system memory: what is available less the larger of 2 GiB and 15% (on a server, 3 GiB and 20%).
+  - On a phone, whose memory is shared: 45% of all it has, and no GPU apart from that. An integrated GPU's memory
+    counts as system memory.
+- **Where it would sit:** all on the GPUs when it fits there. Else, where the runtime can split (llama.cpp can, the
+  page's runtime cannot) and the GPUs hold at least its cache, state and working memory, its weights between the GPUs
+  and system memory: they fill what is left on the GPUs first, a mixture of experts like any other, and each token's
+  reads are taken to split the same way. Else all in system memory.
+- **How fast it would answer:** the bytes read for each token (the weights times the share of parameters active) over
+  the memory bandwidth where they sit. A rung is too slow below 1.5 times the floor: 8 tokens a second on a desktop, 5
+  on a phone, 15 on a server. Bandwidths not read are careful guesses: 40 GB/s for a desktop's or a phone's memory,
+  200 GB/s for a GPU, 150 GB/s for a server's memory.
+- **The pick:** the biggest rung the build can get that fits and is fast enough, under the ceiling the caller gives
+  for where the runtime will place it (the page's are its own size limits, A model in this page above: 3.75 GB on a
+  desktop's processor, none on its GPU, the smaller of 2 GB and 40% of memory on a phone). It is never above the cap a
+  crash or a slow run set, and the cap never rises by itself (a damaged cap counts as the smallest rung). It then
+  steps down once more for each step the caller asks.
+
+What the rule picks, by its tests, from readings given to it (none of these machines was measured; bandwidths are the
+defaults above unless given):
+
+- A phone with 4 GB: the 0.8B. With 6 GB: the 2B. The latest iPhone (12 GB): the 4B.
+- A laptop with 5 GiB of system memory available and no GPU: the 2B. With 11 GiB: the 4B.
+- A desktop with 26 GiB available and no GPU: the 35B-A3B in system memory; the same with a GPU of 2 GiB free, split
+  allowed: still the 35B-A3B in system memory.
+- A PS5-Pro-class PC (15 GiB free on a 16 GB GPU, 2 GiB of it the city's, 26 GiB of system memory available): the
+  35B-A3B split between the two. The same PC with no split and a 4 GiB ceiling: the 4B on the GPU.
+- A server of 2 x 80 GB GPUs (158 GiB free, 2,000 GB/s) and 480 GiB available: the 397B-A17B split. With 4 or 8 x
+  80 GB GPUs: the 397B-A17B all on the GPUs.
+
+**Checks.**
+
+- `modelLadder.test.ts` holds the record, the licence texts (each file's git blob id is the one Hugging Face lists)
+  and the rule at its edges.
+- The `model-ladder` workflow runs on a pull request that touches the ladder. It asks Hugging Face, at the pinned
+  revisions, for every rung's file lists, every repository's information and every official repository's `LICENSE`,
+  and checks every size, SHA-256 and licence text byte for byte (`tools/web/modelLadder.mjs check`). The same check
+  holds three of the `NOTICE`'s statements about the repositories: it fails if an official repository has a NOTICE
+  file at its root, if bartowski's has a licence or NOTICE file of its own at its root, or if either names a licence
+  other than apache-2.0. It also fetches the two smallest rungs whole and hashes every byte.
+- It passed on its first run in CI, on 28 November 2026: all 63 checks (every revision, size, SHA-256, licence blob
+  id and licence text above, and those three statements) held against Hugging Face, and the 0.8B and the 2B, fetched
+  whole, matched their pins.
+
+**Not verified:**
+
+- That none of Qwen's repositories is gated, as the ladder above says: `tools/web/modelLadder.mjs check` does not
+  test it.
+- Every number in the rule against real hardware.
+- That the runtimes the builds carry load these models. The architecture (`qwen35`) is in the llama.cpp that both
+  carry, but none of these files has been run by them yet.
+- The working-memory and fixed-state figures. They are estimates from each model's configuration, to check against
+  what llama.cpp prints when it loads one.
 
 ### The swarm orchestrator (`swarm`)
 

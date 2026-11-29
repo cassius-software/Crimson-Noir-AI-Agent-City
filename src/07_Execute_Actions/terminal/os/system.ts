@@ -315,6 +315,12 @@ export class System {
   get atPrompt(): boolean { return this.shellReads && !this.kernel.tty.continuing && this.kernel.tty.readers.size === 1 }
 
   /**
+   * Whether every line typed so far has been read and run: the shell waits at its prompt and no typed line waits for it.
+   * A job left in the background may still be running (unlike `idle`, which waits for it too).
+   */
+  get settled(): boolean { return this.atPrompt && !this.kernel.tty.typed }
+
+  /**
    * Whether the next typed line belongs to something already going on: a job that reads the terminal, or a command
    * the shell is reading the rest of. Such a line is input, whatever it says.
    */

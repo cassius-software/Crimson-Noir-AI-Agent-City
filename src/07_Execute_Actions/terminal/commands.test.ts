@@ -3535,9 +3535,10 @@ test('tutorial reads the walk\'s stage and the exit program from the exam, or sa
   // its own word; nothing touched, and no `tutorial off`.
   const bare = texts(run('tutorial', b, []))
   assert.equal(bare[0], 'tutorial: no first walk in this shell (it runs in the city)')
-  assert.equal(bare[1], `console lessons in Crimson Noir Script, 0 of ${LESSONS.length} finished:`)
-  assert.equal(bare.length, LESSONS.length + 3)
-  assert.deepEqual(kinds(run('tutorial', b, [])), [...Array(LESSONS.length + 2).fill('out'), 'sys'])
+  assert.equal(bare[1], `console lessons, 0 of ${LESSONS.length} finished:`)
+  // The walk's line, the count, two headings (the language, then files and the shell), a row a lesson, how to steer.
+  assert.equal(bare.length, LESSONS.length + 5)
+  assert.deepEqual(kinds(run('tutorial', b, [])), [...Array(LESSONS.length + 4).fill('out'), 'sys'])
   assert.deepEqual(texts(run('tutorial status', b, [])), ['tutorial: no first walk in this shell (it runs in the city)'])
   assert.deepEqual(texts(run('tutorial program', b, [])), program)
   assert.deepEqual(kinds(run('tutorial program', b, [])), ['sys', 'out', 'out', 'out'])
@@ -3565,7 +3566,7 @@ test('tutorial reads the walk\'s stage and the exit program from the exam, or sa
   }
   assert.deepEqual(texts(run('tutorial status', e, [])), ['tutorial: the first walk, stage 6 of 6 (console); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)'])
   // In the city, `tutorial` alone is the walk's stage and then the console lessons; `tutorial program` is the exam's.
-  assert.deepEqual(texts(run('tutorial', e, [])).slice(0, 2), ['tutorial: the first walk, stage 6 of 6 (console); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)', `console lessons in Crimson Noir Script, 0 of ${LESSONS.length} finished:`])
+  assert.deepEqual(texts(run('tutorial', e, [])).slice(0, 2), ['tutorial: the first walk, stage 6 of 6 (console); it ends when you reach the console on the last stage, or with the exit program from any stage (tutorial program)', `console lessons, 0 of ${LESSONS.length} finished:`])
   e.exam.program = () => ['print(1);']
   assert.deepEqual(texts(run('tutorial program', e, [])), [program[0], '  noir print(1);'])
   e.exam.program = () => PROGRAM

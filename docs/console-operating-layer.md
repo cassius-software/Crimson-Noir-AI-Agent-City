@@ -707,8 +707,8 @@ shell never read them, `history` in a shell line (earlier entries dotted in the 
 Enters dotted in both, in that turn and a later one), every fate of the disk, a save sealed by the host's digest (or the
 layer's own when the host's is no seal, and a digest that answers without a promise) or at once as the page goes (the
 newest image asked for behind one with the store, a timed one still on its way asked again), timed, and never
-throwing, the saved seal checked by the host's digest, the ten console lessons (`tutorial <n>`) passing with the layer
-on, and the wiring in `Terminal.tsx` and `App.tsx`;
+throwing, the saved seal checked by the host's digest, the console lessons (`tutorial <n>`, the six shell lessons' lines through the shell) passing with the
+layer on, and the wiring in `Terminal.tsx` and `App.tsx`;
 `consoleDisk.test.ts` (18) holds the store to its generations, its write asked for with
 its read, its refusal to write over what it could not read, a fresh read for a console opened again, the rows an image
 is set aside in (never one over another, eight at most), and the 4-second bound on the read, each save and each copy,

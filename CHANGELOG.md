@@ -43,6 +43,60 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `terminal/cnsbin.test.ts`, which runs `cns` end to end through the console and its layer. Not yet: integer types
   smaller than a cell, structs, pointers, calls that open files, a listing and a step-through tool for files, and
   compiled files.
+- **Six console lessons on files and the shell, and `^` and `~` in the bits lesson.** After the ten lessons in Crimson
+  Noir Script, `tutorial` now lists six more under their own heading, "on files and the shell": 11 where you are (`ls`,
+  `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `rm`, and what is kept between visits),
+  13 joining programs (pipes, and `man -k`), 14 names in the shell (variables, quotes, `$(( ))`, `$( )`), 15 loops and
+  questions (`for`, `if test`, `&&`, `||`, `$?`, `*`), and 16 your own program (a script made runnable with
+  `chmod +x`). Each opens with the five W's in words a five-year-old follows, like the first ten, and writes only under
+  `~/lessons`. Lesson 8 gains `^` and `~` (two lines; since the console layer the key left of 1 closes the console only
+  from an empty line, so no lesson line starts with `^` or holds a backtick). A shell line is judged once the shell is
+  back at its prompt with every typed line read, after everything it printed, even when it takes longer than its first
+  moment (a slow phone) or a background job still runs; an empty Enter or a hint meanwhile changes nothing, while
+  Ctrl+C, a lesson moved on or a line typed behind it means it is not judged. It counts as the lesson's as the shell
+  reads it: outside quotes a space beside `|`, `;`, `&`, `<` or `>` is the visitor's to leave out (but `& &` is not
+  `&&`), inside `$(( ))` every space is, inside quotes every space counts, and a loop typed over several rows counts as
+  the one line. The walk's banner now says "sixteen short lessons: Crimson Noir Script, then files and the
+  shell", and `tutorial` groups the list under two headings. `lessons.test.ts` runs every line of every lesson through
+  the real console with its operating layer on (no city and a small city, each lesson in a fresh console, all sixteen in
+  one console twice, each shell lesson after a `cd` elsewhere and a name already set), checks the shell facts the
+  lessons state (`man -k`, `${#name}`, `unset`, `*`, `>` and `>>` among them), that no shell lesson writes outside
+  `~/lessons`, that the home folder outlives a reload and `/tmp` does not, how a shell line is compared, and when a slow
+  line is judged (one yes after its output, at three clock speeds) and when it is not; the browser smoke's `tty` scenario runs lesson 11's first
+  two lines through the shell in Chrome.
+- **The model ladder: the biggest local model each machine can run (recorded; no build uses it yet).** The new
+  `src/09_Cognition/modelLadder.ts` holds eight rungs, smallest first: Qwen3.5 0.8B, 2B, 4B and 9B, Qwen3.8 27B,
+  Qwen3.6 35B-A3B, Qwen3.5 122B-A10B (2 files) and 397B-A17B (7 files), all Alibaba Cloud's under the Apache License
+  2.0 (Copyright 2026 Alibaba Cloud, none gated), each bartowski's Q4_K_M GGUF used unchanged, from 579,615,840 to
+  248,259,061,152 bytes. Each is pinned by its Hugging Face repository and revision and every file's size and SHA-256;
+  Hugging Face is the only place a build may fetch a model from (decided on 21 November 2026). `pickRung` picks the
+  biggest rung a build can get that fits and answers fast enough. A rung needs its weights, its context's key-value
+  cache (one layer in four keeps one), its fixed state and working memory. The machine gives its GPUs' free memory
+  less max(1 GiB, 10%) and the city's share, and system memory less max(2 GiB, 15%) (a server: 3 GiB, 20%); a phone
+  gives 45% of all it has. A rung sits on the GPUs; split with system memory where the runtime can split and the GPUs
+  hold its cache, state and working memory; or in system memory. It is too slow under 1.5 times 8 tokens a second on a
+  desktop (5 on a phone, 15 on a server), by bytes read a token over bandwidth (careful defaults where none is read).
+  It stays under the ceiling the caller gives for the runtime and a cap a crash or a slow run set, which never rises
+  by itself (a damaged cap counts as the smallest). Every number is a starting value. `third_party/model-ladder/`
+  holds the licence texts byte for byte as the official repositories carry them (`LICENSE`, CRLF, for seven;
+  `LICENSE.Qwen3.6-35B-A3B`, LF), a `NOTICE` and `SHA256SUMS`, and `.gitattributes` keeps git from converting either;
+  the licence gate's policy lists the folder, under Apache-2.0 (`tools/license/policy.json`, and `licenceGate.test.ts`
+  counts seven folders). The new `model-ladder` workflow asks Hugging Face, at the pinned revisions, for every rung's
+  file lists, every repository's information and every official `LICENSE`, and checks every size, SHA-256 and licence
+  text byte for byte, and three of the `NOTICE`'s statements about the repositories: no official one has a NOTICE file
+  at its root, none of bartowski's has a licence or NOTICE file of its own there, and each names its licence as
+  apache-2.0 (`tools/web/modelLadder.mjs check`); it also fetches the 0.8B and the 2B whole and hashes every byte.
+  Tests: `modelLadder.test.ts` (11): the record (the git blob id of each licence copy is the one Hugging Face lists;
+  that git converts neither copy on checkout is checked only in a git checkout), each rung's cache per token, the room
+  and the need at their edges, the pick on eighteen machines from a 1 GB phone (none) to eight 80 GB GPUs (the
+  397B-A17B), a small GPU never lowering the pick, the speed floor at its edge, the build's offer, the ceiling, the
+  cap and steps down, nonsense readings, the tool passing the pins and failing each kind of drift by name, the tool
+  failing by name each of those three statements that does not hold, and the workflow asking Hugging Face only.
+  Documented in MANUAL.md and docs/ip-audit.md. The workflow passed on this change's pull request (28 November 2026):
+  all 63 checks against Hugging Face, and the 0.8B and the 2B, fetched whole, match their pins. Not verified: that
+  none of the official repositories is gated, which the tool does not check; every number in the rule on real
+  hardware; that the runtimes the builds carry load these files (their llama.cpp has the `qwen35` architecture, but
+  none of these files was run); the working-memory and fixed-state estimates.
 - **Nightglass slice 2: the browser check compares the WebGPU back end with the reference renderer.** In CI's
   browser job (first shard, `page-nightglass`), `tools/browser/nightglass.mjs` serves Nightglass's TypeScript to
   Chrome on its software WebGPU adapter (with the types stripped by Node, and only from the two Nightglass folders) and
