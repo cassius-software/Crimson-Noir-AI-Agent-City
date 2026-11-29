@@ -5,16 +5,19 @@
  */
 /*
  * Why does this file exist? It is the Crimson Noir design system as the page sees it: the tokens of brand/tokens.json
- * as custom properties on :root (the palette of Vantablack, anodized titanium and crimson; the type scale; the
- * spacing, radius and motion values), the same names handed to Tailwind through @theme so `bg-noir-ink`,
- * `text-noir-titanium-200`, `border-noir-crimson`, `font-noir-display` and `rounded-noir-panel` exist as utilities,
- * and a few structural classes (a panel, a rule, a label, a button, the terminal frame) that brand/STYLE.md names.
- * Values are stated once here and once in tokens.json; keep them equal.
+ * as custom properties on :root (the palette of Vantablack, anodized titanium and crimson; the glass every overlay is
+ * made of; the type scale; the spacing, radius and motion values), the same names handed to Tailwind through @theme so
+ * `bg-noir-ink`, `text-noir-titanium-200`, `border-noir-crimson`, `font-noir-display` and `rounded-noir-panel` exist
+ * as utilities, and the structural classes brand/STYLE.md names (the glass and its controls, a rule, a label, the
+ * terminal frame). Values are stated once here and once in tokens.json; brand.test.ts holds the two equal and holds
+ * every text colour to its contrast on the glass at its worst.
  * What breaks if it is removed? The page falls back to the browser's defaults and Tailwind's stock palette, and
  * every surface that reads a --noir-* property loses its colour.
  */
 
 :root {
+  /* Dark is the only theme: the browser's own parts (scrollbars, a slider's track, a field's caret) follow it. */
+  color-scheme: dark;
   /* Vantablack and the surfaces on it */
   --noir-black: #000000;
   --noir-ink: #050507;
@@ -23,17 +26,21 @@
   /* Anodized titanium: text and hairlines */
   --noir-titanium-100: #e7e9ec;
   --noir-titanium-200: #c8c8cc;
+  --noir-titanium-300: #a8aab0;
   --noir-titanium-400: #8c8c90;
   --noir-titanium-600: #5a5a60;
   --noir-titanium-800: #2c2e36;
   /* Crimson: the one accent, and its surfaces */
   --noir-crimson: #e8203a;
+  --noir-crimson-strong: #c4122f;
+  --noir-crimson-bright: #ff7a8a;
   --noir-crimson-deep: #2a0710;
   --noir-crimson-rule: #3a1018;
   --noir-crimson-tint: #ffd0d6;
   --noir-crimson-muted: #d0b0b6;
   /* Signals */
   --noir-amber: #d89a2a;
+  --noir-go: #3fcf8e;
   --noir-white: #ffffff;
 
   /* Type: the system face, no web font (the CSP admits no font host) */
@@ -71,6 +78,46 @@
   --noir-motion-fast: 250ms;
   --noir-motion-reveal: 1200ms;
   --noir-ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Glass: smoked black over the city, a crimson light along its top edge. A panel (the HUD, a chip, a pill) and a
+     card (anything read at length) are ink at an alpha over the city blurred, saturated and dimmed behind them; the
+     numbers are chosen so every text colour below holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white
+     behind the glass (brand.test.ts works it out). The fills and filters are read through the four properties under
+     them, which the fallbacks at the foot of this file swap for the solid ones. */
+  --noir-glass-panel-alpha: 0.66;
+  --noir-glass-card-alpha: 0.74;
+  --noir-glass-panel-solid: 0.92;
+  --noir-glass-card-solid: 0.95;
+  --noir-glass-panel-blur: 18px;
+  --noir-glass-card-blur: 28px;
+  --noir-glass-saturate: 1.6;
+  --noir-glass-dim: 0.42;
+  --noir-glass-panel: rgb(5 5 7 / var(--noir-glass-panel-alpha));
+  --noir-glass-card: rgb(5 5 7 / var(--noir-glass-card-alpha));
+  --noir-glass-panel-filter: blur(var(--noir-glass-panel-blur)) saturate(var(--noir-glass-saturate)) brightness(var(--noir-glass-dim));
+  --noir-glass-card-filter: blur(var(--noir-glass-card-blur)) saturate(var(--noir-glass-saturate)) brightness(var(--noir-glass-dim));
+  --noir-glass-edge: rgb(255 255 255 / 0.14);
+  --noir-glass-edge-hover: rgb(255 255 255 / 0.28);
+  --noir-glass-rim: rgb(255 122 138 / 0.34);
+  --noir-glass-sheen: rgb(255 255 255 / 0.1);
+  --noir-glass-light: rgb(232 32 58 / 0.1);
+  --noir-glass-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+  /* What sits on the glass: a control's fill at rest, under a pointer and pressed; its edge; a chosen one's wash; a
+     divider. --noir-hit is the least size of what is pressed: 36px under a mouse, 48px under a finger, where a measured
+     phone layout allows it (brand/STYLE.md lists what is left smaller on purpose). */
+  --noir-control: rgb(255 255 255 / 0.07);
+  --noir-control-hover: rgb(255 255 255 / 0.12);
+  --noir-control-press: rgb(255 255 255 / 0.16);
+  --noir-control-edge: rgb(255 255 255 / 0.16);
+  --noir-selected: rgb(232 32 58 / 0.18);
+  --noir-divider: rgb(255 255 255 / 0.12);
+  --noir-focus: #ffd0d6;
+  --noir-hit: 36px;
+}
+@media (pointer: coarse) {
+  :root {
+    --noir-hit: 48px;
+  }
 }
 
 /* The same tokens as Tailwind utilities: bg-noir-ink, text-noir-titanium-200, border-noir-crimson, font-noir-mono, rounded-noir-panel. */
@@ -81,15 +128,25 @@
   --color-noir-ink-3: #121216;
   --color-noir-titanium-100: #e7e9ec;
   --color-noir-titanium-200: #c8c8cc;
+  --color-noir-titanium-300: #a8aab0;
   --color-noir-titanium-400: #8c8c90;
   --color-noir-titanium-600: #5a5a60;
   --color-noir-titanium-800: #2c2e36;
   --color-noir-crimson: #e8203a;
+  --color-noir-crimson-strong: #c4122f;
+  --color-noir-crimson-bright: #ff7a8a;
   --color-noir-crimson-deep: #2a0710;
   --color-noir-crimson-rule: #3a1018;
   --color-noir-crimson-tint: #ffd0d6;
   --color-noir-crimson-muted: #d0b0b6;
   --color-noir-amber: #d89a2a;
+  --color-noir-go: #3fcf8e;
+  --color-noir-divider: rgb(255 255 255 / 0.12);
+  --color-noir-control: rgb(255 255 255 / 0.07);
+  --color-noir-control-hover: rgb(255 255 255 / 0.12);
+  --color-noir-control-press: rgb(255 255 255 / 0.16);
+  --color-noir-control-edge: rgb(255 255 255 / 0.16);
+  --color-noir-selected: rgb(232 32 58 / 0.18);
   --font-noir-display: system-ui, -apple-system, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', Roboto, sans-serif;
   --font-noir-text: system-ui, -apple-system, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif;
   --font-noir-mono: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, monospace;
@@ -100,69 +157,221 @@
   --ease-noir: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* Structural classes (brand/STYLE.md, "Structure"). Unlayered so Tailwind's preflight cannot restyle them. */
+/* Structural classes (brand/STYLE.md, "Structure"). They live in the components layer: above Tailwind's preflight,
+   which cannot restyle them, and under its utilities, so `noir-glass rounded-full` or `noir-button px-5` says what it
+   reads as. */
+@layer components {
 
-/* A panel: ink-3 on ink, a titanium hairline, the panel radius. Industrial, not frosted. */
-.noir-panel {
-  background: var(--noir-ink-3);
-  color: var(--noir-titanium-200);
-  border: var(--noir-line) solid var(--noir-titanium-800);
-  border-radius: var(--noir-radius-panel);
+  /* The glass. `.noir-glass` is a panel: the HUD's panels, a chip, a pill, a thumb control. `.noir-glass-card` is a
+     card that is read: the concierge, a shop, a home, the wardrobe, a lesson, a menu. Both are the material only (fill, the city blurred
+     behind, the hairline edge with its lit top, the sheen, the crimson light, the shadow, the text colour); the shape
+     and the padding stay with whoever wears it. `.noir-panel` is the card under its first name. */
+  .noir-glass,
+  .noir-glass-card,
+  .noir-panel {
+    color: var(--noir-titanium-100);
+    background-color: var(--noir-glass-panel);
+    background-image: linear-gradient(to bottom, var(--noir-glass-light), transparent min(46%, 140px));
+    -webkit-backdrop-filter: var(--noir-glass-panel-filter);
+    backdrop-filter: var(--noir-glass-panel-filter);
+    border: var(--noir-line) solid var(--noir-glass-edge);
+    border-top-color: var(--noir-glass-rim);
+    box-shadow: inset 0 1px 0 var(--noir-glass-sheen), var(--noir-glass-shadow);
+  }
+  .noir-glass-card,
+  .noir-panel {
+    background-color: var(--noir-glass-card);
+    -webkit-backdrop-filter: var(--noir-glass-card-filter);
+    backdrop-filter: var(--noir-glass-card-filter);
+  }
+  .noir-panel {
+    border-radius: var(--noir-radius-panel);
+  }
+
+  /* The crimson rule: a 1px line under a header, the one place crimson is a line. */
+  .noir-rule {
+    height: var(--noir-line);
+    background: var(--noir-crimson);
+  }
+
+  /* A label: small caps tracking over titanium-300, the dimmest text the glass carries. */
+  .noir-label {
+    font: var(--noir-type-label);
+    letter-spacing: var(--noir-tracking-label);
+    text-transform: uppercase;
+    color: var(--noir-titanium-300);
+  }
+
+  /* A button on glass: clear glass in a hairline, lit under a pointer; the chosen one of a set takes the crimson edge,
+     twice as wide, and wash. `.noir-button-primary` is the one filled crimson button a card may have. `.noir-control` is the same
+     material without the type or the padding, for a row, a pill, a swatch's frame or a round button that sets its own. */
+  .noir-button,
+  .noir-button-primary,
+  .noir-control {
+    color: var(--noir-titanium-100);
+    background-color: var(--noir-control);
+    border: var(--noir-line) solid var(--noir-control-edge);
+    transition: border-color var(--noir-motion-fast) var(--noir-ease), background-color var(--noir-motion-fast) var(--noir-ease);
+  }
+  .noir-button,
+  .noir-button-primary {
+    font: var(--noir-type-caption);
+    font-weight: 600;
+    min-height: var(--noir-hit);
+    border-radius: var(--noir-radius-control);
+    padding: var(--noir-space-2) var(--noir-space-4);
+  }
+  /* Lit under a pointer that can rest over it. A finger cannot, and would leave the last control tapped lit. */
+  @media (hover: hover) {
+    :is(.noir-button, .noir-control):hover {
+      background-color: var(--noir-control-hover);
+    }
+    .noir-button-primary:hover {
+      background-color: #d11a33;
+    }
+  }
+  :is(.noir-button, .noir-control):active {
+    background-color: var(--noir-control-press);
+  }
+  /* The chosen one's edge is twice the width of the others' (the border and a line inside it), so the choice shows by
+     shape as well as by hue: a person who cannot tell crimson from grey still sees the thicker edge. */
+  :is(.noir-button, .noir-control):is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true'], [aria-current='true'], .is-active) {
+    color: var(--noir-white);
+    background-color: var(--noir-selected);
+    border-color: var(--noir-crimson);
+    box-shadow: inset 0 0 0 var(--noir-line) var(--noir-crimson);
+  }
+  .noir-button-primary {
+    color: var(--noir-white);
+    background-color: var(--noir-crimson-strong);
+    border-color: rgb(255 255 255 / 0.18);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
+  }
+  .noir-button-primary:active {
+    background-color: #b00f29;
+  }
+  :is(.noir-button, .noir-button-primary, .noir-control, .noir-field):disabled,
+  :is(.noir-button, .noir-button-primary, .noir-control)[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  :is(.noir-button, .noir-button-primary, .noir-control, .noir-field):focus-visible {
+    outline: var(--noir-line-focus) solid var(--noir-focus);
+    outline-offset: 2px;
+  }
+
+  /* A field on glass: a well a shade lighter than the glass, the same hairline, the placeholder in titanium-300. */
+  .noir-field {
+    color: var(--noir-titanium-100);
+    background-color: var(--noir-control);
+    border: var(--noir-line) solid var(--noir-control-edge);
+    border-radius: var(--noir-radius-control);
+    min-height: var(--noir-hit);
+  }
+  .noir-field::placeholder {
+    color: var(--noir-titanium-300);
+    opacity: 1;
+  }
+
+  /* A key cap: the glyph of a key or a pad button named in a hint. */
+  .noir-key {
+    color: var(--noir-titanium-100);
+    background-color: var(--noir-control-hover);
+    border: var(--noir-line) solid rgb(255 255 255 / 0.22);
+    border-radius: var(--noir-radius-hairline);
+  }
+
+  /* A glass surface that is itself pressed (a HUD chip, a pill, a thumb control): its edge lights under a pointer. */
+  @media (hover: hover) {
+    :is(button, a, summary, [role='button']):is(.noir-glass, .noir-glass-card):hover {
+      border-color: var(--noir-glass-edge-hover);
+    }
+  }
 }
 
-/* The crimson rule: a 1px line under a header, the one place crimson is a line. */
-.noir-rule {
-  height: var(--noir-line);
-  background: var(--noir-crimson);
+/* A glass surface that is itself pressed (a HUD chip, a pill, a thumb control) wears the ring inside its own edge.
+   Over the glass the ring always shows; outside it, a pale ring would be lost against a bright sky. Not in a layer,
+   so that a component's own offset utility cannot move it back out. A card that only takes the focus by script (a
+   dialog's own box, tabindex -1) is not pressed and gets no ring. */
+:is(button, a, summary, [role='button']):is(.noir-glass, .noir-glass-card):focus-visible {
+  outline: var(--noir-line-focus) solid var(--noir-focus);
+  outline-offset: -3px;
 }
 
-/* A label: small caps tracking over titanium-400. */
-.noir-label {
-  font: var(--noir-type-label);
-  letter-spacing: var(--noir-tracking-label);
-  text-transform: uppercase;
-  color: var(--noir-titanium-400);
+/* Where the city cannot be blurred behind the glass, the glass is solid: the same ink, nearly opaque, no filter. That
+   is a browser without backdrop-filter, a person who asked their system for less transparency, and `data-glass="solid"`
+   on <html>, which the page writes on the lite profile (a phone's GPU has no frame to spare for the blur) and until
+   a city is running (there is nothing behind a card to blur). The contrast holds in both: the solid fills are darker
+   than the blurred ones at their worst. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --noir-glass-panel-alpha: var(--noir-glass-panel-solid);
+    --noir-glass-card-alpha: var(--noir-glass-card-solid);
+    --noir-glass-panel-filter: none;
+    --noir-glass-card-filter: none;
+  }
 }
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --noir-glass-panel-alpha: var(--noir-glass-panel-solid);
+    --noir-glass-card-alpha: var(--noir-glass-card-solid);
+    --noir-glass-panel-filter: none;
+    --noir-glass-card-filter: none;
+  }
+}
+html[data-glass='solid'] {
+  --noir-glass-panel-alpha: var(--noir-glass-panel-solid);
+  --noir-glass-card-alpha: var(--noir-glass-card-solid);
+  --noir-glass-panel-filter: none;
+  --noir-glass-card-filter: none;
+}
+@layer components {
+  /* The system's forced colours (Windows contrast themes): the system paints the surfaces; the glass only steps aside. */
+  @media (forced-colors: active) {
+    .noir-glass,
+    .noir-glass-card,
+    .noir-panel {
+      background-image: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      box-shadow: none;
+      border-color: CanvasText;
+    }
+  }
+  /* Less motion: a control changes state at once. */
+  @media (prefers-reduced-motion: reduce) {
+    .noir-button,
+    .noir-button-primary,
+    .noir-control {
+      transition: none;
+    }
+  }
 
-/* A button: titanium text in a hairline, crimson only on the edge when active or focused. */
-.noir-button {
-  font: var(--noir-type-caption);
-  font-weight: 500;
-  color: var(--noir-titanium-100);
-  background: var(--noir-ink-3);
-  border: var(--noir-line) solid var(--noir-titanium-800);
-  border-radius: var(--noir-radius-control);
-  padding: var(--noir-space-2) var(--noir-space-4);
-  transition: border-color var(--noir-motion-fast) var(--noir-ease), background var(--noir-motion-fast) var(--noir-ease);
+  /* The terminal frame: the Crimson Terminal's structure on the page (the OS draws the same with term.rs's constants). */
+  .noir-term {
+    display: flex;
+    flex-direction: column;
+    background: var(--noir-ink-2);
+    color: var(--noir-titanium-200);
+    font: var(--noir-type-mono);
+  }
+  .noir-term-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--noir-space-4);
+    padding: 0 var(--noir-space-1);
+    background: var(--noir-crimson-deep);
+    color: var(--noir-crimson-tint);
+    border-bottom: var(--noir-line) solid var(--noir-crimson);
+    font: var(--noir-type-label);
+    letter-spacing: var(--noir-tracking-label);
+    text-transform: uppercase;
+    line-height: 24px;
+  }
+  .noir-term-header .noir-term-status { color: var(--noir-crimson-muted); letter-spacing: 0; text-transform: none; font: var(--noir-type-mono); }
+  .noir-term-body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: var(--noir-space-1) 0; white-space: pre; }
+  .noir-term-body .noir-term-echo { color: var(--noir-white); }
+  .noir-term-body .noir-term-error { color: var(--noir-crimson); }
+  .noir-term-input { border-top: var(--noir-line) solid var(--noir-crimson-rule); padding: var(--noir-space-1) 0; color: var(--noir-white); }
 }
-.noir-button:hover { border-color: var(--noir-titanium-600); }
-.noir-button:focus-visible { outline: var(--noir-line-focus) solid var(--noir-crimson); outline-offset: 2px; }
-.noir-button[aria-pressed='true'], .noir-button.is-active { border-color: var(--noir-crimson); }
-
-/* The terminal frame: the Crimson Terminal's structure on the page (the OS draws the same with term.rs's constants). */
-.noir-term {
-  display: flex;
-  flex-direction: column;
-  background: var(--noir-ink-2);
-  color: var(--noir-titanium-200);
-  font: var(--noir-type-mono);
-}
-.noir-term-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--noir-space-4);
-  padding: 0 var(--noir-space-1);
-  background: var(--noir-crimson-deep);
-  color: var(--noir-crimson-tint);
-  border-bottom: var(--noir-line) solid var(--noir-crimson);
-  font: var(--noir-type-label);
-  letter-spacing: var(--noir-tracking-label);
-  text-transform: uppercase;
-  line-height: 24px;
-}
-.noir-term-header .noir-term-status { color: var(--noir-crimson-muted); letter-spacing: 0; text-transform: none; font: var(--noir-type-mono); }
-.noir-term-body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: var(--noir-space-1) 0; white-space: pre; }
-.noir-term-body .noir-term-echo { color: var(--noir-white); }
-.noir-term-body .noir-term-error { color: var(--noir-crimson); }
-.noir-term-input { border-top: var(--noir-line) solid var(--noir-crimson-rule); padding: var(--noir-space-1) 0; color: var(--noir-white); }

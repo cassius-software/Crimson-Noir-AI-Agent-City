@@ -3,8 +3,8 @@
 // Auxiliary tooling of Crimson Noir OS / Agent City, open source under the MIT License (LICENSES/MIT.txt).
 /**
  * Why does this file exist? It is the proof that the self-healing agent does what agent.mjs says, without a model
- * and without docker: the failure parsers read the real output formats of node's test runner, cargo, tsc and
- * Kani; the syntax-tree map finds the declaration a line is in and refuses a replacement that does not parse; the
+ * and without docker: the failure parsers read the real output formats of node's test runner, cargo, tsc, Kani
+ * and the Nightglass browser check; the syntax-tree map finds the declaration a line is in and refuses a replacement that does not parse; the
  * loop stops after MAX_ATTEMPTS, and earlier when an attempt changes nothing (the dampening), and never proposes
  * when the failure does not reproduce; and, end to end on a small fixture repository with the host sandbox, a
  * planner that gets it wrong once and right once ends with a patch, a diff and a report that names every attempt.
@@ -18,7 +18,7 @@ import { test } from 'node:test'
 
 import { MAX_ATTEMPTS, applyPlan, failuresOf, heal, lociOf, parseArgs, report } from './agent.mjs'
 import { allLoci, replaceLocus, rustLocus, tsLocus } from './ast.mjs'
-import { parseCargoTest, parseKani, parseNodeTest, parseOxlint, parseTsc, signature } from './failures.mjs'
+import { parse, parseCargoTest, parseKani, parseNightglass, parseNodeTest, parseOxlint, parseTsc, signature } from './failures.mjs'
 import { builtinPlanner, chain, describe, nonePlanner, plan } from './planner.mjs'
 import { copyTree, removeCopy, runChecks } from './sandbox.mjs'
 
@@ -81,6 +81,37 @@ test('the tsc, oxlint and kani parsers read their diagnostics', () => {
   assert.equal(k.length, 1)
   assert.equal(k[0].file, 'crimson_noir_os/crates/noir_core/src/verify.rs')
   assert.equal(k[0].line, 120)
+})
+
+/** The Nightglass browser check's output (tools/browser/nightglass.mjs), as a run with every kind of line prints it. */
+const NIGHTGLASS = `nightglass: adapter google / swiftshader (software); features float32-filter, depth-unclipped; fine derivatives yes
+nightglass: corpus FAIL scene: blend rgba8: error at line 12:5: unresolved value 'v9' "let v10: f32 = v9 * v1;"
+nightglass: corpus FAIL golden: control: refused (validation): entry point main is not there
+nightglass: clears ok (16 pictures, max 0, 0 edge px of 65536, 0 outside; 55 ms)
+nightglass: blend FAIL (blend rgba8: 37 px over u8:2 outside the edge mask (max 9, at 12,40); 1414 ms; rules: blending in double precision, A4)
+nightglass: texel-extent deferred (fails on google / swiftshader: texel-extent: 2 of 82 words differ; known fault: SwiftShader; 974 ms)
+nightglass: alu FAIL (the page: Error: past 20 s; 20001 ms; rules: A9, A14)
+  at runScene (http://127.0.0.1:40123/src/01_Initialize_World/nightglassCheck.ts:250:20)
+nightglass: error the page: WebGPU uncaptured error (during scene storage): Binding size is smaller than the minimum
+nightglass: times: Chrome started in 0.6 s; corpus 7.2 s; scenes 6.2 s; comparison and PNGs 0.1 s
+nightglass: 11 scenes, 2 failed, 1 deferred, corpus FAIL, 1 error, 31.4 s
+`
+
+test('the Nightglass parser points a failed scene at the scenes, a corpus message at the lowering and an error at the page', () => {
+  assert.deepEqual(parseNightglass(NIGHTGLASS), [
+    { check: 'page-nightglass', test: "corpus scene: blend rgba8", message: 'error at line 12:5: unresolved value \'v9\' "let v10: f32 = v9 * v1;"', file: 'src/07_Execute_Actions/terminal/nightglass/wgsl.ts', line: null },
+    { check: 'page-nightglass', test: 'corpus golden: control', message: 'refused (validation): entry point main is not there', file: 'src/07_Execute_Actions/terminal/nightglass/wgsl.ts', line: null },
+    { check: 'page-nightglass', test: 'blend', message: 'blend rgba8: 37 px over u8:2 outside the edge mask (max 9, at 12,40); 1414 ms; rules: blending in double precision, A4', file: 'src/01_Initialize_World/nightglassScenes.ts', line: null },
+    { check: 'page-nightglass', test: 'alu', message: 'the page: Error: past 20 s; 20001 ms; rules: A9, A14', file: 'src/01_Initialize_World/nightglassScenes.ts', line: null },
+    { check: 'page-nightglass', test: 'page', message: 'the page: WebGPU uncaptured error (during scene storage): Binding size is smaller than the minimum', file: 'src/01_Initialize_World/nightglassCheck.ts', line: null },
+  ])
+  // The ok, deferred, times and summary lines are no failures; parse() dispatches on the check's name.
+  assert.deepEqual(parse('page-nightglass', NIGHTGLASS), parseNightglass(NIGHTGLASS))
+  assert.deepEqual(parseNightglass('nightglass: quads ok (1 picture, max 0; 39 ms)\nnightglass: texel-extent deferred (fails on x)\n').map((f) => f.test), ['page-nightglass'], 'nothing it knows: the tail, as an unknown check')
+  const none = parseNightglass('nightglass: no Chrome or Chromium found (set CHROME=/path/to/chrome or pass --chrome)\n')
+  assert.deepEqual(none, [{ check: 'page-nightglass', test: 'page-nightglass', message: 'nightglass: no Chrome or Chromium found (set CHROME=/path/to/chrome or pass --chrome)', file: null, line: null }])
+  // Two runs of the same failure, their times apart, have one signature.
+  assert.equal(signature(parseNightglass(NIGHTGLASS)), signature(parseNightglass(NIGHTGLASS.replace('1414 ms', '1502 ms').replace('20001 ms', '20004 ms'))))
 })
 
 test('a failure signature is the sorted failing tests and first lines, so order does not matter', () => {

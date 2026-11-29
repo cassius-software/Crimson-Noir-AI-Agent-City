@@ -59,7 +59,8 @@
  *   like a Mali-G52), loaded without the light load's crowd, cars and scale, so the device profile decides them: the
  *   Lite tier, 2,500 pedestrians, 12 cars, frames drawn, the post chain never compiled and nothing multisampled
  *   and no ambient occlusion built (with ?lite=0, the post chain compiled, and ?msaa=1 still refused to a phone, which
- *   never builds the occlusion either). SwiftShader still draws
+ *   never builds the occlusion either), and the page's glass solid: nothing blurs the city behind a panel (with
+ *   ?lite=0 the glass blurs). SwiftShader still draws
  *   it: this proves the path from the profile to the boot, not a Mali's speed. A model file picked from the Menu's
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
  *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
@@ -990,6 +991,16 @@ function tinyPin(base = SITE_MODEL) {
   const bytes = readFileSync(tinyModel())
   return Object.freeze({ ...base, file: TINY, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })
 }
+
+/**
+ * The page's glass as the browser computed it: the root's data-glass, how many panels and cards wear the glass
+ * classes (src/brand/tokens.css) and how many of them blur what is behind them.
+ */
+const GLASS_STATE = `(() => {
+  const filters = [...document.querySelectorAll('.noir-glass, .noir-glass-card, .noir-panel')].map((e) => { const c = getComputedStyle(e); return c.backdropFilter || c.webkitBackdropFilter || 'none' })
+  return { attr: document.documentElement.dataset.glass ?? null, count: filters.length, blurred: filters.filter((f) => f.includes('blur(')).length, first: filters[0] ?? '' }
+})()`
+const glassLine = (g) => `data-glass ${g.attr}, ${g.count} glass elements, ${g.blurred} blurred, the first: ${g.first || 'none'}`
 
 /** `text` as a regular expression that matches it literally. */
 const literal = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -2437,6 +2448,9 @@ const SCENARIOS = {
       const hud = await p.eval(`document.body.innerText.includes('Lite')`)
       check(hud, 'lite: the HUD shows the tier as Lite')
       check(q.hardware === 'phone', 'lite: the hardware class is phone (a lite profile sizes as a phone)', JSON.stringify(q))
+      // The glass on the lite profile (access.ts glassOf, tokens.css html[data-glass='solid']): solid ink, no blur.
+      const glass = await p.eval(GLASS_STATE)
+      check(glass.attr === 'solid' && glass.count > 0 && glass.blurred === 0, 'lite: the glass is solid: the root says so and no panel or card blurs what is behind it', glassLine(glass))
       // The model in this page on the lite profile: picked from the Menu (the tap opens the picker), kept, loaded only
       // when asked, on the processor with the lite plan, the city held at Lite while it loads.
       const pick = await menuPick(p)
@@ -2474,6 +2488,8 @@ const SCENARIOS = {
       check(aa.ao === null && aa.pipelines.ao === 0, 'lite: and builds no ambient occlusion: a phone never does (governor.ts aoCandidate)', aaLine(aa))
       check(s.quality.tier === 0 && s.quality.label === 'Minimal' && s.quality.lite === undefined && s.max === 2, 'lite: ?lite=0 gives the phone its old profile (Minimal, capped at Medium)', JSON.stringify(s.quality))
       check(s.agents === 5000 && s.cars === 36, 'lite: ?lite=0 simulates 5,000 pedestrians and 36 cars', `${s.agents}, ${s.cars}`)
+      const glass = await q.eval(GLASS_STATE)
+      check(glass.attr === null && glass.count > 0 && glass.blurred === glass.count, 'lite: ?lite=0 blurs the city behind every panel and card (the glass is solid only on the lite profile)', glassLine(glass))
       check(s.pipelines && s.pipelines.twoTargets > 0, 'lite: ?lite=0 compiles the post chain at boot (colour-and-velocity pipelines counted)',
         s.pipelines ? `${s.pipelines.render} render pipelines, ${s.pipelines.twoTargets} with two targets` : 'not counted')
       q.health('lite (?lite=0)')
@@ -2736,9 +2752,10 @@ const SCENARIOS = {
         `inpage: ask design: hi is answered by the model in this page: ${max} a's, cut at its token limit`, `${answerIn(first.value).length} a's in ${ms} ms; ${lastLine(first.value)}`)
       check(heldThenReleased(first, DESKTOP_PLAN.heldTier), `inpage: the city's automatic tier is lowered to ${DESKTOP_PLAN.heldTier} while the model answers, and the tier from before comes back after`, holdLine(first))
 
-      // ask stop in the middle of an answer: the a's that came before it are kept, none after. The stop is typed while
-      // the answer streams and sent part of the way through the first answer's time (again, sooner or later, when it
-      // landed before the first piece or after the last).
+      // ask stop in the middle of an answer stops it there. The tiny model's a's have no white space, so they are one
+      // word still arriving, never shown before the answer ends (the 14A screen judges only settled words), and a stop
+      // keeps none of them: a stopped answer is what was shown. The stop is typed while the answer streams and sent part
+      // of the way through the first answer's time (again, sooner or later, when it landed after the last piece).
       let stop = null
       for (const share of [0.4, 0.15, 0.7]) {
         await p.enter('clear')
@@ -2749,9 +2766,9 @@ const SCENARIOS = {
         await p.tap('Enter', 'Enter', 13)
         const t = await p.waitFor(`(() => { const t = ${CONSOLE_LOG}?.innerText ?? ''; return /ask: stopped by the operator|-- answered in/.test(t) && t })()`, 60_000).catch(() => null)
         stop = { share, streaming, part: answerIn(t).length, stopped: /ask: stopped by the operator/.test(t ?? '') }
-        if (stop.stopped && stop.part > 0 && stop.part < max) break
+        if (stop.stopped) break
       }
-      check(!!stop && stop.streaming && stop.stopped && stop.part > 0 && stop.part < max, 'inpage: ask stop in the middle of an answer stops it there (the a\'s before it, none after)', JSON.stringify(stop))
+      check(!!stop && stop.streaming && stop.stopped && stop.part === 0, 'inpage: ask stop in the middle of an answer stops it there (its a\'s, one word still arriving, are never shown)', JSON.stringify(stop))
       // The next answer, as the operator tier returns it (the console prints its text and how it ended, not these).
       await forgetAll(p)
       const r = await p.eval(`window.__SIM__.engine.bridge.operator.ask(['Design'], 'hi').result.then(({ speech, ...r }) => r)`)

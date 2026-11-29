@@ -19,14 +19,17 @@
  *   conversation never changes partner: it closes when the partner is gone, past TALK_RELEASE, past TALK_KEEP while
  *   nothing is in progress, off the floor (TALK_FLOOR, once the scan gives the partner's rise), or behind a wall for
  *   TALK_WALLED_MS. TALK_RELEASE and TALK_FLOOR sit inside the reach and the floor the partner's gaze keeps to
- *   (talkGaze.ts), so a conversation closes before the engine stops the partner's head turning to the player.
+ *   (talkGaze.ts), by more than a run away can open between two scans at 30 frames a second or more, so a
+ *   conversation closes before the engine stops the partner's head turning to the player.
  * Pure: no three, no DOM, no clock of its own (a scan carries the caller's `now`), no randomness, and the scan
  * allocates nothing. The controller (07_Execute_Actions/talk.ts) drives it; the engine fills the scans.
  * What breaks if it is removed? Nobody can be talked to.
  */
+import { PEDESTRIAN_MAX_SPEED } from '../03_Spawn_Agents/crowdSensor.ts'
 import { SUMMON_ACCEPT } from '../03_Spawn_Agents/skills.ts'
 import { TALK } from '../03_Spawn_Agents/talkGaze.ts'
 import { HIDDEN_Y } from '../07_Execute_Actions/contact.ts'
+import { RUN } from '../07_Execute_Actions/simProtocol.ts'
 
 /**
  * Farthest a person may stand from the player to be offered, m (over the ground). It is inside the gaze's reach
@@ -46,19 +49,40 @@ export const TALK_FLOOR = 1.2
  * distance a summoned person is accepted from (skills.ts SUMMON_ACCEPT).
  */
 export const TALK_KEEP = SUMMON_ACCEPT
+/** How often the controller scans, ms (4 Hz): about as often as the engine refreshes its crowd pose copy. */
+export const TALK_SCAN_MS = 250
+/**
+ * The slowest frame the gaze margin allows for, ms (30 frames a second). The controller scans at the first frame
+ * TALK_SCAN_MS or more after its last scan (talk.ts tick), so two scans can stand up to a frame more than that apart.
+ */
+const SLOWEST_FRAME_MS = 1000 / 30
+/**
+ * How often the engine copies the crowd's poses, which the gaze reads, ms: engine.ts CROWD_COPY_MS (talkLink.test.ts
+ * holds the two equal; the engine cannot be imported here). It copies at the first state that long after the last copy.
+ */
+const COPY_MS = 250
+/** The longest two scans can stand apart, ms: TALK_SCAN_MS and the slowest frame. */
+const GAP_MS = TALK_SCAN_MS + SLOWEST_FRAME_MS
+/** The oldest the crowd copy can be when the gaze reads it, ms: COPY_MS, a frame's wait for the state and a frame's read. */
+const COPY_AGE_MS = COPY_MS + 2 * SLOWEST_FRAME_MS
 /**
  * How far inside the gaze's reach an open conversation closes, m. The engine stops the person a conversation names
- * from looking at the player once they stand past that reach (talkGaze.ts TALK.leash, 8.5 m), and they are not named
- * again until the next conversation, so the conversation must close first or a head could stop turning mid-
- * conversation and never turn back. The scan comes every TALK_SCAN_MS (250 ms) and the crowd copy the gaze reads may be
- * as old again (engine.ts CROWD_COPY_MS): a person at a pedestrian's top speed (3 m/s) moves 0.75 m in that time, and a
- * running player (5.2 m/s) and that person, moving apart and back, change the distance by about a metre within half a
- * scan. Two metres covers both.
+ * from looking at the player the first frame its crowd copy puts them past that reach (talkGaze.ts TALK.leash, 8.5 m)
+ * from the player's eye, and does not name them again until the next conversation, so the conversation must close
+ * first or a head could stop turning mid-conversation and never turn back. Between the last scan that held (which
+ * measures the partner where the newest state has them) and any frame before the next scan, the player can run away
+ * at RUN (simProtocol.ts, the fastest anyone moves on foot) for up to GAP_MS. The gaze reads the partner from the
+ * copy: one taken since that scan has had them walking the other way at PEDESTRIAN_MAX_SPEED (crowdSensor.ts) for as
+ * long; one taken before it, at most COPY_AGE_MS old, has them where they stood before the scan by up to that age less
+ * the time since the scan. The player being the faster, the worst at 30 frames a second is
+ * 5.2 × 0.283 + 3 × max(0.283, 0.317 − 0.283) = 2.32 m, rounded up to the next 0.1 m: 2.4 m. Below 30 frames a second
+ * the head may let go a frame before the conversation closes.
  */
-export const TALK_GAZE_MARGIN = 2
+export const TALK_GAZE_MARGIN = Math.ceil((RUN * GAP_MS + PEDESTRIAN_MAX_SPEED * Math.max(GAP_MS, COPY_AGE_MS - GAP_MS)) / 100) / 10
 /**
- * An open conversation closes past this, whatever is in progress, m: TALK_GAZE_MARGIN inside the gaze's reach, 6.5 m,
- * where the head's gaze is still whole (humanoid.ts GAZE.near), so a partner looks at the player all the while they talk.
+ * An open conversation closes past this, whatever is in progress, m: TALK_GAZE_MARGIN inside the gaze's reach, 6.1 m,
+ * where the head's gaze is still whole (humanoid.ts GAZE.near), and just past TALK_KEEP (6 m), the walk-away of a
+ * conversation with nothing in progress.
  */
 export const TALK_RELEASE = TALK.leash - TALK_GAZE_MARGIN
 /** At most this many people come back from one scan, nearest first. */
@@ -73,8 +97,6 @@ export const TALK_CONFIRM = 2
 export const TALK_AGAIN_MS = 2000
 /** An open conversation closes once a wall has stood between the player and their partner this long, ms. */
 export const TALK_WALLED_MS = 1500
-/** How often the controller scans, ms (4 Hz): about as often as the engine refreshes its crowd pose copy. */
-export const TALK_SCAN_MS = 250
 /** A followed row that moved more than this between two scans now belongs to someone else (a respawn), m. */
 export const TALK_JUMP = 4
 /** Faster than this the player is offered nobody, m/s: running past someone is not stopping to talk. */

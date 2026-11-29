@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It is the touch Supplier for phones and tablets: a frosted-glass, thumb-sized
+ * Why does this file exist? It is the touch Supplier for phones and tablets: a smoked-glass, thumb-sized
  * overlay with a floating virtual stick on the left (walk, or steer + throttle), drag on the right half to
  * turn the first-person head (yaw and pitch), and context buttons — Enter/Exit car when relevant, Run on
  * foot, Brake, Handbrake and Reset while driving, and Ping (a mark where the head looks) in both modes. A Menu
@@ -25,8 +25,11 @@ import { layoutAttribute, PointerOwner, stickCentreBounds, TOUCH, validateTouchL
 
 const STICK = { zone: 184, base: 116, knob: 52, travel: 42, deadPx: 5 } as const
 
-const GLASS = 'border border-white/30 bg-slate-900/35 text-white shadow-[0_8px_28px_rgba(15,23,42,0.35)] backdrop-blur-xl backdrop-saturate-150'
-const GLASS_ON = 'border border-white/80 bg-white/80 text-slate-900 shadow-[0_8px_28px_rgba(15,23,42,0.35)] backdrop-blur-xl backdrop-saturate-150'
+// What every thumb control and the stick's base are made of: the panel glass of brand/tokens.css, one glass each.
+const GLASS = 'noir-glass'
+// A control held or latched on (aria-pressed) and the Menu's button while its sheet is open (aria-expanded): the face
+// fills crimson under white words, a state the corner of the eye reads. It sets no shadow, so the scan's halo holds.
+const HELD = 'aria-pressed:border-white/20 aria-pressed:bg-noir-crimson-strong aria-pressed:text-white aria-expanded:border-white/20 aria-expanded:bg-noir-crimson-strong aria-expanded:text-white'
 const CONTROL = 'pointer-events-auto touch-none select-none'
 
 /** The safe-area insets as custom properties, so the layout judge can read them back (env() cannot be read from a script). */
@@ -351,7 +354,7 @@ function Stick({ input }: { input: Input }) {
       />
       <div
         ref={knob}
-        className="absolute rounded-full border border-white/80 bg-white/80 shadow-[0_4px_14px_rgba(15,23,42,0.35)]"
+        className="absolute rounded-full border border-noir-titanium-600 bg-noir-titanium-100"
         style={{ left: half - STICK.knob / 2, top: half - STICK.knob / 2, width: STICK.knob, height: STICK.knob }}
       />
     </div>
@@ -381,7 +384,7 @@ function MenuButton({ open, onToggle }: { open: boolean; onToggle: (at: DOMRect)
       onPointerCancel={stamp}
       onClick={(e) => { if (e.timeStamp - pointerAt.current > 600) onToggle(e.currentTarget.getBoundingClientRect()) }}
       onContextMenu={noMenu}
-      className={`${CONTROL} flex h-12 w-12 shrink-0 flex-col items-center justify-center gap-[5px] rounded-full ${open ? GLASS_ON : GLASS}`}
+      className={`${CONTROL} flex h-12 w-12 shrink-0 flex-col items-center justify-center gap-[5px] rounded-full ${GLASS} ${HELD}`}
     >
       <span className="block h-[2px] w-5 rounded-full bg-current" />
       <span className="block h-[2px] w-5 rounded-full bg-current" />
@@ -444,7 +447,7 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
         onClick={() => { if (pressed.current) onClose() }}
         onContextMenu={noMenu}
       />
-      <div role="menu" aria-label="Menu" style={sheet} className={`pointer-events-auto absolute flex touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-2xl p-2 select-none ${GLASS}`}>
+      <div role="menu" aria-label="Menu" style={sheet} className="noir-glass-card pointer-events-auto absolute flex touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2 select-none">
         {items.map((it) => (
           <button
             key={it.id ?? it.label}
@@ -454,7 +457,7 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
             data-menu-item={it.label === 'Console' ? 'console' : undefined}
             onClick={act(it.run, !it.keep)}
             onContextMenu={noMenu}
-            className={`pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-xl px-4 text-left text-[13px] font-semibold tracking-tight select-none ${it.on ? 'bg-white/80 text-slate-900' : 'text-white'}`}
+            className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-left text-[13px] font-semibold tracking-tight select-none"
           >
             {it.on === undefined ? it.label : `${it.label} · ${it.on ? 'On' : 'Off'}`}
           </button>
@@ -473,8 +476,8 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
   const pointerAt = useRef(-1e9)
   const stamp = (e: PointerEvent<HTMLButtonElement>) => { pointerAt.current = e.timeStamp }
   const shape = round
-    ? 'flex h-[76px] w-[76px] items-center justify-center transition-colors'
-    : 'h-12 min-w-[88px] px-5 active:scale-95'
+    ? 'flex h-[76px] w-[76px] items-center justify-center transition-colors duration-[250ms] ease-noir motion-reduce:transition-none'
+    : 'h-12 min-w-[88px] px-5 motion-safe:active:scale-95'
   return (
     <button
       type="button"
@@ -489,7 +492,7 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
       onPointerCancel={stamp}
       onClick={(e) => { if (e.timeStamp - pointerAt.current > 600) onTap() }}
       onContextMenu={noMenu}
-      className={`${CONTROL} ${shape} rounded-full text-[13px] font-semibold tracking-tight ${pressed ? GLASS_ON : GLASS}`}
+      className={`${CONTROL} ${shape} rounded-full text-[13px] font-semibold tracking-tight ${GLASS} ${HELD}`}
     >
       {label}
     </button>
@@ -537,7 +540,7 @@ function HoldButton({ label, size, button, input }: { label: string; size: strin
       onPointerCancel={release}
       onLostPointerCapture={release}
       onContextMenu={noMenu}
-      className={`${CONTROL} ${size} flex items-center justify-center rounded-full font-semibold tracking-tight ${label.length > 6 ? 'text-[11px]' : 'text-[13px]'} ${down ? GLASS_ON : GLASS}`}
+      className={`${CONTROL} ${size} flex items-center justify-center rounded-full font-semibold tracking-tight ${label.length > 6 ? 'text-[11px]' : 'text-[13px]'} ${GLASS} ${HELD}`}
     >
       {label}
     </button>

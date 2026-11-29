@@ -48,23 +48,31 @@ export interface StoreCardProps {
    */
   whereFor?: (item: StoreItem) => Where | null
   onClose: () => void
+  /** Once the hour's glass (night or day). The glass is one black now, so it picks nothing; the host may still pass it. */
   dark?: boolean
 }
 
 /** Where a home stands, and why Visit cannot go there now (null when it can). */
 type Where = { line: string; why: string | null }
 
-/** The card's glass, by daylight: the wardrobe card's (Customizer.tsx), with the shops' teal for what may be bought. */
-function themeOf(dark: boolean) {
+/**
+ * What stands on the card's glass (brand/tokens.css), the same at every hour: the wardrobe card's (Customizer.tsx).
+ * A pill is a control a finger can press (as tall and as wide as --noir-hit); the chosen one's crimson edge and wash
+ * come from its aria state, so `pillOn` is the same control. Buy wears a crimson edge on every row it may be pressed
+ * on, and is the plain control, dimmed by the class, where it may not: the same box either way. Done is the card's one
+ * filled button. What is owned takes a go dot and titanium words; amber is the caution alone.
+ */
+function themeOf(_dark: boolean) {
   return {
-    muted: dark ? 'text-slate-300/80' : 'text-slate-500',
-    rule: dark ? 'border-white/10' : 'border-slate-900/10',
-    pill: dark ? 'border-white/15 bg-white/10 hover:bg-white/20' : 'border-slate-900/15 bg-white/60 hover:bg-white',
-    pillOn: dark ? 'border-white bg-white text-slate-900' : 'border-slate-900 bg-slate-900 text-white',
-    buy: dark ? 'bg-teal-300 text-slate-950 hover:bg-teal-200' : 'bg-teal-700 text-white hover:bg-teal-800',
-    off: dark ? 'border-white/10 text-slate-400' : 'border-slate-900/10 text-slate-400',
-    primary: dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white',
-    warn: dark ? 'text-amber-200' : 'text-amber-800',
+    muted: 'text-noir-titanium-300',
+    rule: 'border-noir-divider',
+    pill: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
+    pillOn: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
+    buy: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)] border-noir-crimson text-white',
+    off: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
+    primary: 'noir-button-primary',
+    warn: 'text-noir-amber',
+    owned: "text-noir-titanium-100 before:mr-1 before:inline-block before:h-1.5 before:w-1.5 before:rounded-full before:bg-noir-go before:align-middle before:content-['']",
   }
 }
 type Theme = ReturnType<typeof themeOf>
@@ -109,7 +117,7 @@ function Row({ row, look, trying, t, where, balance, onTry, onBuy, onWear, onGo 
       <div className="min-w-0 flex-1">
         <div className="font-medium leading-tight">{item.name}</div>
         <div className={`text-[11px] leading-snug ${t.muted}`}>
-          Level {item.level} · {credits(item.price)}{status !== credits(item.price) && <> · <span data-why>{status}</span></>}
+          Level {item.level} · {credits(item.price)}{status !== credits(item.price) && <> · <span className={owned ? t.owned : undefined} data-why>{status}</span></>}
         </div>
         {place && <div className={`text-[11px] leading-snug ${t.muted}`} data-place>{place}</div>}
         {warn && <div className={`text-[11px] leading-snug ${t.warn}`} data-warn>{warn}</div>}
@@ -117,7 +125,7 @@ function Row({ row, look, trying, t, where, balance, onTry, onBuy, onWear, onGo 
         {owned && item.kind === 'furniture' && <div className={`text-[11px] leading-snug ${t.muted}`} data-at-home>Place it at home (B)</div>}
       </div>
       {!owned && fits && (
-        <button type="button" onClick={() => onTry(item)} aria-pressed={trying} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${trying ? t.pillOn : t.pill}`} data-action="try">
+        <button type="button" onClick={() => onTry(item)} aria-pressed={trying} className={`rounded-full px-2.5 py-0.5 text-[12px] ${trying ? t.pillOn : t.pill}`} data-action="try">
           {trying ? 'Trying on' : 'Try on'}
         </button>
       )}
@@ -126,14 +134,14 @@ function Row({ row, look, trying, t, where, balance, onTry, onBuy, onWear, onGo 
           type="button"
           onClick={() => onBuy(item)}
           disabled={verdict !== GATE.bought}
-          className={`rounded-full px-3 py-0.5 text-[12px] font-semibold ${verdict === GATE.bought ? t.buy : `border ${t.off} cursor-not-allowed`}`}
+          className={`rounded-full px-3 py-0.5 text-[12px] font-semibold ${verdict === GATE.bought ? t.buy : `${t.off} cursor-not-allowed`}`}
           data-action="buy"
         >
           Buy
         </button>
       )}
       {owned && fits && !worn && (
-        <button type="button" onClick={() => onWear(item)} className={`rounded-full border px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="wear">Wear</button>
+        <button type="button" onClick={() => onWear(item)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="wear">Wear</button>
       )}
       {item.kind === 'deed' && onGo && (
         <button
@@ -141,7 +149,7 @@ function Row({ row, look, trying, t, where, balance, onTry, onBuy, onWear, onGo 
           onClick={() => onGo(item)}
           disabled={goOff}
           title={where?.why ?? undefined}
-          className={`rounded-full border px-2.5 py-0.5 text-[12px] ${goOff ? `${t.off} cursor-not-allowed` : t.pill}`}
+          className={`rounded-full px-2.5 py-0.5 text-[12px] ${goOff ? `${t.off} cursor-not-allowed` : t.pill}`}
           data-action="go"
         >
           {owned ? 'Go home' : 'Visit'}
@@ -172,9 +180,6 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
 
   if (!visible || !shop) return null
   const t = themeOf(dark)
-  const glass = dark
-    ? 'border-white/10 bg-slate-900/70 text-slate-50 shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
-    : 'border-white/70 bg-white/80 text-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.28)]'
   const info = SHOP_INFO[shop.kind]
   const rows = keeper.rows(shop.kind, look)
   const selling = rows.filter((r) => r.verdict !== GATE.unavailable)
@@ -214,7 +219,7 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
   }
 
   return (
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-end justify-end p-4 font-sans text-[13px] antialiased sm:items-center">
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-end justify-end p-4 font-noir-text text-[13px] antialiased sm:items-center">
       <aside
         ref={cardRef}
         tabIndex={-1}
@@ -222,7 +227,7 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
         aria-modal="false"
         aria-label={info.name}
         data-store={shop.kind}
-        className={`pointer-events-auto flex max-h-[min(42rem,100%)] w-[min(26rem,100%)] flex-col rounded-3xl border backdrop-blur-2xl backdrop-saturate-150 ${glass} outline-none`}
+        className="pointer-events-auto flex max-h-[min(42rem,100%)] w-[min(26rem,100%)] flex-col rounded-noir-panel noir-glass-card outline-none"
       >
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">
@@ -230,10 +235,10 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
             <div className={`text-[11px] uppercase tracking-wide ${t.muted}`} data-arcade>{shop.arcade}</div>
             <p className={`mt-1 text-[12px] leading-snug ${t.muted}`}>{info.line}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full border px-2.5 py-1 text-[12px] ${t.pill}`}>×</button>
+          <button type="button" onClick={onClose} aria-label="Close" className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] ${t.pill}`}>×</button>
         </div>
 
-        <div className={`mx-5 mt-3 flex items-baseline justify-between gap-2 rounded-2xl border px-3 py-2 ${t.rule}`} data-purse>
+        <div className="mx-5 mt-3 flex items-baseline justify-between gap-2 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2" data-purse>
           <span className="font-semibold">Level {w.level()} · {credits(w.credits())}</span>
           <span className={`text-[11px] ${t.muted}`}>Your civic credits</span>
         </div>
@@ -251,7 +256,7 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
           ))}
           {later.length > 0 && (
             <details className="mt-3" open={selling.length === 0} data-group="on-order">
-              <summary className={`cursor-pointer text-[11px] font-semibold uppercase tracking-wide ${t.muted}`}>On order ({later.length})</summary>
+              <summary className={`cursor-pointer rounded-noir-hairline text-[11px] leading-[var(--noir-hit)] font-semibold uppercase tracking-wide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${t.muted}`}>On order ({later.length})</summary>
               <ul>
                 {later.map((r) => (
                   <li key={r.item.id} className={`flex items-baseline gap-2 border-b py-1.5 last:border-b-0 ${t.rule}`} data-item={r.item.id} data-verdict={r.verdict}>
@@ -268,7 +273,7 @@ export function StoreCard({ visible, shop, keeper, look, trying, mirror = true, 
         <p className={`min-h-[1.25rem] px-5 text-[12px] ${t.muted}`} role="status" aria-live="polite" data-said>{said.shop === shop ? said.text : ''}</p>
         <div className={`flex items-center justify-between gap-2 border-t px-5 py-3 ${t.rule}`}>
           <span className={`text-[11px] ${t.muted}`}>{trying !== null ? 'Trying on: not kept unless bought' : mirror ? 'The mirror turns around you' : 'Your shadow and everyone else see what you wear'}</span>
-          <button type="button" onClick={onClose} className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold ${t.primary}`} data-action="done">Done</button>
+          <button type="button" onClick={onClose} className={`shrink-0 ${t.primary}`} data-action="done">Done</button>
         </div>
       </aside>
     </div>
