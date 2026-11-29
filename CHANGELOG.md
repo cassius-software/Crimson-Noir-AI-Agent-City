@@ -187,7 +187,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `~/lessons`, that the home folder outlives a reload and `/tmp` does not, how a shell line is compared, and when a slow
   line is judged (one yes after its output, at three clock speeds) and when it is not; the browser smoke's `tty` scenario runs lesson 11's first
   two lines through the shell in Chrome.
-- **The model ladder: the biggest local model each machine can run (recorded; no build uses it yet).** The new
+- **The model ladder: the biggest local model each machine can run (recorded; no build picks a rung yet).** The new
   `src/09_Cognition/modelLadder.ts` holds eight rungs, smallest first: Qwen3.5 0.8B, 2B, 4B and 9B, Qwen3.8 27B,
   Qwen3.6 35B-A3B, Qwen3.5 122B-A10B (2 files) and 397B-A17B (7 files), all Alibaba Cloud's under the Apache License
   2.0 (Copyright 2026 Alibaba Cloud, none gated), each bartowski's Q4_K_M GGUF used unchanged, from 579,615,840 to
@@ -3183,6 +3183,117 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   conversation quality and speed, and any real phone or GPU.
 
 ### Changed
+
+- **Sloane's models move to Qwen3.5: the 0.8B on the web copy, the 2B in the desktop apps and the NixOS package.** The
+  model the web copy serves (`src/09_Cognition/siteModel.ts` `SITE_MODEL`) moves from Qwen2.5 0.5B Instruct to Qwen3.5
+  0.8B at Q4_K_M (`Qwen_Qwen3.5-0.8B-Q4_K_M.gguf`, 579,615,840 bytes, about 0.6 GB; the card's button reads 553 MB),
+  and the model the Windows installer, the Linux packages, the macOS app and the NixOS package carry (`APP_MODEL`)
+  moves from Qwen2.5 1.5B Instruct to Qwen3.5 2B at Q4_K_M (`Qwen_Qwen3.5-2B-Q4_K_M.gguf`, 1,396,198,496 bytes, about
+  1.4 GB; 1.3 GB on the button, 1332 MB in the copy's progress line). They are the model ladder's two smallest rungs
+  (`q0.8b`, `q2b`), bartowski's files used unchanged at the ladder's pinned revisions, Apache-2.0, Copyright 2026
+  Alibaba Cloud. The pins stay literals in `siteModel.ts` (the browser smoke finds each pin's file, size and SHA-256
+  together once in the page, and `siteModel.ts` imports nothing of the ladder), and the new `siteLadder.test.ts` holds
+  them equal to the rungs. `third_party/qwen3.5-0.8b/` and `third_party/qwen3.5-2b/` replace the two Qwen2.5 folders,
+  which are removed: each holds the official `LICENSE` byte for byte (the ladder's CRLF file, git blob
+  `f938136e3adacfd92be087f6e113b5d6d97f678f`, which `.gitattributes` keeps git from converting; the Qwen2.5 copies
+  were reconstructed from the Apache-2.0 text and never compared with an official one), a `NOTICE` that names the
+  official repository, the revision its licence was read at and that blob id, and a one-line `SHA256SUMS`. Everything
+  that names the model or its folder follows: `src-tauri/src/model_file.rs` (the desktop file and the phones'),
+  `tauri.model.conf.json`, `tools/nix/model.nix` and `module.nix`, `tools/web/siteModel.mjs`, the path filters of
+  `site-model.yml`, `native-llm.yml` and `build-matrix.yml`, the card's hint for a small model file ("Qwen3.5 0.8B at
+  Q4_K_M, about 550 MB"), and `third_party/model-ladder/NOTICE` (its two smallest rungs are the builds' models; no
+  build fetches the others). A download that ended short now gives the model's size rounded, as the button and the
+  progress line do ("552 of 553 MB", never "552 of 552 MB"). The native runner (`native/llm`, run by the Linux and
+  macOS apps) now handles what Qwen3.5 does differently. Its chat template has a thinking mode, which llama.cpp's
+  built-in template engine reads as plain ChatML, so the runner opens the assistant's turn as that template does: the
+  empty block `<think>\n\n</think>\n\n` with thinking off (what the page always asks), `<think>\n` when a request asks
+  to think (`template.rs`). A fourth text filter, `ThinkText`, drops a thinking block with its tags and the newlines
+  after its close, and a stray tag, so no thinking and no think tag reach the page; a think tag never ends the answer,
+  even where the vocabulary marks it a control token (`text.rs`, `gen.rs`); thinking counts toward the token caps. The
+  request's `think` field now does what it says (the page still sends false), and `tests/wire.json` is unchanged. In
+  llama.cpp Qwen3.5 is hybrid (`qwen35`: three layers in four keep a running state that llama.cpp cannot cut at any
+  place), so the kept context now goes back through at most two snapshots of that state, taken at the start of the
+  final message's turn and just after the assistant's turn opens: a new question under the same system prompt reads
+  only the question again. Without a snapshot, or on any failure, the whole prompt is read again, as after a failed
+  cut before. In the page, a returning visitor who kept the model the site served before (in the Windows app and the
+  NixOS launcher, the model they carried before) gets the new one by itself, as a fresh visitor does: `siteModel.ts`
+  `RETIRED` records each source's former pin (file, size, SHA-256), and a kept file of that name and size is the
+  page's former copy, not a model of the visitor's own (`siteAuto.ts` `ownModel`, `ownChoice`). It is forgotten only
+  once the new one is kept to last and has loaded on this device (`keepReplacing`, `createLoadedMark`). It is never
+  forgotten after a download that failed or was stopped, never a file that only shares its name, never the file chosen
+  or the one this tab still runs, and never one another tab of this version has chosen or loaded (`inPage.ts` in-use
+  Web Locks; a tab of the version before, or a browser without Web Locks, is not seen). One left behind goes at a
+  later load of the new one in the city or at the next start (`tidyFormer`). The page's own keep, a later load or a
+  start says which went in a toast, once (a tap says nothing of it), and the brain readout says the former one stays
+  kept at least until the new one has loaded here. The page's own keep chooses the new file at once and keeps that
+  choice (a page closed or a city halted meanwhile still has it chosen), but the model in use stays until the answer
+  or load in flight has ended (a tap's keep unloads it at once; a tap meanwhile stops what runs on the former model,
+  not an answer asked of the new one). Sloane's card offers the button under her reply while the former model is the
+  page's model file (chosen or in use), where this device can run the new one. The record of Stops and failed tries is
+  tied to the pin it was written under. A choice of the former file that is no longer kept heals to the new pin where
+  that is kept. Not fixed: every tab writes all of the page's model settings at its next change, so a tab opened
+  before the keep that changes one afterwards writes its choice of the former file back, and the next visit, where the
+  former one is still kept, keeps both until the new one is chosen. A phone whose browser reports 1 GB of memory is
+  now refused the site's model (0.54 GB as the page counts, over the 0.4 GB the plan gives such a phone; the 0.5B
+  fitted): a decision, pinned by `siteLadder.test.ts`. In CI, `site-model.yml` now also builds the page and runs each
+  pinned file through the model in this page in the runner's Chrome (the browser smoke's new `realmodel` scenario,
+  `--model <file> --expect-arch qwen35 --expect-think`: kept, loaded on the processor with the plan's context, the
+  architecture and trained context read from the runtime's log, no allocation that failed, two questions answered in
+  words with no thinking and no template tag, `ask think on` bringing thinking and words (an answer whose tokens all
+  went on thinking fails), the lite profile's phone loading it with 4,096 tokens of context and answering once, both
+  browsers audited), keeps what the smoke wrote as an artifact (each browser's page console and transcript are written
+  as they grow, so a run cut off by its time limit still leaves them), saves the checked file to its cache right after
+  the check (so a browser check that fails still leaves it cached), and also runs on a change to the in-page runtime
+  or what it reads (`inPageCaps.ts`, whether the browser can run it at all; `localCompute.ts`, the system prompt and
+  the first-piece and stall limits) or the smoke (time limits of 45 and 60 minutes, not measured); with no `--model`
+  the scenario writes one row, so the browser job pays nothing. `native-llm.yml`'s real-model tests now assert the
+  architecture `qwen35` and hybrid, the four markers as one token each, the GGUF template's own source writing both
+  thinking forms exactly as the runner does, the rendered prompt, an answer with no think tag, one asked to think that
+  shows no think tag or turn marker (and, when it ends by itself, stays under a loose bound of 300 bytes), and the
+  kept context going back exactly to the snapshot taken as the assistant's turn opened, giving the same greedy text as
+  a fresh read (`tests/real.rs` on the 0.8B; `tests/desktop.rs` checks the 2B's answer for think tags too). Sizes:
+  GitHub Pages' soft limit of 100 GB a month is now about 170 full downloads of the site's model (about 250 before);
+  the web copy with the 0.8B and the speech pack comes to about 636 MB, projected from the last measurement and not
+  measured, under the 950,000,000-byte budget; each Linux package, `.dmg` and zip grows to about 1.5 GB (estimated),
+  under GitHub's 2 GiB for one file. Tests: `siteLadder.test.ts` (4, new: the pins against the rungs; each licence
+  copy byte for byte, by blob id and unconverted on checkout, that last asked of git in a git checkout and skipped in
+  a tree with no `.git`; the in-page plan for both, the 1 GB phone refused; the GGUF reader on `qwen35`),
+  `siteAuto.test.ts` (32, 13 new: the former model), `formerModel.test.ts` (22, new: the record tied to the pin, the
+  rule for the card's offer under a reply, the page's own keep choosing and keeping the pin at once while the answer
+  in flight ends, a tap meanwhile stopping what runs on the former model but not an answer asked of the new one, a
+  page closed or a city halted meanwhile, the console's unload making no switch, an answer whose list was read across
+  the keep running on the new one, a choice of the former model, or a forget of it or of the new one, meanwhile, a
+  load of the new one that failed meanwhile not tried again on its own, a load of the former one that failed meanwhile
+  refusing nothing asked of the new one and kept out of the runtime row, a forget of a file asked of that is neither
+  in use nor switched to, a phone's unload in the background or a runtime that stops meanwhile saying the next ask
+  loads the new one, the former copy not forgotten while this tab answers with it, the loaded mark, two tabs with fake
+  Web Locks, the heal), `pageMind.test.ts` (7, 1 new), `brainReadout.test.ts` (20, 1 new), `chat.test.ts` and
+  `inPageWiring.test.ts` (the card's offer under a reply, the page's own keep and its line, read from the source),
+  `siteModel.test.ts` (23: the new folders, the rounded size), `nativeRunner.test.ts` (10, 1 new: the runner closes
+  the thinking block, spells a think tag out for the filters, and every real-model answer is checked for think tags;
+  the kept-context check's exact place is pinned to the runner's way of counting tokens), `webApp.test.ts` (4 new: the
+  workflow's browser check; its model cache restored before the fetch and saved right after the check; realmodel's
+  thinking check run on sample answers, one whose tokens all went on thinking failing; realmodel's page consoles and
+  transcripts written as they grow, and no other scenario's), the others moved to the new pins; in Rust, `template.rs`
+  (2), `text.rs` (the thinking filter at every byte split), `gen.rs` (4: where the snapshots go, and a hybrid's
+  bookkeeping over a conversation) and `tests/hybrid.rs` (3, new: a tiny qwen35 model the test writes itself, which
+  llama.cpp loads as hybrid, the snapshots giving the same greedy text as a fresh read, and a control `<think>`
+  neither shown nor ending the turn). All of these passed in the container that wrote this (`cargo test --release`: 26
+  unit tests, 3 in `hybrid.rs`, 18 in `tiny.rs`, 3 in `wire.rs`). The `realmodel` scenario ran there with the tiny
+  model in the real one's place: every check passed but the thinking one, which a model with no thinking mode cannot
+  pass. Documented in MANUAL.md, NOTICE.md, docs/ip-audit.md, docs/zero-trust-audit.md,
+  docs/agent-city-v1-beta-blueprint.md, README.md and LICENSE. The pins (revision, size, SHA-256, licence blob) are
+  the ladder's, which the `model-ladder` workflow matched against Hugging Face on 28 November 2026. Not verified:
+  anything else with the real files, none of which ran in that container: that llama.cpp in the apps and in the page
+  loads and runs these files; whether their think tags are control or plain tokens; that their template writes exactly
+  the runner's two thinking forms; that the 0.8B ends its turn within the real-model test's limits; the snapshots on
+  the real models and their speed; CI's new checks themselves and their time limits, until CI runs them; real phones
+  (memory, speed, the 120 s stall limit with a slower model, a tab the system ends for memory); real GPUs (WebGPU and
+  Metal on `qwen35`); the bigger packages' disk and time on CI's runners; a former model forgotten in a real browser,
+  the in-use locks across real tabs, the card's offer under a reply, and the page's own keep letting an answer in
+  flight end (only the Node tests run them, the card's offer by its rule and its source; a tab of the version before
+  holds no in-use lock, so one that still chooses the former model says at its next answer, once a newer tab has
+  forgotten the former copy, that the file has gone, until it is reloaded); and how well either model converses.
 
 - **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
   `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated

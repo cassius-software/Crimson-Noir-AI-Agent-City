@@ -14,8 +14,10 @@
  * its model cannot run (the app's runner failed or is absent, this page cannot run a model or keeps none). The default
  * model's states (kept, getting with its step and count, checking, held and why, waiting, none) follow the site's job
  * and the app's runner, the app's first; a page served none says none, and a default got this visit then forgotten is
- * held, not kept. Each job change, each change of what the app says of its model (its check during an answer, the
- * check done) and a forget tell a subscriber once, an unsubscribe stops it, `ask model auto` and a look stopped part
+ * held, not kept. A copy of the model the site served before, kept in this page, is said to be replaced: forgotten
+ * once the default model is kept, kept until then, or still kept beside it. Each job change, each change of what the
+ * app says of its model (its check during an answer, the check done) and a forget tell a subscriber once, an
+ * unsubscribe stops it, `ask model auto` and a look stopped part
  * way each leave no look standing (never the scripted planner), the accessor answers BRAIN_UNKNOWN until App.tsx binds
  * a store, App.tsx tells the readout of a keep, a forget and the app's check, and the module imports types only, so
  * the walk can import it for nothing.
@@ -103,6 +105,9 @@ const SITE: SiteFacts = Object.freeze({ from: 'site', file: 'site-model.gguf', t
  * native provider asks the shell's native_model a turn after its call, and the router awaits its cache and the
  * measurement before any fetch, list or answer.
  */
+/** Lines of code in this order, each the next line's start apart (any indent), matched literally. */
+const lines = (...l: string[]): RegExp =>
+  new RegExp(l.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\n\\s+'))
 const settle = (): Promise<void> => new Promise((res) => setTimeout(res, 20))
 /** The line under auto before a look stands (none yet, or `ask model auto` or a look stopped part way set one aside). */
 const NOT_LOOKED = 'Sloane has found no model yet: her next answer looks on this machine'
@@ -409,6 +414,47 @@ test('buildBrain: every default state, the app runner first, and the line once',
   assert.equal(buildBrain(facts({ native: { file: 'x.gguf', bytes: 5, status: { state: 'preparing', done: 1, total: 3 } } })).downloading, null, "the app checking its own file is no download")
   assert.deepEqual(buildBrain(facts()), buildBrain(facts()), 'pure: the same facts, an equal readout')
 })
+
+test('the site\'s former model kept in this page: the line says the default model replaces it, and nothing else changes', () => {
+  const OLD = 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf'
+  const old = { ...SITE, former: OLD }
+  const line = (o: Partial<BrainFacts>) => buildBrain(facts(o)).where
+  // A returning visitor: the former model answers while the default one comes, and stays at least until the default
+  // one is kept and has loaded here (siteAuto.ts forgetFormer also waits while this tab uses it or another tab of
+  // this build has it, as its Web Locks tell, and never forgets it beside a copy kept for this visit only, so the
+  // line says no more than "at least").
+  const forgets = `it replaces ${OLD}, which stays kept in this page at least until the new one is kept and has`
+    + ' loaded here'
+  assert.equal(line({ provider: 'inpage', model: OLD, site: old, job: running(1, 4, 'download') }),
+    `Sloane answers with the model kept in this page (${OLD}), run on this device; her default model (Site Model) is`
+    + ` downloading from this site, 25%: ${forgets}`)
+  const app = line({ provider: 'inpage', model: OLD, site: { ...old, from: 'app' }, job: running(3, 4, 'keep') })
+  assert.ok(app.endsWith(`her default model (Site Model) is being kept in this page, 75%: ${forgets}`), app)
+  // Not got (yet): it stays until it is replaced.
+  assert.match(line({ provider: 'inpage', model: OLD, site: old }), new RegExp(`is not decided yet: the page decides once the city is on screen; ${OLD.replace(/\./g, '\\.')} stays kept in this page until her default model replaces it$`))
+  assert.match(line({ site: { ...old, decided: 'this device is on mobile data' } }), /waits: this device is on mobile data; Qwen2\.5-0\.5B-Instruct-Q4_K_M\.gguf stays kept in this page until her default model replaces it$/)
+  assert.match(line({ site: old, job: { id: 1, how: 'tap', phase: 'stopped', by: 'person' } }), /waits: it was stopped: the button on Sloane's card gets it; Qwen2\.5-0\.5B-Instruct-Q4_K_M\.gguf stays kept in this page until her default model replaces it$/)
+  // Kept, with the former copy still there (until it is forgotten once the default model has loaded here and no tab
+  // is seen to hold it; beside a copy kept for this visit only, it is not forgotten).
+  const kept = { provider: 'inpage', model: 'site-model.gguf', site: { ...old, kept: true } } as const
+  assert.equal(line(kept), 'Sloane answers with the model kept in this page (site-model.gguf), run on this device;'
+    + ` ${OLD}, the model it replaces, is still kept in this page`)
+  // Kept but not yet loaded on this device (a phone loads it when asked): the former copy waits for that load.
+  const unloaded = line({ ...kept, site: { ...kept.site, loaded: false } })
+  assert.ok(unloaded.endsWith(`; ${OLD}, the model it replaces, is still kept in this page, at least until her`
+    + ' default model has loaded here'), unloaded)
+  assert.equal(line({ ...kept, site: { ...kept.site, loaded: true } }), line(kept), 'loaded: nothing more to say')
+  // The readout claims nothing of other tabs: a tab of an earlier build, or a browser without Web Locks, is not seen.
+  for (const l of [unloaded, line({ provider: 'inpage', model: OLD, site: old, job: running(1, 4, 'download') })]) {
+    assert.doesNotMatch(l, /other tab/)
+  }
+  // A page served no default model, or the app's own runner: nothing said of it.
+  assert.equal(line({ site: { ...old, served: false } }), NOT_LOOKED)
+  assert.doesNotMatch(line({ site: old, native: { file: 'x.gguf', bytes: 5, status: { state: 'ready' } } }), /replaces/)
+  // None kept: the line is the one it was, and the default model's facts never carry it.
+  assert.equal(line({ site: { ...SITE, former: null } }), line({ site: SITE }))
+  assert.deepEqual(buildBrain(facts({ site: old })).default, buildBrain(facts({ site: SITE })).default)
+})
 const SITE_DEFAULT = { from: 'site', file: 'site-model.gguf', title: 'Site Model', bytes: 400, step: null, done: 0, total: 0 }
 
 test('the app model as last heard: a look counts, a read asks the shell nothing, and the readout says it is being checked', async () => {
@@ -672,9 +718,42 @@ test('App.tsx tells the readout of a keep, a forget and the app model\'s check, 
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
   const code = app.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
   // The site's model kept by the job (its part committed, or the file it downloaded where there is no part) is noted
-  // before the job says done (a forget reads it again).
+  // before the job says done (a forget reads it again); then the site's former model is forgotten (siteAuto.ts
+  // keepReplacing), and each list that reads is noted for the readout too.
   assert.match(code, /const keeps = \(done: number, total: number\): void => onProgress\(\{ step: 'keep', done, total \}\)\n/)
-  assert.match(code, /const kept = part !== null\s+\? keepWith\(\(progress\) => inPage\.adopt\(\(\) => PAGE_MODELS\(\)\.commitPart\(part as PartSession, pin, progress\)\), keeps, how === 'tap'\)\.finally\(\(\) => part\?\.release\(\)\)\s+: keepPicked\(\[file as File\], keeps, how === 'tap'\)\s+return kept\.then\(\(line\) => \{\s+siteKept = true\s+return line\s+\}\)\n/)
+  assert.match(code, lines(
+    'const kept = part !== null',
+    "? keepWith(commit, keeps, how === 'tap').finally(() => part?.release())",
+    ": keepWith((progress) => inPage.keep([file as File], progress, { idle }), keeps, how === 'tap')",
+    'return keepReplacing(() => kept.then((line) => {',
+    'siteKept = true',
+    'return line',
+    '}), formerHost, pin, retired)',
+  ))
+  // Whether the pin has loaded on this device (siteAuto.ts createLoadedMark): one mark for the city, noted by the
+  // in-page mind's load of the pin (formerMind's onLoaded), read by the former model's forget, told to the readout.
+  assert.match(code, lines(
+    'const source = modelSource()',
+    'const loadedMark = createLoadedMark(autoStore(), source.pin)',
+    'let onPageLoaded: (m: KeptModel) => void = noop',
+  ))
+  assert.match(code, /\.\.\.formerMind\(source, loadedMark, \(m\) => onPageLoaded\(m\)\),\n/)
+  assert.match(code, lines(
+    'chosen: () => inPage.settings().model,',
+    'using: () => inPage.inUse(),',
+    'loaded: () => (siteLoaded = loadedMark.has()),',
+    'inUse: (name) => inPage.othersUse(name),',
+    'forget: (name) => inPage.forget(name),',
+  ))
+  assert.match(code, lines(
+    'onPageLoaded = () => {',
+    'siteLoaded = true',
+    'brainHeard()',
+    'void tidyFormer(formerHost, pin, retired).then((line) => { if (line) e.toast(MODEL_FILE, line) })',
+  ))
+  assert.match(code, /former: siteFormer,\n\s+loaded: siteLoaded,\n/)
+  assert.match(code, /kept: async \(\) => \{\s+const list = await PAGE_MODELS\(\)\.list\(\)\s+noteFormer\(list\)\s+brainHeard\(\)\s+return list\s+\},/)
+  assert.match(code, /kept: siteKept \|\| inPage\.settings\(\)\.model === pin\.file, decided: siteDecided, former: siteFormer,/)
   // The city's console: a forget is told to the readout, and whether the site's model is kept is read again.
   assert.match(code, /forget: \(name\?: string\) => inPage\.forget\(name\)\.finally\(\(\) => \{\s+brainHeard\(\)\s+void keptSite\(\)\.catch\(\(\) => null\)\s+\}\),/)
   // The console alone: the same forget refreshes its readout, which is told whether the page keeps no file.

@@ -83,17 +83,24 @@ The one compiled third-party binary in the repository. It is not built here and 
   4. The owner reviews the NOTICE, this section and the module's provenance before the first release that ships the
      runtime.
 
-### The model the web copy serves (`third_party/qwen2.5-0.5b-instruct/`, added 12 November 2026)
+### The model the web copy serves (`third_party/qwen3.5-0.8b/`, Qwen3.5 0.8B from 22 November 2026)
 
 The one set of model weights the product offers, so that a visitor to the web copy with no model of their own can talk
 to Sloane with no setup (the page gets it by itself once the city is on screen, or in one tap). It is weights, not
 code, and none of it is in the repository:
 
-- **What it is.** `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` (397,808,192 bytes, sha256
-  `6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653`), as bartowski publishes it in the Hugging Face
-  repository `bartowski/Qwen2.5-0.5B-Instruct-GGUF` at revision `41ba88dbac95fed2528c92514c131d73eb5a174b`: a GGUF
-  conversion of the Qwen team's Qwen2.5-0.5B-Instruct weights (Alibaba Cloud; Apache-2.0, Copyright 2024 Alibaba
-  Cloud) quantized to Q4_K_M with an importance matrix (llama.cpp release b3772, as the NOTICE beside it records).
+- **What it is.** `Qwen_Qwen3.5-0.8B-Q4_K_M.gguf` (579,615,840 bytes, sha256
+  `fb044e93939a70469c905781334f5de1e6c8b608ced6cbc8c9249bd4127d9526`), as bartowski publishes it in the Hugging Face
+  repository `bartowski/Qwen_Qwen3.5-0.8B-GGUF` at revision `f36b1ea49a332ede8fe5f389bbf5b3575ef71f48`: a GGUF
+  conversion of the Qwen team's Qwen3.5-0.8B weights (Alibaba Cloud; Apache-2.0, Copyright 2026 Alibaba Cloud)
+  quantized to Q4_K_M. It is the model ladder's smallest rung (`q0.8b`, the entry below), and `siteLadder.test.ts`
+  holds the pin equal to it. Which tool and options made the quantization was not read (Hugging Face was not reachable
+  from the container that wrote this), so the NOTICE does not say. Before this change the web copy served Qwen2.5 0.5B
+  Instruct instead (added 12 November 2026: `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`, 397,808,192 bytes, from
+  `bartowski/Qwen2.5-0.5B-Instruct-GGUF`, Apache-2.0, Copyright 2024 Alibaba Cloud), recorded in
+  `third_party/qwen2.5-0.5b-instruct/`, which this change removes; the page still knows that file by its name and size
+  (`siteModel.ts` `RETIRED`), so that a copy a returning visitor kept is replaced and then forgotten, once the new
+  model has loaded on the device.
 - **How it is held.** Never committed and never in the page. `src/09_Cognition/siteModel.ts` pins it (`SITE_MODEL`:
   the file's name, size and SHA-256, the repository and the revision), `SHA256SUMS` beside the licence holds the same
   line, and `siteModel.test.ts` holds the two equal. The web workflow (`.github/workflows/web.yml`) fetches the file
@@ -106,44 +113,57 @@ code, and none of it is in the repository:
   touches it. The page itself downloads the file from its own site, by itself once the city is on screen (where
   `src/09_Cognition/siteAuto.ts` lets it) or when a visitor taps for it, and checks the same size and hash as it
   streams before anything is kept.
-- **The texts.** `LICENSE` is the Apache License 2.0 with Qwen's copyright line ("Copyright 2024 Alibaba Cloud") in
-  its appendix, the form Qwen's repositories carry. `NOTICE` says what the file is, where it comes from and at which
-  revision, that it is a quantization of Qwen's weights, and that the product serves it unchanged; `SHA256SUMS` is
-  its one hash line. The web workflow serves `LICENSE` and `NOTICE` beside the model as `models/LICENSE` and
-  `models/NOTICE`. `NOTICE.md` (in its shipped part, a paragraph under "Third-party software" and the trademark
-  paragraph; in its operator notes, item 14) and `LICENSE` section 4 name the model and this directory.
+- **The texts.** `LICENSE` is the LICENSE file of Qwen's own repository (`Qwen/Qwen3.5-0.8B` at revision
+  `2fc06364715b967f1860aea9cf38778875588b17`) byte for byte: the Apache License 2.0 with "Copyright 2026 Alibaba
+  Cloud" in its appendix, CRLF line ends, 11,544 bytes, git blob `f938136e3adacfd92be087f6e113b5d6d97f678f`, the same
+  file as `third_party/model-ladder/LICENSE`. `siteLadder.test.ts` holds it equal to that file and to that blob id,
+  and, in a git checkout, checks that git converts neither on checkout (`.gitattributes`; a tree with no `.git`, such
+  as the self-heal sandbox's, skips that one check). `NOTICE` says what the file is, where it comes from and at which
+  revision, which licence file it carries and at which revision with which blob id, that it is a quantization of
+  Qwen's weights, and that the product serves it unchanged; `SHA256SUMS` is its one hash line. The web workflow serves
+  `LICENSE` and `NOTICE` beside the model as `models/LICENSE` and `models/NOTICE`. `NOTICE.md` (in its shipped part, a
+  paragraph under "Third-party software" and the trademark paragraph; in its operator notes, item 14) and `LICENSE`
+  section 4 name the model and this directory.
 - **Open points, for the owner before a release.**
-  1. `LICENSE` was reconstructed from the canonical Apache-2.0 text with Qwen's copyright line added; it was not
-     compared byte for byte with the copy in Qwen's own repository (`Qwen/Qwen2.5-0.5B-Instruct`), because Hugging
-     Face was not reachable from the build container. Compare it once, and on the same visit confirm the NOTICE's
-     statements about the repositories (neither Qwen repository has a NOTICE file; bartowski's names its licence as
-     apache-2.0 and has no licence file of its own; the llama.cpp release b3772).
+  1. `LICENSE` is the official file byte for byte by its git blob id, which the model ladder records from Hugging
+     Face's file list, and the `model-ladder` workflow fetches the official `LICENSE` and compares it byte for byte.
+     That workflow also checks three of the NOTICE's statements about the repositories (Qwen's has no NOTICE file at
+     its root; bartowski's has no licence or NOTICE file of its own there; each names its licence as apache-2.0), and
+     it passed on its first run in CI, on 28 November 2026. It does not check that Qwen's repository is not gated:
+     confirm that on one visit.
   2. The file served is a third party's quantization, not a file the Qwen team publishes. Section 4(b) of the licence
      asks that a modified file carry a prominent notice that it was changed; the NOTICE served beside it says the
      format and numeric precision were changed by bartowski's quantization and that the product changes nothing
      further. Counsel should confirm that this is enough; the alternative is to pin a GGUF file the Qwen team
-     publishes itself (`Qwen/Qwen2.5-0.5B-Instruct-GGUF`), with its own size and hash.
-  3. The web copy is served from GitHub Pages, whose soft bandwidth limit is 100 GB a month, about 250 full downloads
-     of the model; the workflow never downloads it to check the served copy. Whether the downloads stay within
-     GitHub's terms for Pages is for the owner to watch.
+     publishes itself, with its own size and hash (whether the Qwen team publishes a GGUF of Qwen3.5-0.8B was not
+     checked).
+  3. The web copy is served from GitHub Pages, whose soft bandwidth limit is 100 GB a month, about 170 full downloads
+     of the model (about 250 of the 0.5B before it); the workflow never downloads it to check the served copy. Whether
+     the downloads stay within GitHub's terms for Pages is for the owner to watch.
   4. The owner reviews the NOTICE, this entry and the pin before the change that adds them reaches main: the web
      workflow serves the model from the next publish of main on.
 
-### The model the desktop apps carry (`third_party/qwen2.5-1.5b-instruct/`, added 13 November 2026)
+### The model the desktop apps carry (`third_party/qwen3.5-2b/`, Qwen3.5 2B from 22 November 2026)
 
 The second set of model weights the product offers, so that a person who installs the Windows app, the Linux app, the
 macOS app or the NixOS package can talk to Sloane from the first launch with no model of their own. It is held
 exactly as the web copy's model is (the entry above), and none of it is in the repository:
 
-- **What it is.** `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` (986,048,768 bytes, sha256
-  `1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370`), as bartowski publishes it in the Hugging Face
-  repository `bartowski/Qwen2.5-1.5B-Instruct-GGUF` at revision `9eadc66189c7641e1ddd226b8267a9119b2ce2d4`: a GGUF
-  conversion of the Qwen team's Qwen2.5-1.5B-Instruct weights (Alibaba Cloud; Apache-2.0, Copyright 2024 Alibaba
-  Cloud) quantized to Q4_K_M with an importance matrix (llama.cpp release b3772). Of the Qwen2.5 instruct sizes, 0.5B,
-  1.5B, 7B, 14B and 32B are Apache-2.0; 3B and 72B are under Qwen's own licences, so they are not used. The size, the
-  hash, the revision and the licence named by both repositories were read from Hugging Face's API on 13 November 2026;
-  `site-model.yml` (on a pull request that touches the pin, or run by hand) and `windows-app.yml` fetch the file when
-  their cache (keyed by the whole pin) does not hold it, and check its size and hash on every run, a cached file too.
+- **What it is.** `Qwen_Qwen3.5-2B-Q4_K_M.gguf` (1,396,198,496 bytes, sha256
+  `57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8`), as bartowski publishes it in the Hugging Face
+  repository `bartowski/Qwen_Qwen3.5-2B-GGUF` at revision `7d26695454df6de5fbcce2e58681e62dae06ce43`: a GGUF
+  conversion of the Qwen team's Qwen3.5-2B weights (Alibaba Cloud; Apache-2.0, Copyright 2026 Alibaba Cloud) quantized
+  to Q4_K_M. It is the model ladder's second rung (`q2b`), and `siteLadder.test.ts` holds the pin equal to it; the
+  size, the hash and the revision are the ladder's, which the `model-ladder` workflow checks against Hugging Face (it
+  passed on its first run in CI, on 28 November 2026). `site-model.yml` (on a pull request that touches the pin, or
+  run by hand) and `windows-app.yml` fetch the file when their cache (keyed by the whole pin) does not hold it, and
+  check its size and hash on every run, a cached file too; `site-model.yml` saves a fetched file to that cache right
+  after the check, whatever its browser check then does. Before this change the apps carried Qwen2.5 1.5B Instruct
+  instead (added 13 November 2026: `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`, 986,048,768 bytes, from
+  `bartowski/Qwen2.5-1.5B-Instruct-GGUF`, Apache-2.0, Copyright 2024 Alibaba Cloud), recorded in
+  `third_party/qwen2.5-1.5b-instruct/`, which this change removes; the Windows app's and the NixOS launcher's page
+  still knows that file by its name and size (`siteModel.ts` `RETIRED`), so that a copy kept in their page storage is
+  replaced and then forgotten.
 - **How it is held.** Never committed, never in the page and never in the bare .exe. `src/09_Cognition/siteModel.ts`
   pins it (`APP_MODEL`), `SHA256SUMS` beside its licence holds the same line, and `src-tauri/src/model_file.rs` names
   the same file and size; `siteModel.test.ts` holds the three equal. `.github/workflows/windows-app.yml` fetches the
@@ -152,23 +172,24 @@ exactly as the web copy's model is (the entry above), and none of it is in the r
   mismatch fails the build and leaves no model behind. `src-tauri/tauri.model.conf.json` bundles those three files
   into the installer and the .msi, which install them under `models/` in the app's folder. The app's page reads the
   file only through the shell's two read-only commands and checks the same size and hash on every byte.
-- **The texts.** `LICENSE` is the same Apache License 2.0 text with Qwen's copyright line as the 0.5B record's (Qwen's
-  repository `Qwen/Qwen2.5-1.5B-Instruct` carries the Apache License 2.0 with "Copyright 2024 Alibaba Cloud" in its
-  appendix, as read on 13 November 2026); `NOTICE` says what the file is, where it comes from, at which revision, that
-  it is a quantization of Qwen's weights and that the product ships it unchanged. Both are installed beside the model.
-  `NOTICE.md` (a paragraph under "Third-party software", the trademark paragraph and operator note 14) and `LICENSE`
-  section 4 name the model and this directory.
-- **Open points, for the owner before a release.** The first two of the entry above apply here as well: compare
-  `LICENSE` once byte for byte with the copy in `Qwen/Qwen2.5-1.5B-Instruct`, and have counsel confirm that the NOTICE
-  is enough for a third party's quantization (the alternative is Qwen's own `Qwen/Qwen2.5-1.5B-Instruct-GGUF` file).
-  Every installer download is about 0.9 GB from GitHub's release storage.
+- **The texts.** `LICENSE` is the same file as the 0.8B record's, byte for byte, and is what Qwen's repository
+  `Qwen/Qwen3.5-2B` carries at revision `15852e8c16360a2fea060d615a32b45270f8a8fc` (the same git blob id, CRLF line
+  ends; `siteLadder.test.ts` checks it as it checks the 0.8B's); `NOTICE` says what the file is, where it comes from,
+  at which revision, which licence file it carries, that it is a quantization of Qwen's weights and that the product
+  ships it unchanged. Both are installed beside the model. `NOTICE.md` (a paragraph under "Third-party software", the
+  trademark paragraph and operator note 14) and `LICENSE` section 4 name the model and this directory.
+- **Open points, for the owner before a release.** The first two of the entry above apply here as well: the
+  `model-ladder` workflow compares `LICENSE` with the copy in `Qwen/Qwen3.5-2B` byte for byte and checks the same
+  three statements (it passed on 28 November 2026), and that repository's not being gated still wants one visit; and
+  counsel's view on whether the NOTICE is enough for a third party's quantization. Every installer download is about
+  1.4 GB from GitHub's release storage.
 - **The NixOS package (added 13 November 2026).** The same file, at the same pin, for the flake's `nix run` and its
   NixOS module. `tools/nix/model.nix` names the pin (`siteModel.test.ts` holds it equal to `APP_MODEL`) and fetches the
   file with Nix's `fetchurl` from the same Hugging Face address, which refuses any bytes but the pinned SHA-256; the
   folder it builds in the Nix store holds a link to the fetched file, the same `LICENSE` and `NOTICE` from this
   directory, and a manifest naming the file. Each machine that builds the package fetches the file itself, so the
   product does not redistribute it to Nix users; a binary cache that serves the built package would. The file sits in
-  its own fixed-output store path (`…-Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`), and the `LICENSE`, `NOTICE` and manifest sit
+  its own fixed-output store path (`…-Qwen_Qwen3.5-2B-Q4_K_M.gguf`), and the `LICENSE`, `NOTICE` and manifest sit
   in the package's model folder (`…-crimson-noir-agent-city-model`), which links to it: a cache serving the package's
   closure serves both, but it could serve the file's path on its own. CI's `nix.yml` puts the file in its runner's store
   from its own Linux cache keyed by the whole pin (the Windows workflow uses the same key, but an entry saved on Windows
@@ -184,7 +205,8 @@ exactly as the web copy's model is (the entry above), and none of it is in the r
   `/usr/lib/Crimson Noir Agent City/models/` (in the AppImage, the same path inside its image).
   `tools/build/linuxAudit.mjs packages` fails the job unless each package holds the three there, the model at exactly
   the pinned size. The Linux app does not hand the file to its page: its own process runs it with llama.cpp compiled
-  in (the next entry). Each package is about 1 GB, six on each release. The same open points apply.
+  in (the next entry). Each package is about 1.5 GB (estimated from the model's size), six on each release. The
+  same open points apply.
 - **The macOS app (added 14 November 2026).** The same file, at the same pin, in the macOS app: the universal .app
   that `build-matrix.yml`'s macOS job builds, published as a .dmg and as a zipped .app on a numbered release and on the
   `current` pre-release. The job fetches and checks the file exactly as the Linux jobs do, and the same overlay bundles
@@ -192,7 +214,8 @@ exactly as the web copy's model is (the entry above), and none of it is in the r
   fails the job unless the .app, the .app inside the .dmg (attached read-only) and the .app inside the zip each hold
   the three there, the model at exactly the pinned size, with llama.cpp's texts, and unless the .dmg and the zip are
   each under GitHub's 2 GiB limit for one file. The macOS app runs the file in its own process, like the Linux app
-  (the next entry). The .dmg and the zip are about 1 GB each, two on each release. The same open points apply.
+  (the next entry). The .dmg and the zip are about 1.5 GB each (estimated), two on each release. The same open
+  points apply.
 
 ### The native model runner in the Linux and macOS apps (`third_party/llama.cpp/`, added 13 and 14 November 2026)
 
@@ -302,12 +325,14 @@ is served beside the web copy:
   first source was not traced; which of ONNX Runtime's listed third-party components are in the WebAssembly build
   was not audited; that Microsoft built the module with exactly Emscripten 4.0.23 was not verified; the microphone
   opens when the city starts and each new visitor downloads 41 MB (GitHub Pages' soft limit of 100 GB a month, with
-  the 0.4 GB model above); and the model is small and English-only.
+  the 0.6 GB model above); and the model is small and English-only.
 
 ### The model ladder (`third_party/model-ladder/`, added 21 November 2026)
 
 The ladder of local models each build is to choose from by the machine it runs on (`src/09_Cognition/modelLadder.ts`).
-It is weights, not code, none of it is in the repository, and no build carries or fetches any of it yet:
+It is weights, not code, and none of it is in the repository. The web copy serves its smallest rung (`q0.8b`) and the
+desktop apps and the NixOS package carry the next (`q2b`), each recorded in its own entry above with its own copy of
+the licence; no build carries or fetches any other rung yet:
 
 - **What it is.** Eight models by the Qwen team, Alibaba Cloud: Qwen3.5-0.8B, -2B, -4B, -9B, -122B-A10B and
   -397B-A17B, Qwen3.8-27B and Qwen3.6-35B-A3B, each as bartowski's Q4_K_M GGUF conversion, used unchanged. Each is
@@ -332,7 +357,8 @@ It is weights, not code, none of it is in the repository, and no build carries o
   names only as plain fact, to say which model a rung is, never as the product's own name. Apache-2.0 section 6
   allows that much and grants nothing more.
 - **Rejected.** Models whose licence limits who may use them or for what (for example a community licence that bars
-  businesses offering an AI assistant), and Qwen2.5 3B and 72B (not Apache-2.0, above), are not on the ladder.
+  businesses offering an AI assistant), and Qwen2.5 3B and 72B (under Qwen's own licences, not Apache-2.0), are not
+  on the ladder.
 
 ## 2. The npm dependency tree (`package-lock.json`)
 

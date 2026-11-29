@@ -19,9 +19,9 @@
 import { createMindRouter, type MindRouter } from './router.ts'
 import { figureFromAdapters } from './modelFit.ts'
 import { createNativeMind, type NativeHost, type NativeMind } from './nativeMind.ts'
-import { createInPageMind, type InPageMind, type InPageRuntime } from './inPage.ts'
+import { createInPageMind, type InPageMind, type InPageRuntime, type InUseLocks } from './inPage.ts'
 import { holdTier, placement, type PlanEnv } from './inPagePlan.ts'
-import type { ModelStore } from './modelStore.ts'
+import type { KeptModel, ModelStore } from './modelStore.ts'
 import type { FetchLike, SettingsStore } from './localCompute.ts'
 import { profileDevice, readDeviceHints } from '../05_Observe_Environment/governor.ts'
 import { canShareMemory } from '../07_Execute_Actions/sharedBridge.ts'
@@ -52,6 +52,16 @@ export interface PageMindDeps {
   onPhase?: (text: string | null) => void
   /** Why the model the app carries cannot start, or null when it can (nativeMind.ts onFailed): Sloane's card says it. */
   onAppFailed?: (why: string | null) => void
+  /**
+   * The page's Web Locks for the in-page mind's in-use locks (inPage.ts InUseLocks: another tab's forget of the
+   * site's former model leaves it kept, for a later tidy, while this tab has it chosen or loaded), or null: none, and
+   * no tab is seen; absent: none.
+   */
+  inUseLocks?: InUseLocks | null
+  /** The file the in-page mind chooses for a chosen one no longer kept (inPage.ts InPageDeps heal); absent: none. */
+  heal?: (chosen: string, kept: readonly KeptModel[]) => string | null
+  /** Told once the in-page mind has loaded a kept model (inPage.ts InPageDeps onLoaded); absent: no one. */
+  onLoaded?: (m: KeptModel) => void
 }
 
 /** The router, and the two minds it holds that the host also speaks to directly (the file kept, the app's model). */
@@ -85,6 +95,9 @@ export function createPageMind(d: PageMindDeps): PageMind {
       env: d.device,
       busy: (on, place) => d.hold?.(on && place ? holdTier(d.device(), place.gpu) : null),
       onPhase: (text) => d.onPhase?.(text),
+      inUseLocks: d.inUseLocks ?? null,
+      ...(d.heal && { heal: d.heal }),
+      ...(d.onLoaded && { onLoaded: d.onLoaded }),
     })),
     native: () => (native = createNativeMind({
       host: d.runner,

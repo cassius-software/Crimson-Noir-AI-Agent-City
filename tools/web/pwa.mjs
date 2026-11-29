@@ -508,7 +508,7 @@ async function page(event) {
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return
-  // The model, its manifest and its licence go straight to the network: no 0.4 GB copy in this cache, and a page load
+  // The model, its manifest and its licence go straight to the network: no 0.6 GB copy in this cache, and a page load
   // of models/LICENSE is the licence, not the city. The speech pack the same way (the page keeps it in its own cache),
   // and the file that names the published commit.
   const path = new URL(req.url).pathname

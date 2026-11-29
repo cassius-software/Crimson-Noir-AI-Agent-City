@@ -48,7 +48,7 @@
  *   on main, or GitHub says it holds a newer one. `--stage` is the folder the files are copied into, named as GitHub
  *   keeps them, before they go up (a fresh temporary folder, removed when the command ends, when not given); with
  *   `--move` they are moved there instead, out of <dir>, so the runner's disk holds each file once (the Linux packages,
- *   the macOS .dmg and zipped .app and the Windows installer carry a model of about a gigabyte each).
+ *   the macOS .dmg and zipped .app and the Windows installer carry a model of about 1.4 GB each).
  *   `--source` is a checkout of the built commit: its package.json gives the version the notes name, and
  *   crimson_noir_os/'s containment.nix, containment.lock, NOTICE.txt and LICENSE go with the x86-64 media, as
  *   build-release.yml publishes them. `--dry-run` reads the release, prints the plan, writes the notes to --summary

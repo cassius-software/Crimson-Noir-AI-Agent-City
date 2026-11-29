@@ -154,7 +154,7 @@ const sameState = (a: Sha256Saved, b: Sha256Saved): boolean =>
  * Opens the writer over `data` (the part) and `note` (part.json) for `pin`: reads the note and keeps what it vouches
  * for only when it is resumable at `now()`, the part holds at least `at` bytes, and those `at` bytes, read back from
  * the part `buffer` at a time and hashed again, come to exactly the state the note saved (a part of the site's model
- * near its end is about 398 MB read and hashed once, before the download goes on). `buffer` is the write size
+ * near its end is about 580 MB read and hashed once, before the download goes on). `buffer` is the write size
  * (WRITE_BYTES; the tests pass less).
  */
 export async function openPart(data: SyncFile, note: SyncFile, pin: PartPin, now: () => number = Date.now, buffer = WRITE_BYTES): Promise<PartWriter> {

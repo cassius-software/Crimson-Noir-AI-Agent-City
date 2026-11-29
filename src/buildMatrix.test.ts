@@ -779,7 +779,7 @@ test('the Linux jobs: Ubuntu 22.04, the model by its pin as the Windows app gets
   assert.ok(release.indexOf(room) > 0 && release.indexOf(room) < release.indexOf('actions/download-artifact'), 'the release job makes room before it downloads')
   assert.match(W, /compression-level: \$\{\{ matrix\.model && '0' \|\| '6' \}\}/)
   // The paths that change what the Linux jobs build or check.
-  for (const path of ['native/llm/**', 'src/09_Cognition/siteModel.ts', 'tools/web/siteModel.mjs', 'third_party/qwen2.5-1.5b-instruct/**', 'third_party/llama.cpp/**', 'tools/browser/nativeE2e.mjs', 'tools/browser/tinyGguf.mjs']) assert.ok(W.includes(`      - ${path}\n`), path)
+  for (const path of ['native/llm/**', 'src/09_Cognition/siteModel.ts', 'tools/web/siteModel.mjs', 'third_party/qwen3.5-2b/**', 'third_party/llama.cpp/**', 'tools/browser/nativeE2e.mjs', 'tools/browser/tinyGguf.mjs']) assert.ok(W.includes(`      - ${path}\n`), path)
   // No other job turns the runner on or fetches the model: the model's steps name the marked jobs, the Linux checks the
   // Linux targets, the macOS checks the macOS one.
   const job = W.slice(W.indexOf('\n    steps:\n'), W.indexOf('\n  summary:\n'))
@@ -830,7 +830,7 @@ test('the macOS job: the model by its pin, room on the disk, both slices with th
   // The zip is stored, not deflated again: the model does not compress, and the upload stores it as it is.
   assert.deepEqual(m.zipArgs('a.app', 'a.zip'), ['-c', '-k', '--keepParent', '--zlibCompressionLevel', '0', 'a.app', 'a.zip'])
   // The release job: the model-carrying files of every job, room made before they come down.
-  assert.match(W.slice(W.indexOf('\n  release:\n')), /eight of them about a gigabyte each, the Linux packages and the\n {6}# macOS \.dmg and zipped \.app/)
+  assert.match(W.slice(W.indexOf('\n  release:\n')), /eight of them about 1\.4 GB each, the Linux packages and the\n {6}# macOS \.dmg and zipped \.app/)
 })
 
 test('the Windows app\'s workflow packages an .msi from the same binary, with the numbers as WiX\'s version, and keeps it as an artifact and on a tag\'s release', () => {

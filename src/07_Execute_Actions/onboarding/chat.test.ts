@@ -36,6 +36,9 @@ import {
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url))
 const read = (rel: string): string => readFileSync(join(SRC, rel), 'utf8')
+/** Lines of code in this order, each the next line's start apart (any indent), matched literally. */
+const lines = (...l: string[]): RegExp =>
+  new RegExp(l.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\n\\s+'))
 
 /** A failure the router would throw (localCompute.ts CognitionError), by its code. */
 const failure = (code: string, message: string): Error => Object.assign(new Error(message), { code })
@@ -510,7 +513,7 @@ test('the card: talk goes to the Chat (never a Mind), streams onto the card, is 
   assert.match(card, /const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat\. I can still change the city for you: try “make it night”\.'/)
   assert.match(card, /data-action="model-file"/)
   assert.match(card, /Choose a model file/)
-  assert.match(card, /Qwen2\.5 0\.5B Instruct at Q4_K_M, about 0\.4 GB/)
+  assert.match(card, /a \.gguf such as Qwen3\.5 0\.8B at Q4_K_M, about 550 MB\./, 'the site\'s own model (siteModel.ts SITE_MODEL), its size as the card counts it')
   assert.match(card, /Or start Ollama, LM Studio or a llama\.cpp server on this computer and ask again/)
   assert.match(card, /in OLLAMA_ORIGINS/, 'a page Ollama refuses by default says how to allow it')
   // Where the app runs its own model and it could not start: its reason in place of the site's and the browser's hints
@@ -559,7 +562,37 @@ test('the card: the site\'s model is offered when no model answers, got in one t
   const card = read('07_Execute_Actions/Concierge.tsx')
   assert.match(card, /import type \{ SiteModelFrom, SiteModelHost, SiteModelLine, SiteModelProgress \} from '\.\.\/09_Cognition\/siteModel\.ts'\nimport type \{ SiteJobState \} from '\.\.\/09_Cognition\/siteJob\.ts'/, 'only the types: the card fetches nothing')
   assert.doesNotMatch(card, /\bfetch\s*\(/)
-  assert.match(card, /const offering = talk\?\.state === 'none' && siteModel !== null && !noPageModel/, 'offered only when no model answers, where this browser can run one')
+  // Where it is offered is siteOffer.ts's rule, a module that imports nothing: in place of a reply when no model
+  // answers, and under one while the in-page model chosen or in use is the one the site served before.
+  assert.match(card, /^import \{ siteOffer \} from '\.\.\/09_Cognition\/siteOffer\.ts'$/m)
+  assert.doesNotMatch(read('09_Cognition/siteOffer.ts'), /^import /m, 'the rule imports nothing')
+  assert.match(card, lines(
+    'const former = siteModel?.former?.() ?? null',
+    '/** Where the site\'s model is offered in this conversation: in place of a reply, under one, or not at all. */',
+    'const offer = siteOffer(talk?.state, former)',
+    'const offering = offer !== null && siteModel !== null && !noPageModel',
+  ), 'offered where siteOffer says, where this browser can run one')
+  const rowAt = card.indexOf("{offer === 'former' && former !== null && site && !getting && !noPageModel && (")
+  // The row closes the conversation's lines, before the brief's list (and so before the field, below the lines).
+  const formerRow = card.slice(rowAt, card.indexOf("{view === 'goal' && brief && !brief.chat && (", rowAt))
+  assert.ok(rowAt >= 0 && formerRow.length < 1200, 'the offer under a reply is found, at the foot of the conversation')
+  assert.match(formerRow, lines(
+    '<button type="button" onClick={getSite} className={link} data-action="site-model-former">',
+    "{site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}",
+  ), 'the same tap, the one job, the same words')
+  assert.match(formerRow, /\{formerHint\(former, site, from\)\}/, 'which model that is, and what replaces it')
+  // Why the last try ended short is said there too, announced: the button the readout points to is back.
+  assert.match(formerRow, lines(
+    '{gotWhy && (',
+    '<p role="status" className={`mt-1 text-[11px] leading-snug break-words ${muted}`} data-former-why>',
+    '{gotWhy}',
+  ))
+  const hint = card.slice(card.indexOf('function formerHint('), card.indexOf('/** The hint where the app\'s own'))
+  assert.match(hint, /'this app carried' : from === 'launcher' \? 'this package carried' : 'this site served'\n/)
+  assert.match(hint, lines(
+    'const next = site.kept ? `${site.title} is kept here already.` : `${site.title} replaces it.`',
+    'return `${former} is the model ${was} before, and this page still has it chosen or loaded. ${next}`',
+  ))
   assert.match(card, /siteModel\.offer\(\)\.then\(/, 'the card asks the manifest when it first offers it (the page\'s own start is App\'s)')
   assert.match(card, /data-action="site-model"/)
   assert.match(card, /\{site\.kept \? 'Use the model kept here' : `Get the model · \$\{site\.size\}`\}/, 'the button says the size before anything is downloaded')
@@ -607,17 +640,33 @@ test('App: the site\'s model is fetched from the page\'s own folder only, after 
   assert.ok(get.length > 100, 'the job\'s work is found')
   // Straight into a part in the page's storage where a worker can write one (openPart), else downloaded whole as before;
   // then the part committed, or the file kept as a picked file is.
-  const order = ['PAGE_MODEL_REFUSAL()', 'if (keeping || fetching)', 'fetching = true', 'await keptSite()', 'await inPage.installed()', 'await siteRefusal()', 'part = await PAGE_MODELS().openPart(pin)', 'await downloadSiteModel(source.fetch, pin, part, told, stop, source.from)', 'file = await fetchSiteModel(source.fetch, pin, told, stop, source.from)', 'PAGE_MODELS().commitPart(part as PartSession, pin, progress)', "keepPicked([file as File], keeps, how === 'tap')"]
+  const order = [
+    'PAGE_MODEL_REFUSAL()', 'if (keeping || fetching)', 'fetching = true', 'await keptSite()',
+    'await inPage.installed()', 'await siteRefusal()', 'part = await PAGE_MODELS().openPart(pin)',
+    'await downloadSiteModel(source.fetch, pin, part, told, stop, source.from)',
+    'file = await fetchSiteModel(source.fetch, pin, told, stop, source.from)',
+    'PAGE_MODELS().commitPart(part as PartSession, pin, progress)', 'inPage.keep([file as File], progress, { idle })',
+  ]
   const at = order.map((n) => get.indexOf(n))
   at.forEach((i, k) => assert.ok(i >= 0, `${order[k]} is in the job's work`))
   for (let k = 1; k < at.length; k++) assert.ok(at[k - 1] < at[k], `${order[k - 1]} comes before ${order[k]}`)
   const refusal = src.slice(src.indexOf('const siteRefusal = async (): Promise<string | null> => {'), src.indexOf('const siteJob = createSiteJob('))
-  assert.match(refusal, /fits\(\[\{ name: pin\.file, bytes: pin\.bytes \}\], env, placement\(env\)\)/, 'the device\'s limits')
+  // The device's limits are siteUnfit's (Sloane's card asks it too, for the offer under a reply), asked first.
+  const unfit = src.slice(src.indexOf('const siteUnfit = (): string | null => {'), src.indexOf('const siteRefusal ='))
+  assert.match(unfit, /fits\(\[\{ name: pin\.file, bytes: pin\.bytes \}\], env, placement\(env\)\)/, 'the limits')
+  assert.match(refusal, lines(
+    'const unfit = siteUnfit()', 'if (unfit !== null) return unfit', 'const room = await PAGE_MODELS().usage()',
+  ))
   assert.match(refusal, /roomRefusal\(pin\.bytes, room\)/, 'and the storage\'s room')
   assert.match(refusal, /const part = await PAGE_MODELS\(\)\.part\(pin\)\n\s*return part \? roomRefusal\(pin\.bytes - part\.at, room, true\) : roomRefusal\(pin\.bytes, room\)/, 'only the rest, when a part is there to pick up')
   // One source a build: the Windows app's own model through the shell, else the NixOS launcher's beside its page, else
   // the web copy's site.
-  assert.match(src, /const shellFetch = shellModelFetch\(APP_MODEL\)\n\s*const source = shellFetch \? appSource\(shellFetch\) : launcherServes\(window\.location\.href\) \? launcherSource : webSource\n/)
+  assert.match(src, lines(
+    'const modelSource = (): ModelSource => {',
+    'const shellFetch = shellModelFetch(APP_MODEL)',
+    'return shellFetch ? appSource(shellFetch) : launcherServes(window.location.href) ? launcherSource : webSource',
+  ))
+  assert.match(src, /^ {8}const source = modelSource\(\)$/m, 'the city reads it once')
   assert.match(src, /const siteEnd = new AbortController\(\)\n\s*const pin = source\.pin\n/)
   const manifest = src.slice(src.indexOf('const manifestOffer = '), src.indexOf('const webSource = Object.freeze<ModelSource>({'))
   const web = src.slice(src.indexOf('const webSource = Object.freeze<ModelSource>({'), src.indexOf('const appSource = '))
@@ -635,15 +684,48 @@ test('App: the site\'s model is fetched from the page\'s own folder only, after 
   assert.match(src, /offered \?\?= source\.offer\(siteEnd\.signal\)\.catch\(\(\) => \{ offered = null; return null \}\)/, 'the offer is asked once a visit')
   assert.match(src, /if \(PAGE_MODEL_REFUSAL\(\) !== null \|\| !source\.served\(\)\) return null/, 'no offer (and no request) where the browser cannot run it, or on a page the source does not serve')
   assert.match(get, /const stop = AbortSignal\.any\(\[signal, siteEnd\.signal\]\)\n\s*part = await PAGE_MODELS\(\)\.openPart\(pin\)\n\s*if \(part !== null\) await downloadSiteModel\(source\.fetch, pin, part, told, stop, source\.from\)\n\s*else file = await fetchSiteModel\(source\.fetch, pin, told, stop, source\.from\)\n/, 'the words say where it came from, either way')
-  assert.match(get, /onProgress\(\{ step: 'keep', done: 0, total: pin\.bytes \}\)\n\s*const keeps = \(done: number, total: number\): void => onProgress\(\{ step: 'keep', done, total \}\)\n\s*const kept = part !== null\n\s*\? keepWith\(\(progress\) => inPage\.adopt\(\(\) => PAGE_MODELS\(\)\.commitPart\(part as PartSession, pin, progress\)\), keeps, how === 'tap'\)\.finally\(\(\) => part\?\.release\(\)\)\n\s*: keepPicked\(\[file as File\], keeps, how === 'tap'\)\n/, 'the card is told of the hand-off to the keep in the same turn as the last stop check; only a tap sets the provider')
+  // The card is told of the hand-off to the keep in the same turn as the last stop check; only a tap sets the
+  // provider, and the page's own keep chooses the file at once but lets the answer or load in flight end before the
+  // model in use goes (a tap's keep unloads it at once).
+  assert.match(get, lines(
+    "onProgress({ step: 'keep', done: 0, total: pin.bytes })",
+    "const keeps = (done: number, total: number): void => onProgress({ step: 'keep', done, total })",
+  ))
+  assert.match(get, lines(
+    "const idle = how === 'auto'",
+    'const commit = (progress: (done: number, total: number) => void): Promise<KeptModel> =>',
+    'inPage.adopt(() => PAGE_MODELS().commitPart(part as PartSession, pin, progress), { idle })',
+    'const kept = part !== null',
+    "? keepWith(commit, keeps, how === 'tap').finally(() => part?.release())",
+    ": keepWith((progress) => inPage.keep([file as File], progress, { idle }), keeps, how === 'tap')",
+  ))
+  assert.match(get, /const keeps = [^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*const idle = how === 'auto'\n/, 'nothing between')
+  // Kept already: a tap chooses it at once; the page's own start chooses it too, and its line says the model in use
+  // stays until the answer or load under way has ended only where that switch waits (inPage.ts pending).
+  assert.match(get, lines(
+    "if (how === 'tap') local.setModel(had.name)",
+    'else void inPage.chooseWhenIdle(had.name)',
+    "const when = inPage.pending() === had.name ? ONCE_IDLE : 'now'",
+  ))
   assert.match(src, /AbortSignal\.any\(\[signal, siteEnd\.signal\]\)/, 'the Stop and the city\'s end both stop the download')
   assert.match(get, /signal\.throwIfAborted\(\)\n\s*siteEnd\.signal\.throwIfAborted\(\)\n\s*\} catch \(e\) \{\n\s*part\?\.release\(\)\n\s*throw e\n\s*\} finally \{/, 'a stop as the last bytes come keeps no model, and lets go of the part')
   assert.match(src, /if \(fetching\) throw new Error\(`\$\{source\.coming\}: wait for it to finish, or stop it on Sloane's card`\)/, 'a pick, a drop or the console waits for the site\'s model (or the app\'s), in its own words')
   assert.match(src, /coming: 'the model this site serves is on its way to this page',/)
   assert.match(src, /coming: "the app's model is being copied into this page",/)
-  assert.ok(src.indexOf('const source = shellFetch ? appSource(shellFetch) : launcherServes(window.location.href) ? launcherSource : webSource') < src.indexOf('let keeping = false'), 'the source is known before a pick can ask it')
+  const sourceAt = src.indexOf('        const source = modelSource()\n')
+  assert.ok(sourceAt >= 0 && sourceAt < src.indexOf('let keeping = false'), 'the source is known before a pick asks')
   assert.match(src, /unModel = \(\) => \{\n\s*modelFileRef\.current = null\n\s*siteAutoRef\.current = null\n\s*siteJob\.stop\('page'\)\n\s*siteEnd\.abort\(\)/, 'the city\'s end stops the job (and the page\'s own start) first')
   assert.match(src, /noPageModel=\{PAGE_MODEL_REFUSAL\(\)\}\s*siteModel=\{siteModel\}/)
+  // The offer under a reply (Concierge siteOffer 'former'): the former model's name while it is the in-page model
+  // chosen or in use, by the models as last listed, and never where this device cannot run the current pin at all.
+  const hostAt = src.indexOf('const siteHost = Object.freeze<SiteModelHost>({')
+  const host = src.slice(hostAt, src.indexOf('const siteAuto =', hostAt))
+  assert.match(host, lines(
+    'former: () => {',
+    'if (siteUnfit() !== null) return null',
+    'return formerInUse(inPage.settings().model, inPage.inUse(), siteList, retired)?.title ?? null',
+  ))
+  assert.match(src, /const noteFormer = \(kept: readonly KeptName\[\]\): void => \{\n\s*siteList = kept\n/)
   assert.match(src, /setSloaneTalk\(null\)\n\s*setSiteModel\(null\)/)
 })
 
@@ -662,18 +744,18 @@ test('App: the page gets the site\'s model by itself once the city is on screen,
   assert.match(auto, /offline: \(\) => source\.online && navigator\.onLine === false,\n\s*record: autoRecord,\n\s*job: siteJob,\n\s*say: \(line\) => e\.toast\(MODEL_FILE, line\),/)
   assert.match(src.slice(src.indexOf('const siteAuto = createSiteAuto({'), src.indexOf('siteAutoRef.current = siteAuto')), /\}, pin, 'Sloane', source\.from\)\n\s*$/, 'the source\'s pin and words')
   // The facts: read with no request and no look at a model server.
-  const facts = src.slice(src.indexOf('const siteFacts = async (): Promise<AutoFacts> => {'), src.indexOf('const autoChoice = (): string | null => {'))
+  const facts = src.slice(src.indexOf('const siteFacts = async (): Promise<AutoFacts> => {'), src.indexOf('const autoChoice = (kept: readonly KeptName[] | null): string | null => {'))
   assert.ok(facts.length > 100, 'the facts are found')
   assert.doesNotMatch(facts, /\bfetch\(|siteFetch|offer\(|installed\(|look\(/, 'no request: no manifest, no model server')
-  assert.match(facts, /own: chosen !== null && chosen !== pin\.file \? chosen : \(kept\.find\(\(m\) => m\.name !== pin\.file\)\?\.name \?\? null\)/, 'a model file of the visitor\'s own, chosen or only kept')
+  assert.match(facts, /own: ownModel\(chosen, kept, pin, listed !== null \? retired : \[\]\),/, 'a model file of the visitor\'s own, chosen or only kept, the site\'s former model aside (siteAuto.ts ownModel)')
   assert.match(facts, /busy: keeping \? '[^']+' : fetching \? `\$\{source\.coming\} already` : null/, 'a pick, a drop or a download under way')
   assert.match(facts, /kept: kept\.some\(\(m\) => m\.name === pin\.file && m\.bytes === pin\.bytes\)/)
   assert.match(facts, /lasting: caps\.opfs && \(await navigator\.storage\.getDirectory\(\)\.then\(\(\) => true, \(\) => false\)\)/, 'the storage must answer, not only exist')
   assert.match(facts, /remembers: autoRecord\.remembers\(\),\n(?:\s*\/\/[^\n]*\n)*\s*link: source\.online \? readLink\(navigator\) : null,/)
-  assert.match(src, /const autoRecord = createAutoRecord\(autoStore\(\), autoLocks\(\)\)/)
+  assert.match(src, /const autoRecord = createAutoRecord\(autoStore\(\), autoLocks\(\), pin\)/, 'its own pin\'s')
   // The job's work: a tap holds the page's lock, and the page's own download is not kept over a choice made meanwhile.
   assert.match(src, /const release = how === 'tap' \? await autoRecord\.claim\(\) : noop\n\s*try \{\n\s*return await siteWork\(how, onProgress, signal\)\n\s*\} finally \{\n\s*release\(\)/)
-  assert.match(src, /const other = how === 'auto' \? autoChoice\(\) : null\n\s*if \(other !== null\) \{\n\s*part\?\.release\(\)\n\s*throw new SiteJobHeld\('choice', other\)\n\s*\}\n[^\n]*\n[^\n]*\n\s*onProgress\(\{ step: 'keep'/, 'checked in the same turn as the hand-off to the keep')
+  assert.match(src, /const other = how === 'auto' \? autoChoice\(listed\) : null\n\s*if \(other !== null\) \{\n\s*part\?\.release\(\)\n\s*throw new SiteJobHeld\('choice', other\)\n\s*\}\n[^\n]*\n[^\n]*\n\s*onProgress\(\{ step: 'keep'/, 'checked in the same turn as the hand-off to the keep')
   // A halt stops the job and the start, as the city's end does.
   assert.match(src, /e\.onHalt = \(reason\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(haltClass\(reason\) === 'gpu-reset'\) inPage\.noteGpuReset\(\)\n\s*stopSite\(\)/)
   assert.match(src, /stopSite = \(\) => \{\n\s*siteJob\.stop\('page'\)\n\s*siteEnd\.abort\(\)/)

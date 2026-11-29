@@ -126,6 +126,26 @@
  *   App.tsx launcherSource): the launcher's own server, a model folder laid out as the package lays it, the page with
  *   APP_MODEL's pin swapped for the tiny model's. Opened without models=1 it asks nothing under models/; opened with it,
  *   as the launcher opens it, it asks for the manifest and the model once each with no click, and keeps and loads it;
+ * - realmodel: a real model file (--model <file.gguf>) through the model in this page, where every other scenario has
+ *   the tiny one; with no --model it writes one info row and returns, so CI's browser jobs pay nothing (site-model.yml
+ *   runs it on the site's and the app's pinned files). The file is kept with `ask file` and loaded on the processor
+ *   (`ask gpu off`, `ask file load`) with the plan's context, cut only by the context_length its header gives (read
+ *   here with gguf.ts too, and found again in the runtime's log as n_ctx_train); the runtime's log names the
+ *   architecture (`--expect-arch <name>` asserts which) and no allocation that failed (the model, KV, RS and compute
+ *   buffer sizes, and what it says of context checkpoints, are recorded). Someone who knows Design is asked one short
+ *   question through the operator tier, as inpage's whole answer is: Authorized, no error, no stand-in, no thinking,
+ *   and words with no template tag (<think>, </think>, <|im_), its time and tokens a second recorded; a second
+ *   question's time is recorded against the first's, with whether the log says a context checkpoint was restored or
+ *   the whole prompt read again; with `--expect-think`, after `ask think on` a third question must come back
+ *   Authorized with no error and no stand-in, with pieces of thinking and with words (a letter or a digit) holding no
+ *   template tag, ended by the model or at the token limit, its token count above zero (an answer whose tokens all
+ *   went on thinking fails, and its info row says so), then `ask think off`. Then the lite scenario's Android handset
+ *   keeps it from the Menu, loads it with a phone's 4,096 tokens of context and answers once, the time between the
+ *   prompt's steps (as the HUD shows them) recorded against the runtime's 120 s stall limit (the runner's processor,
+ *   not a phone's). Both browsers are audited as inpage is: every request in blob:, data: or this origin, no socket,
+ *   no security message, every worker attached. Each browser's page console (a line at a time) and console transcript
+ *   (each command as it is typed, and its output when its wait ends) are written to --out as they grow, so a run cut
+ *   off before its end still leaves them;
  * - walk: the first walk (?tutorial=1) end to end on its accessible path: the machine rows (Sloane's as the brain
  *   readout has her), the card's five W's answered one at a time, the console opened early
  *   passing nothing, the lent hand and its rings, the markers, the look stage through the wardrobe card, the console
@@ -193,28 +213,36 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,realmodel,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
- * browser jobs do.
+ * browser jobs do. `--model <file.gguf>` gives realmodel its model, `--expect-arch <name>` the architecture its
+ * runtime log must name, and `--expect-think` asks it to think and answer in words (an answer whose tokens all went
+ * on thinking fails).
  * Needs `npm run build`.
  * What breaks if it is removed? Nothing at runtime; the page loses its only end-to-end check in a browser, and with it
  * the proof that the city renders and that every control reaches the avatar.
  */
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openAsBlob, readdirSync, readFileSync, rmSync,
+  statSync, symlinkSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, resolve as resolvePath } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Browser, findChrome, loopbackOnly, SOFTWARE_WEBGPU, watchTargets } from './cdp.mjs'
 import { HPARAMS, tinyGguf } from './tinyGguf.mjs'
 import { parseShard, shardOf } from './shard.mjs'
 import { APP_NAME, build as buildWeb, CACHED, ICONS } from '../web/pwa.mjs'
-import { placeModel } from '../web/siteModel.mjs'
+import { APP_LICENCE_DIR, placeModel } from '../web/siteModel.mjs'
 import { MODEL_MANIFEST, readModels, respond } from '../web/launch.mjs'
 import { eligible, onRoad, skillsOf } from '../../src/03_Spawn_Agents/skills.ts'
 import { CHAT_MAX } from '../../src/07_Execute_Actions/onboarding/voice.ts'
+import { blobReader, readGgufHeader } from '../../src/09_Cognition/gguf.ts'
 import { GUARD_KEY } from '../../src/09_Cognition/inPage.ts'
+import { LOAD_MS, PHONE_BATCH } from '../../src/09_Cognition/inPagePlan.ts'
+import { FIRST_PIECE_MS, STALL_MS } from '../../src/09_Cognition/localCompute.ts'
 import { MODELS_DIR } from '../../src/09_Cognition/modelStore.ts'
 import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
@@ -458,13 +486,35 @@ class Page {
   console = []
   /** Every console command() and what it printed, for saveTranscript. */
   transcript = []
+  /** The files writeAsItGrows named, or null: only then is anything written as it comes. */
+  growing = null
   constructor(browser) {
     this.b = browser
     browser.on('Runtime.exceptionThrown', (p) => this.errors.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text))
     browser.on('Runtime.consoleAPICalled', (p) => {
       const text = (p.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ')
-      this.console.push(`[${p.type}] ${text}`)
+      const line = `[${p.type}] ${text}`
+      this.console.push(line)
+      this.grow('console', `${this.console.length > 1 ? '\n' : ''}${line}`)
     })
+  }
+  /**
+   * From now on this page's console and its command transcript are also written to <out>/<name>-page-console.txt and
+   * <out>/<name>-console.txt as they grow: each console line as it comes, and each command's line when it is typed
+   * and what it printed when its wait ends. So a run cut off before its `finally` runs (a job's time limit ends the
+   * process) still leaves them for the upload. Each file then holds what saveConsole and saveTranscript write whole.
+   */
+  writeAsItGrows(name) {
+    this.growing = { console: join(OUT, `${name}-page-console.txt`), transcript: join(OUT, `${name}-console.txt`) }
+    try {
+      writeFileSync(this.growing.console, this.console.join('\n'))
+      writeFileSync(this.growing.transcript, this.transcript.join('\n\n'))
+    } catch { /* the report still has the rows, and the finally writes them whole */ }
+  }
+  /** Appends `text` to the growing file `which` ('console' or 'transcript'), when writeAsItGrows named one. */
+  grow(which, text) {
+    if (this.growing === null) return
+    try { appendFileSync(this.growing[which], text) } catch { /* the finally writes it whole */ }
   }
   eval(x) { return this.b.eval(x) }
   waitFor(x, ms = 60_000) { return this.b.waitFor(x, ms) }
@@ -526,9 +576,13 @@ class Page {
   async command(line, done, ms = 60_000) {
     await this.enter('clear')
     await this.waitFor(`(${CONSOLE_LOG}?.innerText ?? '').trim() === ''`, 10_000).catch(() => {})
+    this.grow('transcript', `${this.transcript.length > 0 ? '\n\n' : ''}$ ${line}\n`)
     await this.enter(line)
     const t = await this.waitFor(`(() => { const t = ${CONSOLE_LOG}?.innerText ?? ''; return ${done}.test(t) && t })()`, ms).catch(() => null)
-    this.transcript.push(`$ ${line}\n${t ?? `(nothing matching ${done} after ${ms} ms)\n${await this.eval(`${CONSOLE_LOG}?.innerText ?? ''`).catch(() => '')}`}`)
+    const scrollback = () => this.eval(`${CONSOLE_LOG}?.innerText ?? ''`).catch(() => '')
+    const out = t ?? `(nothing matching ${done} after ${ms} ms)\n${await scrollback()}`
+    this.transcript.push(`$ ${line}\n${out}`)
+    this.grow('transcript', out)
     return t
   }
   /** Writes every command's output so far to <out>/<name>-console.txt (a failed check's evidence). */
@@ -1302,6 +1356,161 @@ const CAPTIONS_ON = `(() => { const e = window.__SIM__.engine; if (!window.__smo
   return true })()`
 /** A page expression: CAPTIONS_ON undone, the captions cleared and the audio's own status back. */
 const CAPTIONS_OFF = `(() => { const e = window.__SIM__.engine; e.captions.clear(); if (window.__smokeAudioStatus) { e.audio.status = window.__smokeAudioStatus; delete window.__smokeAudioStatus } return true })()`
+/**
+ * realmodel's model file (--model; none: the scenario only says so), the architecture the runtime's log must name
+ * (--expect-arch; none: recorded, not asserted) and whether the model must think when asked to (--expect-think).
+ */
+const REAL = Object.freeze({ model: arg('model'), arch: arg('expect-arch'), think: process.argv.includes('--expect-think') })
+/** realmodel's waits, ms: a file of a few GB copied into the page's storage; its load (the page's own limit, and a minute). */
+const REAL_KEEP_MS = 600_000
+const REAL_LOAD_MS = LOAD_MS + 60_000
+/** And one answer on a runner's processor: up to a desktop's 2,048 tokens, thinking among them, at a few a second. */
+const REAL_ASK_MS = 1_200_000
+/** What realmodel asks: two short questions in different words, one to think over, and the phone's one. */
+const REAL_ASKS = Object.freeze({
+  first: 'Say hello to the city in one short sentence.',
+  second: 'Name one colour you can see in the city at night, in a few words.',
+  think: 'What is 17 plus 25? Answer with the number.',
+  phone: 'Say good evening in one short sentence.',
+})
+/** A size as the page writes it in its lines ("1.3 GB", "553 MB", "153 KB"), as App.tsx sizeText does. */
+const pageSize = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
+/** llama.cpp's words when the page's memory could not hold what it needed (wllamaRuntime.ts NO_ROOM, which that file keeps to itself). */
+const NO_ROOM = /insufficient memory|failed to allocate|unable to allocate|out of memory/i
+/** What an answer's words must never hold: the thinking tags and the chat template's turn markers. */
+const TEMPLATE_TAG = /<think>|<\/think>|<\|im_/
+/** The line of a load's report (llama.cpp's print_info) that names the architecture it read, before its other numbers. */
+const ARCH_LINE = /\barch\s+=\s+(\S+)/
+
+/**
+ * What the runtime's log says (`lines`: a page's console, where ?debug echoes every line the runtime logs,
+ * wllamaRuntime.ts): of its last load, the architecture, the trained and the made context and each buffer sized; of
+ * all the lines, every one saying an allocation failed, and the context checkpoints created and restored and the
+ * prompts read again in whole. The runtime is asked for llama.cpp's info level (wllamaRuntime.ts LOG_INFO), and with
+ * the tiny model its server logged no line at all. The checkpoints' lines are warnings in llama.cpp's server, so they
+ * may come where its info lines (a load enabling checkpoints, the chat template's thinking, an answer's own timings) do
+ * not; neither is verified for this build, so each is only read in case it comes, and recorded, never asserted.
+ */
+function runtimeLog(lines) {
+  const at = lines.findLastIndex((l) => ARCH_LINE.test(l))
+  const load = at < 0 ? [] : lines.slice(at)
+  const last = (from, re) => {
+    for (let i = from.length - 1; i >= 0; i--) {
+      const m = re.exec(from[i])
+      if (m) return m
+    }
+    return null
+  }
+  const timing = (re) => {
+    const m = last(lines, re)
+    return m ? { ms: Number(m[1]), tokens: Number(m[2]), perToken: Number(m[3]), perSecond: Number(m[4]) } : null
+  }
+  return {
+    arch: at < 0 ? null : ARCH_LINE.exec(lines[at])[1],
+    trained: Number(last(load, /\bn_ctx_train\s+=\s+(\d+)/)?.[1] ?? NaN),
+    ctx: Number(last(load, /\bn_ctx\s+=\s+(\d+)/)?.[1] ?? NaN),
+    buffers: load.flatMap((l) => {
+      const m = /(\S+)\s+(model|KV|RS|compute|output) buffer size\s*=\s*([\d.]+) MiB/.exec(l)
+      return m ? [`${m[2]} ${m[1]} ${m[3]} MiB`] : []
+    }),
+    checkpoints: last(load, /context checkpoints enabled, max = \d+.*$/)?.[0] ?? null,
+    created: lines.filter((l) => /created context checkpoint/.test(l)).length,
+    kept: Number(last(lines, /created context checkpoint \d+ of (\d+)/)?.[1] ?? NaN),
+    thinking: last(load, /chat template, thinking = \d+/)?.[0] ?? null,
+    noRoom: lines.filter((l) => NO_ROOM.test(l)),
+    restored: lines.some((l) => /restored context checkpoint/.test(l)),
+    reread: lines.some((l) => /forcing full prompt re-processing/.test(l)),
+    prompt: timing(/prompt eval time =\s*([\d.]+) ms \/\s*(\d+) tokens \(\s*([\d.]+) ms per token,\s*([\d.]+) tokens per second\)/),
+    evals: timing(/(?<!prompt )eval time =\s*([\d.]+) ms \/\s*(\d+) tokens \(\s*([\d.]+) ms per token,\s*([\d.]+) tokens per second\)/),
+  }
+}
+
+/**
+ * A page expression: `prompt` put through the operator tier to someone tethered who knows `skill`, as inpage's whole
+ * answer is asked. Its result (without the speech) lands in window.__smokeReal with when its first piece of text and
+ * of thinking came (ms after the ask) and when it was asked (t0, the page's performance.now()), or what the tier threw.
+ */
+const askReal = (skill, prompt) => `(() => { window.__smokeReal = null; const t0 = Math.round(performance.now()); let text = null, thought = null
+  try {
+    const a = window.__SIM__.engine.bridge.operator.ask([${JSON.stringify(skill)}], ${JSON.stringify(prompt)})
+    a.follow((p) => { const t = Math.round(performance.now()) - t0; if (p.kind === 'text' && text === null) text = t; if (p.kind === 'thinking' && thought === null) thought = t })
+    a.result.then(({ speech, ...r }) => { window.__smokeReal = { ...r, firstText: text, firstThinking: thought, t0 } })
+  } catch (e) { window.__smokeReal = { thrown: String((e && e.message) || e) } }
+  return true })()`
+
+/**
+ * One of realmodel's answers: what every recruit remembers forgotten first (each question goes with the same system
+ * prompt), then `prompt` asked (askReal). A city action the answer proposes is refused, so the next ask is not held
+ * behind it. Returns the result and what the runtime's log said while it ran.
+ */
+async function realAsk(p, skill, prompt) {
+  await forgetAll(p)
+  const from = p.console.length
+  await p.eval(askReal(skill, prompt))
+  const r = await p.waitFor('window.__smokeReal', REAL_ASK_MS).catch(() => ({ thrown: `no result in ${REAL_ASK_MS} ms` }))
+  if (r.act?.kind === 'proposed') await p.command('act no', /act \d+: refused|act: /)
+  return { r, log: runtimeLog(p.console.slice(from)) }
+}
+
+/**
+ * A page expression: from now on each new "reading the prompt N%" the page shows (the model's phase on the HUD's
+ * activity line, App.tsx; the runtime sends the prompt's progress once a step, PHONE_BATCH tokens on a phone) is noted
+ * in window.__smokeSteps with its time (the page's performance.now()), and each new form of that line while an answer
+ * is on it ("Answering …") in window.__smokeHud, so a run that saw no step can say whether it saw the line at all.
+ * The HUD is drawn once a frame at most, and a phone's page on a software adapter draws a frame or two a second, so a
+ * step shorter than that may go unseen.
+ */
+const STEP_WATCH = `(() => { const seen = window.__smokeSteps = [], hud = window.__smokeHud = []
+  const note = (t) => {
+    const a = /Answering[^\\n]{0,60}/.exec(t || ''); if (a && hud.at(-1)?.text !== a[0]) hud.push({ at: Math.round(performance.now()), text: a[0] })
+    const m = /reading the prompt (\\d+)%/.exec(t || ''); if (m && seen.at(-1)?.pct !== Number(m[1])) seen.push({ at: Math.round(performance.now()), pct: Number(m[1]) }) }
+  new MutationObserver((ms) => { for (const m of ms) note(m.type === 'characterData' ? m.target.data : m.target.textContent) })
+    .observe(document.body, { subtree: true, childList: true, characterData: true })
+  return true })()`
+
+/** Whether `r` is a whole answer in words: Authorized, no error, no stand-in, engaged, letters and no template tag, how it ended and its tokens. */
+const spoke = (r) => r.state === 'Authorized' && r.error === undefined && r.standIn === undefined && !r.disengaged
+  && /\p{L}/u.test(r.text ?? '') && !TEMPLATE_TAG.test(r.text ?? '') && (r.done === 'stop' || r.done === 'length') && r.tokens > 0
+/** An answer's result as a short line for a report, its text cut. */
+const realLine = (r) => JSON.stringify({ ...r, text: typeof r.text === 'string' ? r.text.slice(0, 160) : r.text }).slice(0, 500)
+/**
+ * An answer's tokens a second, from the tier's time and the runtime's count: over the whole answer (the prompt's
+ * reading in it), and after its first piece (text reaches the followers a whole word at a time, operator.ts gatedAsk:
+ * an answer of one long word has no time after it, '?').
+ */
+const paceOf = (r) => {
+  const first = r.firstThinking ?? r.firstText
+  const after = typeof first === 'number' ? r.ms - first : 0
+  return {
+    all: r.ms > 0 && r.tokens > 0 ? (r.tokens / (r.ms / 1000)).toFixed(1) : '?',
+    after: after > 0 && r.tokens > 1 ? ((r.tokens - 1) / (after / 1000)).toFixed(1) : '?',
+  }
+}
+/** An answer's times as an info row: in all, to its first piece, its tokens and pace, and the runtime's own timings where its log gives them. */
+const timingLine = (r, log) => {
+  const pace = paceOf(r), ms = (v) => (typeof v === 'number' ? Math.round(v) : '?')
+  return `${ms(r.ms)} ms in all, ${r.tokens ?? '?'} tokens (about ${pace.all} a second with the prompt's reading, ${pace.after} after the first piece); the first piece after ${ms(r.firstThinking ?? r.firstText)} ms`
+    + (log.prompt ? `; the runtime's log: ${log.prompt.tokens} prompt tokens read in ${log.prompt.ms} ms` : '')
+    + (log.evals ? `, ${log.evals.tokens} written at ${log.evals.perSecond} a second` : '')
+}
+/** Writes a page's console, the runtime's log among it (?debug), to <out>/<name>-page-console.txt: the evidence for the rows read from it. */
+const saveConsole = (p, name) => {
+  try { writeFileSync(join(OUT, `${name}-page-console.txt`), p.console.join('\n')) } catch { /* the report still has the rows */ }
+}
+
+/** inpage's audit of a realmodel browser: every request from the page and its workers in blob:, data: or `origin`, no socket, no security message, every worker attached. */
+async function realAudit(watch, origin, label) {
+  const allowed = (u) => u === origin || u.startsWith(`${origin}/`) || u.startsWith('blob:') || u.startsWith('data:')
+  await settle(() => watch.audit(allowed).missing.length === 0, 3_000)
+  const a = watch.audit(allowed)
+  console.log(`      ${label} audit: ${a.requests} requests (${a.fromWorkers} from workers), ${a.discovered} workers discovered, ${a.attached} attached (${a.nested} nested), ${a.browserOwned} the browser's own, ${a.offOrigin.length} off-origin, ${a.sockets.length} sockets, ${a.security.length} security messages`)
+  check(a.offOrigin.length === 0 && a.requests > 0 && a.fromWorkers > 0, `${label}: every request from the page and from every worker it started stayed in blob:, data: or ${origin}`,
+    `${a.requests} requests, ${a.fromWorkers} from workers${a.offOrigin.length ? `; ${a.offOrigin.slice(0, 3).map((x) => `${x.type} ${x.url.slice(0, 80)}`).join(', ')}` : ''}`)
+  check(a.sockets.length === 0, `${label}: no WebSocket or WebTransport was opened`, a.sockets.slice(0, 3).map((x) => `${x.type} ${x.url}`).join(', '))
+  check(a.security.length === 0, `${label}: no security message (a CSP violation among them) from the page or any worker`, a.security.slice(0, 3).map((x) => `${x.type}: ${x.text}`).join(' | ').slice(0, 400))
+  check(a.missing.length === 0 && a.discovered === a.attached, `${label}: every worker the browser created was attached and watched`,
+    `${a.discovered} discovered, ${a.attached} attached${a.missing.length ? `; missing ${a.missing.map((m) => m.url.slice(0, 60) || `a ${m.type} with no URL yet`).join(', ')}` : ''}`)
+}
 
 const SCENARIOS = {
   async desktop(chrome, origin) {
@@ -3103,7 +3312,7 @@ const SCENARIOS = {
       mkdirSync(models)
       symlinkSync(tinyModel(), join(models, pin.file))
       writeFileSync(join(models, MODEL_MANIFEST), manifestText(pin))
-      for (const f of ['LICENSE', 'NOTICE']) copyFileSync(join(ROOT, 'third_party', 'qwen2.5-1.5b-instruct', f), join(models, f))
+      for (const f of ['LICENSE', 'NOTICE']) copyFileSync(join(APP_LICENCE_DIR, f), join(models, f))
       const answer = respond(Buffer.from(pinnedPage(APP_MODEL, pin)), '', readModels(models))
       /** Every path asked of the launcher, in order. */
       const served = []
@@ -3151,6 +3360,162 @@ const SCENARIOS = {
       server?.closeAllConnections()
       server?.close()
       rmSync(dir, { recursive: true, force: true })
+    }
+  },
+
+  /**
+   * A real model file (--model) through the model in this page (see the file's comment): a desktop on the processor
+   * first, asked twice (and once more to think, with --expect-think), then the lite scenario's phone, asked once. Each
+   * browser is audited from its start (watchTargets). With no --model, one info row and nothing else.
+   */
+  async realmodel(chrome, origin) {
+    if (REAL.model === undefined) {
+      info('realmodel: not run', 'no --model <file.gguf> given; site-model.yml passes the pinned files')
+      return
+    }
+    const model = resolvePath(REAL.model)
+    if (!check(existsSync(model) && statSync(model).isFile(), 'realmodel: the model file is there', model)) return
+    const name = basename(model)
+    const bytes = statSync(model).size
+    const size = pageSize(bytes)
+    // The header as the page reads it (gguf.ts), here in Node: the trained context caps the plan's, never raises it.
+    const header = await readGgufHeader(blobReader(await openAsBlob(model)), bytes)
+    info('realmodel: the model', `${name}, ${bytes} bytes, architecture ${header.arch}, trained on ${header.contextLength ?? 'an unstated number of'} tokens of context, ${header.hasTemplate ? 'with' : 'without'} a chat template`)
+    if (REAL.arch !== undefined) check(header.arch === REAL.arch, `realmodel: its header names the architecture ${REAL.arch}`, header.arch)
+    const trained = header.contextLength ?? Infinity
+    const desktopCtx = Math.min(DESKTOP_PLAN.ctx, trained)
+    const phoneCtx = Math.min(LITE_PLAN.ctx, trained)
+    const url = `${origin}/?${LIGHT}`
+
+    // Each browser's console and transcript are written as they grow (writeAsItGrows): a run cut off by the
+    // job's time limit ends before its finally runs, and the upload still finds them.
+    const p = await open(chrome)
+    p.writeAsItGrows('realmodel')
+    const watch = await watchTargets(p.b)
+    try {
+      await p.b.send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: 4 })
+      await p.pickWith([model])
+      await p.goto(url)
+      await p.booted()
+      check(await p.eval('globalThis.crossOriginIsolated === true'), 'realmodel: the page is cross-origin isolated, so the model may use more than one thread')
+      check(await p.openConsole(), 'realmodel: the tilde key opens the console')
+      await p.command('operator unlock', /unlocked/)
+      const off = await p.command('ask gpu off', /gpu\s+\S/)
+      check(/off: the model runs on the processor from its next load/.test(off ?? ''), 'realmodel: ask gpu off keeps it on the processor', lastLine(off))
+
+      // Copied into the page's storage from the browser's picker, then loaded on the processor with the plan's context.
+      const kept = await p.command('ask file', KEPT, REAL_KEEP_MS)
+      check(p.choosers === 1 && new RegExp(`${literal(name)} is kept in this page \\(${literal(size)}\\): the inpage provider answers with it now`).test(kept ?? ''),
+        `realmodel: ask file keeps ${name} in this page's storage (${size})`, `${p.choosers} picker(s); ${lastLine(kept)}`)
+      const loaded = await p.command('ask file load', LOADED, REAL_LOAD_MS)
+      check(new RegExp(`is loaded in this page \\(CPU, 2 threads, ${desktopCtx} tokens of context, in [\\d.]+ s\\)`).test(loaded ?? ''),
+        `realmodel: it loads on the processor with two threads and ${desktopCtx} tokens of context (the plan's ${DESKTOP_PLAN.ctx}, no more than its header's ${header.contextLength ?? 'none'})`, lastLine(loaded))
+      const load = runtimeLog(p.console)
+      check(load.arch !== null && (REAL.arch === undefined || load.arch === REAL.arch), `realmodel: the runtime's log names the architecture${REAL.arch === undefined ? '' : ` ${REAL.arch}`}`, load.arch ?? 'no arch line in the page\'s console (?debug echoes the runtime\'s log)')
+      check(load.arch === header.arch && load.trained === header.contextLength && load.ctx === desktopCtx,
+        'realmodel: the runtime read the architecture and the trained context the page\'s header reader read, and made the context the page asked for',
+        `log: ${load.arch}, n_ctx_train ${load.trained}, n_ctx ${load.ctx}; header: ${header.arch}, ${header.contextLength}; asked ${desktopCtx}`)
+      check(load.noRoom.length === 0, 'realmodel: no line of the runtime\'s says an allocation failed', load.noRoom.slice(0, 3).join(' | ').slice(0, 400))
+      info('realmodel: the load\'s buffers', load.buffers.join(', ') || 'none in the log')
+      info('realmodel: context checkpoints at the load', load.checkpoints ?? 'no line of the runtime\'s says they are enabled')
+      if (load.thinking !== null) info('realmodel: the chat template', load.thinking)
+
+      // One short question through the operator tier, as inpage's whole answer is asked, with thinking off (the
+      // page's default), then a second one in other words.
+      const t = await tether(p, 'Design')
+      check(t.ok, 'realmodel: someone who knows Design is recruited from the crowd and tethered', t.notes.join('; '))
+      const first = await realAsk(p, 'Design', REAL_ASKS.first)
+      check(spoke(first.r) && first.r.thinking === 0, `realmodel: "${REAL_ASKS.first}" is answered in words by the model in this page: no thinking, no template tag, no stand-in`, realLine(first.r))
+      info('realmodel: the first answer', timingLine(first.r, first.log))
+      info('realmodel: context checkpoints in the first answer', first.log.created ? `${first.log.created} created (at most ${first.log.kept} kept)` : 'no line says one was created')
+      const second = await realAsk(p, 'Design', REAL_ASKS.second)
+      check(spoke(second.r) && second.r.thinking === 0, `realmodel: a second question ("${REAL_ASKS.second}") is answered in words too`, realLine(second.r))
+      const reuse = [second.log.restored && 'a context checkpoint was restored', second.log.reread && 'the whole prompt was read again (forcing full prompt re-processing)', second.log.created && `${second.log.created} checkpoints were created`].filter(Boolean).join(', ')
+      info('realmodel: the second answer', `${timingLine(second.r, second.log)}; against the first: ${Math.round(second.r.ms)} ms to ${Math.round(first.r.ms)} ms, the first piece after ${second.r.firstText} ms to ${first.r.firstText} ms; `
+        + `the log says ${reuse || 'nothing of a context checkpoint or of the prompt read again'}; the same system prompt as the first: ${second.r.promptHash === first.r.promptHash ? 'yes' : 'no'}`)
+
+      // Thinking, where the model has it: on for one answer, then off again.
+      if (REAL.think) {
+        const on = await p.command('ask think on', /think\s+o(?:n|ff): |ask: /)
+        check(/on: the model reasons before it answers/.test(on ?? ''), 'realmodel: ask think on', lastLine(on))
+        const thought = await realAsk(p, 'Design', REAL_ASKS.think)
+        const r = thought.r
+        // Thinking and words: an answer whose tokens all went on thinking fails, and its info row says so.
+        const worded = /[\p{L}\d]/u.test(r.text ?? '')
+        const thoughtOver = r.state === 'Authorized' && r.error === undefined && r.standIn === undefined
+          && r.thinking > 0 && !TEMPLATE_TAG.test(r.text ?? '') && worded
+          && (r.done === 'stop' || r.done === 'length') && r.tokens > 0
+        check(thoughtOver, `realmodel: with ask think on, "${REAL_ASKS.think}" brings pieces of thinking and an `
+          + 'answer in words (a letter or a digit) with no template tag', realLine(r))
+        const wordless = worded ? ''
+          : r.text ? '; its words hold no letter or digit'
+          : r.thinking > 0 && r.done === 'length' ? '; no words: all its tokens went on thinking, to the token limit'
+          : '; no words'
+        info('realmodel: the answer thought over', `${r.thinking} pieces of thinking, the first after `
+          + `${r.firstThinking} ms; ${timingLine(r, thought.log)}${wordless}`)
+        const back = await p.command('ask think off', /think\s+o(?:n|ff): |ask: /)
+        check(/off: the model answers without reasoning first/.test(back ?? ''), 'realmodel: ask think off', lastLine(back))
+      } else info('realmodel: thinking', 'not asked for (no --expect-think)')
+
+      await realAudit(watch, origin, 'realmodel')
+      await p.shot('realmodel')
+      p.health('realmodel')
+    } finally {
+      p.saveTranscript('realmodel')
+      saveConsole(p, 'realmodel')
+      await p.b.close()
+    }
+
+    // The lite scenario's Android handset (the lite profile: a phone's context and prompt steps, two threads at most):
+    // kept from the Menu, loaded only when asked, and one answer.
+    const q = await androidPhone(chrome)
+    q.writeAsItGrows('realmodel-phone')
+    const qWatch = await watchTargets(q.b)
+    try {
+      await q.pickWith([model])
+      await q.goto(url)
+      await q.booted()
+      const tapped = await menuTap(q, MODEL_FILE)
+      const toast = await q.waitFor(`window.__SIM__.engine.toasts.find((t) => t.title === ${JSON.stringify(MODEL_FILE)} && !/^keeping/.test(t.body))?.body`, REAL_KEEP_MS).catch(() => null)
+      check(tapped && q.choosers === 1 && new RegExp(`^${literal(name)} is kept in this page \\(${literal(size)}\\): the inpage provider answers with it now$`).test(toast ?? ''),
+        'realmodel phone: Menu › Model file keeps it in this page, not loaded until asked', `${tapped ? 'tapped' : 'no Menu item'}, ${q.choosers} picker(s); ${toast}`)
+      check(await menuConsole(q), 'realmodel phone: the Menu opens the console')
+      await q.command('operator unlock', /unlocked/)
+      const loaded = await q.command('ask file load', LOADED, REAL_LOAD_MS)
+      const plan = /is loaded in this page \(CPU, (\d+) threads?, (\d+) tokens of context, in [\d.]+ s\)/.exec(loaded ?? '')
+      check(!!plan && Number(plan[1]) >= 1 && Number(plan[1]) <= LITE_PLAN.threads && Number(plan[2]) === phoneCtx,
+        `realmodel phone: it loads on the processor with ${phoneCtx} tokens of context, ${LITE_PLAN.threads} threads at most`, lastLine(loaded))
+      const load = runtimeLog(q.console)
+      check(load.ctx === phoneCtx && load.arch === header.arch && load.noRoom.length === 0, 'realmodel phone: the runtime made that context for the same architecture, and no line says an allocation failed',
+        `${load.arch}, n_ctx ${load.ctx}${load.noRoom.length ? `; ${load.noRoom.slice(0, 2).join(' | ').slice(0, 300)}` : ''}`)
+      info('realmodel phone: the load\'s buffers', load.buffers.join(', ') || 'none in the log')
+      const t = await tether(q, 'Design')
+      check(t.ok, 'realmodel phone: someone who knows Design is recruited from the crowd and tethered', t.notes.join('; '))
+      await q.eval(STEP_WATCH)
+      const one = await realAsk(q, 'Design', REAL_ASKS.phone)
+      check(spoke(one.r) && one.r.thinking === 0, `realmodel phone: "${REAL_ASKS.phone}" is answered in words: no thinking, no template tag, no stand-in`, realLine(one.r))
+      info('realmodel phone: the answer', timingLine(one.r, one.log))
+      // The runtime gives an answer up when nothing arrives for FIRST_PIECE_MS before its first chunk, or for STALL_MS
+      // after one (wllamaRuntime.ts); the prompt's progress arrives once a step. The ask, each step the HUD showed and
+      // the first piece of text are the marks: the first gap is held against the first limit, the longest after it
+      // against the stall limit.
+      const steps = (await q.eval('window.__smokeSteps')).filter((x) => x.at >= one.r.t0)
+      const hud = (await q.eval('window.__smokeHud')).filter((x) => x.at >= one.r.t0)
+      const lines = `the HUD's activity line showed the answer ${hud.length} way${hud.length === 1 ? '' : 's'}${hud.length ? ` (${hud.slice(0, 3).map((x) => JSON.stringify(x.text)).join(', ')}${hud.length > 3 ? ', …' : ''})` : ''}`
+      const marks = [one.r.t0, ...steps.map((x) => x.at), ...(typeof one.r.firstText === 'number' ? [one.r.t0 + one.r.firstText] : [])]
+      const gaps = marks.slice(1).map((m, i) => m - marks[i])
+      const share = (ms, limit) => `${ms} ms of the ${limit} ms limit (${((100 * ms) / limit).toFixed(1)} %)`
+      const where = `this runner's processor on ${plan?.[1] ?? '?'} threads, ${PHONE_BATCH} prompt tokens a step, not a phone`
+      info('realmodel phone: the prompt\'s steps', steps.length > 0
+        ? `${steps.length} shown (${steps.map((x) => `${x.pct}%`).join(', ')}); the first after ${share(gaps[0], FIRST_PIECE_MS)}, the longest gap after it ${gaps.length > 1 ? share(Math.max(...gaps.slice(1)), STALL_MS) : 'none'}; ${where}`
+        : `none shown before the first piece${typeof one.r.firstText === 'number' ? `, which took ${share(one.r.firstText, STALL_MS)} for every step together` : ''}; ${lines}; ${where}`)
+      await realAudit(qWatch, origin, 'realmodel phone')
+      await q.shot('realmodel-phone')
+      q.health('realmodel phone')
+    } finally {
+      q.saveTranscript('realmodel-phone')
+      saveConsole(q, 'realmodel-phone')
+      await q.b.close()
     }
   },
 

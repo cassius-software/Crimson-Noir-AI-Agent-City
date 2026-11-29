@@ -2,16 +2,21 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 //! Why does this file exist? A model writes tokens, and a token's bytes may end in the middle of a character, or spell
-//! part of the template's own turn marker when the model writes it as text instead of as its special token. Between
-//! the model and the page the answer passes three small filters, each tested here without a model:
+//! part of the template's own turn marker when the model writes it as text instead of as its special token, or be
+//! the model's thinking (Qwen3.5 writes it between `<think>` and `</think>`), which is not its answer. Between the
+//! model and the page the answer passes four small filters, each tested here without a model:
 //! - `Utf8Hold` holds back the bytes of a character not yet complete, so the page only ever gets whole characters;
 //! - `StopText` holds back a tail that could still become a turn marker (`<|im_end|>`, `<|im_start|>`), and ends the
-//!   answer where one is spelled out, so a marker never reaches Sloane's card;
+//!   answer where one is spelled out, so a marker never reaches Sloane's card (inside a thinking block too);
+//! - `ThinkText` drops a thinking block, its tags and the newlines after its close, and a stray tag, holding back a
+//!   tail that could still become a tag, so no thinking and no think tag reach the card;
 //! - `Batcher` gathers the pieces into text events of at most `TEXT_MAX` bytes, no more than one every `FLUSH_MS`
 //!   (full pieces aside) while tokens come fast and each token at once when they come slower (there is no timer: held
 //!   text goes out with the next token or at the end), so the page gets a steady stream without one message per token.
 //!
-//! What breaks if it is removed? Broken characters, stray turn markers and a message per token reach the page.
+//! `AnswerText` is the first three in that order, as an answer is made (`gen`).
+//! What breaks if it is removed? Broken characters, stray turn markers, the model's thinking and a message per token
+//! reach the page.
 
 use std::time::{Duration, Instant};
 
@@ -23,6 +28,24 @@ pub const FLUSH_MS: u64 = 30;
 
 /// The template's turn markers, which end an answer if the model spells one out as text.
 pub const STOP_TEXT: [&str; 2] = ["<|im_end|>", "<|im_start|>"];
+
+/// The tags around a thinking block, whether the model writes them as text or as their own tokens.
+pub const THINK_TAGS: [&str; 2] = ["<think>", "</think>"];
+
+/// How many bytes at the end of `held` could still become one of `markers`: the longest tail that is the start of
+/// one (a whole marker is found before this is asked).
+fn held_tail(held: &str, markers: &[&str]) -> usize {
+    markers
+        .iter()
+        .map(|m| {
+            (1..m.len().min(held.len() + 1))
+                .rev()
+                .find(|&n| held.is_char_boundary(held.len() - n) && m.starts_with(&held[held.len() - n..]))
+                .unwrap_or(0)
+        })
+        .max()
+        .unwrap_or(0)
+}
 
 /// Holds back an incomplete UTF-8 sequence at the end of what it was given; invalid bytes become U+FFFD.
 #[derive(Default, Debug)]
@@ -86,17 +109,7 @@ impl StopText {
             return (out, true);
         }
         // The longest tail of what is held that is the start of a marker stays held.
-        let keep = STOP_TEXT
-            .iter()
-            .map(|m| {
-                (1..m.len().min(self.held.len() + 1))
-                    .rev()
-                    .find(|&n| self.held.is_char_boundary(self.held.len() - n) && m.starts_with(&self.held[self.held.len() - n..]))
-                    .unwrap_or(0)
-            })
-            .max()
-            .unwrap_or(0);
-        let cut = self.held.len() - keep;
+        let cut = self.held.len() - held_tail(&self.held, &STOP_TEXT);
         let out = self.held[..cut].to_string();
         self.held.drain(..cut);
         (out, false)
@@ -105,6 +118,123 @@ impl StopText {
     /// What is held at the end of the answer: a tail that never became a marker is shown.
     pub fn finish(&mut self) -> String {
         std::mem::take(&mut self.held)
+    }
+}
+
+/// Drops the model's thinking: everything from `<think>` to `</think>` and the newlines right after the close (the
+/// official template trims them from an answer the same way), and a stray `</think>` with its newlines, holding back
+/// a tail that could still become a tag.
+#[derive(Default, Debug)]
+pub struct ThinkText {
+    /// Inside a thinking block: nothing is shown until its close.
+    inside: bool,
+    /// Just past a close: the newlines that follow it are dropped too.
+    closed: bool,
+    held: String,
+}
+
+impl ThinkText {
+    /// For a prompt that left the block open (the model asked to think): the first words are thinking.
+    pub fn inside() -> ThinkText {
+        ThinkText { inside: true, ..ThinkText::default() }
+    }
+
+    /// The text that is safe to show.
+    pub fn push(&mut self, piece: &str) -> String {
+        self.held.push_str(piece);
+        let mut out = String::new();
+        loop {
+            if self.closed {
+                let newlines = self.held.len() - self.held.trim_start_matches('\n').len();
+                self.held.drain(..newlines);
+                if self.held.is_empty() {
+                    return out;
+                }
+                self.closed = false;
+            }
+            let [open, close] = THINK_TAGS;
+            if self.inside {
+                if let Some(at) = self.held.find(close) {
+                    self.held.drain(..at + close.len());
+                    (self.inside, self.closed) = (false, true);
+                    continue;
+                }
+                // Thinking is never shown: only a tail that could still become the close is kept.
+                let cut = self.held.len() - held_tail(&self.held, &[close]);
+                self.held.drain(..cut);
+                return out;
+            }
+            let first = [open, close].into_iter().filter_map(|tag| self.held.find(tag).map(|at| (at, tag))).min();
+            if let Some((at, tag)) = first {
+                out.push_str(&self.held[..at]);
+                self.held.drain(..at + tag.len());
+                // An opening tag starts a block; a close with no block open is dropped like one that ends a block.
+                if tag == open {
+                    self.inside = true;
+                } else {
+                    self.closed = true;
+                }
+                continue;
+            }
+            let cut = self.held.len() - held_tail(&self.held, &THINK_TAGS);
+            out.push_str(&self.held[..cut]);
+            self.held.drain(..cut);
+            return out;
+        }
+    }
+
+    /// What is held at the end of the answer: a tail that never became a tag is shown; a block never closed is not.
+    pub fn finish(&mut self) -> String {
+        let held = std::mem::take(&mut self.held);
+        if self.inside {
+            String::new()
+        } else {
+            held
+        }
+    }
+}
+
+/// An answer's token bytes as the page may see them: whole characters (`Utf8Hold`), ended at a spelled-out turn
+/// marker (`StopText`, which reads the thinking too, so a marker inside a block still ends the answer), and the
+/// thinking dropped (`ThinkText`). Nothing is shown after a marker.
+#[derive(Debug, Default)]
+pub struct AnswerText {
+    utf8: Utf8Hold,
+    stop: StopText,
+    think: ThinkText,
+    ended: bool,
+}
+
+impl AnswerText {
+    /// `inside`: the prompt left a thinking block open.
+    pub fn new(inside: bool) -> AnswerText {
+        AnswerText { think: if inside { ThinkText::inside() } else { ThinkText::default() }, ..AnswerText::default() }
+    }
+
+    /// The text now safe to show for one token's bytes, and whether a turn marker ended the answer there.
+    pub fn push(&mut self, bytes: &[u8]) -> (String, bool) {
+        if self.ended {
+            return (String::new(), true);
+        }
+        let (text, marker) = self.stop.push(&self.utf8.push(bytes));
+        self.ended = marker;
+        let mut shown = self.think.push(&text);
+        if marker {
+            // What came before the marker is all there is: a tail the thinking filter held is shown now.
+            shown += &self.think.finish();
+        }
+        (shown, marker)
+    }
+
+    /// What is left at the end of the answer.
+    pub fn finish(&mut self) -> String {
+        if self.ended {
+            return String::new();
+        }
+        let (text, marker) = self.stop.push(&self.utf8.finish());
+        let text = if marker { text } else { text + &self.stop.finish() };
+        self.ended = true;
+        self.think.push(&text) + &self.think.finish()
     }
 }
 
@@ -215,6 +345,136 @@ mod tests {
         // A marker in the middle of one piece ends the text there.
         let (c, hit_c) = StopText::default().push("yes<|im_start|>user");
         assert_eq!((c.as_str(), hit_c), ("yes", true));
+    }
+
+    /// What `ThinkText` shows of `text` given in three pieces, cut at `a` and `b`.
+    fn think_shown(text: &str, a: usize, b: usize, inside: bool) -> String {
+        let mut t = if inside { ThinkText::inside() } else { ThinkText::default() };
+        t.push(&text[..a]) + &t.push(&text[a..b]) + &t.push(&text[b..]) + &t.finish()
+    }
+
+    /// Every way to give `text` in three pieces (cuts on character boundaries), with what `ThinkText` showed.
+    fn think_every_split(text: &str, inside: bool) -> Vec<(usize, usize, String)> {
+        let cuts: Vec<usize> = (0..=text.len()).filter(|&i| text.is_char_boundary(i)).collect();
+        let mut out = Vec::new();
+        for &a in &cuts {
+            for &b in cuts.iter().filter(|&&b| b >= a) {
+                out.push((a, b, think_shown(text, a, b, inside)));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn think_text_drops_an_empty_block_and_its_newlines_at_every_split() {
+        for (a, b, shown) in think_every_split("<think>\n\n</think>\n\nYes", false) {
+            assert_eq!(shown, "Yes", "cut at {a} and {b}");
+        }
+        // Text before the block is shown, the thinking and the newlines after its close are not.
+        for (a, b, shown) in think_every_split("Hm <think>a plan…</think>\n\nok\n\nthen", false) {
+            assert_eq!(shown, "Hm ok\n\nthen", "cut at {a} and {b}");
+        }
+    }
+
+    #[test]
+    fn think_text_started_inside_shows_only_what_follows_the_close_at_every_split() {
+        for (a, b, shown) in think_every_split("reasoning…\n</think>\n\nAnswer", true) {
+            assert_eq!(shown, "Answer", "cut at {a} and {b}");
+        }
+        // A block that never closes shows nothing, from the start or after an opening tag.
+        for (a, b, shown) in think_every_split("still thinking… <|im", true) {
+            assert_eq!(shown, "", "cut at {a} and {b}");
+        }
+        for (a, b, shown) in think_every_split("<think>\nstill thinking", false) {
+            assert_eq!(shown, "", "cut at {a} and {b}");
+        }
+    }
+
+    #[test]
+    fn think_text_drops_a_stray_close_and_shows_a_tail_that_never_became_a_tag() {
+        for (a, b, shown) in think_every_split("</think>\n\nYes", false) {
+            assert_eq!(shown, "Yes", "cut at {a} and {b}");
+        }
+        for (a, b, shown) in think_every_split("Yes</think>\nno", false) {
+            assert_eq!(shown, "Yesno", "cut at {a} and {b}");
+        }
+        let mut t = ThinkText::default();
+        assert_eq!(t.push("a <thi"), "a ");
+        assert_eq!(t.push("s"), "<this");
+        assert_eq!(t.push(" </think"), " ");
+        assert_eq!(t.push("er"), "</thinker");
+        assert_eq!(t.push("<"), "");
+        assert_eq!(t.finish(), "<");
+        // Newlines not after a close are the answer's own.
+        for (a, b, shown) in think_every_split("\n\nA <b> tag", false) {
+            assert_eq!(shown, "\n\nA <b> tag", "cut at {a} and {b}");
+        }
+    }
+
+    /// What the page is shown of `bytes` given in pieces cut at `cuts`, as gen.rs feeds `AnswerText` (it stops at a
+    /// marker, then asks for what is left), and whether a marker ended it.
+    fn answer_shown(bytes: &[u8], cuts: &[usize], inside: bool) -> (String, bool) {
+        let mut a = AnswerText::new(inside);
+        let mut shown = String::new();
+        let mut at = 0;
+        for &cut in cuts.iter().chain([bytes.len()].iter()) {
+            let (s, marker) = a.push(&bytes[at..cut]);
+            shown += &s;
+            at = cut;
+            if marker {
+                let rest = a.finish();
+                assert_eq!(rest, "", "nothing after a marker");
+                return (shown, true);
+            }
+        }
+        (shown + &a.finish(), false)
+    }
+
+    /// `answer_shown` for every way to cut `text`'s bytes in three pieces.
+    fn answer_every_split(text: &str, inside: bool) -> Vec<(usize, usize, (String, bool))> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        for a in 0..=bytes.len() {
+            for b in a..=bytes.len() {
+                out.push((a, b, answer_shown(bytes, &[a, b], inside)));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn answer_text_drops_the_thinking_and_ends_at_a_marker_at_every_byte_split() {
+        let want = ("Yes, é".to_string(), true);
+        for (a, b, got) in answer_every_split("<think>\nhmm…\n</think>\n\nYes, é<|im_end|>more", false) {
+            assert_eq!(got, want, "cut at {a} and {b}");
+        }
+        for (a, b, got) in answer_every_split("why…</think>\n\nNo<|im_start|>user", true) {
+            assert_eq!(got, ("No".to_string(), true), "cut at {a} and {b}");
+        }
+        // A marker spelled out inside the thinking still ends the answer, and shows nothing.
+        for (a, b, got) in answer_every_split("<think>x<|im_end|>more", false) {
+            assert_eq!(got, (String::new(), true), "cut at {a} and {b}");
+        }
+        // A tail the think filter held is shown when a marker or the end comes instead of a tag.
+        for (a, b, got) in answer_every_split("a <thi<|im_end|>", false) {
+            assert_eq!(got, ("a <thi".to_string(), true), "cut at {a} and {b}");
+        }
+        for (a, b, got) in answer_every_split("a <thi", false) {
+            assert_eq!(got, ("a <thi".to_string(), false), "cut at {a} and {b}");
+        }
+        // Without think tags it is what Utf8Hold and StopText alone give.
+        for (a, b, got) in answer_every_split("plain €<|im", false) {
+            assert_eq!(got, ("plain €<|im".to_string(), false), "cut at {a} and {b}");
+        }
+    }
+
+    #[test]
+    fn answer_text_shows_nothing_after_a_marker() {
+        let mut a = AnswerText::new(false);
+        // The marker and a character cut after it in one token: the character is not shown, now or at the end.
+        assert_eq!(a.push(b"ok<|im_end|>\xe2\x82"), ("ok".to_string(), true));
+        assert_eq!(a.push(b"\xac more"), (String::new(), true));
+        assert_eq!(a.finish(), "");
     }
 
     #[test]

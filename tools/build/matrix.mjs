@@ -102,7 +102,7 @@ function rpmStep(version) {
 }
 
 /**
- * The overlay that bundles the app's model (Qwen2.5 1.5B Instruct, src/09_Cognition/siteModel.ts APP_MODEL) with its
+ * The overlay that bundles the app's model (Qwen3.5 2B, src/09_Cognition/siteModel.ts APP_MODEL) with its
  * LICENSE and NOTICE as resources under models/, from src-tauri/models/ (tools/web/siteModel.mjs app puts them there,
  * checked byte for byte); windows-app.yml passes the same file to the Windows installer. Never tauri.linux.conf.json:
  * Tauri merges that name into every Linux build by itself, the end-to-end test's tiny build among them.
@@ -710,7 +710,7 @@ export function main(argv) {
         for (const [from, name] of t.collect(ctx)) {
           if (!existsSync(from)) throw new Error(`expected ${relative(ROOT, from)} after the build`)
           const to = join(dir, name)
-          // A model-carrying package is moved, not copied (a second gigabyte on the runner's disk for nothing).
+          // A model-carrying package is moved, not copied (a second 1.4 GB on the runner's disk for nothing).
           if (resolve(from) !== resolve(to)) (t.move ? moveFile : (a, b) => cpSync(a, b, { recursive: true }))(from, to)
           files.push(name)
           console.log(`  -> ${relative(ROOT, to)} (${(statSync(to).size / 2 ** 20).toFixed(1)} MiB)`)

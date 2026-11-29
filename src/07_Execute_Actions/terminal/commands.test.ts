@@ -2751,13 +2751,13 @@ test('ask alone over a model running in this page: no server, the runtime and st
 test('ask alone over the model the app runs itself: no server, the file it carries, how it ran the last answer; chosen or found by auto', async () => {
   const b = unlocked()
   const runtime = 'the app itself, on the processor, 4 threads, 4096 tokens of context; last answer: 187 prompt tokens (120 kept from the one before) read in 0.3 s, 9 written in 0.8 s (11.0 a second)'
-  b.operator.mind = { server: 'this app', model: 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf', provider: 'native', runtime }
-  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, installed: ['Qwen2.5-0.5B-Instruct-Q4_K_M.gguf'] })
+  b.operator.mind = { server: 'this app', model: 'Qwen_Qwen3.5-0.8B-Q4_K_M.gguf', provider: 'native', runtime }
+  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, installed: ['Qwen_Qwen3.5-0.8B-Q4_K_M.gguf'] })
   const rows = [
     { kind: 'out', text: 'server    none: the app runs the model' },
-    { kind: 'out', text: 'model     Qwen2.5-0.5B-Instruct-Q4_K_M.gguf' },
+    { kind: 'out', text: 'model     Qwen_Qwen3.5-0.8B-Q4_K_M.gguf' },
     { kind: 'out', text: `runtime   ${runtime}` },
-    { kind: 'out', text: 'installed Qwen2.5-0.5B-Instruct-Q4_K_M.gguf  (chosen)' },
+    { kind: 'out', text: 'installed Qwen_Qwen3.5-0.8B-Q4_K_M.gguf  (chosen)' },
   ]
   assert.deepEqual(await run('ask', b, []).pending, [
     { kind: 'out', text: 'provider  native: the model this app carries, run by the app itself on this device; nothing is addressed (ask provider ollama|llamacpp|openai|claude for another)' },
@@ -2765,12 +2765,12 @@ test('ask alone over the model the app runs itself: no server, the file it carri
   ])
   // Found by auto: auto's own provider line and the found line, then the same rows (its runtime row never read as the page's).
   b.operator.mind = { ...b.operator.mind, provider: 'auto' }
-  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, auto: 'native: the model this app carries, found ready to run on this device (ask provider native keeps it)', installed: ['Qwen2.5-0.5B-Instruct-Q4_K_M.gguf'] })
+  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, auto: 'native: the model this app carries, found ready to run on this device (ask provider native keeps it)', installed: ['Qwen_Qwen3.5-0.8B-Q4_K_M.gguf'] })
   const found = (await run('ask', b, []).pending) ?? []
   assert.match(found[0]?.text ?? '', /^provider {2}auto: /)
   assert.deepEqual(found.slice(1), [{ kind: 'out', text: 'found     native: the model this app carries, found ready to run on this device (ask provider native keeps it)' }, ...rows])
   // It cannot start: the reason, as the runner gives it.
-  b.operator.mind = { server: 'this app', model: 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf', provider: 'native' }
+  b.operator.mind = { server: 'this app', model: 'Qwen_Qwen3.5-0.8B-Q4_K_M.gguf', provider: 'native' }
   b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, installed: null, error: "this computer's processor is older than the app's model needs (it lacks AVX2)" })
   assert.deepEqual((await run('ask', b, []).pending)?.at(-1), { kind: 'err', text: "ask: this computer's processor is older than the app's model needs (it lacks AVX2)" })
 })
