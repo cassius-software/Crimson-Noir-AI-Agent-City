@@ -417,16 +417,21 @@ The status a run ends with:
 | 0 | it ran to its end |
 | n & 255 | `exit(n)`, so `exit(256)` gives 0 and `exit(-1)` gives 255 |
 | 1 | it failed while running, or the city's tables could not be read for it |
-| 2 | nothing ran: a wrong call, or a file that could not be read, was too large, was not UTF-8 or did not compile |
+| 2 | nothing ran: a wrong call, or a file that could not be read, was a device, was too large, was not UTF-8 or did not compile |
 | 130, 143, 141 | Ctrl+C, `stop`, and a closed pipe: the kernel's own statuses, as for any program |
 
 ### Errors that point at the line
 Messages name the file as it was given, by its full path when a `#!` file runs by its name, and as `(standard input)`
 for `cns -`. A file that does not compile gives `NAME:L:C:` and the checker's message, the source line after four spaces
-(each tab shown as one space) and a caret under the column; a source line over 120 characters is not shown. A failure
-while running gives `NAME:L:` and the language's message (`division by zero`, `memory exhausted`, `stack overflow (depth
-1024)`, a bound or one of the messages above), on the line of the order that failed, that source line, and the calls
-that led there, innermost first: `  in fn F, called from NAME:L`, at most eight, then `  ... and N more`.
+(each tab shown as one space) and a caret under the column; a source line over 120 characters (code points) is not
+shown, and the caret is left out when a character that is not printable ASCII (a tab aside) comes before the column,
+since its width on the screen is not known. An error at the end of the input, in a file that ends in a line end or in
+blank lines, is placed at the end of its last line that is not blank. A failure while running gives `NAME:L:` and the
+language's message (`division by zero`, `memory exhausted`, `stack overflow (depth 1024)`, a bound or one of the
+messages above), on the line where the failing statement starts (or its block tail, or its `else if`: a statement that
+goes on over more lines is named by its first line, whichever of them the failing part is on), that source line, and the
+calls that led there, innermost first: `  in fn F, called from NAME:L`, named by the line the calling statement starts
+on, at most eight, then `  ... and N more`.
 
 ```cns bad.cns
 #!/bin/cns
@@ -472,17 +477,23 @@ spin.cns:1: step budget exhausted (1000)
   through the pipes as it goes, the way `yes` does.
 - A file holds at most 32,768 bytes of UTF-8 text: `cns` refuses a larger one by its size before reading it, with
   `cns: NAME: source too large (40000 bytes; the most is 32768)`, and `compileProgram` itself takes at most 32,768
-  characters (`MAX_SOURCE`).
-- An input word holds at most 64 bytes, and arguments and input words are decimal numbers only.
-- A run ends its turn early once it has queued 65,536 characters of output, so one turn never piles up more.
+  characters (`MAX_SOURCE`). A device has no size and may never end, so `cns /dev/zero` is refused before a byte is
+  read, with `cns: /dev/zero: a device, not a file`; `cns - < /dev/zero` reads its pieces and stops past 32,768 bytes.
+- An input word holds at most 64 bytes, and arguments and input words are decimal numbers only. An argument is read
+  as a number once and kept, so reading it again in a loop costs one step's work however long it is.
+- One line a program prints holds at most 65,536 characters (its end aside); a longer one fails with `output line too
+  long (the most is 65536 characters)` before most of it is formatted. A run ends its turn early once it has queued
+  65,536 characters of output, so one turn queues at most 131,072.
 
 ### Turns
 A program runs 16,384 steps (`QUANTUM` in `cnsbin.ts`), then lets the rest of the system run (the shell, the other jobs,
 the prompt) before its next turn, so a long program never holds the page and `cns spin.cns &` leaves the prompt
-answering. A pause takes no step, so a program takes the same steps in turns as in one go: `resume.test.ts`, the slicing
-check in `fuzz.test.ts` (corpus lines run in quanta of 1, 2, 7, 64 and 4,096 steps and compared with one run) and
-`program.test.ts` hold that. A read of the input that finds nothing yet waits for more without taking a step, so the
-steps do not depend on how the input arrives either. Ctrl+C ends a program at the end of its turn with 130.
+answering. The quantum lasts across the program's reads of its input, so one fed from a file, whose reads never wait,
+still runs 16,384 steps a turn. A pause takes no step, so a program takes the same steps in turns as in one go:
+`resume.test.ts`, the slicing check in `fuzz.test.ts` (corpus lines run in quanta of 1, 2, 7, 64 and 4,096 steps and
+compared with one run) and `program.test.ts` hold that. A read of the input that finds nothing yet waits for more
+without taking a step, so the steps do not depend on how the input arrives either. Ctrl+C ends a program at the end of
+its turn with 130.
 
 ### The city
 A program that reads the city (a table, a column, a scalar or a `query`) gets one snapshot of the city's tables,

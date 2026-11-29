@@ -4,12 +4,13 @@
 /**
  * Why does this file exist? It pins Crimson Noir Script's file surface (program.ts, input.ts and the file's orders in
  * vm.ts): a '#!' first line read as empty; a whole file checked before anything runs; the size limit; the error with its
- * source line and caret; the argument grammar; exit's status; print, eprint and put_byte in the order written; input
- * that gives the same output and the same steps however it is cut into pieces; the pause once a turn has queued 65,536
- * characters; the city's writes and the exam refused at compile time; when a program reads the city; a file's line
- * table; the failure text with the calls that led to it; a file order on a line run as an internal error; that a run
- * is its own (no memory shared with another run or a session); that a line-compatible file gives a noir line's output
- * and steps; and, against b1250e7, that a noir line typed at the console still gives exactly what it gave there.
+ * source line and caret; the argument grammar, each argument parsed once; exit's status; print, eprint and put_byte in
+ * the order written; input that gives the same output and the same steps however it is cut into pieces; the pause once
+ * a turn has queued 65,536 characters, and a printed line of at most that many; the city's writes and the exam refused
+ * at compile time; when a program reads the city; a file's line table; the failure text with the calls that led to it;
+ * a file order on a line run as an internal error; that a run is its own (no memory shared with another run or a
+ * session); that a line-compatible file gives a noir line's output and steps; and, against b1250e7, that a noir line
+ * typed at the console still gives exactly what it gave there.
  * What breaks if it is removed? A program in a file could start before its last line was checked, read its input
  * differently in pieces, point an error at the wrong line, reach the city, or move what a noir line gives, unnoticed.
  */
@@ -19,9 +20,10 @@ import type { Stmt } from './ast.ts'
 import { compile } from './compiler.ts'
 import type { NoirLimits, NoirOut, NoirProgram, NoirStop, NoirTables } from './index.ts'
 import { EMPTY_TABLES, FILE_LIMITS, LIMITS, MAX_SOURCE, NoirSession, compileProgram } from './index.ts'
+import { InputBuffer } from './input.ts'
 import { parse } from './parser.ts'
 import { check } from './types.ts'
-import type { CompiledFn } from './vm.ts'
+import type { CompiledFn, FileSurface } from './vm.ts'
 import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, OPERANDS, Op, TURN_OUT, execute, makeArena } from './vm.ts'
 
 const NAME = 'test.cns'
@@ -165,6 +167,23 @@ test('the caret: a tab is one column and one space, a line over 120 characters i
   assert.deepEqual(refused(long(120)).shown, ['test.cns:1:9: unknown name \'nope\'', `    ${long(120)}`, `${' '.repeat(12)}^`])
   assert.deepEqual(refused('let a = 1;\nprint(a').shown, ['test.cns:2:8: expected \')\', got end of input', '    print(a', '           ^'])
   assert.deepEqual(refused('print(1);\r\nprint(nope);\r\n').shown, ['test.cns:2:7: unknown name \'nope\'', '    print(nope);', '          ^'], 'a carriage return before the line end is not shown')
+  // A file that ends in a line end (as echo, a heredoc or an editor writes one), in CRLF or in blank lines: an error at
+  // the end of the input is placed at the end of its last line that is not blank, as in a file without them, and never
+  // on a line past the end with nothing to show.
+  assert.deepEqual(refused('let a = 1;\nprint(a\n'), { line: 2, col: 8, shown: ['test.cns:2:8: expected \')\', got end of input', '    print(a', '           ^'] })
+  const open = { line: 2, col: 12, shown: ['eof.cns:2:12: expected \'}\', got end of input', '      print(1);', '               ^'] }
+  assert.deepEqual(refused('fn f() {\n  print(1);\n', 'eof.cns'), open)
+  assert.deepEqual(refused('fn f() {\r\n  print(1);\r\n', 'eof.cns'), open)
+  assert.deepEqual(refused('fn f() {\n  print(1);\n\n \t\r\n\n', 'eof.cns'), open)
+  assert.deepEqual(refused('#!/bin/cns\nfn f() {\n').shown, ['test.cns:2:9: expected \'}\', got end of input', '    fn f() {', '            ^'])
+  // The caret lines up only under ASCII: after a character that is not (U+1D465 is two UTF-16 units and the column
+  // counts both, but the screen shows one), the line is shown without it. A line's 120 characters are code points.
+  assert.deepEqual(refused('print("\u{1D465}", nope);', 'astral.cns').shown, ['astral.cns:1:13: unknown name \'nope\'', '    print("\u{1D465}", nope);'])
+  assert.deepEqual(refused('let a = 1; // \u00e9\nprint(nope); // \u00e9').shown, ['test.cns:2:7: unknown name \'nope\'', '    print(nope); // \u00e9', '          ^'], 'what comes after the column does not move it')
+  const smiles = (n: number): string => `let x = nope; //${'\u{1F600}'.repeat(n)}`
+  assert.deepEqual([smiles(55).length, Array.from(smiles(55)).length], [126, 71])
+  assert.deepEqual(refused(smiles(55)).shown, ['test.cns:1:9: unknown name \'nope\'', `    ${smiles(55)}`, `${' '.repeat(12)}^`])
+  assert.deepEqual(refused(smiles(105)).shown, ['test.cns:1:9: unknown name \'nope\''], '121 code points')
   // Memory is refused with no line or column: the globals would not fit the arena.
   assert.deepEqual(refused('let a = [0; 200000];', 'mem.cns'), { line: 0, col: 0, shown: ['mem.cns: memory exhausted'] })
 })
@@ -206,6 +225,18 @@ test('arguments: decimal integers within i32 and decimal floats with a finite f3
   const named = drive(program('let a = arg_i32(0);\nlet b = arg_i32(1);\n'), { args: ['1', 'x'] })
   assert.deepEqual(named.stop, { kind: 'failed', error: 'argument 1 is not an i32: \'x\'', line: 2, shown: ['test.cns:2: argument 1 is not an i32: \'x\'', '    let b = arg_i32(1);'] })
   assert.deepEqual(outcome('print(arg_count());').out, ['1:0'], 'no arguments')
+  // An argument is parsed once for each type, however often it is read, so a loop over a long one (the kernel lets an
+  // argument be up to 128 KiB) does not parse all of it at every step: 2,000 reads look at its text twice.
+  const loop = 'let mut x = 0;\nlet mut y = 0.0;\nfor i in 0..1000 {\n  x = arg_i32(0);\n  y = arg_f32(0);\n}\nprint(x, y);\n'
+  const compiled = compile(check(parse(loop), { globals: new Map(), fns: new Map(), nextFnIndex: 0, file: true }), { globalTop: 0, cells: FILE_LIMITS.cells, lineCells: FILE_LIMITS.cells })
+  let looked = 0
+  const long = `+${'0'.repeat(100_000)}7`
+  const args: string[] = []
+  Object.defineProperty(args, 0, { get: () => { looked++; return long }, enumerable: true })
+  const file: FileSurface = { args, argI32: [], argF32: [], input: new InputBuffer(), written: [] }
+  const ran = execute({ arena: makeArena(FILE_LIMITS.cells), fns: compiled.fns, main: compiled.main, globalTop: compiled.globalTop, tables: EMPTY_TABLES, write: undefined, locked: DEFAULT_LOCKED, exam: undefined, noExam: DEFAULT_NO_EXAM, limits: FILE_LIMITS, file })
+  assert.deepEqual([ran.error, file.written, looked], [undefined, [{ fd: 1, text: '7 7' }], 2])
+  assert.equal(ran.steps, drive(program(loop), { args: ['7'] }).steps, 'and the steps are a short argument\'s')
 })
 
 test('exit: the status is n & 255, the output before it is kept, it ends the run from inside a fn, and reaching the end is 0', () => {
@@ -337,6 +368,21 @@ test('turn output: a resume pauses once it has queued 65536 characters (a line a
   assert.equal('bytes' in rest[0]! ? rest[0].bytes.length : 0, 70_000 - TURN_OUT)
   // eprint counts the same as print.
   assert.equal(drive(program('for i in 0..15000 { eprintln(1000000000 + i); }')).pauses, 2)
+  // One line holds at most TURN_OUT characters, its end aside: a line of exactly that many is printed, as the noir line
+  // of the same source prints it; one character more is refused by name.
+  const exact = `let a = [[1; 64]; 64];\nlet b = [1; 64];\nprint(a, a, a, a, a, ${Array(17).fill('b').join(', ')}, ${Array(15).fill('1000000000').join(', ')}, 10000);\n`
+  const fits = drive(program(exact))
+  assert.deepEqual([fits.stop, printed(fits.written).map((l) => l.length)], [{ kind: 'ended', status: 0 }, [TURN_OUT]])
+  const asLine = new NoirSession().run(exact, null, { ...LIMITS, out: 1_000_000 })
+  assert.deepEqual([printed(fits.written), fits.steps], [asLine.out, asLine.steps])
+  const tooLong = 'output line too long (the most is 65536 characters)'
+  assert.deepEqual(drive(program(exact.replace('10000);', '100000);'))).stop, { kind: 'failed', error: tooLong, line: 3, fault: 'output', shown: [`test.cns:3: ${tooLong}`] })
+  // A print of large arrays (this one would be 1,355,581 characters) is refused before the rest of it is formatted,
+  // so the order does not hold the page; the output before it is kept.
+  const nested = drive(program('let a = [[[0.1234567; 64]; 64]; 30];\nprint(1);\nprint(a);\nprint(2);\n'))
+  assert.deepEqual([nested.stop, transcript(nested.written)], [{ kind: 'failed', error: tooLong, line: 3, fault: 'output', shown: [`test.cns:3: ${tooLong}`, '    print(a);'] }, ['1:1']])
+  // A host's own output cap still ends the run in its own words, before a line passes it.
+  assert.deepEqual(drive(program('print(1);\nprint([1; 64]);\n'), { limits: { out: 100 } }).stop, { kind: 'failed', error: 'output limit exhausted (100)', line: 2, fault: 'output', shown: ['test.cns:2: output limit exhausted (100)', '    print([1; 64]);'] })
 })
 
 // ---------------------------------------------------------------------------------------------------
@@ -448,6 +494,12 @@ test('run-time failure text: the walls example, a stack overflow at depth 1024 w
     kind: 'failed', error: 'division by zero', line: 3,
     shown: ['test.cns:3: division by zero', '        10 / n', '  in fn a, called from test.cns:10', '  in fn b, called from test.cns:5', '  in fn a, called from test.cns:10', '  in fn b, called from test.cns:5', '  in fn a, called from test.cns:13'],
   })
+  // A statement over several lines fails on the line it starts on (the line table names statements, not the lines an
+  // expression goes on over), and a call in it is named by that line too.
+  const spread = drive(program('let xs = [10, 20, 30];\nlet i = 3;\nlet total = xs[0] +\n  xs[i];\nprint(total);\n', 'walls.cns'))
+  assert.deepEqual(spread.stop, { kind: 'failed', error: 'index 3 out of bounds (len 3)', line: 3, fault: 'bounds', shown: ['walls.cns:3: index 3 out of bounds (len 3)', '    let total = xs[0] +'] })
+  const called = drive(program('fn third(xs: [i32; 3], i: i32) -> i32 {\n  xs[i]\n}\nlet xs = [10, 20, 30];\nprint(\n  third(xs, 2),\n  third(xs, 3)\n);\n', 'walls.cns'))
+  assert.deepEqual(called.stop, { kind: 'failed', error: 'index 3 out of bounds (len 3)', line: 2, fault: 'bounds', shown: ['walls.cns:2: index 3 out of bounds (len 3)', '      xs[i]', '  in fn third, called from walls.cns:5'] })
   const top = drive(program('print(1);\nprint(1 / 0);\nprint(2);\n'))
   assert.deepEqual([printed(top.written), top.stop], [['1'], { kind: 'failed', error: 'division by zero', line: 2, shown: ['test.cns:2: division by zero', '    print(1 / 0);'] }])
   // The budget, main's text with the file's budget (or the one a host sets), names the order it could not run, even

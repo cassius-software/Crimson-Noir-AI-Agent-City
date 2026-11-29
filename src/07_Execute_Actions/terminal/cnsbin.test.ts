@@ -258,6 +258,11 @@ test('statuses: 0 at the end, n & 255 for exit, 1 for a failure while running, 2
   assert.deepEqual(all('cns -s1000000000 sum.cns 9; echo $?', b, s), ['9', '0'])
   assert.deepEqual(all('cns nope.cns; echo $?', b, s), ['!cns: nope.cns: no such file or directory', '2'])
   assert.deepEqual(all('cns /tmp; echo $?', b, s), ['!cns: /tmp: is a directory', '2'])
+  // A device has no size and may never end: it is refused before a byte of it is read (from the input, it is read in
+  // pieces and refused past the size).
+  assert.deepEqual(all('cns /dev/zero; echo $?', b, s), ['!cns: /dev/zero: a device, not a file', '2'])
+  assert.deepEqual(all('cns /dev/null; echo $?', b, s), ['!cns: /dev/null: a device, not a file', '2'])
+  assert.deepEqual(all('cns - < /dev/zero; echo $?', b, s), ['!cns: (standard input): source too large (more than 32768 bytes; the most is 32768)', '2'])
   put('fill.cns', 'for i in 0..arg_i32(0) { put_byte(32); }\n', b, s)
   assert.deepEqual(all('cns fill.cns 32769 > big.cns; cns fill.cns 32768 > edge.cns; wc -c big.cns edge.cns', b, s), ['32769 big.cns', '32768 edge.cns', '65537 total'])
   assert.deepEqual(all('cns big.cns; echo $?', b, s), ['!cns: big.cns: source too large (32769 bytes; the most is 32768)', '2'])
@@ -309,6 +314,29 @@ test('turns: a program runs QUANTUM steps a turn, then lets the others run; one 
   const shown: number[] = []
   for (let i = 0; i < 12; i++) shown.push(os.system.run(1, Number.POSITIVE_INFINITY).filter((e) => e.kind === 'out').length)
   assert.ok(shown.every((n) => n > 0 && n <= most), `${shown.join(' ')} lines a turn; at most ${most}`)
+  moving(h)
+  os.system.interrupt()
+  os.pump(LINE_MS)
+  drained(os)
+  assert.deepEqual(all('echo $?', b, s), ['130'])
+  // Fed from a file, a read finds its input ready and does not wait. The quantum lasts across those stops for input,
+  // so a program that uses up each 8 KiB piece of its input in fewer steps than a quantum still runs one a turn. Each
+  // block of ws.txt is one word and blanks, a piece's worth; work.cns prints a line a block.
+  h.clock = () => h.t
+  put('mk.cns', 'for k in 0..50 {\n  put_byte(49);\n  for i in 0..8190 { put_byte(32); }\n  put_byte(10);\n}\n', b, s)
+  put('work.cns', 'let mut n = 0;\nwhile has_input() {\n  n += read_i32();\n  let mut j = 0;\n  while j < arg_i32(0) { j += 1; }\n  print(n);\n}\n', b, s)
+  assert.deepEqual(all('cns mk.cns > b50; cat b50 b50 b50 b50 b50 b50 > ws.txt; head -c 8192 ws.txt > one.txt; head -c 16384 ws.txt > two.txt; wc -c ws.txt', b, s), ['2457600 ws.txt'])
+  const stepsFed = (file: string): number => Number(/^-- (\d+) steps --$/.exec(all(`cns -t work.cns 1400 < ${file} 2>&1 >/dev/null`, b, s).join('\n'))?.[1])
+  const block = stepsFed('two.txt') - stepsFed('one.txt')
+  assert.ok(block > QUANTUM / 2 && block < QUANTUM, `${block} steps a block`)
+  const mostFed = Math.ceil(QUANTUM / block) + 1
+  moving(h)
+  all('cns work.cns 1400 < ws.txt', b, s)
+  assert.equal(os.prompt, '', 'the program still runs')
+  h.clock = () => h.t
+  const fed: number[] = []
+  for (let i = 0; i < 12; i++) fed.push(os.system.run(1, Number.POSITIVE_INFINITY).filter((e) => e.kind === 'out').length)
+  assert.ok(fed.every((n) => n > 0 && n <= mostFed), `${fed.join(' ')} lines a turn; at most ${mostFed}`)
   moving(h)
   os.system.interrupt()
   os.pump(LINE_MS)

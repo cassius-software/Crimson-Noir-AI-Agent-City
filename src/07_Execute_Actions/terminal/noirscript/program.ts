@@ -9,9 +9,10 @@
  * and a caret under the column. A program starts runs: each has a fresh arena of its own (never a session's, never
  * another run's), a copy of the city's tables when the host gives one, its arguments, its standard input and a queue of
  * what it writes. A run goes in turns: `resume` runs a quota of steps and answers paused (go on), input (give more
- * input first), ended (with a status) or failed: the error after the file's name and the line of the order that failed,
- * that source line, and the calls that led there, innermost first. The host writes out what `take` gives and passes
- * what it reads to `give`. Neither `compileProgram` nor `resume` throws.
+ * input first), ended (with a status) or failed: the error after the file's name and the line the failing order's
+ * statement starts on (or its block tail's, or its `else if`'s: the line table's line), that source line, and the
+ * calls that led there, innermost first. The host writes out what `take` gives and passes what it reads to `give`.
+ * Neither `compileProgram` nor `resume` throws.
  * What breaks if it is removed? A program kept in a file has nothing to compile it or run it.
  */
 import type { NoirFault } from './ast.ts'
@@ -38,7 +39,10 @@ export type NoirCompiled =
   | { readonly ok: true; readonly program: NoirProgram }
   | { readonly ok: false; readonly line: number; readonly col: number; readonly shown: readonly string[] }
 // shown: 'NAME:L:C: message', then the source line (tabs as single spaces), then a caret; lines over 120 characters are
-// not shown. A refusal with no place (a source too large, memory) has line and col 0 and reads 'NAME: message'.
+// not shown, and the caret is left out when a character that is not printable ASCII comes before the column (a tab is
+// a space). An error at the end of the input, past the file's last line end or its blank last lines, is placed at the
+// end of its last line that is not blank. A refusal with no place (a source too large, memory) has line and col 0 and
+// reads 'NAME: message'.
 
 export interface NoirProgram {
   /** Whether its code reads the city (a table, column, scalar or query): only then does a host take a snapshot. */
@@ -82,7 +86,7 @@ const NOTHING: readonly NoirOut[] = Object.freeze([])
 /**
  * Source line `line` (from 1) as a message shows it: after four spaces, with a final carriage return dropped and each
  * tab as one space, so that a caret below lines up with the column. None when there is no such line or it is longer
- * than SHOWN_LINE characters.
+ * than SHOWN_LINE characters, counted by code point (a character outside the BMP is one, not its two UTF-16 units).
  */
 function shownLine(source: string, line: number): string[] {
   if (line < 1) return []
@@ -90,7 +94,7 @@ function shownLine(source: string, line: number): string[] {
   if (text === undefined) return []
   if (text.endsWith('\r')) text = text.slice(0, -1)
   text = text.replaceAll('\t', ' ')
-  return text.length > SHOWN_LINE ? [] : [`    ${text}`]
+  return Array.from(text).length > SHOWN_LINE ? [] : [`    ${text}`]
 }
 
 /** The line of the order before `pc` in `fn`: the line table's last pair whose pc is below it (0 when none is). */
@@ -136,10 +140,23 @@ export function compileProgram(source: string, name: string): NoirCompiled {
     const message = e instanceof NoirError ? e.message : `internal error: ${e instanceof Error ? e.message : String(e)}`
     const at = /^(\d+):(\d+): /.exec(message)
     if (at === null) return Object.freeze({ ok: false, line: 0, col: 0, shown: Object.freeze([`${label}: ${message}`]) })
-    const line = Number(at[1])
-    const col = Number(at[2])
-    const shown = [`${label}:${message}`, ...shownLine(text, line)]
-    if (shown.length > 1) shown.push(`${' '.repeat(3 + col)}^`)
+    let line = Number(at[1])
+    let col = Number(at[2])
+    // The end of the input lies past the file's last line end, and past any blank lines before it: an error there is
+    // placed at the end of the last line that holds more than blanks, where a file without them would place it, so the
+    // line shown is that one and not an empty line past the end of the file.
+    const lines = src.split('\n')
+    let last = lines.length
+    while (last > 0 && /^[ \t\r]*$/.test(lines[last - 1]!)) last--
+    if (last > 0 && line > last) {
+      line = last
+      col = lines[last - 1]!.replace(/\r$/, '').length + 1
+    }
+    const shown = [`${label}:${line}:${col}: ${message.slice(at[0].length)}`, ...shownLine(text, line)]
+    // The caret lines up only under printable ASCII (a tab is a space by now): any other character may take one cell
+    // on the screen, two or none, or be two UTF-16 units that the column counts but the screen shows as one, so the
+    // caret is left out after one.
+    if (shown.length > 1 && !/[^\x20-\x7e]/.test(shown[1]!.slice(4, 3 + col))) shown.push(`${' '.repeat(3 + col)}^`)
     return Object.freeze({ ok: false, line, col, shown: Object.freeze(shown) })
   }
   return Object.freeze({ ok: true, program: new FileProgram(compiled, label, text) })
@@ -183,7 +200,7 @@ class FileRun implements NoirRun {
       // The machine would not give the cells: with none, a program that needs any fails to start, as "memory exhausted".
       arena = makeArena(0)
     }
-    this.file = { args: Array.from(opts.args, String), input: new InputBuffer(), written: [] }
+    this.file = { args: Array.from(opts.args, String), argI32: [], argF32: [], input: new InputBuffer(), written: [] }
     this.input = {
       arena, fns: compiled.fns, main: compiled.main, globalTop: compiled.globalTop, tables: opts.tables ?? EMPTY_TABLES,
       write: undefined, locked: DEFAULT_LOCKED, exam: undefined, noExam: DEFAULT_NO_EXAM, limits, file: this.file,
@@ -214,7 +231,7 @@ class FileRun implements NoirRun {
     this.file.input.give(input)
   }
 
-  /** The failed stop: the error on the line of the order that ran last, that line, and each open call's line, innermost first. */
+  /** The failed stop: the error on the line table's line of the order that ran last, that line, and each open call's line, innermost first. */
   private failed(error: string, fault: NoirFault | undefined): NoirStop {
     const st = this.state
     const name = this.name

@@ -17,8 +17,9 @@
  * operands no instruction could carry. With `lines` (meant for a program file; a noir line never asks for it), each
  * function also keeps a line table beside its code: the source line of every statement, block tail and `else if`,
  * noted at the pc of its first order, the enclosing statement's line again where a nested block ends, and the
- * closing brace's line for a function's RET, so that every order falls under the line it was written on. The code
- * words are the same with the table as without it. A program file's eprint and eprintln (print-kind calls to fd 2)
+ * closing brace's line for a function's RET; every other order falls under the line where its statement, block tail
+ * or `else if` starts, so an expression that goes on over more lines stays under that first line. The code words are
+ * the same with the table as without it. A program file's eprint and eprintln (print-kind calls to fd 2)
  * become EPRINT, which takes the same operands as PRINT.
  * What breaks if it is removed? The checked tree has no way to become instructions the VM can run.
  */

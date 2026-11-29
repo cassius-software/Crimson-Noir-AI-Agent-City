@@ -5,12 +5,13 @@
  * Why does this file exist? It is /bin/cns, the program that runs a program written in Crimson Noir Script and kept in
  * a file, and it is the one place where the language (noirscript/) and the console's operating layer (os/) meet:
  * neither folder imports the other, and the types of the layer's programs are derived here from what it exports.
- * `cns` reads the file (refused by its size before it is read, then decoded as UTF-8 text), has the language check and
- * compile all of it, and only then runs it, in turns of QUANTUM steps with a breath between them, so a long program
- * never holds the page and Ctrl+C or `stop` ends it at the end of a turn. What the program writes goes to the task's
- * outputs in the order it was written; its input is read from the task's input only when it asks for more; and a
- * program that reads the city gets one snapshot of the tables, taken when it starts and counted against the console's
- * share of the city per turn (ProgramConsole.paced). Its status is the program's: 0 at its end, n & 255 for exit(n),
+ * `cns` reads the file (refused by its size before it is read, a device refused unread, then decoded as UTF-8 text),
+ * has the language check and compile all of it, and only then runs it, in turns of QUANTUM steps with a breath between
+ * them (one quantum lasting across its stops for input), so a long program never holds the page and Ctrl+C or `stop`
+ * ends it at the end of a turn. What the program writes goes to the task's outputs in the order it was written; its
+ * input is read from the task's input only when it asks for more; and a program that reads the city gets one snapshot
+ * of the tables, taken when it starts and counted against the console's share of the city per turn
+ * (ProgramConsole.paced). Its status is the program's: 0 at its end, n & 255 for exit(n),
  * 1 when it failed while running (or the city's tables could not be read for it), 2 when nothing ran (a wrong call, or
  * a file that could not be read or did not compile). The manual pages `cns` and `noir` are kept here, beside the
  * program they describe. commands.ts builds the console object beside cityFiles and adds the programs and the pages to
@@ -173,8 +174,13 @@ function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number
         return 2
       }
     } else {
-      // Refused by its size before a byte is read; and again by what was read, for a file that grew in between.
+      // Refused by its size before a byte is read; and again by what was read, for a file that grew in between. A
+      // device has no size and may never end (/dev/zero), so it is refused before it is read at all.
       const st = yield* sys.stat(call.file)
+      if (st.kind === 'stream') {
+        yield* sys.eprint(`cns: ${name}: a device, not a file\n`)
+        return 2
+      }
       if (st.size > MAX_SOURCE) {
         yield* sys.eprint(tooLarge(String(st.size)))
         return 2
@@ -216,11 +222,17 @@ function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number
   const run = program.start({ args: call.args, tables, limits: call.steps === null ? undefined : { steps: call.steps } })
   // The source came from the input, so the program's own input is empty.
   if (fromInput) run.give(null)
+  // One quantum lasts across the stops for input: a read that finds its input ready does not wait, so a fresh quantum
+  // after each would let a program fed from a file run many quanta in one turn. The steps are the same either way.
+  let left = QUANTUM
   for (;;) {
-    const stop = run.resume(QUANTUM)
+    const before = run.steps
+    const stop = run.resume(left)
+    left -= run.steps - before
     yield* write(sys, run.take())
     if (stop.kind === 'paused') {
       yield* sys.breathe()
+      left = QUANTUM
     } else if (stop.kind === 'input') {
       const got = yield* sys.read(0, PIECE)
       run.give(got.length === 0 ? null : got)

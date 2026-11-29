@@ -60,14 +60,17 @@
  * FILES. A program kept in a file (program.ts) runs with `RunInput.file`: its arguments, its standard input (input.ts)
  * and a queue of what it wrote, lines for fd 1 and 2 and byte runs for fd 1 in the order written. Ten orders are its
  * alone (ARGC to READ_F32, after the line's last); a noir line never has `file`, and one of them on a line run is an
- * internal error, as an unknown order is. On a file run PRINT goes to the queue too, and a resume pauses once it has
- * queued 65,536 characters (TURN_OUT), so one turn never piles up more. A read whose input has not arrived yet puts pc
- * back on its order, takes back its step and stops with `input`; the host gives more input and resumes, and the order
- * runs again, so the steps never depend on how the input arrives. EXIT ends the run with a status.
+ * internal error, as an unknown order is. On a file run PRINT goes to the queue too: one line holds at most 65,536
+ * characters (TURN_OUT), and a longer one fails by name before the rest of it is formatted; and a resume pauses once it
+ * has queued TURN_OUT characters, so one turn queues at most twice that (65,535 and one line of TURN_OUT with its end).
+ * An argument is read as a number once for each type and kept, so a later read of it costs one step's work, however
+ * long it is. A read whose input has not arrived yet puts pc back on its order, takes back its step and stops with
+ * `input`; the host gives more input and resumes, and the order runs again, so the steps never depend on how the input
+ * arrives. EXIT ends the run with a status.
  */
 import type { NoirFault, Ty } from './ast.ts'
 import { NoirError, tyWidth } from './ast.ts'
-import { formatCells } from './format.ts'
+import { formatCells, formatLine } from './format.ts'
 import type { InputBuffer } from './input.ts'
 import { MORE, wordF32, wordI32 } from './input.ts'
 
@@ -332,11 +335,17 @@ export type Written = { readonly fd: 1 | 2; readonly text: string } | { readonly
 /** A program file's surface (RunInput.file; a noir line has none): its arguments, its standard input, and what it wrote since the host last took it. */
 export interface FileSurface {
   readonly args: readonly string[]
+  /** Argument i as an i32 and as an f32 once an order has read it so (empty to begin with): an argument is parsed once per type. */
+  readonly argI32: (number | undefined)[]
+  readonly argF32: (number | undefined)[]
   readonly input: InputBuffer
   readonly written: Written[]
 }
 
-/** The characters (a line and its end, or a byte) a file run's resume queues before it pauses, so one turn's output stays bounded. */
+/**
+ * The characters (a line and its end, or a byte) a file run's resume queues before it pauses, so one turn's output
+ * stays bounded; also the most characters one line a file run prints may hold (its end aside).
+ */
 export const TURN_OUT = 65_536
 
 export interface RunInput {
@@ -957,17 +966,31 @@ export function resume(input: RunInput, state: RunState, quota: number): ResumeO
           let total = 0
           for (let k = 0; k < n; k++) total += tyWidth(types[code[pc + k]!]!)
           let at = sp - total
-          const parts: string[] = []
-          for (let k = 0; k < n; k++) {
-            const t = types[code[pc++]!]!
-            parts.push(formatCells(t, at, arena, strs, colLen))
-            at += tyWidth(t)
+          if (file === undefined) {
+            const parts: string[] = []
+            for (let k = 0; k < n; k++) {
+              const t = types[code[pc++]!]!
+              parts.push(formatCells(t, at, arena, strs, colLen))
+              at += tyWidth(t)
+            }
+            sp -= total
+            const line = parts.join(' ')
+            printed += line.length + 1
+            if (printed > limits.out) fail(`output limit exhausted (${limits.out})`, 'output')
+            out.push(line)
+            break
           }
+          // A file run's line is formatted against what it may hold, TURN_OUT characters (or what is left under the
+          // output cap, when that is less), and refused by name once it passes that, before the rest is built: one
+          // order never piles up more than about a turn's output, however large the arrays it prints.
+          const ts: Ty[] = []
+          for (let k = 0; k < n; k++) ts.push(types[code[pc++]!]!)
           sp -= total
-          const line = parts.join(' ')
+          const room = limits.out - printed - 1
+          const line = formatLine(ts, at, arena, strs, colLen, Math.min(TURN_OUT, room))
+          if (line === null) fail(room < TURN_OUT ? `output limit exhausted (${limits.out})` : `output line too long (the most is ${TURN_OUT} characters)`, 'output')
           printed += line.length + 1
           if (printed > limits.out) fail(`output limit exhausted (${limits.out})`, 'output')
-          if (file === undefined) { out.push(line); break }
           file.written.push({ fd: op === Op.PRINT ? 1 : 2, text: line })
           queued += line.length + 1
           if (queued >= TURN_OUT) {
@@ -990,8 +1013,10 @@ export function resume(input: RunInput, state: RunState, quota: number): ResumeO
           const args = file.args
           const i = i32[sp - 1]!
           if (i < 0 || i >= args.length) outOfBounds(i, args.length, 0)
-          if (op === Op.ARG_I32) i32[sp - 1] = wordI32(args[i]!, `argument ${i}`)
-          else f32[sp - 1] = wordF32(args[i]!, `argument ${i}`)
+          // Parsed on the first read only (a refusal ends the run), so a loop over a long argument does not parse all
+          // of it at every step.
+          if (op === Op.ARG_I32) i32[sp - 1] = file.argI32[i] ??= wordI32(args[i]!, `argument ${i}`)
+          else f32[sp - 1] = file.argF32[i] ??= wordF32(args[i]!, `argument ${i}`)
           break
         }
         case Op.EXIT: {

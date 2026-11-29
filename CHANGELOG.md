@@ -24,16 +24,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `arg_count`, `arg_i32`, `arg_f32`, `read_byte`, `has_input`, `read_i32`, `read_f32`, `put_byte`, `eprint`,
   `eprintln` and `exit`. The status is 0 at the end, n & 255 for `exit(n)`, 1 for a failure while running and 2 when
   nothing ran. A file that does not compile gives `NAME:L:C:`, the source line and a caret; a failure while running
-  names the line of the order that failed, its source line and up to eight calls that led there. A program runs in
-  turns of 16,384 steps and lets the rest of the system run between them: Ctrl+C (130), `stop` (143) and a closed
-  pipe (141) end it as they end any program, one in the background leaves the prompt answering, and a program takes
-  the same steps in turns as in one go. Each run has an arena of its own and shares nothing with the console's noir
-  lines. A program that reads the city takes one snapshot of the tables when it starts, within the console's share
-  of the city per turn, and a file that calls `tune`, `intent`, `cull`, `steer` or the first walk's exam is refused
-  when it is checked, even with the elite tier open. A noir line typed at the prompt gives what it gave before: a
-  golden digest of the output, error, steps, fault and `noir asm` listing of every line of the fuzz corpora, the
-  adversarial shapes, the ten lessons' lines and a set of probes, computed before any change, passes unchanged, and
-  `noir words` lists the same 81 names. The new pages `man cns` and `man noir` are held to the manual's shape.
+  names the line where the failing statement starts, its source line and up to eight calls that led there. A program
+  runs in turns of 16,384 steps and lets the rest of the system run between them: Ctrl+C (130), `stop` (143) and a
+  closed pipe (141) end it as they end any program, one in the background leaves the prompt answering, and a program
+  takes the same steps in turns as in one go. Each run has an arena of its own and shares nothing with the console's
+  noir lines. A program that reads the city takes one snapshot of the tables when it starts, within the console's
+  share of the city per turn, and a file that calls `tune`, `intent`, `cull`, `steer` or the first walk's exam is
+  refused when it is checked, even with the elite tier open. A noir line typed at the prompt gives what it gave
+  before: a golden digest of the output, error, steps, fault and `noir asm` listing of every line of the fuzz corpora,
+  the adversarial shapes, the ten lessons' lines and a set of probes, computed before any change, passes unchanged,
+  and `noir words` lists the same 81 names. The new pages `man cns` and `man noir` are held to the manual's shape.
   `docs/crimson-noir-script.md` has a new section, "Programs in files", whose examples `cnsbin.test.ts` runs as
   written, and five passages of that page now say what the code does (a redefinition across lines, the bytecode's
   pools and function table, what `words()` lists, where a string may stand, the f32 sum its tests pin). Tests: 19 in
