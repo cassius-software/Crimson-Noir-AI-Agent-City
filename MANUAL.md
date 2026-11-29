@@ -80,6 +80,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Handbrake | Space | east face button | Handbrake |
 | Right the car | R | north face button | Reset |
 | Ping (mark a spot or a person where you look) | Q, or the middle mouse button | right shoulder button | Ping |
+| Talk to the person near you (on foot) | T (Enter sends, Esc finishes) | west face button; d-pad up held left-handed | tap the Talk chip |
 | Clock −1 h / +1 h | `[` `]` | D-pad left / right | Menu: Clock −1 h / +1 h |
 | Ghost view | G | menu button, then Ghost view | Menu: Ghost view |
 | Rain mode | M | menu button, then Rain mode | Menu: Rain mode |
@@ -1245,7 +1246,9 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   Menu's list and the console's text, never the canvas or the touch buttons, which are sized for thumbs. With a larger text size the first
   walk's card stands beside Sloane's open card only in a window that wide at that size (1,920 px at 200 %; it steps
   aside while hers is open below that), and where the window is small at that size (under about 1,000 px tall at
-  200 %) it stands at the foot of the screen instead of under the HUD's readout. The **caption
+  200 %) it stands at the foot of the screen instead of under the HUD's readout. Sloane's chip stays on a phone's
+  screen at every text size: narrowed, the words of its goal button give way first, down to her mark, and on a screen
+  320 px across or wider Controls and Look keep their words. The **caption
   size** (`access captions large|huge`, `?captions=large`) is the strip's own. `access` alone prints them, `access
   reset` restores the defaults. Four more are for the hands and the ears. The **dwell click** (`access dwell on`,
   `?dwell=1`; `04_Connect_Hardware/dwell.ts`): a pointer resting on a control for 0.6 s presses it (a ring fills over
@@ -1261,9 +1264,9 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   shoulder (L1 or R1) is held; the left hand's throttle is the d-pad's up and L2 its brake, the right hand's throttle R2
   and the west face button its brake; select is the run latch (it holds until the stick has walked and come home; a
   glance with the shoulder leaves it), select with the shoulder held opens the pad's menu instead, and start is a ping
-  for either hand, and that stick's click is the mute; the left hand keeps the d-pad (down enters a car, left and right move the clock) and has no reset or
-  handbrake, the right hand keeps the face buttons (south enters, north resets, east is the handbrake) and has no
-  clock keys; a split screen's other seats keep both hands. On a pad without the standard mapping that is read by
+  for either hand, and that stick's click is the mute; the left hand keeps the d-pad (down enters a car, left and right move the clock, up talks to the person near you on foot) and has no reset or
+  handbrake, the right hand keeps the face buttons (south enters, north resets, east is the handbrake, west talks on
+  foot) and has no clock keys; a split screen's other seats keep both hands. On a pad without the standard mapping that is read by
   position with four axes or one stick, or not placed yet (only the sticks it is sure of and the first six buttons are
   read: no d-pad, no centre buttons), the left hand keeps its stick and glance and opens doors with the south button,
   and the right hand reads with both hands unless the pad has four axes; a pad read in kernel order keeps the
@@ -1561,18 +1564,19 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   what the planted leg cannot span at the ends of a stride; a person who stops stands with their feet together),
   swings the arms with the speed against the legs, turns the chest and the head, blends its two bones, then applies
   the spring-damper tilt, the stature, the heading and the place, with the normals carried through the same
-  arithmetic, so a wide shoulder is lit as the round thing it is. Pedestrians do not stare: a person looks you in
-  the eye only while you are talking to them, which on this build means a recruit standing by at your side (called
-  over, facing you, not sent to a rally point). The engine can also name the one person a conversation is with
-  (`setTalkingTo`), ready for the proximity talk with whoever is nearest; nothing on this build calls it yet. Their
-  head and chest turn round to you over about 0.4 s and back over about 0.6 s once it ends; they hold your eye out
-  to six and a half metres and let it go by eight and a half, where a named conversation also ends by itself, as it
-  does on another floor; from a car nobody looks. When you get into a car, ride to another floor or are moved more
-  than about a metre in a moment, their head turns back from where you stood instead of swinging after you, and
-  someone you are still talking to then turns round to where you are now. Walking round behind someone you are
-  talking to, you see their head swing back to the front. Everyone else looks the way they are going, the head
-  leading a turn and staying ahead when they step backwards. The CPU runs the same arithmetic for the card's
-  silhouette, its face view and the tests, so the body the card draws is the body the street draws, to the number.
+  arithmetic, so a wide shoulder is lit as the round thing it is. Pedestrians do not stare: a person looks you in the
+  eye only while you are talking to them, which means a recruit standing by at your side (called over, facing you,
+  not sent to a rally point) or the person you talk with (see Talking to people), whom the conversation names to the
+  engine (`setTalkingTo`) as it opens and lets go as it closes. Their head and chest turn round to you over about
+  0.4 s and back over about 0.6 s once it ends; they hold your eye out to six and a half metres and let it go by
+  eight and a half, where the engine also stops naming them by itself, as it does on another floor (the conversation
+  closes first, past 6.5 m or with their feet 1.2 m above or below yours); from a car nobody looks. When you get into
+  a car, ride to another floor or are moved more than about a metre in a moment, their head turns back from where you
+  stood instead of swinging after you, and someone you are still talking to then turns round to where you are now.
+  Walking round behind someone you are talking to, you see their head swing back to the front. Everyone else looks
+  the way they are going, the head leading a turn and staying ahead when they step backwards. The CPU runs the same
+  arithmetic for the card's silhouette, its face view and the tests, so the body the card draws is the body the
+  street draws, to the number.
 - **The face.** The skull is twelve-sided rings from the chin to the crown, each ring in a region (the chin, the
   jaw, the cheekbones, the brow line), and the features are small lofted pillows laid on the skull's own front: two
   eyes (a white with an iris in front), two brows, a nose rooted on the skull, the lips, two ears. Seven face
@@ -2743,6 +2747,132 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
   `?audio=0`) the chip alone shows it; `audio 0` silences the city and keeps every caption. `haptics off` or
   `?haptics=0` stills the tap and the vibration. How they feel on real controllers and phones is unverified.
+
+## Talking to people
+
+Walk up to someone in the street and you can talk with them: a passer-by, someone you asked over, or one of your
+hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08_Swarm/talkLink.ts`, `talkLines.ts`).
+
+- **Who.** The nearest person within 4 m, on your floor, on screen and with no wall between you is offered (in a
+  generated region its buildings are walls too); someone straight ahead wins over someone nearer at the edge of the
+  screen, and the one offered changes only for someone clearly better placed. A small label rises over their head
+  with their name (`Pedestrian 1234 (Rust)`, or a hired agent's own name), their line (`Rust · Design`) and the key to
+  press (`Up` for a pad held left-handed), and a **Talk to …** chip joins the HUD's chips (its spoken name says how far
+  and which way). Up close, where their head nears the top of the screen, the label stays wholly inside it. Nobody is
+  offered while you run, drive or wear a headset, while a card, the console, Sloane's card or the pad's menu is open,
+  or with the HUD hidden. Sloane has no body in the street: her name still reaches her card.
+- **Starting.** On purpose only: `T`; the pad's west face button (X on a pad lettered A at the south button, Y on one
+  lettered B there; the d-pad's up held left-handed, see Accessibility); a tap or a click on the chip; or a greeting
+  said aloud to the person offered ("hi", "hello", "excuse me", "good evening", or a hired agent's own name). Talk in
+  the room that greets nobody starts nothing, and `T` or the pad with nobody near says so. A small panel opens beside
+  Sloane's chip and never over it: under her chip on an upright phone, in a column beside it on a wide screen. Where no
+  place is clear of her chip (a phone held sideways, a large text size on a small phone, a narrow window) her chip is
+  tucked away while you talk and comes back when the conversation closes; a line to Sloane still reaches her. With a
+  large text size on a small phone the panel then stands under the minimap; only where even that band is too short does
+  it take the whole height, left of the minimap where the window leaves 18 rem across and otherwise over it. Wherever
+  the panel lies over the minimap or the HUD's microphone pill (there, on a phone held sideways at 200 %, or on a wide
+  screen at a large text size), the microphone's switch stands in the panel's head instead (the same button, a tap
+  away), also once the pill has widened with a sentence heard, and goes back to its corner as the panel goes. The panel
+  holds the transcript, a line saying whether they are thinking or speaking, and an ordinary text field; at a large text
+  size the transcript gives way first, so the field and Send stay in view, and where 11 rem is not left above the HUD's
+  captions at the foot the panel stands over them and they are hidden until it closes or rises above them. `T` puts the
+  keyboard in the field, even from a focused button (never from another text field), the pad does too unless the
+  microphone is open, and a tap never does, so no on-screen keyboard comes up unasked. Holding `T` a moment too long
+  types nothing into the field.
+- **Talking.** They open with a short line of their own at once, and their head eases round to look at you, and back
+  as the conversation closes. The conversation closes past 6.5 m, 2 m inside the 8.5 m their gaze reaches, and before
+  they are a floor above or below you, so they look at you all the while you talk. Then speak through the microphone,
+  or type and press Enter (on a keyboard the field lets go after each line, so W A S D walk again; `T` puts the
+  keyboard back, even with a pad's stick held). Each reply is one to three short sentences. People keep walking while
+  they talk: walk along with them.
+- **Ending.** Done; Esc (from the field, the Done button or anywhere on the page but another text field; with text in
+  the field the first Esc clears it, and a quiet minute or a walk past 6 m still ends it after that); the pad's
+  button again; or a goodbye, said or typed. The goodbye rule leans one way on purpose: a goodbye missed costs a
+  press of Done, one wrongly heard would cut you off mid-question. A line closes for sure when its last clause is a
+  farewell alone, with small words before it ("ok", "well", "thanks"), a word such as "now", "then", "boss" or "all"
+  after it, and a name first or last: "ok, bye", "bye Mira", "thanks, take care", "see you around, boss", "see you
+  when I see you", or the whole line "later" or "so long". What comes before that clause does not hold it back:
+  typed, "thanks, that's what I needed, bye", "OK, I know where to go now, bye" and "I'll tell you what, bye" all
+  close. A farewell alone as the first clause closes when nothing after it might ask: "bye, I have to go now" closes,
+  "bye, where is the station" and "bye, wait, one more thing" do not. Any other line closes only when nothing in it
+  might ask: no question word (what, where, when, why, who, which, how, if, whether), no verb before a person ("do
+  I", "can you"), no "is it" or "can that", no "tell me", "I wonder", "you think", "any chance", "wait", "hold on",
+  "one more thing" or "question", and no "?" anywhere. So "I have to go now", "gotta go, see you", "I need to go,
+  thanks", "see you later", "take care" and "talk later" close. A spoken line has no punctuation, so it is one
+  clause: a spoken "ok I know where to go now bye" stays open, and Done closes it. A line that really asks is
+  answered and the conversation stays open, typed or spoken: one that ends with "?" (even "bye?" or "see you
+  later?"), a question word before a verb and its subject ("so what do you do, bye"), a request to be told something
+  ("tell me where I need to go"), a clause that opens as a question ("bye, what do you do", "can you say goodbye",
+  "what can I say, bye", "would you look at the time, I have to go") or a going asked about ("so do I have to go",
+  "where exactly do I need to go", "not sure if I need to go"). "Nice to see you", "you need to go", "don't say
+  goodbye", "I'll see you when I get back" and "can you take care of this?" are not goodbyes either. It also ends
+  when you walk on (past 6 m while nothing is in progress, past 6.5 m at any time) or they stand on another floor
+  (their feet more than 1.2 m above or below yours), a wall stands between you for a second and a half, they leave,
+  you get in a car, open a card, the console, Sloane's card or the pad's menu, hide the HUD, switch away from the
+  tab, or a minute passes with nothing going on. The on-screen keys do not end it: they type into its field. An
+  ending you did not choose is one of the HUD's messages ("Pedestrian 1234 (Rust) walked on."). A line that starts
+  with Sloane's name ("Sloane, make it night") ends the conversation and goes on to her. Done, Esc, the pad's button,
+  a line to Sloane, a car, a card, the console, the pad's menu and a hidden HUD or tab stop the person at once; when
+  you walk on, a wall comes between you or they leave, a line already being heard finishes and a hired agent's line
+  still being prepared is dropped.
+- **What they can do.** Chat. They cannot change the city, follow you or do work for you: that is Sloane's to arrange,
+  and asking someone over is the recruiter's. A spoken request for a skill ("anyone here know Rust?") still reaches the
+  recruiter first; a typed line never recruits. Nothing said is kept: not in the swarm's memory and not in the diary.
+- **Where the replies come from.** A model answers only when it is ready and cheap to ask: a model server at an
+  address on this machine, on any device, or the model in this page or the app's own once it is loaded, on a desktop
+  with a discrete GPU. On a phone, on the lite profile and on a computer without a discrete GPU a passer-by never makes
+  the model load or holds the city's quality down, so an original scripted line for their role answers; so it does when
+  the model has said nothing within 5 s or is busy with Sloane's answer. A goodbye or a thanks is answered by the
+  script; a thanks that also asks something ("no thanks, what do you do?") is answered as its question. Your words and
+  theirs pass the 14A screen: words it refuses get a polite deflection, and a reply that would read as a request to
+  recruit is replaced by a scripted line before it is shown or said.
+- **Voices and captions.** With the city's sound on (whatever `sloane off` says), a hired agent you gave a provider
+  voice is heard at their head, with the walls and the room, as `say` is; everyone else speaks in an offline browser
+  voice of their own (never the one Sloane uses, where the device has another), quieter with distance, and a caption
+  without words says who speaks and where (`[Pedestrian 1234 (Rust) speaking]` with its arrow and metres), kept until
+  they stop and following them as they walk. On a wide screen the captions keep their place: the panel stands above
+  them where 11 rem is left, otherwise over them, and they are out of sight until it closes. The words are in the
+  panel only. A device with no voice shows the text and gives you time to read it, and a voice that never finishes is
+  cut after 10 s plus 0.15 s a character, so the conversation goes on. Sloane's own lines are not spoken over a
+  conversation (her text still shows), and her nudges wait. A screen reader hears the opening, which ends with how to
+  finish by how the conversation was opened ("Speak or type; Escape to finish." after `T`, "press the same button
+  again to finish" after the pad's button, "Done to finish" after a tap on the chip, "say goodbye to finish" after a
+  spoken greeting; Done and a goodbye end it from any of them), and each finished reply once, and once someone has
+  been offered for a second and a half, "… is close enough to talk to: press T" (the pad's button on a pad, up on the
+  d-pad for a pad held left-handed, the chip on a phone), at most every 15 s.
+- **Privacy.** What you say is understood on this device (Words, under Onboarding and the spatial HUD). A conversation
+  is never sent to the `claude` provider, even when it answers Sloane: replies come from a model server at an address
+  on this machine, from the model in this page or the app, or from the script. The cognition router holds to this
+  itself (a passer-by's reply is a request kept on this device, `RouterRequest` `cloud: false`): before any look, once
+  auto has found the gateway, after the server it found stops answering, and with `ask provider claude` chosen, the
+  script answers and nothing is sent to the gateway. A look auto makes for a passer-by passes the gateway over and does
+  not stand as auto's look, so Sloane's next answer looks as before. A hired agent's provider voice is said by the
+  speech provider you set up (see Speech); passers-by never use it.
+- **Not here.** Talking in a headset or as players 2 to 4 of a split screen; shop clerks and home staff; a pad held
+  left-handed and read without its d-pad has no talk button (the chip and a greeting still work). Real browser
+  voices, screen readers, phones, Safari and Firefox are unverified, and so is a partner's head turning, seen in a
+  running city (the smoke test's stand-in partner is no one in the crowd). On a phone held sideways at a large text
+  size where less than 10 rem is left between the stick and the buttons (568x320 at 150 %; 568x320, 640x360 and
+  667x375 at 200 %), the panel lies over the inner edge of the stick's zone, and so does Sloane's chip on foot (and
+  by 2 px at 640x360 at 150 %). A window 640 to 703 px across and about 520 px tall at 150 % or 200 % text does not
+  hold the wide HUD: it overlaps itself, and Sloane's chip sits over the top of the minimap there. In wide windows
+  about 22 to 24 rem tall at the text size (853x533 and 960x540 at 150 %; 1280x720 and 1366x768 at 200 %) Sloane's
+  chip lies over the microphone's pill, and where her column is centred at 200 % (900x600 and smaller) her open card
+  covers it; `V` still switches it. The conversation's panel never does: where it meets the pill, the switch stands
+  in its head. While the panel stands over the captions (most wide windows at 200 %) they are out of sight, and the
+  person's words are in the panel. In the smallest wide windows at 200 % her lines hold about three lines and scroll.
+  The captions' own place is not capped at the frame's top: large captions at 200 % in a window under about 540 px
+  tall can pass it. The unit tests cover who is offered, every ending, the replies and their screening, and the
+  panel's field; the browser smoke test opens a conversation on a desktop with `T` from a focused button, checks that
+  a held `T` types nothing and that the panel stands clear of Sloane's chip, sends "hi" and gets a reply, closes it
+  with Esc and again with Done, and checks the chip and the panel on foot at fourteen phone and tablet views (never
+  over her chip, the microphone's badge a tap away) and at 200 % and 150 % text at eleven, with Sloane's chip on
+  screen and with two and three caption lines at the foot. On a desktop at 200 % text it checks Sloane's chip on
+  screen with each of its buttons a click away at 700x500 and 960x540, and her goal view at 1280x720 with the field,
+  Continue and Close inside her card and her line and the first goal to try in view; and conversations of eight lines
+  with three caption lines at 200 % (1280x720, 1024x640, 900x600) and 150 % (1100x600, 1280x720): the microphone's
+  switch a click away (the pill or its stand-in) and no pill under the panel, even widened by a long sentence, every
+  caption line on screen and clear of the panel or out of sight while it stands, and the field and Send in the panel.
 
 ## Recruitment
 
