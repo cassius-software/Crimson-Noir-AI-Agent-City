@@ -1453,6 +1453,45 @@ test('14A on the way out: an answer is screened as it streams; a refused word is
   op.sayStop()
 })
 
+test('14A on the way out: a word spelled out a letter at a time is never shown in part; letters before a longer word are shown with it', async () => {
+  const gate = new FakeGate()
+  const mind = new FakeMind()
+  const a = gatedAsk(gate, mind, ['Rust'], 'what now?')
+  const seen: string[] = []
+  a.follow((p) => seen.push(p.text))
+  mind.say('text', 'Sure, ')
+  mind.say('text', 'f u ')
+  mind.say('text', 'c ')
+  assert.deepEqual(seen, ['Sure, '], 'letters standing alone wait for what comes after them')
+  mind.say('text', 'k ')
+  assert.equal(mind.signal?.aborted, true, 'the letters spell a refused word: the model is stopped')
+  mind.finish('')
+  const r = await within(a.result)
+  assert.deepEqual([r.text, r.disengaged], ['', true])
+  assert.deepEqual(seen, ['Sure, '], 'not one of its letters was shown')
+  // Letters that spell nothing are shown once a longer word follows them, or once the answer ends.
+  const b = gatedAsk(gate, mind, ['Rust'], 'how do I walk?')
+  const shown: string[] = []
+  b.follow((p) => shown.push(p.text))
+  mind.say('text', 'Press W A ')
+  mind.say('text', 'S D ')
+  assert.deepEqual(shown, ['Press '])
+  mind.say('text', 'to walk, then Q')
+  assert.deepEqual(shown, ['Press ', 'W A S D to walk, then '], 'the last word waits for its end, as every word does')
+  mind.finish('')
+  const w = await within(b.result)
+  assert.equal(w.text, 'Press W A S D to walk, then Q')
+  assert.deepEqual(shown, ['Press ', 'W A S D to walk, then ', 'Q'])
+  // A run of nothing but single letters still streams, a bounded reach behind.
+  const c = gatedAsk(gate, mind, ['Rust'], 'the alphabet, many times')
+  let streamed = ''
+  c.follow((p) => { streamed += p.text })
+  for (let k = 0; k < 200; k++) mind.say('text', 'a b ')
+  assert.ok(streamed.length > 600, `${streamed.length} of 800 characters shown before the end`)
+  mind.finish('')
+  assert.equal((await within(c.result)).text, 'a b '.repeat(200))
+})
+
 test('14A on the way out keeps up with a long stream: each piece screens a bounded window, not the whole answer again', async () => {
   // A stream of n pieces, timed. The claim is the window: the work per piece does not grow with the answer, so four
   // times the pieces cost about four times the milliseconds (sixteen if every piece screened, or searched, the whole

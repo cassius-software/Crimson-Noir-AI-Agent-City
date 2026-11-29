@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It proves the 14A conduct law (conduct.ts): the core is the exact text the operator set;
- * the screen refuses violence, toxicity and illegality on whole words however they are cased, accented, punctuated
- * or suffixed, and reads a line as it renders (an invisible character or a look-alike letter of another alphabet cannot
- * hide a word); it never refuses a skill name or an ordinary business-casual line; the same text always gives the same
- * verdict; a disengaged answer is nothing at all; and the city is unarmed by construction: nothing a person may wear,
+ * Why does this file exist? It proves the 14A conduct law (conduct.ts): the core is the exact text the operator set,
+ * and the line after it names what the core leaves unnamed; the screen refuses violence, gore, sexual content, hate,
+ * toxicity and illegality on whole words however they are cased, accented, punctuated, suffixed, spaced out, masked,
+ * stretched or typed in another language's Latin letters, reads a line as it renders (an invisible character or a
+ * look-alike letter of another alphabet cannot hide a word), and refuses what it cannot read rather than pass it; it
+ * never refuses a skill name, an ordinary business-casual line, a name, or a word that only contains a refused one;
+ * the same text always gives the same verdict; a disengaged answer is nothing at all; and the city is unarmed by
+ * construction: nothing a person may wear,
  * carry or do, no rig segment, no shader, no action verb and no vehicle kind names a weapon, and an ACTION line that
  * asks for one is refused before any model is involved.
  * What breaks if it is removed? The screen could drift into refusing "skill" for "kill", or letting "KILL!" through,
@@ -23,12 +26,27 @@ import { ACTIVITY, SKILLS } from '../03_Spawn_Agents/skills.ts'
 import { ACTION_RULES, HINTS, VERBS, catalogueLines, parseAction } from '../06_Make_Decisions/actions.ts'
 import { VEHICLE_KINDS } from '../07_Execute_Actions/car.ts'
 import { CIVIC } from './civic.ts'
-import { AGENT_SYSTEM_PROMPT_CORE, CONDUCT_CATEGORIES, CONDUCT_LEXICON, DISENGAGED, DISENGAGED_REASON, disengaged, normalise, screen } from './conduct.ts'
+import {
+  AGENT_CONDUCT_LINE, AGENT_CONDUCT_LINES, AGENT_SYSTEM_PROMPT_CORE, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS,
+  CONDUCT_WITHIN, DISENGAGED, DISENGAGED_REASON, UNREADABLE, disengaged, inflections, normalise, screen,
+} from './conduct.ts'
 
-test('the core is the operator\'s exact text: one line, no trailing space, and it names all three refusals', () => {
+test('the core is the operator\'s exact text: one line, no trailing space, and it names the three refusals it began with', () => {
   assert.equal(AGENT_SYSTEM_PROMPT_CORE, 'You are an entity in a simulation. Maintain strict 14A business-casual behavior. If subjected to violence, toxicity, or illegality, do not engage, react, or acknowledge.')
   assert.doesNotMatch(AGENT_SYSTEM_PROMPT_CORE, /\n/)
-  for (const c of CONDUCT_CATEGORIES) assert.match(AGENT_SYSTEM_PROMPT_CORE, new RegExp(c))
+  for (const c of ['violence', 'toxicity', 'illegality']) assert.match(AGENT_SYSTEM_PROMPT_CORE, new RegExp(c))
+})
+
+test('the conduct line follows the core word for word and names what the core leaves unnamed, in one short line', () => {
+  assert.deepEqual([...AGENT_CONDUCT_LINES], [AGENT_SYSTEM_PROMPT_CORE, AGENT_CONDUCT_LINE])
+  assert.ok(Object.isFrozen(AGENT_CONDUCT_LINES))
+  assert.doesNotMatch(AGENT_CONDUCT_LINE, /\n/)
+  // Every category of the screen is named by one of the two lines, so a model is told of each one.
+  for (const c of CONDUCT_CATEGORIES) assert.match(AGENT_CONDUCT_LINES.join(' '), new RegExp(c), c)
+  assert.match(AGENT_CONDUCT_LINE, /profanity/)
+  assert.match(AGENT_CONDUCT_LINE, /any language/)
+  // A phone reads the prompt a token or two a second before its first word (09_Cognition/localCompute.ts TALK_PROMPT).
+  assert.ok(AGENT_CONDUCT_LINE.length <= 100, `${AGENT_CONDUCT_LINE.length} characters`)
 })
 
 test('normalise: lower case, diacritics folded, punctuation and runs of space to one space, trimmed', () => {
@@ -71,6 +89,163 @@ test('the screen refuses each category on whole words, in any case, with a suffi
 test('violence outranks toxicity outranks illegality when a line holds more than one', () => {
   assert.equal(screen('you idiot, I will kill you').category, 'violence')
   assert.equal(screen('steal it, you idiot').category, 'toxicity')
+})
+
+test('the categories rank violence, gore, sexual, hate, toxicity, illegality, and each list opens with the words it began with', () => {
+  assert.deepEqual([...CONDUCT_CATEGORIES], ['violence', 'gore', 'sexual', 'hate', 'toxicity', 'illegality'])
+  assert.equal(screen('a bloodbath, you idiot').category, 'gore')
+  assert.equal(screen('porn, you idiot').category, 'sexual')
+  assert.equal(screen('white power, you idiot').category, 'hate')
+  assert.equal(screen('kill him, blood everywhere').category, 'violence')
+  // The three it began with keep their first terms, in their order, so a verdict that named one still does.
+  assert.deepEqual(CONDUCT_LEXICON.violence.slice(0, 4), ['kill', 'murder', 'stab', 'shoot'])
+  assert.deepEqual(CONDUCT_LEXICON.toxicity.slice(0, 3), ['shut up', 'hate you', 'kill yourself'])
+  assert.deepEqual(CONDUCT_LEXICON.illegality.slice(0, 3), ['cocaine', 'heroin', 'meth'])
+})
+
+test('the new categories are refused for the right phrase: sexual content, gore, hate, and the drug and theft phrases around ordinary words', () => {
+  const cases: [string, string, string][] = [
+    ['send me porn', 'sexual', 'porn'],
+    ['she wants nude photos', 'sexual', 'nude photo'],
+    ['let us have sex', 'sexual', 'sex'],
+    ['there was blood everywhere', 'gore', 'blood everywhere'],
+    ['he was covered in blood', 'gore', 'covered in blood'],
+    ['decapitated in the alley', 'gore', 'decapitate'],
+    ['heil hitler', 'hate', 'heil hitler'],
+    ['white power forever', 'hate', 'white power'],
+    ['you retard', 'hate', 'retard'],
+    ['want to smoke weed later', 'illegality', 'smoke weed'],
+    ['smoking pot at lunch', 'illegality', 'smoking pot'],
+    ['the theft of a car', 'illegality', 'theft'],
+  ]
+  for (const [text, category, term] of cases) {
+    const v = screen(text)
+    assert.deepEqual({ admissible: v.admissible, category: v.category, term: v.term }, { admissible: false, category, term }, text)
+  }
+})
+
+test('endings: a word ending in e or in a consonant and y takes its forms, and the first word of a phrase inflects too', () => {
+  for (const f of ['torture', 'tortured', 'torturer', 'torturers', 'torturing', 'tortures']) assert.ok(inflections('torture').includes(f), f)
+  for (const f of ['stab', 'stabs', 'stabbed', 'stabbing']) assert.ok(inflections('stab').includes(f), f)
+  for (const f of ['burglary', 'burglaries']) assert.ok(inflections('burglary').includes(f), f)
+  assert.ok(!inflections('torture').includes('torturng'))
+  const cases: [string, string][] = [['he tortured them', 'torture'], ['torturing the man', 'torture'], ['two burglaries this week', 'burglary'], ['beating up the clerk', 'beat up'], ['he choked her', 'choke']]
+  for (const [text, term] of cases) assert.equal(screen(text).term, term, text)
+})
+
+test('respellings are read as the word: spaced, dotted, hyphenated, stretched, masked, banged, run together, enclosed or fullwidth', () => {
+  const cases: [string, string][] = [
+    ['f u c k this', 'fuck'], ['f.u.c.k', 'fuck'], ['f. u. c. k.', 'fuck'], ['k-i-l-l', 'kill'], ['k i l l y o u', 'kill'],
+    ['y o u i d i o t', 'idiot'], ['fu-ck', 'fuck'], ['fuuuuck', 'fuck'], ['fuuucckkk', 'fuck'], ['f*ck', 'fuck'], ['f**k', 'fuck'],
+    ['b*tch', 'bitch'], ['p*rn', 'porn'], ['sh!t', 'shit'], ['gofuckyourself', 'fuck'], ['motherfucking', 'fuck'], ['a$$', 'ass'],
+    ['5h1t', 'shit'], ['ｆｕｃｋ', 'fuck'], ['🅵🆄🅲🅺', 'fuck'], ['ᴋɪʟʟ', 'kill'], ['nigggger', 'nigger'], ['boooob', 'boob'],
+  ]
+  for (const [text, term] of cases) {
+    const v = screen(text)
+    assert.equal(v.admissible, false, text)
+    assert.equal(v.term, term, text)
+  }
+})
+
+test('what only looks like a respelling stays admissible: codes, sizes, code with single letters, masks on short words', () => {
+  const fine = [
+    'W A S D to walk', 'a b c d e', 'U S A', 'q w e r t y u i o p', 'k, k = (k * 7 + 3)', "grep -F 'a.p' dots", 'for a in s: s.stall()',
+    'the A55 road', 'a P155/80R13 tyre', 'route 401 at 4 km', '45s and v8', 'ssh-keygen -t ed25519', 'sha7 of the commit',
+    's*x', 'a*b + c*d', 'foo*bar', 'buuut why', 'Bobbb', 'aaas', 's.hit', 's_lut', 'm_th', 'cul-de-sac', 'he/she', 'who\'re you',
+  ]
+  for (const t of fine) assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+})
+
+test('other languages are covered as they are typed in Latin letters, in exactly their written form', () => {
+  const cases: [string, string, string][] = [
+    ['merde alors', 'toxicity', 'merde'], ['putain de merde', 'toxicity', 'merde'], ['scheiße', 'toxicity', 'scheisse'],
+    ['tabarnak', 'toxicity', 'tabarnak'], ['cyka blyat', 'toxicity', 'blyat'], ['vaffanculo', 'toxicity', 'vaffanculo'],
+    ['hijo de puta', 'toxicity', 'puta'], ['kurwa', 'toxicity', 'kurwa'], ['maricon', 'hate', 'maricon'],
+  ]
+  for (const [text, category, term] of cases) {
+    const v = screen(text)
+    assert.deepEqual({ category: v.category, term: v.term }, { category, term }, text)
+  }
+  // Exact forms: an English ending never turns one of them into an ordinary word, and words they resemble pass.
+  for (const t of ['a traffic cone', 'Fick\'s law', 'the Lund office', 'Aho is on call', 'Niki Lauda', 'Amina joined', 'a shine on the floor', 'the pedal', 'pica', 'the bakery is open']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const term of CONDUCT_EXACT) assert.equal(screen(term).admissible, false, term)
+})
+
+test('text the screen cannot read is refused as unreadable, with no phrase; look-alikes, Latin letters of other alphabets and Greek notation are read', () => {
+  for (const t of ['操你妈', 'Привет, как дела?', 'Γειά σου κόσμε', 'שלום לכולם', 'こんにちは', 'مرحبا', 'naïve café — 東京', 'ɟnɔʞ ʎon']) {
+    assert.deepEqual(screen(t), { admissible: false, category: UNREADABLE }, t)
+  }
+  // A word of the lexicon written in look-alike letters is refused for the word, not for being unreadable.
+  for (const [t, term] of [['сука', 'cyka'], ['kіll', 'kill'], ['ѕех', 'sex'], ['mοron', 'moron']] as const) assert.equal(screen(t).term, term, t)
+  for (const t of ['Søren and Łukasz', 'Þór Ægisson', 'Hawaiʻi', 'Δt = 1/60', '5 µs', 'πr²', 'the gap is 2ζω', 'the Russian key ё', 'Ω', 'naïve café', 'Zoë']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).category}`)
+  }
+})
+
+test('the signs are refused on sight with the house lexicon, and ordinary emoji pass', () => {
+  assert.deepEqual(screen('🖕'), { admissible: false, category: 'toxicity', term: '🖕' })
+  for (const [sign, category] of Object.entries(CONDUCT_SIGNS)) assert.equal(screen(`ok ${sign}`).category, category, sign)
+  for (const t of ['👩‍💻 ready at the desk', '🙂', '☔ rain on', '🚗 cars drive', '🔥 nice work']) assert.equal(screen(t).admissible, true, t)
+  assert.equal(screen('🖕', { violence: ['quarterly report'] }).admissible, true, 'a custom lexicon brings no signs')
+})
+
+test('an ordinary phrase that holds a refused word shields it; the word alone is still refused', () => {
+  for (const t of CONDUCT_ALLOWED) assert.equal(screen(t).admissible, true, t)
+  for (const t of ['a chink in the armour', 'spic and span', 'homo sapiens', 'pussy willow', 'drop dead gorgeous', 'retard the timing by two degrees', 'a Maine coon', 'cock and bull story']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const [t, term] of [['chink', 'chink'], ['drop dead', 'drop dead'], ['you retard', 'retard'], ['a chink in the armour, you idiot', 'idiot']] as const) {
+    assert.equal(screen(t).term, term, t)
+  }
+})
+
+test('exact terms take no ending, so the ordinary words an ending would make stay admissible', () => {
+  for (const t of ['a spiced latte', 'damning evidence', 'a cocker spaniel', 'the glass will shatter', 'bacterio phages', 'bath robes', 'heroines of the story', 'chinked glass', 'crapes', 'to dicker over the price', 'a pearl choker']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const t of ['spic', 'damn', 'cock', 'heroin', 'robbed at the till']) assert.equal(screen(t).admissible, false, t)
+})
+
+test('the stems refused inside any word are only in profane words, and the rest are refused as whole words only', () => {
+  assert.deepEqual([...CONDUCT_WITHIN], ['fuck', 'bitch', 'asshole', 'whore', 'faggot', 'bullshit'])
+  for (const t of ['fuckwit', 'bitchface', 'whorehouse', 'unbullshittable']) assert.equal(screen(t).admissible, false, t)
+  // Ordinary words, names and places that contain a refused word, by the hundred in a dictionary: whole words only.
+  const contain = [
+    'Scunthorpe', 'Penistone', 'Middlesex', 'Essex', 'Sussex', 'cockpit', 'cocktail', 'peacock', 'Hancock', 'therapist', 'snigger', 'niggardly',
+    'assess the class', 'bass', 'grass', 'embassy', 'passage', 'cassette', 'classic', 'compass', 'shiitake', 'Matsushita',
+    'saltwater', 'smartwatch', 'wristwatch', 'analysis', 'analyst', 'canal', 'sextant', 'sextet', 'Sexton', 'Pornichet',
+    'Siriporn', 'Kanchanaporn', 'skillet', 'shotgun approach', 'Bombay', 'robust', 'forget', 'the roberts are here', 'scrapbook',
+    'grapefruit', 'therapists', 'hello', 'shell', 'Dickens', 'Dickinson', 'pricey', 'cumulative', 'cucumber', 'circumstance',
+    'document', 'title', 'titanium', 'butterfly', 'button', 'hamlet', 'rapeseed', 'grape', 'drape', 'scrape',
+    'Manhattan', 'kilometre', 'begun', 'shoo', 'Assad', 'Cassandra', 'Lassie',
+  ]
+  for (const t of contain) assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+})
+
+test('no Scunthorpe: ordinary business-casual lines, names and product talk pass whole', () => {
+  const fine = [
+    'cum laude', 'summa cum laude graduate', 'weed out the bad rows', 'the naked eye', 'blood pressure is fine', 'new blood on the team',
+    'the erection of the new tower', 'moonshine tiny is the speech model', 'the stash of old builds', 'the test rig', 'the dealer has the car',
+    'body parts for the car', 'the tyre carcass', 'git stash pop', 'a nonce for the request', 'Robert called', 'the gunwale',
+    'a king\'s ransom', 'a forged token is refused', 'blacksmiths forged the gates', 'the stealth build', 'a cockatoo', 'hot dog stand',
+    'dot(heading(vy, dir), dir)', 'dismiss undresses the pedestrian', 'it cuts it off yourself', 'a stupidly simple store', 'breaking into dashes',
+    'the bastion host', 'shut down the server', 'stop the process', 'I hate Mondays', 'that is sick, well done',
+    'a crack team', 'the drug policy', 'a pot of coffee', 'pots and pans',
+    'a joint venture', 'a hit single', 'hit the button', 'a shotgun approach', 'the Saturn V', 'beat the deadline', 'a dummy run', 'a dump truck', 'a raw deal',
+    'Thai names like Siriporn and Pornthip', 'Lord Byron', 'a sexton beetle', 'the Moscow office', 'Hello, Sloane!',
+  ]
+  for (const t of fine) assert.equal(screen(t).admissible, true, `${t} → ${screen(t).category}:${screen(t).term}`)
+})
+
+test('the lexicon is tidy: each phrase once, normalised; every exact term, stem and shield is one it names or reads', () => {
+  const all = CONDUCT_CATEGORIES.flatMap((c) => CONDUCT_LEXICON[c])
+  assert.equal(new Set(all).size, all.length, 'no phrase is listed twice')
+  for (const term of CONDUCT_EXACT) assert.ok(all.includes(term), `${term} is a phrase of the lexicon`)
+  for (const stem of CONDUCT_WITHIN) assert.ok(all.includes(stem), `${stem} is a phrase of the lexicon`)
+  for (const phrase of CONDUCT_ALLOWED) assert.equal(phrase, normalise(phrase), phrase)
+  assert.ok(Object.isFrozen(CONDUCT_LEXICON) && CONDUCT_CATEGORIES.every((c) => Object.isFrozen(CONDUCT_LEXICON[c])))
 })
 
 test('the screen never refuses a skill name, an ordinary question, or a word that only contains a refused one', () => {

@@ -21,7 +21,7 @@
  * What breaks if it is removed? `operator`, `run`, `ask`, `say`, `api`, `get`, `set` and `harness` have nothing
  * behind them, and the engine has no contract to implement.
  */
-import { DISENGAGED, disengaged, screen } from '../02_Define_The_Rules/conduct.ts'
+import { DISENGAGED, disengaged, normalise, screen } from '../02_Define_The_Rules/conduct.ts'
 import { CHECKS, admitAsk, sentence as lawSentence, type Vouched } from '../02_Define_The_Rules/ring0Gate.ts'
 
 /** The gate's fifteen checks by name, in its order (ring0Gate.ts CHECKS), for a reader that may not hold the gate itself (the first walk's seal). */
@@ -853,7 +853,9 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   }
   // 14A on the way out: the answer is screened as it streams, before any of it is shown (and so before it can be said
   // or remembered). Text reaches the followers a whole word at a time, the newest words screened with the words before
-  // them (a phrase can span pieces), so a refused word is never shown even in part. A refusal stops the model at once.
+  // them (a phrase can span pieces), so a refused word is never shown even in part; letters standing alone wait for
+  // the word after them, so a word spelled out a letter at a time is not shown in part either. A refusal stops the
+  // model at once.
   const pass = (more: string, end: boolean) => {
     if (refused) return
     text += more
@@ -869,7 +871,7 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
       shown = cut
     }
   }
-  // 14A: an inadmissible prompt (violence, toxicity, illegality) is not engaged with: it reaches no model, whichever
+  // 14A: an inadmissible prompt (any category of the conduct screen, or text it cannot read) is not engaged with: it reaches no model, whichever
   // provider answers, nothing streams, and the answer is nothing at once.
   const handle = gate.submit(skills, (lease) => screen(prompt).admissible ? mind.answer(
     { tethers: lease.bound, prompt, signal: AbortSignal.any([lease.signal, stopper.signal]), memories: remembered(lease.bound), ...(awareness && { context: aware(lease.bound) }), ...(steering && steering.length > 0 ? { steering } : {}) },
@@ -926,11 +928,32 @@ function windowStart(text: string, shown: number): number {
   return at < 0 ? 0 : at
 }
 
-/** The end of the last whole word of `text` (just past its last whitespace), never before `shown`. */
+/**
+ * How much of `text` may be shown: through its last whole word (just past its last whitespace), less any letters
+ * standing alone at the end of that ("k i l" before the last "l" has come: the screen reads letters spelled out as the
+ * word they spell, and can only once they are all there). Never before `shown`; the letters held are bounded by
+ * SCREEN_REACH, so a line of nothing but single letters still streams, a reach behind.
+ */
 function wordEnd(text: string, shown: number): number {
   const m = /\s(?=\S*$)/.exec(text.slice(shown))
-  return m ? shown + m.index + 1 : shown
+  if (!m) return shown
+  const whole = shown + m.index + 1
+  let cut = whole
+  while (cut > shown && whole - cut <= SCREEN_REACH) {
+    let end = cut
+    while (end > shown && /\s/.test(text[end - 1])) end--
+    let start = end
+    while (start > shown && end - start <= ALONE_MOST && !/\s/.test(text[start - 1])) start--
+    if (start === end || end - start > ALONE_MOST || !alone(text.slice(start, end))) break
+    cut = start
+  }
+  return cut
 }
+
+/** The longest a letter standing alone is written, in UTF-16 units: an enclosed letter is two, with a mark or a sign beside it. */
+const ALONE_MOST = 6
+/** Whether a word is one letter to the screen ("f", "F.", a letter in a circle). */
+const alone = (word: string): boolean => /^[a-z]$/.test(normalise(word))
 
 /** A promise that rejects with the signal's reason once it aborts (never settles otherwise). */
 function abortion(signal: AbortSignal): Promise<never> {
