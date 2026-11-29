@@ -2948,6 +2948,47 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
+- **Every overlay is one black glass with a crimson light.** The HUD, Sloane's chip and card, a conversation's panel, the
+  onboarding, the first walk, the action card, the ways out, the shops' card, a home's card, the wardrobe, the thumb
+  controls and their Menu, the pad's menu, the title bar, the on-screen keys and the console now wear one material from the design tokens
+  (`brand/tokens.json` 1.1.0, group `glass`; `src/brand/tokens.css` classes `.noir-glass`, `.noir-glass-card`,
+  `.noir-button`, `.noir-button-primary`, `.noir-control`, `.noir-field`, `.noir-key`): ink over the city blurred and
+  dimmed behind it, a hairline edge lit along the top, a crimson light falling from that edge, text in titanium. The
+  glass is the same at noon and at midnight: the cards no longer turn white by day, and the stock slate, sky, teal,
+  rose, emerald and violet of the old look are gone from every component, the minimap and the plan canvases included
+  (a workplace's floor is titanium, a shop's amber, a home you own green, one on sale a light outline; a car you may
+  take is the lightest grey). The map and the plan also gained a few marks that do not rest on colour: a titanium-600
+  line along the lake shore and round a region's water, a thin line round a park, and on a home's plan a piece that
+  does not fit is dashed and crossed as well as crimson, and a staff disc has a dark ring. One filled crimson button is
+  a card's main action, the chosen one of a set has a crimson wash and a crimson edge twice as wide as the others' (so
+  the choice shows by shape as well as by hue; a chosen colour swatch keeps its colour and takes a white ring), a status dot keeps its meaning (crimson live or stopped, amber caution, green on and well; a traffic
+  signal is green, amber and red). Four colours joined the palette: `titanium-300`, `crimson-strong`, `crimson-bright`
+  and `go`. **Readable over anything:** `src/brand/brand.test.ts` works out from the token file that every text
+  colour the glass carries holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white behind the glass, on the
+  panel, the card and both solid fills, under the crimson light too; it holds the style sheet to the token file
+  number for number; and it sweeps every source file of the page: a stock palette utility or a blur a component asks
+  for itself fails. **Where the blur cannot be afforded the glass is solid:** on the lite profile (the page writes
+  `data-glass="solid"` on `<html>` from the device profile, `access.ts` `glassOf`), while no city is running, in a
+  browser without `backdrop-filter`, and under the system's reduced-transparency switch; solid is the darker of the
+  two; the page starts solid (`index.html`), so the onboarding and the probe's way out, drawn before the city, are
+  solid too. High contrast flattens the glass by its own classes (not by utility names any more), the pad menu's
+  highlighted row is a yellow outline it keeps, the Menu button's bars stay visible while its sheet is open, a chosen
+  workstation on a home's card reads white on black (its words were black on black), forced colours hand the glass to
+  the system, and reduced motion stills every pulse and transition. The single-switch scanning ring and the dwell ring
+  keep their places outside a control even where the glass's own ring sits inside it. **Hands:** whatever is pressed is at least 36 px
+  under a mouse and 48 px under a finger where a measured phone layout allows it (`--noir-hit`, the touch layer's own
+  rule), a control lights under a pointer only where a pointer can hover, and one focus ring replaces the six there
+  were: around a control on the glass, and inside the edge of a glass surface that is itself pressed, so it shows
+  against a bright sky. A few sizes follow from the classes: the onboarding's Enter button is now the size its own
+  classes ask for (they were overridden before), some 10 px captions on Sloane's card and in the wardrobe are 11 px, and
+  the console's text follows the text-size setting like every card (at 200 % it shows about half as many lines).
+  `brand/STYLE.md` and `brand/preview.html` are rewritten for the glass.
+  The browser smoke reads the glass as the browser computed it, on the software WebGPU adapter: on the lite profile
+  the root carries `data-glass="solid"` and no panel or card (the first walk's included) has a backdrop filter; with
+  `?lite=0` every one of them blurs. `dist/index.html` shrinks by 7,513 bytes, from 12,873,078 to 12,865,565; the limit in
+  `tools/verify/page_dist.mjs` is unchanged. How the glass looks over the city on a real display, what the blur costs
+  on a real phone above the lite profile, and a player's own switch for the glass (Safari passes on no
+  reduced-transparency setting) are not in this change: the first two are unverified, the third is to come.
 - **The 14A screen covers what it missed, and refuses what it cannot read** (`02_Define_The_Rules/conduct.ts`, the
   word list now in `conductLexicon.ts`). Every model reply, chat line, console `ask` and `say`, hired agent's name and
   role, and network name and chat goes through this one screen, and it let through sexual words, gore, drug words,

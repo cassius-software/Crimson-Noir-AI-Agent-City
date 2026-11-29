@@ -4,7 +4,7 @@
 /**
  * Why does this file exist? It is the page's accessibility settings and the arithmetic behind them: high contrast for
  * every overlay (the HUD, Sloane's card, the wardrobe, the action card, the way-out card: flat black and white, solid
- * borders, no frosted glass, a thick focus ring), a colour-vision filter over the finished frame for a protan, deutan
+ * borders, no glass, a thick focus ring), a colour-vision filter over the finished frame for a protan, deutan
  * or tritan viewer (the post chain's last 3×3, postfx.ts), a text scale from 100 % to 200 % that enlarges every
  * overlay without the canvas (a CSS zoom on each overlay's root, index.css `.ui-zoom`), and a caption size for the
  * HUD's strip. The settings are kept between visits (ACCESS_KEY), can be set for one visit in the URL (`?contrast=high`,
@@ -22,7 +22,7 @@
  * the usual shift; for a tritan the blue channel's loss into red and green). As one matrix: T = I + K·(I − M). It is applied to the display-referred frame after tone mapping and FXAA (the matrices are
  * published for linear light; on the display-referred frame they are an approximation that keeps the hues apart,
  * which is the point). It changes nothing a viewer with full colour vision needs; it is off ('none') by default.
- * What breaks if it is removed? Every overlay is frosted glass at one size, the frame's colours are the camera's, and a
+ * What breaks if it is removed? Every overlay is translucent glass at one size, the frame's colours are the camera's, and a
  * viewer who cannot tell the signals' red from green has nothing to switch on.
  */
 import type { AccessBridge } from './terminal/bridge.ts'
@@ -264,6 +264,26 @@ export function applyAccess(s: AccessSettings, prefersMore: boolean, root: RootL
   root.dataset.keys = s.keys
   root.dataset.assist = [s.scan ? 'scan' : '', s.dwell ? 'dwell' : ''].filter(Boolean).join(' ')
   root.style.setProperty('--ui-zoom', String(s.scale / 100))
+}
+
+/** The page's glass (brand/tokens.css): the city blurred behind it, or solid ink with nothing blurred. */
+export type Glass = 'glass' | 'solid'
+
+/**
+ * Which glass this machine gets. The lite profile (governor.ts DeviceProfile.lite: an entry-level phone GPU, or
+ * `?lite=1`) has no frame to spare for blurring the city behind every panel, so its glass is solid; any other machine
+ * blurs. Read from the profile, which is fixed for a city, never from the live tier: the glass must not flip as the
+ * governor moves. A browser without backdrop-filter and a system asking for reduced transparency are the
+ * stylesheet's own to answer.
+ */
+export function glassOf(profile: { readonly lite: boolean }): Glass {
+  return profile.lite ? 'solid' : 'glass'
+}
+
+/** Writes the glass onto the page's root: `data-glass="solid"` (tokens.css keys on it), or no attribute at all. */
+export function applyGlass(glass: Glass, root: { dataset: { glass?: string } }): void {
+  if (glass === 'solid') root.dataset.glass = 'solid'
+  else delete root.dataset.glass
 }
 
 /**

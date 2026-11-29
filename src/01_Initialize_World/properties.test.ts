@@ -354,24 +354,24 @@ test('homeAt: inside on the apron and in the doorway band, outside on the sidewa
   }
 })
 
-test('drawHomes: gold for a home the player owns, violet for one on sale, lot, floor and doorway; the far ones not at all', () => {
+test('drawHomes: a floor in go for a home the player owns, a titanium-100 outline for one on sale, lot, floor and doorway; the far ones not at all', () => {
   const homes = cityHomes(7)
   const fills: { style: string; rect: number[] }[] = []
   const ctx = { fillStyle: '' as string | object, fillRect(x: number, y: number, w: number, h: number) { fills.push({ style: String(this.fillStyle), rect: [x, y, w, h] }) } }
   const [a, b] = homes
   drawHomes(ctx, homes, a.cx, a.cz, false, 1 << a.home, 1)
   assert.equal(fills.length, 3, 'the one home under the point: lot, floor, doorway')
-  assert.equal(fills[0].style, '#f59e0b', 'owned: gold')
+  assert.equal(fills[1].style, '#3fcf8e', 'owned: the floor in go')
   fills.length = 0
   drawHomes(ctx, homes, b.cx, b.cz, true, 1 << a.home, 1)
-  assert.equal(fills[0].style, '#5b21b6', 'on sale, dark: violet')
+  assert.equal(fills[0].style, '#e7e9ec', 'on sale, dark: the lot a titanium-100 outline')
   fills.length = 0
   drawHomes(ctx, homes, b.cx, b.cz, false, 0, 1)
-  assert.equal(fills[0].style, '#8b5cf6', 'on sale: violet')
+  assert.equal(fills[0].style, '#e7e9ec', 'on sale: the lot a titanium-100 outline')
   fills.length = 0
   drawHomes(ctx, homes, a.cx, a.cz, true, 0b1111111, 1e6)
   assert.equal(fills.length, 3 * homes.length)
-  assert.equal(fills[0].style, '#b45309', 'owned, dark: gold')
+  assert.equal(fills[1].style, '#3fcf8e', 'owned, dark: the floor in go')
 })
 
 test('homesAt: the property index decides the depth in any map, and an unknown property is refused', () => {

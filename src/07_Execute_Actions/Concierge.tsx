@@ -288,7 +288,7 @@ export interface ConciergeProps {
    *  Defaults to touch glyphs. */
   overlay?: boolean
   driving: boolean
-  /** Optional: the HUD's night glass (snapshot.customer.daylight < 0.35). */
+  /** Optional: night in the city (snapshot.customer.daylight < 0.35). Not read: the glass is the same at noon and at midnight. */
   dark?: boolean
   /** Optional: ms before a greeting settles into the chip (default 8000; tests shorten it). */
   settleMs?: number
@@ -362,7 +362,7 @@ export interface ConciergeProps {
   onOpen?(open: boolean): void
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, dark = false, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
   const roomy = useSyncExternalStore(room.subscribe, room.matches, room.server)
@@ -860,19 +860,23 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
 
   if (!visible) return null
 
-  const glass = dark
-    ? 'border-white/10 bg-slate-900/60 text-slate-50 shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
-    : 'border-white/70 bg-white/70 text-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.28)]'
-  const muted = dark ? 'text-slate-300/80' : 'text-slate-500'
-  const rule = dark ? 'border-white/10' : 'border-slate-900/10'
-  const enter = 'transition-[opacity,translate] duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none'
+  // The chip is a panel of the brand's glass and the card a card of it (brand/tokens.css: noir-glass, noir-glass-card),
+  // the same at noon and at midnight. On them: the dimmest titanium the glass carries for what is said aside, a hairline
+  // between parts, the brand's one curve on the way in, the pale ring on whatever takes the keyboard without a control
+  // class of its own, and a download's bar as a crimson line on a clear track.
+  const muted = 'text-noir-titanium-300'
+  const rule = 'border-noir-divider'
+  const enter = 'transition-[opacity,translate] duration-[250ms] ease-noir starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none'
+  const ring = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint'
+  const track = 'overflow-hidden rounded-full bg-noir-control'
+  const fill = 'rounded-full bg-noir-crimson'
 
   if (view === 'chip') {
     const pending = !name && !skipped
     const at = layout === 'wide' ? CHIP_AT.wide : chipTop ? CHIP_AT.compact : CHIP_AT.shortTouch
     // The pill (data-concierge-pill) is tucked away, still mounted and still taking heard lines, while a conversation's
     // panel stands where no band is clear of it (TalkLayer.tsx sets data-chip-tucked on <html>; index.css hides it).
-    const pill = `pointer-events-auto absolute ${at} flex items-center rounded-full border text-[12px] backdrop-blur-xl backdrop-saturate-150 ${glass} ${enter}`
+    const pill = `noir-glass pointer-events-auto absolute ${at} flex items-center rounded-full text-[12px] ${enter}`
     // shortTouch's other measures read --chip-top, so the walk's top replaces that, not `top`.
     const style: CSSProperties | undefined = chipTop ? { top: chipTop } : walkTop ? ({ '--chip-top': walkTop } as CSSProperties) : undefined
     // While the site's model is got the chip carries a hairline of its progress along its foot, drawn over the pill so
@@ -880,8 +884,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     // and its Stop are on the card, a tap away.
     const bar = getting && (
       <span role="progressbar" aria-label={stripLine(getting)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(getting)}
-        className={`pointer-events-none absolute inset-x-4 bottom-0 block h-0.5 overflow-hidden rounded-full ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`} data-site-bar={getting.step}>
-        <span className={`block h-full rounded-full ${dark ? 'bg-white' : 'bg-slate-900'}`} style={{ width: `${percent(getting)}%` }} />
+        className={`pointer-events-none absolute inset-x-4 bottom-0 block h-0.5 ${track}`} data-site-bar={getting.step}>
+        <span className={`block h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
       </span>
     )
     const ask = (
@@ -891,29 +895,33 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         <span className={`truncate ${muted}`}>{compact ? 'Your name?' : 'What should I call you?'}</span>
       </>
     )
+    // The pill's parts are controls with no fill or edge of their own at rest (the pill is the one glass), lit under a
+    // pointer, rounded with the pill's ends; their sizes are the chip's measured ones (CHIP_AT, CHIP_TOP). The focus ring
+    // sits inside each part: the pill has no padding, so a ring outside would fall on the city.
     // In a chip narrower than its words (CHIP_AT.compact at a large text size) the goal button gives way first, all but
     // alone (1,000 times the others' share), down to her mark (1.875 rem: its padding and the 24 px mark); only then do
     // Controls and Look narrow, into their own padding before their words, which clip rather than run over a neighbour.
+    const part = 'noir-control border-0 bg-transparent hover:bg-noir-control-hover active:bg-noir-control-press focus-visible:-outline-offset-3'
     const buttons = (
       <>
-        <button type="button" onClick={openGoal} className="flex min-w-[1.875rem] shrink-[1000] items-center gap-2 py-1 pr-2.5 pl-1" data-concierge="chip">
+        <button type="button" onClick={openGoal} className={`${part} flex min-w-[1.875rem] shrink-[1000] items-center gap-2 rounded-l-full py-1 pr-2.5 pl-1`} data-concierge="chip">
           <SloaneMark size={24} />
           <span className="truncate font-semibold">Tell {SLOANE.name} a goal</span>
         </button>
-        <button type="button" onClick={() => open('help')} className={`min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-controls">
+        <button type="button" onClick={() => open('help')} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-controls">
           Controls
         </button>
         {onLook && (
-          <button type="button" onClick={onLook} className={`min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-look">
+          <button type="button" onClick={onLook} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-look">
             Look
           </button>
         )}
       </>
     )
     return (
-      <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans antialiased select-none">
+      <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text antialiased select-none">
         {pending ? (
-          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-concierge-pill>
+          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-concierge-pill>
             {ask}
             {bar}
           </button>
@@ -956,16 +964,23 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const notice = (!tight && !noticeInList) || view === 'help'
   const orc = ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>
   const gap = tight ? 'mt-2' : 'mt-3'
-  const field = dark
-    ? 'border-white/15 bg-slate-950/40 text-slate-50 placeholder:text-slate-400 focus:border-white/40'
-    : 'border-slate-900/15 bg-white/85 text-slate-900 placeholder:text-slate-400 focus:border-slate-900/40'
-  const primary = dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'
-  const chip = dark ? 'border-white/15 bg-white/10 hover:bg-white/20' : 'border-slate-900/15 bg-white/60 hover:bg-white'
-  const link = `text-[12px] font-medium underline-offset-2 hover:underline ${muted}`
+  // On the card: a field is a well with the pale ring when it takes the keyboard; the one filled crimson button of the
+  // view (Continue, Send, Copy brief, the model on offer) and the plain button beside it (Skip, Cancel, Back, Done), which
+  // keeps its narrow sides on a phone, where the field needs the room, but is never narrower than a finger; a quick reply
+  // is a pill of clear glass, a finger tall; a link is the bright crimson, as tall and as wide as a finger needs with its
+  // words at its left.
+  const field = `noir-field min-w-0 flex-1 px-3 py-2 ${compact ? 'text-[16px]' : 'text-[14px]'}`
+  const primary = 'noir-button-primary px-3.5 py-2'
+  const second = `noir-button min-w-[var(--noir-hit)] shrink-0 py-2 text-[12px] ${compact ? 'px-1' : 'px-3'}`
+  const chip = 'noir-control min-h-[var(--noir-hit)] rounded-full px-3 py-1.5 text-[12px] font-medium'
+  const link = `min-h-[var(--noir-hit)] min-w-[var(--noir-hit)] text-left text-[12px] font-medium text-noir-crimson-bright underline-offset-2 hover:underline ${ring}`
   const done = brief ? brief.plan.filter((s) => dialogue.applied.includes(s.control)) : []
   const later = brief ? brief.plan.filter((s) => !dialogue.applied.includes(s.control)) : []
   // Why the app's own model couldn't start, said only with no model answering and while that model is what answers.
   const app = talk?.state === 'none' && appModel !== null && appModel.blamed() ? appModel : null
+  // One filled button a view: while the conversation offers a model (the site's, or a file to choose) the offer is it,
+  // and Send stands beside it as a plain button.
+  const offered = talk?.state === 'none' && !getting && (!!site || (!!onPickModel && !noPageModel))
   // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason): the field keeps
   // the card's usual gap under her line where it does not.
   const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped'
@@ -977,7 +992,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       aria-label={`${SLOANE.name}, your concierge`}
       data-concierge={view}
       data-phase={phase ?? undefined}
-      className={`pointer-events-auto ${at} rounded-3xl border backdrop-blur-2xl backdrop-saturate-150 ${glass} ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
+      className={`noir-glass-card pointer-events-auto ${at} rounded-noir-panel ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
     >
       <div className={wide ? 'flex min-h-0 gap-3' : 'flex gap-3'}>
         <SloaneMark size={tight ? 28 : 32} speaking />
@@ -990,7 +1005,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 type="button"
                 onClick={settle}
                 aria-label="Close"
-                className={`-my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none ${muted} ${dark ? 'hover:bg-white/10' : 'hover:bg-slate-900/5'}`}
+                className="noir-control relative -my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
               >
                 ×
               </button>
@@ -1013,7 +1028,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
             {view === 'goal' && !brief && (
               <div role="group" aria-label={step ? 'Quick replies' : 'Goals to try'} className={`${gap} flex flex-wrap gap-1.5`} data-chips={step ? 'answers' : 'goals'}>
                 {(step ? step.options : STARTERS).map((o) => (
-                  <button key={o} type="button" onClick={() => reply(o)} className={`rounded-full border px-3 py-1.5 text-[12px] font-medium ${chip}`} data-chip={step ? 'answer' : 'goal'}>
+                  <button key={o} type="button" onClick={() => reply(o)} className={chip} data-chip={step ? 'answer' : 'goal'}>
                     {o}
                   </button>
                 ))}
@@ -1042,20 +1057,20 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-valuenow={percent(getting)}
-                          className={`mt-1.5 h-1 overflow-hidden rounded-full ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`}
+                          className={`mt-1.5 h-1 ${track}`}
                         >
-                          <div className={`h-full rounded-full ${dark ? 'bg-white' : 'bg-slate-900'}`} style={{ width: `${percent(getting)}%` }} />
+                          <div className={`h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
                         </div>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         {site && (
-                          <button type="button" onClick={getSite} className={`rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`} data-action="site-model">
+                          <button type="button" onClick={getSite} className={primary} data-action="site-model">
                             {site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}
                           </button>
                         )}
                         {onPickModel && !noPageModel && (
-                          <button type="button" onClick={onPickModel} className={site ? link : `rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`} data-action="model-file">
+                          <button type="button" onClick={onPickModel} className={site ? link : primary} data-action="model-file">
                             Choose a model file
                           </button>
                         )}
@@ -1072,7 +1087,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                     </p>
                     {talk.why && (
                       <details className={`mt-1 text-[11px] leading-snug ${muted}`}>
-                        <summary className="cursor-pointer">Where I looked</summary>
+                        <summary className={`cursor-pointer leading-[var(--noir-hit)] ${ring}`}>Where I looked</summary>
                         <span className="break-words">{talk.why}</span>
                       </details>
                     )}
@@ -1089,8 +1104,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
 
             {view === 'goal' && brief && !brief.chat && (
               <div className={gap} data-brief>
-                {done.length > 0 && <PlanList title="Done" steps={done} ticked dark={dark} />}
-                {later.length > 0 && <PlanList title="Plan" steps={later} ticked={false} dark={dark} />}
+                {done.length > 0 && <PlanList title="Done" steps={done} ticked />}
+                {later.length > 0 && <PlanList title="Plan" steps={later} ticked={false} />}
                 {brief.unmapped.length > 0 && (
                   <ul className={`${done.length + later.length ? 'mt-2' : ''} flex flex-col gap-1`} data-unmapped>
                     {brief.unmapped.map((u) => (
@@ -1102,7 +1117,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   <ul className="mt-2 flex flex-col gap-0.5" data-team aria-label="The team at work">
                     {lanes.slice(0, TEAM_ROWS).map((l) => (
                       <li key={l.tag} className={`flex items-baseline gap-2 text-[12px] leading-tight ${muted}`} data-lane={l.state}>
-                        <span className="shrink-0 font-mono text-[11px]">{l.tag}</span>
+                        <span className="shrink-0 font-noir-mono text-[11px]">{l.tag}</span>
                         <span className="min-w-0 truncate">{l.state === 'isolated' ? 'isolated by the gate' : l.reading ?? 'reading the city'}</span>
                       </li>
                     ))}
@@ -1110,7 +1125,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   </ul>
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <button type="button" onClick={copyBrief} className={`rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`} data-action="copy">
+                  <button type="button" onClick={copyBrief} className={primary} data-action="copy">
                     {copied === 'yes' ? 'Copied' : 'Copy brief'}
                   </button>
                   {brief.plan.some((s) => s.control === 'controls') && (
@@ -1125,7 +1140,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                     value={brief.markdown}
                     aria-label="The brief, to copy by hand"
                     onFocus={(e) => e.currentTarget.select()}
-                    className={`mt-2 h-28 w-full resize-none rounded-xl border px-3 py-2 font-mono text-[11px] leading-snug outline-none ${field}`}
+                    className="noir-field mt-2 h-28 w-full resize-none px-3 py-2 font-noir-mono text-[11px] leading-snug"
                   />
                 )}
               </div>
@@ -1176,7 +1191,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
             )}
 
             {notice && noticeInList && (
-              <p className={`mt-3.5 border-t pt-2.5 text-[10px] leading-snug ${rule} ${muted}`} data-notice="orc">
+              <p className={`mt-3.5 border-t pt-2.5 text-[11px] leading-snug ${rule} ${muted}`} data-notice="orc">
                 {orc}
               </p>
             )}
@@ -1198,12 +1213,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 spellCheck={false}
                 enterKeyHint="done"
                 dir="auto"
-                className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${field}`}
+                className={field}
               />
-              <button type="submit" className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`}>
-                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+              <button type="submit" className={`${primary} shrink-0`}>
+                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
-              <button type="button" onClick={cancelAsk} className={`shrink-0 px-1 py-2 text-[12px] ${muted} hover:underline`}>
+              <button type="button" onClick={cancelAsk} className={second}>
                 {name ? 'Cancel' : 'Skip'}
               </button>
             </form>
@@ -1224,12 +1239,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 spellCheck={false}
                 enterKeyHint="send"
                 dir="auto"
-                className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${field}`}
+                className={field}
               />
-              <button type="submit" className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`}>
-                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+              <button type="submit" className={`${primary} shrink-0`}>
+                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
-              <button type="button" onClick={backOut} className={`shrink-0 px-1 py-2 text-[12px] ${muted} hover:underline`}>
+              <button type="button" onClick={backOut} className={second}>
                 {step ? 'Back' : 'Cancel'}
               </button>
             </form>
@@ -1250,12 +1265,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 spellCheck={false}
                 enterKeyHint="send"
                 dir="auto"
-                className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${field}`}
+                className={field}
               />
-              <button type="submit" disabled={replying} className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold disabled:opacity-50 ${primary}`}>
-                Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+              <button type="submit" disabled={replying} className={`${offered ? 'noir-button px-3.5 py-2' : primary} shrink-0`}>
+                Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
-              <button type="button" onClick={backOut} className={`shrink-0 px-1 py-2 text-[12px] ${muted} hover:underline`}>
+              <button type="button" onClick={backOut} className={second}>
                 Done
               </button>
             </form>
@@ -1267,22 +1282,22 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         <div className={`${tight ? 'mt-2 pt-2' : 'mt-3 pt-2.5'} flex shrink-0 items-center gap-3 border-t ${rule}`} data-site-strip={getting.step}>
           <span className={`min-w-0 shrink-0 text-[12px] leading-tight tabular-nums ${muted}`}>{gettingLine(getting, from)}</span>
           <span role="progressbar" aria-label={getting.step === 'download' ? (from === 'site' ? `Downloading ${SLOANE.name}’s model` : `Copying ${SLOANE.name}’s model from ${copiedFrom(from)}`) : `Keeping ${SLOANE.name}’s model in this page`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(getting)}
-            className={`block h-1 min-w-8 flex-1 overflow-hidden rounded-full ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`}>
-            <span className={`block h-full rounded-full ${dark ? 'bg-white' : 'bg-slate-900'}`} style={{ width: `${percent(getting)}%` }} />
+            className={`block h-1 min-w-8 flex-1 ${track}`}>
+            <span className={`block h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
           </span>
           {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={`Stop getting ${SLOANE.name}’s model`} data-action="stop-model">Stop</button>}
         </div>
       )}
 
       {notice && !noticeInList && (
-        <p className={`${tight ? 'mt-2 pt-2' : 'mt-3.5 pt-2.5'} ${wide ? 'min-h-[calc(2.75em_+_11px)] shrink-[1000] overflow-y-auto overscroll-contain' : ''} border-t text-[10px] leading-snug ${rule} ${muted}`} data-notice="orc">
+        <p className={`${tight ? 'mt-2 pt-2' : 'mt-3.5 pt-2.5'} ${wide ? 'min-h-[calc(2.75em_+_11px)] shrink-[1000] overflow-y-auto overscroll-contain' : ''} border-t text-[11px] leading-snug ${rule} ${muted}`} data-notice="orc">
           {orc}
         </p>
       )}
     </aside>
   )
   return (
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans text-[13px] antialiased">
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text text-[13px] antialiased">
       {/* Keyed: the chip's pill, a div in the same place, must never be this column reused, or it slides in from the
           column's translate (half its width off the left edge) as the card closes. */}
       {wide ? <div key="column" className={beside && roomy ? WIDE_BESIDE : WIDE_COLUMN}>{card}<div aria-hidden className={WIDE_SPACER} /></div> : card}
@@ -1292,18 +1307,17 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
 
 /** The brief's steps as the card shows them: ticked once the host has applied them, otherwise the plan.
  *  Labels only — the module paths stay in the copyable brief. */
-function PlanList({ title, steps, ticked, dark }: { title: string; steps: readonly PlanStep[]; ticked: boolean; dark: boolean }) {
-  const muted = dark ? 'text-slate-300/80' : 'text-slate-500'
-  const mark = ticked
-    ? dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'
-    : `border ${dark ? 'border-white/30' : 'border-slate-900/30'}`
+function PlanList({ title, steps, ticked }: { title: string; steps: readonly PlanStep[]; ticked: boolean }) {
+  // Each step is a well on the card. One done wears its tick in the palette's go, in a ring of it; one to come, an open
+  // ring. No fill, so the tick still reads where high contrast turns every word on the glass white.
+  const mark = ticked ? 'border border-noir-go text-noir-go' : 'border border-noir-titanium-300'
   return (
     <div className="mt-2 first:mt-0" data-plan={ticked ? 'done' : 'later'}>
-      <div className={`text-[10px] font-semibold tracking-wider uppercase ${muted}`}>{title}</div>
+      <div className="text-[11px] font-semibold tracking-wider text-noir-titanium-300 uppercase">{title}</div>
       <ul className="mt-1 flex flex-col gap-1">
         {steps.map((s) => (
-          <li key={s.control} className="flex items-start gap-2 leading-tight" data-step={s.control}>
-            <span aria-hidden className={`mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${mark}`}>
+          <li key={s.control} className="flex items-start gap-2 rounded-noir-control bg-noir-control px-2 py-1.5 leading-tight" data-step={s.control}>
+            <span aria-hidden className={`mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${mark}`}>
               {ticked ? '✓' : ''}
             </span>
             <span className="sr-only">{ticked ? 'Done: ' : 'To do: '}</span>
@@ -1381,12 +1395,12 @@ function spokenLine(view: View, mood: Mood, name: string, nudge: Nudge | null, d
   }
 }
 
-/** Sloane's mark: a dark disc with their initial and a warm ring (brighter while they are talking). */
+/** Sloane's mark: an ink disc with their initial in titanium and a titanium hairline round it (crimson while they are talking). */
 function SloaneMark({ size, speaking = false }: { size: number; speaking?: boolean }) {
   return (
     <span
       aria-hidden
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#475569,#0f172a_62%,#020617)] font-semibold tracking-tight text-white ring-2 ${speaking ? 'ring-amber-300/80' : 'ring-amber-300/45'}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-noir-ink font-semibold tracking-tight text-noir-titanium-100 ring-1 ${speaking ? 'ring-noir-crimson' : 'ring-noir-titanium-300'}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}
     >
       S

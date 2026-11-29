@@ -21,7 +21,7 @@
  * floor's 20 by 20; 02_Define_The_Rules/homeGrid.ts): the back at the top and the doorway at the bottom under an arrow,
  * only this home's own rows (a smaller home a shorter plan), the apron in front of the doorway hatched, every piece in
  * its finish's colour with its initial, a workstation's seat dotted, the people standing in the home as dots, and the
- * cursor with the piece in hand, green where it fits and red where it does not, with the reason said under the plan
+ * cursor with the piece in hand, green where it fits, crimson and crossed out where not, the reason said under the plan
  * (homeLayout.ts canPlace, in words). The engine shows the same draft in the city: the piece in hand as a ghost and a
  * camera under the ceiling looking at the cursor (setDraft), and a press on the city's canvas picks a cell through that
  * camera (a mouse hovering the plan moves the cursor; hovering the city does not, since that camera follows the
@@ -68,6 +68,7 @@ export interface HomeCardProps {
   keeper: Shopkeeper
   /** The home's name and its street address, as the host knows them (the city's grid, or a region's own places). */
   homeInfo?: { name: string; address: string }
+  /** Once the hour's glass (night or day). The glass is one black now, so it picks nothing; the host may still pass it. */
   dark?: boolean
   /**
    * Whether the card reads the pad (padNav.ts): the host passes false while a city action waits for its OK, so the act
@@ -111,23 +112,35 @@ function closes(e: KeyboardEvent): boolean {
   return e.code === 'KeyB' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableTarget(e.target)
 }
 
-/** The card's glass, by daylight: the store card's, with the shops' teal for what may be bought. */
-function themeOf(dark: boolean) {
+/**
+ * What stands on the card's glass (brand/tokens.css), the same at every hour: the store card's. A pill is a control,
+ * clear glass in a hairline; the chosen one's crimson edge and wash come from its aria state, so `pillOn` is the same
+ * control. `buy` is the one filled crimson button of the view shown (Buy or Claim on the deed; Place, Post, Rest or the
+ * ride in the furnishing toolbar). `more` is an action beside it or one every row repeats (the deed view's ride, Order
+ * on each line): a control with a crimson edge. `off` is the plain control a disabled button is, dimmed by the class,
+ * the same box either way; `primary` is the plain button Done is. Yours is the go signal, as an edge and its word. A
+ * rule is a hairline: a divider, or the edge of an inset.
+ */
+function themeOf(_dark: boolean) {
   return {
-    muted: dark ? 'text-slate-300/80' : 'text-slate-500',
-    rule: dark ? 'border-white/10' : 'border-slate-900/10',
-    pill: dark ? 'border-white/15 bg-white/10 hover:bg-white/20' : 'border-slate-900/15 bg-white/60 hover:bg-white',
-    pillOn: dark ? 'border-white bg-white text-slate-900' : 'border-slate-900 bg-slate-900 text-white',
-    buy: dark ? 'bg-teal-300 text-slate-950 hover:bg-teal-200' : 'bg-teal-700 text-white hover:bg-teal-800',
-    off: dark ? 'border-white/10 text-slate-400' : 'border-slate-900/10 text-slate-400',
-    yours: dark ? 'border-amber-300/60 text-amber-200' : 'border-amber-700/50 text-amber-800',
-    primary: dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white',
+    muted: 'text-noir-titanium-300',
+    rule: 'border-noir-divider',
+    pill: 'noir-control',
+    pillOn: 'noir-control',
+    buy: 'noir-button-primary',
+    more: 'noir-control border-noir-crimson text-white',
+    off: 'noir-control',
+    yours: 'border-noir-go text-noir-go',
+    primary: 'noir-button',
   }
 }
 type Theme = ReturnType<typeof themeOf>
 
-/** A button a finger, a mouse and a pad's focus can all use: 48 px tall, with a visible focus ring. */
-const BUTTON = 'min-h-12 rounded-full text-[13px] outline-none focus-visible:ring-4 focus-visible:ring-teal-400/60'
+/**
+ * A button a finger, a mouse and a pad's focus can all use: 48 px tall, with the palette's focus ring (2 px, set off
+ * 2 px) from a keyboard, a pad or switch scanning. Its fill and edge are the theme's control or button on the glass.
+ */
+const BUTTON = 'min-h-12 rounded-full text-[13px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint'
 /** The least a square icon button measures, and the room between two targets (touchLayout.ts TOUCH: 48 px, 8 px). */
 const TARGET = Object.freeze({ minWidth: TOUCH.minTarget, minHeight: TOUCH.minTarget })
 const GAP = Object.freeze({ gap: TOUCH.gap })
@@ -157,12 +170,27 @@ const FINISH_COLOUR: Readonly<Record<Finish, string>> = Object.freeze({
 })
 const GLASS_COLOUR = '#bfdbfe'
 
-/** The plan's own colours: the floor, the grid lines, the apron's hatching, people, the cursor, fits and does not. */
+/**
+ * The plan's own colours, the palette's (brand/tokens.css), one dark plan at every hour: the floor (ink-3), the grid
+ * lines (white at 8%), the apron's hatching (titanium-600), people (amber), the cursor (titanium-100), fits (go) and
+ * does not (crimson, which drawPlan also dashes and crosses out, since crimson is the chosen control's edge too), the
+ * doorway's arrow (titanium-200), an agent's disc (titanium-100), and the two inks a mark is written in: the palette's
+ * ink on a light colour, titanium-100 on a dark one.
+ */
 const PLAN = Object.freeze({
-  floor: '#f1f5f9', floorDark: '#1e293b', line: 'rgba(15,23,42,0.08)', lineDark: 'rgba(255,255,255,0.08)',
-  hatch: '#94a3b8', person: '#f59e0b', cursor: '#0ea5e9', ok: '#16a34a', bad: '#dc2626', door: '#0d9488',
-  staff: '#7c3aed',
+  floor: '#121216', line: 'rgba(255,255,255,0.08)',
+  hatch: '#5a5a60', person: '#d89a2a', cursor: '#e7e9ec', ok: '#3fcf8e', bad: '#e8203a', door: '#c8c8cc',
+  staff: '#e7e9ec',
+  ink: '#050507', light: '#e7e9ec',
 })
+/** The ink a mark takes on `colour` (six hex digits): the dark one on a light colour, the light one on a dark colour. */
+function inkOn(colour: string): string {
+  const n = parseInt(colour.slice(1), 16)
+  const luma = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255
+  return luma > 0.4 ? PLAN.ink : PLAN.light
+}
+/** The dashes of the outline round a piece that does not fit, px: the second cue, with the cross, that is not its hue. */
+const NO_FIT_DASH: readonly number[] = Object.freeze([4, 3])
 /** The band under the plan where the doorway's arrow stands, px. */
 const DOOR_BAND = 14
 
@@ -245,14 +273,19 @@ interface PlanScene {
   ok: boolean
   cursor: { c: number; r: number }
   blocked: Uint8Array
+  /** Once the hour's glass. The plan is one dark plan now, so it picks nothing; the card still hands it over. */
   dark: boolean
   /** The agents posted here (Visit.staffMarks), and the workstation under the cursor in the Staff tab. */
   staff: readonly { x: number; y: number; initial: string; out: boolean }[]
   seat: Piece | null
 }
 
-/** Fills piece `p`'s cells: those its solid blocks in `colour`, the walkable rest fainter, a seat dotted, and its initial. */
-function drawPiece(ctx: CanvasRenderingContext2D, p: Piece, s: number, colour: string, dark: boolean): void {
+/**
+ * Fills piece `p`'s cells: those its solid blocks in `colour`, the walkable rest fainter, a seat dotted in the light
+ * ink (a seat is walkable, so the dark floor shows through it), and its initial in the ink that reads on `colour`.
+ * `_dark` was the hour's glass; the plan is one dark plan now.
+ */
+function drawPiece(ctx: CanvasRenderingContext2D, p: Piece, s: number, colour: string, _dark: boolean): void {
   const { cells, blocked, seat } = pieceCells(p)
   ctx.fillStyle = colour
   for (const at of cells) {
@@ -261,7 +294,7 @@ function drawPiece(ctx: CanvasRenderingContext2D, p: Piece, s: number, colour: s
     ctx.fillRect(c * s + 0.5, r * s + 0.5, s - 1, s - 1)
   }
   ctx.globalAlpha = 1
-  ctx.fillStyle = dark ? '#f8fafc' : '#0f172a'
+  ctx.fillStyle = PLAN.light
   for (const at of seat) {
     const c = at % GRID, r = (at - c) / GRID
     for (const [dx, dy] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) ctx.fillRect((c + dx) * s - 1, (r + dy) * s - 1, 2, 2)
@@ -271,7 +304,7 @@ function drawPiece(ctx: CanvasRenderingContext2D, p: Piece, s: number, colour: s
   ctx.font = `600 ${Math.max(8, Math.floor(s * 0.9))}px system-ui, sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = '#0f172a'
+  ctx.fillStyle = inkOn(colour)
   ctx.fillText(nameOf(p.id).charAt(0), (f.c + f.cols / 2) * s, (f.r + f.rows / 2) * s)
 }
 
@@ -280,7 +313,8 @@ function drawPiece(ctx: CanvasRenderingContext2D, p: Piece, s: number, colour: s
  * column c growing to the right as seen from the doorway; only the room's own rows and columns (a shallower home is a
  * shorter plan, so the first screen is never a dark band of rows the home does not have; a sky floor's is its own 20 by
  * 20), the apron (a sky floor's arrival) hatched, every piece, the people standing here as dots, and the cursor with the
- * piece in hand, green where it fits and red where it does not. Drawn in the grid's own rows and columns, shifted by the
+ * piece in hand, green where it fits and crimson where it does not, there with a dashed outline and a cross as well (a
+ * cue that is not hue). One dark plan at every hour (PLAN). Drawn in the grid's own rows and columns, shifted by the
  * plan's first row and column. Sharp at the screen's pixel ratio.
  */
 function drawPlan(el: HTMLCanvasElement | null, o: PlanScene): void {
@@ -293,9 +327,9 @@ function drawPlan(el: HTMLCanvasElement | null, o: PlanScene): void {
   if (el.width !== w * ratio || el.height !== h * ratio) { el.width = w * ratio; el.height = h * ratio }
   ctx.setTransform(ratio, 0, 0, ratio, -left * s * ratio, -first * s * ratio)
   ctx.clearRect(left * s, first * s, w, h)
-  ctx.fillStyle = o.dark ? PLAN.floorDark : PLAN.floor
+  ctx.fillStyle = PLAN.floor
   ctx.fillRect(left * s, first * s, w, (end - first) * s)
-  ctx.strokeStyle = o.dark ? PLAN.lineDark : PLAN.line
+  ctx.strokeStyle = PLAN.line
   ctx.lineWidth = 1
   ctx.beginPath()
   for (let i = left; i <= right; i++) { ctx.moveTo(i * s + 0.5, first * s); ctx.lineTo(i * s + 0.5, end * s) }
@@ -319,15 +353,19 @@ function drawPlan(el: HTMLCanvasElement | null, o: PlanScene): void {
     ctx.arc(x * s, y * s, Math.max(2.5, s * 0.32), 0, Math.PI * 2)
     ctx.fill()
   }
-  // The agents posted here: a violet disc with their initial at the station, faded while they are out with the player.
+  // The agents posted here: a titanium disc ringed in ink (so it stands off a pale finish under it) with their initial
+  // at the station, faded while they are out with the player.
   ctx.font = `700 ${Math.max(8, Math.floor(s * 0.8))}px system-ui, sans-serif`
+  ctx.strokeStyle = PLAN.ink
+  ctx.lineWidth = 1
   for (const m of o.staff) {
     ctx.globalAlpha = m.out ? 0.45 : 1
     ctx.fillStyle = PLAN.staff
     ctx.beginPath()
     ctx.arc(m.x * s, m.y * s, Math.max(4, s * 0.55), 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = '#ffffff'
+    ctx.stroke()
+    ctx.fillStyle = inkOn(PLAN.staff)
     ctx.fillText(m.initial, m.x * s, m.y * s)
   }
   ctx.globalAlpha = 1
@@ -339,9 +377,22 @@ function drawPlan(el: HTMLCanvasElement | null, o: PlanScene): void {
     ctx.globalAlpha = 1
   }
   const f = (o.hand && footprint(o.hand)) ?? (o.seat && footprint(o.seat)) ?? { c: o.cursor.c, r: o.cursor.r, cols: 1, rows: 1 }
+  // A piece that does not fit is told twice over, never by its hue alone: its outline is dashed and it is crossed out.
+  const crossed = o.hand !== null && !o.ok
+  const fx = f.c * s + 1, fy = f.r * s + 1, fw = f.cols * s - 2, fh = f.rows * s - 2
   ctx.strokeStyle = colour
   ctx.lineWidth = 2
-  ctx.strokeRect(f.c * s + 1, f.r * s + 1, f.cols * s - 2, f.rows * s - 2)
+  ctx.setLineDash(crossed ? NO_FIT_DASH : [])
+  ctx.strokeRect(fx, fy, fw, fh)
+  ctx.setLineDash([])
+  if (crossed) {
+    ctx.beginPath()
+    ctx.moveTo(fx, fy)
+    ctx.lineTo(fx + fw, fy + fh)
+    ctx.moveTo(fx + fw, fy)
+    ctx.lineTo(fx, fy + fh)
+    ctx.stroke()
+  }
   const mid = ((keep.c0 + keep.c1 + 1) / 2) * s
   ctx.fillStyle = PLAN.door
   ctx.beginPath()
@@ -381,7 +432,7 @@ const rideLabel = (f: FloorWhere): string => (f.up ? `Go up to the sky floor, ${
 function FloorRow({ id, f, t, onRide }: { id: string; f: FloorWhere; t: Theme; onRide?: () => void }) {
   const off = f.why !== null
   return (
-    <div className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border px-3 py-2 ${t.rule}`} data-floor={f.up ? 'up' : 'down'}>
+    <div className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-noir-control border px-3 py-2 ${t.rule}`} data-floor={f.up ? 'up' : 'down'}>
       <div className="min-w-0 flex-1">
         <div className="font-semibold">Sky floor</div>
         <p className="text-[12px] leading-snug">{f.up ? `${f.metres} m up the tower, behind clear glass on all four sides.` : `You are ${f.metres} m up the tower.`}</p>
@@ -389,7 +440,7 @@ function FloorRow({ id, f, t, onRide }: { id: string; f: FloorWhere; t: Theme; o
         <p id={id} className={`text-[12px] leading-snug ${t.muted}`} role="status" aria-live="polite" data-floor-why>{f.why ?? ''}</p>
       </div>
       {onRide && (
-        <button type="button" onClick={onRide} disabled={off} aria-label={rideLabel(f)} aria-describedby={off ? id : undefined} className={`${BUTTON} px-5 font-semibold ${off ? `border ${t.off} cursor-not-allowed` : t.buy}`} data-action="floor" data-touch>
+        <button type="button" onClick={onRide} disabled={off} aria-label={rideLabel(f)} aria-describedby={off ? id : undefined} className={`${BUTTON} px-5 font-semibold ${off ? `${t.off} cursor-not-allowed` : t.more}`} data-action="floor" data-touch>
           {f.up ? 'Go up' : 'Go down'}
         </button>
       )}
@@ -616,7 +667,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
               role="tab"
               aria-selected={visit.tab === i}
               onClick={() => visit.run({ tab: i })}
-              className={`${BUTTON} flex-1 border px-3 ${visit.tab === i ? t.pillOn : t.pill}`}
+              className={`${BUTTON} flex-1 px-3 ${visit.tab === i ? t.pillOn : t.pill}`}
               data-action="tab"
               data-tab={i}
               data-touch
@@ -633,13 +684,13 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
               const n = counts.get(item.id) ?? 0
               const chosen = visit.lifted === null && visit.sel === item.id
               return (
-                <li key={item.id} className={`flex w-36 shrink-0 flex-col rounded-2xl border p-2 ${t.rule}`} style={GAP} data-line={item.id} data-owned={owned || undefined}>
+                <li key={item.id} className={`flex w-36 shrink-0 flex-col rounded-noir-control border p-2 ${t.rule}`} style={GAP} data-line={item.id} data-owned={owned || undefined}>
                   <button
                     type="button"
                     onClick={() => visit.run({ pick: item.id })}
                     aria-pressed={chosen}
                     aria-label={`${item.name}: ${owned ? `${n} of ${cap} placed here` : `${credits(item.price)}, not yours yet`}`}
-                    className={`${BUTTON} flex items-center gap-2 border px-3 text-left ${chosen ? t.pillOn : t.pill}`}
+                    className={`${BUTTON} flex items-center gap-2 px-3 text-left ${chosen ? t.pillOn : t.pill}`}
                     data-action="pick"
                     data-touch
                   >
@@ -654,7 +705,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                       type="button"
                       onClick={() => visit.run({ order: item.id })}
                       aria-label={`Order the ${item.name} for ${credits(item.price)}`}
-                      className={`${BUTTON} px-3 font-semibold ${t.buy}`}
+                      className={`${BUTTON} px-3 font-semibold ${t.more}`}
                       data-action="order"
                       data-touch
                     >
@@ -682,7 +733,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                   role="radio"
                   aria-checked={on}
                   onClick={() => visit.run(visit.tab === 1 ? { floor: i } : { wall: i })}
-                  className={`${BUTTON} flex items-center gap-2 border px-3 text-left ${on ? t.pillOn : t.pill}`}
+                  className={`${BUTTON} flex items-center gap-2 px-3 text-left ${on ? t.pillOn : t.pill}`}
                   data-action={visit.tab === 1 ? 'floor' : 'wall'}
                   data-finish={i}
                   data-touch
@@ -696,7 +747,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
         )}
 
         {visit.tab === REST_TAB && (
-          <div id={restId} className={`mt-3 rounded-2xl border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest>
+          <div id={restId} className={`mt-3 rounded-noir-control border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest>
             {(hooks.rest?.offer(home).lines ?? ['Resting is not offered here']).map((line) => <p key={line}>{line}</p>)}
             <p className={`mt-1 ${t.muted}`}>{"Enter, Space, the pad's south button or Rest below rests here."}</p>
           </div>
@@ -716,7 +767,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                     onClick={() => visit.run({ agent: a.name })}
                     aria-pressed={inHandName === a.name}
                     aria-label={`${a.name}: ${at}`}
-                    className={`${BUTTON} shrink-0 border px-3 text-left leading-tight ${inHandName === a.name ? t.pillOn : t.pill}`}
+                    className={`${BUTTON} shrink-0 px-3 text-left leading-tight ${inHandName === a.name ? t.pillOn : t.pill}`}
                     data-action="agent"
                     data-name={a.name}
                     data-touch
@@ -752,11 +803,11 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
         )}
 
         {fit.stored.length > 0 && (
-          <div className={`mt-3 flex flex-wrap items-center rounded-2xl border px-3 py-2 ${t.rule}`} style={GAP} data-stored={fit.stored.length}>
+          <div className={`mt-3 flex flex-wrap items-center rounded-noir-control border px-3 py-2 ${t.rule}`} style={GAP} data-stored={fit.stored.length}>
             <span className="min-w-0 flex-1 text-[12px] leading-snug">
               Not placed here ({fit.stored.length}) · <span className={t.muted}>{fit.stored.map((p) => nameOf(p.id)).join(', ')}</span>
             </span>
-            <button type="button" onClick={() => visit.run('clear')} aria-label="Clear the pieces not placed here" className={`${BUTTON} border px-4 ${t.pill}`} data-action="clear" data-touch>Clear</button>
+            <button type="button" onClick={() => visit.run('clear')} aria-label="Clear the pieces not placed here" className={`${BUTTON} px-4 ${t.pill}`} data-action="clear" data-touch>Clear</button>
           </div>
         )}
 
@@ -772,19 +823,19 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
       </div>
 
       <div role="toolbar" aria-label="Furnishing" className={`flex flex-wrap items-center border-t px-5 pt-3 ${t.rule}`} style={GAP}>
-        <button type="button" onClick={() => visit.run('prev')} aria-label={staffTab ? 'Previous agent (Q)' : visit.tab === 1 || visit.tab === 2 ? 'Previous finish (Q)' : 'Previous piece (Q)'} className={`${BUTTON} border ${t.pill}`} style={TARGET} data-action="prev" data-touch>◀</button>
-        <button type="button" onClick={() => visit.run('next')} aria-label={staffTab ? 'Next agent (E)' : visit.tab === 1 || visit.tab === 2 ? 'Next finish (E)' : 'Next piece (E)'} className={`${BUTTON} border ${t.pill}`} style={TARGET} data-action="next" data-touch>▶</button>
-        <button type="button" onClick={() => visit.run('rotate')} aria-label="Rotate the piece (R)" className={`${BUTTON} border px-3 ${t.pill}`} style={TARGET} data-action="rotate" data-touch>Rotate</button>
+        <button type="button" onClick={() => visit.run('prev')} aria-label={staffTab ? 'Previous agent (Q)' : visit.tab === 1 || visit.tab === 2 ? 'Previous finish (Q)' : 'Previous piece (Q)'} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="prev" data-touch>◀</button>
+        <button type="button" onClick={() => visit.run('next')} aria-label={staffTab ? 'Next agent (E)' : visit.tab === 1 || visit.tab === 2 ? 'Next finish (E)' : 'Next piece (E)'} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="next" data-touch>▶</button>
+        <button type="button" onClick={() => visit.run('rotate')} aria-label="Rotate the piece (R)" className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="rotate" data-touch>Rotate</button>
         {visit.tab === REST_TAB ? (
           <button type="button" onClick={() => visit.run('place')} aria-label="Rest here (Enter)" aria-describedby={restId} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="rest" data-touch>Rest</button>
         ) : visit.tab === TOWER_TAB && floor ? (
-          <button type="button" onClick={() => visit.run('place')} disabled={floor.why !== null} aria-label={`${rideLabel(floor)} (Enter)`} aria-describedby={towerId} className={`${BUTTON} px-4 font-semibold ${floor.why !== null ? `border ${t.off} cursor-not-allowed` : t.buy}`} style={TARGET} data-action="floor" data-touch>{floor.up ? 'Go up' : 'Go down'}</button>
+          <button type="button" onClick={() => visit.run('place')} disabled={floor.why !== null} aria-label={`${rideLabel(floor)} (Enter)`} aria-describedby={towerId} className={`${BUTTON} px-4 font-semibold ${floor.why !== null ? `${t.off} cursor-not-allowed` : t.buy}`} style={TARGET} data-action="floor" data-touch>{floor.up ? 'Go up' : 'Go down'}</button>
         ) : (
           <button type="button" onClick={() => visit.run('place')} aria-label={staffTab ? (inHandName ? `Post ${inHandName} at the workstation under the cursor (Enter)` : 'Post (Enter)') : hand ? `Place the ${nameOf(hand.id)} (Enter)` : 'Pick up the piece under the cursor (Enter)'} aria-describedby={staffTab ? staffId : undefined} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="place" data-touch>{staffTab ? 'Post' : 'Place'}</button>
         )}
-        <button type="button" onClick={() => visit.run('remove')} aria-label={staffTab ? 'Stand down the agent at this workstation (Delete)' : 'Remove the piece (Delete)'} className={`${BUTTON} border px-3 ${t.pill}`} style={TARGET} data-action="remove" data-touch>{staffTab ? 'Stand down' : 'Remove'}</button>
-        <button type="button" onClick={() => visit.run('undo')} disabled={undoOff} aria-label="Undo (Z)" className={`${BUTTON} border px-3 ${undoOff ? `${t.off} cursor-not-allowed` : t.pill}`} style={TARGET} data-action="undo" data-touch>Undo</button>
-        <button type="button" onClick={() => visit.run('view')} aria-label="Turn the camera (C)" className={`${BUTTON} border px-3 ${t.pill}`} style={TARGET} data-action="view" data-touch>View</button>
+        <button type="button" onClick={() => visit.run('remove')} aria-label={staffTab ? 'Stand down the agent at this workstation (Delete)' : 'Remove the piece (Delete)'} className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="remove" data-touch>{staffTab ? 'Stand down' : 'Remove'}</button>
+        <button type="button" onClick={() => visit.run('undo')} disabled={undoOff} aria-label="Undo (Z)" className={`${BUTTON} px-3 ${undoOff ? `${t.off} cursor-not-allowed` : t.pill}`} style={TARGET} data-action="undo" data-touch>Undo</button>
+        <button type="button" onClick={() => visit.run('view')} aria-label="Turn the camera (C)" className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="view" data-touch>View</button>
         <button type="button" onClick={onClose} aria-label="Done (Esc)" className={`${BUTTON} px-4 font-semibold ${t.primary}`} style={TARGET} data-action="done" data-touch>Done</button>
       </div>
     </>
@@ -857,9 +908,6 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
 
   if (!open || home === null || room === null || !item) return null
   const t = themeOf(dark)
-  const glass = dark
-    ? 'border-white/10 bg-slate-900/70 text-slate-50 shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
-    : 'border-white/70 bg-white/80 text-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.28)]'
   const name = homeInfo?.name ?? item.name
   const address = homeInfo?.address ?? ''
   const row = keeper.rows(item.shop, null).find((r) => r.item.id === item.id)
@@ -875,7 +923,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
   }
 
   return (
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-end justify-end p-4 font-sans text-[13px] antialiased sm:items-center">
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 flex items-end justify-end p-4 font-noir-text text-[13px] antialiased sm:items-center">
       <aside
         ref={cardRef}
         tabIndex={-1}
@@ -887,7 +935,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
         data-verdict={verdict}
         data-owned={owned || undefined}
         data-furnish={furnishing || undefined}
-        className={`pointer-events-auto flex ${furnishing ? FURNISH_SIZE : DEED_SIZE} flex-col rounded-3xl border backdrop-blur-2xl backdrop-saturate-150 ${glass} outline-none`}
+        className={`pointer-events-auto flex ${furnishing ? FURNISH_SIZE : DEED_SIZE} flex-col rounded-noir-panel noir-glass-card outline-none`}
       >
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">
@@ -895,7 +943,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
             {address && <div className={`text-[11px] uppercase tracking-wide ${t.muted}`} data-place>{address}</div>}
           </div>
           {furnishing && <span className={`shrink-0 self-center rounded-full border px-3 py-1 text-[12px] font-semibold ${t.yours}`} data-yours>Yours</span>}
-          <button type="button" onClick={onClose} aria-label="Close" className={`${BUTTON} min-w-12 shrink-0 border ${t.pill}`} data-touch>×</button>
+          <button type="button" onClick={onClose} aria-label="Close" className={`${BUTTON} min-w-12 shrink-0 ${t.pill}`} data-touch>×</button>
         </div>
 
         {furnishing && furnish && onRecord ? (
@@ -907,7 +955,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
               {sky && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-sky>{floor ? sky : NO_SKY}</p>}
               {floor && <FloorRow id={`home-floor-${room}`} f={floor} t={t} onRide={() => { const why = furnish?.tower?.ride(room); if (why) setSaid({ home, text: why }) }} />}
 
-              <div className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border px-3 py-2 ${t.rule}`} data-item={item.id}>
+              <div className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-noir-control border px-3 py-2 ${t.rule}`} data-item={item.id}>
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">Level {item.level} · {free ? 'Free' : credits(item.price)}</div>
                   {!owned && verdict !== GATE.bought && <div className={`text-[11px] leading-snug ${t.muted}`} data-why>{row?.why ?? 'not for sale'}</div>}
@@ -920,7 +968,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
                     onClick={buy}
                     disabled={verdict !== GATE.bought}
                     title={verdict !== GATE.bought ? row?.why : undefined}
-                    className={`${BUTTON} px-5 font-semibold ${verdict === GATE.bought ? t.buy : `border ${t.off} cursor-not-allowed`}`}
+                    className={`${BUTTON} px-5 font-semibold ${verdict === GATE.bought ? t.buy : `${t.off} cursor-not-allowed`}`}
                     data-action="buy"
                     data-touch
                   >
@@ -931,7 +979,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
               {owned && refusal && <p className={`mt-2 text-[12px] leading-snug ${t.muted}`} data-refusal>{refusal}</p>}
               {owned && refusal && furnish?.rest && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-rest-wait>Resting here waits for the same reason.</p>}
 
-              <div className={`mt-2 flex items-baseline justify-between gap-2 rounded-2xl border px-3 py-2 ${t.rule}`} data-purse>
+              <div className={`mt-2 flex items-baseline justify-between gap-2 rounded-noir-control border px-3 py-2 ${t.rule}`} data-purse>
                 <span className="font-semibold">Level {w.level()} · {credits(w.credits())}</span>
                 <span className={`text-[11px] ${t.muted}`}>Your civic credits</span>
               </div>

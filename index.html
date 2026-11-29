@@ -4,7 +4,9 @@
   Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 -->
 <!doctype html>
-<html lang="en">
+<!-- The glass is solid until a city runs (brand/tokens.css html[data-glass='solid']): the onboarding and a way out are
+     drawn before the shell that writes the attribute from the device's profile, and nothing lies behind them to blur. -->
+<html lang="en" data-glass="solid">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -33,9 +35,10 @@
         width: clamp(80px, 14vmin, 120px);
         height: clamp(80px, 14vmin, 120px);
         border-radius: 23.333%; /* the mark's rx 28 of 120 */
-        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 0 28px rgba(255, 255, 255, 0.1), 0 0 96px rgba(255, 255, 255, 0.06);
       }
       .boot-mark > svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0px 10px 15px rgba(0, 0, 0, 0.2)); }
+      /* The watchdog's card (the script below draws it with inline styles): the focused button's ring. */
+      [data-failure='page'] button:focus { outline: 2px solid #ffd0d6; outline-offset: 2px; }
     </style>
     <!-- The boot watchdog: classic ES5, before the page's module, so it runs on any browser that runs scripts at all.
          If the module never ran (a download cut off, a browser too old to read it, an error while it loaded), the page
@@ -81,8 +84,8 @@
           w.location.assign(w.location.pathname + '?' + out.join('&') + w.location.hash)
         }
         function button(text, dark, act) {
-          var b = make('button', 'min-height:44px;margin:0 8px 8px 0;padding:8px 16px;border-radius:12px;font:600 14px system-ui,sans-serif;cursor:pointer;' +
-            (dark ? 'border:0;background:#0f172a;color:#fff' : 'border:1px solid #cbd5e1;background:#fff;color:#0f172a'), text)
+          var b = make('button', 'min-height:44px;margin:0 8px 8px 0;padding:8px 16px;border-radius:8px;font:600 14px system-ui,sans-serif;cursor:pointer;' +
+            (dark ? 'border:0;background:#c4122f;color:#ffffff' : 'border:1px solid #2c2e36;background:#0a0a0e;color:#e7e9ec'), text)
           b.type = 'button'
           b.onclick = act
           return b
@@ -93,7 +96,7 @@
           if (shown) return
           shown = true
           var shade = make('div', 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:10002;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:16px;padding:max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));background:rgba(0,0,0,.7);font:14px/1.6 system-ui,sans-serif')
-          var card = make('div', 'box-sizing:border-box;width:100%;max-width:576px;max-height:100%;overflow-y:auto;padding:20px;border-radius:16px;background:#f8fafc;color:#0f172a')
+          var card = make('div', 'box-sizing:border-box;width:100%;max-width:576px;max-height:100%;overflow-y:auto;padding:20px;border:1px solid #2c2e36;border-radius:14px;background:#121216;color:#e7e9ec')
           var head = make('h1', 'margin:0 0 12px;font-size:18px;line-height:1.4', title), i
           shade.setAttribute('role', 'alertdialog')
           shade.setAttribute('aria-modal', 'true')
@@ -105,7 +108,7 @@
           row.appendChild(again)
           if (withConsole) row.appendChild(button('Open the console', false, toConsole))
           card.appendChild(row)
-          card.appendChild(make('p', 'margin:8px 0 0;font:11px/1.5 ui-monospace,monospace;color:#64748b;word-wrap:break-word;word-break:break-word',
+          card.appendChild(make('p', 'margin:8px 0 0;font:11px/1.5 ui-monospace,monospace;color:#a8aab0;word-wrap:break-word;word-break:break-word',
             (detail || 'No message was given.') + ' · build %BRAND_VERSION% · ' + navigator.userAgent))
           shade.appendChild(card)
           ;(d.body || d.documentElement).appendChild(shade)
@@ -173,7 +176,7 @@
       <div class="boot-veil" role="img" aria-label="%BRAND_NAME% is starting">
         <div class="boot-mark">%BRAND_MARK%</div>
         <!-- source-only: brand-html removes everything up to the closing marker (dev server and build) -->
-        <p style="position: absolute; right: 24px; bottom: 24px; left: 24px; margin: 0; color: #94a3b8; font: 13px/1.6 system-ui, sans-serif; text-align: center">
+        <p style="position: absolute; right: 24px; bottom: 24px; left: 24px; margin: 0; color: #a8aab0; font: 13px/1.6 system-ui, sans-serif; text-align: center">
           This is the source entry, which only runs under <code>npm run dev</code>. To play, open <code>dist/index.html</code>.
         </p>
         <!-- /source-only -->
@@ -182,7 +185,7 @@
     <!-- Scripts off (a setting, a content blocker, or the Files app's preview, which runs none): words instead of a
          black splash forever. -->
     <noscript>
-      <div style="position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; align-items: center; justify-content: center; padding: 16px; background: #000; color: #e2e8f0; font: 15px/1.6 system-ui, sans-serif">
+      <div style="position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; align-items: center; justify-content: center; padding: 16px; background: #000; color: #c8c8cc; font: 15px/1.6 system-ui, sans-serif">
         <div style="max-width: 576px">
           <p style="margin: 0 0 12px; font-size: 18px; font-weight: 600; color: #fff">%BRAND_NAME% needs JavaScript</p>
           <p style="margin: 0 0 8px">Turn JavaScript on for this page, then open it again. On an iPhone or iPad: Settings &gt; Apps &gt; Safari &gt; Advanced &gt; JavaScript (before iOS 18: Settings &gt; Safari &gt; Advanced).</p>

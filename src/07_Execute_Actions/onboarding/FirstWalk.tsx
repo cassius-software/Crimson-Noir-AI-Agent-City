@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the first walk's card (09_Cognition/firstWalk.ts, fed by useFirstWalk.ts): one
- * small panel in Sloane's own style (the onboarding's ink and titanium) that names the stage the visitor is on, says
+ * small panel in Sloane's own style (the onboarding's glass and titanium) that names the stage the visitor is on, says
  * the one thing to do in their device's words, tells them what it is in words a five-year-old follows, and answers
  * the five W's (who, what, when, where, why) one at a time when they ask. It has no close button, no skip and no key that puts it away: the walk
  * ends the moment the visitor reaches the console on its last stage, and the card says so in plain words. Its
@@ -118,7 +118,7 @@ function SloaneBrainRow(): JSX.Element {
   const row = sloaneOf(brain)
   return (
     <>
-      <dt className="text-noir-titanium-400">{CONCIERGE_NAME}</dt>
+      <dt className="text-noir-titanium-300">{CONCIERGE_NAME}</dt>
       <dd className="text-noir-titanium-100" data-walk-brain={brain.brain ?? 'unknown'} data-walk-where={row.detail}>
         <span aria-hidden="true" title={row.detail}>{row.text}</span>
         <span className="sr-only">{row.text}: {row.detail}</span>
@@ -272,12 +272,12 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
       data-walk-strip={card.stage}
       data-walk-unread={unread || undefined}
       data-walk-assist={assisting || undefined}
-      className="noir-panel pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-noir-text text-[12px] leading-4 text-noir-titanium-200 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson"
+      className="noir-glass pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 rounded-noir-panel px-3 py-1.5 text-left font-noir-text text-[12px] leading-4 antialiased focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
     >
       <span className={`inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson ${unread || assisting ? 'animate-pulse motion-reduce:animate-none' : ''}`} aria-hidden="true" />
-      <span className="shrink-0 tabular-nums text-noir-titanium-400">{card.index} of {card.count}</span>
+      <span className="shrink-0 tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
       <span className="min-w-0 truncate font-semibold text-noir-titanium-100">{card.title}</span>
-      <svg viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 text-noir-titanium-400 ${open && shown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 text-noir-titanium-300 ${open && shown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M2.5 4.5 6 8l3.5-3.5" />
       </svg>
     </button>
@@ -346,36 +346,36 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
           data-walk-through={through || undefined}
           onFocus={() => { focusIn.current = true }}
           onBlur={(e) => { if (e.relatedTarget instanceof Node && !cardRef.current?.contains(e.relatedTarget)) focusIn.current = false }}
-          className={`noir-panel absolute flex flex-col overflow-y-auto overscroll-contain font-noir-text text-noir-titanium-200 antialiased ${through ? 'pointer-events-none' : 'pointer-events-auto'} ${foldable ? 'gap-2 p-3' : 'gap-2.5 p-3.5'} ${place}`}
+          className={`noir-panel absolute flex flex-col overflow-y-auto overscroll-contain font-noir-text antialiased ${through ? 'pointer-events-none' : 'pointer-events-auto'} ${foldable ? 'gap-2 p-3' : 'gap-2.5 p-3.5'} ${compact || squeezed ? '[&_button]:min-h-0' : ''} ${place}`}
         >
           {!foldable && (
             <>
               <header className="flex items-center gap-2">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-noir-crimson" aria-hidden="true" />
                 <span className="noir-label">Your first walk</span>
-                <span className="ml-auto text-[12px] tabular-nums text-noir-titanium-400">{card.index} of {card.count}</span>
+                <span className="ml-auto text-[12px] tabular-nums text-noir-titanium-300">{card.index} of {card.count}</span>
               </header>
               <div className="flex gap-1" aria-hidden="true">
                 {Array.from({ length: card.count }, (_, i) => (
-                  <span key={i} className={`h-1 flex-1 rounded-full ${i < card.index - 1 ? 'bg-noir-titanium-400' : i === card.index - 1 ? 'bg-noir-crimson' : 'bg-noir-titanium-800'}`} />
+                  <span key={i} className={`h-1 flex-1 rounded-full ${i < card.index - 1 ? 'bg-noir-titanium-100' : i === card.index - 1 ? 'bg-noir-crimson' : 'bg-noir-control-edge'}`} />
                 ))}
               </div>
               <h2 className="text-[17px] font-semibold leading-[22px] text-noir-titanium-100">{card.title}</h2>
             </>
           )}
           <p ref={lineRef} className={`shrink-0 text-[15px] leading-5 text-noir-titanium-100 ${brief ? 'line-clamp-3' : ''}`} style={brief ? { WebkitLineClamp: fit.lines } : undefined} aria-live={foldable ? undefined : 'polite'} data-walk-line>
-            <span className="text-noir-titanium-400">{CONCIERGE_NAME}: </span>{line}
+            <span className="text-noir-titanium-300">{CONCIERGE_NAME}: </span>{line}
           </p>
-          {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-400">{card.eli5}</p>}
+          {!brief && <p className="text-[13px] leading-[18px] text-noir-titanium-200">{card.eli5}</p>}
 
           {!brief && machine && card.index === 1 && (
-            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-titanium-800 bg-noir-ink-2 px-3 py-2 text-[12px] leading-4" aria-label="Your machine" data-walk-machine>
-              <dt className="text-noir-titanium-400">Device</dt>
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-2 text-[12px] leading-4" aria-label="Your machine" data-walk-machine>
+              <dt className="text-noir-titanium-300">Device</dt>
               <dd className="text-noir-titanium-100">{machine.device}{machine.graphics ? `, ${machine.graphics}` : ''}</dd>
-              <dt className="text-noir-titanium-400">Picture</dt>
+              <dt className="text-noir-titanium-300">Picture</dt>
               <dd className="flex items-center gap-2 text-noir-titanium-100">
                 <span className="tabular-nums">{machine.picture}</span>
-                <span className="h-1 w-16 overflow-hidden rounded-full bg-noir-titanium-800" aria-hidden="true">
+                <span className="h-1 w-16 overflow-hidden rounded-full bg-noir-control-edge" aria-hidden="true">
                   <span className="block h-full rounded-full bg-noir-crimson" style={{ width: `${Math.round(machine.level * 100)}%` }} />
                 </span>
               </dd>
@@ -384,7 +384,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
           )}
 
           {!brief && assisting && (
-            <div className="flex flex-col gap-1.5 rounded-noir-control border border-noir-crimson/60 bg-noir-ink-2 px-3 py-2" data-walk-hand>
+            <div className="flex flex-col gap-1.5 rounded-noir-control border border-noir-crimson bg-noir-control px-3 py-2" data-walk-hand>
               {keys.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-noir-titanium-200">
                   {keys.map((k) => (
@@ -398,7 +398,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
 
           {!brief && ws > 0 && (
             <ol className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-noir-titanium-200" aria-label="Who, what, when, where and why" data-walk-ws={ws}>
-              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-l-2 border-noir-titanium-800 pl-2.5"><span className="font-semibold text-noir-titanium-100">{w.w}?</span> {w.answer}</li>)}
+              {card.ws.slice(0, ws).map((w) => <li key={w.w} className="border-l-2 border-noir-control-edge pl-2.5"><span className="font-semibold text-noir-titanium-100">{w.w}?</span> {w.answer}</li>)}
             </ol>
           )}
 
@@ -409,7 +409,7 @@ export function FirstWalkCard({ visible, card, beat, assisting = false, family =
             <button type="button" onClick={onShow} className={`noir-button ${assisting ? 'is-active walk-assist' : ''}`} data-walk-show data-walk-assist={assisting || undefined}>{card.show}</button>
             {foldable && <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} className="noir-button" data-walk-more>{more ? 'Less' : 'More'}</button>}
           </div>
-          {!brief && <p className="text-[11px] leading-4 text-noir-titanium-600">No skip: the city opens the moment you reach the console, on the last card.</p>}
+          {!brief && <p className="text-[11px] leading-4 text-noir-titanium-300">No skip: the city opens the moment you reach the console, on the last card.</p>}
         </section>
       </div>
     </>

@@ -92,12 +92,14 @@ export function TalkLabel({ talk, family }: { talk: TalkController; family?: Gly
   }, [talk, who, ui.turn, key])
   return (
     <div ref={layer} className="ui-zoom pointer-events-none absolute inset-0 overflow-hidden" data-talk="layer">
-      <div ref={attach} aria-hidden="true" data-talk="label" className="max-w-[16rem] rounded-xl border border-white/10 bg-slate-950/85 px-2.5 py-1 font-sans text-[13px] leading-tight whitespace-nowrap text-slate-50 shadow-[0_6px_20px_rgba(0,0,0,0.35)] antialiased select-none">
+      {/* The brand's ink, solid, in the glass's hairline (brand/tokens.css): it moves every frame, and a blur under it
+          would be drawn again every frame. */}
+      <div ref={attach} aria-hidden="true" data-talk="label" className="max-w-[16rem] rounded-noir-control border border-noir-divider bg-noir-ink/92 px-2.5 py-1 font-noir-text text-[13px] leading-tight whitespace-nowrap text-noir-titanium-100 shadow-[0_6px_20px_rgba(0,0,0,0.35)] antialiased select-none">
         {who && (
           <div key={`${who.row}:${ui.serial}`} className="flex items-center gap-2 transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
             <div className="min-w-0">
               <bdi className="block truncate font-semibold">{who.label}</bdi>
-              <span className="block truncate text-[11px] text-slate-300">{who.line}</span>
+              <span className="block truncate text-[11px] text-noir-titanium-300">{who.line}</span>
             </div>
             {key && <GlyphKey glyph={key} kind={kind} />}
             {ui.turn && <Mark turn={ui.turn} />}
@@ -114,7 +116,7 @@ export interface TalkPanelProps {
   family: GlyphFamily
   /** The touch overlay is on screen (snapshot.supplier.touch); defaults to touch glyphs, as Sloane's card does. */
   overlay?: boolean
-  /** The HUD's night glass. */
+  /** Optional: night in the city. Not read: the glass is the same at noon and at midnight. */
   dark?: boolean
   /** The first walk's card is on screen: the wide column keeps left of it, as Sloane's does. */
   beside?: boolean
@@ -206,7 +208,7 @@ const PROBE_AT = {
  * The conversation panel, in a place of its own beside Sloane's chip (her card cannot be open meanwhile). Its root is
  * always there, so the polite status line exists before the first thing it tells.
  */
-export function TalkPanel({ talk, family, overlay = family === 'touch', dark = false, beside = false, zoom = 1, voice = null }: TalkPanelProps) {
+export function TalkPanel({ talk, family, overlay = family === 'touch', beside = false, zoom = 1, voice = null }: TalkPanelProps) {
   const ui = useTalk(talk)
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
@@ -263,9 +265,9 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', dark = f
       : (!tucked ? PANEL_AT.tall : crampedMap ? PANEL_AT.tallTucked : PANEL_AT.tallMap))
     : overlay ? PANEL_AT.short : tucked ? PANEL_AT.shortRaisedTucked : PANEL_AT.shortRaised
   const at = wide ? `relative ${WIDE_CARD}` : `absolute ${place}`
-  const card = open && <Conversation talk={talk} ui={ui} family={family} dark={dark} at={at} tight={!wide} compact={compact} voice={voice} />
+  const card = open && <Conversation talk={talk} ui={ui} family={family} at={at} tight={!wide} compact={compact} voice={voice} />
   return (
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-[31] font-sans text-[13px] antialiased">
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-[31] font-noir-text text-[13px] antialiased">
       <p className="sr-only" role="status" aria-live="polite" data-talk="said">{open && <span key={ui.saidId}>{ui.said}</span>}</p>
       {open && probeAt && <div ref={probe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${probeAt}`} data-talk="probe" />}
       {open && mapAt && <div ref={mapProbe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${mapAt}`} data-talk="probe-map" />}
@@ -288,8 +290,8 @@ function micLine(voice: TalkMic | null, family: GlyphFamily): string {
 }
 
 /** The open panel. Mounted for each conversation, so its field starts empty every time. */
-function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
-  talk: TalkController; ui: TalkUi; family: GlyphFamily; dark: boolean; at: string; tight: boolean; compact: boolean; voice: TalkMic | null
+function Conversation({ talk, ui, family, at, tight, compact, voice }: {
+  talk: TalkController; ui: TalkUi; family: GlyphFamily; at: string; tight: boolean; compact: boolean; voice: TalkMic | null
 }) {
   const [draft, setDraft] = useState('')
   // The field's text as the controller hears it, kept at once (talkField.ts): a blur inside the send handler reads it.
@@ -426,16 +428,11 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
   // The pad's talk button ends it too: the d-pad's up for a left hand (padNav.ts pageHand).
   const hand = pageHand()
   const done = family === 'touch' ? '' : family === 'keyboard' ? 'Esc' : glyph('talk', family, hand)
-  const glass = dark
-    ? 'border-white/10 bg-slate-900/60 text-slate-50 shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
-    : 'border-white/70 bg-white/70 text-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.28)]'
-  const muted = dark ? 'text-slate-300/80' : 'text-slate-500'
-  const input = dark
-    ? 'border-white/15 bg-slate-950/40 text-slate-50 placeholder:text-slate-400 focus:border-white/40'
-    : 'border-slate-900/15 bg-white/85 text-slate-900 placeholder:text-slate-400 focus:border-slate-900/40'
-  const primary = dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'
-  const chip = dark ? 'border-white/15 bg-white/10 hover:bg-white/20' : 'border-slate-900/15 bg-white/60 hover:bg-white'
-  const enter = 'transition-[opacity,translate] duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none'
+  // The panel is a card of the brand's glass (brand/tokens.css noir-glass-card), as Sloane's is, the same at noon and at
+  // midnight: the dimmest titanium the glass carries for what is said aside, the glass's own field, its one filled
+  // crimson button to send, and the brand's one curve on the way in.
+  const muted = 'text-noir-titanium-300'
+  const enter = 'transition-[opacity,translate] duration-[250ms] ease-noir starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none'
   const hint = micLine(voice, family)
   return (
     <section
@@ -443,7 +440,7 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
       data-talk="panel"
       data-turn={ui.turn ?? undefined}
       aria-label={`Conversation with ${who.label}`}
-      className={`pointer-events-auto ${at} flex flex-col rounded-3xl border backdrop-blur-2xl backdrop-saturate-150 ${glass} ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
+      className={`noir-glass-card pointer-events-auto ${at} flex flex-col rounded-noir-panel ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
     >
       <div className="flex shrink-0 items-start gap-2 leading-tight">
         <div className="min-w-0 flex-1">
@@ -455,7 +452,7 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
         </div>
         {/* The microphone's badge, while the panel lies over the minimap (Hud.tsx MicBadge): no box of its own when empty. */}
         <span className="contents" data-talk="mic-slot" />
-        <button type="button" onClick={() => talk.end('done')} className={`flex shrink-0 items-center gap-1.5 rounded-full border py-1 text-[12px] font-medium ${done ? 'pr-1 pl-3' : 'px-3'} ${chip}`} data-talk="done">
+        <button type="button" onClick={() => talk.end('done')} className={`noir-control relative flex shrink-0 items-center gap-1.5 rounded-full py-1 text-[12px] font-medium after:absolute after:-inset-2 after:content-[''] ${done ? 'pr-1 pl-3' : 'px-3'}`} data-talk="done">
           Done{done && <GlyphKey glyph={done} kind={family === 'keyboard' ? 'key' : glyphKind('talk', family, hand)} />}
         </button>
       </div>
@@ -484,9 +481,9 @@ function Conversation({ talk, ui, family, dark, at, tight, compact, voice }: {
           dir="auto"
           aria-label={`Say to ${who.name}`}
           placeholder={family === 'keyboard' ? 'Say something · Enter to send' : 'Say something'}
-          className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${input}`}
+          className={`noir-field min-w-0 flex-1 px-3 py-2 ${compact ? 'text-[16px]' : 'text-[14px]'}`}
         />
-        <button type="submit" disabled={!draft.trim()} className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold disabled:opacity-40 ${primary}`}>Send</button>
+        <button type="submit" disabled={!draft.trim()} className="noir-button-primary shrink-0 px-3.5 py-2">Send</button>
       </form>
       {hint && <p className={`mt-1.5 min-h-0 shrink-[8] overflow-hidden text-[11px] leading-snug ${muted}`} data-talk="mic">{hint}</p>}
     </section>

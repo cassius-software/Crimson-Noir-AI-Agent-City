@@ -222,7 +222,7 @@ test('her chip is tucked (hidden, never unmounted) only while the panel needs it
 
 test('the panel is a column whose head and field never give way; on a wide screen the HUD\'s captions keep their place and it stands above them', () => {
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /className=\{`pointer-events-auto \$\{at\} flex flex-col /)
+  assert.match(conv, /className=\{`noir-glass-card pointer-events-auto \$\{at\} flex flex-col /)
   assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">/, 'the name and Done')
   assert.match(conv, /<form onSubmit=\{submit\} className="mt-2 flex shrink-0 items-center gap-2">/, 'the field and Send')
   assert.match(conv, /min-h-0 shrink flex-col gap-1 overflow-y-auto overscroll-contain text-\[13px\] leading-snug`\} data-talk="transcript"/, 'the transcript gives way')
@@ -358,12 +358,14 @@ test('her chip never runs off a narrow frame: at most the frame less its insets,
   // Narrowed, the goal button gives way first (all but alone), down to its padding and her 24 px mark, and the words of
   // Controls and Look only after, into their padding first, clipped rather than over a neighbour.
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /className="flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 py-1 pr-2\.5 pl-1" data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
+  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-l-full py-1 pr-2\.5 pl-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
   for (const which of ['controls', 'look']) {
     const button = new RegExp(`className=\\{\`([^\`]*)\`\\} data-concierge="chip-${which}"`).exec(chip)?.[1] ?? ''
-    assert.ok(button.startsWith('min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 '), `${which}: narrows, clipped`)
+    assert.ok(button.startsWith('${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 '), `${which}: narrows, clipped`)
     assert.ok(!button.includes('shrink-0'), `${which}: no longer holds the chip wider than the frame`)
   }
+  // Her chip's parts are the glass's bare control (brand/tokens.css .noir-control), which sets no height of its own.
+  assert.match(chip, /const part = 'noir-control border-0 bg-transparent [^']*'/)
   // The panel and the first walk's card read her chip's foot alone (--chip-bottom, from its height), which its width
   // never moves.
   assert.match(CONCIERGE, /root\.setProperty\('--chip-bottom', `calc\(\$\{footOf\} \+ \$\{Math\.round\(el\.offsetHeight\)\}px\)`\)/)
@@ -387,7 +389,7 @@ test('her wide card is a column: Close above and her field with its buttons belo
   assert.match(card, /<div className=\{chatTop \? gap : undefined\} data-chat=\{talk\?\.state \?\? 'none'\}>/, 'the conversation\'s state stays on the card for the smoke run, with no margin of its own when empty')
   assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped'\n/)
   // The fine print shrinks to two lines that scroll before the card itself would; the site's strip keeps its size.
-  assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[10px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
+  assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
   assert.match(card, /flex shrink-0 items-center gap-3 border-t \$\{rule\}`\} data-site-strip=/)
   // Each view and question starts with her line in view.
   assert.match(CONCIERGE, /useLayoutEffect\(\(\) => \{\n\s+bodyRef\.current\?\.scrollTo\(\{ top: 0 \}\)\n\s+\}, \[view, dialogue\.step, dialogue\.brief\]\)/)
@@ -398,11 +400,11 @@ test('her wide card is a column: Close above and her field with its buttons belo
 test('her chip never slides in from the left as her wide card closes: the column is never reused for it', () => {
   // The column and the chip's pill are both a div in the same place: reused, the pill kept the column's translate (half
   // its width to the left) and its transition slid it back, starting 175 px off the left edge at 700 x 500 and 150 %.
-  const ret = CONCIERGE.slice(CONCIERGE.indexOf('    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans text-[13px] antialiased">'))
+  const ret = CONCIERGE.slice(CONCIERGE.indexOf('    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text text-[13px] antialiased">'))
   assert.match(ret, /\{wide \? <div key="column" className=\{beside && roomy \? WIDE_BESIDE : WIDE_COLUMN\}>\{card\}<div aria-hidden className=\{WIDE_SPACER\} \/><\/div> : card\}/)
   assert.ok(/-translate-x-1\/2/.test(/export const WIDE_COLUMN = '([^']*)'/.exec(CONCIERGE)?.[1] ?? ''), 'the column is the one with a translate')
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /const pill = `pointer-events-auto absolute \$\{at\} [^`]*\$\{enter\}`/, 'and the pill is the one with a transition on it')
+  assert.match(chip, /const pill = `noir-glass pointer-events-auto absolute \$\{at\} [^`]*\$\{enter\}`/, 'and the pill is the one with a transition on it')
   assert.match(CONCIERGE, /const enter = 'transition-\[opacity,translate\] /)
 })
 
@@ -412,11 +414,11 @@ test('her wide chip never runs past the frame\'s top: above the minimap where th
   const wide = /\n  wide: '([^']*)'/.exec(between(CONCIERGE, 'const CHIP_AT = {', '} as const'))?.[1] ?? ''
   assert.ok(wide.startsWith('bottom-[min(calc(max(1.25rem,env(safe-area-inset-bottom))_+_13.75rem),calc(100%_-_max(1.25rem,env(safe-area-inset-top))_-_2.125rem))] '), wide)
   assert.ok(wide.endsWith(' left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]'), 'at the left, up to 18 rem: the panel\'s column right of it still clears it')
-  // 2.125 rem is the pill's height: her 24 px mark with 4 px over and under it (py-1) and its border.
+  // 2.125 rem is the pill's height: her 24 px mark with 4 px over and under it (py-1) and its border (the glass's hairline).
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /className="flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 py-1 pr-2\.5 pl-1" data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
-  assert.match(chip, /className=\{`\$\{pill\} gap-2 py-1 pr-3\.5 pl-1`\}/, 'the pill that asks a name: the same height')
-  assert.match(chip, /flex items-center rounded-full border text-\[12px\]/)
+  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-l-full py-1 pr-2\.5 pl-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
+  assert.match(chip, /className=\{`\$\{pill\} \$\{ring\} gap-2 py-1 pr-3\.5 pl-1`\}/, 'the pill that asks a name: the same height')
+  assert.match(chip, /const pill = `noir-glass pointer-events-auto absolute \$\{at\} flex items-center rounded-full text-\[12px\] /)
 })
 
 test('on a wide screen a conversation never moves the HUD\'s captions: the panel stands above them where 11 rem is left, else over them with the strip stepped aside', () => {
@@ -491,7 +493,7 @@ test('in a wide window short at the text size her lines keep their room: the ORC
   // In the list: inside the box that scrolls, last; under the card otherwise, as before.
   const card = between(CONCIERGE, '  const card = (\n    <aside', '\n  return (\n')
   const body = between(card, 'data-card-body>', "\n          </div>\n\n          {view === 'ask' && (")
-  assert.match(body, /\{view === 'help' && \([^]*?\)\}\n\n\s+\{notice && noticeInList && \(\n\s+<p className=\{`mt-3\.5 border-t pt-2\.5 text-\[10px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">\n\s+\{orc\}\n\s+<\/p>\n\s+\)\}$/)
+  assert.match(body, /\{view === 'help' && \([^]*?\)\}\n\n\s+\{notice && noticeInList && \(\n\s+<p className=\{`mt-3\.5 border-t pt-2\.5 text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">\n\s+\{orc\}\n\s+<\/p>\n\s+\)\}$/)
   assert.match(card, /\{notice && !noticeInList && \(\n\s+<p className=\{`\$\{tight \? 'mt-2 pt-2' : 'mt-3\.5 pt-2\.5'\} /)
   assert.equal(card.match(/data-notice="orc"/g)?.length, 2, 'one notice, in one place or the other')
 })
