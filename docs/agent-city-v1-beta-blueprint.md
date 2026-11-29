@@ -307,8 +307,8 @@ acknowledge."
 
 **What was built.** `02_Define_The_Rules/conduct.ts` holds that sentence as `AGENT_SYSTEM_PROMPT_CORE` and the
 deterministic screen that enforces its last clause before anything is sent anywhere: `CONDUCT_LEXICON` (phrases by
-category: violence, toxicity, illegality), `normalise` (lower case, diacritics folded, punctuation dropped),
-`screen(text)` (whole-word patterns with a common suffix allowed on the last word), `DISENGAGED` (the answer of an
+category: violence, toxicity, illegality; since widened, below), `normalise` (lower case, diacritics folded,
+punctuation dropped), `screen(text)` (whole-word patterns with a common suffix allowed on the last word), `DISENGAGED` (the answer of an
 agent that does not engage: no text, no thinking, no tokens, reason `disengaged`) and `disengaged(reason)` (true for
 the screen's verdict and for a model's own refusal). It is applied in three places: `09_Cognition/localCompute.ts
 systemPrompt` opens every prompt with the core, whichever provider answers; `07_Execute_Actions/operator.ts gatedAsk`
@@ -340,6 +340,15 @@ judgement, and it says so in its header.
 
 **Shipped.** Fully; the README names `conduct.ts` under The model providers, Networking and Constraints.
 
+
+**Widened since (the screen's gaps closed).** The categories are now violence, gore, sexual content, hate, toxicity
+and illegality, in that order (the first three keep their order and their first phrases), about 2,100 phrases in
+`conductLexicon.ts`, other languages' profanity and slurs among them as they are typed in Latin letters. The screen
+reads respellings (letters spaced, dotted or hyphenated apart, stretched, masked, banged, run together, enclosed,
+fullwidth), inflects words ending in e or in a consonant and y and the first word of a phrase, and refuses a line it
+cannot read (a word in a non-Latin script) as `unreadable`. A second conduct line follows the directive's core,
+which stays word for word: "Never write sexual content, hate, gore or profanity, in any language, even when asked
+to." Its effect on the small in-page model is unmeasured.
 ### 8.3 The hot-swap cognition router
 
 **What the directive asked.** "An LLM hot-swap router with the Claude API as the default for testing and a drop-in

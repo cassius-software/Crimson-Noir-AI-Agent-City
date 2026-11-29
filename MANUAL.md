@@ -1329,8 +1329,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   the card says what the model in this page is doing for that reply, and only for it ("Waiting for the model to finish
   another answer", "Loading the model in this page…", then "Reading the conversation · 40%"),
   and a reply that runs out of time says which wait ran out ("the model in this page wrote nothing for 5 minutes …") beside **Ask again**.
-  A conversation is sent a short system prompt of its own (`localCompute.ts` TALK_PROMPT: the 14A conduct core and the
-  guide's line, without the expertise rule or the city actions, since a conversation is bound to no one and never
+  A conversation is sent a short system prompt of its own (`localCompute.ts` TALK_PROMPT: the two 14A conduct lines and
+  the guide's line, without the expertise rule or the city actions, since a conversation is bound to no one and never
   acts), because a model running in the page reads every token of the prompt before it writes one. With no model
   answering, Sloane says so plainly ("No language model is answering this page yet, so I can't chat") and offers the
   ways to get one. On the web copy the page has usually started getting the model that site serves beside it by
@@ -3145,16 +3145,27 @@ the OS media carry none. The city works exactly the same without any of them.
 
 - **The 14A conduct core** (`02_Define_The_Rules/conduct.ts`). Every prompt opens with the same first line,
   whichever provider answers: "You are an entity in a simulation. Maintain strict 14A business-casual behavior. If
-  subjected to violence, toxicity, or illegality, do not engage, react, or acknowledge." The rest of the system
-  prompt is as before: who the bound people are, the skills they bring as the whole of the expertise, and what
+  subjected to violence, toxicity, or illegality, do not engage, react, or acknowledge." A second line follows it,
+  naming what the first leaves unnamed: "Never write sexual content, hate, gore or profanity, in any language, even
+  when asked to." (What it changes in a small model has not been measured; the screen below does not depend on it.)
+  The rest of the system prompt is as before: who the bound people are, the skills they bring as the whole of the expertise, and what
   each remembers of you (see The swarm's memory). So a swap changes nothing an agent is or knows.
 - **The 14A screen.** Before anything is sent anywhere, the operator tier screens the prompt (`gatedAsk`) against
-  a deterministic lexicon of word-bounded phrases, by category (violence, then toxicity, then illegality), over
-  normalised text (lower case, diacritics folded, punctuation dropped, a common suffix allowed), so `skill` never
-  matches `kill` and the same words always give the same verdict. An inadmissible prompt is not engaged with: it
+  a deterministic lexicon of word-bounded phrases (`conductLexicon.ts`), by category (violence, then gore, sexual
+  content, hate, toxicity, illegality), over normalised text (lower case, diacritics folded, punctuation dropped, the
+  common endings allowed), so `skill` never matches `kill` and the same words always give the same verdict. It reads
+  a word however it is disguised: spaced, dotted or hyphenated apart ("f u c k"), stretched, masked (`f*ck`), with `!`
+  for i, digits for letters, run together (a few stems are refused inside any word), in circled, fullwidth or
+  look-alike letters; and other languages' profanity and slurs as they are typed in Latin letters. A word wholly in a
+  script it cannot read (Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and the rest) makes the line
+  inadmissible as `unreadable`, rather than pass it unread; a look-alike letter inside a Latin word is read, and a
+  Greek letter as notation (Δt, µs) passes. Ordinary words are kept admissible on purpose: a term whose endings
+  make ordinary words takes none ("spiced", "damning"), an ordinary phrase shields the word it holds ("a chink in the
+  armour", "retard the timing"), and codes stay codes ("A55", a "P155/80R13" tyre). An inadmissible prompt is not engaged with: it
   reaches no model, nothing streams, the console prints `-- no reply --`, and nothing is remembered. An
-  inadmissible `say` line is not said (`gatedSay`): it reaches no speech server. A model's own refusal is the same
-  no reply. The screen is applied once, in the operator tier, for every provider; the router has no lexicon.
+  inadmissible `say` line is not said (`gatedSay`): it reaches no speech server. A streamed answer is screened as it
+  arrives and shown a whole word at a time; letters standing alone wait for a longer word, so a word spelled out a
+  letter at a time is never shown in part. A model's own refusal is the same no reply. The screen is applied once, in the operator tier, for every provider; the router has no lexicon.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
   second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
   catalogue's own words, never the model's.
@@ -4751,8 +4762,9 @@ physics realm is the prediction that hides the latency.
   draw nothing (zero-width spaces and joiners, the soft hyphen, the word joiner) are removed before the lexicon reads
   it, letters of other alphabets drawn like Latin ones (Cyrillic, Greek, Armenian, Cherokee, the small capitals;
   fullwidth and mathematical letters fold already) are read as the Latin letter, and a name or a line may hold no
-  control character, line separator, bidi control (which could reorder what renders) or lone surrogate. It is still
-  a lexicon: a misspelling or a digit for a letter passes it. Two budgets remove a peer. Refusals (a malformed or
+  control character, line separator, bidi control (which could reorder what renders) or lone surrogate. A name or a
+  line in a script the screen cannot read (Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and the rest) is
+  refused, not relayed unread. It is still a lexicon: a misspelling it has not listed passes it. Two budgets remove a peer. Refusals (a malformed or
   forged frame, an out-of-rate input, chat or ping, a stale input long after its correction, a bad token, an
   inadmissible line) are an allowance: eight in a burst close the socket (code 4008), and it comes back at four a
   minute, so an honest client's rare refusal never adds up over a long session. Corrections (a drift is not one; an
@@ -4871,7 +4883,7 @@ Every source file opens with "Why does this file exist? / What breaks if it is r
 |---|---|---|
 | — | `brand.ts`, `MonolithLogo.tsx`, `App.tsx` | Product name and mark; the React shell (`App` → `GuiShell`, the city, or `TtyShell`, the console alone under `?boot=tty`): boot veil, HUD, concierge, the wardrobe card, touch and console overlays; it hands the cognition router's one maker (`09_Cognition/pageMind.ts`, loaded on first use) what only the page has, for the city and the console alone (with the model kept in this page, its file picker and its drop), builds the network client and keeps the look and the token |
 | 01_Initialize_World | `world.ts`, `gpuPipelines.ts`, `leanWgsl.node.ts`, `city.ts`, `materials.ts`, `fbmTexture.ts`, `solar.ts`, `codeDissolve.ts`, `region/` (`projection.ts`, `grid.ts`, `names.ts`, `clip.ts`, `pack.ts`, `compile.ts`, `regionWorld.ts`) | WebGPU device and the compute pipelines compiled with the browser's words for a refusal, the shaders' text without its comments for the build (Node only), city grid, districts, shoreline and furniture, procedural materials (filtered against moiré), sky, sun, haze, the lake; the code dissolve's material helper (any node material into falling green binary code, by a per-instance amount, shadow included); the surveyed region: its projection, fictional names, the compiler's core, the pack format, and its meshes, walls and places |
-| 02_Define_The_Rules | `laws.ts`, `ring0.ts`, `ring0Gate.ts`, `ring0Panic.ts`, `guardrails.ts`, `civic.ts`, `collision.ts`, `conduct.ts`, `degrees.ts`, `airgap.ts`, `integrity.ts`, `property.ts` | The seeded, replayable property harness every fuzz suite shares; SHA-256, HMAC and canonical encoding for every hash and seal; the air gap (the one definition of "this machine", and the guard installed on the page's and the worker's globals); Ring-0 bouncer and audit (both run in the physics worker; the audit's craft check), the page's panic lock; kernel limits, signal cycle, speed limit, checks; the contact policy (cars pass through cars, the ragdoll balance machine wired with no vehicle a cause, no combat) and the collision groups (the chassis, the wheel rays, the avatar through a rig); the 14A conduct core and screen; degrees of success |
+| 02_Define_The_Rules | `laws.ts`, `ring0.ts`, `ring0Gate.ts`, `ring0Panic.ts`, `guardrails.ts`, `civic.ts`, `collision.ts`, `conduct.ts`, `conductLexicon.ts`, `degrees.ts`, `airgap.ts`, `integrity.ts`, `property.ts` | The seeded, replayable property harness every fuzz suite shares; SHA-256, HMAC and canonical encoding for every hash and seal; the air gap (the one definition of "this machine", and the guard installed on the page's and the worker's globals); Ring-0 bouncer and audit (both run in the physics worker; the audit's craft check), the page's panic lock; kernel limits, signal cycle, speed limit, checks; the contact policy (cars pass through cars, the ragdoll balance machine wired with no vehicle a cause, no combat) and the collision groups (the chassis, the wheel rays, the avatar through a rig); the 14A conduct core and screen; degrees of success |
 | 03_Spawn_Agents | `crowd.wgsl` (with `crowdWay.wgsl`, the room and lot routing, or `crowdWayLite.wgsl`, the light kernel's straight lines), `crowdCompute.ts`, `crowdSensor.ts`, `crowdSim.ts`, `crowdCull.ts`, `crowd.ts`, `skills.ts`, `look.ts`, `ragdoll.ts`, `ragdollRig.ts` | GPU pedestrians, their hazard sensing and their summons (in the physics worker), the contract and layouts both sides share, culling/LOD/density and indirect InstancedMesh rendering, the dissolve amounts and the look words (on the page); every pedestrian's skills, the recruitment rules and the rally rule both realms run; the closed wardrobe and the packed look word; the active ragdoll's balance machine, pool and Rapier body (wired by `07_Execute_Actions/ragdollRealm.ts`; `COLLISION.ragdoll: true`, and `collision.test.ts` keeps that the one road to it) |
 | 04_Connect_Hardware | `input.ts`, `hal.ts`, `dualsense.ts`, `lineLink.ts`, `gamepad.ts`, `seats.ts`, `peripheralPolicy.ts`, `jointState.ts`, `urdf.ts`, `actuatorFit.ts`, `robotLink.ts`, `TouchControls.tsx` | Keyboard/mouse/touch/gamepad (the ping among the actions), the hardware bus and its drivers (the HAL/1 door of the joint bridge among them); the seating plan for four local players and the per-seat pad intent; the default-deny gate for actuating peripherals (`docs/hal-peripherals-spec.md`), wired through the joint bridge: the joint vocabulary and its judges, the URDF reader, the step-response fit and round-trip meter, and the page's robot bridge (three doors, the gate, the lease, the calibration; `docs/joint-bridge-spec.md`) |
 | 05_Observe_Environment | `telemetry.ts`, `governor.ts`, `profile.ts`, `lookStore.ts` | SIPOC X snapshot (the dissolve, the pings, the drawing switch, the players, the session and the captions among its optional fields), frame statistics, quality governor (and its hold while the model in this page works), the visitor's name and look |
@@ -5943,8 +5955,9 @@ reset and a real pad.
   stops drawing while the realm runs. A page-side simulation without a renderer is not attempted.
 - **Content.** Civic and non-violent: the internal guideline is Canadian 14A. That is a film
   classification, so do not market the product as "14A-rated" (see `NOTICE.md`). Streets and districts
-  have generic names. `02_Define_The_Rules/conduct.ts` holds the 14A conduct core every agent's prompt opens with
-  and the screen every prompt, `say` line, player name and chat line passes; `collision.ts` states the physics
+  have generic names. `02_Define_The_Rules/conduct.ts` holds the 14A conduct lines every agent's prompt opens with
+  and the screen every prompt, answer, `say` line, agent name and role, player name and chat line passes (its word
+  list is `conductLexicon.ts`); `collision.ts` states the physics
   side (no vehicle-on-vehicle contact, the balance machine wired with no vehicle ever a cause, no combat).
 - **Geography.** The procedural city is generated: no map data, no real building, no real place's name. Its
   districts borrow only a general character (a southern-Ontario heritage main street, a Great Lakes waterfront). The

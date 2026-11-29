@@ -424,6 +424,10 @@ test('device destroy frees every object, newest first and memory last, and refus
   assert.ok(d.destroyed && mem.destroyed && b.destroyed && s.destroyed && fence.destroyed)
   const destroyed = r.fake.named('destroy').map((c) => (c.args[0] as { readonly kind: string }).kind)
   assert.deepEqual(destroyed, ['sampler', 'buffer', 'memory'])
+  // Then the back end's device is closed, once, after every object.
+  const last = r.fake.calls.slice(-2).map((c) => c.call)
+  assert.deepEqual(last, ['destroy', 'close'])
+  assert.equal(r.fake.named('close').length, 1)
   refuses(() => d.createBuffer({ size: 4, use: ['vertex'] }), 'lifetime', /device 1 createBuffer: device 1 is destroyed/)
   refuses(() => d.queue(0, 0), 'lifetime', /device 1 queue: device 1 is destroyed/)
   refuses(() => queue.submit([]), 'lifetime', /queue 0.0 submit: the device is destroyed/)

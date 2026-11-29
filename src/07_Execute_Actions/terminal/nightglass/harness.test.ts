@@ -74,6 +74,8 @@ export class FakeDevice implements BackendDevice {
   /** Finish each submission inside submit() (as the reference renderer does). */
   auto = true
   readonly waiting: (() => void)[] = []
+  /** The `dropped` of each submission in `waiting`, in the same order. */
+  readonly dropping: (() => void)[] = []
   lostReason: string | null = null
   /** The next call of this name raises this error. */
   raise: { readonly name: string; readonly error: unknown } | null = null
@@ -165,10 +167,13 @@ export class FakeDevice implements BackendDevice {
     return this.make('compute pipeline')
   }
 
-  submit(lists: readonly (readonly Command[])[], done: () => void): void {
+  submit(lists: readonly (readonly Command[])[], done: () => void, dropped: () => void): void {
     this.log('submit', [lists])
     if (this.auto) done()
-    else this.waiting.push(done)
+    else {
+      this.waiting.push(done)
+      this.dropping.push(dropped)
+    }
   }
 
   destroy(handle: Handle): void {
@@ -179,9 +184,21 @@ export class FakeDevice implements BackendDevice {
     return this.lostReason
   }
 
+  close(): void {
+    this.log('close', [])
+  }
+
   /** Finishes every submission held so far, oldest first. */
   finish(): void {
+    this.dropping.splice(0)
     for (const done of this.waiting.splice(0)) done()
+  }
+
+  /** Loses the device, as a GPU's is lost while its work runs: every submission held so far is dropped, oldest first. */
+  lose(reason: string): void {
+    this.lostReason = reason
+    this.waiting.splice(0)
+    for (const dropped of this.dropping.splice(0)) dropped()
   }
 
   /** The calls of one name. */

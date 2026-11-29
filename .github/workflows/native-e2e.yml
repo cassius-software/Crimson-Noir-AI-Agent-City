@@ -43,6 +43,7 @@ on:
       - src/02_Define_The_Rules/capabilities.ts
       - src/02_Define_The_Rules/civic.ts
       - src/02_Define_The_Rules/conduct.ts
+      - src/02_Define_The_Rules/conductLexicon.ts
       - src/02_Define_The_Rules/integrity.ts
       - src/02_Define_The_Rules/laws.ts
       - src/02_Define_The_Rules/ring0Gate.ts
@@ -93,6 +94,7 @@ on:
       - src/02_Define_The_Rules/capabilities.ts
       - src/02_Define_The_Rules/civic.ts
       - src/02_Define_The_Rules/conduct.ts
+      - src/02_Define_The_Rules/conductLexicon.ts
       - src/02_Define_The_Rules/integrity.ts
       - src/02_Define_The_Rules/laws.ts
       - src/02_Define_The_Rules/ring0Gate.ts
