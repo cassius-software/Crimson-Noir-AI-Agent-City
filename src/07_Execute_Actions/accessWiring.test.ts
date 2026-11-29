@@ -141,7 +141,7 @@ test('every overlay root carries the zoom class, every card the blur utility the
   assert.match(CSS, /html\[data-contrast='high'\] :focus-visible \{\n\s+outline: 3px solid #ffd400 !important;/)
   assert.doesNotMatch(CSS, /canvas[^{]*\{[^}]*filter/, 'the canvas is never filtered by CSS: the colour-vision filter is the post chain\'s')
   assert.match(HUD, /style=\{\{ fontSize: `\$\{captionPx\}px` \}\} data-hint="captions"/)
-  assert.match(HUD, /ctx\.fillStyle = contrast \? '#fff' : dark \?/, 'the meter is white on the flattened pill')
+  assert.match(HUD, /ctx\.fillStyle = contrast \? '#fff' : '#e7e9ec'/, 'the meter is white on the flattened pill, titanium-100 on the glass')
   // The noir panels (the onboarding's card, the first walk's) are the card glass under its first name: flattened with it.
   for (const src of [ONBOARDING, FIRST_WALK]) assert.match(src, /className=\{?[`"]noir-panel /)
   assert.match(CSS, /html\[data-contrast='high'\] :is\(\.noir-glass, \.noir-glass-card, \.noir-panel\) :is\(\[class\*='text-'\], \.noir-label\) \{\n\s+color: #fff !important;/, 'the titanium greys white')
