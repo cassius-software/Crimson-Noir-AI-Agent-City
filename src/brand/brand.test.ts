@@ -255,7 +255,7 @@ test('the fallbacks: no backdrop-filter, reduced transparency, the page\'s own s
   const swap = '--noir-glass-panel-alpha: var\\(--noir-glass-panel-solid\\);\\s*--noir-glass-card-alpha: var\\(--noir-glass-card-solid\\);\\s*--noir-glass-panel-filter: none;\\s*--noir-glass-card-filter: none;'
   assert.match(CSS, new RegExp(`@supports not \\(\\(backdrop-filter: blur\\(1px\\)\\) or \\(-webkit-backdrop-filter: blur\\(1px\\)\\)\\) \\{\\s*:root \\{\\s*${swap}`), 'a browser that cannot blur what is behind')
   assert.match(CSS, new RegExp(`@media \\(prefers-reduced-transparency: reduce\\) \\{\\s*:root \\{\\s*${swap}`), 'a person who asked for less transparency')
-  assert.match(CSS, new RegExp(`html\\[data-glass='solid'\\] \\{\\s*${swap}`), 'the Lite tier and the player\'s own choice')
+  assert.match(CSS, new RegExp(`html\\[data-glass='solid'\\] \\{\\s*${swap}`), 'the lite profile, and the page until a city runs')
   assert.match(CSS, /@media \(forced-colors: active\) \{\s*\.noir-glass,\s*\.noir-glass-card,\s*\.noir-panel \{[^}]*backdrop-filter: none;[^}]*border-color: CanvasText;/)
   assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{\s*\.noir-button,\s*\.noir-button-primary,\s*\.noir-control \{\s*transition: none;/)
   // Both spellings of the filter, the prefixed one first, wherever the glass is made.

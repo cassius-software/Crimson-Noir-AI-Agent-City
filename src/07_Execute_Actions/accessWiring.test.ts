@@ -211,6 +211,7 @@ test('high contrast: controls lifted, the chosen one of a set reversed (an inlin
   // Only the thumb controls, which are glass themselves: a home card's chosen workstation also carries data-touch,
   // and under this rule its words were black on its own black fill.
   assert.ok(TOUCH.includes("const GLASS = 'noir-glass'"), 'the thumb controls are glass, so the rule finds them')
+  assert.equal(TOUCH.match(/\$\{GLASS\} \$\{HELD\}/g)?.length, 3, 'the Menu, a tap and a hold button: glass and held on the same element')
   assert.match(block, /\.rounded-full:empty\[class\*='bg-'\]:not\(\.bg-current\) \{\n\s+border: 1px solid #fff !important;/)
   for (const [cls, hex] of [['noir-go', '#4ade80'], ['noir-amber', '#fbbf24'], ['noir-crimson', '#f87171'], ['noir-titanium-100', '#fff']]) {
     assert.ok(block.includes(`.rounded-full:empty.bg-${cls} {\n  background-color: ${hex} !important;`), `the ${cls} dot keeps its colour`)

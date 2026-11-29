@@ -2798,7 +2798,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   line along the lake shore and round a region's water, a thin line round a park, and on a home's plan a piece that
   does not fit is dashed and crossed as well as crimson, and a staff disc has a dark ring. One filled crimson button is
   a card's main action, the chosen one of a set has a crimson wash and a crimson edge twice as wide as the others' (so
-  the choice shows by shape as well as by hue), a status dot keeps its meaning (crimson live or stopped, amber caution, green on and well; a traffic
+  the choice shows by shape as well as by hue; a chosen colour swatch keeps its colour and takes a white ring), a status dot keeps its meaning (crimson live or stopped, amber caution, green on and well; a traffic
   signal is green, amber and red). Four colours joined the palette: `titanium-300`, `crimson-strong`, `crimson-bright`
   and `go`. **Readable over anything:** `src/brand/brand.test.ts` works out from the token file that every text
   colour the glass carries holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white behind the glass, on the

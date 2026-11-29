@@ -38,7 +38,7 @@ stylesheet to the token file and holds the glass to its contrast.
 | `titanium-200` | `#c8c8cc` | body text; the terminal's text |
 | `titanium-300` | `#a8aab0` | secondary text on glass: a label, a hint, a caption (the dimmest text glass carries) |
 | `titanium-400` | `#8c8c90` | secondary text on solid ink, icons at rest; never text on glass |
-| `titanium-600` | `#5a5a60` | a line on the map (a shoreline); never text (a placeholder is `titanium-300`, a control that cannot be pressed is dimmed to 0.45) |
+| `titanium-600` | `#5a5a60` | a line or a shade on a map (a shoreline, a region on the onboarding's map), the thumb stick's edge; never text (a placeholder is `titanium-300`, a control that cannot be pressed is dimmed to 0.45) |
 | `titanium-800` | `#2c2e36` | hairlines, dividers, the map's blocks |
 | `crimson` | `#e8203a` | **the one accent**: a rule under a header, the live dot, a selected edge, the glass's light |
 | `crimson-strong` | `#c4122f` | crimson as a filled surface under white text: the one primary button of a card |
@@ -76,7 +76,8 @@ top edge, the crimson light (`crimson` at 0.10 at the top edge, gone by 46% of t
 - **One glass per surface.** Nothing glass sits inside glass. What lies on it is a plain wash of white: a control
   at 0.07 (0.12 under a pointer, 0.16 pressed) in a hairline at 0.16; a divider at 0.12.
 - **The chosen one of a set** takes a crimson edge twice as wide as the others' (the border and a line inside it,
-  so the choice shows by shape as well as by hue) and a crimson wash at 0.18, with white text.
+  so the choice shows by shape as well as by hue) and a crimson wash at 0.18, with white text. A colour swatch, whose
+  colour is its meaning, keeps it and takes a white ring instead.
 - **The primary button** is `crimson-strong` under white, a shade up under a pointer, a shade down pressed.
 - **Text on glass** is `titanium-100` (primary), `titanium-200` (body), `titanium-300` (secondary), `crimson-bright`
   (an error, a link), `amber` (a caution), `go`. With pure white behind the glass each holds 4.5:1 on the panel, the
@@ -118,8 +119,8 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
 - Lines are 1px hairlines: `titanium-800` on solid ink, white at 0.14 on glass; a focus ring is 2px `crimson-tint`,
   offset 2px.
 - Whatever is pressed is at least 36 px tall and wide under a mouse and 48 px under a finger (`--noir-hit`), where a
-  measured phone layout allows it. Left smaller on purpose, because their geometry is box-tested on phones: the HUD's
-  compact chips and mic badge, Sloane's chip parts and her card's Close (whose pressable area is 44 px), the first
+  measured phone layout allows it. Left smaller on purpose, because their geometry is box-tested on phones and
+  tablets: the HUD's mic pill (about 30 px) and, in its compact layout, its chips and mic badge, Sloane's chip parts and her card's Close (whose pressable area is 44 px), the first
   walk's buttons on a phone, wardrobe swatches (40 px under a finger), the Menu sheet's rows (44 px) and the console's
   touch buttons (40 px).
 

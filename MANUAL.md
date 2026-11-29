@@ -1217,7 +1217,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   falling from it, text in titanium. It is the same at noon and at midnight; the cards no longer turn white by day.
   A panel (the HUD's kind) is the lighter weight, a card that is read the darker one. One filled crimson button is
   a card's main action; the chosen one of a set has a crimson wash and a crimson edge twice as wide as the others', so
-  the choice shows by shape as well as by hue; a keyboard, a pad or a switch landing on a control rings it. Whatever is
+  the choice shows by shape as well as by hue (a chosen colour swatch keeps its colour and takes a white ring); a keyboard, a pad or a switch landing on a control rings it. Whatever is
   pressed is at least 36 px under a mouse and 48 px under a finger where a measured phone layout allows it
   (`brand/STYLE.md` lists the few pieces left smaller, whose geometry is box-tested on phones). The glass is
   solid, with nothing blurred behind it, on the lite profile (a phone's GPU has no frame to spare for the blur),
@@ -1232,7 +1232,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   another setting keeps only the one changed). Changing any of them never restarts the city. **High contrast** (`access contrast high`, the touch
   Menu's High contrast item, `?contrast=high`; `auto`, the default, follows the operating system's own contrast
   switch) flattens every card (the HUD, Sloane's card and chip, the wardrobe, the action card, the way-out card, the
-  shops' card, the onboarding's and the first walk's cards) to white on black with solid borders, no glass and a thick yellow focus ring; the buttons on a card turn black on white (a chip or a thumb control, glass itself, stays white on black, and turns black on white while held),
+  shops' card, the onboarding's and the first walk's cards) to white on black with solid borders, no glass and a thick yellow focus ring; the buttons on a card turn black on white (a chip, glass itself, stays white on black; a thumb control turns black on white while held or latched),
   the chosen one of a set (a wardrobe pill, a pressed toggle) white on black with a thick ring, and the status dots
   (a traffic signal's lights, the recording dot) keep their colours. A **colour-vision filter**
   (`access vision protan|deutan|tritan`, `?vision=`) is the post chain's last matrix over the finished frame: a
