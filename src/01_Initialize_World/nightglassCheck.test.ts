@@ -4,15 +4,18 @@
 /**
  * Why does this file exist? It pins, in Node and without a browser, what the Nightglass browser check is built from
  * (design section 14): the page's side (nightglassCheck.ts) and the Node side (tools/browser/nightglass.mjs).
- * - The page: the scenes `?only=` picks, the deferrals (only texel-extent, only on SwiftShader), the 'auto' pipeline
- *   each corpus entry is made into, and that runOnGpu posts `done` whatever goes wrong before it.
+ * - The page: the scenes `?only=` picks, the deferrals (only texel-extent, only on SwiftShader, only its words 18 and
+ *   19 at the values the fault gives), the 'auto' pipeline each corpus entry is made into, and that runOnGpu posts
+ *   `done` whatever goes wrong before it.
  * - The server: it serves the stub and the two folders' TypeScript with the types stripped, and 404s everything else,
  *   `..` and encoded traversal included; the stub imports nightglassCheck.ts, where the import closure test of
  *   nightglassScenes.test.ts starts.
  * - The options: --host only with --tls, and both only with --serve; the port.
  * - The lines and the pictures: a scene compared on its output prints ok, a changed one FAIL (with reference.png,
- *   gpu.png, diff.png and words.txt under --out), a deferred one `deferred` and counts as no failure; a page failure,
- *   a missing output and an error each fail the run; the PNG writer's bytes read back as PNG.
+ *   gpu.png, diff.png and words.txt under --out), a deferred one `deferred` and counts as no failure while its known
+ *   fault is all that differs (anything more fails); a page failure, a missing output, a missing corpus, a reference
+ *   error, an output that does not read and an error each fail the run on their own; the PNG writer's bytes read back
+ *   as PNG; and the 120 s limit covers Chrome's start and the first navigation.
  * What breaks if it is removed? A change could quietly widen what the server hands out, drop a scene's line, count a
  * deferred scene or a failure wrongly, or write PNGs no viewer opens, and only a CI run in Chrome, or nobody, would
  * notice.
@@ -29,7 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32 as zlibCrc32, inflateSync } from 'node:zlib'
 import { FORMATS, createInstance, decodeTexel, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import { CHECK_PATHS, DEFERRED, corpusPipeline, deferralOf, onlyOf, runOnGpu, scenesOf } from './nightglassCheck.ts'
+import { CHECK_PATHS, DEFERRED, beyondDeferral, corpusPipeline, deferralOf, onlyOf, runOnGpu, scenesOf } from './nightglassCheck.ts'
 import { compareOutput, packOutput, unpackOutput } from './nightglassCompare.ts'
 import type { SceneOutput } from './nightglassCompare.ts'
 import { FORMAT_MAP } from './nightglassPlan.ts'
@@ -44,6 +47,8 @@ interface RunLike {
   settle(): void
   summary(refsMs: number | null, chromeMs: number | null): number
 }
+const CDP: string = '../../tools/browser/cdp.mjs'
+const cdp = (await import(CDP)) as { Browser: { launch(chrome: string, args: readonly string[], opts: { signal?: AbortSignal }): Promise<{ close(): Promise<void> }> } }
 const tool = (await import(TOOL)) as {
   SERVED: readonly string[]
   STUB_PAGE: string
@@ -57,6 +62,14 @@ const tool = (await import(TOOL)) as {
   displayRgba(p: Picture, formats: typeof FORMATS, decode: typeof decodeTexel): Uint8Array
   sheet(pictures: readonly { width: number; height: number; rgba: Uint8Array }[]): { width: number; height: number; rgba: Uint8Array }
   Run: new (o: { mods: object; scenes: typeof SCENES; refs: Map<string, { out?: SceneOutput; error?: string }>; out: string | null; print: (l: string) => void; corpus: boolean; started?: number }) => RunLike
+  loadModules(): Promise<object>
+  check(o: Options, mods: object, hooks: { limit?: Promise<string>; launch?: (chrome: string, args: readonly string[], opts: { env: object; signal: AbortSignal }) => Promise<FakeBrowser>; print?: (l: string) => void }): Promise<number>
+}
+/** What check() asks of a browser. */
+interface FakeBrowser {
+  on(method: string, fn: (p: unknown) => void): void
+  send(method: string, params?: object): Promise<unknown>
+  close(): Promise<void>
 }
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..')
@@ -73,13 +86,24 @@ test('onlyOf and scenesOf: a comma list picks scenes in SCENES order; an unknown
   assert.throws(() => scenesOf(['quads', 'msaa']), /no scene named msaa/)
 })
 
-test('DEFERRED: only texel-extent, only on SwiftShader, with its evidence', () => {
+test('DEFERRED: only texel-extent, only on SwiftShader, with its evidence, and only its words 18 and 19 at the values the fault gives', async () => {
   assert.deepEqual(DEFERRED.map((d) => d.scene), ['texel-extent'])
   for (const d of DEFERRED) assert.ok(SCENES.some((s) => s.name === d.scene), d.scene)
   assert.ok(deferralOf('texel-extent', 'google / swiftshader') !== null)
   assert.equal(deferralOf('texel-extent', 'arm / valhall / Mali-G78'), null, 'every other adapter counts it')
   for (const s of SCENES) if (s.name !== 'texel-extent') assert.equal(deferralOf(s.name, 'google / swiftshader'), null, s.name)
   assert.match(DEFERRED[0].why, /plain WebGPU page shows it/)
+  // The fault reads view level max(L, 1) of the levels 1..2, layers 1..2 view. Word 18 reads view level 0, layer 0 at
+  // (0, 0): image level 1, layer 1 is pinned, and SwiftShader gives image level 2's texel there. Word 19 reads view
+  // level 0, layer 1 at (3, 3), inside image level 1 (4 x 4), and SwiftShader gives zero, since image level 2 is 2 x 2.
+  // A texel of the array image at (x, y), layer, level packs [x 16 + level 4 + 1, y 16 + layer 4 + 2, 100 + layer 30 + level 10, 255 - x - y].
+  const packed = (b: readonly number[]): number => (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0
+  const texel = (x: number, y: number, layer: number, level: number): number => packed([x * 16 + level * 4 + 1, y * 16 + layer * 4 + 2, 100 + layer * 30 + level * 10, 255 - x - y])
+  assert.deepEqual(DEFERRED[0].words, { list: 'texel-extent', known: [[18, texel(0, 0, 1, 2)], [19, 0]] })
+  assert.equal(texel(0, 0, 1, 2), 0xff960609, 'the GPU word the CI run shows')
+  const ref = (await soft('texel-extent')).words[0]
+  assert.equal(ref.name, 'texel-extent')
+  assert.deepEqual([ref.words[18], ref.words[19]], [texel(0, 0, 1, 1), texel(3, 3, 2, 1)], 'the reference reads the levels asked for')
 })
 
 test('the paths the page posts to are distinct and under /nightglass/', () => {
@@ -298,12 +322,16 @@ test('sheet: pictures stacked, each scaled by a whole factor to at least 64 wide
 // ---------------------------------------------------------------------------------------------------
 // Runs: the lines, the counts and the pictures of a failing scene
 
-const MODS = { index: { FORMATS, decodeTexel }, compare: { compareOutput, unpackOutput }, check: { CHECK_PATHS, deferralOf } }
+const MODS = { index: { FORMATS, decodeTexel }, compare: { compareOutput, unpackOutput }, check: { CHECK_PATHS, deferralOf, beyondDeferral } }
 const soft = (name: string): Promise<SceneOutput> => (SCENES.find((s) => s.name === name) as (typeof SCENES)[number]).run(createInstance({ backends: [softBackend()] }))
 const INFO = { adapter: 'google / swiftshader', kind: 'software', features: [], fine: true, startedMs: 100, adapterMs: 120, deviceMs: 130, preparedMs: 400 }
 const CORPUS = { entries: 218, modules: 275, pipelines: 211, ms: 7000, failures: [] }
 const q = (s = ''): URLSearchParams => new URLSearchParams(s)
 const buf = (x: string | Uint8Array): Buffer => (typeof x === 'string' ? Buffer.from(x) : Buffer.from(x.buffer, x.byteOffset, x.length))
+/** A scene's output with some words of its word lists replaced (word index to value). */
+const withWords = (o: SceneOutput, changes: { readonly [i: number]: number }): SceneOutput => ({ ...o, words: o.words.map((w) => ({ ...w, words: w.words.map((x, i) => (i in changes ? changes[i] : x)) })) })
+/** What SwiftShader gives in texel-extent's words 18 and 19 (DEFERRED's evidence). */
+const SWIFTSHADER_TEXEL = { 18: 0xff960609, 19: 0x00000000 }
 
 test('a run: ok, FAIL with its pictures under --out, deferred, a page failure, a missing output and an error, and the exit code', async () => {
   const quads = await soft('quads')
@@ -323,10 +351,10 @@ test('a run: ok, FAIL with its pictures under --out, deferred, a page failure, a
     assert.match(quadsLine, /; 40 ms; rules: .*A1 \(grid\)\)$/)
     for (const f of ['reference.png', 'gpu.png', 'diff.png', 'pictures.txt']) assert.ok(existsSync(join(out, 'quads', f)), f)
     assert.deepEqual([...readFileSync(join(out, 'quads', 'diff.png')).subarray(1, 4)], [80, 78, 71])
-    // texel-extent with a word changed, on SwiftShader: deferred, and its words written.
-    const words = { ...texel, words: texel.words.map((w) => ({ ...w, words: w.words.map((x, i) => (i === 18 ? x ^ 1 : x)) })) }
-    assert.match(await run.posted(`${CHECK_PATHS.scene}texel-extent`, q('ms=900'), buf(packOutput(words))), /^nightglass: texel-extent deferred \(fails on google \/ swiftshader: texel-extent: 1 of 82 words differ: word 18 \(exact\)/)
-    assert.match(readFileSync(join(out, 'texel-extent', 'words.txt'), 'utf8'), /^word 18 \(exact\): GPU 0x[0-9a-f]{8}, reference 0x[0-9a-f]{8}$/m)
+    // texel-extent with its known fault, on SwiftShader: deferred, and its words written.
+    const words = withWords(texel, SWIFTSHADER_TEXEL)
+    assert.match(await run.posted(`${CHECK_PATHS.scene}texel-extent`, q('ms=900'), buf(packOutput(words))), /^nightglass: texel-extent deferred \(fails on google \/ swiftshader, by its known fault alone: texel-extent: 2 of 82 words differ: word 18 \(exact\): GPU 0xff960609, reference 0xff8c0605; word 19 \(exact\): GPU 0x00000000, reference 0xf9aa3a35; known fault: /)
+    assert.match(readFileSync(join(out, 'texel-extent', 'words.txt'), 'utf8'), /^word 18 \(exact\): GPU 0xff960609, reference 0xff8c0605$/m)
     // alu: the page's failure. bindings: nothing posted. And an error.
     assert.match(await run.posted(`${CHECK_PATHS.scene}alu`, q('ms=20001&failed=1'), buf('Error: past 20 s\n    at runScene')), /^nightglass: alu FAIL \(the page: Error: past 20 s; 20001 ms; rules: /)
     await run.posted(CHECK_PATHS.error, q(), buf('WebGPU uncaptured error (during scene alu): nope'))
@@ -358,6 +386,134 @@ test('a run where every scene matches (one deferred and passing) exits 0; a corp
     assert.equal(run.summary(null, null), failures.length === 0 ? 0 : 1)
     if (failures.length > 0) assert.ok(lines.includes('nightglass: corpus FAIL scene: quads: warning at line 3:1: unused "let x"'))
     assert.match(lines[lines.length - 1], failures.length === 0 ? /^nightglass: 2 scenes, 0 failed, 1 deferred, corpus ok, / : /^nightglass: 2 scenes, 0 failed, 1 deferred, corpus FAIL, /)
+  }
+})
+
+test('a deferred scene counts as deferred only for its known fault: anything beyond its pinned words, or another value in them, fails', async () => {
+  const texel = await soft('texel-extent')
+  const scenes = SCENES.filter((s) => s.name === 'texel-extent')
+  const refs = new Map([['texel-extent', { out: texel }]])
+  const cases: readonly (readonly [string, { readonly [i: number]: number }, string, number, RegExp])[] = [
+    ['the known fault', SWIFTSHADER_TEXEL, 'google / swiftshader', 0, /^nightglass: texel-extent deferred \(fails on google \/ swiftshader, by its known fault alone: texel-extent: 2 of 82 words differ: /],
+    ['half of it', { 18: 0xff960609 }, 'google / swiftshader', 0, /^nightglass: texel-extent deferred \(.*: 1 of 82 words differ: word 18 /],
+    // A view whose layers start at 0 (the layer of word 21 read from the wrong layer), on top of the fault.
+    ['and a layer bug', { ...SWIFTSHADER_TEXEL, 21: texel.words[0].words[21] ^ 0x1e00 }, 'google / swiftshader', 1, /^nightglass: texel-extent FAIL \(texel-extent: 3 of 82 words differ: .*; beyond the known fault on google \/ swiftshader: texel-extent: 1 of 82 words differ: word 21 \(exact\)/],
+    // texel no longer zero outside the image: (8, 0) of the 8 x 8 level reads a texel.
+    ['and a read outside', { ...SWIFTSHADER_TEXEL, 3: 0xff640201 }, 'google / swiftshader', 1, /beyond the known fault on google \/ swiftshader: texel-extent: 1 of 82 words differ: word 3 \(exact\): GPU 0xff640201, reference 0x00000000/],
+    // extent with its level not clamped.
+    ['and an extent', { ...SWIFTSHADER_TEXEL, 58: 8 }, 'google / swiftshader', 1, /beyond the known fault .*word 58 \(exact\): GPU 0x00000008/],
+    // A view whose base level is 0: word 18 reads image level 0, which is neither the reference nor the fault.
+    ['another value in a pinned word', { 18: 0xff820601, 19: 0 }, 'google / swiftshader', 1, /beyond the known fault on google \/ swiftshader: word 18: GPU 0xff820601, neither the reference's 0xff8c0605 nor the known fault's 0xff960609/],
+    ['the fault, on another adapter', SWIFTSHADER_TEXEL, 'arm / valhall / Mali-G78', 1, /^nightglass: texel-extent FAIL \(texel-extent: 2 of 82 words differ: .*; rules: /],
+  ]
+  for (const [what, changes, adapter, code, line] of cases) {
+    const lines: string[] = []
+    const run = new tool.Run({ mods: MODS, scenes, refs, out: null, print: (l) => lines.push(l), corpus: false })
+    await run.posted(CHECK_PATHS.info, q(), buf(JSON.stringify({ ...INFO, adapter })))
+    const said = await run.posted(`${CHECK_PATHS.scene}texel-extent`, q('ms=900'), buf(packOutput(withWords(texel, changes))))
+    assert.match(said, line, what)
+    run.settle()
+    assert.equal(run.summary(null, null), code, `${what}: ${lines.join('\n')}`)
+    assert.match(lines[lines.length - 1], code === 0 ? /^nightglass: 1 scene, 0 failed, 1 deferred, corpus skipped, / : /^nightglass: 1 scene, 1 failed, /, what)
+  }
+})
+
+test('a run fails on any one problem alone: a posted error, a corpus asked for and never posted, a reference error, an output that does not read', async () => {
+  const quads = await soft('quads')
+  const scenes = SCENES.filter((s) => s.name === 'quads')
+  const good = buf(packOutput(quads))
+  const cases: readonly (readonly [string, Map<string, { out?: SceneOutput; error?: string }>, boolean, (run: RunLike) => Promise<unknown>, number, RegExp])[] = [
+    ['nothing wrong', new Map([['quads', { out: quads }]]), true, async (run) => {
+      await run.posted(CHECK_PATHS.corpus, q(), buf(JSON.stringify(CORPUS)))
+      await run.posted(`${CHECK_PATHS.scene}quads`, q('ms=40'), good)
+    }, 0, /^nightglass: 1 scene, 0 failed, corpus ok, \d/],
+    ['a WebGPU error', new Map([['quads', { out: quads }]]), true, async (run) => {
+      await run.posted(CHECK_PATHS.corpus, q(), buf(JSON.stringify(CORPUS)))
+      await run.posted(`${CHECK_PATHS.scene}quads`, q('ms=40'), good)
+      await run.posted(CHECK_PATHS.error, q(), buf('WebGPU uncaptured error (during scene quads): a validation error'))
+    }, 1, /^nightglass: 1 scene, 0 failed, corpus ok, 1 error, /],
+    ['a corpus never posted', new Map([['quads', { out: quads }]]), true, async (run) => {
+      await run.posted(`${CHECK_PATHS.scene}quads`, q('ms=40'), good)
+    }, 1, /^nightglass: 1 scene, 0 failed, corpus missing, \d/],
+    ['a reference error', new Map([['quads', { error: 'Error: the reference renderer threw' }]]), false, async (run) => {
+      assert.equal(await run.posted(`${CHECK_PATHS.scene}quads`, q('ms=40'), good), 'nightglass: quads FAIL (the reference renderer: Error: the reference renderer threw)')
+    }, 1, /^nightglass: 1 scene, 1 failed, corpus skipped, \d/],
+    ['an output that does not read', new Map([['quads', { out: quads }]]), false, async (run) => {
+      assert.match(await run.posted(`${CHECK_PATHS.scene}quads`, q('ms=40'), good.subarray(0, good.length - 1)), /^nightglass: quads FAIL \(its output does not read: scene output: the raw bytes are shorter than the header says; 40 ms\)$/)
+    }, 1, /^nightglass: 1 scene, 1 failed, corpus skipped, \d/],
+  ]
+  for (const [what, refs, corpus, act, code, last] of cases) {
+    const lines: string[] = []
+    const run = new tool.Run({ mods: MODS, scenes, refs, out: null, print: (l) => lines.push(l), corpus })
+    await run.posted(CHECK_PATHS.info, q(), buf(JSON.stringify(INFO)))
+    await act(run)
+    await run.posted(CHECK_PATHS.done, q(), buf('{}'))
+    run.settle()
+    assert.equal(run.summary(null, null), code, `${what}:\n${lines.join('\n')}`)
+    assert.match(lines[lines.length - 1], last, what)
+  }
+})
+
+test('the 120 s limit covers Chrome\'s start and the first navigation: a browser that hangs there ends the run with exit 1, its launch stopped', async () => {
+  const mods = await tool.loadModules()
+  const o = tool.parseArgs(['--only', 'quads', '--no-corpus', '--chrome', process.execPath])
+  // A launch that never finishes: the limit passes, the launch is told to stop (and the browser is killed), the run fails.
+  const lines: string[] = []
+  let stopped = false
+  const code = await tool.check(o, mods, {
+    limit: Promise.resolve('limit'),
+    print: (l) => lines.push(l),
+    launch: (_chrome, _args, { signal }) => new Promise((_ok, no) => signal.addEventListener('abort', () => {
+      stopped = true
+      no(new Error('stopped'))
+    })),
+  })
+  assert.equal(code, 1)
+  assert.ok(stopped, 'the half-started launch is stopped')
+  assert.ok(lines.includes('nightglass: error the whole run passed 120 s (Chrome had not started)'), lines.join('\n'))
+  assert.ok(lines.includes('nightglass: quads FAIL (the page posted nothing for it)'))
+  assert.match(lines[lines.length - 1], /^nightglass: 1 scene, 1 failed, corpus skipped, 1 error, /)
+  // A browser that starts and never answers the first navigation: the limit passes there, and the browser is closed.
+  const more: string[] = []
+  const sent: string[] = []
+  let closed = 0
+  let pass: (v: string) => void = () => {}
+  const limit = new Promise<string>((ok) => { pass = ok })
+  const browser: FakeBrowser = {
+    on: () => {},
+    send: (method) => {
+      sent.push(method)
+      if (method !== 'Page.navigate') return Promise.resolve({})
+      pass('limit')
+      return new Promise(() => {})
+    },
+    close: async () => { closed++ },
+  }
+  assert.equal(await tool.check(o, mods, { limit, print: (l) => more.push(l), launch: async () => browser }), 1)
+  assert.deepEqual(sent, ['Log.enable', 'Page.navigate'])
+  assert.equal(closed, 1)
+  assert.ok(more.includes('nightglass: error the whole run passed 120 s (scenes still without a line: quads)'), more.join('\n'))
+  // A browser that does not start at all fails the run too, with its words.
+  const third: string[] = []
+  assert.equal(await tool.check(o, mods, { limit: new Promise(() => {}), print: (l) => third.push(l), launch: () => Promise.reject(new Error('the browser exited')) }), 1)
+  assert.ok(third.some((l) => l.startsWith('nightglass: error the check stopped: Error: the browser exited')), third.join('\n'))
+})
+
+test('cdp.mjs Browser.launch: a signal that aborts while the browser has not answered kills it, and the launch rejects without a crash', async () => {
+  // A stand-in browser that never answers: it reads nothing on its command pipe, so the command the launch wrote is
+  // still unread when it is killed (its pipe is then reset, which must not crash this process).
+  const dir = mkdtempSync(join(tmpdir(), 'nightglass-check-test-'))
+  try {
+    const hung = join(dir, 'hung-browser.sh')
+    writeFileSync(hung, '#!/bin/sh\nexec sleep 100000\n', { mode: 0o755 })
+    const stop = new AbortController()
+    const launch = cdp.Browser.launch(hung, [], { signal: stop.signal })
+    stop.abort()
+    // The launch's commands are rejected only when the browser exits, so the rejection is the evidence it was killed.
+    await assert.rejects(launch, /the browser's launch was stopped/)
+    await assert.rejects(cdp.Browser.launch(hung, [], { signal: stop.signal }), /aborted/, 'an aborted signal starts no browser')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

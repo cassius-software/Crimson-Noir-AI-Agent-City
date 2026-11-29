@@ -13,7 +13,8 @@
  * closure test in nightglassScenes.test.ts); nothing in the app imports it.
  * The file also holds what the page and the Node side must agree on: the paths results are posted to, the time a
  * scene may take, the descriptor a corpus entry's pipeline is made with, and the scenes the check runs and reports
- * but does not count on an adapter with a known fault outside the ledger (DEFERRED, with the evidence).
+ * but does not count on an adapter with a known fault outside the ledger (DEFERRED, with the evidence, and pinned to
+ * the words that fault changes and the values it gives: anything else wrong in such a scene still fails).
  * What breaks if it is removed? The browser check would have no page: nothing would run the WebGPU back end on a real
  * GPU or hand the lowered WGSL to a real compiler, and a back end, lowering or browser change that draws wrong would
  * be found on a phone instead of in CI.
@@ -32,8 +33,8 @@
 import { createInstance, toWgsl } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { ColorOutput, VertexFormat, WgslOut } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { compilationLines, refusalReason } from './gpuPipelines.ts'
-import { packOutput } from './nightglassCompare.ts'
-import type { SceneOutput } from './nightglassCompare.ts'
+import { compareOutput, packOutput } from './nightglassCompare.ts'
+import type { ImageTolerance, SceneOutput, ScenePicture } from './nightglassCompare.ts'
 import { prepareNightglassGpu, webgpuBackend } from './nightglassGpu.ts'
 import type { NightglassGpuFacts } from './nightglassGpu.ts'
 import { FORMAT_MAP } from './nightglassPlan.ts'
@@ -107,11 +108,19 @@ export function scenesOf(only: readonly string[] | null): readonly Scene[] {
 // ---------------------------------------------------------------------------------------------------
 // Scenes deferred on an adapter, with the evidence
 
-/** A scene the check runs and reports on an adapter whose known fault, outside the ledger, breaks it, but does not count there. */
+/**
+ * A scene the check runs and reports on an adapter whose known fault, outside the ledger, breaks it, and does not count
+ * there as long as that fault is all that is wrong (beyondDeferral).
+ */
 export interface Deferral {
   readonly scene: string
   /** The adapters (by CheckInfo.adapter) the fault is known on. */
   readonly adapter: RegExp
+  /**
+   * Everything the fault is known to change: in the word list `list`, each [word, value] is a word the fault leaves at
+   * `value` (what the adapter is known to give there) instead of the reference's. Nothing else of the scene is waived.
+   */
+  readonly words: { readonly list: string; readonly known: readonly (readonly [word: number, value: number])[] }
   /** The fault, and the evidence that it lies below Nightglass. */
   readonly why: string
 }
@@ -133,6 +142,9 @@ export const DEFERRED: readonly Deferral[] = Object.freeze([
   Object.freeze({
     scene: 'texel-extent',
     adapter: /swiftshader/i,
+    // Word 18: image level 2's texel at (0, 0) of layer 1, where level 1's is pinned. Word 19: zero, for (3, 3) of
+    // layer 2, which is inside level 1 (4 x 4) but not level 2 (2 x 2).
+    words: Object.freeze({ list: 'texel-extent', known: Object.freeze([Object.freeze([18, 0xff960609] as const), Object.freeze([19, 0x00000000] as const)]) }),
     why: 'SwiftShader reads textureLoad level L through a view with base level b > 0 and more than one level as view level max(L, b); a plain WebGPU page shows it, without Nightglass; deferred to PR 8',
   }),
 ])
@@ -140,6 +152,32 @@ export const DEFERRED: readonly Deferral[] = Object.freeze([
 /** The deferral of a scene on an adapter, or null. */
 export function deferralOf(scene: string, adapter: string): Deferral | null {
   return DEFERRED.find((d) => d.scene === scene && d.adapter.test(adapter)) ?? null
+}
+
+const hex = (w: number): string => `0x${(w >>> 0).toString(16).padStart(8, '0')}`
+
+/**
+ * Why a run of a deferred scene goes beyond the deferral's known fault, in words, or null when that fault explains
+ * every difference. Each of the deferral's words must hold the reference's value or the known one; then, with those
+ * words put back to the reference's, every picture and every word of the run must match the reference as it must on
+ * any other adapter. So a fault the deferral does not name (another word, a picture, a missing list) still fails.
+ */
+export function beyondDeferral(d: Deferral, ref: SceneOutput, gpu: SceneOutput, tolerance: (picture: ScenePicture) => ImageTolerance): string | null {
+  const r = ref.words.find((w) => w.name === d.words.list)
+  const g = gpu.words.find((w) => w.name === d.words.list)
+  if (r === undefined || g === undefined || g.words.length !== r.words.length) return `the word list ${d.words.list} that the deferral names is missing or of another length`
+  const odd: string[] = []
+  const repaired = Uint32Array.from(g.words)
+  for (const [i, value] of d.words.known) {
+    const w = g.words[i] >>> 0
+    if (w !== value >>> 0 && w !== r.words[i] >>> 0) odd.push(`word ${i}: GPU ${hex(w)}, neither the reference's ${hex(r.words[i])} nor the known fault's ${hex(value)}`)
+    repaired[i] = r.words[i]
+  }
+  const rest = compareOutput(ref, { pictures: gpu.pictures, words: gpu.words.map((w) => (w === g ? { ...w, words: repaired } : w)) }, tolerance)
+  for (const v of rest) {
+    if ('picture' in v ? !v.picture.ok : !v.words.ok) odd.push(`${v.name}: ${'picture' in v ? v.picture.why : v.words.why}`)
+  }
+  return odd.length === 0 ? null : odd.join('; ')
 }
 
 // ---------------------------------------------------------------------------------------------------

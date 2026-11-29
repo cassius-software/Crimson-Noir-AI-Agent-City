@@ -55,7 +55,7 @@ const GALLERY: { readonly [scene: string]: string } = {
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
-  'constants': '9879fff93be0cd59c148b03cd5c77d01a0e856d2ec5bb89776cf396f97ea5e61',
+  'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
 }
 
@@ -326,11 +326,28 @@ test('compareWords: acc skips a word where WGSL gives no bound; the verdict coun
   assert.equal(compareWords(w32(1), w32(1), []).ok, false, 'a class short')
 })
 
+test('compareWords: an overflowing exp is not compared, whatever the GPU gives (WGSL bounds nothing there)', () => {
+  const cls: WordClass[] = [{ c: 'acc', fn: 'exp', x: [100] }]
+  assert.equal(WGSL_ACCURACY.exp([100]), null)
+  for (const g of [f32w(Infinity), 0x7f7fffff, QUIET_NAN, f32w(1e30), 0]) {
+    const v = compareWords(w32(f32w(Infinity)), w32(g), cls)
+    assert.deepEqual([v.ok, v.bad, v.skipped], [true, 0, 1], `GPU 0x${g.toString(16)}`)
+  }
+  // Where WGSL gives a bound, an infinity or a NaN from the GPU is outside it.
+  assert.equal(compareWords(w32(f32w(Math.exp(1))), w32(f32w(Infinity)), [{ c: 'acc', fn: 'exp', x: [1] }]).ok, false)
+  assert.equal(compareWords(w32(f32w(Math.exp(1))), w32(QUIET_NAN), [{ c: 'acc', fn: 'exp', x: [1] }]).ok, false)
+})
+
 test('compareOutput: a picture or word list the GPU run lacks fails; classes come from the reference', () => {
   const ref: SceneOutput = { pictures: [{ ...picture('rgba8', 4, 4, () => [9]), name: 'a' }], words: [{ name: 'w', words: w32(QUIET_NAN), classes: [{ c: 'nan' }] }] }
   const gpu: SceneOutput = { pictures: [], words: [{ name: 'w', words: w32(0xffc00000), classes: [{ c: 'exact' }] }] }
   const v = compareOutput(ref, gpu, () => tolOf({ c: 'exact' }))
   assert.deepEqual(v.map((x) => [x.name, 'picture' in x ? x.picture.ok : x.words.ok]), [['a', false], ['w', true]])
+  // The word list missing, the picture there: the words fail.
+  const noWords = compareOutput(ref, { pictures: ref.pictures, words: [] }, () => tolOf({ c: 'exact' }))
+  assert.deepEqual(noWords.map((x) => [x.name, 'picture' in x ? x.picture.ok : x.words.ok]), [['a', true], ['w', false]])
+  const missing = noWords[1]
+  assert.ok('words' in missing && missing.words.why === 'the GPU run has no such words' && missing.words.bad === 1)
 })
 
 test('packOutput and unpackOutput: a round trip keeps pictures, words and classes, NaN and -0 included', () => {
@@ -361,6 +378,37 @@ test('grid scenes keep every edge of their shapes at least 1/8 pixel from every 
     const least = edgeClearance(s.grid, 64, 64)
     assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
   }
+})
+
+test('constants: every draw the scene lists shows in its picture, and nothing it does not list paints there', async () => {
+  const scene = SCENES.find((s) => s.name === 'constants')
+  assert.ok(scene !== undefined)
+  const p = (await scene.run(soft())).pictures.find((x) => x.name === 'constants')
+  assert.ok(p !== undefined && p.format === 'rgba8')
+  // Each draw's square, from its triangles: [x0, y0, x1, y1].
+  const boxes = scene.grid.map((tris) => {
+    const xs = tris.flatMap((t) => t.map((v) => v[0]))
+    const ys = tris.flatMap((t) => t.map((v) => v[1]))
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const
+  })
+  const inside = (b: readonly number[], x: number, y: number): boolean => x + 0.5 > b[0] && x + 0.5 < b[2] && y + 0.5 > b[1] && y + 0.5 < b[3]
+  // The clear colour, 0.125 grey, is 32 in each channel; every draw paints another colour.
+  const wrong: string[] = []
+  for (let y = 0; y < p.height; y++) {
+    for (let x = 0; x < p.width; x++) {
+      const at = (y * p.width + x) * 4
+      const painted = [32, 32, 32, 255].some((c, i) => p.bytes[at + i] !== c)
+      if (painted !== boxes.some((b) => inside(b, x, y))) wrong.push(`${x},${y} ${painted ? 'painted by no listed draw' : 'left clear inside a listed draw'}`)
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 4), [], `${wrong.length} pixels`)
+  // Each draw leaves a pixel that no later one covers, but for the first of two draws with identical constants.
+  boxes.forEach((b, i) => {
+    if (i + 1 < boxes.length && boxes[i + 1].every((v, k) => v === b[k])) return
+    let shows = false
+    for (let y = b[1]; y < b[3] && !shows; y++) for (let x = b[0]; x < b[2] && !shows; x++) shows = !boxes.slice(i + 1).some((c) => inside(c, x, y))
+    assert.ok(shows, `draw ${i} (${b.join(', ')}) is hidden by later draws`)
+  })
 })
 
 test('edgeClearance measures the distance from pixel centres to the edges', () => {
@@ -398,27 +446,35 @@ test('WGSL_ACCURACY: the table\'s bounds at spot inputs', () => {
   assert.equal(A.sin([3.5]), null)
   // exp and exp2: 3 + 2 abs(x) ULP; nothing where the result overflows.
   assert.deepEqual(span(A.exp([1])), [Math.exp(1) - 5 * 2 ** -22, Math.exp(1) + 5 * 2 ** -22])
-  assert.deepEqual(span(A.exp2([10])), [1024 - 23 * 2 ** -13, 1024 + 23 * 2 ** -13])
+  // ULP(x) is WGSL's: the smaller gap at a power of two, so ULP(1024) is 2^-14.
+  assert.deepEqual(span(A.exp2([10])), [1024 - 23 * 2 ** -14, 1024 + 23 * 2 ** -14])
   assert.ok(A.exp([88]) !== null)
   assert.equal(A.exp([89]), null)
   assert.equal(A.exp([100]), null)
   // log and log2: absolute 2^-21 inside [0.5, 2], 3 ULP outside, nothing at or below zero.
   assert.deepEqual(span(A.log([1.5])), [Math.log(1.5) - 2 ** -21, Math.log(1.5) + 2 ** -21])
   assert.deepEqual(span(A.log([8])), [Math.log(8) - 3 * 2 ** -22, Math.log(8) + 3 * 2 ** -22])
-  assert.deepEqual(span(A.log2([4])), [2 - 3 * 2 ** -22, 2 + 3 * 2 ** -22])
+  assert.deepEqual(span(A.log2([4])), [2 - 3 * 2 ** -23, 2 + 3 * 2 ** -23])
   assert.equal(A.log([0]), null)
   assert.equal(A.log([-1]), null)
   // inverseSqrt: 2 ULP; sqrt inherited from 1 / inverseSqrt (2.5 ULP more).
-  assert.deepEqual(span(A.rsqrt([4])), [0.5 - 2 * 2 ** -24, 0.5 + 2 * 2 ** -24])
+  assert.deepEqual(span(A.rsqrt([4])), [0.5 - 2 * 2 ** -25, 0.5 + 2 * 2 ** -25])
   assert.equal(A.rsqrt([0]), null)
+  // sqrt(4) = 1 / inverseSqrt(4): the quotients run from 1 / (0.5 + 2^-24) to 1 / (0.5 - 2^-24), across 2, and those
+  // just above 2 have ULP 2^-22, so the low end is 2 - 2.5 2^-22, not the bound at 1 / (0.5 + 2^-24).
   const sq = span(A.sqrt([4]))
-  assert.ok(sq[0] < 2 && sq[1] > 2 && sq[1] - sq[0] < 2 ** -18)
+  const top = 1 / (0.5 - 2 ** -24)
+  assert.deepEqual(sq, [2 - 2.5 * 2 ** -22, top + 2.5 * ulpOf(top)])
+  assert.equal(ulpOf(top), 2 ** -22)
   assert.equal(A.sqrt([-1]), null)
   // atan and atan2: 4096 ULP; atan2 bounds nothing with a zero argument.
   assert.deepEqual(span(A.atan2([1, 1])), [Math.atan2(1, 1) - 4096 * 2 ** -24, Math.atan2(1, 1) + 4096 * 2 ** -24])
   assert.equal(ulpOf(Math.atan2(1, 1)), 2 ** -24)
   assert.equal(A.atan2([1, 0]), null)
   assert.equal(A.atan2([0, 1]), null)
+  assert.equal(A.atan2([Infinity, 1]), null, 'y must be finite')
+  assert.equal(A.atan2([-Infinity, 1]), null)
+  assert.equal(A.atan2([1, Infinity]), null)
   assert.deepEqual(span(A.atan([1])), [Math.atan(1) - 4096 * 2 ** -24, Math.atan(1) + 4096 * 2 ** -24])
   // asin and acos: at least the absolute bound; nothing outside [-1, 1].
   const as = span(A.asin([0.5]))
@@ -431,23 +487,92 @@ test('WGSL_ACCURACY: the table\'s bounds at spot inputs', () => {
   assert.ok(holds(A.pow([-2, 2]), 4))
   assert.ok(holds(A.pow([2, 0.5]), Math.SQRT2))
   // length, normalize, distance: inherited.
+  // length(3, 4): 9 + 16 = 25 is exact (correctly rounded is the value itself when it is an f32), inverseSqrt(25) is
+  // 0.2 within 2 ULP(0.2) = 2^-25, 1 / that is 5 within 25 2^-25, and the division adds 2.5 ULP(5): 4.0625 ULP(5) in all.
   const len = span(A.length([3, 4]))
-  assert.ok(len[0] < 5 && len[1] > 5 && len[1] - len[0] < 2 ** -17)
+  assert.ok(Math.abs(len[0] - (5 - 4.0625 * 2 ** -21)) < 2 ** -40 && Math.abs(len[1] - (5 + 4.0625 * 2 ** -21)) < 2 ** -40, `length(3, 4): ${len}`)
   assert.ok(holds(A.length([-2]), 2))
   assert.ok(holds(A.normalize([3, 4], 1), 0.8))
   assert.ok(holds(A.normalize([3, 4]), 0.6))
   assert.equal(A.normalize([0, 0], 0), null)
   assert.ok(holds(A.distance([1, 1, 4, 5]), 5))
+  // Correctly rounded: 1 - 2^-60 is no f32, so either neighbour, 1 - 2^-24 or 1; 1 - 0 is 1 alone.
+  assert.ok(span(A.distance([1, 2 ** -60]))[0] < span(A.distance([1, 0]))[0])
+  assert.ok(span(A.distance([1, 2 ** -60]))[0] <= 1 - 2 ** -24)
   assert.ok(holds(A.tan([0.5]), Math.tan(0.5)))
 })
 
-test('ulpOf: the gap between f32 values', () => {
-  assert.equal(ulpOf(1), 2 ** -23)
+test('ulpOf: WGSL\'s ULP, the smallest gap between f32 values a <= x <= b, so the smaller gap at a power of two', () => {
+  assert.equal(ulpOf(1), 2 ** -24, 'between 1 - 2^-24 and 1')
+  assert.equal(ulpOf(1 + 2 ** -30), 2 ** -23, 'just above 1, between 1 and 1 + 2^-23')
   assert.equal(ulpOf(1.5), 2 ** -23)
-  assert.equal(ulpOf(2), 2 ** -22)
+  assert.equal(ulpOf(2), 2 ** -23)
+  assert.equal(ulpOf(1024), 2 ** -14)
   assert.equal(ulpOf(-0.75), 2 ** -24)
+  assert.equal(ulpOf(-0.5), 2 ** -25)
+  assert.equal(ulpOf(2 ** -125), 2 ** -149)
+  assert.equal(ulpOf(2 ** -126), 2 ** -149, 'the smallest normal: subnormals below are 2^-149 apart too')
   assert.equal(ulpOf(2 ** -130), 2 ** -149)
+  assert.equal(ulpOf(3.4028234663852886e38), 2 ** 104)
   assert.equal(ulpOf(Infinity), Infinity)
+})
+
+test('WGSL_ACCURACY: the inherited bounds, composed by hand at spot inputs (tan, asin, acos, normalize, distance)', () => {
+  const A = WGSL_ACCURACY
+  const near = (got: Interval | null, lo: number, hi: number, what: string): void => {
+    const [a, b] = span(got)
+    assert.ok(Math.abs(a - lo) <= 2 ** -40 && Math.abs(b - hi) <= 2 ** -40, `${what}: [${a}, ${b}], not [${lo}, ${hi}]`)
+  }
+  /** A k-ULP bound at the ends of an interval of exact results (none of these intervals holds a power of two). */
+  const widen = (lo: number, hi: number, k: number): [number, number] => [lo - k * ulpOf(lo), hi + k * ulpOf(hi)]
+  // tan(x), inherited from sin(x) / cos(x): each within 2^-11, then the division's 2.5 ULP.
+  const e = 2 ** -11
+  near(A.tan([0.5]), ...widen((Math.sin(0.5) - e) / (Math.cos(0.5) + e), (Math.sin(0.5) + e) / (Math.cos(0.5) - e), 2.5), 'tan(0.5)')
+  // normalize(3, 4, 12), lane 0: 3 / length; the length is 1 / inverseSqrt(169), inverseSqrt within 2 ULP(1 / 13) = 2 2^-27
+  // and the division within 2.5 ULP; then 3 / length within 2.5 ULP. The dot product 9 + 16 + 144 is exact.
+  const len = widen(1 / (1 / 13 + 2 * 2 ** -27), 1 / (1 / 13 - 2 * 2 ** -27), 2.5)
+  near(A.normalize([3, 4, 12], 0), ...widen(3 / len[1], 3 / len[0], 2.5), 'normalize(3, 4, 12).x')
+  // distance((1, 2), (4, 6.5)), inherited from length((1, 2) - (4, 6.5)): -3 and -4.5 exact, 9 + 20.25 = 29.25 exact.
+  const r = widen(1 / Math.sqrt(29.25), 1 / Math.sqrt(29.25), 2)
+  near(A.distance([1, 2, 4, 6.5]), ...widen(1 / r[1], 1 / r[0], 2.5), 'distance((1, 2), (4, 6.5))')
+  // asin(0.5): the worse of absolute 6.81e-5 and atan2(0.5, sqrt(1 - 0.25)), 4096 ULP over sqrt(0.75)'s interval.
+  const q = widen(1 / Math.sqrt(0.75), 1 / Math.sqrt(0.75), 2)
+  const root = widen(1 / q[1], 1 / q[0], 2.5)
+  const as = widen(Math.atan2(0.5, root[1]), Math.atan2(0.5, root[0]), 4096)
+  near(A.asin([0.5]), Math.min(as[0], Math.asin(0.5) - 6.81e-5), Math.max(as[1], Math.asin(0.5) + 6.81e-5), 'asin(0.5)')
+  // acos(x) at the f32 nearest 0.3: the worse of absolute 6.77e-5 and atan2(sqrt(1 - x x), x), whose 4096 ULP(1.27) = 2^-11
+  // dominate; x x and 1 - x x round, so the interval of the sqrt adds a little.
+  const x = Math.fround(0.3)
+  const [lo, hi] = span(A.acos([x]))
+  assert.ok(lo <= Math.acos(x) - 2 ** -11 && hi >= Math.acos(x) + 2 ** -11, `acos: at least 4096 ULP: [${lo}, ${hi}]`)
+  assert.ok(lo >= Math.acos(x) - 2 ** -11 - 2 ** -20 && hi <= Math.acos(x) + 2 ** -11 + 2 ** -20, `acos: little more than 4096 ULP: [${lo}, ${hi}]`)
+})
+
+test('compareWords: acc bounds k ULP of WGSL at a power of two, one step past them refused', () => {
+  const steps = (x: number, n: number): number => wordOf(x) + n
+  const exp2 = (g: number) => compareWords(w32(wordOf(1024)), w32(g), [{ c: 'acc', fn: 'exp2', x: [10] }]).ok
+  // 23 ULP(1024) = 23 2^-14: f32 steps are 2^-13 above 1024 and 2^-14 below.
+  assert.ok(exp2(steps(1024, 11)))
+  assert.equal(exp2(steps(1024, 12)), false, '24 2^-14 above')
+  assert.ok(exp2(steps(1024, -23)))
+  assert.equal(exp2(steps(1024, -24)), false, '24 2^-14 below')
+  const rsqrt = (g: number) => compareWords(w32(wordOf(0.5)), w32(g), [{ c: 'acc', fn: 'rsqrt', x: [4] }]).ok
+  // 2 ULP(0.5) = 2^-24: one step above 0.5, two below.
+  assert.ok(rsqrt(steps(0.5, 1)))
+  assert.equal(rsqrt(steps(0.5, 2)), false)
+  assert.ok(rsqrt(steps(0.5, -2)))
+  assert.equal(rsqrt(steps(0.5, -3)), false)
+  // length(3, 4) within 4.0625 ULP(5): four steps either side, not five.
+  const length = (g: number) => compareWords(w32(wordOf(5)), w32(g), [{ c: 'acc', fn: 'length', x: [3, 4] }]).ok
+  assert.ok(length(steps(5, 4)) && length(steps(5, -4)))
+  assert.equal(length(steps(5, 5)), false)
+  assert.equal(length(steps(5, -5)), false)
+})
+
+test('compareWords: fma keeps the larger gap at a power of two, where rounding twice can land one step above', () => {
+  // a b + c rounded once to 1, rounded twice (a b first) to 1 + 2^-23, with a b tiny: |g - r| = 2^-23 > ULP(1).
+  assert.ok(compareWords(w32(ONE), w32(ONE + 1), [{ c: 'fma', ab: 2 ** -30 }]).ok)
+  assert.equal(compareWords(w32(ONE), w32(ONE + 2), [{ c: 'fma', ab: 2 ** -30 }]).ok, false)
 })
 
 // ---------------------------------------------------------------------------------------------------

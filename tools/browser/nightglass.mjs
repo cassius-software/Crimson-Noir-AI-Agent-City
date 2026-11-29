@@ -18,11 +18,13 @@
  * - Chrome is the headless one cdp.mjs drives, on the software WebGPU adapter (SOFTWARE_WEBGPU: Dawn on
  *   SwiftShader), able to reach nothing but 127.0.0.1 (loopbackOnly), as tools/browser/kernels.mjs runs it.
  * - Each scene prints one line as its GPU result arrives (`ok`, `FAIL`, or `deferred` for a scene
- *   nightglassCheck.ts DEFERRED names on this adapter, with its evidence); the corpus prints one line, or one FAIL
+ *   nightglassCheck.ts DEFERRED names on this adapter, with its evidence, when its known fault is all that differs:
+ *   the words the deferral names at the values it names, and nothing else); the corpus prints one line, or one FAIL
  *   line per message; then the times of each step and a summary line.
  * - The exit code is 1 for a failed scene, a corpus message, any WebGPU error (an uncaptured one, or one that lost a
- *   scene's device), a page exception or console error, a refused prepare, a scene past 20 s, or the whole run past
- *   120 s.
+ *   scene's device), a page exception or console error, a refused prepare, a scene past 20 s, Chrome failing to
+ *   start, or the whole run past 120 s (counted from the process's start, Chrome's start and the first navigation
+ *   included: a browser that hangs there is killed and the run ends).
  * - With --out, each failing scene writes reference.png, gpu.png and diff.png (its pictures stacked top to bottom,
  *   small ones scaled up; diff marks every texel whose bytes differ in red over the reference dimmed) and, for word
  *   lists, words.txt, to <dir>/<scene>/ (CI passes $BROWSER_SHOTS/nightglass, which the browser job keeps).
@@ -444,17 +446,21 @@ export class Run {
     const verdicts = this.mods.compare.compareOutput(ref.out, g.out, scene.tolerance)
     const v = verdictWords(verdicts)
     const deferral = this.info === null ? null : this.mods.check.deferralOf(name, this.info.adapter)
+    // A deferral waives its known fault alone: the words it names, at the values it names. Anything more fails.
+    const beyond = deferral === null || v.ok ? null : this.mods.check.beyondDeferral(deferral, ref.out, g.out, scene.tolerance)
     let text
-    if (deferral !== null) {
+    if (deferral !== null && v.ok) {
       this.deferred++
-      text = v.ok
-        ? `nightglass: ${name} ok (${v.text}; ${g.ms} ms; deferred on this adapter, and it passes now: take it out of DEFERRED in nightglassCheck.ts)`
-        : `nightglass: ${name} deferred (fails on ${this.info.adapter}: ${v.text}; known fault: ${deferral.why}; ${g.ms} ms)`
+      text = `nightglass: ${name} ok (${v.text}; ${g.ms} ms; deferred on this adapter, and it passes now: take it out of DEFERRED in nightglassCheck.ts)`
+    } else if (deferral !== null && beyond === null) {
+      this.deferred++
+      text = `nightglass: ${name} deferred (fails on ${this.info.adapter}, by its known fault alone: ${v.text}; known fault: ${deferral.why}; ${g.ms} ms)`
     } else if (v.ok) {
       text = `nightglass: ${name} ok (${v.text}; ${g.ms} ms)`
     } else {
       this.failed++
-      text = `nightglass: ${name} FAIL (${v.text}; ${g.ms} ms; rules: ${scene.rules.join(', ')})`
+      const more = beyond === null ? '' : `; beyond the known fault on ${this.info.adapter}: ${beyond}`
+      text = `nightglass: ${name} FAIL (${v.text}${more}; ${g.ms} ms; rules: ${scene.rules.join(', ')})`
     }
     if (!v.ok && this.out !== null) this.writeShots(name, ref.out, g.out, verdicts)
     this.compareMs += performance.now() - t0
@@ -521,7 +527,8 @@ export class Run {
 // ---------------------------------------------------------------------------------------------------
 // The references, in a worker
 
-async function loadModules() {
+/** The four modules the check runs on: the folder's index, the scenes, the comparisons and the page's side. */
+export async function loadModules() {
   const [index, scenes, compare, check] = await Promise.all([
     import(source('src/07_Execute_Actions/terminal/nightglass/index.ts')),
     import(source('src/01_Initialize_World/nightglassScenes.ts')),
@@ -593,8 +600,18 @@ function closeServer(server) {
   return new Promise((ok) => server.close(() => ok()))
 }
 
-async function check(o, mods) {
-  const print = (l) => console.log(l)
+/**
+ * The check (see the head of the file); resolves with the exit code. The whole run's limit counts from the process's
+ * start and covers every wait: Chrome's start, the first navigation, the page's run and the references. A launch still
+ * under way when it passes is stopped (its signal aborted, which kills the half-started browser) before the check
+ * returns. `limit` (a promise that resolves 'limit'), `launch` and `print` are for the tests; by default they are the
+ * 120 s timer, cdp.mjs Browser.launch and the console.
+ */
+export async function check(o, mods, { limit = null, launch = (chrome, args, opts) => Browser.launch(chrome, args, opts), print = (l) => console.log(l) } = {}) {
+  let timer
+  const capped = limit ?? new Promise((ok) => { timer = setTimeout(() => ok('limit'), Math.max(0, RUN_LIMIT_MS - performance.now())) })
+  /** A wait raced against the limit: its value, or 'limit'. */
+  const within = (p) => Promise.race([p, capped])
   const scenes = mods.check.scenesOf(mods.check.onlyOf(o.only))
   let run = null
   const early = []
@@ -603,55 +620,70 @@ async function check(o, mods) {
   run = new Run({ mods, scenes, refs, out: o.out, print, corpus: o.corpus, started: 0 })
   for (const t of early) run.error(t)
   const server = createServer(handler((path, query, body) => run.posted(path, query, body), () => {}))
-  // As every test server does (src/zeroTrust.test.ts): a free port on the loopback literal.
-  const port = await listening(server, () => server.listen(0, '127.0.0.1'))
-  const chrome = findChrome(o.chrome ?? undefined)
-  if (!chrome) {
-    console.error('nightglass: no Chrome or Chromium found (set CHROME=/path/to/chrome or pass --chrome)')
-    await worker.terminate()
-    await closeServer(server)
-    return 1
-  }
-  const net = loopbackOnly([...SOFTWARE_WEBGPU])
-  const c0 = performance.now()
-  const browser = await Browser.launch(chrome, net.args, { env: net.env })
-  const chromeMs = performance.now() - c0
-  // A page exception or a console error fails the run; the page then has GRACE_MS to post `done` before the check ends.
+  const stop = new AbortController()
+  let launched = null
+  let browser = null
   let grace = null
-  const trouble = (text) => {
-    run.error(text)
-    grace ??= setTimeout(() => run.finish('grace'), GRACE_MS)
-  }
-  browser.on('Runtime.exceptionThrown', (p) => trouble(`page exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`))
-  browser.on('Runtime.consoleAPICalled', (p) => {
-    const text = p.args.map((a) => a.value ?? a.description ?? '').join(' ')
-    if (p.type === 'error' || p.type === 'assert') trouble(`console ${p.type}: ${text}`)
-    else if (p.type === 'warning') print(`nightglass: page warning: ${text}`)
-  })
-  browser.on('Log.entryAdded', ({ entry }) => {
-    if (entry.level === 'error') trouble(`browser log: ${entry.text}${entry.url ? ` (${entry.url})` : ''}`)
-    else if (entry.level === 'warning') print(`nightglass: browser warning: ${entry.text}`)
-  })
-  let limit
-  const capped = new Promise((ok) => { limit = setTimeout(() => ok('limit'), Math.max(0, RUN_LIMIT_MS - performance.now())) })
   try {
-    await browser.send('Log.enable')
-    await browser.send('Page.navigate', { url: `http://127.0.0.1:${port}/${pageQuery(o)}` })
-    let why = await Promise.race([run.finished, capped])
+    // As every test server does (src/zeroTrust.test.ts): a free port on the loopback literal.
+    const port = await listening(server, () => server.listen(0, '127.0.0.1'))
+    const chrome = findChrome(o.chrome ?? undefined)
+    if (!chrome) {
+      console.error('nightglass: no Chrome or Chromium found (set CHROME=/path/to/chrome or pass --chrome)')
+      return 1
+    }
+    const net = loopbackOnly([...SOFTWARE_WEBGPU])
+    const c0 = performance.now()
+    launched = launch(chrome, net.args, { env: net.env, signal: stop.signal })
+    let why = await within(launched.then((b) => {
+      browser = b
+      return 'launched'
+    }))
+    const chromeMs = browser === null ? null : performance.now() - c0
+    if (browser !== null) {
+      // A page exception or a console error fails the run; the page then has GRACE_MS to post `done` before the check ends.
+      const trouble = (text) => {
+        run.error(text)
+        grace ??= setTimeout(() => run.finish('grace'), GRACE_MS)
+      }
+      browser.on('Runtime.exceptionThrown', (p) => trouble(`page exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`))
+      browser.on('Runtime.consoleAPICalled', (p) => {
+        const text = p.args.map((a) => a.value ?? a.description ?? '').join(' ')
+        if (p.type === 'error' || p.type === 'assert') trouble(`console ${p.type}: ${text}`)
+        else if (p.type === 'warning') print(`nightglass: page warning: ${text}`)
+      })
+      browser.on('Log.entryAdded', ({ entry }) => {
+        if (entry.level === 'error') trouble(`browser log: ${entry.text}${entry.url ? ` (${entry.url})` : ''}`)
+        else if (entry.level === 'warning') print(`nightglass: browser warning: ${entry.text}`)
+      })
+      const page = browser
+      why = await within(page.send('Log.enable').then(() => page.send('Page.navigate', { url: `http://127.0.0.1:${port}/${pageQuery(o)}` })).then(() => run.finished))
+    }
     // The references ran while Chrome started: in by now, or soon after.
     let refsMs = null
     if (why !== 'limit') {
-      const r = await Promise.race([refsDone.then((ms) => ({ ms })), capped])
+      const r = await within(refsDone.then((ms) => ({ ms })))
       if (r === 'limit') why = r
       else refsMs = r.ms
     }
-    if (why === 'limit') run.error(`the whole run passed ${RUN_LIMIT_MS / 1000} s (scenes still without a line: ${scenes.filter((s) => !run.compared.has(s.name)).map((s) => s.name).join(', ') || 'none'})`)
+    if (why === 'limit') {
+      const where = browser === null ? 'Chrome had not started' : `scenes still without a line: ${scenes.filter((s) => !run.compared.has(s.name)).map((s) => s.name).join(', ') || 'none'}`
+      run.error(`the whole run passed ${RUN_LIMIT_MS / 1000} s (${where})`)
+    }
     run.settle()
     return run.summary(refsMs, chromeMs)
+  } catch (e) {
+    // Chrome did not start, or the page could not be opened.
+    run.error(`the check stopped: ${e?.stack ?? e}`)
+    run.settle()
+    return run.summary(null, null)
   } finally {
-    clearTimeout(limit)
+    clearTimeout(timer)
     clearTimeout(grace)
-    await browser.close()
+    // A launch still under way is stopped: it kills what it started and rejects. A browser that did start is closed.
+    stop.abort()
+    const started = launched === null ? null : await launched.catch(() => null)
+    await started?.close()
     await worker.terminate()
     await closeServer(server)
   }

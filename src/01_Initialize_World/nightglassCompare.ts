@@ -27,8 +27,11 @@
  *   32-bit floats and depth32f, and the stored bits for `exact` (so -0 and +0 differ there).
  * - WGSL_ACCURACY transcribes the WGSL specification's table "Accuracy of Concrete Floating Point Expressions" (its
  *   f32 column). Where WGSL gives no bound (sin beyond [-pi, pi], an exp that overflows, atan2 with a zero or
- *   unbounded argument, a divisor outside [2^-126, 2^126]) it returns null and the word is not compared. "Correctly
- *   rounded" is taken as either f32 neighbour of the exact result (1 ULP), as WGSL allows.
+ *   unbounded argument, a divisor outside [2^-126, 2^126]) it returns null and the word is not compared, whatever the
+ *   GPU's word holds (an infinity or a NaN included). "Correctly rounded" is WGSL's: the exact result when it is an
+ *   f32, else either f32 neighbour of it. ULP is WGSL's too (ulpOf): the smallest gap between f32 values a <= x <= b,
+ *   so the gap below at a power of two; a k-ULP bound over an interval that holds a power of two reaches as far as the
+ *   results just past it do.
  */
 import { FORMATS } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
@@ -53,7 +56,8 @@ export type AccFn = 'sqrt' | 'rsqrt' | 'exp' | 'exp2' | 'log' | 'log2' | 'sin' |
  * - `exact`: bitwise equal. `nan`: both NaN, whatever the payload.
  * - `ulp`: within k units in the last place. `abs`: within e.
  * - `chain`: within (k + 1) 2^-23 sum, where `sum` is the sum of the absolute values of the terms (A9).
- * - `fma`: within ulp(r) + 2^-24 abs(ab), where `ab` is the exact product of the first two operands (A11).
+ * - `fma`: within ulp(r) + 2^-24 abs(ab), where `ab` is the exact product of the first two operands, and ulp(r) is
+ *   the larger gap around r (A11).
  * - `sub`: equal to the reference, or a zero where the reference is subnormal, or equal to word `alt` of the
  *   reference (the same operation with its subnormal inputs flushed to zero), or a zero where that one is subnormal
  *   (A13). `alt` -1: none.
@@ -366,23 +370,63 @@ export interface Interval {
 const F32_MAX = 3.4028234663852886e38
 const MIN_NORMAL = 2 ** -126
 
-/** The gap between f32 values at a number (the larger gap at a power of two); 2^-149 below the normal range. */
-export function ulpOf(x: number): number {
-  const a = Math.abs(x)
-  if (!Number.isFinite(a)) return Infinity
-  if (a < MIN_NORMAL) return 2 ** -149
+/** The e with 2^e <= a < 2^(e + 1), for a finite a > 0. */
+function exponentOf(a: number): number {
   let e = Math.floor(Math.log2(a))
   if (2 ** e > a) e--
   else if (2 ** (e + 1) <= a) e++
-  return 2 ** (e - 23)
+  return e
+}
+
+/**
+ * WGSL's ULP(x): the smallest distance between two different finite f32 values a and b with a <= x <= b. So at a
+ * power of two 2^e it is the gap below, 2^(e - 24) (ULP(1) is 2^-24), elsewhere the gap around x, 2^-149 at and below
+ * the smallest normal, and the gap between the two largest finite f32 values, 2^104, past them (Infinity for an
+ * infinite x, which no bound is taken around).
+ */
+export function ulpOf(x: number): number {
+  const a = Math.abs(x)
+  if (!Number.isFinite(a)) return Infinity
+  if (a <= MIN_NORMAL) return 2 ** -149
+  if (a >= F32_MAX) return 2 ** 104
+  const e = exponentOf(a)
+  return 2 ** (a === 2 ** e ? e - 24 : e - 23)
+}
+
+/**
+ * The larger of the two gaps between f32 values around x (2^-149 below the normal range): the ulp(r) of the fma class
+ * (A11), where a result rounded twice next to a power of two can land one step above it, a whole upper gap away.
+ */
+function gapAround(x: number): number {
+  const a = Math.abs(x)
+  if (!Number.isFinite(a)) return Infinity
+  if (a < MIN_NORMAL) return 2 ** -149
+  return 2 ** (exponentOf(a) - 23)
 }
 
 type Iv = Interval | null
 
 const iv = (lo: number, hi: number): Interval => ({ lo, hi })
 const point = (x: number): Interval => iv(x, x)
-/** Widened by k ULP at each end. */
-const ulps = (v: Iv, k: number): Iv => (v === null ? null : bounded(iv(v.lo - k * ulpOf(v.lo), v.hi + k * ulpOf(v.hi))))
+
+/**
+ * The least of x - k ULP(x) over the exact results x in [lo, hi]: at lo, or just above the smallest power of two 2^e
+ * in [lo, hi) past the normal range's floor, where ULP doubles to 2^(e - 23).
+ */
+function reachBelow(lo: number, hi: number, k: number): number {
+  let r = lo - k * ulpOf(lo)
+  const from = Math.max(lo, 2 ** -125)
+  if (from < hi) {
+    let e = Math.ceil(Math.log2(from))
+    if (2 ** (e - 1) >= from) e--
+    else if (2 ** e < from) e++
+    if (2 ** e < hi) r = Math.min(r, 2 ** e - k * 2 ** (e - 23))
+  }
+  return r
+}
+
+/** Widened by k ULP of every exact result in the interval (WGSL's ULP; see reachBelow for a power of two inside). */
+const ulps = (v: Iv, k: number): Iv => (v === null ? null : bounded(iv(reachBelow(v.lo, v.hi, k), -reachBelow(-v.hi, -v.lo, k))))
 /** Widened by e at each end. */
 const absolute = (v: Iv, e: number): Iv => (v === null ? null : bounded(iv(v.lo - e, v.hi + e)))
 /** Null where the interval leaves the finite f32 range (WGSL bounds nothing there). */
@@ -390,10 +434,53 @@ const bounded = (v: Interval): Iv => (Number.isFinite(v.lo) && Number.isFinite(v
 const hull = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : iv(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi)))
 const spread = (xs: readonly number[]): Interval => iv(Math.min(...xs), Math.max(...xs))
 
-// Correctly rounded operations: either f32 neighbour of the exact result.
-const add = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : ulps(iv(a.lo + b.lo, a.hi + b.hi), 1))
-const sub = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : ulps(iv(a.lo - b.hi, a.hi - b.lo), 1))
-const mul = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : ulps(spread([a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi]), 1))
+// Correctly rounded operations: the exact result when it is an f32, else either f32 neighbour of it. Each exact result
+// is a double and its exact error (an error-free sum or product), so an exact f32 is never widened.
+
+/** The f32 value after f (f an f32 value), towards +Infinity. */
+function nextUp32(f: number): number {
+  if (Number.isNaN(f) || f === Infinity) return f
+  if (f === 0) return 2 ** -149
+  const w = wordOf(f)
+  return f32Of(f > 0 ? w + 1 : w - 1)
+}
+
+/** The largest f32 at or below the exact value s + e, where e is s's own rounding error (smaller than half its gap). */
+function down32(s: number, e: number): number {
+  const f = Math.fround(s)
+  return f > s || (f === s && e < 0) ? -nextUp32(-f) : f
+}
+const up32 = (s: number, e: number): number => -down32(-s, -e)
+
+/** a + b as a double and its exact error (Knuth's two-sum). */
+function twoSum(a: number, b: number): readonly [number, number] {
+  const s = a + b
+  const bb = s - a
+  return [s, a - (s - bb) + (b - bb)]
+}
+
+/** A double split into two halves of 26 bits (Veltkamp), for an exact product. */
+function split(a: number): readonly [number, number] {
+  const c = 134217729 * a
+  const h = c - (c - a)
+  return [h, a - h]
+}
+
+/** a b as a double and its exact error (Dekker's two-product). */
+function twoProduct(a: number, b: number): readonly [number, number] {
+  const p = a * b
+  const [ah, al] = split(a)
+  const [bh, bl] = split(b)
+  return [p, ah * bh - p + ah * bl + al * bh + al * bl]
+}
+
+/** Correctly rounded over the exact results: from the largest f32 at or below the least, to the smallest at or above the greatest. */
+const roundOut = (exact: readonly (readonly [number, number])[]): Iv =>
+  bounded(iv(Math.min(...exact.map(([v, e]) => down32(v, e))), Math.max(...exact.map(([v, e]) => up32(v, e)))))
+
+const add = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : roundOut([twoSum(a.lo, b.lo), twoSum(a.hi, b.hi)]))
+const sub = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : roundOut([twoSum(a.lo, -b.hi), twoSum(a.hi, -b.lo)]))
+const mul = (a: Iv, b: Iv): Iv => (a === null || b === null ? null : roundOut([twoProduct(a.lo, b.lo), twoProduct(a.lo, b.hi), twoProduct(a.hi, b.lo), twoProduct(a.hi, b.hi)]))
 
 /** x / y: 2.5 ULP for abs(y) in [2^-126, 2^126]. */
 function div(a: Iv, b: Iv): Iv {
@@ -418,24 +505,18 @@ const sqrt = (a: Iv): Iv => div(point(1), inverseSqrt(a))
 function expOf(f: (x: number) => number, a: Iv): Iv {
   if (a === null) return null
   const k = 3 + 2 * Math.max(Math.abs(a.lo), Math.abs(a.hi))
-  const lo = f(a.lo)
   const hi = f(a.hi)
   if (!(hi <= F32_MAX)) return null
-  return bounded(iv(lo - k * ulpOf(lo), hi + k * ulpOf(hi)))
+  return ulps(iv(f(a.lo), hi), k)
 }
 
-/** log(x) and log2(x): absolute 2^-21 inside [0.5, 2.0], 3 ULP outside. */
+/** log(x) and log2(x): absolute 2^-21 inside [0.5, 2.0], 3 ULP outside (both, for an interval across an end). */
 function logOf(f: (x: number) => number, a: Iv): Iv {
   if (a === null || !(a.lo > 0)) return null
-  const err = (y: number, x: number): number => {
-    const inside = x >= 0.5 && x <= 2
-    const mixed = (a.lo < 0.5 || a.hi > 2) && a.lo <= 2 && a.hi >= 0.5
-    if (mixed) return Math.max(2 ** -21, 3 * ulpOf(y))
-    return inside ? 2 ** -21 : 3 * ulpOf(y)
-  }
-  const lo = f(a.lo)
-  const hi = f(a.hi)
-  return bounded(iv(lo - err(lo, a.lo), hi + err(hi, a.hi)))
+  const exact = iv(f(a.lo), f(a.hi))
+  if (a.lo >= 0.5 && a.hi <= 2) return absolute(exact, 2 ** -21)
+  if (a.hi < 0.5 || a.lo > 2) return ulps(exact, 3)
+  return hull(absolute(exact, 2 ** -21), ulps(exact, 3))
 }
 
 /** sin(x) and cos(x): absolute 2^-11 inside [-pi, pi]; nothing outside. `peak` is where the function has an extremum. */
@@ -453,8 +534,9 @@ function trig(f: (x: number) => number, peak: number, a: Iv): Iv {
 function atan2(y: Iv, x: Iv): Iv {
   if (y === null || x === null) return null
   const ax = [Math.abs(x.lo), Math.abs(x.hi)]
-  if ((x.lo <= 0 && x.hi >= 0) || Math.min(...ax) < MIN_NORMAL || Math.max(...ax) > 2 ** 126) return null
-  if ((y.lo <= 0 && y.hi >= 0) || Math.min(Math.abs(y.lo), Math.abs(y.hi)) < MIN_NORMAL) return null
+  if ((x.lo <= 0 && x.hi >= 0) || !(Math.min(...ax) >= MIN_NORMAL && Math.max(...ax) <= 2 ** 126)) return null
+  const ay = [Math.abs(y.lo), Math.abs(y.hi)]
+  if ((y.lo <= 0 && y.hi >= 0) || !(Math.min(...ay) >= MIN_NORMAL && Math.max(...ay) <= F32_MAX)) return null
   return ulps(spread([Math.atan2(y.lo, x.lo), Math.atan2(y.lo, x.hi), Math.atan2(y.hi, x.lo), Math.atan2(y.hi, x.hi)]), 4096)
 }
 
@@ -549,6 +631,9 @@ function wordMatches(cls: WordClass, ref: Uint32Array, i: number, gw: number): b
   const g = gw >>> 0
   if (cls.c === 'exact') return rw === g
   if (cls.c === 'nan') return isNan(rw) && isNan(g)
+  // Where WGSL bounds nothing (an exp that overflows, sin past pi), nothing is compared, whatever either word holds.
+  const bound = cls.c === 'acc' ? WGSL_ACCURACY[cls.fn](cls.x, cls.lane) : null
+  if (cls.c === 'acc' && bound === null) return null
   if (isNan(rw) || isNan(g)) return isNan(rw) && isNan(g)
   const r = f32Of(rw)
   const v = f32Of(g)
@@ -557,18 +642,14 @@ function wordMatches(cls: WordClass, ref: Uint32Array, i: number, gw: number): b
     case 'ulp': return Math.abs(ordered(rw) - ordered(g)) <= cls.k
     case 'abs': return Math.abs(v - r) <= cls.e
     case 'chain': return Math.abs(v - r) <= (cls.k + 1) * 2 ** -23 * cls.sum
-    case 'fma': return Math.abs(v - r) <= ulpOf(r) + 2 ** -24 * Math.abs(cls.ab)
+    case 'fma': return Math.abs(v - r) <= gapAround(r) + 2 ** -24 * Math.abs(cls.ab)
     case 'sub': {
       if (rw === g || (isSubnormal(rw) && isZero(g))) return true
       if (cls.alt < 0) return false
       const aw = ref[cls.alt] >>> 0
       return aw === g || (isSubnormal(aw) && isZero(g))
     }
-    case 'acc': {
-      const bound = WGSL_ACCURACY[cls.fn](cls.x, cls.lane)
-      if (bound === null) return null
-      return v >= bound.lo && v <= bound.hi
-    }
+    case 'acc': return bound !== null && v >= bound.lo && v <= bound.hi
   }
 }
 

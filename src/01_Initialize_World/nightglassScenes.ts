@@ -1633,14 +1633,17 @@ const CONSTANTS_DRAW_PIPE = renderSpec({
   name: 'constants draw', sets: [], constants: { size: 32, stages: ['vertex', 'fragment'] }, vertex: constantsVertex(), fragment: constantsFragment(), buffers: PLAIN_BUFFERS, outputs: [{ format: 'rgba8' }],
 })
 const CONSTANTS_COMPUTE_PIPE = computeSpec({ name: 'constants compute', sets: [[{ binding: 0, kind: 'storage', stages: ['compute'] }]], constants: { size: 16, stages: ['compute'] }, module: constantsCompute() })
-/** An 8 x 8 square at the origin, scaled and moved by the constants; where each draw lands (scale, offset), in order. */
-const CONSTANTS_DRAWS: readonly (readonly [number, number, number])[] = [[1, 2, 2], [1, 16, 2], [2, 30, 2], [2, 30, 2], [1, 50, 2], [2, 2, 30], [1.5, 40, 30]]
+/**
+ * An 8 x 8 square at the origin, scaled and moved by the constants; where each draw lands (scale, offset), in order. A
+ * negative scale turns the square about its offset, into the 8 |scale| square above and left of it.
+ */
+const CONSTANTS_DRAWS: readonly (readonly [number, number, number])[] = [[1, 2, 2], [1, 16, 2], [2, 30, 2], [2, 30, 2], [1, 50, 2], [2, 2, 30], [2, 40, 30], [-1.5, 40, 30]]
 
 const constants: Scene = {
   name: 'constants',
   rules: ['constants start at zero', 'binding state per list, reset at beginPass and endPass', 'partial setConstants', 'bytes never written read zero', 'constants read by vertex, fragment and compute lenses', 'A1 (grid)'],
   device: {},
-  grid: CONSTANTS_DRAWS.map(([s, x, y]) => rect(x, y, x + 8 * s, y + 8 * s)),
+  grid: CONSTANTS_DRAWS.map(([s, x, y]) => rect(Math.min(x, x + 8 * s), Math.min(y, y + 8 * s), Math.max(x, x + 8 * s), Math.max(y, y + 8 * s))),
   tolerance: () => EXACT,
   run: (instance) => withRig(instance, constants, async (rig) => {
     const vb = rig.buffer(48, ['vertex', 'copy-dst'], 'square')
@@ -1686,7 +1689,9 @@ const constants: Scene = {
     l.draw(6)
     l.endPass()
     full(l)
-    // Pass 2: the constants start at zero again: the colour is never written (transparent black), then the scale is not.
+    // Pass 2: the constants start at zero again, so the first draw's colour, never written, is transparent black. The
+    // second writes the offset and the colour and keeps the first's scale (2). The third writes bytes 8 to 11 alone:
+    // scale -1.5 turns the square about the same offset into the clear corner above and left of the second's.
     l.beginPass({ colors: [{ view: rig.view(img), load: 'keep', store: 'keep' }] })
     l.bindPipeline(draw.pipeline)
     l.bindVertices(0, [{ buffer: vb }])
@@ -1695,7 +1700,7 @@ const constants: Scene = {
     l.setConstants(draw.layout, 0, f(40, 30))
     l.setConstants(draw.layout, 16, f(1, 0.875, 0.25, 1))
     l.draw(6)
-    l.setConstants(draw.layout, 8, f(1.5))
+    l.setConstants(draw.layout, 8, f(-1.5))
     l.draw(6)
     l.endPass()
     // Compute after a pass: only the slot set, so a, b and c read zero.
