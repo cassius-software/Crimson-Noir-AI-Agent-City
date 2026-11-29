@@ -15,6 +15,27 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Six console lessons on files and the shell, and `^` and `~` in the bits lesson.** After the ten lessons in Crimson
+  Noir Script, `tutorial` now lists six more under their own heading, "on files and the shell": 11 where you are (`ls`,
+  `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `rm`, and what is kept between visits),
+  13 joining programs (pipes, and `man -k`), 14 names in the shell (variables, quotes, `$(( ))`, `$( )`), 15 loops and
+  questions (`for`, `if test`, `&&`, `||`, `$?`, `*`), and 16 your own program (a script made runnable with
+  `chmod +x`). Each opens with the five W's in words a five-year-old follows, like the first ten, and writes only under
+  `~/lessons`. Lesson 8 gains `^` and `~` (two lines; since the console layer the key left of 1 closes the console only
+  from an empty line, so no lesson line starts with `^` or holds a backtick). A shell line is judged once the shell is
+  back at its prompt with every typed line read, after everything it printed, even when it takes longer than its first
+  moment (a slow phone) or a background job still runs; an empty Enter or a hint meanwhile changes nothing, while
+  Ctrl+C, a lesson moved on or a line typed behind it means it is not judged. It counts as the lesson's as the shell
+  reads it: outside quotes a space beside `|`, `;`, `&`, `<` or `>` is the visitor's to leave out (but `& &` is not
+  `&&`), inside `$(( ))` every space is, inside quotes every space counts, and a loop typed over several rows counts as
+  the one line. The walk's banner now says "sixteen short lessons: Crimson Noir Script, then files and the
+  shell", and `tutorial` groups the list under two headings. `lessons.test.ts` runs every line of every lesson through
+  the real console with its operating layer on (no city and a small city, each lesson in a fresh console, all sixteen in
+  one console twice, each shell lesson after a `cd` elsewhere and a name already set), checks the shell facts the
+  lessons state (`man -k`, `${#name}`, `unset`, `*`, `>` and `>>` among them), that no shell lesson writes outside
+  `~/lessons`, that the home folder outlives a reload and `/tmp` does not, how a shell line is compared, and when a slow
+  line is judged (one yes after its output, at three clock speeds) and when it is not; the browser smoke's `tty` scenario runs lesson 11's first
+  two lines through the shell in Chrome.
 - **The model ladder: the biggest local model each machine can run (recorded; no build uses it yet).** The new
   `src/09_Cognition/modelLadder.ts` holds eight rungs, smallest first: Qwen3.5 0.8B, 2B, 4B and 9B, Qwen3.8 27B,
   Qwen3.6 35B-A3B, Qwen3.5 122B-A10B (2 files) and 397B-A17B (7 files), all Alibaba Cloud's under the Apache License
