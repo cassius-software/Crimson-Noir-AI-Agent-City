@@ -3090,7 +3090,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   refused move changing nothing, a refused or lost pass). Seventeen mutations of the pass, the move and its checks each
   fail a test. `tools/browser/kernels.mjs` compiles the window's modules on all three kernels and the apply pass in
   the browser's WebGPU (SwiftShader here), and runs the pass over 153 rows there: it writes the same bits as the CPU
-  twin. `dist/index.html` grows by PAGEDELTA bytes, from PAGEMAIN to PAGEBRANCH; the limit in
+  twin. `dist/index.html` grows by 7,419 bytes, from 12,846,508 to 12,853,927; the limit in
   `tools/verify/page_dist.mjs` is unchanged. Unverified on a real phone or GPU.
 
 - **The first walk's machine card says which brain Sloane is using.** Its Sloane row read "Ready to plan" whatever
