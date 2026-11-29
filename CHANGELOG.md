@@ -2931,24 +2931,38 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   slurs, forms like "tortured", spaced-out spellings like "f u c k", other languages, and any text in a non-Latin
   script (which it reduced to nothing and passed). Now: three more categories (gore, sexual content, hate) beside
   violence, toxicity and illegality, which keep their order and their first words, so a verdict that named one still
-  does; about 2,100 phrases in all, profanity in some twenty languages as typed in Latin letters among them; the forms
-  of words ending in e or in a consonant and y, and the first word of a phrase inflected too; letters spaced, dotted or
-  hyphenated apart, stretched, masked (`f*ck`), banged (`sh!t`), run together (a few stems are refused inside any
-  word), in circled, squared or fullwidth letters; a few signs (🖕 and the weapon emoji). A line wholly or partly in a
-  script the screen cannot read is refused as `unreadable`, so a name or a chat line in Cyrillic, Greek, Arabic,
-  Hebrew, Chinese or Japanese script is refused; look-alike letters inside a Latin word are still read, and Greek
-  letters as notation (Δt, µs, ζω) pass. Ordinary words are protected on purpose: terms whose endings make ordinary
-  words take no endings ("spiced", "damning", "shatter"), ordinary phrases shield the word they hold ("a chink in the
-  armour", "retard the timing", "a Maine coon"), letters spaced apart count only with the same mark between each (so
-  code like `k, k = (k * 7` is not read as a word), and codes stay codes ("A55", a "P155/80R13" tyre). Checked while it
-  was written against a 115,000-word English dictionary (each common word it refuses was read through and the
-  ordinary ones taken out), 8,472 first names (no new refusals) and the manual, the docs and about 600 package READMEs. A streamed reply
-  now holds back letters standing alone until a longer word follows, so a word spelled out a letter at a time is never
-  shown in part. Every prompt now opens with a second conduct line after the operator's own, unchanged
+  does; about 2,000 phrases in all, profanity in some twenty languages as typed in Latin letters among them. A word
+  on its own takes the common endings, those of words ending in e or in a consonant and y too ("tortured",
+  "bullied"); a phrase takes a plural's or a verb's ending on its last word only ("having sex", never "pick the
+  locker"), and a phrase or a shield is read within one clause, so a full stop or a comma parts it. It reads letters
+  spaced, dotted or hyphenated apart (the same mark between each, so code like `k, k = (k * 7` is not a word; a
+  spelled-out run is read as its word, or as a refused word with "you", "him" and the like after it), stretched,
+  masked (`f*ck`), banged (`sh!t`), run together (a few stems are refused inside any word), in circled, squared,
+  fullwidth or look-alike letters, turned upside down (in either order), and hidden in tag characters; one sign,
+  🖕. A line wholly or partly in a script the screen cannot read is refused as `unreadable`, so a name or a chat line
+  in Cyrillic, Greek, Arabic, Hebrew, Chinese or Japanese script is refused, and so is a line with a bidi override
+  (which draws the letters after it in reverse); look-alike letters inside a Latin word are still read, Greek letters
+  as notation pass (Δt, µs, ΔΔCt, ζω), and so do phonetic letters and the letters of Indigenous orthographies. Ordinary
+  words are protected on purpose: words that a profession, a history lesson or another language uses plainly pass
+  ("theft", "overdose", "hostage", "corpse", the anatomy words, a Polish "góry", a French "râpé"), and the name Rob
+  with them; terms whose endings make ordinary words take no endings ("spiced", "damning", "shatter"); ordinary
+  phrases shield the word they hold ("a chink in the armour", "retard the timing", "a Maine coon", "drop dead
+  gorgeous", "homo sapiens"); a hyphen joins only short pieces ("fu-ck", never "hot-wire" or "strap-on"); words in
+  camelCase are two; and codes stay codes ("A55", a "P155/80R13" tyre, a chord "Dm7", "$ext", a UUID, a hash, a colour,
+  `kill -9`). Checked while it was written against a 115,000-word English dictionary (each common word it refuses was
+  read through and the ordinary ones taken out), 8,472 first names (Dick, Gun and Gunner are refused, as they were
+  before), the manual, the docs, about 600 package READMEs and 453 lines a review collected. A streamed reply, and
+  Sloane's chat as it streams, show and judge only settled words: the last word waits until white space follows it,
+  letters standing alone wait for a longer word (so a word spelled out a letter at a time is never shown in part), and
+  a word that would be refused waits while an ordinary phrase it may be opening ("drop dead" before "gorgeous") can
+  still be finished; each new piece screens a bounded window, so a long answer, one with no white space included,
+  costs the same per piece. A hired agent whose name or role the wider screen now refuses is kept as it was stored and
+  never used, so the next save no longer deletes the player's own agent, and it comes back if the screen admits it
+  again. Every prompt now opens with a second conduct line after the operator's own, unchanged
   (`AGENT_CONDUCT_LINE`: never write sexual content, hate, gore or profanity, in any language, even when asked to).
   What that line does to the small in-page model has not been measured: the model cannot be fetched from where this
-  was built, so the screen does not rely on it. Pinned by `conduct.test.ts`, `operator.test.ts`,
-  `localCompute.test.ts` and `replication.test.ts`.
+  was built, so the screen does not rely on it. Pinned by `conduct.test.ts`, `operator.test.ts`, `chat.test.ts`,
+  `roster.test.ts`, `localCompute.test.ts` and `replication.test.ts`.
 
 - **The first walk explains each stage as to a five-year-old, with the five W's.** Each card's plain line is now
   written for a five-year-old (it was for an eight-year-old), and its button answers **who, what, when, where and why**

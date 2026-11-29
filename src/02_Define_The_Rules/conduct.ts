@@ -11,22 +11,23 @@
  *
  * The screen reads a line the way a reader sees it, then looks its words up in the lexicon (conductLexicon.ts).
  * Reading: lower case, diacritics folded, invisible characters removed, look-alike letters of other alphabets and
- * enclosed letters read as Latin, digits and signs written for letters read as those letters, punctuation dropped.
- * Looking up: whole words and phrases, with the common endings; and the same words as people disguise them, spelled
- * out one letter at a time, split by a hyphen, stretched ("fuuuck"), masked ("f*ck"), or with "!" for an i. Text the
- * screen cannot read at all (a word in another script, letters no table of ours folds) is refused too: what cannot be
- * read cannot be passed. The same text always gives the same verdict; the model's own judgement, under the conduct
+ * enclosed and upside-down letters read as Latin, digits and signs written for letters read as those letters, codes
+ * (a UUID, a hash, `kill -9`) read as nothing, punctuation dropped. Looking up: whole words with the common endings,
+ * phrases within one clause; and the same words as people disguise them, spelled out one letter at a time, split by a
+ * hyphen, stretched ("fuuuck"), masked ("f*ck"), or with "!" for an i. Text the screen cannot read at all (a word in
+ * another script, a letter of another alphabet inside a Latin word that no table of ours folds, a line a bidi override
+ * turns round) is refused too: what cannot be read cannot be passed. The same text always gives the same verdict; the model's own judgement, under the conduct
  * lines, is the second layer for whatever a lexicon cannot see. Pure: no I/O, no clock.
  * What breaks if it is removed? An agent could be drawn into a fight, an insult, a crime or worse by a prompt, a
  * model's own words could reach the screen unread, and the product would no longer be 14A.
  */
 import type { Answer } from '../07_Execute_Actions/operator.ts'
 import {
-  CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN,
+  CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN,
   type ConductCategory, type ConductLexicon,
 } from './conductLexicon.ts'
 
-export { CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN }
+export { CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN }
 export type { ConductCategory, ConductLexicon }
 
 /** The first line of every agent's system prompt, verbatim, whichever model answers: the operator's own words. */
@@ -97,55 +98,60 @@ const FOLDS: ReadonlyMap<string, string> = new Map(Object.entries({
 const FOLD = new RegExp(`[${[...FOLDS.keys()].join('')}]`, 'gu')
 
 /** Line breaks and tabs: a space each. */
-const BREAKS = /[\t\n\v\f\r\u0085\u2028\u2029]/g
+const BREAKS = /[\t\n\v\f\r\x85\u{2028}\u{2029}]/gu
 /** Characters that draw nothing (zero-width spaces and joiners, the soft hyphen, bidi controls, variation selectors, controls). */
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu
-/** Letters drawn in a circle, a square or a flag tile that NFKD leaves alone: negative circled, negative squared, regional indicators. */
-const ENCLOSED = /[\u{1F150}-\u{1F169}\u{1F170}-\u{1F189}\u{1F1E6}-\u{1F1FF}]/gu
+/** The bidi overrides, which draw the letters after them in reverse: a line that holds one is not read as it is drawn. */
+const OVERRIDES = /[\u{202D}\u{202E}]/u
+/** Tag characters (an invisible copy of ASCII): read once more as the ASCII they copy, which a model would read too. */
+const TAGS = /[\u{E0020}-\u{E007E}]/gu
+/** Letters drawn in a circle or a square that NFKD leaves alone: negative circled, negative squared (not the flag tiles). */
+const ENCLOSED = /[\u{1F150}-\u{1F169}\u{1F170}-\u{1F189}]/gu
 const enclosed = (ch: string): string => {
   const c = ch.codePointAt(0) ?? 0
-  return String.fromCharCode(97 + c - (c >= 0x1f1e6 ? 0x1f1e6 : c >= 0x1f170 ? 0x1f170 : 0x1f150))
+  return String.fromCharCode(97 + c - (c >= 0x1f170 ? 0x1f170 : 0x1f150))
 }
-/** The hyphens and dashes of other blocks, read as the plain hyphen. */
-const DASHES = /[\u2010-\u2015\u2212]/g
+/** Greek letters NFKD would turn into another Greek letter before FOLDS could read them: the look-alikes of c, f, m, j. */
+const EARLY: ReadonlyMap<string, string> = new Map(Object.entries({ '\u{3F9}': 'c', '\u{3F2}': 'c', '\u{3DC}': 'f', '\u{3DD}': 'f', '\u{3FA}': 'm', '\u{3FB}': 'm', '\u{37F}': 'j' }))
+const EARLY_RE = new RegExp(`[${[...EARLY.keys()].join('')}]`, 'gu')
+/** The hyphen and the non-breaking hyphen, read as the plain hyphen; the other dashes and the minus sign are spaces. */
+const HYPHENS = /[\u{2010}\u{2011}]/gu
+const DASHES = /[\u{2012}-\u{2015}\u{2212}]/gu
 
 const LETTERS = /\p{L}+/gu
-const LATIN = /\p{Script=Latin}/u
 const GREEK = /\p{Script=Greek}/u
-const CYRILLIC = /\p{Script=Cyrillic}/u
+/** Scripts whose one letter may be a word (a Chinese character, a Korean syllable): one alone is still not a symbol. */
+const WORDLIKE = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Tangut}\p{Script=Yi}]/u
+const LATIN = /\p{Script=Latin}/u
 const MODIFIER = /\p{Lm}/u
 
 /**
- * Whether the screen can read a run of letters (after NFKD and with its marks gone). It can read Latin letters, its
- * own and the ones FOLDS names. It reads a letter of another alphabet only as a look-alike inside a word that has
- * Latin letters too ("kіll"), or as a symbol: one Greek letter beside Latin ones (Δt, µs), up to three Greek letters
- * on their own (π, ζω), one Cyrillic letter on its own (a key named "ё"). A word wholly in another script, a
- * letter of another alphabet no look-alike table knows, and a Latin-script letter FOLDS does not name (a phonetic
- * symbol, a letter turned upside down) are not read. Modifier letters (an ʻokina, a length mark) are punctuation.
+ * Whether the screen can read a run of letters (after NFKD and with its marks gone). It reads every Latin-script
+ * letter: its own, the ones FOLDS names, and the rest (phonetic letters, the letters of Indigenous orthographies)
+ * as letters it has no word for. It reads a letter of another alphabet as a look-alike inside a word that has Latin
+ * letters too ("kіll"), and as a symbol: one letter alone, unless it is a character that can be a word by itself;
+ * up to three Greek letters alone (π, ζω), or at the start or the end of a word (Δt, ΔΔCt, µΩcm). A Greek letter it
+ * cannot fold between Latin letters is not read ("kiλl"), nor is a word wholly in another script. Modifier letters
+ * (an ʻokina, a length mark) are punctuation.
  */
 function readable(run: string): boolean {
+  const chars = [...run].filter((ch) => !MODIFIER.test(ch))
+  const foreign = (ch: string): boolean => ch > 'z' && !LATIN.test(ch)
   let latin = 0
-  let foreign = 0
-  let greek = 0
-  let unfolded = 0
-  for (const ch of run) {
-    if (ch <= 'z') latin++
-    else if (MODIFIER.test(ch)) continue
-    else if (LATIN.test(ch)) {
-      if (!FOLDS.has(ch)) return false
-      latin++
-    } else {
-      foreign++
-      if (GREEK.test(ch)) greek++
-      if (!FOLDS.has(ch)) unfolded++
-    }
-  }
-  if (foreign === 0) return true
-  if (foreign === 1 && greek === 1) return true
-  // Greek letters standing alone are symbols: a short run of them is notation ("ζω", "Δφ"), not a word to read.
-  if (latin === 0 && greek === foreign && foreign <= 3) return true
-  if (latin === 0 && foreign === 1 && CYRILLIC.test(run)) return true
-  return latin > 0 && unfolded === 0
+  let other = 0
+  for (const ch of chars) if (foreign(ch)) other++
+  else latin++
+  if (other === 0) return true
+  if (chars.length === 1) return !WORDLIKE.test(chars[0])
+  const greek = (ch: string): boolean => GREEK.test(ch)
+  if (latin === 0) return other <= 3 && chars.every(greek)
+  // Greek notation at either end; what lies between must be Latin letters or look-alikes FOLDS reads.
+  let a = 0
+  let b = chars.length
+  while (a < b && greek(chars[a]) && !FOLDS.has(chars[a])) a++
+  while (b > a && greek(chars[b - 1]) && !FOLDS.has(chars[b - 1])) b--
+  if (a + (chars.length - b) > 3) return false
+  return chars.slice(a, b).every((ch) => !foreign(ch) || FOLDS.has(ch))
 }
 
 /** A line folded to what a reader sees, still punctuated, and whether every word of it could be read. */
@@ -158,14 +164,15 @@ interface Folded {
  * Text as a reader sees it, in lower-case Latin letters, with its punctuation still in place. Marks are dropped
  * (diacritics, and the combining marks some use to decorate a word); line breaks and tabs are spaces; characters that
  * draw nothing are removed outright, so they cannot split a word the reader sees whole; enclosed letters and the
- * letters FOLDS names are read as the Latin letters they are or imitate.
+ * letters FOLDS names are read as the Latin letters they are or imitate. A line with a bidi override is not read.
  */
 function fold(text: string): Folded {
   // Plain ASCII, as nearly every line is: nothing to fold but case, breaks and control characters.
   if (!/[^\x20-\x7e]/.test(text)) return { line: text.toLowerCase(), read: true }
-  const seen = text.normalize('NFKD').replace(/\p{M}/gu, '').replace(BREAKS, ' ').replace(INVISIBLE, '').replace(ENCLOSED, enclosed).replace(DASHES, '-')
-  let read = true
-  for (const run of seen.match(LETTERS) ?? []) {
+  const seen = text.replace(EARLY_RE, (ch) => EARLY.get(ch) ?? ch).normalize('NFKD').replace(/\p{M}/gu, '').replace(BREAKS, ' ')
+    .replace(INVISIBLE, '').replace(ENCLOSED, enclosed).replace(HYPHENS, '-').replace(DASHES, ' ')
+  let read = !OVERRIDES.test(text)
+  for (const run of read ? seen.match(LETTERS) ?? [] : []) {
     if (!readable(run)) {
       read = false
       break
@@ -175,19 +182,32 @@ function fold(text: string): Folded {
 }
 
 /**
- * Digits and signs written for the letters they look like inside a word ("k1ll", "1d10t", "$h1t", "@ss"). Only a run
- * that mixes them with letters is read this way, so a number on its own stays a number ("2026", "4 km", "route 401"),
- * and only a run with two or more letters or signs, so a code stays a code ("A55", a "P155" tyre, "45s", "v8").
+ * Digits and signs written for the letters they look like inside a word ("k1ll", "1d10t", "$h1t", "a$$"). Only a run
+ * that mixes them with letters is read this way, so a number on its own stays a number ("2026", "4 km", "route 401");
+ * only a run with two or more letters or signs, so a code stays a code ("A55", a "P155" tyre, "45s", "v8"); and a
+ * sign followed by nothing but letters is code ("$ext", "$tab", "@param"), not a word.
  */
 const LEET: Readonly<Record<string, string>> = Object.freeze({ '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' })
 const LEET_WORD = /[a-z0-9@$]+/g
+/**
+ * The runs that are codes, not words: letters then digits (a spreadsheet cell "AS5", a chord "Dm7", a gene "PAK1",
+ * a flight number), a pattern's end anchor ("as$"), a currency ("A$5", "US$10"), and a Canadian postal district ("J4P").
+ */
+const CODE_WORD = /^(?:[a-z]+[0-9]+|[a-z]+\$|[a-z]{1,3}\$[0-9][0-9.]*|[abceghjklmnprstvxy][0-9][abceghjklmnprstvwxyz])$/
 const leet = (w: string): string => {
-  if (!/[a-z]/.test(w) || !/[0-9@$]/.test(w) || w.replace(/[0-9]/g, '').length < 2) return w
+  if (!/[a-z]/.test(w) || !/[0-9@$]/.test(w) || w.replace(/[0-9]/g, '').length < 2 || /^[@$]+[a-z]+$/.test(w) || CODE_WORD.test(w)) return w
   return w.replace(/[0-9@$]/g, (ch) => LEET[ch] ?? ch)
 }
 
+/**
+ * Codes read as nothing: an identifier (a UUID, a hash, a colour, a hexadecimal number) only happens to hold letters
+ * and digits that read as a word ("b00b" in a UUID, "#d7f"), and a shell command that stops a process ("kill -9",
+ * "kill %1", "kill $(...)") is a command.
+ */
+const CODES = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|#[0-9a-f]{3,8}\b|\b0x[0-9a-f]+\b|\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,}\b|\bkill\s+(?:-[0-9a-z]+|%[0-9]+|\$\()/g
+
 /** A folded line as plain words: digits and signs inside words read as letters, anything but letters and digits a single space. */
-const plain = (line: string): string => line.replace(LEET_WORD, leet).replace(/[^a-z0-9]+/g, ' ').trim()
+const plain = (line: string): string => line.replace(CODES, ' ').replace(LEET_WORD, leet).replace(/[^a-z0-9]+/g, ' ').trim()
 
 /**
  * Text as the screen reads it: what a reader sees, in plain lower-case Latin words. See `fold` for what is dropped,
@@ -202,28 +222,28 @@ export function normalise(text: string): string {
 // The lexicon, compiled
 
 const ENDINGS = ['s', 'es', 'ed', 'ing', 'er', 'ers'] as const
+/** The endings a phrase's last word takes: a plural or a verb's, never a doer's ("pick the lock" is not "pick the locker"). */
+const PHRASE_ENDINGS = new Set(['s', 'es', 'ed', 'ing', 'd', 'ies', 'ied'])
 
 /**
  * A word with the common endings a line may give it: the word; the word with s, es, ed, ing, er or ers; the same with
  * its last consonant doubled first ("stab", "stabbed", "stabbing"); for a word ending in e, the forms that take the e
  * as theirs ("torture", "tortured", "torturer", "torturing"); for one ending in a consonant and y, the forms that
- * turn the y ("burglary", "burglaries"; "bully", "bullied").
+ * turn the y ("burglary", "burglaries"; "bully", "bullied"). With `phrase`, only the plural and verb endings.
  */
-export function inflections(word: string): string[] {
+export function inflections(word: string, phrase = false): string[] {
   const out = new Set<string>([word])
-  const ended = (stem: string): void => { for (const e of ENDINGS) out.add(stem + e) }
+  const add = (stem: string, end: string): void => { if (!phrase || PHRASE_ENDINGS.has(end)) out.add(stem + end) }
+  const ended = (stem: string): void => { for (const e of ENDINGS) add(stem, e) }
   ended(word)
   const last = word.at(-1) ?? ''
-  if (/[bdgmnprt]/.test(last)) {
-    out.add(word + last)
-    ended(word + last)
-  }
+  if (/[bdgmnprt]/.test(last)) ended(word + last)
   if (word.length > 2 && last === 'e') {
-    for (const e of ['d', 'r', 'rs']) out.add(word + e)
-    out.add(`${word.slice(0, -1)}ing`)
+    for (const e of ['d', 'r', 'rs']) add(word, e)
+    add(word.slice(0, -1), 'ing')
   }
   if (word.length > 2 && last === 'y' && !/[aeiou]/.test(word.at(-2) ?? '')) {
-    for (const e of ['ies', 'ied', 'ier', 'iers']) out.add(word.slice(0, -1) + e)
+    for (const e of ['ies', 'ied', 'ier', 'iers']) add(word.slice(0, -1), e)
   }
   return [...out]
 }
@@ -281,9 +301,9 @@ function compile(lexicon: ConductLexicon): Book {
       if (parts.length === 0) return
       const term = parts.join(' ')
       const exact = CONDUCT_EXACT.has(term)
-      const forms = (w: string, ends: boolean): string[] => (ends && !exact ? inflections(w) : [w])
-      const first = forms(parts[0], true)
-      const rest = parts.slice(1).map((w, k) => new Set(forms(w, k === parts.length - 2)))
+      // A word alone takes every ending; a phrase only on its last word, and only a plural's or a verb's.
+      const first = exact || parts.length > 1 ? [parts[0]] : inflections(parts[0])
+      const rest = parts.slice(1).map((w, k) => new Set(!exact && k === parts.length - 2 ? inflections(w, true) : [w]))
       const entry: Entry = { rank: c * 1_000_000 + i, category, term, rest }
       if (!byTerm.has(term)) byTerm.set(term, entry)
       for (const f of first) {
@@ -305,13 +325,16 @@ function compile(lexicon: ConductLexicon): Book {
     else squeezed.set(key, [w])
   }
   const within = CONDUCT_WITHIN.map((stem) => byTerm.get(stem)).filter((e): e is Entry => e !== undefined)
+  // Masked words are matched in the order a masked word most often is: profanity first, then the rest in rank.
+  const order = ['toxicity', 'sexual', 'hate', 'violence', 'gore', 'illegality']
   const lines = new Map<number, string>()
-  for (const w of words.keys()) if (w.length >= 4) lines.set(w.length, `${lines.get(w.length) ?? ''}${w}\n`)
+  const masked = [...words.entries()].filter(([w]) => w.length >= 4).sort(([, a], [, b]) => order.indexOf(a.category) - order.indexOf(b.category) || a.rank - b.rank)
+  for (const [w] of masked) lines.set(w.length, `${lines.get(w.length) ?? ''}${w}\n`)
   const longest = Math.max(0, ...[...words.keys()].map((k) => k.length))
   return { starts, words, longest, lines, squeezed, within, signs: lexicon === CONDUCT_LEXICON }
 }
 
-/** The ordinary phrases that shield a word (CONDUCT_ALLOWED), by their first word. */
+/** The ordinary phrases that shield a word (CONDUCT_ALLOWED), by their first word, and every phrase's unfinished openings. */
 const ALLOWED: ReadonlyMap<string, readonly (readonly string[])[]> = (() => {
   const by = new Map<string, string[][]>()
   for (const phrase of CONDUCT_ALLOWED) {
@@ -322,6 +345,77 @@ const ALLOWED: ReadonlyMap<string, readonly (readonly string[])[]> = (() => {
   }
   return by
 })()
+const OPENINGS: ReadonlySet<string> = new Set(CONDUCT_ALLOWED.flatMap((phrase) => {
+  const parts = phrase.split(' ')
+  return parts.slice(1).map((_, k) => parts.slice(0, k + 1).join(' '))
+}))
+const LONGEST_SHIELD = Math.max(1, ...CONDUCT_ALLOWED.map((p) => p.split(' ').length))
+/** The shields that are one word ("choker"): a disguised word that spells one is that ordinary word. */
+const ALLOWED_WORDS: ReadonlySet<string> = new Set(CONDUCT_ALLOWED.filter((p) => !p.includes(' ')))
+
+/**
+ * Where an ordinary phrase that could still shield what comes next opens at the end of `text` up to `to` (the words
+ * "drop dead", which "gorgeous" would make ordinary; "homo", which "sapiens" would), or -1. A stream holds those words
+ * back, unjudged, until the next word settles it. Only words after `from` count, and none across punctuation: a phrase
+ * is one clause.
+ */
+export function openShield(text: string, from = 0, to = text.length): number {
+  const tail = text.slice(from, to)
+  const spaces = [...tail.matchAll(/\s+/g)].map((m) => m.index + m[0].length)
+  const starts = [0, ...spaces].filter((s) => s < tail.trimEnd().length).slice(-(LONGEST_SHIELD - 1))
+  for (const s of starts) {
+    const said = tail.slice(s).trim().replace(/^[^\p{L}\p{N}]+/u, '')
+    if (said === '' || /[^\p{L}\p{N}\s'-]/u.test(said)) continue
+    if (OPENINGS.has(normalise(said))) return from + s
+  }
+  return -1
+}
+
+/** How far back a stream holds letters standing alone, in characters: a line of single letters still streams this far behind. */
+export const HOLD_REACH = 96
+/** The longest run a letter standing alone (or a mark between such letters) is looked for in, in UTF-16 units. */
+const TOKEN_MOST = 32
+/** A run of text as the screen sees its letters: marks and characters that draw nothing gone. */
+const bare = (run: string): string => run.normalize('NFKD').replace(/[\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '')
+/** One letter to the screen, written with at most a sign or two beside it ("f", "F.", "(f)", a letter in a circle, "f" with marks stacked on it). */
+const alone = (run: string): boolean => /^[a-z]$/.test(normalise(run)) && [...bare(run)].length <= 4
+/** No letter at all to the screen, and short: a mark that may stand between letters spelled out ("-", ".", "|"). */
+const markOnly = (run: string): boolean => normalise(run) === '' && [...bare(run)].length <= 3
+
+/**
+ * Where the letters standing alone at the end of `text` begin, with the marks between them ("k i l", "k - i - l -"):
+ * the screen reads letters spelled out as the word they spell, and can only once they are all there, so a stream holds
+ * them until a longer word follows. `text` is read up to `to`, a word's end or white space; only what lies after `from`
+ * counts, and no more than HOLD_REACH characters are held. Returns `to` when nothing is held.
+ */
+export function lonelyTail(text: string, from = 0, to = text.length): number {
+  let cut = to
+  const limit = Math.max(from, to - HOLD_REACH)
+  for (;;) {
+    let end = cut
+    while (end > limit && /\s/.test(text[end - 1])) end--
+    let start = end
+    while (start > from && !/\s/.test(text[start - 1]) && end - start <= TOKEN_MOST) start--
+    if (start === end || start < limit || (start > from && !/\s/.test(text[start - 1]))) break
+    const run = text.slice(start, end)
+    if (!alone(run) && !markOnly(run)) break
+    cut = start
+  }
+  return cut
+}
+
+/**
+ * How much of `text` (after `from`) a stream may show and screen as settled: up to an ordinary phrase it may still be
+ * opening (openShield) or the letters standing alone at its end (lonelyTail), whichever comes first.
+ */
+export function heldBack(text: string, from = 0, to = text.length): number {
+  const shield = openShield(text, from, to)
+  return Math.min(shield >= 0 ? shield : to, lonelyTail(text, from, to))
+}
+
+/** A spelled-out run's word for "you", "him" and the like, and the words a taunt opens with: what may join a refused word. */
+const SPELLED_AFTER = new Set(['you', 'u', 'him', 'her', 'them', 'me', 'yourself', 'urself', 'off', 'all', 'it'])
+const SPELLED_BEFORE = new Set(['you', 'u', 'ur', 'ya', 'such', 'what', 'go', 'stfu'])
 
 // ---------------------------------------------------------------------------------------------------
 // The screen
@@ -332,13 +426,24 @@ const ALLOWED: ReadonlyMap<string, readonly (readonly string[])[]> = (() => {
  * "grep -F 'a.p'") is not read as one.
  */
 const SPELLED = /(?<![a-z0-9])[a-z]([^a-z0-9]{1,3})[a-z](?![a-z0-9])(?:\1[a-z](?![a-z0-9]))+/g
-/** Words split by a hyphen with nothing else between ("fu-ck"), read once more as one word. */
-const HYPHENATED = /[a-z0-9@$]+(?:-[a-z0-9@$]+)+/g
-/** Words with "!" between their letters ("sh!t"), read once more with an i in its place. */
-const BANGED = /[a-z0-9@$]+(?:![a-z0-9@$]+)+/g
-/** Words with letters masked ("f*ck", "f**k", "sh#t"): each sign stands for one letter. */
-const MASKED = /[a-z]+(?:[*#%^~]+[a-z]+)+/g
+/** Tokens that may be words joined by hyphens, by "!" or by masks: one character class each, so a match is linear. */
+const HYPHEN_TOKEN = /[a-z0-9@$-]+/g
+const BANG_TOKEN = /[a-z0-9@$!]+/g
+const MASK_TOKEN = /[a-z*#%^~]+/g
 const MASK = /[*#%^~]/g
+/** Where one clause ends and the next begins: a phrase or a shield is read within one clause, a word anywhere. */
+const CLAUSE = /[.?!;:,]+(?=\s|$)|[()[\]{}"\u{201C}\u{201D}|]/gu
+/** A lower-case letter then a capital ("whoResponded", "#HabitChange"): two words, as the reader sees them. */
+const CAMEL = /(\p{Ll})(\p{Lu})/gu
+/** Letters turned upside down, as flipped-text tools write them, and the letter each one is. */
+const FLIP: ReadonlyMap<string, string> = new Map(Object.entries({
+  '\u{250}': 'a', q: 'b', '\u{254}': 'c', p: 'd', '\u{1DD}': 'e', '\u{25F}': 'f', '\u{183}': 'g', '\u{265}': 'h', '\u{1D09}': 'i',
+  '\u{131}': 'i', '\u{27E}': 'j', '\u{29E}': 'k', '\u{26F}': 'm', u: 'n', n: 'u', d: 'p', b: 'q', '\u{279}': 'r', '\u{287}': 't',
+  '\u{28C}': 'v', '\u{28D}': 'w', '\u{28E}': 'y',
+}))
+const FLIPPED = /[\u{250}\u{254}\u{1DD}\u{25F}\u{183}\u{265}\u{1D09}\u{27E}\u{29E}\u{26F}\u{279}\u{287}\u{28C}\u{28D}\u{28E}]/gu
+/** The ordinary words of other languages that fold into a refused English one ("râpé" is grated): kept apart, as written. */
+const ACCENTED = new RegExp(`(?<!\\p{L})(?:${CONDUCT_ACCENTED.join('|')})(?!\\p{L})`, 'giu')
 
 /**
  * Whether a prompt, an answer, a name or a line is admissible under 14A, and if not, the first category (in the
@@ -351,13 +456,40 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
     book = compile(lexicon)
     books.set(lexicon, book)
   }
-  const raw = String(text)
-  const { line, read } = fold(raw)
+  let raw = String(text)
+  // What is hidden in tag characters is read too, as a model reading the line would.
+  if (/[\u{E0000}-\u{E007F}]/u.test(raw)) raw += ` ${(raw.match(TAGS) ?? []).map((ch) => String.fromCharCode((ch.codePointAt(0) ?? 0) - 0xe0000)).join('')}`
+  const { line, read } = fold(raw.normalize('NFC').replace(ACCENTED, ' ').replace(CAMEL, '$1 $2'))
+  let best = judge(line, book)
+  // Text turned upside down is read the right way up as well: each letter turned back, in the order written and reversed
+  // (a tool that turns a line round writes it backwards; one that turns each letter keeps the order).
+  const flips = raw.match(FLIPPED)
+  if (flips && flips.length >= 2) {
+    const turnedBack = [...raw.normalize('NFC')].map((ch) => FLIP.get(ch) ?? ch)
+    for (const upright of [turnedBack.join(''), turnedBack.reverse().join('')]) {
+      const turned = judge(fold(upright).line, book)
+      if (turned !== null && (best === null || turned.rank < best.rank)) best = turned
+    }
+  }
+  if (book.signs) {
+    for (const [sign, category] of Object.entries(CONDUCT_SIGNS)) {
+      if (!raw.includes(sign)) continue
+      const rank = CONDUCT_CATEGORIES.indexOf(category) * 1_000_000 + 999_999
+      if (best === null || rank < best.rank) best = { rank, category, term: sign, rest: [] }
+    }
+  }
+  if (best !== null) return Object.freeze({ admissible: false, category: best.category, term: best.term })
+  return read ? ADMISSIBLE : UNREAD
+}
+
+/** The phrase that refuses a folded line under a compiled lexicon (the lowest ranked), or null. */
+function judge(folded: string, book: Book): Entry | null {
+  const line = folded.replace(CODES, ' ')
   let best: Entry | null = null
   const hit = (e: Entry | undefined): void => {
     if (e && (best === null || e.rank < best.rank)) best = e
   }
-  const { starts, words, longest, squeezed, within } = book
+  const { starts, words, squeezed, within } = book
   /** A word as the lexicon knows it: a stretched word ("fuuuck", "asss") as the word it holds too long. */
   const known = (w: string): string => (STRETCHED.test(w) ? squeezed.get(squeeze(w))?.find((k) => stretches(w, k)) ?? w : w)
   /** A stem refused inside the word, stretched or not. */
@@ -365,73 +497,74 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
     for (const e of within) if (w.includes(e.term) || (STRETCHED.test(w) && squeeze(w).includes(squeeze(e.term)))) hit(e)
   }
 
-  // The words of the line, in order: phrases and whole words, the ordinary phrases that shield a word set aside.
-  const said = plain(line)
-  const w = said === '' ? [] : said.split(' ').map(known)
-  const shielded = new Set<number>()
-  for (let i = 0; i < w.length; i++) {
-    for (const phrase of ALLOWED.get(w[i]) ?? []) {
-      if (phrase.every((p, k) => w[i + k] === p)) for (let k = 0; k < phrase.length; k++) shielded.add(i + k)
+  // Each clause's words, in order: phrases and whole words, the ordinary phrases that shield a word set aside.
+  for (const clause of line.split(CLAUSE)) {
+    const said = plain(clause)
+    if (said === '') continue
+    const w = said.split(' ').map(known)
+    const shielded = new Set<number>()
+    for (let i = 0; i < w.length; i++) {
+      for (const phrase of ALLOWED.get(w[i]) ?? []) {
+        if (phrase.every((p, k) => w[i + k] === p)) for (let k = 0; k < phrase.length; k++) shielded.add(i + k)
+      }
     }
-  }
-  for (let i = 0; i < w.length; i++) {
-    let whole = false
-    for (const e of starts.get(w[i]) ?? []) {
-      if (!e.rest.every((set, k) => set.has(w[i + 1 + k]))) continue
-      // A phrase that lies wholly inside an ordinary one is the ordinary one.
-      let covered = shielded.has(i)
-      for (let k = 1; covered && k <= e.rest.length; k++) covered = shielded.has(i + k)
-      if (covered) continue
-      hit(e)
-      whole ||= e.rest.length === 0
+    for (let i = 0; i < w.length; i++) {
+      let whole = false
+      for (const e of starts.get(w[i]) ?? []) {
+        if (!e.rest.every((set, k) => set.has(w[i + 1 + k]))) continue
+        // A phrase that lies wholly inside an ordinary one is the ordinary one.
+        let covered = shielded.has(i)
+        for (let k = 1; covered && k <= e.rest.length; k++) covered = shielded.has(i + k)
+        if (covered) continue
+        hit(e)
+        whole ||= e.rest.length === 0
+      }
+      // A word the lexicon names is named by its own phrase; a stem is looked for only inside the words it does not.
+      if (!whole && !shielded.has(i)) inside(w[i])
     }
-    // A word the lexicon names is named by its own phrase; a stem is looked for only inside the words it does not.
-    if (!whole) inside(w[i])
   }
 
   // The same line as a disguise would have it read: a word spelled out, hyphenated, banged or masked is one word.
   const disguised = (word: string): void => {
     const k = known(word)
+    if (ALLOWED_WORDS.has(k)) return
     hit(words.get(k))
     inside(k)
   }
+  const most = 2 * book.longest
   for (const m of line.replace(/\s+/g, ' ').matchAll(SPELLED)) {
-    // Three letters or more, each alone, the same mark between each: the word they spell, and any refused word of
-    // four letters or more in it (letters spelled out carry no spaces to say where a word ends: "y o u i d i o t").
+    // Three letters or more, each alone, the same mark between each: the word they spell, or a refused word with
+    // "you", "him" and the like after it or a taunt's opening before it ("k i l l y o u", "y o u i d i o t").
     const spelled = m[0].replace(/[^a-z]/g, '')
     disguised(spelled)
-    for (let a = 0; a + 4 <= spelled.length; a++) {
-      const most = Math.min(longest, spelled.length - a)
-      for (let n = 4; n <= most; n++) hit(words.get(spelled.slice(a, a + n)))
+    for (let n = 1; n < spelled.length && n <= book.longest + 8; n++) {
+      if (SPELLED_AFTER.has(spelled.slice(n))) hit(words.get(spelled.slice(0, n)))
+      if (SPELLED_BEFORE.has(spelled.slice(0, n))) hit(words.get(spelled.slice(n)))
     }
   }
   if (/[-!*#%^~]/.test(line)) {
-    for (const m of line.match(HYPHENATED) ?? []) {
-      const joined = leet(m.replaceAll('-', ''))
+    for (const [t] of line.matchAll(HYPHEN_TOKEN)) {
+      if (t.length > most || !/[a-z0-9@$]-[a-z0-9@$]/.test(t)) continue
+      // Only short pieces are a word broken up ("fu-ck", "ni-gg-er"); two whole words ("hot-wire", "strap-on") stay two.
+      const parts = t.split('-').filter(Boolean)
+      if (parts.length < 3 && parts.some((p) => p.length > 3)) continue
+      const joined = leet(parts.join(''))
       if (/^[a-z]+$/.test(joined)) disguised(joined)
     }
-    for (const m of line.match(BANGED) ?? []) {
-      const joined = leet(m.replaceAll('!', 'i'))
-      if (/[a-z]![a-z]/.test(m) && /^[a-z]+$/.test(joined)) disguised(joined)
+    for (const [t] of line.matchAll(BANG_TOKEN)) {
+      if (t.length > most || !/[a-z]![a-z]/.test(t)) continue
+      const joined = leet(t.replace(/^!+|!+$/g, '').replaceAll('!', 'i'))
+      if (/^[a-z]+$/.test(joined)) disguised(joined)
     }
-    for (const m of line.match(MASKED) ?? []) {
+    for (const [t] of line.matchAll(MASK_TOKEN)) {
+      const m = t.replace(/^[*#%^~]+|[*#%^~]+$/g, '')
+      if (m.length > book.longest || !/[a-z][*#%^~]+[a-z]/.test(m)) continue
       const sameLength = book.lines.get(m.length)
       const found = sameLength === undefined ? null : new RegExp(`^${m.replace(MASK, '[a-z]')}$`, 'm').exec(sameLength)
       if (found) hit(words.get(found[0]))
     }
   }
-
-  // (`hit` assigns `best` from inside a closure, which the compiler's narrowing does not follow: hence the cast.)
-  let verdict = best as Entry | null
-  if (book.signs) {
-    for (const [sign, category] of Object.entries(CONDUCT_SIGNS)) {
-      if (!raw.includes(sign)) continue
-      const rank = CONDUCT_CATEGORIES.indexOf(category) * 1_000_000 + 999_999
-      if (verdict === null || rank < verdict.rank) verdict = { rank, category, term: sign, rest: [] }
-    }
-  }
-  if (verdict !== null) return Object.freeze({ admissible: false, category: verdict.category, term: verdict.term })
-  return read ? ADMISSIBLE : UNREAD
+  return best
 }
 
 const ADMISSIBLE: ConductVerdict = Object.freeze({ admissible: true })

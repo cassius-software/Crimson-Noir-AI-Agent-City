@@ -1418,9 +1418,11 @@ test('14A on the way out: an answer is screened as it streams; a refused word is
   a.follow((p) => seen.push(p.text))
   mind.say('text', 'You should ')
   mind.say('text', 'go and k')
-  mind.say('text', 'ill the')
+  mind.say('text', 'ill him')
+  assert.notEqual(mind.signal?.aborted, true, '"kill" may still open an ordinary phrase ("kill the process"): it waits a word, unshown')
+  mind.say('text', ' now.')
   assert.equal(mind.signal?.aborted, true, 'the model is stopped the moment the answer fails the screen')
-  mind.say('text', ' engine.')
+  mind.say('text', ' Then rest.')
   const r = await within(a.result)
   assert.deepEqual([r.state, r.text, r.disengaged, r.done, r.speech], ['Authorized', '', true, 'disengaged', undefined])
   assert.deepEqual(seen, ['You should ', 'go and '], 'nothing of the refused word reached the terminal')
@@ -1453,6 +1455,44 @@ test('14A on the way out: an answer is screened as it streams; a refused word is
   op.sayStop()
 })
 
+test('14A on the way out: only settled words are judged, so an ordinary phrase or word split across pieces streams whole', async () => {
+  // Each line passes the screen whole; a stream that judged the word still arriving ("Cock" of "Cockburn"), or a word
+  // before the one that shields it ("homo" before "sapiens"), refused it and stopped the model.
+  for (const pieces of [
+    ['That look is ', 'drop ', 'dead ', 'gorgeous.'], ['Humans are ', 'homo ', 'sapiens.'], ['Spot the ', 'chink ', 'in ', 'the armour.'],
+    ['Retard ', 'the ', 'ignition timing a few degrees.'], ['Add some ', 'kaffir ', 'lime leaves.'], ['The singer Bruce ', 'Cock', 'burn is Canadian.'],
+    ['Read Charles ', 'Dick', 'ens tonight.'], ['A Maine ', 'coon ', 'is a big cat.'], ['Run ', 'kill ', 'the ', 'process ', 'and restart.'],
+    ['He had a ', 'heart ', 'attack ', 'last year.'], ['Le train est en ', 'retard ', 'ce matin.'],
+  ]) {
+    const gate = new FakeGate()
+    const mind = new FakeMind()
+    const a = gatedAsk(gate, mind, ['Rust'], 'tell me')
+    let shown = ''
+    a.follow((p) => { shown += p.text })
+    for (const p of pieces) mind.say('text', p)
+    assert.notEqual(mind.signal?.aborted, true, pieces.join(''))
+    mind.finish('')
+    const r = await within(a.result)
+    assert.deepEqual([r.disengaged, r.text, shown], [undefined, pieces.join(''), pieces.join('')], pieces.join(''))
+  }
+  // A window that starts partway into a clause does not lose the phrase that shields a word long since shown.
+  const gate = new FakeGate()
+  const mind = new FakeMind()
+  const a = gatedAsk(gate, mind, ['Rust'], 'cats')
+  mind.say('text', 'A Maine coon ')
+  for (let k = 0; k < 30; k++) mind.say('text', `is big ${k} `)
+  mind.finish('')
+  assert.equal((await within(a.result)).disengaged, undefined)
+  // A refused word is still refused once the word after it settles, and the pieces of a spelled word with marks
+  // between its letters are never shown.
+  const b = gatedAsk(gate, mind, ['Rust'], 'and?')
+  const seen: string[] = []
+  b.follow((p) => seen.push(p.text))
+  for (const p of ['Sure, ', 'k - i ', '- l - ', 'l ', 'it now.']) mind.say('text', p)
+  mind.finish('')
+  assert.deepEqual([(await within(b.result)).disengaged, seen], [true, ['Sure, ']])
+})
+
 test('14A on the way out: a word spelled out a letter at a time is never shown in part; letters before a longer word are shown with it', async () => {
   const gate = new FakeGate()
   const mind = new FakeMind()
@@ -1464,6 +1504,8 @@ test('14A on the way out: a word spelled out a letter at a time is never shown i
   mind.say('text', 'c ')
   assert.deepEqual(seen, ['Sure, '], 'letters standing alone wait for what comes after them')
   mind.say('text', 'k ')
+  assert.notEqual(mind.signal?.aborted, true, 'the letters may still be spelling a longer word: judged with the rest of it')
+  mind.say('text', 'you ')
   assert.equal(mind.signal?.aborted, true, 'the letters spell a refused word: the model is stopped')
   mind.finish('')
   const r = await within(a.result)
@@ -1501,14 +1543,14 @@ test('14A on the way out keeps up with a long stream: each piece screens a bound
   // its files in parallel, and a neighbour's burst on the clock once took 1,000 pieces at 26 ms to 4,000 at 223 (8.6
   // times, red on a correct window). On CPU time the window measures about 4.5 times with eight busy processes on four
   // cores, and a search over the whole answer 9 to 12.
-  const stream = async (n: number): Promise<number> => {
+  const stream = async (n: number, piece: (k: number) => string = (k) => `token${k % 97} `): Promise<number> => {
     const gate = new FakeGate()
     const mind = new FakeMind()
     const a = gatedAsk(gate, mind, ['Rust'], 'tell me everything')
     let shown = ''
     a.follow((p) => { shown += p.text })
     const t0 = process.cpuUsage()
-    for (let k = 0; k < n; k++) mind.say('text', `token${k % 97} `)
+    for (let k = 0; k < n; k++) mind.say('text', piece(k))
     const spent = process.cpuUsage(t0)
     const ms = (spent.user + spent.system) / 1000
     mind.finish('')
@@ -1525,6 +1567,17 @@ test('14A on the way out keeps up with a long stream: each piece screens a bound
   }
   assert.ok(long < 8 * Math.max(short, 5), `1,000 pieces in ${short.toFixed(0)} ms, 4,000 in ${long.toFixed(0)} ms: the window is not bounded`)
   assert.ok(long < 4000, `4,000 pieces screened in ${long.toFixed(0)} ms`)
+  // An answer with no white space at all: nothing is settled until it ends, so no piece screens it again (each once
+  // cost the whole answer so far).
+  for (const piece of [(k: number) => `abcdefghi${k % 10}`, () => 'a*b-c!d.e.']) {
+    let s1 = Infinity
+    let s4 = Infinity
+    for (let k = 0; k < 3; k++) {
+      s1 = Math.min(s1, await stream(1000, piece))
+      s4 = Math.min(s4, await stream(4000, piece))
+    }
+    assert.ok(s4 < 8 * Math.max(s1, 5), `no white space: 1,000 pieces in ${s1.toFixed(0)} ms, 4,000 in ${s4.toFixed(0)} ms`)
+  }
 })
 
 test('speakable: white space folded; a long answer ends on its last whole sentence, or word, within SAY_CHARS', () => {

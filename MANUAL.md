@@ -3137,19 +3137,28 @@ the OS media carry none. The city works exactly the same without any of them.
 - **The 14A screen.** Before anything is sent anywhere, the operator tier screens the prompt (`gatedAsk`) against
   a deterministic lexicon of word-bounded phrases (`conductLexicon.ts`), by category (violence, then gore, sexual
   content, hate, toxicity, illegality), over normalised text (lower case, diacritics folded, punctuation dropped, the
-  common endings allowed), so `skill` never matches `kill` and the same words always give the same verdict. It reads
-  a word however it is disguised: spaced, dotted or hyphenated apart ("f u c k"), stretched, masked (`f*ck`), with `!`
-  for i, digits for letters, run together (a few stems are refused inside any word), in circled, fullwidth or
-  look-alike letters; and other languages' profanity and slurs as they are typed in Latin letters. A word wholly in a
-  script it cannot read (Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and the rest) makes the line
-  inadmissible as `unreadable`, rather than pass it unread; a look-alike letter inside a Latin word is read, and a
-  Greek letter as notation (Δt, µs) passes. Ordinary words are kept admissible on purpose: a term whose endings
-  make ordinary words takes none ("spiced", "damning"), an ordinary phrase shields the word it holds ("a chink in the
-  armour", "retard the timing"), and codes stay codes ("A55", a "P155/80R13" tyre). An inadmissible prompt is not engaged with: it
+  common endings allowed), so `skill` never matches `kill` and the same words always give the same verdict. A word on
+  its own takes the common endings; a phrase only a plural's or a verb's, on its last word; and a phrase is read
+  within one clause, so a full stop or a comma parts it. It reads a word however it is disguised: spaced, dotted or
+  hyphenated apart ("f u c k"), stretched, masked (`f*ck`), with `!` for i, digits for letters, run together (a few
+  stems are refused inside any word), in circled, fullwidth, look-alike or upside-down letters, or hidden in tag
+  characters; and other languages' profanity and slurs as they are typed in Latin letters. A word wholly in a script
+  it cannot read (Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and the rest), or a line with a bidi override,
+  makes the line inadmissible as `unreadable`, rather than pass it unread; a look-alike letter inside a Latin word is
+  read, and a Greek letter as notation (Δt, µs), a phonetic letter and a letter of an Indigenous orthography pass.
+  Ordinary words are kept admissible on purpose: a word a profession, a history lesson or another language uses
+  plainly passes ("theft", "overdose", "hostage", a French "râpé"), and its use is left to the model under the core; a
+  term whose endings make ordinary words takes none ("spiced", "damning"); an ordinary phrase shields the word it
+  holds ("a chink in the armour", "retard the timing", "drop dead gorgeous"); and codes stay codes ("A55", a
+  "P155/80R13" tyre, a UUID, a colour, `kill -9`). An inadmissible prompt is not engaged with: it
   reaches no model, nothing streams, the console prints `-- no reply --`, and nothing is remembered. An
   inadmissible `say` line is not said (`gatedSay`): it reaches no speech server. A streamed answer is screened as it
-  arrives and shown a whole word at a time; letters standing alone wait for a longer word, so a word spelled out a
-  letter at a time is never shown in part. A model's own refusal is the same no reply. The screen is applied once, in the operator tier, for every provider; the router has no lexicon.
+  arrives and shown only as its words settle: a word once white space follows it, letters standing alone once a
+  longer word follows (so a word spelled out a letter at a time is never shown in part), and a word that would be
+  refused but may be opening an ordinary phrase once the next word decides it. Sloane's chat streams the same way. A
+  hired agent whose name the screen refuses is left out of the roster and of every prompt but kept as it was stored,
+  so a change to the screen's words never deletes it. A model's own refusal is the same no reply. The screen is
+  applied once, in the operator tier, for every provider; the router has no lexicon.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
   second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
   catalogue's own words, never the model's.

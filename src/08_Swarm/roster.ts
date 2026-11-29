@@ -158,10 +158,45 @@ export function loadRoster(store: KeyStore | null = browserStore()): AgentIdenti
   } catch { return [] }
 }
 
+/** The records as stored, unread: a list, or nothing. */
+function storedRecords(store: KeyStore): Record<string, unknown>[] {
+  try {
+    const raw = store.getItem(ROSTER_KEY)
+    if (typeof raw !== 'string' || !raw || raw.length > 64 * 1024) return []
+    const d = JSON.parse(raw) as { v?: unknown; agents?: unknown }
+    if (!d || typeof d !== 'object' || d.v !== 1 || !Array.isArray(d.agents)) return []
+    return d.agents.filter((a): a is Record<string, unknown> => typeof a === 'object' && a !== null && !Array.isArray(a))
+  } catch { return [] }
+}
+
+/** A stored name the 14A screen withholds: one profile.ts would keep, one word, that the screen refuses. */
+function withheldName(raw: unknown): string {
+  const name = sanitizeName(typeof raw === 'string' ? raw : '')
+  return name && !/\s/.test(name) && !screen(name).admissible ? name : ''
+}
+
+/** A stored role the 14A screen withholds: one line within ROLE_MAX that the screen refuses. */
+function withheldRole(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const role = raw.replace(/\s+/g, ' ').trim().slice(0, ROLE_MAX).trim()
+  return role && !screen(role).admissible ? role : ''
+}
+
+/**
+ * Write the roster. What the 14A screen withholds is kept as it was stored, never used: an agent whose name the screen
+ * refuses (loadRoster leaves it out, so it reaches no prompt and no list) and a role it refuses (read back as no role),
+ * so that a change to the screen's words never deletes the player's own agents, and one the screen admits again comes
+ * back as it was. A role the player sets replaces a withheld one; at most ROSTER_MAX withheld agents are kept.
+ */
 export function saveRoster(agents: readonly AgentIdentity[], store: KeyStore | null = browserStore()): void {
   if (!store) return
+  const before = storedRecords(store)
+  const names = new Set(agents.map((a) => a.name.toLowerCase()))
+  const roles = new Map(before.map((r) => [String(r.name ?? '').trim().toLowerCase(), withheldRole(r.role)] as const))
   // A hire is this visit's alone: the next page has no tether to the same person.
-  try { store.setItem(ROSTER_KEY, JSON.stringify({ v: 1, agents: agents.map((a) => ({ ...a, agent: null })) })) } catch { /* storage unavailable */ }
+  const kept = agents.map((a) => ({ ...a, role: a.role || roles.get(a.name.toLowerCase()) || '', agent: null }))
+  const held = before.filter((r) => { const n = withheldName(r.name); return n !== '' && !names.has(n.toLowerCase()) }).slice(0, ROSTER_MAX)
+  try { store.setItem(ROSTER_KEY, JSON.stringify({ v: 1, agents: [...kept, ...held.map((r) => ({ ...r, agent: null }))] })) } catch { /* storage unavailable */ }
 }
 
 /** What a prompt is told about a hired agent: who they go by and what they are for. */

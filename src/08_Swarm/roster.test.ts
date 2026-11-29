@@ -133,6 +133,16 @@ test('the roster: add, set, bind, remove; unique names; at most twelve; every ch
   assert.equal(old.length, 1, 'the old look outside the wardrobe still refuses its record')
   assert.deepEqual(old[0].look, upgradeLegacyLook(legacy))
   assert.deepEqual(old[0].look, { ...LOOK_PRESETS[0].look, height: 16, mass: 6, muscle: 8, shoulders: 8, hips: 8, legs: 8, posture: 8, head: 4, brow: 8, jaw: 8, chin: 8, cheek: 8, nose: 8, eyes: 8, lips: 8, age: 3, undertone: 0 })
+  // What the 14A screen withholds is kept as stored, never used: an agent whose name it refuses is left out of the list
+  // and out of every prompt, and a role it refuses reads back as none; the next save deletes neither, so a change to
+  // the screen's words never loses the player's agents, and one it admits again comes back.
+  store.map.set(ROSTER_KEY, JSON.stringify({ v: 1, agents: [{ name: 'Kai', role: 'shut up and fetch' }, { name: 'Moron', role: 'tester' }, { name: 'Lee', role: 'support' }] }))
+  const withheld = new Roster(store)
+  assert.deepEqual(withheld.list().map((a) => [a.name, a.role]), [['Kai', ''], ['Lee', 'support']])
+  withheld.add('Ana')
+  const stored = (JSON.parse(store.map.get(ROSTER_KEY) ?? '{}') as { agents: { name: string; role: string }[] }).agents
+  assert.deepEqual(stored.map((a) => [a.name, a.role]), [['Kai', 'shut up and fetch'], ['Lee', 'support'], ['Ana', ''], ['Moron', 'tester']])
+  assert.deepEqual(loadRoster(store).map((a) => a.name), ['Kai', 'Lee', 'Ana'], 'still never read back')
   store.map.set(ROSTER_KEY, '{not json')
   assert.deepEqual(loadRoster(store), [])
   assert.deepEqual(loadRoster(null), [])
