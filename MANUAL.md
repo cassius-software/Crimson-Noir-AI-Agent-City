@@ -6078,6 +6078,22 @@ Verified in headless Brave (WebGPU, AMD GCN-5 integrated GPU, 1280×720), about 
 The physics worker is verified the same way: the acceptance probes pass against it, and a hostile-script probe on
 the production page finds no physics object in the page and has every crafted message refused.
 
+**Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI
+run, the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh
+page-nightglass`). It draws eleven scenes (clears, memory, quads, facing, triangles, blend, texel-extent, storage,
+alu, constants, bindings) twice: with the WebGPU back end in Chrome on the software adapter, and with the reference
+renderer in Node. It compares them picture by picture and word by word within the spec's ledger, and compiles 218
+shader entries, any compiler message counting as a failure. One scene has a known exception. On SwiftShader,
+`texel-extent` is deferred for two words, where SwiftShader itself reads the wrong mip level (a page without
+Nightglass shows the same); every other word of that scene is still compared. To run the same scenes on a phone's
+GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository, then:
+- **Android:** run `adb reverse tcp:8123 tcp:8123`, and open `http://localhost:8123/` in Chrome on the phone.
+- **iPhone:** make a certificate for the computer's LAN address with mkcert, and trust mkcert's root on the phone.
+  Run the check with `--serve --tls cert.pem key.pem --host <lan address>`, and open `https://<lan address>:8123/` in
+  Safari.
+
+The verdicts show in the page and in the terminal. No phone has run it yet.
+
 **The model in this page (unreleased).** What is proved, and where:
 - **In Node, on every CI run:** each part has its suite. The device table (`inPagePlan.test.ts`); the browser checks
   against fake globals that lack one piece at a time (`inPageCaps.test.ts`); the header check against real GGUF bytes

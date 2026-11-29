@@ -15,6 +15,29 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Nightglass slice 2: the browser check compares the WebGPU back end with the reference renderer.** In CI's
+  browser job (first shard, `page-nightglass`), `tools/browser/nightglass.mjs` serves Nightglass's TypeScript to
+  Chrome on its software WebGPU adapter (with the types stripped by Node, and only from the two Nightglass folders) and
+  runs eleven scenes there with the WebGPU back end, while a Node worker runs the same scenes on the reference
+  renderer. The scenes are in `src/01_Initialize_World/nightglassScenes.ts`: clears, memory, quads, facing,
+  triangles, blend, texel-extent, storage, alu, constants and bindings. Each picture and word list is compared within
+  the class the spec's ledger allows (`nightglassCompare.ts`: exact, 8-bit steps, float ULPs, WGSL's f32 accuracy
+  table, and an edge mask taken from the reference only). Any WebGPU error, page exception or console error fails
+  the run. So does a scene past 20 s or a run past 120 s, Chrome's start included. The corpus is compiled too, 218
+  entries (every scene pipeline, a module per instruction family, the lowering's goldens, fuzzed modules and the two
+  kernels), and any compiler message fails. A failing scene's reference, GPU and difference pictures
+  are kept with the job's artifacts. The check found one real bug: Chrome's WGSL compiler treats f32 `!=` as
+  ordered, so `NaN != x` came out false; the lowering now prints it as `!(a == b)`, with a golden and an
+  evaluator freedom that fail without it. On SwiftShader, `texel-extent` is deferred for two words: SwiftShader
+  reads the wrong mip level through a view whose base level is above 0, which a WebGPU page without Nightglass also
+  shows. The check still holds those two words to the reference's value or the known wrong one, and compares every
+  other word. `--serve` runs the same scenes on a phone's GPU (see the manual). Locally, five runs gave identical
+  verdicts in about 15 s each. An independent four-way review with a skeptic per reviewer confirmed 9 findings, all
+  fixed here: the deferral first waived the whole scene, the accuracy bounds were looser than WGSL's table, one
+  scene's last draw was invisible, the 120 s cap missed a hung browser start, and some counted failures were
+  untested. Not verified on a real GPU. Scenes that need indirect draws or copies within one resource come with the
+  emulations next.
+
 - **Nightglass slice 2, second part: the WebGPU back end, tested on a strict fake of WebGPU.** Five files in
   `src/01_Initialize_World/`, outside the air-gapped folder, let the host hand Nightglass the page's WebGPU device.
   `nightglassGpu.ts` has `prepareNightglassGpu`, which checks the device before anything is built, and
