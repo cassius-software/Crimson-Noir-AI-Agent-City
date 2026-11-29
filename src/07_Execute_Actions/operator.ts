@@ -914,8 +914,11 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
     const ms = now() - t0
     if (refused) return { state: 'Authorized', text: '', thinking, done: DISENGAGED.reason, tokens: 0, ms, disengaged: true }
     // Only what was shown is the answer: a stop, a broken tether or a failed server leaves the last word and any words
-    // held back unjudged, and they are never printed, written in the diary or remembered.
-    const text = said.slice(0, shown)
+    // held back unjudged, and they are never printed, written in the diary or remembered. A whole answer was read whole
+    // at its end; one cut short is read whole here, and if it fails (the stream judges a bounded window, so a word spelled
+    // out a letter at a time past its reach can pass it) its text is nothing.
+    const shownText = said.slice(0, shown)
+    const text = (v.state === 'Authorized' && v.outcome.ok) || screen(shownText).admissible ? shownText : ''
     if (v.state !== 'Authorized') return { state: v.state, text, thinking, reason: v.message, ms }
     if (v.outcome.ok) {
       const { reason, tokens, promptHash, standIn } = v.outcome.value

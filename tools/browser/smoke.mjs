@@ -2736,9 +2736,10 @@ const SCENARIOS = {
         `inpage: ask design: hi is answered by the model in this page: ${max} a's, cut at its token limit`, `${answerIn(first.value).length} a's in ${ms} ms; ${lastLine(first.value)}`)
       check(heldThenReleased(first, DESKTOP_PLAN.heldTier), `inpage: the city's automatic tier is lowered to ${DESKTOP_PLAN.heldTier} while the model answers, and the tier from before comes back after`, holdLine(first))
 
-      // ask stop in the middle of an answer: the a's that came before it are kept, none after. The stop is typed while
-      // the answer streams and sent part of the way through the first answer's time (again, sooner or later, when it
-      // landed before the first piece or after the last).
+      // ask stop in the middle of an answer stops it there. The tiny model's a's have no white space, so they are one
+      // word still arriving, never shown before the answer ends (the 14A screen judges only settled words), and a stop
+      // keeps none of them: a stopped answer is what was shown. The stop is typed while the answer streams and sent part
+      // of the way through the first answer's time (again, sooner or later, when it landed after the last piece).
       let stop = null
       for (const share of [0.4, 0.15, 0.7]) {
         await p.enter('clear')
@@ -2749,9 +2750,9 @@ const SCENARIOS = {
         await p.tap('Enter', 'Enter', 13)
         const t = await p.waitFor(`(() => { const t = ${CONSOLE_LOG}?.innerText ?? ''; return /ask: stopped by the operator|-- answered in/.test(t) && t })()`, 60_000).catch(() => null)
         stop = { share, streaming, part: answerIn(t).length, stopped: /ask: stopped by the operator/.test(t ?? '') }
-        if (stop.stopped && stop.part > 0 && stop.part < max) break
+        if (stop.stopped) break
       }
-      check(!!stop && stop.streaming && stop.stopped && stop.part > 0 && stop.part < max, 'inpage: ask stop in the middle of an answer stops it there (the a\'s before it, none after)', JSON.stringify(stop))
+      check(!!stop && stop.streaming && stop.stopped && stop.part === 0, 'inpage: ask stop in the middle of an answer stops it there (its a\'s, one word still arriving, are never shown)', JSON.stringify(stop))
       // The next answer, as the operator tier returns it (the console prints its text and how it ended, not these).
       await forgetAll(p)
       const r = await p.eval(`window.__SIM__.engine.bridge.operator.ask(['Design'], 'hi').result.then(({ speech, ...r }) => r)`)

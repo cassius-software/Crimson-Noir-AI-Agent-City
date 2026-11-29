@@ -2970,7 +2970,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   phrase it may be opening ("drop dead" before "gorgeous") can still be finished; each new piece screens a bounded
   window, reaching back a phrase further when its start cuts one, so a long answer, one with no white space included,
   costs the same per piece. An answer stopped, cut off by a lost tether or failed by its server keeps only the words
-  already shown. A hired agent whose name or role the wider screen now refuses is kept as it was stored and never
+  already shown, read whole once more: a word spelled out a letter at a time past the window's reach can settle in
+  parts that each pass, and such an answer keeps nothing. (The in-page test model's a's, one word with no white space,
+  are never shown before the answer ends, so a stop keeps none of them; the browser check says so.) A hired agent whose name or role the wider screen now refuses is kept as it was stored and never
   used, and so is a stored agent past the twelve the list reads, so no save deletes the player's own agent, and it
   comes back if the screen admits it again; a withheld role follows a rename, and a role the player sets, even none,
   replaces it. Every prompt now opens with a second conduct line after the operator's own, unchanged

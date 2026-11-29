@@ -3163,7 +3163,9 @@ the OS media carry none. The city works exactly the same without any of them.
   arrives and shown only as its words settle: a word once white space follows it, letters standing alone once a
   longer word follows (so a word spelled out a letter at a time is never shown in part), and a word that would be
   refused but may be opening an ordinary phrase once the next word decides it. Sloane's chat streams the same way. An
-  answer stopped, cut off or failed mid-way keeps only the words already shown. A hired agent whose name the screen
+  answer stopped, cut off or failed mid-way keeps only the words already shown, and none if they fail the screen read
+  together (a word spelled out a letter at a time over more than a hundred characters can pass the stream's window in
+  parts while it is shown). A hired agent whose name the screen
   refuses is left out of the roster and of every prompt but kept as it was stored, and so is a role it refuses and an
   agent stored past the twelve the list reads, so a change to the screen's words never deletes them. A model's own refusal is the same no reply. The screen is
   applied once, in the operator tier, for every provider; the router has no lexicon.

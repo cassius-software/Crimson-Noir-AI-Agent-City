@@ -600,6 +600,20 @@ test('gatedAsk: Rejected never asks the model; Authorized asks at once for the b
     const m = await within(mid.result)
     assert.ok(!/kill|c u n t|homo/.test(m.text), `${pieces.join('')} → ${JSON.stringify(m.text)}`)
   }
+  // A word spelled out a letter at a time past the stream's reach settles in parts that each pass alone, and so can be
+  // shown; an answer cut short is read whole, and if it fails its text is nothing (never noted or remembered), as a
+  // whole answer that fails is no answer.
+  const spelled = `Sure: ${[...`youareaslut${'andsoitwasalltogotothemnow'.repeat(5)}ands`].join(' ')} `
+  for (const end of ['stop', 'fail', 'drop'] as const) {
+    const long = gatedAsk(gate, mind, ['Rust'], 'spell it')
+    mind.say('text', spelled)
+    mind.say('text', 'o i ')
+    if (end === 'stop') long.stop()
+    else if (end === 'fail') mind.fail(new Error('the local model server failed (500)'))
+    else gate.drop()
+    const l = await within(long.result)
+    assert.equal(l.text, '', `${end}: ${JSON.stringify(l.text.slice(0, 40))}`)
+  }
   // The server fails: Authorized (the tether held) with its sentence.
   const failed = gatedAsk(gate, mind, ['Rust'], 'anything')
   mind.fail(new Error('no local model server is answering at http://localhost:11434'))
