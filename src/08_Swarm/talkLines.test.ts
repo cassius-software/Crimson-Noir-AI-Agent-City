@@ -11,8 +11,9 @@
  * the unarmed regex conduct.test.ts holds the city to), each read from the file that owns it so the two never drift.
  * It also pins that the choice is deterministic and varied, how lines are read for intent (a goodbye, which closes the
  * conversation, for sure when a clause is a farewell alone and no clause asks, else only when nothing in the line
- * might ask, typed or spoken, every spoken question about going left open, read quickly for any line; and a thanks
- * that asks something answered for its question),
+ * might ask, typed, spoken with no punctuation (Chrome's recogniser) or written with capitals and full stops (the
+ * page's own), every question about going asked of a person left open, read quickly for any line; and a thanks that
+ * asks something answered for its question),
  * that a slot's value goes in word for word (a roster name such as 'Ca$$h'), which lines greet the person near (never
  * Sloane's, never plain talk), that a pedestrian's label is the engine's own caption form and their voice is never
  * Sloane's, and the prompt's bounds.
@@ -287,6 +288,31 @@ test('intentOf reads what the player wants, a goodbye winning over thanks, thank
   for (const intent of INTENTS) assert.ok(cases.some(([, w]) => w === intent), `a phrasing for ${intent}`)
 })
 
+/**
+ * A line as Chrome's recogniser gives it (the Web Speech API, which desktop Chrome uses): no punctuation, lower case (an
+ * apostrophe kept, as some recognisers write it).
+ */
+const spoken = (line: string): string => line.replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+/**
+ * A line as the page's own recogniser writes it (the one used everywhere but desktop Chrome): capitals and sentence
+ * punctuation, a rising question written with a full stop ('See you later?' comes back 'See you later.', 'Bye?' as
+ * 'Bye.'), and its commas kept or written as full stops ('Thanks. That's what I needed. Bye.'): both forms.
+ */
+function heard(line: string): string[] {
+  const write = (text: string): string => {
+    const s = text.replace(/[?？!！]/g, '.').replace(/\s+/g, ' ').trim()
+    const ended = /[.…]["'”’)]*$/.test(s) ? s : `${s}.`
+    return ended.replace(/(^|\.\s+)(\p{Ll})/gu, (_m: string, before: string, letter: string) => before + letter.toUpperCase())
+  }
+  return [write(line), write(line.replace(/[,;:]/g, '.'))]
+}
+/** `want` for every form of `text`: typed, spoken with no punctuation and written by the page's recogniser. */
+function everyForm(text: string, want: (intent: Intent) => boolean, why: string): void {
+  for (const said of [text, spoken(text), ...heard(text)]) assert.ok(want(intentOf(said)), `${why}: ${JSON.stringify(said)} gave ${intentOf(said)}`)
+}
+const closes = (i: Intent): boolean => i === 'bye'
+const stays = (i: Intent): boolean => i !== 'bye'
+
 test('intentOf hears a goodbye only in a line that closes the conversation, and a thanks that asks something goes on to the question', () => {
   // A goodbye ends the conversation, so these must close it: a farewell that ends the line, a farewell word at its
   // head, or 'later' or 'so long' alone.
@@ -295,7 +321,7 @@ test('intentOf hears a goodbye only in a line that closes the conversation, and 
     "I'm off", "well, I'm leaving", 'alright, catch you later', "I'll see you around", 'thank you, see you', 'nice talking to you, see you',
     'see you tomorrow, boss', 'take care of yourself', 'you take care now', 'bye Mira', 'goodbye and good luck', 'bye bye', 'cya', 'talk to you later',
   ]
-  for (const text of farewells) assert.equal(intentOf(text), 'bye', JSON.stringify(text))
+  for (const text of farewells) everyForm(text, closes, 'closes')
   // Not one of these is a goodbye: a question, a greeting ('… to see you'), someone else's going, a farewell word in
   // the middle of a line, or 'later' and 'so long' inside a sentence. Each goes on to its own intent.
   const notBye: [string, Intent][] = [
@@ -306,7 +332,9 @@ test('intentOf hears a goodbye only in a line that closes the conversation, and 
     ["I'm leaving town soon, any advice?", 'help'], ["I'm off to work, what about you?", 'who'], ['good night out?', 'other'],
     ["it's been so long", 'other'], ["I'll do it later", 'other'], ['can we talk about it later?', 'other'], ['bye, what do you do?', 'work'],
   ]
-  for (const [text, want] of notBye) assert.equal(intentOf(text), want, JSON.stringify(text))
+  for (const [text, want] of notBye) {
+    for (const said of [text, ...heard(text)]) assert.equal(intentOf(said), want, JSON.stringify(said))
+  }
   // Thanks wins over the rest only when nothing is asked; a line that thanks and asks is answered for what it asks.
   const thanking: [string, Intent][] = [
     ['no thanks, what do you do?', 'work'], ['thanks, but who are you?', 'who'], ['thanks! what do you work on?', 'work'], ['thank you, can you help me?', 'help'],
@@ -316,14 +344,11 @@ test('intentOf hears a goodbye only in a line that closes the conversation, and 
   for (const [text, want] of thanking) assert.equal(intentOf(text), want, JSON.stringify(text))
 })
 
-/** A line as a recogniser hears it: no punctuation, lower case (an apostrophe kept, as some recognisers write it). */
-const spoken = (line: string): string => line.replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
-
-test('intentOf: a farewell alone in the last clause closes the conversation whatever comes before it; spoken, the same words close it only when nothing in them might ask', () => {
+test('intentOf: a farewell alone in the last clause closes the conversation unless another clause opens as a question, a question word turns a verb round or the line asks to be told something; spoken with no punctuation, the same words close it only when nothing in them might ask', () => {
   // Typed, each closes: its last clause is a farewell alone (small words, a name or 'boss' allowed), and no clause opens
-  // as a question. Spoken, with no punctuation, each is one clause holding a question word (or a verb that asks before
+  // as a question. With no punctuation (Chrome), each is one clause holding a question word (or a verb that asks before
   // 'it'), which might be a question: it stays open, and the player presses Done (a missed goodbye costs a press, a
-  // false one cuts the player off).
+  // false one cuts the player off). The page's own recogniser writes the sentences, so there each closes as typed.
   const askingWhenSpoken = [
     "Thanks, that's what I needed. Bye!", "Alright, that's what I wanted to know. Bye!", "That's how it goes. Bye", "I'll tell you what, bye",
     'Thanks for telling me how it works, goodbye', 'Great, now I know what to do, thanks bye', 'OK I know where to go now, bye', 'Got it, I know what to do. See you!',
@@ -333,19 +358,25 @@ test('intentOf: a farewell alone in the last clause closes the conversation what
   for (const text of askingWhenSpoken) {
     assert.equal(intentOf(text), 'bye', JSON.stringify(text))
     assert.notEqual(intentOf(spoken(text)), 'bye', `spoken: ${JSON.stringify(spoken(text))}`)
+    for (const said of heard(text)) assert.equal(intentOf(said), 'bye', `heard: ${JSON.stringify(said)}`)
   }
-  // These close typed and spoken alike: nothing in them might ask.
+  // These close in every form: nothing in them might ask.
   const closing = [
     'I did it, bye', 'Then do it, bye', 'Have it your way, bye', "let's do it, bye", 'Thanks, will do, bye', 'ok bye', 'bye Mira', 'Mira, bye', 'ok mira bye',
     'Mira did it, bye', 'later', 'ok, later', 'so long', 'thanks, take care', 'See you when I see you', 'bye now boss', 'Bye, I have to go now', "Goodbye, Mira. I'll miss you.",
+    'must go, bye', 'will do, bye', "can't stay, bye", 'gotta go', 'should get going, see you', "don't be a stranger, bye", 'do take care', 'take care',
   ]
-  for (const text of closing) {
-    assert.equal(intentOf(text), 'bye', JSON.stringify(text))
-    assert.equal(intentOf(spoken(text)), 'bye', `spoken: ${JSON.stringify(spoken(text))}`)
-  }
+  for (const text of closing) everyForm(text, closes, 'closes')
+  // What holds a last-clause farewell back: another clause that opens as a question (a question word first, a verb
+  // before a person or someone else), a question word that turns a verb round, or a request to be told something.
+  const heldBack = [
+    'what a nice day, bye', 'why not, bye', 'what can I say, bye', 'Mira, where is it? Bye', 'is it far? bye', 'do you need to go, bye', 'does everyone have to go, bye',
+    'which way is it, bye', 'ok, so what do you do, bye', 'tell me where I need to go, bye', 'show me how it works, bye',
+  ]
+  for (const text of heldBack) everyForm(text, stays, 'held back')
 })
 
-test('intentOf: a question about going, spoken or typed without its mark, never closes the conversation, nor does it with the mark', () => {
+test('intentOf: a question about going asked of a person (I, you, we, everyone, the others, my agents), spoken or typed without its mark, never closes the conversation, nor does it with the mark', () => {
   // Each was heard as a goodbye before, cutting the player off mid-question.
   const asked = [
     'Mira do I have to go', 'so do we need to go', 'so do I have to go', 'really do I have to go', 'hmm do I have to go', 'okay so do I need to go now',
@@ -353,21 +384,61 @@ test('intentOf: a question about going, spoken or typed without its mark, never 
     'Which direction do I have to go', 'What day do I have to go', 'when exactly do I need to go', 'where in the city do I have to go',
     'so how much farther do I have to go', 'so how many blocks do I have to go', 'okay so how long until I need to go', 'how exactly do I say goodbye',
     'how often do people see you',
+    // Asked of someone other than a pronoun, at the head of a clause (or after a name, for those standing for people),
+    // and a negative typed without its apostrophe.
+    'does everyone have to go', 'do the others need to go', "do y'all have to go", 'do yall have to go', 'do my agents have to go', 'have the others got to go',
+    'does anyone have to go', 'do people have to go', 'so does everyone have to go', 'Does your boss need to go', 'Is everybody gonna have to go', 'has everyone got to go',
+    'will the others have to go', 'okay so do the others need to go now', 'boss does everyone have to go', 'I have to go, can the others come',
+    'dont I have to go', 'dont we need to go now', 'doesnt everyone have to go', 'didnt we have to go', 'wont we need to go', 'isnt it time I have to go',
     // And more of the kind: asked with no verb before a person, a farewell talked about, a noun, a later that is no goodbye.
     'is it true I have to go', 'you think I have to go', 'any chance I need to go', 'not sure if I have to go', 'shall we go', 'must I go', 'do I need to say bye',
     "don't say goodbye", 'never say goodbye', 'I hate the goodbye', 'farewell party', 'let me see you', 'I did see you', 'good night out', "I'll do it. Later.",
     'later today', "Later, I'll show you", 'Do I have to go? Bye',
+    // A going denied, with its apostrophe or without: nobody is leaving.
+    "I don't have to go", 'I dont have to go', "you don't need to go", 'we dont need to go', 'I never have to go', 'I cant see you', 'I dont see you',
   ]
   for (const text of asked) {
-    for (const said of [text, spoken(text), `${text}?`]) assert.notEqual(intentOf(said), 'bye', JSON.stringify(said))
+    for (const said of [text, spoken(text), `${text}?`, ...heard(text), ...heard(`${text}?`)]) assert.notEqual(intentOf(said), 'bye', JSON.stringify(said))
   }
-  // A question that only its mark makes one: typed, any question mark keeps it open (spoken, nothing can tell).
-  for (const text of ['I have to go? Ok', 'Really? I have to go now', 'So? I have to go']) assert.notEqual(intentOf(text), 'bye', JSON.stringify(text))
+  // A question that only its mark makes one: typed, any question mark keeps it open. Spoken, nothing can tell: Chrome
+  // writes no mark and the page's recogniser writes a full stop for it, so it closes.
+  for (const text of ['I have to go? Ok', 'Really? I have to go now', 'So? I have to go', 'see you later?', 'Bye?', 'ok bye?', 'I have to go?']) {
+    assert.notEqual(intentOf(text), 'bye', JSON.stringify(text))
+    for (const said of heard(text)) assert.equal(intentOf(said), 'bye', `heard: ${JSON.stringify(said)}`)
+  }
+  assert.deepEqual(heard('See you later?'), ['See you later.', 'See you later.'], 'as the page\'s recogniser wrote it')
   assert.equal(intentOf('excuse me do I need to go'), 'greet', 'it goes on to its own intent')
+  // A name as the subject is not told from a word a statement with no subject puts there ('was great, gotta go'): typed
+  // without its mark or spoken, 'does Mira have to go' closes (its mark keeps it open).
+  assert.equal(intentOf('does Mira have to go'), 'bye')
+  assert.equal(intentOf('does Mira have to go?'), 'other')
+})
+
+test('intentOf: a verb before a noun asks only at the head of a clause, and "have" or "had" before one wishes or tells, so these goodbyes still close', () => {
+  // A name before the verb is its subject; in the middle of a clause the verb is a statement's.
+  for (const text of ['have the best day, bye', 'Have a great day, bye', 'Had the best time, bye', 'Mira is the best, bye', 'Today was the best, bye', 'work was the worst, bye', 'Bye, this is my stop', 'All good, see you']) {
+    everyForm(text, closes, 'closes')
+  }
+  // With no punctuation these are one clause whose farewell does not end it, so only the written forms close.
+  for (const text of ['I have to go, there are people waiting', 'I have to go, I have someone waiting', 'Gotta go, I have my class', 'I have to go, it was the best']) {
+    assert.equal(intentOf(text), 'bye', JSON.stringify(text))
+    for (const said of heard(text)) assert.equal(intentOf(said), 'bye', `heard: ${JSON.stringify(said)}`)
+  }
+  // The price of leaning one way: a verb that may ask before a noun at the head of a clause holds these open for Done.
+  for (const text of ['do your best, bye', 'Did my best, bye', 'Was my pleasure, bye', 'Is all good, see you']) everyForm(text, stays, 'held open')
+})
+
+test('intentOf: a farewell followed by a word that takes it back or holds more ("bye wait") stays open in every form; a name after it still closes', () => {
+  for (const text of ['bye wait', 'ok bye wait', 'okay bye wait', 'goodbye wait', 'see you wait', 'take care wait', 'see you um', 'take care hmm', 'bye question', 'bye, wait', 'bye hold on', 'see you ok', 'take care ok']) {
+    everyForm(text, stays, 'taken back')
+  }
+  for (const text of ['bye Mira', 'ok mira bye', 'bye now boss', 'see you Mira', 'take care boss', 'Mira bye']) everyForm(text, closes, 'named')
+  // 'sorry' and 'actually' are not takebacks: they open these goodbyes, which close.
+  for (const text of ['Sorry, I have to go', 'Actually, I have to go now', 'I actually have to go now']) everyForm(text, closes, 'closes')
 })
 
 test('intentOf: a farewell alone as the first clause closes only when nothing after it might ask', () => {
-  for (const text of ['Bye, I have to go now', "Goodbye, Mira. I'll miss you.", 'see you tomorrow, boss', 'Bye for now, see you']) assert.equal(intentOf(text), 'bye', JSON.stringify(text))
+  for (const text of ['Bye, I have to go now', "Goodbye, Mira. I'll miss you.", 'see you tomorrow, boss', 'Bye for now, see you']) everyForm(text, closes, 'closes')
   const open: [string, Intent][] = [
     ['Bye, can you help me?', 'help'], ['bye, where is the station', 'other'], ['bye, so where is the station', 'other'], ['Bye boss, how do I get to the docks', 'help'],
     ['Bye, wait, one more thing', 'other'], ['Bye. I have a question', 'other'], ['Bye — wait, I need to know where the station is', 'other'],
@@ -376,10 +447,15 @@ test('intentOf: a farewell alone as the first clause closes only when nothing af
   for (const [text, want] of open) {
     assert.equal(intentOf(text), want, JSON.stringify(text))
     assert.notEqual(intentOf(spoken(text)), 'bye', `spoken: ${JSON.stringify(spoken(text))}`)
+    for (const said of heard(text)) assert.equal(intentOf(said), want, `heard: ${JSON.stringify(said)}`)
   }
-  // A farewell that ends with its question mark asks (spoken, the mark is lost and it is a goodbye).
+  // A farewell that ends with its question mark asks. The page's recogniser writes a full stop for the mark ('Ok bye.',
+  // 'See you, ok.'), and that closes; with no punctuation 'ok bye' closes and 'see you ok' stays open, as a word that
+  // opens a clause is never taken for a name after a farewell.
   assert.equal(intentOf('ok bye?'), 'other')
   assert.equal(intentOf('see you, ok?'), 'other')
+  for (const said of [...heard('ok bye?'), ...heard('see you, ok?'), spoken('ok bye?')]) assert.equal(intentOf(said), 'bye', JSON.stringify(said))
+  assert.equal(intentOf(spoken('see you, ok?')), 'other')
 })
 
 test('intentOf: with no farewell alone in a clause, a goodbye is heard only when nothing in the line might ask', () => {
@@ -387,20 +463,19 @@ test('intentOf: with no farewell alone in a clause, a goodbye is heard only when
     'I have to go now', 'gotta go, see you', 'I need to go, thanks', 'see you later', 'take care', 'talk later', 'I must go', 'we have to go', 'I should go',
     'I better go', 'gotta run', "well I'm off", 'Do take care', 'goodbye and good luck', "I'll see you around", 'I really do have to go', 'you take care now',
   ]
-  for (const text of closing) {
-    assert.equal(intentOf(text), 'bye', JSON.stringify(text))
-    assert.equal(intentOf(spoken(text)), 'bye', `spoken: ${JSON.stringify(spoken(text))}`)
-  }
+  for (const text of closing) everyForm(text, closes, 'closes')
 })
 
 test('intentOf, changed on purpose from the last round: these no longer close the conversation (a question word might open a question, so the player presses Done)', () => {
   // Typed: the only farewell is a 'have to go' in a line with a question word, or another clause opens with a question
-  // word, or a clause after a farewell holds one.
+  // word, or a clause after a farewell holds one. Written by the page's recogniser, the same.
   const typed: [string, Intent][] = [
     ["That's what I wanted, I have to go now", 'other'], ['Now I know what you do, I need to go', 'work'], ['what a nice day, bye', 'other'], ['why not, bye', 'other'],
     ['Bye, see you when you get back', 'other'],
   ]
-  for (const [text, want] of typed) assert.equal(intentOf(text), want, JSON.stringify(text))
+  for (const [text, want] of typed) {
+    for (const said of [text, ...heard(text)]) assert.equal(intentOf(said), want, JSON.stringify(said))
+  }
   // Spoken: the relative lines the last round closed, as words alone; each holds a question word.
   for (const text of ['ok i know where to go now bye', "thanks that's what i needed bye", 'got it i know what to do see you', "that's how it goes bye", 'why not bye']) {
     assert.notEqual(intentOf(text), 'bye', JSON.stringify(text))
@@ -412,10 +487,15 @@ test('intentOf: a real question, typed with its mark or spoken without one, hold
     ['bye what do you do', 'work'], ['can you say goodbye', 'other'], ['how do you say bye', 'other'], ['is this where we say goodbye', 'other'],
     ['tell me how to say goodbye', 'other'], ['why say goodbye', 'other'], ['bye for now can you help me', 'help'], ['which way is it, bye', 'other'],
     ['tell me where I need to go, bye', 'other'], ['I wonder if I need to go', 'other'], ['not sure where exactly I need to go', 'other'], ['how come I have to go', 'other'],
-    ['see you later?', 'other'], ['I have to go?', 'other'], ["nice chatting, what's your name, bye", 'who'], ['ok but what about you, bye', 'who'],
+    ["nice chatting, what's your name, bye", 'who'], ['ok but what about you, bye', 'who'],
     ['bye, where are you going', 'other'], ['what time is it, see you', 'other'], ['show me how it works, bye', 'other'], ['so what do you do, take care', 'work'],
   ]
-  for (const [text, want] of asked) assert.equal(intentOf(text), want, JSON.stringify(text))
+  for (const [text, want] of asked) {
+    for (const said of [text, ...heard(text)]) assert.equal(intentOf(said), want, JSON.stringify(said))
+  }
+  // Only the mark asks in these: typed they are answered; spoken they close (see the question about going above).
+  assert.equal(intentOf('see you later?'), 'other')
+  assert.equal(intentOf('I have to go?'), 'other')
 })
 
 test('intentOf reads 3000 random 200-character lines and the worst shapes quickly: no pattern backtracks without bound', () => {
@@ -430,7 +510,8 @@ test('intentOf reads 3000 random 200-character lines and the worst shapes quickl
     lines.push(line.slice(0, 200))
   }
   const worst = ['ok '.repeat(66) + 'x', 'bye now '.repeat(25) + 'x', 'thanks '.repeat(28) + 'x', 'where '.repeat(33), `${'!'.repeat(199)}a`, `${'mira '.repeat(39)}bye x`,
-    'see you '.repeat(25) + 'x', ' ,'.repeat(100), 'ok mira '.repeat(25) + 'x', 'so long '.repeat(25) + 'x', 'ok '.repeat(66) + 'bye']
+    'see you '.repeat(25) + 'x', ' ,'.repeat(100), 'ok mira '.repeat(25) + 'x', 'so long '.repeat(25) + 'x', 'ok '.repeat(66) + 'bye', 'so does the '.repeat(16) + 'x',
+    'dont '.repeat(40) + 'x', 'can the others '.repeat(13) + 'x', 'ok mira does everyone '.repeat(9) + 'x', 'bye wait '.repeat(22)]
   intentOf('ok, bye')
   const t0 = performance.now()
   let slowest = 0

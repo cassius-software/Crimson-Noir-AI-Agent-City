@@ -159,15 +159,31 @@ function publishFoot(el: HTMLDivElement | null) {
  *  left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked again as
  *  the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
 let captionsPeak: FootPeak | null = null
+/** Lets the captions' latch go when the window changes size or the text size its zoom, with a conversation open or not
+ *  (installed once, ahead of any strip's own): a peak measured at another size would place the next conversation's
+ *  panel too high over empty space, and it would drop to its real place as the first caption came. */
+let captionsSized = false
+function captionsKey(root: CSSStyleDeclaration): string { return `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'}` }
 function publishCaptions(el: HTMLDivElement | null) {
   if (!el) return
   const root = document.documentElement.style
+  if (!captionsSized) {
+    captionsSized = true
+    const letGo = () => {
+      if (captionsPeak === null || captionsPeak.size === captionsKey(root)) return
+      captionsPeak = null
+      root.removeProperty('--hud-captions-peak')
+    }
+    window.addEventListener('resize', letGo)
+    // The text size is written onto <html>'s style (access.ts applyAccess), which no resize reports.
+    if (typeof MutationObserver === 'function') new MutationObserver(letGo).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+  }
   const publish = () => {
     const frame = el.offsetParent?.getBoundingClientRect()
     if (!frame) return
     const top = Math.round(frame.bottom - el.getBoundingClientRect().top)
     root.setProperty('--hud-captions', `${top}px`)
-    const next = nextFootPeak(captionsPeak, `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'}`, top)
+    const next = nextFootPeak(captionsPeak, captionsKey(root), top)
     if (next !== captionsPeak) root.setProperty('--hud-captions-peak', `${next.peak}px`)
     captionsPeak = next
   }
@@ -869,8 +885,10 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
  * over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>), the badge stands in
  * the panel's head instead (its mic slot), the same button, so its switch and light are never under the panel; it
  * comes back to the minimap's corner as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the
- * HUD hidden) and the panel lies over it (a window too narrow for the panel beside Sloane's chip, at a large text size),
- * the badge stands in the head the same way while the pill is hidden, and is nothing at all otherwise.
+ * HUD hidden) and the panel lies over it (a window too narrow for the panel beside Sloane's chip, at a large text size,
+ * or a sentence heard widening the pill under it), the badge stands in the head the same way while the pill is hidden,
+ * until the panel goes (TalkLayer.tsx holds the answer, so a sentence's words fading never send it back), and is
+ * nothing at all otherwise.
  */
 function MicBadge({ voice, onMic, panel, slotOnly = false }: {
   voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string; slotOnly?: boolean
