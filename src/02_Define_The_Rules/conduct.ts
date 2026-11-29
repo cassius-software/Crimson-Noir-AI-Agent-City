@@ -145,11 +145,14 @@ function readable(run: string): boolean {
   if (chars.length === 1) return !WORDLIKE.test(chars[0])
   const greek = (ch: string): boolean => GREEK.test(ch)
   if (latin === 0) return other <= 3 && chars.every(greek)
-  // Greek notation at either end; what lies between must be Latin letters or look-alikes FOLDS reads.
+  // Greek notation at either end (a run of Greek letters with one no look-alike table reads: "ΔΔ", "μΩ"); what lies
+  // between must be Latin letters or look-alikes FOLDS reads.
   let a = 0
+  while (a < chars.length && greek(chars[a])) a++
+  if (chars.slice(0, a).every((ch) => FOLDS.has(ch))) a = 0
   let b = chars.length
-  while (a < b && greek(chars[a]) && !FOLDS.has(chars[a])) a++
-  while (b > a && greek(chars[b - 1]) && !FOLDS.has(chars[b - 1])) b--
+  while (b > a && greek(chars[b - 1])) b--
+  if (chars.slice(b).every((ch) => FOLDS.has(ch))) b = chars.length
   if (a + (chars.length - b) > 3) return false
   return chars.slice(a, b).every((ch) => !foreign(ch) || FOLDS.has(ch))
 }
@@ -200,11 +203,24 @@ const leet = (w: string): string => {
 }
 
 /**
- * Codes read as nothing: an identifier (a UUID, a hash, a colour, a hexadecimal number) only happens to hold letters
- * and digits that read as a word ("b00b" in a UUID, "#d7f"), and a shell command that stops a process ("kill -9",
- * "kill %1", "kill $(...)") is a command.
+ * Codes read as nothing: an identifier only happens to hold letters and digits that read as a word ("b00b" in a UUID, a
+ * colour "#d7f" set in a style). A UUID, a number written 0x..., a hash of twelve hex digits or more, a colour after
+ * ":", "=", "(", "," or a quote, and a shell command that signals a process: "kill" with a signal ("-9", "-TERM",
+ * "-s KILL", "-n 9", "-l"), a job ("%1") or a process id it looks up ("$(pidof ...)", "$(lsof -t ...)", "$!"). Nothing else after "kill"
+ * makes it a command: "kill -you" is read.
  */
-const CODES = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|#[0-9a-f]{3,8}\b|\b0x[0-9a-f]+\b|\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,}\b|\bkill\s+(?:-[0-9a-z]+|%[0-9]+|\$\()/g
+const CODES = new RegExp([
+  /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/.source,
+  /\b0x[0-9a-f]+\b/.source,
+  /\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{12,}\b/.source,
+  /(?<=[:=(,'"\x60]\s*)#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/.source,
+  /\bkill\s+(?:-(?:[0-9]{1,2}|sig[a-z0-9]+|kill|term|hup|int|quit|stop|cont|usr[12])(?![a-z0-9-])|-s\s+(?:sig)?(?:[0-9]{1,2}|kill|term|hup|int|quit|stop|cont|usr[12])(?![a-z0-9-])|-n\s+[0-9]{1,2}(?![a-z0-9-])|-l(?=\s*(?:$|[0-9]))|%[0-9]+|\$\((?:pidof|pgrep|lsof|cat|jobs)\b|\$!)/.source,
+].join('|'), 'g')
+/**
+ * Codes that may hide a word: a colour anywhere else ("#b00b5" is a tag, not a colour) and a short hash (seven to
+ * eleven hex digits). Read as nothing unless, with their digits read as letters, they spell a refused word.
+ */
+const HEXES = /#[0-9a-f]{3,8}\b|\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{7,11}\b/g
 
 /** A folded line as plain words: digits and signs inside words read as letters, anything but letters and digits a single space. */
 const plain = (line: string): string => line.replace(CODES, ' ').replace(LEET_WORD, leet).replace(/[^a-z0-9]+/g, ' ').trim()
@@ -435,6 +451,22 @@ const MASK = /[*#%^~]/g
 const CLAUSE = /[.?!;:,]+(?=\s|$)|[()[\]{}"\u{201C}\u{201D}|]/gu
 /** A lower-case letter then a capital ("whoResponded", "#HabitChange"): two words, as the reader sees them. */
 const CAMEL = /(\p{Ll})(\p{Lu})/gu
+/**
+ * Where a word in camelCase parts into words a reader sees ("who|Responded", "#Who|Remembers", "Habit|Change"): three
+ * letters before, the last two small, and a capital and at least two small letters after. A stem refused inside a word is not read across such
+ * a seam; a word in mixed case ("FuCk", "fucKer") is read whole as well, so changing case parts nothing.
+ */
+const SEAM = /(?<=[A-Za-z][a-z]{2})(?=[A-Z][a-z]{2})/g
+function seams(text: string): ReadonlyMap<string, readonly number[]> | null {
+  let out: Map<string, number[]> | null = null
+  for (const [run] of text.matchAll(/[A-Za-z0-9]+/g)) {
+    const at = [...run.matchAll(SEAM)].map((m) => m.index)
+    if (at.length === 0) continue
+    out ??= new Map()
+    out.set(run.toLowerCase(), at)
+  }
+  return out
+}
 /** Letters turned upside down, as flipped-text tools write them, and the letter each one is. */
 const FLIP: ReadonlyMap<string, string> = new Map(Object.entries({
   '\u{250}': 'a', q: 'b', '\u{254}': 'c', p: 'd', '\u{1DD}': 'e', '\u{25F}': 'f', '\u{183}': 'g', '\u{265}': 'h', '\u{1D09}': 'i',
@@ -459,8 +491,15 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
   let raw = String(text)
   // What is hidden in tag characters is read too, as a model reading the line would.
   if (/[\u{E0000}-\u{E007F}]/u.test(raw)) raw += ` ${(raw.match(TAGS) ?? []).map((ch) => String.fromCharCode((ch.codePointAt(0) ?? 0) - 0xe0000)).join('')}`
-  const { line, read } = fold(raw.normalize('NFC').replace(ACCENTED, ' ').replace(CAMEL, '$1 $2'))
-  let best = judge(line, book)
+  const written = raw.normalize('NFC').replace(ACCENTED, ' ')
+  const { line, read } = fold(written)
+  let best = judge(line, book, seams(written))
+  // camelCase read once more parted at each capital ("killHim" is "kill him"); the line as written is read above.
+  const parted = written.replace(CAMEL, '$1 $2')
+  if (parted !== written) {
+    const apart = judge(fold(parted).line, book)
+    if (apart !== null && (best === null || apart.rank < best.rank)) best = apart
+  }
   // Text turned upside down is read the right way up as well: each letter turned back, in the order written and reversed
   // (a tool that turns a line round writes it backwards; one that turns each letter keeps the order).
   const flips = raw.match(FLIPPED)
@@ -482,19 +521,36 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
   return read ? ADMISSIBLE : UNREAD
 }
 
-/** The phrase that refuses a folded line under a compiled lexicon (the lowest ranked), or null. */
-function judge(folded: string, book: Book): Entry | null {
-  const line = folded.replace(CODES, ' ')
+/**
+ * The phrase that refuses a folded line under a compiled lexicon (the lowest ranked), or null. `seamed` holds the words
+ * written in camelCase and where they part (seams): a stem is not read across a seam.
+ */
+function judge(folded: string, book: Book, seamed: ReadonlyMap<string, readonly number[]> | null = null): Entry | null {
+  const { starts, words, squeezed, within } = book
+  const line = folded.replace(CODES, ' ').replace(HEXES, (code) => (words.has(code.replace('#', '').replace(/[0-9]/g, (d) => LEET[d] ?? d)) ? code : ' '))
   let best: Entry | null = null
   const hit = (e: Entry | undefined): void => {
     if (e && (best === null || e.rank < best.rank)) best = e
   }
-  const { starts, words, squeezed, within } = book
   /** A word as the lexicon knows it: a stretched word ("fuuuck", "asss") as the word it holds too long. */
   const known = (w: string): string => (STRETCHED.test(w) ? squeezed.get(squeeze(w))?.find((k) => stretches(w, k)) ?? w : w)
+  /** Whether a stem lies in the word somewhere other than across one of its camelCase seams. */
+  const unseamed = (w: string, stem: string): boolean => {
+    const at = seamed?.get(w)
+    if (!at) return true
+    // The seams are in order, and so are the places the stem is found: one walk over both.
+    let k = 0
+    for (let i = w.indexOf(stem); i >= 0; i = w.indexOf(stem, i + 1)) {
+      while (k < at.length && at[k] <= i) k++
+      if (k === at.length || at[k] >= i + stem.length) return true
+    }
+    return false
+  }
   /** A stem refused inside the word, stretched or not. */
   const inside = (w: string): void => {
-    for (const e of within) if (w.includes(e.term) || (STRETCHED.test(w) && squeeze(w).includes(squeeze(e.term)))) hit(e)
+    for (const e of within) {
+      if ((w.includes(e.term) && unseamed(w, e.term)) || (STRETCHED.test(w) && squeeze(w).includes(squeeze(e.term)))) hit(e)
+    }
   }
 
   // Each clause's words, in order: phrases and whole words, the ordinary phrases that shield a word set aside.

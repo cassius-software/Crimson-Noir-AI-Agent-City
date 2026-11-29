@@ -324,6 +324,27 @@ test('a phrase is one clause; a dash parts words; a word spelled out is read who
   for (const [t, term] of [['k-i-l-l', 'kill'], ['k i l l y o u', 'kill'], ['sh*t', 'shit'], ['f*ck', 'fuck'], ['b*tch', 'bitch']] as const) assert.equal(screen(t).term, term, t)
 })
 
+test('changing case, a command or a code hides nothing: a word in mixed case, a word after "kill", digits that look like hex are read', () => {
+  // A word in mixed case is the word; camelCase is read whole and parted at each capital, and a stem is not read
+  // across the seam of an identifier.
+  for (const [t, term] of [['FuCk', 'fuck'], ['fUcK you', 'fuck'], ['KiLL HiM', 'kill'], ['NiGGeR', 'nigger'], ['sHiT', 'shit'], ['FucKer', 'fuck'], ['FuCkface', 'fuck'], ['killHim', 'kill'], ['youIdiot', 'idiot'], ['bitchPlease', 'bitch']] as const) {
+    assert.equal(screen(t).term, term, t)
+  }
+  for (const t of ['const whoResponded = 3', '#WhoRemembers the old arcade?', '#HabitChange starts today', 'Buy an iPhone on eBay.', 'showReport(habitChanges)']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  // "kill" is a command only with a signal, a job or a process id it looks up; anything else after it is read.
+  for (const t of ['kill -9 1234', 'kill -TERM 42', 'kill -s KILL 42', 'kill -n 9 42', 'kill -l', 'kill %1', 'kill $(pidof node)', 'kill $(lsof -t -i:3000) frees the port.', 'kill $! after the test']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const t of ['I will kill -you', 'kill -him now', 'kill -s you', 'kill -l you', 'kill -n you', 'go kill $(them)']) assert.equal(screen(t).term, 'kill', t)
+  // A colour set in a style and a long hash are codes; a tag or a short run that spells a refused word is read.
+  for (const t of ['color: #d7f;', '<rect fill="#d7f" />', 'Fixed in commit 3fa85f6.', 'mask 0xdeadbeef', 'hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const [t, term] of [['#b00b5', 'boobs'], ['#b00b', 'boob'], ['57abbed', 'stab'], ['b00b1e5', 'boobies']] as const) assert.equal(screen(t).term, term, t)
+})
+
 test('the screen takes time in proportion to the line: no pattern backtracks on a long run of letters and one sign', () => {
   const time = (t: string): number => {
     const t0 = process.cpuUsage()
@@ -333,7 +354,7 @@ test('the screen takes time in proportion to the line: no pattern backtracks on 
   }
   screen('warm')
   const base = Math.min(time('word '.repeat(20_000)), time('word '.repeat(20_000)))
-  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000)]) {
+  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000)]) {
     const ms = Math.min(time(t), time(t))
     assert.ok(ms < 20 * Math.max(base, 5), `${t.slice(0, 6)}… took ${ms.toFixed(0)} ms against ${base.toFixed(0)} ms for plain words`)
   }

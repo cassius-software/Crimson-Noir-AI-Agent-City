@@ -2947,9 +2947,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   ("theft", "overdose", "hostage", "corpse", the anatomy words, a Polish "góry", a French "râpé"), and the name Rob
   with them; terms whose endings make ordinary words take no endings ("spiced", "damning", "shatter"); ordinary
   phrases shield the word they hold ("a chink in the armour", "retard the timing", "a Maine coon", "drop dead
-  gorgeous", "homo sapiens"); a hyphen joins only short pieces ("fu-ck", never "hot-wire" or "strap-on"); words in
-  camelCase are two; and codes stay codes ("A55", a "P155/80R13" tyre, a chord "Dm7", "$ext", a UUID, a hash, a colour,
-  `kill -9`). Checked while it was written against a 115,000-word English dictionary (each common word it refuses was
+  gorgeous", "homo sapiens"); a hyphen joins only short pieces ("fu-ck", never "hot-wire" or "strap-on"); a word in
+  camelCase is read whole and as its parts ("killHim"), so a change of case hides nothing ("FuCk"), but a stem is not
+  read across an identifier's seam ("whoResponded"); and codes stay codes ("A55", a "P155/80R13" tyre, a chord "Dm7",
+  "$ext", a UUID, a long hash, a colour set in a style, `kill -9`), while a short run that only looks like one and
+  spells a refused word ("#b00b5", "kill -you") is read. Checked while it was written against a 115,000-word English dictionary (each common word it refuses was
   read through and the ordinary ones taken out), 8,472 first names (Dick, Gun and Gunner are refused, as they were
   before), the manual, the docs, about 600 package READMEs and 453 lines a review collected. A streamed reply, and
   Sloane's chat as it streams, show and judge only settled words: the last word waits until white space follows it,

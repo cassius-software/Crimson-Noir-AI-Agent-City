@@ -3149,8 +3149,10 @@ the OS media carry none. The city works exactly the same without any of them.
   Ordinary words are kept admissible on purpose: a word a profession, a history lesson or another language uses
   plainly passes ("theft", "overdose", "hostage", a French "râpé"), and its use is left to the model under the core; a
   term whose endings make ordinary words takes none ("spiced", "damning"); an ordinary phrase shields the word it
-  holds ("a chink in the armour", "retard the timing", "drop dead gorgeous"); and codes stay codes ("A55", a
-  "P155/80R13" tyre, a UUID, a colour, `kill -9`). An inadmissible prompt is not engaged with: it
+  holds ("a chink in the armour", "retard the timing", "drop dead gorgeous"); a stem is not read across the seam of
+  an identifier ("whoResponded"), though a word in camelCase or mixed case is read whole and as its parts ("FuCk",
+  "killHim"); and codes stay codes ("A55", a "P155/80R13" tyre, a UUID, a long hash, a colour set in a style,
+  `kill -9`), while a short run that only looks like one and spells a refused word ("#b00b5", "kill -you") is read. An inadmissible prompt is not engaged with: it
   reaches no model, nothing streams, the console prints `-- no reply --`, and nothing is remembered. An
   inadmissible `say` line is not said (`gatedSay`): it reaches no speech server. A streamed answer is screened as it
   arrives and shown only as its words settle: a word once white space follows it, letters standing alone once a
