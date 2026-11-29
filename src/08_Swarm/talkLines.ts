@@ -1,0 +1,684 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? It says who a person is when the player talks to them, and what they say when no model
+ * answers. Who they are is a TalkWho: the label over their head (the city's own 'Pedestrian 1234 (Rust)', the form
+ * the engine's speech captions use, or a hired agent's roster name), the short line beneath it, their two skills, and
+ * the voice they speak in (a voice profile that is never Sloane's, a number that picks one of the browser's offline
+ * voices, and a hired agent's own speech-provider voice when the roster names one). What they say without a model is
+ * a scripted line chosen by role (a passer-by, a recruit the player asked over, or one of the player's own agents) and
+ * by what the player seems to want (a greeting, who they are, their work, help, a change to the city, thanks, goodbye,
+ * anything else, or words the 14A screen refuses). The choice is deterministic: the same person, intent and turn give
+ * the same line, and a conversation never repeats a line until it has used every other one for that intent. Every
+ * line is original, short (at most three sentences and 240 characters), in a light noir tone in plain words, names no
+ * place and says nothing of the weather or the news; every filled line passes the 14A screen (02_Define_The_Rules/
+ * conduct.ts) and is never heard as a recruitment request (03_Spawn_Agents/skills.ts parseRequest), because the
+ * browser's own recogniser could hear a line coming back through the speakers and act on it. The tests hold every
+ * line to that for every role, skill, sample name and time of day, and a filled line that still failed would be
+ * replaced by the role's fixed line at run time. It also builds the prompt a model is given when one may answer
+ * (personPrompt): who the person is, the rules of the conversation, what is known about them, and the last few turns.
+ * Pure: no DOM, no engine, no clock, no randomness. The conversation's controller (07_Execute_Actions/talk.ts) uses it.
+ * What breaks if it is removed? People fall silent on every phone (where no model answers them), and nobody the
+ * player walks up to has a name or a voice.
+ */
+import { normalise, screen } from '../02_Define_The_Rules/conduct.ts'
+import { mix, parseRequest, SKILL_WORDS, SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
+import type { RecruitView } from '../07_Execute_Actions/simProtocol.ts'
+import { VOICE_PROFILES, voiceProfile, type AgentIdentity, type VoiceProfile } from './roster.ts'
+
+/**
+ * Who a person is to the player. A stranger is anyone walking by. A recruit is someone the player asked over by
+ * skill, walking over or walking with them. Crew is one of the player's own agents from the roster, hired as that
+ * person (a hired agent is a recruit too; the roster record wins).
+ */
+export type TalkRole = 'stranger' | 'recruit' | 'crew'
+
+/**
+ * How a person sounds. `profile` shapes a browser voice's pitch and rate and is never Sloane's (`velvet`); `pick` is
+ * a fixed number per person that chooses among the browser's offline voices (the speaker takes it modulo how many
+ * there are); `provider` is a hired agent's own speech-provider voice, and null for everyone else, so a passer-by never
+ * speaks in the operator's provider voice or spends its quota.
+ */
+export interface TalkVoice {
+  readonly profile: VoiceProfile
+  readonly pick: number
+  readonly provider: string | null
+}
+
+/**
+ * A person as the conversation knows them. `label` is what the label over their head, the chip and the toasts call
+ * them; `name` is what the transcript and the prompt call them (a pedestrian's number without the skill, or the
+ * roster name); `line` is the short line under the label; `skill` and `skill2` fill the scripted lines.
+ */
+export interface TalkWho {
+  readonly row: number
+  readonly role: TalkRole
+  readonly label: string
+  readonly name: string
+  readonly line: string
+  readonly skill: string
+  readonly skill2: string
+  readonly voice: TalkVoice
+}
+
+/** Keeps the browser-voice pick apart from the profile choice, which mixes the bare row. */
+const PICK_SALT = 0x68e31da4
+
+/**
+ * Who pedestrian `row` is to the player: crew when the roster has a record hired as them, else a recruit when the
+ * recruiter lists them, else a stranger. The label of a stranger or a recruit is `Pedestrian ${row} (${skill})`, the
+ * form the engine's speech captions use (engine.ts speechOut), where a recruit's skill is the one they were asked over
+ * for and a stranger's is the first of their two; a hired agent is labelled by their roster name. The voice profile
+ * is a hired agent's own when the roster names a profile other than Sloane's, else one of the eleven others chosen
+ * by the row; `provider` is passed through for a hired agent only.
+ */
+export function talkWho(row: number, identity: AgentIdentity | null, recruit: Pick<RecruitView, 'skill' | 'state'> | null, provider: string | null): TalkWho {
+  const own = skillsOf(row)
+  const spare = SKILLS[mix(row | 0) % SKILLS.length]
+  const asked = recruit && typeof recruit.skill === 'string' && recruit.skill.trim() ? recruit.skill.trim() : ''
+  const skill = asked || own[0] || spare
+  const skill2 = own.find((s) => s !== skill) ?? SKILLS[((SKILLS as readonly string[]).indexOf(skill) + 1) % SKILLS.length]
+  const role: TalkRole = identity ? 'crew' : recruit ? 'recruit' : 'stranger'
+  const numbered = skill ? `Pedestrian ${row} (${skill})` : `Pedestrian ${row}`
+  const label = identity ? identity.name : numbered
+  const name = identity ? identity.name : `Pedestrian ${row}`
+  const line = identity
+    ? identity.role ? `${identity.role} · ${skill}` : `${skill} · ${skill2}`
+    : recruit ? `${skill} · ${recruit.state === 'Active' ? 'with you' : 'coming over'}` : `${skill} · ${skill2}`
+  const chosen = identity ? voiceProfile(identity.voice) : null
+  const profile = chosen && chosen !== VOICE_PROFILES[0] ? chosen : VOICE_PROFILES[1 + (mix(row | 0) % (VOICE_PROFILES.length - 1))]
+  const voice: TalkVoice = Object.freeze({ profile, pick: mix((row | 0) ^ PICK_SALT), provider: identity ? provider : null })
+  return Object.freeze({ row, role, label, name, line, skill, skill2, voice })
+}
+
+/**
+ * What the player seems to want from one line: a greeting, who the person is, their work, help (to follow, to do
+ * something for them, to be told where to go), a change to the city (Sloane's to make), thanks, goodbye, anything
+ * else, or `refused` when the 14A screen does not admit the words. The order is the index the variant formula uses.
+ */
+export const INTENTS = ['greet', 'who', 'work', 'help', 'city', 'thanks', 'bye', 'other', 'refused'] as const
+export type Intent = (typeof INTENTS)[number]
+
+/** The skill words a line about someone's work names, as the screen's normal form reads them (lone letters left out). */
+const SKILL_TALK = [...new Set(Object.values(SKILL_WORDS).flat())].filter((w) => w.length > 2 && normalise(w) === w)
+
+/**
+ * A list of words with each negative also as people type it without the apostrophe: "don't" reads 'don t', and a
+ * typed or heard 'dont' is the same word ('dont I have to go' asks as "don't I have to go" does).
+ */
+const glued = (words: string): string => `${words}|${words.split('|').filter((w) => w.endsWith(' t')).map((w) => w.replace(' ', '')).join('|')}`
+/** The verbs that ask when they come before their subject ('do you', 'can I', "don't you"), and those subjects. */
+const ASK_VERBS = glued('do|does|did|can|could|will|would|should|shall|may|might|must|is|are|am|was|were|have|has|don t|doesn t|didn t|won t|can t|isn t|aren t')
+const PEOPLE = 'i|you|u|ya|we|they|he|she'
+/**
+ * The subjects other than a pronoun that a verb before them asks about ('does everyone have to go', 'do the others need
+ * to go', "do y'all have to go", 'do my agents have to go', 'is anybody there'). OTHERS stand for people and ask after
+ * any such verb at the head of a clause, after a name too ('boss, does everyone have to go'); 'all' asks only first
+ * ('is all well'), since 'Mira does all the work' tells. DETERMINERS open a noun ('the', 'my', 'your') and ask after
+ * such a verb first in a clause, but 'have' or 'had' before one wishes or tells ('have the best day', 'had the best
+ * time'), and a name before the verb is its subject ('Mira is the best', 'work was the worst'): there only a modal
+ * asks ('Mira, can the others come'), as a modal never takes a noun after it. In the middle of a clause a verb before
+ * a noun is a statement's ('this is my stop', 'I did my best', 'I have someone waiting'), so only a modal asks there
+ * (MAY_ASK). A name as the subject ('does Mira have to go') is not read as one: a name cannot be told from a word a
+ * statement with no subject puts there ('was great, gotta go', 'will probably have to go').
+ */
+const OTHERS = 'everyone|everybody|anyone|anybody|someone|somebody|people|y all|yall|others|the others'
+const DETERMINERS = 'the|my|your|his|her|our|their'
+/** The verbs that never take a noun after them: before one of OTHERS or DETERMINERS they ask, anywhere ('can the others come'). */
+const MODAL = glued('can|could|will|would|should|shall|may|might|must|can t|couldn t|won t|wouldn t|shouldn t|mustn t')
+const MODAL_ASKS = `(?:${MODAL}) (?:${OTHERS}|${DETERMINERS})`
+/** A question word before a verb or a word that asks with it ('what do', 'where is', "who's", 'how far', 'what to'). */
+const ASK_WH = '(?:where|what|how|who|why|when|which) (?:s|re|do|does|did|is|are|was|were|can|could|will|would|should|have|has|about|else|time|kind|sort|far|long|much|many|to)|whats|wheres|hows|whos|whys'
+/**
+ * A question anywhere in the line, which a thanks gives way to: a verb before its subject or a question word before a
+ * verb. A question word with a subject after it is not one ("that's what I needed", "that's how it goes"). This and
+ * every pattern of words after it read the screen's normal form of the line (lower case, letters and digits, single
+ * spaces) padded with a space at each end, so ' bye ' is a whole word and "I'm" reads 'i m'; CLAUSE and TRAILING alone
+ * read the line as typed. None looks behind, which Safari before 16.4 cannot parse: what comes before a match is read
+ * in code.
+ */
+const ASKS = new RegExp(` (?:(?:${ASK_VERBS}) (?:${PEOPLE}|it)|${ASK_WH}) `)
+
+/** The question words ("what's" reads 'what s'; a typed "whats" stays one word). */
+const WH = 'what|where|when|why|who|whom|whose|which|how|whats|wheres|whens|whys|whos|hows'
+/** Every verb that asks when it comes before a person: ASK_VERBS and the rest ('had I', "couldn't you", "weren't they"). */
+const AUX = `${ASK_VERBS}|${glued('had|couldn t|wouldn t|shouldn t|wasn t|weren t|haven t|hasn t|hadn t|mustn t')}`
+/** AUX but 'have' and 'had', which before 'the', 'my' or 'your' wish or tell ('have the best day', 'had the best time'). */
+const AUX_ASKS_NOUN = AUX.split('|').filter((w) => w !== 'have' && w !== 'had').join('|')
+/**
+ * The verbs that ask when they come before 'it', 'this', 'that' or 'there' ('is it far', 'can that wait', 'was there
+ * time'). 'do', 'did', 'have' and 'has' are not among them: in a plain statement they take 'it' as their object ('I did
+ * it', 'then do it', 'have it your way').
+ */
+const ASK_IT = glued('is|are|was|were|isn t|aren t|wasn t|weren t|does|doesn t|can|could|can t|couldn t|will|would|won t|wouldn t|should|shouldn t|shall|may|might|must')
+const IT = 'it|this|that|there|these|those'
+/** The small words a clause may open with before what it says ('ok, but', 'so', 'excuse me', 'by the way'). */
+const HEAD_WORDS = 'ok|okay|alright|right|well|and|but|so|oh|hey|hi|hello|then|now|also|anyway|actually|wait|sorry|thanks|thank you|cheers|no|yes|yeah|um|uh|hmm|please|really|excuse me|pardon me|by the way|btw'
+/**
+ * Words that are never a name (a person, a pointer, a verb that asks, a word that joins, a word that talks about a
+ * farewell instead of saying it), so a name before a farewell or a question ('Mira, bye', 'Mira where is it') is told
+ * from the first word of a sentence ('I did it').
+ */
+const NOT_NAME_WORDS = `${WH}|${PEOPLE}|${AUX}|${ASK_IT}|if|whether|me|my|your|his|her|our|us|them|their|it|its|this|that|these|those|there|here|a|an|the|some|any|no|not|never|nor|and|or|but|so|to|of|for|in|at|on|with|from|about|by|into|out|up|down|off|over|away|back|around|say|says|said|saying|kiss|party|don|doesn|didn|won|cannot|couldn|wouldn|shouldn|isn|aren|wasn|weren|haven|hasn|hadn|mustn|s|t|re|ll|d|m|ve`
+const NOT_NAME = new Set(NOT_NAME_WORDS.split('|'))
+/** One word that may be a name or a vocative ('Mira', 'boss'). */
+const NAME = `(?!(?:${NOT_NAME_WORDS}) )[a-z]+`
+/**
+ * A clause that opens as a question, after the small words a clause may open with and maybe a name ('ok, but what do
+ * you do', 'Mira, where is it', 'so do I have to go', 'is it far'): a question word, a verb before a person (PEOPLE
+ * or OTHERS), a verb that asks before 'it', or a modal before a noun ('Mira can the others come'); and with no name
+ * first, a verb before 'all' or a noun ('is all well', 'so do the others need to go', 'does your boss need to go').
+ * A statement opens with its subject ("that's what I needed", 'I did it', 'Mira is the best') or a verb that does not
+ * ask ('then do it', 'have it your way', 'got it', 'have the best day').
+ */
+const OPENS = new RegExp(`^(?: (?:${HEAD_WORDS}))*(?:(?: ${NAME}(?: (?:${HEAD_WORDS}))*)? (?:${WH}|(?:${AUX}) (?:${PEOPLE}|${OTHERS})|(?:${ASK_IT}) (?:${IT})|${MODAL_ASKS})| (?:(?:${AUX}) all|(?:${AUX_ASKS_NOUN}) (?:${DETERMINERS}))) `)
+/**
+ * A question word, a verb and its subject, in that order, anywhere: only a question turns them round ('so what do you
+ * do', 'which way is it', 'what time is it'); a relative keeps the subject first ("that's what you do", 'that's how it
+ * is'). 'it', 'this' and 'that' count only after a verb that cannot take them as its object ("that's what did it").
+ */
+const WH_TURNED = new RegExp(` (?:where|what|how|who|why|when|which)(?: (?:way|far|long|much|many|often|else|time))? (?:(?:s|re|${ASK_VERBS}) (?:${PEOPLE})|(?:s|${glued('is|was|isn t|wasn t|will|would|can|could|should|shall|may|might|must|won t|can t')}) (?:it|this|that)) `)
+/**
+ * A request to be told something, anywhere: 'tell me where I need to go', 'show me how it works', "I'm wondering if you
+ * could help". "I'll tell you what" and 'thanks for telling me how it works' ask nothing.
+ */
+const ASKED_FOR = / (?:tell|show|teach|remind|explain|wonder|wondering)(?: me| us)? (?:where|what|how|who|why|when|which|if|whether) /
+/**
+ * Anything in a clause that might make the line a question, or hold more to say, when no clause is a farewell alone: a
+ * question word, 'if' or 'whether', a verb before a person or one that asks before 'it', a modal before someone else
+ * ('I have to go, can the others come'), a request to be told ('tell me', 'show me', 'I wonder'), what the person makes
+ * of it ('you think', 'you mean', 'any chance'), or a farewell taken back ('wait', 'hold on', 'one more thing', 'a
+ * question'). A line Chrome's recogniser heard has no question mark, and one the page's own wrote has a full stop for
+ * it, so these are all a spoken question has.
+ */
+const MAY_ASK = new RegExp(` (?:${WH}|if|whether|(?:${AUX}) (?:${PEOPLE})|(?:${ASK_IT}) (?:${IT})|${MODAL_ASKS}|(?:tell|show|teach|remind) (?:me|us)|explain|wonder|wondering|wondered|(?:you|u|ya) (?:think|mean|sure|reckon|suppose)|any chance|wait|hold on|hang on|one more thing|question|before (?:i|you) go|by the way|btw) `)
+/** What splits a typed line into clauses: the end of a sentence, a comma, a colon or a dash. */
+const CLAUSE = /[.,;:!?…。！？，；：]+|\s[-–—]+\s|[–—]/
+/** What may trail a line after its last word (spaces, quotes, emoji): anything but a letter, a digit or a question mark. */
+const TRAILING = /[^\p{L}\p{N}?？]+$/u
+/** The farewell words. */
+const BYE_WORD = 'bye|goodbye|good bye|byebye|bye bye|farewell|cya'
+/** The farewells that close a conversation whatever else the line says, when a clause holds nothing else. */
+const FAREWELL = `${BYE_WORD}|laters|see (?:you|ya)(?: later| around| there| next time| when i see (?:you|ya))?|take care(?: of yourself)?|good night|goodnight|catch (?:you|ya) later|talk (?:to you )?(?:later|soon)`
+/**
+ * Words that may trail a farewell: 'goodbye for now', 'see you then, boss', 'bye all', 'take care, thanks'. Not 'ok',
+ * which may ask after one ('I have to go, OK?').
+ */
+const BYE_TAIL = '(?: (?:now|then|for now|for today|tomorrow|again|soon|boss|friend|pal|mate|buddy|man|everyone|everybody|all|guys|folks|thanks|thank you|thank u|thx|cheers))*'
+/** The small words a farewell alone may open with: 'ok, bye', 'well, goodbye', 'thanks, take care'. */
+const BYE_LEAD = '(?: (?:ok|okay|k|well|alright|all right|right|so|oh|and|anyway|anyways|then|now|thanks|thank you|thank u|thx|cheers|great|cool|sure|yeah|yes|yep|no))*'
+/** A clause that is a farewell and nothing more but its small words. */
+const BARE = new RegExp(`^${BYE_LEAD} (?:${FAREWELL})${BYE_TAIL} $`)
+/** A line that is only 'later' or 'so long' (with an 'ok' or a 'thanks' before), which mean goodbye only alone. */
+const BYE_ALONE = new RegExp(`^(?: (?:ok|okay|alright|right|well|so|thanks|thank you|cheers))* (?:later|so long)${BYE_TAIL} $`)
+/** A farewell word at the head of the line: 'bye, Mira', 'goodbye and good luck' (not 'farewell', as often a noun: 'farewell party'). */
+const BYE_HEAD = /^(?: (?:ok|okay|alright|right|well|so|thanks|thank you|cheers))* (?:bye|goodbye|good bye|byebye|cya) /
+/**
+ * A farewell that ends a clause: 'ok, bye', 'I have to go now', "I'll see you around", 'gotta go'. The first group is
+ * a 'see you' farewell, the second a 'have to go' one and the third a farewell word, each read with the word before.
+ */
+const BYE_END = new RegExp(` (?:(see (?:you|ya)(?: later| around| there| next time)?)|((?:gotta|got to|have to|need to|must|should|better) (?:go|run|get going|head off|be going|be off))|(${BYE_WORD})|laters|take care(?: of yourself)?|good night|goodnight|catch (?:you|ya) later|talk (?:to you )?(?:later|soon)|i m off|i m leaving|i ll be off|i ll be going)${BYE_TAIL} $`)
+/** A negative as the word before a farewell reads it: "don't" ends in 't', a typed 'dont' is whole ('I dont see you'). */
+const NEGATIVES = ['t', 'not', 'never', 'cannot', ...glued('don t|doesn t|didn t|can t|couldn t|won t|wouldn t|shouldn t|mustn t').split('|').filter((w) => !w.includes(' '))]
+/**
+ * The word before 'see you' that makes it no goodbye: 'nice to see you', 'I see you', 'I can see you', "can't see you",
+ * 'I cant see you', 'let me see you', 'I did see you', 'I wanna see you'.
+ */
+const SEE_NOT_AFTER = new Set(['to', 'i', 'we', 'they', 'he', 'she', 'me', 'us', 'can', 'could', 'still', 'did', 'wanna', ...NEGATIVES])
+/**
+ * The word before 'have to go' that makes it someone else's going or none, not the player's: 'you need to go', "I
+ * don't have to go", 'we dont need to go', 'I never have to go'.
+ */
+const GO_NOT_AFTER = new Set(['you', 'u', 'ya', 'they', 'he', 'she', 'it', ...NEGATIVES])
+/** The word before a farewell word that makes it a word talked about, not said: "don't say goodbye", 'I hate the goodbye'. */
+const SAY_NOT_AFTER = new Set(['say', 'says', 'said', 'saying', 'a', 'the', 'my', 'your', 'our', 'his', 'her', 'their', 'this', 'that'])
+
+/**
+ * Words that are never the name after a farewell ('bye Mira'): a small word a clause opens with, or one that takes the
+ * farewell back or holds more to say ('bye wait', 'see you um', 'take care hold on'), so a spoken 'bye wait' stays open
+ * as a typed 'bye, wait' does.
+ */
+const NOT_LAST_NAME = new Set([...HEAD_WORDS.split('|'), 'hold', 'hang', 'question', 'explain', 'wonder', 'wondering', 'wondered'])
+
+/** Whether clause `c` (padded normal form) is a farewell alone, maybe with a name first or last ('bye Mira', 'Mira bye'). */
+function bare(c: string): boolean {
+  if (BARE.test(c)) return true
+  const words = c.trim().split(' ')
+  if (words.length < 2 || words.length > 8) return false
+  const named = (w: string): boolean => /^[a-z]{2,}$/.test(w) && !NOT_NAME.has(w)
+  const last = words[words.length - 1]
+  return (named(words[0]) && BARE.test(` ${words.slice(1).join(' ')} `)) || (named(last) && !NOT_LAST_NAME.has(last) && BARE.test(` ${words.slice(0, -1).join(' ')} `))
+}
+
+/** Whether clause `c` ends with the player's own farewell: 'I have to go', never 'you have to go' or 'nice to see you'. */
+function closes(c: string): boolean {
+  const m = BYE_END.exec(c)
+  if (!m) return false
+  const before = c.slice(0, m.index)
+  const prior = before.slice(before.lastIndexOf(' ') + 1)
+  return !((m[1] && SEE_NOT_AFTER.has(prior)) || (m[2] && GO_NOT_AFTER.has(prior)) || (m[3] && SAY_NOT_AFTER.has(prior)))
+}
+
+/**
+ * Whether the line says goodbye, which closes the conversation. The rule leans one way on purpose: a goodbye missed
+ * costs the player a press of Done, a goodbye wrongly heard cuts them off mid-question. `raw` is the line as typed or
+ * heard, split into clauses at its punctuation; `t` is its padded normal form. Chrome's recogniser writes no
+ * punctuation, so a line it heard is one clause; the page's own writes capitals and sentence punctuation, so its line
+ * reads as typed, but with a full stop where a rising voice asked ('See you later.', 'Bye.'), which closes. Never a
+ * goodbye when the line ends with a question mark, a clause opens as a question (OPENS), a question word turns a verb
+ * and its subject round, or it asks to be told something.
+ * - Then for sure: the line is only 'later' or 'so long', or its last clause is a farewell alone (with small words, a
+ *   name or 'boss': "Thanks, that's what I needed. Bye!", "I'll tell you what, bye", 'ok bye', 'bye Mira', 'thanks,
+ *   take care'; a word that opens a clause or takes the farewell back is no name: 'bye wait'). A farewell alone as the
+ *   first clause counts too when nothing after it might ask (MAY_ASK, or a question mark): 'bye, where is the station'
+ *   and 'bye, wait, one more thing' stay open.
+ * - Otherwise only when nothing in the line might ask (MAY_ASK, or a question mark anywhere) and a farewell heads it
+ *   or ends one of its clauses as the player's own: 'I have to go now', 'gotta go, see you', 'I need to go, thanks',
+ *   'goodbye and good luck'. So 'so do I have to go', 'does everyone have to go', 'where exactly do I need to go' and
+ *   an unpunctuated 'ok I know where to go now bye' stay open, and so do 'nice to see you', 'you need to go', "I don't
+ *   have to go" and "don't say goodbye".
+ */
+function farewell(raw: string, t: string): boolean {
+  const end = raw.replace(TRAILING, '')
+  if (end.endsWith('?') || end.endsWith('？')) return false
+  const clauses = raw.split(CLAUSE).map((part) => ` ${normalise(part)} `).filter((c) => c !== '  ')
+  if (clauses.length === 0 || ASKED_FOR.test(t) || WH_TURNED.test(t) || clauses.some((c) => OPENS.test(c))) return false
+  if (BYE_ALONE.test(t) || bare(clauses[clauses.length - 1])) return true
+  const mayAsk = (some: readonly string[]): boolean => /[?？]/.test(raw) || some.some((c) => MAY_ASK.test(c))
+  if (bare(clauses[0])) return !mayAsk(clauses.slice(1))
+  return !mayAsk(clauses) && (BYE_HEAD.test(t) || clauses.some(closes))
+}
+
+/** Thanks, which wins over everything but a goodbye unless the line also asks something ('no thanks, what do you do?'). */
+const THANKS = / (?:thanks|thank you|thank u|thx|cheers|much obliged|appreciate it|appreciated|grateful)(?= )/
+
+/**
+ * How the intents after goodbye and thanks are recognised, in the order they are tried: a change to the city or a
+ * mention of Sloane over the rest, and a greeting only when nothing more specific was asked ('hi, what is your name'
+ * asks who they are).
+ */
+const INTENT_RES: readonly (readonly [Intent, RegExp])[] = [
+  ['city', / sloane? | (?:make|turn|switch|change|set|speed up|slow down|skip|dim|brighten)(?: \S+)* (?:night|day|daytime|morning|noon|evening|dusk|dawn|time|traffic|cars|crowd|crowds|sound|music|volume|quality|graphics|picture|lights|clock|city)(?= )| take me (?:to|home|somewhere) | teleport| controls /],
+  ['who', / (?:who are you|who r u|who s this|who is this|what s your name|whats your name|what is your name|your name|introduce yourself|tell me about yourself|about you|where are you from|where you from|who you are)(?= )/],
+  ['help', / (?:help|assist|come with|come along|follow me|walk with me|join me|join us|tag along|work for me|work with me|team up|hire|recruit|lost|directions|where should i|what should i|where do i|what do i do|how do i|advice|any tips|a tip|recommend|what can you do|can you do|a hand)(?= )/],
+  ['work', new RegExp(` (?:what do you do|what you do|your job|a job|for work|for a living|work on|working on|you work|your work|your skills?|good at|you know about|your trade|line of work|busy|code|coding|program|programming|skills?|craft|${SKILL_TALK.join('|')})(?= )`)],
+  ['greet', / (?:hi|hello|hey|hiya|howdy|good morning|good afternoon|good evening|good day|morning|evening|afternoon|how are you|how s it going|how you doing|how are things|what s up|whats up|sup|excuse me|pardon me|greetings|(?:nice|good|great|glad|pleased) to (?:see|meet) (?:you|ya))(?= )/],
+]
+
+/** Characters of a line read for its intent (a heard or typed line is at most 200; the screen still reads it whole). */
+const INTENT_READ = 400
+
+/**
+ * What the player seems to want from `text` (Intent); `refused` when the 14A screen does not admit it, `other` when
+ * nothing matches. A goodbye is tried first ('thanks, bye' ends the conversation), then thanks unless the line also
+ * asks something, then INTENT_RES in its order.
+ */
+export function intentOf(text: string): Intent {
+  const raw = typeof text === 'string' ? text : ''
+  if (!screen(raw).admissible) return 'refused'
+  const head = raw.slice(0, INTENT_READ)
+  const t = ` ${normalise(head)} `
+  if (farewell(head, t)) return 'bye'
+  if (!ASKS.test(t) && THANKS.test(t)) return 'thanks'
+  for (const [intent, re] of INTENT_RES) if (re.test(t)) return intent
+  return 'other'
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** The small words people put before a name or after a greeting. */
+const LEAD = '(?:(?:hi|hello|hey|hiya|ok|okay|so|right|please|excuse me|pardon me)[\\s,.!:;-]+)*'
+/** A line that speaks to Sloane first ("hi Sloane, …", "Sloan?"): hers, never a greeting to the person near. */
+const TO_SLOANE = new RegExp(`^${LEAD}sloane?\\b(?!['’])`, 'i')
+/** A greeting at the head of a line. */
+const GREETING = /^(?:hi|hello|hey|hiya|excuse me|pardon me|good (?:morning|afternoon|evening))\b/i
+
+/**
+ * Whether `text` greets the person near (so a spoken greeting may open the conversation): a greeting at the head of
+ * the line (hi, hello, hey, hiya, excuse me, pardon me, good morning, afternoon or evening), or a hired agent's own
+ * name at its head. A line that speaks to Sloane first is hers, and plain talk greets nobody, so the room's talk never
+ * opens a conversation.
+ */
+export function greets(text: string, who: TalkWho): boolean {
+  const t = (typeof text === 'string' ? text : '').replace(/\s+/g, ' ').trim().replace(/^[^\p{L}\p{N}]+/u, '')
+  if (!t || TO_SLOANE.test(t)) return false
+  if (GREETING.test(t)) return true
+  return who.role === 'crew' && who.name !== '' && new RegExp(`^${LEAD}${escape(who.name)}(?![\\p{L}\\p{N}'’])`, 'iu').test(t)
+}
+
+/** The part of the day an opener is chosen for: day from 06:00, dusk from 17:00, night from 20:00. */
+export type Daypart = 'day' | 'dusk' | 'night'
+export const DAYPARTS: readonly Daypart[] = Object.freeze(['day', 'dusk', 'night'])
+
+/** The part of the day at clock hour `hour` (any number; one that is not finite counts as day). */
+export function daypartOf(hour: number): Daypart {
+  if (!Number.isFinite(hour)) return 'day'
+  const h = ((hour % 24) + 24) % 24
+  return h >= 6 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night'
+}
+
+/**
+ * The first thing a person says when the player starts a conversation by key, pad or tap, by role and part of the
+ * day. Slots: {skill}, {skill2}, {a skill} (the skill with its article) and, for crew alone, {name}.
+ */
+export const OPENERS: Readonly<Record<TalkRole, Readonly<Record<Daypart, readonly string[]>>>> = Object.freeze({
+  stranger: Object.freeze({
+    day: Object.freeze([
+      "Hey. Didn't see you there. What's on your mind?",
+      'Hi there. Most folks walk right past me. What can I do for you?',
+      'Hello. I do {skill} work, some {skill2} when it pays.',
+      "You look like you've got a question. Go on, I'm listening.",
+    ]),
+    dusk: Object.freeze([
+      "Evening coming on. I'm about done with {skill} for today. What's up?",
+      "The lights are coming up. You look like you've got a question.",
+      "Hey. Long day of {skill2}, but I've got a minute.",
+    ]),
+    night: Object.freeze([
+      "Late to be out walking. {skill} keeps me up too. What's on your mind?",
+      'Quiet hours. Just me, the street and some {skill} on my mind.',
+      'Night owl too? I keep odd hours. {skill} does that to a person.',
+    ]),
+  }),
+  recruit: Object.freeze({
+    day: Object.freeze([
+      "You called for {skill}? Here I am. What's the plan?",
+      "Heard you wanted {a skill} hand. I'm listening.",
+      'Here, as asked. {skill} is my trade, {skill2} on a good day.',
+    ]),
+    dusk: Object.freeze([
+      'Evening. You asked for {skill}, so I came. What now?',
+      "The light's going and I'm still on the clock for you. Talk to me.",
+      "I'm here. {skill} at your service, while the day lasts.",
+    ]),
+    night: Object.freeze([
+      'Late call, but I came. {skill} keeps no hours.',
+      'Night shift, then. What do you have for {a skill} hand?',
+      "I'm here. The street is quiet, so talk freely.",
+    ]),
+  }),
+  crew: Object.freeze({
+    day: Object.freeze([
+      '{name} here. Ready when you are.',
+      "Boss. {name}, checking in. What's the word?",
+      'Hey. {name} on hand, {skill} sharp.',
+    ]),
+    dusk: Object.freeze([
+      'Evening, boss. {name}, still on the clock.',
+      "{name} here. The light's fading, but I'm not.",
+      "Dusk already. {name}, at your side. What's next?",
+    ]),
+    night: Object.freeze([
+      'Late one, boss. {name} is still with you.',
+      "{name} here. The night's young. What's on your mind?",
+      'Quiet night. {name}, listening.',
+    ]),
+  }),
+})
+
+/** What anyone says when the player asks for a change to the city: that is Sloane's to make, by her name. */
+const CITY_LINES: readonly string[] = Object.freeze([
+  "That's Sloane's department. Say her name first, she'll sort it.",
+  'Not my call. Sloane runs that side of things, just ask her.',
+  "Out of my hands. Start with Sloane's name and she'll hear you.",
+])
+
+/**
+ * What a person says without a model, by role and intent, at least three variants each. Slots: {skill}, {skill2},
+ * {a skill} and {a skill2} (with their article) and, for crew alone, {name}. A `refused` line is a neutral deflection: it neither repeats nor answers what was refused.
+ */
+export const LINES: Readonly<Record<TalkRole, Readonly<Record<Intent, readonly string[]>>>> = Object.freeze({
+  stranger: Object.freeze({
+    greet: Object.freeze([
+      'Hey yourself. Doing fine, all things told.',
+      'Hi. Good to meet someone who stops to talk.',
+      "Hello. The street's busy, but I've got a minute.",
+      'Hey. Getting by, same as everyone.',
+    ]),
+    who: Object.freeze([
+      'Just a face in the crowd. I do {skill}, and some {skill2}.',
+      "Nobody you'd know. {skill} by day, {skill2} when I can.",
+      'Someone who keeps {skill} running and keeps their head down.',
+    ]),
+    work: Object.freeze([
+      '{skill}, mostly. Some {skill2} when the work is slow.',
+      'I keep {skill} things working. Nobody notices until they break.',
+      'A little {skill}, a little {skill2}. It pays the rent.',
+      '{skill} work. Quiet, careful, and never quite done.',
+    ]),
+    help: Object.freeze([
+      "I can't walk with you, I've got my own day. Want {a skill} hand? Ask around for one by name.",
+      'Not much I can do from here. Ask Sloane, she runs things.',
+      "Something to get done? Say Sloane's name first, she'll sort it.",
+    ]),
+    city: CITY_LINES,
+    thanks: Object.freeze([
+      'Any time.',
+      "Don't mention it.",
+      'Glad to help, such as it was.',
+    ]),
+    bye: Object.freeze([
+      'See you around.',
+      'Take it easy out there.',
+      'So long. Mind the crossings.',
+    ]),
+    other: Object.freeze([
+      "Can't say I follow. Ask me about my work, if you like.",
+      "Hm. That one's past me. I mostly know {skill}.",
+      'You lost me there. Try me on {skill} or {skill2}.',
+    ]),
+    refused: Object.freeze([
+      'Not my kind of talk. Ask me about the work.',
+      "I'll leave that one alone. Anything else?",
+      "Let's keep it friendly. What else is on your mind?",
+    ]),
+  }),
+  recruit: Object.freeze({
+    greet: Object.freeze([
+      'Hey again. Still here, still listening.',
+      "Hi. You've got my attention.",
+      "Hello. I'm right here, say the word.",
+    ]),
+    who: Object.freeze([
+      'The {skill} hand you called over. {skill2} too, if it comes up.',
+      'Someone who heard you ask for {skill} and came.',
+      'Just {a skill} type who answered the call.',
+    ]),
+    work: Object.freeze([
+      "{skill} is what I bring. {skill2} if you're short.",
+      "Point me at {skill} work and I'll get to it. Sloane hands out the jobs.",
+      'I do {skill}. Sloane sets the jobs, I just turn up.',
+    ]),
+    help: Object.freeze([
+      "I'm already with you. For a job, tell Sloane and she'll pass it on.",
+      'I go where you go. Sloane is the one who hands out work.',
+      'Want another {skill} hand? Ask around for one by name.',
+    ]),
+    city: CITY_LINES,
+    thanks: Object.freeze([
+      "That's what I'm here for.",
+      'No trouble at all.',
+      'Happy to.',
+    ]),
+    bye: Object.freeze([
+      "I'll be close by.",
+      'Right behind you.',
+      "Call if you want me. I won't be far.",
+    ]),
+    other: Object.freeze([
+      "Not sure I follow. I'm better on {skill}.",
+      "That's beyond me. Ask me about {skill} or {skill2}.",
+      'Lost me there. Give it to me plain.',
+    ]),
+    refused: Object.freeze([
+      'Not my kind of talk. Ask me about the work.',
+      "I'll let that one pass. What's the plan?",
+      "Let's keep it friendly. What else?",
+    ]),
+  }),
+  crew: Object.freeze({
+    greet: Object.freeze([
+      'Hey, boss. {name} here.',
+      'Hi. Still with you.',
+      'Hello again. {name}, at your side.',
+    ]),
+    who: Object.freeze([
+      '{name}. You took me on, remember? {skill}, mostly.',
+      "It's {name}. {skill} and {skill2}, on your side.",
+      '{name}, your {skill} hand. Same as ever.',
+    ]),
+    work: Object.freeze([
+      "{skill} is my trade. Give Sloane the job and I'll be ready.",
+      'I bring {skill}, and some {skill2}. Sloane hands out the work.',
+      'Whatever {skill} needs doing. Sloane sets the jobs.',
+    ]),
+    help: Object.freeze([
+      "I'm with you already. For a job, ask Sloane and she'll pass it on.",
+      'I stick close. The work itself comes through Sloane.',
+      'Short {a skill2} hand? Ask around for one by name.',
+    ]),
+    city: CITY_LINES,
+    thanks: Object.freeze([
+      'Any time, boss.',
+      "That's the job.",
+      'Glad to be useful.',
+    ]),
+    bye: Object.freeze([
+      '{name}, standing by.',
+      "I'll be around, boss.",
+      "Right here when you want me.",
+    ]),
+    other: Object.freeze([
+      'Not following, boss. Try me on {skill}.',
+      "That's past me. Ask Sloane, or ask me about {skill2}.",
+      'Hm. Say it another way?',
+    ]),
+    refused: Object.freeze([
+      'Not my kind of talk. Ask me about the work.',
+      "I'll let that pass, boss. What's next?",
+      "Let's keep it friendly. Anything else?",
+    ]),
+  }),
+})
+
+/** The line each role falls back to when a filled line would fail the screen or read as a request: fixed, no slots. */
+export const FALLBACK: Readonly<Record<TalkRole, string>> = Object.freeze({
+  stranger: 'Hm. Let me think on that.',
+  recruit: 'Give me a second on that one.',
+  crew: 'Let me think on that, boss.',
+})
+
+/** The article a skill takes when it is said: 'an Audio hand', 'a Rust hand' ('a C++', 'a WGSL': said by letter). */
+const article = (skill: string) => (/^[aeiou]/i.test(skill) ? 'an' : 'a')
+
+/** A slot in a line: {skill}, {skill2}, {a skill}, {a skill2} or {name}. */
+const SLOT = /\{(?:(a )?(skill2?)|name)\}/g
+
+/**
+ * `line` with its slots filled for `who`: {skill}, {skill2}, {name}, and {a skill} or {a skill2} with its article. It
+ * fills every slot in one pass with a function, so a value goes in word for word: a roster name such as 'Ca$$h' or
+ * "Mo$'" is never read as a replacement pattern, and a value is never read again for slots.
+ */
+export function fillLine(line: string, who: TalkWho): string {
+  return line.replace(SLOT, (_, a: string | undefined, slot: string | undefined) => {
+    if (!slot) return who.name
+    const s = slot === 'skill2' ? who.skill2 : who.skill
+    return a ? `${article(s)} ${s}` : s
+  })
+}
+
+/** A filled line as it may be said: the role's fixed line instead when the screen refuses it or it reads as a request. */
+function safe(line: string, who: TalkWho): string {
+  return screen(line).admissible && parseRequest(line) === null ? line : FALLBACK[who.role]
+}
+
+/** The opener `who` says at clock hour `hour`: one of their role's for that part of the day, fixed per person. */
+export function openerFor(who: TalkWho, hour: number): string {
+  const part = daypartOf(hour)
+  const lines = OPENERS[who.role][part]
+  return safe(fillLine(lines[(mix(who.row | 0) + 3 * DAYPARTS.indexOf(part)) % lines.length], who), who)
+}
+
+/**
+ * The ids `lineFor` keeps in a conversation's `used` set are intent × VARIANT_SPAN + variant, so one set serves every
+ * intent. No table has this many variants (the tests hold it).
+ */
+export const VARIANT_SPAN = 16
+
+/**
+ * What `who` says for `intent` on conversation turn `turn` without a model. The variant is (mix(row) + turn + 7 ×
+ * the intent's index) modulo the variants, stepping on past any this conversation already said (`used`, which this
+ * records the choice in). Once every variant of the intent was said, they are free again, except the one said last, so
+ * a line is never said twice in a row. Deterministic: the same person, intent, turn and `used` give the same line.
+ */
+export function lineFor(who: TalkWho, intent: Intent, turn: number, used: Set<number>): string {
+  const k = Math.max(0, INTENTS.indexOf(intent))
+  const lines = LINES[who.role][INTENTS[k]]
+  const n = lines.length
+  const base = k * VARIANT_SPAN
+  let said = 0
+  let last = -1
+  for (const id of used) if (id >= base && id < base + n) { said++; last = id - base }
+  const full = said >= n
+  if (full) for (let v = 0; v < n; v++) used.delete(base + v)
+  const start = (mix(who.row | 0) + (Number.isFinite(turn) ? Math.max(0, Math.floor(turn)) : 0) + 7 * k) % n
+  for (let s = 0; s < n; s++) {
+    const v = (start + s) % n
+    if (used.has(base + v) || (full && n > 1 && v === last)) continue
+    used.add(base + v)
+    return safe(fillLine(lines[v], who), who)
+  }
+  return FALLBACK[who.role]
+}
+
+/** The longest the prompt's framing may be (who the person is and the rules), characters. */
+export const PROMPT_MAX = 520
+/** The most of what is known about the person the prompt carries, characters (whole lines). */
+export const ABOUT_MAX = 300
+/** The turns of the conversation the prompt carries, the last one the player's. */
+export const PROMPT_TURNS = 4
+/** Characters kept from each of those turns. */
+export const TURN_CHARS = 200
+
+/** Who the person is, in the prompt's words, after their label. */
+function selfLine(who: TalkWho): string {
+  if (who.role === 'crew') return `one of the agents they took on, good at ${who.skill} and ${who.skill2}`
+  if (who.role === 'recruit') return `${article(who.skill)} ${who.skill} hand they asked over, also good at ${who.skill2}`
+  return `a passer-by who works in ${who.skill} and ${who.skill2}`
+}
+
+/** What the person cannot do from a conversation, and who can. */
+function limits(who: TalkWho): string {
+  return who.role === 'stranger'
+    ? 'You cannot change the city, follow them or do work for them; for that they ask Sloane.'
+    : 'You already walk with them, but you cannot change the city or take on work by talking; for that they ask Sloane.'
+}
+
+const oneLine = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim()
+
+/**
+ * The prompt a model is given to answer as `who` (the conversation's system prompt stays the page's own TALK_PROMPT;
+ * the persona is all here). The framing says who they are and the rules: plain and brief, a light noir tone, one to
+ * three short sentences, no lists, no ACTION line, nothing changed, followed or done for the player (Sloane does
+ * that), nothing known of the news or the weather. It is at most PROMPT_MAX characters. Then what is known about them
+ * (`about`, the lines 08_Swarm/shortTerm.ts contextLines gives; whole lines, at most ABOUT_MAX characters), then the
+ * last PROMPT_TURNS turns, each at most TURN_CHARS, as 'Person:' and their name, ending with their name for the model to
+ * go on from.
+ */
+export function personPrompt(who: TalkWho, about: readonly string[], turns: readonly { readonly who: 'you' | 'them'; readonly text: string }[]): string {
+  const frame = [
+    `You are ${who.label}, ${selfLine(who)}, a person in Crimson Noir: Agent City. The person walking through has stopped to talk with you.`,
+    `Talk as yourself: plain, brief, a light noir tone, one to three short sentences, no lists. ${limits(who)} Never write an ACTION line. You know nothing of the news or the weather.`,
+  ]
+  const known: string[] = []
+  let spent = 0
+  for (const raw of about) {
+    const line = oneLine(raw).slice(0, ABOUT_MAX - 1)
+    if (!line) continue
+    if (spent + line.length + 1 > ABOUT_MAX) break
+    known.push(line)
+    spent += line.length + 1
+  }
+  const said = turns.slice(-PROMPT_TURNS).map((t) => `${t.who === 'you' ? 'Person' : who.name}: ${oneLine(t.text).slice(0, TURN_CHARS)}`)
+  return [...frame, ...(known.length ? ['What is known about you:', ...known] : []), ...said, `${who.name}:`].join('\n')
+}

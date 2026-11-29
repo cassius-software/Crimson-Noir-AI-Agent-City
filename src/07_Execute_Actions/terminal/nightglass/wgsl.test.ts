@@ -913,6 +913,21 @@ test('logic, comparisons and bits: xor of bools as !=, the shifts and integer di
   ))
 })
 
+test('f32 ne is the negated ==, scalar and vector (A14: IEEE\'s true for a NaN where a compiler reads != as ordered); integer and bool ne stay !=', () => {
+  const b = lens('compute')
+  const { a, b: y, i, n, v, w } = unknowns(b)
+  b.ne(a, y); b.ne(v, w); b.ne(i, i); b.ne(n, n); b.ne(b.lt(a, y), b.lt(y, a))
+  assert.equal(ops(wgsl(b.finish())), lines(
+    'let v9: bool = !(v0 == v1);',
+    'let v10: vec3<bool> = !(v5 == v6);',
+    'let v11: bool = v3 != v3;',
+    'let v12: bool = v4 != v4;',
+    'let v13: bool = v0 < v1;',
+    'let v14: bool = v1 < v0;',
+    'let v15: bool = v13 != v14;',
+  ))
+})
+
 test('geometry, building and picking: value-held lanes clamped into the vector, a grid chosen column by column', () => {
   assert.equal(ops(wgsl(geometry())), lines(
     'let v9: f32 = dot(v5, v6);',

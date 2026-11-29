@@ -25,13 +25,24 @@
       .marks img { display: block; height: 120px; }
       .term { height: 240px; border-radius: var(--noir-radius-panel); overflow: hidden; border: var(--noir-line) solid var(--noir-titanium-800); }
       .row { display: flex; gap: var(--noir-space-2); align-items: center; flex-wrap: wrap; }
+      /* A stand-in for the city behind the glass: a lit street at night on the left, a white noon sky on the right
+         (the worst there is for light text), so the glass is seen over both at once. */
+      .scene { position: relative; border-radius: var(--noir-radius-panel); overflow: hidden; padding: var(--noir-space-6); display: grid; gap: var(--noir-space-4); grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start;
+        background:
+          radial-gradient(circle at 12% 70%, #ffb060 0 3%, transparent 14%), radial-gradient(circle at 30% 30%, #e8203a 0 2%, transparent 12%),
+          radial-gradient(circle at 44% 82%, #6aa8ff 0 2%, transparent 10%), linear-gradient(90deg, #06070c 0%, #141a2c 46%, #dfe8f4 54%, #ffffff 100%); }
+      /* The page swaps these on its root (html[data-glass='solid']); here they are set on the pieces, to show both at once. */
+      .scene.solid .noir-glass, .scene.solid .noir-glass-card { --noir-glass-panel: rgb(5 5 7 / var(--noir-glass-panel-solid)); --noir-glass-card: rgb(5 5 7 / var(--noir-glass-card-solid)); --noir-glass-panel-filter: none; --noir-glass-card-filter: none; }
+      .glass { border-radius: var(--noir-radius-panel); padding: var(--noir-space-4); display: grid; gap: var(--noir-space-3); }
+      .glass p { margin: 0; }
+      .dot { display: inline-block; width: 8px; height: 8px; border-radius: 9999px; margin-right: 6px; }
     </style>
   </head>
   <body>
     <main>
       <header>
         <p class="noir-label">Crimson Noir · design tokens</p>
-        <h1>Vantablack, anodized titanium, one crimson line.</h1>
+        <h1>Black glass, anodized titanium, one crimson light.</h1>
       </header>
 
       <section>
@@ -43,15 +54,19 @@
           <div class="swatch"><div style="background: var(--noir-ink-3)"></div><p>ink-3 #121216</p></div>
           <div class="swatch"><div style="background: var(--noir-titanium-100)"></div><p>titanium-100 #e7e9ec</p></div>
           <div class="swatch"><div style="background: var(--noir-titanium-200)"></div><p>titanium-200 #c8c8cc</p></div>
+          <div class="swatch"><div style="background: var(--noir-titanium-300)"></div><p>titanium-300 #a8aab0</p></div>
           <div class="swatch"><div style="background: var(--noir-titanium-400)"></div><p>titanium-400 #8c8c90</p></div>
           <div class="swatch"><div style="background: var(--noir-titanium-600)"></div><p>titanium-600 #5a5a60</p></div>
           <div class="swatch"><div style="background: var(--noir-titanium-800)"></div><p>titanium-800 #2c2e36</p></div>
           <div class="swatch"><div style="background: var(--noir-crimson)"></div><p>crimson #e8203a</p></div>
+          <div class="swatch"><div style="background: var(--noir-crimson-strong)"></div><p>crimson-strong #c4122f</p></div>
+          <div class="swatch"><div style="background: var(--noir-crimson-bright)"></div><p>crimson-bright #ff7a8a</p></div>
           <div class="swatch"><div style="background: var(--noir-crimson-deep)"></div><p>crimson-deep #2a0710</p></div>
           <div class="swatch"><div style="background: var(--noir-crimson-rule)"></div><p>crimson-rule #3a1018</p></div>
           <div class="swatch"><div style="background: var(--noir-crimson-tint)"></div><p>crimson-tint #ffd0d6</p></div>
           <div class="swatch"><div style="background: var(--noir-crimson-muted)"></div><p>crimson-muted #d0b0b6</p></div>
           <div class="swatch"><div style="background: var(--noir-amber)"></div><p>amber #d89a2a</p></div>
+          <div class="swatch"><div style="background: var(--noir-go)"></div><p>go #3fcf8e</p></div>
         </div>
       </section>
 
@@ -73,6 +88,38 @@
           <img src="marks/crimson-noir-mark-mono.svg" alt="the mark, one colour" style="color: #2c2e36" />
           <img src="marks/crimson-terminal-glyph.svg" alt="the terminal glyph" />
           <img src="marks/crimson-noir-wordmark.svg" alt="the wordmark" style="height: 120px" />
+        </div>
+      </section>
+
+      <section>
+        <h2>Glass</h2>
+        <div class="scene" style="margin-bottom: var(--noir-space-4)">
+          <div class="noir-glass glass">
+            <p class="noir-label">Panel · .noir-glass</p>
+            <p style="font: var(--noir-type-title); color: var(--noir-titanium-100); font-variant-numeric: tabular-nums">4,096</p>
+            <p style="color: var(--noir-titanium-200)">Body in titanium-200.</p>
+            <p style="color: var(--noir-titanium-300); font: var(--noir-type-caption)">A caption in titanium-300, the dimmest text glass carries.</p>
+            <p style="font: var(--noir-type-caption)"><span class="dot" style="background: var(--noir-crimson)"></span>live <span class="dot" style="background: var(--noir-amber); margin-left: 12px"></span>caution <span class="dot" style="background: var(--noir-go); margin-left: 12px"></span>well</p>
+          </div>
+          <div class="noir-glass-card glass">
+            <p class="noir-label">Card · .noir-glass-card</p>
+            <p style="font: var(--noir-type-headline); color: var(--noir-titanium-100)">Good evening.</p>
+            <p style="color: var(--noir-titanium-200)">A card is read at length, so it is the darker glass with the deeper blur.</p>
+            <p style="color: var(--noir-crimson-bright); font: var(--noir-type-caption)">An error or a link is crimson-bright.</p>
+            <input class="noir-field" style="padding: 8px 12px" placeholder="A field: type here" />
+            <div class="row">
+              <button class="noir-button-primary">Primary</button>
+              <button class="noir-button">Button</button>
+              <button class="noir-button" aria-pressed="true">Chosen</button>
+              <button class="noir-button" disabled>Off</button>
+              <span class="noir-key" style="padding: 2px 6px">E</span>
+            </div>
+          </div>
+        </div>
+        <p class="noir-label" style="margin: 0 0 var(--noir-space-2)">Solid: no blur to be had, reduced transparency, the lite profile, no city running yet</p>
+        <div class="scene solid">
+          <div class="noir-glass glass"><p class="noir-label">Panel, solid</p><p style="color: var(--noir-titanium-200)">Ink at 0.92, nothing blurred.</p></div>
+          <div class="noir-glass-card glass"><p class="noir-label">Card, solid</p><p style="color: var(--noir-titanium-200)">Ink at 0.95, nothing blurred.</p></div>
         </div>
       </section>
 

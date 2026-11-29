@@ -14,7 +14,9 @@
  *   robotRelay.node.ts: token-authenticated, a loopback Origin for the page, loopback unless ROBOT_HOST says
  *   otherwise); a test's server binds 127.0.0.1 and port 0; the
  *   desktop launcher (tools/web/launch.mjs, what `nix run` starts) serves the built page to this machine alone, on
- *   127.0.0.1 and a fixed port, because the page keeps its settings per address;
+ *   127.0.0.1 and a fixed port, because the page keeps its settings per address; the Nightglass check
+ *   (tools/browser/nightglass.mjs) serves its own browser as a test does, and its manual phone run stays on 127.0.0.1
+ *   unless given another address with a TLS certificate;
  * - the page ships no server framework, and the dev server keeps Vite's loopback default.
  * What breaks if it is removed? A shell-executing endpoint, an unauthenticated listener on every interface or an
  * assistant's local config could land in a commit, an image or the sandbox, and only a reader would notice.
@@ -99,7 +101,7 @@ test('nothing runs a command through a shell: no exec or execSync from child_pro
   assert.deepEqual(found, [])
 })
 
-test('two modules serve the network (the authenticated room host and the robot relay); every test server binds 127.0.0.1 on port 0; the launcher binds 127.0.0.1', () => {
+test('two modules serve the network (the authenticated room host and the robot relay); every test server binds 127.0.0.1 on port 0; the launcher binds 127.0.0.1; the Nightglass phone run leaves 127.0.0.1 only over TLS', () => {
   const HOST = 'src/10_Network/replication.node.ts'
   const RELAY = 'src/10_Network/robotRelay.node.ts'
   // The browser smoke test and the screenshot tool serve dist/index.html to their own headless browser for the length
@@ -112,6 +114,11 @@ test('two modules serve the network (the authenticated room host and the robot r
   // page keeps its settings per address, and a page opened from a file instead loses the shared bridge and the local
   // model servers (MANUAL.md, On NixOS): it may name any port, but only on the loopback literal.
   const LAUNCHERS = ['tools/web/launch.mjs']
+  // The Nightglass check serves its stub page and the TypeScript it strips to its own headless browser, held to the
+  // test servers' rule. Its --serve is the manual phone run: a fixed port (8123 unless --port), on 127.0.0.1 unless
+  // --host names another address, which it takes only with --tls (the LAN would get the server in the clear, and a
+  // page off localhost has no WebGPU). So it has those two listen() calls, no others, and the refusal.
+  const PHONE_RUN = 'tools/browser/nightglass.mjs'
   const servers: string[] = []
   const loose: string[] = []
   for (const { f, text } of SOURCES) {
@@ -119,6 +126,12 @@ test('two modules serve the network (the authenticated room host and the robot r
     if (!/\bcreateServer\s*\(|\bcreateSecureServer\s*\(|\b(?:Deno|Bun)\.serve\s*\(/.test(text)) continue
     if (/\.test\.[cm]?[jt]sx?$/.test(f) || HARNESSES.includes(f)) {
       for (const m of text.matchAll(/\.listen\(([^)]*)\)/g)) if (!/^\s*0\s*,\s*'127\.0\.0\.1'/.test(m[1])) loose.push(`${f}: listen(${m[1]})`)
+    } else if (f === PHONE_RUN) {
+      const listens = [...text.matchAll(/\.listen\(([^)]*)\)/g)].map((m) => m[1].trim()).sort()
+      if (listens.join(' | ') !== "0, '127.0.0.1' | o.port, o.host") loose.push(`${f}: listen(${listens.join('), listen(')})`)
+      if (!/host: '127\.0\.0\.1'/.test(text)) loose.push(`${f}: the phone run's host is not 127.0.0.1 by default`)
+      if (!/if \(hostGiven && o\.tls === null\) throw /.test(text)) loose.push(`${f}: --host without --tls is not refused`)
+      if (!/o\.tls === null \? createServer\(answer\) : createSecureServer\(/.test(text)) loose.push(`${f}: --tls does not serve over TLS`)
     } else if (LAUNCHERS.includes(f)) {
       const listens = [...text.matchAll(/\.listen\(([^)]*)\)/g)]
       if (listens.length === 0) loose.push(`${f}: serves without a listen() this test can read`)

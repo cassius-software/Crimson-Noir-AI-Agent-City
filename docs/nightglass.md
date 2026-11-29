@@ -60,7 +60,8 @@ were used. The product claims no conformance to, or compatibility with, any othe
 | `Fence`, `Semaphore` | `device.createFence/createSemaphore` | Host-side and device-side completion. |
 
 The device and every object it creates have a `label`, `destroyed` and `destroy()`; destroying an object that queued
-work still uses is refused while the instance checks.
+work still uses is refused while the instance checks (work a lost device dropped is no longer queued). Destroying the
+device frees every object it made and whatever the back end kept for it.
 
 Calls run one at a time (**pinned**): a Nightglass call made while another is still running, from a getter, a Proxy
 trap or a `toString` of that call's arguments, is refused with code `state`, so nothing a caller's code does lands
@@ -107,7 +108,10 @@ may be submitted again each time it is `ready`. Binding state lasts until the ne
 (**pinned**): draws bind inside a pass, dispatches outside one, and a pass starts with the viewport and scissor
 covering its attachments. Barriers, copies, updates and dispatches are outside passes. A viewport follows WebGPU's
 rules: at most `imageSize` wide and tall, from -2 x `imageSize` to 2 x `imageSize` - 1 on each axis, and
-0 <= near <= far <= 1. One copy carries 1 to 1024 regions (`COPY_REGIONS` in `commands.ts`, **pinned**). Its
+0 <= near <= far <= 1. A clear colour is four finite numbers, and a float format must hold each channel it has
+finitely (**pinned**): a channel that would round to an infinity (a magnitude of 65520 or more for a 16-bit float,
+about 3.4028235677973366e38 or more for a 32-bit one) is refused with code `invalid`, as a GPU cannot be handed an
+infinite clear value; the largest finite magnitudes are taken. One copy carries 1 to 1024 regions (`COPY_REGIONS` in `commands.ts`, **pinned**). Its
 checks on buffer bytes sort and sweep, so they cost about n log n in its regions (and, for a copy into a buffer, in
 the rows of regions whose byte spans meet), while image rectangles are compared pairwise under that cap. Two image
 barriers of one barrier command never cover the same level of the same layer of one image; that check sorts the
@@ -257,7 +261,10 @@ Semantics shared by every back end (**pinned**, and the GPU back end is to emit 
   once for each triangle of its fan), and one per restart index of an indexed strip) with a Fault of code `bound`;
   the work before the stop stays in memory, no fence is signalled, and the device is lost from then on (as a GPU's
   watchdog resets a device whose work runs too long). A back end refuses a submit either before any of its work
-  runs, or by losing the device.
+  runs, or by losing the device. A device lost after a submit was taken (a GPU's can be lost while the work runs)
+  drops that submit: its fence is never signalled, and its lists and every object they used are let go (the lists
+  ready again, the fence no longer waiting), so the fence can be reset and the objects and the device destroyed,
+  checks or not.
 - Implicit-level `sample` and `deriv` sit at the top level of the body, before any instruction that holds a `return`
   (the rate of change is measured across neighbouring pixels, which must all reach it).
 - Outputs never written are zero; a vertex whose position is never written draws nothing.

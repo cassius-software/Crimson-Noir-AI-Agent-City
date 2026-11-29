@@ -30,6 +30,7 @@ import type { CarState, CrowdKernel, CullInput, CullSettings, SharedBuffers } fr
 import type { CrowdStepInput } from './crowdSensor.ts'
 import { ACTIVITY, INTERVIEW_DISTANCE, onRoad, OperatorTrail, RECRUIT_SLOTS, sidewalkPath, SUMMON_ACCEPT, TETHER_PACE, TRAIL } from './skills.ts'
 import { kindOf } from '../07_Execute_Actions/bootFailure.ts'
+import { leanWgsl } from '../01_Initialize_World/leanWgsl.node.ts'
 
 // Vite's `?raw` import, for Node: the file as a default-exported string.
 registerHooks({
@@ -47,9 +48,11 @@ Object.assign(globalThis, { GPUBufferUsage: USAGE, GPUMapMode: { READ: 1, WRITE:
 const { ROOM, ROOM_FLOATS, workplaces, workplacesAt } = await import('../01_Initialize_World/interiors.ts')
 const {
   CROWD_KERNELS, CROWD_WORKGROUP, CULL_EASE, CULL_PASSES, FLAG_NON_FINITE, GRID_CELLS, MAX_CARS, PARAMS_ROOMS, PARAMS_ROUTES, PARAMS_SIZE, PARAMS_STREETS, PARAMS_TRAIL, PARAMS_TRAIL_COUNT, PASS_BINDINGS,
-  RENDER_FLOATS, SIM_PASSES, TRAIL_VEC4S, VARIANTS,
-  agentQuota, corridorReach, crowdShader, geometryOf, packFrustumPlanes, packSimParams, simReadbackSize,
+  RENDER_FLOATS, SIM_PASSES, TRAIL_VEC4S, VARIANTS, WINDOW_BINDING_SIZE, WINDOW_BINDINGS, WINDOW_BUFFER_SIZE, WINDOW_STRIDE,
+  APPLY_UNIFORM_SIZE, OP_PLACE, OP_REAIM, ROW_BYTES, ROW_FLOATS,
+  agentQuota, corridorReach, crowdApplyShader, crowdShader, geometryOf, kernelSourcesKey, packFrustumPlanes, packSimParams, passBindings, simReadbackSize, windowValues, writeRow,
 } = await import('./crowdCompute.ts')
+const { DeviceLostError } = await import('../01_Initialize_World/gpuPipelines.ts')
 const { STREET_VEC4S, cityStreetGrid, packStreets } = await import('../01_Initialize_World/region/streets.ts')
 const { ROUTE_LINES, ROUTE_ROOM_VEC4S, ROUTE_VEC4S, packRoutes } = await import('../01_Initialize_World/region/workplaces.ts')
 const { CROWD_SUBSTEP, CrowdSim, KernelLostError } = await import('./crowdSim.ts')
@@ -461,7 +464,7 @@ class MockShaderModule {
   }
   getCompilationInfo(): Promise<{ messages: CompilationMessage[] }> { return Promise.resolve({ messages: this.device.compilation }) }
 }
-interface Group { label: string; entryPoint: string; entries: { binding: number; buffer: MockBuffer | undefined; texture?: MockTexture }[] }
+interface Group { label: string; entryPoint: string; entries: { binding: number; buffer: MockBuffer | undefined; texture?: MockTexture; offset?: number; size?: number }[] }
 
 class MockTexture {
   readonly label: string
@@ -520,6 +523,8 @@ class MockDevice {
     writeBuffer: (b: MockBuffer, offset: number, data: ArrayBuffer | ArrayBufferView, dataOffset = 0, size?: number) => {
       const unit = data instanceof ArrayBuffer ? 1 : (data as unknown as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1
       const whole = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      // As the API: dataOffset and size count elements, and a range past the data's end throws (OperationError), never clamps.
+      assert.ok(dataOffset >= 0 && dataOffset * unit <= whole.byteLength && (size === undefined || (size >= 0 && (dataOffset + size) * unit <= whole.byteLength)), `${b.label}: a write past its data`)
       const src = whole.subarray(dataOffset * unit, size === undefined ? undefined : (dataOffset + size) * unit)
       assert.ok(offset % 4 === 0 && src.byteLength % 4 === 0, `${b.label}: unaligned write`)
       assert.ok(offset + src.byteLength <= b.size, `${b.label}: write out of bounds`)
@@ -564,8 +569,8 @@ class MockDevice {
     this.textures.push(t)
     return t
   }
-  createBindGroup(d: { label: string; layout: { entryPoint: string }; entries: { binding: number; resource: { buffer?: MockBuffer; texture?: MockTexture } }[] }): Group {
-    const g = { label: d.label, entryPoint: d.layout.entryPoint, entries: d.entries.map((e) => ({ binding: e.binding, buffer: e.resource.buffer, texture: e.resource.texture })) }
+  createBindGroup(d: { label: string; layout: { entryPoint: string }; entries: { binding: number; resource: { buffer?: MockBuffer; texture?: MockTexture; offset?: number; size?: number } }[] }): Group {
+    const g = { label: d.label, entryPoint: d.layout.entryPoint, entries: d.entries.map((e) => ({ binding: e.binding, buffer: e.resource.buffer, texture: e.resource.texture, offset: e.resource.offset, size: e.resource.size })) }
     this.groups.push(g)
     return g
   }
@@ -2210,10 +2215,11 @@ test('a street window: the shader is compiled for its corner and widths, and its
   // The city's own module: at the origin, with the city's widths.
   const city = constants(MODULE)
   assert.deepEqual([city.get('CITY_ORIGIN_X'), city.get('CITY_ORIGIN_Z'), city.get('CITY_ROAD_HALF'), city.get('CITY_LANE'), city.get('GRID_ORIGIN_X')], [0, 0, CITY.roadHalf, CITY.lane, -8])
-  // The worker's crowd over the window: the module is the window's, and the words land after the summons, every substep.
+  // The worker's crowd over the window: the module is the window's (its corner read from the window buffer, the next
+  // test), and the words land after the summons, every substep.
   const device = new MockDevice()
   const crowd = await CrowdSim.create(device as unknown as GPUDevice, AGENTS, null, window)
-  assert.equal(device.shader, code)
+  assert.equal(device.shader, crowdShader(AGENTS, undefined, g, 'full', 'uniform'))
   const words = packStreets(window)
   const read = () => [...params(device, 'crowd.params').u.subarray(PARAMS_STREETS / 4, PARAMS_STREETS / 4 + STREET_VEC4S * 4)]
   assert.deepEqual(read(), [...words], 'the spawn pass sees the window')
@@ -2233,6 +2239,269 @@ test('a street window: the shader is compiled for its corner and widths, and its
   assert.ok(next.includes('if (r < 0.38 && alongX)') && next.includes('if (r < 0.76 && alongZ)') && next.includes('if (r < 0.88 && acrossX)'), 'the same dice as before')
   assert.ok(functions(MODULE).get('isCrossing')!.body.includes('roadV(km.x, km.y)'), 'a crosswalk waits only over a street cars run on')
   assert.ok(functions(MODULE).get('onRoad')!.body.includes('roadV(km.x, km.y)'), 'a line without cars is no carriageway')
+})
+
+/** A street window like a generated region's: its corner far from the city's, a region's widths, a few segments dropped. */
+function regionWindow(originX = 2960, originZ = 2560) {
+  const window = cityStreetGrid()
+  window.originX = originX; window.originZ = originZ; window.roadHalf = 3.3; window.lane = 4.9
+  window.h.fill(0, 0, 3); window.h[3] = 1; window.v[5] = 1
+  return window
+}
+const WINDOW_NAMES = Object.keys(WINDOW_BINDINGS) as (keyof typeof WINDOW_BINDINGS)[]
+/** A function-free rest of a module: everything outside the `fn` bodies (declarations, structs), comments gone. */
+const outsideFunctions = (code: string) => {
+  let src = uncomment(code)
+  for (const f of functions(code).values()) src = src.replace(f.body, '{}')
+  return src
+}
+
+test('a region\'s module reads its window\'s corner from four uniforms; crowd.wgsl and the way files are the same text, and the city\'s and the cull\'s modules are unchanged', () => {
+  const g = geometryOf(regionWindow())
+  for (const kernel of CROWD_KERNELS) {
+    const baked = crowdShader(AGENTS, undefined, g, kernel)
+    const read = crowdShader(AGENTS, undefined, g, kernel, 'uniform')
+    // Each of the four names is a uniform scalar at its binding, exactly once, and no longer a constant.
+    for (const name of WINDOW_NAMES) {
+      const decl = `@group(0) @binding(${WINDOW_BINDINGS[name]}) var<uniform> ${name}: f32;`
+      assert.equal(read.split(decl).length, 2, `${kernel}: ${name} declared once as a uniform`)
+      assert.ok(!new RegExp(`^const ${name}\\b`, 'm').test(read), `${kernel}: ${name} is no constant`)
+      assert.ok(new RegExp(`^const ${name}: f32 = `, 'm').test(baked), `${kernel}: the baked module keeps ${name} a constant`)
+      // Read only inside function bodies: nothing at module scope (a constant, an array size) is built from it.
+      assert.equal(outsideFunctions(read).split(new RegExp(`\\b${name}\\b`)).length, 2, `${kernel}: ${name} appears outside a function only in its declaration`)
+    }
+    // The window's spawn of last resort stays a constant: spawn runs at boot alone, on the boot window.
+    assert.deepEqual([constants(read).get('SPAWN_K'), constants(read).get('SPAWN_M')], [g.spawnK, g.spawnM])
+    // The two modules differ in those header lines alone: crowd.wgsl and the way file are the same text after them.
+    const strip = (code: string) => code.split('\n').filter((l) => !WINDOW_NAMES.some((name) => new RegExp(`\\b${name}\\b.*;$`).test(l) && /^(const|@group)/.test(l))).join('\n')
+    assert.equal(strip(read), strip(baked), `${kernel}: the same module but for the four window lines`)
+    assert.ok(read.endsWith(SOURCE + '\n' + (kernel === 'lite' ? readFileSync(new URL('./crowdWayLite.wgsl', import.meta.url), 'utf8') : readFileSync(new URL('./crowdWay.wgsl', import.meta.url), 'utf8'))), `${kernel}: crowd.wgsl and the way file whole`)
+    // Every name crowd.wgsl uses is defined: a constant, or one of the four uniforms.
+    const defined = new Set([...constants(read).keys(), ...WINDOW_NAMES])
+    for (const name of new Set(uncomment(SOURCE).match(/\b[A-Z][A-Z0-9_]*[A-Z0-9]\b/g))) assert.ok(defined.has(name), `${kernel}: ${name} is used but never defined`)
+    // The bindings each pass reads: PASS_BINDINGS and the window scalars it reaches, so a layout of 'auto' takes the
+    // bind groups the worker makes; and within the limits every device promises (simulate still at 8 storage buffers).
+    const vars = [...bindings(read).values()]
+    for (const name of [...SIM_PASSES, ...CULL_PASSES]) {
+      assert.deepEqual([...passBindings('uniform')[name]].sort((a, b) => a - b), staticUse(read, name), `${kernel} ${name}: the bindings`)
+      assert.deepEqual([...passBindings('const')[name]].sort((a, b) => a - b), staticUse(baked, name), `${kernel} ${name}: the baked module's`)
+      const used = staticUse(read, name)
+      const of = (space: string) => used.filter((b) => vars.find((v) => v.binding === b)!.space === space).length
+      assert.ok(of('uniform') <= DEFAULT_LIMITS.maxUniformBuffersPerShaderStage, `${kernel} ${name}: ${of('uniform')} uniform buffers`)
+      assert.ok(of('storage') <= DEFAULT_LIMITS.maxStorageBuffersPerShaderStage, `${kernel} ${name}: ${of('storage')} storage buffers`)
+    }
+    assert.equal(staticUse(read, 'simulate').filter((b) => vars.find((v) => v.binding === b)!.space === 'storage').length, 8, `${kernel}: simulate's storage buffers`)
+    for (const name of WINDOW_NAMES) assert.deepEqual(bindings(read).get(name), { binding: WINDOW_BINDINGS[name], space: 'uniform', type: 'f32' }, `${kernel}: ${name}`)
+  }
+  assert.equal(passBindings('const'), PASS_BINDINGS, 'the baked module binds as it always has')
+  assert.deepEqual(passBindings('uniform').simulate.filter((b) => b >= 15), [15, 16, 17, 18], 'simulate reads the corner and the grid\'s')
+  assert.deepEqual(passBindings('uniform').binAgents.filter((b) => b >= 15), [17, 18], 'binning reads the grid\'s corner alone')
+  assert.deepEqual(passBindings('uniform').spawn.filter((b) => b >= 15), [15, 16], 'spawn reads the window\'s corner alone')
+  // The highest binding crowd.wgsl declares is below the window's: no binding is shared.
+  assert.ok(Math.max(...[...bindings(MODULE).values()].map((v) => v.binding)) < Math.min(...Object.values(WINDOW_BINDINGS)))
+})
+
+test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt under; the city\'s and the cull\'s modules are byte for byte the same', () => {
+  // crowdKernelMemory.ts keeps what each GPU did with the kernels under kernelSourcesKey (the three .wgsl texts and the
+  // workgroup widths). An edit to crowd.wgsl, crowdWay.wgsl or crowdWayLite.wgsl makes every device ask afresh: a GPU that
+  // once went down compiling the full kernel tries it again. A window that travels needs none (its corner moves through
+  // the header's uniforms), so such an edit must be deliberate: update these values with the reason.
+  assert.equal(kernelSourcesKey(), '213bc725', 'the kernels\' fingerprint over the source texts')
+  const shipped = () => {
+    let h = 0x811c9dc5
+    for (const text of [JSON.stringify(CROWD_WORKGROUP), ...['crowd', 'crowdWay', 'crowdWayLite'].map((f) => leanWgsl(readFileSync(new URL(`./${f}.wgsl`, import.meta.url), 'utf8')))]) {
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+      h = Math.imul(h ^ 0xff, 0x01000193)
+    }
+    return (h >>> 0).toString(16).padStart(8, '0')
+  }
+  assert.equal(shipped(), '70e1ea00', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
+  const fnv = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16).padStart(8, '0') }
+  assert.equal(fnv(crowdShader(512)), 'b90da406', 'the city\'s module and the page\'s cull, full kernel')
+  assert.equal(fnv(crowdShader(2500, undefined, undefined, 'lite')), 'dbe102cc', 'the city\'s light kernel at the phone\'s crowd')
+})
+
+test('windowValues: the window\'s corner and its hash grid\'s, each at the start of its 256-byte slot; anything else refused', () => {
+  const v = windowValues({ originX: 2960, originZ: 2560 })
+  assert.equal(v.length * 4, WINDOW_BUFFER_SIZE)
+  assert.equal(WINDOW_BUFFER_SIZE, 4 * WINDOW_STRIDE)
+  assert.equal(WINDOW_STRIDE, 256, 'the largest minUniformBufferOffsetAlignment WebGPU allows, so every device takes these offsets')
+  const at = (name: keyof typeof WINDOW_BINDINGS) => v[(WINDOW_NAMES.indexOf(name) * WINDOW_STRIDE) / 4]
+  assert.deepEqual(WINDOW_NAMES.map(at), [2960, 2560, 2960 - 8, 2560 - 8])
+  // The same numbers a baked module holds.
+  const c = constants(crowdShader(AGENTS, undefined, geometryOf(regionWindow())))
+  assert.deepEqual(WINDOW_NAMES.map(at), WINDOW_NAMES.map((name) => c.get(name)))
+  assert.equal(v.filter((x) => x !== 0).length, 4, 'nothing else in the buffer')
+  assert.deepEqual([...windowValues({ originX: 0, originZ: 0 })].filter((x) => x !== 0), [-8, -8], 'the city\'s corner')
+  const out = new Float32Array(WINDOW_BUFFER_SIZE / 4).fill(7)
+  assert.equal(windowValues({ originX: 40, originZ: -80 }, out), out)
+  assert.equal(out.filter((x) => x === 7).length, 0, 'the whole buffer rewritten')
+  for (const bad of [NaN, Infinity, 41, 20, 2 ** 25 * 40 + 40]) assert.throws(() => windowValues({ originX: bad, originZ: 0 }), RangeError, `${bad}`)
+  // A corner exact in f32 whose hash grid's corner (8 m before it) is not, on either axis.
+  assert.equal(Math.fround(2 ** 25 * 40), 2 ** 25 * 40)
+  assert.throws(() => windowValues({ originX: 2 ** 25 * 40, originZ: 0 }), RangeError, 'x')
+  assert.throws(() => windowValues({ originX: 0, originZ: 2 ** 25 * 40 }), RangeError, 'z')
+  assert.throws(() => windowValues({ originX: 0, originZ: 0 }, new Float32Array(4)), RangeError)
+})
+
+test('the worker\'s crowd over a window: one window buffer, written before the spawn, bound to every pass that reads the corner at 256-byte offsets; the city\'s crowd has none', async () => {
+  const window = regionWindow()
+  const device = new MockDevice()
+  const crowd = await CrowdSim.create(device as unknown as GPUDevice, AGENTS, null, window)
+  const buffer = device.buffer('crowd.window')
+  assert.equal(buffer.size, WINDOW_BUFFER_SIZE)
+  assert.ok(buffer.usage & USAGE.UNIFORM && buffer.usage & USAGE.COPY_DST && !(buffer.usage & USAGE.STORAGE), 'a uniform the queue writes')
+  assert.deepEqual([...buffer.f32()], [...windowValues(window)])
+  const writes = device.log.filter((l) => l.startsWith('write crowd.window'))
+  assert.deepEqual(writes, [`write crowd.window @0+${WINDOW_BUFFER_SIZE}`], 'written once, whole')
+  assert.ok(device.log.indexOf(writes[0]) < device.log.indexOf('dispatch spawn'), 'before the spawn places anyone')
+  // The crowd's own passes (the apply pass binds its own six, crowdApply.test.ts and the move's test below).
+  const own = device.groups.filter((g) => g.entryPoint !== 'apply')
+  assert.deepEqual(own.map((g) => g.entryPoint).sort(), [...SIM_PASSES].sort())
+  for (const g of own) {
+    assert.deepEqual(g.entries.map((e) => e.binding), [...passBindings('uniform')[g.entryPoint as keyof typeof PASS_BINDINGS]], g.entryPoint)
+    for (const e of g.entries) {
+      const name = WINDOW_NAMES.find((n) => WINDOW_BINDINGS[n] === e.binding)
+      if (!name) {
+        assert.ok(e.offset === undefined && e.size === undefined, `${g.entryPoint} binding ${e.binding}: the whole buffer`)
+        continue
+      }
+      assert.equal(e.buffer, buffer, `${g.entryPoint} ${name}: the window buffer`)
+      assert.equal(e.offset, WINDOW_NAMES.indexOf(name) * WINDOW_STRIDE, `${g.entryPoint} ${name}: its slot`)
+      assert.equal(e.size, WINDOW_BINDING_SIZE, `${g.entryPoint} ${name}: one vec4's bytes`)
+      assert.ok(e.offset! % 256 === 0 && e.offset! + e.size! <= buffer.size && e.size! >= 4, `${g.entryPoint} ${name}: a binding every device validates`)
+    }
+  }
+  // Stepping writes the Params alone: the window stays where it was put (it moves only when recenter says so).
+  crowd.step(simInput())
+  crowd.step(simInput({ seq: 2, time: 12.6 }))
+  await device.flush()
+  assert.equal(device.log.filter((l) => l.startsWith('write crowd.window')).length, 1)
+  const city = await simRig()
+  assert.ok(!city.device.buffers.some((b) => b.label === 'crowd.window'), 'the city bakes its corner')
+  for (const g of city.device.groups) assert.ok(g.entries.every((e) => e.binding < 15), `${g.entryPoint}: no window binding`)
+})
+
+test('the worker\'s crowd moves its window: checked first, the corner to the window buffer, the rows to the apply pass in one dispatch ahead of the next step, the new words, rooms and routes packed from then on, every readback stamped with its window', async () => {
+  const window = regionWindow()
+  const device = new MockDevice()
+  const crowd = await CrowdSim.create(device as unknown as GPUDevice, AGENTS, null, window)
+  // The apply pass is compiled first, on its own module; then the crowd's kernel (the last module, as ever).
+  assert.equal(device.modules[0], crowdApplyShader())
+  assert.equal(device.shader, crowdShader(AGENTS, undefined, geometryOf(window), 'full', 'uniform'))
+  const uniform = device.buffer('crowd.apply'), rows = device.buffer('crowd.rows')
+  assert.equal(uniform.size, APPLY_UNIFORM_SIZE)
+  assert.ok(uniform.usage & USAGE.UNIFORM && uniform.usage & USAGE.COPY_DST)
+  assert.equal(rows.size, (AGENTS - 1) * ROW_BYTES, 'a row for everyone but the visitor')
+  assert.ok(rows.usage & USAGE.STORAGE && rows.usage & USAGE.COPY_DST)
+  const group = device.groups.find((g) => g.entryPoint === 'apply')!
+  assert.deepEqual(group.entries.map((e) => [e.binding, e.buffer!.label]), [[0, 'crowd.apply'], [1, 'crowd.pos'], [2, 'crowd.vel'], [3, 'crowd.pose'], [4, 'crowd.brain'], [5, 'crowd.rows']])
+  crowd.step(simInput())
+  await device.flush()
+  assert.deepEqual(crowd.readout!.window, { k0: 2960 / 40, m0: 2560 / 40, epoch: 0 })
+  const span = () => {
+    const p = params(device, 'crowd.params')
+    return [[...p.u.subarray(PARAMS_STREETS / 4, PARAMS_STREETS / 4 + STREET_VEC4S * 4)], [...p.f.subarray(PARAMS_ROOMS / 4, PARAMS_ROOMS / 4 + ROOM.slots * ROOM_FLOATS)], [...p.u.subarray(PARAMS_ROUTES / 4, PARAMS_ROUTES / 4 + ROUTE_VEC4S * 4)]]
+  }
+  const boot = span()
+  // A move one block east with three rows (in a plan of five: the planner may hand over a larger array), new words,
+  // rooms and routes (markers), one step already in flight.
+  const plan = new Float32Array(5 * ROW_FLOATS).fill(Number.NaN)
+  writeRow(plan, 0, { agent: 5, op: OP_PLACE, pos: [3600, 0, 2600, 0], vel: [0, 0, 1, 0], pose: [0, 0, 0, 0], brain: [3604.9, 2604.9, 1.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })
+  writeRow(plan, 1, { agent: 6, op: OP_REAIM, brain: [3004.9, 2604.9] })
+  writeRow(plan, 2, { agent: 900, op: OP_REAIM, brain: [3004.9, 2604.9] })
+  const streets = new Uint32Array(STREET_VEC4S * 4).fill(0x55555555)
+  const rooms = new Float32Array(ROOM.slots * ROOM_FLOATS).fill(0.25)
+  const routes = new Uint32Array(ROUTE_VEC4S * 4).fill(0x12345678)
+  const keep = [3000 - 6.5, 2560 - 6.5, 3640 + 6.5, 3200 + 6.5] as const
+  const move = { window: { k0: 75, m0: 64, epoch: 1 }, originX: 3000, originZ: 2560, streets, rooms, routes, rows: plan, count: 3, absent: 0b101, keep }
+  // A move that fails its checks writes nothing, and the next step packs the window's own words, rooms and routes.
+  let logged = device.log.length
+  assert.throws(() => crowd.recenter!({ ...move, window: { ...move.window, epoch: 2 } }), RangeError)
+  assert.equal(device.log.length, logged)
+  crowd.step(simInput({ seq: 2, time: 12.6 }))
+  assert.deepEqual(span(), boot, 'refused: the Params as at boot')
+  logged = device.log.length
+  crowd.recenter!(move)
+  const after = device.log.slice(logged)
+  assert.deepEqual(after, [
+    `write crowd.window @0+${WINDOW_BUFFER_SIZE}`, `write crowd.rows @0+${3 * ROW_BYTES}`, `write crowd.apply @0+${APPLY_UNIFORM_SIZE}`, 'submit', 'dispatch apply',
+  ], 'the corner, the rows (those of the plan alone), the uniform, then one dispatch')
+  assert.equal(device.dispatched.apply, 1, 'three rows: one workgroup of 64')
+  assert.deepEqual([...device.buffer('crowd.window').f32()], [...windowValues(move)])
+  const a = uniform.u32(), af = uniform.f32()
+  assert.deepEqual([a[0], a[1], a[2], ...af.subarray(4, 8)], [3, AGENTS, 0b101, ...keep.map(Math.fround)])
+  assert.deepEqual([...rows.f32().subarray(0, 3 * ROW_FLOATS)], [...plan.subarray(0, 3 * ROW_FLOATS)])
+  assert.ok(rows.f32().subarray(3 * ROW_FLOATS).every((v) => v === 0), 'nothing past the count')
+  // The crowd keeps copies of the tables: the caller's arrays may be reused.
+  const sent = [[...streets], [...rooms], [...routes]]
+  streets.fill(0); rooms.fill(0); routes.fill(0)
+  // The next step packs the new window's words, rooms and routes; its readback says the new window. The one in
+  // flight still says the old.
+  crowd.step(simInput({ seq: 3, time: 12.7 }))
+  assert.deepEqual(span(), sent)
+  assert.ok(device.log.lastIndexOf('dispatch apply') < device.log.lastIndexOf('dispatch binAgents'), 'applied before the next binning')
+  device.maps.shift()!.resolve()
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(crowd.readout!.window, { k0: 74, m0: 64, epoch: 0 }, 'step 2 measured the old window')
+  await device.flush()
+  assert.deepEqual(crowd.readout!.window, { k0: 75, m0: 64, epoch: 1 }, 'step 3 the new')
+  // No rows: the corner moves, nothing is dispatched.
+  const before = device.log.length
+  crowd.recenter!({ ...move, window: { k0: 76, m0: 64, epoch: 2 }, originX: 3040, rows: new Float32Array(0), count: 0, keep: [3040 - 6.5, 2560 - 6.5, 3680 + 6.5, 3200 + 6.5] })
+  assert.deepEqual(device.log.slice(before), [`write crowd.window @0+${WINDOW_BUFFER_SIZE}`])
+  // 130 rows: three workgroups of 64.
+  const many = new Float32Array(130 * ROW_FLOATS)
+  for (let r = 0; r < 130; r++) writeRow(many, r, { agent: 1 + r, op: OP_REAIM, brain: [3044.9, 2564.9] })
+  crowd.recenter!({ ...move, window: { k0: 76, m0: 64, epoch: 3 }, originX: 3040, rows: many, count: 130, keep: [3040 - 6.5, 2560 - 6.5, 3680 + 6.5, 3200 + 6.5] })
+  assert.equal(device.dispatched.apply, 3, 'the last dispatch\'s workgroups')
+  assert.equal(device.log.at(-1), 'dispatch apply')
+  assert.ok(device.log.includes(`write crowd.rows @0+${130 * ROW_BYTES}`))
+  // The city's crowd cannot move and stamps nothing; it compiles no apply pass.
+  const city = await simRig()
+  assert.equal(city.crowd.recenter, undefined)
+  assert.equal(city.device.modules.length, 1)
+  city.crowd.step(simInput())
+  await city.device.flush()
+  assert.equal(city.crowd.readout!.window, undefined)
+})
+
+test('a GPU that refuses the apply pass keeps the window where it starts; one lost compiling it is lost under no kernel', async () => {
+  const warn = console.warn
+  const warned: string[] = []
+  console.warn = (m: string) => { warned.push(m) }
+  try {
+    const refusing = new MockDevice()
+    refusing.refuse = (entry) => (entry === 'apply' ? { reason: 'internal', message: 'no' } : null)
+    const crowd = await CrowdSim.create(refusing as unknown as GPUDevice, AGENTS, null, regionWindow())
+    assert.equal(crowd.recenter, undefined, 'no move')
+    assert.equal(crowd.kernel, 'full', 'the crowd runs on its kernel')
+    assert.ok(!refusing.buffers.some((b) => b.label === 'crowd.rows'))
+    crowd.step(simInput())
+    await refusing.flush()
+    assert.ok(crowd.readout !== null)
+    assert.ok(warned.some((w) => w.includes('the street window stays where it starts')))
+    const dead = new MockDevice()
+    dead.refuse = (entry) => {
+      if (entry !== 'apply') return null
+      dead.lose('unknown', 'gone')
+      return { reason: 'internal', message: 'gone' }
+    }
+    const e = await CrowdSim.create(dead as unknown as GPUDevice, AGENTS, null, regionWindow()).then(() => null, (x: Error) => x)
+    assert.ok(e instanceof DeviceLostError && !(e instanceof KernelLostError), 'a plain loss: no kernel is remembered for it')
+    assert.equal(e.during, 'compiling crowdApply.wgsl', 'lost compiling the apply pass, not found lost before a rung')
+    assert.deepEqual(dead.modules, [crowdApplyShader()], 'no kernel was compiled on the dead device')
+    // The backend's own words for a lost device (gpuPipelines.ts BACKEND_LOST), its lost promise still pending.
+    const backend = new MockDevice()
+    backend.refuse = () => ({ reason: 'internal', message: 'vkCreateComputePipelines failed with VK_ERROR_DEVICE_LOST' })
+    const notes: string[] = []
+    const e2 = await CrowdSim.create(backend as unknown as GPUDevice, AGENTS, null, regionWindow(), null, { note: (r, s) => { notes.push(`${r} ${s}`) } }).then(() => null, (x: Error) => x)
+    assert.ok(e2 instanceof DeviceLostError && !(e2 instanceof KernelLostError), 'the backend says lost: no kernel is remembered for it')
+    assert.deepEqual(notes, [], 'no rung was tried')
+    assert.deepEqual(backend.modules, [crowdApplyShader()], 'no kernel was compiled on the dead device')
+  } finally {
+    console.warn = warn
+  }
 })
 
 test('the commute\'s route table: packed after the rooms every step over a window with rooms, zero in the city; the shader reads it as packRoutes writes it', async () => {

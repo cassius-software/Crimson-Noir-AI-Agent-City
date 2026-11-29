@@ -258,11 +258,17 @@ test('the screen reads a line as it renders: invisible characters and look-alike
     assert.equal(admissibleChat(bad), null, JSON.stringify(bad))
     assert.equal(admissibleName(bad.slice(0, LIMITS.name)), null, JSON.stringify(bad))
   }
-  // Ordinary lines in other scripts, emoji sequences and accents still pass, as written.
-  for (const fine of ['Привет, как дела?', 'Γειά σου κόσμε', 'שלום לכולם', 'こんにちは', '👩‍💻 ready at the desk', 'naïve café', 'Smith & Sons']) {
+  // Emoji sequences, accents and the Latin letters of other alphabets still pass, as written.
+  for (const fine of ['👩‍💻 ready at the desk', 'naïve café', 'Smith & Sons', 'Søren and Łukasz are at the desk', 'the gap is 5 µm, so Δt holds']) {
     assert.equal(admissibleChat(fine), fine, fine)
   }
   assert.equal(admissibleName('Zoë'), 'Zoë')
+  assert.equal(admissibleName('Søren'), 'Søren')
+  // A line in a script the screen cannot read is refused, not waved through: it would otherwise be relayed unscreened.
+  for (const unread of ['Привет, как дела?', 'Γειά σου κόσμε', 'שלום לכולם', 'こんにちは', 'مرحبا', '你好']) {
+    assert.equal(admissibleChat(unread), null, unread)
+    assert.equal(admissibleName(unread.slice(0, LIMITS.name)), null, unread)
+  }
 })
 
 // ---------------------------------------------------------------- rate limits

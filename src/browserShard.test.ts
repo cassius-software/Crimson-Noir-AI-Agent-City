@@ -105,14 +105,17 @@ test('the smoke runs only its part with --shard, after any --only, and says whic
   assert.match(read('../tools/selfheal/checks.sh'), /page-browser\)\s+node tools\/browser\/smoke\.mjs .*\$\{BROWSER_SHARD:\+--shard "\$BROWSER_SHARD"\}/)
 })
 
-test('ci.yml runs both parts side by side, a failure in one never cancels the other, and the kernels compile in one', () => {
+test('ci.yml runs both parts side by side, a failure in one never cancels the other, the kernels compile in one and the Nightglass check runs in the other', () => {
   const from = CI.indexOf('\n  browser:\n')
   assert.ok(from > 0, 'ci.yml has its browser job')
   const next = CI.slice(from + 1).search(/\n {2}[a-z][\w-]*:\n/)
   const job = next < 0 ? CI.slice(from) : CI.slice(from, from + 1 + next)
   assert.match(job, /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}shard: \[1, 2\]\n/)
   assert.match(job, /BROWSER_SHARD: \$\{\{ matrix\.shard \}\}\/2\n/)
-  assert.match(job, /run: sh tools\/selfheal\/checks\.sh page-build page-browser \$\{\{ matrix\.shard == 2 && 'page-kernels' \|\| '' \}\}\n/)
+  assert.match(job, /run: sh tools\/selfheal\/checks\.sh page-build page-browser \$\{\{ matrix\.shard == 2 && 'page-kernels' \|\| 'page-nightglass' \}\}\n/)
+  // The Nightglass check is a checks.sh case of its own (not in ALL: it needs a Chrome), its failing pictures kept with the shots.
+  assert.match(read('../tools/selfheal/checks.sh'), /\n {4}page-nightglass\) node tools\/browser\/nightglass\.mjs \$\{BROWSER_SHOTS:\+--out "\$BROWSER_SHOTS\/nightglass"\} ;;\n/)
+  assert.doesNotMatch(/^ALL="([^"]*)"$/m.exec(read('../tools/selfheal/checks.sh'))![1], /page-nightglass/)
   assert.match(job, /name: browser-smoke-\$\{\{ github\.run_id \}\}-\$\{\{ matrix\.shard \}\}\n/, 'each part keeps its own screenshots')
   assert.match(job, /timeout-minutes: 90\n/)
   // The job list's parts and the workflow's i/n agree, so no part is left unrun.

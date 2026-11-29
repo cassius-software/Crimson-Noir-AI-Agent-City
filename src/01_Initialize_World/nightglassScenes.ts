@@ -1,0 +1,2392 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? It holds the scenes of the browser check (design section 14.3): small pieces of work that
+ * exercise the pinned rules of Nightglass, each run once on the reference renderer in Node and once on the WebGPU back
+ * end in a page, so the two can be compared picture by picture and word by word (nightglassCompare.ts). A scene uses
+ * only the public interface (the folder's index.ts): it opens a device on the instance it is handed, records and
+ * submits, waits for its fences (the core's onSignal wrapped in a promise, here, outside the folder), takes its
+ * readback memory with invalidate, and hands back pictures (with their format and size) and words (with a class for
+ * each word). The same code therefore runs on softBackend() and on webgpuBackend(). The file also holds the corpus of
+ * section 14.3: every Lens module the check lowers to WGSL and hands the browser's compiler, with the options it is
+ * lowered with.
+ * What breaks if it is removed? The browser check would have nothing to run, and nothing would show that the GPU back
+ * end draws what the reference renderer draws; the corpus would not be compiled by a real WGSL compiler.
+ *
+ * Rules (pinned by nightglassScenes.test.ts):
+ * - A scene imports nothing but the folder's index.ts, nightglassCompare.ts and the two files of this folder whose
+ *   modules the corpus lists (the kernels, and the back end's choice of the live location); everything it imports is
+ *   a relative `.ts` path inside the Nightglass folder or this one, so the page can load it with types stripped.
+ * - A scene asks nothing the WebGPU back end refuses until PR 8: no indirect draws or dispatches, no copy within one
+ *   buffer or within one level of one layer of an image, and no two storage bindings of one resource that overlap with
+ *   one of them writable in one draw or dispatch.
+ * - A grid scene keeps every edge at least 1/8 pixel from every pixel centre (`grid` lists its shapes, in framebuffer
+ *   pixels, and the test measures them), so coverage is the same under any rasteriser that meets the rules, and its
+ *   pictures are compared exactly. A shape is a list of triangles drawn in one draw with the same values (a rectangle
+ *   is two); an edge two of its triangles share is not an edge of the picture: WebGPU's rasterisation, like every API
+ *   under it, covers a centre on an edge shared by two triangles with the same endpoints exactly once, whatever the
+ *   tie rule, and both sides give the pixel the same value. Edges between shapes count.
+ * - Nothing here reads a clock, randomness or the host: the same scene gives the same bytes on every run.
+ */
+import {
+  BINARY, FORMATS, LENS_LIMITS, TERNARY, UNARY, VALUE_TYPES, arrayOf, block, isFault, isGrid, lens, scalarOf, toWgsl, vectorOf, widthOf,
+} from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type {
+  BinaryFn, BindingEntry, BindingLayout, BindingSet, BindingWrite, Block, Buffer, ColorOutput, CommandList, ComputePipeline, DepthState, Device,
+  Feature, Format, Image, ImageInfo, ImageLayout, ImageRegion, Instance, Lens, LensBuilder, LensModule, Limits, MemoryKindName, PipelineLayout,
+  Range, RenderPipeline, Scope, Stage, TernaryFn, Topology, UnaryFn, Val, ValueType, VertexBufferLayout, View, ViewInfo, WgslOptions,
+} from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import { f32Of, wordOf } from './nightglassCompare.ts'
+import type { AccFn, ImageTolerance, PixelClass, SceneOutput, ScenePicture, SceneWords, WordClass } from './nightglassCompare.ts'
+import { liveLocation } from './nightglassGpu.ts'
+import { KERNEL_WGSL, checkDispatches, checkDraws } from './nightglassKernels.ts'
+
+// ---------------------------------------------------------------------------------------------------
+// What a scene is
+
+/** A point in framebuffer pixels (x right, y down), and a triangle of three. */
+export type Point = readonly [number, number]
+export type Tri = readonly [Point, Point, Point]
+
+export interface Scene {
+  readonly name: string
+  /** The pinned rules it exercises (by the words of design section 12.1) and the approximations (A-numbers, section 12.2). */
+  readonly rules: readonly string[]
+  /** What the device is opened with. */
+  readonly device: { readonly limits?: Partial<Limits>; readonly features?: readonly Feature[] }
+  /** Records, submits and waits on the instance's first adapter; closes the device it opened. */
+  run(instance: Instance): Promise<SceneOutput>
+  /** How each of its pictures is compared. */
+  tolerance(picture: ScenePicture): ImageTolerance
+  /** A grid scene's shapes, as drawn, in framebuffer pixels of its pictures: each the triangles one draw gives the same values (empty for the others). */
+  readonly grid: readonly (readonly Tri[])[]
+}
+
+/** The tolerance of an exact picture: the stored bits, and no outliers. */
+const EXACT: ImageTolerance = Object.freeze({ cls: Object.freeze({ c: 'exact' }), edge: 0 })
+const tol = (cls: PixelClass, edge = 0): ImageTolerance => Object.freeze({ cls: Object.freeze(cls), edge })
+
+// ---------------------------------------------------------------------------------------------------
+// Barriers
+
+const ALL: Scope = Object.freeze({ stages: Object.freeze(['all'] as const), access: Object.freeze(['any-read', 'any-write'] as const) })
+const HOST_READ: Scope = Object.freeze({ stages: Object.freeze(['host'] as const), access: Object.freeze(['host-read'] as const) })
+const COPY_WRITE: Scope = Object.freeze({ stages: Object.freeze(['copy'] as const), access: Object.freeze(['copy-write'] as const) })
+
+/** Every earlier write made visible to every later access, and every earlier read ordered before later work. */
+function full(l: CommandList): void {
+  l.barrier({ memory: [{ before: ALL, after: ALL }] })
+}
+
+/** Moves (levels and layers of) an image from one layout to another, after everything before and before everything after. */
+function move(l: CommandList, image: Image, from: ImageLayout, to: ImageLayout, levels?: Range, layers?: Range): void {
+  l.barrier({ images: [{ image, from, to, before: ALL, after: ALL, ...(levels === undefined ? {} : { levels }), ...(layers === undefined ? {} : { layers }) }] })
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Pipelines as data, so the corpus can list every one the scenes create
+
+export interface RenderSpec {
+  readonly kind: 'render'
+  readonly name: string
+  readonly sets: readonly (readonly BindingEntry[])[]
+  readonly constants?: { readonly size: number; readonly stages: readonly Stage[] }
+  readonly vertex: LensModule
+  readonly fragment: LensModule | null
+  readonly buffers: readonly VertexBufferLayout[]
+  readonly outputs: readonly (ColorOutput | null)[]
+  readonly depth?: DepthState
+  readonly topology?: Topology
+  readonly cull?: 'none' | 'front' | 'back'
+  readonly front?: 'ccw' | 'cw'
+}
+
+export interface ComputeSpec {
+  readonly kind: 'compute'
+  readonly name: string
+  readonly sets: readonly (readonly BindingEntry[])[]
+  readonly constants?: { readonly size: number; readonly stages: readonly Stage[] }
+  readonly module: LensModule
+}
+
+/** Every pipeline the scenes create, in the order the file makes them. */
+const SPECS: (RenderSpec | ComputeSpec)[] = []
+
+function renderSpec(s: Omit<RenderSpec, 'kind'>): RenderSpec {
+  const spec: RenderSpec = Object.freeze({ kind: 'render', ...s })
+  SPECS.push(spec)
+  return spec
+}
+
+function computeSpec(s: Omit<ComputeSpec, 'kind'>): ComputeSpec {
+  const spec: ComputeSpec = Object.freeze({ kind: 'compute', ...s })
+  SPECS.push(spec)
+  return spec
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The rig: one device, its memory, and the readback that becomes the scene's output
+
+/** A copy into readback memory recorded by the rig, decoded once the work is done. */
+type Grab =
+  | { readonly kind: 'picture'; readonly name: string; readonly format: Format; readonly width: number; readonly height: number; readonly rowBytes: number; readonly buffer: Buffer }
+  | { readonly kind: 'words'; readonly name: string; readonly buffer: Buffer; readonly size: number; readonly classes: readonly WordClass[] | ((words: Uint32Array) => readonly WordClass[]) }
+
+const roundUp = (n: number, m: number): number => Math.ceil(n / m) * m
+
+class Rig {
+  readonly device: Device
+  private readonly arena
+  private readonly pool
+  private readonly lenses = new Map<LensModule, Lens>()
+  private readonly layouts = new Map<string, BindingLayout>()
+  private readonly pipes = new Map<RenderSpec | ComputeSpec, { readonly pipeline: RenderPipeline | ComputePipeline; readonly layout: PipelineLayout; readonly sets: readonly BindingLayout[] }>()
+  private readonly grabs: Grab[] = []
+  private lists = 0
+
+  constructor(instance: Instance, scene: { readonly name: string; readonly device: Scene['device'] }) {
+    const adapter = instance.adapters()[0]
+    this.device = instance.open(adapter, { label: scene.name, ...(scene.device.features === undefined ? {} : { features: scene.device.features }), ...(scene.device.limits === undefined ? {} : { limits: scene.device.limits }) })
+    this.arena = this.device.createCommandArena({ label: scene.name })
+    this.pool = this.device.createBindingPool({ sets: 256, label: scene.name })
+  }
+
+  private kind(name: MemoryKindName): number {
+    const k = this.device.adapter.kinds.find((x) => x.name === name)
+    if (k === undefined) throw new Error(`the adapter has no ${name} memory`)
+    return k.index
+  }
+
+  /** A buffer in memory of its own (device memory unless named). */
+  buffer(size: number, use: Buffer['use'], label: string, kind: MemoryKindName = 'device'): Buffer {
+    const b = this.device.createBuffer({ size, use, label })
+    const need = this.device.needs(b)
+    const memory = this.device.allocate({ size: need.size, kind: this.kind(kind), label })
+    this.device.bind(b, memory, 0)
+    return b
+  }
+
+  /** An upload buffer holding bytes, written through map() and flushed. */
+  upload(data: ArrayBufferView, label: string): Buffer {
+    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    const b = this.buffer(roundUp(Math.max(bytes.length, 4), 4), ['copy-src'], label, 'upload')
+    const memory = b.memory
+    if (memory === null) throw new Error('unbound')
+    memory.map().set(bytes)
+    memory.flush()
+    return b
+  }
+
+  /** A readback buffer. */
+  readback(size: number, label: string): Buffer {
+    return this.buffer(roundUp(size, 4), ['copy-dst'], label, 'readback')
+  }
+
+  image(info: ImageInfo): Image {
+    const img = this.device.createImage(info)
+    const need = this.device.needs(img)
+    const memory = this.device.allocate({ size: need.size, kind: this.kind('images'), label: info.label ?? 'image' })
+    this.device.bind(img, memory, 0)
+    return img
+  }
+
+  view(image: Image, info?: ViewInfo): View {
+    return this.device.createView(image, info)
+  }
+
+  layout(entries: readonly BindingEntry[]): BindingLayout {
+    const key = JSON.stringify(entries)
+    let l = this.layouts.get(key)
+    if (l === undefined) {
+      l = this.device.createBindingLayout({ entries })
+      this.layouts.set(key, l)
+    }
+    return l
+  }
+
+  set(layout: BindingLayout, writes: readonly BindingWrite[]): BindingSet {
+    const s = this.pool.allocate(layout)
+    if (writes.length > 0) s.write(writes)
+    return s
+  }
+
+  lens(module: LensModule): Lens {
+    let l = this.lenses.get(module)
+    if (l === undefined) {
+      l = this.device.createLens(module)
+      this.lenses.set(module, l)
+    }
+    return l
+  }
+
+  /** The pipeline of a spec (made once), its layout and its binding layouts. */
+  pipe(spec: RenderSpec | ComputeSpec): { readonly pipeline: RenderPipeline | ComputePipeline; readonly layout: PipelineLayout; readonly sets: readonly BindingLayout[] } {
+    const known = this.pipes.get(spec)
+    if (known !== undefined) return known
+    const sets = spec.sets.map((e) => this.layout(e))
+    const layout = this.device.createPipelineLayout({ sets, ...(spec.constants === undefined ? {} : { constants: spec.constants }), label: spec.name })
+    const pipeline = spec.kind === 'compute'
+      ? this.device.createComputePipeline({ layout, lens: this.lens(spec.module), label: spec.name })
+      : this.device.createRenderPipeline({
+          layout,
+          label: spec.name,
+          vertex: { lens: this.lens(spec.vertex), buffers: spec.buffers },
+          ...(spec.fragment === null ? {} : { fragment: { lens: this.lens(spec.fragment), outputs: spec.outputs } }),
+          ...(spec.topology === undefined ? {} : { topology: spec.topology }),
+          ...(spec.cull === undefined ? {} : { cull: spec.cull }),
+          ...(spec.front === undefined ? {} : { front: spec.front }),
+          ...(spec.depth === undefined ? {} : { depth: spec.depth }),
+        })
+    const made = { pipeline, layout, sets }
+    this.pipes.set(spec, made)
+    return made
+  }
+
+  /** A command list, started, to be submitted once. */
+  list(): CommandList {
+    const l = this.arena.allocate(`list ${this.lists++}`)
+    l.begin({ once: true })
+    return l
+  }
+
+  /** Submits ended lists and waits for the fence (the core calls onSignal outside its calls). */
+  submit(lists: readonly CommandList[]): Promise<void> {
+    const fence = this.device.createFence()
+    this.device.queue(0, 0).submit([{ lists }], fence)
+    return new Promise((resolve) => fence.onSignal(resolve))
+  }
+
+  /** Copies a region of an image (in `copy-src`) into readback memory, to come back as a picture. */
+  grabImage(l: CommandList, image: Image, region: ImageRegion, name: string): void {
+    const f = FORMATS[image.format]
+    const row = region.width * f.bytes
+    const rowBytes = region.height > 1 ? roundUp(row, this.device.limits.copyRowAlign) : row
+    const buffer = this.readback(rowBytes * (region.height - 1) + row, `${name} readback`)
+    l.copyImageToBuffer(image, buffer, [{ offset: 0, rowBytes, region }])
+    this.grabs.push({ kind: 'picture', name, format: image.format, width: region.width, height: region.height, rowBytes, buffer })
+  }
+
+  /**
+   * Copies regions of an image (in `copy-src`) into one picture of width x height texels, each region landing at its
+   * (x, y) in the picture; the picture's other texels read as the zeros fresh readback memory holds.
+   */
+  grabMosaic(l: CommandList, image: Image, width: number, height: number, parts: readonly { readonly region: ImageRegion; readonly x: number; readonly y: number }[], name: string): void {
+    const f = FORMATS[image.format]
+    const rowBytes = roundUp(width * f.bytes, this.device.limits.copyRowAlign)
+    const buffer = this.readback(rowBytes * height, `${name} readback`)
+    l.copyImageToBuffer(image, buffer, parts.map((p) => ({ offset: p.y * rowBytes + p.x * f.bytes, rowBytes, region: p.region })))
+    this.grabs.push({ kind: 'picture', name, format: image.format, width, height, rowBytes, buffer })
+  }
+
+  /** A readback buffer the scene wrote itself, to come back whole as words. */
+  grabReadback(buffer: Buffer, name: string, classes: readonly WordClass[]): void {
+    this.grabs.push({ kind: 'words', name, buffer, size: buffer.size, classes })
+  }
+
+  /** Copies bytes of a buffer into readback memory, to come back as words with their classes. */
+  grabWords(l: CommandList, src: Buffer, offset: number, size: number, name: string, classes: readonly WordClass[] | ((words: Uint32Array) => readonly WordClass[])): void {
+    const buffer = this.readback(size, `${name} readback`)
+    l.copyBuffer(src, buffer, [{ from: offset, to: 0, size }])
+    this.grabs.push({ kind: 'words', name, buffer, size, classes })
+  }
+
+  /** Words the host already holds (read from mapped readback memory), with their classes. */
+  private readonly held: SceneWords[] = []
+  hold(name: string, words: Uint32Array, classes: readonly WordClass[]): void {
+    this.held.push(Object.freeze({ name, words, classes: Object.freeze([...classes]) }))
+  }
+
+  /** Makes every grab's writes visible to the host. */
+  hostBarrier(l: CommandList): void {
+    l.barrier({ buffers: this.grabs.map((g) => ({ buffer: g.buffer, before: COPY_WRITE, after: HOST_READ })) })
+  }
+
+  /** Takes every grab's bytes (once the work that wrote them is done) and closes the device. */
+  collect(): SceneOutput {
+    const pictures: ScenePicture[] = []
+    const words: SceneWords[] = [...this.held]
+    for (const g of this.grabs) {
+      const memory = g.buffer.memory
+      if (memory === null) throw new Error('unbound')
+      memory.invalidate()
+      const host = memory.map()
+      if (g.kind === 'picture') {
+        const row = g.width * FORMATS[g.format].bytes
+        const bytes = new Uint8Array(row * g.height)
+        for (let y = 0; y < g.height; y++) bytes.set(host.subarray(y * g.rowBytes, y * g.rowBytes + row), y * row)
+        pictures.push(Object.freeze({ name: g.name, format: g.format, width: g.width, height: g.height, bytes }))
+      } else {
+        const view = new DataView(host.buffer, host.byteOffset, host.byteLength)
+        const w = new Uint32Array(g.size / 4)
+        for (let i = 0; i < w.length; i++) w[i] = view.getUint32(i * 4, true)
+        const classes = typeof g.classes === 'function' ? g.classes(w) : g.classes
+        if (classes.length !== w.length) throw new Error(`${g.name}: ${classes.length} classes for ${w.length} words`)
+        words.push(Object.freeze({ name: g.name, words: w, classes: Object.freeze([...classes]) }))
+      }
+    }
+    return Object.freeze({ pictures: Object.freeze(pictures), words: Object.freeze(words) })
+  }
+
+  close(): void {
+    try {
+      this.device.destroy()
+    } catch {
+      // A device that cannot be destroyed (lost, or work still held) is left to the instance.
+    }
+  }
+}
+
+/** Runs a scene body on a rig and always closes the device. */
+async function withRig(instance: Instance, scene: { readonly name: string; readonly device: Scene['device'] }, body: (rig: Rig) => Promise<void>): Promise<SceneOutput> {
+  const rig = new Rig(instance, scene)
+  try {
+    await body(rig)
+    return rig.collect()
+  } finally {
+    rig.close()
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Bytes
+
+const u32Bytes = (xs: readonly number[]): Uint8Array => new Uint8Array(new Uint32Array(xs.map((x) => x >>> 0)).buffer)
+const exactClasses = (n: number): readonly WordClass[] => Array.from({ length: n }, () => EXACT_WORD)
+const EXACT_WORD: WordClass = Object.freeze({ c: 'exact' })
+const NAN_WORD: WordClass = Object.freeze({ c: 'nan' })
+
+// ---------------------------------------------------------------------------------------------------
+// Lenses shared by the drawing scenes
+
+/** Clip space from framebuffer pixels (p.xy) of a w x h viewport, with p.z the depth and p.w the clip w. */
+function toClip(b: LensBuilder, p: Val, w: number, h: number): Val {
+  const cw = b.pick(p, 'w')
+  const x = b.mul(b.sub(b.mul(b.pick(p, 'x'), 2 / w), 1), cw)
+  const y = b.mul(b.sub(1, b.mul(b.pick(p, 'y'), 2 / h)), cw)
+  return b.make('f32x4', x, y, b.mul(b.pick(p, 'z'), cw), cw)
+}
+
+/** Vertex: slot 0 f32x4 (pixel x, pixel y, depth, clip w), slot 1 f32x4 passed on flat at slot 0. */
+function flatVertex(w: number, h: number): LensModule {
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x4')
+  const c = b.input(1, 'f32x4')
+  b.out(b.output(0, 'f32x4', { flat: true }), c)
+  b.position(toClip(b, p, w, h))
+  return b.finish()
+}
+
+/** Fragment: the flat colour at slot 0 written to colour slot 0. */
+function flatFragment(): LensModule {
+  const b = lens('fragment')
+  b.out(b.output(0, 'f32x4'), b.input(0, 'f32x4', { flat: true }))
+  return b.finish()
+}
+
+/** Vertex: slot 0 f32x2 framebuffer pixels of a w x h viewport, position only. */
+function plainVertex(w: number, h: number): LensModule {
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x2')
+  b.position(toClip(b, b.make('f32x4', p, 0, 1), w, h))
+  return b.finish()
+}
+
+const FLAT_BUFFERS: readonly VertexBufferLayout[] = Object.freeze([
+  Object.freeze({ stride: 32, attributes: Object.freeze([Object.freeze({ slot: 0, format: 'f32x4', offset: 0 } as const), Object.freeze({ slot: 1, format: 'f32x4', offset: 16 } as const)]) }),
+])
+const PLAIN_BUFFERS: readonly VertexBufferLayout[] = Object.freeze([
+  Object.freeze({ stride: 8, attributes: Object.freeze([Object.freeze({ slot: 0, format: 'f32x2', offset: 0 } as const)]) }),
+])
+
+type RGBA = readonly [number, number, number, number]
+
+/** Vertices for flatVertex: x, y, depth, w, then the colour, per vertex. */
+function flatVertices(tris: readonly { readonly tri: Tri; readonly colour: RGBA; readonly z?: readonly [number, number, number]; readonly w?: readonly [number, number, number] }[]): Float32Array {
+  const out: number[] = []
+  for (const t of tris) {
+    t.tri.forEach((p, i) => out.push(p[0], p[1], t.z?.[i] ?? 0, t.w?.[i] ?? 1, ...t.colour))
+  }
+  return new Float32Array(out)
+}
+
+/** The two triangles of a rectangle from (x0, y0) to (x1, y1). */
+function rect(x0: number, y0: number, x1: number, y1: number): readonly Tri[] {
+  return [[[x0, y0], [x1, y0], [x0, y1]], [[x1, y0], [x1, y1], [x0, y1]]]
+}
+
+/**
+ * The least distance from any pixel centre of a w x h image to any edge of the shapes: every edge of every triangle,
+ * except one that two triangles of the same shape share (the same endpoints, in the opposite order).
+ */
+export function edgeClearance(shapes: readonly (readonly Tri[])[], w: number, h: number): number {
+  let least = Infinity
+  for (const shape of shapes) {
+    const key = (a: Point, b: Point): string => `${a[0]},${a[1]} ${b[0]},${b[1]}`
+    const edges = new Set(shape.flatMap((t) => [0, 1, 2].map((e) => key(t[e], t[(e + 1) % 3]))))
+    for (const t of shape) {
+      for (let e = 0; e < 3; e++) {
+        if (edges.has(key(t[(e + 1) % 3], t[e]))) continue
+        least = Math.min(least, edgeDistance(t[e], t[(e + 1) % 3], w, h))
+      }
+    }
+  }
+  return least
+}
+
+/** The least distance from any pixel centre of a w x h image to the segment from a to b. */
+function edgeDistance(a: Point, b: Point, w: number, h: number): number {
+  const [ax, ay] = a
+  const [bx, by] = b
+  const dx = bx - ax
+  const dy = by - ay
+  const len2 = dx * dx + dy * dy
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx)) - 1)
+  const x1 = Math.min(w - 1, Math.ceil(Math.max(ax, bx)) + 1)
+  const y0 = Math.max(0, Math.floor(Math.min(ay, by)) - 1)
+  const y1 = Math.min(h - 1, Math.ceil(Math.max(ay, by)) + 1)
+  let least = Infinity
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const px = x + 0.5
+      const py = y + 0.5
+      const s = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2))
+      least = Math.min(least, Math.hypot(px - (ax + s * dx), py - (ay + s * dy)))
+    }
+  }
+  return least
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 1. clears
+
+const CLEAR_FORMATS: readonly Format[] = ['r8', 'rg8', 'rgba8', 'rgba8-srgb', 'bgra8', 'bgra8-srgb', 'r16f', 'rg16f', 'rgba16f', 'r32f', 'rg32f', 'rgba32f', 'r32u', 'r32i']
+/** Four clears per kind, one per layer: in range, past the range (unorm and integers), and values that need rounding. */
+const UNORM_CLEARS: readonly RGBA[] = [[0.2, 0.5, 0.8, 1], [-1, 2, 0.123, 0.75], [0.0019, 0.998, 1e-7, 0.5], [0.25, 0.375, 0.625, 0.875]]
+const HALF_CLEARS: readonly RGBA[] = [[0.1, -2.5, 65504, -0], [1e-5, 3.14159, -65519, 0.333], [6e-8, -1, 0.5, 2048.5], [1, 2, 3, 4]]
+const FLOAT_CLEARS: readonly RGBA[] = [[0.1, -2.5, 3.4e38, -0], [Math.PI, -1e-30, 1 / 3, 16777217], [1e30, -1e30, 0.5, 2 ** -126], [1, 2, 3, 4]]
+const UINT_CLEARS: readonly RGBA[] = [[0, 1, 2, 3], [-1, 5e9, 7.9, 4294967295], [2147483648, 3e9, 1.5, -7.9], [65535, 65536, 100000, 4294967296]]
+const SINT_CLEARS: readonly RGBA[] = [[0, -1, 2, -3], [-2147483649, 3e9, -7.9, 7.9], [2147483647, -2147483648, 1.5, -1.5], [65535, -65536, 1e10, -1e10]]
+const DEPTH_CLEARS: { readonly [f: string]: readonly number[] } = { depth16: [0, 0.25, 0.3, 1], depth32f: [0.1, 0.5, 1 / 3, 1] }
+
+function clearsOf(format: Format): readonly RGBA[] {
+  const f = FORMATS[format]
+  if (f.kind === 'unorm') return UNORM_CLEARS
+  if (f.kind === 'float') return f.channelBytes === 2 ? HALF_CLEARS : FLOAT_CLEARS
+  return f.kind === 'uint' ? UINT_CLEARS : SINT_CLEARS
+}
+
+const clears: Scene = {
+  name: 'clears',
+  rules: ['clears are pre-quantised', 'every colour format and both depth formats', 'integer clears past their range', 'readback bytes after done', 'a partial depth copy', 'A6'],
+  device: {},
+  grid: [],
+  tolerance: (p) => (FORMATS[p.format].srgb ? tol({ c: 'u8', k: 1 }) : FORMATS[p.format].kind === 'float' && FORMATS[p.format].channelBytes === 2 ? tol({ c: 'f16', k: 1 }) : EXACT),
+  run: (instance) => withRig(instance, clears, async (rig) => {
+    const l = rig.list()
+    for (const format of [...CLEAR_FORMATS, 'depth16', 'depth32f'] as const) {
+      const depth = FORMATS[format].kind === 'depth'
+      const img = rig.image({ format, width: 64, height: 64, layers: 4, use: [depth ? 'depth' : 'color', 'copy-src'], label: format })
+      const at = depth ? 'depth' : 'color'
+      move(l, img, 'blank', at)
+      for (let layer = 0; layer < 4; layer++) {
+        const view = rig.view(img, { dims: '2d', layers: { base: layer, count: 1 } })
+        if (depth) l.beginPass({ colors: [], depth: { view, load: 'clear', store: 'keep', clear: DEPTH_CLEARS[format][layer] } })
+        else l.beginPass({ colors: [{ view, load: 'clear', store: 'keep', clear: clearsOf(format)[layer] }] })
+        l.endPass()
+      }
+      move(l, img, at, 'copy-src')
+      // Layer i's quadrant lands where it sits: x = 32 (i mod 2), y = 32 floor(i / 2).
+      rig.grabMosaic(l, img, 64, 64, [0, 1, 2, 3].map((layer) => {
+        const x = 32 * (layer % 2)
+        const y = 32 * Math.floor(layer / 2)
+        return { region: { layer, x, y, width: 32, height: 32 }, x, y }
+      }), format)
+    }
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 2. memory
+
+/** Words that differ from each other and from zero. */
+const pattern = (n: number, seed: number): number[] => Array.from({ length: n }, (_, i) => (Math.imul(seed + 1, 0x01000193) + Math.imul(i + 1, 0x9e3779b1)) >>> 0)
+
+/**
+ * Design section 14.3 also lists same-buffer copies and image copies within one level and layer here. They join with
+ * PR 8: until then the WebGPU back end refuses them before any work runs, so this scene leaves them out.
+ */
+const memory: Scene = {
+  name: 'memory',
+  rules: [
+    'copies, update and zero', 'a submission sees every flush made before it', 'host-visible memory is not coherent: stale bytes after a forgotten flush or invalidate',
+    'readback bytes after done, in command order, with padding between rows untouched', 'done calls come in submission order', 'fresh memory starts at zero', 'A22',
+  ],
+  device: {},
+  grid: [],
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, memory, async (rig) => {
+    // One submit: update and zero; an upload copy into a buffer touched earlier in the submit (staged) and one into a
+    // buffer it has not touched (hoisted); device to readback; upload to readback.
+    const up = rig.upload(u32Bytes(pattern(32, 1)), 'upload A')
+    const d = rig.buffer(256, ['copy-src', 'copy-dst'], 'device D')
+    const e = rig.buffer(128, ['copy-src', 'copy-dst'], 'device E')
+    const l = rig.list()
+    l.updateBuffer(d, 0, new Uint32Array(pattern(16, 2)))
+    full(l)
+    l.zeroBuffer(d, 16, 32)
+    full(l)
+    l.copyBuffer(up, d, [{ from: 4, to: 64, size: 64 }, { from: 100, to: 200, size: 12 }])
+    l.copyBuffer(up, e, [{ from: 0, to: 0, size: 128 }])
+    full(l)
+    rig.grabWords(l, d, 0, 256, 'device buffer', exactClasses(64))
+    rig.grabWords(l, e, 0, 128, 'hoisted copy', exactClasses(32))
+    rig.grabWords(l, up, 8, 96, 'upload to readback', exactClasses(24))
+
+    // Images: three levels filled from a buffer, a one-row copy with an unaligned row length, a copy from level 0 to
+    // level 1 of the same image, copies into a second image, and a copy out with rows longer than the image's.
+    const texels = (w: number, h: number, seed: number): number[] => {
+      const out: number[] = []
+      for (let y = 0; y < h; y++) for (let x = 0; x < 64; x++) out.push(x < w * 4 ? (seed * 37 + y * 11 + x * 5 + 1) & 255 : 0)
+      return out
+    }
+    const ui = new Uint8Array(256 * 28)
+    ui.set(texels(16, 16, 1), 0)
+    for (let y = 0; y < 8; y++) ui.set(texels(8, 1, 2 + y), 4096 + y * 256)
+    for (let y = 0; y < 4; y++) ui.set(texels(4, 1, 20 + y), 6144 + y * 256)
+    const iUp = rig.upload(ui, 'I texels')
+    const jUp = rig.upload(new Uint8Array(256 * 16).map((_, i) => (i * 7 + 3) & 255), 'J texels')
+    const rowUp = rig.upload(new Uint8Array(32).map((_, i) => 200 + i), 'one row')
+    const I = rig.image({ format: 'rgba8', width: 16, height: 16, levels: 3, use: ['copy-src', 'copy-dst'], label: 'I' })
+    const J = rig.image({ format: 'rgba8', width: 16, height: 16, use: ['copy-src', 'copy-dst'], label: 'J' })
+    move(l, I, 'blank', 'copy-dst')
+    move(l, J, 'blank', 'copy-dst')
+    l.copyBufferToImage(iUp, I, [
+      { offset: 0, rowBytes: 256, region: { level: 0, width: 16, height: 16 } },
+      { offset: 4096, rowBytes: 256, region: { level: 1, width: 8, height: 8 } },
+      { offset: 6144, rowBytes: 256, region: { level: 2, width: 4, height: 4 } },
+    ])
+    l.copyBufferToImage(jUp, J, [{ offset: 0, rowBytes: 256, region: { width: 16, height: 16 } }])
+    full(l)
+    l.copyBufferToImage(rowUp, I, [{ offset: 8, rowBytes: 20, region: { x: 3, y: 7, width: 5, height: 1 } }])
+    move(l, I, 'copy-dst', 'copy-src', { base: 0, count: 1 })
+    l.copyImage(I, I, [{ from: { level: 0, x: 2, y: 4, width: 6, height: 3 }, to: { level: 1, x: 1, y: 2 } }])
+    move(l, I, 'copy-dst', 'copy-src', { base: 1, count: 2 })
+    l.copyImage(I, J, [{ from: { level: 2, width: 4, height: 4 }, to: { x: 10, y: 1 } }, { from: { level: 0, x: 5, y: 6, width: 7, height: 5 }, to: { x: 1, y: 9 } }])
+    move(l, J, 'copy-dst', 'copy-src')
+    const jBack = rig.readback(4096, 'J rows')
+    l.copyBuffer(rig.upload(new Uint8Array(4096).fill(0xab), 'padding'), jBack, [{ from: 0, to: 0, size: 4096 }])
+    full(l)
+    l.copyImageToBuffer(J, jBack, [{ offset: 0, rowBytes: 256, region: { width: 16, height: 16 } }])
+    rig.grabReadback(jBack, 'J with padding', exactClasses(1024))
+    for (let level = 0; level < 3; level++) rig.grabImage(l, I, { level, width: 16 >> level, height: 16 >> level }, `I level ${level}`)
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+
+    // Flushes: everything written and flushed, copied out; then everything written again, and only two unaligned
+    // ranges flushed (the rest is a forgotten flush), copied out again.
+    const fb = rig.buffer(64, ['copy-src'], 'flushed', 'upload')
+    const fm = fb.memory
+    if (fm === null) throw new Error('unbound')
+    fm.map().set(u32Bytes(pattern(16, 3)))
+    fm.flush()
+    const f1 = rig.list()
+    rig.grabWords(f1, fb, 0, 64, 'flush before', exactClasses(16))
+    rig.hostBarrier(f1)
+    f1.end()
+    await rig.submit([f1])
+    fm.map().set(u32Bytes(pattern(16, 4)))
+    fm.flush(3, 5)
+    fm.flush(21, 2)
+    const f2 = rig.list()
+    rig.grabWords(f2, fb, 0, 64, 'flush after', exactClasses(16))
+    rig.hostBarrier(f2)
+    f2.end()
+    await rig.submit([f2])
+
+    // An unaligned invalidate: only bytes 5 to 11 reach the host; the rest stay the zeros fresh memory holds.
+    const ib = rig.readback(64, 'invalidated')
+    const im = ib.memory
+    if (im === null) throw new Error('unbound')
+    const i1 = rig.list()
+    i1.updateBuffer(ib, 0, new Uint32Array(pattern(16, 5)))
+    i1.barrier({ buffers: [{ buffer: ib, before: COPY_WRITE, after: HOST_READ }] })
+    i1.end()
+    await rig.submit([i1])
+    im.invalidate(5, 7)
+    rig.hold('invalidate 5 to 11', new Uint32Array(im.map().slice(0, 64).buffer), exactClasses(16))
+
+    // Three submits in flight writing the same readback bytes, each with its own fence: done comes in submission
+    // order, and the bytes are the last submission's (read only once all three are done).
+    const rq = rig.readback(16, 'in flight')
+    const d3 = rig.buffer(16, ['copy-src', 'copy-dst'], 'third')
+    const q1 = rig.list()
+    q1.updateBuffer(rq, 0, new Uint32Array([1, 11, 111, 1111]))
+    q1.end()
+    const q2 = rig.list()
+    q2.barrier({ buffers: [{ buffer: rq, before: COPY_WRITE, after: COPY_WRITE }] })
+    q2.updateBuffer(rq, 0, new Uint32Array([2, 22, 222, 2222]))
+    q2.end()
+    const q3 = rig.list()
+    q3.updateBuffer(d3, 0, new Uint32Array([3, 33, 333, 3333]))
+    full(q3)
+    q3.copyBuffer(d3, rq, [{ from: 0, to: 0, size: 16 }])
+    q3.barrier({ buffers: [{ buffer: rq, before: COPY_WRITE, after: HOST_READ }] })
+    q3.end()
+    const order: number[] = []
+    const waits = [q1, q2, q3].map((q, i) => {
+      const fence = rig.device.createFence()
+      rig.device.queue(0, 0).submit([{ lists: [q] }], fence)
+      return new Promise<void>((resolve) => fence.onSignal(() => {
+        order.push(i + 1)
+        resolve()
+      }))
+    })
+    await Promise.all(waits)
+    const qm = rq.memory
+    if (qm === null) throw new Error('unbound')
+    qm.invalidate()
+    rig.hold('done order, then the bytes', new Uint32Array([...order, ...new Uint32Array(qm.map().slice(0, 16).buffer)]), exactClasses(7))
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 3. quads
+
+/** Colours whose unorm bytes sit at least 1/8 of a step from a rounding tie. */
+const PALETTE: readonly RGBA[] = [
+  [1, 0.125, 0.25, 1], [0.25, 0.875, 0.125, 1], [0.125, 0.375, 1, 1], [0.875, 0.75, 0.125, 1], [0.625, 0.125, 0.875, 1], [0.375, 1, 0.75, 1],
+  [1, 0.625, 0.375, 1], [0.75, 0.25, 0.625, 1], [0, 0.625, 0.75, 1], [0.875, 0.875, 0.875, 1],
+]
+
+/** Shapes of one colour each (a rectangle is two triangles). */
+const QUAD_SHAPES: readonly { readonly tris: readonly Tri[]; readonly colour: RGBA }[] = [
+  { tris: rect(2, 2, 14, 12), colour: PALETTE[0] },
+  { tris: rect(16, 2, 30, 8), colour: PALETTE[1] },
+  { tris: rect(16, 8, 30, 12), colour: PALETTE[2] },
+  // 45-degree edges through half-pixel x: centres sit 0.35 pixel away.
+  { tris: [[[34.5, 2], [62.5, 2], [48.5, 16]]], colour: PALETTE[3] },
+  // Integer vertices with edges along (2, 1), (1, -2), (2, 3), (2, -3), (1, 2), (3, 2) and the axes.
+  { tris: [[[4, 20], [12, 24], [14, 20]]], colour: PALETTE[4] },
+  { tris: [[[18, 30], [24, 39], [30, 30]]], colour: PALETTE[5] },
+  { tris: [[[34, 22], [40, 34], [46, 22]]], colour: PALETTE[6] },
+  { tris: [[[48, 30], [57, 36], [60, 30]]], colour: PALETTE[7] },
+  { tris: [[[44, 40], [60, 48], [44, 48]]], colour: PALETTE[8] },
+]
+const QUAD_TRIS = QUAD_SHAPES.flatMap((s) => s.tris.map((tri) => ({ tri, colour: s.colour })))
+/** Drawn indexed (u16): four corners, two triangles. */
+const QUAD_INDEXED: readonly Point[] = [[4, 40], [20, 40], [4, 52], [20, 52]]
+const QUAD_INDICES = [0, 2, 1, 1, 2, 3, 0, 0]
+/** Drawn under a scissor that keeps only part of it. */
+const QUAD_SCISSORED: readonly Tri[] = rect(20, 40, 42, 62)
+const QUAD_SCISSOR = { x: 24, y: 44, width: 14, height: 10 }
+/** Drawn through a viewport moved by (-8, +8): lands at (44, 54), (52, 58), (44, 58). */
+const QUAD_SHIFTED: Tri = [[52, 46], [60, 50], [52, 50]]
+const QUAD_VIEWPORT = { x: -8, y: 8, width: 64, height: 64 }
+
+const QUADS_PIPE = renderSpec({ name: 'quads', sets: [], vertex: flatVertex(64, 64), fragment: flatFragment(), buffers: FLAT_BUFFERS, outputs: [{ format: 'rgba8' }] })
+
+const quads: Scene = {
+  name: 'quads',
+  rules: ['coverage at pixel centres with the top-left rule', 'flat values come from the first vertex', 'the viewport', 'the scissor', 'u16 indices', 'A1 (grid)'],
+  device: {},
+  grid: [
+    ...QUAD_SHAPES.map((s) => s.tris),
+    [[QUAD_INDEXED[0], QUAD_INDEXED[2], QUAD_INDEXED[1]], [QUAD_INDEXED[1], QUAD_INDEXED[2], QUAD_INDEXED[3]]],
+    QUAD_SCISSORED,
+    [QUAD_SHIFTED.map(([x, y]) => [x + QUAD_VIEWPORT.x, y + QUAD_VIEWPORT.y] as const) as unknown as Tri],
+  ],
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, quads, async (rig) => {
+    const shapes = [
+      ...QUAD_TRIS,
+      ...QUAD_SCISSORED.map((tri) => ({ tri, colour: PALETTE[9] })),
+      { tri: QUAD_SHIFTED, colour: PALETTE[2] },
+    ]
+    const verts = flatVertices(shapes)
+    const indexed = flatVertices([{ tri: [QUAD_INDEXED[0], QUAD_INDEXED[1], QUAD_INDEXED[2]], colour: PALETTE[7] }, { tri: [QUAD_INDEXED[3], QUAD_INDEXED[3], QUAD_INDEXED[3]], colour: PALETTE[7] }])
+    const vb = rig.buffer(verts.byteLength + indexed.byteLength, ['vertex', 'copy-dst'], 'quads vertices')
+    const ib = rig.buffer(16, ['index', 'copy-dst'], 'quads indices')
+    const img = rig.image({ format: 'rgba8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'quads' })
+    const { pipeline } = rig.pipe(QUADS_PIPE)
+    const l = rig.list()
+    const all = new Float32Array(verts.length + indexed.length)
+    all.set(verts)
+    all.set(indexed, verts.length)
+    l.updateBuffer(vb, 0, all)
+    l.updateBuffer(ib, 0, new Uint16Array(QUAD_INDICES))
+    full(l)
+    move(l, img, 'blank', 'color')
+    l.beginPass({ colors: [{ view: rig.view(img), load: 'clear', store: 'keep', clear: [0.125, 0, 0.25, 1] }] })
+    l.bindPipeline(pipeline)
+    l.bindVertices(0, [{ buffer: vb }])
+    const n = QUAD_TRIS.length * 3
+    l.draw(n)
+    l.setScissor(QUAD_SCISSOR)
+    l.draw(6, 1, n)
+    l.setScissor({ x: 0, y: 0, width: 64, height: 64 })
+    l.setViewport(QUAD_VIEWPORT)
+    l.draw(3, 1, n + 6)
+    l.setViewport({ x: 0, y: 0, width: 64, height: 64 })
+    l.bindVertices(0, [{ buffer: vb, offset: verts.byteLength }])
+    l.bindIndices(ib, 0, 'u16')
+    l.drawIndexed(6)
+    l.endPass()
+    move(l, img, 'color', 'copy-src')
+    rig.grabImage(l, img, { width: 64, height: 64 }, 'quads')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 4. facing
+
+/** Fragment: whether the triangle faces the viewer, and the flat ids, into rgba8; frag-coord into rgba32f. */
+function facingFragment(): LensModule {
+  const b = lens('fragment')
+  const c = b.input(0, 'f32x4', { flat: true })
+  const facing = b.choose(b.builtin('front-facing'), 0.875, 0.25)
+  b.out(b.output(0, 'f32x4'), b.make('f32x4', facing, b.pick(c, 'x'), b.pick(c, 'y'), 1))
+  b.out(b.output(1, 'f32x4'), b.builtin('frag-coord'))
+  return b.finish()
+}
+
+const FACING_VERTEX = flatVertex(64, 64)
+const FACING_FRAGMENT = facingFragment()
+const FACING_PIPES: readonly RenderSpec[] = (['ccw', 'cw'] as const).flatMap((front) => (['none', 'front', 'back'] as const).map((cull) => renderSpec({
+  name: `facing cull ${cull} front ${front}`, sets: [], vertex: FACING_VERTEX, fragment: FACING_FRAGMENT, buffers: FLAT_BUFFERS, outputs: [{ format: 'rgba8' }, { format: 'rgba32f' }], cull, front,
+})))
+/** Cell c (16 x 16, four to a row) holds one triangle: cells 2p and 2p + 1 are pipeline p's, wound one way and the other. */
+function facingTri(c: number): Tri {
+  const ox = 16 * (c % 4)
+  const oy = 16 * Math.floor(c / 4)
+  const a: Point = [ox + 2, oy + 2]
+  const b: Point = [ox + 14, oy + 8]
+  const d: Point = [ox + 2, oy + 14]
+  return c % 2 === 0 ? [a, b, d] : [a, d, b]
+}
+const FACING_TRIS = Array.from({ length: 12 }, (_, c) => facingTri(c))
+
+const facing: Scene = {
+  name: 'facing',
+  rules: ['facing and culling, in framebuffer coordinates', 'front-facing', 'frag-coord', 'A1 (grid)', 'A2', 'A3'],
+  device: {},
+  grid: FACING_TRIS.map((t) => [t]),
+  tolerance: (p) => (p.format === 'rgba32f' ? tol({ c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }) : EXACT),
+  run: (instance) => withRig(instance, facing, async (rig) => {
+    const verts = flatVertices(FACING_TRIS.map((tri, c) => ({ tri, colour: [(2 * Math.floor(c / 2) + 1) / 16, (2 * c + 1) / 32, 0, 0] as RGBA, z: [0.25, 0.5, 0.75] as const, w: [1, 2, 0.5] as const })))
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'facing vertices')
+    const ids = rig.image({ format: 'rgba8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'facing' })
+    const coords = rig.image({ format: 'rgba32f', width: 64, height: 64, use: ['color', 'copy-src'], label: 'frag-coord' })
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    full(l)
+    move(l, ids, 'blank', 'color')
+    move(l, coords, 'blank', 'color')
+    l.beginPass({ colors: [{ view: rig.view(ids), load: 'clear', store: 'keep', clear: [0, 0, 0, 1] }, { view: rig.view(coords), load: 'clear', store: 'keep' }] })
+    l.bindVertices(0, [{ buffer: vb }])
+    FACING_PIPES.forEach((spec, p) => {
+      l.bindPipeline(rig.pipe(spec).pipeline as RenderPipeline)
+      l.draw(6, 1, 6 * p)
+    })
+    l.endPass()
+    move(l, ids, 'color', 'copy-src')
+    move(l, coords, 'color', 'copy-src')
+    rig.grabImage(l, ids, { width: 64, height: 64 }, 'facing')
+    rig.grabImage(l, coords, { width: 64, height: 64 }, 'frag-coord')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 5. triangles
+
+/** Vertex: slot 0 f32x4 clip position, slot 1 f32x4 interpolated into slot 0. */
+function smoothVertex(): LensModule {
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x4')
+  b.out(b.output(0, 'f32x4'), b.input(1, 'f32x4'))
+  b.position(p)
+  return b.finish()
+}
+
+function smoothFragment(): LensModule {
+  const b = lens('fragment')
+  const c = b.input(0, 'f32x4')
+  b.out(b.output(0, 'f32x4'), c)
+  b.out(b.output(1, 'f32x4'), c)
+  return b.finish()
+}
+
+/** A fragment that writes one constant into an r8 attachment. */
+function constFragment(v: number): LensModule {
+  const b = lens('fragment')
+  b.out(b.output(0, 'f32'), v)
+  return b.finish()
+}
+
+const TRIANGLES_PIPE = renderSpec({ name: 'triangles', sets: [], vertex: smoothVertex(), fragment: smoothFragment(), buffers: FLAT_BUFFERS, outputs: [{ format: 'rgba8' }, { format: 'rgba32f' }] })
+const ADD: ColorOutput['blend'] = Object.freeze({ color: Object.freeze({ src: 'one', dst: 'one' } as const), alpha: Object.freeze({ src: 'one', dst: 'one' } as const) })
+const FAN_PIPE = renderSpec({ name: 'fan', sets: [], vertex: plainVertex(64, 64), fragment: constFragment(1 / 255), buffers: PLAIN_BUFFERS, outputs: [{ format: 'r8', blend: ADD }] })
+
+/**
+ * Pixel x, pixel y, depth, clip w, then the colour: three triangles in perspective, one cut by the near plane and one
+ * by the right plane. Every vertex, and every point where an edge crosses x = 64, sits on a 1/16 pixel grid: that is
+ * the coarsest sub-pixel precision a GPU may have (SwiftShader's), so the A2 bound measures the interpolators and not
+ * the snapping of positions, which belongs to A1. Measured on SwiftShader: off the grid the f32 attributes differ by
+ * up to 1e-3 inside the triangles; on it, by 2e-7.
+ */
+const PERSPECTIVE: readonly (readonly [number, number, number, number, RGBA])[] = [
+  [3.3125, 4.6875, 0.5, 1, [1, 0, 0, 1]], [40.625, 9.125, 0.5, 3, [0, 1, 0, 0.5]], [8.1875, 38.875, 0.5, 0.625, [0, 0, 1, 0.25]],
+  [36.1875, 40.375, 0.5, 1, [1, 1, 0, 1]], [62.6875, 44.125, 0.5, 2, [0, 1, 1, 1]], [44.3125, 61.625, -0.5, 1.5, [1, 0, 1, 0]],
+  [48.25, 4.3125, 0.5, 1, [0.2, 0.4, 0.6, 0.8]], [76.25, 20.3125, 0.5, 1, [0.9, 0.1, 0.3, 0.5]], [48.25, 32.3125, 0.25, 2, [0.5, 0.5, 0.1, 1]],
+]
+/** A fan of twelve triangles around one centre: every pixel inside is covered exactly once. */
+const FAN_CENTRE: Point = [37.3, 21.7]
+const FAN_RING: readonly Point[] = [
+  [51.3, 21.9], [49.6, 28.8], [44.5, 34.2], [37.1, 35.9], [30.0, 33.6], [25.1, 28.3], [23.4, 21.5], [25.3, 14.6], [30.2, 9.4], [37.6, 7.6], [44.8, 9.9], [49.7, 15.2],
+]
+
+const triangles: Scene = {
+  name: 'triangles',
+  rules: ['perspective-correct interpolation', 'clipping against the near and side planes', 'the watertight fan', 'A1', 'A2'],
+  device: {},
+  grid: [],
+  tolerance: (p) => (p.format === 'rgba32f' ? tol({ c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }, 0.01) : p.name === 'fan' ? tol({ c: 'u8', k: 0 }, 0.01) : tol({ c: 'u8', k: 1 }, 0.01)),
+  run: (instance) => withRig(instance, triangles, async (rig) => {
+    const v: number[] = []
+    for (const [px, py, z, w, c] of PERSPECTIVE) v.push((px / 32 - 1) * w, (1 - py / 32) * w, z * w, w, ...c)
+    const verts = new Float32Array(v)
+    const fan: number[] = []
+    FAN_RING.forEach((p, i) => fan.push(...FAN_CENTRE, ...p, ...FAN_RING[(i + 1) % FAN_RING.length]))
+    const fanVerts = new Float32Array(fan)
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'perspective')
+    const fb = rig.buffer(fanVerts.byteLength, ['vertex', 'copy-dst'], 'fan')
+    const colour = rig.image({ format: 'rgba8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'colour' })
+    const attrs = rig.image({ format: 'rgba32f', width: 64, height: 64, use: ['color', 'copy-src'], label: 'attributes' })
+    const count = rig.image({ format: 'r8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'fan' })
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    l.updateBuffer(fb, 0, fanVerts)
+    full(l)
+    for (const img of [colour, attrs, count]) move(l, img, 'blank', 'color')
+    l.beginPass({ colors: [{ view: rig.view(colour), load: 'clear', store: 'keep' }, { view: rig.view(attrs), load: 'clear', store: 'keep' }] })
+    l.bindPipeline(rig.pipe(TRIANGLES_PIPE).pipeline)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.draw(PERSPECTIVE.length)
+    l.endPass()
+    l.beginPass({ colors: [{ view: rig.view(count), load: 'clear', store: 'keep' }] })
+    l.bindPipeline(rig.pipe(FAN_PIPE).pipeline)
+    l.bindVertices(0, [{ buffer: fb }])
+    l.draw(FAN_RING.length * 3)
+    l.endPass()
+    for (const img of [colour, attrs, count]) move(l, img, 'color', 'copy-src')
+    rig.grabImage(l, colour, { width: 64, height: 64 }, 'colour')
+    rig.grabImage(l, attrs, { width: 64, height: 64 }, 'attributes')
+    rig.grabImage(l, count, { width: 64, height: 64 }, 'fan')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 9. blend
+
+const BLEND_FACTORS = ['zero', 'one', 'src', 'one-minus-src', 'src-alpha', 'one-minus-src-alpha', 'dst', 'one-minus-dst', 'dst-alpha', 'one-minus-dst-alpha', 'src-alpha-saturated', 'constant', 'one-minus-constant'] as const
+
+/** The destination pattern, from frag-coord: every slot gets values inside [0, 1]. */
+function blendDst(): LensModule {
+  const b = lens('fragment')
+  const fc = b.builtin('frag-coord')
+  const u = b.div(b.pick(fc, 'x'), 64)
+  const v = b.div(b.pick(fc, 'y'), 64)
+  const c = b.make('f32x4', u, v, b.sub(1, u), b.add(0.25, b.mul(v, 0.5)))
+  for (let s = 0; s < 4; s++) b.out(b.output(s, 'f32x4'), c)
+  return b.finish()
+}
+
+/** The source colour, from frag-coord, partly outside [0, 1]; `noAlpha` writes slot 3 (r8) as two components, so its alpha reads 1. */
+function blendSrc(noAlpha: boolean): LensModule {
+  const b = lens('fragment')
+  const fc = b.builtin('frag-coord')
+  const u = b.div(b.pick(fc, 'x'), 64)
+  const v = b.div(b.pick(fc, 'y'), 64)
+  const c = b.make('f32x4', b.sub(b.mul(u, 2), 0.25), b.sub(1.125, b.mul(v, 2)), b.sub(b.add(u, v), 0.5), b.sub(b.mul(v, 1.5), 0.25))
+  for (let s = 0; s < 3; s++) b.out(b.output(s, 'f32x4'), c)
+  if (noAlpha) b.out(b.output(3, 'f32x2'), b.pick(c, 'xy'))
+  else b.out(b.output(3, 'f32x4'), c)
+  return b.finish()
+}
+
+type Blend = NonNullable<ColorOutput['blend']>
+interface BlendCell {
+  readonly blend: Blend | null
+  readonly mask: number
+  readonly noAlpha: boolean
+  /** Drawn before the pass sets its blend constant (which starts transparent black). */
+  readonly early?: boolean
+}
+const part = (src: Blend['color']['src'], dst: Blend['color']['dst'], op: NonNullable<Blend['color']['op']> = 'add'): Blend['color'] => Object.freeze({ src, dst, op })
+const OVER: Blend = Object.freeze({ color: part('src-alpha', 'one-minus-src-alpha'), alpha: part('one', 'one-minus-src-alpha') })
+const CONSTANT: Blend = Object.freeze({ color: part('constant', 'one-minus-constant'), alpha: part('one-minus-constant', 'constant') })
+const F = BLEND_FACTORS
+const BLEND_CELLS: readonly BlendCell[] = [
+  { blend: CONSTANT, mask: 15, noAlpha: false, early: true },
+  { blend: CONSTANT, mask: 15, noAlpha: false },
+  { blend: null, mask: 15, noAlpha: false },
+  // Each factor as the colour source and as the colour destination, with rotating alpha factors and operations.
+  ...F.map((f, i): BlendCell => ({ blend: { color: part(f, F[(i + 5) % 13]), alpha: part(F[(i + 2) % 13], F[(i + 9) % 13]) }, mask: 15, noAlpha: false })),
+  ...F.map((f, i): BlendCell => ({ blend: { color: part(F[(i + 7) % 13], f, i % 2 === 0 ? 'reverse-subtract' : 'subtract'), alpha: part(f, F[(i + 4) % 13], i % 3 === 0 ? 'subtract' : 'add') }, mask: 15, noAlpha: false })),
+  { blend: { color: part('one', 'one', 'min'), alpha: part('one', 'one', 'max') }, mask: 15, noAlpha: false },
+  { blend: { color: part('one', 'one', 'max'), alpha: part('one', 'one', 'min') }, mask: 15, noAlpha: false },
+  ...[0, 1, 2, 4, 8, 5, 10, 15].map((mask): BlendCell => ({ blend: OVER, mask, noAlpha: false })),
+  { blend: OVER, mask: 15, noAlpha: true },
+  { blend: { color: part('src-alpha-saturated', 'one'), alpha: part('src-alpha-saturated', 'zero') }, mask: 15, noAlpha: true },
+  { blend: { color: part('one-minus-src-alpha', 'src-alpha'), alpha: part('src-alpha', 'one-minus-dst-alpha') }, mask: 15, noAlpha: true },
+  { blend: null, mask: 15, noAlpha: true },
+]
+/** Slot 3 (r8) always blends by the source alpha: the source's, or 1 where the output has no alpha. */
+const R8_BLEND: Blend = Object.freeze({ color: part('src-alpha', 'one-minus-src-alpha'), alpha: part('one', 'zero') })
+const BLEND_FORMATS = ['rgba8', 'rgba8-srgb', 'rgba16f', 'r8'] as const
+const BLEND_SRC = [blendSrc(false), blendSrc(true)]
+const BLEND_VERTEX = plainVertex(64, 64)
+const BLEND_DST_PIPE = renderSpec({ name: 'blend destination', sets: [], vertex: BLEND_VERTEX, fragment: blendDst(), buffers: PLAIN_BUFFERS, outputs: BLEND_FORMATS.map((format) => ({ format })) })
+const BLEND_PIPES: readonly RenderSpec[] = BLEND_CELLS.map((cell, i) => renderSpec({
+  name: `blend cell ${i}`,
+  sets: [],
+  vertex: BLEND_VERTEX,
+  fragment: BLEND_SRC[cell.noAlpha ? 1 : 0],
+  buffers: PLAIN_BUFFERS,
+  outputs: BLEND_FORMATS.map((format, s): ColorOutput => (s === 3 ? { format, blend: R8_BLEND } : cell.blend === null ? { format, mask: cell.mask } : { format, blend: cell.blend, mask: cell.mask })),
+}))
+/** Cell i is the 8 x 8 square at (8 (i mod 8), 8 floor(i / 8)). */
+const blendCellTris = (i: number): readonly Tri[] => rect(8 * (i % 8), 8 * Math.floor(i / 8), 8 * (i % 8) + 8, 8 * Math.floor(i / 8) + 8)
+
+const blend: Scene = {
+  name: 'blend',
+  rules: ['every blend factor and operation', 'unorm colours clamped before blending', 'the blend constant starts transparent black', 'write masks', 'a missing alpha reads 1', 'A4', 'A1 (grid)'],
+  device: {},
+  grid: [rect(0, 0, 64, 64), ...BLEND_CELLS.map((_, i) => blendCellTris(i))],
+  tolerance: (p) => (p.format === 'rgba16f' ? tol({ c: 'f16', k: 2 }) : tol({ c: 'u8', k: 2 })),
+  run: (instance) => withRig(instance, blend, async (rig) => {
+    const pts: number[] = []
+    for (const t of [...rect(0, 0, 64, 64), ...BLEND_CELLS.flatMap((_, i) => blendCellTris(i))]) for (const p of t) pts.push(p[0], p[1])
+    const verts = new Float32Array(pts)
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'blend vertices')
+    const images = BLEND_FORMATS.map((format) => rig.image({ format, width: 64, height: 64, use: ['color', 'copy-src'], label: `blend ${format}` }))
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    full(l)
+    for (const img of images) move(l, img, 'blank', 'color')
+    l.beginPass({ colors: images.map((img) => ({ view: rig.view(img), load: 'clear', store: 'keep', clear: [0.125, 0.25, 0.375, 1] as const })) })
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindPipeline(rig.pipe(BLEND_DST_PIPE).pipeline)
+    l.draw(6)
+    const draw = (i: number): void => {
+      l.bindPipeline(rig.pipe(BLEND_PIPES[i]).pipeline)
+      l.draw(6, 1, 6 + 6 * i)
+    }
+    BLEND_CELLS.forEach((c, i) => {
+      if (c.early === true) draw(i)
+    })
+    l.setBlendConstant([0.25, 0.625, 0.875, 0.375])
+    BLEND_CELLS.forEach((c, i) => {
+      if (c.early !== true) draw(i)
+    })
+    l.endPass()
+    images.forEach((img, s) => {
+      move(l, img, 'color', 'copy-src')
+      rig.grabImage(l, img, { width: 64, height: 64 }, `blend ${BLEND_FORMATS[s]}`)
+    })
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 13. texel-extent
+
+type Probe = readonly [x: number, y: number, layer: number, level: number, kind: 'i' | 'u']
+const ARRAY_PROBES: readonly Probe[] = [
+  [0, 0, 0, 0, 'u'], [7, 7, 2, 0, 'u'], [3, 5, 1, 0, 'i'], [8, 0, 0, 0, 'u'], [0, 8, 0, 0, 'i'], [-1, 0, 0, 0, 'i'], [0, -1, 1, 0, 'i'],
+  [3, 3, 0, 1, 'u'], [4, 0, 0, 1, 'u'], [1, 1, 2, 2, 'u'], [2, 1, 2, 2, 'i'], [0, 0, 3, 0, 'u'], [0, 0, -1, 0, 'i'], [0, 0, 0, 3, 'u'],
+  [0, 0, 0, -1, 'i'], [0xffffffff, 0, 0, 0, 'u'], [-2147483648, 0, 0, 0, 'i'], [5, 2, 2, 0, 'i'],
+]
+/** Through the view of levels 1 and 2 and layers 1 and 2: positions, levels and layers counted from the view's own. */
+const PART_PROBES: readonly Probe[] = [[0, 0, 0, 0, 'u'], [3, 3, 1, 0, 'u'], [4, 0, 0, 0, 'u'], [1, 1, 1, 1, 'i'], [2, 0, 0, 1, 'u'], [0, 0, 2, 0, 'u'], [0, 0, 0, 2, 'i'], [0, 0, -1, 0, 'i']]
+const UINT_PROBES: readonly Probe[] = [[0, 0, 0, 0, 'u'], [3, 3, 0, 0, 'u'], [4, 0, 0, 0, 'u'], [1, 1, 0, 1, 'i'], [2, 0, 0, 1, 'u'], [0, 0, 0, 2, 'u'], [-1, 0, 0, 0, 'i']]
+const SINT_PROBES: readonly Probe[] = [[0, 0, 0, 0, 'u'], [3, 2, 0, 0, 'i'], [3, 3, 0, 0, 'u'], [4, 0, 0, 0, 'u'], [0, -1, 0, 0, 'i']]
+const DEPTH_PROBES: readonly Probe[] = [[0, 0, 0, 0, 'u'], [7, 7, 0, 0, 'u'], [3, 4, 0, 0, 'i'], [4, 4, 0, 0, 'u'], [8, 0, 0, 0, 'u'], [0, 0, 0, 1, 'u']]
+/** Extents: image (0 the whole array, 1 the partial view, 2 the uint image, 4 the depth image) and level. */
+const EXTENT_PROBES: readonly (readonly [number, number, 'i' | 'u'])[] = [[0, 0, 'u'], [0, 1, 'u'], [0, 2, 'u'], [0, 3, 'u'], [0, -1, 'i'], [0, 7, 'i'], [1, 0, 'u'], [1, 1, 'u'], [1, 5, 'u'], [2, 0, 'u'], [2, 1, 'i'], [2, 9, 'u'], [4, 0, 'u']]
+
+/** A texel of the array image: distinct non-zero bytes per position, layer and level. */
+const arrayTexel = (x: number, y: number, layer: number, level: number): number[] => [x * 16 + level * 4 + 1, y * 16 + layer * 4 + 2, 100 + layer * 30 + level * 10, 255 - x - y]
+const uintTexel = (x: number, y: number, level: number): number => 1000 + level * 100 + y * 10 + x
+const sintTexel = (x: number, y: number): number => (x === 3 && y === 3 ? -2147483648 : -(100 + y * 10 + x))
+
+const TEXEL_ENTRIES: readonly BindingEntry[] = [
+  { binding: 0, kind: 'image', stages: ['compute'], dims: '2d-array' },
+  { binding: 1, kind: 'image', stages: ['compute'], dims: '2d-array' },
+  { binding: 2, kind: 'image', stages: ['compute'], sample: 'uint' },
+  { binding: 3, kind: 'image', stages: ['compute'], sample: 'sint' },
+  { binding: 4, kind: 'image', stages: ['compute'], sample: 'depth' },
+  { binding: 5, kind: 'storage', stages: ['compute'] },
+]
+
+function texelModule(): LensModule {
+  const b = lens('compute')
+  const imgs = [b.image(0, 0, { dims: '2d-array' }), b.image(0, 1, { dims: '2d-array' }), b.image(0, 2, { sample: 'uint' }), b.image(0, 3, { sample: 'sint' }), b.image(0, 4, { sample: 'depth' })]
+  const out = b.storage(0, 5, { w: arrayOf('u32') }, { writable: true })
+  let k = 0
+  const put = (v: Val): void => b.write(out, ['w', k++], v)
+  const num = (kind: 'i' | 'u', x: number): Val => (kind === 'i' ? b.i32(x | 0) : b.u32(x >>> 0))
+  const at = (p: Probe): Val => b.make(p[4] === 'i' ? 'i32x2' : 'u32x2', num(p[4], p[0]), num(p[4], p[1]))
+  const unorm = (t: Val, lane: string): Val => b.cast(b.round(b.mul(b.pick(t, lane), 255)), 'u32')
+  for (const [probes, img] of [[ARRAY_PROBES, imgs[0]], [PART_PROBES, imgs[1]]] as const) {
+    for (const p of probes) {
+      const t = b.texel(img, at(p), { layer: num(p[4], p[2]), level: num(p[4], p[3]) })
+      put(b.or(b.or(unorm(t, 'x'), b.shl(unorm(t, 'y'), 8)), b.or(b.shl(unorm(t, 'z'), 16), b.shl(unorm(t, 'w'), 24))))
+    }
+  }
+  for (const p of UINT_PROBES) {
+    const t = b.texel(imgs[2], at(p), { level: num(p[4], p[3]) })
+    put(b.pick(t, 'x'))
+    put(b.pick(t, 'w'))
+  }
+  for (const p of SINT_PROBES) {
+    const t = b.texel(imgs[3], at(p), { level: num(p[4], p[3]) })
+    put(b.bits(b.pick(t, 'x'), 'u32'))
+    put(b.bits(b.pick(t, 'w'), 'u32'))
+  }
+  for (const p of DEPTH_PROBES) put(b.bits(b.texel(imgs[4], at(p), { level: num(p[4], p[3]) }), 'u32'))
+  for (const [i, level, kind] of EXTENT_PROBES) {
+    const e = b.extent(imgs[i], num(kind, level))
+    put(b.pick(e, 'x'))
+    put(b.pick(e, 'y'))
+  }
+  return b.finish()
+}
+const TEXEL_WORDS = (ARRAY_PROBES.length + PART_PROBES.length) + 2 * (UINT_PROBES.length + SINT_PROBES.length) + DEPTH_PROBES.length + 2 * EXTENT_PROBES.length
+const TEXEL_PIPE = computeSpec({ name: 'texel-extent', sets: [TEXEL_ENTRIES], module: texelModule() })
+/** Depth only: a vertex lens whose position is slot 0 as given, no fragment stage. */
+function clipVertex(): LensModule {
+  const b = lens('vertex')
+  b.position(b.input(0, 'f32x4'))
+  return b.finish()
+}
+const CLIP_BUFFERS: readonly VertexBufferLayout[] = Object.freeze([Object.freeze({ stride: 16, attributes: Object.freeze([Object.freeze({ slot: 0, format: 'f32x4', offset: 0 } as const)]) })])
+const DEPTH_HALF_PIPE = renderSpec({ name: 'depth left half', sets: [], vertex: clipVertex(), fragment: null, buffers: CLIP_BUFFERS, outputs: [], depth: { format: 'depth32f', write: true, compare: 'always' } })
+
+const texelExtent: Scene = {
+  name: 'texel-extent',
+  rules: ['texel reads zero outside the image, level or layer', 'i32 and u32 positions', 'integer and depth images', 'extent clamps the level', 'views of some levels and layers', 'A1 (grid)'],
+  device: {},
+  grid: [rect(0, 0, 4, 8)],
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, texelExtent, async (rig) => {
+    const arr = rig.image({ format: 'rgba8', width: 8, height: 8, layers: 3, levels: 3, use: ['sampled', 'copy-dst'], label: 'array' })
+    const uints = rig.image({ format: 'r32u', width: 4, height: 4, levels: 2, use: ['sampled', 'copy-dst'], label: 'uint' })
+    const sints = rig.image({ format: 'r32i', width: 4, height: 4, use: ['sampled', 'copy-dst'], label: 'sint' })
+    const depth = rig.image({ format: 'depth32f', width: 8, height: 8, use: ['sampled', 'depth'], label: 'depth' })
+    // Texels: every level of every layer of the array at rows of 256 bytes; then the integer images.
+    const texels = new Uint8Array(256 * 8 * 9 + 256 * 4 * 3)
+    let at = 0
+    const regions: { arr: { offset: number; layer: number; level: number }[]; uint: { offset: number; level: number }[]; sint: number } = { arr: [], uint: [], sint: 0 }
+    for (let layer = 0; layer < 3; layer++) {
+      for (let level = 0; level < 3; level++) {
+        const s = 8 >> level
+        for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) texels.set(arrayTexel(x, y, layer, level), at + y * 256 + x * 4)
+        regions.arr.push({ offset: at, layer, level })
+        at += 256 * s
+      }
+    }
+    const dv = new DataView(texels.buffer)
+    for (let level = 0; level < 2; level++) {
+      const s = 4 >> level
+      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) dv.setUint32(at + y * 256 + x * 4, uintTexel(x, y, level), true)
+      regions.uint.push({ offset: at, level })
+      at += 256 * s
+    }
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) dv.setInt32(at + y * 256 + x * 4, sintTexel(x, y), true)
+    regions.sint = at
+    const up = rig.upload(texels, 'texels')
+    const quad = rig.buffer(96, ['vertex', 'copy-dst'], 'left half')
+    const out = rig.buffer(TEXEL_WORDS * 4, ['storage', 'copy-src'], 'texel words')
+    const { pipeline, layout, sets } = rig.pipe(TEXEL_PIPE)
+    const set = rig.set(sets[0], [
+      { binding: 0, view: rig.view(arr) },
+      { binding: 1, view: rig.view(arr, { dims: '2d-array', levels: { base: 1, count: 2 }, layers: { base: 1, count: 2 } }) },
+      { binding: 2, view: rig.view(uints) },
+      { binding: 3, view: rig.view(sints) },
+      { binding: 4, view: rig.view(depth) },
+      { binding: 5, buffer: out },
+    ])
+    const l = rig.list()
+    // Left half of the 8 x 8 depth image, in clip space, at depth 0.625.
+    l.updateBuffer(quad, 0, new Float32Array([-1, 1, 0.625, 1, 0, 1, 0.625, 1, -1, -1, 0.625, 1, 0, 1, 0.625, 1, 0, -1, 0.625, 1, -1, -1, 0.625, 1]))
+    for (const img of [arr, uints, sints]) move(l, img, 'blank', 'copy-dst')
+    move(l, depth, 'blank', 'depth')
+    l.copyBufferToImage(up, arr, regions.arr.map((r) => ({ offset: r.offset, rowBytes: 256, region: { layer: r.layer, level: r.level, width: 8 >> r.level, height: 8 >> r.level } })))
+    l.copyBufferToImage(up, uints, regions.uint.map((r) => ({ offset: r.offset, rowBytes: 256, region: { level: r.level, width: 4 >> r.level, height: 4 >> r.level } })))
+    l.copyBufferToImage(up, sints, [{ offset: regions.sint, rowBytes: 256, region: { width: 4, height: 4 } }])
+    full(l)
+    l.beginPass({ colors: [], depth: { view: rig.view(depth), load: 'clear', store: 'keep', clear: 0.375 } })
+    l.bindPipeline(rig.pipe(DEPTH_HALF_PIPE).pipeline)
+    l.bindVertices(0, [{ buffer: quad }])
+    l.draw(6)
+    l.endPass()
+    for (const img of [arr, uints, sints]) move(l, img, 'copy-dst', 'shader-read')
+    move(l, depth, 'depth', 'depth-read')
+    l.bindPipeline(pipeline)
+    l.bindSets(layout, 0, [set])
+    l.dispatch(1)
+    full(l)
+    rig.grabWords(l, out, 0, TEXEL_WORDS * 4, 'texel-extent', exactClasses(TEXEL_WORDS))
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 14. storage
+
+const SENTINEL = 0xeeeeeeee
+const STORAGE_ENTRIES: readonly BindingEntry[] = [
+  { binding: 0, kind: 'storage', stages: ['compute'] },
+  { binding: 1, kind: 'storage', stages: ['compute'] },
+  { binding: 2, kind: 'storage', stages: ['compute'] },
+  { binding: 3, kind: 'storage-read', stages: ['compute'] },
+  { binding: 4, kind: 'storage', stages: ['compute'] },
+]
+/** What the compute lens reads back into words: reads of a raw block bound with no elements, of a final array, of a typed block. */
+const STORAGE_READS = 12
+
+/**
+ * Compute, one invocation: a raw block bound with no elements (reads give zero, element writes do nothing, the fixed
+ * part is written); a final array bound with six elements (indices past them clamp to the last, a negative i32 to
+ * the first); a typed block with fixed arrays read and written at value-held indices that clamp; a read-only block
+ * holding the indices, so nothing folds.
+ */
+function storageModule(): LensModule {
+  const b = lens('compute')
+  const raw = b.storage(0, 0, { n: 'u32', items: arrayOf('u32x4') }, { writable: true })
+  const fin = b.storage(0, 1, { items: arrayOf('u32') }, { writable: true })
+  const typed = b.storage(0, 2, { pad: 'u32', arr: arrayOf('i32', 4), g: 'm3', s: { a: 'f32', b: 'u32x2' }, list: arrayOf({ p: 'f32x3', q: 'u32' }, 3) }, { writable: true })
+  const idx = b.storage(0, 3, { u: arrayOf('u32', 8), i: arrayOf('i32', 8) })
+  const out = b.storage(0, 4, { w: arrayOf('u32') }, { writable: true })
+  const u = (k: number): Val => b.read(idx, 'u', k)
+  const i = (k: number): Val => b.read(idx, 'i', k)
+  let k = 0
+  const put = (v: Val): void => b.write(out, ['w', k++], v)
+  // Raw, no elements: reads at 0 and at 5 give zero; writes do nothing; n is written.
+  put(b.pick(b.read(raw, 'items', u(0)), 'x'))
+  put(b.pick(b.read(raw, 'items', u(1)), 'w'))
+  b.write(raw, ['items', u(0)], b.make('u32x4', 1, 2, 3, 4))
+  b.write(raw, ['n'], b.add(b.read(raw, 'n'), 7))
+  // Final array of six: reads at 3, past the end (clamped to 5), at u32 max (5), at i32 -1 (0); then writes.
+  put(b.read(fin, 'items', u(2)))
+  put(b.read(fin, 'items', u(3)))
+  put(b.read(fin, 'items', u(4)))
+  put(b.read(fin, 'items', i(0)))
+  b.write(fin, ['items', u(2)], 33)
+  b.write(fin, ['items', u(3)], 66)
+  b.write(fin, ['items', u(4)], 100)
+  b.write(fin, ['items', i(0)], 11)
+  // Typed: fixed arrays at clamped indices, a grid, a struct, an array of structs.
+  put(b.bits(b.read(typed, 'arr', i(0)), 'u32'))
+  put(b.bits(b.read(typed, 'arr', u(5)), 'u32'))
+  put(b.read(typed, 'list', u(5), 'q'))
+  put(b.bits(b.pick(b.read(typed, 'list', i(0), 'p'), 'y'), 'u32'))
+  b.write(typed, ['arr', i(0)], -5)
+  b.write(typed, ['arr', u(5)], 9)
+  b.write(typed, ['g'], b.make('m3', b.make('f32x3', 1, 2, 3), b.make('f32x3', 4, 5, 6), b.make('f32x3', 7, 8, 9)))
+  b.write(typed, ['s', 'b'], b.make('u32x2', u(6), u(7)))
+  b.write(typed, ['list', u(5), 'q'], 77)
+  b.write(typed, ['list', 1, 'p'], b.make('f32x3', 0.5, -0.25, 8))
+  put(b.read(raw, 'n'))
+  put(b.read(fin, 'items', u(5)))
+  put(b.bits(b.read(typed, 's', 'a'), 'u32'))
+  put(b.read(typed, 'pad'))
+  return b.finish()
+}
+
+/** Compute, 16 x 16 invocations: puts to an rgba8 storage image inside it (left 12 columns) and outside it (i32 past both ends, u32 max). */
+function putModule(): LensModule {
+  const b = lens('compute', { group: [4, 4, 1] })
+  const img = b.storageImage(0, 0, 'rgba8')
+  const id = b.builtin('global-id')
+  const x = b.pick(id, 'x')
+  const y = b.pick(id, 'y')
+  const level = (v: Val): Val => b.div(b.cast(b.add(b.mul(v, 16), 3), 'f32'), 255)
+  const c = b.make('f32x4', level(x), level(y), level(b.add(x, y)), 1)
+  b.if(b.lt(x, 12), () => b.put(img, b.make('u32x2', x, y), c))
+  const xi = b.cast(x, 'i32')
+  const yi = b.cast(y, 'i32')
+  b.put(img, b.make('i32x2', b.add(xi, 16), yi), b.make('f32x4', 1, 0, 0, 1))
+  b.put(img, b.make('i32x2', b.sub(xi, 16), yi), b.make('f32x4', 0, 1, 0, 1))
+  b.put(img, b.make('u32x2', 0xffffffff, y), b.make('f32x4', 0, 0, 1, 1))
+  return b.finish()
+}
+
+/** Fragment: puts its pixel into an r32u storage image unless (x + y) mod 3 is 0, which discards; writes coverage. */
+function putFragment(): LensModule {
+  const b = lens('fragment')
+  const img = b.storageImage(0, 0, 'r32u')
+  const fc = b.cast(b.pick(b.builtin('frag-coord'), 'xy'), 'u32x2')
+  const x = b.pick(fc, 'x')
+  const y = b.pick(fc, 'y')
+  b.if(b.eq(b.rem(b.add(x, y), 3), 0), () => b.discard())
+  b.put(img, fc, b.make('u32x4', b.add(b.mul(x, 64), b.add(y, 1)), 0, 0, 0))
+  b.out(b.output(0, 'f32'), 0.875)
+  return b.finish()
+}
+
+const STORAGE_PIPE = computeSpec({ name: 'storage blocks', sets: [STORAGE_ENTRIES], module: storageModule() })
+const PUT_PIPE = computeSpec({ name: 'storage put', sets: [[{ binding: 0, kind: 'storage-image', stages: ['compute'], format: 'rgba8' }]], module: putModule() })
+/** Partly covers 2 x 2 quads all along its slanted edges. */
+const PUT_TRI: Tri = [[3, 3], [43, 23], [3, 43]]
+const PUT_FRAGMENT_PIPE = renderSpec({
+  name: 'storage put from fragments', sets: [[{ binding: 0, kind: 'storage-image', stages: ['fragment'], format: 'r32u' }]], vertex: plainVertex(64, 64), fragment: putFragment(), buffers: PLAIN_BUFFERS, outputs: [{ format: 'r8' }],
+})
+
+const storage: Scene = {
+  name: 'storage',
+  rules: [
+    'a final array is clamped to the elements held; with none held, reads give zero and writes do nothing', 'value-held fixed-array indices are clamped', 'typed fixed blocks',
+    'put writes nothing outside', 'storage images write the view\'s first level and first layer', 'discard makes a helper that writes nothing', 'A6', 'A1 (grid)',
+  ],
+  device: {},
+  grid: [[PUT_TRI]],
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, storage, async (rig) => {
+    const raw = rig.buffer(256, ['storage', 'copy-src', 'copy-dst'], 'raw')
+    const fin = rig.buffer(64, ['storage', 'copy-src', 'copy-dst'], 'final')
+    const typed = rig.buffer(256, ['storage', 'copy-src', 'copy-dst'], 'typed')
+    const idx = rig.buffer(64, ['storage', 'copy-dst'], 'indices')
+    const out = rig.buffer(STORAGE_READS * 4 + 16, ['storage', 'copy-src'], 'storage words')
+    const quad = rig.buffer(24, ['vertex', 'copy-dst'], 'put triangle')
+    const { pipeline, layout, sets } = rig.pipe(STORAGE_PIPE)
+    const set = rig.set(sets[0], [
+      { binding: 0, buffer: raw, offset: 0, size: 16 },
+      { binding: 1, buffer: fin, offset: 0, size: 24 },
+      { binding: 2, buffer: typed },
+      { binding: 3, buffer: idx },
+      { binding: 4, buffer: out },
+    ])
+    const img = rig.image({ format: 'rgba8', width: 16, height: 16, use: ['storage', 'copy-src', 'copy-dst'], label: 'put compute' })
+    const ints = rig.image({ format: 'r32u', width: 64, height: 64, use: ['storage', 'copy-src', 'copy-dst'], label: 'put fragment' })
+    const cover = rig.image({ format: 'r8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'coverage' })
+    const fill = rig.upload(new Uint8Array(256 * 64).map((_, i) => (i % 4 === 3 ? 255 : (i * 13) & 127)), 'image fill')
+    const zeros = rig.upload(new Uint8Array(256 * 64), 'zeros')
+    const put = rig.pipe(PUT_PIPE)
+    const putSet = rig.set(put.sets[0], [{ binding: 0, view: rig.view(img) }])
+    const frag = rig.pipe(PUT_FRAGMENT_PIPE)
+    const fragSet = rig.set(frag.sets[0], [{ binding: 0, view: rig.view(ints) }])
+    const l = rig.list()
+    l.updateBuffer(raw, 0, new Uint32Array(64).fill(SENTINEL))
+    l.updateBuffer(fin, 0, new Uint32Array([10, 20, 30, 40, 50, 60, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL, SENTINEL]))
+    // The padding after each column of the grid starts at zero: whether a store of the grid writes it is not pinned.
+    l.updateBuffer(typed, 0, new Uint32Array(64).map((_, k) => (k === 11 || k === 15 || k === 19 ? 0 : k + 1)))
+    l.updateBuffer(idx, 0, new Uint32Array([0, 5, 3, 1000, 0xffffffff, 7, 0xabc, 0xdef, -1 >>> 0, 0, 0, 0, 0, 0, 0, 0]))
+    l.updateBuffer(quad, 0, new Float32Array(PUT_TRI.flat()))
+    move(l, img, 'blank', 'copy-dst')
+    move(l, ints, 'blank', 'copy-dst')
+    l.copyBufferToImage(fill, img, [{ offset: 0, rowBytes: 256, region: { width: 16, height: 16 } }])
+    l.copyBufferToImage(zeros, ints, [{ offset: 0, rowBytes: 256, region: { width: 64, height: 64 } }])
+    full(l)
+    l.bindPipeline(pipeline)
+    l.bindSets(layout, 0, [set])
+    l.dispatch(1)
+    move(l, img, 'copy-dst', 'general')
+    move(l, ints, 'copy-dst', 'general')
+    l.bindPipeline(put.pipeline)
+    l.bindSets(put.layout, 0, [putSet])
+    l.dispatch(4, 4)
+    move(l, cover, 'blank', 'color')
+    l.beginPass({ colors: [{ view: rig.view(cover), load: 'clear', store: 'keep' }] })
+    l.bindPipeline(frag.pipeline)
+    l.bindSets(frag.layout, 0, [fragSet])
+    l.bindVertices(0, [{ buffer: quad }])
+    l.draw(3)
+    l.endPass()
+    full(l)
+    move(l, img, 'general', 'copy-src')
+    move(l, ints, 'general', 'copy-src')
+    move(l, cover, 'color', 'copy-src')
+    rig.grabWords(l, out, 0, STORAGE_READS * 4 + 16, 'storage reads', exactClasses(STORAGE_READS + 4))
+    rig.grabWords(l, raw, 0, 256, 'raw block', exactClasses(64))
+    rig.grabWords(l, fin, 0, 64, 'final array', exactClasses(16))
+    rig.grabWords(l, typed, 0, 256, 'typed block', exactClasses(64))
+    rig.grabImage(l, img, { width: 16, height: 16 }, 'put compute')
+    rig.grabImage(l, ints, { width: 64, height: 64 }, 'put fragment')
+    rig.grabImage(l, cover, { width: 64, height: 64 }, 'coverage')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 15. alu
+
+type ArgKind = 'f32' | 'i32' | 'u32'
+interface Arg {
+  readonly t: ArgKind
+  readonly v: readonly number[]
+}
+const fa = (...v: number[]): Arg => ({ t: 'f32', v: v.map((x) => Math.fround(x)) })
+const ia = (...v: number[]): Arg => ({ t: 'i32', v: v.map((x) => x | 0) })
+const ua = (...v: number[]): Arg => ({ t: 'u32', v: v.map((x) => x >>> 0) })
+
+/** How a row's words are compared: a class, or `fexact` (bitwise, or any NaN where the reference gives a NaN). */
+type RowClass = WordClass | 'fexact'
+
+interface AluRow {
+  readonly name: string
+  readonly args: readonly Arg[]
+  readonly op: (b: LensBuilder, a: readonly Val[]) => Val
+  /** One class for every lane, or one per lane (from the arguments, as f32 values). */
+  readonly cls: RowClass | ((lane: number, a: readonly (readonly number[])[]) => RowClass)
+  /** A `sub` row: the row that computes the same with its subnormal inputs flushed to zero. */
+  readonly alt?: string
+}
+
+const MIN_I32 = -2147483648
+const FEXACT = 'fexact' as const
+const row = (name: string, args: readonly Arg[], op: AluRow['op'], cls: AluRow['cls'] = EXACT_WORD, alt?: string): AluRow => ({ name, args, op, cls, ...(alt === undefined ? {} : { alt }) })
+const un = (fn: UnaryFn) => (b: LensBuilder, a: readonly Val[]): Val => b.unary(fn, a[0])
+const bin = (fn: BinaryFn) => (b: LensBuilder, a: readonly Val[]): Val => b.binary(fn, a[0], a[1])
+const ter = (fn: TernaryFn) => (b: LensBuilder, a: readonly Val[]): Val => b.ternary(fn, a[0], a[1], a[2])
+const acc = (fn: AccFn) => (lane: number, a: readonly (readonly number[])[]): RowClass => ({ c: 'acc', fn, x: a.map((v) => v[lane]) })
+const chain = (k: number, sum: (lane: number, a: readonly (readonly number[])[]) => number) => (lane: number, a: readonly (readonly number[])[]): RowClass => ({ c: 'chain', k, sum: sum(lane, a) })
+const NAN = Number.NaN
+const INF = Infinity
+
+/** The exact rules of section 12.1 first (integers, casts, the f32 rules that do not depend on precision, indexing, the loop cap, the domain edges), then the precision classes. */
+const ALU_ROWS: readonly AluRow[] = [
+  // Integers.
+  row('i32 add wraps', [ia(0x7fffffff, MIN_I32), ia(1, -1)], bin('add')),
+  row('i32 sub and mul wrap', [ia(MIN_I32, 65536, 46341, -7), ia(1, 65536, 46341, 3)], (b, [x, y]) => b.make('i32x4', b.sub(b.pick(x, 'x'), b.pick(y, 'x')), b.mul(b.pick(x, 'y'), b.pick(y, 'y')), b.mul(b.pick(x, 'z'), b.pick(y, 'z')), b.mul(b.pick(x, 'w'), b.pick(y, 'w')))),
+  row('u32 add sub mul wrap', [ua(0xffffffff, 0, 0xffffffff), ua(2, 1, 0xffffffff)], (b, [x, y]) => b.make('u32x3', b.add(b.pick(x, 'x'), b.pick(y, 'x')), b.sub(b.pick(x, 'y'), b.pick(y, 'y')), b.mul(b.pick(x, 'z'), b.pick(y, 'z')))),
+  row('i32 division by zero, MIN by -1, truncation', [ia(7, MIN_I32, -7, 7), ia(0, -1, 2, -2)], bin('div')),
+  row('i32 remainder by zero, MIN by -1, signs', [ia(7, MIN_I32, -7, 7), ia(0, -1, 2, -2)], bin('rem')),
+  row('u32 division and remainder', [ua(7, 7, 0xffffffff, 0xffffffff), ua(0, 0, 3, 10)], (b, [x, y]) => b.make('u32x4', b.div(b.pick(x, 'x'), b.pick(y, 'x')), b.rem(b.pick(x, 'y'), b.pick(y, 'y')), b.div(b.pick(x, 'z'), b.pick(y, 'z')), b.rem(b.pick(x, 'w'), b.pick(y, 'w')))),
+  row('u32 shl counts modulo 32', [ua(1, 1, 3, 0x80000001), ua(32, 33, 63, 1)], bin('shl')),
+  row('u32 shr counts modulo 32', [ua(0x80000000, 0x80000000, 0xf0, 7), ua(31, 63, 36, 0)], bin('shr')),
+  row('i32 shl', [ia(1, 3, -1), ua(31, 35, 64)], bin('shl')),
+  row('i32 shr is arithmetic', [ia(MIN_I32, -8, -8, 0x7fffffff), ua(31, 1, 33, 30)], bin('shr')),
+  row('i32 abs and neg of MIN', [ia(MIN_I32)], (b, [a]) => b.make('i32x2', b.abs(a), b.neg(a))),
+  row('i32 sign', [ia(-5, 0, 9, MIN_I32)], un('sign')),
+  row('i32 abs', [ia(-5, 0, 9, -0x7fffffff)], un('abs')),
+  row('i32 min max clamp, lo above hi', [ia(-1), ia(1), ia(5)], (b, [x, y, z]) => b.make('i32x4', b.min(x, y), b.max(x, y), b.clamp(z, 3, 1), b.clamp(x, y, z))),
+  row('u32 min max', [ua(0xffffffff), ua(1)], (b, [x, y]) => b.make('u32x2', b.min(x, y), b.max(x, y))),
+  row('i32 comparisons', [ia(-1), ia(1)], (b, [x, y]) => b.make('boolx4', b.lt(x, y), b.le(y, x), b.gt(x, y), b.ge(x, x))),
+  row('u32 comparisons', [ua(0xffffffff), ua(1)], (b, [x, y]) => b.make('boolx4', b.lt(x, y), b.gt(x, y), b.eq(x, x), b.ne(x, y))),
+  row('u32 bit operations', [ua(0xf0f0f0f0), ua(0xff00ff00)], (b, [x, y]) => b.make('u32x4', b.and(x, y), b.or(x, y), b.xor(x, y), b.bitnot(x))),
+  row('i32 bit operations', [ia(-65536), ia(255)], (b, [x, y]) => b.make('i32x4', b.and(x, y), b.or(x, y), b.xor(x, y), b.bitnot(y))),
+  row('bool operations', [fa(1), fa(2)], (b, [x, y]) => {
+    const p = b.lt(x, y)
+    const q = b.gt(x, y)
+    return b.make('boolx4', b.land(p, q), b.lor(p, q), b.xor(p, q), b.not(p))
+  }),
+  // Casts.
+  row('f32 to i32 saturates, NaN gives 0', [fa(NAN, INF, -INF, 3e9)], (b, [a]) => b.cast(a, 'i32x4')),
+  row('f32 to i32 truncates', [fa(-3e9, -1.5, 2147483520, 2147483648)], (b, [a]) => b.cast(a, 'i32x4')),
+  row('f32 to u32 saturates, NaN gives 0', [fa(NAN, -1, 5e9, 3.99)], (b, [a]) => b.cast(a, 'u32x4')),
+  row('f32 to u32 edges', [fa(INF, 4294967040, 4294967296, -0)], (b, [a]) => b.cast(a, 'u32x4')),
+  row('i32 and u32 keep the bits', [ia(-1), ua(0x80000000)], (b, [x, y]) => b.make('u32x2', b.cast(x, 'u32'), b.bits(b.cast(y, 'i32'), 'u32'))),
+  row('f32 to bool is not zero, NaN true', [fa(NAN, -0, 1e-30, 0)], (b, [a]) => b.cast(a, 'boolx4')),
+  row('integers to bool', [ia(0, -1), ua(5, 0)], (b, [x, y]) => b.make('boolx4', b.cast(x, 'boolx2'), b.cast(y, 'boolx2'))),
+  row('bool to numbers', [fa(1), fa(2)], (b, [x, y]) => {
+    const p = b.lt(x, y)
+    return b.make('f32x3', b.cast(p, 'f32'), b.cast(b.cast(p, 'i32'), 'f32'), b.cast(b.gt(x, y), 'f32'))
+  }, FEXACT),
+  row('u32 to f32 rounds to nearest even', [ua(16777217, 16777219, 0xffffffff, 0xffffff81)], (b, [a]) => b.cast(a, 'f32x4'), FEXACT),
+  row('i32 to f32 rounds to nearest even', [ia(-16777217, MIN_I32, 0x7fffffff, 33554435)], (b, [a]) => b.cast(a, 'f32x4'), FEXACT),
+  // f32 rules that do not depend on precision.
+  row('add rounds once', [fa(0.1, 3e38, -0, 1e-30), fa(0.2, 3e38, -0, -1e-30)], bin('add'), FEXACT),
+  row('sub rounds once', [fa(0.3, 0, 1, -3e38), fa(0.1, 0, 1, 3e38)], bin('sub'), FEXACT),
+  row('mul rounds once', [fa(0.1, 1e20, -0, 3), fa(3, 1e20, 5, 1 / 3)], bin('mul'), FEXACT),
+  row('min gives way to NaN, first zero wins', [fa(NAN, 1, -0, 0), fa(1, NAN, 0, -0)], bin('min'), FEXACT),
+  row('max gives way to NaN, first zero wins', [fa(NAN, 2, -0, 0), fa(2, NAN, 0, -0)], bin('max'), FEXACT),
+  row('min of two NaN', [fa(NAN), fa(NAN)], bin('min'), FEXACT),
+  row('clamp as min(max()), lo above hi and NaN', [fa(5, 0, NAN, 0.5), fa(3, 3, 0, NAN), fa(1, 1, 1, 1)], ter('clamp'), FEXACT),
+  row('clamp of signed zeros', [fa(-0, 0), fa(0, -0), fa(1, 1)], ter('clamp'), FEXACT),
+  row('saturate: NaN gives 0, -0 stays', [fa(NAN, -0, 2, -1)], un('saturate'), FEXACT),
+  row('step: NaN gives 0', [fa(1, NAN, 1, 2), fa(NAN, 1, 1, 1)], bin('step'), FEXACT),
+  row('step of signed zeros', [fa(-0), fa(0)], bin('step'), FEXACT),
+  row('sign: NaN and zeros give +0', [fa(NAN, -0, 0, -3)], un('sign'), FEXACT),
+  row('sign of tiny numbers', [fa(1e-30, -1e-30)], un('sign'), FEXACT),
+  row('round takes halves to even', [fa(0.5, 1.5, 2.5, -0.5)], un('round'), FEXACT),
+  row('round, more halves', [fa(-1.5, 4194304.5, 0.49999997, -2.5)], un('round'), FEXACT),
+  row('floor ceil trunc of -0.5', [fa(-0.5)], (b, [a]) => b.make('f32x3', b.floor(a), b.ceil(a), b.trunc(a)), FEXACT),
+  row('trunc', [fa(-1.7, -0, 0, -0.3)], un('trunc'), FEXACT),
+  row('abs and neg', [fa(-0, 0, -2, 1)], (b, [a]) => b.make('f32x4', b.pick(b.abs(a), 'xz'), b.pick(b.neg(a), 'yw')), FEXACT),
+  row('fract is x - floor(x), 1 just below a whole number', [fa(-0.25, 1e-8, -1e-8, -0)], un('fract'), FEXACT),
+  row('fract, more', [fa(8388607.5, INF, -1.5, 3.75)], un('fract'), FEXACT),
+  row('bits reinterprets', [ua(0x80000000, 1, 0x7f7fffff, 0x3f800001)], (b, [a]) => b.bits(b.bits(a, 'f32x4'), 'u32x4')),
+  // Indexing.
+  row('lane is clamped', [fa(10, 20, 30, 40), ua(7), ia(-1), ua(0xffffffff)], (b, [v, i, j, k]) => b.make('f32x3', b.lane(v, i), b.lane(v, j), b.lane(v, k)), FEXACT),
+  row('lane of an i32 vector', [ia(1, 2, 3), ia(2)], (b, [v, i]) => b.lane(v, i)),
+  // NaN comparisons (A14).
+  row('comparisons with NaN are false', [fa(NAN), fa(1)], (b, [x, y]) => b.make('boolx4', b.lt(x, y), b.gt(x, y), b.le(y, x), b.ge(x, x))),
+  row('eq and ne with NaN and signed zeros', [fa(NAN), fa(-0), fa(0)], (b, [x, z, o]) => b.make('boolx4', b.eq(x, x), b.ne(x, x), b.eq(z, o), b.ne(z, o))),
+  row('ne of NaN and a number, both ways', [fa(NAN), fa(1)], (b, [x, y]) => b.make('boolx2', b.ne(x, y), b.ne(y, x))),
+  // The loop cap.
+  row('a loop leaves after 65,536 iterations', [ua(100000)], (b, [limit]) => {
+    const n = b.var('u32', 0)
+    b.loop(() => {
+      b.if(b.ge(b.get(n), limit), () => b.break())
+      b.set(n, b.add(b.get(n), 1))
+    })
+    return b.get(n)
+  }),
+  // The domain edges of the library functions and pow.
+  row('sqrt edges', [fa(-1, -0, INF, NAN)], un('sqrt'), FEXACT),
+  row('rsqrt edges', [fa(-1, 0, -0, INF)], un('rsqrt'), FEXACT),
+  row('log edges', [fa(-1, 0, -0, INF)], un('log'), FEXACT),
+  row('log2 edges', [fa(-1, 0, -0, INF)], un('log2'), FEXACT),
+  row('exp edges', [fa(INF, -INF, NAN)], un('exp'), FEXACT),
+  row('exp2 edges', [fa(INF, -INF, NAN)], un('exp2'), FEXACT),
+  row('sin and cos of infinities', [fa(INF, -INF)], (b, [a]) => b.make('f32x4', b.sin(a), b.cos(a)), FEXACT),
+  row('tan edges', [fa(INF, -INF, NAN)], un('tan'), FEXACT),
+  row('asin and acos outside [-1, 1]', [fa(1.5, -2)], (b, [a]) => b.make('f32x4', b.asin(a), b.acos(a)), FEXACT),
+  row('atan of infinities', [fa(INF, -INF)], un('atan'), FEXACT),
+  row('atan2 of signed zeros', [fa(0, 0, -0, -0), fa(0, -0, 0, -0)], bin('atan2'), FEXACT),
+  row('atan2 with NaN', [fa(NAN, 1), fa(1, NAN)], bin('atan2'), FEXACT),
+  row('normalize of a zero vector', [fa(0, 0, 0)], un('normalize'), FEXACT),
+  row('pow: exponent NaN or zero, base NaN, base 1 to infinity', [fa(NAN, 2, NAN, 1), fa(0, NAN, 1, INF)], bin('pow'), FEXACT),
+  row('pow: infinite exponents', [fa(-1, 2, 2, 0.5), fa(-INF, INF, -INF, INF)], bin('pow'), FEXACT),
+  row('pow: infinite bases', [fa(0.5, INF, -INF, -INF), fa(-INF, -1, 3, 2)], bin('pow'), FEXACT),
+  row('pow: odd-integer rule', [fa(-INF, 0, -0, -0), fa(-3, -1, -1, 3)], bin('pow'), FEXACT),
+  row('pow: zero bases and a negative base', [fa(-0, -8, -0, 0), fa(2, 1 / 3, -2, 3)], bin('pow'), FEXACT),
+  // Precision: division (A10), float rem (A9, A10), fma (A11), chains (A9), library functions (A12), subnormals (A13).
+  row('division', [fa(1, -7, 1e30, 22), fa(3, 0.1, 3e-7, 7)], bin('div'), { c: 'ulp', k: 3 }),
+  row('float rem', [fa(7.5, -5.3, 1, 100.7), fa(2, 1.1, 0.3, -9.9)], bin('rem'), chain(1, (l, [a, b]) => Math.abs(a[l]) + Math.abs(b[l] * Math.trunc(a[l] / b[l])))),
+  row('fma', [fa(1.1, 1e-3), fa(2.3, 3), fa(-2.53, 1)], ter('fma'), (l, [a, b]) => ({ c: 'fma', ab: a[l] * b[l] })),
+  row('a product plus a sum, as written', [fa(1.1), fa(2.3), fa(-2.53)], (b, [x, y, z]) => b.add(b.mul(x, y), z), chain(1, (_, [x, y, z]) => Math.abs(x[0] * y[0]) + Math.abs(z[0]))),
+  row('dot', [fa(1.1, 2.2, 3.3), fa(4.4, -5.5, 6.6)], bin('dot'), chain(3, (_, [x, y]) => x.reduce((n, v, j) => n + Math.abs(v * y[j]), 0))),
+  row('cross', [fa(1.5, -2.25, 3.1), fa(0.7, 4.4, -1.3)], bin('cross'), chain(2, (l, [x, y]) => Math.abs(x[(l + 1) % 3] * y[(l + 2) % 3]) + Math.abs(x[(l + 2) % 3] * y[(l + 1) % 3]))),
+  row('mix', [fa(1.3, -2), fa(7.9, 5.5), fa(0.37, 0.9)], ter('mix'), chain(2, (l, [a, b, t]) => Math.abs(a[l] * Math.fround(1 - t[l])) + Math.abs(b[l] * t[l]))),
+  row('grid times vector', [fa(1.1, 2.2, 3.3), fa(-0.4, 0.5, 0.6), fa(7, -8, 9.5), fa(0.25, -1.75, 3.125)], (b, [c0, c1, c2, v]) => b.mul(b.make('m3', c0, c1, c2), v), chain(3, (l, [c0, c1, c2, v]) => Math.abs(c0[l] * v[0]) + Math.abs(c1[l] * v[1]) + Math.abs(c2[l] * v[2]))),
+  row('smoothstep', [fa(0.2, 0), fa(1.7, 1), fa(0.9, 0.37)], ter('smoothstep'), { c: 'abs', e: 2 ** -20 }),
+  row('reflect', [fa(0.3, -0.4, 0.5), fa(0, 0.6, 0.8)], bin('reflect'), chain(4, (l, [i, n]) => Math.abs(i[l]) + 2 * Math.abs(n[l]) * n.reduce((s, v, j) => s + Math.abs(v * i[j]), 0))),
+  row('sqrt', [fa(2, 1e-20, 12345.678, 0.3)], un('sqrt'), acc('sqrt')),
+  row('rsqrt', [fa(3, 1e-10, 7e20, 0.5)], un('rsqrt'), acc('rsqrt')),
+  row('exp (the last overflows: not compared)', [fa(1, -10.5, 20.25, 100)], un('exp'), acc('exp')),
+  row('exp2', [fa(7.3, -20.1, 0.5, 0.001)], un('exp2'), acc('exp2')),
+  row('log', [fa(1.5, 100, 0.7, 1e-10)], un('log'), acc('log')),
+  row('log2', [fa(0.7, 1000, 1.9, 3e30)], un('log2'), acc('log2')),
+  row('sin (the last is past pi: not compared)', [fa(1, -3, 0.001, 4)], un('sin'), acc('sin')),
+  row('cos', [fa(2.5, 0.001, -1, 3.1)], un('cos'), acc('cos')),
+  row('tan', [fa(0.7, -1.2, 0.01, 3)], un('tan'), acc('tan')),
+  row('asin', [fa(0.5, -0.99, 0.01, 1)], un('asin'), acc('asin')),
+  row('acos', [fa(0.3, -0.7, 0.999, -1)], un('acos'), acc('acos')),
+  row('atan', [fa(1, -1000, 0.1, 1e-5)], un('atan'), acc('atan')),
+  row('atan2', [fa(1, -3, 2, -0.1), fa(2, -0.5, -7, 3)], bin('atan2'), acc('atan2')),
+  row('pow', [fa(2, -2, 3, 10), fa(0.5, 3, -2.5, 1.7)], bin('pow'), acc('pow')),
+  row('length of two', [fa(3, 4)], un('length'), () => ({ c: 'acc', fn: 'length', x: [3, 4] })),
+  row('length of three', [fa(1.1, 2.2, 3.3)], un('length'), (_, [x]) => ({ c: 'acc', fn: 'length', x: [...x] })),
+  row('normalize', [fa(3, 4, 12)], un('normalize'), (l, [x]) => ({ c: 'acc', fn: 'normalize', x: [...x], lane: l })),
+  row('distance', [fa(1, 2), fa(4, 6.5)], bin('distance'), (_, [x, y]) => ({ c: 'acc', fn: 'distance', x: [...x, ...y] })),
+  row('a subnormal sum', [fa(2 ** -149), fa(2 ** -149)], bin('add'), { c: 'sub', alt: -1 }, 'the sum flushed'),
+  row('the sum flushed', [fa(0), fa(0)], bin('add'), FEXACT),
+  row('a subnormal product of normal numbers', [fa(2 ** -126), fa(0.5)], bin('mul'), { c: 'sub', alt: -1 }),
+  row('a subnormal input', [fa(2 ** -140), fa(2 ** 20)], bin('mul'), { c: 'sub', alt: -1 }, 'the input flushed'),
+  row('the input flushed', [fa(0), fa(2 ** 20)], bin('mul'), FEXACT),
+  row('a subnormal difference', [fa(1.5 * 2 ** -126), fa(2 ** -126)], bin('sub'), { c: 'sub', alt: -1 }),
+]
+
+/** Where each row's words start, and how many it has, from the module the rows build. */
+interface AluLayout {
+  readonly module: LensModule
+  readonly inputs: Uint32Array
+  readonly rows: readonly { readonly row: AluRow; readonly at: number; readonly words: number }[]
+  readonly words: number
+}
+
+function aluLayout(rows: readonly AluRow[]): AluLayout {
+  const b = lens('compute')
+  const inp = b.storage(0, 0, { w: arrayOf('u32') })
+  const out = b.storage(0, 1, { w: arrayOf('u32') }, { writable: true })
+  const inputs: number[] = []
+  const placed: { row: AluRow; at: number; words: number }[] = []
+  let k = 0
+  for (const r of rows) {
+    const vals = r.args.map((a) => {
+      const comps = a.v.map((x) => {
+        const w = b.read(inp, 'w', inputs.length)
+        inputs.push(a.t === 'f32' ? wordOf(x) : x >>> 0)
+        return a.t === 'u32' ? w : b.bits(w, a.t)
+      })
+      return comps.length === 1 ? comps[0] : b.make(vectorOf(a.t, comps.length as 2 | 3 | 4), ...comps)
+    })
+    const res = r.op(b, vals)
+    const n = widthOf(res.t)
+    const sc = scalarOf(res.t)
+    const asWords = sc === 'bool' ? b.cast(res, vectorOf('u32', n)) : sc === 'u32' ? res : b.bits(res, vectorOf('u32', n))
+    for (let j = 0; j < n; j++) b.write(out, ['w', k + j], n === 1 ? asWords : b.pick(asWords, 'xyzw'[j]))
+    placed.push({ row: r, at: k, words: n })
+    k += n
+  }
+  return { module: b.finish(), inputs: new Uint32Array(inputs), rows: placed, words: k }
+}
+
+const ALU = aluLayout(ALU_ROWS)
+const ALU_PIPE = computeSpec({ name: 'alu', sets: [[{ binding: 0, kind: 'storage-read', stages: ['compute'] }, { binding: 1, kind: 'storage', stages: ['compute'] }]], module: ALU.module })
+
+/** The class of every word of the alu table, `fexact` settled by the run's own word (the check takes the reference's). */
+function aluClasses(words: Uint32Array): readonly WordClass[] {
+  const out: WordClass[] = []
+  for (const p of ALU.rows) {
+    const args = p.row.args.map((a) => a.v)
+    for (let j = 0; j < p.words; j++) {
+      const c = typeof p.row.cls === 'function' ? p.row.cls(j, args) : p.row.cls
+      if (c === 'fexact') out.push(Number.isNaN(f32Of(words[p.at + j])) ? NAN_WORD : EXACT_WORD)
+      else if (c.c === 'sub' && p.row.alt !== undefined) {
+        const alt = ALU.rows.find((q) => q.row.name === p.row.alt)
+        if (alt === undefined) throw new Error(`alu: no row ${p.row.alt}`)
+        out.push({ c: 'sub', alt: alt.at + j })
+      } else out.push(c)
+    }
+  }
+  return out
+}
+
+const alu: Scene = {
+  name: 'alu',
+  rules: [
+    'i32 and u32 wrap', 'division by zero gives the dividend and remainder 0; MIN / -1 gives MIN', 'shift counts modulo 32; >> on i32 is arithmetic', 'abs(MIN) = MIN',
+    'saturating f32 to integer casts, NaN giving 0', 'integer to f32 rounds to nearest even', 'min and max give way to NaN; the first of two signed zeros wins', 'clamp as min(max())',
+    'saturate, step, sign', 'round takes halves to even', 'fract as x - floor(x)', 'lane is clamped', 'the loop cap of 65,536', 'the domain edges and pow',
+    'A9', 'A10', 'A11', 'A12', 'A13', 'A14',
+  ],
+  device: {},
+  grid: [],
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, alu, async (rig) => {
+    const inp = rig.buffer(ALU.inputs.byteLength, ['storage', 'copy-dst'], 'alu inputs')
+    const out = rig.buffer(ALU.words * 4, ['storage', 'copy-src'], 'alu words')
+    const { pipeline, layout, sets } = rig.pipe(ALU_PIPE)
+    const set = rig.set(sets[0], [{ binding: 0, buffer: inp }, { binding: 1, buffer: out }])
+    const l = rig.list()
+    l.copyBuffer(rig.upload(ALU.inputs, 'alu inputs'), inp, [{ from: 0, to: 0, size: ALU.inputs.byteLength }])
+    full(l)
+    l.bindPipeline(pipeline)
+    l.bindSets(layout, 0, [set])
+    l.dispatch(1)
+    full(l)
+    rig.grabWords(l, out, 0, ALU.words * 4, 'alu', aluClasses)
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 17. constants
+
+/** Vertex: slot 0 f32x2, scaled and moved by the constants' first 12 bytes. */
+function constantsVertex(): LensModule {
+  const b = lens('vertex')
+  const k = b.constants({ offset: 'f32x2', scale: 'f32' })
+  const p = b.add(b.mul(b.input(0, 'f32x2'), b.read(k, 'scale')), b.read(k, 'offset'))
+  b.position(toClip(b, b.make('f32x4', p, 0, 1), 64, 64))
+  return b.finish()
+}
+
+/** Fragment: the colour in bytes 16 to 31 of the constants. */
+function constantsFragment(): LensModule {
+  const b = lens('fragment')
+  const k = b.constants({ pad: 'f32x4', tint: 'f32x4' })
+  b.out(b.output(0, 'f32x4'), b.read(k, 'tint'))
+  return b.finish()
+}
+
+/** Compute: words slot * 4 + 0..3 of the output take (slot, a, b, c) from the constants. */
+function constantsCompute(): LensModule {
+  const b = lens('compute')
+  const k = b.constants({ slot: 'u32', a: 'u32', b: 'u32', c: 'u32' })
+  const out = b.storage(0, 0, { w: arrayOf('u32') }, { writable: true })
+  const slot = b.read(k, 'slot')
+  const at = b.mul(slot, 4)
+  b.write(out, ['w', at], slot)
+  b.write(out, ['w', b.add(at, 1)], b.read(k, 'a'))
+  b.write(out, ['w', b.add(at, 2)], b.read(k, 'b'))
+  b.write(out, ['w', b.add(at, 3)], b.read(k, 'c'))
+  return b.finish()
+}
+
+const CONSTANTS_DRAW_PIPE = renderSpec({
+  name: 'constants draw', sets: [], constants: { size: 32, stages: ['vertex', 'fragment'] }, vertex: constantsVertex(), fragment: constantsFragment(), buffers: PLAIN_BUFFERS, outputs: [{ format: 'rgba8' }],
+})
+const CONSTANTS_COMPUTE_PIPE = computeSpec({ name: 'constants compute', sets: [[{ binding: 0, kind: 'storage', stages: ['compute'] }]], constants: { size: 16, stages: ['compute'] }, module: constantsCompute() })
+/**
+ * An 8 x 8 square at the origin, scaled and moved by the constants; where each draw lands (scale, offset), in order. A
+ * negative scale turns the square about its offset, into the 8 |scale| square above and left of it.
+ */
+const CONSTANTS_DRAWS: readonly (readonly [number, number, number])[] = [[1, 2, 2], [1, 16, 2], [2, 30, 2], [2, 30, 2], [1, 50, 2], [2, 2, 30], [2, 40, 30], [-1.5, 40, 30]]
+
+const constants: Scene = {
+  name: 'constants',
+  rules: ['constants start at zero', 'binding state per list, reset at beginPass and endPass', 'partial setConstants', 'bytes never written read zero', 'constants read by vertex, fragment and compute lenses', 'A1 (grid)'],
+  device: {},
+  grid: CONSTANTS_DRAWS.map(([s, x, y]) => rect(Math.min(x, x + 8 * s), Math.min(y, y + 8 * s), Math.max(x, x + 8 * s), Math.max(y, y + 8 * s))),
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, constants, async (rig) => {
+    const vb = rig.buffer(48, ['vertex', 'copy-dst'], 'square')
+    const out = rig.buffer(64, ['storage', 'copy-src', 'copy-dst'], 'constant words')
+    const img = rig.image({ format: 'rgba8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'constants' })
+    const draw = rig.pipe(CONSTANTS_DRAW_PIPE)
+    const comp = rig.pipe(CONSTANTS_COMPUTE_PIPE)
+    const set = rig.set(comp.sets[0], [{ binding: 0, buffer: out }])
+    const f = (...xs: number[]): Float32Array => new Float32Array(xs)
+    const u = (...xs: number[]): Uint32Array => new Uint32Array(xs)
+    const l = rig.list()
+    l.updateBuffer(vb, 0, f(...rect(0, 0, 8, 8).flat(2)))
+    l.zeroBuffer(out, 0, 64)
+    full(l)
+    // Compute: every constant set; then only the slot; then two partial writes.
+    l.bindPipeline(comp.pipeline)
+    l.bindSets(comp.layout, 0, [set])
+    l.setConstants(comp.layout, 0, u(0, 11, 12, 13))
+    l.dispatch(1)
+    full(l)
+    l.setConstants(comp.layout, 0, u(1))
+    l.dispatch(1)
+    full(l)
+    l.setConstants(comp.layout, 8, u(99))
+    l.setConstants(comp.layout, 0, u(2))
+    l.dispatch(1)
+    full(l)
+    move(l, img, 'blank', 'color')
+    // Pass 1: every byte set, then partial changes, and two draws with identical constants.
+    l.beginPass({ colors: [{ view: rig.view(img), load: 'clear', store: 'keep', clear: [0.125, 0.125, 0.125, 1] }] })
+    l.bindPipeline(draw.pipeline)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.setConstants(draw.layout, 0, f(2, 2, 1, 0, 0.25, 0.75, 0.125, 1))
+    l.draw(6)
+    l.setConstants(draw.layout, 0, f(16, 2))
+    l.draw(6)
+    l.setConstants(draw.layout, 0, f(30, 2, 2))
+    l.setConstants(draw.layout, 16, f(0.875, 0.375, 0.625, 1))
+    l.draw(6)
+    l.setConstants(draw.layout, 0, f(30, 2, 2))
+    l.draw(6)
+    l.setConstants(draw.layout, 0, f(50, 2, 1))
+    l.draw(6)
+    l.endPass()
+    full(l)
+    // Pass 2: the constants start at zero again, so the first draw's colour, never written, is transparent black. The
+    // second writes the offset and the colour and keeps the first's scale (2). The third writes bytes 8 to 11 alone:
+    // scale -1.5 turns the square about the same offset into the clear corner above and left of the second's.
+    l.beginPass({ colors: [{ view: rig.view(img), load: 'keep', store: 'keep' }] })
+    l.bindPipeline(draw.pipeline)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.setConstants(draw.layout, 0, f(2, 30, 2))
+    l.draw(6)
+    l.setConstants(draw.layout, 0, f(40, 30))
+    l.setConstants(draw.layout, 16, f(1, 0.875, 0.25, 1))
+    l.draw(6)
+    l.setConstants(draw.layout, 8, f(-1.5))
+    l.draw(6)
+    l.endPass()
+    // Compute after a pass: only the slot set, so a, b and c read zero.
+    l.bindPipeline(comp.pipeline)
+    l.bindSets(comp.layout, 0, [set])
+    l.setConstants(comp.layout, 0, u(3))
+    l.dispatch(1)
+    full(l)
+    move(l, img, 'color', 'copy-src')
+    rig.grabWords(l, out, 0, 64, 'compute constants', exactClasses(16))
+    rig.grabImage(l, img, { width: 64, height: 64 }, 'constants')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 18. bindings
+
+/** Fragment: eleven uniform blocks over sets 0 and 2 (set 1 is never read) and the constants, summed into rgba32f. */
+function bindingsFragment(): LensModule {
+  const b = lens('fragment')
+  const blocks = [
+    ...[0, 1, 2, 3, 4, 5].map((k) => b.uniform(0, k, { v: 'f32x4' })),
+    ...[0, 1, 2, 3, 4].map((k) => b.uniform(2, k, { v: 'f32x4' })),
+  ]
+  const k = b.constants({ v: 'f32x4' })
+  let sum = b.read(k, 'v')
+  for (const u of blocks) sum = b.add(sum, b.read(u, 'v'))
+  b.out(b.output(0, 'f32x4'), sum)
+  return b.finish()
+}
+
+/** Fragment: writes one word of a storage block (the index buffer) and a colour. */
+function indexWriterFragment(): LensModule {
+  const b = lens('fragment')
+  const s = b.storage(0, 0, { w: arrayOf('u32') }, { writable: true })
+  b.write(s, ['w', 2], 0xabcd0123)
+  b.out(b.output(0, 'f32x4'), b.make('f32x4', 0.25, 0.625, 0.875, 1))
+  return b.finish()
+}
+
+const UNIFORMS_0: readonly BindingEntry[] = [0, 1, 2, 3, 4, 5].map((binding) => ({ binding, kind: 'uniform', stages: ['fragment'], ...(binding === 0 ? { dynamic: true } : {}) }))
+const READ_ONLY_1: readonly BindingEntry[] = [{ binding: 0, kind: 'storage-read', stages: ['fragment'] }]
+const UNIFORMS_2: readonly BindingEntry[] = [0, 1, 2, 3, 4].map((binding) => ({ binding, kind: 'uniform', stages: ['fragment'], ...(binding === 2 ? { dynamic: true } : {}) }))
+const STORAGE_FRAGMENT: readonly BindingEntry[] = [{ binding: 0, kind: 'storage', stages: ['fragment'] }]
+const BINDINGS_PIPE = renderSpec({
+  name: 'bindings eleven uniforms', sets: [UNIFORMS_0, READ_ONLY_1, UNIFORMS_2], constants: { size: 16, stages: ['fragment'] }, vertex: plainVertex(16, 16), fragment: bindingsFragment(), buffers: PLAIN_BUFFERS, outputs: [{ format: 'rgba32f' }],
+})
+const INDEX_WRITER_PIPE = renderSpec({ name: 'bindings index buffer as storage', sets: [STORAGE_FRAGMENT], vertex: plainVertex(16, 16), fragment: indexWriterFragment(), buffers: PLAIN_BUFFERS, outputs: [{ format: 'rgba8' }] })
+/** A layout of two sets, only to bind a set at index 1, which the index writer's layout does not have. */
+const TWO_SETS: readonly (readonly BindingEntry[])[] = [STORAGE_FRAGMENT, STORAGE_FRAGMENT]
+/** Bit k of each uniform's value: every binding, read through the right offset, shows in the sum. */
+const uniformValue = (k: number, quad: number): number[] => [2 ** (k - 12), 2 ** (k - 12) * (quad + 1), quad === 3 ? 2 ** (k - 20) : 0, 2 ** (k - 14)]
+
+const bindings: Scene = {
+  name: 'bindings',
+  rules: ['dynamic offsets on several sets', 'eleven uniform bindings plus constants in one stage', 'a set at an index the pipeline does not read', 'a set the pipeline does not read holding a vertex buffer as writable storage', 'an index buffer with storage use bound for draws that are not indexed', 'A1 (grid)'],
+  device: {},
+  grid: [rect(0, 0, 8, 8), rect(8, 0, 16, 8), rect(0, 8, 8, 16), rect(8, 8, 16, 16), rect(2, 2, 14, 14)],
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, bindings, async (rig) => {
+    // Uniforms: one 256-byte slot each; the two dynamic ones hold four slots, one per quad.
+    const slots = 11 + 2 * 3
+    const ub = rig.buffer(256 * slots, ['uniform', 'copy-dst'], 'uniforms')
+    const data = new Float32Array(64 * slots)
+    const staticAt: number[] = []
+    let next = 0
+    for (let k = 0; k < 11; k++) {
+      const dynamic = k === 0 || k === 8
+      staticAt.push(next)
+      for (let q = 0; q < (dynamic ? 4 : 1); q++) data.set(uniformValue(k, dynamic ? q : 0), (next + q) * 64)
+      next += dynamic ? 4 : 1
+    }
+    const ro = rig.buffer(256, ['storage', 'copy-dst'], 'never read')
+    const quads = rig.buffer(4 * 6 * 8, ['vertex', 'copy-dst'], 'quads')
+    const vb = rig.buffer(6 * 8, ['vertex', 'storage', 'copy-dst'], 'vertex buffer, also storage')
+    const ib = rig.buffer(16, ['index', 'storage', 'copy-src', 'copy-dst'], 'index buffer, also storage')
+    const sum = rig.image({ format: 'rgba32f', width: 16, height: 16, use: ['color', 'copy-src'], label: 'sum' })
+    const quiet = rig.image({ format: 'rgba8', width: 16, height: 16, use: ['color', 'copy-src'], label: 'index writer' })
+    const p1 = rig.pipe(BINDINGS_PIPE)
+    const w = (k: number): BindingWrite => ({ binding: k < 6 ? k : k - 6, buffer: ub, offset: 256 * staticAt[k], size: 16 })
+    const set0 = rig.set(p1.sets[0], [0, 1, 2, 3, 4, 5].map(w))
+    const set1 = rig.set(p1.sets[1], [{ binding: 0, buffer: ro }])
+    const set2 = rig.set(p1.sets[2], [6, 7, 8, 9, 10].map(w))
+    const p2 = rig.pipe(INDEX_WRITER_PIPE)
+    const ibSet = rig.set(p2.sets[0], [{ binding: 0, buffer: ib }])
+    const two = rig.device.createPipelineLayout({ sets: TWO_SETS.map((e) => rig.layout(e)) })
+    const vbSet = rig.set(rig.layout(STORAGE_FRAGMENT), [{ binding: 0, buffer: vb }])
+    const l = rig.list()
+    l.updateBuffer(ub, 0, data)
+    l.updateBuffer(quads, 0, new Float32Array([...rect(0, 0, 8, 8), ...rect(8, 0, 16, 8), ...rect(0, 8, 8, 16), ...rect(8, 8, 16, 16)].flat(2)))
+    l.updateBuffer(vb, 0, new Float32Array(rect(2, 2, 14, 14).flat(2)))
+    l.updateBuffer(ib, 0, new Uint32Array([7, 8, 9, 10]))
+    l.zeroBuffer(ro, 0, 256)
+    full(l)
+    move(l, sum, 'blank', 'color')
+    move(l, quiet, 'blank', 'color')
+    l.beginPass({ colors: [{ view: rig.view(sum), load: 'clear', store: 'keep' }] })
+    l.bindPipeline(p1.pipeline)
+    l.bindVertices(0, [{ buffer: quads }])
+    l.setConstants(p1.layout, 0, new Float32Array([2 ** -1, 0, 2 ** -2, 2 ** -1]))
+    l.bindSets(p1.layout, 1, [set1])
+    for (let q = 0; q < 4; q++) {
+      l.bindSets(p1.layout, 0, [set0], [256 * q])
+      l.bindSets(p1.layout, 2, [set2], [256 * (3 - q)])
+      l.draw(6, 1, 6 * q)
+    }
+    l.endPass()
+    l.beginPass({ colors: [{ view: rig.view(quiet), load: 'clear', store: 'keep' }] })
+    l.bindSets(two, 1, [vbSet])
+    l.bindPipeline(p2.pipeline)
+    l.bindSets(p2.layout, 0, [ibSet])
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindIndices(ib, 0, 'u32')
+    l.draw(6)
+    l.endPass()
+    full(l)
+    move(l, sum, 'color', 'copy-src')
+    move(l, quiet, 'color', 'copy-src')
+    rig.grabWords(l, ib, 0, 16, 'index buffer', exactClasses(4))
+    rig.grabImage(l, sum, { width: 16, height: 16 }, 'sum')
+    rig.grabImage(l, quiet, { width: 16, height: 16 }, 'index writer')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The scenes, in the order the check runs them
+
+export const SCENES: readonly Scene[] = Object.freeze([clears, memory, quads, facing, triangles, blend, texelExtent, storage, alu, constants, bindings])
+
+
+// ---------------------------------------------------------------------------------------------------
+// The corpus (design section 14.3): every module the check lowers and hands the browser's compiler
+
+/** A module and the options it is lowered with. */
+export interface CorpusModule {
+  readonly module: LensModule
+  readonly options: WgslOptions
+}
+
+export interface CorpusEntry {
+  readonly name: string
+  /**
+   * `compute`: one compute module, made into a pipeline of its own. `render`: a vertex module and a fragment module
+   * (or none), made into a render pipeline with the buffers, outputs, depth state and topology given. `module`: a
+   * vertex or fragment module compiled on its own.
+   */
+  readonly kind: 'compute' | 'render' | 'module'
+  readonly modules: readonly CorpusModule[]
+  readonly buffers?: readonly VertexBufferLayout[]
+  readonly outputs?: readonly (ColorOutput | null)[]
+  readonly depth?: DepthState
+  readonly topology?: Topology
+}
+
+const NATIVE = (o: Partial<WgslOptions>): WgslOptions => ({ storage: [], outputs: [], vertexRate: 0, live: null, arithmetic: 'native', ...o })
+
+/** The access of each storage resource, from its layout entry's kind, as the GPU back end decides it. */
+function storageFrom(m: LensModule, sets: readonly (readonly BindingEntry[])[]): WgslOptions['storage'] {
+  return m.resources.map((r) => {
+    if (r.kind !== 'storage') return null
+    const e = sets[r.set]?.find((x) => x.binding === r.binding)
+    return e?.kind === 'storage' ? 'read_write' : e?.kind === 'storage-read' ? 'read' : r.writable ? 'read_write' : 'read'
+  })
+}
+
+/** The fragment module a depth-only pipeline gets when its vertex module needs the live value: empty. */
+const EMPTY_FRAGMENT = lens('fragment').finish()
+
+/** A scene pipeline as the GPU back end lowers it. */
+function specEntry(spec: RenderSpec | ComputeSpec): CorpusEntry {
+  if (spec.kind === 'compute') return { name: `scene: ${spec.name}`, kind: 'compute', modules: [{ module: spec.module, options: NATIVE({ storage: storageFrom(spec.module, spec.sets) }) }] }
+  const live = liveLocation(spec.vertex, spec.fragment)
+  const vertexRate = spec.buffers.reduce((mask, b) => ((b.rate ?? 'vertex') === 'vertex' ? b.attributes.reduce((x, a) => x | (1 << a.slot), mask) : mask), 0)
+  const kinds = spec.outputs.map((o) => (o === null ? null : FORMATS[o.format].kind === 'uint' ? 'u32' as const : FORMATS[o.format].kind === 'sint' ? 'i32' as const : 'f32' as const))
+  while (kinds.length > 0 && kinds[kinds.length - 1] === null) kinds.pop()
+  const modules: CorpusModule[] = [{ module: spec.vertex, options: NATIVE({ storage: storageFrom(spec.vertex, spec.sets), vertexRate, live }) }]
+  if (spec.fragment !== null) modules.push({ module: spec.fragment, options: NATIVE({ storage: storageFrom(spec.fragment, spec.sets), outputs: kinds, live }) })
+  else if (live !== null) modules.push({ module: EMPTY_FRAGMENT, options: NATIVE({ live }) })
+  return {
+    name: `scene: ${spec.name}`, kind: 'render', modules, buffers: spec.buffers, outputs: spec.outputs,
+    ...(spec.depth === undefined ? {} : { depth: spec.depth }), ...(spec.topology === undefined ? {} : { topology: spec.topology }),
+  }
+}
+
+/** The options a module's own resources and ports ask for (as wgsl.test.ts lowers its goldens), with any given over them. */
+function ownOptions(m: LensModule, over: Partial<WgslOptions> = {}): WgslOptions {
+  const storage = m.resources.map((r): 'read' | 'read_write' | null => (r.kind === 'storage' ? (r.writable ? 'read_write' : 'read') : null))
+  const slots = m.stage === 'fragment' ? Math.min(8, Math.max(0, ...m.outputs.map((p) => p.slot + 1))) : 0
+  const outputs = Array.from({ length: slots }, (_, s) => {
+    const p = m.outputs.find((q) => q.slot === s)
+    return p === undefined ? null : (p.type.slice(0, 3) as 'f32' | 'i32' | 'u32')
+  })
+  const vertexRate = m.stage === 'vertex' ? m.inputs.reduce((r, p) => r | (1 << p.slot), 0) : 0
+  return NATIVE({ storage, outputs, vertexRate, ...over })
+}
+
+const alone = (name: string, module: LensModule, over: Partial<WgslOptions> = {}): CorpusEntry => ({ name, kind: module.stage === 'compute' ? 'compute' : 'module', modules: [{ module, options: ownOptions(module, over) }] })
+
+// The golden modules of wgsl.test.ts, built here again the same way (a source file never imports a test).
+
+/** Values the lowering knows nothing about: read from a uniform block, never literals. */
+function unknowns(b: LensBuilder) {
+  const u = b.uniform(0, 0, { a: 'f32', b: 'f32', c: 'f32', i: 'i32', n: 'u32', v: 'f32x3', w: 'f32x3', p: 'f32x2', g: 'm3' })
+  return { a: b.read(u, 'a'), b: b.read(u, 'b'), c: b.read(u, 'c'), i: b.read(u, 'i'), n: b.read(u, 'n'), v: b.read(u, 'v'), w: b.read(u, 'w'), p: b.read(u, 'p'), g: b.read(u, 'g') }
+}
+
+const GOLDENS: { readonly [name: string]: () => LensModule } = {
+  small: () => {
+    const b = lens('compute', { group: [8, 1, 1] })
+    const u = b.uniform(0, 0, { scale: 'f32', offset: 'f32x3' })
+    const st = b.storage(0, 1, { data: arrayOf('f32', 64) }, { writable: true })
+    const i = b.pick(b.builtin('global-id'), 'x')
+    b.write(st, ['data', i], b.mul(b.read(st, 'data', i), b.read(u, 'scale')))
+    return b.finish()
+  },
+  literals: () => {
+    const b = lens('compute')
+    b.f32(1); b.f32(-3); b.f32(0.5); b.f32(-0); b.f32(16777215); b.f32(16777216); b.f32(2 ** -149)
+    b.lit('f32x3', 1, 0.25, -0)
+    b.i32(-2147483648); b.i32(-7); b.u32(4294967295); b.bool(true); b.lit('boolx2', true, false)
+    return b.finish()
+  },
+  families: () => {
+    const b = lens('compute')
+    const { a, b: y, i, n, v } = unknowns(b)
+    b.min(a, y); b.max(a, y); b.cast(a, 'bool'); b.saturate(a); b.step(a, y); b.sign(a); b.cast(a, 'i32'); b.cast(a, 'u32'); b.cast(i, 'f32'); b.cast(n, 'f32')
+    b.sqrt(a); b.rsqrt(a); b.exp(a); b.unary('exp2', a); b.log(a); b.unary('log2', a); b.sin(a); b.cos(a); b.tan(a); b.asin(a); b.acos(a); b.atan(a); b.atan2(a, y); b.pow(a, y)
+    b.length(v); b.normalize(v); b.floor(a); b.ceil(a); b.trunc(a); b.round(a); b.fract(a)
+    return b.finish()
+  },
+  widths: () => {
+    const b = lens('compute')
+    const { a, p, v } = unknowns(b)
+    b.exp(p); b.unary('exp2', a); b.log(p); b.unary('log2', a); b.atan(p); b.atan2(a, a); b.min(v, v); b.min(a, a)
+    return b.finish()
+  },
+  minmax: () => {
+    const b = lens('compute')
+    const { a, b: y, c, i } = unknowns(b)
+    const k = b.f32(2)
+    b.min(a, y); b.max(a, k); b.min(k, a); b.max(k, b.f32(3))
+    b.clamp(a, y, c); b.clamp(a, b.f32(0), b.f32(1)); b.clamp(i, b.i32(0), b.i32(9))
+    return b.finish()
+  },
+  casts: () => {
+    const b = lens('compute')
+    const { a, i, n, p } = unknowns(b)
+    b.cast(a, 'i32'); b.cast(a, 'u32'); b.cast(a, 'bool'); b.cast(i, 'f32'); b.cast(i, 'u32'); b.cast(i, 'bool'); b.cast(n, 'f32'); b.cast(n, 'i32'); b.cast(n, 'bool')
+    const t = b.bool(true)
+    b.cast(t, 'f32'); b.cast(t, 'i32'); b.cast(t, 'u32')
+    b.cast(p, 'i32x2'); b.bits(a, 'u32'); b.bits(n, 'f32')
+    return b.finish()
+  },
+  arithmetic: () => {
+    const b = lens('compute')
+    const { a, b: y, c, i, n, v, w } = unknowns(b)
+    b.add(a, y); b.sub(v, a); b.mul(a, y); b.div(a, y); b.div(i, i); b.rem(i, i); b.rem(n, n); b.rem(a, y); b.rem(v, a)
+    b.fract(a); b.mix(v, w, a); b.smoothstep(a, y, c); b.fma(a, y, c)
+    b.pow(a, y); b.pow(b.f32(2), b.f32(0.5)); b.atan2(a, y); b.step(a, y); b.sign(a); b.sign(i)
+    b.exp(a); b.exp(b.f32(1)); b.length(a); b.distance(a, y); b.distance(v, w); b.abs(i); b.neg(a); b.floor(a); b.ceil(a); b.trunc(a); b.round(a)
+    return b.finish()
+  },
+  logic: () => {
+    const b = lens('compute')
+    const { a, b: y, i, n } = unknowns(b)
+    const p = b.lt(a, y); const q = b.ge(i, i)
+    b.xor(p, q); b.xor(n, n); b.and(n, n); b.or(i, i); b.land(p, q); b.lor(p, q); b.not(p); b.bitnot(n)
+    b.shl(n, n); b.shr(i, n); b.eq(a, y); b.ne(n, n); b.le(a, y); b.gt(i, i)
+    return b.finish()
+  },
+  geometry: () => {
+    const b = lens('compute')
+    const { a, i, n, v, w, g } = unknowns(b)
+    b.dot(v, w); b.cross(v, w); b.reflect(v, w); b.normalize(v); b.length(v)
+    const tg = b.transpose(g)
+    b.mul(g, v); b.mul(g, g); b.mul(v, g); b.mul(g, a)
+    const m = b.make('f32x4', v, a); b.make('f32x3', a); b.make('m2', b.make('f32x2', a, a), b.make('f32x2', a, a))
+    b.pick(m, 'zyx'); b.pick(m, 'w'); b.lane(v, n); b.lane(v, i); b.column(g, 2)
+    const bv = b.lt(v, w)
+    b.any(bv); b.all(bv); b.any(b.lt(a, a)); b.choose(b.lt(a, a), v, w); b.choose(bv, v, w); b.choose(b.lt(a, a), g, tg)
+    return b.finish()
+  },
+  control: () => {
+    const b = lens('compute')
+    const { a, n } = unknowns(b)
+    const x = b.var('f32', a); const k = b.var('u32')
+    b.if(b.lt(b.get(x), 1), () => { b.set(x, b.f32(1)) }, () => { b.set(x, b.mul(b.get(x), 0.5)) })
+    b.loop(() => {
+      b.set(k, b.add(b.get(k), 1))
+      b.loop(() => {
+        b.if(b.gt(b.get(k), n), () => b.break())
+        b.continue()
+      })
+      b.if(b.ge(b.get(k), 10), () => b.break())
+    })
+    b.loop(() => { b.if(b.lt(b.get(x), 0), () => b.return()); b.break() })
+    return b.finish()
+  },
+  unreachable: () => {
+    const b = lens('compute')
+    const { a, n } = unknowns(b)
+    const c = b.lt(a, 0)
+    b.loop(() => {
+      b.if(c, () => b.break(), () => b.continue())
+      b.add(n, 1)
+    })
+    b.if(c, () => b.return(), () => b.return())
+    b.add(n, 2)
+    b.loop(() => b.break())
+    return b.finish()
+  },
+  blocks: () => {
+    const b = lens('compute')
+    const u = b.uniform(0, 0, { x: 'f32', inner: { a: 'f32', b: 'f32x2' }, list: arrayOf('f32x4', 3), g: 'm3', after: 'f32' })
+    const st = b.storage(1, 0, { count: 'u32', items: arrayOf({ pos: 'f32x3', mass: 'f32' }, 4) })
+    const o = b.storage(1, 1, { out: arrayOf('f32', 8) }, { writable: true })
+    const k = b.constants({ scale: 'f32', tint: 'f32x3' })
+    const n = b.read(st, 'count'); const j = b.cast(n, 'i32')
+    const m = b.read(st, 'items', j, 'mass')
+    const l = b.read(u, 'list', n)
+    b.write(o, ['out', n], b.add(m, b.mul(b.read(k, 'scale'), b.pick(l, 'x'))))
+    b.write(o, ['out', 7], b.add(b.read(u, 'inner', 'a'), b.read(u, 'after')))
+    return b.finish()
+  },
+  entry: () => {
+    const b = lens('compute', { group: [4, 2, 1] })
+    const o = b.storage(0, 0, { out: arrayOf('u32', 4) }, { writable: true })
+    const sum = b.add(b.add(b.pick(b.builtin('global-id'), 'x'), b.pick(b.builtin('local-id'), 'y')), b.add(b.pick(b.builtin('group-id'), 'z'), b.builtin('local-index')))
+    b.write(o, ['out', 0], b.add(sum, b.pick(b.builtin('group-count'), 'x')))
+    return b.finish()
+  },
+  hidden: () => {
+    const b = lens('compute')
+    const o = b.storage(0, 0, { out: 'f32' }, { writable: true })
+    b.write(o, 'out', b.sqrt(b.read(o, 'out')))
+    return b.finish()
+  },
+  allHelpers: () => {
+    const b = lens('compute')
+    const u = b.uniform(0, 0, { f: 'f32x4', i: 'i32x4', n: 'u32x4' })
+    const [f4, i4, n4] = [b.read(u, 'f'), b.read(u, 'i'), b.read(u, 'n')]
+    for (const lanes of ['x', 'xy', 'xyz', 'xyzw']) {
+      const w = lanes.length
+      const [a, i, n] = [b.pick(f4, lanes), b.pick(i4, lanes), b.pick(n4, lanes)]
+      const of = (sc: string): ValueType => (w === 1 ? sc : `${sc}x${w}`) as ValueType
+      b.min(a, a); b.max(a, a); b.cast(a, of('bool')); b.saturate(a); b.step(a, a); b.sign(a); b.cast(a, of('i32')); b.cast(a, of('u32')); b.cast(i, of('f32')); b.cast(n, of('f32'))
+      for (const fn of ['sqrt', 'rsqrt', 'exp', 'exp2', 'log', 'log2', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan'] as const) b.unary(fn, a)
+      b.atan2(a, a); b.pow(a, a)
+      if (w > 1) { b.length(a); b.normalize(a) }
+    }
+    return b.finish()
+  },
+  raw: () => {
+    const b = lens('compute')
+    const a = b.storage(0, 0, { n: 'u32', g: 'm2', pair: arrayOf('i32x2', 2), items: arrayOf({ p: 'f32x3', k: 'i32' }) })
+    const o = b.storage(0, 1, { xs: arrayOf('u32') }, { writable: true })
+    const n = b.read(a, 'n')
+    const j = b.cast(n, 'i32')
+    const g = b.read(a, 'g')
+    const q = b.read(a, 'pair', j)
+    const pp = b.read(a, 'items', n, 'p')
+    const k = b.read(a, 'items', 2, 'k')
+    b.write(o, ['xs', j], b.add(b.bits(b.pick(pp, 'y'), 'u32'), b.bits(b.add(k, b.pick(q, 'x')), 'u32')))
+    b.write(o, ['xs', 0], b.bits(b.pick(b.column(g, 1), 'x'), 'u32'))
+    return b.finish()
+  },
+  rawFixed: () => {
+    const b = lens('compute')
+    const a = b.storage(0, 0, { n: 'u32', pair: arrayOf('f32x2', 3), gs: arrayOf('m2', 2), items: arrayOf({ q: arrayOf('i32', 2), w: 'u32' }) })
+    const o = b.storage(0, 1, { f: arrayOf('f32x2', 2), g: 'm2', k: arrayOf('i32', 2) }, { writable: true })
+    const n = b.read(a, 'n')
+    b.write(o, ['f', 0], b.read(a, 'pair', 2))
+    b.write(o, ['f', 1], b.read(a, 'pair', n))
+    b.write(o, ['g'], b.read(a, 'gs', 1))
+    b.write(o, ['k', 0], b.read(a, 'items', n, 'q', 1))
+    b.write(o, ['k', 1], b.read(a, 'items', 1, 'q', n))
+    return b.finish()
+  },
+  images: () => {
+    const b = lens('compute')
+    const img = b.image(0, 0)
+    const arr = b.image(0, 1, { dims: '2d-array' })
+    const depth = b.image(0, 2, { sample: 'depth' })
+    const ints = b.image(0, 3, { sample: 'uint', dims: '2d-array' })
+    const smp = b.sampler(0, 4)
+    const st = b.storageImage(1, 0, 'rgba8')
+    const su = b.storageImage(1, 1, 'r32u')
+    const at = b.make('i32x2', b.i32(-1), b.i32(2))
+    const un = b.make('u32x2', b.u32(1), b.u32(0))
+    const t0 = b.texel(img, at, { level: b.u32(1) })
+    const t1 = b.texel(arr, un, { layer: b.i32(2), level: b.i32(0) })
+    const t2 = b.texel(depth, at)
+    const t3 = b.texel(ints, un, { layer: b.u32(1) })
+    const e0 = b.extent(img, b.i32(-3))
+    const e1 = b.extent(st)
+    const s0 = b.sample(img, smp, b.make('f32x2', b.f32(0.25), b.f32(0.75)), { level: b.f32(0.5) })
+    const s1 = b.sample(arr, smp, b.make('f32x2', b.f32(0.5)), { layer: b.u32(1), level: b.f32(2) })
+    b.put(st, at, b.add(b.add(t0, t1), b.mul(b.add(s0, s1), t2)))
+    b.put(su, un, b.add(t3, b.make('u32x4', b.pick(e0, 'x'), b.pick(e1, 'y'), b.u32(0), b.u32(0))))
+    return b.finish()
+  },
+  vertex: () => {
+    const b = lens('vertex')
+    const pp = b.input(0, 'f32x4')
+    const w = b.input(2, 'u32x2')
+    const sc = b.input(5, 'f32')
+    const c = b.output(1, 'f32x2')
+    const f = b.output(4, 'u32', { flat: true })
+    const k = b.add(b.builtin('vertex-index'), b.builtin('instance-index'))
+    b.out(f, b.add(k, b.pick(w, 'y')))
+    b.out(c, b.mul(b.pick(pp, 'xy'), sc))
+    b.if(b.gt(k, 3), () => b.position(pp))
+    return b.finish()
+  },
+  sure: () => {
+    const b = lens('vertex')
+    const u = b.uniform(0, 0, { scale: 'f32' })
+    const pp = b.input(1, 'f32x4')
+    b.position(b.mul(pp, b.read(u, 'scale')))
+    return b.finish()
+  },
+  fragment: () => {
+    const b = lens('fragment')
+    const uv = b.input(0, 'f32x2')
+    const n = b.input(1, 'u32', { flat: true })
+    const o0 = b.output(0, 'f32')
+    const o1 = b.output(1, 'f32x3')
+    const o2 = b.output(2, 'i32x2')
+    const o3 = b.output(3, 'u32')
+    const o5 = b.output(5, 'f32x4')
+    const img = b.image(0, 0)
+    const smp = b.sampler(0, 1)
+    const out = b.storage(0, 2, { hits: 'u32', xs: arrayOf('f32') }, { writable: true })
+    const st = b.storageImage(0, 3, 'r32f')
+    const c = b.sample(img, smp, uv)
+    const dx = b.dx(uv)
+    const dy = b.dy(b.pick(uv, 'y'))
+    const wd = b.deriv('width', c)
+    const fc = b.builtin('frag-coord')
+    b.if(b.not(b.builtin('front-facing')), () => b.discard())
+    b.write(out, ['xs', n], b.add(b.pick(dx, 'x'), dy))
+    b.put(st, b.cast(b.pick(fc, 'xy'), 'u32x2'), wd)
+    b.out(o0, b.pick(c, 'x'))
+    b.out(o1, b.pick(c, 'xyz'))
+    b.out(o2, b.make('i32x2', b.cast(n, 'i32')))
+    b.out(o3, n)
+    b.out(o5, c)
+    return b.finish()
+  },
+  depthOnly: () => lens('fragment').finish(),
+}
+
+/** The options each golden is lowered with beyond its own, as wgsl.test.ts gives them. */
+const GOLDEN_OVER: { readonly [name: string]: Partial<WgslOptions> } = {
+  vertex: { vertexRate: 0b101, live: 3 },
+  fragment: { outputs: ['f32', 'f32', 'i32', 'f32', null, 'f32'], live: 6 },
+  sure: { vertexRate: 0 },
+  depthOnly: { live: 0 },
+}
+
+// The bound modules of section 11.12.
+
+/** Variables at exactly LENS_LIMITS.varBytes, loops nested to LENS_LIMITS.depth, blocks nested to LENS_LIMITS.nesting with LENS_LIMITS.fields fields. */
+function boundsModule(): LensModule {
+  const b = lens('compute')
+  const wide: { [name: string]: 'f32' } = {}
+  for (let i = 0; i < LENS_LIMITS.fields; i++) wide[`g${i}`] = 'f32'
+  let inner: Block = block(wide)
+  for (let d = 0; d < 5; d++) inner = block({ pad: 'u32', s: inner })
+  inner = block({ pad: 'u32', s: arrayOf(inner, 1) })
+  const io = b.storage(0, 0, { deep: inner, r: arrayOf('u32', 8) }, { writable: true })
+  // 125 m4 (64 bytes each), 15 f32 and one u32: 8064 bytes.
+  const grids = Array.from({ length: 125 }, () => b.var('m4'))
+  for (let k = 0; k < 15; k++) b.var('f32')
+  const total = b.var('u32', 0)
+  const nest = (d: number): void => {
+    b.loop(() => {
+      if (d < LENS_LIMITS.depth - 1) nest(d + 1)
+      else b.set(total, b.add(b.get(total), 1))
+      b.break()
+    })
+  }
+  nest(0)
+  b.write(io, ['r', 0], b.get(total))
+  b.write(io, ['r', 1], b.bits(b.pick(b.column(b.get(grids[124]), 3), 'w'), 'u32'))
+  b.write(io, ['r', 2], b.bits(b.read(io, 'deep', 's', 0, 's', 's', 's', 's', 's', 'g63'), 'u32'))
+  return b.finish()
+}
+
+/** 16 inputs and 16 outputs, both builtins, the position written in a branch. */
+function boundsVertex(): LensModule {
+  const v = lens('vertex')
+  const ins = Array.from({ length: LENS_LIMITS.ports }, (_, sl) => v.input(sl, 'f32x4'))
+  const k = v.add(v.builtin('vertex-index'), v.builtin('instance-index'))
+  for (let sl = 0; sl < LENS_LIMITS.ports; sl++) v.out(v.output(sl, sl % 2 === 0 ? 'f32x4' : 'u32x4', { flat: true }), sl % 2 === 0 ? ins[sl] : v.make('u32x4', k))
+  v.if(v.gt(k, 0), () => v.position(ins[0]))
+  return v.finish()
+}
+
+/** `inputs` inputs (15 leave one location free, 14 leave room for the live value beside front-facing), 16 outputs, both builtins, a discard. */
+function boundsFragment(inputs: number): LensModule {
+  const f = lens('fragment')
+  const fins = Array.from({ length: inputs }, (_, sl) => f.input(sl, 'f32x4'))
+  const facing = f.cast(f.builtin('front-facing'), 'f32')
+  const c = f.pick(f.builtin('frag-coord'), 'x')
+  for (let sl = 0; sl < LENS_LIMITS.ports; sl++) f.out(f.output(sl, 'f32x4'), f.mul(fins[sl % fins.length], f.add(facing, c)))
+  f.if(f.gt(c, 0), () => f.discard())
+  return f.finish()
+}
+
+// One module per instruction family and value type.
+
+/** Operands of a type, read from a uniform block (bools from comparisons), the k-th of three. */
+function operand(b: LensBuilder, u: ReturnType<LensBuilder['uniform']>, t: ValueType, k: number): Val {
+  const lanes = ['xyzw', 'yzwx', 'zwxy'][k]
+  const w = widthOf(t)
+  const take = (src: string): Val => b.pick(b.read(u, src), lanes.slice(0, w))
+  if (isGrid(t)) return k === 1 ? b.transpose(b.read(u, t)) : b.read(u, t)
+  const sc = scalarOf(t)
+  if (sc === 'bool') return b.lt(take('f'), b.pick(b.read(u, 'f'), ['wzyx', 'xwzy', 'yxwz'][k].slice(0, w)))
+  return take(sc === 'f32' ? 'f' : sc === 'i32' ? 'i' : 'u')
+}
+
+const FAMILIES = ['unary', 'binary', 'ternary', 'convert', 'build'] as const
+
+/** Every instruction of a family the builder accepts at a value type (with scalar and grid partners where they apply), or null when it accepts none. */
+function familyModule(family: (typeof FAMILIES)[number], t: ValueType): LensModule | null {
+  const b = lens('compute')
+  const u = b.uniform(0, 0, { f: 'f32x4', i: 'i32x4', u: 'u32x4', m2: 'm2', m3: 'm3', m4: 'm4' })
+  const [x, y, z] = [0, 1, 2].map((k) => operand(b, u, t, k))
+  const w = widthOf(t)
+  const sc = scalarOf(t)
+  let made = 0
+  const attempt = (f: () => unknown): void => {
+    try {
+      f()
+      made++
+    } catch (e) {
+      if (!isFault(e, 'lens')) throw e
+    }
+  }
+  const scalar = isGrid(t) || sc === 'bool' ? operand(b, u, 'f32', 0) : operand(b, u, sc, 1)
+  const counts = operand(b, u, vectorOf('u32', isGrid(t) ? 1 : w), 2)
+  const column = isGrid(t) ? operand(b, u, vectorOf('f32', w), 1) : null
+  switch (family) {
+    case 'unary':
+      for (const fn of UNARY) attempt(() => b.unary(fn, x))
+      break
+    case 'binary':
+      for (const fn of BINARY) {
+        attempt(() => b.binary(fn, x, y))
+        if (w > 1 || isGrid(t)) attempt(() => b.binary(fn, x, scalar))
+        if (fn === 'shl' || fn === 'shr') attempt(() => b.binary(fn, x, counts))
+        if (column !== null) {
+          attempt(() => b.binary(fn, x, column))
+          attempt(() => b.binary(fn, column, x))
+        }
+      }
+      break
+    case 'ternary':
+      for (const fn of TERNARY) {
+        attempt(() => b.ternary(fn, x, y, z))
+        if (w > 1) attempt(() => b.ternary(fn, x, y, scalar))
+        if (w > 1) attempt(() => b.ternary(fn, x, scalar, scalar))
+      }
+      attempt(() => b.choose(b.lt(operand(b, u, 'f32', 0), operand(b, u, 'f32', 1)), x, y))
+      if (!isGrid(t) && w > 1) attempt(() => b.choose(operand(b, u, vectorOf('bool', w), 2), x, y))
+      break
+    case 'convert':
+      for (const to of VALUE_TYPES) {
+        attempt(() => b.cast(x, to))
+        attempt(() => b.bits(x, to))
+      }
+      break
+    case 'build':
+      if (isGrid(t)) {
+        attempt(() => b.column(x, 0))
+        attempt(() => b.column(x, w - 1))
+        attempt(() => b.make(t, ...Array.from({ length: w }, () => b.column(x, 1))))
+      } else if (w > 1) {
+        attempt(() => b.make(t, ...Array.from({ length: w }, (_, k) => b.lane(x, k))))
+        attempt(() => b.pick(x, 'xyzw'.slice(0, w).split('').reverse().join('')))
+        attempt(() => b.lane(x, operand(b, u, 'u32', 0)))
+        attempt(() => b.lane(x, operand(b, u, 'i32', 0)))
+        attempt(() => b.make(vectorOf(sc, 4), x, ...Array.from({ length: 4 - w }, () => b.lane(x, 0))))
+      } else {
+        for (const n of [2, 3, 4] as const) attempt(() => b.make(vectorOf(sc, n), x))
+      }
+      break
+  }
+  return made === 0 ? null : b.finish()
+}
+
+// Fuzzed modules: a seeded generator of straight and branching code over every scalar kind.
+
+function xorshift(seed: number): (n: number) => number {
+  let st = seed >>> 0 || 1
+  return (n: number): number => {
+    st ^= st << 13
+    st ^= st >>> 17
+    st ^= st << 5
+    st >>>= 0
+    return st % n
+  }
+}
+
+const FUZZ_SPECIAL = [0, -0, 1, -1, 0.5, 2 ** -149, 2 ** -126, 16777216, -16777215, 3.4028234663852886e38, Math.fround(0.1), Math.PI]
+
+/** A compute module from a seed: float and integer arithmetic, casts, comparisons, branches, loops, variables and writes. */
+export function fuzzModule(seed: number): LensModule {
+  const r = xorshift(seed)
+  const pick = <T>(xs: readonly T[]): T => xs[r(xs.length)]
+  const b = lens('compute', { group: [1 + r(8), 1, 1] })
+  const k = unknowns(b)
+  const o = b.storage(1, 0, { f: arrayOf('f32', 4), n: arrayOf('u32', 4) }, { writable: true })
+  const x = b.var('f32', k.a)
+  const m = b.var('u32', k.n)
+  interface Pools { readonly f: Val[]; readonly v: Val[]; readonly i: Val[]; readonly n: Val[]; readonly c: Val[] }
+  const copy = (p: Pools): Pools => ({ f: [...p.f], v: [...p.v], i: [...p.i], n: [...p.n], c: [...p.c] })
+  const gen = (p: Pools, depth: number, count: number): void => {
+    for (let s = 0; s < count; s++) {
+      const fl = r(2) === 0 ? p.f : p.v
+      switch (r(15)) {
+        case 0: p.f.push(b.lit('f32', pick(FUZZ_SPECIAL))); break
+        case 1: fl.push(b.unary(pick(['neg', 'abs', 'sign', 'floor', 'ceil', 'round', 'trunc', 'fract', 'sqrt', 'rsqrt', 'exp', 'exp2', 'log', 'log2', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'saturate'] as const), pick(fl))); break
+        case 2: fl.push(b.binary(pick(['add', 'sub', 'mul', 'div', 'rem', 'min', 'max', 'pow', 'atan2', 'step'] as const), pick(fl), pick(fl))); break
+        case 3: fl.push(b.ternary(pick(['mix', 'clamp', 'smoothstep', 'fma'] as const), pick(fl), pick(fl), pick(fl))); break
+        case 4:
+        case 5: {
+          const ints = r(2) === 0 ? p.i : p.n
+          const fn = pick(['add', 'sub', 'mul', 'div', 'rem', 'min', 'max', 'and', 'or', 'xor', 'shl', 'shr'] as const)
+          ints.push(b.binary(fn, pick(ints), fn === 'shl' || fn === 'shr' ? pick(p.n) : pick(ints)))
+          break
+        }
+        case 6: p.c.push(b.binary(pick(['lt', 'le', 'gt', 'ge', 'eq', 'ne'] as const), pick(p.f), pick(p.f))); break
+        case 7: p.c.push(b.binary(pick(['lt', 'eq', 'ne'] as const), pick(p.i), pick(p.i))); break
+        case 8: p.f.push(b.choose(pick(p.c), pick(p.f), pick(p.f))); p.n.push(b.choose(pick(p.c), pick(p.n), pick(p.n))); break
+        case 9: { const f = pick(p.f); p.i.push(b.cast(f, 'i32')); p.n.push(b.cast(f, 'u32'), b.cast(pick(p.i), 'u32')); p.f.push(b.cast(pick(p.i), 'f32'), b.cast(pick(p.n), 'f32')); break }
+        case 10: p.f.push(b.length(pick(p.v)), b.dot(pick(p.v), pick(p.v)), b.lane(pick(p.v), pick(p.n))); p.v.push(b.normalize(pick(p.v)), b.make('f32x3', pick(p.f), b.pick(pick(p.v), 'zy'))); break
+        case 11: if (depth < 4) b.if(pick(p.c), () => gen(copy(p), depth + 1, r(6)), () => gen(copy(p), depth + 1, r(4))); break
+        case 12: if (depth < 4) b.loop(() => { gen(copy(p), depth + 1, r(6)); b.if(pick(p.c), () => b.break()) }); break
+        case 13: b.set(x, pick(p.f)); p.f.push(b.get(x)); b.set(m, pick(p.n)); p.n.push(b.get(m)); break
+        default:
+          if (r(2) === 0) b.write(o, ['f', pick(p.n)], pick(p.f))
+          else b.write(o, ['n', pick(p.i)], pick(p.n))
+      }
+    }
+  }
+  gen({ f: [k.a, k.b, k.c], v: [k.v, k.w], i: [k.i], n: [k.n], c: [b.lt(k.a, k.b)] }, 0, 10 + r(60))
+  return b.finish()
+}
+
+/**
+ * The corpus: every pipeline the scenes create, one module per instruction family and value type, every golden module
+ * of wgsl.test.ts, the bound modules of section 11.12, 32 fuzzed modules and the two kernels, each with the options it
+ * is lowered with (the only arithmetic yet is `native`; `stepwise` joins with PR 10).
+ */
+export function corpus(): readonly CorpusEntry[] {
+  const out: CorpusEntry[] = SPECS.map(specEntry)
+  for (const family of FAMILIES) {
+    for (const t of VALUE_TYPES) {
+      const m = familyModule(family, t)
+      if (m !== null) out.push(alone(`family: ${family} ${t}`, m))
+    }
+  }
+  for (const [name, make] of Object.entries(GOLDENS)) out.push(alone(`golden: ${name}`, make(), GOLDEN_OVER[name]))
+  out.push(alone('bounds: variables, nesting and fields', boundsModule()))
+  out.push(alone('bounds: vertex ports', boundsVertex()))
+  out.push(alone('bounds: fragment ports, one location free', boundsFragment(LENS_LIMITS.ports - 1)))
+  out.push(alone('bounds: fragment ports and the live value', boundsFragment(LENS_LIMITS.ports - 2), { live: LENS_LIMITS.ports - 1 }))
+  for (let seed = 1; seed <= 32; seed++) out.push(alone(`fuzz: ${seed}`, fuzzModule(seed)))
+  out.push({ name: 'kernel: draws', kind: 'compute', modules: [{ module: checkDraws(), options: KERNEL_WGSL }] })
+  out.push({ name: 'kernel: dispatches', kind: 'compute', modules: [{ module: checkDispatches(), options: KERNEL_WGSL }] })
+  return Object.freeze(out)
+}
+
+/** Every pipeline the scenes create. */
+export const SCENE_PIPELINES: readonly (RenderSpec | ComputeSpec)[] = SPECS
+
+/** Lowers a corpus entry's modules to WGSL (throws a Fault of code `lens` where the lowering refuses). */
+export function lowerEntry(e: CorpusEntry): readonly string[] {
+  return e.modules.map((m) => toWgsl(m.module, m.options).code)
+}
