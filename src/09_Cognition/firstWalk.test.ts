@@ -362,7 +362,7 @@ test('the exit program is the three lines, in order, with the role and the swarm
 })
 
 test('the banner the console prints when the walk is passed: Sloane\'s line, where to go from here, and the way to the console lessons', () => {
-  assert.deepEqual([...passedBanner()], [`Sloane: ${passedLine()}`, 'The city is open: nothing is held back any more. Esc closes the console; help lists every command.', 'When you like, tutorial lists ten short lessons in Crimson Noir Script.'])
+  assert.deepEqual([...passedBanner()], [`Sloane: ${passedLine()}`, 'The city is open: nothing is held back any more. Esc closes the console; help lists every command.', 'When you like, tutorial lists sixteen short lessons: Crimson Noir Script, then files and the shell.'])
   assert.match(passedBanner('Dana')[0]!, /The city is yours, Dana\./)
   assert.equal(passedBanner('', 'touch')[1], 'The city is open: nothing is held back any more. Close puts the console away; help lists every command.', 'touch has the console\'s Close button, no Esc')
   assert.equal(passedBanner('', 'pad')[1], passedBanner()[1])

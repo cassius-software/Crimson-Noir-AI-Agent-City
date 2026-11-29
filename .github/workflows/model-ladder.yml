@@ -1,0 +1,86 @@
+# Copyright (c) 2026 Julian Cassius Subban
+# SPDX-License-Identifier: MIT
+# Auxiliary tooling of Crimson Noir OS / Agent City, open source under the MIT License (LICENSES/MIT.txt).
+# Why does this file exist? The model ladder (src/09_Cognition/modelLadder.ts) pins every local model a build may
+# fetch: the Hugging Face repository and revision, each file's size and SHA-256, and the licence text each official
+# repository carries (third_party/model-ladder/). A pin that is off would only be found when a machine fetched the file
+# and refused it, and a licence copy that drifted would ship a text the model does not carry. On a pull request that
+# touches the ladder this asks Hugging Face, at the pinned revisions, for every rung's file lists, every repository's
+# information and every official repository's LICENSE, and checks each size, each SHA-256 and each licence text byte
+# for byte, and three statements the notice beside the texts makes of the repositories: no official one has a
+# NOTICE file at its root, none of bartowski's has a licence or NOTICE file of its own there, and each names its
+# licence as apache-2.0 (tools/web/modelLadder.mjs check); and it fetches the two smallest rungs whole and hashes
+# every byte (modelLadder.mjs hash). That none of the official repositories is gated, which the notice also says,
+# the check does not test. Hugging Face is the only host asked. Run by hand, it checks the ladder as main has it.
+# What breaks if it is removed? A wrong pin, a drifted licence copy or one of those three statements in the notice
+# that no longer holds would pass review.
+
+name: model-ladder
+
+on:
+  pull_request:
+    paths:
+      - src/09_Cognition/modelLadder.ts
+      - tools/web/modelLadder.mjs
+      - third_party/model-ladder/**
+      - .gitattributes
+      - .github/workflows/model-ladder.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-ladder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: What Hugging Face lists and says of every rung and every official repository, at the pinned revisions
+        run: |
+          mkdir -p "$RUNNER_TEMP/ladder"
+          node tools/web/modelLadder.mjs plan > "$RUNNER_TEMP/plan.tsv"
+          while IFS="$(printf '\t')" read -r name url; do
+            curl --proto '=https' --tlsv1.2 -sSfL --retry 4 --retry-all-errors --retry-delay 5 "$url" -o "$RUNNER_TEMP/ladder/$name"
+          done < "$RUNNER_TEMP/plan.tsv"
+          ls -l "$RUNNER_TEMP/ladder"
+      - name: Every file's size and SHA-256, every licence text byte for byte, and three of the notice's statements
+        run: node tools/web/modelLadder.mjs check --from "$RUNNER_TEMP/ladder"
+
+  files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rung: [q0.8b, q2b]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: The rung's files from Hugging Face, at the pinned revision
+        env:
+          RUNG: ${{ matrix.rung }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/files"
+          node tools/web/modelLadder.mjs files --rung "$RUNG" > "$RUNNER_TEMP/files.tsv"
+          while IFS="$(printf '\t')" read -r name url; do
+            curl --proto '=https' --tlsv1.2 -sSfL --retry 4 --retry-all-errors --retry-delay 5 "$url" -o "$RUNNER_TEMP/files/$name"
+          done < "$RUNNER_TEMP/files.tsv"
+          ls -l "$RUNNER_TEMP/files"
+      - name: Every byte hashed, against the pin
+        env:
+          RUNG: ${{ matrix.rung }}
+        run: node tools/web/modelLadder.mjs hash --rung "$RUNG" --from "$RUNNER_TEMP/files"
