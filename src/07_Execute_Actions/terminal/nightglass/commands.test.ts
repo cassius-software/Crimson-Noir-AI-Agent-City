@@ -196,6 +196,34 @@ test('a pass: at least one attachment, each one level of one layer with the use 
   consistent(list)
 })
 
+test('a clear colour a float format cannot hold finitely (it would round to an infinity) is refused; the largest it holds is taken', () => {
+  const r = rig()
+  const list = r.device.createCommandArena().allocate('l') as CommandListImpl
+  list.begin()
+  const view = (format: Format): View => imageView(r, { format, width: 4, height: 4, use: ['color'] })
+  const clear = (v: View, value: readonly number[]): void => {
+    list.beginPass({ colors: [{ view: v, load: 'clear', store: 'keep', clear: value as [number, number, number, number] }] })
+    list.endPass()
+  }
+  const r16 = view('r16f')
+  const rgba16 = view('rgba16f')
+  const r32 = view('r32f')
+  const rg32 = view('rg32f')
+  refuses(() => clear(r16, [65520, 0, 0, 1]), 'invalid', /^command list "l" beginPass: colors\[0\]: the clear colour channel 0 65520 is past what r16f holds: it would be an infinity$/)
+  refuses(() => clear(rgba16, [1, -1e5, 1, 1]), 'invalid', /channel 1 -100000 is past what rgba16f holds/)
+  refuses(() => clear(r32, [1e39, 0, 0, 1]), 'invalid', /channel 0 1e\+39 is past what r32f holds/)
+  refuses(() => clear(rg32, [0, -3.5e38, 0, 1]), 'invalid', /channel 1 -3\.5e\+38 is past what rg32f holds/)
+  assert.equal(list.commands.length, 0)
+  // The largest magnitudes that round to a finite value are taken, and so is any value in a channel the format lacks.
+  clear(r16, [65519, 1e300, -1e300, 1e300])
+  clear(rgba16, [-65519, 65504, 0, 1])
+  clear(r32, [3.4028235677973362e38, 0, 0, 1])
+  clear(rg32, [-3.4028234663852886e38, 3.4028235677973362e38, 1e300, 1])
+  clear(view('rgba8'), [1e300, -1e300, 0, 1])
+  clear(view('r32u'), [1e300, 0, 0, 1])
+  assert.equal(list.commands.length, 12)
+})
+
 test('a pass\'s colour attachments take at most limits.colorBytes bytes per sample, counted slot by slot as WebGPU counts them', () => {
   const r = rig()
   const list = r.device.createCommandArena().allocate('l') as CommandListImpl
