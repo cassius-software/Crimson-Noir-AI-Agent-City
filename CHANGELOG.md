@@ -2808,11 +2808,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the system, and reduced motion stills every pulse and transition. **Hands:** whatever is pressed is at least 36 px
   under a mouse and 48 px under a finger where a measured phone layout allows it (`--noir-hit`, the touch layer's own
   rule), a control lights under a pointer only where a pointer can hover, and one focus ring replaces the six there
-  were: around a control on the glass, and inside the edge of a glass surface that takes the focus itself, so it shows
+  were: around a control on the glass, and inside the edge of a glass surface that is itself pressed, so it shows
   against a bright sky. `brand/STYLE.md` and `brand/preview.html` are rewritten for the glass.
   The browser smoke reads the glass as the browser computed it, on the software WebGPU adapter: on the lite profile
   the root carries `data-glass="solid"` and no panel or card has a backdrop filter; with `?lite=0` every one of them
-  blurs. `dist/index.html` shrinks by 7,532 bytes, from 12,751,695 to 12,744,163; the limit in
+  blurs. `dist/index.html` shrinks by 7,497 bytes, from 12,751,695 to 12,744,198; the limit in
   `tools/verify/page_dist.mjs` is unchanged. How the glass looks over the city on a real display, what the blur costs
   on a real phone above the lite profile, and a player's own switch for the glass (Safari passes on no
   reduced-transparency setting) are not in this change: the first two are unverified, the third is to come.

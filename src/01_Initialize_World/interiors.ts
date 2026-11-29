@@ -658,16 +658,16 @@ export interface RoomCanvas {
  * region's map layer after its buildings and streets): the lot in a built block's titanium-800, its floor inside the
  * walls in titanium-200 (a workplace is a filled, lit tile), and the doorway cut through on its street front in the
  * floor's colour, so the way in reads on the map. The palette's own hexes (brand/tokens.css) and one dark look: the
- * HUD's glass no longer follows the daylight, so both values of `dark` draw the same.
+ * HUD's glass no longer follows the daylight, so `_dark` is taken for the callers' sake and changes nothing.
  */
-export function drawRooms(ctx: RoomCanvas, rooms: readonly Workplace[], x: number, z: number, dark: boolean, radius = 150): void {
+export function drawRooms(ctx: RoomCanvas, rooms: readonly Workplace[], x: number, z: number, _dark: boolean, radius = 150): void {
   const lotHalf = CITY.lotHalf
   for (const r of rooms) {
     if (Math.abs(r.cx - x) > radius || Math.abs(r.cz - z) > radius) continue
-    ctx.fillStyle = dark ? '#2c2e36' : '#2c2e36'
+    ctx.fillStyle = '#2c2e36'
     ctx.fillRect(r.cx - lotHalf, r.cz - lotHalf, lotHalf * 2, lotHalf * 2)
     const inner = lotHalf - ROOM.wall * 3
-    ctx.fillStyle = dark ? '#c8c8cc' : '#c8c8cc'
+    ctx.fillStyle = '#c8c8cc'
     ctx.fillRect(r.cx - inner, r.cz - inner, inner * 2, inner * 2)
     const d = doorDir(r.side)
     const w = ROOM.door * 2, depth = lotHalf - inner + 0.2

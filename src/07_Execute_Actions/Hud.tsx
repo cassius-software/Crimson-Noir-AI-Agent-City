@@ -741,8 +741,8 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
     const draw = () => {
       const w = el.width, h = el.height, n = mic.levels.length, bar = w / n
       ctx.clearRect(0, 0, w, h)
-      // The glass is black at noon and at midnight, so both values of `dark` draw titanium-100.
-      ctx.fillStyle = contrast ? '#fff' : dark ? '#e7e9ec' : '#e7e9ec'
+      // The glass is black at noon and at midnight, so the bars are titanium-100 at both.
+      ctx.fillStyle = contrast ? '#fff' : '#e7e9ec'
       for (let i = 0; i < n; i++) {
         // The square root lifts a quiet room into view; a full level fills the height.
         const v = mic.levels[(mic.head + i) % n]

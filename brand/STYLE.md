@@ -86,7 +86,7 @@ top edge, the crimson light (`crimson` at 0.10 at the top edge, gone by 46% of t
   profile (a phone's GPU has no frame to spare for the blur) and while no city is running (nothing lies behind a
   card). Solid is darker than blurred at its worst, so contrast never drops. High contrast flattens the glass to white on black; forced colours hand it to the system.
 - **Focus** is a 2 px ring in `crimson-tint` `#ffd0d6`: around a control on the glass, offset 2 px; on a glass
-  surface that takes the focus itself (a HUD chip, a thumb control), inside its own edge, because outside it a pale
+  surface that is itself pressed (a HUD chip, a thumb control), inside its own edge, because outside it a pale
   ring is lost against a bright sky. It shows on black glass and beside the crimson button, and is never mistaken
   for the crimson edge of a chosen control.
 - **Under a pointer** a control's wash lifts and a pressed glass surface's edge lights (white at 0.28); a finger

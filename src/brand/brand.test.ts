@@ -211,11 +211,12 @@ test('a control on the glass: its word at rest, lit and pressed, a field\'s plac
     assert.ok(contrast(rgb(G.selected.edge), bg) >= 3, `a chosen control's edge on the ${g.name}`)
     assert.ok(contrast(focus, bg) >= 3, `the focus ring on the ${g.name}`)
   }
-  // Around a control the ring lies on the glass. A glass surface that takes the focus itself (a HUD chip, a thumb
+  // Around a control the ring lies on the glass. A glass surface that is itself pressed (a HUD chip, a thumb
   // control) has the world outside it, a white sky included, where the pale ring would be lost: it wears the ring
-  // inside its own edge, by a rule outside every layer so that no utility can move it back out.
+  // inside its own edge, by a rule outside every layer so that no utility can move it back out. Only what is
+  // pressed: a card that takes the focus by script (tabindex -1) must not light up whole.
   assert.ok(contrast(focus, WHITE) < 3, 'which is why the ring may not lie outside the glass')
-  const inside = /\n:is\(\.noir-glass, \.noir-glass-card\):focus-visible \{\s*outline: var\(--noir-line-focus\) solid var\(--noir-focus\);\s*outline-offset: (-?\d+)px;\s*\}/.exec(CSS)
+  const inside = /\n:is\(button, a, summary, \[role='button'\]\):is\(\.noir-glass, \.noir-glass-card\):focus-visible \{\s*outline: var\(--noir-line-focus\) solid var\(--noir-focus\);\s*outline-offset: (-?\d+)px;\s*\}/.exec(CSS)
   assert.ok(inside, 'the rule is there, at the top level of the sheet')
   assert.equal(Number(inside![1]), G.focus.inside)
   assert.ok(G.focus.inside <= -(G.focus.width + G.edge.width), 'the whole ring, and the hairline outside it, are over the glass')

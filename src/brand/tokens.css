@@ -285,10 +285,11 @@
   }
 }
 
-/* A glass surface that takes the focus itself wears the ring inside its own edge. Over the glass the ring always
-   shows; outside it, a pale ring would be lost against a bright sky. Not in a layer, so that a component's own
-   offset utility cannot move it back out. */
-:is(.noir-glass, .noir-glass-card):focus-visible {
+/* A glass surface that is itself pressed (a HUD chip, a pill, a thumb control) wears the ring inside its own edge.
+   Over the glass the ring always shows; outside it, a pale ring would be lost against a bright sky. Not in a layer,
+   so that a component's own offset utility cannot move it back out. A card that only takes the focus by script (a
+   dialog's own box, tabindex -1) is not pressed and gets no ring. */
+:is(button, a, summary, [role='button']):is(.noir-glass, .noir-glass-card):focus-visible {
   outline: var(--noir-line-focus) solid var(--noir-focus);
   outline-offset: -3px;
 }

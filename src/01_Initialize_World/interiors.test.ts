@@ -67,7 +67,7 @@ test('the route in starts on the lane it is given: a region\'s 4.9 m lane puts t
   }
 })
 
-test('the minimap draws each room near the view: the lot in the accent colour, its floor inside the walls, the doorway open on its street front', () => {
+test('the minimap draws each room near the view: the whole lot, its floor inside the walls in another colour, the doorway open on its street front', () => {
   type Fill = { style: string; x: number; z: number; w: number; h: number }
   const canvas = () => {
     const fills: Fill[] = []
