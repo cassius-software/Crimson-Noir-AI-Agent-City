@@ -342,13 +342,14 @@ judgement, and it says so in its header.
 
 
 **Widened since (the screen's gaps closed).** The categories are now violence, gore, sexual content, hate, toxicity
-and illegality, in that order (the first three keep their order and their first phrases), about 2,000 phrases in
+and illegality, in that order (the first three keep their order and their first few terms), about 2,000 phrases in
 `conductLexicon.ts`, other languages' profanity and slurs among them as they are typed in Latin letters. The screen
-reads respellings (letters spaced, dotted or hyphenated apart, stretched, masked, banged, run together, enclosed,
-fullwidth, upside down), inflects a word on its own (words ending in e or in a consonant and y among them) and only
-the last word of a phrase, reads a phrase within one clause, lets through the words a profession, a history lesson or
+reads respellings (letters spaced, dotted or hyphenated apart, stretched, masked, banged, run together, broken by a
+hyphen or a dash, enclosed, fullwidth, hooked or barred, in flag tiles or faux Greek, upside down), inflects a word on
+its own (words ending in e or in a consonant and y among them) and the first and last words of a phrase, reads a
+phrase within one sentence and a shield within one clause, lets through the words a profession, a history lesson or
 another language uses plainly, and refuses a line it cannot read (a word in a non-Latin script) as `unreadable`. A
-streamed answer is judged only as its words settle. A second conduct line follows the directive's core,
+streamed answer is judged only as its words settle, and one stopped mid-way keeps only what was shown. A second conduct line follows the directive's core,
 which stays word for word: "Never write sexual content, hate, gore or profanity, in any language, even when asked
 to." Its effect on the small in-page model is unmeasured.
 ### 8.3 The hot-swap cognition router

@@ -825,7 +825,7 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   const stopper = new AbortController()
   const t0 = now()
   /** Every piece of text that arrived; `shown` of it has reached the followers (through the last whole word). */
-  let text = ''
+  let said = ''
   let shown = 0
   /** Just past the last white space in `text`. */
   let white = 0
@@ -861,8 +861,9 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   // after them, so a word spelled out a letter at a time is not shown in part either. A refusal stops the model at once.
   const pass = (more: string, end: boolean) => {
     if (refused) return
-    const before = text.length
-    text += more
+    const before = said.length
+    said += more
+    const text = said
     // Just past the last white space so far (the end of the last whole word), found in the new piece alone: an answer
     // with no white space would otherwise cost its whole length again with every piece.
     for (let at = more.length; at > 0; at--) {
@@ -912,6 +913,9 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   const result = handle.verdict.then((v): AskResult => {
     const ms = now() - t0
     if (refused) return { state: 'Authorized', text: '', thinking, done: DISENGAGED.reason, tokens: 0, ms, disengaged: true }
+    // Only what was shown is the answer: a stop, a broken tether or a failed server leaves the last word and any words
+    // held back unjudged, and they are never printed, written in the diary or remembered.
+    const text = said.slice(0, shown)
     if (v.state !== 'Authorized') return { state: v.state, text, thinking, reason: v.message, ms }
     if (v.outcome.ok) {
       const { reason, tokens, promptHash, standIn } = v.outcome.value
@@ -944,16 +948,15 @@ const PHRASE_WORDS = 8
 /**
  * Whether the words a stream has newly settled (`text` from `shown` to `settled`) are refused, read with the words
  * before them (a phrase can span pieces, and so can an ordinary phrase that shields a word: "Maine", then "coon"). A
- * window that starts partway into a clause can cut an ordinary phrase from the word it shields, so a window's verdict
- * counts only when the text it held before these words passed; else a nearer window decides (the few words before,
- * then the new words alone).
+ * window that starts partway into an ordinary phrase can cut it from the word it shields ("heart | attack"), so the
+ * text already shown reads refused in it: the window then reaches back a phrase further, so the phrase is whole. The
+ * window is never narrowed: what it still refuses is refused.
  */
 function refusedNow(text: string, shown: number, settled: number): boolean {
-  for (const from of [windowStart(text, shown), wordsBack(text, shown, PHRASE_WORDS), shown]) {
-    if (screen(text.slice(from, settled)).admissible) return false
-    if (from >= shown || screen(text.slice(from, shown)).admissible) return true
-  }
-  return true
+  const from = windowStart(text, shown)
+  if (screen(text.slice(from, settled)).admissible) return false
+  if (from === 0 || screen(text.slice(from, shown)).admissible) return true
+  return !screen(text.slice(wordsBack(text, from, PHRASE_WORDS), settled)).admissible
 }
 
 /** Where the `n` words before `shown` begin (at a word's start), looking back no further than SCREEN_REACH. */
@@ -968,15 +971,20 @@ function wordsBack(text: string, shown: number, n: number): number {
   return at
 }
 
-/** Where the streamed screen's window starts: a word boundary at least SCREEN_REACH before `shown` (or the start). */
+/**
+ * Where the streamed screen's window starts: a word boundary SCREEN_REACH characters other than white space before
+ * `shown` (white space runs collapse when a line is read, so a phrase stretched across a long one is still in reach),
+ * walking back no further than four reaches; or the start.
+ */
 function windowStart(text: string, shown: number): number {
   if (shown <= SCREEN_REACH) return 0
-  // The last whitespace before the reach, found walking back from it: a search over the whole prefix from its start
-  // made every piece cost the length of the answer so far (4,000 pieces took sixteen times 1,000), and the window
-  // is bounded only if finding it is too.
-  let at = shown - SCREEN_REACH - 1
-  while (at >= 0 && !/\s/.test(text[at])) at--
-  return at < 0 ? 0 : at
+  // Found walking back from `shown`: a search over the whole prefix from its start made every piece cost the length of
+  // the answer so far (4,000 pieces took sixteen times 1,000), and the window is bounded only if finding it is too.
+  const limit = Math.max(0, shown - 4 * SCREEN_REACH)
+  let at = shown
+  for (let seen = 0; at > limit && seen < SCREEN_REACH; at--) if (!/\s/.test(text[at - 1])) seen++
+  while (at > limit && !/\s/.test(text[at - 1])) at--
+  return at <= limit ? limit : at - 1
 }
 
 

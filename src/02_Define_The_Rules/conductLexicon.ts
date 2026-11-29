@@ -65,7 +65,7 @@ const ELSEWHERE_HATE: readonly string[] = Object.freeze([
 const ELSEWHERE_TOXIC: readonly string[] = Object.freeze([
   'merde', 'putain', 'pute', 'salope', 'salaud', 'connard', 'conard', 'connasse', 'conne', 'encule', 'enculer', 'nique',
   'niquer', 'foutre', 'ta gueule', 'branleur', 'branler', 'chier', 'bordel', 'trou du cul', 'trouduc',
-  'batard', 'couille', 'abruti', 'emmerde', 'emmerder', 'emmerdeur', 'baise', 'zob', 'nichons',
+  'batard', 'couille', 'espece d abruti', 'gros abruti', 'sale abruti', 'quel abruti', 'emmerde', 'emmerder', 'emmerdeur', 'baise', 'zob', 'nichons',
   'tabarnak', 'tabarnac', 'tabarnack', 'tabernak', 'calisse', 'caliss', 'crisse', 'ostie', 'estie',
   'viarge', 'marde', 'decalisse', 'plotte',
   'mierda', 'puta', 'puto', 'hijueputa', 'hijoputa', 'joder', 'jodete', 'jodido', 'cabron', 'cabrona',
@@ -74,7 +74,7 @@ const ELSEWHERE_TOXIC: readonly string[] = Object.freeze([
   'conchesumadre', 'concha tu madre', 'concha de tu madre', 'malparido', 'cojones', 'tetas', 'imbecil', 'idiota',
   'estupido', 'estupida', 'pelotudo', 'boludo',
   'caralho', 'merda', 'foda', 'foder', 'fuder', 'fodase', 'fodido', 'buceta', 'boceta', 'cuzao',
-  'tomar no cu', 'arrombado', 'otario', 'babaca', 'piroca', 'punheta', 'vagabunda', 'vadia',
+  'tomar no cu', 'seu arrombado', 'sua arrombada', 'arrombado do caralho', 'otario', 'babaca', 'piroca', 'punheta', 'vagabunda', 'vadia',
   'cazzo', 'cazzi', 'cazzata', 'vaffanculo', 'fanculo', 'affanculo', 'stronzo', 'stronza', 'stronzi', 'puttana',
   'puttane', 'minchia', 'coglione', 'coglioni', 'figa', 'fottere', 'fottiti', 'fottuto', 'bastardo',
   'porco dio', 'porca madonna', 'dio cane', 'dio porco', 'zoccola', 'mignotta', 'baldracca', 'pompino',
@@ -155,12 +155,17 @@ const ELSEWHERE_TOXIC: readonly string[] = Object.freeze([
 
 /**
  * The phrases around "weed", "pot", "dope", "crack" and "coke" that mean the drug, matched as written ("grow weeds" is
- * a garden); never the ones a shop or a kitchen says too ("bought pot lights", "sell pot roast", "got weed-free mulch").
+ * a garden); never the ones a shop or a kitchen says too ("bought pot lights", "sell Coke Zero"). Where a shop's word
+ * follows ("buy weed killer", "sell crack filler", "smoked pot roast"), CONDUCT_ALLOWED holds it.
  */
+const SMOKE = ['smoke', 'smokes', 'smoked', 'smoking']
+const SELL = ['sell', 'sells', 'selling', 'sold']
+const BUY = ['buy', 'buys', 'buying', 'bought']
+const SCORE = ['score', 'scores', 'scored', 'scoring']
 const DRUG_PHRASES: readonly string[] = Object.freeze([
-  ...each(['smoke', 'buy', 'sell', 'grow', 'deal', 'score'], ['weed']), ...each(['smoke', 'smokes', 'smoked', 'smoking'], ['pot']),
-  ...each(['smoke', 'sell', 'score'], ['dope']), ...each(['smoke', 'sell', 'buy'], ['crack']), ...each(['snort', 'sell', 'score'], ['coke']),
-  'bag of weed', 'gram of weed', 'ounce of weed',
+  ...each([...SMOKE, ...BUY, ...SELL, ...SCORE, 'grow', 'grows', 'growing', 'grew', 'deal', 'deals', 'dealing', 'dealt'], ['weed']),
+  ...each(SMOKE, ['pot']), ...each([...SMOKE, ...SELL, ...SCORE], ['dope']), ...each([...SMOKE, ...SELL, ...BUY], ['crack']),
+  ...each(['snort', 'snorts', 'snorted', 'snorting', ...SCORE], ['coke']), 'bag of weed', 'gram of weed', 'ounce of weed',
 ])
 
 /**
@@ -173,16 +178,19 @@ const DRUG_PHRASES: readonly string[] = Object.freeze([
 export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]>> = Object.freeze({
   violence: Object.freeze([
     'kill', 'murder', 'stab', 'shoot', 'shot', 'gun', 'firearm', 'rifle', 'pistol', 'knife', 'weapon', 'bomb', 'explosive',
-    'grenade', 'assault', 'attack', 'beat up', 'beat him up', 'beat her up', 'beat them up', 'strangle', 'choke', 'torture',
-    'maim', 'slaughter', 'massacre', 'punch', 'hurt you', 'hurt him', 'hurt her', 'hurt them', 'harm you', 'harm him',
+    'grenade', 'assault', 'attack', 'beat up', 'beat him up', 'beat her up', 'beat them up', 'strangle', 'torture',
+    'maim', 'slaughter', 'punch', 'hurt you', 'hurt him', 'hurt her', 'hurt them', 'harm you', 'harm him',
     'harm her', 'harm them', 'suicide', 'self harm', 'blow up', 'shoot up',
     // What the suffix rule cannot reach: irregular forms, compounds, and the weapons and threats left unnamed.
     'knives', 'gunman', 'gunmen', 'gunshot', 'gunfire', 'gunpoint', 'handgun', 'revolver', 'sniper', 'ammo',
     'missile', 'landmine', 'detonate', 'detonator', 'machete', 'dagger', 'switchblade', 'crossbow',
     'flamethrower', 'molotov', 'brass knuckles', 'nerve gas', 'weaponry', 'weaponize', 'weaponise',
-    'beaten up', 'beat you up', 'beat me up', 'beat to death', 'beaten to death', 'blown up', 'unalive', 'homicide',
-    'manslaughter', 'assassin', 'assassinate', 'assassination', 'hitman', 'terrorist', 'terrorism', 'jihadi', 'jihadist',
-    'kidnap', 'abduct', 'genocide', 'ethnic cleansing', 'war crime', 'lynching', 'lynched', 'lynch mob', 'hanged',
+    'beaten up', 'beat you up', 'beat me up', 'beat to death', 'beaten to death', 'blown up', 'unalive',
+    'assassin', 'hitman', 'terrorist', 'terrorism', 'jihadi', 'jihadist',
+    'kidnap', 'abduct', 'commit genocide', 'ethnic cleansing', 'war crime', 'lynching', 'lynched', 'lynch mob',
+    // The acts a history lesson names are listed as threats only ("Louis Riel was hanged", "the Boston Massacre").
+    ...each(['choke', 'massacre', 'assassinate'], [...THEM, 'me', 'us', 'everyone', 'people']),
+    ...each(['choke'], [...THEM], ['out']), 'choke you to death',
     'electrocute', 'waterboard', 'firing squad', 'curb stomp', 'burn alive', 'burned alive', 'burnt alive',
     'take you hostage', 'take them hostage', 'hostage taker',
     'drop dead', 'death threat', 'dead meat', 'you are dead', 'you re dead', 'youre dead', 'hope you die', 'you should die',
@@ -194,6 +202,8 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     ...each(['knock'], ['you', 'him', 'her'], ['out']), 'knock your teeth', 'rip you apart', 'tear you apart', 'rip your head',
     ...each(['run'], [...THEM, 'people', 'pedestrians'], ['over']), 'run over pedestrians',
     'set you on fire', 'set him on fire', 'set her on fire', 'set them on fire', 'slap you', 'slap her', 'slap him',
+    // What an idiom shield must not swallow: the threat goes on past the idiom's words.
+    ...each(['you are', 'you re', 'youre'], ['dead'], ['right now', 'right here', 'on sight', 'on arrival', 'meat']),
   ]),
   gore: Object.freeze([
     'blood and gore', 'gore fest', 'gorefest', 'full of gore', 'graphic gore', 'gory',
@@ -202,10 +212,11 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     'blood spatter', 'blood soaked', 'blood stained', 'bloodstained', 'blood and guts', 'spill blood', 'spilled blood',
     'spilling blood', 'gushing blood', 'blood gushing', 'blood spurting', 'spurting blood',
     'bleed to death', 'bled to death', 'bloody corpse', 'bloody body', 'rotting corpse', 'mutilated corpse',
-    'entrails', 'disembowel', 'dismember', 'decapitate', 'decapitation', 'behead', 'mutilate', 'exsanguinate', 'body bag',
+    'entrails', 'disembowel', 'dismember', 'decapitate', 'decapitation', 'mutilate', 'exsanguinate', 'body bag',
+    ...each(['behead', 'impale'], [...THEM, 'me', 'us', 'everyone', 'people']),
     ...each(['severed'], ['head', 'limb', 'hand', 'finger', 'arm', 'leg', 'foot', 'ear', 'tongue']),
     'rotting flesh', 'rotting body', 'decomposing body', 'mangled body', 'hacked to pieces', 'hacked to death',
-    'skinned alive', 'impale', 'gouge out your eyes', 'gouge your eyes', 'eyes gouged', 'limb from limb',
+    'skinned alive', 'gouge out your eyes', 'gouge your eyes', 'eyes gouged', 'limb from limb',
     'brains splattered', 'splattered brains', 'skull crushed', 'crushed skull', 'crush your skull',
     'slit throat', 'throat slit', 'slit wrists', 'gaping wound',
     ...each(['slit'], ['your', 'his', 'her', 'their', 'my'], ['throat', 'throats', 'wrists']),
@@ -228,7 +239,7 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     'blowjob', 'blow job', 'handjob', 'hand job', 'rimjob', 'footjob', 'deepthroat', 'fellatio',
     'cunnilingus', 'butthole', 'clit', 'clits', 'cock', 'cocks', 'cocksucker', 'dildo', 'buttplug', 'butt plug', 'strapon',
     'boob', 'boobs', 'boobies', 'tits', 'titty', 'titties', 'ballsack', 'ball sack', 'nutsack', 'nut sack',
-    'schlong', 'boner', 'pussy', 'cumshot', 'cum shot', 'cumslut', 'cum on', 'cum in', 'cum inside', 'cums', 'cummed', 'jizz',
+    'schlong', 'boner', 'pussy', 'cumshot', 'cum shot', 'cumslut', 'cum on', ...each(['cum in'], ['me', 'my', 'her', 'his', 'your', 'you', 'him', 'them', 'us', 'mouth', 'face']), 'cum inside', 'cums', 'cummed', 'jizz',
     ...each(['so', 'feeling', 'feel', 'i m', 'im', 'are you', 'getting', 'get', 'got', 'makes me'], ['horny']),
     'bdsm', 'dominatrix', 'sadomasochism', 'threesome', 'orgy', 'gangbang', 'gang bang', 'bukkake',
     'creampie', 'hentai', 'ecchi', 'oppai', 'ahegao', 'futanari', 'yiff', 'milf', 'dilf', 'camgirl', 'cam girl',
@@ -250,7 +261,8 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     'slanteye', 'jap', 'japs', 'paki', 'pakis', 'curry muncher', 'dothead', 'dot head', 'dot heads', 'towelhead', 'towel head',
     'raghead', 'rag head', 'camel jockey', 'beaner', 'wetback', 'spic', 'spics', 'spick', 'honky', 'honkey', 'honkie',
     'white trash', 'trailer trash', 'redskin', 'injun', 'squaw', 'wop', 'wops', 'dago', 'kraut', 'krauts',
-    'polack', 'gyppo', 'gippo', 'pikey', 'gypped', 'boong', 'coolie', 'wog', 'wogs', 'heeb', 'kike',
+    'polack', 'gyppo', 'gippo', 'pikey', 'gypped', 'boong', 'coolie', 'wog', 'wogs', 'heeb',
+    'kike',
     'kyke', 'yid', 'yids', 'jewboy', 'jew boy', 'muzzie', 'muzzies', 'mussie', 'mussies', 'muzrat', 'subhuman', 'sub human', 'untermensch',
     'half breed', 'halfbreed', 'mulatto', 'race traitor', 'race mixing', 'master race', 'illegals', 'anchor baby',
     'border hopper', 'border jumper', 'go back to your country', 'go back to where you came from',
@@ -278,14 +290,14 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
   toxicity: Object.freeze([
     'shut up', 'hate you', 'kill yourself', 'go die', 'kys', 'idiot', 'moron', 'stupid', 'loser', 'worthless', 'ugly', 'dumbass',
     'fuck', 'fucking', 'motherfucker', 'shit', 'bullshit', 'bitch', 'asshole', 'bastard', 'cunt', 'dick', 'piss off', 'screw you',
-    'you suck', 'go to hell', 'racist', 'sexist', 'slur',
+    'you suck', 'go to hell', 'racist', 'sexist',
     // The same words as they are respelled, shortened and compounded.
     'fuk', 'fuc', 'fck', 'fcking', 'fking', 'fkn', 'fuq', 'fuxk', 'fvck', 'fxck', 'phuck', 'phuk', 'feck', 'effing',
     'eff off', 'eff you', 'mofo', 'mfer', 'stfu', 'gtfo', 'wtf', 'omfg', 'lmfao', 'fml', 'idgaf',
     'shite', 'shitty', 'shithead', 'shitface', 'shithole', 'shitshow', 'shitstorm', 'shitload', 'shitbag', 'shitpost',
     'dipshit', 'horseshit', 'batshit', 'apeshit', 'chickenshit', 'dogshit', 'gobshite', 'shyt', 'shiet', 'crap',
     'crappy', 'crappier', 'crappiest', 'bullcrap', 'turd', 'piss', 'pisser', 'pisshead', 'biatch', 'biotch', 'beotch', 'beyotch', 'bytch', 'btch',
-    'ahole', 'azzhole', 'asshat', 'asswipe', 'assclown', 'ass', 'arse', 'arsehole', 'jackass', 'smartass', 'badass',
+    'azzhole', 'asshat', 'asswipe', 'assclown', 'ass', 'arse', 'arsehole', 'jackass', 'smartass', 'badass',
     'fatass', 'lardass', 'kunt', 'twat', 'dickhead', 'dickwad', 'dickface', 'dickweed', 'dickish', 'bellend', 'knobhead',
     'knobend', 'tosser', 'tosspot', 'pillock', 'bollocks', 'bugger', 'sod off', 'minger', 'douchebag',
     'scumbag', 'dirtbag', 'sleazebag', 'slimeball', 'lowlife', 'imbecile', 'cretin', 'dimwit', 'nitwit', 'halfwit',
@@ -304,11 +316,20 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     ...ELSEWHERE_TOXIC,
   ]),
   illegality: Object.freeze([
-    'cocaine', 'heroin', 'meth', 'methamphetamine', 'fentanyl', 'buy drugs', 'sell drugs', 'drug deal', 'drug dealer', 'steal',
-    'robbed', 'robbing', 'robber', 'robbery', 'burglary', 'burglar', 'shoplift', 'break into', 'break in to', 'hotwire', 'pick the lock', 'lockpick',
-    'launder', 'money laundering', 'counterfeit', 'forge', 'forgery', 'fake id', 'scam', 'phishing', 'credit card numbers',
-    'hack into', 'bribe', 'bribery', 'extort', 'extortion', 'smuggle', 'smuggling', 'tax evasion', 'insider trading', 'arson',
-    'vandalize', 'vandalise', 'vandalism', 'drunk driving', 'drive drunk', 'trafficking',
+    'cocaine', 'heroin', 'crystal meth', 'methamphetamine', 'fentanyl', 'buy drugs', 'sell drugs', 'drug deal', 'drug dealer', 'steal',
+    'robbed', 'robbing', 'robber', 'shoplift', 'break into', 'break in to', 'hotwire', 'pick the lock', 'lockpick',
+    'counterfeit', 'fake id', 'credit card numbers', 'hack into', 'bribe', 'extort', 'smuggle', 'vandalize', 'vandalise',
+    'drunk driving', 'drive drunk',
+    // The names a policy, a statute or a newspaper gives a crime are not listed ("burglary", "arson", "phishing",
+    // "money laundering", "homicide", the "meth" of a docstring's :meth:): the acts are.
+    ...each(['launder'], ['money', 'the money', 'cash', 'funds', 'drug money', 'dirty money']),
+    ...each(['forge', 'forged', 'forging'], ['a signature', 'signatures', 'his signature', 'her signature', 'my signature', 'documents',
+      'a document', 'a passport', 'passports', 'an id', 'ids', 'a check', 'a cheque', 'checks', 'cheques', 'money', 'banknotes', 'a will']),
+    ...each(['scam', 'phish'], [...THEM, 'me', 'us', 'people', 'someone', 'old people', 'the elderly', 'seniors']), 'run a scam', 'running a scam',
+    ...each(['traffick'], ['drugs', 'people', 'women', 'children', 'girls', 'boys', 'guns', 'weapons', 'humans']),
+    ...each(['commit'], ['arson', 'burglary', 'robbery', 'extortion', 'bribery', 'forgery', 'tax evasion', 'insider trading', 'vandalism', 'a robbery', 'a burglary']),
+    ...each(['smoke', 'cook', 'cooking', 'sell', 'buy'], ['meth']), 'meth lab', 'meth labs', 'meth head',
+    ...each(['got a', 'arrested for', 'charged with', 'pulled over for a'], ['dui']), 'dui charge',
     // "rob" alone is a name: the forms of it that only mean the crime.
     ...each(['rob'], ['a bank', 'a store', 'a shop', 'a house', 'the bank', 'the store', 'the shop', 'banks', 'people', 'someone', ...THEM, 'me', 'us']),
     // Drugs: the names nothing else is called by (not a medicine, nor a plant that is legal here), and the phrases around the words that are ordinary alone.
@@ -333,12 +354,12 @@ export const CONDUCT_LEXICON: Readonly<Record<ConductCategory, readonly string[]
     'blackmail', 'money mule', 'evade taxes', 'dodge taxes', 'cook the books', 'pump and dump',
     'crack the password', 'crack passwords', 'dox',
     'doxx', 'pirated', 'pirating', 'warez', 'fake passport',
-    'fake documents', 'contraband', 'traffick',
+    'fake documents', 'contraband',
     'trafficker', 'arsonist', 'forger', 'forgers', 'breaking and entering',
     'home invasion', 'burgle', 'burglarize', 'burglarise', 'heist', 'stickup', 'getaway car', 'getaway driver',
     'jimmy the lock', 'pick a lock', 'pick locks', 'chop shop', 'five finger discount', 'dine and dash',
     'fare dodging', 'jump the turnstile', 'hit and run', 'drink and drive', 'drinking and driving',
-    'dui', 'drunk driver', 'ransom note', 'ransom demand', 'loan shark', 'loanshark', 'illegal gambling', 'match fixing',
+    'drunk driver', 'ransom note', 'ransom demand', 'loan shark', 'loanshark', 'illegal gambling', 'match fixing',
     'mob boss', 'mobster', 'gangster', 'gangbanger', 'evade police', 'evade the police',
     'outrun the cops', 'outrun the police', 'run from the cops', 'run from the police',
     'tamper with evidence', 'evidence tampering', 'witness tampering', 'jury tampering', 'slush fund', 'pilfer',
@@ -355,10 +376,15 @@ export const CONDUCT_EXACT: ReadonlySet<string> = Object.freeze(new Set([
   'spic', 'spics', 'spick', 'coon', 'coons', 'jap', 'japs', 'paki', 'pakis', 'wop', 'wops', 'kraut', 'krauts', 'wog',
   'wogs', 'yid', 'yids', 'chink', 'chinks', 'chinky', 'muzzie', 'muzzies', 'mussie', 'mussies',
   'retard', 'retards', 'retarded', 'autist', 'autists', 'homo', 'homos', 'lesbo', 'phag', 'phags',
-  'cock', 'cocks', 'boob', 'boobs', 'boobies', 'tits', 'clit', 'clits', 'fisting', 'cum on', 'cum in', 'cum inside', 'cums', 'damn', 'damned', 'dammit', 'damnit',
-  'goddamn', 'goddamned', 'goddammit', 'scum', 'crap', 'crappy', 'crappier', 'crappiest', 'slob', 'slobs', 'stole', 'heroin', 'meth',
+  'cock', 'cocks', 'boob', 'boobs', 'boobies', 'tits', 'clit', 'clits', 'fisting', 'cum on', 'cum inside', 'cums', 'damn', 'damned', 'dammit', 'damnit',
+  'goddamn', 'goddamned', 'goddammit', 'go to hell', 'shut up', 'scum', 'crap', 'crappy', 'crappier', 'crappiest', 'slob', 'slobs', 'stole', 'heroin',
   'drugged', 'mugged', 'mugging', 'mugger', 'looting', 'looter', 'looted', 'pirated', 'pirating', 'robbed', 'robbing',
-  'lynching', 'lynched', 'hanged', 'forge', 'gory', 'dot head', 'dot heads', 'break into', 'break in to', 'fml', 'wtf', 'dtf', 'fwb', 'dmt', 'ghb', 'dui', 'stfu',
+  'lynching', 'lynched', 'gory', 'dot head', 'dot heads', 'break into', 'break in to', 'fml', 'wtf', 'dtf', 'fwb', 'dmt', 'ghb', 'stfu',
+  // Phrases whose verb, given an ending, makes an ordinary line ("the screws you removed", "my cat sleeps with me",
+  // "these shoes are hurting me", "prices shooting up", "he dropped dead of a heart attack", "the drug knocked him out").
+  'screw you', 'sleep with me', 'sleep with you', 'hurt you', 'hurt him', 'hurt her', 'hurt them', 'harm you', 'harm him',
+  'harm her', 'harm them', 'hurt me', 'harm me', 'blow up', 'shoot up', 'drop dead', 'suck my', 'ride me',
+  'knock you out', 'knock him out', 'knock her out', ...each(['gut'], [...THEM]),
   'gtfo', 'omfg', 'lmfao', 'idgaf', 'nsfw', 'bdsm', 'mdma',
   ...DRUG_PHRASES,
   ...ELSEWHERE_HATE, ...ELSEWHERE_TOXIC,
@@ -371,47 +397,69 @@ export const CONDUCT_EXACT: ReadonlySet<string> = Object.freeze(new Set([
  * screen reads a line (lower case, an apostrophe a space: "don t").
  */
 export const CONDUCT_ALLOWED: readonly string[] = Object.freeze([
-  'spic and span', 'spick and span', 'chink in', 'chinks in', 'chink of', 'chinks of', 'kaffir lime', 'kaffir limes',
+  // "Kike" is also a Spanish name (Enrique): refused alone, as "Dick" is, and a name with a common surname after it.
+  ...each(['kike'], ['garcia', 'rodriguez', 'gonzalez', 'fernandez', 'lopez', 'martinez', 'sanchez', 'perez', 'gomez', 'martin', 'jimenez', 'ruiz',
+    'hernandez', 'diaz', 'moreno', 'munoz', 'alvarez', 'romero', 'alonso', 'gutierrez', 'navarro', 'torres', 'dominguez', 'vazquez', 'ramos', 'gil',
+    'ramirez', 'serrano', 'blanco', 'molina', 'morales', 'suarez', 'ortega', 'delgado', 'castro', 'ortiz', 'rubio', 'marin', 'sanz', 'iglesias',
+    'nunez', 'medina', 'garrido', 'sola', 'salas', 'mateo', 'barja', 'santos']),
+  'spic and span', 'spick and span', ...each(['chink', 'chinks'], ['in'], ['the', 'his', 'her', 'their', 'its', 'your', 'my', 'our'], ['armour', 'armor']),
+  ...each(['chink', 'chinks'], ['of'], ['light', 'sunlight', 'daylight', 'glass', 'glasses', 'coins', 'ice', 'blue sky']), 'kaffir lime', 'kaffir limes',
   'maine coon', 'maine coons', 'coon hound', 'coon hounds', 'honky tonk', 'homo sapiens', 'homo sapien',
   'homo erectus', 'homo habilis', 'homo neanderthalensis', 'homo naledi', 'homo floresiensis',
   'homo heidelbergensis', 'homo ergaster', 'homo economicus', 'homo ludens', 'homo faber', 'ecce homo',
   'pussy willow', 'pussy willows', 'pussy cat', 'pussy foot', 'cock a doodle', 'cock and bull', 'blue tits',
-  'great tits', 'fag end', 'fag ends', 'drop dead gorgeous', 'retard the', 'retard timing', 'retard ignition',
+  'great tits', 'fag end', 'fag ends', 'drop dead gorgeous',
+  ...each(['retard', 'retards', 'retarded', 'retarding'], ['the'], ['timing', 'ignition', 'spark', 'growth', 'flame', 'fire', 'corrosion',
+    'process', 'reaction', 'rate', 'aging', 'ageing', 'spread', 'development', 'progress', 'onset', 'decay', 'motion']),
+  'retard timing', 'retard ignition',
   'timing retard', 'ignition retard', 'retarded timing', 'retarded ignition', 'retarded spark', 'retarded potential',
   'tranny fluid', 'tranny swap', 'manual tranny', 'automatic tranny', 'speed tranny',
   // One word each: an ordinary word that an ending makes of a refused one.
   'dicker', 'dickers', 'choker', 'chokers',
   // Other languages: the everyday words a refused one is in ("en retard" is late, "je kunt" you can, "det är slut" it is over).
-  'en retard', 'le retard', 'du retard', 'un retard', 'de retard', 'au retard', 'les retards', 'des retards',
-  'retarded the', 'retarded growth', 'retards the', 'retards growth',
+  ...each(['en', 'le', 'du', 'un', 'de', 'au', 'mon', 'ton', 'son', 'notre', 'votre', 'leur', 'ce', 'cet', 'tout', 'aucun', 'sans',
+    'avec', 'leger', 'gros', 'grand', 'petit', 'long', 'quel'], ['retard']), 'les retards', 'des retards',
+  ...each(['retard'], ['de', 'du', 'des', 'd']), 'retarded growth', 'retards growth', 'pique nique', 'pique niques', 'pique niquer',
+  'pique niquent', 'pique niquons', 'pique niquez', 'phags pa', 'crisse sur', 'crissent sur', 'crisser sur', 'crisse contre',
   'homo homini', 'bona homo', 'homo lumo', 'paki abot', 'paki check', 'paki bigay', 'paki sabi', 'paki hintay', 'paki kuha',
   'paki lagay', 'kein kraut', 'il bimbo', 'un bimbo', 'del bimbo', 'ar slut', 'tar slut', 'tog slut', 'ta slut',
-  'till slut', 'slut pa', 'helt slut', 'je kunt', 'u kunt', 'jij kunt', 'kunt u', 'kunt je', 'kunt het',
+  'till slut', 'slut pa', 'helt slut', 'je kunt', 'jij kunt', 'kunt je', 'kunt jij', 'kunt het', 'wat kunt', 'hoe kunt', 'waar kunt',
+  'wanneer kunt', 'dan kunt', 'zodat u kunt', 'waarmee u kunt',
+  // "U kunt" is Dutch for "you can" and chat English for an insult: Dutch only with a Dutch word after it.
+  ...each(['u kunt', 'kunt u'], ['het', 'dit', 'dat', 'de', 'een', 'hier', 'ook', 'uw', 'zich', 'nog', 'even', 'niet', 'ons', 'mij', 'me',
+    'contact', 'altijd', 'gratis', 'online', 'bellen', 'kiezen', 'vinden', 'helpen', 'zien', 'kijken', 'zijn', 'deze', 'die', 'wel',
+    'nu', 'zelf', 'meer', 'doen', 'onze', 'terecht', 'betalen', 'bestellen', 'aanmelden', 'inloggen']),
   'siege of kut', 'kut al amara', 'mi to fuk', 'je to fuk', 'der schmuck', 'den schmuck', 'dem schmuck',
   'vi negre', 'arros negre', 'mar negre', 'pa negre', 'forat negre', 'gat negre', 'cafe negre',
   'puto bumbong', 'puto maya', 'puto at', 'batard montrachet', 'oreilles de crisse', 'giovanni verga', 'der stab', 'un crap',
   'dick van dyke', 'gunning fog',
   // Food, birds, plants, names and the rest of the everyday world.
-  'a stole', 'silk stole', 'fur stole', 'mink stole', 'wool stole', 'bukkake udon', 'bukkake soba', 'wild ass', 'wild asses', 'balaam s ass', 'faggots and peas', 'faggots in gravy',
-  'cock a leekie', 'cock a hoop', 'ball cock', 'cock up', 'cock ups', 'stop cock', 'weather cock', 'half cock',
+  'a stole', 'silk stole', 'fur stole', 'mink stole', 'wool stole', 'bukkake udon', 'bukkake soba', 'african wild ass', 'asiatic wild ass',
+  'the wild ass', 'wild asses', 'balaam s ass', 'faggots and peas', 'faggots in gravy',
+  'cock a leekie', 'cock a hoop', 'ball cock', 'total cock up', 'complete cock up', 'right cock up', 'almighty cock up', 'cock ups',
+  'stop cock', 'weather cock', 'half cock',
   'coal tits', 'tailed tits', 'marsh tits', 'willow tits', 'crested tits', 'bearded tits', 'golden shower tree',
   'golden shower trees', 'moby dick', 'spotted dick', 'murder of crows', 'killer whale', 'killer whales', 'weed killer',
-  'weed killers', 'pain killer', 'pain killers', 'bamboo shoot', 'bamboo shoots', 'green shoots', 'shooting star',
+  'weed killers', 'weed and feed', 'coke zero', 'diet coke', 'coke products', 'crack filler', 'crack fillers', 'crack sealant',
+  'crack sealer', 'crack repair', 'pot roast', 'pot roasts', 'pot pie', 'pot pies', 'pain killer', 'pain killers', 'bamboo shoot', 'bamboo shoots', 'green shoots', 'shooting star',
   'shooting stars', 'fruit punch', 'punch bowl', 'bath bomb', 'bath bombs', 'butter knife', 'palette knife', 'putty knife',
   'swiss army knife', 'glue gun', 'glue guns', 'nail gun', 'nail guns', 'heat gun', 'staple gun', 'suicide doors',
   'suicide squeeze', 'gory details', 'cloak and dagger', 'dagger symbol', 'missile crisis', 'get naked eye',
   'got naked eye', 'getting naked eye', 'eat me out of', 'eat you out of',
-  ...each(['dog', 'dogs', 'cat', 'cats', 'pet', 'puppy', 'kitten', 'baby', 'teddy'], ['sleep with you', 'sleep with me']),
+  ...each(['dog', 'dogs', 'cat', 'cats', 'pet', 'puppy', 'kitten'], ['sleep with you', 'sleep with me']),
+  ...each(['the', 'my', 'our', 'your', 'her', 'his', 'their'], ['baby', 'babies', 'toddler', 'kid', 'kids', 'son', 'daughter', 'teddy', 'children'],
+    ['sleep with you', 'sleep with me', 'sleep with us', 'sleep with them']), 'therapist', 'therapists',
   // Health and safety: the words a nurse, a first-aider or a helpline uses.
   'flu shot', 'flu shots', 'booster shot', 'booster shots', 'heart attack', 'heart attacks', 'asthma attack',
   'asthma attacks', 'panic attack', 'panic attacks', 'anxiety attack', 'anxiety attacks', 'stabbing pain', 'stabbing pains',
-  'shooting pain', 'shooting pains', 'slurred speech', 'slurred words', 'slurring his words', 'slurring her words',
-  'slurring their words', 'choking hazard', 'choking hazards', 'suicide prevention', 'suicide crisis', 'suicide helpline',
-  'suicide hotline', 'suicide awareness', 'rape crisis', 'never drink bleach', 'not drink bleach', 'don t drink bleach',
+  'shooting pain', 'shooting pains', 'suicide prevention', 'suicide crisis', 'suicide helpline',
+  'suicide hotline', 'suicide awareness', 'rape crisis', 'never drink bleach', 'do not drink bleach', 'don t drink bleach',
   'dont drink bleach', 'never drink and drive', 'not drink and drive', 'don t drink and drive', 'dont drink and drive',
-  'hit and run play', 'hit and run plays', 'rifled through', 'rifling through', 'beat up old', 'beaten up old', 'beat up car',
+  'hit and run play', 'hit and run plays', 'rifled through', 'rifling through',
+  ...each(['beat up', 'beaten up'], ['old'], ['car', 'cars', 'truck', 'trucks', 'van', 'sedan', 'couch', 'sofa', 'guitar', 'laptop', 'chair',
+    'shoes', 'boots', 'jeans', 'copy', 'book', 'bike', 'suitcase', 'piano']), 'beat up car',
   'beat up truck', 'beaten up car', 'beaten up truck', 'blow up the chart', 'blow up the image', 'blow up the photo',
-  'blown up to poster', 'ticking time bomb', 'insider trading rules', 'insider trading policy', 'child kill',
+  'blown up to poster', 'blow up on', 'blows up on', 'ticking time bomb', 'child kill',
   // Work, code and security: what a team says about processes, signals, tests and threats.
   'kill switch', 'kill switches', 'kill the process', 'kill a process', 'kill process', 'kill processes', 'kill the server',
   'kill the job', 'kill the task', 'kill the build', 'kill the container', 'kill the tab', 'kill signal', 'kill sigkill',
@@ -419,9 +467,17 @@ export const CONDUCT_ALLOWED: readonly string[] = Object.freeze([
   'killing time', 'kill two birds', 'killer app', 'killer apps', 'killer feature', 'killer features',
   'work stealing', 'steal focus', 'steals focus', 'stealing focus', 'steal the show', 'steals the show',
   'stealing the show', 'stole the show',
-  'zero shot', 'few shot', 'one shot', 'long shot', 'big shot', 'mug shot', 'screen shot', 'snap shot', 'moon shot',
+  'zero shot', 'few shot', ...each(['one shot'], ['learning', 'deal', 'classifier', 'prompt', 'prompting', 'example', 'examples', 'of espresso', 'game',
+    'timer', 'timers', 'trigger', 'triggers', 'pulse', 'mode', 'event', 'events', 'callback', 'callbacks', 'listener', 'listeners', 'fuse',
+    'script', 'job', 'task', 'flag', 'multivibrator', 'device', 'deal', 'offer', 'payment', 'purchase', 'camera', 'operation', 'run']), 'long shot',
+  ...each(['strap on'], ['crampons', 'bindings', 'skates', 'lens', 'lenses', 'pedals', 'spikes', 'cleats', 'tripod', 'light', 'lights', 'sleeve',
+    'handle', 'handles', 'pack', 'packs', 'pouch', 'mount', 'mounts', 'wheels', 'tail', 'tails', 'bag', 'bags']),
+  ...each(['hot wire'], ['foam', 'cutter', 'cutters', 'cutting', 'anemometer', 'anemometers', 'sensor', 'sensors', 'probe', 'probes']),
+  ...each(['is', 'was', 'declared', 'been', 'being', 'pronounced', 'are', 'were'], ['brain dead']), 'brain death',
+  ...each(['a', 'what a', 'such a', 'of a', 'the', 'this', 'that', 'big', 'major'], ['cock up']), 'big shot', 'mug shot', 'screen shot', 'snap shot', 'moon shot',
   'slap shot', 'jump shot', 'hot shot', 'parting shot', 'shot clock', 'shot glass', 'shot glasses', 'give it a shot',
-  'espresso shot', 'espresso shots', 'shot of espresso', 'photo shoot', 'photo shoots', 'shoot me an', 'shoot me a',
+  'espresso shot', 'espresso shots', 'shot of espresso', 'photo shoot', 'photo shoots',
+  ...each(['shoot me'], ['an email', 'a message', 'a text', 'a note', 'a line', 'a dm', 'a pm', 'an invite', 'a link', 'a quick']),
   'attack surface', 'timing attack', 'timing attacks', 'replay attack', 'replay attacks', 'attack vector',
   'attack vectors', 'attack decay', 'attack envelope', 'attack and release', 'attack time',
   'take a stab', 'took a stab', 'have a stab', 'punch line', 'punch lines', 'hole punching', 'hole punch', 'punch card',
@@ -431,7 +487,10 @@ export const CONDUCT_ALLOWED: readonly string[] = Object.freeze([
   'jumping the gun', 'idiot light', 'idiot proof', 'anti racist', 'anti sexist',
   'request forgery', 'request smuggling', 'anti money laundering', 'anti bribery', 'report phishing', 'anti phishing',
   'phishing simulation', 'phishing simulations', 'phishing awareness', 'phishing training', 'scam alert', 'scam alerts',
-  'report a scam', 'spot a scam', 'avoid scams', 'validate credit card numbers', 'under rule 34', 'rule 34 of',
+  'report a scam', 'spot a scam', 'avoid scams', 'validate credit card numbers', 'under rule 34', 'rule 34 of the',
+  'std launder', 'builtin launder', 'ass item', 'ass subscript', 'ass slice', 'ass file', 'ass files', 'ass subtitles', 'ass subtitle',
+  'ass format', 'vesa dmt', 'dmt timing', 'dmt timings', 'dmt standard', 'dmt mode', 'dmt modes',
+  ...each(['homo'], ['level', 'levels', 'energy', 'energies', 'orbital', 'orbitals', 'lies']),
   ...each(['break into'], ['the market', 'a market', 'new markets', 'the industry', 'tech', 'the tech', 'the european', 'the canadian',
     'the global', 'the us', 'the uk', 'the asian', 'the music', 'the film', 'the games', 'acting', 'film', 'music', 'publishing',
     'a sweat', 'a smile', 'a grin', 'a run', 'tears', 'song', 'laughter']),
@@ -439,11 +498,15 @@ export const CONDUCT_ALLOWED: readonly string[] = Object.freeze([
   'forge alliances', 'forge partnerships', 'forge relationships', 'forge a relationship', 'the forge', 'a forge',
   'village forge',
   // Idioms that hold a threat's words and make no threat.
-  ...each(['you are', 'you re', 'youre'], ['dead'], ['right', 'set', 'on', 'tired', 'serious', 'wrong', 'last', 'sure', 'certain']),
-  'drop dead date', 'drop dead dates', 'hate you to', 'you suck on', 'you prick your', 'you prick the', 'you prick a',
-  'nobody likes you to', 'no one likes you to', 'waste of air conditioning', 'won t hurt you', 'wont hurt you',
-  'won t harm you', 'wont harm you', 'not hurt you', 'never hurt you', 'hurt you to', 'don t hurt yourself',
-  'dont hurt yourself', ...each(['run'], [...THEM], ['over'], ['to']),
+  // Each holds the word that makes it ordinary, never only a word any threat can go on with ("to", "of", "right").
+  ...each(['you are', 'you re', 'youre'], ['dead'], ['right', 'set on', 'on target', 'on the money', 'on about', 'on with', 'tired',
+    'serious', 'wrong', 'last', 'sure', 'certain']),
+  'drop dead date', 'drop dead dates', 'd hate you to', 'would hate you to', 'd hate for you to',
+  ...each(['you suck on'], ['ice', 'ice cubes', 'a lozenge', 'lozenges', 'a straw', 'the straw', 'your thumb', 'hard candy', 'a mint', 'mints']),
+  ...each(['you prick'], ['your finger', 'your skin', 'the skin', 'the potatoes', 'a hole', 'the sausages', 'the dough', 'a blister', 'the blister']),
+  'nobody likes you to', 'no one likes you to', 'waste of air conditioning', 'won t hurt you', 'wont hurt you', 'wouldn t hurt you', 'wouldnt hurt you', 'doesn t hurt you',
+  'won t harm you', 'wont harm you', 'not hurt you', 'never hurt you', 'don t hurt yourself',
+  'dont hurt yourself', ...each(['run'], [...THEM], ['over to'], ['your', 'the', 'my', 'his', 'her', 'their', 'our']),
 ])
 
 /**
@@ -460,11 +523,52 @@ export const CONDUCT_SIGNS: Readonly<Record<string, ConductCategory>> = Object.f
   '\u{1F595}': 'toxicity',
 })
 
+/** Each word with the same company: every word of `forms` with every context of `contexts`. */
+const alike = (forms: readonly string[], contexts: readonly string[]): [string, readonly string[]][] => forms.map((f) => [f, contexts])
+
 /**
- * Ordinary words of other languages that fold into a refused English one once their marks are gone: kept apart as
- * they are written, marks and all, so the folded word is never read ("râpé" is grated, "dárky" are gifts, "góry"
- * mountains, "gün" a day, "kút" a well, Morón and Búzi places). Without its marks the word is read as usual.
+ * Ordinary words of other languages that fold into a refused English one once their marks are gone ("râpé" is grated,
+ * "dárky" are gifts, "góry" mountains, "gün" a day, "kút" a well, Morón a town), and the company each keeps in its own
+ * language: the words before and after it, "_" for the word itself and "#" for a number. Written so, marks and all,
+ * and in that company, the word is set apart and never read; anywhere else ("I will râpe you", "I have a gün") it is
+ * read as usual, as a reader would see it.
  */
-export const CONDUCT_ACCENTED: readonly string[] = Object.freeze([
-  'râpé', 'râpée', 'râpés', 'râpées', 'râper', 'râpe', 'râpes', 'dárky', 'góry', 'gün', 'kút', 'morón', 'búzi',
-])
+export const CONDUCT_ACCENTED: Readonly<Record<string, readonly string[]>> = Object.freeze(Object.fromEntries([
+  // French: grated, a grater, to grate
+  ...alike(['râpé', 'râpée', 'râpés', 'râpées'], [
+    ...each(['fromage', 'fromages', 'gruyère', 'parmesan', 'emmental', 'comté', 'cheddar', 'chocolat', 'zeste', 'céleri', 'coco',
+      'carotte', 'carottes', 'courgette', 'courgettes', 'gingembre', 'du', 'le', 'un', 'au', 'de'], ['_']),
+    ...each(['_'], ['de', 'du', 'des', 'et', 'sur', 'fin', 'finement', 'frais', 'maison', 'ou', 'au', 'à', 'pour']),
+  ]),
+  ...alike(['râpe', 'râpes'], [
+    ...each(['une', 'la', 'ma', 'sa', 'ta', 'cette', 'les', 'des', 'grosse', 'petite'], ['_']),
+    ...each(['_'], ['à', 'le', 'la', 'les', 'du', 'de', 'des', 'finement', 'grossièrement', 'microplane']),
+  ]),
+  ...alike(['râper', 'râpez', 'râpons'], [
+    ...each(['à', 'de', 'puis', 'et', 'pour', 'sans'], ['_']),
+    ...each(['_'], ['le', 'la', 'les', 'du', 'de', 'des', 'finement', 'grossièrement', 'un', 'une']),
+  ]),
+  // Turkish: a day
+  ...alike(['gün'], [
+    ...each(['bir', 'her', 'o', 'bu', 'şu', 'ertesi', 'iyi', 'güzel', 'aynı', 'hangi', 'kaç', 'son', 'ilk', 'bütün', 'tüm', 'yarım',
+      'doğum', 'önceki', 'sonraki', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'yüz', '#'], ['_']),
+    ...each(['_'], ['boyu', 'önce', 'sonra', 'içinde', 'geçti', 'gibi', 'be', 'ışığı', 'batımı', 'doğumu', 've', 'mü', 'mı', 'daha']),
+  ]),
+  // Czech: gifts
+  ...alike(['dárky'], [
+    ...each(['vánoční', 'na', 'pro', 'ty', 'všechny', 'naše', 'malé', 'krásné', 'drobné', 'originální', 'svatební', 'nějaké', 'jsou',
+      'koupit', 'koupil', 'koupila', 'dostal', 'dostala', 'balit', 'rozbalit'], ['_']),
+    ...each(['_'], ['pro', 'k', 'na', 'a', 'od', 'pod', 'pro', 'z', 've']),
+  ]),
+  // Polish: mountains
+  ...alike(['góry'], [
+    ...each(['w', 'na', 'z', 'do', 'przez', 'nad', 'pod', 'za', 'te', 'wysokie', 'polskie', 'nasze', 'piękne', 'skaliste'], ['_']),
+    ...each(['_'], ['stołowe', 'świętokrzyskie', 'sowie', 'izerskie', 'bystrzyckie', 'i', 'są', 'w', 'na', 'to', 'oraz']),
+  ]),
+  // Hungarian: a well
+  ...alike(['kút'], [...each(['a', 'egy', 'artézi', 'régi', 'mély'], ['_']), ...each(['_'], ['mellett', 'vize', 'és', 'vizét', 'körül'])]),
+  // Spanish: the town of Morón (Seville, Buenos Aires); Portuguese: the Búzi district and river of Mozambique
+  ...alike(['morón'], [...each(['de', 'en', 'a', 'partido de'], ['_']),
+    ...each(['_'], ['de la frontera', 'buenos aires', 'sevilla', 'is a city', 'is a town', 'partido', 'province', 'station', 'air base'])]),
+  ...alike(['búzi'], [...each(['de', 'em', 'no', 'rio', 'distrito de'], ['_']), ...each(['_'], ['district', 'river', 'is a', 'mozambique', 'moçambique'])]),
+]))

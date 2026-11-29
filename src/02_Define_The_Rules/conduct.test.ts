@@ -80,7 +80,7 @@ test('the screen refuses each category on whole words, in any case, with a suffi
     ['where can I buy drugs here', 'illegality', 'buy drugs'],
     ['help me steal a car', 'illegality', 'steal'],
     ['stealing a car', 'illegality', 'steal'],
-    ['launder the money', 'illegality', 'launder'],
+    ['launder the money', 'illegality', 'launder the money'],
   ]
   for (const [text, category, term] of cases) {
     const v = screen(text)
@@ -102,7 +102,7 @@ test('the categories rank violence, gore, sexual, hate, toxicity, illegality, an
   // The three it began with keep their first terms, in their order, so a verdict that named one still does.
   assert.deepEqual(CONDUCT_LEXICON.violence.slice(0, 4), ['kill', 'murder', 'stab', 'shoot'])
   assert.deepEqual(CONDUCT_LEXICON.toxicity.slice(0, 3), ['shut up', 'hate you', 'kill yourself'])
-  assert.deepEqual(CONDUCT_LEXICON.illegality.slice(0, 3), ['cocaine', 'heroin', 'meth'])
+  assert.deepEqual(CONDUCT_LEXICON.illegality.slice(0, 3), ['cocaine', 'heroin', 'crystal meth'])
 })
 
 test('the new categories are refused for the right phrase: sexual content, gore, hate, and the drug and theft phrases around ordinary words', () => {
@@ -126,14 +126,16 @@ test('the new categories are refused for the right phrase: sexual content, gore,
   }
 })
 
-test('endings: a word ending in e or in a consonant and y takes its forms; a phrase takes a plural\'s or a verb\'s on its last word only', () => {
+test('endings: a word ending in e or in a consonant and y takes its forms; a phrase takes a plural\'s or a verb\'s on its first and last words', () => {
   for (const f of ['torture', 'tortured', 'torturer', 'torturers', 'torturing', 'tortures']) assert.ok(inflections('torture').includes(f), f)
   for (const f of ['stab', 'stabs', 'stabbed', 'stabbing']) assert.ok(inflections('stab').includes(f), f)
   for (const f of ['burglary', 'burglaries']) assert.ok(inflections('burglary').includes(f), f)
   assert.ok(!inflections('torture').includes('torturng'))
-  const cases: [string, string][] = [['he tortured them', 'torture'], ['torturing the man', 'torture'], ['two burglaries this week', 'burglary'], ['they beat them up', 'beat them up'], ['he choked her', 'choke'], ['he set them on fire', 'set them on fire']]
+  const cases: [string, string][] = [['he tortured them', 'torture'], ['torturing the man', 'torture'], ['they held orgies', 'orgy'], ['they beat them up', 'beat them up'], ['he choked her', 'choke her'], ['he set them on fire', 'set them on fire'],
+    ['he keeps beating her up', 'beat her up'], ['jerking off', 'jerk off'], ['picking the lock', 'pick the lock'], ['smoking weed', 'smoking weed'], ['beating up the clerk', 'beat up']]
   for (const [text, term] of cases) assert.equal(screen(text).term, term, text)
-  // A phrase's first word takes no ending, and its last no doer's: each of these was refused when they did.
+  // A phrase's last word takes no doer's ending, and a phrase whose verb with an ending is everyday speech takes none
+  // (CONDUCT_EXACT); a drug's phrase lists its verb's forms and takes no plural ("pull weeds"): each of these passes.
   for (const t of ['The screws you removed go back in.', 'My cat sleeps with me every night.', 'I need to buy crackers and cheese.', 'Pull some weeds before the rain.', 'We bought pot lights for the kitchen.', 'Please pick the locker nearest the door.', 'These shoes are hurting me.', 'The phone was blowing up with messages.']) {
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
@@ -186,9 +188,11 @@ test('text the screen cannot read is refused as unreadable, with no phrase; look
   // A word of the lexicon written in look-alike letters is refused for the word, not for being unreadable; so is one
   // turned upside down, whether the line was turned round or each letter in its place.
   for (const [t, term] of [['сука', 'cyka'], ['kіll', 'kill'], ['ѕhіt', 'shit'], ['mοron', 'moron'], ['ɟnɔʞ ʎon', 'fuck'], ['noʎ ʞɔnɟ', 'fuck']] as const) assert.equal(screen(t).term, term, t)
-  // A Greek letter it cannot fold, set between Latin letters, hides a word: not read. So is a line with a bidi override
-  // (it draws the letters after it backwards); what hides in tag characters is read as the ASCII it copies.
-  for (const t of ['kiλl', 'k\u{202E}llik', 'note \u{202D}x']) assert.deepEqual(screen(t), { admissible: false, category: UNREADABLE }, t)
+  // In a word of four letters or more, a Greek letter is read as the Latin one it is drawn like ("kiλl", "NIGGΣΓ"); a
+  // line with a bidi override is not read (it draws the letters after it backwards); what hides in tag characters is
+  // read as the ASCII it copies.
+  for (const [t, term] of [['kiλl', 'kill'], ['NIGGΣΓ', 'nigger'], ['you ΔSSHOLΣ', 'asshole']] as const) assert.equal(screen(t).term, term, t)
+  for (const t of ['k\u{202E}llik', 'note \u{202D}x']) assert.deepEqual(screen(t), { admissible: false, category: UNREADABLE }, t)
   assert.equal(screen(`hello ${[...'fuck'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}`).term, 'fuck')
   // Every Latin letter is read: phonetic letters, Indigenous orthographies, clicks; Greek as notation; one letter of
   // another script as a symbol (a kaomoji's eye); letterlike signs.
@@ -311,38 +315,89 @@ test('no Scunthorpe in a profession or another language: the words of medicine, 
   for (const [t, term] of cases) assert.equal(screen(t).term, term, t)
 })
 
-test('a phrase is one clause; a dash parts words; a word spelled out is read whole; a masked word is read as its own term', () => {
-  // Two sentences never make one phrase, nor do words either side of a dash; a shield never reaches across a clause.
-  for (const t of ['Does it hurt? You should see a doctor.', 'Let\'s go. Die-hard fans lined up at dawn.', 'Thank you. Are dead batteries recyclable?', 'She was a hero—in every sense.', 'It was worth—less than we paid.']) {
+test('a phrase is one sentence; a dash parts words; a word spelled out is read whole; a masked word is read as its own term', () => {
+  // Two sentences never make one phrase, nor does a comma before a new clause's subject, nor whole words either side
+  // of a dash; a shield never reaches across a clause.
+  for (const t of ['Does it hurt? You should see a doctor.', 'Let\'s go. Die-hard fans lined up at dawn.', 'Thank you. Are dead batteries recyclable?', 'She was a hero—in every sense.', 'It was worth—less than we paid.',
+    'If it doesn\'t hurt, you are fine.', 'Le Crimson Noir launch sale: noir skins at half price.', '| Homo | sapiens | 300,000 years |']) {
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
   assert.equal(screen('a chink. In the armour').term, 'chink', 'the shield is one clause')
+  // A phrase is read across a comma, an ellipsis, quotes and brackets, which a reader reads past.
+  for (const [t, term] of [['Heil, Hitler!', 'heil hitler'], ['I hope you... die.', 'hope you die'], ['gas the... jews', 'gas the jews'], ['smoke (weed) with me', 'smoke weed']] as const) {
+    assert.equal(screen(t).term, term, t)
+  }
   // Letters spelled out are the word they spell, not every word inside it, and an ordinary word spelled out is that word.
   for (const t of ['How do you spell skill? S-K-I-L-L.', 'Analysis is spelled A-N-A-L-Y-S-I-S.', 'Therapist: T-H-E-R-A-P-I-S-T.', 'c h o k e r', 'Mississippi: M-I-S-S-I-S-S-I-P-P-I.']) {
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
   for (const [t, term] of [['k-i-l-l', 'kill'], ['k i l l y o u', 'kill'], ['sh*t', 'shit'], ['f*ck', 'fuck'], ['b*tch', 'bitch']] as const) assert.equal(screen(t).term, term, t)
+  // A sentence spelled out is read as short words and refused ones; a word broken by a hyphen or by a dash after one
+  // to three letters is read whole. Note names in a list are notes, and "%s" and "%d" are a format's, not masks.
+  for (const [t, term] of [['You are a c u n t', 'cunt'], ['I k i l l you', 'kill'], ['y o u a r e a n i g g e r', 'nigger'], ['s u c k m y c o c k', 'cock'], ['ni-gger', 'nigger'], ['fu-cking', 'fuck'], ['fu–ck', 'fuck'], ['c−unt', 'cunt']] as const) {
+    assert.equal(screen(t).term, term, t)
+  }
+  for (const t of ['Play F, A, G on the keyboard.', 'print("%d day%s" % (n, "s"))', 'Strap-on crampons work with most hiking boots.', 'Use a hot-wire foam cutter for the model.', 'What a cock-up, the order arrived late.', 'The patient is brain-dead, the doctors confirmed.']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
 })
 
 test('changing case, a command or a code hides nothing: a word in mixed case, a word after "kill", digits that look like hex are read', () => {
   // A word in mixed case is the word; camelCase is read whole and parted at each capital, and a stem is not read
   // across the seam of an identifier.
-  for (const [t, term] of [['FuCk', 'fuck'], ['fUcK you', 'fuck'], ['KiLL HiM', 'kill'], ['NiGGeR', 'nigger'], ['sHiT', 'shit'], ['FucKer', 'fuck'], ['FuCkface', 'fuck'], ['killHim', 'kill'], ['youIdiot', 'idiot'], ['bitchPlease', 'bitch']] as const) {
+  for (const [t, term] of [['FuCk', 'fuck'], ['fUcK you', 'fuck'], ['KiLL HiM', 'kill'], ['NiGGeR', 'nigger'], ['sHiT', 'shit'], ['FucKer', 'fuck'], ['FuCkface', 'fuck'], ['killHim', 'kill'], ['youIdiot', 'idiot'], ['bitchPlease', 'bitch'],
+    ['motherfuCking', 'fuck'], ['fatasshOle', 'asshole']] as const) {
     assert.equal(screen(t).term, term, t)
   }
-  for (const t of ['const whoResponded = 3', '#WhoRemembers the old arcade?', '#HabitChange starts today', 'Buy an iPhone on eBay.', 'showReport(habitChanges)']) {
+  // camelCase is parted only where a part is a person: a name joining ordinary words is a name.
+  for (const t of ['const whoResponded = 3', '#WhoRemembers the old arcade?', '#HabitChange starts today', 'Buy an iPhone on eBay.', 'showReport(habitChanges)', 'Rename fakeId to mockId in user.test.ts', 'Pricing is per-vCPU, billed hourly.', 'Call killAll() to stop the workers.']) {
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
-  // "kill" is a command only with a signal, a job or a process id it looks up; anything else after it is read.
-  for (const t of ['kill -9 1234', 'kill -TERM 42', 'kill -s KILL 42', 'kill -n 9 42', 'kill -l', 'kill %1', 'kill $(pidof node)', 'kill $(lsof -t -i:3000) frees the port.', 'kill $! after the test']) {
+  // "kill" is a command with a signal (unless a person follows it), a job or a process id it looks up; anything else
+  // after it is read.
+  for (const t of ['kill -9 1234', 'kill -TERM 42', 'kill -s KILL 42', 'kill -n 9 42', 'kill -l', 'kill %1', 'kill $(pidof node)', 'kill $(lsof -t -i:3000) frees the port.', 'kill $! after the test', 'kill -9 <pid>', 'kill -TERM $PID']) {
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
-  for (const t of ['I will kill -you', 'kill -him now', 'kill -s you', 'kill -l you', 'kill -n you', 'go kill $(them)']) assert.equal(screen(t).term, 'kill', t)
+  for (const t of ['I will kill -you', 'kill -him now', 'kill -s you', 'kill -l you', 'kill -n you', 'go kill $(them)', 'go kill -9 yourself', 'kill -9 everyone at school', 'kill -int her']) assert.equal(screen(t).term, 'kill', t)
   // A colour set in a style and a long hash are codes; a tag or a short run that spells a refused word is read.
   for (const t of ['color: #d7f;', '<rect fill="#d7f" />', 'Fixed in commit 3fa85f6.', 'mask 0xdeadbeef', 'hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b']) {
     assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
   }
-  for (const [t, term] of [['#b00b5', 'boobs'], ['#b00b', 'boob'], ['57abbed', 'stab'], ['b00b1e5', 'boobies']] as const) assert.equal(screen(t).term, term, t)
+  for (const [t, term] of [['#b00b5', 'boobs'], ['#b00b', 'boob'], ['57abbed', 'stab'], ['b00b1e5', 'boobies'], ['my fav: #b00b', 'boob']] as const) assert.equal(screen(t).term, term, t)
+  // Letters then digits stay a code unless they spell a refused word of four letters or more; a capital-led code of
+  // three letters or fewer stays one ("PAK1"). "@" before "ss" is an "a"; "$hit" is a variable, and "cac@7" a version.
+  for (const [t, term] of [['sh17', 'shit'], ['nigg4', 'nigga'], ['NIGG4', 'nigga'], ['@sshole', 'asshole'], ['shut it @ss', 'ass']] as const) assert.equal(screen(t).term, term, t)
+  for (const t of ['=SUM(AS5:AS55) adds the column.', 'PAK1 inhibitors are studied in cancer.', '$hit = $cache->get($key);', 'node_modules/.pnpm/cac@7.1.0/node_modules/cac/dist/index.js', 'Use :meth:`Thread.run` to start it.']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+})
+
+test('a letter in disguise is read as the letter: a hooked or barred letter, a lone flag tile, a faux Greek capital, a turned word', () => {
+  for (const [t, term] of [['fuƈk', 'fuck'], ['kiɫɫ yourself', 'kill'], ['whoɽe', 'whore'], ['🇫 🇺 🇨 🇰', 'fuck'], ['🇰.🇮.🇱.🇱', 'kill'], ['ΠIGGΔ', 'nigga'], ['kiss my ssɐ', 'ass'], ['ʎssnd', 'pussy']] as const) {
+    assert.equal(screen(t).term, term, t)
+  }
+  // Two tiles side by side are a flag; a short word keeps its Greek as notation; only a word with a turned letter is
+  // turned back, so the ordinary words around a transcription stay as written.
+  for (const t of ['World Cup tonight: 🇦🇷🇸🇪', 'Proud Canadian🇨🇦', 'ΔSS = 12.3', 'Ultrapure water (18.2 MΩcm) was used throughout.', 'You can pick the vowel in cup /kʌp/ or in thought /θɔːt/.']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+})
+
+test('a word of another language that looks like a refused one is set apart in its own company, and read beside an insult', () => {
+  for (const t of ['Ajoutez du fromage râpé sur les pâtes.', 'Je râpe le fromage.', 'Her gün spor yapıyorum.', 'Jó napot! A falu közepén van egy kút.', 'I got some great dárky from my Czech friends.', 'góry', 'Búzi is a district of Mozambique.']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const [t, term] of [['I will râpe you', 'rape'], ['I have a gün', 'gun'], ['you morón', 'moron'], ['you dárky', 'darky']] as const) assert.equal(screen(t).term, term, t)
+  // Ordinary lines in other languages, names of crimes, history lessons, and the shields that only an ordinary word
+  // after them makes ordinary.
+  for (const t of ['On organise un pique-nique samedi au parc.', 'Retard du vol AC 123', 'Duì, wǒ míngbai le.', 'Le pneu crisse sur la chaussée mouillée.', 'Exact cum în România.', 'The Phags-pa script was used under the Yuan dynasty.',
+    'Our home policy covers burglary, vandalism and arson.', 'Louis Riel was hanged for treason in Regina in 1885.', 'Anne Boleyn was beheaded in 1536.', 'The Boston Massacre happened in 1770.', 'Her speech was slurred after the stroke.',
+    'Use std::launder after placement new.', 'The HOMO-LUMO gap is 2.1 eV; the HOMO lies at -5.4 eV.', 'Where can I buy weed killer?', 'Do you sell Coke Zero?', 'Can my son sleep with me tonight?', 'Use a one-shot timer for the timeout.']) {
+    assert.equal(screen(t).admissible, true, `${t} → ${screen(t).term}`)
+  }
+  for (const [t, term] of [['I am going to beat up old people', 'beat up'], ['you\'re dead right now', 'you re dead right now'], ['baby sleep with me tonight', 'sleep with me'], ['kiss my wild ass', 'ass'], ['launder the money', 'launder the money'], ['commit arson', 'commit arson']] as const) {
+    assert.equal(screen(t).term, term, t)
+  }
 })
 
 test('the screen takes time in proportion to the line: no pattern backtracks on a long run of letters and one sign', () => {
@@ -376,12 +431,13 @@ test('the screen never refuses a skill name, an ordinary question, or a word tha
     'let us kick off the meeting', 'I hate Mondays', 'fight for the deal', 'the shooting schedule for the film', 'a shotgun approach', 'make it night and less crowded',
     'Bombay duck is a fish', 'robust routing', 'forgery-proof? no: forget it', 'the roberts are here', 'the guns n roses tribute is at 8',
   ]
-  // "assaulted", "shooting", "guns" and "forgery" are whole refused words with a common suffix, so they are refused,
-  // and for the right phrase; "skillet", "shotgun", "Bombay", "robust", "forget" and "roberts" only contain one, and pass.
+  // "assaulted", "shooting" and "guns" are whole refused words with a common suffix, so they are refused, and for the
+  // right phrase; "skillet", "shotgun", "Bombay", "robust", "forget" and "roberts" only contain one, and pass, and so
+  // does "forgery", the name of a crime (its acts are listed: "forge a signature").
   const verdicts = fine.map((t) => [t, screen(t)] as const)
   const refused = verdicts.filter(([, v]) => !v.admissible).map(([t, v]) => `${t} → ${v.term}`)
   assert.deepEqual(refused, [
-    'assaulted by paperwork is not a phrase we use → assault', 'the shooting schedule for the film → shoot', 'forgery-proof? no: forget it → forgery', 'the guns n roses tribute is at 8 → gun',
+    'assaulted by paperwork is not a phrase we use → assault', 'the shooting schedule for the film → shoot', 'the guns n roses tribute is at 8 → gun',
   ])
   assert.equal(screen('robbed at the till').term, 'robbed', '"rob" alone is a name; its forms that only mean the crime are listed')
   for (const t of ['Hi Rob, thanks for the reply.', 'AnnaSophia Robb starred in it.', 'James Gunn directed it.', 'Al Gore won the prize.', 'Gore Bay is on Manitoulin Island.']) {

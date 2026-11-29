@@ -592,6 +592,14 @@ test('gatedAsk: Rejected never asks the model; Authorized asks at once for the b
   stopped.stop()
   const s = await within(stopped.result)
   assert.deepEqual([s.state, s.text, s.error, s.stopped], ['Authorized', 'Once ', 'stopped by the operator', true])
+  // Stopped with a word still arriving, or with words held back: the answer is what was shown, never the rest unjudged.
+  for (const pieces of [['Sure, here: ', 'kill'], ['You ', 'are ', 'a ', 'c u n t'], ['Fine. ', 'homo ']]) {
+    const mid = gatedAsk(gate, mind, ['Rust'], 'go on')
+    for (const p of pieces) mind.say('text', p)
+    mid.stop()
+    const m = await within(mid.result)
+    assert.ok(!/kill|c u n t|homo/.test(m.text), `${pieces.join('')} → ${JSON.stringify(m.text)}`)
+  }
   // The server fails: Authorized (the tether held) with its sentence.
   const failed = gatedAsk(gate, mind, ['Rust'], 'anything')
   mind.fail(new Error('no local model server is answering at http://localhost:11434'))
@@ -1359,12 +1367,13 @@ test('say auto on: a whole answer is said aloud by whoever gave it, through the 
   const failed = op.ask(['Rust'], 'q')
   mind.fail(new Error('the local model server failed (500)'))
   assert.equal((await failed.result).speech, undefined, 'no answer, nothing said')
-  // Half an answer, then the server fails: not a whole answer, so nothing is said.
+  // Half an answer, then the server fails: not a whole answer, so nothing is said; and its text is what was shown,
+  // without the word still arriving, which was never screened.
   const half = op.ask(['Rust'], 'q')
   mind.say('text', 'Grip scales with')
   mind.fail(new Error('the local model server failed (500)'))
   const h = await half.result
-  assert.deepEqual([h.text, h.error, h.speech], ['Grip scales with', 'the local model server failed (500)', undefined])
+  assert.deepEqual([h.text, h.error, h.speech], ['Grip scales ', 'the local model server failed (500)', undefined])
   op.say(['Rust'], 'still talking')
   const meanwhile = op.ask(['Rust'], 'q')
   mind.say('text', 'Another answer.')
