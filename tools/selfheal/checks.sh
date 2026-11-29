@@ -38,6 +38,10 @@ run_one() {
     page-browser)  node tools/browser/smoke.mjs ${BROWSER_SHOTS:+--out "$BROWSER_SHOTS"} ${BROWSER_SHARD:+--shard "$BROWSER_SHARD"} ;;
     # Not in ALL: it needs a Chrome or Chromium too. Every crowd kernel's passes compiled under the browser's WebGPU.
     page-kernels)  node tools/browser/kernels.mjs ;;
+    # Not in ALL: it needs a Chrome or Chromium too (not dist/). Nightglass's scenes drawn by its WebGPU back end in the
+    # browser and compared with the reference renderer, and every module it lowers compiled; the pictures of a failing
+    # scene go to $BROWSER_SHOTS/nightglass when it is set.
+    page-nightglass) node tools/browser/nightglass.mjs ${BROWSER_SHOTS:+--out "$BROWSER_SHOTS/nightglass"} ;;
     # Not in ALL: it passes only inside the docker sandbox (tools/sandbox/verify.mjs runs it there, and ci.yml's
     # sandbox job); on a host it reports the host's escapes, which is its control.
     sandbox-probe) sh tools/sandbox/probe.sh ;;

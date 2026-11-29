@@ -36,7 +36,9 @@
  *   size and one sample count. Its colour attachments take at most `limits.colorBytes` bytes per sample, counted
  *   slot by slot by colorBytes() in formats.ts, as WebGPU counts them. A resolve view belongs to a four-sample colour
  *   attachment and is one-sample, of the same format and size, with color use, of a format that is not an integer
- *   one. A read-only depth attachment is loaded and stored with `keep`.
+ *   one. A read-only depth attachment is loaded and stored with `keep`. A clear colour is four finite numbers, and a
+ *   float format must hold each of its channels finitely: one that would round to an infinity is refused (a GPU's
+ *   clear value cannot be an infinity, so no back end could clear to it).
  * - A viewport (WebGPU's rules) is at most `limits.imageSize` wide and tall, lies within -2 x imageSize to
  *   2 x imageSize - 1 on each axis, and has 0 <= near <= far <= 1.
  * - A render pipeline binds only to a pass whose colour formats (slot by slot, an empty slot matching an empty one),
@@ -72,7 +74,7 @@ import type {
 } from './api.ts'
 import { BindingSetImpl, PipelineLayoutImpl, compatible, heldBy } from './bindings.ts'
 import { fail } from './fault.ts'
-import { FORMATS, colorBytes } from './formats.ts'
+import { FORMATS, colorBytes, fromHalf, toHalf } from './formats.ts'
 import type { Format } from './formats.ts'
 import type { MemoryImpl } from './memory.ts'
 import { ComputePipelineImpl, RenderPipelineImpl } from './pipelines.ts'
@@ -611,7 +613,10 @@ export class CommandListImpl extends Base implements CommandList {
         const view = this.attachment(co.view, 'color', at, 'the view')
         const load = choice(LOAD_OPS, co.load, at, 'the load op')
         const store = choice(STORE_OPS, co.store, at, 'the store op')
-        clears[i] = rgba(co.clear, at, 'the clear colour')
+        const clear = rgba(co.clear, at, 'the clear colour')
+        const past = infiniteChannel(view.image.format, clear)
+        if (past >= 0) fail('invalid', `${at}: the clear colour channel ${past} ${say(clear[past])} is past what ${view.image.format} holds: it would be an infinity`)
+        clears[i] = clear
         take(view, at, true)
         if (co.resolve === undefined) return Object.freeze({ view, load, store, resolve: null })
         if (view.image.samples !== 4) fail('invalid', `${at}: only a four-sample attachment is resolved, and ${view.image.name} has one sample`)
@@ -1376,6 +1381,21 @@ export class CommandListImpl extends Base implements CommandList {
 
 // ---------------------------------------------------------------------------------------------------
 // Shared readers
+
+/**
+ * The first channel of a clear colour that a float format would hold as an infinity (a magnitude that rounds past its
+ * largest finite value: 65520 and up for a 16-bit float, about 3.4028235677973366e38 and up for a 32-bit one), or -1.
+ * Channels the format lacks are not held, so not counted.
+ */
+function infiniteChannel(format: Format, value: readonly number[]): number {
+  const f = FORMATS[format]
+  if (f.kind !== 'float') return -1
+  for (let c = 0; c < f.channels; c++) {
+    const held = f.channelBytes === 2 ? fromHalf(toHalf(value[c])) : Math.fround(value[c])
+    if (!Number.isFinite(held)) return c
+  }
+  return -1
+}
 
 /** Four finite numbers (transparent black when absent), read once: every channel, a missing one refused. */
 function rgba(x: unknown, where: string, what: string): readonly [number, number, number, number] {

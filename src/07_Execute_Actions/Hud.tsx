@@ -4,12 +4,14 @@
 /**
  * Why does this file exist? It is the Customer-facing output: an enterprise-grade HUD layered over the
  * canvas with pointer-events: none (so every click and mouse movement still reaches the head rig) —
- * frosted-glass panels that go dark after sunset, the brand mark and the visitor's name, a rotating radar
+ * panels of black glass with a crimson-lit edge, the brand mark and the visitor's name, a rotating radar
  * minimap, a speedometer with the posted limit, live signal state, quality tier and Ring-0 kernel
  * counters, the unified namespace's topic count (namespace.ts; the console reads the topics), the cinema camera's frame rate, shutter and ND beside the input rate, notifications, a REC chip
  * while the .agv recorder runs, the operator's pings (a ring on the minimap per ping and, for the newest, a
  * chip over the world with its distance), and glyph-aware control hints (the enter-vehicle prompt and, until
  * the player is under way, a small capture-and-controls chip) that switch silently to a controller's glyphs.
+ * While someone is close enough to talk to (talk.ts, through the snapshot's supplier.talk), a Talk chip with their
+ * name and the key stands with the shop's and a home's chips; a tap or a click opens the conversation with them.
  * The operator's progression chip shows the level, XP, credits, hero points and the round's pips, what a fresh success
  * was and paid, and one soft ring for it (none under reduced motion); its words come finished in the snapshot.
  * Onboarding is zero-click: there is no title card; the Concierge (Concierge.tsx) greets the player.
@@ -24,6 +26,7 @@
  * What breaks if it is removed? The player loses location, time, speed, signals and control hints.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { isOpen, phaseWord, pillLabel, pillWord, type MicMeter } from '../04_Connect_Hardware/microphone.ts'
 import { CITY, CITY_SIZE, LAKE, districtOfLot } from '../01_Initialize_World/city.ts'
 import { drawRooms, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
@@ -35,12 +38,15 @@ import { BRAND } from '../brand.ts'
 import { MonolithLogo } from '../MonolithLogo.tsx'
 import { controlHints, glyph, glyphKind, spokenGlyph, type ControlAction, type GlyphKind } from './glyphs.ts'
 import { nextFootPeak, type FootPeak } from './footPeak.ts'
+import { pageHand } from './padNav.ts'
 import { credits, itemById } from './storeCatalog.ts'
 import { holdWalkSlot } from './walkSlot.ts'
 
-const LIGHT_COLOR: Record<Light, string> = { green: 'bg-emerald-400', amber: 'bg-amber-400', red: 'bg-rose-500' }
-/** A ping's colour by what it asks, on the minimap and the chip. */
-const PING_COLOR: Record<HudPing['kind'], string> = { go: '#f59e0b', look: '#0ea5e9', gather: '#a855f7', wait: '#94a3b8' }
+/** A traffic signal's light, literally: the palette's go, amber and crimson. */
+const LIGHT_COLOR: Record<Light, string> = { green: 'bg-noir-go', amber: 'bg-noir-amber', red: 'bg-noir-crimson' }
+/** A ping's colour by what it asks, on the minimap and the chip (the palette's go, white, amber and titanium-300; its
+ *  word is on the chip too). Never crimson: that is the first walk's marker and the player's own arrow. */
+const PING_COLOR: Record<HudPing['kind'], string> = { go: '#3fcf8e', look: '#ffffff', gather: '#d89a2a', wait: '#a8aab0' }
 /** The first walk's marker (snapshot.output.beacon), in the brand's crimson. */
 const BEACON_COLOR = '#e8203a'
 /** The minimap shows about 95 m each way; a marker farther off is drawn at this radius, on the side it lies. */
@@ -147,6 +153,54 @@ function publishFoot(el: HTMLDivElement | null) {
   }
 }
 
+/** The wide layout's caption strip while a conversation is open: its top over the frame's foot in window pixels, as it
+ *  stands (--hud-captions) and the highest since the window took its size and the text size its zoom
+ *  (--hud-captions-peak, latched like the compact foot), which the conversation's panel stands above while 11 rem is
+ *  left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked again as
+ *  the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
+let captionsPeak: FootPeak | null = null
+/** Lets the captions' latch go when the window changes size or the text size its zoom, with a conversation open or not
+ *  (installed once, ahead of any strip's own): a peak measured at another size would place the next conversation's
+ *  panel too high over empty space, and it would drop to its real place as the first caption came. */
+let captionsSized = false
+function captionsKey(root: CSSStyleDeclaration): string { return `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'}` }
+function publishCaptions(el: HTMLDivElement | null) {
+  if (!el) return
+  const root = document.documentElement.style
+  if (!captionsSized) {
+    captionsSized = true
+    const letGo = () => {
+      if (captionsPeak === null || captionsPeak.size === captionsKey(root)) return
+      captionsPeak = null
+      root.removeProperty('--hud-captions-peak')
+    }
+    window.addEventListener('resize', letGo)
+    // The text size is written onto <html>'s style (access.ts applyAccess), which no resize reports.
+    if (typeof MutationObserver === 'function') new MutationObserver(letGo).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+  }
+  const publish = () => {
+    const frame = el.offsetParent?.getBoundingClientRect()
+    if (!frame) return
+    const top = Math.round(frame.bottom - el.getBoundingClientRect().top)
+    root.setProperty('--hud-captions', `${top}px`)
+    const next = nextFootPeak(captionsPeak, captionsKey(root), top)
+    if (next !== captionsPeak) root.setProperty('--hud-captions-peak', `${next.peak}px`)
+    captionsPeak = next
+  }
+  publish()
+  const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null
+  sized?.observe(el)
+  const moved = typeof MutationObserver === 'function' ? new MutationObserver(publish) : null
+  moved?.observe(el, { attributes: true, attributeFilter: ['class'] })
+  window.addEventListener('resize', publish)
+  return () => {
+    sized?.disconnect()
+    moved?.disconnect()
+    window.removeEventListener('resize', publish)
+    root.removeProperty('--hud-captions')
+  }
+}
+
 /** The capture chip steps aside once the player has covered this much ground: by then they know the controls
  *  (and Sloane's chip lists them all). */
 const HINT_UNTIL_METRES = 30
@@ -202,7 +256,7 @@ function useFresh(news: number, ms: number): boolean {
   return news !== 0 && news !== over
 }
 
-export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome }: {
+export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip }: {
   s: SipocSnapshot | null
   adapter: string
   visible: boolean
@@ -224,6 +278,9 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   homes?: readonly Home[] | null
   /** Open the doorstep card of the room the avatar stands in, by its room (a hall's property index, or a sky floor's 7 or 8; the chip's tap; E and B go through the engine). */
   onHome?: (home: number) => void
+  /** Talk to the person the Talk chip names, by the serial of the proposal it showed (talk.ts press('tap', serial), so a
+   *  chip drawn for one person never opens another; T and the pad's button go through the engine). */
+  onTalkChip?: (serial: number) => void
 }) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
@@ -239,19 +296,19 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const upright = compact && !short
   /** A phone held upright with the touch controls on screen: the chips at the foot stand above the stick (FOOT_LIFTED). */
   const lifted = touch && narrow && !short
-  const dark = c.daylight < 0.35
-  const glass = dark
-    ? 'bg-slate-900/55 text-slate-50 border-white/10 shadow-[0_10px_40px_rgba(0,0,0,0.45)]'
-    : 'bg-white/60 text-slate-900 border-white/70 shadow-[0_10px_40px_rgba(15,23,42,0.18)]'
-  const panel = `rounded-2xl border backdrop-blur-xl backdrop-saturate-150 ${glass}`
-  const muted = dark ? 'text-slate-300/80' : 'text-slate-500'
-  const rule = dark ? 'border-white/10' : 'border-slate-900/10'
-  const divider = `w-px self-stretch ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`
+  // The glass is the same at noon and at midnight (brand/tokens.css .noir-glass): black, with the city blurred behind.
+  // `dark` is kept for the minimap's painters and the meter, which take it; it no longer follows the daylight.
+  const dark = true
+  const panel = 'rounded-noir-panel noir-glass'
+  const muted = 'text-noir-titanium-300'
+  const rule = 'border-noir-divider'
+  const divider = 'w-px self-stretch bg-noir-divider'
   const driving = s.input.mode === 'vehicle'
   const q = s.quality
   const k = s.kernel
   const drawn = s.process.drawnNear + s.process.drawnFar
-  const mapRing = dark ? 'border-slate-900/60' : 'border-white/80'
+  // The minimap's round frame is glass too: its ring takes the glass's edge, its lit top and its shadow.
+  const mapRing = 'noir-glass'
   const name = c.name
 
   // Touch devices get an Enter/Exit button from the touch controls instead of a prompt.
@@ -266,7 +323,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const shop = c.shop
   const shopGlyph = touch || family === 'touch' ? null : !s.input.nearVehicle ? glyph('interact', family) : family === 'keyboard' ? 'B' : null
   const shopChip = shop && !shop.showroom && !driving && !terminalOpen && (
-    <button type="button" onClick={() => onBrowse?.(shop.index)} className={`pointer-events-auto flex items-center gap-2 px-4 py-2 text-left ${panel}`} data-hint="shop">
+    <button type="button" onClick={() => onBrowse?.(shop.index)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="shop">
       {shopGlyph && <><GlyphKey glyph={shopGlyph} kind={glyphKind('interact', family)} />{' '}</>}
       <span>Browse <bdi className="font-semibold">{shop.name}</bdi></span>
     </button>
@@ -277,7 +334,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const home = c.home
   const deed = home ? itemById(DEED_BASE + home.index) : null
   const homeChip = home && !home.card && !driving && !terminalOpen && (
-    <button type="button" onClick={() => onHome?.(home.room)} className={`pointer-events-auto flex items-center gap-2 px-4 py-2 text-left ${panel}`} data-hint="home" data-owned={home.owned || undefined}>
+    <button type="button" onClick={() => onHome?.(home.room)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="home" data-owned={home.owned || undefined}>
       {shopGlyph && <><GlyphKey glyph={shopGlyph} kind={glyphKind('interact', family)} />{' '}</>}
       {home.owned
         ? <span>Furnish <bdi className="font-semibold">{home.name}</bdi></span>
@@ -307,8 +364,30 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       )}
     </div>
   )
+  // Someone close enough to talk to (talk.ts hud(), on the snapshot as supplier.talk), on foot, the console shut: their
+  // name and the key, a button a tap or a click opens the conversation with (the serial it shows goes back, so a chip
+  // drawn for one person never opens another). Where they stand, as an arrow and metres, follows the name (on screen as
+  // well as in its spoken name, which a reader hears in words: 'Talk to Pedestrian 1234 (Rust), 2 m ahead right').
+  // No key on touch: the chip itself is the way (as the shop's chip, the glyph goes with the touch overlay).
+  const talk = s.supplier.talk
+  /** A conversation is open (its panel stands where the wide layout's captions would be). */
+  const talking = talk !== undefined && talk.state !== 'near'
+  // The pad hand the accessibility settings chose (padNav.ts): a left hand talks with the d-pad's up.
+  const hand = pageHand()
+  const talkGlyph = touch || family === 'touch' ? '' : glyph('talk', family, hand)
+  const talkWhere = talk && talk.word !== '' && Number.isFinite(talk.metres)
+  const talkChip = talk && talk.state === 'near' && !driving && !terminalOpen && (
+    <button type="button" onClick={() => onTalkChip?.(talk.serial)} className={`pointer-events-auto flex max-w-full items-center gap-2 px-4 py-2 text-left ${panel}`} data-hint="talk"
+      aria-label={`Talk to ${talk.label}${talkWhere ? `, ${talk.metres} m ${talk.word}` : ''}`} aria-keyshortcuts={family === 'keyboard' && !touch ? talkGlyph : undefined}>
+      {talkGlyph && <><GlyphKey glyph={talkGlyph} kind={glyphKind('talk', family, hand)} />{' '}</>}
+      <span className="min-w-0">Talk to <bdi className="font-semibold">{talk.label}</bdi></span>
+      {talkWhere && <span className={`shrink-0 text-[11px] whitespace-nowrap tabular-nums ${muted}`} aria-hidden="true">{talk.arrow} {talk.metres} m</span>}
+    </button>
+  )
+  /** The chips in the wide layout's row above the speed panel's line (each about 2.5 rem tall, 0.5 rem apart). */
+  const wideRow = [shopChip, homeChip, talkChip, enterPrompt].filter(Boolean).length
   const nameTag = name && (
-    <span className={`ml-2 inline-block max-w-[9rem] truncate rounded-full border px-2 py-px align-[1px] text-[11px] font-medium tracking-normal ${dark ? 'border-white/20 text-slate-100' : 'border-slate-900/15 text-slate-700'}`}>
+    <span className="ml-2 inline-block max-w-[9rem] truncate rounded-full border border-noir-control-edge px-2 py-px align-[1px] text-[11px] font-medium tracking-normal text-noir-titanium-100">
       <bdi>{name}</bdi>
     </span>
   )
@@ -317,7 +396,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const rec = s.supplier.recording
   const recChip = rec?.active && (
     <div className={`flex max-w-full items-center gap-2 px-3 py-1.5 text-[11px] font-semibold tabular-nums ${panel}`} data-hint="rec">
-      <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-500" />
+      <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-noir-crimson motion-reduce:animate-none" />
       <span className="truncate">REC {recClock(rec.seconds)} · {rec.frames.toLocaleString()} frames · {rec.source}</span>
     </div>
   )
@@ -334,6 +413,10 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const micShown = voice && (micOpen || (visible && (!compact || micNeeded)))
   const micPill = micShown && <MicPill voice={voice} mic={mic} onMic={onMic} contrast={highContrast} panel={panel} muted={muted} dark={dark} />
   const micBadge = micShown && visible && compact && <MicBadge voice={voice} onMic={onMic} panel={panel} />
+  // Wherever the pill is what shows (a wide screen, or the HUD hidden), the badge stands in for it in a conversation's
+  // head while the panel lies over the pill (TalkLayer.tsx data-talk-mic; index.css hides the pill meanwhile, keeping its
+  // place): nothing at all otherwise.
+  const micStandIn = micShown && !(visible && compact) && <MicBadge voice={voice} onMic={onMic} panel={panel} slotOnly />
   // The badge has no room for words: on a compact layout the sentence last understood, or where the page's own
   // recogniser stands while nothing reads words yet ("words 40%", "no words"), stands in a small chip beside the badge,
   // inside the minimap's box (so it moves nothing: not Sloane's chip, not the speedometer), and only while there is one
@@ -355,7 +438,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const rcLine = rc && !(compact && (rc.news ?? 0) > 0 && !noteFresh) ? rc.line : ''
   const micChip = (dotted || rcLine || team) && (
     <div className={`flex max-w-full items-center gap-2 px-3 py-1.5 text-[11px] font-semibold tabular-nums ${panel}`} data-hint="mic">
-      {dotted && <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" />}
+      {dotted && <span className="h-2 w-2 shrink-0 rounded-full bg-noir-titanium-100" />}
       <span className="truncate">{[dotted ? 'MIC · on-device' : '', rcLine, team].filter(Boolean).join(' · ')}</span>
     </div>
   )
@@ -410,7 +493,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // Ghost view: the altered picture always says what it is (and how to leave it).
   const ghostChip = s.output.ghost && (
     <div className={`flex max-w-full items-center gap-2 px-3 py-1.5 text-[11px] font-semibold ${panel}`} data-hint="ghost">
-      <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+      <span className="h-2 w-2 shrink-0 rounded-full bg-noir-go" />
       <span className="truncate">GHOST VIEW · physics shapes · G to hide</span>
     </div>
   )
@@ -430,7 +513,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // H key like the recorder's chip: a blank screen is never left unexplained.
   const renderChip = s.output.rendering === false && (
     <div className={`flex max-w-full items-center gap-2 px-3 py-1.5 text-[11px] font-semibold ${panel}`} data-hint="render">
-      <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+      <span className="h-2 w-2 shrink-0 rounded-full bg-noir-amber" />
       <span className="truncate">RENDER OFF · console only · render on</span>
     </div>
   )
@@ -464,7 +547,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
     // no pointer, so the stick, the look area and the buttons get every touch that lands on a panel, and the few
     // buttons here (the shop's chip, a home's, the microphone's badge) get theirs, which under that layer they never
     // did on a phone: the look area and the stick's zone lay over them.
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-20 font-sans text-[13px] antialiased select-none">
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-20 font-noir-text text-[13px] antialiased select-none">
       {/* The screen reader's line (announcer.ts): always in the page, so a reader follows it from the first word. */}
       <span className="sr-only" role="status" aria-live="polite" data-announce>{c.announce ?? ''}</span>
       {/* The microphone's state for a reader: here, not in the pill, which a phone or a hidden HUD leaves unmounted while
@@ -473,6 +556,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       {/* Each sentence understood, told once: a region of its own, so the state above is not told again when the pill's
           quote goes, and a sentence said twice is told twice (a zero-width space alternates with the count). */}
       <span className="sr-only" aria-live="polite" data-mic-heard>{voice?.heardText ? `Heard: ${voice.heardText}${(voice.heard ?? 0) % 2 === 1 ? '\u200b' : ''}` : ''}</span>
+      {micStandIn}
       {visible && !compact && (
         <div className={FRAME_WIDE}>
           <div className="absolute top-0 left-0 flex flex-col items-start gap-2">
@@ -521,7 +605,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                 <div className={`text-[11px] ${muted}`}>Quality</div>
                 <div className="flex items-center gap-1.5 text-[13px] leading-tight font-semibold">
                   <span className="truncate">{q.label}</span>
-                  {q.auto && <Badge dark={dark}>Auto</Badge>}
+                  {q.auto && <Badge>Auto</Badge>}
                 </div>
               </div>
               <div className="min-w-0">
@@ -534,7 +618,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                 <div className={`text-[11px] ${muted}`}>Sensor flips</div>
                 <div className="flex items-center gap-1.5 text-[13px] leading-tight font-semibold tabular-nums">
                   {k.sensorFlips.toLocaleString()}
-                  {k.shielded && <span className="h-2 w-2 rounded-full bg-emerald-400" />}
+                  {k.shielded && <span className="h-2 w-2 rounded-full bg-noir-go" />}
                 </div>
               </div>
             </div>
@@ -543,15 +627,15 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             <div className={`${s.output.camera ? 'mt-0.5' : 'mt-3'} text-[11px] tabular-nums ${muted}`}>
               {s.output.camera ? `Input ${s.output.fps.toFixed(0)} Hz` : `${s.output.fps.toFixed(0)} fps`} · {s.output.frameMs.toFixed(1)} ms · {drawn.toLocaleString()} drawn · {s.process.safetyNudges} safety nudges
             </div>
-            <div className={`mt-0.5 truncate text-[10px] ${muted}`}>{adapter}</div>
-            {s.supplier.hal && <div className={`mt-0.5 truncate text-[10px] ${muted}`}>HAL · {s.supplier.hal}</div>}
-            {s.supplier.xr.state !== 'unsupported' && s.supplier.xr.state !== 'off' && <div className={`mt-0.5 truncate text-[10px] ${muted}`}>Headset · {s.supplier.xr.detail}</div>}
-            {s.supplier.robots !== undefined && s.supplier.robots.count > 0 && <div className={`mt-0.5 truncate text-[10px] ${muted}`}>Robots · {s.supplier.robots.detail}</div>}
+            <div className={`mt-0.5 truncate text-[11px] ${muted}`}>{adapter}</div>
+            {s.supplier.hal && <div className={`mt-0.5 truncate text-[11px] ${muted}`}>HAL · {s.supplier.hal}</div>}
+            {s.supplier.xr.state !== 'unsupported' && s.supplier.xr.state !== 'off' && <div className={`mt-0.5 truncate text-[11px] ${muted}`}>Headset · {s.supplier.xr.detail}</div>}
+            {s.supplier.robots !== undefined && s.supplier.robots.count > 0 && <div className={`mt-0.5 truncate text-[11px] ${muted}`}>Robots · {s.supplier.robots.detail}</div>}
           </div>
 
           <div className="absolute top-0 left-1/2 flex w-96 -translate-x-1/2 flex-col gap-2">{toasts}</div>
 
-          <Minimap s={s} dark={dark} ui={1} layer={mapLayer} homes={homes} className={`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 ${mapRing} shadow-[0_10px_40px_rgba(15,23,42,0.35)]`} />
+          <Minimap s={s} dark={dark} ui={1} layer={mapLayer} homes={homes} className={`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 ${mapRing}`} />
 
           <div className={`absolute right-0 bottom-0 flex items-end gap-4 px-5 py-4 ${panel}`}>
             {driving ? (
@@ -570,9 +654,15 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             )}
           </div>
 
-          {(enterPrompt || shopChip || homeChip) && <div className="absolute bottom-20 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">{shopChip}{homeChip}{enterPrompt}</div>}
-          {/* The captions above the enter prompt, clear of the minimap and the speed panel like the capture chip. */}
-          {captionStrip && <div className="absolute bottom-32 left-1/2 w-max max-w-[calc(100%_-_34rem)] -translate-x-1/2">{captionStrip}</div>}
+          {(enterPrompt || shopChip || homeChip || talkChip) && <div className="absolute bottom-20 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">{shopChip}{homeChip}{talkChip}{enterPrompt}</div>}
+          {/* The captions above the enter prompt, clear of the minimap and the speed panel like the capture chip, and at
+              least 16 rem across (or the frame's width), so a narrow window at a large text size still reads a line. A
+              row of two or three chips (someone to talk to beside a car, in a shop or a home) lifts them 3 rem a chip, so
+              the strip never lies over a chip it would hide. They stay here while a conversation is open: its panel
+              stands above them where 11 rem is left over them (publishCaptions, TalkLayer.tsx), and where it is not it
+              stands over them and they step aside (index.css data-talk-captions). Lifted over the panel's head instead,
+              they ran off the frame's top, under the panel and over the HUD's own panels at 150 % and 200 % text. */}
+          {captionStrip && <div ref={talking ? publishCaptions : undefined} className={`absolute ${wideRow > 2 ? 'bottom-56' : wideRow > 1 ? 'bottom-44' : 'bottom-32'} left-1/2 w-max max-w-[max(calc(100%_-_34rem),min(100%,16rem))] -translate-x-1/2`} data-hud="captions">{captionStrip}</div>}
           {/* Clear of the minimap (13 rem) and the speed panel on either side. */}
           {captureHint && (
             <div className="absolute bottom-0 left-1/2 w-max max-w-[calc(100%_-_34rem)] -translate-x-1/2">{captureChip(roomy)}</div>
@@ -665,7 +755,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
           <div className="absolute top-0 right-0 flex flex-col items-end gap-2" data-hud="minimap">
             {/* The microphone's badge stands in the minimap's lower-left corner, inside its box, so it moves nothing. */}
             <div className="relative">
-              <Minimap s={s} dark={dark} ui={208 / 112} layer={mapLayer} homes={homes} className={`h-28 w-28 overflow-hidden rounded-full border-2 ${mapRing} shadow-[0_8px_24px_rgba(15,23,42,0.3)]`} />
+              <Minimap s={s} dark={dark} ui={208 / 112} layer={mapLayer} homes={homes} className={`h-28 w-28 overflow-hidden rounded-full border-2 ${mapRing}`} />
               {micBadge && <div className="absolute bottom-0 left-0">{micBadge}</div>}
               {micWordsChip}
             </div>
@@ -676,12 +766,13 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
               prompt, and — on a phone held in landscape, where browser bars take 30-60 px of its height
               and the speedometer under the minimap would reach the driving buttons — the speedometer. On a phone held
               upright the thumbs leave no room between them: the stack stands above the stick instead (FOOT_LIFTED). */}
-          {(captureHint || enterPrompt || shopChip || homeChip || (driving && short) || captionStrip) && (
+          {(captureHint || enterPrompt || shopChip || homeChip || talkChip || (driving && short) || captionStrip) && (
             <div key={lifted ? 'lifted' : 'centre'} ref={publishFoot} className={lifted ? FOOT_LIFTED : touch && short && !driving ? FOOT_BETWEEN : FOOT_CENTRE} data-hud="foot" data-lifted={lifted || undefined}>
               {captionStrip}
               {captureHint && captureChip(false)}
               {shopChip}
               {homeChip}
+              {talkChip}
               {enterPrompt}
               {driving && short && speedChip}
             </div>
@@ -739,7 +830,8 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
     const draw = () => {
       const w = el.width, h = el.height, n = mic.levels.length, bar = w / n
       ctx.clearRect(0, 0, w, h)
-      ctx.fillStyle = contrast ? '#fff' : dark ? 'rgba(255,255,255,0.85)' : 'rgba(15,23,42,0.8)'
+      // The glass is black at noon and at midnight, so the bars are titanium-100 at both.
+      ctx.fillStyle = contrast ? '#fff' : '#e7e9ec'
       for (let i = 0; i < n; i++) {
         // The square root lifts a quiet room into view; a full level fills the height.
         const v = mic.levels[(mic.head + i) % n]
@@ -756,7 +848,9 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
   // Only zeros since it opened (hushed): a hint, in the usual colour.
   const quiet = voice.silent === true && voice.phase === 'listening' && !voice.speaking
   const hushed = !quiet && voice.hushed === true && voice.phase === 'listening' && !voice.speaking
-  const dot = voice.phase === 'speech' ? 'bg-emerald-400' : quiet ? 'bg-rose-500' : open && voice.speaking ? 'bg-amber-400' : open ? 'bg-sky-500' : failed ? 'bg-rose-500' : dark ? 'bg-slate-400' : 'bg-slate-500'
+  // The dot: go while it hears speech, crimson when it sends nothing or could not open, amber while Sloane speaks,
+  // titanium-100 while it listens, titanium-400 at rest.
+  const dot = voice.phase === 'speech' ? 'bg-noir-go' : quiet ? 'bg-noir-crimson' : open && voice.speaking ? 'bg-noir-amber' : open ? 'bg-noir-titanium-100' : failed ? 'bg-noir-crimson' : 'bg-noir-titanium-400'
   return (
     <button
       type="button"
@@ -764,11 +858,12 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
       aria-label={pillLabel(voice.phase, voice.speaking, failed || quiet || hushed ? voice.detail : '', 'V', quiet, hushed)}
       aria-pressed={open}
       title={[voice.detail, voice.speech].filter(Boolean).join(' · ') || undefined}
-      className={`pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${panel}`}
+      className={`pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
       data-hint="voice"
       data-mic={voice.phase}
+      data-mic-pill
     >
-      <span className={`h-2 w-2 shrink-0 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse' : ''}`} />
+      <span className={`h-2 w-2 shrink-0 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
       <span className="truncate">{pillWord(voice.phase, voice.speaking, quiet, hushed)}</span>
       {open && <canvas ref={canvas} width={96} height={20} className="h-3.5 w-12 shrink-0" aria-hidden="true" />}
       {open && voice.said
@@ -783,27 +878,35 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
 /**
  * The microphone's pill on a phone (and in any compact window): a round badge, 28 px, on the minimap's lower-left
  * corner, so it takes no row of the panels' column. A microphone glyph, struck through when the device could not open,
- * and the pill's coloured dot at its shoulder (green while it hears speech, amber while Sloane speaks, blue while it
- * listens, red when it could not open or sends nothing); no meter. A device that is open and sends nothing has a
+ * and the pill's coloured dot at its shoulder (go while it hears speech, amber while Sloane speaks, titanium-100 while
+ * it listens, crimson when it could not open or sends nothing); no meter. A device that is open and sends nothing has a
  * dashed stroke the other way. A tap does what the pill's does, and its accessible name is the pill's. The words the
- * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip).
+ * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation's panel lies
+ * over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>), the badge stands in
+ * the panel's head instead (its mic slot), the same button, so its switch and light are never under the panel; it
+ * comes back to the minimap's corner as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the
+ * HUD hidden) and the panel lies over it (a window too narrow for the panel beside Sloane's chip, at a large text size,
+ * or a sentence heard widening the pill under it), the badge stands in the head the same way while the pill is hidden,
+ * until the panel goes (TalkLayer.tsx holds the answer, so a sentence's words fading never send it back), and is
+ * nothing at all otherwise.
  */
-function MicBadge({ voice, onMic, panel }: {
-  voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string
+function MicBadge({ voice, onMic, panel, slotOnly = false }: {
+  voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string; slotOnly?: boolean
 }) {
   const open = isOpen(voice.phase)
   const failed = voice.phase === 'blocked' || voice.phase === 'error' || voice.phase === 'unavailable'
   const quiet = voice.silent === true && voice.phase === 'listening' && !voice.speaking
   const hushed = !quiet && voice.hushed === true && voice.phase === 'listening' && !voice.speaking
-  const dot = voice.phase === 'speech' ? 'bg-emerald-400' : quiet ? 'bg-rose-500' : open && voice.speaking ? 'bg-amber-400' : open ? 'bg-sky-500' : failed ? 'bg-rose-500' : 'bg-slate-400'
-  return (
+  const dot = voice.phase === 'speech' ? 'bg-noir-go' : quiet ? 'bg-noir-crimson' : open && voice.speaking ? 'bg-noir-amber' : open ? 'bg-noir-titanium-100' : failed ? 'bg-noir-crimson' : 'bg-noir-titanium-400'
+  const slot = useSyncExternalStore(talkMicSubscribe, talkMicSlot, noTalkMicSlot)
+  const badge = (
     <button
       type="button"
       onClick={onMic}
       aria-label={pillLabel(voice.phase, voice.speaking, failed || quiet || hushed ? voice.detail : '', 'V', quiet, hushed)}
       aria-pressed={open}
       title={[voice.detail, voice.speech].filter(Boolean).join(' · ') || undefined}
-      className={`pointer-events-auto relative flex h-7 w-7 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${panel}`}
+      className={`pointer-events-auto relative flex h-7 w-7 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
       data-hint="voice"
       data-mic={voice.phase}
     >
@@ -813,9 +916,25 @@ function MicBadge({ voice, onMic, panel }: {
         {failed && <path d="M2.5 2.5l11 11" />}
         {quiet && <path d="M2.5 13.5l11-11" strokeDasharray="2 2" />}
       </svg>
-      <span className={`absolute top-0 right-0 h-2 w-2 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse' : ''}`} />
+      <span className={`absolute top-0 right-0 h-2 w-2 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
     </button>
   )
+  return slot ? createPortal(badge, slot) : slotOnly ? null : badge
+}
+
+/** The conversation panel's slot for the badge while it lies over the minimap (TalkLayer.tsx: data-talk-mic on <html>,
+ *  and the slot in its head), or null: an external store on <html>'s attribute. */
+function talkMicSubscribe(onChange: () => void): () => void {
+  if (typeof MutationObserver !== 'function') return () => {}
+  const watch = new MutationObserver(onChange)
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-talk-mic'] })
+  return () => watch.disconnect()
+}
+function talkMicSlot(): HTMLElement | null {
+  return document.documentElement.hasAttribute('data-talk-mic') ? document.querySelector<HTMLElement>('[data-talk="mic-slot"]') : null
+}
+function noTalkMicSlot(): HTMLElement | null {
+  return null
 }
 
 /**
@@ -874,9 +993,8 @@ function Signal({ label, light }: { label: string; light: Light }) {
   )
 }
 
-function Badge({ dark, children }: { dark: boolean; children: string }) {
-  const tone = dark ? 'border-white/20 text-slate-200' : 'border-slate-900/15 text-slate-600'
-  return <span className={`rounded border px-1 py-px text-[9px] leading-none font-semibold tracking-wide uppercase ${tone}`}>{children}</span>
+function Badge({ children }: { children: string }) {
+  return <span className="rounded-noir-hairline border border-noir-control-edge px-1 py-px text-[9px] leading-none font-semibold tracking-wide text-noir-titanium-200 uppercase">{children}</span>
 }
 
 /** The progress chip's ring: how long it shows, the least time between two, and how young a check must be to show it
@@ -892,8 +1010,8 @@ let glowedAt = -Infinity
  * A screen reader reads it in full words (the label) as plain text beside the symbols it hides, as GlyphKey does,
  * because a name on a container whose content is all hidden is skipped by some readers' browse modes. Never a live
  * region, so the round refilling is not read aloud; the chime's caption already says a check happened. A success
- * brings one soft ring (a warmer one for a critical success, which the words also say): opacity alone, once, at most
- * once a second, and none under reduced motion.
+ * brings one soft ring in titanium (a warmer one, the palette's amber, for a critical success, which the words also
+ * say): opacity alone, once, at most once a second, and none under reduced motion. Its dot is the operator's: crimson.
  */
 function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; muted: string }) {
   const ring = useRef<HTMLSpanElement>(null)
@@ -913,9 +1031,9 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
   }, [cueAt])
   return (
     <div className={`relative flex max-w-full flex-col items-start px-3 py-1.5 text-[11px] font-semibold tabular-nums ${panel}`} data-hint="progress">
-      <span ref={ring} aria-hidden className={`pointer-events-none absolute -inset-px rounded-2xl opacity-0 ring-2 ${p.cue === 'critical' ? 'ring-amber-300/80' : 'ring-sky-300/70'}`} />
+      <span ref={ring} aria-hidden className={`pointer-events-none absolute -inset-px rounded-noir-panel opacity-0 ring-2 ${p.cue === 'critical' ? 'ring-noir-amber/80' : 'ring-noir-titanium-100/70'}`} />
       <span aria-hidden className="flex max-w-full items-center gap-2">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-violet-400" />
+        <span className="h-2 w-2 shrink-0 rounded-full bg-noir-crimson" />
         <span className="truncate">{p.text}</span>
       </span>
       {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${muted}`}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
@@ -924,21 +1042,24 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
   )
 }
 
-/** Posted-limit sign (white regulatory plate). */
+/** Posted-limit sign: the regulatory plate drawn on the glass, white numerals inside a titanium edge. */
 function LimitSign({ small }: { small: boolean }) {
   return (
-    <div className={`flex flex-col items-center justify-center rounded-md border-2 border-slate-900 bg-white text-slate-900 ${small ? 'h-10 w-8' : 'h-14 w-11'}`}>
+    <div className={`flex flex-col items-center justify-center rounded-noir-hairline border-2 border-noir-titanium-200 bg-noir-control text-white ${small ? 'h-10 w-8' : 'h-14 w-11'}`}>
       <div className={`${small ? 'text-[5px]' : 'text-[7px]'} leading-none font-bold`}>MAXIMUM</div>
       <div className={`${small ? 'text-sm' : 'text-lg'} leading-none font-bold`}>{LIMIT_KMH}</div>
     </div>
   )
 }
 
+/** The four shapes of a glyph, over the key cap's material (brand/tokens.css .noir-key: its fill, its hairline, its
+ *  4 px corners): a key keeps the cap's corners, a face button is round, a stick is round in a thicker ring, a word is
+ *  a pill. */
 const GLYPH_SHAPE: Record<GlyphKind, string> = {
-  key: 'min-w-[22px] rounded-md border border-slate-400/60 px-1.5',
-  button: 'w-[22px] rounded-full border border-slate-400/60',
-  stick: 'w-[22px] rounded-full border-2 border-slate-500/70',
-  pill: 'rounded-full border border-slate-400/60 px-2',
+  key: 'min-w-[22px] px-1.5',
+  button: 'w-[22px] rounded-full',
+  stick: 'w-[22px] rounded-full border-2 border-noir-titanium-300',
+  pill: 'rounded-full px-2',
 }
 
 /** Shapes that some platforms (Windows) draw as colour emoji unless asked for text presentation (U+FE0E). */
@@ -949,7 +1070,7 @@ const EMOJI_CAPABLE = /[◀▶▲△○✕□]/gu
 export function GlyphKey({ glyph: g, kind }: { glyph: string; kind: GlyphKind }) {
   const spoken = spokenGlyph(g)
   return (
-    <kbd className={`inline-flex h-[22px] shrink-0 items-center justify-center bg-white/85 font-sans text-[11px] leading-none font-semibold whitespace-nowrap text-slate-800 ${GLYPH_SHAPE[kind]}`}>
+    <kbd className={`noir-key inline-flex h-[22px] shrink-0 items-center justify-center font-noir-text text-[11px] leading-none font-semibold whitespace-nowrap ${GLYPH_SHAPE[kind]}`}>
       {spoken === g ? g : (
         <>
           <span aria-hidden>{g.replace(EMOJI_CAPABLE, '$&\uFE0E')}</span>
@@ -984,11 +1105,17 @@ function shopsOf(seed: number): readonly Shop[] {
   return shopsFor.shops
 }
 
+/** The map is one dark look, in the palette's own hexes (brand/tokens.css; a canvas takes no class): the field ink, the
+ *  water ink-2 behind a titanium-600 shoreline, the built lots titanium-800 with the streets dark between them, a park
+ *  ink-3 inside a thin line of the palette's go. `dark` is handed on to the lots' painters; it changes nothing. */
 function cityMap(ctx: CanvasRenderingContext2D, x: number, z: number, dark: boolean, seed?: number, homes: readonly Home[] | null = null, owned = 0): void {
   const { pitch, lotHalf, roadHalf } = CITY
   // The lake beyond the seawall.
-  ctx.fillStyle = dark ? '#0c2a3a' : '#9cc9dd'
+  ctx.fillStyle = '#0a0a0e'
   ctx.fillRect(x - 200, LAKE.shore, 400, 400)
+  // Its shoreline: ink-2 on ink is a shade nobody sees, so the line says where the land ends.
+  ctx.fillStyle = '#5a5a60'
+  ctx.fillRect(x - 200, LAKE.shore, 400, 2)
   // Built lots, and the parks.
   for (let k = -1; k <= CITY.blocks; k++) {
     for (let m = -1; m <= CITY.blocks; m++) {
@@ -996,21 +1123,33 @@ function cityMap(ctx: CanvasRenderingContext2D, x: number, z: number, dark: bool
       if (Math.abs(cx - x) > 150 || Math.abs(cz - z) > 150) continue
       const d = districtOfLot(k, m)
       if (d === 'shore') continue
-      ctx.fillStyle = d === 'park' ? (dark ? '#14532d' : '#b7d8a6') : dark ? '#1e293b' : '#cfd3d9'
+      ctx.fillStyle = d === 'park' ? '#121216' : '#2c2e36'
       ctx.beginPath()
       ctx.roundRect(cx - lotHalf, cz - lotHalf, lotHalf * 2, lotHalf * 2, 2)
       ctx.fill()
+      if (d === 'park') {
+        // The park's outline, inside its lot: the fill alone is a shade off the streets.
+        ctx.save()
+        ctx.globalAlpha = 0.6
+        ctx.strokeStyle = '#3fcf8e'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.roundRect(cx - lotHalf + 0.75, cz - lotHalf + 0.75, lotHalf * 2 - 1.5, lotHalf * 2 - 1.5, 1.25)
+        ctx.stroke()
+        ctx.restore()
+      }
     }
   }
-  // The indoor workplaces: the lot drawn as a room with the doorway open on its street front (interiors.ts drawRooms,
-  // which a region's map layer draws its rooms with too).
+  // The indoor workplaces: the lot drawn as a room with the doorway open on its street front, its floor titanium-200
+  // (interiors.ts drawRooms, which a region's map layer draws its rooms with too).
   if (seed !== undefined) drawRooms(ctx, roomsOf(seed), x, z, dark)
-  // The storefronts, the same way in the shops' own colour (storefronts.ts drawShops).
+  // The storefronts, the same way, their floor the palette's amber (storefronts.ts drawShops).
   if (seed !== undefined) drawShops(ctx, shopsOf(seed), x, z, dark)
-  // The homes, the same way: the player's own in gold, the rest (on sale) in violet (properties.ts drawHomes).
+  // The homes, the same way: the player's own filled in the palette's go, one on sale an outline in titanium-100
+  // (properties.ts drawHomes).
   if (homes) drawHomes(ctx, homes, x, z, dark, owned)
-  // Roads.
-  ctx.fillStyle = dark ? '#334155' : '#ffffff'
+  // Roads: ink-3, a shade over the field, so the cars on them read (a parked car titanium-100, traffic titanium-400).
+  ctx.fillStyle = '#121216'
   for (let i = 0; i <= CITY.blocks; i++) {
     ctx.fillRect(i * pitch - roadHalf, -10, roadHalf * 2, CITY_SIZE + 20)
     ctx.fillRect(-10, i * pitch - roadHalf, CITY_SIZE + 20, roadHalf * 2)
@@ -1034,7 +1173,8 @@ function Minimap({ s, dark, ui, className, layer = null, homes = null }: { s: Si
     const scale = size / 190 // pixels per metre: ~95 m radius
     const { x, z, viewYaw } = s.customer
     ctx.save()
-    ctx.fillStyle = dark ? '#0f172a' : '#e7e9ec'
+    // The field: ink, by day and by night.
+    ctx.fillStyle = '#050507'
     ctx.fillRect(0, 0, size, size)
     ctx.translate(size / 2, size / 2)
     // Rotate so the camera's forward (-sin yaw, -cos yaw) points to the top of the map.
@@ -1049,8 +1189,9 @@ function Minimap({ s, dark, ui, className, layer = null, homes = null }: { s: Si
       ctx.save()
       ctx.translate(car.x, car.z)
       ctx.rotate(-car.heading)
-      // Yours in blue; a parked car (nobody at its wheel: one you may take) in green; traffic in grey.
-      ctx.fillStyle = car.player ? '#2563eb' : car.parked ? '#16a34a' : dark ? '#94a3b8' : '#64748b'
+      // Yours in crimson; a parked car (nobody at its wheel: one you may take) in titanium-100, the brightest mark
+      // after yours; traffic, which you only watch, in titanium-400.
+      ctx.fillStyle = car.player ? '#e8203a' : car.parked ? '#e7e9ec' : '#8c8c90'
       ctx.beginPath()
       ctx.roundRect(-0.95, -2.3, 1.9, 4.6, 0.6)
       ctx.fill()
@@ -1090,12 +1231,13 @@ function Minimap({ s, dark, ui, className, layer = null, homes = null }: { s: Si
       ctx.restore()
     }
     ctx.restore()
-    // Player arrow (points along the avatar's or car's heading relative to the view).
+    // Player arrow (points along the avatar's or car's heading relative to the view): crimson in a white outline, so
+    // it reads on any block, a lit lot's floor included.
     ctx.save()
     ctx.translate(size / 2, size / 2)
     ctx.rotate(viewYaw - s.customer.heading + Math.PI)
     ctx.scale(ui, ui)
-    ctx.fillStyle = '#2563eb'
+    ctx.fillStyle = '#e8203a'
     ctx.strokeStyle = '#ffffff'
     ctx.lineWidth = 2
     ctx.beginPath()
@@ -1111,7 +1253,7 @@ function Minimap({ s, dark, ui, className, layer = null, homes = null }: { s: Si
     ctx.save()
     ctx.translate(size / 2, size / 2)
     ctx.rotate(viewYaw)
-    ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a'
+    ctx.fillStyle = '#e7e9ec'
     ctx.font = `600 ${Math.round(13 * ui)}px system-ui, sans-serif`
     ctx.textAlign = 'center'
     ctx.fillText('N', 0, -size / 2 + 18 * ui)

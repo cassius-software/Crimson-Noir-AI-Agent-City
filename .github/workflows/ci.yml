@@ -21,8 +21,9 @@
 #   host gone), the model kept in the page (a tiny model picked at the console, answering, stopped, reloaded, guarded
 #   after a crash, in a swarm step, on the GPU or not, every worker it starts attached and audited for any address off
 #   the machine), the Lakefront Metro map with its workplaces handed to its crowd, and a city action proposed by the
-#   script, allowed from the card's key, refused, withdrawn, locked away and ended by a lost tether; the scenarios run
-#   as two parallel jobs (tools/browser/shard.mjs), and each job's screenshots and console transcripts are kept as an
+#   script, allowed from the card's key, refused, withdrawn, locked away and ended by a lost tether; the Nightglass
+#   scenes compared between WebGPU and the reference renderer (tools/browser/nightglass.mjs); the scenarios run as two
+#   parallel jobs (tools/browser/shard.mjs), and each job's screenshots and console transcripts are kept as an
 #   artifact;
 # - speech: the page's own speech recogniser, heard for real. A sentence is synthesized on the runner (espeak-ng; no
 #   recording is kept in the repository), the speech pack (tools/web/speechPack.mjs) reads it under Node through the
@@ -138,7 +139,9 @@ jobs:
   # runner with room for the scenarios still to come.
   # The browser smoke runs as two jobs in parallel, each taking half of the scenarios by how long they take
   # (tools/browser/shard.mjs; every scenario runs in exactly one of them), so neither comes near the time limit. The
-  # second also compiles every crowd kernel. A failure in one does not cancel the other.
+  # second also compiles every crowd kernel (about a minute); the first also runs the Nightglass check (its scenes on
+  # the WebGPU back end against the reference renderer, and its corpus compiled: about 15 s on SwiftShader, capped at
+  # 120 s). A failure in one does not cancel the other.
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -155,11 +158,11 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: The build, then half of the city's scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page, city actions, the first walk, Lakefront Metro, the homes); the second half also compiles every crowd kernel
+      - name: The build, then half of the city's scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone, the model in the page, city actions, the first walk, Lakefront Metro, the homes); the first half also compares the Nightglass scenes, the second compiles every crowd kernel
         env:
           BROWSER_SHOTS: ${{ runner.temp }}/browser
           BROWSER_SHARD: ${{ matrix.shard }}/2
-        run: sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || '' }}
+        run: sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || 'page-nightglass' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

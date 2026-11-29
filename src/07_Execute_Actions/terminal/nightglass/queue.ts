@@ -34,6 +34,10 @@
  * - A back end that refuses a submit (it raises) gets the submit undone: lists ready, objects let go, semaphores and
  *   fence as they were. A back end that stopped part way has lost the device (see BackendDevice), so every later
  *   call that reaches it is refused with `device`; the undo then only lets the objects go so they can be destroyed.
+ * - A back end that loses the device after it took a submit says the submit is `dropped`: the lists are ready again
+ *   (a `once` list too, as its work never finished), every object they held is let go and the fence stops waiting,
+ *   unsignalled, so the fence can be reset and the device and everything the work used destroyed. Semaphores keep
+ *   their state: no submit reaches a lost device again. `done` and `dropped` each do nothing once either has run.
  * - When the instance checks, the ordering checker (order.ts) simulates the whole submit after every other check and
  *   before anything changes, so a hazard or a wrong layout refuses it whole. Its simulated state becomes the device's
  *   with the commit, is put back with everything else when the back end refuses the submit, and its writes count as
@@ -143,8 +147,11 @@ export class QueueImpl implements Queue {
       settle(true)
       if (f !== null) outside(f.signal())
     }
+    const dropped = (): void => {
+      if (!finished) settle(false)
+    }
     try {
-      core.call(where, () => core.backend.submit(lists.map((l) => l.commands), done))
+      core.call(where, () => core.backend.submit(lists.map((l) => l.commands), done, dropped))
     } catch (e) {
       if (!finished) {
         settle(false)

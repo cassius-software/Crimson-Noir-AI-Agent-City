@@ -14,10 +14,10 @@
  * so a pedestrian pinned on a car, or a car held by a pedestrian, is found by a player and not by a test.
  */
 import {
-  crowdShader, decodeHazard, geometryOf, GRID_CAP, GRID_CELLS, HAZARD_NONE, HAZARD_SLOTS, MAX_CARS, packSimParams, PARAMS_SIZE, RENDER_FLOATS, STATS_FLAGS,
-  STATS_SIZE,
+  APPLY_UNIFORM_SIZE, APPLY_WORKGROUP, bootWindow, checkMove, crowdApplyShader, crowdShader, decodeHazard, geometryOf, GRID_CAP, GRID_CELLS, HAZARD_NONE, HAZARD_SLOTS, MAX_CARS, packApply,
+  packSimParams, PARAMS_SIZE, RENDER_FLOATS, ROW_BYTES, ROW_FLOATS, STATS_FLAGS, STATS_SIZE, WINDOW_BINDINGS, WINDOW_STRIDE, windowValues, type WindowMode,
 } from './crowdCompute.ts'
-import { AGENTS_RANGE, type CrowdReadout, type CrowdSensor, type CrowdStepInput } from './crowdSensor.ts'
+import { AGENTS_RANGE, type CrowdMove, type CrowdReadout, type CrowdSensor, type CrowdStepInput, type CrowdWindow } from './crowdSensor.ts'
 import { CROWD_SUBSTEP } from './crowdSim.ts'
 import { OperatorTrail } from './skills.ts'
 import { compileWgsl, hostBuffer, type HostBuffer, type HostModule, type HostTexture } from './wgslHost.ts'
@@ -29,6 +29,12 @@ import { packRoutes } from '../01_Initialize_World/region/workplaces.ts'
 export interface CrowdHostOptions {
   /** Steps a reading takes to reach the realm (the GPU's readback lands later than its dispatch); 0 lands at once. */
   latency?: number
+  /**
+   * How the module holds a street window's corner (crowdCompute.ts WindowMode): 'uniform' over a window, as the GPU's
+   * crowd compiles it, by default; 'const' bakes it, as before the window could move (a test compares the two).
+   * Without a window the city's module is always 'const'.
+   */
+  windowMode?: WindowMode
 }
 
 /** One step's reading, held until its turn. */
@@ -38,6 +44,7 @@ interface Snapshot {
   stats: Uint32Array
   hazards: Uint32Array
   frame: Float32Array
+  window: CrowdWindow | null
 }
 
 export class CrowdHost implements CrowdSensor {
@@ -57,9 +64,17 @@ export class CrowdHost implements CrowdSensor {
   readonly #grid: FlowGrid | null
   readonly #solver: FlowSolver | null
   #goal = -1
-  readonly #streets: Uint32Array | undefined
-  readonly #rooms: Float32Array | undefined
-  readonly #routes: Uint32Array | undefined
+  #streets: Uint32Array | undefined
+  #rooms: Float32Array | undefined
+  #routes: Uint32Array | undefined
+  /** The four window scalars' buffers (crowdCompute.ts WINDOW_BINDINGS order), over a window read from uniforms; else empty. */
+  readonly #windowBuffers: HostBuffer[] = []
+  /** Where the window stands, stamped on every reading (crowdSim.ts #at); null in the city. */
+  #at: CrowdWindow | null
+  /** The apply pass (crowdApply.wgsl) and its buffers, over a window read from uniforms; else null. */
+  readonly #apply: { module: HostModule; uniform: HostBuffer; rows: HostBuffer } | null
+  /** Moves the street window, as crowdSim.ts does; absent in the city and over a window baked in ('const'). */
+  readonly recenter?: (move: CrowdMove) => void
   readonly #trail = new OperatorTrail()
   readonly #latency: number
   readonly #queue: Snapshot[] = []
@@ -81,7 +96,8 @@ export class CrowdHost implements CrowdSensor {
     this.#rooms = rooms && rooms.length > 0 ? packRooms(rooms, undefined, streets ? (room) => lotInWindow(streets, room.k, room.m) : undefined) : undefined
     this.#routes = streets && rooms && rooms.length > 0 ? packRoutes(rooms, streets) : undefined
     const placement = grid ? { originX: grid.originX, originZ: grid.originZ, cell: grid.cell } : undefined
-    this.#module = compileWgsl(crowdShader(agentCount, placement, streets ? geometryOf(streets) : undefined))
+    const mode: WindowMode = streets ? opts.windowMode ?? 'uniform' : 'const'
+    this.#module = compileWgsl(crowdShader(agentCount, placement, streets ? geometryOf(streets) : undefined, 'full', mode))
     this.#params = hostBuffer(PARAMS_SIZE)
     this.#pos = hostBuffer(agentCount * 16)
     this.#vel = hostBuffer(agentCount * 16)
@@ -99,6 +115,24 @@ export class CrowdHost implements CrowdSensor {
     m.bind('pos', this.#pos); m.bind('vel', this.#vel); m.bind('pose', this.#pose); m.bind('brain', this.#brain)
     m.bind('gridCountW', gridCount); m.bind('gridSlotsW', gridSlots); m.bind('gridCountR', gridCount); m.bind('gridSlotsR', gridSlots)
     m.bind('stats', this.#stats); m.bind('hazards', this.#hazards); m.bind('flowField', this.#flow)
+    // The window scalars, one buffer each (a scalar binding reads its buffer's first word), from the window buffer's slots.
+    if (mode === 'uniform' && streets) {
+      for (const name of Object.keys(WINDOW_BINDINGS)) {
+        const b = hostBuffer(16)
+        m.bind(name, b)
+        this.#windowBuffers.push(b)
+      }
+      this.#setWindow(windowValues(streets))
+      const apply = { module: compileWgsl(crowdApplyShader()), uniform: hostBuffer(APPLY_UNIFORM_SIZE), rows: hostBuffer(Math.max(1, agentCount - 1) * ROW_BYTES) }
+      apply.module.bind('A', apply.uniform)
+      apply.module.bind('pos', this.#pos); apply.module.bind('vel', this.#vel); apply.module.bind('pose', this.#pose); apply.module.bind('brain', this.#brain)
+      apply.module.bind('rows', apply.rows)
+      this.#apply = apply
+      this.recenter = (move) => this.#recenter(move)
+    } else {
+      this.#apply = null
+    }
+    this.#at = streets ? bootWindow(streets) : null
     this.#solver = grid ? cpuFlowSolver(grid, (solution) => { this.#flow.data.set(solution.dir) }) : null
     this.#readout = {
       seq: 0,
@@ -165,6 +199,34 @@ export class CrowdHost implements CrowdSensor {
     void solver.solve([goal])
   }
 
+  /** The window buffer's four slots (windowValues), one scalar buffer each: what a scalar binding reads is its first word. */
+  #setWindow(values: Float32Array): void {
+    this.#windowBuffers.forEach((b, n) => { b.f[0] = values[(n * WINDOW_STRIDE) / 4] })
+  }
+
+  /** The Params of the last substep packed (packSimParams), live: what the shader read. For tests. */
+  get params(): { f: Float32Array; u: Uint32Array } {
+    return { f: this.#params.f, u: this.#params.u }
+  }
+
+  /** The window moves, as crowdSim.ts #recenter moves it: checked whole, then the words, the corner and the plan's rows. */
+  #recenter(move: CrowdMove): void {
+    const at = this.#at, apply = this.#apply
+    if (!at || !apply) return
+    checkMove(move, at, this.agentCount)
+    const values = windowValues(move)
+    this.#streets = move.streets.slice()
+    this.#rooms = move.rooms?.slice()
+    this.#routes = move.routes?.slice()
+    this.#setWindow(values)
+    if (move.count > 0) {
+      apply.rows.f.set(move.rows.subarray(0, move.count * ROW_FLOATS))
+      packApply(apply.uniform.f, apply.uniform.u, move, this.agentCount)
+      apply.module.dispatch('apply', Math.ceil(move.count / APPLY_WORKGROUP))
+    }
+    this.#at = Object.freeze({ k0: move.window.k0, m0: move.window.m0, epoch: move.window.epoch })
+  }
+
   #spawn(): void {
     const p = this.#params
     packSimParams(p.f, p.u, 0, this.agentCount, { seq: 0, dt: 0, time: 0, player: { x: 0, z: 0, heading: 0, speed: 0, visible: false }, cars: [], summons: [] }, this.#streets, this.#rooms, this.#routes)
@@ -198,7 +260,7 @@ export class CrowdHost implements CrowdSensor {
     frame.set(this.#pose.f, 2 * n)
     const stats = this.#stats.u.slice()
     if (stats[STATS_FLAGS] !== 0) this.#stats.u[STATS_FLAGS] = 0
-    this.#queue.push({ seq: input.seq, time: input.time - h, stats, hazards: this.#hazards.u.slice(), frame })
+    this.#queue.push({ seq: input.seq, time: input.time - h, stats, hazards: this.#hazards.u.slice(), frame, window: this.#at })
     // The first reading lands at once (the realm primes on it, as on the GPU's first readback); later ones wait their turn.
     while (this.#queue.length > this.#latency || !this.#haveReadout) this.#deliver(this.#queue.shift()!)
   }
@@ -212,6 +274,7 @@ export class CrowdHost implements CrowdSensor {
     r.stats.crossing = s.stats[2]
     r.stats.retreating = s.stats[3]
     r.stats.working = s.stats[5]
+    if (s.window) r.window = s.window
     this.#flags |= s.stats[STATS_FLAGS]
     for (let j = 0; j < MAX_CARS; j++) {
       r.hazardsAhead[j] = decodeHazard(s.hazards[j])

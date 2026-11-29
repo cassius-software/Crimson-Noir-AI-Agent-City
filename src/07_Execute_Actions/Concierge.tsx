@@ -18,7 +18,8 @@
  * turn, where anything that maps to the city is a goal again. Where no model answers, Sloane says so plainly and offers
  * the ways to get one (a model file kept in this page, a server on this computer); nothing is sent and nothing applied.
  * The card then settles into a small chip that offers the goal dialogue and reopens the full control list.
- * The ORC Notice is the card's fine print (on a phone held in landscape, only in the full list).
+ * The ORC Notice is the card's fine print (on a phone held in landscape, or a desktop window short at a large text
+ * size, only in the full list).
  * What breaks if it is removed? Nobody is greeted, the avatar never gets a name or seed, first-time
  * players get no controls help, a goal has nowhere to go, and the ORC Notice is no longer shown in the
  * running product.
@@ -27,7 +28,7 @@
  * below the centre and above the HUD's bottom-centre prompts; phone upright, the band under the header and
  * minimap (clear of the on-screen keyboard); phone in landscape, bottom-centre between the thumbs.
  */
-import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ORC_NOTICE } from '../02_Define_The_Rules/degrees.ts'
 import { NAME_MAX, saveProfile, sanitizeName, seedFromName, type Profile } from '../05_Observe_Environment/profile.ts'
 import { FiveWhys, GOAL_MAX, type Brief, type Control, type PlanStep, type WhyStep } from '../06_Make_Decisions/intent.ts'
@@ -148,15 +149,24 @@ const [ORC_BEFORE, ORC_AFTER] = ORC_NOTICE.split(ORC_REGISTRATION)
  *  Desktop: a column from just below the centre of view down to the HUD frame. The card stands at its foot
  *  on a spacer that clears the bottom-centre prompts; in a short window the spacer gives way first (down to
  *  the capture hint, which has its key row only under the HUD's ROOMY query, repeated here), so the card
- *  stays below the centre unless it is taller than the whole column. */
-const WIDE_COLUMN = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 flex w-[min(38rem,max(22rem,calc(100%_-_30.5rem)))] -translate-x-1/2 flex-col justify-end'
+ *  stays below the centre unless it is taller than the whole column. It keeps 22 rem across where it can, but never
+ *  more than the frame less its insets on both sides (at 200 % text a window 640 to 703 px across has no 24.5 rem). */
+export const WIDE_COLUMN = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 flex w-[min(38rem,max(22rem,calc(100%_-_30.5rem)),calc(100%_-_2_*_max(max(1.25rem,env(safe-area-inset-left)),max(1.25rem,env(safe-area-inset-right)))))] -translate-x-1/2 flex-col justify-end'
 /** The same column while the first walk's card stands on the right of a wide screen (onboarding/FirstWalk.tsx AT.wide: 20
  *  rem wide, 1.25 rem in): it spans from the minimap's clearance to 0.75 rem short of that card, centred there up to 38
  *  rem, so the two stand side by side instead of the card lying over the right end of Sloane's (her Continue button
  *  among it) on any window under about 1,300 px across. It applies from 60 rem across (besideRoom, at the text size's zoom), where at least
  *  22.75 rem is left; in a narrower window the walk's card steps aside while this card is open instead. */
-const WIDE_BESIDE = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[15.25rem] right-[calc(max(1.25rem,env(safe-area-inset-right))_+_20.75rem)] mx-auto flex w-auto max-w-[38rem] flex-col justify-end'
-const WIDE_SPACER = 'h-[8.5rem] min-h-[3.25rem] shrink [@media(min-width:1100px)_and_(min-height:600px)]:min-h-[5rem]'
+export const WIDE_BESIDE = 'absolute top-[calc(50%+1rem)] bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[15.25rem] right-[calc(max(1.25rem,env(safe-area-inset-right))_+_20.75rem)] mx-auto flex w-auto max-w-[38rem] flex-col justify-end'
+export const WIDE_SPACER = 'h-[8.5rem] min-h-[3.25rem] shrink [@media(min-width:1100px)_and_(min-height:600px)]:min-h-[5rem]'
+/** Her card in a wide column: its own height, but never past the screen's top (the frame's insets and the spacer's least
+ *  height off the viewport less the on-screen keys, at the text size's zoom). Without it her Controls card at 150 % text
+ *  ran 155 px off the top of a 900 x 600 window. Past that height it is a column whose head (Close), field and buttons
+ *  keep their size while what lies between them (her line, the goals, the tips) gives way and scrolls, the fine print
+ *  under them first shrinking to two lines that scroll (or waiting in the full list: NOTICE_ROOM_REM); only where even
+ *  those outrun it does the whole card scroll. Scrolled as one block, her goal field (focused without a scroll) stood
+ *  below the card's foot at 1280 x 720 and 200 % text, with Continue and Cancel, and typing scrolled Close off its top. */
+const WIDE_CARD_AT = 'relative flex shrink-0 flex-col max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_3.25rem)] overflow-y-auto overscroll-contain [@media(min-width:1100px)_and_(min-height:600px)]:max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(1.25rem,env(safe-area-inset-top))_-_max(1.25rem,env(safe-area-inset-bottom))_-_5rem)]'
 const CARD_AT = {
   tall: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_max(0.75rem,env(safe-area-inset-bottom)))] max-w-[28rem] overflow-y-auto overscroll-contain',
   tallTouch: 'top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-top))_-_7.5rem_-_calc(var(--touch-top,0.75rem)_/_var(--ui-zoom,1))_-_0.5rem)] max-w-[28rem] overflow-y-auto overscroll-contain',
@@ -164,10 +174,18 @@ const CARD_AT = {
   shortDriving: 'bottom-[calc(calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_+_0.5rem)] left-[max(calc(env(safe-area-inset-left,0px)+0.75rem),min(calc(env(safe-area-inset-left,0px)+12.5rem),calc(100%_-_max(0.75rem,env(safe-area-inset-right))_-_15.5rem)))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_calc(var(--touch-top,10.5rem)_/_var(--ui-zoom,1))_-_0.5rem_-_max(0.75rem,env(safe-area-inset-top)))] max-w-[28rem] overflow-y-auto overscroll-contain',
   shortRaised: 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] left-1/2 max-h-[calc(calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))_-_max(0.75rem,env(safe-area-inset-bottom))_-_4.5rem_-_max(0.75rem,env(safe-area-inset-top)))] w-[min(28rem,calc(100%_-_26rem_-_env(safe-area-inset-left,0px)_-_env(safe-area-inset-right,0px)))] min-w-[18rem] -translate-x-1/2 overflow-y-auto overscroll-contain',
 } as const
+/** Her chip's places. wide, above the minimap (its 13 rem and 0.75 rem apart), up to 18 rem, but never past the frame's
+ *  top inset: the chip is 2.125 rem tall (her 24 px mark, its padding and border), and at 200 % text it ran 48 px off the
+ *  top of a 700 x 500 window (Controls out of reach) and 8 px off a 960 x 540 one; it keeps to the left, so the
+ *  conversation's column right of it (TalkLayer.tsx) still clears it. compact, under the minimap: up to 18 rem, but
+ *  never wider than the frame less its insets on both sides, so at a large text size on a phone (150 % on a 390 px
+ *  screen, 200 % on a 430 px one) it never runs off the left edge. shortTouch, a phone held sideways: up to 18 rem between the HUD's left column and the minimap's, and at
+ *  least 10.5 rem, but never past the frame's left inset (at 200 % on a 568 x 320 screen it ran 32 px off). Narrowed,
+ *  the words of her goal button give way first, down to her mark; then Controls and Look eat into their own padding. */
 const CHIP_AT = {
-  wide: 'bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+13.75rem)] left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]',
-  compact: 'right-[max(0.75rem,env(safe-area-inset-right))] max-w-[18rem]',
-  shortTouch: '[--chip-top:min(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem))] [--chip-right:calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0rem,calc((max(0.75rem,env(safe-area-inset-top))_+_7.25rem_-_var(--chip-top))_*_100),7.5rem))] [--chip-left:max(calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem),min(calc(calc(var(--hud-right,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem_+_clamp(0px,calc((calc(var(--hud-row-bottom,0px)_/_var(--ui-zoom,1))_+_0.25rem_-_var(--chip-top))_*_10000),100vw))))] top-(--chip-top) right-(--chip-right) max-w-[max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left))))]',
+  wide: 'bottom-[min(calc(max(1.25rem,env(safe-area-inset-bottom))_+_13.75rem),calc(100%_-_max(1.25rem,env(safe-area-inset-top))_-_2.125rem))] left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]',
+  compact: 'right-[max(0.75rem,env(safe-area-inset-right))] max-w-[min(18rem,calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_max(0.75rem,env(safe-area-inset-right))))]',
+  shortTouch: '[--chip-top:min(calc(max(0.75rem,env(safe-area-inset-top))_+_7.5rem),calc(calc(100dvh_/_var(--ui-zoom,1))_-_calc(var(--touch-top,0px)_/_var(--ui-zoom,1))_-_2.5rem))] [--chip-right:calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0rem,calc((max(0.75rem,env(safe-area-inset-top))_+_7.25rem_-_var(--chip-top))_*_100),7.5rem))] [--chip-left:max(calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem),min(calc(calc(var(--hud-right,0px)_/_var(--ui-zoom,1))_+_0.5rem),calc(max(0.75rem,env(safe-area-inset-left,0px))_+_17.5rem_+_clamp(0px,calc((calc(var(--hud-row-bottom,0px)_/_var(--ui-zoom,1))_+_0.25rem_-_var(--chip-top))_*_10000),100vw))))] top-(--chip-top) right-(--chip-right) max-w-[min(max(10.5rem,min(18rem,calc(100%_-_var(--chip-right)_-_var(--chip-left)))),calc(100%_-_var(--chip-right)_-_max(0.75rem,env(safe-area-inset-left))))]',
 } as const
 /** The compact chip's top (inline, not a class, because the same expression is published as --chip-bottom): under
  *  the minimap, or the speed chip at the wheel, and under the HUD's panels (--hud-bottom, from Hud.tsx) when they
@@ -201,8 +219,10 @@ function mediaStore(query: string) {
     server: () => false,
   }
 }
-const SMALL = mediaStore('(max-width: 639px), (max-height: 499px)')
-const SHORT = mediaStore('(max-height: 499px)')
+// oxlint-disable-next-line react/only-export-components -- the conversation's panel (TalkLayer.tsx) follows the same layout
+export const SMALL = mediaStore('(max-width: 639px), (max-height: 499px)')
+// oxlint-disable-next-line react/only-export-components -- as SMALL
+export const SHORT = mediaStore('(max-height: 499px)')
 const LANDSCAPE = mediaStore('(orientation: landscape)')
 /** Wide enough for Sloane's card beside the first walk's: 60 rem at 100 % text (FirstWalk.tsx steps its card aside below it). */
 export const BESIDE_ROOM_PX = 960
@@ -214,11 +234,27 @@ export function besideRoomQuery(zoom: number): string {
   return `(min-width: ${Math.round(BESIDE_ROOM_PX * Math.max(1, zoom))}px)`
 }
 const ROOM_STORES = new Map<string, ReturnType<typeof mediaStore>>()
-export function besideRoom(zoom: number): ReturnType<typeof mediaStore> {
-  const query = besideRoomQuery(zoom)
+function roomStore(query: string): ReturnType<typeof mediaStore> {
   let store = ROOM_STORES.get(query)
   if (!store) ROOM_STORES.set(query, (store = mediaStore(query)))
   return store
+}
+export function besideRoom(zoom: number): ReturnType<typeof mediaStore> {
+  return roomStore(besideRoomQuery(zoom))
+}
+/** A window at least `rem` across at a text size's zoom (TalkLayer.tsx: room for its column right of her chip). */
+// oxlint-disable-next-line react/only-export-components -- the conversation's panel (TalkLayer.tsx) asks its room of the same stores
+export function roomAcross(rem: number, zoom: number): ReturnType<typeof mediaStore> {
+  return roomStore(`(min-width: ${Math.round(rem * 16 * Math.max(1, zoom))}px)`)
+}
+/** The least window height, in rem of the zoom, where her wide card keeps the ORC Notice under every view: her goals
+ *  whole above the field with the notice's two lines under it (about 22 rem of card under the frame's insets and the
+ *  column's least spacer, 7.5 rem). Below it the notice closes the full list instead, as on a phone held sideways: under
+ *  every view at 200 % text it left her lines 9 of their 205 px (in the zoom's own px) at 700 x 500, her goals and her
+ *  answers all but hidden, and 91 at 1280 x 720. */
+const NOTICE_ROOM_REM = 30
+function roomTall(rem: number, zoom: number): ReturnType<typeof mediaStore> {
+  return roomStore(`(min-height: ${Math.round(rem * 16 * Math.max(1, zoom))}px)`)
 }
 
 function isEditable(t: EventTarget | null): boolean {
@@ -252,7 +288,7 @@ export interface ConciergeProps {
    *  Defaults to touch glyphs. */
   overlay?: boolean
   driving: boolean
-  /** Optional: the HUD's night glass (snapshot.customer.daylight < 0.35). */
+  /** Optional: night in the city (snapshot.customer.daylight < 0.35). Not read: the glass is the same at noon and at midnight. */
   dark?: boolean
   /** Optional: ms before a greeting settles into the chip (default 8000; tests shorten it). */
   settleMs?: number
@@ -326,10 +362,12 @@ export interface ConciergeProps {
   onOpen?(open: boolean): void
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, dark = false, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
   const roomy = useSyncExternalStore(room.subscribe, room.matches, room.server)
+  const tall = roomTall(NOTICE_ROOM_REM, zoom)
+  const noticeRoom = useSyncExternalStore(tall.subscribe, tall.matches, tall.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
   const landscape = useSyncExternalStore(LANDSCAPE.subscribe, LANDSCAPE.matches, LANDSCAPE.server)
   const [view, setView] = useState<View>(() => (goal ? 'goal' : profile ? 'greet' : 'ask'))
@@ -775,6 +813,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     el.focus({ preventScroll: true })
   })
   const fielded = view === 'ask' || (view === 'goal' && (dialogue.brief === null || dialogue.brief.chat === true))
+  // A wide card's lines scroll in a box of their own (data-card-body), kept from one view to the next: each new view or
+  // question starts at its top, so her line is never left scrolled away above the goals.
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 })
+  }, [view, dialogue.step, dialogue.brief])
   useEffect(() => {
     if (visible && fielded) focusField()
   }, [visible, fielded, epoch])
@@ -816,17 +860,23 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
 
   if (!visible) return null
 
-  const glass = dark
-    ? 'border-white/10 bg-slate-900/60 text-slate-50 shadow-[0_20px_60px_rgba(0,0,0,0.45)]'
-    : 'border-white/70 bg-white/70 text-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.28)]'
-  const muted = dark ? 'text-slate-300/80' : 'text-slate-500'
-  const rule = dark ? 'border-white/10' : 'border-slate-900/10'
-  const enter = 'transition-[opacity,translate] duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none'
+  // The chip is a panel of the brand's glass and the card a card of it (brand/tokens.css: noir-glass, noir-glass-card),
+  // the same at noon and at midnight. On them: the dimmest titanium the glass carries for what is said aside, a hairline
+  // between parts, the brand's one curve on the way in, the pale ring on whatever takes the keyboard without a control
+  // class of its own, and a download's bar as a crimson line on a clear track.
+  const muted = 'text-noir-titanium-300'
+  const rule = 'border-noir-divider'
+  const enter = 'transition-[opacity,translate] duration-[250ms] ease-noir starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none'
+  const ring = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint'
+  const track = 'overflow-hidden rounded-full bg-noir-control'
+  const fill = 'rounded-full bg-noir-crimson'
 
   if (view === 'chip') {
     const pending = !name && !skipped
     const at = layout === 'wide' ? CHIP_AT.wide : chipTop ? CHIP_AT.compact : CHIP_AT.shortTouch
-    const pill = `pointer-events-auto absolute ${at} flex items-center rounded-full border text-[12px] backdrop-blur-xl backdrop-saturate-150 ${glass} ${enter}`
+    // The pill (data-concierge-pill) is tucked away, still mounted and still taking heard lines, while a conversation's
+    // panel stands where no band is clear of it (TalkLayer.tsx sets data-chip-tucked on <html>; index.css hides it).
+    const pill = `noir-glass pointer-events-auto absolute ${at} flex items-center rounded-full text-[12px] ${enter}`
     // shortTouch's other measures read --chip-top, so the walk's top replaces that, not `top`.
     const style: CSSProperties | undefined = chipTop ? { top: chipTop } : walkTop ? ({ '--chip-top': walkTop } as CSSProperties) : undefined
     // While the site's model is got the chip carries a hairline of its progress along its foot, drawn over the pill so
@@ -834,8 +884,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     // and its Stop are on the card, a tap away.
     const bar = getting && (
       <span role="progressbar" aria-label={stripLine(getting)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(getting)}
-        className={`pointer-events-none absolute inset-x-4 bottom-0 block h-0.5 overflow-hidden rounded-full ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`} data-site-bar={getting.step}>
-        <span className={`block h-full rounded-full ${dark ? 'bg-white' : 'bg-slate-900'}`} style={{ width: `${percent(getting)}%` }} />
+        className={`pointer-events-none absolute inset-x-4 bottom-0 block h-0.5 ${track}`} data-site-bar={getting.step}>
+        <span className={`block h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
       </span>
     )
     const ask = (
@@ -845,31 +895,38 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         <span className={`truncate ${muted}`}>{compact ? 'Your name?' : 'What should I call you?'}</span>
       </>
     )
+    // The pill's parts are controls with no fill or edge of their own at rest (the pill is the one glass), lit under a
+    // pointer, rounded with the pill's ends; their sizes are the chip's measured ones (CHIP_AT, CHIP_TOP). The focus ring
+    // sits inside each part: the pill has no padding, so a ring outside would fall on the city.
+    // In a chip narrower than its words (CHIP_AT.compact at a large text size) the goal button gives way first, all but
+    // alone (1,000 times the others' share), down to her mark (1.875 rem: its padding and the 24 px mark); only then do
+    // Controls and Look narrow, into their own padding before their words, which clip rather than run over a neighbour.
+    const part = 'noir-control border-0 bg-transparent hover:bg-noir-control-hover active:bg-noir-control-press focus-visible:-outline-offset-3'
     const buttons = (
       <>
-        <button type="button" onClick={openGoal} className="flex min-w-0 items-center gap-2 py-1 pr-2.5 pl-1" data-concierge="chip">
+        <button type="button" onClick={openGoal} className={`${part} flex min-w-[1.875rem] shrink-[1000] items-center gap-2 rounded-l-full py-1 pr-2.5 pl-1`} data-concierge="chip">
           <SloaneMark size={24} />
           <span className="truncate font-semibold">Tell {SLOANE.name} a goal</span>
         </button>
-        <button type="button" onClick={() => open('help')} className={`shrink-0 border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-controls">
+        <button type="button" onClick={() => open('help')} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-controls">
           Controls
         </button>
         {onLook && (
-          <button type="button" onClick={onLook} className={`shrink-0 border-l py-1.5 pr-3.5 pl-2.5 ${rule} ${muted}`} data-concierge="chip-look">
+          <button type="button" onClick={onLook} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-look">
             Look
           </button>
         )}
       </>
     )
     return (
-      <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans antialiased select-none">
+      <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text antialiased select-none">
         {pending ? (
-          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip">
+          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-concierge-pill>
             {ask}
             {bar}
           </button>
         ) : (
-          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`}>
+          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`} data-concierge-pill>
             {buttons}
             {bar}
           </div>
@@ -895,24 +952,38 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     : mood === 'back' ? <>Welcome back, <bdi className="font-semibold">{name}</bdi>. Your avatar is ready whenever you are.</>
     : <>No problem — you can tell me later. Here’s how to get around.</>
   const wide = layout === 'wide'
-  const at = wide ? 'relative shrink-0' : `absolute ${layout === 'tall' ? (overlay ? CARD_AT.tallTouch : CARD_AT.tall) : !overlay ? CARD_AT.shortRaised : driving ? CARD_AT.shortDriving : CARD_AT.short}`
+  const at = wide ? WIDE_CARD_AT : `absolute ${layout === 'tall' ? (overlay ? CARD_AT.tallTouch : CARD_AT.tall) : !overlay ? CARD_AT.shortRaised : driving ? CARD_AT.shortDriving : CARD_AT.short}`
   const tight = layout === 'short'
-  // Desktop: three columns. Phones: the full list in two columns, the three tips as a wrapping row (short).
-  const list = layout === 'wide' ? 'grid grid-cols-3 gap-x-4 gap-y-2' : view === 'help' ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'flex flex-wrap gap-x-4 gap-y-2'
+  // Desktop: up to three columns of at least 10 rem (fewer in a card narrowed by a large text size, where three ran each
+  // keycap over its neighbour's words). Phones: the full list in two columns, the three tips as a wrapping row (short).
+  const list = layout === 'wide' ? 'grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-2' : view === 'help' ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'flex flex-wrap gap-x-4 gap-y-2'
   // A phone in landscape has ~180 px under the centre line: there the ORC Notice waits in the full list
-  // (one tap on the chip) instead of lifting the first cards into the centre of view.
-  const notice = !tight || view === 'help'
+  // (one tap on the chip) instead of lifting the first cards into the centre of view. So it does in a wide window short
+  // at the text size's zoom (NOTICE_ROOM_REM), closing the list's lines and scrolling with them.
+  const noticeInList = wide && !noticeRoom
+  const notice = (!tight && !noticeInList) || view === 'help'
+  const orc = ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>
   const gap = tight ? 'mt-2' : 'mt-3'
-  const field = dark
-    ? 'border-white/15 bg-slate-950/40 text-slate-50 placeholder:text-slate-400 focus:border-white/40'
-    : 'border-slate-900/15 bg-white/85 text-slate-900 placeholder:text-slate-400 focus:border-slate-900/40'
-  const primary = dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'
-  const chip = dark ? 'border-white/15 bg-white/10 hover:bg-white/20' : 'border-slate-900/15 bg-white/60 hover:bg-white'
-  const link = `text-[12px] font-medium underline-offset-2 hover:underline ${muted}`
+  // On the card: a field is a well with the pale ring when it takes the keyboard; the one filled crimson button of the
+  // view (Continue, Send, Copy brief, the model on offer) and the plain button beside it (Skip, Cancel, Back, Done), which
+  // keeps its narrow sides on a phone, where the field needs the room, but is never narrower than a finger; a quick reply
+  // is a pill of clear glass, a finger tall; a link is the bright crimson, as tall and as wide as a finger needs with its
+  // words at its left.
+  const field = `noir-field min-w-0 flex-1 px-3 py-2 ${compact ? 'text-[16px]' : 'text-[14px]'}`
+  const primary = 'noir-button-primary px-3.5 py-2'
+  const second = `noir-button min-w-[var(--noir-hit)] shrink-0 py-2 text-[12px] ${compact ? 'px-1' : 'px-3'}`
+  const chip = 'noir-control min-h-[var(--noir-hit)] rounded-full px-3 py-1.5 text-[12px] font-medium'
+  const link = `min-h-[var(--noir-hit)] min-w-[var(--noir-hit)] text-left text-[12px] font-medium text-noir-crimson-bright underline-offset-2 hover:underline ${ring}`
   const done = brief ? brief.plan.filter((s) => dialogue.applied.includes(s.control)) : []
   const later = brief ? brief.plan.filter((s) => !dialogue.applied.includes(s.control)) : []
   // Why the app's own model couldn't start, said only with no model answering and while that model is what answers.
   const app = talk?.state === 'none' && appModel !== null && appModel.blamed() ? appModel : null
+  // One filled button a view: while the conversation offers a model (the site's, or a file to choose) the offer is it,
+  // and Send stands beside it as a plain button.
+  const offered = talk?.state === 'none' && !getting && (!!site || (!!onPickModel && !noPageModel))
+  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason): the field keeps
+  // the card's usual gap under her line where it does not.
+  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped'
 
   // A speaker layout: Sloane's mark beside their name and line, everything they offer under the line.
   const card = (
@@ -921,12 +992,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       aria-label={`${SLOANE.name}, your concierge`}
       data-concierge={view}
       data-phase={phase ?? undefined}
-      className={`pointer-events-auto ${at} rounded-3xl border backdrop-blur-2xl backdrop-saturate-150 ${glass} ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
+      className={`noir-glass-card pointer-events-auto ${at} rounded-noir-panel ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
     >
-      <div className="flex gap-3">
+      <div className={wide ? 'flex min-h-0 gap-3' : 'flex gap-3'}>
         <SloaneMark size={tight ? 28 : 32} speaking />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 leading-tight">
+        <div className={wide ? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'}>
+          <div className="flex shrink-0 items-center gap-2 leading-tight">
             <span className="text-[14px] font-semibold tracking-tight">{SLOANE.name}</span>{' '}
             <span className={`truncate text-[11px] ${muted}`}>Concierge · {SLOANE.pronouns}</span>
             {view !== 'ask' && (
@@ -934,24 +1005,200 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 type="button"
                 onClick={settle}
                 aria-label="Close"
-                className={`-my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none ${muted} ${dark ? 'hover:bg-white/10' : 'hover:bg-slate-900/5'}`}
+                className="noir-control relative -my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
               >
                 ×
               </button>
             )}
           </div>
-          {talking && brief && (
-            <p className={`mt-1 truncate text-[12px] leading-snug ${muted}`} data-you>
-              <span className="sr-only">You said: </span>“<bdi>{brief.goal}</bdi>”
-            </p>
-          )}
-          <p aria-live="polite" aria-busy={talking && talk?.state === 'waiting'} className="mt-1 text-[14px] leading-snug">{line}</p>
-          {talking && talk?.state === 'waiting' && !talk.text && talk.phase && (
-            <p className={`mt-0.5 text-[11px] leading-snug ${muted}`} data-model-phase>{phaseLine(talk.phase)}</p>
-          )}
+          {/* On a wide screen her card is a column whose head (Close) and field never scroll away: only the lines between
+              them give way and scroll (WIDE_CARD_AT), in a box that holds its own positioned words too (a keycap's
+              spoken name), so none of them makes the whole card scroll. Elsewhere this wrapper is not a box at all. */}
+          <div ref={bodyRef} className={wide ? 'relative -mx-1 -mb-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1' : 'contents'} data-card-body>
+            {talking && brief && (
+              <p className={`mt-1 truncate text-[12px] leading-snug ${muted}`} data-you>
+                <span className="sr-only">You said: </span>“<bdi>{brief.goal}</bdi>”
+              </p>
+            )}
+            <p aria-live="polite" aria-busy={talking && talk?.state === 'waiting'} className="mt-1 text-[14px] leading-snug">{line}</p>
+            {talking && talk?.state === 'waiting' && !talk.text && talk.phase && (
+              <p className={`mt-0.5 text-[11px] leading-snug ${muted}`} data-model-phase>{phaseLine(talk.phase)}</p>
+            )}
+
+            {view === 'goal' && !brief && (
+              <div role="group" aria-label={step ? 'Quick replies' : 'Goals to try'} className={`${gap} flex flex-wrap gap-1.5`} data-chips={step ? 'answers' : 'goals'}>
+                {(step ? step.options : STARTERS).map((o) => (
+                  <button key={o} type="button" onClick={() => reply(o)} className={chip} data-chip={step ? 'answer' : 'goal'}>
+                    {o}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {view === 'goal' && brief?.chat && (
+              <div className={chatTop ? gap : undefined} data-chat={talk?.state ?? 'none'}>
+                {replying && (
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    {!talk.text && <span className={`text-[12px] leading-tight ${muted}`}>{starting ? 'Starting the model… the first answer takes longer' : 'Thinking…'}</span>}
+                    <button type="button" onClick={stopTalk} className={link} data-action="stop">Stop</button>
+                  </div>
+                )}
+                {talk?.state === 'none' && (
+                  <div data-no-model>
+                    {getting ? (
+                      <div data-site-model={getting.step}>
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                          <span className={`text-[12px] leading-tight tabular-nums ${muted}`}>{gettingLine(getting, from)}</span>
+                          {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={`Stop getting ${SLOANE.name}’s model`} data-action="stop-model">Stop</button>}
+                        </div>
+                        <div
+                          role="progressbar"
+                          aria-label={getting.step === 'download' ? (from === 'site' ? 'Downloading the model' : `Copying the model from ${copiedFrom(from)}`) : 'Keeping the model in this page'}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={percent(getting)}
+                          className={`mt-1.5 h-1 ${track}`}
+                        >
+                          <div className={`h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        {site && (
+                          <button type="button" onClick={getSite} className={primary} data-action="site-model">
+                            {site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}
+                          </button>
+                        )}
+                        {onPickModel && !noPageModel && (
+                          <button type="button" onClick={onPickModel} className={site ? link : primary} data-action="model-file">
+                            Choose a model file
+                          </button>
+                        )}
+                        <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>
+                      </div>
+                    )}
+                    {gotWhy && !getting && <p role="status" className={`mt-1.5 text-[11px] leading-snug break-words ${muted}`} data-site-why>{gotWhy}</p>}
+                    <p className={`mt-2 text-[12px] leading-snug ${muted}`}>
+                      {app ? `${appHint(app.why)} ` : site ? siteHint(site, from) : onPickModel && !noPageModel ? `${SMALL_MODEL_HINT} ` : noPageModel ? `This browser can’t run a model inside the page (${noPageModel}). ` : ''}
+                      {(!app || app.servers) && (<>
+                        Or start Ollama, LM Studio or a llama.cpp server on this computer and ask again
+                        {serverNote(typeof window === 'undefined' ? '' : window.location.origin)}.
+                      </>)}
+                    </p>
+                    {talk.why && (
+                      <details className={`mt-1 text-[11px] leading-snug ${muted}`}>
+                        <summary className={`cursor-pointer leading-[var(--noir-hit)] ${ring}`}>Where I looked</summary>
+                        <span className="break-words">{talk.why}</span>
+                      </details>
+                    )}
+                  </div>
+                )}
+                {(talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped') && (
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    {talk.state !== 'held' && <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>}
+                    {talk.why && <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>{talk.why}</span>}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {view === 'goal' && brief && !brief.chat && (
+              <div className={gap} data-brief>
+                {done.length > 0 && <PlanList title="Done" steps={done} ticked />}
+                {later.length > 0 && <PlanList title="Plan" steps={later} ticked={false} />}
+                {brief.unmapped.length > 0 && (
+                  <ul className={`${done.length + later.length ? 'mt-2' : ''} flex flex-col gap-1`} data-unmapped>
+                    {brief.unmapped.map((u) => (
+                      <li key={u} className={`text-[12px] leading-tight ${muted}`}>{u}</li>
+                    ))}
+                  </ul>
+                )}
+                {lanes && lanes.length > 0 && brief.plan.some((s) => s.control === 'dispatch') && (
+                  <ul className="mt-2 flex flex-col gap-0.5" data-team aria-label="The team at work">
+                    {lanes.slice(0, TEAM_ROWS).map((l) => (
+                      <li key={l.tag} className={`flex items-baseline gap-2 text-[12px] leading-tight ${muted}`} data-lane={l.state}>
+                        <span className="shrink-0 font-noir-mono text-[11px]">{l.tag}</span>
+                        <span className="min-w-0 truncate">{l.state === 'isolated' ? 'isolated by the gate' : l.reading ?? 'reading the city'}</span>
+                      </li>
+                    ))}
+                    {lanes.length > TEAM_ROWS && <li className={`text-[12px] leading-tight ${muted}`}>and {lanes.length - TEAM_ROWS} more</li>}
+                  </ul>
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <button type="button" onClick={copyBrief} className={primary} data-action="copy">
+                    {copied === 'yes' ? 'Copied' : 'Copy brief'}
+                  </button>
+                  {brief.plan.some((s) => s.control === 'controls') && (
+                    <button type="button" onClick={() => open('help')} className={link} data-action="controls">Show the controls</button>
+                  )}
+                  <button type="button" onClick={openGoal} className={link} data-action="again">Another goal</button>
+                </div>
+                {copied === 'shown' && (
+                  <textarea
+                    readOnly
+                    autoFocus
+                    value={brief.markdown}
+                    aria-label="The brief, to copy by hand"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="noir-field mt-2 h-28 w-full resize-none px-3 py-2 font-noir-mono text-[11px] leading-snug"
+                  />
+                )}
+              </div>
+            )}
+
+            {tips.length > 0 && (
+              <ul className={`${gap} ${list}`}>
+                {tips.map((h) => (
+                  <li key={h.action} className="flex min-w-0 items-center gap-2">
+                    <GlyphKey glyph={h.glyph} kind={h.kind} />{' '}
+                    <span className="min-w-0 leading-tight">{h.label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {view === 'greet' && (
+              <button type="button" onClick={openGoal} className={`${gap} block ${link}`} data-action="goal">
+                or tell me what you’d like the city to do
+              </button>
+            )}
+
+            {view === 'nudge' && (
+              <div className={`${gap} flex flex-wrap gap-x-4 gap-y-1`}>
+                <button type="button" onClick={settle} className={link} data-action="later">
+                  Got it
+                </button>
+                <button type="button" onClick={openGoal} className={link} data-action="goal">
+                  Tell {SLOANE.name} a goal
+                </button>
+              </div>
+            )}
+
+            {view === 'help' && (
+              <div className={`${gap} flex flex-wrap gap-x-4 gap-y-1`}>
+                <button type="button" onClick={openGoal} className={link} data-action="goal">
+                  Tell {SLOANE.name} a goal
+                </button>
+                <button type="button" onClick={askForName} className={link}>
+                  {name ? 'Change my name' : `Tell ${SLOANE.name} your name`}
+                </button>
+                {onLook && (
+                  <button type="button" onClick={onLook} className={link} data-action="look">
+                    Change my look
+                  </button>
+                )}
+              </div>
+            )}
+
+            {notice && noticeInList && (
+              <p className={`mt-3.5 border-t pt-2.5 text-[11px] leading-snug ${rule} ${muted}`} data-notice="orc">
+                {orc}
+              </p>
+            )}
+          </div>
 
           {view === 'ask' && (
-            <form onSubmit={submit} className={`${gap} flex items-center gap-2`}>
+            <form onSubmit={submit} className={`${gap} flex shrink-0 items-center gap-2`}>
               <input
                 ref={inputRef}
                 value={draft}
@@ -966,271 +1213,111 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 spellCheck={false}
                 enterKeyHint="done"
                 dir="auto"
-                className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${field}`}
+                className={field}
               />
-              <button type="submit" className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`}>
-                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+              <button type="submit" className={`${primary} shrink-0`}>
+                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
-              <button type="button" onClick={cancelAsk} className={`shrink-0 px-1 py-2 text-[12px] ${muted} hover:underline`}>
+              <button type="button" onClick={cancelAsk} className={second}>
                 {name ? 'Cancel' : 'Skip'}
               </button>
             </form>
           )}
 
           {view === 'goal' && !brief && (
-            <>
-              <div role="group" aria-label={step ? 'Quick replies' : 'Goals to try'} className={`${gap} flex flex-wrap gap-1.5`} data-chips={step ? 'answers' : 'goals'}>
-                {(step ? step.options : STARTERS).map((o) => (
-                  <button key={o} type="button" onClick={() => reply(o)} className={`rounded-full border px-3 py-1.5 text-[12px] font-medium ${chip}`} data-chip={step ? 'answer' : 'goal'}>
-                    {o}
-                  </button>
-                ))}
-              </div>
-              <form onSubmit={submitGoal} className="mt-2 flex items-center gap-2">
-                <input
-                  ref={inputRef}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={onGoalKey}
-                  maxLength={GOAL_MAX}
-                  placeholder={step ? 'Or say it your own way' : compact ? 'Make it night…' : 'Make it night, or take me to the harbour'}
-                  aria-label={step ? 'Your answer' : 'Your goal'}
-                  autoComplete="off"
-                  autoCapitalize="sentences"
-                  spellCheck={false}
-                  enterKeyHint="send"
-                  dir="auto"
-                  className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${field}`}
-                />
-                <button type="submit" className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`}>
-                  Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
-                </button>
-                <button type="button" onClick={backOut} className={`shrink-0 px-1 py-2 text-[12px] ${muted} hover:underline`}>
-                  {step ? 'Back' : 'Cancel'}
-                </button>
-              </form>
-            </>
+            <form onSubmit={submitGoal} className="mt-2 flex shrink-0 items-center gap-2">
+              <input
+                ref={inputRef}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onGoalKey}
+                maxLength={GOAL_MAX}
+                placeholder={step ? 'Or say it your own way' : compact ? 'Make it night…' : 'Make it night, or take me to the harbour'}
+                aria-label={step ? 'Your answer' : 'Your goal'}
+                autoComplete="off"
+                autoCapitalize="sentences"
+                spellCheck={false}
+                enterKeyHint="send"
+                dir="auto"
+                className={field}
+              />
+              <button type="submit" className={`${primary} shrink-0`}>
+                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+              </button>
+              <button type="button" onClick={backOut} className={second}>
+                {step ? 'Back' : 'Cancel'}
+              </button>
+            </form>
           )}
 
           {view === 'goal' && brief?.chat && (
-            <div className={gap} data-chat={talk?.state ?? 'none'}>
-              {replying && (
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {!talk.text && <span className={`text-[12px] leading-tight ${muted}`}>{starting ? 'Starting the model… the first answer takes longer' : 'Thinking…'}</span>}
-                  <button type="button" onClick={stopTalk} className={link} data-action="stop">Stop</button>
-                </div>
-              )}
-              {talk?.state === 'none' && (
-                <div data-no-model>
-                  {getting ? (
-                    <div data-site-model={getting.step}>
-                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span className={`text-[12px] leading-tight tabular-nums ${muted}`}>{gettingLine(getting, from)}</span>
-                        {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={`Stop getting ${SLOANE.name}’s model`} data-action="stop-model">Stop</button>}
-                      </div>
-                      <div
-                        role="progressbar"
-                        aria-label={getting.step === 'download' ? (from === 'site' ? 'Downloading the model' : `Copying the model from ${copiedFrom(from)}`) : 'Keeping the model in this page'}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={percent(getting)}
-                        className={`mt-1.5 h-1 overflow-hidden rounded-full ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`}
-                      >
-                        <div className={`h-full rounded-full ${dark ? 'bg-white' : 'bg-slate-900'}`} style={{ width: `${percent(getting)}%` }} />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      {site && (
-                        <button type="button" onClick={getSite} className={`rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`} data-action="site-model">
-                          {site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}
-                        </button>
-                      )}
-                      {onPickModel && !noPageModel && (
-                        <button type="button" onClick={onPickModel} className={site ? link : `rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`} data-action="model-file">
-                          Choose a model file
-                        </button>
-                      )}
-                      <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>
-                    </div>
-                  )}
-                  {gotWhy && !getting && <p role="status" className={`mt-1.5 text-[11px] leading-snug break-words ${muted}`} data-site-why>{gotWhy}</p>}
-                  <p className={`mt-2 text-[12px] leading-snug ${muted}`}>
-                    {app ? `${appHint(app.why)} ` : site ? siteHint(site, from) : onPickModel && !noPageModel ? `${SMALL_MODEL_HINT} ` : noPageModel ? `This browser can’t run a model inside the page (${noPageModel}). ` : ''}
-                    {(!app || app.servers) && (<>
-                      Or start Ollama, LM Studio or a llama.cpp server on this computer and ask again
-                      {serverNote(typeof window === 'undefined' ? '' : window.location.origin)}.
-                    </>)}
-                  </p>
-                  {talk.why && (
-                    <details className={`mt-1 text-[11px] leading-snug ${muted}`}>
-                      <summary className="cursor-pointer">Where I looked</summary>
-                      <span className="break-words">{talk.why}</span>
-                    </details>
-                  )}
-                </div>
-              )}
-              {(talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped') && (
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {talk.state !== 'held' && <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>}
-                  {talk.why && <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>{talk.why}</span>}
-                </div>
-              )}
-              <form onSubmit={submitGoal} className="mt-2 flex items-center gap-2">
-                <input
-                  ref={inputRef}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={onGoalKey}
-                  maxLength={GOAL_MAX}
-                  placeholder={compact ? 'Say something…' : 'Say something, or ask for a change'}
-                  aria-label="Your words to Sloane"
-                  autoComplete="off"
-                  autoCapitalize="sentences"
-                  spellCheck={false}
-                  enterKeyHint="send"
-                  dir="auto"
-                  className={`min-w-0 flex-1 rounded-xl border px-3 py-2 outline-none ${compact ? 'text-[16px]' : 'text-[14px]'} ${field}`}
-                />
-                <button type="submit" disabled={replying} className={`shrink-0 rounded-xl px-3.5 py-2 text-[13px] font-semibold disabled:opacity-50 ${primary}`}>
-                  Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
-                </button>
-                <button type="button" onClick={backOut} className={`shrink-0 px-1 py-2 text-[12px] ${muted} hover:underline`}>
-                  Done
-                </button>
-              </form>
-            </div>
-          )}
-
-          {view === 'goal' && brief && !brief.chat && (
-            <div className={gap} data-brief>
-              {done.length > 0 && <PlanList title="Done" steps={done} ticked dark={dark} />}
-              {later.length > 0 && <PlanList title="Plan" steps={later} ticked={false} dark={dark} />}
-              {brief.unmapped.length > 0 && (
-                <ul className={`${done.length + later.length ? 'mt-2' : ''} flex flex-col gap-1`} data-unmapped>
-                  {brief.unmapped.map((u) => (
-                    <li key={u} className={`text-[12px] leading-tight ${muted}`}>{u}</li>
-                  ))}
-                </ul>
-              )}
-              {lanes && lanes.length > 0 && brief.plan.some((s) => s.control === 'dispatch') && (
-                <ul className="mt-2 flex flex-col gap-0.5" data-team aria-label="The team at work">
-                  {lanes.slice(0, TEAM_ROWS).map((l) => (
-                    <li key={l.tag} className={`flex items-baseline gap-2 text-[12px] leading-tight ${muted}`} data-lane={l.state}>
-                      <span className="shrink-0 font-mono text-[11px]">{l.tag}</span>
-                      <span className="min-w-0 truncate">{l.state === 'isolated' ? 'isolated by the gate' : l.reading ?? 'reading the city'}</span>
-                    </li>
-                  ))}
-                  {lanes.length > TEAM_ROWS && <li className={`text-[12px] leading-tight ${muted}`}>and {lanes.length - TEAM_ROWS} more</li>}
-                </ul>
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <button type="button" onClick={copyBrief} className={`rounded-xl px-3.5 py-2 text-[13px] font-semibold ${primary}`} data-action="copy">
-                  {copied === 'yes' ? 'Copied' : 'Copy brief'}
-                </button>
-                {brief.plan.some((s) => s.control === 'controls') && (
-                  <button type="button" onClick={() => open('help')} className={link} data-action="controls">Show the controls</button>
-                )}
-                <button type="button" onClick={openGoal} className={link} data-action="again">Another goal</button>
-              </div>
-              {copied === 'shown' && (
-                <textarea
-                  readOnly
-                  autoFocus
-                  value={brief.markdown}
-                  aria-label="The brief, to copy by hand"
-                  onFocus={(e) => e.currentTarget.select()}
-                  className={`mt-2 h-28 w-full resize-none rounded-xl border px-3 py-2 font-mono text-[11px] leading-snug outline-none ${field}`}
-                />
-              )}
-            </div>
-          )}
-
-          {tips.length > 0 && (
-            <ul className={`${gap} ${list}`}>
-              {tips.map((h) => (
-                <li key={h.action} className="flex min-w-0 items-center gap-2">
-                  <GlyphKey glyph={h.glyph} kind={h.kind} />{' '}
-                  <span className="min-w-0 leading-tight">{h.label}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {view === 'greet' && (
-            <button type="button" onClick={openGoal} className={`${gap} block ${link}`} data-action="goal">
-              or tell me what you’d like the city to do
-            </button>
-          )}
-
-          {view === 'nudge' && (
-            <div className={`${gap} flex flex-wrap gap-x-4 gap-y-1`}>
-              <button type="button" onClick={settle} className={link} data-action="later">
-                Got it
+            <form onSubmit={submitGoal} className={`${chatTop ? 'mt-2' : gap} flex shrink-0 items-center gap-2`}>
+              <input
+                ref={inputRef}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onGoalKey}
+                maxLength={GOAL_MAX}
+                placeholder={compact ? 'Say something…' : 'Say something, or ask for a change'}
+                aria-label="Your words to Sloane"
+                autoComplete="off"
+                autoCapitalize="sentences"
+                spellCheck={false}
+                enterKeyHint="send"
+                dir="auto"
+                className={field}
+              />
+              <button type="submit" disabled={replying} className={`${offered ? 'noir-button px-3.5 py-2' : primary} shrink-0`}>
+                Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
-              <button type="button" onClick={openGoal} className={link} data-action="goal">
-                Tell {SLOANE.name} a goal
+              <button type="button" onClick={backOut} className={second}>
+                Done
               </button>
-            </div>
-          )}
-
-          {view === 'help' && (
-            <div className={`${gap} flex flex-wrap gap-x-4 gap-y-1`}>
-              <button type="button" onClick={openGoal} className={link} data-action="goal">
-                Tell {SLOANE.name} a goal
-              </button>
-              <button type="button" onClick={askForName} className={link}>
-                {name ? 'Change my name' : `Tell ${SLOANE.name} your name`}
-              </button>
-              {onLook && (
-                <button type="button" onClick={onLook} className={link} data-action="look">
-                  Change my look
-                </button>
-              )}
-            </div>
+            </form>
           )}
         </div>
       </div>
 
       {getting && !(talking && talk?.state === 'none') && (
-        <div className={`${tight ? 'mt-2 pt-2' : 'mt-3 pt-2.5'} flex items-center gap-3 border-t ${rule}`} data-site-strip={getting.step}>
+        <div className={`${tight ? 'mt-2 pt-2' : 'mt-3 pt-2.5'} flex shrink-0 items-center gap-3 border-t ${rule}`} data-site-strip={getting.step}>
           <span className={`min-w-0 shrink-0 text-[12px] leading-tight tabular-nums ${muted}`}>{gettingLine(getting, from)}</span>
           <span role="progressbar" aria-label={getting.step === 'download' ? (from === 'site' ? `Downloading ${SLOANE.name}’s model` : `Copying ${SLOANE.name}’s model from ${copiedFrom(from)}`) : `Keeping ${SLOANE.name}’s model in this page`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(getting)}
-            className={`block h-1 min-w-8 flex-1 overflow-hidden rounded-full ${dark ? 'bg-white/15' : 'bg-slate-900/10'}`}>
-            <span className={`block h-full rounded-full ${dark ? 'bg-white' : 'bg-slate-900'}`} style={{ width: `${percent(getting)}%` }} />
+            className={`block h-1 min-w-8 flex-1 ${track}`}>
+            <span className={`block h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
           </span>
           {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={`Stop getting ${SLOANE.name}’s model`} data-action="stop-model">Stop</button>}
         </div>
       )}
 
-      {notice && (
-        <p className={`${tight ? 'mt-2 pt-2' : 'mt-3.5 pt-2.5'} border-t text-[10px] leading-snug ${rule} ${muted}`} data-notice="orc">
-          {ORC_AFTER === undefined ? ORC_NOTICE : <>{ORC_BEFORE}<span className="whitespace-nowrap">{ORC_REGISTRATION}</span>{ORC_AFTER}</>}
+      {notice && !noticeInList && (
+        <p className={`${tight ? 'mt-2 pt-2' : 'mt-3.5 pt-2.5'} ${wide ? 'min-h-[calc(2.75em_+_11px)] shrink-[1000] overflow-y-auto overscroll-contain' : ''} border-t text-[11px] leading-snug ${rule} ${muted}`} data-notice="orc">
+          {orc}
         </p>
       )}
     </aside>
   )
   return (
-    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans text-[13px] antialiased">
-      {wide ? <div className={beside && roomy ? WIDE_BESIDE : WIDE_COLUMN}>{card}<div aria-hidden className={WIDE_SPACER} /></div> : card}
+    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text text-[13px] antialiased">
+      {/* Keyed: the chip's pill, a div in the same place, must never be this column reused, or it slides in from the
+          column's translate (half its width off the left edge) as the card closes. */}
+      {wide ? <div key="column" className={beside && roomy ? WIDE_BESIDE : WIDE_COLUMN}>{card}<div aria-hidden className={WIDE_SPACER} /></div> : card}
     </div>
   )
 }
 
 /** The brief's steps as the card shows them: ticked once the host has applied them, otherwise the plan.
  *  Labels only — the module paths stay in the copyable brief. */
-function PlanList({ title, steps, ticked, dark }: { title: string; steps: readonly PlanStep[]; ticked: boolean; dark: boolean }) {
-  const muted = dark ? 'text-slate-300/80' : 'text-slate-500'
-  const mark = ticked
-    ? dark ? 'bg-white text-slate-900' : 'bg-slate-900 text-white'
-    : `border ${dark ? 'border-white/30' : 'border-slate-900/30'}`
+function PlanList({ title, steps, ticked }: { title: string; steps: readonly PlanStep[]; ticked: boolean }) {
+  // Each step is a well on the card. One done wears its tick in the palette's go, in a ring of it; one to come, an open
+  // ring. No fill, so the tick still reads where high contrast turns every word on the glass white.
+  const mark = ticked ? 'border border-noir-go text-noir-go' : 'border border-noir-titanium-300'
   return (
     <div className="mt-2 first:mt-0" data-plan={ticked ? 'done' : 'later'}>
-      <div className={`text-[10px] font-semibold tracking-wider uppercase ${muted}`}>{title}</div>
+      <div className="text-[11px] font-semibold tracking-wider text-noir-titanium-300 uppercase">{title}</div>
       <ul className="mt-1 flex flex-col gap-1">
         {steps.map((s) => (
-          <li key={s.control} className="flex items-start gap-2 leading-tight" data-step={s.control}>
-            <span aria-hidden className={`mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${mark}`}>
+          <li key={s.control} className="flex items-start gap-2 rounded-noir-control bg-noir-control px-2 py-1.5 leading-tight" data-step={s.control}>
+            <span aria-hidden className={`mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${mark}`}>
               {ticked ? '✓' : ''}
             </span>
             <span className="sr-only">{ticked ? 'Done: ' : 'To do: '}</span>
@@ -1308,12 +1395,12 @@ function spokenLine(view: View, mood: Mood, name: string, nudge: Nudge | null, d
   }
 }
 
-/** Sloane's mark: a dark disc with their initial and a warm ring (brighter while they are talking). */
+/** Sloane's mark: an ink disc with their initial in titanium and a titanium hairline round it (crimson while they are talking). */
 function SloaneMark({ size, speaking = false }: { size: number; speaking?: boolean }) {
   return (
     <span
       aria-hidden
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#475569,#0f172a_62%,#020617)] font-semibold tracking-tight text-white ring-2 ${speaking ? 'ring-amber-300/80' : 'ring-amber-300/45'}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-noir-ink font-semibold tracking-tight text-noir-titanium-100 ring-1 ${speaking ? 'ring-noir-crimson' : 'ring-noir-titanium-300'}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}
     >
       S
