@@ -8,8 +8,10 @@
  * right card are plain functions, and this pins them without a browser: the static host never leaves its folder, the
  * newest iPhone is the one picked, a start only counts as running once frames are drawn and the crowd advances, and the
  * verdict follows what the browser was given (a GPU: the city must run; no GPU: the card for exactly that, in words
- * that send an iPhone to no other browser). It pins iphone.yml too: the runners, GitHub's own actions only, and no
- * run that only observes.
+ * that send an iPhone to no other browser; a Safari older than 26: the card that says first that the iPhone needs
+ * iOS 26). An older iPhone is picked only from an older iOS, and the page with its script cut off half way must be
+ * left with the watchdog's card (cutPage, judgeCut). It pins iphone.yml too: the runners, GitHub's own actions only,
+ * and no run that only observes.
  * What breaks if it is removed? The Safari check could pass on a card that sends an iPhone to Chrome, or on a runner
  * that never drew the city, and nothing would say so.
  */
@@ -18,6 +20,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { test } from 'node:test'
+import { Script } from 'node:vm'
 
 // tools/ is plain JavaScript with no types; a computed specifier keeps the page's typecheck off it.
 const SAFARI: string = '../tools/browser/safari.mjs'
@@ -26,9 +29,15 @@ interface Hang { at: string; atMs: number; restarts: number; gpu: string | null;
 const safari = (await import(SAFARI)) as {
   VISITOR: string
   fileFor(root: string, pathname: string): string | null
-  serve(root: string): Promise<{ server: { close(): void; closeAllConnections?: () => void }; origin: string }>
+  serve(root: string, how?: { record?: boolean; trace?: boolean; cut?: boolean }): Promise<{ server: { close(): void; closeAllConnections?: () => void }; origin: string }>
   isRunning(state: unknown, crowdFrom?: number): boolean
-  pickIphone(listing: unknown, named?: string): { name: string; udid: string; ios: string } | null
+  pickIphone(listing: unknown, named?: string, below?: number): { name: string; udid: string; ios: string } | null
+  safariVersion(ua: unknown): number | null
+  sessionUpMs(target: string): number
+  cutPage(html: string): string | null
+  judgeCut(target: string, probe: unknown, page: unknown): Verdict[]
+  deviceSays(ua: unknown): { device: string; webgpu: RegExp; old: RegExp[] }
+  unknownOptions(argv: string[]): string[]
   expected(target: string, probe: unknown): { outcome: 'running' | 'card'; kind: string | null; why: string }
   judge(target: string, probe: unknown, page: unknown, hang?: Hang | null): Verdict[]
   PROBE: string
@@ -118,6 +127,70 @@ test('pickIphone: the newest iOS, the highest model, a Pro before a plain one; a
   assert.equal(safari.pickIphone(listing, 'iPhone 4'), null)
   assert.equal(safari.pickIphone({ devices: {} }), null)
   assert.equal(safari.pickIphone(null), null)
+  // --ios-below: only an iOS older than the one named counts, however new the others are; none that old is none.
+  assert.deepEqual(safari.pickIphone(listing, '', 26), { name: 'iPhone 16 Pro', udid: 'A', state: 'Shutdown', version: [18, 6, 0], ios: '18.6' })
+  assert.equal(safari.pickIphone(listing, '', 27)?.udid, 'C', 'below 27 the newest is iOS 26.5')
+  assert.equal(safari.pickIphone(listing, '', 18), null, 'iOS 18.6 is not older than iOS 18')
+  assert.equal(safari.pickIphone(listing, 'iPhone 17 Pro', 26), null, 'a name asked for is not found on a newer iOS')
+  assert.equal(safari.pickIphone(listing, 'iPhone 16 Pro', 26)?.udid, 'A')
+  assert.equal(safari.pickIphone(listing, '', 0)?.udid, 'C', 'no bound asked')
+})
+
+test('safariVersion: Safari\'s own Version token, which on an iPhone is the iOS\'s; nothing where there is none', () => {
+  assert.equal(safari.safariVersion(IOS18_UA), 18)
+  assert.equal(safari.safariVersion(IOS26_UA), 26, 'iOS 26 still writes iPhone OS 18_7: only the Version token tells')
+  assert.equal(safari.safariVersion('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0 Mobile/15E148 Safari/604.1'), null)
+  assert.equal(safari.safariVersion(undefined), null)
+  assert.equal(safari.safariVersion(null), null)
+})
+
+test('cutPage: the module ends at its middle and the page around it is whole; a page with no module is not cut', () => {
+  const body = 'const city = { streets: [1, 2, 3], start() { return "<script>" } }; city.start()'
+  const page = `<html><head><script id="boot-watchdog">w()</script></head><body><div id="root">splash</div><script type="module" crossorigin>${body}</script>\n  </body></html>`
+  const cut = safari.cutPage(page)
+  assert.ok(cut !== null)
+  const half = body.slice(0, Math.floor(body.length / 2))
+  assert.equal(cut, `<html><head><script id="boot-watchdog">w()</script></head><body><div id="root">splash</div><script type="module" crossorigin>${half}</script>\n  </body></html>`)
+  assert.throws(() => new Script(half), SyntaxError, 'half a script is one no browser can read')
+  assert.doesNotThrow(() => new Script(body), 'and the whole one was read')
+  assert.equal(safari.cutPage('<html><body><script>classic()</script></body></html>'), null, 'no module')
+  assert.equal(safari.cutPage('<html><body><script type="module">x</script></body></html>'), null, 'nothing to cut in half')
+  assert.equal(safari.cutPage('<html><body><script type="module">never closed'), null)
+  assert.equal(safari.cutPage(''), null)
+})
+
+test('serve with cut: every page goes out with its script cut off half way, on a host of its own; a page with no module is not found', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'safari-cut-'))
+  try {
+    const page = '<!doctype html><html><head><title>x</title></head><body><script type="module">start({ a: [1, 2, 3] })</script></body></html>'
+    writeFileSync(join(dir, 'index.html'), page)
+    writeFileSync(join(dir, 'plain.html'), '<!doctype html><title>no module</title>')
+    writeFileSync(join(dir, 'sw.js'), 'self.x = 1')
+    const whole = await safari.serve(dir, { record: true })
+    const cut = await safari.serve(dir, { record: true, cut: true })
+    try {
+      const got = await (await fetch(`${cut.origin}/?debug`)).text()
+      assert.equal(got, safari.withRecorder(safari.cutPage(page)!), 'cut, with the recorder in its head')
+      assert.match(got, /<script type="module">start\(\{ a: <\/script>/, 'the module ends at its middle')
+      assert.equal(await (await fetch(`${whole.origin}/?debug`)).text(), safari.withRecorder(page), 'the other host serves the page whole')
+      assert.equal((await fetch(`${cut.origin}/plain.html`)).status, 404, 'a page with no module has nothing to cut: not served as if it were whole')
+      assert.equal(await (await fetch(`${cut.origin}/sw.js`)).text(), 'self.x = 1', 'every other file byte for byte')
+      const bare = await safari.serve(dir, { cut: true })
+      try {
+        assert.equal(await (await fetch(`${bare.origin}/`)).text(), safari.cutPage(page), 'without the recorder when none is asked')
+      } finally {
+        bare.server.close()
+        bare.server.closeAllConnections?.()
+      }
+    } finally {
+      for (const h of [whole, cut]) {
+        h.server.close()
+        h.server.closeAllConnections?.()
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('isRunning: frames drawn and the crowd past where it stood, nothing less', () => {
@@ -131,12 +204,16 @@ test('isRunning: frames drawn and the crowd past where it stood, nothing less', 
 })
 
 /** What the probe reports, shaped as PROBE fills it. */
-const probe = (o: { gpu?: boolean; adapter?: boolean; worker?: boolean; computed?: boolean } = {}) => ({
+const probe = (o: { gpu?: boolean; adapter?: boolean; worker?: boolean; computed?: boolean; ua?: string } = {}) => ({
   secure: true,
+  userAgent: o.ua,
   gpu: o.gpu === false ? 'undefined' : 'object',
   adapter: o.gpu === false ? undefined : o.adapter === false ? null : { info: { vendor: 'apple' }, computed: o.computed !== false, features: [], limits: {}, lost: [] },
   worker: o.gpu === false ? { gpu: 'undefined' } : { gpu: 'object', adapter: o.adapter !== false, device: o.adapter !== false && o.worker !== false },
 })
+const IOS18_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
+// The user agent of the real Safari 26.5 in the iOS Simulator (iphone.yml): its system token is frozen at 18_7.
+const IOS26_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1'
 const IPHONE_LINE = 'Crimson Noir: Agent City needs WebGPU, which an iPhone has from iOS 26 on. Chrome and the other browsers on an iPhone are built on Safari’s engine, so another browser does not add it. The crowd simulation runs as WGSL compute and has no WebGL path.'
 const card = (kind: string, text: string) => ({ outcome: 'card', query: safari.VISITOR, ms: 4000, end: { card: { kind, text }, running: null, veil: null, bootDone: true, pageErrors: [] } })
 const running = (errors: string[] = []) => ({ outcome: 'running', query: safari.VISITOR, ms: 60000, end: { card: null, veil: null, bootDone: true, pageErrors: [], running: { fps: 30, crowdFrames: 99, pedestrians: 8000, vehicles: 36, device: 'touch', gpu: {}, quality: {}, errors } } })
@@ -180,6 +257,107 @@ test('judge: with no GPU the card must be the one for exactly that, and an iPhon
   const dead = card('no-adapter', right.end.card.text)
   ;(dead.end as { bootDone: boolean }).bootDone = false
   assert.equal(failures(safari.judge('iphone', probe({ adapter: false }), dead)).length >= 1, true)
+})
+
+test('judge: a Safari before iOS 26 must be told first that the iPhone needs iOS 26, then where the update is and what an iPhone too old for it can do', () => {
+  const UPDATE = 'Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer), then open the page again.'
+  const STEP = 'If Software Update offers no iOS 26, this iPhone cannot get it: open the page on a newer iPhone or iPad, or on a computer.'
+  const OLD = `This iPhone needs iOS 26 Safari 18 doesn’t turn WebGPU on; the Safari that comes with iOS 26 does. ${UPDATE} ${STEP}`
+  const old = probe({ gpu: false, ua: IOS18_UA })
+  const right = safari.judge('iphone', old, card('no-api', `${OLD} Restart Open the console ${IPHONE_LINE} Details`))
+  assert.deepEqual(failures(right), [])
+  assert.equal(right.length, 5, 'the card, no other browser, the lead, the script run to its end, no page error')
+  assert.match(right[2].what, /an iPhone before iOS 26 is told first that it needs iOS 26/)
+  // Each of the three things the card owes, taken away or cut short in turn, fails that one check and no other.
+  const LEAD = 'an iPhone before iOS 26 is told first that it needs iOS 26, then where the update is and what an iPhone too old for it can do'
+  for (const [what, text] of [
+    ['a card that opens with anything else', `No WebGPU in this browser on this iPhone ${OLD.replace('This iPhone needs iOS 26 ', '')} ${IPHONE_LINE}`],
+    ['no word of where the update is', `${OLD.replace(`${UPDATE} `, '')} ${IPHONE_LINE}`],
+    ['the update with no word of which iPhones get it', `${OLD.replace(UPDATE, 'Update in Settings > General > Software Update, then open the page again.')} ${IPHONE_LINE}`],
+    ['the update with no way back to the page', `${OLD.replace(UPDATE, 'Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer).')} ${IPHONE_LINE}`],
+    ['no word for an iPhone the update never reaches', `${OLD.replace(` ${STEP}`, '')} ${IPHONE_LINE}`],
+    ['that word with no way on', `${OLD.replace(STEP, 'If Software Update offers no iOS 26, this iPhone cannot get it.')} ${IPHONE_LINE}`],
+    ['that word with somewhere else to go', `${OLD.replace(STEP, 'If Software Update offers no iOS 26, this iPhone cannot get it: open the page later.')} ${IPHONE_LINE}`],
+    ['the headline somewhere after the start', `Something else. ${OLD} ${IPHONE_LINE}`],
+  ] as const) {
+    assert.deepEqual(failures(safari.judge('iphone', old, card('no-api', text))).map((w) => w.replace(/^.*?: /, '')), [LEAD], what)
+  }
+  // The home-screen app is told to open the app again: that passes as the page does.
+  assert.deepEqual(failures(safari.judge('iphone', old, card('no-api', `${OLD.replace('then open the page again', 'then open the app again')} ${IPHONE_LINE}`))), [])
+  // An iPad's own words pass for an iPad, and not for the iPhone the Simulator drives; nor do words that mix the two.
+  const IPAD_LINE = 'Crimson Noir: Agent City needs WebGPU, which an iPad has from iPadOS 26 on. Chrome and the other browsers on an iPad are built on Safari’s engine, so another browser does not add it.'
+  const ipad = `This iPad needs iPadOS 26 Safari 17 doesn’t turn WebGPU on; the Safari that comes with iPadOS 26 does. Update in Settings > General > Software Update, then open the page again. If Software Update offers no iPadOS 26, this iPad cannot get it: open the page on a newer iPad or iPhone, or on a computer. ${IPAD_LINE}`
+  assert.deepEqual(failures(safari.judge('iphone', probe({ gpu: false, ua: IOS18_UA.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS') }), card('no-api', ipad))), [])
+  assert.deepEqual(failures(safari.judge('iphone', old, card('no-api', ipad))).map((w) => w.replace(/^.*?: /, '')), ['the card sends an iPhone to no other browser, and says what brings WebGPU', LEAD], 'an iPad’s words for an iPhone')
+  assert.deepEqual(failures(safari.judge('iphone', old, card('no-api', `${OLD.replace('This iPhone needs iOS 26', 'This iPhone needs iPadOS 26')} ${IPHONE_LINE}`))).map((w) => w.replace(/^.*?: /, '')), [LEAD], 'words that mix the two')
+  assert.equal(safari.deviceSays(IOS18_UA).device, 'iPhone')
+  assert.equal(safari.deviceSays(undefined).device, 'iPhone', 'the Simulator’s devices are iPhones')
+  assert.equal(safari.deviceSays('Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X)').device, 'iPad')
+  // A Safari of 26 or newer with no WebGPU is not an old iPhone (Lockdown Mode turns WebGPU off): its card is not asked
+  // for those words, and neither is a browser that states no version.
+  const off = `WebGPU is turned off in Safari Safari has WebGPU on from iOS 26 unless something turned it off. ${IPHONE_LINE}`
+  for (const ua of [IOS26_UA, undefined]) {
+    const v = safari.judge('iphone', probe({ gpu: false, ua }), card('no-api', off))
+    assert.deepEqual(failures(v), [])
+    assert.equal(v.length, 4, 'no check of the lead')
+  }
+  // An old Safari with WebGPU and no adapter owes the no-adapter card, not the lead: the lead is asked of no-api only.
+  const noAdapter = safari.judge('iphone', probe({ adapter: false, ua: IOS18_UA }), card('no-adapter', `No graphics adapter for WebGPU Safari has WebGPU but gave this page no GPU. ${IPHONE_LINE}`))
+  assert.deepEqual([noAdapter.length, failures(noAdapter).length], [4, 0])
+  // An old Safari that got the watchdog's card, its script not run, fails twice: not the page's own card, and the
+  // page's script did not run.
+  const dead = card('page', `${OLD} ${IPHONE_LINE}`)
+  ;(dead.end as { bootDone: boolean }).bootDone = false
+  assert.deepEqual(failures(safari.judge('iphone', old, dead)).map((w) => w.replace(/^.*?: /, '').slice(0, 24)), ['the no-api card, since t', 'the page’s script ran to'])
+})
+
+test('judgeCut: a page whose script is cut off is left with the watchdog\'s card, Restart on it, an iPhone sent nowhere else, and an old iPhone told first what it needs', () => {
+  const DOG = 'This iPhone needs iOS 26 Crimson Noir: Agent City needs WebGPU, which an iPhone has from iOS 26 on. Chrome and the other browsers on an iPhone are built on Safari’s engine, so another browser does not add it. Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer), then open the page again. If Software Update offers no iOS 26, this iPhone cannot get it: open the page on a newer iPhone or iPad, or on a computer. This browser could not read the page’s script: it is older than Crimson Noir: Agent City needs, or the download was cut off. Restart SyntaxError: Unexpected end of script · build 1.0.0 · Mozilla/5.0'
+  const PLAIN = 'Crimson Noir: Agent City couldn’t start This browser could not read the page’s script: it is older than Crimson Noir: Agent City needs, or the download was cut off. Restart to load it again. If it happens again, update the browser (on an iPhone or iPad: Settings > General > Software Update). Restart SyntaxError: Unexpected end of script · build 1.0.0 · Mozilla/5.0'
+  const cut = (text: string | null, o: { kind?: string; bootDone?: boolean; buttons?: string[] } = {}) => ({ query: safari.VISITOR, ms: 3000, end: { card: text === null ? null : { kind: o.kind ?? 'page', text, buttons: o.buttons ?? ['Restart'] }, bootDone: o.bootDone ?? false, veil: '', body: null } })
+  const old = { userAgent: IOS18_UA }
+  const now = { userAgent: IOS26_UA }
+  // An iPhone before iOS 26: four checks, the last being the lead.
+  const right = safari.judgeCut('iphone', old, cut(DOG))
+  assert.deepEqual(failures(right), [])
+  assert.equal(right.length, 4)
+  assert.equal(right.every((c) => c.unjudged === false), true, 'nothing of this page is ever left unjudged')
+  // The home-screen app's card (open the app again, and Lockdown Mode where nothing told the version) passes too.
+  assert.deepEqual(failures(safari.judgeCut('iphone', old, cut(DOG.replace('open the page again', 'open the app again').replace(' This browser', ' Already on iOS 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode. This browser')))), [])
+  // The watchdog's general card is right for an iPhone on iOS 26, and wrong for one before it.
+  assert.deepEqual(failures(safari.judgeCut('iphone', now, cut(PLAIN))), [])
+  assert.equal(safari.judgeCut('iphone', now, cut(PLAIN)).length, 3)
+  assert.deepEqual(failures(safari.judgeCut('iphone', old, cut(PLAIN))).map((w) => w.slice(0, 44)), ['the cut page: an iPhone before iOS 26 is tol'])
+  // A browser that states no version is not asked for the lead.
+  const unstated = safari.judgeCut('iphone', {}, cut(PLAIN))
+  assert.deepEqual([unstated.length, failures(unstated).length], [3, 0])
+  // The lead needs the line on what brings WebGPU too, the headline first, each step whole, and an iPhone's words.
+  assert.equal(failures(safari.judgeCut('iphone', old, cut(DOG.replace('Chrome and the other browsers on an iPhone are built on Safari’s engine, so another browser does not add it. ', '')))).length, 1)
+  assert.equal(failures(safari.judgeCut('iphone', old, cut(`Crimson Noir: Agent City couldn’t start ${DOG}`))).length, 1)
+  assert.equal(failures(safari.judgeCut('iphone', old, cut(DOG.replace(': open the page on a newer iPhone or iPad, or on a computer.', '.')))).length, 1)
+  assert.equal(failures(safari.judgeCut('iphone', old, cut(DOG.replace(/iPhone/g, 'iPad').replace(/iOS/g, 'iPadOS')))).length, 1, 'an iPad’s words for an iPhone')
+  // No card at all, a card that is not the watchdog's, or a page whose script ran after all: failed at once, alone.
+  for (const [what, page] of [
+    ['no card', cut(null)],
+    ['the recovery card, which only the page\'s script draws', cut(DOG, { kind: 'no-api' })],
+    ['a page that started', cut(DOG, { bootDone: true })],
+  ] as const) {
+    const v = safari.judgeCut('iphone', old, page)
+    assert.deepEqual([v.length, failures(v).length], [1, 1], what)
+    assert.match(v[0].what, /the watchdog’s card is up, the page’s script not run/)
+  }
+  assert.match(safari.judgeCut('iphone', old, cut(null))[0].detail, /^no card after 3 s: /)
+  // Restart is the card's one way on, as a button: the general card's sentence "Restart to load it again." is not it.
+  assert.deepEqual(failures(safari.judgeCut('iphone', now, cut(PLAIN, { buttons: [] }))), ['the cut page: the card has Restart'])
+  assert.deepEqual(failures(safari.judgeCut('iphone', now, cut(PLAIN, { buttons: ['Again'] }))), ['the cut page: the card has Restart'])
+  assert.deepEqual(failures(safari.judgeCut('iphone', now, { query: 'x', ms: 3000, end: { card: { kind: 'page', text: PLAIN }, bootDone: false } })), ['the cut page: the card has Restart'], 'a card read with no buttons at all')
+  // A card that names another browser to an iPhone fails.
+  assert.equal(failures(safari.judgeCut('iphone', now, cut(`${PLAIN} The city also needs WebGPU: a current Chrome, Edge or Brave, or Safari on macOS 26 or newer.`))).length, 1)
+  // On a Mac the card and Restart are all that is asked: its general line may name the browsers a Mac does have.
+  const mac = safari.judgeCut('mac', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15' }, cut(`${PLAIN} The city also needs WebGPU: a current Chrome, Edge or Brave, or Safari on macOS 26 or newer.`))
+  assert.deepEqual([mac.length, failures(mac).length], [2, 0])
+  // STATE reads the card's buttons by their own words.
+  assert.match(safari.STATE, /buttons: \[\.\.\.card\.querySelectorAll\('button'\)\]\.map\(\(b\) => text\(b\)\)/)
 })
 
 test('withRecorder: the recorder is the first script of the page, the tracer comes after it only when asked, and both are scripts that parse', () => {
@@ -490,6 +668,36 @@ test('the tool: Safari through safaridriver on this machine only, the two target
   assert.match(safari.STATE, /veil: veil \? text\(veil\)\.slice\(0, 400\) : null/)
   assert.doesNotMatch(TOOL, /!state\.veil\b/)
   assert.doesNotMatch(TOOL, /safarihold/)
+  // --ios-below: the iPhone comes from an older iOS, and the run fails unless the Safari it got is that old, by the
+  // user agent the page itself is given, and has no WebGPU: a newer Safari never passes for an old one.
+  assert.match(TOOL, /const below = arg\('ios-below'\) === undefined \? 0 : Number\(arg\('ios-below'\)\)\n/)
+  assert.match(TOOL, /const phone = pickIphone\(listing, arg\('device'\) \?\? '', below\)/)
+  // Both checks are plain ones (no fourth argument): a Safari of 26, or one with WebGPU, fails the leg, never a warning.
+  assert.match(TOOL, /if \(below > 0\) \{\n {6}const safari = safariVersion\(probe\?\.userAgent\)\n {6}check\(safari !== null && safari < below, `\$\{target\}: this Safari is older than \$\{below\}, as --ios-below asks`, `Safari \$\{safari \?\? 'of no stated version'\} \(\$\{String\(probe\?\.userAgent \?\? probe\?\.threw \?\? 'no user agent'\)\.slice\(0, 200\)\}\)`\)\n/)
+  assert.match(TOOL, /if \(below <= 26\) check\(want\.outcome === 'card' && want\.kind === 'no-api', `\$\{target\}: a Safari before iOS 26 has no WebGPU on the page`, want\.why\)\n/)
+  // An option the tool does not read stops the run: a misspelt --ios-below never quietly opens the newest iOS.
+  assert.match(TOOL, /const unread = unknownOptions\(argv\)\n {2}if \(unread\.length\) \{ console\.error\(.*\); return 2 \}/)
+  assert.deepEqual(safari.unknownOptions(['--web', 'dist-web', '--target', 'iphone', '--ios-below', '26', '--cut', '--boot-ms', '420000', '--out', 'o', '--query', 'a', '--query', 'b']), [])
+  assert.deepEqual(safari.unknownOptions(['--web', 'dist-web', '--target', 'mac', '--trace', '--fresh-safari', '--virtual-gpu', '--part', 'city', '--needs-gpu', '--device', 'x', '--port', '4444', '--help']), [])
+  assert.deepEqual(safari.unknownOptions(['--ios-under', '26', '--cut']), ['--ios-under', '26'])
+  assert.deepEqual(safari.unknownOptions(['--target', 'iphone', 'stray']), ['stray'])
+  for (const line of FLOW.split('\n').filter((l) => l.includes('node tools/browser/safari.mjs'))) {
+    const words = line.match(/--[a-z-]+/g) ?? []
+    assert.deepEqual(words.filter((w) => safari.unknownOptions([w, 'x']).includes(w)), [], `iphone.yml asks the tool only for options it reads: ${line.trim().slice(0, 80)}`)
+  }
+  // --cut: a host of its own, the same page cut, and every one of its checks counted like any other.
+  assert.match(TOOL, /const cutHost = flag\('cut'\) \? await serve\(web, \{ record: true, cut: true \}\) : null/)
+  assert.match(TOOL, /await driver\.go\(`\$\{cutHost\.origin\}\/\?\$\{VISITOR\}`\)/)
+  assert.match(TOOL, /for \(const c of judgeCut\(target, probe, page\)\) check\(c\.ok, `\$\{target\}-cut \$\{c\.what\}`, c\.detail, c\.unjudged\)/)
+  // A session is asked for by the clock: ten minutes in the simulator, where a first try can come too early, a minute
+  // on a Mac; every refused try is printed, and a run that never got one still fails.
+  assert.equal(safari.sessionUpMs('iphone'), 600_000)
+  assert.equal(safari.sessionUpMs('mac'), 60_000)
+  assert.match(TOOL, /while \(!session && driverGone === null\) \{\n {6}tries\+\+\n {6}const t0 = Date\.now\(\)\n {6}try \{ session = await driver\.start\(capabilities\) \} catch \(e\) \{/)
+  assert.match(TOOL, /console\.log\(`\$\{label\}: no Safari session at try \$\{tries\}, after /)
+  assert.match(TOOL, /if \(Date\.now\(\) - wanted \+ SESSION_PAUSE_MS >= sessionUpMs\(target\)\) break\n {8}await sleep\(SESSION_PAUSE_MS\)/)
+  assert.match(TOOL, /if \(!check\(Boolean\(session\), `\$\{label\}: a Safari session`, /)
+  assert.doesNotMatch(TOOL, /i < 4 && !session/, 'not by a count of tries')
 })
 
 test('iphone.yml: Safari on both Macs and in the Simulator, GitHub\'s own actions only, read-only, and no way to pass unseen', () => {
@@ -497,7 +705,8 @@ test('iphone.yml: Safari on both Macs and in the Simulator, GitHub\'s own action
   assert.match(FLOW, /\npermissions:\n {2}contents: read\n/)
   assert.match(FLOW, /on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}workflow_dispatch:\n/)
   // Two jobs: Safari on the Mac (where WebKit has a GPU on macOS 26, and must then run the city), and Safari in the
-  // iOS Simulator on the newest runner.
+  // iOS Simulator: the newest iOS on the newest runner, and an iPhone before iOS 26 on macOS 15's, in the newest
+  // older iOS Simulator its Xcode carries.
   const mac = FLOW.slice(FLOW.indexOf('\n  mac:\n'), FLOW.indexOf('\n  iphone:\n'))
   const phone = FLOW.slice(FLOW.indexOf('\n  iphone:\n'))
   assert.ok(mac.length > 0 && phone.length > 0, 'the mac job and the iphone job')
@@ -513,8 +722,12 @@ test('iphone.yml: Safari on both Macs and in the Simulator, GitHub\'s own action
   assert.match(mac, /safari\.mjs --web dist-web --target mac --trace --fresh-safari --virtual-gpu --part \$\{\{ matrix\.part \}\} /, 'each page in a Safari nothing has touched; a hang of the runner\'s virtual GPU is said, not passed')
   assert.doesNotMatch(phone, /--virtual-gpu/, 'the Simulator is given no GPU to hang: nothing there is ever left unjudged')
   assert.doesNotMatch(FLOW, /safarihold/)
-  assert.match(phone, /runs-on: macos-26\n/)
-  assert.match(phone, /node tools\/browser\/safari\.mjs --web dist-web --target iphone /)
+  assert.match(phone, /matrix:\n {8}include:\n {10}- \{ runner: macos-26, older: false \}\n {10}- \{ runner: macos-15, older: true \}\n/)
+  assert.match(phone, /fail-fast: false/)
+  assert.match(phone, /runs-on: \$\{\{ matrix\.runner \}\}\n/)
+  assert.match(phone, /name: safari on an iPhone \$\{\{ matrix\.older && 'before iOS 26 ' \|\| '' \}\}\(iOS Simulator\)/, 'the newest iPhone keeps the name its check has always had')
+  assert.match(phone, /node tools\/browser\/safari\.mjs --web dist-web --target iphone \$\{\{ matrix\.older && '--ios-below 26' \|\| '' \}\} --cut /, 'the older leg asks for an iOS before 26, and both open the cut page')
+  assert.match(phone, /name: safari-iphone\$\{\{ matrix\.older && '-before-ios-26' \|\| '' \}\}-\$\{\{ github\.run_id \}\}/, 'two runs keep their reports apart')
   for (const job of [mac, phone]) {
     assert.match(job, /persist-credentials: false/)
     assert.match(job, /node-version: '22'/)
@@ -529,4 +742,6 @@ test('iphone.yml: Safari on both Macs and in the Simulator, GitHub\'s own action
   for (const u of uses) assert.match(u, /^actions\/[a-z-]+@v\d+$/, u)
   assert.doesNotMatch(FLOW, /--observe|continue-on-error/, 'the check is not allowed to fail quietly')
   for (const line of FLOW.split('\n').filter((l) => l.includes('safari.mjs --web'))) assert.doesNotMatch(line, /\|\| true/, line)
+  // No condition lets a leg, or its Safari step, be skipped and still count: the only if: in either job keeps the report.
+  for (const job of [mac, phone]) assert.deepEqual([...job.matchAll(/\bif: (.+)/g)].map((m) => m[1].trim()), ['always()'])
 })

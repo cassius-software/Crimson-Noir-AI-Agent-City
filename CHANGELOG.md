@@ -15,6 +15,33 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **An iPhone that has not had iOS 26 is told so first, and the check for it runs in a real older Safari.** The
+  iPhone that started the Safari work may have been on any iOS, and before iOS 26 no browser on an iPhone turns
+  WebGPU on. Three things change for such an iPhone. The recovery card (`bootFailure.ts`), which already opened
+  with "This iPhone needs iOS 26" and the update, gains a step for an iPhone the update never reaches
+  (`tooOldFor26`): "If Software Update offers no iOS 26, this iPhone cannot get it: open the page on a newer iPhone
+  or iPad, or on a computer." (an iPad is told of iPadOS); its line on Lockdown Mode, for the home-screen app, which
+  carries no Version token, now names iPadOS on an iPad and is left out where the system's own version (below 18.6)
+  already says the iOS is older. The page's last way out, the watchdog in `index.html`'s head, which speaks when the
+  page's script never ran (a browser too old to read it among the reasons), used to open with "couldn't start" and
+  Restart and leave iOS 26 for its last line: on an iPhone or iPad known to be older than iOS 26 (Safari's version
+  below 26, an iPad that says it is a Mac included; the system's own version below 18.6, in any browser there; or
+  the home-screen app without WebGPU) it now opens with the same headline, what brings WebGPU, the update ("open
+  the app again" in the home-screen app), that step and, where nothing told the version, Lockdown Mode, as the
+  recovery card does for the same device, and says what happened to the load last. And `iphone.yml` gains a leg on
+  macOS 15's runner, in the newest iOS Simulator older than 26 that its Xcode carries (`safari.mjs --ios-below 26`):
+  it fails unless the Safari it got is older than 26 and has no WebGPU, the page's script runs to its end, and the
+  card opens with that headline, then the update and the step, each sentence whole and in an iPhone's words
+  (`deviceSays`), sending the iPhone to no other browser. Both iPhone legs also open the page with its script cut
+  off half way, from a host of its own (`--cut`, `cutPage`, `judgeCut`): nothing of the page's script runs, and the
+  watchdog's card must be up with its Restart button, send the iPhone to no other browser, and on the older iPhone
+  open as the recovery card does. `safari.mjs` now refuses an option it does not read, so a misspelt
+  `--ios-below` stops the run instead of quietly opening the newest iOS, and asks for a Safari session in the
+  Simulator for ten minutes by the clock, printing each refused try: on 2026-11-28 main's first iPhone run after
+  pull request 167 had four tries in three minutes all time out on a slow runner, before the page was opened, and
+  passed when run again. Pinned by `bootFailure.test.ts`, `bootWatchdog.test.ts` and `safariCheck.test.ts`, the
+  first two against the Safari check's own reading of a card. Not verified: a real iPhone, and any Safari older
+  than the one the older leg opens, which this workflow does not open.
 - **The web copy is opened in a real Safari on every change** (`.github/workflows/iphone.yml`,
   `tools/browser/safari.mjs`). ci's browser job fakes an iPhone inside Chrome, which shows the page's layout and
   words for an iPhone and nothing about WebKit. The new workflow serves the built web copy on the runner and drives
@@ -22,7 +49,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   macOS 26, each on a Mac of its own: the city, and a drawing probe (seventeen small pieces of the renderer's work,
   each on a GPU device of its own, read back where there is a pixel to read). A probe first finds what the browser
   offers, and that decides what the page owes it: a browser with a working GPU owes a running city; one with no
-  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that names no other browser.
+  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that sends it to no other browser.
   **What CI has shown** (the runs of 2026-11-21 and 22): Safari 26.5 in the iOS Simulator, which WebKit gives no
   adapter, loads the page, runs its script to the end with no error and gets the no-adapter card in an iPhone's
   words; Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says macOS 26 brings it; Safari 27.2 on
