@@ -21,7 +21,7 @@
  * What breaks if it is removed? `operator`, `run`, `ask`, `say`, `api`, `get`, `set` and `harness` have nothing
  * behind them, and the engine has no contract to implement.
  */
-import { DISENGAGED, disengaged, normalise, screen } from '../02_Define_The_Rules/conduct.ts'
+import { DISENGAGED, HOLD_REACH, disengaged, lonelyTail, openShield, screen } from '../02_Define_The_Rules/conduct.ts'
 import { CHECKS, admitAsk, sentence as lawSentence, type Vouched } from '../02_Define_The_Rules/ring0Gate.ts'
 
 /** The gate's fifteen checks by name, in its order (ring0Gate.ts CHECKS), for a reader that may not hold the gate itself (the first walk's seal). */
@@ -825,8 +825,10 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   const stopper = new AbortController()
   const t0 = now()
   /** Every piece of text that arrived; `shown` of it has reached the followers (through the last whole word). */
-  let text = ''
+  let said = ''
   let shown = 0
+  /** Just past the last white space in `text`. */
+  let white = 0
   let thinking = 0
   /** The answer itself failed the 14A screen: the model was stopped, and the agent does not engage. */
   let refused = false
@@ -852,23 +854,44 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
     }
   }
   // 14A on the way out: the answer is screened as it streams, before any of it is shown (and so before it can be said
-  // or remembered). Text reaches the followers a whole word at a time, the newest words screened with the words before
-  // them (a phrase can span pieces), so a refused word is never shown even in part; letters standing alone wait for
-  // the word after them, so a word spelled out a letter at a time is not shown in part either. A refusal stops the
-  // model at once.
+  // or remembered). Only settled words are judged: the word still arriving may be the start of a longer one ("Cock"
+  // of "Cockburn"), and words an ordinary phrase may still be opening wait for the next ("homo" for "sapiens"), so the
+  // stream refuses only what more text cannot change. The newest words are screened with the words before them (a
+  // phrase can span pieces), so a refused word is never shown even in part; letters standing alone wait for the word
+  // after them, so a word spelled out a letter at a time is not shown in part either. A refusal stops the model at once.
   const pass = (more: string, end: boolean) => {
     if (refused) return
-    text += more
-    const from = windowStart(text, shown)
-    if (!screen(text.slice(from)).admissible || (end && !screen(text).admissible)) {
+    const before = said.length
+    said += more
+    const text = said
+    // Just past the last white space so far (the end of the last whole word), found in the new piece alone: an answer
+    // with no white space would otherwise cost its whole length again with every piece.
+    for (let at = more.length; at > 0; at--) {
+      if (/\s/.test(more[at - 1])) {
+        white = before + at
+        break
+      }
+    }
+    const whole = end ? text.length : Math.max(shown, white)
+    if (whole <= shown && !end) return
+    // Settled: through the last whole word, less letters standing alone at the end, which may still be spelling a word
+    // ("c h o k e" of "choker") and are judged with the rest of it. Refused when settled: refused for good, unless an
+    // ordinary phrase is still opening at the end (it may have begun in words already shown: "drop", then "dead") and
+    // the words before it pass, so that the refused word is among the words it may yet shield; those words then wait.
+    let settled = end ? whole : lonelyTail(text, shown, whole)
+    if (settled > shown && refusedNow(text, shown, settled)) {
+      const open = end ? -1 : openShield(text, wordsBack(text, shown, PHRASE_WORDS), settled)
+      if (open < 0 || (open > shown && refusedNow(text, shown, open))) settled = -1
+      else settled = Math.max(shown, open)
+    }
+    if (settled < 0 || (end && !screen(text).admissible)) {
       refused = true
       stopper.abort(new DOMException('the answer failed the 14A screen', 'AbortError'))
       return
     }
-    const cut = end ? text.length : wordEnd(text, shown)
-    if (cut > shown) {
-      tell({ kind: 'text', text: text.slice(shown, cut) })
-      shown = cut
+    if (settled > shown) {
+      tell({ kind: 'text', text: text.slice(shown, settled) })
+      shown = settled
     }
   }
   // 14A: an inadmissible prompt (any category of the conduct screen, or text it cannot read) is not engaged with: it reaches no model, whichever
@@ -890,6 +913,12 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   const result = handle.verdict.then((v): AskResult => {
     const ms = now() - t0
     if (refused) return { state: 'Authorized', text: '', thinking, done: DISENGAGED.reason, tokens: 0, ms, disengaged: true }
+    // Only what was shown is the answer: a stop, a broken tether or a failed server leaves the last word and any words
+    // held back unjudged, and they are never printed, written in the diary or remembered. A whole answer was read whole
+    // at its end; one cut short is read whole here, and if it fails (the stream judges a bounded window, so a word spelled
+    // out a letter at a time past its reach can pass it) its text is nothing.
+    const shownText = said.slice(0, shown)
+    const text = (v.state === 'Authorized' && v.outcome.ok) || screen(shownText).admissible ? shownText : ''
     if (v.state !== 'Authorized') return { state: v.state, text, thinking, reason: v.message, ms }
     if (v.outcome.ok) {
       const { reason, tokens, promptHash, standIn } = v.outcome.value
@@ -915,45 +944,52 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
 }
 
 /** Longest lexicon phrase, in characters, a streamed window reaches back for before the text already shown. */
-const SCREEN_REACH = 96
+const SCREEN_REACH = HOLD_REACH
+/** Longest lexicon phrase or ordinary phrase, in words: the near window a stream judges new words with. */
+const PHRASE_WORDS = 8
 
-/** Where the streamed screen's window starts: a word boundary at least SCREEN_REACH before `shown` (or the start). */
-function windowStart(text: string, shown: number): number {
-  if (shown <= SCREEN_REACH) return 0
-  // The last whitespace before the reach, found walking back from it: a search over the whole prefix from its start
-  // made every piece cost the length of the answer so far (4,000 pieces took sixteen times 1,000), and the window
-  // is bounded only if finding it is too.
-  let at = shown - SCREEN_REACH - 1
-  while (at >= 0 && !/\s/.test(text[at])) at--
-  return at < 0 ? 0 : at
+/**
+ * Whether the words a stream has newly settled (`text` from `shown` to `settled`) are refused, read with the words
+ * before them (a phrase can span pieces, and so can an ordinary phrase that shields a word: "Maine", then "coon"). A
+ * window that starts partway into an ordinary phrase can cut it from the word it shields ("heart | attack"), so the
+ * text already shown reads refused in it: the window then reaches back a phrase further, so the phrase is whole. The
+ * window is never narrowed: what it still refuses is refused.
+ */
+function refusedNow(text: string, shown: number, settled: number): boolean {
+  const from = windowStart(text, shown)
+  if (screen(text.slice(from, settled)).admissible) return false
+  if (from === 0 || screen(text.slice(from, shown)).admissible) return true
+  return !screen(text.slice(wordsBack(text, from, PHRASE_WORDS), settled)).admissible
+}
+
+/** Where the `n` words before `shown` begin (at a word's start), looking back no further than SCREEN_REACH. */
+function wordsBack(text: string, shown: number, n: number): number {
+  const limit = Math.max(0, shown - SCREEN_REACH)
+  let at = shown
+  for (let words = 0; words < n && at > limit; words++) {
+    while (at > limit && /\s/.test(text[at - 1])) at--
+    while (at > limit && !/\s/.test(text[at - 1])) at--
+  }
+  while (at < shown && at > 0 && !/\s/.test(text[at - 1])) at++
+  return at
 }
 
 /**
- * How much of `text` may be shown: through its last whole word (just past its last whitespace), less any letters
- * standing alone at the end of that ("k i l" before the last "l" has come: the screen reads letters spelled out as the
- * word they spell, and can only once they are all there). Never before `shown`; the letters held are bounded by
- * SCREEN_REACH, so a line of nothing but single letters still streams, a reach behind.
+ * Where the streamed screen's window starts: a word boundary SCREEN_REACH characters other than white space before
+ * `shown` (white space runs collapse when a line is read, so a phrase stretched across a long one is still in reach),
+ * walking back no further than four reaches; or the start.
  */
-function wordEnd(text: string, shown: number): number {
-  const m = /\s(?=\S*$)/.exec(text.slice(shown))
-  if (!m) return shown
-  const whole = shown + m.index + 1
-  let cut = whole
-  while (cut > shown && whole - cut <= SCREEN_REACH) {
-    let end = cut
-    while (end > shown && /\s/.test(text[end - 1])) end--
-    let start = end
-    while (start > shown && end - start <= ALONE_MOST && !/\s/.test(text[start - 1])) start--
-    if (start === end || end - start > ALONE_MOST || !alone(text.slice(start, end))) break
-    cut = start
-  }
-  return cut
+function windowStart(text: string, shown: number): number {
+  if (shown <= SCREEN_REACH) return 0
+  // Found walking back from `shown`: a search over the whole prefix from its start made every piece cost the length of
+  // the answer so far (4,000 pieces took sixteen times 1,000), and the window is bounded only if finding it is too.
+  const limit = Math.max(0, shown - 4 * SCREEN_REACH)
+  let at = shown
+  for (let seen = 0; at > limit && seen < SCREEN_REACH; at--) if (!/\s/.test(text[at - 1])) seen++
+  while (at > limit && !/\s/.test(text[at - 1])) at--
+  return at <= limit ? limit : at - 1
 }
 
-/** The longest a letter standing alone is written, in UTF-16 units: an enclosed letter is two, with a mark or a sign beside it. */
-const ALONE_MOST = 6
-/** Whether a word is one letter to the screen ("f", "F.", a letter in a circle). */
-const alone = (word: string): boolean => /^[a-z]$/.test(normalise(word))
 
 /** A promise that rejects with the signal's reason once it aborts (never settles otherwise). */
 function abortion(signal: AbortSignal): Promise<never> {

@@ -163,7 +163,7 @@ test('sloaneChat shows whole words only while it streams: a word cut in pieces i
   const split = mindOf(['Honestly, you', ' mother', 'f', 'ucker', ' are great.'])
   const parts: string[] = []
   assert.deepEqual(await sloaneChat(split.mind).reply([you('hi')], live(), (s) => parts.push(s)), { kind: 'held' })
-  assert.deepEqual(parts, ['Honestly,', 'Honestly, you'], 'only the whole words before it')
+  assert.deepEqual(parts, ['Honestly,'], 'only the whole words before it ("you" waits a word: an ordinary phrase may open with it)')
   assert.equal(split.seen.stopped, true)
   // A clean word whose first piece reads as a refused one ("Rob" of "Robotics") is not held.
   const clean = mindOf(['Our', ' Rob', 'otics', ' quarter is lovely.'])
@@ -171,6 +171,17 @@ test('sloaneChat shows whole words only while it streams: a word cut in pieces i
   assert.equal(chatSoFar('Our Rob'), 'Our')
   assert.equal(chatSoFar('Sure.\nACTION '), 'Sure.', 'a last line that may be becoming an action line is held back')
   assert.equal(chatSoFar('one'), '')
+  // What the screen cannot judge yet waits: letters standing alone (and the marks between them) that may still spell a
+  // word, and a word an ordinary phrase may still open with ("homo" before "sapiens"); the next word settles it.
+  assert.equal(chatSoFar('Well, k - i - l '), 'Well,')
+  assert.equal(chatSoFar('Well, f u c '), 'Well,')
+  assert.equal(chatSoFar('Humans are homo '), 'Humans are')
+  const shield = mindOf(['Humans are ', 'homo ', 'sapiens, ', 'and that ', 'look is drop ', 'dead ', 'gorgeous.'])
+  assert.deepEqual(await sloaneChat(shield.mind).reply([you('hi')], live()), { kind: 'said', text: 'Humans are homo sapiens, and that look is drop dead gorgeous.' })
+  const spelled = mindOf(['Sure, ', 'k - i ', '- l - ', 'l ', 'it.'])
+  const seen: string[] = []
+  assert.deepEqual(await sloaneChat(spelled.mind).reply([you('hi')], live(), (s) => seen.push(s)), { kind: 'held' })
+  assert.ok(!seen.join(' ').includes('k'), `not one letter shown: ${JSON.stringify(seen)}`)
 })
 
 test('sloaneChat cuts at action lines as the parser reads them: dressed-up lines are cut, prose about an action is kept', async () => {
