@@ -171,7 +171,7 @@ function themeOf(_dark: boolean): Theme {
     rule: 'border-noir-divider',
     pill: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
     pillOn: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
-    locked: 'border-dashed text-noir-titanium-300 opacity-100',
+    locked: 'border-dashed text-noir-titanium-300 opacity-100 hover:text-noir-titanium-100 active:text-noir-titanium-100',
     ring: 'ring-white ring-offset-noir-ink',
     field: 'noir-field aria-invalid:border-noir-crimson',
     refused: 'text-noir-crimson-bright',

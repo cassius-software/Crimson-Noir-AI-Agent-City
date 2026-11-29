@@ -991,7 +991,7 @@ function tinyPin(base = SITE_MODEL) {
  * classes (src/brand/tokens.css) and how many of them blur what is behind them.
  */
 const GLASS_STATE = `(() => {
-  const filters = [...document.querySelectorAll('.noir-glass, .noir-glass-card')].map((e) => { const c = getComputedStyle(e); return c.backdropFilter || c.webkitBackdropFilter || 'none' })
+  const filters = [...document.querySelectorAll('.noir-glass, .noir-glass-card, .noir-panel')].map((e) => { const c = getComputedStyle(e); return c.backdropFilter || c.webkitBackdropFilter || 'none' })
   return { attr: document.documentElement.dataset.glass ?? null, count: filters.length, blurred: filters.filter((f) => f.includes('blur(')).length, first: filters[0] ?? '' }
 })()`
 const glassLine = (g) => `data-glass ${g.attr}, ${g.count} glass elements, ${g.blurred} blurred, the first: ${g.first || 'none'}`

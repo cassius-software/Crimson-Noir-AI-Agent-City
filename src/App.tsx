@@ -981,7 +981,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const termRef = useRef<TerminalHandle>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
   // The glass (brand/tokens.css html[data-glass='solid']): solid on the lite profile, which has no frame to spare for
-  // the blur, and solid while there is no city (the onboarding, a way out: nothing lies behind a card to blur).
+  // the blur, and solid while there is no city. The page starts solid (index.html), so the onboarding and the probe's
+  // way out, drawn before this shell, are solid too: nothing lies behind them to blur.
   useEffect(() => { applyGlass(engine ? glassOf(engine.profile) : 'solid', document.documentElement) }, [engine])
   const [bridge, setBridge] = useState<TerminalBridge | null>(null)
   // The pad's own menu (PadMenu.tsx), opened and closed by the pad's menu button (the engine's onPadUi).

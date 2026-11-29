@@ -129,16 +129,18 @@ html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is([
 html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is(:disabled, [aria-disabled='true']) {
   border-style: dashed !important;
 }
-/* A touch button held or latched on (Run, the brake), or the Menu's while its sheet is open, is lifted to black on
-   white, so on and off differ. */
-html[data-contrast='high'] [data-touch]:is([aria-pressed='true'], [aria-expanded='true']) {
+/* A thumb control held or latched on (Run, the brake), or the Menu's while its sheet is open, is lifted to black on
+   white, so on and off differ. Only the thumb controls, which are glass themselves: a home card's buttons also carry
+   data-touch, and a chosen one there reads as the chosen rule above says. */
+html[data-contrast='high'] .noir-glass[data-touch]:is([aria-pressed='true'], [aria-expanded='true']) {
   background: #fff !important;
   color: #000 !important;
   border-color: #000 !important;
 }
 /* Status dots (a traffic signal's light, the recording and recruiting dots) say what they say by their colour: they keep
-   it, brightened for black, ringed in white. */
-html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty[class*='bg-'] {
+   it, brightened for black, ringed in white. The Menu's three bars are drawn in their button's own colour (bg-current)
+   and are not dots: ringed, a 2 px bar would be all ring, white on the lifted button. */
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty[class*='bg-']:not(.bg-current) {
   border: 1px solid #fff !important;
 }
 html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty.bg-noir-go {
@@ -176,7 +178,7 @@ html[data-contrast='high'] [class*='animate-pulse'] {
   outline-style: solid !important;
   outline-width: 3px !important;
   outline-color: #ffd400;
-  outline-offset: 2px;
+  outline-offset: 2px !important;
   animation: dwell-arm 600ms linear forwards;
 }
 [data-dwell='rearming'] {
@@ -184,7 +186,7 @@ html[data-contrast='high'] [class*='animate-pulse'] {
 }
 [data-dwell='done'] {
   outline: 3px solid #22c55e !important;
-  outline-offset: 2px;
+  outline-offset: 2px !important;
 }
 @keyframes dwell-arm {
   from {
@@ -204,7 +206,7 @@ html[data-contrast='high'] [class*='animate-pulse'] {
 }
 [data-scan] {
   outline: 4px solid #ffd400 !important;
-  outline-offset: 3px;
+  outline-offset: 3px !important;
   box-shadow: 0 0 0 7px rgba(0, 0, 0, 0.6);
 }
 
@@ -396,7 +398,7 @@ html[data-keys-room] .r0-root[data-full] {
 /* The first walk's lent hand (App.tsx data-walk-assist, 09_Cognition/firstWalk.ts assistTargetOf): after a few seconds
    with nothing done on a stage, the control the stage asks for (the touch stick, Sloane's chip, the touch Enter car
    button, the Look word on her chip, the touch Menu and its Console item) and the card's own button are ringed in the
-   brand's crimson, breathing unless the system asks for reduced motion. An outline, which the frosted panels' high
+   brand's crimson, breathing unless the system asks for reduced motion. An outline, which the glass's high
    contrast rules leave alone; in high contrast it is yellow, dashed and still, so it is never mistaken for the solid
    focus ring. The same list in all three rules, so nothing but a ringed control is touched, and each steps aside while
    the dwell click marks the control (data-dwell): its arming fill and done ring show as ever. */

@@ -103,7 +103,8 @@
   --noir-glass-light: rgb(232 32 58 / 0.1);
   --noir-glass-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
   /* What sits on the glass: a control's fill at rest, under a pointer and pressed; its edge; a chosen one's wash; a
-     divider. A control is at least --noir-hit tall and wide: 36px under a mouse, 48px under a finger. */
+     divider. --noir-hit is the least size of what is pressed: 36px under a mouse, 48px under a finger, where a measured
+     phone layout allows it (brand/STYLE.md lists what is left smaller on purpose). */
   --noir-control: rgb(255 255 255 / 0.07);
   --noir-control-hover: rgb(255 255 255 / 0.12);
   --noir-control-press: rgb(255 255 255 / 0.16);
@@ -161,8 +162,8 @@
    reads as. */
 @layer components {
 
-  /* The glass. `.noir-glass` is a panel: the HUD's panels, a chip, a pill, a menu. `.noir-glass-card` is a card that is
-     read: the concierge, a shop, a home, the wardrobe, a lesson. Both are the material only (fill, the city blurred
+  /* The glass. `.noir-glass` is a panel: the HUD's panels, a chip, a pill, a thumb control. `.noir-glass-card` is a
+     card that is read: the concierge, a shop, a home, the wardrobe, a lesson, a menu. Both are the material only (fill, the city blurred
      behind, the hairline edge with its lit top, the sheen, the crimson light, the shadow, the text colour); the shape
      and the padding stay with whoever wears it. `.noir-panel` is the card under its first name. */
   .noir-glass,
@@ -201,8 +202,8 @@
     color: var(--noir-titanium-300);
   }
 
-  /* A button on glass: clear glass in a hairline, lit under a pointer; the chosen one of a set takes the crimson edge
-     and wash. `.noir-button-primary` is the one filled crimson button a card may have. `.noir-control` is the same
+  /* A button on glass: clear glass in a hairline, lit under a pointer; the chosen one of a set takes the crimson edge,
+     twice as wide, and wash. `.noir-button-primary` is the one filled crimson button a card may have. `.noir-control` is the same
      material without the type or the padding, for a row, a pill, a swatch's frame or a round button that sets its own. */
   .noir-button,
   .noir-button-primary,
@@ -232,10 +233,13 @@
   :is(.noir-button, .noir-control):active {
     background-color: var(--noir-control-press);
   }
+  /* The chosen one's edge is twice the width of the others' (the border and a line inside it), so the choice shows by
+     shape as well as by hue: a person who cannot tell crimson from grey still sees the thicker edge. */
   :is(.noir-button, .noir-control):is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true'], [aria-current='true'], .is-active) {
     color: var(--noir-white);
     background-color: var(--noir-selected);
     border-color: var(--noir-crimson);
+    box-shadow: inset 0 0 0 var(--noir-line) var(--noir-crimson);
   }
   .noir-button-primary {
     color: var(--noir-white);

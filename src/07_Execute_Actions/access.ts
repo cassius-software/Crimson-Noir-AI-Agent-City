@@ -4,7 +4,7 @@
 /**
  * Why does this file exist? It is the page's accessibility settings and the arithmetic behind them: high contrast for
  * every overlay (the HUD, Sloane's card, the wardrobe, the action card, the way-out card: flat black and white, solid
- * borders, no frosted glass, a thick focus ring), a colour-vision filter over the finished frame for a protan, deutan
+ * borders, no glass, a thick focus ring), a colour-vision filter over the finished frame for a protan, deutan
  * or tritan viewer (the post chain's last 3×3, postfx.ts), a text scale from 100 % to 200 % that enlarges every
  * overlay without the canvas (a CSS zoom on each overlay's root, index.css `.ui-zoom`), and a caption size for the
  * HUD's strip. The settings are kept between visits (ACCESS_KEY), can be set for one visit in the URL (`?contrast=high`,
@@ -22,7 +22,7 @@
  * the usual shift; for a tritan the blue channel's loss into red and green). As one matrix: T = I + K·(I − M). It is applied to the display-referred frame after tone mapping and FXAA (the matrices are
  * published for linear light; on the display-referred frame they are an approximation that keeps the hues apart,
  * which is the point). It changes nothing a viewer with full colour vision needs; it is off ('none') by default.
- * What breaks if it is removed? Every overlay is frosted glass at one size, the frame's colours are the camera's, and a
+ * What breaks if it is removed? Every overlay is translucent glass at one size, the frame's colours are the camera's, and a
  * viewer who cannot tell the signals' red from green has nothing to switch on.
  */
 import type { AccessBridge } from './terminal/bridge.ts'

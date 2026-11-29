@@ -1216,8 +1216,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   one smoked black glass: the city blurred and dimmed behind ink, a hairline edge lit along the top, a crimson light
   falling from it, text in titanium. It is the same at noon and at midnight; the cards no longer turn white by day.
   A panel (the HUD's kind) is the lighter weight, a card that is read the darker one. One filled crimson button is
-  a card's main action; the chosen one of a set has a crimson edge and wash; a keyboard, a pad or a switch landing on
-  a control rings it. Whatever is pressed is at least 36 px under a mouse and 48 px under a finger. The glass is
+  a card's main action; the chosen one of a set has a crimson wash and a crimson edge twice as wide as the others', so
+  the choice shows by shape as well as by hue; a keyboard, a pad or a switch landing on a control rings it. Whatever is
+  pressed is at least 36 px under a mouse and 48 px under a finger where a measured phone layout allows it
+  (`brand/STYLE.md` lists the few pieces left smaller, whose geometry is box-tested on phones). The glass is
   solid, with nothing blurred behind it, on the lite profile (a phone's GPU has no frame to spare for the blur),
   while no city is running (the onboarding, a way out: nothing lies behind a card), in a browser without
   `backdrop-filter`, and where the system asks for reduced transparency (in the browsers that pass that on); solid
@@ -1230,7 +1232,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   another setting keeps only the one changed). Changing any of them never restarts the city. **High contrast** (`access contrast high`, the touch
   Menu's High contrast item, `?contrast=high`; `auto`, the default, follows the operating system's own contrast
   switch) flattens every card (the HUD, Sloane's card and chip, the wardrobe, the action card, the way-out card, the
-  shops' card, the onboarding's and the first walk's ink cards) to white on black with solid borders, no glass and a thick yellow focus ring; buttons turn black on white,
+  shops' card, the onboarding's and the first walk's cards) to white on black with solid borders, no glass and a thick yellow focus ring; the buttons on a card turn black on white (a chip or a thumb control, glass itself, stays white on black, and turns black on white while held),
   the chosen one of a set (a wardrobe pill, a pressed toggle) white on black with a thick ring, and the status dots
   (a traffic signal's lights, the recording dot) keep their colours. A **colour-vision filter**
   (`access vision protan|deutan|tritan`, `?vision=`) is the post chain's last matrix over the finished frame: a
@@ -1239,8 +1241,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   red for a tritan); view-only, off by default, and the greys are never tinted. While a filter is chosen the post chain
   runs at every tier; where the page turned the chain off (the lite profile, a split screen, `?post=0`, a headset)
   the filter is not drawn, and `access` says so and why. The **text size** (`access text
-  125|150|175|200`, the Menu's Text size item, `?ui=150`) enlarges every card (the first walk's too) and the touch
-  Menu's list, never the canvas or the touch buttons, which are sized for thumbs. With a larger text size the first
+  125|150|175|200`, the Menu's Text size item, `?ui=150`) enlarges every card (the first walk's too), the touch
+  Menu's list and the console's text, never the canvas or the touch buttons, which are sized for thumbs. With a larger text size the first
   walk's card stands beside Sloane's open card only in a window that wide at that size (1,920 px at 200 %; it steps
   aside while hers is open below that), and where the window is small at that size (under about 1,000 px tall at
   200 %) it stands at the foot of the screen instead of under the HUD's readout. The **caption

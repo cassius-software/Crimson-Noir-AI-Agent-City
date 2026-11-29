@@ -33,7 +33,7 @@ const TOKENS = JSON.parse(readFileSync(new URL('../../brand/tokens.json', import
     light: { value: string; alpha: number; reach: number; max: number }
     shadow: { value: string; alpha: number; y: number; blur: number }
     control: { value: string; rest: number; hover: number; press: number; edge: number }
-    selected: { value: string; alpha: number; edge: string }
+    selected: { value: string; alpha: number; edge: string; width: number }
     primary: { rest: string; hover: string; press: string; text: string }
     divider: { value: string; alpha: number }
     focus: { value: string; width: number; offset: number; inside: number }
@@ -211,6 +211,11 @@ test('a control on the glass: its word at rest, lit and pressed, a field\'s plac
     assert.ok(contrast(rgb(G.selected.edge), bg) >= 3, `a chosen control's edge on the ${g.name}`)
     assert.ok(contrast(focus, bg) >= 3, `the focus ring on the ${g.name}`)
   }
+  // And by shape: the chosen edge is twice as wide as a control's (its border, and as much again inside it), so the
+  // choice never rests on hue alone; a person who cannot tell crimson from grey still sees the thicker edge.
+  assert.equal(G.selected.width, 2 * G.edge.width)
+  assert.equal(prop('--noir-line'), `${G.edge.width}px`)
+  assert.match(CSS, /\[aria-current='true'\], \.is-active\) \{\s*color: var\(--noir-white\);\s*background-color: var\(--noir-selected\);\s*border-color: var\(--noir-crimson\);\s*box-shadow: inset 0 0 0 var\(--noir-line\) var\(--noir-crimson\);/, 'the chosen edge: the border and a line inside it')
   // Around a control the ring lies on the glass. A glass surface that is itself pressed (a HUD chip, a thumb
   // control) has the world outside it, a white sky included, where the pale ring would be lost: it wears the ring
   // inside its own edge, by a rule outside every layer so that no utility can move it back out. Only what is

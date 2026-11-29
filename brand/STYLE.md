@@ -21,8 +21,8 @@ stylesheet to the token file and holds the glass to its contrast.
    family of radii on a 4pt grid. Crimson is a line, a dot, an edge, the one filled button of a card, or the wash of
    the chosen one of a set; never a paragraph and never a wall.
 4. **Readable anywhere.** With anything behind the glass, a white sky included, text holds 4.5:1 and crimson as a
-   mark holds 3:1. Whatever is pressed is at least 36 px under a mouse and 48 px under a finger, and shows a ring
-   when a keyboard, a pad or a switch lands on it.
+   mark holds 3:1. Whatever is pressed is at least 36 px under a mouse and 48 px under a finger where a measured
+   phone layout allows it, and shows a ring when a keyboard, a pad or a switch lands on it.
 5. **Quiet motion.** Two durations, one curve. Things reveal; they do not bounce. Asked for less motion, they do not
    move; asked for less transparency, the glass is solid.
 
@@ -38,7 +38,7 @@ stylesheet to the token file and holds the glass to its contrast.
 | `titanium-200` | `#c8c8cc` | body text; the terminal's text |
 | `titanium-300` | `#a8aab0` | secondary text on glass: a label, a hint, a caption (the dimmest text glass carries) |
 | `titanium-400` | `#8c8c90` | secondary text on solid ink, icons at rest; never text on glass |
-| `titanium-600` | `#5a5a60` | placeholder, disabled |
+| `titanium-600` | `#5a5a60` | a line on the map (a shoreline); never text (a placeholder is `titanium-300`, a control that cannot be pressed is dimmed to 0.45) |
 | `titanium-800` | `#2c2e36` | hairlines, dividers, the map's blocks |
 | `crimson` | `#e8203a` | **the one accent**: a rule under a header, the live dot, a selected edge, the glass's light |
 | `crimson-strong` | `#c4122f` | crimson as a filled surface under white text: the one primary button of a card |
@@ -47,14 +47,14 @@ stylesheet to the token file and holds the glass to its contrast.
 | `crimson-rule` | `#3a1018` | the hairline above the terminal's input |
 | `crimson-tint` | `#ffd0d6` | a title on crimson-deep |
 | `crimson-muted` | `#d0b0b6` | a status on crimson-deep |
-| `amber` | `#d89a2a` | caution only |
-| `go` | `#3fcf8e` | a traffic signal's green, and a state that is on and well; a dot or a light, never a surface |
+| `amber` | `#d89a2a` | caution; on the map and a home's plan, a shop's floor and a person |
+| `go` | `#3fcf8e` | a traffic signal's green, and a state that is on and well; a dot or a light, never a glass surface (on the map, a home you own and a park's edge) |
 | `white` | `#ffffff` | an echoed command; the one-colour mark's skyline |
 
 Rules: a card has at most one filled crimson button, and a screen never has two crimson walls. Text is titanium on
 ink or on glass; never ink on titanium except in print. Status is meaning, not decoration: crimson is live,
 recording, an error or stop; amber is caution; `go` is on and well; a traffic signal stays green, amber and red.
-Contrast on solid ink: `titanium-200` 13.9:1, `titanium-400` 6.1:1, `crimson` 4.6:1. On glass the numbers are worse
+Contrast on solid ink: `titanium-200` 12.2:1, `titanium-400` 6.1:1, `crimson` 4.6:1. On glass the numbers are worse
 by day, which is why glass text stops at `titanium-300` and crimson text is `crimson-bright` (see Glass).
 
 ## Glass
@@ -64,7 +64,7 @@ without CSS (the console's drawing kit) can make the same glass.
 
 | | Panel | Card |
 |---|---|---|
-| Use | the HUD's panels, a chip, a pill, a toast, a menu, a thumb control | anything read at length: the concierge, a shop, a home, the wardrobe, a lesson, the console |
+| Use | the HUD's panels, a chip, a pill, a toast, a thumb control | anything read at length: the concierge, a shop, a home, the wardrobe, a lesson, the console, a menu |
 | Ink `#050507` at | 0.66 | 0.74 |
 | Behind it | blur 18 px, saturate 1.6, brightness 0.42 | blur 28 px, saturate 1.6, brightness 0.42 |
 | Solid (no blur) | 0.92 | 0.95 |
@@ -75,7 +75,8 @@ top edge, the crimson light (`crimson` at 0.10 at the top edge, gone by 46% of t
 
 - **One glass per surface.** Nothing glass sits inside glass. What lies on it is a plain wash of white: a control
   at 0.07 (0.12 under a pointer, 0.16 pressed) in a hairline at 0.16; a divider at 0.12.
-- **The chosen one of a set** takes a crimson edge and a crimson wash at 0.18, with white text.
+- **The chosen one of a set** takes a crimson edge twice as wide as the others' (the border and a line inside it,
+  so the choice shows by shape as well as by hue) and a crimson wash at 0.18, with white text.
 - **The primary button** is `crimson-strong` under white, a shade up under a pointer, a shade down pressed.
 - **Text on glass** is `titanium-100` (primary), `titanium-200` (body), `titanium-300` (secondary), `crimson-bright`
   (an error, a link), `amber` (a caution), `go`. With pure white behind the glass each holds 4.5:1 on the panel, the
@@ -116,7 +117,11 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
   120; 23.333%); a pill and a round button are fully round.
 - Lines are 1px hairlines: `titanium-800` on solid ink, white at 0.14 on glass; a focus ring is 2px `crimson-tint`,
   offset 2px.
-- Whatever is pressed is at least 36 px tall and wide under a mouse and 48 px under a finger (`--noir-hit`).
+- Whatever is pressed is at least 36 px tall and wide under a mouse and 48 px under a finger (`--noir-hit`), where a
+  measured phone layout allows it. Left smaller on purpose, because their geometry is box-tested on phones: the HUD's
+  compact chips and mic badge, Sloane's chip parts and her card's Close (whose pressable area is 44 px), the first
+  walk's buttons on a phone, wardrobe swatches (40 px under a finger), the Menu sheet's rows (44 px) and the console's
+  touch buttons (40 px).
 
 ## Motion
 

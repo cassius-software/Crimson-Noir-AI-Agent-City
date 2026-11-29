@@ -851,18 +851,19 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     )
     // The pill's parts are controls with no fill or edge of their own at rest (the pill is the one glass), lit under a
     // pointer, rounded with the pill's ends; their sizes are the chip's measured ones (CHIP_AT, CHIP_TOP).
-    const part = 'noir-control border-0 bg-transparent hover:bg-noir-control-hover active:bg-noir-control-press'
+    // The focus ring sits inside each part: the pill has no padding, so a ring outside would fall on the city.
+    const part = 'noir-control border-0 bg-transparent hover:bg-noir-control-hover active:bg-noir-control-press focus-visible:-outline-offset-3'
     const buttons = (
       <>
         <button type="button" onClick={openGoal} className={`${part} flex min-w-0 items-center gap-2 rounded-l-full py-1 pr-2.5 pl-1`} data-concierge="chip">
           <SloaneMark size={24} />
           <span className="truncate font-semibold">Tell {SLOANE.name} a goal</span>
         </button>
-        <button type="button" onClick={() => open('help')} className={`${part} shrink-0 border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted}`} data-concierge="chip-controls">
+        <button type="button" onClick={() => open('help')} className={`${part} shrink-0 border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-controls">
           Controls
         </button>
         {onLook && (
-          <button type="button" onClick={onLook} className={`${part} shrink-0 border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted}`} data-concierge="chip-look">
+          <button type="button" onClick={onLook} className={`${part} shrink-0 border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-look">
             Look
           </button>
         )}
@@ -912,11 +913,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const gap = tight ? 'mt-2' : 'mt-3'
   // On the card: a field is a well with the pale ring when it takes the keyboard; the one filled crimson button of the
   // view (Continue, Send, Copy brief, the model on offer) and the plain button beside it (Skip, Cancel, Back, Done), which
-  // keeps its narrow sides on a phone, where the field needs the room; a quick reply is a pill of clear glass, a finger
+  // keeps its narrow sides on a phone, where the field needs the room, but is never narrower than a finger; a quick reply is a pill of clear glass, a finger
   // tall; a link is the bright crimson, as tall and as wide as a finger needs with its words at its left.
   const field = `noir-field min-w-0 flex-1 px-3 py-2 ${compact ? 'text-[16px]' : 'text-[14px]'}`
   const primary = 'noir-button-primary px-3.5 py-2'
-  const second = `noir-button shrink-0 py-2 text-[12px] ${compact ? 'px-1' : 'px-3'}`
+  const second = `noir-button min-w-[var(--noir-hit)] shrink-0 py-2 text-[12px] ${compact ? 'px-1' : 'px-3'}`
   const chip = 'noir-control min-h-[var(--noir-hit)] rounded-full px-3 py-1.5 text-[12px] font-medium'
   const link = `min-h-[var(--noir-hit)] min-w-[var(--noir-hit)] text-left text-[12px] font-medium text-noir-crimson-bright underline-offset-2 hover:underline ${ring}`
   const done = brief ? brief.plan.filter((s) => dialogue.applied.includes(s.control)) : []
@@ -982,7 +983,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" className={`${primary} shrink-0`}>
-                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={cancelAsk} className={second}>
                 {name ? 'Cancel' : 'Skip'}
@@ -1016,7 +1017,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   className={field}
                 />
                 <button type="submit" className={`${primary} shrink-0`}>
-                  Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+                  Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
                 </button>
                 <button type="button" onClick={backOut} className={second}>
                   {step ? 'Back' : 'Cancel'}
@@ -1077,7 +1078,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   </p>
                   {talk.why && (
                     <details className={`mt-1 text-[11px] leading-snug ${muted}`}>
-                      <summary className={`cursor-pointer ${ring}`}>Where I looked</summary>
+                      <summary className={`cursor-pointer leading-[var(--noir-hit)] ${ring}`}>Where I looked</summary>
                       <span className="break-words">{talk.why}</span>
                     </details>
                   )}
@@ -1106,7 +1107,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   className={field}
                 />
                 <button type="submit" disabled={replying} className={`${offered ? 'noir-button px-3.5 py-2' : primary} shrink-0`}>
-                  Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 opacity-60">↵</span>}
+                  Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
                 </button>
                 <button type="button" onClick={backOut} className={second}>
                   Done

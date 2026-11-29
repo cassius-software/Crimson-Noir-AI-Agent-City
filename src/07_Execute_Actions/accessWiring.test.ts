@@ -207,8 +207,11 @@ test('high contrast: controls lifted, the chosen one of a set reversed (an inlin
   assert.doesNotMatch(block.slice(at, block.indexOf('}', at)), /background/, 'no fill in the shared rule')
   assert.ok(block.includes(`${chosen}:not([style*='background']) {\n  background: #000 !important;\n}`), 'black only where no inline colour is the meaning (a wardrobe swatch keeps its colour)')
   assert.ok(block.includes(`${glass} :is(:disabled, [aria-disabled='true']) {\n  border-style: dashed !important;\n}`), 'one that cannot be pressed is dashed, never dimmed')
-  assert.match(block, /html\[data-contrast='high'\] \[data-touch\]:is\(\[aria-pressed='true'\], \[aria-expanded='true'\]\) \{\n\s+background: #fff !important;\n\s+color: #000 !important;/, 'a held or latched touch button, and the Menu\'s while its sheet is open, read on')
-  assert.match(block, /\.rounded-full:empty\[class\*='bg-'\] \{\n\s+border: 1px solid #fff !important;/)
+  assert.match(block, /html\[data-contrast='high'\] \.noir-glass\[data-touch\]:is\(\[aria-pressed='true'\], \[aria-expanded='true'\]\) \{\n\s+background: #fff !important;\n\s+color: #000 !important;/, 'a held or latched touch button, and the Menu\'s while its sheet is open, read on')
+  // Only the thumb controls, which are glass themselves: a home card's chosen workstation also carries data-touch,
+  // and under this rule its words were black on its own black fill.
+  assert.ok(TOUCH.includes("const GLASS = 'noir-glass'"), 'the thumb controls are glass, so the rule finds them')
+  assert.match(block, /\.rounded-full:empty\[class\*='bg-'\]:not\(\.bg-current\) \{\n\s+border: 1px solid #fff !important;/)
   for (const [cls, hex] of [['noir-go', '#4ade80'], ['noir-amber', '#fbbf24'], ['noir-crimson', '#f87171'], ['noir-titanium-100', '#fff']]) {
     assert.ok(block.includes(`.rounded-full:empty.bg-${cls} {\n  background-color: ${hex} !important;`), `the ${cls} dot keeps its colour`)
   }
@@ -257,6 +260,8 @@ test('inside the text zoom, every length measured in the window\'s pixels is div
 
 test('the glass: the shell writes it onto <html> from the city\'s profile, once, and the stylesheet answers with solid ink', () => {
   assert.match(APP, /useEffect\(\(\) => \{ applyGlass\(engine \? glassOf\(engine\.profile\) : 'solid', document\.documentElement\) \}, \[engine\]\)/, 'from the profile, fixed for a city; solid while there is none, when nothing lies behind a card')
+  // The onboarding and the probe's way out are drawn before that shell exists: the page itself starts solid.
+  assert.match(read('../../index.html'), /\n<html lang="en" data-glass="solid">\n/, 'solid from the first paint')
   assert.equal(APP.match(/applyGlass\(/g)?.length, 1, 'one writer')
   const tokens = read('../brand/tokens.css')
   const solid = /html\[data-glass='solid'\] \{([^}]*)\}/.exec(tokens)
