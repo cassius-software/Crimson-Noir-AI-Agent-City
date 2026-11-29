@@ -4062,6 +4062,96 @@ macOS app's model, below).
   checked as it arrives, not each time it is loaded from storage). The cloud fallback never moves this model's
   prompts to the gateway: its row reads `off: the model in this page is never moved to the gateway`.
 
+### The model ladder (the biggest model each machine can run)
+
+Every build is to choose its local model by the machine it runs on: the biggest one the machine can just about run,
+from a phone to a server of several big GPUs. This change records the ladder it chooses from and the rule that picks a
+rung (`src/09_Cognition/modelLadder.ts`); **no build uses either yet**. The web copy still serves Qwen2.5 0.5B
+Instruct, and the desktop apps and the NixOS package still carry Qwen2.5 1.5B Instruct, as above. The slices after
+this one read each machine's memory, fetch the picked rung, and move each build onto it.
+
+**The ladder.** Eight rungs, smallest first, every one Alibaba Cloud's Qwen team's model under the Apache License 2.0
+(Copyright 2026 Alibaba Cloud, none gated), each at Q4_K_M as bartowski quantized it, used unchanged:
+
+| Rung | Model | Files | Bytes | Parameters (active a token) |
+| --- | --- | --- | ---: | --- |
+| `q0.8b` | Qwen3.5 0.8B | 1 | 579,615,840 | 0.8B |
+| `q2b` | Qwen3.5 2B | 1 | 1,396,198,496 | 2B |
+| `q4b` | Qwen3.5 4B | 1 | 3,013,027,808 | 4B |
+| `q9b` | Qwen3.5 9B | 1 | 6,169,341,984 | 9B |
+| `q27b` | Qwen3.8 27B | 1 | 17,442,399,968 | 27B |
+| `q35b-a3b` | Qwen3.6 35B-A3B | 1 | 22,285,080,192 | 35B (3B) |
+| `q122b-a10b` | Qwen3.5 122B-A10B | 2 | 77,616,511,296 | 122B (10B) |
+| `q397b-a17b` | Qwen3.5 397B-A17B | 7 | 248,259,061,152 | 397B (17B) |
+
+Each rung is pinned by its Hugging Face repository and revision and every file's size and SHA-256. Hugging Face is the
+only place a build may fetch a model from (decided on 21 November 2026), and it keeps nothing whose size and SHA-256
+are not exactly the pin's. `third_party/model-ladder/` holds the licence texts byte for byte as the official
+repositories carry them: `LICENSE` (seven of them, CRLF line ends) and `LICENSE.Qwen3.6-35B-A3B` (LF), with a
+`NOTICE` and `SHA256SUMS`. `.gitattributes` keeps git from converting either text on checkout. Only one layer in four
+of these models keeps a key-value cache (the rest keep a fixed state), so the 0.8B keeps 12,288 bytes a token of
+context and 384 MiB at 32,768 tokens. From 4B up the chat template thinks unless it is sent `enable_thinking=false`.
+The name is used only to say which model a rung is.
+
+**The rule** (`pickRung`). Every number is a starting value, not a measurement on real hardware:
+
+- **What a rung needs:** its weights, plus its context's key-value cache (4,096 tokens on a phone, 8,192 on a desktop,
+  32,768 on a server), plus its fixed state, plus working memory (512 MiB, or 5% of the weights if more).
+- **What the machine gives:**
+  - On GPUs: their free memory less the larger of 1 GiB and 10%, and less what the city holds there.
+  - In system memory: what is available less the larger of 2 GiB and 15% (on a server, 3 GiB and 20%).
+  - On a phone, whose memory is shared: 45% of all it has, and no GPU apart from that. An integrated GPU's memory
+    counts as system memory.
+- **Where it would sit:** all on the GPUs when it fits there. Else, where the runtime can split (llama.cpp can, the
+  page's runtime cannot) and the GPUs hold at least its cache, state and working memory, its weights between the GPUs
+  and system memory: they fill what is left on the GPUs first, a mixture of experts like any other, and each token's
+  reads are taken to split the same way. Else all in system memory.
+- **How fast it would answer:** the bytes read for each token (the weights times the share of parameters active) over
+  the memory bandwidth where they sit. A rung is too slow below 1.5 times the floor: 8 tokens a second on a desktop, 5
+  on a phone, 15 on a server. Bandwidths not read are careful guesses: 40 GB/s for a desktop's or a phone's memory,
+  200 GB/s for a GPU, 150 GB/s for a server's memory.
+- **The pick:** the biggest rung the build can get that fits and is fast enough, under the ceiling the caller gives
+  for where the runtime will place it (the page's are its own size limits, A model in this page above: 3.75 GB on a
+  desktop's processor, none on its GPU, the smaller of 2 GB and 40% of memory on a phone). It is never above the cap a
+  crash or a slow run set, and the cap never rises by itself (a damaged cap counts as the smallest rung). It then
+  steps down once more for each step the caller asks.
+
+What the rule picks, by its tests, from readings given to it (none of these machines was measured; bandwidths are the
+defaults above unless given):
+
+- A phone with 4 GB: the 0.8B. With 6 GB: the 2B. The latest iPhone (12 GB): the 4B.
+- A laptop with 5 GiB of system memory available and no GPU: the 2B. With 11 GiB: the 4B.
+- A desktop with 26 GiB available and no GPU: the 35B-A3B in system memory; the same with a GPU of 2 GiB free, split
+  allowed: still the 35B-A3B in system memory.
+- A PS5-Pro-class PC (15 GiB free on a 16 GB GPU, 2 GiB of it the city's, 26 GiB of system memory available): the
+  35B-A3B split between the two. The same PC with no split and a 4 GiB ceiling: the 4B on the GPU.
+- A server of 2 x 80 GB GPUs (158 GiB free, 2,000 GB/s) and 480 GiB available: the 397B-A17B split. With 4 or 8 x
+  80 GB GPUs: the 397B-A17B all on the GPUs.
+
+**Checks.**
+
+- `modelLadder.test.ts` holds the record, the licence texts (each file's git blob id is the one Hugging Face lists)
+  and the rule at its edges.
+- The `model-ladder` workflow runs on a pull request that touches the ladder. It asks Hugging Face, at the pinned
+  revisions, for every rung's file lists, every repository's information and every official repository's `LICENSE`,
+  and checks every size, SHA-256 and licence text byte for byte (`tools/web/modelLadder.mjs check`). The same check
+  holds three of the `NOTICE`'s statements about the repositories: it fails if an official repository has a NOTICE
+  file at its root, if bartowski's has a licence or NOTICE file of its own at its root, or if either names a licence
+  other than apache-2.0. It also fetches the two smallest rungs whole and hashes every byte.
+- It passed on its first run in CI, on 28 November 2026: all 63 checks (every revision, size, SHA-256, licence blob
+  id and licence text above, and those three statements) held against Hugging Face, and the 0.8B and the 2B, fetched
+  whole, matched their pins.
+
+**Not verified:**
+
+- That none of Qwen's repositories is gated, as the ladder above says: `tools/web/modelLadder.mjs check` does not
+  test it.
+- Every number in the rule against real hardware.
+- That the runtimes the builds carry load these models. The architecture (`qwen35`) is in the llama.cpp that both
+  carry, but none of these files has been run by them yet.
+- The working-memory and fixed-state figures. They are estimates from each model's configuration, to check against
+  what llama.cpp prints when it loads one.
+
 ### The swarm orchestrator (`swarm`)
 
 `08_Swarm/orchestrator.ts` is the orchestrator behind `swarm run <goal>`: a goal split over up to five roles, each a
