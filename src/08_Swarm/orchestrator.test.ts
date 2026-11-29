@@ -90,10 +90,11 @@ test('a step\'s prompt: the role\'s brief, the goal, then each needed answer und
 
 test('cutAtWord: never through a word, so a cut cannot make a fragment the 14A screen refuses', () => {
   assert.equal(cutAtWord('short', 10), 'short')
-  assert.equal(cutAtWord('the method works', 8), 'the', "'the meth' would have been the cut")
-  assert.equal(screen('the meth').admissible, false, 'the fragment is one the screen refuses')
-  assert.equal(cutAtWord('the method works', 10), 'the method', 'a cut on a boundary keeps the whole word')
-  assert.equal(cutAtWord('the method works', 11), 'the method')
+  assert.equal(cutAtWord('the cockpit lights', 8), 'the', "'the cock' would have been the cut")
+  assert.equal(screen('the cock').admissible, false, 'the fragment is one the screen refuses')
+  assert.equal(screen('the cockpit lights').admissible, true, 'the whole line passes')
+  assert.equal(cutAtWord('the cockpit lights', 11), 'the cockpit', 'a cut on a boundary keeps the whole word')
+  assert.equal(cutAtWord('the cockpit lights', 12), 'the cockpit')
   assert.equal(cutAtWord('unbroken', 4), '')
   assert.equal(cutAtWord('a b', 0), '')
 })

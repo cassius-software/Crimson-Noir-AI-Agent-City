@@ -133,6 +133,44 @@ test('the roster: add, set, bind, remove; unique names; at most twelve; every ch
   assert.equal(old.length, 1, 'the old look outside the wardrobe still refuses its record')
   assert.deepEqual(old[0].look, upgradeLegacyLook(legacy))
   assert.deepEqual(old[0].look, { ...LOOK_PRESETS[0].look, height: 16, mass: 6, muscle: 8, shoulders: 8, hips: 8, legs: 8, posture: 8, head: 4, brow: 8, jaw: 8, chin: 8, cheek: 8, nose: 8, eyes: 8, lips: 8, age: 3, undertone: 0 })
+  // What the 14A screen withholds is kept as stored, never used: an agent whose name it refuses is left out of the list
+  // and out of every prompt, and a role it refuses reads back as none; the next save deletes neither, so a change to
+  // the screen's words never loses the player's agents, and one it admits again comes back.
+  store.map.set(ROSTER_KEY, JSON.stringify({ v: 1, agents: [{ name: 'Kai', role: 'shut up and fetch' }, { name: 'Moron', role: 'tester' }, { name: 'Lee', role: 'support' }] }))
+  const withheld = new Roster(store)
+  assert.deepEqual(withheld.list().map((a) => [a.name, a.role]), [['Kai', ''], ['Lee', 'support']])
+  withheld.add('Ana')
+  const stored = (JSON.parse(store.map.get(ROSTER_KEY) ?? '{}') as { agents: { name: string; role: string }[] }).agents
+  assert.deepEqual(stored.map((a) => [a.name, a.role]), [['Kai', 'shut up and fetch'], ['Lee', 'support'], ['Ana', ''], ['Moron', 'tester']])
+  assert.deepEqual(loadRoster(store).map((a) => a.name), ['Kai', 'Lee', 'Ana'], 'still never read back')
+  const records = (): { name: string; role?: string }[] => (JSON.parse(store.map.get(ROSTER_KEY) ?? '{}') as { agents: { name: string; role?: string }[] }).agents
+  // A rename carries the withheld role, and leaves no copy under the old name; a role the player sets replaces it.
+  withheld.set('Kai', 'name', 'Kim')
+  assert.deepEqual(records().map((a) => [a.name, a.role]), [['Kim', 'shut up and fetch'], ['Lee', 'support'], ['Ana', ''], ['Moron', 'tester']])
+  withheld.set('Kim', 'role', 'courier')
+  assert.equal(loadRoster(store)[0].role, 'courier')
+  assert.ok(!JSON.stringify(records()).includes('shut up and fetch'), 'the role set replaced the withheld one')
+  // So does a role cleared on purpose: none is the player's choice too.
+  store.map.set(ROSTER_KEY, JSON.stringify({ v: 1, agents: [{ name: 'Lee', role: 'shut up and fetch' }] }))
+  const cleared = new Roster(store)
+  cleared.set('Lee', 'role', '')
+  cleared.set('Lee', 'pronouns', 'she/her')
+  assert.deepEqual(records().map((a) => [a.name, a.role]), [['Lee', '']])
+  // A record loadRoster does not read (its look is outside the wardrobe) hands its role to no new agent of that name.
+  store.map.set(ROSTER_KEY, JSON.stringify({ v: 1, agents: [{ name: 'Kai', role: 'shut up and fetch', look: { ...legacy, top: 99 } }] }))
+  new Roster(store).add('Kai')
+  assert.deepEqual(records().map((a) => [a.name, a.role]), [['Kai', '']])
+  // A stored record past the twelve read (one the screen admitted again after the player filled its place) is kept
+  // through every save, and comes back once a place is free.
+  store.map.set(ROSTER_KEY, JSON.stringify({ v: 1, agents: [...Array.from({ length: ROSTER_MAX }, (_, i) => ({ name: `Agent${i}` })), { name: 'Quill', role: 'night shift' }] }))
+  const full = new Roster(store)
+  assert.equal(full.get('Quill'), null)
+  full.set('Agent0', 'voice', VOICE_PROFILES[0].name)
+  assert.ok(records().some((a) => a.name === 'Quill'), 'kept, though not read')
+  full.remove('Agent0')
+  full.set('Agent1', 'pronouns', 'she/her')
+  assert.equal(new Roster(store).get('Quill')?.role, 'night shift')
+  assert.ok(!records().some((a) => a.name === 'Agent0'), 'a removed agent is gone')
   store.map.set(ROSTER_KEY, '{not json')
   assert.deepEqual(loadRoster(store), [])
   assert.deepEqual(loadRoster(null), [])

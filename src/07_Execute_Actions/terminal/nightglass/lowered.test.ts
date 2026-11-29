@@ -40,6 +40,10 @@
  * - minmax-nan: native min, max and clamp of a NaN give the NaN operand (exact: the other operand, as interp.ts).
  * - clamp-median: float clamp with lo > hi takes the median of three (exact: min(max(x, lo), hi)).
  * - compare-nan: every float comparison with a NaN operand is true, as a finite-math compiler might fold it.
+ * - ordered-ne: a float `!=` with a NaN operand is false: the ordered reading Chrome's WGSL compiler gives `!=` on its
+ *   native back ends (the browser check found it on SwiftShader), which no fast math is needed for. It wins over
+ *   compare-nan for `!=`. The families' differential also runs exact mode with this one freedom taken (`take`), and
+ *   holds every word there, comparisons with a NaN included: the lowering's f32 `ne` must not lean on IEEE's `!=`.
  * - finite: a float operation with a NaN or infinite operand, or whose exact result is NaN, infinite or overflows,
  *   gives poison (WGSL's finite math assumption; bit casts, loads, stores and select move bits and are not touched).
  * - zero-sign: every zero a float operation produces has the other sign (WGSL may ignore the sign of a zero).
@@ -1028,7 +1032,7 @@ function roundEven(x: number): number {
 // ---------------------------------------------------------------------------------------------------
 // Freedoms: what WGSL leaves open, each of which the adversarial mode takes the wrong way
 
-const FREEDOMS = ['minmax-nan', 'clamp-median', 'compare-nan', 'finite', 'zero-sign', 'rounding', 'flush', 'contract', 'reassociate', 'convert', 'division', 'library',
+const FREEDOMS = ['minmax-nan', 'clamp-median', 'compare-nan', 'ordered-ne', 'finite', 'zero-sign', 'rounding', 'flush', 'contract', 'reassociate', 'convert', 'division', 'library',
   'fract', 'sign-nan', 'oob', 'helper-stores', 'sample-nan', 'derivatives'] as const
 type Freedom = (typeof FREEDOMS)[number]
 type Mode = 'exact' | 'adversarial'
@@ -1036,6 +1040,8 @@ interface RunOptions {
   readonly mode: Mode
   /** Adversarial freedoms to leave alone (taken as exact mode takes them). */
   readonly except?: readonly Freedom[]
+  /** Exact mode only: freedoms it takes all the same, the way a real compiler takes them. */
+  readonly take?: readonly Freedom[]
   /** Steps a run may take (statements and loop iterations, per wave) before it stops with a RunError. */
   readonly budget?: number
 }
@@ -1049,6 +1055,7 @@ class Numbers {
   readonly minmaxNan: boolean
   readonly clampMedian: boolean
   readonly compareNan: boolean
+  readonly orderedNe: boolean
   readonly finite: boolean
   readonly zeroSign: boolean
   readonly rounding: boolean
@@ -1066,12 +1073,13 @@ class Numbers {
   readonly derivatives: boolean
 
   constructor(options: RunOptions) {
-    const on = new Set<Freedom>(options.mode === 'adversarial' ? FREEDOMS : [])
+    const on = new Set<Freedom>(options.mode === 'adversarial' ? FREEDOMS : (options.take ?? []))
     for (const f of options.except ?? []) on.delete(f)
     this.on = on
     this.minmaxNan = on.has('minmax-nan')
     this.clampMedian = on.has('clamp-median')
     this.compareNan = on.has('compare-nan')
+    this.orderedNe = on.has('ordered-ne')
     this.finite = on.has('finite')
     this.zeroSign = on.has('zero-sign')
     this.rounding = on.has('rounding')
@@ -1165,11 +1173,14 @@ class Numbers {
   fma(a: number, b: number, c: number): number {
     return this.muladd(a, b, c, !this.contract)
   }
-  /** A float comparison; `op` returns its IEEE answer. */
-  compare(a: number, b: number, op: (x: number, y: number) => boolean): number {
+  /** A float comparison; `op` returns its IEEE answer; `ne` marks `!=`, which `ordered-ne` reads as ordered. */
+  compare(a: number, b: number, op: (x: number, y: number) => boolean, ne = false): number {
     const x = this.in(a)
     const y = this.in(b)
-    if (this.compareNan && (Number.isNaN(x) || Number.isNaN(y))) return 1
+    if (Number.isNaN(x) || Number.isNaN(y)) {
+      if (ne && this.orderedNe) return 0
+      if (this.compareNan) return 1
+    }
     return op(x, y) ? 1 : 0
   }
   /** Applies a correctly rounded one-operand function `f` (already rounding to f32). */
@@ -2708,7 +2719,7 @@ class Compiler {
       const s = scalarOf(t) as Scalar
       if (s === 'bool' && op !== '==' && op !== '!=') refuse(pos, `${op} does not order bools`)
       const cmp = RELATIONS[op]
-      const f = s === 'f32' ? (x: number, y: number, n: Numbers) => n.compare(x, y, cmp) : (x: number, y: number) => (cmp(x, y) ? 1 : 0)
+      const f = s === 'f32' ? (x: number, y: number, n: Numbers) => n.compare(x, y, cmp, op === '!=') : (x: number, y: number) => (cmp(x, y) ? 1 : 0)
       return this.apply([a, b], vecTy(widthOf(t), 'bool'), (vs, n) => zip(vs, (x, y) => f(x, y, n)), pos, true)
     }
     if (op === '&' || op === '|' || op === '^') {
@@ -4454,6 +4465,10 @@ const FREEDOM_CASES: readonly FreedomCase[] = [
   {
     f: 'compare-nan', body: 'putF(0u, select(0.0, 1.0, F(0) < F(1))); putF(1u, select(0.0, 1.0, F(0) == F(0))); putF(2u, step(F(1), F(0)));',
     ins: [NAN_BITS, fb(1)], exact: [0, 0, 0], alone: [1, 1, 1],
+  },
+  {
+    f: 'ordered-ne', body: 'putF(0u, select(0.0, 1.0, F(0) != F(1))); putF(1u, select(0.0, 1.0, F(1) != F(0))); putF(2u, select(0.0, 1.0, !(F(0) == F(1)))); putF(3u, select(0.0, 1.0, F(1) != F(2)));',
+    ins: [NAN_BITS, fb(1), fb(2)], exact: [1, 1, 1, 1], alone: [0, 0, 1, 1],
   },
   {
     f: 'finite', body: 'putF(0u, F(0) + 1.0); putF(1u, F(1) * F(1)); putF(2u, F(0) - F(0)); putF(3u, sqrt(F(2)));',
@@ -6716,6 +6731,8 @@ test('differential: hand-written families (special values, integers, the library
       return runReference(fl.m, fl.g.res, flushedInputs(fl.g.res, ins), fl.inv)
     }
     differential(fam.name, built, ins, flushedRef, tally, failures)
+    // Chrome's reading of a float `!=` (ordered-ne): every word bit for bit still, comparisons with a NaN included.
+    compareRuns(`${fam.name} ordered-ne`, built, runReference(built.m, built.g.res, ins, built.inv), runLowered(toWgsl(built.m, lowerOptions(built.m)).code, built.g.res, ins, built.inv, { mode: 'exact', take: ['ordered-ne'] }), 'exact', null, tally, failures)
     t.diagnostic(`${fam.name}: ${tally.exact} words bit for bit, ${tally.bounded} components within their class, ${tally.open} left open; ${[...tally.tags].map(([k, v]) => `${k} ${v}`).join(', ')}`)
     assert.deepEqual(failures, [], fam.name)
   }

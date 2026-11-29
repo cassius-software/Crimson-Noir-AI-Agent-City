@@ -360,7 +360,6 @@ export function streetFurniture(seed: number): Furniture {
   return out
 }
 
-/** City constants injected ahead of every WGSL module so the GPU grid is the same grid. */
 /**
  * The street geometry the crowd shader is compiled with: where the window of CITY.blocks × CITY.blocks streets lies
  * (its north-west corner, engine metres), the road half-width and the pedestrian lane of its streets, and the block edge
@@ -378,7 +377,12 @@ export interface StreetGeometry {
 
 export const CITY_GEOMETRY: Readonly<StreetGeometry> = Object.freeze({ originX: 0, originZ: 0, roadHalf: CITY.roadHalf, lane: CITY.lane, spawnK: 0, spawnM: 0 })
 
-export function cityWgsl(g: Readonly<StreetGeometry> = CITY_GEOMETRY): string {
+/**
+ * City constants injected ahead of every WGSL module so the GPU grid is the same grid. `opts.origin` false leaves out
+ * the window's corner (CITY_ORIGIN_X/Z): a module that reads the corner from uniforms declares those two names itself
+ * (03_Spawn_Agents/crowdCompute.ts WindowMode 'uniform': a street window that can move with the visitor).
+ */
+export function cityWgsl(g: Readonly<StreetGeometry> = CITY_GEOMETRY, opts: { origin?: boolean } = {}): string {
   const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`)
   return [
     `const CITY_PITCH: f32 = ${f(CITY.pitch)};`,
@@ -387,8 +391,7 @@ export function cityWgsl(g: Readonly<StreetGeometry> = CITY_GEOMETRY): string {
     `const CITY_ROAD_HALF: f32 = ${f(g.roadHalf)};`,
     `const CITY_BLOCKS: i32 = ${CITY.blocks};`,
     `const CITY_SIZE: f32 = ${f(CITY_SIZE)};`,
-    `const CITY_ORIGIN_X: f32 = ${f(g.originX)};`,
-    `const CITY_ORIGIN_Z: f32 = ${f(g.originZ)};`,
+    ...(opts.origin === false ? [] : [`const CITY_ORIGIN_X: f32 = ${f(g.originX)};`, `const CITY_ORIGIN_Z: f32 = ${f(g.originZ)};`]),
     `const SPAWN_K: i32 = ${g.spawnK};`,
     `const SPAWN_M: i32 = ${g.spawnM};`,
     `const TRAFFIC_LANE: f32 = ${f(TRAFFIC.laneOffset)};`,

@@ -23,8 +23,9 @@ body,
 }
 
 /* Inside the desktop app (07_Execute_Actions/TitleBar.tsx sets data-shell while its bar is mounted): the root starts
-   under the bar, and the strip above it is left transparent so the window's Mica shows through the frosted glass.
-   The bar is the brand's ink at half cover over a backdrop blur, a titanium hairline under it. */
+   under the bar, and the strip above it is left transparent so the window's own material shows through the glass.
+   The bar is the panel glass of brand/tokens.css (ink over what is behind it, blurred and dimmed, or solid ink where
+   that cannot be done), with the glass's hairline under it. */
 html[data-shell='tauri'] {
   --noir-titlebar: 38px;
   background: transparent;
@@ -37,11 +38,18 @@ html[data-shell='tauri'] #root {
   margin-top: var(--noir-titlebar);
 }
 .noir-titlebar {
-  background: color-mix(in srgb, var(--noir-ink) 55%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-  border-bottom: var(--noir-line) solid color-mix(in srgb, var(--noir-titanium-800) 70%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: var(--noir-glass-panel);
+  -webkit-backdrop-filter: var(--noir-glass-panel-filter);
+  backdrop-filter: var(--noir-glass-panel-filter);
+  border-bottom: var(--noir-line) solid var(--noir-glass-edge);
+  box-shadow: inset 0 1px 0 var(--noir-glass-sheen);
+}
+html[data-contrast='high'] .noir-titlebar {
+  background: #000 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-bottom: 2px solid #fff !important;
+  box-shadow: none !important;
 }
 
 /* Safari on a phone zooms the page into any field under 16px the moment it takes focus, and leaves it zoomed over a
@@ -57,105 +65,99 @@ html[data-shell='tauri'] #root {
 
 /* Accessibility (07_Execute_Actions/access.ts writes these onto <html>). --ui-zoom scales every overlay that carries
    .ui-zoom (the HUD, Sloane's card and chip, the wardrobe, the action card, the way-out card, the shops' card, a home's doorstep card, the
-   first walk's card, the onboarding, the touch Menu's sheet) without the canvas or the touch buttons, 100 % to 200 %. data-contrast="high" flattens every frosted-glass panel (matched by its blur utility, so every panel holds
-   without each file knowing) to white on black with a solid border and no blur or shadow, lifts every light button
-   inside one to black on white, and gives keyboard focus a thick ring; pulsing dots hold still. */
+   first walk's card, the onboarding, the touch Menu's sheet, the conversation's label and panel) without the canvas or the touch buttons, 100 % to 200 %. data-contrast="high" flattens every glass surface (matched by the glass's own classes, brand/tokens.css, so every
+   panel holds without each file knowing) to white on black with a solid border and no blur, light or shadow, lifts
+   every control on one to black on white, and gives keyboard focus a thick ring; pulsing dots hold still. */
 :root {
   --ui-zoom: 1;
 }
 .ui-zoom {
   zoom: var(--ui-zoom);
 }
-html[data-contrast='high'] [class*='backdrop-blur'] {
-  background-color: #000 !important;
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) {
+  background: #000 !important;
   color: #fff !important;
   border: 2px solid #fff !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   box-shadow: none !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='text-'] {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is([class*='text-'], .noir-label) {
   color: #fff !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='border-'] {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) [class*='border-'] {
   border-color: #fff !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-white/'],
-html[data-contrast='high'] [class*='backdrop-blur'] .bg-white,
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-slate-900'],
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-sky-'],
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-rose-'],
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-emerald-'],
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-amber-'] {
-  background-color: #fff !important;
+/* A control on the glass (a button, a row, a pill, a key cap, the filled primary) is lifted: black on white. */
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is(.noir-button, .noir-button-primary, .noir-control, .noir-key) {
+  background: #fff !important;
   color: #000 !important;
   border-color: #000 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-white/'] *,
-html[data-contrast='high'] [class*='backdrop-blur'] .bg-white *,
-html[data-contrast='high'] [class*='backdrop-blur'] [class*='bg-slate-900'] * {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is(.noir-button, .noir-button-primary, .noir-control, .noir-key) * {
   color: #000 !important;
+}
+/* A button that stands on bare ink with no glass round it (the lock screen's, the still-starting line's) is lifted
+   the same way. */
+html[data-contrast='high'] :is(.noir-button, .noir-button-primary) {
+  background: #fff !important;
+  color: #000 !important;
+  border-color: #000 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+/* An ink disc inside a lifted control (Sloane's monogram on her chip) keeps its letter light. */
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is(.noir-button, .noir-button-primary, .noir-control, .noir-key) .bg-noir-ink {
+  color: #fff !important;
 }
 /* The chosen one of a set (a wardrobe pill, a pressed toggle) reads the other way from its lifted neighbours: white on
    black with a thick white ring. One whose colour is its meaning (a wardrobe swatch, painted inline) keeps it and takes
    only the ring. */
-html[data-contrast='high'] [class*='backdrop-blur'] :is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']) {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true'], [aria-current='true']) {
   color: #fff !important;
   border: 3px solid #fff !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] :is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):not([style*='background']) {
-  background-color: #000 !important;
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true'], [aria-current='true']):not([style*='background']) {
+  background: #000 !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] :is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']) * {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true'], [aria-current='true']) * {
   color: #fff !important;
 }
-/* A touch button held or latched on (Run, the brake) is lifted to black on white, so on and off differ. */
-html[data-contrast='high'] [data-touch][aria-pressed='true'] {
-  background-color: #fff !important;
+/* One that cannot be pressed now is dashed, not dimmed: its words stay as readable as the rest. */
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is(:disabled, [aria-disabled='true']) {
+  border-style: dashed !important;
+}
+/* A thumb control held or latched on (Run, the brake), or the Menu's while its sheet is open, is lifted to black on
+   white, so on and off differ. Only the thumb controls, which are glass themselves: a home card's buttons also carry
+   data-touch, and a chosen one there reads as the chosen rule above says. */
+html[data-contrast='high'] .noir-glass[data-touch]:is([aria-pressed='true'], [aria-expanded='true']) {
+  background: #fff !important;
   color: #000 !important;
   border-color: #000 !important;
 }
 /* Status dots (a traffic signal's light, the recording and recruiting dots) say what they say by their colour: they keep
-   it, brightened for black, ringed in white. */
-html[data-contrast='high'] [class*='backdrop-blur'] .rounded-full:empty[class*='bg-'] {
+   it, brightened for black, ringed in white. The Menu's three bars are drawn in their button's own colour (bg-current)
+   and are not dots: ringed, a 2 px bar would be all ring, white on the lifted button. */
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty[class*='bg-']:not(.bg-current) {
   border: 1px solid #fff !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] .rounded-full:empty.bg-emerald-400 {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty.bg-noir-go {
   background-color: #4ade80 !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] .rounded-full:empty.bg-amber-400 {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty.bg-noir-amber {
   background-color: #fbbf24 !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] .rounded-full:empty.bg-rose-500 {
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty.bg-noir-crimson {
   background-color: #f87171 !important;
 }
-html[data-contrast='high'] [class*='backdrop-blur'] .rounded-full:empty.bg-sky-500 {
-  background-color: #38bdf8 !important;
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) .rounded-full:empty.bg-noir-titanium-100 {
+  background-color: #fff !important;
 }
-/* The noir panels (brand/tokens.css .noir-panel: the onboarding's card and the first walk's) are ink, not frosted glass:
-   flattened the same way, their titanium greys white (the dimmest, titanium-600, is under 3:1 on ink), their buttons
-   ringed in white, and a pressed one reversed. */
-html[data-contrast='high'] .noir-panel {
+/* A field on the glass: a black well in a white edge. */
+html[data-contrast='high'] :is(.noir-glass, .noir-glass-card, .noir-panel) :is(input, textarea, select, .noir-field) {
   background: #000 !important;
-  color: #fff !important;
-  border: 2px solid #fff !important;
-}
-html[data-contrast='high'] .noir-panel :is([class*='text-noir-titanium-'], .noir-label) {
-  color: #fff !important;
-}
-html[data-contrast='high'] .noir-panel .noir-button {
-  color: #fff !important;
-  background: #000 !important;
-  border: 2px solid #fff !important;
-}
-html[data-contrast='high'] .noir-panel .noir-button[aria-pressed='true'] {
-  color: #000 !important;
-  background: #fff !important;
-}
-html[data-contrast='high'] [class*='backdrop-blur'] input,
-html[data-contrast='high'] [class*='backdrop-blur'] textarea,
-html[data-contrast='high'] .noir-panel input {
-  background-color: #000 !important;
   color: #fff !important;
   border: 2px solid #fff !important;
 }
@@ -176,7 +178,7 @@ html[data-contrast='high'] [class*='animate-pulse'] {
   outline-style: solid !important;
   outline-width: 3px !important;
   outline-color: #ffd400;
-  outline-offset: 2px;
+  outline-offset: 2px !important;
   animation: dwell-arm 600ms linear forwards;
 }
 [data-dwell='rearming'] {
@@ -184,7 +186,7 @@ html[data-contrast='high'] [class*='animate-pulse'] {
 }
 [data-dwell='done'] {
   outline: 3px solid #22c55e !important;
-  outline-offset: 2px;
+  outline-offset: 2px !important;
 }
 @keyframes dwell-arm {
   from {
@@ -204,13 +206,15 @@ html[data-contrast='high'] [class*='animate-pulse'] {
 }
 [data-scan] {
   outline: 4px solid #ffd400 !important;
-  outline-offset: 3px;
+  outline-offset: 3px !important;
   box-shadow: 0 0 0 7px rgba(0, 0, 0, 0.6);
 }
 
 /* The on-screen keys (04_Connect_Hardware/ScreenKeys.tsx): along the bottom, over the console and the cards and under
    a card that must be answered first (z 10000), in the screen's own pixels (the text-size zoom is for words: the
-   legend and the chip zoom, the keys are sized by the screen). A row is at most 52 px and at least 30, about a tenth of
+   legend and the chip zoom, the keys are sized by the screen). They are the solid glass of brand/tokens.css on every
+   machine (ink, nearly opaque, never blurred: they cover up to half a phone held sideways), their faces the glass's
+   controls, a latched Shift or Ctrl filled crimson. A row is at most 52 px and at least 30, about a tenth of
    the screen's height between, so a landscape phone keeps room above them. The key under a pad's highlight wears the
    scan's yellow ring; a held key and a pressed Shift or Ctrl are lit. */
 .sk-root {
@@ -221,8 +225,8 @@ html[data-contrast='high'] [class*='animate-pulse'] {
   z-index: 9999;
   box-sizing: border-box;
   padding: 6px max(6px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
-  background: rgba(9, 11, 16, 0.96);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgb(5 5 7 / var(--noir-glass-card-solid));
+  border-top: 1px solid var(--noir-glass-rim);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -243,24 +247,25 @@ html[data-contrast='high'] [class*='animate-pulse'] {
   min-width: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--noir-divider);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.11);
-  color: #e9ecf2;
-  font: 600 calc(var(--sk-row) * 0.4) / 1 ui-sans-serif, system-ui, sans-serif;
+  background: var(--noir-control-hover);
+  color: var(--noir-titanium-100);
+  font: 600 calc(var(--sk-row) * 0.4) / 1 var(--noir-font-text);
   cursor: pointer;
 }
 .sk-key:not([data-kind='char']) {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--noir-control);
   font-size: calc(var(--sk-row) * 0.32);
 }
 .sk-key[data-down],
 .sk-key[data-held] {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgb(255 255 255 / 0.3);
 }
 .sk-key[aria-pressed='true'] {
-  background: #e9ecf2;
-  color: #090b10;
+  background: var(--noir-crimson-strong);
+  border-color: rgb(255 255 255 / 0.18);
+  color: var(--noir-white);
 }
 .sk-key[data-key-at] {
   position: relative;
@@ -282,11 +287,11 @@ html[data-contrast='high'] [class*='animate-pulse'] {
   gap: 2px 12px;
   margin: 0 auto 4px;
   max-width: 64rem;
-  color: #b9bfcc;
-  font: 500 12px / 1.3 ui-sans-serif, system-ui, sans-serif;
+  color: var(--noir-titanium-300);
+  font: 500 12px / 1.3 var(--noir-font-text);
 }
 .sk-legend b {
-  color: #fff;
+  color: var(--noir-white);
   font-weight: 700;
 }
 .sk-chip-row {
@@ -306,16 +311,17 @@ html[data-contrast='high'] [class*='animate-pulse'] {
   gap: 8px;
   min-height: 44px;
   padding: 6px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid var(--noir-control-edge);
+  border-top-color: var(--noir-glass-rim);
   border-radius: 999px;
-  background: rgba(9, 11, 16, 0.92);
-  color: #e9ecf2;
-  font: 600 14px / 1 ui-sans-serif, system-ui, sans-serif;
+  background: rgb(5 5 7 / var(--noir-glass-panel-solid));
+  color: var(--noir-titanium-100);
+  font: 600 14px / 1 var(--noir-font-text);
 }
 .sk-pill {
   padding: 3px 7px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--noir-control-press);
   font-size: 12px;
 }
 html[data-contrast='high'] .sk-root,
@@ -392,7 +398,7 @@ html[data-keys-room] .r0-root[data-full] {
 /* The first walk's lent hand (App.tsx data-walk-assist, 09_Cognition/firstWalk.ts assistTargetOf): after a few seconds
    with nothing done on a stage, the control the stage asks for (the touch stick, Sloane's chip, the touch Enter car
    button, the Look word on her chip, the touch Menu and its Console item) and the card's own button are ringed in the
-   brand's crimson, breathing unless the system asks for reduced motion. An outline, which the frosted panels' high
+   brand's crimson, breathing unless the system asks for reduced motion. An outline, which the glass's high
    contrast rules leave alone; in high contrast it is yellow, dashed and still, so it is never mistaken for the solid
    focus ring. The same list in all three rules, so nothing but a ringed control is touched, and each steps aside while
    the dwell click marks the control (data-dwell): its arming fill and done ring show as ever. */
@@ -443,4 +449,116 @@ html[data-contrast='high'] :is(
   outline-color: #ffd400;
   outline-style: dashed;
   animation: none;
+}
+
+/* Sloane's chip while a conversation's panel stands where no band is clear of it (07_Execute_Actions/TalkLayer.tsx:
+   held sideways with the touch buttons, a band under her chip too short at a large text size, or a wide window with no
+   room for the panel right of her chip): tucked away, never
+   unmounted, so a line said to her still reaches her, and back as the conversation closes. Hidden, not covered: no
+   tap or reader lands on a chip nobody can see. */
+html[data-chip-tucked] [data-concierge-pill] {
+  visibility: hidden;
+}
+
+/* The words beside the microphone's badge (07_Execute_Actions/Hud.tsx micWordsChip) while the badge stands in a
+   conversation's panel, which lies over the minimap then (TalkLayer.tsx data-talk-mic): no chip beside an empty corner;
+   the panel's transcript has what was said. And the microphone's pill (a wide screen, or the HUD hidden) while the panel
+   lies over it and the badge stands in for it in the panel's head: hidden, keeping its place, so the HUD's column does
+   not move and no switch shows half under the panel. */
+html[data-talk-mic] [data-mic-chip],
+html[data-talk-mic] [data-mic-pill] {
+  visibility: hidden;
+}
+
+/* The HUD's captions while a conversation's panel stands over them (TalkLayer.tsx data-talk-captions: no 11 rem left
+   above them, where the panel keeps its head and field in view, at the foot of a compact screen or a wide screen's
+   strip): stepped aside, never cut through by the panel's edge; the transcript has the person's words, and they come
+   back as it closes or rises above them. Hidden, so the strip keeps its size and the panel its place. */
+html[data-talk-captions] :is([data-hud='foot'], [data-hud='captions']) [data-hint='captions'] {
+  visibility: hidden;
+}
+
+/* The label over the head of the person near enough to talk to (07_Execute_Actions/TalkLayer.tsx TalkLabel; its look
+   is in its classes). talk.ts moves it by its transform alone, every frame, so it is a layer of its own and nothing
+   in it lays out the page; it starts hidden until talk.ts gives it a place. In high contrast it is white on black with
+   a solid border, as the frosted panels are (it has no blur for their rules to find). The mark of the person's turn: a
+   ring while they listen, three dots while they think, three bars while they speak, moving only for those who have
+   not asked for less motion. */
+[data-talk='label'] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  will-change: transform;
+  contain: layout paint;
+}
+html[data-contrast='high'] [data-talk='label'] {
+  background: #000 !important;
+  color: #fff !important;
+  border: 2px solid #fff !important;
+  box-shadow: none !important;
+}
+html[data-contrast='high'] [data-talk='label'] span[class*='text-'] {
+  color: #fff !important;
+}
+[data-talk-mark] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 0.75rem;
+}
+[data-talk-mark] > i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+[data-talk-mark='listening'] > i {
+  width: 7px;
+  height: 7px;
+  background: transparent;
+  border: 1.5px solid currentColor;
+}
+[data-talk-mark='speaking'] > i {
+  width: 2px;
+  height: 0.75rem;
+  border-radius: 1px;
+  transform: scaleY(0.55);
+}
+[data-talk-mark='speaking'] > i:nth-child(2) {
+  transform: scaleY(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-talk-mark='thinking'] > i {
+    animation: talk-think 1.2s ease-in-out infinite;
+  }
+  [data-talk-mark='speaking'] > i {
+    animation: talk-speak 0.9s ease-in-out infinite;
+  }
+  [data-talk-mark] > i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  [data-talk-mark] > i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+@keyframes talk-think {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes talk-speak {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }

@@ -153,7 +153,7 @@ test('the HUD: the home\'s chip on foot with its card closed; the homes on the c
   assert.ok(src.includes("<span>For sale: <bdi className=\"font-semibold\">{home.name}</bdi>{deed && ` · Level ${deed.level} · ${deed.price === 0 ? 'Free' : credits(deed.price)}`}</span>"))
   assert.equal(raw.match(/\{homeChip\}/g)?.length, 2, 'in both layouts, beside the shop\'s chip')
   before(src, 'if (seed !== undefined) drawShops(ctx, shopsOf(seed), x, z, dark)', 'if (homes) drawHomes(ctx, homes, x, z, dark, owned)', 'over the shops\' layer')
-  assert.ok(src.includes('else cityMap(ctx, x, z, dark, s.process.seed, homes, s.customer.ownedHomes ?? 0)'), 'the owned ones in gold')
+  assert.ok(src.includes('else cityMap(ctx, x, z, dark, s.process.seed, homes, s.customer.ownedHomes ?? 0)'), 'the owned ones in green')
   assert.doesNotMatch(between(raw, '  const homeChip', '  // Desktop, mouse not captured'), FORBIDDEN)
 })
 

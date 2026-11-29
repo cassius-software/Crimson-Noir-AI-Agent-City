@@ -27,7 +27,7 @@ const PROMISE = 'Nothing changes until you allow it. It runs only while they sta
 const HINT_KEYS = 'Y allows · N refuses · the south face button presses'
 const HINT_CONSOLE = 'Type y or n in the console'
 
-const BUTTON = 'min-h-11 rounded-xl px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-4 focus:ring-4'
+const BUTTON = 'min-h-11 pointer-coarse:min-h-[var(--noir-hit)] text-sm focus:outline-2 focus:outline-offset-2 focus:outline-noir-crimson-tint'
 /** Clear of an iPhone's notch, island and home bar (RecoveryCard.tsx has the same; the page is viewport-fit=cover). */
 const SAFE_PADDING = {
   padding: 'max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
@@ -105,26 +105,26 @@ export function ActCard({ act, termOpen, onAllow, onRefuse }: { act: PendingAct;
       aria-labelledby={title}
       aria-describedby={body}
       data-act={act.seq}
-      className="ui-zoom pointer-events-none fixed inset-0 z-[10000] flex items-center justify-center font-sans text-sm"
+      className="ui-zoom pointer-events-none fixed inset-0 z-[10000] flex items-center justify-center font-noir-text text-sm"
       style={SAFE_PADDING}
     >
       {/* The root lets the pointer through to the city (a drag still looks around, the touch stick still walks); only
           the card itself takes taps and clicks. No scrim: the city goes on, and E or a walk-off still ends the proposal. */}
-      <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/15 bg-black/80 p-5 text-slate-100 shadow-2xl backdrop-blur-xl">
+      <div className="pointer-events-auto w-full max-w-sm noir-glass-card rounded-noir-panel p-5">
         <h2 id={title} className="text-base font-semibold leading-snug text-white">{HEADING}</h2>
         <div id={body} className="mt-2 space-y-2 leading-relaxed">
-          <p className="text-slate-300">{act.who} proposes:</p>
+          <p className="text-noir-titanium-200">{act.who} proposes:</p>
           <p className="break-words">
             <span className="font-semibold text-white">{act.sentence}</span>
-            {note && <span className="text-slate-400"> {note}</span>}
+            {note && <span className="text-noir-titanium-300"> {note}</span>}
           </p>
-          <p className="text-slate-300">{PROMISE}</p>
+          <p className="text-noir-titanium-200">{PROMISE}</p>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button ref={refuseRef} type="button" disabled={decided} onClick={() => decide(onRefuse)} className={`${BUTTON} border border-white/25 bg-white/10 text-white ring-white/40 hover:bg-white/20 disabled:opacity-50`}>Refuse</button>
-          <button type="button" disabled={decided} onClick={() => decide(onAllow)} className={`${BUTTON} bg-white text-slate-900 ring-slate-300 hover:bg-slate-200 disabled:opacity-50`}>Allow</button>
+          <button ref={refuseRef} type="button" disabled={decided} onClick={() => decide(onRefuse)} className={`${BUTTON} noir-button`}>Refuse</button>
+          <button type="button" disabled={decided} onClick={() => decide(onAllow)} className={`${BUTTON} noir-button-primary`}>Allow</button>
         </div>
-        <p className="mt-3 text-xs text-slate-400">{termOpen ? HINT_CONSOLE : HINT_KEYS}</p>
+        <p className="mt-3 text-xs text-noir-titanium-300">{termOpen ? HINT_CONSOLE : HINT_KEYS}</p>
       </div>
     </div>
   )

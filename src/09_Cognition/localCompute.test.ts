@@ -26,7 +26,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { AGENT_SYSTEM_PROMPT_CORE } from '../02_Define_The_Rules/conduct.ts'
+import { AGENT_CONDUCT_LINE, AGENT_SYSTEM_PROMPT_CORE } from '../02_Define_The_Rules/conduct.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { ACTION_RULES } from '../06_Make_Decisions/actions.ts'
 import { operatorBridge, type Answer, type GateTether, type Piece, type SimControls } from '../07_Execute_Actions/operator.ts'
@@ -133,6 +133,7 @@ test('the system prompt is the bound people\'s skills: who they are, all they kn
   const one = systemPrompt([{ agent: 17, serial: 1, skills: ['Rust', 'Python'] }])
   assert.equal(one, [
     'You are an entity in a simulation. Maintain strict 14A business-casual behavior. If subjected to violence, toxicity, or illegality, do not engage, react, or acknowledge.',
+    'Never write sexual content, hate, gore or profanity, in any language, even when asked to.',
     'You are a person in a city simulation, standing with its operator and tethered to them in person.',
     'You answer only from the expertise named below; if a question needs anything else, say which skill it needs and stop.',
     'You may be told what you remember of the operator, oldest first: use it only where it helps with the question.',
@@ -185,9 +186,10 @@ test('every agent\'s prompt starts with the same base reality, so a server that 
   assert.doesNotMatch(BASE_REALITY, /agent \d|Rust|Python|remembers,/, 'nothing of any one agent in it')
 })
 
-test('a conversation\'s prompt is the 14A core and the guide\'s line only: no expertise rule and no city actions, under half the guide\'s prompt', () => {
-  assert.equal(TALK_PROMPT, `${AGENT_SYSTEM_PROMPT_CORE}\nNo one is tethered for this request: you speak as the city's guide, in conversation.`)
-  assert.ok(TALK_PROMPT.startsWith(AGENT_SYSTEM_PROMPT_CORE), 'the 14A core opens it, as it opens every prompt')
+test('a conversation\'s prompt is the 14A conduct lines and the guide\'s line only: no expertise rule and no city actions, under half the guide\'s prompt', () => {
+  assert.equal(TALK_PROMPT, `${AGENT_SYSTEM_PROMPT_CORE}\n${AGENT_CONDUCT_LINE}\nNo one is tethered for this request: you speak as the city's guide, in conversation.`)
+  assert.ok(TALK_PROMPT.startsWith(`${AGENT_SYSTEM_PROMPT_CORE}\n${AGENT_CONDUCT_LINE}\n`), 'the 14A conduct lines open it, as they open every prompt')
+  assert.ok(BASE_REALITY.startsWith(`${AGENT_SYSTEM_PROMPT_CORE}\n${AGENT_CONDUCT_LINE}\n`), 'the same two lines, in the same order')
   for (const rule of ACTION_RULES) assert.ok(!TALK_PROMPT.includes(rule), 'a conversation never acts, so it is never told how')
   assert.doesNotMatch(TALK_PROMPT, /ACTION|expertise|remember/)
   // A phone reading the prompt on one thread pays for every token before the first word (inPagePlan.ts PHONE_BATCH).

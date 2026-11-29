@@ -158,10 +158,74 @@ export function loadRoster(store: KeyStore | null = browserStore()): AgentIdenti
   } catch { return [] }
 }
 
-export function saveRoster(agents: readonly AgentIdentity[], store: KeyStore | null = browserStore()): void {
+/** The records as stored, unread: a list, or nothing. */
+function storedRecords(store: KeyStore): Record<string, unknown>[] {
+  try {
+    const raw = store.getItem(ROSTER_KEY)
+    if (typeof raw !== 'string' || !raw || raw.length > 64 * 1024) return []
+    const d = JSON.parse(raw) as { v?: unknown; agents?: unknown }
+    if (!d || typeof d !== 'object' || d.v !== 1 || !Array.isArray(d.agents)) return []
+    return d.agents.filter((a): a is Record<string, unknown> => typeof a === 'object' && a !== null && !Array.isArray(a))
+  } catch { return [] }
+}
+
+/** A stored name the 14A screen withholds: one profile.ts would keep, one word, that the screen refuses. */
+function withheldName(raw: unknown): string {
+  const name = sanitizeName(typeof raw === 'string' ? raw : '')
+  return name && !/\s/.test(name) && !screen(name).admissible ? name : ''
+}
+
+/** A stored role the 14A screen withholds: one line within ROLE_MAX that the screen refuses. */
+function withheldRole(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const role = raw.replace(/\s+/g, ' ').trim().slice(0, ROLE_MAX).trim()
+  return role && !screen(role).admissible ? role : ''
+}
+
+/**
+ * The roles the 14A screen withholds from the stored records loadRoster reads (valid, the first of each name, at most
+ * ROSTER_MAX), by lower-case name: a record it does not read hands its role to no one.
+ */
+export function withheldRoles(store: KeyStore | null = browserStore()): Map<string, string> {
+  const out = new Map<string, string>()
+  if (!store) return out
+  const read = new Set<string>()
+  for (const r of storedRecords(store)) {
+    const id = validateIdentity(r)
+    if (!id || read.has(id.name.toLowerCase())) continue
+    read.add(id.name.toLowerCase())
+    const role = withheldRole(r.role)
+    if (role) out.set(id.name.toLowerCase(), role)
+    if (read.size === ROSTER_MAX) break
+  }
+  return out
+}
+
+/**
+ * Write the roster: `agents`, then every other stored record as it was stored, unless its name is in `gone` (the
+ * names the player removed, or renamed away from). So what the 14A screen withholds is kept, never used: an agent whose
+ * name it refuses (loadRoster leaves it out, so it reaches no prompt and no list) and a role it refuses (`withheld`, by
+ * lower-case name; read back as no role); and so is a record past the twelve loadRoster reads (one the screen admitted
+ * again after the player filled its place). A change to the screen's words never deletes the player's own agents, and
+ * what it admits again comes back as it was. A role the player sets, even none, replaces a withheld one (the Roster
+ * forgets it); at most ROSTER_MAX records are kept besides `agents`, the first of each name.
+ */
+export function saveRoster(agents: readonly AgentIdentity[], store: KeyStore | null = browserStore(), withheld: ReadonlyMap<string, string> = withheldRoles(store),
+  gone: ReadonlySet<string> = new Set()): void {
   if (!store) return
+  const before = storedRecords(store)
   // A hire is this visit's alone: the next page has no tether to the same person.
-  try { store.setItem(ROSTER_KEY, JSON.stringify({ v: 1, agents: agents.map((a) => ({ ...a, agent: null })) })) } catch { /* storage unavailable */ }
+  const kept = agents.map((a) => ({ ...a, role: a.role || withheld.get(a.name.toLowerCase()) || '', agent: null }))
+  const seen = new Set([...agents.map((a) => a.name.toLowerCase()), ...gone])
+  const rest: Record<string, unknown>[] = []
+  for (const r of before) {
+    const n = (withheldName(r.name) || validateIdentity(r)?.name || '').toLowerCase()
+    if (!n || seen.has(n)) continue
+    seen.add(n)
+    rest.push({ ...r, agent: null })
+    if (rest.length === ROSTER_MAX) break
+  }
+  try { store.setItem(ROSTER_KEY, JSON.stringify({ v: 1, agents: [...kept, ...rest] })) } catch { /* storage unavailable */ }
 }
 
 /** What a prompt is told about a hired agent: who they go by and what they are for. */
@@ -242,10 +306,15 @@ export class Roster {
   #agents: AgentIdentity[]
   readonly #store: KeyStore | null
   readonly #listeners = new Set<() => void>()
+  /** The roles the screen withholds from the records read, by lower-case name: they follow a rename, and a role set replaces one. */
+  readonly #withheld: Map<string, string>
+  /** The lower-case names the player removed, or renamed away from: their stored records go at the next save. */
+  readonly #gone = new Set<string>()
 
   constructor(store: KeyStore | null = browserStore()) {
     this.#store = store
     this.#agents = loadRoster(store)
+    this.#withheld = withheldRoles(store)
   }
 
   list(): readonly AgentIdentity[] { return [...this.#agents] }
@@ -313,6 +382,16 @@ export class Roster {
     }
     const id = validateIdentity(next)
     if (!id) throw new Error('that change leaves the record unusable')
+    const before = was.name.toLowerCase()
+    const after = id.name.toLowerCase()
+    if (field === 'role') this.#withheld.delete(before)
+    if (field === 'name' && before !== after) {
+      const role = this.#withheld.get(before)
+      this.#withheld.delete(before)
+      if (role !== undefined) this.#withheld.set(after, role)
+      this.#gone.add(before)
+      this.#gone.delete(after)
+    }
     this.#agents[i] = id
     this.#keep()
     return id
@@ -348,6 +427,8 @@ export class Roster {
   remove(name: string): AgentIdentity {
     const i = this.#index(name)
     const [gone] = this.#agents.splice(i, 1)
+    this.#withheld.delete(gone.name.toLowerCase())
+    this.#gone.add(gone.name.toLowerCase())
     this.#keep()
     return gone
   }
@@ -360,7 +441,7 @@ export class Roster {
   }
 
   #keep(): void {
-    saveRoster(this.#agents, this.#store)
+    saveRoster(this.#agents, this.#store, this.#withheld, this.#gone)
     for (const fn of this.#listeners) fn()
   }
 }

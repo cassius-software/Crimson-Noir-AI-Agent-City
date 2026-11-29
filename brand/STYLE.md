@@ -7,16 +7,24 @@ This is the design system of Crimson Noir OS and Agent City: the page (`src/`), 
 (`crimson_noir_os`) and everything printed about them. The tokens live in `brand/tokens.json`; the page reads them
 from `src/brand/tokens.css` (as custom properties and as Tailwind utilities); the terminal's constants in
 `crimson_noir_os/crates/noir_core/src/term.rs` are the `terminal` group of the tokens, value for value. The marks
-are in `brand/marks/`. `brand/preview.html` shows all of it in one page.
+are in `brand/marks/`. `brand/preview.html` shows all of it in one page. `src/brand/brand.test.ts` holds the
+stylesheet to the token file and holds the glass to its contrast.
 
 ## Principles
 
 1. **Minimal.** One accent, two materials, one face. A screen shows what the operator needs and nothing it does not.
-2. **Industrial luxury.** Surfaces are Vantablack and anodized titanium: matte, flat, hairline-edged. No gradients,
-   no glow, no frosted glass, no drop shadow but the mark's own.
-3. **Precise geometry.** Everything sits on a 4pt grid; corners share the mark's family of radii; crimson is a line
-   or a point, never a wash.
-4. **Quiet motion.** Two durations, one curve. Things reveal; they do not bounce.
+2. **Black glass, one crimson light.** Everything laid over the city is smoked black glass: ink over the city
+   blurred and dimmed behind it, a hairline edge lit along the top, a crimson light falling from that edge. Text is
+   anodized titanium. Where there is no city behind a surface (the boot veil, the console alone, print) it is solid
+   ink. No second tint, no glow, no texture, one soft shadow under the glass.
+3. **Business casual.** Calm, plain, a little warm: sentence case, short lines, no shouting. Corners share the mark's
+   family of radii on a 4pt grid. Crimson is a line, a dot, an edge, the one filled button of a card, or the wash of
+   the chosen one of a set; never a paragraph and never a wall.
+4. **Readable anywhere.** With anything behind the glass, a white sky included, text holds 4.5:1 and crimson as a
+   mark holds 3:1. Whatever is pressed is at least 36 px under a mouse and 48 px under a finger where a measured
+   phone layout allows it, and shows a ring when a keyboard, a pad or a switch lands on it.
+5. **Quiet motion.** Two durations, one curve. Things reveal; they do not bounce. Asked for less motion, they do not
+   move; asked for less transparency, the glass is solid.
 
 ## Palette
 
@@ -28,21 +36,63 @@ are in `brand/marks/`. `brand/preview.html` shows all of it in one page.
 | `ink-3` | `#121216` | a raised panel on ink |
 | `titanium-100` | `#e7e9ec` | display text |
 | `titanium-200` | `#c8c8cc` | body text; the terminal's text |
-| `titanium-400` | `#8c8c90` | secondary text, icons at rest, labels |
-| `titanium-600` | `#5a5a60` | placeholder, disabled |
+| `titanium-300` | `#a8aab0` | secondary text on glass: a label, a hint, a caption (the dimmest text glass carries) |
+| `titanium-400` | `#8c8c90` | secondary text on solid ink, icons at rest; never text on glass |
+| `titanium-600` | `#5a5a60` | a line or a shade on a map (a shoreline, a region on the onboarding's map), the thumb stick's edge; never text (a placeholder is `titanium-300`, a control that cannot be pressed is dimmed to 0.45) |
 | `titanium-800` | `#2c2e36` | hairlines, dividers, the map's blocks |
-| `crimson` | `#e8203a` | **the one accent**: a rule under a header, the live dot, an error line, a selected edge |
+| `crimson` | `#e8203a` | **the one accent**: a rule under a header, the live dot, a selected edge, the glass's light |
+| `crimson-strong` | `#c4122f` | crimson as a filled surface under white text: the one primary button of a card |
+| `crimson-bright` | `#ff7a8a` | crimson as text on glass: an error line, a refusal, a link |
 | `crimson-deep` | `#2a0710` | the terminal's header bar |
 | `crimson-rule` | `#3a1018` | the hairline above the terminal's input |
 | `crimson-tint` | `#ffd0d6` | a title on crimson-deep |
 | `crimson-muted` | `#d0b0b6` | a status on crimson-deep |
-| `amber` | `#d89a2a` | caution only |
+| `amber` | `#d89a2a` | caution; on the map and a home's plan, a shop's floor and a person |
+| `go` | `#3fcf8e` | a traffic signal's green, and a state that is on and well; a dot or a light, never a glass surface (on the map, a home you own and a park's edge) |
 | `white` | `#ffffff` | an echoed command; the one-colour mark's skyline |
 
-Rules: crimson covers at most a line, a dot or the mark's street line; a screen never has two crimson
-surfaces. Text is titanium on ink; never ink on titanium except in print. Contrast: `titanium-200` on `ink` is
-13.9:1, `titanium-400` on `ink` is 6.1:1, `crimson` on `ink` is 4.6:1 (text at 15px and above only; prefer it for
-lines and dots).
+Rules: a card has at most one filled crimson button, and a screen never has two crimson walls. Text is titanium on
+ink or on glass; never ink on titanium except in print. Status is meaning, not decoration: crimson is live,
+recording, an error or stop; amber is caution; `go` is on and well; a traffic signal stays green, amber and red.
+Contrast on solid ink: `titanium-200` 12.2:1, `titanium-400` 6.1:1, `crimson` 4.6:1. On glass the numbers are worse
+by day, which is why glass text stops at `titanium-300` and crimson text is `crimson-bright` (see Glass).
+
+## Glass
+
+Every overlay on the page is one material in two weights, and the token file holds it as numbers so a renderer
+without CSS (the console's drawing kit) can make the same glass.
+
+| | Panel | Card |
+|---|---|---|
+| Use | the HUD's panels, a chip, a pill, a toast, a thumb control | anything read at length: the concierge, a shop, a home, the wardrobe, a lesson, the console, a menu |
+| Ink `#050507` at | 0.66 | 0.74 |
+| Behind it | blur 18 px, saturate 1.6, brightness 0.42 | blur 28 px, saturate 1.6, brightness 0.42 |
+| Solid (no blur) | 0.92 | 0.95 |
+
+Both wear a 1 px white hairline at 0.14 with the top edge lit (`crimson-bright` at 0.34), a 1 px sheen inside the
+top edge, the crimson light (`crimson` at 0.10 at the top edge, gone by 46% of the height or 140 px), and one shadow
+(`0 12px 40px` black at 0.45). The glass is the same at noon and at midnight.
+
+- **One glass per surface.** Nothing glass sits inside glass. What lies on it is a plain wash of white: a control
+  at 0.07 (0.12 under a pointer, 0.16 pressed) in a hairline at 0.16; a divider at 0.12.
+- **The chosen one of a set** takes a crimson edge twice as wide as the others' (the border and a line inside it,
+  so the choice shows by shape as well as by hue) and a crimson wash at 0.18, with white text. A colour swatch, whose
+  colour is its meaning, keeps it and takes a white ring instead.
+- **The primary button** is `crimson-strong` under white, a shade up under a pointer, a shade down pressed.
+- **Text on glass** is `titanium-100` (primary), `titanium-200` (body), `titanium-300` (secondary), `crimson-bright`
+  (an error, a link), `amber` (a caution), `go`. With pure white behind the glass each holds 4.5:1 on the panel, the
+  card and both solid fills, under the crimson light too; `crimson` as a dot or an edge holds 3:1. The test works
+  it out from the token file, so a change that breaks it fails.
+- **Solid instead of blurred** wherever the city cannot be blurred behind it: a browser without `backdrop-filter`,
+  a system asked for reduced transparency, and `data-glass="solid"` on `<html>`, which the page writes on the lite
+  profile (a phone's GPU has no frame to spare for the blur) and while no city is running (nothing lies behind a
+  card). Solid is darker than blurred at its worst, so contrast never drops. High contrast flattens the glass to white on black; forced colours hand it to the system.
+- **Focus** is a 2 px ring in `crimson-tint` `#ffd0d6`: around a control on the glass, offset 2 px; on a glass
+  surface that is itself pressed (a HUD chip, a thumb control), inside its own edge, because outside it a pale
+  ring is lost against a bright sky. It shows on black glass and beside the crimson button, and is never mistaken
+  for the crimson edge of a chosen control.
+- **Under a pointer** a control's wash lifts and a pressed glass surface's edge lights (white at 0.28); a finger
+  gets neither, since it cannot hover and would leave the last control tapped lit.
 
 ## Typography
 
@@ -64,13 +114,22 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
 ## Grid, radii, lines
 
 - Spacing is the 4pt grid: 4, 8, 12, 16, 24, 32, 48, 64. A panel's padding is 16; its gap is 8; a row is 12.
-- Radii are the mark's family: 4 (a hairline chip), 8 (a control), 14 (a panel), 28 (the mark at 120; 23.333%).
-- Lines are 1px hairlines in `titanium-800`; a focus ring is 2px `crimson`, offset 2px.
+- Radii are the mark's family: 4 (a key cap), 8 (a control, a field), 14 (a glass panel or card), 28 (the mark at
+  120; 23.333%); a pill and a round button are fully round.
+- Lines are 1px hairlines: `titanium-800` on solid ink, white at 0.14 on glass; a focus ring is 2px `crimson-tint`,
+  offset 2px.
+- Whatever is pressed is at least 36 px tall and wide under a mouse and 48 px under a finger (`--noir-hit`), where a
+  measured phone layout allows it. Left smaller on purpose, because their geometry is box-tested on phones and
+  tablets: the HUD's mic pill (about 30 px) and, in its compact layout, its chips and mic badge, Sloane's chip parts and
+  her card's Close (whose pressable area is 44 px), a conversation's Done (pressable 8 px past its edge), the first
+  walk's buttons on a phone, wardrobe swatches (40 px under a finger), the Menu sheet's rows (44 px) and the console's
+  touch buttons (40 px).
 
 ## Motion
 
 - `fast` 250ms for state (hover, press, a toggle); `reveal` 1200ms for an entrance (the boot veil).
-- One curve: `cubic-bezier(0.4, 0, 0.2, 1)`. `prefers-reduced-motion` collapses every reveal to `fast`.
+- One curve: `cubic-bezier(0.4, 0, 0.2, 1)`. `prefers-reduced-motion` collapses every reveal to `fast` and stills
+  every pulse and transition.
 
 ## Marks
 
@@ -95,12 +154,17 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
 
 - **The boot veil**: `black`, the mark centred at `clamp(80px, 14vmin, 120px)`, nothing else; it fades over
   `reveal` into the city.
-- **The HUD**: panels (`.noir-panel`: `ink-3`, titanium hairline, radius 14) pinned to the edges on the 4pt grid,
-  never touching; a label over each value; the live indicator is the one crimson dot. The header carries the mark
-  at 24px, the product name in headline, and a hairline.
-- **The Concierge card**: title, body, caption; one primary `.noir-button`; the ORC Notice as caption in
-  `titanium-400`.
-- **The console on the page** (`?boot=tty`): the terminal frame below, full-bleed on `black`.
+- **The HUD**: glass panels (`.noir-glass`, radius 14) pinned to the edges on the 4pt grid, never touching; a label
+  over each value in `titanium-300`; the live indicator is a crimson dot. The header carries the mark, the product
+  name and a hairline. The minimap is a dark plan in the palette: ink, `titanium-800` blocks, the operator a
+  crimson arrow.
+- **A card** (`.noir-glass-card`, radius 14): the concierge, a shop, a home, the wardrobe, the first walk, a way
+  out. Title, body, caption; one `.noir-button-primary`; the rest `.noir-button` or `.noir-control`; fields are
+  `.noir-field`; the ORC Notice as caption in `titanium-300`.
+- **Thumb controls**: each a round piece of panel glass; held or latched, it fills `crimson-strong` under white.
+- **The on-screen keys**: solid glass on every machine (they cover up to half a phone held sideways), their faces
+  the glass's controls, a latched Shift or Ctrl filled crimson.
+- **The console on the page**: card glass when it drops over the city; alone (`?boot=tty`) it is solid `black`.
 - Dark is the only theme. Light surfaces exist in print alone.
 
 ### The Crimson Terminal (the OS, and the page's terminal frame)
@@ -114,13 +178,20 @@ Top to bottom, as `term.rs` draws it at scale 1 and `.noir-term` reproduces it:
    (`?`) in `crimson`. The map, when shown, is `map-bg` with `map-block` blocks and role dots `role-0..2`.
 4. **Input rule**, 1px `crimson-rule`, then the **input line** in `white` with a blinking block cursor.
 
-Nothing else: no borders, no icons, no second colour.
+Nothing else: no borders, no icons, no second colour. The OS draws opaque pixels, so there the glass is solid by
+construction; the palette is the same.
 
 ## In code
 
-- Page: `bg-noir-ink`, `text-noir-titanium-200`, `border-noir-titanium-800`, `border-noir-crimson`,
-  `font-noir-mono`, `rounded-noir-panel`, or the custom properties `var(--noir-*)`. The structural classes
-  `.noir-panel`, `.noir-rule`, `.noir-label`, `.noir-button`, `.noir-term*` are in `src/brand/tokens.css`.
+- Page: the glass and what lies on it are classes in `src/brand/tokens.css`, in the components layer so a
+  utility beside one wins: `.noir-glass`, `.noir-glass-card` (`.noir-panel` is the card under its first name),
+  `.noir-button`, `.noir-button-primary`, `.noir-control` (the material alone, for a row, a pill or a round
+  button), `.noir-field`, `.noir-key`, `.noir-rule`, `.noir-label`, `.noir-term*`. Colour utilities come from the
+  tokens: `text-noir-titanium-300`, `border-noir-divider`, `bg-noir-control`, `border-noir-crimson`, `bg-noir-go`,
+  `font-noir-text`, `font-noir-mono`, `rounded-noir-panel`, or the custom properties `var(--noir-*)`.
+- A component never names a stock palette colour and never blurs on its own (`backdrop-*`): the glass classes are
+  the only way to glass, so every fallback and the high-contrast rules reach every surface. A colour that is the
+  content (a garment, a swatch, a furniture finish) stays what it is.
 - OS: the constants at the top of `term.rs`'s `render` are the `terminal` tokens; change them there and in
   `tokens.json` together.
 - A new colour is a new token with a role, added to `tokens.json` and `tokens.css` in the same change, or it is

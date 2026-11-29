@@ -5,7 +5,7 @@
  * Why does this file exist? It is who looks at the operator. A pedestrian looks the operator in the eye only while the
  * operator is talking to them: a recruit standing by at the operator's side (called over, the crowd kernel reporting
  * them `interviewing` and no rally sending them elsewhere), or the one person a conversation names (engine.ts
- * setTalkingTo, which the proximity talk with whoever is nearest is to call; nothing calls it yet). Everyone else
+ * setTalkingTo, which the conversation with the person near names them by, through App.tsx). Everyone else
  * looks the way they go (humanoid.ts gazeAt). The page keeps a few slots, each a person's index and how far into the
  * conversation they are, eased in and out over a fraction of a second so a head turns to the operator and back instead
  * of snapping; the vertex stage reads the slots from six uniforms (crowd.ts CrowdView.talk) and gives each person the

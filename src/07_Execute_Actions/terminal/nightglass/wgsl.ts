@@ -63,7 +63,10 @@
  * statement of its own. The library functions are native inside their domain and exact at its edges (NaN, the signs
  * of zero, infinities, negative roots and logarithms, `asin` and `acos` past 1, `atan2` at zeros, `pow` by
  * ECMAScript's cases and a zero exponent, `length` and `normalize` of NaN, infinite and zero vectors). A fresh NaN or
- * infinity is made at run time from the hidden block's zero word, never as a constant.
+ * infinity is made at run time from the hidden block's zero word, never as a constant. The f32 comparisons are native
+ * (A14), and f32 `ne` is the negation of `==`: Chrome's WGSL compiler gives `!=` on floats the ordered reading on its
+ * native back ends (false when either side is NaN, as the browser check found on SwiftShader), where `!(a == b)` gives
+ * IEEE's answer, true.
  */
 import { fail, isFault } from './fault.ts'
 import type { Format } from './formats.ts'
@@ -1343,7 +1346,8 @@ class Lowerer {
       case 'shl': op('<<'); return
       case 'shr': op('>>'); return
       case 'eq': op('=='); return
-      case 'ne': op('!='); return
+      // f32: the negated `==` (see NUMBERS in the head of the file); integers and bools: `!=`, exact everywhere.
+      case 'ne': if (k === 'f32') this.def(i.id, un('!', bin('==', A, B)), out); else op('!='); return
       case 'lt': op('<'); return
       case 'le': op('<='); return
       case 'gt': op('>'); return
