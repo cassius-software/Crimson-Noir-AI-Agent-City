@@ -186,12 +186,13 @@ class Rig {
         this.computes.set(h, computeFacts(this.lenses.get(lens) as LensModule))
         return this.named(h, 'cp')
       },
-      submit: (lists, done) => {
+      submit: (lists, done, dropped) => {
         this.submits.push(lists)
-        d.submit(lists, done)
+        d.submit(lists, done, dropped)
       },
       destroy: (h) => d.destroy(h),
       lost: () => d.lost(),
+      close: () => d.close(),
     }
   }
 
@@ -515,6 +516,159 @@ test('copies: same-buffer regions go through scratch in chunks of 4 MiB; adjacen
   assert.deepEqual(work.scratch, { page: 0, offset: 0, size: 0x400000 }, 'one scratch region, of the largest chunk')
   assert.equal(work.workPages[0].size, 0x400000)
   assert.equal(work.workPages[0].bytes.length, 0, 'scratch is written on the GPU, never by the host')
+})
+
+test('copies: regions merge only where one continues the other at both ends; adjacent at the source but apart at the destination stays two, hoisted too', () => {
+  const rig = new Rig()
+  const up = rig.buffer('up', 256, ['copy-src'], KIND.upload)
+  const a = rig.buffer('a', 256, ['copy-src'])
+  const b = rig.buffer('b', 256, ['copy-dst'])
+  const c = rig.buffer('c', 256, ['copy-dst'])
+  const regions = [{ from: 0, to: 0, size: 4 }, { from: 4, to: 8, size: 4 }, { from: 8, to: 12, size: 4 }]
+  const plan = rig.plan((l) => {
+    l.copyBuffer(a, b, regions)
+    l.copyBuffer(up, c, regions)
+  })
+  assert.equal(rig.dump(plan).split('\n')[0], '0 copy-bb a -> b 0->0 x4, 4->8 x8')
+  const work = planSubmit([plan])
+  assert.deepEqual(work.lists[0].hoisted, [true], 'nothing earlier touches c: the upload is a queue write')
+  const host = Uint8Array.from({ length: 256 }, (_, i) => i)
+  const writes = hoistedWrites(work, () => host, false)
+  assert.deepEqual(writes.map((w) => (w.w === 'buffer' ? [w.offset, [...w.bytes]] : null)), [[0, [0, 1, 2, 3]], [8, [4, 5, 6, 7, 8, 9, 10, 11]]])
+})
+
+test('lazy binding: the same vertex buffer bound at another offset, and the same index buffer and offset with another type, are bound again', () => {
+  const rig = new Rig()
+  const rt = attachment(rig, 'rt')
+  const vb = rig.buffer('vb', 256, ['vertex'])
+  const ib = rig.buffer('ib', 64, ['index'])
+  const p = rig.pipeline({ label: 'p', layout: rig.device.createPipelineLayout({ sets: [] }), vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
+  const plan = rig.plan((l) => {
+    l.beginPass({ colors: [{ view: rt.view, load: 'keep', store: 'keep' }] })
+    l.bindPipeline(p)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindIndices(ib, 0, 'u16')
+    l.drawIndexed(3)
+    l.bindVertices(0, [{ buffer: vb, offset: 64 }])
+    l.bindIndices(ib, 0, 'u32')
+    l.drawIndexed(3)
+    l.bindVertices(0, [{ buffer: vb, offset: 64 }])
+    l.bindIndices(ib, 0, 'u32')
+    l.drawIndexed(3)
+    l.endPass()
+  })
+  const ops = rig.dump(plan).split('\n').filter((x) => /^ {2}(vertex|index|draw)/.test(x))
+  assert.deepEqual(ops, [
+    '  vertex 0 vb +0',
+    '  index ib uint16 +0',
+    '  draw-indexed 3 1 0 0 0',
+    '  vertex 0 vb +64',
+    '  index ib uint32 +0',
+    '  draw-indexed 3 1 0 0 0',
+    '  draw-indexed 3 1 0 0 0',
+  ])
+})
+
+test('constants: a pass starts with them zero, so a draw in a pass that writes none binds the zero block, whatever the pass before wrote', () => {
+  const rig = new Rig()
+  const rt = attachment(rig, 'rt')
+  const vb = rig.buffer('vb', 256, ['vertex'])
+  const layout = rig.device.createPipelineLayout({ sets: [], constants: { size: 16, stages: ['vertex'] } })
+  const p = rig.pipeline({ label: 'p', layout, vertex: vertexLens([0], [], true), buffers: ONE_SLOT, fragment: colorLens() })
+  const plan = rig.plan((l) => {
+    for (const write of [true, false]) {
+      l.beginPass({ colors: [{ view: rt.view, load: 'keep', store: 'keep' }] })
+      l.bindPipeline(p)
+      l.bindVertices(0, [{ buffer: vb }])
+      if (write) l.setConstants(layout, 0, new Float32Array([1, 2, 3, 4]))
+      l.draw(3)
+      l.endPass()
+    }
+  })
+  const hidden = rig.dump(plan).split('\n').filter((x) => /^ {2}hidden/.test(x))
+  assert.deepEqual(hidden, ['  hidden 0', '  hidden zero'])
+  assert.equal(plan.hidden.length, 1)
+})
+
+test('hidden blocks: an indexed indirect draw owns a block of its own even when a block bound before holds the same bytes', () => {
+  const rig = new Rig()
+  const rt = attachment(rig, 'rt')
+  const vb = rig.buffer('vb', 100, ['vertex'])
+  const ib = rig.buffer('ib', 64, ['index'])
+  const ind = rig.buffer('ind', 256, ['indirect'])
+  const layout = rig.device.createPipelineLayout({ sets: [], constants: { size: 16, stages: ['vertex'] } })
+  const p = rig.pipeline({ label: 'p', layout, vertex: vertexLens([0], [], true), buffers: ONE_SLOT, fragment: colorLens() })
+  const plan = rig.plan((l) => {
+    l.beginPass({ colors: [{ view: rt.view, load: 'keep', store: 'keep' }] })
+    l.bindPipeline(p)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindIndices(ib, 0, 'u16')
+    l.setConstants(layout, 0, new Uint32Array([1, 2, 3, 4]))
+    l.drawIndexed(3)
+    l.drawIndexedIndirect(ind, 0)
+    l.endPass()
+  })
+  const dump = rig.dump(plan).split('\n')
+  // The two blocks hold the same bytes (base vertex 0), yet the kernel writes the second: it is never shared.
+  assert.deepEqual([...plan.hidden[0].bytes], [...plan.hidden[1].bytes])
+  assert.deepEqual(dump.filter((x) => /^ {2}hidden|^hidden|^record/.test(x)).map((x) => x.replace(/ \[.*$|:.*$/, '')), [
+    '  hidden 0',
+    '  hidden 1',
+    'hidden 0',
+    'hidden 1 owned',
+    'record 0 indexed ind +0 batch 0 block 1',
+  ])
+})
+
+test('slot pages: a page holds at most 256 slots, and an indexed indirect draw\'s owned slot and its checked arguments share a page', () => {
+  const rig = new Rig()
+  const rt = attachment(rig, 'rt')
+  const vb = rig.buffer('vb', 256, ['vertex'])
+  const ib = rig.buffer('ib', 64, ['index'])
+  const ind = rig.buffer('ind', 256, ['indirect'])
+  const layout = rig.device.createPipelineLayout({ sets: [], constants: { size: 16, stages: ['vertex'] } })
+  const p = rig.pipeline({ label: 'p', layout, vertex: vertexLens([0], [], true), buffers: ONE_SLOT, fragment: colorLens() })
+  const fits = (work: ReturnType<typeof planSubmit>): void => {
+    for (const page of work.slotPages) assert.ok(page.bytes.length <= ARENA.page, `a slot page of ${page.bytes.length} bytes`)
+    for (const l of work.lists) {
+      l.slots.forEach((r) => assert.ok((r.slot + 1) * ARENA.slot <= ARENA.page && r.slot * ARENA.slot + ARENA.hidden <= work.slotPages[r.page].bytes.length, `slot ${r.page}#${r.slot}`))
+      l.args.forEach((a) => assert.ok(a.offset + 32 <= ARENA.page && a.offset + 32 <= work.slotPages[a.page].bytes.length, `args ${a.page}+${a.offset}`))
+    }
+  }
+  // Distinct constants for each draw: slot 0 of page 0 is the zero slot, so 255 blocks fill page 0 and the 256th opens page 1.
+  for (const n of [255, 256]) {
+    const plan = rig.plan((l) => {
+      l.beginPass({ colors: [{ view: rt.view, load: 'keep', store: 'keep' }] })
+      l.bindPipeline(p)
+      l.bindVertices(0, [{ buffer: vb }])
+      for (let k = 0; k < n; k++) {
+        l.setConstants(layout, 0, new Uint32Array([k + 1, 0, 0, 0]))
+        l.draw(3)
+      }
+      l.endPass()
+    })
+    const work = planSubmit([plan])
+    fits(work)
+    assert.deepEqual(work.slotPages.map((page) => page.bytes.length), n === 255 ? [ARENA.page] : [ARENA.page, ARENA.slot])
+  }
+  // 254 distinct blocks leave one slot on page 0: an owned slot needs a second for its arguments, so both go to page 1.
+  const plan = rig.plan((l) => {
+    l.beginPass({ colors: [{ view: rt.view, load: 'keep', store: 'keep' }] })
+    l.bindPipeline(p)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindIndices(ib, 0, 'u16')
+    for (let k = 0; k < 254; k++) {
+      l.setConstants(layout, 0, new Uint32Array([k + 1, 0, 0, 0]))
+      l.draw(3)
+    }
+    l.drawIndexedIndirect(ind, 0)
+    l.endPass()
+  })
+  const work = planSubmit([plan])
+  fits(work)
+  const owned = work.lists[0].slots[254]
+  const args = work.lists[0].args[0]
+  assert.deepEqual([owned.page, args.page], [1, 1], 'the owned slot and its arguments share page 1')
 })
 
 test('copies between buffers and images: the row pitch only with more than one row, depth read through its depth aspect', () => {

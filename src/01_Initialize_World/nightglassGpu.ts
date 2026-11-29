@@ -33,9 +33,15 @@
  *   allows (overlapping ranges of one buffer with one of them writable, or one level and layer of an image bound as a
  *   storage image twice), which the back end does not emulate yet.
  * - `done` is called once per submit, in submission order, from a promise callback (outside any Nightglass call),
- *   after readback bytes have landed; never after a loss. A submit that names a pipeline not compiled yet is held, with
- *   the host bytes it reads taken at once, and every later submit waits behind it, so queue order is kept; a hold
- *   longer than holdLimitMs loses the device.
+ *   after readback bytes have landed; never after a loss. A loss drops every submit taken and not done (held, or on
+ *   the queue), oldest first, through the core's `dropped`, so the core lets go of what they held and the app can
+ *   destroy the device and its objects; a submit during which holding finds the limit passed is dropped and refused.
+ *   A submit that names a pipeline not compiled yet is held, with the host bytes it reads and the bind groups of its
+ *   sets taken at once (a set written before it runs, which checks off allows, does not reach it), and every later
+ *   submit waits behind it, so queue order is kept; a hold longer than holdLimitMs loses the device.
+ * - close() (the core destroyed the device) destroys the pooled slot and work pages, staging and scratch textures,
+ *   releases held work and drops what is not done; the GPUDevice's lost promise holds the device only weakly, and a
+ *   closed device hears of no loss, so opening and destroying devices on one GPUDevice leaves nothing behind.
  * - Plans are cached per frozen commands array (a WeakMap), with what in them is refused; pass descriptors per planned
  *   pass, bind groups of slots per page, shader modules by their whole text (a Map keyed by the text does the hash and
  *   the full comparison at once), pipeline layouts by their group layouts, bind group layouts by the core's
@@ -850,11 +856,18 @@ function the<T>(h: Handle, c: abstract new (...args: never[]) => T, what: string
   return h
 }
 
-/** A submit held for a pipeline, with the host bytes it reads taken at submit. */
+/** A submit the back end took: the core's two ways of hearing how it ended (see BackendDevice.submit). */
+interface Taken {
+  readonly done: () => void
+  readonly dropped: () => void
+}
+
+/** A submit held for a pipeline, with the host bytes it reads and the bind groups of its sets taken at submit. */
 interface Held {
   readonly work: SubmitPlan
-  readonly done: () => void
+  readonly taken: Taken
   readonly writes: readonly HostWrite[]
+  readonly groups: ReadonlyMap<GpuSet, GPUBindGroup>
   readonly since: number
   readonly holds: readonly (GpuBuffer | GpuImage)[]
   released: boolean
@@ -901,6 +914,12 @@ class GpuDevice implements BackendDevice {
   private readonly pipelineLayouts = new Map<string, GPUPipelineLayout>()
   private readonly modules = new Map<string, GPUShaderModule>()
   private readonly held: Held[] = []
+  /** Submits taken (held, or on the queue) whose `done` has not come: a loss or the close drops each. */
+  private readonly open = new Set<Taken>()
+  /** The bind groups of the sets a held submit names, as they were at submit, while it is encoded. */
+  private heldGroups: ReadonlyMap<GpuSet, GPUBindGroup> | null = null
+  /** Set by close(): the core destroyed the device, and nothing of it is heard again. */
+  private closed = false
   private tail: Promise<void> = Promise.resolve()
   private submits = 0
   private readonly slotPool: SlotPage[] = []
@@ -916,9 +935,11 @@ class GpuDevice implements BackendDevice {
     this.shared = facts.shared
     this.options = options
     this.limit = options.holdLimitMs
+    // The GPUDevice outlives this device; its lost promise must not keep this device (and its pools) alive.
+    const self = new WeakRef(this)
     this.device.lost.then(
-      (info) => this.lose(`${info.reason}: ${info.message}`),
-      (e: unknown) => this.lose(`device.lost rejected (${words(e)})`),
+      (info) => self.deref()?.lose(`${info.reason}: ${info.message}`),
+      (e: unknown) => self.deref()?.lose(`device.lost rejected (${words(e)})`),
     )
     this.env = Object.freeze({
       limits,
@@ -939,7 +960,8 @@ class GpuDevice implements BackendDevice {
       texture: (h: Handle): GPUTexture => the(h, GpuImage, 'the image').texture,
       group: (set: Handle | null): GPUBindGroup => {
         if (set === null) return this.shared.emptyGroup
-        const g = the(set, GpuSet, 'the binding set').group
+        const s = the(set, GpuSet, 'the binding set')
+        const g = this.heldGroups?.get(s) ?? s.group
         if (g === null) throw new Error('a binding set that was never written reached the encoder')
         return g
       },
@@ -997,9 +1019,13 @@ class GpuDevice implements BackendDevice {
     )
   }
 
-  /** Loses the device: the first reason stays; held work is dropped; no `done` is called from now on. */
+  /**
+   * Loses the device: the first reason stays; held work is released (destroys that waited on it run); every submit
+   * taken and not done is dropped, oldest first, so the core lets go of what it held (no `done` is called from now on);
+   * then the host is told. A closed device hears of no loss.
+   */
   private lose(reason: string): void {
-    if (this.lostReason !== null) return
+    if (this.lostReason !== null || this.closed) return
     this.lostReason = reason
     for (const h of this.held.splice(0)) this.release(h)
     // Staging, pooled or still waiting on its map: no merge will read it now.
@@ -1007,11 +1033,19 @@ class GpuDevice implements BackendDevice {
     this.stagingFree.clear()
     this.stagingOut.clear()
     if (staging.length > 0) this.scoped('destroy', () => staging.forEach((b) => b.destroy()))
+    this.dropAll()
     try {
       this.options.onLost?.(reason)
     } catch {
       // The host's callback raised; the device is lost all the same.
     }
+  }
+
+  /** Drops every submit taken and not done, oldest first. */
+  private dropAll(): void {
+    const taken = [...this.open]
+    this.open.clear()
+    for (const t of taken) t.dropped()
   }
 
   lost(): string | null {
@@ -1280,7 +1314,7 @@ class GpuDevice implements BackendDevice {
 
   /** A pipeline WebGPU refused: the device is lost with the browser's words and the modules' messages. */
   private refused(kind: string, e: unknown, modules: Modules): void {
-    if (this.lostReason !== null) return
+    if (this.lostReason !== null || this.closed) return
     const head = `pipeline: WebGPU refused a ${kind} pipeline (${refusalReason(e)}): ${words(e)}`
     let infos: Promise<GPUCompilationInfo>[] = []
     try {
@@ -1326,9 +1360,10 @@ class GpuDevice implements BackendDevice {
     return c
   }
 
-  submit(lists: readonly (readonly Command[])[], done: () => void): void {
+  submit(lists: readonly (readonly Command[])[], done: () => void, dropped: () => void): void {
     const where = `${WHERE}: submit`
     if (this.lostReason !== null) fail('device', `${where}: the device is lost (${this.lostReason})`)
+    const taken: Taken = { done, dropped }
     try {
       const plans: ListPlan[] = []
       for (const commands of lists) {
@@ -1338,10 +1373,13 @@ class GpuDevice implements BackendDevice {
       }
       const work = planSubmit(plans)
       if (this.held.length > 0 || !this.ready(work)) {
-        this.hold(work, done)
+        this.hold(work, taken)
+        // Holding may find the oldest hold past its limit (its timer late) and lose the device, dropping this submit
+        // with the rest: it is refused, as the contract asks of a submit the device is lost inside.
+        if (this.lostReason !== null) fail('device', `${where}: the device is lost (${this.lostReason})`)
         return
       }
-      this.run(work, done, null)
+      this.run(work, taken, null)
     } catch (e) {
       if (isFault(e)) throw e
       fail('device', `${where}: ${words(e)}`)
@@ -1349,19 +1387,23 @@ class GpuDevice implements BackendDevice {
   }
 
   /** Holds a submit until its pipelines are ready (see the head of the file). */
-  private hold(work: SubmitPlan, done: () => void): void {
+  private hold(work: SubmitPlan, taken: Taken): void {
     takeBytes(work, this.bytesOf)
     const writes = hoistedWrites(work, this.bytesOf, true)
     const holds: (GpuBuffer | GpuImage)[] = []
+    // The sets as they are now, which the plan's aliasing refusal and holds were worked out from: a write to one
+    // before the work runs (allowed with checks off) must not reach it.
+    const groups = new Map<GpuSet, GPUBindGroup>()
     for (const l of work.lists) {
       for (const h of l.plan.handles) {
         if ((h instanceof GpuBuffer && h.gpu !== null) || h instanceof GpuImage) {
           h.holds++
           holds.push(h)
-        }
+        } else if (h instanceof GpuSet && h.group !== null) groups.set(h, h.group)
       }
     }
-    const item: Held = { work, done, writes, since: this.options.clock.now(), holds, released: false }
+    const item: Held = { work, taken, writes, groups, since: this.options.clock.now(), holds, released: false }
+    this.open.add(taken)
     this.held.push(item)
     this.expireLater(item, this.limit)
     this.pump()
@@ -1393,7 +1435,7 @@ class GpuDevice implements BackendDevice {
       }
       this.held.shift()
       try {
-        this.run(h.work, h.done, h)
+        this.run(h.work, h.taken, h)
       } catch (e) {
         this.lose(`hold: held work stopped before it reached the queue (${words(e)})`)
         return
@@ -1492,7 +1534,7 @@ class GpuDevice implements BackendDevice {
   }
 
   /** Runs one submit's work (see the head of the file): refuses cleanly before the queue is reached, else loses. */
-  private run(work: SubmitPlan, done: () => void, h: Held | null): void {
+  private run(work: SubmitPlan, taken: Taken, h: Held | null): void {
     let writes: readonly HostWrite[]
     if (h !== null) writes = h.writes
     else {
@@ -1525,7 +1567,12 @@ class GpuDevice implements BackendDevice {
         return this.slotGroup(page, s.slot)
       }
       const encoder = d.createCommandEncoder()
-      encodeSubmit({ plan: work, workPages: pages, staging, hidden, zero: this.shared.zeroGroup }, encoder, this.encodeEnv)
+      this.heldGroups = h?.groups ?? null
+      try {
+        encodeSubmit({ plan: work, workPages: pages, staging, hidden, zero: this.shared.zeroGroup }, encoder, this.encodeEnv)
+      } finally {
+        this.heldGroups = null
+      }
       const commands = encoder.finish()
       for (const w of writes) {
         this.write(w)
@@ -1563,6 +1610,7 @@ class GpuDevice implements BackendDevice {
     }
     const result = closeScope(d)
     finished.catch(quiet)
+    this.open.add(taken)
     if (h !== null) this.release(h)
     this.trim()
     const waited = staging.length > 0 ? 'mapAsync' : 'onSubmittedWorkDone'
@@ -1574,14 +1622,14 @@ class GpuDevice implements BackendDevice {
       .then(() => finished.catch((e: unknown) => {
         throw new Loss(`${waited}: rejected (${words(e)})`)
       }))
-      .then(() => this.complete(work, staging, done))
+      .then(() => this.complete(work, staging, taken))
       .catch((e: unknown) => this.lose(e instanceof Loss ? e.message : `submit: ${words(e)}`))
   }
 
   /** A submit's work is done: readback bytes land in command order, staging goes back to the pool, then `done`. */
-  private complete(work: SubmitPlan, staging: readonly GPUBuffer[], done: () => void): void {
-    // Lost meanwhile: lose() destroyed the staging, and no done is called.
-    if (this.lostReason !== null) return
+  private complete(work: SubmitPlan, staging: readonly GPUBuffer[], taken: Taken): void {
+    // Lost or closed meanwhile: the submit was dropped and its staging destroyed, and no done is called.
+    if (!this.open.delete(taken)) return
     if (work.merges.length > 0) applyMerges(work, staging.map((b, i) => new Uint8Array(b.getMappedRange(0, work.staging[i]))), this.bytesOf)
     if (staging.length > 0) this.scoped('unmap', () => staging.forEach((b) => b.unmap()))
     for (const b of staging) {
@@ -1589,7 +1637,7 @@ class GpuDevice implements BackendDevice {
       this.giveStaging(b)
     }
     try {
-      done()
+      taken.done()
     } catch (e) {
       // A fence callback's error is the page's, not the device's: it is raised where nothing catches it.
       queueMicrotask(() => {
@@ -1613,6 +1661,30 @@ class GpuDevice implements BackendDevice {
   private retire(h: GpuBuffer | GpuImage, o: GPUBuffer | GPUTexture): void {
     if (h.holds > 0) h.doomed = true
     else this.scoped('destroy', () => o.destroy())
+  }
+
+  /**
+   * The core destroyed the device (every handle is destroyed already): the pooled arena objects, staging and scratch
+   * are destroyed, held work (checks off lets a device go under it) is released and every submit not done is
+   * dropped, and no later loss or completion is heard. The shared objects stay: other devices use them.
+   */
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    for (const h of this.held.splice(0)) this.release(h)
+    const gone: { destroy(): void }[] = [
+      ...this.slotPool.splice(0).map((p) => p.object),
+      ...[...this.workPool.values()].flat().map((p) => p.object),
+      ...[...this.stagingFree.values()].flat().map((p) => p.object),
+      ...this.stagingOut,
+      ...[...this.scratchPool.values()].map((p) => p.object),
+    ]
+    this.workPool.clear()
+    this.stagingFree.clear()
+    this.stagingOut.clear()
+    this.scratchPool.clear()
+    if (gone.length > 0) this.scoped('close', () => gone.forEach((o) => o.destroy()))
+    this.dropAll()
   }
 }
 

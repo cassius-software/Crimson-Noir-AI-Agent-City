@@ -532,6 +532,10 @@ class SoftDevice implements BackendDevice {
   lost(): string | null {
     return this.gone
   }
+
+  close(): void {
+    // Every object was destroyed before; the device keeps nothing else.
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------

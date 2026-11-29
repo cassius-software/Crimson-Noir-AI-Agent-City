@@ -71,6 +71,16 @@ export function makeKit(device: GPUDevice, flags: Flags) {
     }
   }
   const render = (o: RenderOpts = {}) => device.createRenderPipeline(renderDesc(o))
+  /**
+   * An object made invalid at its creation, whose creation error an inner scope of its own catches, so that only its
+   * use is judged. What makes it invalid leaves what its use checks (usage, size, levels) as a valid one would have it.
+   */
+  const invalid = <T>(make: () => T): T => {
+    device.pushErrorScope('validation')
+    const made = make()
+    void device.popErrorScope()
+    return made
+  }
   const encode = (f: (e: GPUCommandEncoder) => void) => {
     const e = device.createCommandEncoder()
     f(e)
@@ -113,7 +123,7 @@ export function makeKit(device: GPUDevice, flags: Flags) {
     r.unmap()
     return out
   }
-  return { device, queue: device.queue, BU, TU, SS, MM, VS_FS, VS_IN, STORAGE_CS, RA, buf, tex, module, bgl, layout, group, computeDesc, compute, renderDesc, render, encode, submit, view, color, depthAt, pass, inPass, inCompute, read, readTexture }
+  return { device, queue: device.queue, BU, TU, SS, MM, VS_FS, VS_IN, STORAGE_CS, RA, buf, tex, module, bgl, layout, group, computeDesc, compute, renderDesc, render, invalid, encode, submit, view, color, depthAt, pass, inPass, inCompute, read, readTexture }
 }
 export type Kit = ReturnType<typeof makeKit>
 
@@ -150,6 +160,7 @@ rule('5.1.3', 'createBuffer: MAP_READ goes with COPY_DST only', V, (k, bad) => k
 rule('5.1.3', 'createBuffer: MAP_WRITE goes with COPY_SRC only', V, (k, bad) => k.buf(4, k.BU.MAP_WRITE | (bad ? k.BU.COPY_DST : k.BU.COPY_SRC)))
 rule('5.1.3', 'createBuffer: the size is within maxBufferSize', V, (k, bad) => k.buf(bad ? 268435456 + 4 : 256, k.BU.COPY_DST))
 rule('5.1.3', 'createBuffer: a buffer mapped at creation has a size that is a multiple of 4', 'throw:RangeError', (k, bad) => k.device.createBuffer({ size: bad ? 6 : 8, usage: k.BU.COPY_SRC, mappedAtCreation: true }))
+rule('5.1.3', 'createBuffer: the usage has no unknown bits', V, (k, bad) => k.buf(16, k.BU.COPY_DST | (bad ? 0x10000 : 0)))
 
 // §5.2 Buffer mapping.
 rule('5.2', 'mapAsync READ needs MAP_READ', MAPREJECT, (k, bad) => k.buf(16, bad ? k.BU.COPY_DST : k.BU.MAP_READ | k.BU.COPY_DST).mapAsync(k.MM.READ))
@@ -158,6 +169,7 @@ rule('5.2', 'mapAsync: the offset is a multiple of 8', MAPREJECT, (k, bad) => k.
 rule('5.2', 'mapAsync: the size is a multiple of 4', MAPREJECT, (k, bad) => k.buf(32, k.BU.MAP_READ | k.BU.COPY_DST).mapAsync(k.MM.READ, 0, bad ? 6 : 8))
 rule('5.2', 'mapAsync: the range lies in the buffer', MAPREJECT, (k, bad) => k.buf(32, k.BU.MAP_READ | k.BU.COPY_DST).mapAsync(k.MM.READ, 16, bad ? 24 : 16))
 rule('5.2', 'mapAsync: the mode is exactly one of READ and WRITE', MAPREJECT, (k, bad) => k.buf(16, k.BU.MAP_READ | k.BU.COPY_DST).mapAsync(bad ? k.MM.READ | k.MM.WRITE : k.MM.READ))
+rule('5.2', 'mapAsync: the buffer is valid', MAPREJECT, (k, bad) => (bad ? k.invalid(() => k.buf(16, k.BU.MAP_READ | k.BU.COPY_DST | k.BU.COPY_SRC)) : k.buf(16, k.BU.MAP_READ | k.BU.COPY_DST)).mapAsync(k.MM.READ))
 // The specification's "early-reject steps" generate a validation error too; Chromium only rejects.
 rule('5.2', 'mapAsync: not while a map is pending', MAPREJECT, (k, bad) => {
   const b = k.buf(16, k.BU.MAP_READ | k.BU.COPY_DST)
@@ -170,6 +182,7 @@ rule('5.2', 'mapAsync: not on a destroyed buffer', MAPREJECT, (k, bad) => {
 })
 rule('5.2', 'getMappedRange: only on a mapped buffer', 'throw:OperationError', (k, bad) => k.device.createBuffer({ size: 16, usage: k.BU.COPY_SRC, mappedAtCreation: !bad }).getMappedRange())
 rule('5.2', 'getMappedRange: the offset is a multiple of 8', 'throw:OperationError', (k, bad) => k.device.createBuffer({ size: 16, usage: k.BU.COPY_SRC, mappedAtCreation: true }).getMappedRange(bad ? 4 : 8, 8))
+rule('5.2', 'getMappedRange: the size is a multiple of 4', 'throw:OperationError', (k, bad) => k.device.createBuffer({ size: 16, usage: k.BU.COPY_SRC, mappedAtCreation: true }).getMappedRange(0, bad ? 6 : 8))
 rule('5.2', 'getMappedRange: the range lies in the mapping', 'throw:OperationError', (k, bad) => k.device.createBuffer({ size: 16, usage: k.BU.COPY_SRC, mappedAtCreation: true }).getMappedRange(8, bad ? 16 : 8))
 rule('5.2', 'getMappedRange: no two ranges handed out overlap', 'throw:OperationError', (k, bad) => {
   const b = k.device.createBuffer({ size: 32, usage: k.BU.COPY_SRC, mappedAtCreation: true })
@@ -210,6 +223,7 @@ rule('19.2', 'writeBuffer: not into a destroyed buffer', V, (k, bad) => {
   if (bad) b.destroy()
   k.queue.writeBuffer(b, 0, new Uint8Array(4))
 })
+rule('19.2', 'writeBuffer: the buffer is valid', V, (k, bad) => k.queue.writeBuffer(bad ? k.invalid(() => k.buf(16, k.BU.COPY_DST | k.BU.MAP_WRITE)) : k.buf(16, k.BU.COPY_DST), 0, new Uint8Array(4)))
 
 // §13.4 Buffer copy commands.
 rule('13.4', 'copyBufferToBuffer: the source has COPY_SRC', V, (k, bad) => k.encode((e) => e.copyBufferToBuffer(k.buf(16, bad ? k.BU.COPY_DST : k.BU.COPY_SRC), 0, k.buf(16, k.BU.COPY_DST), 0, 16)))
@@ -221,9 +235,15 @@ rule('13.4', 'copyBufferToBuffer: the source is not the destination', V, (k, bad
   const b = k.buf(32, k.BU.COPY_SRC | k.BU.COPY_DST)
   k.encode((e) => e.copyBufferToBuffer(b, 0, bad ? b : k.buf(32, k.BU.COPY_DST), 16, 16))
 })
+rule('13.4', 'copyBufferToBuffer: the source is valid', V, (k, bad) => k.encode((e) => e.copyBufferToBuffer(bad ? k.invalid(() => k.buf(16, k.BU.COPY_SRC | k.BU.MAP_READ)) : k.buf(16, k.BU.COPY_SRC), 0, k.buf(16, k.BU.COPY_DST), 0, 16)))
+rule('13.4', 'copyBufferToBuffer: the destination is valid', V, (k, bad) => k.encode((e) => e.copyBufferToBuffer(k.buf(16, k.BU.COPY_SRC), 0, bad ? k.invalid(() => k.buf(16, k.BU.COPY_DST | k.BU.MAP_WRITE)) : k.buf(16, k.BU.COPY_DST), 0, 16)))
+rule('13.4', 'copyBufferToBuffer: the destination offset is a multiple of 4', V, (k, bad) => k.encode((e) => e.copyBufferToBuffer(k.buf(16, k.BU.COPY_SRC), 0, k.buf(16, k.BU.COPY_DST), bad ? 2 : 4, 8)))
+rule('13.4', 'copyBufferToBuffer: the source range lies in the source', V, (k, bad) => k.encode((e) => e.copyBufferToBuffer(k.buf(16, k.BU.COPY_SRC), bad ? 12 : 8, k.buf(16, k.BU.COPY_DST), 0, 8)))
 rule('13.4', 'clearBuffer: the buffer has COPY_DST', V, (k, bad) => k.encode((e) => e.clearBuffer(k.buf(16, bad ? k.BU.COPY_SRC : k.BU.COPY_DST))))
 rule('13.4', 'clearBuffer: the offset and size are multiples of 4', V, (k, bad) => k.encode((e) => e.clearBuffer(k.buf(16, k.BU.COPY_DST), 4, bad ? 6 : 8)))
 rule('13.4', 'clearBuffer: the range lies in the buffer', V, (k, bad) => k.encode((e) => e.clearBuffer(k.buf(16, k.BU.COPY_DST), 8, bad ? 12 : 8)))
+rule('13.4', 'clearBuffer: the buffer is valid', V, (k, bad) => k.encode((e) => e.clearBuffer(bad ? k.invalid(() => k.buf(16, k.BU.COPY_DST | k.BU.MAP_WRITE)) : k.buf(16, k.BU.COPY_DST))))
+rule('13.4', 'clearBuffer: the offset is a multiple of 4', V, (k, bad) => k.encode((e) => e.clearBuffer(k.buf(16, k.BU.COPY_DST), bad ? 2 : 4, 8)))
 rule('19.2', 'submit: no buffer the commands use is destroyed', V, (k, bad) => {
   const s = k.buf(16, k.BU.COPY_SRC)
   const cb = k.encode((e) => e.copyBufferToBuffer(s, 0, k.buf(16, k.BU.COPY_DST), 0, 16))
@@ -242,6 +262,12 @@ rule('11.2.6', 'copyBufferToTexture: the buffer holds the whole copy', V, (k, ba
 rule('13.5', 'copyBufferToTexture: the buffer has COPY_SRC', V, (k, bad) => k.encode((e) => e.copyBufferToTexture({ buffer: k.buf(64, bad ? k.BU.COPY_DST : k.BU.COPY_SRC) }, { texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST) }, [4, 1])))
 rule('13.5', 'copyBufferToTexture: the texture has COPY_DST', V, (k, bad) => k.encode((e) => e.copyBufferToTexture({ buffer: k.buf(64, k.BU.COPY_SRC) }, { texture: k.tex(4, 4, 'rgba8unorm', bad ? k.TU.COPY_SRC : k.TU.COPY_DST) }, [4, 1])))
 rule('26.1.2', 'copyBufferToTexture: depth32float is no destination of a buffer copy', V, (k, bad) => k.encode((e) => e.copyBufferToTexture({ buffer: k.buf(1024, k.BU.COPY_SRC), bytesPerRow: 256 }, { texture: k.tex(4, 4, bad ? 'depth32float' : 'depth16unorm', k.TU.COPY_DST), aspect: 'depth-only' }, [4, 4])))
+rule('13.5', 'copyBufferToTexture: the buffer is valid', V, (k, bad) => k.encode((e) => e.copyBufferToTexture({ buffer: bad ? k.invalid(() => k.buf(64, k.BU.COPY_SRC | k.BU.MAP_READ)) : k.buf(64, k.BU.COPY_SRC) }, { texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST) }, [4, 1])))
+rule('13.5', 'copyTextureToBuffer: the buffer is valid', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { buffer: bad ? k.invalid(() => k.buf(64, k.BU.COPY_DST | k.BU.MAP_WRITE)) : k.buf(64, k.BU.COPY_DST) }, [4, 1])))
+rule('11.2.2', 'copyTextureToBuffer: bytesPerRow is a multiple of 256', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { buffer: k.buf(1024, k.BU.COPY_DST), bytesPerRow: bad ? 16 : 256 }, [4, 2])))
+rule('11.2.3', 'copyTextureToBuffer: the texture is valid', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: bad ? k.invalid(() => k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC, { levels: 4 })) : k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { buffer: k.buf(64, k.BU.COPY_DST) }, [4, 1])))
+rule('11.2.3', 'copyTextureToBuffer: the mip level is below mipLevelCount, even where the region would fit', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC), mipLevel: bad ? 1 : 0 }, { buffer: k.buf(1024, k.BU.COPY_DST), bytesPerRow: 256 }, [2, 2])))
+rule('13.5', 'copyTextureToBuffer: a GPUOrigin3D sequence holds at most 3 numbers', 'throw:TypeError', (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC), origin: bad ? [0, 0, 0, 0] : [0, 0, 0] }, { buffer: k.buf(64, k.BU.COPY_DST) }, [4, 1])))
 rule('11.2.6', 'copyTextureToBuffer: the region lies in the texture', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC), origin: [bad ? 2 : 0, 0] }, { buffer: k.buf(1024, k.BU.COPY_DST), bytesPerRow: 256 }, [4, 4])))
 rule('11.2.3', 'copyTextureToBuffer: the mip level exists', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC, { levels: 2 }), mipLevel: bad ? 2 : 1 }, { buffer: k.buf(1024, k.BU.COPY_DST), bytesPerRow: 256 }, [2, 2])))
 rule('13.5', 'copyTextureToBuffer: the buffer has COPY_DST', V, (k, bad) => k.encode((e) => e.copyTextureToBuffer({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { buffer: k.buf(64, bad ? k.BU.COPY_SRC : k.BU.COPY_DST) }, [4, 1])))
@@ -280,6 +306,9 @@ rule('19.2', 'writeTexture: not into a destroyed texture', V, (k, bad) => {
 
 // §6.1.3 Texture creation.
 rule('6.1.3', 'createTexture: the usage is not 0', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', bad ? 0 : k.TU.COPY_DST))
+rule('6.1.3', 'createTexture: the usage has no unknown bits', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST | (bad ? 0x10000 : 0)))
+rule('6.1.3', 'createTexture: mipLevelCount is not 0', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST, { levels: bad ? 0 : 1 }))
+rule('6.1.3', 'createTexture: a GPUExtent3D sequence holds 1 to 3 numbers', 'throw:TypeError', (k, bad) => k.device.createTexture({ size: bad ? [4, 4, 1, 1] : [4, 4, 1], format: 'rgba8unorm', usage: k.TU.COPY_DST }))
 rule('6.1.3', 'createTexture: no dimension is 0', V, (k, bad) => k.tex(bad ? 0 : 1, 1, 'rgba8unorm', k.TU.COPY_DST))
 rule('6.1.3', 'createTexture: the width is within maxTextureDimension2D', V, (k, bad) => k.tex(bad ? 8193 : 8192, 1, 'r8unorm', k.TU.COPY_DST))
 rule('6.1.3', 'createTexture: the layers are within maxTextureArrayLayers', V, (k, bad) => k.tex(1, 1, 'r8unorm', k.TU.COPY_DST, { layers: bad ? 257 : 256 }))
@@ -302,15 +331,21 @@ rule('6.2.1', 'createView: a cube view holds 6 layers of a square texture', V, (
 rule('6.2.1', 'createView: the aspect is one the format has', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING).createView({ aspect: bad ? 'depth-only' : 'all' }))
 rule('6.2.1', 'createView: the usage is part of the texture\'s', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING).createView({ usage: bad ? k.TU.RENDER_ATTACHMENT : k.TU.TEXTURE_BINDING }))
 rule('6.2.1', 'createView: a multisampled texture is viewed as 2d', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.RENDER_ATTACHMENT, { samples: 4 }).createView({ dimension: bad ? '2d-array' : '2d' }))
+rule('6.2.1', 'createView: the texture is valid', V, (k, bad) => (bad ? k.invalid(() => k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING, { levels: 4 })) : k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING)).createView())
+rule('6.2.1', 'createView: a view with STORAGE_BINDING usage has a storage format', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.STORAGE_BINDING | k.TU.TEXTURE_BINDING, { viewFormats: ['rgba8unorm-srgb'] }).createView({ format: 'rgba8unorm-srgb', usage: bad ? k.TU.STORAGE_BINDING : k.TU.TEXTURE_BINDING }))
+rule('6.2.1', 'createView: a cube-array view holds a multiple of 6 layers', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING, { layers: 12 }).createView({ dimension: 'cube-array', arrayLayerCount: bad ? 8 : 6 }))
+rule('6.2.1', 'createView: a 2d texture has no 1d or 3d view', V, (k, bad) => k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING).createView({ dimension: bad ? '1d' : '2d' }))
 
 // §7.1.2 Sampler creation.
 rule('7.1.2', 'createSampler: lodMinClamp is not negative', V, (k, bad) => k.device.createSampler({ lodMinClamp: bad ? -1 : 0 }))
 rule('7.1.2', 'createSampler: lodMaxClamp is at least lodMinClamp', V, (k, bad) => k.device.createSampler({ lodMinClamp: 4, lodMaxClamp: bad ? 2 : 4 }))
+rule('7.1.2', 'createSampler: maxAnisotropy is at least 1', V, (k, bad) => k.device.createSampler({ maxAnisotropy: bad ? 0 : 1 }))
 rule('7.1.2', 'createSampler: maxAnisotropy above 1 needs every filter linear', V, (k, bad) => k.device.createSampler({ maxAnisotropy: 4, magFilter: 'linear', minFilter: 'linear', mipmapFilter: bad ? 'nearest' : 'linear' }))
 
 // §8.1.1 Bind group layout creation.
 rule('8.1.1', 'createBindGroupLayout: binding numbers are unique', V, (k, bad) => k.bgl([{ binding: 0, visibility: 4, buffer: {} }, { binding: bad ? 0 : 1, visibility: 4, buffer: {} }]))
 rule('8.1.1', 'createBindGroupLayout: an entry names exactly one resource type', V, (k, bad) => k.bgl([bad ? { binding: 0, visibility: 4, buffer: {}, sampler: {} } : { binding: 0, visibility: 4, buffer: {} }]))
+rule('8.1.1', 'createBindGroupLayout: the visibility has no unknown bits', V, (k, bad) => k.bgl([{ binding: 0, visibility: bad ? 4 | 8 : 4, buffer: {} }]))
 rule('8.1.1', 'createBindGroupLayout: the binding number is below maxBindingsPerBindGroup', V, (k, bad) => k.bgl([{ binding: bad ? 1000 : 999, visibility: 4, buffer: {} }]))
 rule('8.1.1', 'createBindGroupLayout: a writable storage buffer is not visible to the vertex stage', V, (k, bad) => k.bgl([{ binding: 0, visibility: bad ? 1 : 2, buffer: { type: 'storage' } }]))
 rule('8.1.1', 'createBindGroupLayout: a write-only storage texture is not visible to the vertex stage', V, (k, bad) => k.bgl([{ binding: 0, visibility: bad ? 1 : 2, storageTexture: { format: 'rgba8unorm' } }]))
@@ -329,6 +364,7 @@ rule('26.1.1', 'createBindGroupLayout: read-write storage needs a read-write for
 
 // §8.3.1 Pipeline layout creation.
 rule('8.3.1', 'createPipelineLayout: the groups are within maxBindGroups', V, (k, bad) => k.layout(Array.from({ length: bad ? 5 : 4 }, () => k.bgl([]))))
+rule('8.3.1', 'createPipelineLayout: each bind group layout is valid', V, (k, bad) => k.layout([bad ? k.invalid(() => k.bgl([{ binding: 1000, visibility: 4, buffer: {} }])) : k.bgl([{ binding: 999, visibility: 4, buffer: {} }])]))
 rule('8.3.1', 'createPipelineLayout: per-stage counts hold across all its groups', V, (k, bad) => k.layout([
   k.bgl(Array.from({ length: 7 }, (_, binding) => ({ binding, visibility: 2, buffer: {} }))),
   k.bgl(Array.from({ length: bad ? 6 : 5 }, (_, binding) => ({ binding, visibility: 2, buffer: {} }))),
@@ -363,6 +399,8 @@ rule('8.2.1', 'createBindGroup: a storage texture view has one level', V, (k, ba
 rule('8.2.1', 'createBindGroup: a filtering binding takes no comparison sampler', V, (k, bad) => k.group(k.bgl([{ binding: 0, visibility: 2, sampler: {} }]), [k.device.createSampler(bad ? { compare: 'less' } : {})]))
 rule('8.2.1', 'createBindGroup: a comparison binding takes a comparison sampler', V, (k, bad) => k.group(k.bgl([{ binding: 0, visibility: 2, sampler: { type: 'comparison' } }]), [k.device.createSampler(bad ? {} : { compare: 'less' })]))
 rule('8.2.1', 'createBindGroup: a non-filtering binding takes a sampler that does not filter', V, (k, bad) => k.group(k.bgl([{ binding: 0, visibility: 2, sampler: { type: 'non-filtering' } }]), [k.device.createSampler({ magFilter: bad ? 'linear' : 'nearest' })]))
+rule('8.2.1', 'createBindGroup: a sampler binding takes a valid sampler', V, (k, bad) => k.group(k.bgl([{ binding: 0, visibility: 2, sampler: {} }]), [bad ? k.invalid(() => k.device.createSampler({ lodMinClamp: -1 })) : k.device.createSampler({ lodMinClamp: 0 })]))
+rule('8.2.1', 'createBindGroup: a texture binding takes a valid view', V, (k, bad) => k.group(k.bgl([{ binding: 0, visibility: 2, texture: {} }]), [bad ? k.invalid(() => k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING, { levels: 4 }).createView()) : k.tex(4, 4, 'rgba8unorm', k.TU.TEXTURE_BINDING).createView()]))
 
 // §9.1.1 Shader module creation.
 rule('9.1.1', 'createShaderModule: the module compiles', V, (k, bad) => k.module(bad ? 'fn main( {' : '@compute @workgroup_size(1) fn main() {}'))
@@ -391,6 +429,16 @@ rule('10.1.2', 'compute pipeline: a storage texture\'s format is the entry\'s', 
   [k.bgl([{ binding: 0, visibility: 4, storageTexture: { format: bad ? 'r32float' : 'rgba8unorm' } }])]))
 rule('10.1.2', 'compute pipeline: a storage texture\'s access is the entry\'s', V, (k, bad) => k.compute('@group(0) @binding(0) var st: texture_storage_2d<r32float, read_write>;\n@compute @workgroup_size(1) fn main() { textureStore(st, vec2i(0), textureLoad(st, vec2i(1))); }\n',
   [k.bgl([{ binding: 0, visibility: 4, storageTexture: { format: 'r32float', access: bad ? 'write-only' : 'read-write' } }])]))
+rule('10.1.2', 'compute pipeline: a sampler that compares nothing binds to no comparison entry', V, (k, bad) => k.compute('@group(0) @binding(0) var t: texture_2d<f32>;\n@group(0) @binding(1) var s: sampler;\n@group(0) @binding(2) var<storage, read_write> o: array<f32>;\n@compute @workgroup_size(1) fn main() { o[0] = textureSampleLevel(t, s, vec2f(0.5), 0.0).x; }\n',
+  [k.bgl([{ binding: 0, visibility: 4, texture: { sampleType: 'float' } }, { binding: 1, visibility: 4, sampler: { type: bad ? 'comparison' : 'filtering' } }, { binding: 2, visibility: 4, buffer: { type: 'storage' } }])]))
+rule('10.1.2', 'compute pipeline: a multisampled texture binds to a multisampled entry', V, (k, bad) => k.compute('@group(0) @binding(0) var t: texture_multisampled_2d<f32>;\n@group(0) @binding(1) var<storage, read_write> o: array<f32>;\n@compute @workgroup_size(1) fn main() { o[0] = textureLoad(t, vec2i(0), 0).x; }\n',
+  [k.bgl([{ binding: 0, visibility: 4, texture: { sampleType: 'unfilterable-float', multisampled: !bad } }, { binding: 1, visibility: 4, buffer: { type: 'storage' } }])]))
+rule('10.1.2', 'compute pipeline: a storage texture\'s dimension is the entry\'s', V, (k, bad) => k.compute('@group(0) @binding(0) var st: texture_storage_2d<rgba8unorm, write>;\n@compute @workgroup_size(1) fn main() { textureStore(st, vec2i(0), vec4f(1.0)); }\n',
+  [k.bgl([{ binding: 0, visibility: 4, storageTexture: { format: 'rgba8unorm', viewDimension: bad ? '2d-array' : '2d' } }])]))
+rule('10.2.1', 'compute pipeline: the pipeline layout is valid', V, (k, bad) => k.device.createComputePipeline({
+  layout: bad ? k.invalid(() => k.layout(Array.from({ length: 5 }, () => k.bgl([])))) : k.layout(Array.from({ length: 4 }, () => k.bgl([]))),
+  compute: { module: k.module('@compute @workgroup_size(1) fn main() {}'), entryPoint: 'main' },
+}))
 
 // §10.3 Render pipeline creation: §10.3.7 vertex state, §10.3.2 primitive, §10.3.6 depth, §10.3.3 multisample,
 // §10.3.4 and §10.3.5 fragment and colour targets, §10.3.1 the inter-stage interface.
@@ -449,6 +497,30 @@ rule('10.3.1', 'render pipeline: fragment inputs and the builtins counted with t
     `struct F { ${bad ? '@builtin(front_facing) ff: bool, ' : ''}${Array.from({ length: bad ? 16 : 15 }, (_, i) => `@location(${i}) c${i}: vec4f`).join(', ')} }\n@fragment fn fs(f: F) -> @location(0) vec4f { return f.c0; }\n`,
 }))
 rule('10.3.2', 'createRenderPipelineAsync: a refused pipeline rejects with a GPUPipelineError and raises no error', 'reject:GPUPipelineError', (k, bad) => k.device.createRenderPipelineAsync(k.renderDesc({ samples: bad ? 2 : 1 })))
+rule('10.3.1', 'render pipeline: the pipeline layout is valid', V, (k, bad) => k.device.createRenderPipeline({
+  ...k.renderDesc(),
+  layout: bad ? k.invalid(() => k.layout(Array.from({ length: 5 }, () => k.bgl([])))) : k.layout(Array.from({ length: 4 }, () => k.bgl([]))),
+}))
+rule('10.3.5', 'render pipeline: writeMask holds only the four channel bits', V, (k, bad) => k.render({ targets: [{ format: 'rgba8unorm', writeMask: bad ? 31 : 15 }] }))
+rule('10.3.4', 'render pipeline: a shader output has as many components as its target\'s format', V, (k, bad) => k.render({
+  code: '@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }\n@fragment fn fs() -> @location(0) vec2f { return vec2f(1.0); }\n',
+  targets: [{ format: bad ? 'rgba8unorm' : 'rg8unorm' }],
+}))
+rule('10.3.4', 'render pipeline: fragment output locations are below maxColorAttachments, with or without a target', V, (k, bad) => k.render({
+  code: `@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }\nstruct O { @location(0) a: vec4f, @location(${bad ? 8 : 7}) b: vec4f }\n@fragment fn fs() -> O { var o: O; return o; }\n`,
+}))
+rule('10.3.1', 'render pipeline: frag_depth needs a depth format even beside a colour target', V, (k, bad) => k.render({
+  code: '@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }\nstruct O { @location(0) c: vec4f, @builtin(frag_depth) d: f32 }\n@fragment fn fs() -> O { var o: O; return o; }\n',
+  depth: bad ? undefined : { format: 'depth16unorm', depthWriteEnabled: true, depthCompare: 'always' },
+}))
+rule('10.3.3', 'render pipeline: a fragment stage that writes sample_mask has no alpha to coverage', V, (k, bad) => k.render({
+  code: '@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }\nstruct O { @location(0) c: vec4f, @builtin(sample_mask) m: u32 }\n@fragment fn fs() -> O { var o: O; return o; }\n',
+  samples: 4,
+  a2c: bad,
+}))
+rule('10.3.1', 'render pipeline: vertex output locations are below maxInterStageShaderVariables, however few', V, (k, bad) => k.render({
+  code: `struct V { @builtin(position) p: vec4f, @location(${bad ? 16 : 15}) c: vec4f }\n@vertex fn vs() -> V { var v: V; return v; }\n@fragment fn fs() -> @location(0) vec4f { return vec4f(1.0); }\n`,
+}))
 
 // §13 Command encoding: the encoder state (§13.1), finish (§13.7) and debug markers (§15).
 rule('13.1', 'encoder: a command while a pass is open invalidates the encoder', V, (k, bad) => {
@@ -521,6 +593,21 @@ rule('14.1', 'setBindGroup: a dynamic offset keeps the binding in its buffer', V
   const g = k.group(l, [{ buffer: k.buf(512, k.BU.STORAGE), size: 256 }])
   k.inCompute((p) => p.setBindGroup(0, g, [bad ? 512 : 256]))
 })
+rule('14.1', 'setBindGroup: as many dynamic offsets as dynamic bindings, however aligned', V, (k, bad) => {
+  const l = k.bgl([{ binding: 0, visibility: 4, buffer: { hasDynamicOffset: true } }])
+  const g = k.group(l, [{ buffer: k.buf(1024, k.BU.UNIFORM), size: 256 }])
+  k.inCompute((p) => p.setBindGroup(0, g, bad ? [0, 0] : [0]))
+})
+rule('14.1', 'setBindGroup: dynamicOffsetsDataStart and dynamicOffsetsDataLength lie in the data', 'throw:RangeError', (k, bad) => {
+  const l = k.bgl([{ binding: 0, visibility: 4, buffer: { hasDynamicOffset: true } }])
+  const g = k.group(l, [{ buffer: k.buf(1024, k.BU.UNIFORM), size: 256 }])
+  k.inCompute((p) => p.setBindGroup(0, g, new Uint32Array([256]), bad ? 1 : 0, 1))
+})
+rule('14.1', 'setBindGroup: the group is valid', V, (k, bad) => {
+  const l = k.bgl([{ binding: 0, visibility: 4, buffer: {} }])
+  const g = bad ? k.invalid(() => k.group(l, [{ buffer: k.buf(64, k.BU.STORAGE) }])) : k.group(l, [{ buffer: k.buf(64, k.BU.UNIFORM) }])
+  k.inCompute((p) => p.setBindGroup(0, g))
+})
 
 // §16.1.2 Dispatch: a pipeline, the groups its layout names (§14.1 "Validate encoder bind groups"), the dispatch's
 // usage scope (§3.4.4), writable aliasing, and the limits.
@@ -582,6 +669,30 @@ rule('14.1', 'dispatch: no two writable bindings of one buffer overlap', V, (k, 
     p.setPipeline(pl)
     p.setBindGroup(0, g)
     p.dispatchWorkgroups(1)
+  })
+})
+rule('14.1', 'dispatch: no two bindings of one subresource as writable storage textures', V, (k, bad) => {
+  const l = k.bgl([{ binding: 0, visibility: 4, storageTexture: { format: 'rgba8unorm' } }, { binding: 1, visibility: 4, storageTexture: { format: 'rgba8unorm' } }])
+  const pl = k.compute('@group(0) @binding(0) var a: texture_storage_2d<rgba8unorm, write>;\n@group(0) @binding(1) var b: texture_storage_2d<rgba8unorm, write>;\n' +
+    '@compute @workgroup_size(1) fn main() { textureStore(a, vec2i(0), vec4f(1.0)); textureStore(b, vec2i(1), vec4f(1.0)); }\n', [l])
+  const t = k.tex(4, 4, 'rgba8unorm', k.TU.STORAGE_BINDING, { layers: 2 })
+  const g = k.group(l, [t.createView({ dimension: '2d', baseArrayLayer: 0, arrayLayerCount: 1 }), t.createView({ dimension: '2d', baseArrayLayer: bad ? 0 : 1, arrayLayerCount: 1 })])
+  k.inCompute((p) => {
+    p.setPipeline(pl)
+    p.setBindGroup(0, g)
+    p.dispatchWorkgroups(1)
+  })
+})
+rule('16.1.2', 'setPipeline: the compute pipeline is valid', V, (k, bad) => {
+  const l = k.bgl([{ binding: 0, visibility: 4, buffer: { type: bad ? 'uniform' : 'storage' } }])
+  const pl = k.invalid(() => k.compute(k.STORAGE_CS, [l]))
+  k.inCompute((p) => p.setPipeline(pl))
+})
+rule('16.1.2', 'dispatchWorkgroupsIndirect: the buffer is valid', V, (k, bad) => {
+  const pl = k.compute('@compute @workgroup_size(1) fn main() {}')
+  k.inCompute((p) => {
+    p.setPipeline(pl)
+    p.dispatchWorkgroupsIndirect(bad ? k.invalid(() => k.buf(16, k.BU.INDIRECT | k.BU.MAP_READ)) : k.buf(16, k.BU.INDIRECT), 0)
   })
 })
 rule('3.4.4', 'dispatch: one buffer is not writable storage and uniform in one dispatch', V, (k, bad) => {
@@ -662,12 +773,28 @@ rule('17.1.1', 'beginRenderPass: one subresource is not two attachments', V, (k,
 rule('17.1.1.4', 'beginRenderPass: colour bytes per sample are within maxColorAttachmentBytesPerSample', V, (k, bad) => k.inPass(() => {}, Array.from({ length: bad ? 3 : 2 }, () => k.view('rgba32float'))))
 rule('17.1.1', 'beginRenderPass: colour attachments are within maxColorAttachments', V, (k, bad) => k.inPass(() => {}, Array.from({ length: bad ? 9 : 8 }, () => k.view('r8unorm'))))
 rule('17.1.1.1', 'beginRenderPass: a resolve target is for a multisampled attachment', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('rgba8unorm', 4, 4, bad ? 1 : 4), { resolveTarget: k.view() })] }).end()))
+rule('17.1.1.1', 'beginRenderPass: a resolve target is not multisampled', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('rgba8unorm', 4, 4, 4), { resolveTarget: k.view('rgba8unorm', 4, 4, bad ? 4 : 1) })] }).end()))
+rule('17.1.1.1', 'beginRenderPass: a resolve target has a format that resolves (r32float does not)', V, (k, bad) => {
+  const f = bad ? 'r32float' : 'r16float'
+  k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view(f, 4, 4, 4), { resolveTarget: k.view(f) })] }).end())
+})
+rule('17.1.1.1', 'beginRenderPass: depthSlice only for a 3d view', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view(), { depthSlice: bad ? 0 : undefined })] }).end()))
+rule('17.1.1', 'beginRenderPass: at least one attachment', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: bad ? [] : [k.color(k.view())] }).end()))
 rule('17.1.1.1', 'beginRenderPass: a resolve target has the attachment\'s format', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('rgba8unorm', 4, 4, 4), { resolveTarget: k.view(bad ? 'bgra8unorm' : 'rgba8unorm') })] }).end()))
 rule('17.1.1.1', 'beginRenderPass: a resolve target has the attachment\'s size', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('rgba8unorm', 4, 4, 4), { resolveTarget: k.view('rgba8unorm', bad ? 8 : 4, 4) })] }).end()))
 rule('17.1.1.2', 'beginRenderPass: a read-only depth attachment takes no load or store op', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: bad ? { view: k.view('depth16unorm'), depthReadOnly: true, depthLoadOp: 'load', depthStoreOp: 'store' } : { view: k.view('depth16unorm'), depthReadOnly: true } }).end()))
 rule('17.1.1.2', 'beginRenderPass: a depth attachment that is not read-only takes both ops', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: bad ? { view: k.view('depth16unorm'), depthStoreOp: 'store' } : { view: k.view('depth16unorm'), depthLoadOp: 'load', depthStoreOp: 'store' } }).end()))
 rule('17.1.1.2', 'beginRenderPass: a depth clear value lies in [0, 1]', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: k.view('depth16unorm'), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: bad ? 1.5 : 1 } }).end()))
 rule('17.1.1.2', 'beginRenderPass: no stencil ops on a format without stencil', V, (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: bad ? { view: k.view('depth16unorm'), depthLoadOp: 'load', depthStoreOp: 'store', stencilLoadOp: 'load', stencilStoreOp: 'store' } : { view: k.view('depth16unorm'), depthLoadOp: 'load', depthStoreOp: 'store' } }).end()))
+// A GPUColor ("validate GPUColor shape") is a sequence of four or a GPUColorDict with its four required members, each a
+// WebIDL double, which a non-finite number does not convert to: WebIDL throws a TypeError before WebGPU's steps run.
+rule('17.1.1', 'beginRenderPass: a clear value sequence holds four numbers', 'throw:TypeError', (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view(), { clearValue: bad ? [0, 0, 0] : [0, 0, 0, 1] })] }).end()))
+rule('17.1.1', 'beginRenderPass: a clear value sequence holds finite numbers (not Infinity)', 'throw:TypeError', (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('rgba16float'), { clearValue: [bad ? Infinity : 65504, 0, 0, 1] })] }).end()))
+rule('17.1.1', 'beginRenderPass: a clear value sequence holds finite numbers (not NaN)', 'throw:TypeError', (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('r32float'), { clearValue: [0, bad ? NaN : 0, 0, 1] })] }).end()))
+rule('17.1.1', 'beginRenderPass: a clear value dictionary holds finite numbers', 'throw:TypeError', (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view('r32float'), { clearValue: { r: bad ? -Infinity : -3.4028234663852886e38, g: 0, b: 0, a: 1 } })] }).end()))
+rule('17.1.1', 'beginRenderPass: a clear value dictionary has all four members', 'throw:TypeError', (k, bad) => k.encode((e) => e.beginRenderPass({ colorAttachments: [k.color(k.view(), { clearValue: (bad ? { r: 0, g: 0, b: 0 } : { r: 0, g: 0, b: 0, a: 1 }) as GPUColorDict })] }).end()))
+rule('17.2.2', 'setBlendConstant: the colour holds finite numbers', 'throw:TypeError', (k, bad) => k.inPass((p) => p.setBlendConstant(bad ? [0, NaN, 0, 0] : [0, 0.5, 0, 0])))
+rule('17.2.2', 'setBlendConstant: a dictionary holds finite numbers', 'throw:TypeError', (k, bad) => k.inPass((p) => p.setBlendConstant({ r: 0, g: 0, b: bad ? Infinity : 1, a: 0 })))
 
 // §17.2 Render commands: the pass's layout against the pipeline's (§17.1.1.4), drawing (§17.2.1), state (§17.2.2).
 rule('17.1.1.4', 'setPipeline: the pipeline\'s colour formats are the pass\'s', V, (k, bad) => {
@@ -807,6 +934,28 @@ rule('17.2.1', 'drawIndexedIndirect: the 20 bytes lie in the buffer, and the off
     p.drawIndexedIndirect(k.buf(24, k.BU.INDIRECT), bad ? 2 : 4)
   })
 })
+rule('17.2.1', 'drawIndirect: a pipeline is set', V, (k, bad) => {
+  const pl = k.render()
+  k.inPass((p) => {
+    if (!bad) p.setPipeline(pl)
+    p.drawIndirect(k.buf(16, k.BU.INDIRECT), 0)
+  })
+})
+rule('17.2.1', 'drawIndirect: the buffer is valid', V, (k, bad) => {
+  const pl = k.render()
+  k.inPass((p) => {
+    p.setPipeline(pl)
+    p.drawIndirect(bad ? k.invalid(() => k.buf(16, k.BU.INDIRECT | k.BU.MAP_READ)) : k.buf(16, k.BU.INDIRECT), 0)
+  })
+})
+rule('17.2.1', 'setVertexBuffer: the buffer is valid', V, (k, bad) => k.inPass((p) => p.setVertexBuffer(0, bad ? k.invalid(() => k.buf(16, k.BU.VERTEX | k.BU.MAP_READ)) : k.buf(16, k.BU.VERTEX))))
+rule('17.2.1', 'setIndexBuffer: the buffer is valid', V, (k, bad) => k.inPass((p) => p.setIndexBuffer(bad ? k.invalid(() => k.buf(16, k.BU.INDEX | k.BU.MAP_READ)) : k.buf(16, k.BU.INDEX), 'uint16')))
+rule('17.2.1', 'setIndexBuffer: the range lies in the buffer', V, (k, bad) => k.inPass((p) => p.setIndexBuffer(k.buf(16, k.BU.INDEX), 'uint16', 8, bad ? 12 : 8)))
+rule('17.1.2', 'end: a render pass is ended once', V, (k, bad) => k.encode((e) => {
+  const p = k.pass(e, [k.view()])
+  p.end()
+  if (bad) p.end()
+}))
 rule('17.2.1', 'setVertexBuffer: the buffer has VERTEX', V, (k, bad) => k.inPass((p) => p.setVertexBuffer(0, k.buf(16, bad ? k.BU.INDEX : k.BU.VERTEX))))
 rule('17.2.1', 'setVertexBuffer: the offset is a multiple of 4', V, (k, bad) => k.inPass((p) => p.setVertexBuffer(0, k.buf(16, k.BU.VERTEX), bad ? 2 : 4)))
 rule('17.2.1', 'setVertexBuffer: the slot is below maxVertexBuffers', V, (k, bad) => k.inPass((p) => p.setVertexBuffer(bad ? 8 : 7, k.buf(16, k.BU.VERTEX))))
@@ -1286,6 +1435,36 @@ test('draws and dispatches are recorded with their state, never run; indirect ar
     p.end()
   })
   assert.equal(g2.executed.find((x) => x.op === 'drawIndirect')?.skipped, false)
+})
+
+test('a draw is recorded with the pass state it sees: vertex and index bindings with their offsets, viewport, scissor and blend constant', () => {
+  const { gpu, k } = fresh()
+  const rp = k.render({ code: k.VS_IN, buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] }] })
+  const vb = k.buf(256, k.BU.VERTEX)
+  const ib = k.buf(64, k.BU.INDEX)
+  k.submit((e) => {
+    const p = k.pass(e, [k.view('rgba8unorm', 8, 4)])
+    p.setPipeline(rp)
+    p.setVertexBuffer(0, vb, 64)
+    p.setIndexBuffer(ib, 'uint32', 8)
+    p.draw(3)
+    p.setViewport(1, 2, 4, 2, 0.25, 0.75)
+    p.setScissorRect(3, 1, 2, 2)
+    p.setBlendConstant({ r: 0.5, g: 0.25, b: 0.125, a: 1 })
+    p.setVertexBuffer(0, vb, 128, 64)
+    p.setIndexBuffer(ib, 'uint16', 2)
+    p.drawIndexed(3, 1, 0, 0, 0)
+    p.end()
+  })
+  const draws = gpu.executed.filter((x) => x.op === 'draw' || x.op === 'drawIndexed')
+  assert.deepEqual(draws.map((d) => [d.vertex?.map((v) => [v.slot, v.offset, v.size]), d.index === null || d.index === undefined ? null : [d.index.format, d.index.offset, d.index.size]]), [
+    [[[0, 64, 192]], ['uint32', 8, 56]],
+    [[[0, 128, 64]], ['uint16', 2, 62]],
+  ])
+  assert.deepEqual(draws.map((d) => [d.viewport, d.scissor, d.blend]), [
+    [[0, 0, 8, 4, 0, 1], [0, 0, 8, 4], [0, 0, 0, 0]],
+    [[1, 2, 4, 2, 0.25, 0.75], [3, 1, 2, 2], [0.5, 0.25, 0.125, 1]],
+  ])
 })
 
 test('a refused submit runs nothing and spends its command buffers', () => {

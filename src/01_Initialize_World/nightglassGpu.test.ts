@@ -11,9 +11,10 @@
  * submit and one `done` per submit in order, the hold (host bytes taken at submit, queue order kept, destroys
  * waiting), both branches of the submit contract (refused before the queue, or lost once a queue call ran), every way
  * the device is lost (device.lost, each scope filter, a rejected pop, a pipeline refused, a map refused, held work
- * that raises, the hold limit, an error behind any BackendDevice method), and the refusals of what the next part of
- * the slice brings and of storage bindings WebGPU refuses as aliasing. Every WebGPU call made is checked to sit inside
- * a scope trio.
+ * that raises, the hold limit, an error behind any BackendDevice method), work taken before a loss dropped (its fence
+ * never signalled, everything it used let go), a destroyed device freeing every pooled GPU object, held work encoding
+ * its sets as they were at submit, and the refusals of what the next part of the slice brings and of storage bindings
+ * WebGPU refuses as aliasing. Every WebGPU call made is checked to sit inside a scope trio.
  * What breaks if it is removed? A change to the GPU back end that called WebGPU outside a scope, refused a submit
  * after work had reached the queue, called `done` early, twice or out of order, dropped a host byte, drew with a stale
  * group, or carried on after a WebGPU error would reach the browser check (or a phone) unnoticed.
@@ -778,6 +779,48 @@ test('passes: pre-quantised clears of every colour kind, a resolve, depth cleare
   clean(g)
 })
 
+test('float clears at the edge of each format\'s range land the reference\'s bytes; one that would be an infinity is refused by the core on both', async () => {
+  const edges: [Format, [number, number, number, number]][] = [
+    ['r16f', [65519, 0, 0, 1]],
+    ['rgba16f', [-65519, 65504, 6e-8, 1]],
+    ['r32f', [3.4028235677973362e38, 0, 0, 1]],
+    ['rg32f', [-3.4028234663852886e38, 1e-45, 0, 1]],
+    ['rgba32f', [1e38, -1e38, 3.4028235677973362e38, -3.4028235677973362e38]],
+  ]
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const rb = rig.buffer('rb', 256 * 4 * edges.length, ['copy-dst'], KIND.readback)
+    const views = edges.map(([f]) => attachment(rig, f, 4, 4))
+    const fence = rig.submit((l) => {
+      edges.forEach(([, value], k) => {
+        l.beginPass({ colors: [{ view: views[k].view, load: 'clear', store: 'keep', clear: value }] })
+        l.endPass()
+      })
+      views.forEach((a, k) => l.copyImageToBuffer(a.image, rb, [{ offset: k * 1024, rowBytes: 256, region: { width: 4, height: 4 } }]))
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return [rig.readback(rb)]
+    }
+  })
+  sameBytes(soft, gpu)
+  const halves = new Uint16Array(gpu[0].buffer, gpu[0].byteOffset + 1024, 4)
+  assert.deepEqual([...halves], [0xfbff, 0x7bff, 0x0001, 0x3c00], 'the largest finite halves, the smallest subnormal, and 1')
+  assert.equal(new Float32Array(gpu[0].buffer, gpu[0].byteOffset + 2048, 1)[0], 3.4028234663852886e38)
+  clean(g)
+  for (const backend of [softBackend(), webgpuBackend(g.facts, { clock: new TestClock() })]) {
+    const rig = new Rig(backend)
+    for (const [format, value, channel] of [['r16f', [65520, 0, 0, 1], 0], ['rgba16f', [1e5, -1e5, 1, 1], 0], ['r32f', [1e39, 0, 0, 1], 0], ['rg32f', [0, -3.5e38, 0, 1], 1]] as const) {
+      const a = attachment(rig, format, 4, 4)
+      const list = rig.arena.allocate()
+      list.begin()
+      const f = faultOf(() => list.beginPass({ colors: [{ view: a.view, load: 'clear', store: 'keep', clear: value as unknown as [number, number, number, number] }] }))
+      assert.equal(f.code, 'invalid', `${backend.name} ${format}`)
+      assert.match(f.message, new RegExp(`the clear colour channel ${channel} \\S+ is past what ${format} holds: it would be an infinity`))
+    }
+  }
+  clean(g)
+})
+
 test('host memory keeps the reference renderer\'s non-coherence: a forgotten flush or invalidate shows stale bytes on both', async () => {
   const { soft, gpu, g } = await bothWays((rig) => {
     const up = rig.buffer('up', 256, ['copy-src'], KIND.upload)
@@ -847,6 +890,132 @@ test('fuzzed copy lists between distinct resources land the reference renderer\'
   }
 })
 
+test('copy regions adjacent at the source but apart at the destination land apart, device to device and from upload memory alike', async () => {
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const up = rig.buffer('up', 256, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(256, 41))
+    const a = rig.buffer('a', 256, ['copy-src', 'copy-dst'])
+    const b = rig.buffer('b', 256, ['copy-src', 'copy-dst'])
+    const c = rig.buffer('c', 256, ['copy-src', 'copy-dst'])
+    const rb = rig.buffer('rb', 512, ['copy-dst'], KIND.readback)
+    const regions = [{ from: 0, to: 0, size: 4 }, { from: 4, to: 8, size: 4 }, { from: 8, to: 12, size: 4 }, { from: 12, to: 32, size: 16 }]
+    const fence = rig.submit((l) => {
+      l.copyBuffer(up, a, [{ from: 0, to: 0, size: 256 }])
+      l.copyBuffer(a, b, regions)
+      l.copyBuffer(up, c, regions)
+      l.copyBuffer(b, rb, [{ from: 0, to: 0, size: 256 }])
+      l.copyBuffer(c, rb, [{ from: 0, to: 256, size: 256 }])
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return [rig.readback(rb)]
+    }
+  })
+  sameBytes(soft, gpu)
+  const want = pattern(256, 41)
+  assert.deepEqual([...gpu[0].subarray(0, 16)], [...want.subarray(0, 4), 0, 0, 0, 0, ...want.subarray(4, 12)])
+  assert.deepEqual([...gpu[0].subarray(256, 272)], [...want.subarray(0, 4), 0, 0, 0, 0, ...want.subarray(4, 12)])
+  clean(g)
+})
+
+test('a fence\'s onSignal callback already reads the readback bytes of its submit', async () => {
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const up = rig.buffer('up', 256, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(256, 43))
+    const dev = rig.buffer('dev', 1024, ['copy-src', 'copy-dst'])
+    const rb = rig.buffer('rb', 256, ['copy-dst'], KIND.readback)
+    const img = rig.image({ format: 'rgba8', width: 4, height: 4, use: ['copy-src', 'copy-dst'] })
+    const rb2 = rig.buffer('rb2', 1024, ['copy-dst'], KIND.readback)
+    let seen: Uint8Array[] = []
+    const fence = rig.submit((l) => {
+      l.copyBuffer(up, dev, [{ from: 0, to: 0, size: 256 }])
+      l.copyBuffer(dev, rb, [{ from: 0, to: 0, size: 256 }])
+      l.copyBufferToImage(dev, img, [{ offset: 0, rowBytes: 256, region: { width: 4, height: 2 } }])
+      l.copyImageToBuffer(img, rb2, [{ offset: 0, rowBytes: 256, region: { width: 4, height: 4 } }])
+    })
+    fence.onSignal(() => {
+      seen = [rig.readback(rb), rig.readback(rb2)]
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return seen
+    }
+  })
+  sameBytes(soft, gpu)
+  assert.deepEqual(gpu[0], pattern(256, 43))
+  assert.deepEqual([...gpu[1].subarray(0, 16)], [...pattern(256, 43).subarray(0, 16)])
+  clean(g)
+})
+
+test('images: a copy from device memory into another layer, and staged uploads into another level and layer, land the reference\'s bytes', async () => {
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const up = rig.buffer('up', 4096, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(4096, 45))
+    const src = rig.buffer('src', 4096, ['copy-src', 'copy-dst'])
+    const img = rig.image({ format: 'rgba8', width: 16, height: 8, layers: 2, levels: 2, use: ['copy-src', 'copy-dst'] })
+    const rb = rig.buffer('rb', 8192, ['copy-dst'], KIND.readback)
+    const fence = rig.submit((l) => {
+      l.copyBuffer(up, src, [{ from: 0, to: 0, size: 4096 }])
+      // From device memory: a copy-bt, into layer 1 only.
+      l.copyBufferToImage(src, img, [{ offset: 1024, rowBytes: 256, region: { layer: 1, width: 16, height: 8 } }])
+      // The image is touched earlier in the submit, so these uploads are staged: into level 1 of each layer.
+      l.copyBufferToImage(up, img, [{ offset: 512, rowBytes: 256, region: { level: 1, width: 8, height: 4 } }])
+      l.copyBufferToImage(up, img, [{ offset: 3000, rowBytes: 256, region: { level: 1, layer: 1, x: 2, y: 1, width: 3, height: 2 } }])
+      for (const [k, level, layer] of [[0, 0, 0], [1, 0, 1], [2, 1, 0], [3, 1, 1]]) {
+        const [width, height] = level === 0 ? [16, 8] : [8, 4]
+        l.copyImageToBuffer(img, rb, [{ offset: k * 2048, rowBytes: 256, region: { level, layer, width, height } }])
+      }
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return [rig.readback(rb)]
+    }
+  })
+  sameBytes(soft, gpu)
+  assert.ok(gpu[0].subarray(0, 2048).every((x) => x === 0), 'layer 0 of level 0 is never written')
+  assert.deepEqual([...gpu[0].subarray(2048, 2112)], [...pattern(4096, 45).subarray(1024, 1088)])
+  assert.deepEqual([...gpu[0].subarray(4096, 4128)], [...pattern(4096, 45).subarray(512, 544)])
+  assert.ok(g.fake.executed.some((e) => e.op === 'copyBufferToTexture'))
+  clean(g)
+})
+
+test('part of a depth32f level is copied through scratch texel for texel: the region\'s origin and rows kept', async () => {
+  const g = await gpuRig()
+  const { rig, fake } = g
+  const textures: GPUTexture[] = []
+  const d = fake.device as unknown as { createTexture: (x: GPUTextureDescriptor) => GPUTexture }
+  const make = d.createTexture.bind(d)
+  d.createTexture = (x) => {
+    const t = make(x)
+    textures.push(t)
+    return t
+  }
+  const depth = attachment(rig, 'depth32f', 8, 4)
+  const texture = textures.at(-1)
+  assert.ok(texture !== undefined)
+  const dev = rig.buffer('dev', 1024, ['copy-src', 'copy-dst'])
+  const rb = rig.buffer('rb', 1024, ['copy-dst'], KIND.readback)
+  rig.submit((l) => {
+    l.beginPass({ colors: [], depth: { view: depth.view, load: 'clear', store: 'keep', clear: 0 } })
+    l.endPass()
+  })
+  await fake.flush()
+  // Each texel holds its own index, as a draw could have left it (the fake runs no draw).
+  const texels = new Float32Array(32).map((_, i) => i / 32)
+  fake.textureBytes(texture).set(new Uint8Array(texels.buffer))
+  const fence = rig.submit((l) => {
+    l.copyImageToBuffer(depth.image, dev, [{ offset: 0, rowBytes: 256, region: { x: 2, y: 1, width: 3, height: 2 } }, { offset: 512, rowBytes: 4, region: { x: 5, y: 3, width: 1, height: 1 } }])
+    l.copyBuffer(dev, rb, [{ from: 0, to: 0, size: 1024 }])
+  })
+  await fake.flush()
+  assert.ok(fence.signalled)
+  const out = rig.readback(rb)
+  const at = (offset: number, n: number): number[] => [...new Float32Array(out.buffer, out.byteOffset + offset, n)].map((x) => x * 32)
+  assert.deepEqual([at(0, 3), at(256, 3), at(512, 1)], [[10, 11, 12], [18, 19, 20], [29]])
+  assert.ok(callsSince(fake, 0).includes('encoder.copyBufferToTexture'), 'through a scratch texture')
+  clean(g)
+})
+
 // ---------------------------------------------------------------------------------------------------
 // Draws and dispatches, by what was encoded
 
@@ -895,6 +1064,46 @@ test('draws: only the sets a pipeline reads are bound (EMPTY elsewhere), the zer
   // The slot page is written from slot 1 (slot 0 of page 0 stays zero), before the submit.
   assert.deepEqual(ran.filter((e) => e.op === 'writeBuffer').map((e) => e.args), [[256, 256]])
   assert.equal(ran.findIndex((e) => e.op === 'writeBuffer'), 0)
+  clean(g)
+})
+
+test('draw state reaches WebGPU as recorded: vertex and index offsets, first instance, viewport depth range, scissor origin, blend constant, rebinds', async () => {
+  const g = await gpuRig()
+  const { rig, fake } = g
+  const rt = attachment(rig, 'rgba8', 8, 8)
+  const vb = rig.buffer('vb', 512, ['vertex'])
+  const ib = rig.buffer('ib', 64, ['index'])
+  const pl = rig.device.createPipelineLayout({ sets: [] })
+  const p = rig.pipeline({ layout: pl, vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
+  await fake.flush()
+  const mark = fake.executed.length
+  const f = rig.submit((l) => {
+    l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+    l.bindPipeline(p)
+    l.bindVertices(0, [{ buffer: vb, offset: 64 }])
+    l.bindIndices(ib, 8, 'u16')
+    l.setViewport({ x: 1, y: 2, width: 4, height: 4, near: 0.25, far: 0.75 })
+    l.setScissor({ x: 3, y: 1, width: 2, height: 2 })
+    l.setBlendConstant([0.5, 0.25, 0.125, 1])
+    l.draw(3, 2, 0, 1)
+    l.drawIndexed(3, 1, 0, 0, 0)
+    // The same buffers bound again at another offset, and the same index buffer and offset with another type.
+    l.bindVertices(0, [{ buffer: vb, offset: 128 }])
+    l.bindIndices(ib, 8, 'u32')
+    l.drawIndexed(3, 1, 0, 0, 0)
+    l.endPass()
+  })
+  await fake.flush()
+  assert.ok(f.signalled)
+  const draws = fake.executed.slice(mark).filter((e) => e.op === 'draw' || e.op === 'drawIndexed')
+  assert.deepEqual(draws.map((d) => [d.op, ...d.args]), [['draw', 3, 2, 0, 1], ['drawIndexed', 3, 1, 0, 0, 0], ['drawIndexed', 3, 1, 0, 0, 0]])
+  assert.deepEqual(draws.map((d) => d.vertex?.map((v) => [v.slot, v.offset])), [[[0, 64]], [[0, 64]], [[0, 128]]])
+  assert.deepEqual(draws.map((d) => (d.index === null || d.index === undefined ? null : [d.index.format, d.index.offset])), [null, ['uint16', 8], ['uint32', 8]], 'the index buffer is bound for the first indexed draw')
+  for (const d of draws) {
+    assert.deepEqual(d.viewport, [1, 2, 4, 4, 0.25, 0.75])
+    assert.deepEqual(d.scissor, [3, 1, 2, 2])
+    assert.deepEqual(d.blend, [0.5, 0.25, 0.125, 1])
+  }
   clean(g)
 })
 
@@ -1141,6 +1350,86 @@ test('the hold: a submit naming a pipeline still compiling waits with its host b
   clean(g)
 })
 
+test('the hold takes staged host bytes at submit too: an upload into a buffer touched earlier, and one straight into readback memory', async () => {
+  const g = await gpuRig()
+  const { rig, fake } = g
+  const up = rig.buffer('up', 256, ['copy-src'], KIND.upload)
+  const dev = rig.buffer('dev', 256, ['copy-src', 'copy-dst', 'vertex'])
+  const rb = rig.buffer('rb', 512, ['copy-dst'], KIND.readback)
+  const img = rig.image({ format: 'rgba8', width: 4, height: 4, use: ['copy-src', 'copy-dst'] })
+  const rt = attachment(rig)
+  fake.hold('pipeline')
+  const p = rig.pipeline({ layout: rig.device.createPipelineLayout({ sets: [] }), vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
+  rig.upload(up, pattern(256, 47))
+  const f = rig.submit((l) => {
+    l.zeroBuffer(dev, 0, 256)
+    l.copyBuffer(up, dev, [{ from: 0, to: 0, size: 256 }])
+    l.copyBufferToImage(dev, img, [{ offset: 0, rowBytes: 16, region: { width: 4, height: 1 } }])
+    l.copyBufferToImage(up, img, [{ offset: 64, rowBytes: 4, region: { x: 1, y: 1, width: 1, height: 1 } }])
+    l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+    l.bindVertices(0, [{ buffer: dev }])
+    l.bindPipeline(p)
+    l.draw(3)
+    l.endPass()
+    l.copyBuffer(dev, rb, [{ from: 0, to: 0, size: 256 }])
+    l.copyBuffer(up, rb, [{ from: 128, to: 256, size: 64 }])
+    l.copyImageToBuffer(img, rb, [{ offset: 320, rowBytes: 4, region: { x: 1, y: 1, width: 1, height: 1 } }])
+  })
+  rig.upload(up, pattern(256, 48))
+  await fake.flush()
+  assert.ok(!f.signalled)
+  fake.release('pipeline')
+  await fake.flush()
+  assert.ok(f.signalled)
+  const out = rig.readback(rb)
+  const want = pattern(256, 47)
+  assert.deepEqual(out.subarray(0, 256), want, 'the staged upload into dev')
+  assert.deepEqual(out.subarray(256, 320), want.subarray(128, 192), 'the upload straight into readback memory')
+  assert.deepEqual(out.subarray(320, 324), want.subarray(64, 68), 'the staged image upload')
+  clean(g)
+})
+
+test('dones keep submit order: a submit with nothing to read back waits for the readback submitted before it', async () => {
+  const g = await gpuRig()
+  const { rig, fake } = g
+  const dev = rig.buffer('dev', 256, ['copy-src', 'copy-dst'])
+  const rb = rig.buffer('rb', 256, ['copy-dst'], KIND.readback)
+  const other = rig.buffer('other', 64, ['copy-dst'])
+  const order: number[] = []
+  fake.hold('map')
+  rig.submit((l) => {
+    l.updateBuffer(dev, 0, pattern(16, 49))
+    l.copyBuffer(dev, rb, [{ from: 0, to: 0, size: 256 }])
+  }).onSignal(() => order.push(1))
+  rig.submit((l) => l.zeroBuffer(other, 0, 64)).onSignal(() => order.push(2))
+  await fake.flush()
+  assert.deepEqual(order, [], 'the second waits behind the first\'s map')
+  fake.release('map')
+  await fake.flush()
+  assert.deepEqual(order, [1, 2])
+  assert.deepEqual(rig.readback(rb).subarray(0, 16), pattern(16, 49))
+  clean(g)
+})
+
+test('the hold limit is kept with a clock whose wakes come early: the device is lost once the limit passes, not before', async () => {
+  const { facts, fake } = await prepared()
+  const clock = new TestClock()
+  const wake = clock.wake
+  // A wake that comes a millisecond early (timers may), so the hold finds time left and must wait again.
+  const early: HoldClock = { now: clock.now, wake: (ms, run) => wake(Math.max(0, ms - 1), run) }
+  const losses: string[] = []
+  const rig = new Rig(webgpuBackend(facts, { clock: early, onLost: (r) => losses.push(r), holdLimitMs: 1000 }))
+  fake.hold('pipeline')
+  const { list } = dispatchOn(rig)
+  const f = rig.device.createFence()
+  rig.queue.submit([{ lists: [list] }], f)
+  clock.advance(999)
+  assert.equal(rig.device.lost(), null, 'a millisecond left')
+  clock.advance(1)
+  assert.deepEqual(losses, ['hold: a pipeline did not finish compiling in 1 s'])
+  assert.ok(!f.signalled)
+})
+
 // ---------------------------------------------------------------------------------------------------
 // Loss
 
@@ -1316,6 +1605,227 @@ test('an onLost callback that raises leaves the device lost all the same', async
   g.fake.lose('unknown', 'gone')
   await g.fake.flush()
   assert.equal(g.rig.device.lost(), 'unknown: gone')
+})
+
+/** A compute pipeline (set 0: one writable storage binding) over a buffer of its own, and a list dispatching it. */
+function dispatchOn(rig: Rig): { readonly buffer: Buffer; readonly list: CommandList } {
+  const L = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['compute'] }])
+  const layout = rig.device.createPipelineLayout({ sets: [L] })
+  const cp = rig.device.createComputePipeline({ layout, lens: rig.device.createLens(computeLens()) })
+  const buffer = rig.buffer('st', 256, ['storage'])
+  const set = rig.set(L, [{ binding: 0, buffer }])
+  const list = rig.list((l) => {
+    l.bindSets(layout, 0, [set])
+    l.bindPipeline(cp)
+    l.dispatch(1)
+  }, false)
+  return { buffer, list }
+}
+
+/**
+ * After a loss with a submit in flight, with checks on: the submit's fence never signals, but the back end let the
+ * submit go, so the core holds nothing for it: the list is ready, and the fence resets, and the buffer the work used,
+ * the arena and the device are destroyed, as on the reference renderer after it stops a submit.
+ */
+function letGo(g: GpuRig, list: CommandList, fence: Fence, used: Buffer): void {
+  assert.notEqual(g.rig.device.lost(), null)
+  assert.ok(!fence.signalled, 'dropped work never signals its fence')
+  assert.equal(list.state, 'ready', 'the list is let go, as a refused submit\'s is')
+  fence.reset()
+  used.destroy()
+  g.rig.arena.reset()
+  g.rig.device.destroy()
+  assert.ok(g.rig.device.destroyed)
+}
+
+test('loss with a submit in flight drops it: its fence never signals, and the fence, what it used and the device can be destroyed (checks on)', async () => {
+  // A readback in flight, then device.lost.
+  const a = await gpuRig({ checks: true })
+  const dev = a.rig.buffer('dev', 256, ['copy-src', 'copy-dst'])
+  const rb = a.rig.buffer('rb', 256, ['copy-dst'], KIND.readback)
+  const la = a.rig.list((l) => l.copyBuffer(dev, rb, [{ from: 0, to: 0, size: 256 }]), false)
+  const fa = a.rig.device.createFence()
+  a.rig.queue.submit([{ lists: [la] }], fa)
+  a.fake.lose('unknown', 'the GPU process went away')
+  await a.fake.flush()
+  letGo(a, la, fa, dev)
+
+  // A held dispatch, then the hold limit.
+  const b = await gpuRig({ checks: true, options: { holdLimitMs: 1000 } })
+  b.fake.hold('pipeline')
+  const db = dispatchOn(b.rig)
+  const fb = b.rig.device.createFence()
+  b.rig.queue.submit([{ lists: [db.list] }], fb)
+  b.clock.advance(1000)
+  letGo(b, db.list, fb, db.buffer)
+  b.fake.release('pipeline')
+  await b.fake.flush()
+  assert.ok(!fb.signalled)
+
+  // Work on the queue whose completion has not come, then a loss that is Nightglass's alone (a refused pipeline): the
+  // GPUDevice goes on, and destroying the Nightglass device destroys the GPU buffer the work used.
+  const c = await gpuRig({ checks: true, options: { labels: true } })
+  const dc = dispatchOn(c.rig)
+  await c.fake.flush()
+  c.fake.hold('done')
+  const fc = c.rig.device.createFence()
+  c.rig.queue.submit([{ lists: [dc.list] }], fc)
+  c.fake.failNext('pipeline')
+  c.rig.pipeline({ layout: c.rig.device.createPipelineLayout({ sets: [] }), vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
+  await c.fake.flush()
+  assert.equal(c.fake.isLost, false)
+  const st = [...c.fake.buffers].find((x) => x.label === 'st')
+  assert.ok(st !== undefined)
+  letGo(c, dc.list, fc, dc.buffer)
+  assert.equal(st.state, 'destroyed')
+  c.fake.release('done')
+  await c.fake.flush()
+  assert.ok(!fc.signalled, 'its completion, when it comes, calls no done')
+})
+
+test('a submit that finds the hold limit passed (its timer late) is refused with code device, and the held work before it is dropped', async () => {
+  const g = await gpuRig({ checks: true, options: { holdLimitMs: 1000 } })
+  const { rig, fake, clock } = g
+  fake.hold('pipeline')
+  const held = dispatchOn(rig)
+  const f1 = rig.device.createFence()
+  rig.queue.submit([{ lists: [held.list] }], f1)
+  // The wake is due but has not run (a browser throttles timers in a background tab).
+  clock.t += 5000
+  const other = rig.buffer('other', 64, ['copy-dst'])
+  const l2 = rig.list((l) => l.zeroBuffer(other, 0, 64), false)
+  const f2 = rig.device.createFence()
+  assert.equal(rig.device.lost(), null)
+  const fault = faultOf(() => rig.queue.submit([{ lists: [l2] }], f2))
+  assert.equal(fault.code, 'device')
+  assert.match(fault.message, /the device is lost \(hold: a pipeline did not finish compiling in 1 s\)/)
+  assert.equal(l2.state, 'ready')
+  assert.deepEqual(g.losses, ['hold: a pipeline did not finish compiling in 1 s'])
+  fake.release('pipeline')
+  await fake.flush()
+  assert.ok(!f1.signalled && !f2.signalled)
+  f2.reset()
+  letGo(g, held.list, f1, held.buffer)
+})
+
+test('a resource destroyed while a submit is held is destroyed on WebGPU when the hold ends in a loss (device.lost, or the hold limit)', async () => {
+  for (const how of ['device.lost', 'hold limit'] as const) {
+    const g = await gpuRig({ options: { labels: true, holdLimitMs: 5000 } })
+    const { rig, fake, clock } = g
+    const rt = attachment(rig)
+    const vb = rig.buffer('vb', 256, ['vertex'])
+    fake.hold('pipeline')
+    const p = rig.pipeline({ layout: rig.device.createPipelineLayout({ sets: [] }), vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
+    const f = rig.submit((l) => {
+      l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+      l.bindVertices(0, [{ buffer: vb }])
+      l.bindPipeline(p)
+      l.draw(3)
+      l.endPass()
+    })
+    vb.destroy()
+    const gpu = [...fake.buffers].find((x) => x.label === 'vb')
+    assert.ok(gpu !== undefined)
+    assert.equal(gpu.state, 'available', `${how}: the destroy waits for the held work`)
+    if (how === 'device.lost') {
+      fake.lose('unknown', 'gone')
+      await fake.flush()
+    } else clock.advance(5000)
+    assert.notEqual(rig.device.lost(), null)
+    assert.equal(gpu.state, 'destroyed', `${how}: the held work is dropped, and the destroy runs`)
+    assert.ok(!f.signalled)
+  }
+})
+
+test('destroying a device frees every pooled GPU object (slot and work pages, staging, scratch), lost or not, and it hears of no later loss', async () => {
+  const g = await gpuRig()
+  const { fake, facts } = g
+  const textures: { destroyed: boolean }[] = []
+  const d = fake.device as unknown as { createTexture: (x: GPUTextureDescriptor) => GPUTexture }
+  const make = d.createTexture.bind(d)
+  d.createTexture = (x) => {
+    const t = make(x)
+    textures.push(t as unknown as { destroyed: boolean })
+    return t
+  }
+  const live = (): number => [...fake.buffers].filter((b) => b.state !== 'destroyed').length
+  const before = live()
+  const heard: string[][] = []
+  for (const lost of [false, false, true]) {
+    const losses: string[] = []
+    heard.push(losses)
+    const r = new Rig(webgpuBackend(facts, { clock: new TestClock(), onLost: (why) => losses.push(why) }))
+    const rt = attachment(r)
+    const depth = attachment(r, 'depth32f')
+    const vb = r.buffer('vb', 256, ['vertex'])
+    const dev = r.buffer('dev', 4096, ['copy-src', 'copy-dst'])
+    const rb = r.buffer('rb', 4096, ['copy-dst'], KIND.readback)
+    const pl = r.device.createPipelineLayout({ sets: [], constants: { size: 16, stages: ['vertex'] } })
+    const p = r.pipeline({ layout: pl, vertex: vertexLens([0], [], true), buffers: ONE_SLOT, fragment: colorLens() })
+    await fake.flush()
+    const f = r.submit((l) => {
+      // A staged update (a work page), a draw with constants (a slot page), part of a depth level (scratch), a readback (staging).
+      l.updateBuffer(dev, 0, pattern(64, 1))
+      l.updateBuffer(dev, 0, pattern(64, 2))
+      l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+      l.bindVertices(0, [{ buffer: vb }])
+      l.bindPipeline(p)
+      l.setConstants(pl, 0, new Float32Array([1, 2, 3, 4]))
+      l.draw(3)
+      l.endPass()
+      l.beginPass({ colors: [], depth: { view: depth.view, load: 'clear', store: 'keep', clear: 0.5 } })
+      l.endPass()
+      l.copyImageToBuffer(depth.image, dev, [{ offset: 1024, rowBytes: 256, region: { x: 1, y: 1, width: 3, height: 2 } }])
+      l.copyBuffer(dev, rb, [{ from: 0, to: 0, size: 4096 }])
+    })
+    await fake.flush()
+    assert.ok(f.signalled)
+    if (lost) {
+      fake.failNext('pipeline')
+      r.pipeline({ layout: pl, vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
+      await fake.flush()
+      assert.notEqual(r.device.lost(), null)
+    }
+    assert.ok(live() > before)
+    r.device.destroy()
+    assert.equal(live(), before, 'only what every device on the GPUDevice shares is left')
+    assert.ok(textures.every((t) => t.destroyed), 'every texture, scratch included, is destroyed')
+  }
+  fake.lose('unknown', 'gone')
+  await fake.flush()
+  assert.deepEqual(heard.map((l) => l.length), [0, 0, 1], 'a destroyed device hears of no later loss')
+})
+
+test('held work encodes the sets as they were at submit: a set written meanwhile (checks off) neither changes what runs nor loses the device', async () => {
+  const g = await gpuRig()
+  const { rig, fake } = g
+  const buf = rig.buffer('shared', 1024, ['storage'])
+  const other = rig.buffer('other', 1024, ['storage'])
+  const L = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['compute'] }, { binding: 1, kind: 'storage', stages: ['compute'] }])
+  const pl = rig.device.createPipelineLayout({ sets: [L] })
+  fake.hold('pipeline')
+  const cp = rig.device.createComputePipeline({ layout: pl, lens: rig.device.createLens(twoStorageCompute()) })
+  const apart = rig.set(L, [{ binding: 0, buffer: buf, offset: 0, size: 256 }, { binding: 1, buffer: buf, offset: 256, size: 256 }])
+  const moved = rig.set(L, [{ binding: 0, buffer: buf, offset: 512, size: 256 }, { binding: 1, buffer: buf, offset: 768, size: 256 }])
+  const f = rig.submit((l) => {
+    l.bindSets(pl, 0, [apart])
+    l.bindPipeline(cp)
+    l.dispatch(1)
+    l.bindSets(pl, 0, [moved])
+    l.dispatch(1)
+  })
+  // Written while the work is held: bindings that overlap (which WebGPU refuses as aliasing), and a buffer the held
+  // work never named, destroyed at once.
+  apart.write([{ binding: 1, buffer: buf, offset: 0, size: 256 }])
+  moved.write([{ binding: 0, buffer: other, offset: 0, size: 256 }])
+  other.destroy()
+  const mark = fake.executed.length
+  fake.release('pipeline')
+  await fake.flush()
+  assert.ok(f.signalled)
+  const ran = fake.executed.slice(mark).filter((e) => e.op === 'dispatch')
+  assert.equal(ran.length, 2)
+  clean(g)
 })
 
 // ---------------------------------------------------------------------------------------------------

@@ -170,8 +170,13 @@ export interface FakeExecuted {
   readonly args: readonly number[]
   readonly pipeline?: unknown
   readonly groups?: readonly unknown[]
-  readonly vertex?: readonly unknown[]
-  readonly index?: unknown
+  /** A draw's vertex buffers by slot, and its index buffer, as set (with their offsets and sizes). */
+  readonly vertex?: readonly { readonly slot: number; readonly buffer: unknown; readonly offset: number; readonly size: number }[]
+  readonly index?: { readonly buffer: unknown; readonly format: GPUIndexFormat; readonly offset: number; readonly size: number } | null
+  /** The viewport [x, y, width, height, minDepth, maxDepth], scissor [x, y, width, height] and blend constant a draw sees. */
+  readonly viewport?: readonly number[]
+  readonly scissor?: readonly number[]
+  readonly blend?: readonly number[]
   /** An indirect draw with a first instance other than 0 on a device without indirect-first-instance draws nothing. */
   readonly skipped?: boolean
 }
@@ -606,15 +611,24 @@ function clearTexel(format: string, c: readonly number[]): Uint8Array {
   }
   return out
 }
+/**
+ * A GPUColor as four numbers: a sequence of four ("validate GPUColor shape") or a GPUColorDict, whose four members are
+ * required. Each is a WebIDL `double`, so a missing member, or one that is not a finite number, throws a TypeError, as
+ * the WebIDL conversion does before any WebGPU step runs.
+ */
 function colorOf(c: GPUColor | undefined): number[] {
   if (c === undefined) return [0, 0, 0, 0]
+  let a: unknown[]
   if (typeof (c as Iterable<number>)[Symbol.iterator] === 'function') {
-    const a = [...(c as Iterable<number>)]
+    a = [...(c as Iterable<number>)]
     if (a.length !== 4) throw new TypeError('a GPUColor sequence holds 4 numbers') // "validate GPUColor shape"
-    return a
+  } else {
+    const d = c as Partial<GPUColorDict>
+    a = [d.r, d.g, d.b, d.a]
+    if (a.some((x) => x === undefined)) throw new TypeError('a GPUColorDict has its required members r, g, b and a')
   }
-  const d = c as GPUColorDict
-  return [d.r, d.g, d.b, d.a]
+  if (a.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new TypeError('The provided double value is non-finite')
+  return a as number[]
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1333,6 +1347,8 @@ class FakeCommandEncoder extends FakeEncoderBase {
     pass.layout = { colors: trimNulls(colors.map((c) => c?.view.info.format ?? null)), depth: depth?.view.info.format ?? null, samples: samples[0] ?? 1 }
     pass.depthReadOnly = depth?.readOnly ?? false
     pass.extent = depth?.view.extent ?? (colors.find((c) => c) as Attachment).view.extent
+    pass.viewport = [0, 0, pass.extent[0], pass.extent[1], 0, 1]
+    pass.scissor = [0, 0, pass.extent[0], pass.extent[1]]
     for (const c of colors) {
       if (!c) continue
       pass.scope.add(subKey(c.view.texture, c.view.info.base, c.view.info.layer), 'attachment')
@@ -1514,6 +1530,10 @@ class FakeRenderPass extends FakeEncoderBase {
   pipeline: FakeRenderPipeline | null = null
   vertex = new Map<number, { buffer: FakeBuffer; offset: number; size: number }>()
   index: { buffer: FakeBuffer; format: GPUIndexFormat; offset: number; size: number } | null = null
+  /** The dynamic state draws see: a pass starts with the viewport and scissor over its attachments and a zero blend constant (§17.1.1). */
+  viewport: readonly number[] = [0, 0, 0, 0, 0, 1]
+  scissor: readonly number[] = [0, 0, 0, 0]
+  blend: readonly number[] = [0, 0, 0, 0]
   constructor(gpu: FakeGpu, label: string | undefined, parent: FakeCommandEncoder) {
     super(gpu, label)
     this.parent = parent
@@ -1646,13 +1666,14 @@ class FakeRenderPass extends FakeEncoderBase {
     const groups = [...this.bindings.groups]
     const vertex = [...this.vertex.entries()].sort((a, b) => a[0] - b[0]).map(([slot, v]) => ({ slot, ...v }))
     const index = this.index ? { ...this.index } : null
+    const { viewport, scissor, blend } = this
     const firstInstanceOk = this.gpu.features.has('indirect-first-instance')
     this.commands.push(() => {
-      if (!indirect) { this.gpu.executed.push({ op, args, pipeline, groups, vertex, index }); return }
+      if (!indirect) { this.gpu.executed.push({ op, args, pipeline, groups, vertex, index, viewport, scissor, blend }); return }
       const a = [...new Uint32Array(indirect.bytes.slice(offset, offset + bytes).buffer)]
       if (op === 'drawIndexedIndirect') a[3] = a[3] | 0
       const fi = a[a.length - 1]
-      this.gpu.executed.push({ op, args: a, pipeline, groups, vertex, index, skipped: fi !== 0 && !firstInstanceOk })
+      this.gpu.executed.push({ op, args: a, pipeline, groups, vertex, index, viewport, scissor, blend, skipped: fi !== 0 && !firstInstanceOk })
     })
   }
 
@@ -1662,13 +1683,18 @@ class FakeRenderPass extends FakeEncoderBase {
     const max = this.gpu.limits.maxTextureDimension2D
     const range = max * 2
     const ok = x >= -range && y >= -range && width >= 0 && width <= max && height >= 0 && height <= max && x + width <= range - 1 && y + height <= range - 1 && minDepth >= 0 && minDepth <= 1 && maxDepth >= 0 && maxDepth <= 1 && minDepth <= maxDepth
-    if (!ok) this.invalidate(`viewport ${[x, y, width, height, minDepth, maxDepth].join(', ')} is out of range`)
+    if (!ok) return this.invalidate(`viewport ${[x, y, width, height, minDepth, maxDepth].join(', ')} is out of range`)
+    this.viewport = [x, y, width, height, minDepth, maxDepth]
   }
   setScissorRect(x: number, y: number, width: number, height: number): void {
     if (!this.enter('pass.setScissorRect')) return
-    if (x + width > this.extent[0] || y + height > this.extent[1]) this.invalidate(`scissor ${[x, y, width, height].join(', ')} passes the ${this.extent.join('x')} attachments`)
+    if (x + width > this.extent[0] || y + height > this.extent[1]) return this.invalidate(`scissor ${[x, y, width, height].join(', ')} passes the ${this.extent.join('x')} attachments`)
+    this.scissor = [x, y, width, height]
   }
-  setBlendConstant(color: GPUColor): void { colorOf(color); this.enter('pass.setBlendConstant') }
+  setBlendConstant(color: GPUColor): void {
+    const c = colorOf(color)
+    if (this.enter('pass.setBlendConstant')) this.blend = c
+  }
   setStencilReference(_reference: number): void { this.enter('pass.setStencilReference') }
 
   // WebGPU §17.1.2 end: the pass's usage scope is validated here.
