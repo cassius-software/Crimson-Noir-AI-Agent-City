@@ -44,6 +44,140 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   smaller than a cell, structs, pointers, calls that open files, a listing and a step-through tool for files, and
   compiled files.
 
+- **Talk to the person near you.** Walk up to a passer-by, someone you asked over or one of your hired agents, and
+  the nearest within 4 m on your floor, on screen and with no wall between (a generated region's buildings count as
+  walls, as the city's do) is offered: a label over their head with their name, their line and the key, and a
+  **Talk to …** chip on the HUD. `T`, the pad's west face button (the d-pad's up held left-handed, which the label
+  and the spoken hint then name), a tap on the chip or a spoken greeting ("hi", "excuse me") opens a small
+  conversation panel beside Sloane's chip, never over it, with the transcript and an ordinary text field; you speak
+  through the microphone or type (`src/08_Swarm/talkLink.ts`, `talkLines.ts`; `src/07_Execute_Actions/talk.ts`,
+  `talkField.ts`, `TalkLayer.tsx`; the engine's side in `engine.ts`). The person turns their head to you as the
+  conversation opens and back as it closes (`App.tsx` names them to `engine.ts` `setTalkingTo`, its one caller).
+  Where no place is clear of her chip (a phone held sideways, a large text size on a small phone, a narrow window)
+  her chip is tucked away while the conversation is open, still mounted, and comes back when it closes. On a small
+  phone at a large text size the panel then stands under the minimap, and takes the whole height only where even that
+  band is short. Wherever the panel lies over the minimap or the HUD's microphone pill, on any layout, the
+  microphone's switch moves into the panel's head, a tap away, and back to its corner as the panel goes; this is
+  asked again as the pill widens with a sentence heard. Where 11 rem is not left above the HUD's captions the panel
+  stands over them, so its field stays in view, and the captions are out of sight until it closes or rises above
+  them; on a wide screen they keep their place all the while, at least 16 rem wide when their words need it (or the
+  frame). They chat and do no work: a change to the city stays Sloane's, a spoken request for a skill still reaches
+  the recruiter first, and a typed line never recruits. A reply comes from a model only when it is ready and cheap to
+  ask (a model server on this machine, or the model in this page or the app once loaded on a desktop with a discrete
+  GPU), never from the `claude` provider, and otherwise, or after 5 s, from original scripted lines for their role.
+  The cognition router itself keeps a passer-by's reply off the gateway (`router.ts` `RouterRequest` with
+  `cloud: false`, set by `onboarding/voice.ts` `personChat`): before any look, once auto has found the gateway, after
+  the server it found stops answering, and with `claude` chosen, the script answers and no request reaches the
+  gateway. A hired agent with a provider voice is heard at their head; everyone else speaks in an offline browser
+  voice of their own, quieter with distance, with a caption saying where that lasts until they stop and follows them
+  as they walk. A voice that never finishes gives the turn back after 10 s plus 0.15 s a character. The conversation
+  ends on Done, Esc (from the field, the Done button or the page, never from another text field; with text in the
+  field the first Esc clears it), the pad's button again, a goodbye, a line to Sloane (which goes on to her), walking
+  away (past 6 m while nothing is in progress, past 6.5 m whatever is, or onto another floor, their feet more than
+  1.2 m above or below yours), a wall, a car, a card, the console, the pad's menu, a hidden HUD or tab, or a minute
+  of nothing. 6.5 m is 2 m inside the 8.5 m reach of the head's gaze, where it is still fully turned, and 1.2 m is
+  half a metre and more inside the floor the gaze keeps to, so a conversation always closes before the partner's head
+  stops turning. A goodbye leans one way on purpose, since a missed one costs a press of Done and a wrong one cuts
+  the player off: a line closes for sure when its last clause is a farewell alone ("ok bye", "bye Mira", "see you
+  when I see you", the whole line "later", or typed "thanks, that's what I needed, bye"), and any other line only
+  when nothing in it might ask (no question word, no verb before a person, no "tell me", "wait" or "one more thing",
+  no "?"), so "I have to go now" and "gotta go, see you" close. A spoken line has no punctuation and is one clause,
+  so a spoken "ok I know where to go now bye" stays open for Done. "Where do I need to go?", "so do I have to go",
+  "bye, what do you do", "see you later?" and "nice to see you" never close, typed or spoken. Done, Esc, the pad's
+  button, a line to Sloane, a car, a card, the console, the pad's menu and a hidden HUD or tab cut the person off;
+  walking away, a wall and their leaving let a line already being heard finish, and drop a hired agent's line still
+  being prepared. The screen reader's opening line ends with how to finish, by how the conversation was opened:
+  Escape after `T`, the same button again after the pad's, Done after a tap on the chip, a goodbye after a spoken
+  greeting. MANUAL.md, Talking to people, has the details.
+  - **What the tests check.** Who is offered and when the offer moves (`talkLink.test.ts`, with a 20,000-step fuzz:
+    a conversation never changes person and closes only with a reason); the reaches nested inside the gaze's reach and
+    floor, a conversation closed past 6.5 m whatever is in progress and past 1.2 m off the floor, and a frame-by-frame
+    race, walking and running away and back at every phase of the scan and of the crowd copy, in which it always
+    closes before the engine stops the partner's head turning (`talkLink.test.ts`); every scripted line for every
+    role, skill and time of day passes the 14A screen, never reads as a recruitment request and keeps to three short
+    sentences, which lines close as a goodbye and which do not, typed and spoken (a farewell alone in the last clause
+    closes whatever comes before it; any other line closes only when nothing in it might ask, so a question about
+    going never closes, with its mark or without), 3000 random lines and the worst shapes read quickly with no pattern
+    backtracking without bound, a thanks that asks something answered as its question, and a roster name with a `$`
+    in it said as written (`talkLines.test.ts`); the controller's openings, endings, timers, the model's patience, a
+    request queued behind Sloane's answer given up at once, a reply that reads as a recruitment request replaced, a
+    greeting or a question that only sounds like a farewell answered with the conversation left open, a voice that
+    never ends handing the turn back, a hired agent's line still being prepared dropped at a walk, the screen reader's
+    opening line after `T`, the pad, a tap and a greeting, the staring setter told once on opening and once on every
+    ending, a busy conversation held to 6.5 m, the idle close and the 6 m walk-away after an Esc from the page clears
+    a draft, and the label written only when it moves and kept inside the screen by its width and height
+    (`talk.test.ts`); the field's draft after a sent line, Esc from the page, `T` from a focused button, a held key's
+    repeats and the panel's places beside Sloane's chip, with the microphone's badge never under it, its field in view
+    over the captions at any text size, the stick and the minimap kept clear where 10 rem is left, her column and her
+    card kept on screen, and her chip never wider than the frame; on a wide screen at a large text size, her card a
+    column whose Close, field and buttons never scroll away, its ORC Notice in the Controls list where the window is
+    short at the text size, her chip under the frame's top, the captions keeping their place, and the microphone's
+    switch standing in the panel's head wherever the panel lies over its pill, asked again as the pill grows
+    (`talkLayer.test.ts`); how a talk press was made, kept as it is queued (`input.test.ts`); a passer-by's reply never
+    sending any request to the Claude gateway (`router.auto.test.ts`, `chat.test.ts`); the person's voice tiers in
+    Sloane's speaker, the line that names Sloane, the T key, the pad's buttons for both hands and each hand, the glyphs
+    and the screen reader's line for each hand, and the HUD's snapshot field; and the wiring in `App.tsx` and
+    `engine.ts`, read as source (the one adapter that names the partner to the engine's gaze, the partner's feet
+    measured against the player's), with the caption kept alive driven through the real caption track
+    (`talkLayerWiring.test.ts`). The browser smoke test's desktop scenario opens a conversation with a stand-in partner
+    (`window.__SIM__.talk`) by `T` while a button holds the focus, checks that the field takes the keyboard, that `T`
+    held on types nothing into it and that the panel stands clear of Sloane's chip at 960x540, sends "hi" and waits
+    for the scripted reply, checks that the field lets go and that Esc closes the conversation, then opens it again and
+    closes it with Done. At 200 % text it then checks Sloane's chip on screen with each of its buttons a click away at
+    700x500 and 960x540, and her goal view at 1280x720 with the field, Continue and Close inside her card and her line
+    and the first goal to try in view; and conversations of eight lines with three caption lines at 200 % (1280x720,
+    1024x640, 900x600) and 150 % (1100x600, 1280x720): the microphone's switch a click away (the pill or its stand-in)
+    and no pill under the panel, even widened by a long sentence, every caption line on screen and clear of the panel
+    or out of sight while it stands, and the field and Send in the panel. Its phone scenario checks the chip and the
+    panel on foot at fourteen phone and tablet views, the panel judged by the rules of Sloane's card and never over her
+    chip (clear of it, or her chip tucked away and back once it closes), the microphone's badge on screen and a tap away
+    while the panel stands (in its corner or in the panel's head) and back in its corner after, and the stick wherever
+    the band between the thumbs holds 10 rem; and at 200 % text at six phone views and 150 % at five, upright and
+    sideways, Sloane's chip on screen and, with no, two and three caption lines at the foot, the field and Send in view.
+    Both scenarios passed in a local Chromium on the software adapter; CI's browser jobs run them too.
+  - **Not verified.** Real browser voices and their timing, an iPhone's Safari, Firefox, Android and any phone; the
+    voice placed at a hired agent's head by ear; echo and barge-in on laptop speakers; screen readers; soft keyboards
+    over the panel; a small model keeping to the person it plays; a partner's head turning, seen in a running city (the
+    smoke's stand-in partner is no one in the crowd, so no head turns). Not in a headset or for players 2 to 4 of a
+    split screen.
+  - **Known.** Held sideways at a large text size where less than 10 rem is left between the stick's zone and the
+    buttons (568x320 at 150 %; 568x320, 640x360 and 667x375 at 200 %), the panel lies over the inner edge of the
+    stick's zone, and so does Sloane's chip on foot (and by 2 px at 640x360 at 150 %): the band above the stick is
+    shorter than the panel's head and field there. Everywhere else held sideways the panel narrows down to 10 rem to
+    stay clear of the stick, and the smoke test judges the stick wherever that band holds 10 rem. A window 640 to
+    703 px across and about 520 px tall at 150 % or 200 % text does not hold the wide HUD: it overlaps itself, and
+    Sloane's chip sits over the top of the minimap there. In wide windows about 22 to 24 rem tall at the text size
+    (853x533 and 960x540 at 150 %; 1280x720 and 1366x768 at 200 %) Sloane's chip lies over the microphone's pill, and
+    where her column is centred at 200 % (900x600 and smaller) her open card covers it; `V` still switches it. The
+    conversation's panel never does: where it meets the pill, the switch stands in its head. While the panel stands
+    over the captions (most wide windows at 200 %) they are out of sight, and the person's words are in the panel. In
+    the smallest wide windows at 200 % her lines hold about three lines and scroll (61 of 205 px at 700x500). The
+    captions' own place is not capped at the frame's top: large captions at 200 % in a window under about 540 px tall
+    can pass it.
+
+- **The web copy is opened in a real Safari on every change** (`.github/workflows/iphone.yml`,
+  `tools/browser/safari.mjs`). ci's browser job fakes an iPhone inside Chrome, which shows the page's layout and
+  words for an iPhone and nothing about WebKit. The new workflow serves the built web copy on the runner and drives
+  Safari itself through safaridriver, in four jobs: Safari in the iOS Simulator, Safari on macOS 15, and two on
+  macOS 26, each on a Mac of its own: the city, and a drawing probe (seventeen small pieces of the renderer's work,
+  each on a GPU device of its own, read back where there is a pixel to read). A probe first finds what the browser
+  offers, and that decides what the page owes it: a browser with a working GPU owes a running city; one with no
+  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that names no other browser.
+  **What CI has shown** (the runs of 2026-11-21 and 22): Safari 26.5 in the iOS Simulator, which WebKit gives no
+  adapter, loads the page, runs its script to the end with no error and gets the no-adapter card in an iPhone's
+  words; Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says macOS 26 brings it; Safari 27.2 on
+  macOS 26 gives the page and a worker a GPU device, reads a compute pass back right, and on a Mac of its own draws
+  all seventeen kinds of work the probe has. **What CI has not shown is the city running in Safari.** A hosted Mac's
+  GPU is a virtual one (WebKit gives a virtual Mac WebGPU only under its own switch, `WebKitAllowWebGPUOnVMs`), and
+  on every start there the page's device was lost within five seconds, with no words from WebKit. The Mac's kernel
+  log says why: `GPU hang: AppleParavirtGPU`, restarts of the GPU, then `Deny submissions/ignore
+  app[com.apple.WebKit]`; the same hang once came during the probe's own small drawing, when the probe still shared
+  a Mac with the city. So where the kernel writes that hang down (`--virtual-gpu`, `hangOf`),
+  the check reports what it took as NOT JUDGED, a warning on the run, never a pass and never the page's failure,
+  says when the hang came and during what, and still requires the page to be left with words and Restart; on a Mac
+  that is no virtual machine nothing is excused. `--trace` keeps the WebGPU calls of a start, the page's and its
+  workers', and a run with a failed or unjudged check prints the crash reports and the system log's account of
+  Safari's GPU process. Pinned by `safariCheck.test.ts`. Not verified on a real iPhone, iPad or Mac.
 - **Every app now carries the notices of the Rust crates it is built with.** The licence gate's first run found
   that the app packages carried notices for the model, llama.cpp and the page's bundled JavaScript, and none for the
   Rust crates linked into the app itself, whose licences ask that their copyright notice and licence text travel
@@ -2809,33 +2943,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   their head and chest to your eye. Now a person looks at you only while you are talking to them: a recruit standing
   by at your side (the crowd kernel reports them interviewing and no rally sends them elsewhere), or the person a
   conversation names through the new `Engine.setTalkingTo(agent | null)` (a pedestrian's index, the crowd frame's row
-  that is theirs; nobody until a caller names someone; the proximity talk with whoever is nearest is to call it, and
-  nothing calls it yet). Everyone else looks the way they are going. The page keeps twelve talk slots
+  that is theirs; nobody until a caller names someone; the conversation of Talk to the person near you, above, is its
+  one caller, through `App.tsx`). Everyone else looks the way they are going. The page keeps twelve talk slots
   (`03_Spawn_Agents/talkGaze.ts`: all eight recruits a summons can hold, the person named, and three still turning
   back), each eased in over 0.4 s and out over 0.6 s, the named person served first, and hands them to the vertex
-  stage as six plain uniforms (`CrowdView.talkWho`, `talkWeight`); `bodyTalk` gives each person the weight of the slot that holds their index and
-  `bodyGaze` scales the eye by it, so the crowd kernel, its fingerprint and the storage buffers are unchanged (the
-  crowd's shaders bind 4 uniform and 7 storage buffers per stage, as before) and every tier, Lite included, runs the
-  same code. A conversation holds your eye out to 6.5 m and lets it go by 8.5 m, where a named conversation also ends
-  by itself, as it does when you are on another floor; from a car nobody looks. Their heads follow your eye exactly
+  stage as six plain uniforms (`CrowdView.talkWho`, `talkWeight`); `bodyTalk` gives each person the weight of the
+  slot that holds their index and `bodyGaze` scales the eye by it, so the crowd kernel, its fingerprint and the
+  storage buffers are unchanged (the crowd's shaders bind 4 uniform and 7 storage buffers per stage, as before) and
+  every tier, Lite included, runs the same code. A conversation holds your eye out to 6.5 m and lets it go by 8.5 m,
+  where the engine also stops naming the person by itself, as it does when you are on another floor (the conversation
+  closes first, past 6.5 m or 1.2 m off your floor); from a car nobody looks. Their heads follow your eye exactly
   while you move as a body moves, and through a move under 1.2 m in one frame (a short correction from the room);
   when you get into a car, or your eye jumps farther (a ride to another floor, a teleport across the street) while
-  anyone is turned to you, that is a cut: heads turn back from where you stood, and whoever you are still talking
-  to then turns round to where you are now, instead of a head swinging after your eye in one frame
-  (`TalkGaze.look`). The gaze's hard edges are fades now:
-  past a right angle the head swings back to the front as you walk round behind someone instead of snapping at the
-  edge of the cone, it fades in close to the person's own neck, and a person stepping backwards keeps their head
-  ahead instead of flicking it from one shoulder to the other. Tests: `gazeAt` with and without a conversation, sweeps
-  in which no step of 0.005 rad of bearing or 5 mm of distance turns a head more than 0.03 rad, and `bodyGaze` and
-  `bodyTalk` compiled through `wgslHost.ts` and compared with `gazeAt` and `talkWeight` over 360 cases to f32, the
-  first test to run the gaze's WGSL (`humanoid.test.ts`); the slots' easing at 60 and at 5 frames a second, eight
-  recruits and a named person looking at once, a newcomer waiting for a free slot, the reach and the floor, the
-  cut (a car's seat nearer than 1.2 m included), and a recruit's head turning back by no more than 0.03 rad a frame,
-  at 60 and at 5 frames a second, when your eye jumps into a car's seat, up to a sky floor, away, or to beside or
-  behind them (`talkGaze.test.ts`); the engine's wiring
-  (`talkWiring.test.ts`). The page grows by 3,900 bytes (12,369,342 of the 14,817,000 budget). Before and after
-  pictures were taken on the software WebGPU adapter only; how it looks on a real GPU and on a real phone is
-  unverified.
+  anyone is turned to you, that is a cut: heads turn back from where you stood, and whoever you are still talking to
+  then turns round to where you are now, instead of a head swinging after your eye in one frame (`TalkGaze.look`).
+  The gaze's hard edges are fades now: past a right angle the head swings back to the front as you walk round behind
+  someone instead of snapping at the edge of the cone, it fades in close to the person's own neck, and a person
+  stepping backwards keeps their head ahead instead of flicking it from one shoulder to the other. Tests: `gazeAt`
+  with and without a conversation, sweeps in which no step of 0.005 rad of bearing or 5 mm of distance turns a head
+  more than 0.03 rad, and `bodyGaze` and `bodyTalk` compiled through `wgslHost.ts` and compared with `gazeAt` and
+  `talkWeight` over 360 cases to f32, the first test to run the gaze's WGSL (`humanoid.test.ts`); the slots' easing
+  at 60 and at 5 frames a second, eight recruits and a named person looking at once, a newcomer waiting for a free
+  slot, the reach and the floor, the cut (a car's seat nearer than 1.2 m included), and a recruit's head turning back
+  by no more than 0.03 rad a frame, at 60 and at 5 frames a second, when your eye jumps into a car's seat, up to a
+  sky floor, away, or to beside or behind them (`talkGaze.test.ts`); the engine's wiring (`talkWiring.test.ts`). The
+  page grows by 3,900 bytes (12,369,342 of the 14,817,000 budget). Before and after pictures were taken on the
+  software WebGPU adapter only; how it looks on a real GPU and on a real phone is unverified.
 
 - **Lakefront Metro's workplaces, shops and homes stand all over the map, and every visitor starts in the region they
   chose.** The sixteen indoor workplaces, five shops and seven homes used to take the lots nearest the start inside the
@@ -3271,6 +3404,94 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **Sloane's chip and her card ran off the screen at a large text size.** Under the minimap on a phone
+  (`src/07_Execute_Actions/Concierge.tsx` `CHIP_AT.compact`) her chip kept 18 rem, anchored at the right, so at 150 %
+  text it ran 38 px off the left edge of a 390x844 screen and 53 px off a 375x667 window, and at 200 % 143 px off a
+  430x932 screen, her goal button with it; held sideways its 10.5 rem floor ran it 32 px off a 568x320 screen at 200 %.
+  It is now never wider than the frame less its insets: narrowed, the words of her goal button give way first, down to
+  her mark, and then Controls and Look narrow into their own padding, so on a screen 320 px across at 200 % they keep
+  their words. In a wide column her card had no height limit and ran off the top at a large text size (her Controls
+  card by 155 px in a 900x600 window at 150 %); it now stops at the frame and the spacer's least height, and the
+  column keeps 1.25 rem in from both sides of a window 640 to 703 px across at 200 % (it ran 22 px past each side at
+  660x520). Past that height her wide card is a column (`WIDE_CARD_AT`): Close above and her field with its buttons
+  below keep their place while her line, the goals and the tips scroll between them, back to the top on each view or
+  question. Scrolled as one block, her goal field stood at 548..626 px under a card ending at 536 at 1280x720 and
+  200 %, Continue with it; it is now at 424..502, inside it. In a wide window under 30 rem tall at the text size
+  (720 px at 150 %, 960 px at 200 %; `NOTICE_ROOM_REM`) the ORC Notice closes the Controls list instead of standing
+  under every view, as on a phone held sideways, so her lines keep 143 of their 205 px (the zoom's own) at 1280x720
+  and 200 % (91 before) and 61 at 700x500 (9 before). Her wide chip (`CHIP_AT.wide`) stands above the minimap where
+  there is room and otherwise just under the frame's top inset: at 200 % it stood at -48..20 px in a 700x500 window,
+  no button a click away, and at -8..60 in a 960x540 one; it now stands at 40..108 in both. It no longer slides in
+  from the left as her wide card closes (the column is never reused for it). `talkLayer.test.ts` pins all of these;
+  the browser smoke's phone scenario checks her chip on screen at 200 % and 150 % text at eleven views, and its
+  desktop scenario, at 200 % text, her chip on screen with each of its buttons a click away at 700x500 and 960x540
+  and her goal view at 1280x720 with the field, Continue and Close inside her card and her line and the first goal
+  to try in view.
+
+- **No recovery card sends an iPhone or iPad to Chrome.** A visitor on an iPhone without WebGPU got a card whose last
+  line opened with "a current Chrome, Edge or Brave", and another browser there was told to open Safari. Every browser
+  on an iPhone is Safari's engine, and WebKit turns WebGPU on for all of them from iOS 26, so both lines sent the reader
+  somewhere that changes nothing. `bootFailure.ts` now words that line for the device in hand (`webgpuLine`): an
+  iPhone or iPad is told that iOS 26 or iPadOS 26 brings WebGPU and that another browser does not add it; a Mac is
+  told Safari on macOS 26 or newer, or a current Chrome, Edge or Brave (Safari's own number is not enough: Safari 27
+  on macOS 15 has no WebGPU); everything else keeps the old line, with Safari named by its system. Chrome, Firefox,
+  Edge and an app's built-in browser on an iPhone hear of the iOS update first and of Safari second
+  (`iosBefore26` reads the system token, which is frozen at 18_6 and later from iOS 26 on), and the page's own
+  watchdog in `index.html` says the same, an iPad that asks for the desktop site included: it says it is a Mac
+  (Safari's default on an iPad), and is known by its touch points, as `platformOf` knows it. Shown in CI by
+  `iphone.yml`: Safari in the iOS Simulator (which is given no GPU) gets the card for that, and the check fails on
+  any card there that names another browser; Safari 27.2 on macOS 15 gets the card that says macOS 26 brings WebGPU.
+  Not verified on a real iPhone.
+- **A build step that downloads is run again before it fails its target.** Maven Central answered 429 to one Android
+  build on 2026-11-21, which failed that target for the commit. `tools/build/matrix.mjs` now marks the steps that
+  download as they run (`rustup target add`, and the Android and iOS builds, where Gradle and Xcode fetch their
+  packages) and runs such a step again a minute later, once (rustup twice), before the target fails; a build that is
+  really broken fails each time and still fails. Pinned in `buildMatrix.test.ts`. Not yet seen to rescue a build:
+  no package host has refused one since.
+- **The macOS build makes its disk image again when a try leaves it unmade.** On 2026-11-22 one of the two macOS
+  builds of one commit failed (`matrix / macos-universal`, run 44983349249) while the other passed, and the failed
+  job passed when it was run again with nothing changed. What its log shows: Tauri's `bundle_dmg.sh` failed eleven
+  seconds in, where the two builds that passed took 23 and 28 seconds over it; Tauri printed only that the script
+  failed (by its source it prints the script's own words only when verbose); and the job's cleanup ended a
+  `diskimages-helper` process, which the builds that passed did not leave. The likeliest reading, not proved, since
+  the script's words were not kept: it stopped before its compression with an image still attached, at the unmount it
+  gives three tries and about six seconds. `tools/build/matrix.mjs` now runs the macOS bundle step again, a minute
+  later and up to twice, only when an `.app` is there, Tauri wrote its disk image script during this step and no
+  `.dmg` was made (`dmgAlone`: a failed compile, or a failure while the `.app` is put together, is not tried again).
+  Before each new try it detaches the image the failed one left attached (`hdiutil info`, read by `leftImages`) and
+  removes every `.dmg` left beside the `.app`, the working image and one still being written (`detachLeft`; a whole
+  `.dmg` is never there, since Tauri moves it to a folder of its own); a clearing up that fails is said and does not
+  stop the next try. The new tries are verbose, so a failure that stays says why. One loop (`tried`) now runs these
+  and the downloading steps. Pinned in `buildMatrix.test.ts`, in Node, the clearing up against a stand-in for
+  `hdiutil`. An independent review found three faults in this, fixed with it: the test could not tell when the step
+  began from now, a slip that would have switched the retry off unnoticed; nothing held where the clearing up looks
+  on a Mac; and a clearing up that threw would have ended the tries under its own error. Two narrowings it asked for
+  are taken though neither case is shown to happen: the script as the mark that the disk image was begun, and every
+  `.dmg` beside the `.app`, not the working one alone. Not verified on a Mac: no build there has needed a second try
+  since, so neither the detach nor what `hdiutil` prints there has been seen.
+- **The publisher asks again when a first read of GitHub loses its connection.** The same run's `dry-run` job failed
+  next, at its first call: `gh api releases/tags/current` got no answer (`dial tcp ...:443: i/o timeout`); run again
+  with nothing changed, it passed. `tools/build/current.mjs` read the release, main's tip and ci's list of runs once
+  each, with no second try, though its comparisons and its read of the release's record already had three. Those
+  three reads now go through the same three tries (`attempt`: a lost connection or a 5xx is asked again; an answer of
+  GitHub's with a 4xx status, a 404 or a 403, is not), wherever `pick`, `web-pick`, `web-confirm` and `publish` make
+  them, with the caller's wait between tries, a tip nobody handed in included; where a tag points (`tagAt`), read
+  inside the tag's move, is left as it was. The `sync` check already asked three times through a wrapper of its own
+  (`patient`), and its comparisons and its read of the record, which try three times themselves, were so asked nine
+  times: it now hands the publisher's reads its bare `gh`, so each is asked three times, as its header says (nine
+  dials, at the half minute one took to time out that day, would outlast the check's ten-minute job before it could
+  say it could not look). Pinned in `currentBuild.test.ts` with that day's words from `gh` (the dry run plans through
+  one timeout, a third timeout in a row is thrown with those words, and the test fails without the change) and in
+  `syncCheck.test.ts` (GitHub out of reach: three asks a read). The same review found the nine tries, a tip read
+  without the caller's wait and sentences here that said more than was shown; all are mended. Not yet seen to rescue
+  a run: no read of GitHub has lost its connection since.
+- **The current downloads say what an iPhone should use.** The release notes said of the `.ipa` only that it "must be
+  re-signed", and its row read like an iPhone build. They now carry a line of their own: on an iPhone or iPad, open
+  the web copy in Safari (iOS 26 or newer); the `.ipa` is unsigned, no iPhone installs it as it is, and it is a build
+  for a developer to sign with an Apple developer account. They also say that the city has not been seen running in
+  Safari yet: nobody has tried a real iPhone, and the Macs that check every change have virtual graphics that cannot
+  draw it. The table's row is named "unsigned: for a developer to sign, not to install".
 
 - **Lakefront Metro's ferry pier never opens with a guideway column inside it.** At the new waterfront start of
   Lakefront Metropolis two columns of the elevated loop stood inside the pier's railings (columns every 8 m on the
