@@ -2955,6 +2955,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the people and cars still live in the window. Unverified on a real phone or GPU: how the 2 m picture looks, and what
   the bake and the 9 MB cost a phone.
 
+- **A generated region's crowd can move its street window (not yet used).** The people of Lakefront Metro live in one
+  640 m street window round the start, and the window's corner was baked into the crowd's shader, so it could not move
+  without a new compile. Now, over a region's window, the shader reads the corner (and its hash grid's, 8 m before it)
+  from four uniforms, all four slots of one 1 KiB buffer at 256-byte offsets (`crowdCompute.ts` `WindowMode`
+  'uniform', `WINDOW_BINDINGS` 15 to 18, `windowValues`; `city.ts` `cityWgsl` leaves the baked corner out). The crowd's
+  `.wgsl` files are not edited, so `kernelSourcesKey` and every kernel a phone remembers are unchanged; the procedural
+  city and the page's cull still compile with the corner baked in, byte for byte the same module. A small pass of its
+  own, `crowdApply.wgsl`, writes a plan made on the CPU into the crowd's buffers in one dispatch before the next step:
+  a row either sets a person down (their own walking pace kept) or gives a new goal to someone whose goal, or whose
+  workplace, the window no longer holds; it never touches the visitor's own figure, anyone past the crowd, or anyone
+  asked over or walking with the operator. `CrowdSim` and its CPU twin `CrowdHost` gain `recenter(move)` (`crowdSensor.ts`
+  `CrowdMove`): checked whole first (`checkMove`: the next epoch, a corner on the street lines, the window's table sizes, a
+  keep box, room bits, every row one valid pedestrian once and finite), then the new words, rooms and routes (copied)
+  from the next step, the corner, and the rows; each readback now says which window it measured (`readout.window`). A
+  GPU that refuses the pass keeps today's fixed window; a device lost compiling it is a plain loss, blamed on no kernel.
+  Nothing calls `recenter` yet: the people still live in the window round the start. Tests: over seed 1337's
+  metropolis and North Ridge, a crowd reading its corner from uniforms walks to the bit as the baked one for 240 steps,
+  huddles in the hash grid's margins included (`wgslHost.test.ts`); `crowdApply.test.ts` (7: the pass's structs against
+  crowd.wgsl's, what each row does and to whom it never does it, the checks, a move of 130 rows, and a move one block
+  east on 512 people where everyone the move does not touch is untouched and those far from both edges walk on to the
+  bit as if the window had not moved); and in `crowdCompute.test.ts` the module's bindings and limits, the golden
+  kernel key, the window buffer and the move on the GPU path (its writes, their order, a workgroup per 64 rows, a
+  refused move changing nothing, a refused or lost pass). Seventeen mutations of the pass, the move and its checks each
+  fail a test. `tools/browser/kernels.mjs` compiles the window's modules on all three kernels and the apply pass in
+  the browser's WebGPU (SwiftShader here), and runs the pass over 153 rows there: it writes the same bits as the CPU
+  twin. `dist/index.html` grows by PAGEDELTA bytes, from PAGEMAIN to PAGEBRANCH; the limit in
+  `tools/verify/page_dist.mjs` is unchanged. Unverified on a real phone or GPU.
+
 - **The first walk's machine card says which brain Sloane is using.** Its Sloane row read "Ready to plan" whatever
   answered; it now reads the brain readout (`src/09_Cognition/brainReadout.ts` `readBrain`, from memory) where the row
   is drawn: "Thinking on this device" for the model kept in the page or the one the app carries, "Thinking with a model

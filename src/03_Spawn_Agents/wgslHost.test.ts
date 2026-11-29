@@ -118,6 +118,29 @@ test('compileWgsl: integer wrap and truncation, round half to even, saturating c
   assert.throws(() => compileWgsl('fn f() -> f32 { return g(); }'), /unknown function g/)
 })
 
+test('a scalar uniform read as a bare name inside a function: each binds its own buffer and reads its first word', () => {
+  const m = compileWgsl(`
+@group(0) @binding(15) var<uniform> ORIGIN_X: f32;
+@group(0) @binding(16) var<uniform> ORIGIN_Z: f32;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
+const PITCH: f32 = 40.0;
+fn origin() -> vec2f { return vec2f(ORIGIN_X, ORIGIN_Z); }
+@compute @workgroup_size(4)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  out[i] = vec4f(origin(), ORIGIN_X + f32(i) * PITCH, select(-1.0, 1.0, 3000.0 - (ORIGIN_Z + f32(i) * PITCH) >= 0.0));
+}`)
+  const x = hostBuffer(16), z = hostBuffer(16), out = hostBuffer(4 * 16)
+  x.f[0] = 2960; z.f[0] = 2960; x.f[1] = 99
+  m.bind('ORIGIN_X', x); m.bind('ORIGIN_Z', z); m.bind('out', out)
+  m.dispatch('main', 1)
+  assert.deepEqual([...out.f], [2960, 2960, 2960, 1, 2960, 2960, 3000, 1, 2960, 2960, 3040, -1, 2960, 2960, 3080, -1])
+  // A new value is read at the next dispatch: nothing is baked.
+  x.f[0] = 0
+  m.dispatch('main', 1)
+  assert.deepEqual([...out.f.subarray(8, 12)], [0, 2960, 80, -1])
+})
+
 test('crowd.wgsl compiles whole: the entry points are the passes at their workgroup sizes, and Params lands where packSimParams writes', () => {
   const m = compileWgsl(crowdShader(256))
   assert.deepEqual(Object.keys(m.entries).sort(), [...SIM_PASSES, ...CULL_PASSES].sort())
@@ -247,6 +270,70 @@ test('a car that passes through people (a person seated at its wheel) senses the
   assert.ok(saved.back > 1, `an ordinary car: a step back (${saved.back.toFixed(2)} s)`)
   assert.ok(stood.back <= 0, `passing through: no step back (${stood.back.toFixed(2)})`)
   assert.ok(Math.abs(stood.ahead - saved.ahead) < 0.02 && stood.ahead > 3 && stood.ahead < 4, `sensed alike: ${stood.ahead} and ${saved.ahead} m`)
+})
+
+test('over a generated region\'s window, the corner read from the window\'s uniforms steps the crowd to the bit as the corner baked in', async () => {
+  // A region's crowd reads its window's corner from four uniforms (crowdCompute.ts WindowMode 'uniform'), so the window
+  // can move without a compile; a window that does not move must walk everyone exactly as the module that bakes it did.
+  const { generateLakefront, ZONE } = await import('../01_Initialize_World/lakefront.ts')
+  const { packOf } = await import('../01_Initialize_World/lakefrontPack.ts')
+  const { layoutOf, RegionPlaces, regionStart } = await import('../01_Initialize_World/region/regionWorld.ts')
+  const { regionPlacement } = await import('../01_Initialize_World/region/placement.ts')
+  const { streetGridOf, lotInWindow } = await import('../01_Initialize_World/region/streets.ts')
+  const { workplacesAt } = await import('../01_Initialize_World/interiors.ts')
+  const map = generateLakefront(1337, 64)
+  let roomsSeen = 0
+  for (const zone of [ZONE.metropolis, ZONE.northRidge]) {
+    const pack = packOf(map, zone)
+    const layout = layoutOf(pack)
+    const placement = regionPlacement(pack, layout, 1337)!
+    const start = regionStart(pack, layout, new RegionPlaces(pack, layout), placement)
+    const streets = streetGridOf(pack, layout.offset, start)!
+    assert.ok(streets.originX > 1000 && streets.originZ > 1000, 'a corner far from the city\'s')
+    const rooms = workplacesAt(placement.workplaces)
+    roomsSeen += placement.workplaces.filter((l) => lotInWindow(streets, l.k, l.m)).length
+    const baked = new CrowdHost(384, null, streets, rooms, { windowMode: 'const' })
+    const read = new CrowdHost(384, null, streets, rooms)
+    assert.notEqual(read.js, baked.js, 'two modules')
+    assert.ok(/ORIGIN/.test(read.js))
+    const bits = (h: InstanceType<typeof CrowdHost>) => ['pos', 'vel', 'pose', 'brain'].map((k) => [...new Uint32Array(h.state[k as 'pos'].slice().buffer)])
+    assert.deepEqual(bits(read), bits(baked), 'the spawn places everyone alike')
+    // Two huddles in the hash grid's margins (within 6.5 m outside the window's west and east edges, three 2 m columns
+    // by eight rows 0.6 m apart): a grid corner read wrong, even by whole cells, would fold their columns into its
+    // clamped edge cells and the two crowds would part at the first step.
+    let agent = 1
+    for (const x0 of [streets.originX - 5.5, streets.originX + 640.5]) {
+      for (let c = 0; c < 3; c++) {
+        for (let r = 0; r < 8; r++) {
+          const x = x0 + 2 * c, z = streets.originZ + 100 + 0.6 * r
+          baked.place(agent, x, z, 0); read.place(agent, x, z, 0); agent++
+        }
+      }
+    }
+    const huddled = { ...input(1, 1 / 30, 1 / 30, []), player: { x: start.x, z: start.z, heading: 0, speed: 0, visible: true } }
+    baked.step(huddled); read.step(huddled)
+    assert.deepEqual(bits(read), bits(baked), 'the huddles in the margins, one step on')
+    // Cars on the window's streets: the sensing, the dodge and the contact run in the same frame.
+    const cx = streets.originX + 6 * 40, cz = streets.originZ + 8 * 40
+    for (let n = 2; n <= 240; n++) {
+      const cars = [{ x: cx + n * 0.15, z: cz + 2, heading: Math.PI / 2, speed: 9 }, { x: cx - 2, z: cz + 80 - n * 0.1, heading: Math.PI, speed: 6 }]
+      const dt = n % 7 === 0 ? 0.1 : 1 / 30
+      baked.step({ ...input(n, dt, n / 30, cars), player: { x: start.x, z: start.z, heading: 0, speed: 0, visible: true } })
+      read.step({ ...input(n, dt, n / 30, cars), player: { x: start.x, z: start.z, heading: 0, speed: 0, visible: true } })
+    }
+    assert.deepEqual(bits(read), bits(baked), `zone ${zone}: everyone to the bit after 240 steps`)
+    assert.deepEqual(read.readout!.stats, baked.readout!.stats)
+    // Not a crowd standing still: people walked, inside the window.
+    const p = read.state.pos
+    let moved = 0
+    for (let i = 1; i < 384; i++) {
+      const x = p[4 * i], z = p[4 * i + 2]
+      assert.ok(x >= streets.originX - 6.5 && x <= streets.originX + 646.5 && z >= streets.originZ - 6.5 && z <= streets.originZ + 646.5, `agent ${i} in the window`)
+      if (read.state.vel[4 * i + 3] > 0.5) moved++
+    }
+    assert.ok(moved > 200, `${moved} walking`)
+  }
+  assert.ok(roomsSeen > 0, 'the windows hold workplaces: the commute and the rooms ran too')
 })
 
 test('two hosts stepped alike agree to the bit, and a host inside the realm primes SimCore like the GPU', async () => {

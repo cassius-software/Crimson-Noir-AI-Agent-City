@@ -83,6 +83,45 @@ export interface CrowdReadout {
   activity: Uint8Array
   /** Every pedestrian's facing (pos.w, radians, atan2(x, z)) in this readback; absent from a sensor that has none. */
   heading?: Float32Array
+  /**
+   * The street window the crowd stood in when this readback was dispatched (CrowdWindow): its positions, goals and
+   * rooms are that window's. Absent from a crowd without a window (the procedural city's); a crowd whose window cannot
+   * move (no recenter) stamps the one it has, epoch 0, on every readback.
+   */
+  window?: CrowdWindow
+}
+
+/**
+ * Where a generated region's crowd window stands: its north-west corner in whole street lines (k0, m0: engine metres
+ * over CITY.pitch), and how many times it has moved (epoch, 0 at boot), so a reading is matched to the move it follows.
+ */
+export interface CrowdWindow {
+  k0: number
+  m0: number
+  epoch: number
+}
+
+/**
+ * The street window moved (crowdSim.ts recenter): the new window's corner and words, and the plan for the people it
+ * moves (crowdCompute.ts writeRow rows, applied by crowdApply.wgsl before the next step's binning).
+ */
+export interface CrowdMove {
+  /** The window after the move; its epoch one more than the crowd's current one. */
+  window: CrowdWindow
+  /** Its corner, engine metres: k0 · CITY.pitch, m0 · CITY.pitch. */
+  originX: number
+  originZ: number
+  /** Its street words (streets.ts packStreets), its rooms block (interiors.ts packRooms) and route table (region/workplaces.ts packRoutes). */
+  streets: Uint32Array
+  rooms?: Float32Array
+  routes?: Uint32Array
+  /** `count` rows of ROW_FLOATS each (crowdCompute.ts writeRow): one per person to set down or re-aim, each index once. */
+  rows: Float32Array
+  count: number
+  /** The room slots the new window no longer holds (bit r): a workday leg into one is re-aimed. */
+  absent: number
+  /** The box (x0, z0, x1, z1) a goal must lie in to be kept by a re-aim row: the new window's containment. */
+  keep: readonly [number, number, number, number]
 }
 
 
@@ -133,4 +172,11 @@ export interface CrowdSensor {
    * the cell under that point and lands before a later step. Absent from a sensor that has no field.
    */
   routeTo?(x: number, z: number): void
+  /**
+   * Moves the crowd's street window (CrowdMove), before the next step: from that step on the crowd walks the new window,
+   * and its readbacks carry the new window. The move's tables are copied: the caller may reuse its arrays. Throws,
+   * changing nothing, on a move that is not the next epoch or whose rows are not valid. Absent from a crowd without a
+   * window, or one whose GPU refused the pass that applies the rows.
+   */
+  recenter?(move: CrowdMove): void
 }
