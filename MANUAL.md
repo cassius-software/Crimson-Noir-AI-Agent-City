@@ -2387,12 +2387,25 @@ cinema camera, the HUD. Track B is this console on its own.
     time keeps the functions and globals it declared. Definitions last for the console session; `noir reset`
     forgets them and zeroes memory; `noir words` lists the keywords, types, tables, intrinsics and your own names. A
     line of 100,000 steps or more prints its step count.
+  - **Programs in files: `cns`.** A program in Crimson Noir Script can also be kept in a file and run with `cns file
+    [argument ...]`, a program in `/bin` (see "Files, programs and the shell" below): `echo 'print(arg_i32(0) * 2);' >
+    double.cns; cns double.cns 21` prints 42. The whole file is checked before anything runs. A file has words a noir
+    line does not: its arguments (`arg_count`, `arg_i32`, `arg_f32`), its input (`read_byte`, `has_input`, `read_i32`,
+    `read_f32`), the error output (`eprint`, `eprintln`), `put_byte` and `exit(n)`; on a noir line they are ordinary
+    names, as before. A file whose first line is `#!/bin/cns` runs by its name once `chmod +x` (from `~/bin`, say). `-n`
+    checks only, `-t` writes the steps the run took, and `-s` sets the step budget (100,000,000 unless given, at most
+    1,000,000,000). The status is 0 at the end, n & 255 for `exit(n)`, 1 for a failure while running and 2 when nothing
+    ran; a message names the file and the line, with the source line under it (`walls.cns:3: index 3 out of bounds (len
+    3)`). A program runs in turns of 16,384 steps, so it never holds the page and Ctrl+C ends it; each run starts
+    afresh, never sees what noir lines defined, reads the city's tables as they were when it started, and cannot change
+    the city or reach the first walk's exam, even with the elite tier open. `man cns` and `man noir` are the pages;
+    `docs/crimson-noir-script.md`, "Programs in files", has the rules and the examples `cnsbin.test.ts` runs.
 - **Not a headless engine.** Track B is "no engine" plus `render off`; a page-side simulation without a renderer
   is not attempted.
 
 ### Files, programs and the shell
 
-The prompt is also a small operating system of its own: a tree of directories, 67 programs in `/bin` and a shell
+The prompt is also a small operating system of its own: a tree of directories, 68 programs in `/bin` and a shell
 that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
 console hands it. The design, every limit and what is not there yet are in `docs/console-operating-layer.md`.
 
@@ -2461,7 +2474,7 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The console commands inside a shell line (`rain on | wc -l`, `time 10:00` in a loop), and reading or
   writing a file under `/proc/city` or `/sys/city`, earn none of the console commands' own checks.
 - **The full list.** `ls /bin` shows every program (files, text, system, `diff`, `cmp`, `comm`, `grep`, `sed`, `sh`),
-  `man` alone lists all 70 pages, `man -k <word>` searches their names and summaries, and `man <name>` says what one
+  `man` alone lists all 72 pages, `man -k <word>` searches their names and summaries, and `man <name>` says what one
   does and, where its page has NOTES, what it does not.
 
 ### The operator tier

@@ -7,13 +7,15 @@
  * script; every status and every message it gives, to the letter; bytes, the order of its two outputs, and turns of
  * QUANTUM steps that leave the rest of the system running; Ctrl+C, stop and a closed pipe; one snapshot of the
  * city per run within the console's share of the city per turn, and no write to the city or the first walk's exam from
- * a file even with the elite tier open; a run that never shares anything with the console's noir lines; and a noir
- * line typed alone that gives exactly what it gave before cns existed. The helpers city(), host() and osOf() are copied
- * from oslayer.test.ts (city() counts its table reads here).
+ * a file even with the elite tier open; a run that never shares anything with the console's noir lines; a noir line
+ * typed alone that gives exactly what it gave before cns existed; and every example of "Programs in files" in
+ * docs/crimson-noir-script.md, typed in order into one console, showing what that section says it shows. The helpers
+ * city(), host() and osOf() are copied from oslayer.test.ts (city() counts its table reads here).
  * What breaks if it is removed? A message, a status, the pacing of the city or the console's own noir lines could
- * change without a test noticing.
+ * change without a test noticing, and the language's own page could show output that cns no longer gives.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { offlineBridge, type TerminalBridge } from './bridge.ts'
 import { CNS_MANUAL, QUANTUM, cnsPrograms } from './cnsbin.ts'
@@ -184,7 +186,7 @@ test('pages: man finds cns and noir by their summary lines, both have the shape 
   const harm = new RegExp(`\\b(${['att_ack', 'ki_ll', 'wea_pon', 'tar_get', 'sho_ot', 'g_un', 'viol_ence', 'inj_ur', 'dam_age'].map(unmark).join('|')})`, 'i')
   for (const [name, page] of Object.entries(CNS_MANUAL)) {
     assert.ok(page.includes('Crimson Noir Script'), `${name}: the language's name`)
-    assert.doesNotMatch(page, /NoirScript|(?<!Crimson )Noir Script|CrimsonScript|Crimson Script|CN Script/, `${name}: the language by its whole name only`)
+    assert.doesNotMatch(page, new RegExp(['Noir_Script', '(?<!Crimson )Noir Script', 'Crimson_Script', 'Crimson Script', 'CN Script'].map(unmark).join('|')), `${name}: the language by its whole name only`)
     for (const re of banned) assert.doesNotMatch(page, re, name)
     assert.doesNotMatch(page, harm, name)
   }
@@ -452,4 +454,54 @@ test('unchanged: a noir line typed alone gives what it gave before cns, type noi
   assert.equal(osOf(s).next(), null, 'each was the console\'s own: nothing went to the shell')
   assert.deepEqual(all('type noir', b, s), ['noir is a city command'])
   assert.deepEqual(texts(run('cns x', b, [], replSession())), ['!ash: cns: not found'])
+})
+
+/** The language's page, whose section "Programs in files" the last test runs. */
+const DOC = new URL('../../../docs/crimson-noir-script.md', import.meta.url)
+
+/** What a line put on the screen, both outputs together as the terminal shows them: its result, then what the layer had queued. */
+function screen(line: string, b: TerminalBridge, s: ReplSession): string[] {
+  const out = run(line, b, [], s).lines.map((l) => l.text)
+  const os = osOf(s)
+  for (let r = os.next(); r !== null; r = os.next()) out.push(...r.lines.map((l) => l.text))
+  return out
+}
+
+test('docs are tests: every example of "Programs in files" in docs/crimson-noir-script.md runs and shows what the page shows', () => {
+  const doc = readFileSync(DOC, 'utf8')
+  const from = doc.indexOf('\n## Programs in files\n')
+  assert.ok(from >= 0, 'the page has the section')
+  const to = doc.indexOf('\n## ', from + 1)
+  const lines = doc.slice(from, to < 0 ? doc.length : to).split('\n')
+  // The console alone: no city, so every table is empty, as the section says.
+  const b = offlineBridge(BRAND)
+  const s = replSession(host())
+  let files = 0
+  let typed = 0
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^```(.*)$/.exec(lines[i])
+    if (open === null) continue
+    const close = lines.indexOf('```', i + 1)
+    assert.ok(close > i, `the fence on the section's line ${i + 1} is closed`)
+    const body = lines.slice(i + 1, close)
+    const file = /^cns ([a-z0-9]+\.cns)$/.exec(open[1])
+    if (file !== null) {
+      // A file: written as it stands, each line ended.
+      put(file[1], body.map((l) => `${l}\n`).join(''), b, s)
+      files++
+    } else {
+      // A transcript: each '$ ' line is typed, and the lines under it, up to the next, are what it shows.
+      assert.equal(open[1], 'console', `a fence is a file (\`\`\`cns name.cns) or a transcript (\`\`\`console), not \`\`\`${open[1]}`)
+      assert.ok(body.length > 0 && body[0].startsWith('$ '), `the transcript on the section's line ${i + 1} starts with a typed line`)
+      for (let k = 0; k < body.length;) {
+        let next = k + 1
+        while (next < body.length && !body[next].startsWith('$ ')) next++
+        assert.deepEqual(screen(body[k].slice(2), b, s), body.slice(k + 1, next), body[k])
+        typed++
+        k = next
+      }
+    }
+    i = close
+  }
+  assert.ok(files >= 8 && typed >= 15, `${files} files written and ${typed} lines typed`)
 })
