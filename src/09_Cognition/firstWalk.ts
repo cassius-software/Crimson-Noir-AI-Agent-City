@@ -408,7 +408,7 @@ export function passedBanner(name?: string, family: InputFamily = 'keyboard'): r
   return Object.freeze([
     `Sloane: ${passedLine(name)}`,
     `The city is open: nothing is held back any more. ${away}; help lists every command.`,
-    'When you like, tutorial lists ten short lessons in Crimson Noir Script.',
+    'When you like, tutorial lists sixteen short lessons: Crimson Noir Script, then files and the shell.',
   ])
 }
 

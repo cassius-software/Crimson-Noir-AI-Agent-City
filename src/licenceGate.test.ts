@@ -46,6 +46,8 @@ test('the repository passes the gate: every crate, every name, every picture and
   // The whole tree was read, not a corner of it.
   assert.ok(r.counts.crates > 500 && r.counts.lockfiles === 6 && r.counts.texts > 800 && r.counts.assets > 30 && r.counts.thirdParty === 6, JSON.stringify(r.counts))
   // The open questions are the ones written down, each naming its file: one today, the cover picture until it is replaced.
+  assert.ok(r.counts.crates > 500 && r.counts.lockfiles === 6 && r.counts.texts > 800 && r.counts.assets > 30 && r.counts.thirdParty === 7, JSON.stringify(r.counts))
+  // The open questions are the ones written down, each naming its file: one today, the cover picture's origin.
   assert.equal(r.open.length, 1)
   assert.match(r.open[0], /^docs\/cover\.jpg: the owner means to replace it .*; until he does: which Gemini plan made it is not recorded/)
 })
@@ -53,7 +55,7 @@ test('the repository passes the gate: every crate, every name, every picture and
 test('the command line: the three checks print their count and exit 0; an unknown command prints the usage and exits 1', () => {
   const lines: string[] = []
   assert.equal(g.main([], { log: (l: string) => lines.push(l) }), 0)
-  assert.match(lines.at(-1)!, /^licence-gate: \d+ crates of 6 lockfiles, \d+ text files, \d+ pictures and packed files, 6 third-party directories: 0 wrong, 1 open$/)
+  assert.match(lines.at(-1)!, /^licence-gate: \d+ crates of 6 lockfiles, \d+ text files, \d+ pictures and packed files, 7 third-party directories: 0 wrong, 1 open$/)
   assert.ok(lines.some((l) => l.startsWith('licence-gate: open: docs/cover.jpg: ')))
   const usage: string[] = []
   assert.equal(g.main(['everything'], { log: (l: string) => usage.push(l) }), 1)
@@ -329,9 +331,9 @@ test('a third-party directory is listed with an allowed licence and carries that
   copyleft.assets.thirdParty.kit.licence = 'GPL-3.0-only'
   const found: string[] = run(files, copyleft)
   assert.ok(found.some((f) => f === 'third_party/kit is under GPL-3.0-only: GPL-3.0-only is not a licence the policy allows'), found.join('\n'))
-  // The real ones: six directories, MIT or Apache-2.0 each.
+  // The real ones: seven directories, MIT or Apache-2.0 each.
   assert.deepEqual(Object.entries(POLICY.assets.thirdParty).map(([name, d]) => `${name}: ${d.licence}`), [
-    'llama.cpp: MIT', 'moonshine-tiny-en: MIT', 'onnxruntime-web: MIT', 'qwen2.5-0.5b-instruct: Apache-2.0', 'qwen2.5-1.5b-instruct: Apache-2.0', 'wllama: MIT',
+    'llama.cpp: MIT', 'model-ladder: Apache-2.0', 'moonshine-tiny-en: MIT', 'onnxruntime-web: MIT', 'qwen2.5-0.5b-instruct: Apache-2.0', 'qwen2.5-1.5b-instruct: Apache-2.0', 'wllama: MIT',
   ])
 })
 
