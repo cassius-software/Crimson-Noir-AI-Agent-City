@@ -1,0 +1,44 @@
+The model ladder (Q4_K_M GGUF files): the local models a build chooses from, smallest to biggest
+==============================================================================================
+
+This directory records the ladder of local models Crimson Noir: Agent City chooses from for each machine
+(src/09_Cognition/modelLadder.ts: the biggest one the machine can just about run). The models' weights are NOT in
+this repository, NOT in the page file (dist/index.html) and NOT in any build made from this change: the ladder and
+the rule that picks a rung are recorded here first, and no build yet carries or fetches any of these files. A build
+that does will fetch them from Hugging Face only, at the pinned revision, and keep nothing unless every file's size
+and SHA-256 are exactly these (SHA256SUMS beside this file has the same lines; the model-ladder workflow checks each
+pin against Hugging Face, each licence text below against the official repository's, byte for byte, and what this
+notice says below of the NOTICE and licence files at each repository's root and of the licence each names, at the
+pinned revision; that workflow had not yet run on CI when these lines were written, on 22 November 2026).
+
+  Qwen3.5 0.8B        Qwen_Qwen3.5-0.8B-Q4_K_M.gguf                579615840 bytes
+  Qwen3.5 2B          Qwen_Qwen3.5-2B-Q4_K_M.gguf                 1396198496 bytes
+  Qwen3.5 4B          Qwen_Qwen3.5-4B-Q4_K_M.gguf                 3013027808 bytes
+  Qwen3.5 9B          Qwen_Qwen3.5-9B-Q4_K_M.gguf                 6169341984 bytes
+  Qwen3.8 27B         Qwen3.8-27B-Q4_K_M.gguf                    17442399968 bytes
+  Qwen3.6 35B-A3B     Qwen_Qwen3.6-35B-A3B-Q4_K_M.gguf           22285080192 bytes
+  Qwen3.5 122B-A10B   Qwen_Qwen3.5-122B-A10B-Q4_K_M, 2 parts     77616511296 bytes
+  Qwen3.5 397B-A17B   Qwen_Qwen3.5-397B-A17B-Q4_K_M, 7 parts    248259061152 bytes
+
+Where they come from
+--------------------
+
+- The models: Qwen3.5-0.8B, Qwen3.5-2B, Qwen3.5-4B, Qwen3.5-9B, Qwen3.8-27B, Qwen3.6-35B-A3B, Qwen3.5-122B-A10B and
+  Qwen3.5-397B-A17B, by the Qwen team, Alibaba Cloud, published on Hugging Face as Qwen/<name>. Licence: Apache
+  License 2.0. Copyright 2026 Alibaba Cloud. None of the repositories is gated, and none has a NOTICE file (the
+  workflow checks the root of each one, at its pinned revision, for one).
+- The licence texts: LICENSE beside this file is the text Qwen/Qwen3.5-0.8B, -2B, -4B, -9B, -122B-A10B, -397B-A17B
+  and Qwen/Qwen3.8-27B carry, and LICENSE.Qwen3.6-35B-A3B the text Qwen/Qwen3.6-35B-A3B carries, each byte for byte
+  at the revision modelLadder.ts names (the same Apache License 2.0 with that copyright line; the first has CRLF line
+  ends, the second LF).
+- The files: GGUF conversions of those weights quantized to Q4_K_M by bartowski, published on Hugging Face as
+  bartowski/Qwen_Qwen3.5-0.8B-GGUF, bartowski/Qwen_Qwen3.5-2B-GGUF, bartowski/Qwen_Qwen3.5-4B-GGUF,
+  bartowski/Qwen_Qwen3.5-9B-GGUF, bartowski/Qwen3.8-27B-GGUF, bartowski/Qwen_Qwen3.6-35B-A3B-GGUF,
+  bartowski/Qwen_Qwen3.5-122B-A10B-GGUF and bartowski/Qwen_Qwen3.5-397B-A17B-GGUF, each at the revision
+  modelLadder.ts names (each repository, at that revision, names its licence as apache-2.0 and has no licence or
+  NOTICE file of its own at its root; the workflow checks both). Under section 4(b) of the licence: each file is that
+  conversion of Qwen's weights (format and numeric precision changed by the quantization); Crimson Noir: Agent City
+  would use each exactly as published and change nothing in it.
+
+The models remain under their own licence, not under the product's licence. "Qwen" is a name of Alibaba Cloud, used
+here only to say which model this is.

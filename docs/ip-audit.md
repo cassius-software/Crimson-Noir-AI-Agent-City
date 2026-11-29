@@ -304,6 +304,36 @@ is served beside the web copy:
   opens when the city starts and each new visitor downloads 41 MB (GitHub Pages' soft limit of 100 GB a month, with
   the 0.4 GB model above); and the model is small and English-only.
 
+### The model ladder (`third_party/model-ladder/`, added 21 November 2026)
+
+The ladder of local models each build is to choose from by the machine it runs on (`src/09_Cognition/modelLadder.ts`).
+It is weights, not code, none of it is in the repository, and no build carries or fetches any of it yet:
+
+- **What it is.** Eight models by the Qwen team, Alibaba Cloud: Qwen3.5-0.8B, -2B, -4B, -9B, -122B-A10B and
+  -397B-A17B, Qwen3.8-27B and Qwen3.6-35B-A3B, each as bartowski's Q4_K_M GGUF conversion, used unchanged. Each is
+  pinned by its Hugging Face repository and revision and every file's size and SHA-256 (`SHA256SUMS` beside the
+  licence holds the same lines; `modelLadder.test.ts` holds the two equal).
+- **Licence.** Each official repository (`Qwen/<name>`, at the revision the ladder names) carries the Apache License
+  2.0 with "Copyright 2026 Alibaba Cloud" and nothing added; none is gated and none has a NOTICE file. The copies here
+  are those texts byte for byte: `LICENSE` is what seven of the repositories carry (CRLF line ends), and
+  `LICENSE.Qwen3.6-35B-A3B` what Qwen/Qwen3.6-35B-A3B carries (the same text with LF line ends). Each copy's git blob
+  id is the one Hugging Face lists for that repository's `LICENSE`, which the test checks offline and the
+  `model-ladder` workflow checks against Hugging Face, with the text itself compared byte for byte. bartowski's
+  repositories name their licence as apache-2.0 and carry no licence file of their own. The same workflow checks three
+  of the `NOTICE`'s statements about the repositories, each at its pinned revision (`tools/web/modelLadder.mjs
+  check`): it fails if the root of an official repository lists a NOTICE file, if the root of one of bartowski's lists
+  a licence or NOTICE file, or if either repository's information on Hugging Face names a licence other than
+  apache-2.0. That workflow passed on its first run in CI, on 28 November 2026: every pin, blob id and licence text,
+  and those three statements, held at the pinned revisions. That none of the official repositories is gated is not
+  among the three: the check does not test it, and it rests on that reading.
+- **Section 4(b).** Each file is a conversion of Qwen's weights (format and precision changed by the quantization);
+  the `NOTICE` says so and that the product would use each exactly as published.
+- **Names.** "Qwen" is claimed by Alibaba as a trademark (a US application, pending). The ladder uses the models'
+  names only as plain fact, to say which model a rung is, never as the product's own name. Apache-2.0 section 6
+  allows that much and grants nothing more.
+- **Rejected.** Models whose licence limits who may use them or for what (for example a community licence that bars
+  businesses offering an AI assistant), and Qwen2.5 3B and 72B (not Apache-2.0, above), are not on the ladder.
+
 ## 2. The npm dependency tree (`package-lock.json`)
 
 Checked every entry of the lockfile by its `license` field (the test does the same on every run).
