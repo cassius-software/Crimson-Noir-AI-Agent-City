@@ -16,17 +16,22 @@
  * the frame. On a wide screen at a large text size: her card is such a column too (its licence notice in the Controls
  * list where the window is short at the zoom), her chip never passes the frame's top, the captions keep their place
  * with the panel above them (or step aside), and the microphone's pill has a stand-in in the panel's head wherever the
- * panel lies over it, asked again as the pill grows.
+ * panel lies over it, asked again as the pill grows and held there until the panel goes. Two of these run for real in a
+ * fake page: the captions' latch letting go as the window or the text size changes, and the held stand-in.
  * What breaks if it is removed? A conversation that never closes for being idle after a typed line, T that leaves the
  * keyboard on a button so the letters fire the city's keys, an Esc keycap that does nothing after a sent line, a field
  * filling with t's, a left-handed player told to press a dead button, the panel back over Sloane's chip or the
  * captions, or her chip off the edge of a phone at a large text size, all with every other test green; on a desktop at
  * 200 % text her goal field below her card's foot or her lines a sliver over it, her chip off the top, captions lifted
- * off the frame's top and under the panel, and the microphone's switch under the panel.
+ * off the frame's top and under the panel, the microphone's switch under the panel or hopping in and out of its head
+ * with every sentence heard, and a conversation placed for another window size, dropping as its first caption comes.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { Script, createContext } from 'node:vm'
+import ts from 'typescript'
+import { nextFootPeak } from './footPeak.ts'
 import { escapeAction, FieldDraft, mayFocus, RepeatGate } from './talkField.ts'
 
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -222,7 +227,7 @@ test('her chip is tucked (hidden, never unmounted) only while the panel needs it
 
 test('the panel is a column whose head and field never give way; on a wide screen the HUD\'s captions keep their place and it stands above them', () => {
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /className=\{`pointer-events-auto \$\{at\} flex flex-col /)
+  assert.match(conv, /className=\{`noir-glass-card pointer-events-auto \$\{at\} flex flex-col /)
   assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">/, 'the name and Done')
   assert.match(conv, /<form onSubmit=\{submit\} className="mt-2 flex shrink-0 items-center gap-2">/, 'the field and Send')
   assert.match(conv, /min-h-0 shrink flex-col gap-1 overflow-y-auto overscroll-contain text-\[13px\] leading-snug`\} data-talk="transcript"/, 'the transcript gives way')
@@ -255,7 +260,7 @@ test('the microphone\'s badge is never under the panel: upright her chip tucked,
   for (const name of ['tallTucked', 'tallTouchTucked']) assert.ok(place(name).includes('right-[calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0px,calc(calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_18rem)_*_10000),7.5rem))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto'), `${name}: clear of the minimap where the window is wide enough`)
   // Where it lies over the minimap all the same, the badge goes into the head's slot (the same button), and comes back.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^]*?setOverMap\(Array\.from\(mics, \(e\) => e\.getBoundingClientRect\(\)\)\.some\(\(m\) => meets\(a, m\)\)\)/)
+  assert.match(conv, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^]*?held = held \|\| Array\.from\(mics, \(e\) => e\.getBoundingClientRect\(\)\)\.some\(\(m\) => meets\(a, m\)\)\n\s+setOverMap\(held\)/)
   assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overMap\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-mic', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-mic'\)\n\s+\}, \[overMap\]\)/, 'before paint, and let go as the panel goes')
   assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">[^]*?<span className="contents" data-talk="mic-slot" \/>\n\s+<button type="button" onClick=\{\(\) => talk\.end\('done'\)\}/, 'in the head, beside Done')
   assert.match(HUD, /import \{ createPortal \} from 'react-dom'/)
@@ -358,12 +363,14 @@ test('her chip never runs off a narrow frame: at most the frame less its insets,
   // Narrowed, the goal button gives way first (all but alone), down to its padding and her 24 px mark, and the words of
   // Controls and Look only after, into their padding first, clipped rather than over a neighbour.
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /className="flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 py-1 pr-2\.5 pl-1" data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
+  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-l-full py-1 pr-2\.5 pl-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
   for (const which of ['controls', 'look']) {
     const button = new RegExp(`className=\\{\`([^\`]*)\`\\} data-concierge="chip-${which}"`).exec(chip)?.[1] ?? ''
-    assert.ok(button.startsWith('min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 '), `${which}: narrows, clipped`)
+    assert.ok(button.startsWith('${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 '), `${which}: narrows, clipped`)
     assert.ok(!button.includes('shrink-0'), `${which}: no longer holds the chip wider than the frame`)
   }
+  // Her chip's parts are the glass's bare control (brand/tokens.css .noir-control), which sets no height of its own.
+  assert.match(chip, /const part = 'noir-control border-0 bg-transparent [^']*'/)
   // The panel and the first walk's card read her chip's foot alone (--chip-bottom, from its height), which its width
   // never moves.
   assert.match(CONCIERGE, /root\.setProperty\('--chip-bottom', `calc\(\$\{footOf\} \+ \$\{Math\.round\(el\.offsetHeight\)\}px\)`\)/)
@@ -387,7 +394,7 @@ test('her wide card is a column: Close above and her field with its buttons belo
   assert.match(card, /<div className=\{chatTop \? gap : undefined\} data-chat=\{talk\?\.state \?\? 'none'\}>/, 'the conversation\'s state stays on the card for the smoke run, with no margin of its own when empty')
   assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped'\n/)
   // The fine print shrinks to two lines that scroll before the card itself would; the site's strip keeps its size.
-  assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[10px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
+  assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
   assert.match(card, /flex shrink-0 items-center gap-3 border-t \$\{rule\}`\} data-site-strip=/)
   // Each view and question starts with her line in view.
   assert.match(CONCIERGE, /useLayoutEffect\(\(\) => \{\n\s+bodyRef\.current\?\.scrollTo\(\{ top: 0 \}\)\n\s+\}, \[view, dialogue\.step, dialogue\.brief\]\)/)
@@ -398,11 +405,11 @@ test('her wide card is a column: Close above and her field with its buttons belo
 test('her chip never slides in from the left as her wide card closes: the column is never reused for it', () => {
   // The column and the chip's pill are both a div in the same place: reused, the pill kept the column's translate (half
   // its width to the left) and its transition slid it back, starting 175 px off the left edge at 700 x 500 and 150 %.
-  const ret = CONCIERGE.slice(CONCIERGE.indexOf('    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-sans text-[13px] antialiased">'))
+  const ret = CONCIERGE.slice(CONCIERGE.indexOf('    <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text text-[13px] antialiased">'))
   assert.match(ret, /\{wide \? <div key="column" className=\{beside && roomy \? WIDE_BESIDE : WIDE_COLUMN\}>\{card\}<div aria-hidden className=\{WIDE_SPACER\} \/><\/div> : card\}/)
   assert.ok(/-translate-x-1\/2/.test(/export const WIDE_COLUMN = '([^']*)'/.exec(CONCIERGE)?.[1] ?? ''), 'the column is the one with a translate')
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /const pill = `pointer-events-auto absolute \$\{at\} [^`]*\$\{enter\}`/, 'and the pill is the one with a transition on it')
+  assert.match(chip, /const pill = `noir-glass pointer-events-auto absolute \$\{at\} [^`]*\$\{enter\}`/, 'and the pill is the one with a transition on it')
   assert.match(CONCIERGE, /const enter = 'transition-\[opacity,translate\] /)
 })
 
@@ -412,11 +419,11 @@ test('her wide chip never runs past the frame\'s top: above the minimap where th
   const wide = /\n  wide: '([^']*)'/.exec(between(CONCIERGE, 'const CHIP_AT = {', '} as const'))?.[1] ?? ''
   assert.ok(wide.startsWith('bottom-[min(calc(max(1.25rem,env(safe-area-inset-bottom))_+_13.75rem),calc(100%_-_max(1.25rem,env(safe-area-inset-top))_-_2.125rem))] '), wide)
   assert.ok(wide.endsWith(' left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]'), 'at the left, up to 18 rem: the panel\'s column right of it still clears it')
-  // 2.125 rem is the pill's height: her 24 px mark with 4 px over and under it (py-1) and its border.
+  // 2.125 rem is the pill's height: her 24 px mark with 4 px over and under it (py-1) and its border (the glass's hairline).
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /className="flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 py-1 pr-2\.5 pl-1" data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
-  assert.match(chip, /className=\{`\$\{pill\} gap-2 py-1 pr-3\.5 pl-1`\}/, 'the pill that asks a name: the same height')
-  assert.match(chip, /flex items-center rounded-full border text-\[12px\]/)
+  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-l-full py-1 pr-2\.5 pl-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
+  assert.match(chip, /className=\{`\$\{pill\} \$\{ring\} gap-2 py-1 pr-3\.5 pl-1`\}/, 'the pill that asks a name: the same height')
+  assert.match(chip, /const pill = `noir-glass pointer-events-auto absolute \$\{at\} flex items-center rounded-full text-\[12px\] /)
 })
 
 test('on a wide screen a conversation never moves the HUD\'s captions: the panel stands above them where 11 rem is left, else over them with the strip stepped aside', () => {
@@ -433,11 +440,16 @@ test('on a wide screen a conversation never moves the HUD\'s captions: the panel
   // the window changes size, and let go (the live value) as the conversation ends.
   const pub = between(HUD, 'function publishCaptions(', '\n/** The capture chip')
   assert.match(pub, /const top = Math\.round\(frame\.bottom - el\.getBoundingClientRect\(\)\.top\)\n\s+root\.setProperty\('--hud-captions', `\$\{top\}px`\)/)
-  assert.match(pub, /const next = nextFootPeak\(captionsPeak, `\$\{sizeOf\(\)\} \$\{root\.getPropertyValue\('--ui-zoom'\) \|\| '1'\}`, top\)\n\s+if \(next !== captionsPeak\) root\.setProperty\('--hud-captions-peak', `\$\{next\.peak\}px`\)/)
+  assert.match(HUD, /\nfunction captionsKey\(root: CSSStyleDeclaration\): string \{ return `\$\{sizeOf\(\)\} \$\{root\.getPropertyValue\('--ui-zoom'\) \|\| '1'\}` \}\n/, 'the window\'s size and the text size\'s zoom')
+  assert.match(pub, /const next = nextFootPeak\(captionsPeak, captionsKey\(root\), top\)\n\s+if \(next !== captionsPeak\) root\.setProperty\('--hud-captions-peak', `\$\{next\.peak\}px`\)/)
   assert.match(pub, /new ResizeObserver\(publish\)/)
   assert.match(pub, /moved\?\.observe\(el, \{ attributes: true, attributeFilter: \['class'\] \}\)/, 'a chip in the row under it moves it without a resize')
   assert.match(pub, /return \(\) => \{[^}]*root\.removeProperty\('--hud-captions'\)\n\s+\}/)
-  assert.ok(!/removeProperty\('--hud-captions-peak'\)/.test(HUD), 'the latch outlives the conversation, as the compact foot\'s does')
+  // The latch outlives the conversation, as the compact foot's does, and is taken away in one place only: as the window
+  // changes size or the text size its zoom (the key's two parts), conversation or not (the next test runs it).
+  assert.equal(HUD.split("removeProperty('--hud-captions-peak')").length - 1, 1, 'removed in one place only')
+  assert.ok(!between(pub, 'return () => {', '\n  }\n}').includes('--hud-captions-peak'), 'not as the conversation ends')
+  assert.match(pub, /const letGo = \(\) => \{\n\s+if \(captionsPeak === null \|\| captionsPeak\.size === captionsKey\(root\)\) return\n\s+captionsPeak = null\n\s+root\.removeProperty\('--hud-captions-peak'\)\n\s+\}\n\s+window\.addEventListener\('resize', letGo\)\n[^\n]*\n\s+if \(typeof MutationObserver === 'function'\) new MutationObserver\(letGo\)\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['style'\] \}\)\n/, 'only when its key no longer holds')
   // The panel's spacer stands 0.5 rem above that peak while 11 rem is left over it (else its usual least), and its card
   // stops at the same spacer, so it never runs past the frame's top either way.
   const H = 'calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))'
@@ -452,6 +464,86 @@ test('on a wide screen a conversation never moves the HUD\'s captions: the panel
   assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+const el = panel\.current\n\s+if \(!el\) return\n\s+const meets = /, 'not on a compact screen alone')
   assert.ok(conv.includes(`'[data-hud="foot"] [data-hint="captions"] > *, [data-hud="captions"] [data-hint="captions"] > *'`))
   assert.match(CSS, /html\[data-talk-captions\] :is\(\[data-hud='foot'\], \[data-hud='captions'\]\) \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
+})
+
+/** TypeScript of the HUD or the panel, its types taken off, to run in a fake page (Node renders no React). */
+const plain = (src: string): string => ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const tick = (): Promise<void> => new Promise((done) => setImmediate(done))
+
+/**
+ * Hud.tsx's captions latch (sizeOf, the latch and publishCaptions as they stand in the source) in a fake page: the
+ * window's size and its resize listeners, <html>'s inline style (each change told to its observers after the task, as a
+ * browser does), and the strip's top over the frame's foot (`top`); `grow` is the strip's ResizeObserver firing.
+ */
+function captionsPage() {
+  const resized: (() => void)[] = []
+  const watching: { target: object; fn: () => void }[] = []
+  const sized: (() => void)[] = []
+  const props = new Map<string, string>()
+  const html = { style: {
+    setProperty(k: string, v: string) { props.set(k, v); restyled() },
+    removeProperty(k: string) { props.delete(k); restyled() },
+    getPropertyValue(k: string) { return props.get(k) ?? '' },
+  } }
+  const restyled = () => queueMicrotask(() => { for (const w of watching) if (w.target === html) w.fn() })
+  const win = {
+    innerWidth: 1920, innerHeight: 1080,
+    addEventListener(type: string, fn: () => void) { if (type === 'resize') resized.push(fn) },
+    removeEventListener(type: string, fn: () => void) { const i = resized.indexOf(fn); if (type === 'resize' && i >= 0) resized.splice(i, 1) },
+  }
+  class Mutations { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe(target: object) { watching.push({ target, fn: this.fn }) } disconnect() { for (let i = watching.length - 1; i >= 0; i--) if (watching[i].fn === this.fn) watching.splice(i, 1) } }
+  class Sizes { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe() { sized.push(this.fn) } disconnect() { const i = sized.indexOf(this.fn); if (i >= 0) sized.splice(i, 1) } }
+  const page = { top: 0 }
+  const strip = { offsetParent: { getBoundingClientRect: () => ({ bottom: 1000 }) }, getBoundingClientRect: () => ({ top: 1000 - page.top }) }
+  const src = `${/\nfunction sizeOf\(\): string \{[^\n]*\}\n/.exec(HUD)?.[0] ?? ''}\n${between(HUD, 'let captionsPeak: FootPeak | null = null', '\n/** The capture chip')}\npublishCaptions`
+  const ctx = createContext({ window: win, document: { documentElement: html }, ResizeObserver: Sizes, MutationObserver: Mutations, nextFootPeak })
+  const publish = new Script(plain(src)).runInContext(ctx) as (el: object) => () => void
+  return Object.assign(page, {
+    open: () => publish(strip),
+    grow: () => { for (const fn of [...sized]) fn() },
+    resize: (w: number, h: number) => { win.innerWidth = w; win.innerHeight = h; for (const fn of [...resized]) fn() },
+    set: (k: string, v: string) => html.style.setProperty(k, v),
+    peak: () => props.get('--hud-captions-peak') ?? '',
+  })
+}
+
+test('the wide captions\' latch lets go as the window changes size or the text size its zoom, so the next conversation stands for its own', async () => {
+  // At 1920 x 1080 and 150 % three caption lines latched 318 px; the window then went to 1366 x 768 with no conversation
+  // open, and the next one stood at 138..408 px over empty space instead of 348..618, dropping to 209..479 as its first
+  // caption came. After `access text 100` it stood 190 px too high the same way (the browser probe, round 3).
+  const page = captionsPage()
+  page.set('--ui-zoom', '1.5')
+  page.top = 318
+  let shut = page.open()
+  assert.equal(page.peak(), '318px')
+  shut()
+  await tick()
+  assert.equal(page.peak(), '318px', 'it outlives the conversation at the same size and zoom')
+  page.resize(1920, 1080)
+  page.set('--hud-foot', '40px')
+  await tick()
+  assert.equal(page.peak(), '318px', 'a resize that changes nothing, or another edge published, keeps it')
+  page.resize(1366, 768)
+  assert.equal(page.peak(), '', 'let go as the window changes size, with no conversation open')
+  // The next conversation's first caption latches afresh, and the latch still keeps its highest.
+  page.top = 247
+  shut = page.open()
+  assert.equal(page.peak(), '247px')
+  page.top = 300
+  page.grow()
+  page.top = 200
+  page.grow()
+  assert.equal(page.peak(), '300px', 'a caption going does not lower it')
+  // Resized with the strip open: let go, and taken again at the new size from the strip as it stands.
+  page.top = 166
+  page.resize(1920, 1080)
+  assert.equal(page.peak(), '166px')
+  shut()
+  await tick()
+  assert.equal(page.peak(), '166px')
+  page.set('--ui-zoom', '1')
+  await tick()
+  assert.equal(page.peak(), '', 'let go as the text size changes, which no resize tells')
 })
 
 test('on a wide screen the microphone\'s pill is never under the panel: where the panel lies over it, the badge stands in for it in the panel\'s head', () => {
@@ -474,10 +566,65 @@ test('the panel asks again whether it lies over the microphone\'s switch as the 
   // that grew under the panel's edge stayed there, its switch half covered, with no stand-in in the head.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
   const effect = between(conv, '  const [overCaptions, setOverCaptions] = useState(false)\n', '\n  }, [compact])')
-  assert.match(effect, /const sized = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => check\(\)\) : null\n\s+const check = \(\) => \{/)
+  assert.match(effect, /const sized = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => check\(\)\) : null\n\s+let held = false\n\s+const check = \(\) => \{/)
   assert.match(effect, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^\n]*\n\s+for \(const m of mics\) sized\?\.observe\(m\)\n/, 'each box it reads is watched for a change of size')
   assert.match(effect, /sized\?\.observe\(el\)\n\s+check\(\)\n/, 'and the panel itself')
   assert.match(effect, /return \(\) => \{\n\s+sized\?\.disconnect\(\)/, 'all let go together as the panel goes')
+})
+
+/**
+ * TalkLayer.tsx's question whether the panel lies over the microphone's switch (the Conversation's layout effect as it
+ * stands in the source) in a fake page: the panel's box, the HUD's minimap and pill (left, top, right, bottom in window
+ * pixels), and the ResizeObserver it asks again on (`ask`). `said` is each answer it gave, in order.
+ */
+function micPage(panel: number[], pill: number[]) {
+  const box = ([left, top, right, bottom]: number[]) => ({ left, top, right, bottom, width: right - left, height: bottom - top })
+  const sized: (() => void)[] = []
+  const said: boolean[] = []
+  const page = { panel, pill, said }
+  const el = { getBoundingClientRect: () => box(page.panel), addEventListener() {}, removeEventListener() {} }
+  const map = { getBoundingClientRect: () => box([30, 378, 342, 690]) }
+  const pillEl = { getBoundingClientRect: () => box(page.pill) }
+  class Sizes { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe() { if (!sized.includes(this.fn)) sized.push(this.fn) } disconnect() { const i = sized.indexOf(this.fn); if (i >= 0) sized.splice(i, 1) } }
+  class Mutations { observe() {} disconnect() {} }
+  const document = { documentElement: {}, querySelectorAll: (sel: string) => sel.includes('[data-mic-pill]') ? [map, pillEl] : [] }
+  const window = { addEventListener() {}, removeEventListener() {} }
+  const head = '  const [overCaptions, setOverCaptions] = useState(false)\n  useLayoutEffect('
+  const effect = between(LAYER.slice(LAYER.indexOf('function Conversation(')), head, ', [compact])').slice(head.length)
+  const ctx = createContext({ panel: { current: el }, setOverMap: (v: boolean) => said.push(v), setOverCaptions: () => {}, document, window, ResizeObserver: Sizes, MutationObserver: Mutations })
+  const run = new Script(plain(`(${effect})`)).runInContext(ctx) as () => () => void
+  return Object.assign(page, { run, ask: () => { for (const fn of [...sized]) fn() } })
+}
+
+test('the microphone\'s switch never hops between the pill and the panel\'s head with each sentence heard: once there, it stays until the panel goes', () => {
+  // At 1280 x 720 and 150 % the panel stands at 474..1002 x 150..570 and the pill at 30..148 x 147..192; a sentence heard
+  // widens it to 549 px, under the panel's top left, for the 6 s its words show, and narrows it again (the browser probe,
+  // three sentences in a row: the switch went into the head and back out each time).
+  const page = micPage([474, 150, 1002, 570], [30, 147, 148, 192])
+  let shut = page.run()
+  assert.deepEqual([...page.said], [false], 'clear of the pill as it opens')
+  for (let i = 0; i < 3; i++) {
+    page.pill = [30, 147, 549, 192]
+    page.ask()
+    assert.equal(page.said.at(-1), true, `sentence ${i + 1}: the widened pill lies under the panel, the badge stands in its head`)
+    page.pill = [30, 147, 148, 192]
+    page.ask()
+    assert.equal(page.said.at(-1), true, `sentence ${i + 1}: its words gone, the switch stays in the head`)
+  }
+  shut()
+  assert.equal(page.said.at(-1), false, 'back to its corner as the panel goes')
+  // The next conversation asks afresh, and a panel that never lies over the pill never takes the switch.
+  shut = page.run()
+  assert.equal(page.said.at(-1), false)
+  shut()
+  const tall = micPage([474, 198, 1002, 618], [30, 147, 148, 192])
+  shut = tall.run()
+  tall.pill = [30, 147, 549, 192]
+  tall.ask()
+  tall.pill = [30, 147, 148, 192]
+  tall.ask()
+  assert.ok(tall.said.every((v) => !v), 'at 1366 x 768 the panel stands below the widened pill: the pill keeps its switch')
+  shut()
 })
 
 test('in a wide window short at the text size her lines keep their room: the ORC Notice closes the Controls list instead of standing under every view', () => {
@@ -491,7 +638,7 @@ test('in a wide window short at the text size her lines keep their room: the ORC
   // In the list: inside the box that scrolls, last; under the card otherwise, as before.
   const card = between(CONCIERGE, '  const card = (\n    <aside', '\n  return (\n')
   const body = between(card, 'data-card-body>', "\n          </div>\n\n          {view === 'ask' && (")
-  assert.match(body, /\{view === 'help' && \([^]*?\)\}\n\n\s+\{notice && noticeInList && \(\n\s+<p className=\{`mt-3\.5 border-t pt-2\.5 text-\[10px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">\n\s+\{orc\}\n\s+<\/p>\n\s+\)\}$/)
+  assert.match(body, /\{view === 'help' && \([^]*?\)\}\n\n\s+\{notice && noticeInList && \(\n\s+<p className=\{`mt-3\.5 border-t pt-2\.5 text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">\n\s+\{orc\}\n\s+<\/p>\n\s+\)\}$/)
   assert.match(card, /\{notice && !noticeInList && \(\n\s+<p className=\{`\$\{tight \? 'mt-2 pt-2' : 'mt-3\.5 pt-2\.5'\} /)
   assert.equal(card.match(/data-notice="orc"/g)?.length, 2, 'one notice, in one place or the other')
 })

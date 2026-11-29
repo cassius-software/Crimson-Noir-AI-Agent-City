@@ -292,6 +292,8 @@ test('wall contact: a dead stop and a slide on every chassis, no damage model an
   // Nothing in the realm models harm to a vehicle or a structure: no health, no damage, no wreck, no fire, no explosion.
   for (const [name, text] of runtimeSources()) {
     if (!/^07_Execute_Actions\/(vehicles|carRig|car|physics|simCore|fleetView|craftView|trackFleet)\.ts$/.test(name) && !/^02_Define_The_Rules\//.test(name)) continue
+    // The conduct screen's word list names harm in order to refuse it; it models nothing.
+    if (name === '02_Define_The_Rules/conductLexicon.ts') continue
     assert.doesNotMatch(code(text), /\b(damage|health|hitpoints|wreck|crumple|explod|explosion|on fire|catch(es)? fire)\b/i, `${name} models harm`)
   }
 })

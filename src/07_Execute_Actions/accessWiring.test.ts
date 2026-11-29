@@ -131,22 +131,22 @@ test('every overlay root carries the zoom class, every card the blur utility the
   assert.equal(TOUCH.match(/(?:right|bottom): unzoom\(Math\.max\(8, window\.inner(?:Width|Height) - at\.\w+(?: \+ 12)?\)\)/g)?.length, 4, 'the Menu sheet\'s place, in the window\'s pixels, divided by the zoom')
   assert.equal(TOUCH.match(/maxHeight: `calc\(\(\$\{Math\.round\(at\.(?:bottom|top - 12)\)\}px - max\(12px, env\(safe-area-inset-top, 0px\)\)\) \/ var\(--ui-zoom, 1\)\)`/g)?.length, 2, 'and its height')
   assert.match(TOUCH, /const beside = at\.left - 12 - SHEET_W \* zoom >= 8/, 'and it is that much wider')
-  for (const [name, src] of [['Hud', HUD], ['Concierge', CONCIERGE], ['ActCard', ACT], ['Customizer', WARDROBE], ['RecoveryCard', RECOVERY], ['StoreCard', STORE]] as const) {
-    assert.match(src, /backdrop-blur-/, `${name}: the card is frosted glass, which index.css flattens`)
+  for (const [name, src] of [['Hud', HUD], ['Concierge', CONCIERGE], ['ActCard', ACT], ['Customizer', WARDROBE], ['RecoveryCard', RECOVERY], ['StoreCard', STORE], ['HomeCard', HOME], ['the touch controls', TOUCH]] as const) {
+    assert.match(src, /noir-glass/, `${name}: its surfaces are the glass of brand/tokens.css, which index.css flattens`)
+    assert.doesNotMatch(src, /backdrop-(?:blur|saturate|brightness)/, `${name}: no blur of its own, which no fallback and no contrast rule would reach`)
   }
   assert.match(CSS, /:root \{\n\s+--ui-zoom: 1;\n\}/)
   assert.match(CSS, /\.ui-zoom \{\n\s+zoom: var\(--ui-zoom\);\n\}/)
-  assert.match(CSS, /html\[data-contrast='high'\] \[class\*='backdrop-blur'\] \{\n\s+background-color: #000 !important;\n\s+color: #fff !important;\n\s+border: 2px solid #fff !important;[^}]*backdrop-filter: none !important;/)
+  assert.match(CSS, /html\[data-contrast='high'\] :is\(\.noir-glass, \.noir-glass-card, \.noir-panel\) \{\n\s+background: #000 !important;\n\s+color: #fff !important;\n\s+border: 2px solid #fff !important;[^}]*backdrop-filter: none !important;\n\s+box-shadow: none !important;\n\}/, 'the fill, the crimson light, the blur and the shadow all go')
   assert.match(CSS, /html\[data-contrast='high'\] :focus-visible \{\n\s+outline: 3px solid #ffd400 !important;/)
   assert.doesNotMatch(CSS, /canvas[^{]*\{[^}]*filter/, 'the canvas is never filtered by CSS: the colour-vision filter is the post chain\'s')
   assert.match(HUD, /style=\{\{ fontSize: `\$\{captionPx\}px` \}\} data-hint="captions"/)
-  assert.match(HUD, /ctx\.fillStyle = contrast \? '#fff' : dark \?/, 'the meter is white on the flattened pill')
-  // The noir panels (the onboarding's card, the first walk's) are ink, not frosted: flattened by their own class.
+  assert.match(HUD, /ctx\.fillStyle = contrast \? '#fff' : '#e7e9ec'/, 'the meter is white on the flattened pill, titanium-100 on the glass')
+  // The noir panels (the onboarding's card, the first walk's) are the card glass under its first name: flattened with it.
   for (const src of [ONBOARDING, FIRST_WALK]) assert.match(src, /className=\{?[`"]noir-panel /)
-  assert.match(CSS, /html\[data-contrast='high'\] \.noir-panel \{\n\s+background: #000 !important;\n\s+color: #fff !important;\n\s+border: 2px solid #fff !important;\n\}/)
-  assert.match(CSS, /html\[data-contrast='high'\] \.noir-panel :is\(\[class\*='text-noir-titanium-'\], \.noir-label\) \{\n\s+color: #fff !important;/, 'the titanium greys white')
-  assert.match(CSS, /html\[data-contrast='high'\] \.noir-panel \.noir-button \{\n\s+color: #fff !important;\n\s+background: #000 !important;\n\s+border: 2px solid #fff !important;/)
-  assert.match(CSS, /html\[data-contrast='high'\] \.noir-panel input \{/, 'the name field too')
+  assert.match(CSS, /html\[data-contrast='high'\] :is\(\.noir-glass, \.noir-glass-card, \.noir-panel\) :is\(\[class\*='text-'\], \.noir-label\) \{\n\s+color: #fff !important;/, 'the titanium greys white')
+  assert.match(CSS, /html\[data-contrast='high'\] :is\(\.noir-glass, \.noir-glass-card, \.noir-panel\) :is\(input, textarea, select, \.noir-field\) \{\n\s+background: #000 !important;\n\s+color: #fff !important;\n\s+border: 2px solid #fff !important;/, 'a field is a black well')
+  assert.doesNotMatch(CSS, /\[class\*='(?:backdrop-blur|bg-white|bg-slate|bg-sky|bg-rose|bg-emerald|bg-amber)/, 'no rule keyed on a stock utility\'s name: the glass classes are the hook')
   assert.match(HUD, /<MicPill voice=\{voice\} mic=\{mic\} onMic=\{onMic\} contrast=\{highContrast\}/)
 })
 
@@ -193,21 +193,32 @@ test('a setting changed never rebuilds the city: the shell pins what it booted w
   assert.doesNotMatch(APP, /\}, \[options, plan, wearLook/)
 })
 
-test('high contrast: light buttons lifted, the chosen one of a set reversed (an inline colour kept), touch toggles and status dots readable', () => {
-  const block = CSS.slice(CSS.indexOf("html[data-contrast='high'] [class*='backdrop-blur'] {"), CSS.indexOf("html[data-contrast='high'] :focus-visible"))
-  assert.match(block, /\[class\*='backdrop-blur'\] \.bg-white,\n/, 'a solid white button is lifted with the translucent ones')
-  assert.match(block, /\[class\*='backdrop-blur'\] \.bg-white \*,\n/)
-  const chosen = ":is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true'])"
-  const at = block.indexOf(`[class*='backdrop-blur'] ${chosen} {`), lift = block.indexOf("[class*='bg-white/'],")
-  assert.ok(lift >= 0 && at > lift, 'the chosen rule comes after the lift, which it outranks at equal specificity')
+test('high contrast: controls lifted, the chosen one of a set reversed (an inline colour kept), touch toggles and status dots readable', () => {
+  const glass = ':is(.noir-glass, .noir-glass-card, .noir-panel)'
+  const block = CSS.slice(CSS.indexOf(`html[data-contrast='high'] ${glass} {`), CSS.indexOf("html[data-contrast='high'] :focus-visible"))
+  const controls = ':is(.noir-button, .noir-button-primary, .noir-control, .noir-key)'
+  const lift = block.indexOf(`html[data-contrast='high'] ${glass} ${controls} {\n  background: #fff !important;\n  color: #000 !important;\n  border-color: #000 !important;`)
+  assert.ok(lift >= 0, 'a button, a row, a key cap and the filled primary are lifted to black on white')
+  assert.ok(block.includes(`html[data-contrast='high'] ${glass} ${controls} * {\n  color: #000 !important;\n}`), 'with every word inside them')
+  const chosen = ":is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true'], [aria-current='true'])"
+  const at = block.indexOf(`${glass} ${chosen} {`)
+  assert.ok(at > lift, 'the chosen rule comes after the lift, which it outranks at equal specificity')
   assert.match(block.slice(at), /^[^}]*color: #fff !important;\n\s+border: 3px solid #fff !important;\n\}/, 'white text and a thick ring')
-  assert.doesNotMatch(block.slice(at, block.indexOf('}', at)), /background-color/, 'no fill in the shared rule')
-  assert.ok(block.includes(`${chosen}:not([style*='background']) {\n  background-color: #000 !important;\n}`), 'black only where no inline colour is the meaning (a wardrobe swatch keeps its colour)')
-  assert.match(block, /html\[data-contrast='high'\] \[data-touch\]\[aria-pressed='true'\] \{\n\s+background-color: #fff !important;\n\s+color: #000 !important;/, 'a held or latched touch button reads on')
-  assert.match(block, /\.rounded-full:empty\[class\*='bg-'\] \{\n\s+border: 1px solid #fff !important;/)
-  for (const [cls, hex] of [['emerald-400', '#4ade80'], ['amber-400', '#fbbf24'], ['rose-500', '#f87171'], ['sky-500', '#38bdf8']]) {
+  assert.doesNotMatch(block.slice(at, block.indexOf('}', at)), /background/, 'no fill in the shared rule')
+  assert.ok(block.includes(`${chosen}:not([style*='background']) {\n  background: #000 !important;\n}`), 'black only where no inline colour is the meaning (a wardrobe swatch keeps its colour)')
+  assert.ok(block.includes(`${glass} :is(:disabled, [aria-disabled='true']) {\n  border-style: dashed !important;\n}`), 'one that cannot be pressed is dashed, never dimmed')
+  assert.match(block, /html\[data-contrast='high'\] \.noir-glass\[data-touch\]:is\(\[aria-pressed='true'\], \[aria-expanded='true'\]\) \{\n\s+background: #fff !important;\n\s+color: #000 !important;/, 'a held or latched touch button, and the Menu\'s while its sheet is open, read on')
+  // Only the thumb controls, which are glass themselves: a home card's chosen workstation also carries data-touch,
+  // and under this rule its words were black on its own black fill.
+  assert.ok(TOUCH.includes("const GLASS = 'noir-glass'"), 'the thumb controls are glass, so the rule finds them')
+  assert.equal(TOUCH.match(/\$\{GLASS\} \$\{HELD\}/g)?.length, 3, 'the Menu, a tap and a hold button: glass and held on the same element')
+  assert.match(block, /\.rounded-full:empty\[class\*='bg-'\]:not\(\.bg-current\) \{\n\s+border: 1px solid #fff !important;/)
+  for (const [cls, hex] of [['noir-go', '#4ade80'], ['noir-amber', '#fbbf24'], ['noir-crimson', '#f87171'], ['noir-titanium-100', '#fff']]) {
     assert.ok(block.includes(`.rounded-full:empty.bg-${cls} {\n  background-color: ${hex} !important;`), `the ${cls} dot keeps its colour`)
   }
+  // The on-screen keys and the desktop app's title bar are glass outside those classes: flattened by their own rules.
+  assert.match(CSS, /html\[data-contrast='high'\] \.noir-titlebar \{\n\s+background: #000 !important;[^}]*backdrop-filter: none !important;/)
+  assert.match(CSS, /html\[data-contrast='high'\] \.sk-root,\nhtml\[data-contrast='high'\] \.sk-chip \{\n\s+background: #000 !important;/)
 })
 
 test('inside the text zoom, every length measured in the window\'s pixels is divided by the zoom first', () => {
@@ -247,3 +258,17 @@ test('inside the text zoom, every length measured in the window\'s pixels is div
     assert.equal(lifted.match(new RegExp(`calc\\(var\\(--${v},[^)]*\\)_/_var\\(--ui-zoom,1\\)\\)`, 'g'))?.length, 1, `--${v} is divided by the zoom`)
   }
 })
+
+test('the glass: the shell writes it onto <html> from the city\'s profile, once, and the stylesheet answers with solid ink', () => {
+  assert.match(APP, /useEffect\(\(\) => \{ applyGlass\(engine \? glassOf\(engine\.profile\) : 'solid', document\.documentElement\) \}, \[engine\]\)/, 'from the profile, fixed for a city; solid while there is none, when nothing lies behind a card')
+  // The onboarding and the probe's way out are drawn before that shell exists: the page itself starts solid.
+  assert.match(read('../../index.html'), /\n<html lang="en" data-glass="solid">\n/, 'solid from the first paint')
+  assert.equal(APP.match(/applyGlass\(/g)?.length, 1, 'one writer')
+  const tokens = read('../brand/tokens.css')
+  const solid = /html\[data-glass='solid'\] \{([^}]*)\}/.exec(tokens)
+  assert.ok(solid, 'tokens.css keys on the attribute the shell writes')
+  for (const line of ['--noir-glass-panel-alpha: var(--noir-glass-panel-solid);', '--noir-glass-card-alpha: var(--noir-glass-card-solid);', '--noir-glass-panel-filter: none;', '--noir-glass-card-filter: none;']) {
+    assert.ok(solid![1]!.includes(line), `solid glass: ${line}`)
+  }
+})
+

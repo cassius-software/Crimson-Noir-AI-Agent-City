@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the desktop app's title bar. The Tauri window has no decorations of its own
- * (src-tauri/tauri.conf.json), so the page draws one: a frosted glass strip in the brand's tokens (the mark, the
+ * (src-tauri/tauri.conf.json), so the page draws one: a strip of the brand's panel glass (the mark, the
  * product name as a label, and the three window controls), draggable through Tauri's `data-tauri-drag-region`, with
  * minimise, maximise and close through the window API the capabilities file admits. It mounts only inside the Tauri
  * window (desktopShell.ts): a browser tab renders nothing and lays out as before. While mounted it marks the document
@@ -19,9 +19,14 @@ import { desktopShell, SHELL_ATTRIBUTE, type ShellWindow } from './desktopShell.
 /** The bar's height; index.css's --noir-titlebar is the same value. */
 export const TITLE_BAR_HEIGHT = 38
 
-const control =
-  'inline-flex h-full w-[46px] items-center justify-center text-noir-titanium-400 transition-colors ' +
-  'duration-[250ms] hover:bg-white/[0.06] hover:text-noir-titanium-100 focus-visible:outline-2 focus-visible:outline-noir-crimson focus-visible:-outline-offset-2'
+// A window control: a glyph in the bar's full height, lit like a control on the glass under a pointer. Its focus ring
+// is drawn inside its own edge, since the bar ends at the window's edge and a ring outside it would be cut off.
+const frame =
+  'inline-flex h-full w-[46px] items-center justify-center text-noir-titanium-300 transition-colors duration-[250ms] ease-noir ' +
+  'motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-noir-crimson-tint'
+const control = `${frame} hover:bg-noir-control-hover hover:text-noir-titanium-100 active:bg-noir-control-press`
+/** Close is the one that ends the session: crimson under the pointer, the fill white reads on. */
+const close = `${frame} hover:bg-noir-crimson-strong hover:text-white active:bg-noir-crimson-strong active:text-white`
 
 /** Minimise, maximise, restore and close as 10px strokes, the way Windows 11 draws them, in the current colour. */
 function Glyph({ kind }: { kind: 'minimize' | 'maximize' | 'restore' | 'close' }) {
@@ -72,14 +77,14 @@ export function TitleBar() {
       <div data-tauri-drag-region className="flex h-full items-center gap-3 pl-3">
         <span className="pointer-events-none flex"><MonolithLogo size={16} title="" /></span>
         <span data-tauri-drag-region className="noir-label text-noir-titanium-200">{BRAND.short}</span>
-        <span data-tauri-drag-region className="noir-label hidden sm:inline">Agent City</span>
+        <span data-tauri-drag-region className="noir-label hidden text-noir-titanium-300 sm:inline">Agent City</span>
       </div>
       <div className="flex h-full items-stretch">
         <button type="button" className={control} onClick={call(() => win.minimize())} aria-label="Minimise"><Glyph kind="minimize" /></button>
         <button type="button" className={control} onClick={call(() => win.toggleMaximize())} aria-label={maximized ? 'Restore' : 'Maximise'}>
           <Glyph kind={maximized ? 'restore' : 'maximize'} />
         </button>
-        <button type="button" className={`${control} hover:bg-noir-crimson hover:text-white`} onClick={call(() => win.close())} aria-label="Close"><Glyph kind="close" /></button>
+        <button type="button" className={close} onClick={call(() => win.close())} aria-label="Close"><Glyph kind="close" /></button>
       </div>
     </header>
   )

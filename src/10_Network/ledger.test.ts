@@ -68,7 +68,7 @@ test('a configuration that is not the pinned one, malformed, networked or not 14
   // Read directly (as if pinned), each fault is named.
   const faults: [string, RegExp][] = [
     [CANONICAL.replace('containment.network = false;', 'containment.network = true;'), /air-gapped/],
-    [CANONICAL.replace('system.name = "crimson-noir";', 'system.name = "kill-switch";'), /14A/],
+    [CANONICAL.replace('system.name = "crimson-noir";', 'system.name = "kill-them";'), /14A/],
     [CANONICAL.replace('roles.sentry.caps = [ "move" "memory" ];', 'roles.sentry.caps = [ "move" "network" ];'), /malformed/],
     [CANONICAL.replace('pool.capacity = 4096;', 'pool.capacity = 4000;'), /power of two/],
     [CANONICAL.replace('  world.stations = 8;\n', '  world.stations = 8;\n  world.stations = 8;\n'), /twice/],

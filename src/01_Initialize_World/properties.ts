@@ -417,19 +417,21 @@ export function checkHomeBoxes(frame: HomeFrame, flat: unknown): Box[] {
 // ---------------------------------------------------------------- the minimap
 
 /**
- * The homes within `radius` metres of (x, z) on a minimap already in the engine's metres: the lot in gold for a home
- * the player owns (bit `home` of `ownedMask`) and in violet for one on sale, its floor inside the walls, and the
- * doorway cut through on its street front in the floor's colour, as drawShops draws a shop.
+ * The homes within `radius` metres of (x, z) on a minimap already in the engine's metres. A home the player owns (bit
+ * `home` of `ownedMask`) is a filled tile: its floor in the palette's go, inside a lot of a built block's titanium-800.
+ * One on sale is an outline: its lot in titanium-100 round a floor of titanium-800. Either way the doorway is cut
+ * through on its street front in the floor's colour, as drawShops draws a shop. The palette's own hexes
+ * (brand/tokens.css) and one dark look: both values of `_dark` draw the same.
  */
-export function drawHomes(ctx: RoomCanvas, list: readonly Home[], x: number, z: number, dark: boolean, ownedMask: number, radius = 150): void {
+export function drawHomes(ctx: RoomCanvas, list: readonly Home[], x: number, z: number, _dark: boolean, ownedMask: number, radius = 150): void {
   const lotHalf = CITY.lotHalf
   for (const s of list) {
     if (Math.abs(s.cx - x) > radius || Math.abs(s.cz - z) > radius) continue
     const owned = ((ownedMask >>> s.home) & 1) === 1
-    ctx.fillStyle = owned ? (dark ? '#b45309' : '#f59e0b') : (dark ? '#5b21b6' : '#8b5cf6')
+    ctx.fillStyle = owned ? '#2c2e36' : '#e7e9ec'
     ctx.fillRect(s.cx - lotHalf, s.cz - lotHalf, lotHalf * 2, lotHalf * 2)
     const inner = lotHalf - ROOM.wall * 3
-    ctx.fillStyle = owned ? (dark ? '#451a03' : '#fef3c7') : (dark ? '#2e1065' : '#ede9fe')
+    ctx.fillStyle = owned ? '#3fcf8e' : '#2c2e36'
     ctx.fillRect(s.cx - inner, s.cz - inner, inner * 2, inner * 2)
     const d = doorDir(s.side)
     const w = ROOM.door * 2, depth = lotHalf - inner + 0.2

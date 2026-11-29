@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   ACCESS_DEFAULTS, ACCESS_FIELDS, ACCESS_KEY, CAPTION_PX, CVD_SIM, DALTON_K, IDENTITY, SCALES, accessBridge, accessFromQuery, accessStatus,
-  applyAccess, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, visionMatrix, visionWord, withAccess,
+  applyAccess, applyGlass, glassOf, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, visionMatrix, visionWord, withAccess,
   type AccessSettings, type KeyStore, type Mat3,
 } from './access.ts'
 
@@ -230,4 +230,19 @@ test('a change keeps only the fields it changes: a setting the URL gave for one 
   assert.deepEqual(keepAccess(kept, live, next), { ...kept, contrast: 'high' }, 'the contrast is kept; the visit\'s text size and filter are not')
   assert.deepEqual(keepAccess(kept, live, { ...live, scale: 125 }), { ...kept, scale: 125 }, 'a field set again is kept, whatever the URL said')
   assert.deepEqual(keepAccess(kept, live, live), kept, 'nothing changed, nothing new kept')
+})
+
+test('the glass is solid on the lite profile and blurred elsewhere, and the root says so with one attribute', () => {
+  assert.equal(glassOf({ lite: true }), 'solid')
+  assert.equal(glassOf({ lite: false }), 'glass')
+  const root: { dataset: { glass?: string; contrast?: string } } = { dataset: { contrast: 'normal' } }
+  applyGlass('glass', root)
+  assert.ok(!('glass' in root.dataset), 'blurred is the stylesheet\'s own default: no attribute')
+  applyGlass('solid', root)
+  assert.equal(root.dataset.glass, 'solid')
+  applyGlass('solid', root)
+  assert.equal(root.dataset.glass, 'solid')
+  applyGlass('glass', root)
+  assert.ok(!('glass' in root.dataset), 'and it is taken away again, not left as another word')
+  assert.equal(root.dataset.contrast, 'normal', 'nothing else on the root is touched')
 })

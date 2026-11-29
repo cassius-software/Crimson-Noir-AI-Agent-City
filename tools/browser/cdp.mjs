@@ -132,6 +132,9 @@ export class Browser {
       }
     })
     child.stderr.on('data', (d) => { for (const l of String(d).split('\n')) if (l.trim()) this.stderr.push(l) })
+    // A browser killed with a command still unread on its pipe resets the pipe: the exit below says it has gone, so a
+    // pipe's error is not one more thing to throw.
+    for (const pipe of [child.stdio[3], child.stdio[4], child.stderr]) pipe.on('error', () => {})
     child.on('exit', () => {
       this.#closed = true
       for (const { reject } of this.#pending.values()) reject(new Error('the browser exited'))
@@ -141,9 +144,12 @@ export class Browser {
 
   /**
    * Starts the browser and opens one blank page. `args` are extra switches (SOFTWARE_WEBGPU, a window size); `env`
-   * is the browser's environment (this process's by default; loopbackOnly() gives one without proxies).
+   * is the browser's environment (this process's by default; loopbackOnly() gives one without proxies). `signal`,
+   * when it aborts before the page is ready, kills the half-started browser, and the launch rejects; a launch that
+   * fails for any reason leaves no browser running and no profile behind.
    */
-  static async launch(chrome, args = [], { env = process.env } = {}) {
+  static async launch(chrome, args = [], { env = process.env, signal } = {}) {
+    signal?.throwIfAborted()
     const profile = mkdtempSync(join(tmpdir(), 'agent-city-smoke-'))
     const child = spawn(chrome, [
       '--headless', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
@@ -151,11 +157,22 @@ export class Browser {
       '--disable-backgrounding-occluded-windows', '--disable-features=Translate,MediaRouter', ...args, 'about:blank',
     ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
     const browser = new Browser(child, profile)
-    const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' }, '')
-    const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true }, '')
-    browser.sessionId = sessionId
-    await Promise.all([browser.send('Page.enable'), browser.send('Runtime.enable')])
-    return browser
+    // Killed, the browser exits, and the exit rejects every command still waiting, the launch's own included.
+    const kill = () => child.kill('SIGKILL')
+    signal?.addEventListener('abort', kill, { once: true })
+    try {
+      const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' }, '')
+      const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true }, '')
+      browser.sessionId = sessionId
+      await Promise.all([browser.send('Page.enable'), browser.send('Runtime.enable')])
+      signal?.throwIfAborted()
+      return browser
+    } catch (e) {
+      await browser.close()
+      throw signal?.aborted ? new Error(`the browser's launch was stopped: ${signal.reason?.message ?? signal.reason}`) : e
+    } finally {
+      signal?.removeEventListener('abort', kill)
+    }
   }
 
   #receive(msg) {

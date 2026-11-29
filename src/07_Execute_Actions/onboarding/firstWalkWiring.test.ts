@@ -389,9 +389,9 @@ test('on a phone held upright the card folds to a strip under the HUD\'s header 
   assert.match(card, /\{card\.index\} of \{card\.count\}<\/span>\n\s+<span className="min-w-0 truncate font-semibold text-noir-titanium-100">\{card\.title\}<\/span>/)
   // The HUD's layer stands over the touch layer and under Sloane's, so the strip (and the HUD's other few buttons)
   // take their taps on a phone, where the look area covers half the screen.
-  const hudZ = Number(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-sans /.exec(hud)?.[1])
+  const hudZ = Number(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-noir-text /.exec(hud)?.[1])
   const touchZ = Number(/<div ref=\{layer\} className="pointer-events-none absolute inset-0 z-(\d+) select-none"/.exec(touch)?.[1])
-  const sloaneZ = [...concierge.matchAll(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-sans /g)].map((m) => Number(m[1]))
+  const sloaneZ = [...concierge.matchAll(/<div className="ui-zoom pointer-events-none absolute inset-0 z-(\d+) font-noir-text /g)].map((m) => Number(m[1]))
   assert.ok(touchZ > 0 && hudZ > touchZ, `the HUD (${hudZ}) over the touch layer (${touchZ})`)
   assert.ok(sloaneZ.length > 0 && sloaneZ.every((z) => z > hudZ), 'and under Sloane')
 })

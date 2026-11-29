@@ -10,7 +10,7 @@
  * walks in. A returning visitor never sees this (script.ts needsOnboarding); someone who knows their way around has a
  * skip link to the expert path (the procedural city, the page's own defaults). The words are the script's, or the
  * configured model's rewording of them when it answers in time (voice.ts). Built from the brand tokens alone
- * (src/brand/tokens.css): ink, titanium, one crimson dot.
+ * (src/brand/tokens.css): black glass on ink, titanium words, crimson for the rule, a dot and the button that walks in.
  * What breaks if it is removed? A first visitor is dropped into the city with no idea what it is or what to do, and the
  * lakefront map is never built for them.
  */
@@ -64,7 +64,7 @@ function ZoneMap({ zones, blocks, start }: { zones: Uint8Array; blocks: number; 
     }
   }, [zones, blocks, start])
   const where = start === null ? 'Your city, seen from above: five regions and the lake.' : `Your city from above. The red dot is where you start: ${REGIONS[start].name}.`
-  return <canvas ref={ref} role="img" aria-label={where} className="h-28 w-28 rounded-noir-control border border-noir-titanium-800 [image-rendering:pixelated]" style={{ imageRendering: 'pixelated' }} />
+  return <canvas ref={ref} role="img" aria-label={where} className="h-28 w-28 rounded-noir-control border border-noir-control-edge [image-rendering:pixelated]" style={{ imageRendering: 'pixelated' }} />
 }
 
 export interface OnboardingProps {
@@ -187,7 +187,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
 
         <ol className="flex flex-col gap-2 text-[15px] leading-5" aria-label="What was said so far">
           {turns.map((t, i) => (
-            <li key={i} className={t.who === 'sloane' ? 'max-w-[90%] text-noir-titanium-400' : 'max-w-[90%] self-end rounded-noir-control border border-noir-titanium-800 bg-noir-ink-2 px-3 py-1.5 text-noir-titanium-100'}>
+            <li key={i} className={t.who === 'sloane' ? 'max-w-[90%] text-noir-titanium-300' : 'max-w-[90%] self-end rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-1.5 text-noir-titanium-100'}>
               {t.text}
             </li>
           ))}
@@ -204,7 +204,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
               autoComplete="off"
               aria-label="Your name"
               placeholder="Your name"
-              className="min-w-0 flex-1 rounded-noir-control border border-noir-titanium-800 bg-noir-ink-2 px-3 py-2 text-[15px] text-noir-titanium-100 placeholder:text-noir-titanium-600 focus:border-noir-crimson focus:outline-none"
+              className="noir-field min-w-0 flex-1 px-3 py-2 text-[15px]"
             />
             <button type="submit" className="noir-button">{typed.trim() ? 'That’s me' : 'Skip'}</button>
           </form>
@@ -220,22 +220,22 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
 
         {step === 'ready' && (
           <div className="flex flex-col gap-3">
-            <button type="button" onClick={() => void finish()} disabled={leaving} className="noir-button is-active self-start px-5 py-2.5 text-[15px] disabled:opacity-60" data-onboarding-enter>
+            <button type="button" onClick={() => void finish()} disabled={leaving} className="noir-button-primary self-start px-5 py-2.5 text-[15px] disabled:opacity-60" data-onboarding-enter>
               {leaving ? 'Opening the door…' : building ? 'Walk in when it’s ready' : 'Walk in'}
             </button>
           </div>
         )}
 
-        <div className="border-t border-noir-titanium-800" aria-hidden="true" />
+        <div className="border-t border-noir-divider" aria-hidden="true" />
         <footer className="flex items-center gap-3">
           {zones && <ZoneMap zones={zones.grid} blocks={zones.blocks} start={answers.place} />}
           <div className="min-w-0 flex-1">
             <div className="noir-label">Building your city</div>
-            <div className="mt-1 text-[13px] leading-[18px] text-noir-titanium-400" aria-live="polite" data-onboarding-stage={stage ?? ''}>{progress}</div>
+            <div className="mt-1 text-[13px] leading-[18px] text-noir-titanium-300" aria-live="polite" data-onboarding-stage={stage ?? ''}>{progress}</div>
           </div>
         </footer>
         <div className="text-right">
-          <button type="button" onClick={skip} className="text-[13px] text-noir-titanium-600 underline-offset-2 hover:text-noir-titanium-400 hover:underline" data-onboarding-skip>
+          <button type="button" onClick={skip} className="inline-flex min-h-[var(--noir-hit)] items-center text-[13px] text-noir-titanium-300 underline-offset-2 hover:text-noir-titanium-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-onboarding-skip>
             I know my way around, skip this
           </button>
         </div>

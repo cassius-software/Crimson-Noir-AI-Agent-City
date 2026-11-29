@@ -91,7 +91,7 @@ function useEnterRestarts(active = true, href: string | null = null): void {
   }, [active, href])
 }
 
-const BUTTON = 'min-h-11 rounded-xl px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-4 focus:ring-4'
+const BUTTON = 'min-h-11 pointer-coarse:min-h-[var(--noir-hit)] text-sm focus:outline-2 focus:outline-offset-2 focus:outline-noir-crimson-tint'
 /** Clear of an iPhone's notch, island and home bar (the page is viewport-fit=cover, the installed app full screen). */
 const SAFE_PADDING = {
   padding: 'max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
@@ -133,15 +133,15 @@ export function RecoveryCard({ failure, adapter = '', onConsole, kept = NOTHING_
       aria-labelledby={title}
       aria-describedby={body}
       data-failure={failure.kind}
-      className="ui-zoom fixed inset-0 z-[10001] flex items-center justify-center bg-black/70 font-sans text-sm"
+      className="ui-zoom fixed inset-0 z-[10001] flex items-center justify-center bg-black/70 font-noir-text text-sm"
       style={SAFE_PADDING}
     >
-      <div className="max-h-full w-full max-w-xl overflow-y-auto overscroll-contain rounded-2xl border border-white/70 bg-white/90 p-5 text-slate-900 shadow-2xl backdrop-blur-xl sm:p-6">
+      <div className="noir-glass-card max-h-full w-full max-w-xl overflow-y-auto overscroll-contain rounded-noir-panel p-5 sm:p-6">
         <div className="mb-3 flex items-center gap-3">
           <MonolithLogo size={32} title="" />
           <h1 id={title} className="text-lg font-semibold leading-snug">{failure.headline}</h1>
         </div>
-        <ul id={body} className="list-disc space-y-1.5 pl-5 leading-relaxed">
+        <ul id={body} className="list-disc space-y-1.5 pl-5 leading-relaxed text-noir-titanium-200">
           {failure.steps.map((s) => <li key={s} className="break-words">{s}</li>)}
         </ul>
         <div className="mt-5 flex flex-wrap gap-2">
@@ -149,23 +149,23 @@ export function RecoveryCard({ failure, adapter = '', onConsole, kept = NOTHING_
               React focuses an autoFocus button as it mounts, before useTakeFocus runs: only the button that is to have
               focus carries it, so focus never rests on Restart in between. */}
           {openIn && (
-            <button ref={openRef} type="button" autoFocus onClick={() => { window.location.href = openIn.href }} className={`${BUTTON} bg-slate-900 text-white ring-slate-400 hover:bg-slate-700`}>
+            <button ref={openRef} type="button" autoFocus onClick={() => { window.location.href = openIn.href }} className={`${BUTTON} noir-button-primary`}>
               {openIn.label}
             </button>
           )}
-          <button ref={restartRef} type="button" autoFocus={!openIn} onClick={() => restart(restartHref)} className={`${BUTTON} ${openIn ? 'border border-slate-300 bg-white text-slate-900 ring-slate-300 hover:bg-slate-100' : 'bg-slate-900 text-white ring-slate-400 hover:bg-slate-700'}`}>
+          <button ref={restartRef} type="button" autoFocus={!openIn} onClick={() => restart(restartHref)} className={`${BUTTON} ${openIn ? 'noir-button' : 'noir-button-primary'}`}>
             Restart
           </button>
-          <button type="button" onClick={onConsole} className={`${BUTTON} border border-slate-300 bg-white text-slate-900 ring-slate-300 hover:bg-slate-100`}>
+          <button type="button" onClick={onConsole} className={`${BUTTON} noir-button`}>
             Open the console
           </button>
         </div>
-        {talks && <p data-console-sloane="" className="mt-3 text-xs leading-relaxed text-slate-700">{CONSOLE_TALKS_LINE}</p>}
-        {failure.webgpuLine && <p className="mt-4 text-xs leading-relaxed text-slate-500">{failure.webgpuLine}</p>}
-        <details className="mt-4 text-xs text-slate-600">
-          <summary className="cursor-pointer select-none">Details</summary>
-          <p className="mt-2 break-words font-mono">{failure.detail}</p>
-          <p className="mt-2 select-all break-all font-mono text-[11px] text-slate-500" title="Select to copy">{line}</p>
+        {talks && <p data-console-sloane="" className="mt-3 text-xs leading-relaxed text-noir-titanium-200">{CONSOLE_TALKS_LINE}</p>}
+        {failure.webgpuLine && <p className="mt-4 text-xs leading-relaxed text-noir-titanium-300">{failure.webgpuLine}</p>}
+        <details className="mt-4 text-xs text-noir-titanium-300">
+          <summary className="cursor-pointer select-none leading-[var(--noir-hit)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint">Details</summary>
+          <p className="mt-2 break-words font-noir-mono text-noir-titanium-200">{failure.detail}</p>
+          <p className="mt-2 select-all break-all font-noir-mono text-[11px] text-noir-titanium-300" title="Select to copy">{line}</p>
         </details>
       </div>
     </div>
@@ -183,16 +183,16 @@ export function LockScreen({ reason }: { reason: string }): JSX.Element {
   usePadNav(root)
   useEnterRestarts()
   return (
-    <div ref={root} role="alertdialog" aria-live="assertive" className="ui-zoom absolute inset-0 z-[10000] flex items-center justify-center overflow-y-auto bg-black font-mono text-sm text-slate-200" style={SAFE_PADDING}>
+    <div ref={root} role="alertdialog" aria-live="assertive" className="ui-zoom absolute inset-0 z-[10000] flex items-center justify-center overflow-y-auto bg-noir-ink font-noir-mono text-sm text-noir-titanium-200" style={SAFE_PADDING}>
       <div className="max-w-2xl">
-        <div className="text-xs tracking-[0.3em] text-rose-400">[RING-0 FATAL]</div>
+        <div className="text-xs tracking-[0.3em] text-noir-crimson-bright">[RING-0 FATAL]</div>
         <div className="mt-3 text-2xl font-semibold text-white">SYSTEM LOCKED</div>
-        <div className="mt-2 break-words text-slate-300">{reason}</div>
-        <div className="mt-6 text-xs text-slate-500">
+        <div className="mt-2 break-words text-noir-titanium-200">{reason}</div>
+        <div className="mt-6 text-xs text-noir-titanium-300">
           The Ring-0 audit found a broken invariant after the physics step. Physics and rendering are halted and the
           hardware bus has been disconnected. Restart to start the city again.
         </div>
-        <button ref={restartRef} type="button" autoFocus onClick={() => restart()} className={`${BUTTON} mt-6 border border-slate-500 bg-slate-900 font-mono text-white ring-rose-400/60 hover:bg-slate-800`}>
+        <button ref={restartRef} type="button" autoFocus onClick={() => restart()} className={`${BUTTON} noir-button-primary mt-6 font-noir-mono`}>
           Restart
         </button>
       </div>
@@ -212,13 +212,13 @@ export function StillStarting({ onConsole, stage }: { onConsole(): void; stage?:
   }, [])
   usePadNav(root)
   return (
-    <div ref={root} role="status" className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-3 font-sans text-sm text-slate-300 sm:bottom-10">
+    <div ref={root} role="status" className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-3 font-noir-text text-sm text-noir-titanium-200 sm:bottom-10">
       <p className="text-center">Still starting{stage ? `: ${stage}` : ''}… a slow GPU can take a few minutes.</p>
       <div className="flex flex-wrap justify-center gap-2">
-        <button ref={restartRef} type="button" onClick={() => restart()} className={`${BUTTON} border border-white/25 bg-white/10 text-white ring-white/40 hover:bg-white/20`}>
+        <button ref={restartRef} type="button" onClick={() => restart()} className={`${BUTTON} noir-button`}>
           Restart
         </button>
-        <button type="button" onClick={onConsole} className={`${BUTTON} border border-white/25 bg-transparent text-slate-200 ring-white/40 hover:bg-white/10`}>
+        <button type="button" onClick={onConsole} className={`${BUTTON} noir-button`}>
           Open the console
         </button>
       </div>

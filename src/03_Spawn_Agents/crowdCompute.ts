@@ -11,12 +11,13 @@
  * What breaks if it is removed? The two devices would disagree about the shader, the uniform and the frame.
  */
 import { KERNEL, SIGNAL, WALK_START, YIELD_SAVE } from '../02_Define_The_Rules/civic.ts'
-import { cityWgsl, CITY_GEOMETRY, CITY_SIZE, type StreetGeometry } from '../01_Initialize_World/city.ts'
+import { CITY, cityWgsl, CITY_GEOMETRY, CITY_SIZE, type StreetGeometry } from '../01_Initialize_World/city.ts'
 import { cityStreetGrid, packStreets, spawnSegment, STREET_VEC4S, type StreetGrid } from '../01_Initialize_World/region/streets.ts'
 import crowdSource from './crowd.wgsl?raw'
 import crowdWay from './crowdWay.wgsl?raw'
 import crowdWayLite from './crowdWayLite.wgsl?raw'
-import { MAX_CARS, type CrowdKernel, type CrowdStepInput } from './crowdSensor.ts'
+import crowdApplySource from './crowdApply.wgsl?raw'
+import { MAX_CARS, type CrowdKernel, type CrowdMove, type CrowdStepInput, type CrowdWindow } from './crowdSensor.ts'
 import { ACTIVITY, INTERVIEW_DISTANCE, RECRUIT_SLOTS, SUMMON_ACCEPT, TETHER_PACE, TRAIL, type OperatorTrail } from './skills.ts'
 import { PHYSICS_LAYER, packGlobalState, type GlobalState } from '../01_Initialize_World/globalState.ts'
 import { FLOW } from '../06_Make_Decisions/flowField.ts'
@@ -204,15 +205,58 @@ export function corridorReach(c: CarState): number {
   return Math.hypot(c.halfLength, half) + Math.min((2 * rhoK) / k, KERNEL.range * rhoK) + 0.01
 }
 
-function header(agentCount: number, flow: FlowPlacement, geometry: Readonly<StreetGeometry>, kernel: CrowdKernel): string {
+/**
+ * How a module holds its street window's corner (CITY_ORIGIN_X/Z) and its hash grid's (GRID_ORIGIN_X/Z), the four
+ * names crowd.wgsl reads for where the window lies, each only inside a function body:
+ * - 'const': baked into the header as constants, as the procedural city's crowd and the page's cull compile it;
+ * - 'uniform': declared by the header as four `var<uniform>` scalars at WINDOW_BINDINGS, read from one small buffer
+ *   (windowValues) the physics worker rewrites when the window moves with the visitor, with no compile: a generated
+ *   region's crowd (crowdSim.ts, crowdHost.ts).
+ * crowd.wgsl and the way files are the same text in both (kernelSourcesKey hashes them alone): the header differs, and
+ * the bindings of the passes that read the corner (passBindings).
+ */
+export type WindowMode = 'const' | 'uniform'
+/** The bindings of the four window scalars in a 'uniform' module, after every binding crowd.wgsl declares (0 to 14). */
+export const WINDOW_BINDINGS = Object.freeze({ CITY_ORIGIN_X: 15, CITY_ORIGIN_Z: 16, GRID_ORIGIN_X: 17, GRID_ORIGIN_Z: 18 } as const)
+/**
+ * Bytes between the four scalars in the window buffer: 256, WebGPU's largest allowed minUniformBufferOffsetAlignment
+ * (and its default), so each binds at an offset every device accepts.
+ */
+export const WINDOW_STRIDE = 256
+/** Bytes each scalar binds: one f32 in a vec4's 16, the most any back end rounds a uniform binding up to. */
+export const WINDOW_BINDING_SIZE = 16
+/** The window buffer: the four scalars, WINDOW_STRIDE apart, in WINDOW_BINDINGS order. */
+export const WINDOW_BUFFER_SIZE = 4 * WINDOW_STRIDE
+const WINDOW_NAMES = Object.keys(WINDOW_BINDINGS) as (keyof typeof WINDOW_BINDINGS)[]
+
+/**
+ * The window buffer's contents for a window whose corner is (originX, originZ): the corner, then the hash grid's corner
+ * (the window's less the grid's margin), each at the start of its WINDOW_STRIDE slot, in WINDOW_BINDINGS order; the rest
+ * zero. The corner must be finite, on the street pitch (a window's corner is a street line's), and exact in f32 (every
+ * pitch multiple a map holds is), so the 'uniform' module reads the very numbers a 'const' one bakes.
+ */
+export function windowValues(o: { readonly originX: number; readonly originZ: number }, out: Float32Array = new Float32Array(WINDOW_BUFFER_SIZE / 4)): Float32Array {
+  for (const v of [o.originX, o.originZ]) {
+    if (!(Number.isFinite(v) && Math.fround(v) === v && Math.fround(v + GRID_ORIGIN) === v + GRID_ORIGIN && Number.isInteger(v / CITY.pitch))) {
+      throw new RangeError(`a window's corner is a finite street line exact in f32, got ${v}`)
+    }
+  }
+  if (out.length !== WINDOW_BUFFER_SIZE / 4) throw new RangeError(`the window buffer is ${WINDOW_BUFFER_SIZE / 4} floats, got ${out.length}`)
+  out.fill(0)
+  const values = [o.originX, o.originZ, o.originX + GRID_ORIGIN, o.originZ + GRID_ORIGIN]
+  for (let n = 0; n < 4; n++) out[(n * WINDOW_STRIDE) / 4] = values[n]
+  return out
+}
+
+function header(agentCount: number, flow: FlowPlacement, geometry: Readonly<StreetGeometry>, kernel: CrowdKernel, mode: WindowMode): string {
   const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`)
   const quota = agentQuota(agentCount)
   return [
-    cityWgsl(geometry),
+    cityWgsl(geometry, { origin: mode === 'const' }),
+    ...(mode === 'uniform' ? WINDOW_NAMES.map((name) => `@group(0) @binding(${WINDOW_BINDINGS[name]}) var<uniform> ${name}: f32;`) : []),
     `const AGENT_WG: u32 = ${CROWD_WORKGROUP[kernel]}u;`,
     `const GRID_CELL: f32 = ${f(GRID_CELL)};`,
-    `const GRID_ORIGIN_X: f32 = ${f(geometry.originX + GRID_ORIGIN)};`,
-    `const GRID_ORIGIN_Z: f32 = ${f(geometry.originZ + GRID_ORIGIN)};`,
+    ...(mode === 'const' ? [`const GRID_ORIGIN_X: f32 = ${f(geometry.originX + GRID_ORIGIN)};`, `const GRID_ORIGIN_Z: f32 = ${f(geometry.originZ + GRID_ORIGIN)};`] : []),
     `const STREET_VEC4S: u32 = ${STREET_VEC4S}u;`,
     `const GRID_DIM: i32 = ${GRID_DIM};`,
     `const GRID_CELLS: u32 = ${GRID_CELLS}u;`,
@@ -318,10 +362,11 @@ export function kernelSourcesKey(): string {
 /**
  * The complete WGSL module: shared constants from the CPU (the flow grid's placement, the street geometry and the
  * kernel's workgroup width among them), then crowd.wgsl, then the kernel's way file. The page's cull compiles it with
- * the city's geometry and the full kernel: the cull reads no street, and no way.
+ * the city's geometry and the full kernel: the cull reads no street, and no way. `mode` is how the window's corner is
+ * held (WindowMode): 'uniform' leaves geometry's corner out of the text (the window buffer carries it).
  */
-export function crowdShader(agentCount: number, flow: FlowPlacement = NO_FLOW, geometry: Readonly<StreetGeometry> = CITY_GEOMETRY, kernel: CrowdKernel = 'full'): string {
-  return header(agentCount, flow, geometry, kernel) + crowdSource + '\n' + (kernel === 'lite' ? crowdWayLite : crowdWay)
+export function crowdShader(agentCount: number, flow: FlowPlacement = NO_FLOW, geometry: Readonly<StreetGeometry> = CITY_GEOMETRY, kernel: CrowdKernel = 'full', mode: WindowMode = 'const'): string {
+  return header(agentCount, flow, geometry, kernel, mode) + crowdSource + '\n' + (kernel === 'lite' ? crowdWayLite : crowdWay)
 }
 
 export type PassName = 'clearGrid' | 'binAgents' | 'spawn' | 'simulate' | 'cull'
@@ -340,6 +385,20 @@ export const PASS_BINDINGS: Readonly<Record<PassName, readonly number[]>> = {
   simulate: [0, 1, 2, 3, 4, 7, 8, 9, 12, FLOW_BINDING],
   cull: [0, 1, 10, 11, 13],
 }
+/** The window scalars (WINDOW_BINDINGS) each entry point of a 'uniform' module reads, through cellOf, origin() and the corner functions. */
+const WINDOW_USE: Readonly<Record<PassName, readonly number[]>> = {
+  clearGrid: [],
+  binAgents: [WINDOW_BINDINGS.GRID_ORIGIN_X, WINDOW_BINDINGS.GRID_ORIGIN_Z],
+  spawn: [WINDOW_BINDINGS.CITY_ORIGIN_X, WINDOW_BINDINGS.CITY_ORIGIN_Z],
+  simulate: [WINDOW_BINDINGS.CITY_ORIGIN_X, WINDOW_BINDINGS.CITY_ORIGIN_Z, WINDOW_BINDINGS.GRID_ORIGIN_X, WINDOW_BINDINGS.GRID_ORIGIN_Z],
+  cull: [],
+}
+const UNIFORM_PASS_BINDINGS: Readonly<Record<PassName, readonly number[]>> = Object.freeze(Object.fromEntries(
+  (Object.keys(PASS_BINDINGS) as PassName[]).map((name) => [name, Object.freeze([...PASS_BINDINGS[name], ...WINDOW_USE[name]])]),
+) as Record<PassName, readonly number[]>)
+/** The bindings each entry point statically uses in a module of `mode`: PASS_BINDINGS, and in 'uniform' the window scalars it reads too. */
+export const passBindings = (mode: WindowMode): Readonly<Record<PassName, readonly number[]>> => (mode === 'uniform' ? UNIFORM_PASS_BINDINGS : PASS_BINDINGS)
+
 /** The passes the physics worker runs (simulation and First-Law sensing), and the one the page runs (drawing). */
 export const SIM_PASSES: readonly PassName[] = ['clearGrid', 'binAgents', 'spawn', 'simulate']
 export const CULL_PASSES: readonly PassName[] = ['cull']
@@ -433,6 +492,126 @@ export function packCullParams(f: Float32Array, u: Uint32Array, frame: number, a
   packGlobalState(f, PARAMS_GLOBAL / 4, input.global)
   f.set(input.planes.subarray(0, 24), PARAMS_PLANES / 4)
 }
+
+// ---------------------------------------------------------------- the window's move (crowdApply.wgsl)
+
+/** The pass that writes a move's plan into the crowd (crowdApply.wgsl `apply`), its own module: never a crowd kernel's text. */
+export const crowdApplyShader = (): string => crowdApplySource
+export const APPLY_PASSES = ['apply'] as const
+/** Invocations a workgroup of the apply pass: one row each. */
+export const APPLY_WORKGROUP = 64
+/** struct Row (crowdApply.wgsl): head (agent, op, -, -) as vec4u, then pos, vel, pose and the four rows of Brain as vec4f. */
+export const ROW_FLOATS = 32
+export const ROW_BYTES = ROW_FLOATS * 4
+/** A row's op: set the person down (every field but their own pace), or re-aim them (crowdApply.wgsl says when). */
+export const OP_PLACE = 1
+export const OP_REAIM = 2
+/** struct Apply (crowdApply.wgsl): count, agents, absent, -, then keep (x0, z0, x1, z1). */
+export const APPLY_UNIFORM_SIZE = 32
+
+/**
+ * One person in a move's plan: `agent`, what to do with them, and for a place what they are set down with, as the
+ * crowd's own buffers hold it (pos: x, y, z, heading; vel: vx, vz, walk phase, speed; pose; brain: a, b, c, d, sixteen
+ * floats, crowd.wgsl Brain). A re-aim reads brain.a's goal (x, z) alone. A field left out, or the floats past the end
+ * of a shorter one, are zero.
+ */
+export interface PlanRow {
+  agent: number
+  op: typeof OP_PLACE | typeof OP_REAIM
+  pos?: ArrayLike<number>
+  vel?: ArrayLike<number>
+  pose?: ArrayLike<number>
+  brain?: ArrayLike<number>
+}
+
+/**
+ * Writes row `n` of a plan (ROW_FLOATS a row) as crowdApply.wgsl reads it. Throws, writing nothing, for a row past the
+ * plan, an agent that is not a whole number a u32 holds, or a field longer than its slot (crowdApply.wgsl would never
+ * read the rest). Which agent and op are allowed is checkMove's to say.
+ */
+export function writeRow(rows: Float32Array, n: number, r: PlanRow): void {
+  const o = n * ROW_FLOATS
+  if (!(Number.isInteger(n) && n >= 0 && o + ROW_FLOATS <= rows.length)) throw new RangeError(`row ${n} is outside the plan`)
+  if (!(Number.isInteger(r.agent) && r.agent >= 0 && r.agent < 2 ** 32)) throw new RangeError(`row ${n}: agent ${r.agent} is not a pedestrian's index`)
+  const fields = [['pos', 4, 4], ['vel', 8, 4], ['pose', 12, 4], ['brain', 16, 16]] as const
+  for (const [name, , size] of fields) {
+    const v = r[name]
+    if (v && v.length > size) throw new RangeError(`row ${n}: ${name} holds ${v.length} floats, its slot ${size}`)
+  }
+  rows.fill(0, o, o + ROW_FLOATS)
+  const u = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
+  u[o] = r.agent
+  u[o + 1] = r.op
+  for (const [name, at] of fields) {
+    const v = r[name]
+    if (v) for (let k = 0; k < v.length; k++) rows[o + at + k] = v[k]
+  }
+}
+
+/** Row `n` of a plan as written (writeRow): who, what, and the floats. */
+export function readRow(rows: Float32Array, n: number): { agent: number; op: number; pos: Float32Array; vel: Float32Array; pose: Float32Array; brain: Float32Array } {
+  const o = n * ROW_FLOATS
+  const u = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
+  return { agent: u[o], op: u[o + 1], pos: rows.slice(o + 4, o + 8), vel: rows.slice(o + 8, o + 12), pose: rows.slice(o + 12, o + 16), brain: rows.slice(o + 16, o + 32) }
+}
+
+const finite = (v: Float32Array, from: number, to: number): boolean => {
+  for (let k = from; k < to; k++) if (!Number.isFinite(v[k])) return false
+  return true
+}
+
+/**
+ * Throws a RangeError, before anything is written, unless `move` is the next move of a crowd of `agentCount` standing
+ * in `at`: its epoch the next, its corner on the pitch and exact (windowValues), its words, rooms and routes the
+ * window's sizes, `keep` a box, `absent` room slots, and `count` rows each a place or a re-aim of a distinct pedestrian
+ * (never index 0) with finite values. The GPU applies rows in parallel: two rows for one person would race.
+ */
+export function checkMove(move: CrowdMove, at: CrowdWindow, agentCount: number): void {
+  const w = move.window
+  if (!(w.epoch === at.epoch + 1)) throw new RangeError(`a move is epoch ${at.epoch + 1}, got ${w.epoch}`)
+  if (!(Number.isInteger(w.k0) && Number.isInteger(w.m0) && move.originX === w.k0 * CITY.pitch && move.originZ === w.m0 * CITY.pitch)) {
+    throw new RangeError(`the window's corner (${move.originX}, ${move.originZ}) is not street lines (${w.k0}, ${w.m0})`)
+  }
+  windowValues(move)
+  if (move.streets.length !== STREET_VEC4S * 4) throw new RangeError(`the street field is ${STREET_VEC4S * 4} words, got ${move.streets.length}`)
+  if (move.rooms && move.rooms.length !== ROOMS_FLOATS) throw new RangeError(`the rooms block is ${ROOMS_FLOATS} floats, got ${move.rooms.length}`)
+  if (move.routes && move.routes.length !== ROUTE_VEC4S * 4) throw new RangeError(`the route table is ${ROUTE_VEC4S * 4} words, got ${move.routes.length}`)
+  const [x0, z0, x1, z1] = move.keep
+  if (!([x0, z0, x1, z1].every(Number.isFinite) && x0 < x1 && z0 < z1)) throw new RangeError(`keep is no box: ${move.keep.join(', ')}`)
+  if (!(Number.isInteger(move.absent) && move.absent >= 0 && move.absent < 2 ** ROOM.slots)) throw new RangeError(`absent is ${ROOM.slots} room bits, got ${move.absent}`)
+  if (!(Number.isInteger(move.count) && move.count >= 0 && move.count < agentCount && move.count * ROW_FLOATS <= move.rows.length)) {
+    throw new RangeError(`${move.count} rows for a crowd of ${agentCount} in a plan of ${move.rows.length} floats`)
+  }
+  const u = new Uint32Array(move.rows.buffer, move.rows.byteOffset, move.rows.length)
+  const seen = new Uint8Array(agentCount)
+  for (let n = 0; n < move.count; n++) {
+    const o = n * ROW_FLOATS
+    const agent = u[o], op = u[o + 1]
+    if (!(agent > 0 && agent < agentCount)) throw new RangeError(`row ${n}: pedestrian ${agent} is not 1…${agentCount - 1}`)
+    if (seen[agent]) throw new RangeError(`row ${n}: pedestrian ${agent} twice`)
+    seen[agent] = 1
+    if (op === OP_PLACE) {
+      if (!finite(move.rows, o + 4, o + ROW_FLOATS)) throw new RangeError(`row ${n}: pedestrian ${agent} set down with a value that is not finite`)
+    } else if (op === OP_REAIM) {
+      if (!finite(move.rows, o + 16, o + 18)) throw new RangeError(`row ${n}: pedestrian ${agent} re-aimed at a goal that is not finite`)
+    } else {
+      throw new RangeError(`row ${n}: op ${op} is neither a place nor a re-aim`)
+    }
+  }
+}
+
+/** The apply pass's uniform for a move of a crowd of `agentCount` (struct Apply). */
+export function packApply(f: Float32Array, u: Uint32Array, move: CrowdMove, agentCount: number): void {
+  f.fill(0)
+  u[0] = move.count
+  u[1] = agentCount
+  u[2] = move.absent
+  f[4] = move.keep[0]; f[5] = move.keep[1]; f[6] = move.keep[2]; f[7] = move.keep[3]
+}
+
+/** The window a street grid's corner stands at, at boot (epoch 0). */
+export const bootWindow = (streets: { readonly originX: number; readonly originZ: number }): CrowdWindow =>
+  Object.freeze({ k0: Math.round(streets.originX / CITY.pitch), m0: Math.round(streets.originZ / CITY.pitch), epoch: 0 })
 
 /** One hazard slot to metres: HAZARD_NONE is nobody (Infinity), otherwise whole centimetres. */
 export const decodeHazard = (cm: number): number => (cm === HAZARD_NONE ? Infinity : cm / 100)

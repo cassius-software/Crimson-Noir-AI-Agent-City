@@ -16,12 +16,13 @@
  * What breaks if it is removed? Nobody walks, and the Ring-0 Bouncer is blind to pedestrians.
  */
 import {
-  CROWD_KERNELS, CROWD_WORKGROUP, crowdShader, decodeHazard, FLOW_BINDING, geometryOf, GRID_CAP, GRID_CELLS, HAZARD_NONE, HAZARD_SLOTS, KERNEL_WORDS, MAX_CARS, packSimParams, PARAMS_SIZE,
-  PASS_BINDINGS, RENDER_FLOATS, SIM_PASSES, SIM_READ_HAZARDS, SIM_READ_RENDER, simReadbackSize, STATS_FLAGS, STATS_SIZE,
-  type CrowdKernel, type PassName,
+  APPLY_PASSES, APPLY_UNIFORM_SIZE, APPLY_WORKGROUP, bootWindow, checkMove, CROWD_KERNELS, CROWD_WORKGROUP, crowdApplyShader, crowdShader, decodeHazard, FLOW_BINDING, geometryOf, GRID_CAP,
+  GRID_CELLS, HAZARD_NONE, HAZARD_SLOTS, KERNEL_WORDS, MAX_CARS, packApply, packSimParams, PARAMS_SIZE, passBindings, RENDER_FLOATS, ROW_BYTES, ROW_FLOATS, SIM_PASSES, SIM_READ_HAZARDS,
+  SIM_READ_RENDER, simReadbackSize, STATS_FLAGS, STATS_SIZE, WINDOW_BINDING_SIZE, WINDOW_BINDINGS, WINDOW_BUFFER_SIZE, WINDOW_STRIDE, windowValues, type CrowdKernel, type PassName,
+  type WindowMode,
 } from './crowdCompute.ts'
 import { compilePasses, DeviceLostError, lossOf, scopedMessage, ShaderRefusedError, withErrorScopes, type CompiledPasses } from '../01_Initialize_World/gpuPipelines.ts'
-import { AGENTS_RANGE, type CrowdReadout, type CrowdSensor, type CrowdStepInput } from './crowdSensor.ts'
+import { AGENTS_RANGE, type CrowdMove, type CrowdReadout, type CrowdSensor, type CrowdStepInput, type CrowdWindow } from './crowdSensor.ts'
 import { OperatorTrail } from './skills.ts'
 import { cpuFlowSolver, nearestOpen, type FlowGrid, type FlowSolver } from '../06_Make_Decisions/flowField.ts'
 import { createFlowTexture, FlowFieldGpu, writeFlowTexture } from '../06_Make_Decisions/flowFieldGpu.ts'
@@ -35,7 +36,7 @@ import { packRoutes } from '../01_Initialize_World/region/workplaces.ts'
  */
 export const CROWD_SUBSTEP = 0.05
 
-interface Staging { buffer: GPUBuffer; busy: boolean; frame: number; seq: number; time: number; sent: number }
+interface Staging { buffer: GPUBuffer; busy: boolean; frame: number; seq: number; time: number; sent: number; window: CrowdWindow | null }
 
 const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now())
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -122,19 +123,35 @@ export class CrowdSim implements CrowdSensor {
   #solver: FlowSolver | null = null
   /** The goal cell the field was last asked for (−1: none yet), so standing still asks for nothing. */
   #goal = -1
-  /** The street window's bit field (streets.ts packStreets), packed into Params every step; undefined: the city's. */
-  readonly #streets: Uint32Array | undefined
-  /** The indoor workplaces' block (interiors.ts packRooms), packed into Params every step; undefined: none. */
-  readonly #rooms: Float32Array | undefined
+  /** The street window's bit field (streets.ts packStreets), packed into Params every step; undefined: the city's. Replaced by a move. */
+  #streets: Uint32Array | undefined
+  /** The indoor workplaces' block (interiors.ts packRooms), packed into Params every step; undefined: none. Replaced by a move. */
+  #rooms: Float32Array | undefined
   /**
    * The commute's route table over the street window to each room (region/workplaces.ts packRoutes), packed into Params
-   * every step; undefined without a window or without rooms: the procedural city's commute, the greedy walk.
+   * every step; undefined without a window or without rooms: the procedural city's commute, the greedy walk. Replaced
+   * by a move.
    */
-  readonly #routes: Uint32Array | undefined
+  #routes: Uint32Array | undefined
   /** The operator's way on foot (skills.ts OperatorTrail), from the avatar every step: what a recruit follows across a room. */
   readonly #trail = new OperatorTrail()
+  /**
+   * Over a street window, the window buffer (crowdCompute.ts WindowMode 'uniform', windowValues): where the window and its
+   * hash grid lie, which the module reads instead of baking; null in the procedural city, whose module bakes its corner.
+   */
+  readonly #window: GPUBuffer | null
+  /** Where the window stands (crowdSensor.ts CrowdWindow), stamped on every readback dispatched while it does; null in the city. */
+  #at: CrowdWindow | null
+  /** The pass that applies a move's plan (crowdApply.wgsl), its uniform and its rows; null in the city, or where the GPU refused it. */
+  readonly #apply: { pipeline: GPUComputePipeline; group: GPUBindGroup; uniform: GPUBuffer; rows: GPUBuffer } | null
+  readonly #applyBytes = new ArrayBuffer(APPLY_UNIFORM_SIZE)
+  /**
+   * Moves the street window (crowdSensor.ts CrowdSensor.recenter); absent in the city, and where this GPU refused the
+   * pass that applies the move's plan (the window stays where it starts, as before it could move).
+   */
+  readonly recenter?: (move: CrowdMove) => void
 
-  private constructor(device: GPUDevice, agentCount: number, grid: FlowGrid | null, streets: StreetGrid | null, rooms: readonly Workplace[] | null, compiled: CompiledPasses<PassName>, kernel: CrowdKernel) {
+  private constructor(device: GPUDevice, agentCount: number, grid: FlowGrid | null, streets: StreetGrid | null, rooms: readonly Workplace[] | null, compiled: CompiledPasses<PassName>, kernel: CrowdKernel, apply: CompiledPasses<'apply'> | null) {
     this.#device = device
     this.agentCount = agentCount
     this.kernel = kernel
@@ -157,6 +174,8 @@ export class CrowdSim implements CrowdSensor {
     }
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.#params = device.createBuffer({ label: 'crowd.params', size: PARAMS_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.#window = streets ? device.createBuffer({ label: 'crowd.window', size: WINDOW_BUFFER_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) : null
+    if (this.#window && streets) device.queue.writeBuffer(this.#window, 0, windowValues(streets))
     this.#pos = device.createBuffer({ label: 'crowd.pos', size: agentCount * 16, usage: storage | GPUBufferUsage.COPY_SRC })
     this.#vel = device.createBuffer({ label: 'crowd.vel', size: agentCount * 16, usage: storage | GPUBufferUsage.COPY_SRC })
     this.#pose = device.createBuffer({ label: 'crowd.pose', size: agentCount * 16, usage: storage | GPUBufferUsage.COPY_SRC })
@@ -171,7 +190,7 @@ export class CrowdSim implements CrowdSensor {
     for (let i = 0; i < 3; i++) {
       this.#staging.push({
         buffer: device.createBuffer({ label: `crowd.readback${i}`, size: readSize, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
-        busy: false, frame: 0, seq: 0, time: 0, sent: 0,
+        busy: false, frame: 0, seq: 0, time: 0, sent: 0, window: null,
       })
     }
     const resources: Record<number, GPUBuffer> = {
@@ -179,14 +198,37 @@ export class CrowdSim implements CrowdSensor {
       7: gridCount, 8: gridSlots, 9: this.#statsBuffer, 12: this.#hazardBuffer,
     }
     const flowView = this.#flowTexture.createView({ label: 'crowd.flow' })
+    const windowAt = new Map<number, number>(Object.values(WINDOW_BINDINGS).map((binding, n) => [binding, n * WINDOW_STRIDE]))
+    const resourceOf = (binding: number): GPUBindingResource => {
+      if (binding === FLOW_BINDING) return flowView
+      const offset = windowAt.get(binding)
+      return offset === undefined ? { buffer: resources[binding] } : { buffer: this.#window!, offset, size: WINDOW_BINDING_SIZE }
+    }
+    const mode: WindowMode = this.#window ? 'uniform' : 'const'
     for (const name of SIM_PASSES) {
       const pipeline = compiled.pipelines.get(name)!
       const group = device.createBindGroup({
         label: `crowd.${name}`,
         layout: pipeline.getBindGroupLayout(0),
-        entries: PASS_BINDINGS[name].map((binding) => ({ binding, resource: binding === FLOW_BINDING ? flowView : { buffer: resources[binding] } })),
+        entries: passBindings(mode)[name].map((binding) => ({ binding, resource: resourceOf(binding) })),
       })
       this.#pipelines.set(name, { pipeline, group })
+    }
+    this.#at = streets ? bootWindow(streets) : null
+    if (apply && streets) {
+      const pipeline = apply.pipelines.get('apply')!
+      const uniform = device.createBuffer({ label: 'crowd.apply', size: APPLY_UNIFORM_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+      // A row for everyone the crowd could move (never the visitor's own figure, index 0).
+      const rows = device.createBuffer({ label: 'crowd.rows', size: Math.max(1, agentCount - 1) * ROW_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+      const group = device.createBindGroup({
+        label: 'crowd.apply',
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [uniform, this.#pos, this.#vel, this.#pose, brain, rows].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      })
+      this.#apply = { pipeline, group, uniform, rows }
+      this.recenter = (move) => this.#recenter(move)
+    } else {
+      this.#apply = null
     }
     // A lost device can no longer see anyone: say so, and let the simulation decide (it halts).
     const lost = (device as Partial<Pick<GPUDevice, 'lost'>>).lost
@@ -217,7 +259,21 @@ export class CrowdSim implements CrowdSensor {
     if (!(Number.isInteger(agentCount) && agentCount >= lo && agentCount <= hi)) throw new Error(`agents must be ${lo}–${hi}, got ${agentCount}`)
     const placement = grid ? { originX: grid.originX, originZ: grid.originZ, cell: grid.cell } : undefined
     const geometry = streets ? geometryOf(streets) : undefined
-    const compile = (kernel: CrowdKernel) => compilePasses(device, KERNEL_LABEL[kernel], crowdShader(agentCount, placement, geometry, kernel), SIM_PASSES)
+    // Over a window the module reads the window's corner from the window buffer (crowdCompute.ts WindowMode).
+    const mode: WindowMode = streets ? 'uniform' : 'const'
+    const compile = (kernel: CrowdKernel) => compilePasses(device, KERNEL_LABEL[kernel], crowdShader(agentCount, placement, geometry, kernel, mode), SIM_PASSES)
+    // Over a window, the pass that moves it (crowdApply.wgsl), before any kernel: a device lost compiling it was lost
+    // under no kernel (a plain DeviceLostError, which the page remembers against none), and a GPU that refuses it keeps
+    // the window where it starts, as before it could move.
+    let apply: CompiledPasses<'apply'> | null = null
+    if (streets) {
+      try {
+        apply = await compilePasses(device, 'crowdApply.wgsl', crowdApplyShader(), APPLY_PASSES)
+      } catch (e) {
+        if (e instanceof DeviceLostError) throw e
+        console.warn(`[crowd] the street window stays where it starts: ${messageOf(e)}`)
+      }
+    }
     let compiled: CompiledPasses<PassName> | null = null
     const first = Math.max(0, CROWD_KERNELS.indexOf(start.from ?? 'full'))
     let kernel: CrowdKernel = CROWD_KERNELS[first]
@@ -256,7 +312,7 @@ export class CrowdSim implements CrowdSensor {
     // refused by validation is a failure with its own words, not a first step that dispatches nothing.
     const lostUnder = (e: unknown): never => { throw e instanceof DeviceLostError ? new KernelLostError(kernel, e, words) : e }
     const { value: crowd, errors } = await withErrorScopes(device, () => {
-      const c = new CrowdSim(device, agentCount, grid, streets, rooms, compiled, kernel)
+      const c = new CrowdSim(device, agentCount, grid, streets, rooms, compiled, kernel, apply)
       c.#spawn()
       return c
     }, `setting up ${KERNEL_WORDS[kernel]}`).catch(lostUnder)
@@ -335,6 +391,37 @@ export class CrowdSim implements CrowdSensor {
     queue.writeBuffer(this.#vel, agent * 16, new Float32Array(4))
   }
 
+  /**
+   * The window moves (crowdSensor.ts CrowdMove), checked whole first (crowdCompute.ts checkMove: nothing is written for a
+   * move that fails): its words, rooms and routes are what every step packs from here on, the window buffer takes its
+   * corner, and the plan's rows are written into everyone's state by one dispatch of the apply pass, queued ahead of
+   * the next step's binning. Readbacks dispatched from the next step on carry the new window.
+   */
+  #recenter(move: CrowdMove): void {
+    const at = this.#at, apply = this.#apply
+    if (this.#lost !== null || !at || !apply || !this.#window) return
+    checkMove(move, at, this.agentCount)
+    const queue = this.#device.queue
+    const values = windowValues(move)
+    this.#streets = move.streets.slice()
+    this.#rooms = move.rooms?.slice()
+    this.#routes = move.routes?.slice()
+    queue.writeBuffer(this.#window, 0, values)
+    if (move.count > 0) {
+      queue.writeBuffer(apply.rows, 0, move.rows, 0, move.count * ROW_FLOATS)
+      packApply(new Float32Array(this.#applyBytes), new Uint32Array(this.#applyBytes), move, this.agentCount)
+      queue.writeBuffer(apply.uniform, 0, this.#applyBytes)
+      const enc = this.#device.createCommandEncoder({ label: 'crowd.recenter' })
+      const pass = enc.beginComputePass({ label: 'crowd.apply' })
+      pass.setPipeline(apply.pipeline)
+      pass.setBindGroup(0, apply.group)
+      pass.dispatchWorkgroups(Math.ceil(move.count / APPLY_WORKGROUP))
+      pass.end()
+      queue.submit([enc.finish()])
+    }
+    this.#at = Object.freeze({ k0: move.window.k0, m0: move.window.m0, epoch: move.window.epoch })
+  }
+
   /** GPU-side placement of every pedestrian at boot. */
   #spawn(): void {
     packSimParams(this.#paramF32, this.#paramU32, 0, this.agentCount, { seq: 0, dt: 0, time: 0, player: { x: 0, z: 0, heading: 0, speed: 0, visible: false }, cars: [], summons: [] }, this.#streets, this.#rooms, this.#routes)
@@ -403,6 +490,7 @@ export class CrowdSim implements CrowdSensor {
       slot.seq = seq
       slot.time = time
       slot.sent = now()
+      slot.window = this.#at
       slot.buffer.mapAsync(GPUMapMode.READ).then(() => this.#read(slot), () => { slot.busy = false })
     }
   }
@@ -421,6 +509,7 @@ export class CrowdSim implements CrowdSensor {
       r.stats.crossing = u[2]
       r.stats.retreating = u[3]
       r.stats.working = u[5]
+      if (slot.window) r.window = slot.window
       // Reported: accumulated until the audit takes it, and cleared on the GPU (a readback already in flight
       // may report it once more).
       const flags = u[STATS_FLAGS]

@@ -316,17 +316,19 @@ export interface ShopCanvas {
 }
 
 /**
- * The shops within `radius` metres of (x, z) on a minimap already in the engine's metres: the lot in the shops' teal,
- * its floor inside the walls, and the doorway cut through on its street front, as drawRooms draws a workplace.
+ * The shops within `radius` metres of (x, z) on a minimap already in the engine's metres: the lot in a built block's
+ * titanium-800, its floor inside the walls in the shops' amber (a filled tile), and the doorway cut through on its
+ * street front, as drawRooms draws a workplace. The palette's own hexes (brand/tokens.css) and one dark look: both
+ * values of `_dark` draw the same.
  */
-export function drawShops(ctx: ShopCanvas, list: readonly Shop[], x: number, z: number, dark: boolean, radius = 150): void {
+export function drawShops(ctx: ShopCanvas, list: readonly Shop[], x: number, z: number, _dark: boolean, radius = 150): void {
   const lotHalf = CITY.lotHalf
   for (const s of list) {
     if (Math.abs(s.cx - x) > radius || Math.abs(s.cz - z) > radius) continue
-    ctx.fillStyle = dark ? '#0f766e' : '#14b8a6'
+    ctx.fillStyle = '#2c2e36'
     ctx.fillRect(s.cx - lotHalf, s.cz - lotHalf, lotHalf * 2, lotHalf * 2)
     const inner = lotHalf - ROOM.wall * 3
-    ctx.fillStyle = dark ? '#042f2e' : '#ccfbf1'
+    ctx.fillStyle = '#d89a2a'
     ctx.fillRect(s.cx - inner, s.cz - inner, inner * 2, inner * 2)
     const d = doorDir(s.side)
     const w = ROOM.door * 2, depth = lotHalf - inner + 0.2
