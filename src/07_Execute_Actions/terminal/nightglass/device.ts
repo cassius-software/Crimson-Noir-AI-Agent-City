@@ -15,8 +15,9 @@
  * - A command arena records for a queue group the device opened queues in (default 0); lists are resettable one by
  *   one unless `resettable` is false.
  * - `destroy()` is refused while submitted work is in flight (when the instance checks). It then frees every object
- *   the device made, newest first and memory last, so nothing is freed before what is bound into it, and refuses
- *   every later call on the device or on anything it made.
+ *   the device made, newest first and memory last, so nothing is freed before what is bound into it, closes the back
+ *   end's device (which frees what the back end kept beyond those objects), and refuses every later call on the device
+ *   or on anything it made. Work a lost device dropped is not in flight.
  */
 import type {
   Adapter, BindingLayout, BindingLayoutInfo, BindingPool, BindingPoolInfo, Buffer, BufferInfo, CommandArena, CommandArenaInfo, ComputePipeline,
@@ -166,5 +167,6 @@ export class DeviceImpl extends Base implements Device {
       x.retire()
     }
     this.core.closed = true
+    this.core.call(`${this.name} destroy`, () => this.core.backend.close())
   }
 }

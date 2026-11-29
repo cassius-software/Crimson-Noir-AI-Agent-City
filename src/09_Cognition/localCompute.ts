@@ -19,7 +19,7 @@
  * What breaks if it is removed? `ask` has nothing behind it. Nothing else in the city needs it.
  */
 import { loopbackServer } from '../02_Define_The_Rules/airgap.ts'
-import { AGENT_SYSTEM_PROMPT_CORE } from '../02_Define_The_Rules/conduct.ts'
+import { AGENT_CONDUCT_LINES } from '../02_Define_The_Rules/conduct.ts'
 import { sha256 } from '../02_Define_The_Rules/integrity.ts'
 import { ACTION_RULES } from '../06_Make_Decisions/actions.ts'
 import type { AgentContext, Answer, AnswerRequest as MindRequest, GateTether, Memories, Mind, Piece } from '../07_Execute_Actions/operator.ts'
@@ -157,12 +157,13 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
  * The Agent City base reality: the part of the system prompt that is the same for every agent, and so comes first,
- * opening with the 14A conduct core (02_Define_The_Rules/conduct.ts) whichever model answers. A model server that
+ * opening with the 14A conduct lines (02_Define_The_Rules/conduct.ts: the core, then the line that spells it out)
+ * whichever model answers. A model server that
  * caches prompts (the local one reuses the longest prefix of a prompt it has already computed) computes it once for
  * all of them; only what follows (who answers, their skills, what they remember) is theirs.
  */
 export const BASE_REALITY = [
-  AGENT_SYSTEM_PROMPT_CORE,
+  ...AGENT_CONDUCT_LINES,
   'You are a person in a city simulation, standing with its operator and tethered to them in person.',
   'You answer only from the expertise named below; if a question needs anything else, say which skill it needs and stop.',
   'You may be told what you remember of the operator, oldest first: use it only where it helps with the question.',
@@ -176,12 +177,12 @@ export const BASE_REALITY = [
 export const NO_ONE_BOUND = "No one is tethered for this request: you speak as the city's guide, and the expertise rule above does not apply."
 
 /**
- * The system prompt for a conversation (AnswerRequest.talk: Sloane's chat): the 14A conduct core and the guide's line,
+ * The system prompt for a conversation (AnswerRequest.talk: Sloane's chat): the 14A conduct lines and the guide's line,
  * nothing else. A conversation is bound to no one and never acts (its own framing, onboarding/voice.ts chatPrompt, says
  * so), so the expertise rule and the city actions are left out: they were most of the prompt, and a phone running the
  * model in its page on one thread reads a prompt at a token or two a second before it writes a word.
  */
-export const TALK_PROMPT = [AGENT_SYSTEM_PROMPT_CORE, "No one is tethered for this request: you speak as the city's guide, in conversation."].join('\n')
+export const TALK_PROMPT = [...AGENT_CONDUCT_LINES, "No one is tethered for this request: you speak as the city's guide, in conversation."].join('\n')
 
 /**
  * The system prompt every provider sends for `req`: TALK_PROMPT for a conversation (its people, memories, moment and
