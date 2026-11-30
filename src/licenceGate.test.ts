@@ -44,10 +44,12 @@ test('the repository passes the gate: every crate, every name, every picture and
   const r = g.gate()
   assert.deepEqual(r.problems, { crates: [], names: [], assets: [] })
   // The whole tree was read, not a corner of it.
+  assert.ok(r.counts.crates > 500 && r.counts.lockfiles === 6 && r.counts.texts > 800 && r.counts.assets > 30 && r.counts.thirdParty === 6, JSON.stringify(r.counts))
+  // The open questions are the ones written down, each naming its file: one today, the cover picture until it is replaced.
   assert.ok(r.counts.crates > 500 && r.counts.lockfiles === 6 && r.counts.texts > 800 && r.counts.assets > 30 && r.counts.thirdParty === 7, JSON.stringify(r.counts))
   // The open questions are the ones written down, each naming its file: one today, the cover picture's origin.
   assert.equal(r.open.length, 1)
-  assert.match(r.open[0], /^docs\/cover\.jpg: which tool and which plan made it has not been recorded/)
+  assert.match(r.open[0], /^docs\/cover\.jpg: the owner means to replace it .*; until he does: which Gemini plan made it is not recorded/)
 })
 
 test('the command line: the three checks print their count and exit 0; an unknown command prints the usage and exits 1', () => {

@@ -107,9 +107,9 @@
       { "path": "world/pilot.region.json.gz", "origin": "The pilot region's pack, compiled by tools/world from the open government data NOTICE.md credits (Map data).", "rights": "The data under the Open Government Licences NOTICE.md names; the compilation is the owner's." },
       {
         "path": "docs/cover.jpg",
-        "origin": "The cover picture at the top of README.md, supplied by the owner and committed on 16 October 2026. The file carries Content Credentials signed by Google's media services, so it was made or last edited with one of Google's generative image tools.",
-        "rights": "The owner's to use under that tool's terms, as far as those terms go.",
-        "open": "which tool and which plan made it has not been recorded, so its terms for commercial use are unread; a picture a model made may also carry no copyright of the owner's, which matters if it is to be the product's box art; and it shows the earlier title (Agent City, Spatial Operating System)"
+        "origin": "The cover picture at the top of README.md, supplied by the owner and committed on 16 October 2026. The owner generated it with Google's Gemini (his word, 28 November 2026); the file carries Content Credentials signed by Google's media services, which agrees with that.",
+        "rights": "The owner's to use under Gemini's terms for what it generates, as far as those terms go.",
+        "open": "the owner means to replace it (his word, 28 November 2026); until he does: which Gemini plan made it is not recorded, so its terms for commercial use are unread; a picture a model made may carry no copyright of the owner's, which matters if it is to be the product's box art; and it shows the earlier title (Agent City, Spatial Operating System)"
       }
     ],
     "thirdParty": {
