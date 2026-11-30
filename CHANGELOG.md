@@ -43,6 +43,51 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `terminal/cnsbin.test.ts`, which runs `cns` end to end through the console and its layer. Not yet: integer types
   smaller than a cell, structs, pointers, calls that open files, a listing and a step-through tool for files, and
   compiled files.
+- **What is proven on which platform, as a table a test keeps honest.** `MANUAL.md` has a new section, *What is
+  proven on which platform*: 17 platforms (the web copy in six kinds of browser, the seven apps, the NixOS launcher
+  and the three UEFI images of Crimson Noir OS) against nine kinds of proof (built, package checked, started, keys
+  and mouse, touch, gamepad, auto-scaling, default model, real device). Of its 153 cells, 38 say a check shows it,
+  44 that a check shows a part of it or shows it in a stand-in, 3 rest on a recorded run on a real device, 57 say
+  nothing shows it and what would, and 11 do not apply, each with its reason. The data is
+  `tools/verify/support.json`: 290 proofs. 283 name a line that stands for a check: a line of a workflow job (a
+  step's name, the line of a job that calls another workflow, a build-target entry, a line of a step's script), or a
+  test's title, a scenario's check or a line of a script together with the workflow step that runs it. 7 name the
+  sentence of a document that records a run on a real device. Which step runs which files is said once, in the
+  data's `runs` (fourteen steps), each with the lines that make it so. `tools/verify/support.mjs` writes the section
+  from the data, and `src/supportTable.test.ts` fails when a named line has been renamed or removed; when it stands
+  on two lines; when it is a comment (in a workflow a line that starts with `#` or what follows ` #`; elsewhere a
+  line that starts with the comment mark of the file's kind, or a line of a block comment opened on a line of its
+  own; a comment after code on its line is not seen); when its step or job is switched off with `if: false`, bare,
+  quoted or as an expression, or the job's steps are written in a way the tool does not read; when its test is
+  skipped where it is named or can be, or is a Rust test marked `#[ignore]` under a step that does not ask for
+  those; when a step is said to run a file its entry does not list; when a "yes" rests only on workflows that run
+  for a tag, on a schedule or by hand, or on one whose `on:` the tool cannot read; when a cell claims something and
+  names no check; when a real device is claimed by a check, a document is given as the proof of a check, or a
+  recorded run is anchored to the table's own quotation of it; when a target of the build matrix has no row; when
+  the data holds a field the tool does not read, a key twice, or a name, note or remark Markdown would read as
+  markup; or when the manual's lines are not what the data gives. What the table says plainly: every browser run in
+  CI but the Safari check's is headless Chrome or Chromium on a Linux runner with a software adapter (no Firefox,
+  no real GPU); the Safari check opens the web copy on hosted Macs and in the iOS Simulator, judges its start and
+  nothing after it, and has not seen the city run there; wherever the city does run for an iPhone or an Android
+  phone in CI, it is that Chrome given a phone's user agent, size and touch; of the seven
+  apps only the Linux x64 one is ever started, and its city is never seen there; every boot of Crimson Noir OS is
+  QEMU, and the files on its boot partition are never listed; and three rows alone have any recorded run on a real
+  device (the web copy headless on one integrated GPU, the web copy on one Android phone, the Windows x64 installer
+  on one laptop). No check was added or changed by this: it states what the existing ones show. The tool holds each
+  claim to a line that exists; whether that check still runs as it did and proves as much as the row says is a
+  reading the tool cannot make (a proof is held to the file its step runs, not to the part of the file the step's
+  switches select). That reading was made by the author of this change, an AI assistant, and gone over twice by
+  assistants of the same kind. First review: the readers of the rows raised 22 points (two of them faults of the
+  tool), each tried by a second run, and the reader of the tool, its tests and the documents raised 19, which had
+  no second reading; all answered (four "yes" turned to "in part": the package check of the three UEFI images and
+  the Linux app's start; one "no" to "in part"; one "n/a" to "no"; the rest wording, anchors and remarks). Second
+  check, of those answers: 28 points by three readers (8 on the rows and the list of steps, 16 on the tool and its
+  tests, 4 on wording), with no second reading; the author went through each against the code, and all are
+  answered (no cell changed its word; in the three UEFI rows nine proofs now name the line that makes the sentence
+  beside them true; two step entries were narrowed to the files their steps run and a third names the lines that
+  make it run its second file; seven sentences and two notes were corrected; and the tool learnt the spellings and
+  file kinds it had misread). No person has signed any of it off. Run here before CI: the test file's 10 tests, and
+  282 deliberate breaks of the tool, each of which fails a test.
 - **An iPhone that has not had iOS 26 is told so first, and the check for it runs in a real older Safari.** The
   iPhone that started the Safari work may have been on any iOS, and before iOS 26 no browser on an iPhone turns
   WebGPU on. Three things change for such an iPhone. The recovery card (`bootFailure.ts`), which already opened
@@ -3139,6 +3184,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
+- **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
+  `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated
+  `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file stays open until
+  he does, because the plan it was made under and its terms for commercial use are still unread and it shows the
+  earlier title. And he asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the
+  terminal's first name; only the owner's account can delete a release, and it was still published that day.
+  Nothing a build ships changes.
 - **Every overlay is one black glass with a crimson light.** The HUD, Sloane's chip and card, a conversation's panel, the
   onboarding, the first walk, the action card, the ways out, the shops' card, a home's card, the wardrobe, the thumb
   controls and their Menu, the pad's menu, the title bar, the on-screen keys and the console now wear one material from the design tokens

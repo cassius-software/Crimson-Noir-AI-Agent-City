@@ -537,9 +537,11 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
    `crimson_noir_os/docs/screenshots/08-terminal-ready.png` and `09-terminal.png` still showed the old header, and
    `crimson_noir_os/README.md` and `agent_handoff_state.md` still spelled the mark in their notes about the rename.
    The screenshots were retaken from this commit's x86-64 image in QEMU and the notes reworded.
-   **Not fixed, and Julian's to decide:** the boot file `BOOTX64.EFI` on the published release tagged `stable-beta`
-   (7 October 2026) still contains the old name (read from the downloaded file's strings). The numbered releases
-   after it and the `current` pre-release do not. Removing or replacing a published release is the owner's step.
+   **Not fixed:** the boot file `BOOTX64.EFI` on the published release tagged `stable-beta` (7 October 2026) still
+   contains the old name (read from the downloaded file's strings). The numbered releases after it and the
+   `current` pre-release do not. On 28 November 2026 Julian asked for that release to be deleted. Deleting a
+   published release is a step only the owner's account can take (the assistant's access reads releases and cannot
+   delete one), and the release was still published when this was written.
 2. **"Matrix mode" in the manual, the changelog and forty comment lines.** The labels a user sees have said "rain
    mode" since the rename; a heading and two sentences of `MANUAL.md`, one changelog entry and comments in 22 source
    files had not followed. They now say "rain mode". Identifiers and file names (`matrixMode.ts` and the like) are
@@ -693,18 +695,18 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
    statement for all of its platforms is the right form for each app; notices the search above cannot see; and the
    reading of each licence, which is counsel's.
 5. **The cover picture.** `docs/cover.jpg` carries Content Credentials (a C2PA manifest) signed by Google's media
-   services, so it was made or last edited with one of Google's generative image tools. Julian supplied it and it
-   was committed on 16 October 2026. Which tool and which plan made it is not recorded, so its terms for commercial
-   use have not been read; a picture a model made may carry no copyright of the owner's, which matters if it is to
-   be the product's box art; and it shows the earlier title. The gate repeats this as an open question on every run
-   until the policy records the answer.
+   services. Julian supplied it and it was committed on 16 October 2026. On 28 November 2026 he said that he
+   generated it with Google's Gemini and means to replace it later; the policy records both. Until it is replaced:
+   which Gemini plan made it is not recorded, so its terms for commercial use have not been read; a picture a model
+   made may carry no copyright of the owner's, which matters if it is to be the product's box art; and it shows the
+   earlier title. The gate repeats this as an open question on every run until the picture is replaced.
 6. **Checked and found in order.** The AppImage carries the copyright file of each system library it bundles
    (`usr/share/doc/<package>/copyright`), the LGPL ones included; an earlier lead that it did not was wrong.
 
 **Left for the owner and for counsel.** None of this can be settled by a check:
 
-- the `stable-beta` release's boot file (point 1): delete the release, replace its files, or leave it;
-- the cover picture's tool and terms, and whether to replace it before anything is sold (point 5);
+- the `stable-beta` release (point 1): the owner asked for it to be deleted, and only his account can do it;
+- the cover picture (point 5): the owner means to replace it; until then its plan and terms are unread;
 - the MPL-2.0 reading of §3, and the position on the LGPL system libraries the AppImage carries and the Linux app
   links (a written offer of their source, or a pointer to the distribution's), §3's `libdbus` question with them;
 - the two `hidapi` points of point 4: whether its Windows backend is a derived work of HIDAPI (the notices carry
