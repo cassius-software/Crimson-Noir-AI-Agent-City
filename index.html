@@ -136,35 +136,61 @@
           if (!w.__bootDone) seen.push(e.error || { name: '', message: e.message })
         })
         // What the city itself will need once the page runs, where this browser plainly lacks it: a secure address,
-        // iOS 26 on an iPhone or iPad (Safari's Version token), WebGPU. Nothing under ?boot=tty: the console needs none.
+        // iOS 26 on an iPhone or iPad, WebGPU. Nothing under ?boot=tty: the console needs none. Its old field names an
+        // iPhone or iPad known to be older than iOS 26, for which the card says that before anything else (below), as
+        // the recovery card does (bootFailure.ts: platformOf, iosBefore26). Its lock field is set where nothing in the
+        // user agent tells the system's version, so the card also names Lockdown Mode, which turns WebGPU off on an
+        // iOS 26; its app field is the home-screen app; its lines are what any other browser is told last.
         function needs() {
           var ua = navigator.userAgent, ios = /\b(iPhone|iPad|iPod)\b/.exec(ua), v = /\bVersion\/(\d+)/.exec(ua), gpu = 'gpu' in navigator
+          var app = navigator.standalone === true
+          try { app = app || w.matchMedia('(display-mode: standalone)').matches === true } catch (e) { app = navigator.standalone === true }
           // An iPad asked for the desktop site, which Safari there does by default, says it is a Mac: its touch points tell.
-          // Its Version token is not trusted for the iPadOS (Chrome there sends a fixed old one): only a missing WebGPU counts.
           var pad = !ios && /Macintosh/.test(ua) && navigator.maxTouchPoints > 1
-          if (/[?&]boot=tty(?:&|$)/.test(w.location.search)) return []
-          if (w.isSecureContext === false) return ['The city also needs a secure address: open the page over https://.']
-          // A home-screen app on an iPhone carries no Version/ token, so an old iOS shows there only as a missing WebGPU.
-          if (ios && (v ? +v[1] < 26 : navigator.standalone === true && !gpu)) {
-            return [ios[1] === 'iPad' ? 'The city also needs iPadOS 26 on this iPad.' : 'The city also needs iOS 26 on this iPhone (iPhone 11, iPhone SE (2nd generation) and newer).']
-          }
+          // Chrome, Firefox, Edge and Opera there carry a token of their own, and Chrome on an iPad as a desktop sends a
+          // fixed old Version token: only Safari's Version token is the system's version.
+          var other = /CriOS|FxiOS|EdgiOS|OPiOS|OPT\//.test(ua)
+          // The system's own version, which iOS 26 freezes at 18_6 or 18_7: below 18_6 it says older outright.
+          var sys = /\b(?:iPhone )?OS (\d+)_(\d+)/.exec(ua), before = !!(ios && sys && (+sys[1] < 18 || (+sys[1] === 18 && +sys[2] < 6)))
+          if (/[?&]boot=tty(?:&|$)/.test(w.location.search)) return { old: '', lock: false, app: app, lines: [] }
+          if (w.isSecureContext === false) return { old: '', lock: false, app: app, lines: ['The city also needs a secure address: open the page over https://.'] }
+          // The home-screen app carries no Version token: there an old iOS, and an iOS 26 under Lockdown Mode, show
+          // only as a missing WebGPU.
+          if (ios && (v ? +v[1] < 26 : before || (app && !gpu))) return { old: ios[1] === 'iPad' ? 'iPad' : 'iPhone', lock: !v && !before, app: app, lines: [] }
+          if (pad && !gpu && !other && (v ? +v[1] < 26 : app)) return { old: 'iPad', lock: !v, app: app, lines: [] }
           if (!gpu) {
             // Every browser on an iPhone or iPad is Safari's engine: there the system's update is the only one that adds WebGPU.
             var dev = ios ? ios[1].replace('iPod', 'iPhone') : pad ? 'iPad' : ''
-            if (dev) return ['The city also needs WebGPU, which an ' + dev + ' has from ' + (dev === 'iPad' ? 'iPadOS' : 'iOS') + ' 26 on (Settings > General > Software Update); another browser does not add it.']
-            return [w.__TAURI_INTERNALS__ ? 'The city also needs WebGPU: update WebView2 (Windows Update) and the graphics driver.' : 'The city also needs WebGPU: a current Chrome, Edge or Brave, or Safari on macOS 26 or newer.']
+            if (dev) return { old: '', lock: false, app: app, lines: ['The city also needs WebGPU, which an ' + dev + ' has from ' + (dev === 'iPad' ? 'iPadOS' : 'iOS') + ' 26 on (Settings > General > Software Update); another browser does not add it.'] }
+            return { old: '', lock: false, app: app, lines: [w.__TAURI_INTERNALS__ ? 'The city also needs WebGPU: update WebView2 (Windows Update) and the graphics driver.' : 'The city also needs WebGPU: a current Chrome, Edge or Brave, or Safari on macOS 26 or newer.'] }
           }
-          return []
+          return { old: '', lock: false, app: app, lines: [] }
         }
         w.addEventListener('load', function () {
           setTimeout(function () {
             if (w.__bootDone) return
-            var name = appName(), first = seen[0], update = 'If it happens again, update the browser (on an iPhone or iPad: Settings > General > Software Update).'
-            var then = ['Restart to load it again.', update].concat(needs())
+            var name = appName(), first = seen[0], need = needs(), dev = need.old, pad = dev === 'iPad', os = pad ? 'iPadOS' : 'iOS'
+            var what = !first ? 'The page did not finish downloading, or this browser did not run its script.'
+              : first.name === 'SyntaxError' ? 'This browser could not read the page’s script: it is older than ' + name + ' needs, or the download was cut off.'
+              : 'The page stopped while it was loading.'
+            var detail = !first ? 'the page’s script never ran' : (first.name ? first.name + ': ' : '') + first.message
             if (!first && loadAgain()) return
-            if (!first) fatal(name + ' couldn’t start', ['The page did not finish downloading, or this browser did not run its script.'].concat(then), 'the page’s script never ran', false)
-            else if (first.name === 'SyntaxError') fatal(name + ' couldn’t start', ['This browser could not read the page’s script: it is older than ' + name + ' needs, or the download was cut off.'].concat(then), 'SyntaxError: ' + first.message, false)
-            else fatal(name + ' couldn’t start', ['The page stopped while it was loading.'].concat(then), (first.name ? first.name + ': ' : '') + first.message, false)
+            // An iPhone or iPad known to be older than iOS 26 cannot run the city whatever went wrong with this load: the
+            // card says what the device needs first, in the recovery card's own words (bootFailure.ts: the headline,
+            // webgpuLine, the update, the step for a device that update never reaches, and Lockdown Mode where nothing
+            // tells the version), and what happened to this load last.
+            if (dev) {
+              var lead = [
+                name + ' needs WebGPU, which an ' + dev + ' has from ' + os + ' 26 on. Chrome and the other browsers on an ' + dev + ' are built on Safari’s engine, so another browser does not add it.',
+                'Update in Settings > General > Software Update' + (pad ? '' : ' (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer)') + ', then open the ' + (need.app ? 'app' : 'page') + ' again.',
+                'If Software Update offers no ' + os + ' 26, this ' + dev + ' cannot get it: open the page on a newer ' + (pad ? 'iPad or iPhone' : 'iPhone or iPad') + ', or on a computer.'
+              ]
+              if (need.lock) lead.push('Already on ' + os + ' 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.')
+              lead.push(what)
+              fatal('This ' + dev + ' needs ' + os + ' 26', lead, detail, false)
+              return
+            }
+            fatal(name + ' couldn’t start', [what, 'Restart to load it again.', 'If it happens again, update the browser (on an iPhone or iPad: Settings > General > Software Update).'].concat(need.lines), detail, false)
           }, 0)
         })
       })()

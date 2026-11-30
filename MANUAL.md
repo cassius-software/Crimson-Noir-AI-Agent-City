@@ -5540,8 +5540,10 @@ An iPhone or iPad is meant to play the whole city in Safari, on its own GPU, fro
 the first to turn WebGPU on by default, and the page picks the phone's tier itself (Autoscaling). **Nobody has run it
 on a real iPhone yet**, so how it looks and how fast it runs there is not known; what is checked on every change, in
 Safari itself, is under Browser support and what is verified (In Safari). An iPhone on an older iOS gets a card that
-says it needs iOS 26, and Chrome, Firefox and Edge there are Safari's engine: they get WebGPU from the same update and
-add nothing before it. The `.ipa` the build matrix makes is no way in: it is unsigned, and no iPhone installs an
+says first that it needs iOS 26, then where the update is (Settings > General > Software Update) and which iPhones
+get it, and that one whose Software Update offers no iOS 26 cannot get it and should open the page on a newer
+iPhone or iPad, or on a computer. Chrome, Firefox and Edge there are Safari's engine: they get WebGPU from the same
+update and add nothing before it. The `.ipa` the build matrix makes is no way in: it is unsigned, and no iPhone installs an
 unsigned app (Build matrix, `ios-ipa`). Safari gives WebGPU only to a secure page, one served over
 https: the Files app only previews `dist/index.html`, and the page served over plain http on the home network
 (`http://192.168.1.20:4173`) gets no WebGPU and shows no city. `npm run build:web` writes `dist-web/`, the same page made installable
@@ -6008,7 +6010,10 @@ bar and no reload of their own, so the page carries its own way out.
   "Android 10; K" and a version ending in `.0.0.0` in its user agent whatever the phone is.
 - **What it tells whom.** An insecure address (plain http to another machine, such as `http://192.168.1.20:4173`) is
   named as the problem, not the browser. Without WebGPU, an iPhone before iOS 26 is told it needs iOS 26 (which
-  runs on iPhone 11, iPhone SE (2nd generation) and newer); Safari on iOS 26 or newer with WebGPU off is pointed at
+  runs on iPhone 11, iPhone SE (2nd generation) and newer), that if Software Update offers no iOS 26 the iPhone
+  cannot get it, and where to open the page instead (a newer iPhone or iPad, or a computer); in the home-screen app,
+  whose user agent tells no version, also that Lockdown Mode turns WebGPU off on an iOS 26 (unless the system's own
+  version, below 18.6, already says older); Safari on iOS 26 or newer with WebGPU off is pointed at
   Lockdown Mode and the feature flag; another browser on iOS, or an app's built-in browser, is told about iOS 26
   first (WebKit turns WebGPU on for every browser there from iOS 26, so one without it is most often an older iOS,
   where Safari has none either) and about Safari second, for an app's browser that leaves WebGPU off; Safari on a
@@ -6045,8 +6050,14 @@ bar and no reload of their own, so the page carries its own way out.
   halt with the card too. Only a real Ring-0 audit failure shows **SYSTEM LOCKED**, now with Restart.
 - **When the page's script never runs** (a download cut off, a browser too old to read it, scripts off): a small
   classic script in `index.html`'s head shows a card with Restart, adding what the city will need where the browser
-  plainly lacks it (a secure address, iOS 26 on an older iPhone, in Safari or the home-screen app, WebGPU, which the
-  Windows app gets from an updated WebView2; nothing of the kind under `?boot=tty`), and
+  plainly lacks it (a secure address, WebGPU, which the Windows app gets from an updated WebView2; nothing of the
+  kind under `?boot=tty`). On an iPhone or iPad known to be older than iOS 26 (by Safari's version, an iPad that says
+  it is a Mac included; by the system's own version below 18.6, in any browser there; or, in the home-screen app,
+  which carries neither, by a missing WebGPU), that card says nothing else first: its headline is "This iPhone needs
+  iOS 26" (an iPad: iPadOS), then what brings WebGPU, the update, the step for one whose Software Update offers no
+  iOS 26 and, where nothing told the version, Lockdown Mode, in the recovery card's own words for the same device,
+  with what happened to the load last. Chrome or another browser on an iPhone whose version nothing tells keeps the
+  card above with the iOS 26 line last, as its recovery card opens with "No WebGPU in this browser". And
   `<noscript>` says how to turn JavaScript on. In the web copy, under its service worker, a page whose script never
   ran (and that threw nothing) first loads again by itself, once a minute a tab at most: the worker ends a download it
   gave up half way, and answers the second load from its copy (On an iPhone (the web app)); the card comes after that.
@@ -6054,7 +6065,8 @@ bar and no reload of their own, so the page carries its own way out.
 
 What is verified: the classifier's words against real user agents (iOS 18 and 26 Safari, iOS Chrome, in-app
 browsers, Android Chrome and WebView, Firefox and Chrome on Linux, Edge on Windows, the Windows app) in
-`bootFailure.test.ts`; the watchdog in a fake page in `bootWatchdog.test.ts`; and in headless Chromium
+`bootFailure.test.ts`; the watchdog in a fake page in `bootWatchdog.test.ts`, and both against the Safari check's
+own reading of a card (`judge`, `judgeCut`); and in headless Chromium
 (`tools/browser/smoke.mjs fail`) WebGPU taken away, a genuinely insecure origin, no adapter, a hung boot, a cut-off
 download, the page's device lost (by a wrapped `lost` promise), a realm halt and a throwing frame, each with the right
 card and Restart focused, Enter restarting and a stand-in pad reaching the console. Not verified, and needing the
@@ -7137,23 +7149,35 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
 **In Safari (unreleased).** What is proved, and where:
 - **In Node, on every CI run:** `safariCheck.test.ts` pins the check itself (`tools/browser/safari.mjs`): what a
   browser's probe makes the page owe it, the judgement of a page's end (a card for a browser with no GPU must be the
-  one for exactly that, and on an iPhone must name no other browser), the static host, the tracer of WebGPU calls on
+  one for exactly that, and on an iPhone must send it to no other browser), the static host, the tracer of WebGPU calls on
   the page and in a worker, the reading of a Mac's crash reports and system log, and the workflow's own lines.
   `bootWatchdog.test.ts` and `bootFailure.test.ts` pin the cards' words for an iPhone, an iPad (one that says it is a
   Mac included) and a Mac.
 - **In Safari, on every change (`iphone.yml`):** the built web copy, served on the runner, driven through
   safaridriver. Safari 26.5 in the iOS Simulator (the iPhone's own WebKit build, user agent, screen and touch) loads
   the page, runs its script to the end with no error and, given no GPU adapter there, gets the no-adapter card in an
-  iPhone's words, with no other browser named. Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says
+  iPhone's words, sending it to no other browser. Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says
   macOS 26 brings it. Safari 27.2 on macOS 26 gives the page and a worker a GPU device and reads a compute pass back
   right; on a Mac of its own, a drawing probe draws seventeen small pieces of the renderer's work, each on a device
-  of its own.
+  of its own. An iPhone that has not had iOS 26 has a leg of its own, on macOS 15's runner: Safari in the newest
+  iOS Simulator older than 26 that the runner's own Xcode carries (the run names it). The leg fails unless that
+  Safari is older than 26 and does not turn WebGPU on, the page's script runs to its end, and the card opens with
+  "This iPhone needs iOS 26", then says where the update is and what an iPhone that update never reaches can do,
+  each sentence whole, sending it to no other browser. Both iPhone legs then open one page more, from a host of its
+  own, with the page's script cut off half way: nothing of the page's script runs there, and the watchdog's card
+  must be up with its Restart button, send the iPhone to no other browser, and on the older iPhone open with the
+  same headline and steps. The check asks for a Safari session in the Simulator for ten minutes by the clock and
+  prints each refused try (on 2026-11-28 a slow runner's four tries in three minutes all timed out before the page
+  was opened), and it refuses an option it does not read.
 - **Not judged on GitHub's Macs: the city running in Safari.** Their GPU is a virtual one. On every start there the
   page's device was lost within five seconds, and the Mac's kernel log names the cause: the virtual GPU hung, was
   restarted, and the kernel then took no more GPU work from Safari. The check reads that from the kernel's own lines
   and reports the city as NOT JUDGED, a warning on the run: not passed, and not the page's failure. With the GPU gone
   the page must still show its card or its still-starting line, with Restart, and that is checked.
-- **Not verified:** a real iPhone, iPad or Mac. On a Mac with macOS 26, `sudo safaridriver --enable` once, then
+- **Not verified:** a real iPhone, iPad or Mac, and any Safari older than the one the older leg opens: this
+  workflow opens none, so whether Safari 15, 16 or 17 reads the page's script (and shows the page's own card) or
+  cannot (and is left with the watchdog's) is not known; the unit tests pin only what each card says to such a user
+  agent. On a Mac with macOS 26, `sudo safaridriver --enable` once, then
   `npm run build:web` and `node tools/browser/safari.mjs --web dist-web --target mac --needs-gpu` is the same check
   with nothing excused: there the city must run. On an iPhone, the live web copy in Safari on iOS 26 is the test, and
   a card's Details line (the build, the adapter, the browser) is what to send back if it shows one.

@@ -7,8 +7,9 @@
  * the page's module (in the source and, once built, in dist/index.html, where the module stands after the splash at
  * the end of the body: vite.config.ts moduleAfterBody), and, run here in a fake page, it draws its card with Restart focused when the module never ran (a cut-off
  * download), when it could not be read (a SyntaxError) or when it threw while loading, adds what the city will need
- * where the browser plainly lacks it (a secure address, iOS 26, WebGPU; nothing under ?boot=tty), and stays out of
- * the way once main.tsx said it started; Enter and a pad's A restart, and the console it may offer keeps the page's
+ * where the browser plainly lacks it (a secure address, WebGPU; nothing under ?boot=tty), leads with iOS 26 on an
+ * iPhone or iPad known to be older than that, in the recovery card's own words and in words the Safari check accepts
+ * (tools/browser/safari.mjs judgeCut), and stays out of the way once main.tsx said it started; Enter and a pad's A restart, and the console it may offer keeps the page's
  * other query words. The <noscript> words and main.tsx's hand-over of React's uncaught errors are pinned too.
  * What breaks if it is removed? A browser that cannot run the page could be left on a black splash with nothing to
  * press, in the installed iPhone app and the Windows app that have no reload of their own, with no test to notice.
@@ -18,6 +19,14 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Script, createContext } from 'node:vm'
 import { moduleAfterBody } from '../vite.config.ts'
+import { BRAND } from './brand.ts'
+import { classify, platformOf, tooOldFor26, webgpuLine } from './07_Execute_Actions/bootFailure.ts'
+
+// tools/ is plain JavaScript with no types; a computed specifier keeps the page's typecheck off it.
+const SAFARI: string = '../tools/browser/safari.mjs'
+const safari = (await import(SAFARI)) as {
+  judgeCut(target: string, probe: unknown, page: unknown): { ok: boolean; what: string; detail: string }[]
+}
 
 const SOURCE = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 const DIST = new URL('../dist/index.html', import.meta.url)
@@ -232,14 +241,158 @@ test('a SyntaxError or a throw while loading has its own words and its message; 
   assert.equal(fine.card, undefined, 'main.tsx said it started: no card')
 })
 
+const IOS18 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'
+const IPAD17 = 'Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1'
+
+test('an iPhone or iPad before iOS 26: the card says what the device needs before anything else, in the recovery card\'s own words, whatever stopped the load', () => {
+  /** The card of a page opened by `ua` whose load ended as `fail` says (nothing: the script never ran). */
+  const cardOf = (ua: string, fail?: { name: string; message: string }, nav: Record<string, unknown> = {}, search = '', win: Record<string, unknown> = {}) => {
+    const p = new Page(search)
+    p.ua = ua
+    p.nav = nav
+    Object.assign(p.window, win)
+    p.run(watchdog(SOURCE))
+    if (fail) p.fire('error', { error: fail })
+    p.fire('load')
+    const card = p.card
+    assert.ok(card, 'the card is up')
+    const all = card.all()
+    return { p, title: all.find((e) => e.tagName === 'H1')?.text, lines: all.filter((e) => e.tagName === 'P').map((e) => e.text), text: all.filter((e) => e.tagName !== 'DIV').map((e) => e.text).join(' ') }
+  }
+  const NAME = 'Crimson Noir: Agent City'
+  assert.equal(NAME, BRAND.name, 'the page\'s application-name is the brand\'s')
+  const phone = platformOf(IOS18, 5)
+  const pad = platformOf(IPAD17, 5)
+  // The three ways a load ends without the page's script: each keeps its own line, last, under the same lead.
+  const ends: [string, { name: string; message: string } | undefined, string, string][] = [
+    ['never ran', undefined, 'The page did not finish downloading, or this browser did not run its script.', 'the page’s script never ran'],
+    ['could not be read', { name: 'SyntaxError', message: 'Unexpected token \'?\'' }, `This browser could not read the page’s script: it is older than ${NAME} needs, or the download was cut off.`, 'SyntaxError: Unexpected token \'?\''],
+    ['threw', { name: 'TypeError', message: 'x is not a function' }, 'The page stopped while it was loading.', 'TypeError: x is not a function'],
+  ]
+  for (const [what, fail, happened, detail] of ends) {
+    const c = cardOf(IOS18, fail)
+    assert.equal(c.title, 'This iPhone needs iOS 26', what)
+    assert.deepEqual(c.lines.slice(0, 4), [
+      webgpuLine(phone).replace(' The crowd simulation runs as WGSL compute and has no WebGL path.', ''),
+      'Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer), then open the page again.',
+      tooOldFor26(false),
+      happened,
+    ], what)
+    assert.equal(c.lines.length, 5, `${what}: the lead, the update, the step for an iPhone too old, what happened, and the detail line`)
+    assert.ok(c.lines[4].startsWith(`${detail} · build `), `${what}: ${c.lines[4]}`)
+    assert.doesNotMatch(c.text, /couldn’t start|update the browser|Chrome\b(?! and the other browsers)|Edge|Brave/, `${what}: nothing sends it to another browser, and no line asks for a browser update`)
+    assert.deepEqual(c.p.buttons().map((b) => b.text), ['Restart'], what)
+    assert.equal(c.p.document.activeElement, c.p.buttons()[0], `${what}: Restart has focus`)
+    // The Safari check reads the same card in a real Safari (iphone.yml, --ios-below 26 --cut): these words pass it.
+    const judged = safari.judgeCut('iphone', { userAgent: IOS18 }, { ms: 2000, end: { card: { kind: c.p.card!.attrs['data-failure'], text: c.text, buttons: c.p.buttons().map((b) => b.text) }, bootDone: false } })
+    assert.deepEqual(judged.filter((v) => !v.ok), [], `${what}: the Safari check's own verdict on these words`)
+    assert.equal(judged.length, 4, `${what}: the card, Restart, no other browser, and the lead`)
+  }
+  // The headline and the update are the recovery card's own (bootFailure.ts), which the same iPhone gets once the
+  // page's script does run: one device, one account of what it needs.
+  const react = classify(Object.assign(new Error('x'), { code: 'no-api' }), { ua: IOS18, secure: true, standalone: false, native: false, origin: 'https://city.example', touchPoints: 5 })
+  const dog = cardOf(IOS18)
+  assert.equal(dog.title, react.headline)
+  assert.equal(dog.lines[1], react.steps[1])
+  assert.equal(dog.lines[2], react.steps[2])
+  // An iPad is told of iPadOS, with no list of iPhones; an iPod is told what an iPhone is.
+  const tablet = cardOf(IPAD17, { name: 'SyntaxError', message: 'x' })
+  assert.equal(tablet.title, 'This iPad needs iPadOS 26')
+  assert.deepEqual(tablet.lines.slice(0, 3), [
+    webgpuLine(pad).replace(' The crowd simulation runs as WGSL compute and has no WebGL path.', ''),
+    'Update in Settings > General > Software Update, then open the page again.',
+    tooOldFor26(true),
+  ])
+  assert.equal(cardOf('Mozilla/5.0 (iPod touch; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1').title, 'This iPhone needs iOS 26')
+  // Known older without a Version token: Chrome (or another browser) on an iPhone whose system token is below 18_6,
+  // which iOS 26 freezes at 18_6 or 18_7; and an iPad that asked for the desktop site, says it is a Mac, and has no
+  // WebGPU, by Safari's Version token. Each gets the lead its recovery card opens with.
+  const CRIOS17 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0.7390.96 Mobile/15E148 Safari/604.1'
+  const PAD_AS_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15'
+  const env = (ua: string, standalone = false) => ({ ua, secure: true, standalone, native: false, origin: 'https://city.example', touchPoints: 5 })
+  const noApi = () => Object.assign(new Error('x'), { code: 'no-api' })
+  for (const [what, ua, nav, react] of [
+    ['Chrome on an iPhone of iOS 17', CRIOS17, {}, classify(noApi(), env(CRIOS17))],
+    ['an iPad as a desktop, Safari 17', PAD_AS_MAC, { maxTouchPoints: 5 }, classify(noApi(), env(PAD_AS_MAC))],
+  ] as const) {
+    const c = cardOf(ua, undefined, nav)
+    assert.equal(c.title, react.headline, what)
+    assert.deepEqual(c.lines.slice(1, 3), react.steps.slice(1, 3), `${what}: the update and the step, as its recovery card says them`)
+    assert.equal(c.lines[3], 'The page did not finish downloading, or this browser did not run its script.', `${what}: no word of Lockdown Mode, the version is known`)
+  }
+  // The home-screen app has no Version token. With a system token below 18_6 it is known older; with 18_6 or 18_7
+  // (an iOS 18.6 or 18.7, or any iOS 26) only a missing WebGPU tells, and that may be Lockdown Mode on an iOS 26: the
+  // card leads with iOS 26 and also names Lockdown Mode, as the recovery card does. Either way it is the app, and the
+  // update step says to open the app again. With WebGPU and nothing known it is not led.
+  const HOME = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+  const home = cardOf(HOME, undefined, { standalone: true })
+  const homeReact = classify(noApi(), env(HOME, true))
+  assert.equal(home.title, homeReact.headline)
+  assert.deepEqual(home.lines.slice(1, 5), [...homeReact.steps.slice(1, 4), 'The page did not finish downloading, or this browser did not run its script.'], 'the update (open the app again), the step, Lockdown Mode, then what happened')
+  assert.match(home.lines[1], /then open the app again\.$/)
+  assert.equal(home.lines[3], 'Already on iOS 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.')
+  const home17 = cardOf(HOME.replace('18_6', '17_5'), undefined, { standalone: true })
+  assert.equal(home17.title, 'This iPhone needs iOS 26')
+  assert.deepEqual(home17.lines.slice(1, 4), [...classify(noApi(), env(HOME.replace('18_6', '17_5'), true)).steps.slice(1, 3), 'The page did not finish downloading, or this browser did not run its script.'], 'known older: no word of Lockdown Mode')
+  const padHome = cardOf(HOME.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS'), undefined, { standalone: true })
+  assert.equal(padHome.title, 'This iPad needs iPadOS 26')
+  assert.equal(padHome.lines[3], 'Already on iPadOS 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.')
+  assert.equal(cardOf(HOME, undefined, { standalone: true, gpu: {} }).title, `${NAME} couldn’t start`)
+  // A page the system shows as an installed app (display-mode standalone) is the app too.
+  const shownAsApp = cardOf(IOS18, undefined, {}, '', { matchMedia: (q: string) => ({ matches: q === '(display-mode: standalone)' }) })
+  assert.match(shownAsApp.lines[1], /then open the app again\.$/)
+  // Under the web copy's worker an old iPhone's page whose script never ran is loaded again first, like any other;
+  // the lead comes only with the card.
+  const KEY = 'civic-simulation:loaded-again'
+  const kept: Record<string, string> = {}
+  const session = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => { kept[k] = v } }
+  const worker = { serviceWorker: { controller: {} } }
+  const reloaded = new Page()
+  reloaded.ua = IOS18
+  reloaded.nav = worker
+  reloaded.window.sessionStorage = session
+  reloaded.run(watchdog(SOURCE))
+  reloaded.fire('load')
+  assert.equal(reloaded.reloads, 1, 'an old iPhone under the worker: loaded again by itself')
+  assert.equal(reloaded.card, undefined, 'with no card')
+  assert.ok(kept[KEY])
+  const again = cardOf(IOS18, undefined, worker, '', { sessionStorage: session })
+  assert.equal(again.p.reloads, 0, 'within the minute: not sent round again')
+  assert.equal(again.title, 'This iPhone needs iOS 26', 'and then the lead')
+  // Not where the device is not known to be older: a Safari of 26 or newer, Chrome on an iPhone whose system token
+  // tells nothing, an iPad as a desktop in Chrome (which sends a fixed old Version token), and nothing at all under
+  // ?boot=tty, where the console needs no WebGPU. Whatever stopped the load, the card is the general one, whole.
+  for (const [what, ua, nav, search] of [
+    ['Safari 26 with WebGPU', IOS18.replace('Version/18.5', 'Version/26.1'), { gpu: {} }, ''],
+    ['Safari 26 without WebGPU', IOS18.replace('Version/18.5', 'Version/26.1'), {}, ''],
+    ['Chrome on an iPhone of iOS 18.6 or later', CRIOS17.replace('17_5', '18_6'), {}, ''],
+    ['an iPad as a desktop in Chrome', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0.7390.96 Version/11.1.1 Safari/605.1.15', { maxTouchPoints: 5 }, ''],
+    ['an iPad as a desktop, Safari 17, with WebGPU', PAD_AS_MAC, { maxTouchPoints: 5, gpu: {} }, ''],
+    ['the console on an old iPhone', IOS18, {}, '?boot=tty'],
+  ] as const) {
+    for (const [end, fail, happened] of ends) {
+      const c = cardOf(ua, fail, nav, search)
+      assert.equal(c.title, `${NAME} couldn’t start`, `${what}, ${end}`)
+      assert.deepEqual(c.lines.slice(0, 3), [happened, 'Restart to load it again.', 'If it happens again, update the browser (on an iPhone or iPad: Settings > General > Software Update).'], `${what}, ${end}`)
+    }
+  }
+  // A plain http address on an old iPhone is told of the address, which comes first: nothing loads WebGPU there.
+  const plain = new Page()
+  plain.ua = IOS18
+  plain.window.isSecureContext = false
+  plain.run(watchdog(SOURCE))
+  plain.fire('load')
+  assert.match(plain.card!.all().map((e) => e.text).join(' '), /couldn’t start.*needs a secure address/s)
+})
+
 test('what the city will need, where the browser plainly lacks it; nothing of the GPU under ?boot=tty', () => {
   const words = (p: Page) => { p.run(watchdog(SOURCE)); p.fire('load'); return p.card!.all().map((e) => e.text).join(' ') }
   const old = new Page('?map=lakefront')
-  old.ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'
-  assert.match(words(old), /needs iOS 26 on this iPhone \(iPhone 11, iPhone SE \(2nd generation\) and newer\)/)
+  old.ua = IOS18
+  assert.match(words(old), /^This iPhone needs iOS 26/, 'an iPhone before iOS 26: the test above has the whole card')
   const ipad = new Page()
-  ipad.ua = 'Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1'
-  assert.match(words(ipad), /needs iPadOS 26 on this iPad/)
+  ipad.ua = IPAD17
+  assert.match(words(ipad), /^This iPad needs iPadOS 26/)
   const plain = new Page()
   plain.window.isSecureContext = false
   assert.match(words(plain), /needs a secure address: open the page over https:\/\//)
@@ -264,17 +417,21 @@ test('what the city will need, where the browser plainly lacks it; nothing of th
   // decides nothing: Chrome there sends a fixed old one, so with WebGPU it is told nothing more, whatever the token.
   // A Mac, which has no touch points, keeps the general line.
   const DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'
-  for (const tail of ['Version/17.6 Safari/605.1.15', 'CriOS/141.0.7390.96 Version/11.1.1 Safari/605.1.15', 'CriOS/141.0.7390.96 Safari/605.1.15']) {
+  for (const tail of ['Version/17.6 Safari/605.1.15', 'Version/26.1 Safari/605.1.15', 'CriOS/141.0.7390.96 Version/11.1.1 Safari/605.1.15', 'CriOS/141.0.7390.96 Safari/605.1.15']) {
     const padAsMac = new Page()
     padAsMac.ua = `${DESKTOP} ${tail}`
     padAsMac.nav = { maxTouchPoints: 5 }
     const said = words(padAsMac)
-    assert.match(said, /needs WebGPU, which an iPad has from iPadOS 26 on \(Settings > General > Software Update\); another browser does not add it\./, tail)
+    // Safari's own Version token below 26 says the iPadOS is older (the test above has that card whole); Chrome's
+    // fixed old one says nothing, and a Safari of 26 or newer without WebGPU is told the iPad line last.
+    if (tail.startsWith('Version/17')) assert.match(said, /^This iPad needs iPadOS 26/, tail)
+    else assert.match(said, /needs WebGPU, which an iPad has from iPadOS 26 on \(Settings > General > Software Update\); another browser does not add it\./, tail)
     assert.doesNotMatch(said, /a current Chrome|Edge|Brave|macOS/, 'an iPad has no other engine to switch to')
     const withGpu = new Page()
     withGpu.ua = padAsMac.ua
     withGpu.nav = { maxTouchPoints: 5, gpu: {} }
-    assert.doesNotMatch(words(withGpu), /also needs/, `an iPad with WebGPU is told nothing more, whatever its Version token: ${tail}`)
+    const told = words(withGpu)
+    assert.doesNotMatch(told, /also needs|needs iPadOS 26/, `an iPad with WebGPU is told nothing more, whatever its Version token: ${tail}`)
   }
   const mac = new Page()
   mac.ua = `${DESKTOP} Version/18.6 Safari/605.1.15`
@@ -287,7 +444,7 @@ test('what the city will need, where the browser plainly lacks it; nothing of th
   const home = new Page()
   home.ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
   home.nav = { standalone: true }
-  assert.match(words(home), /needs iOS 26 on this iPhone/, 'a home-screen app has no Version/ token: no WebGPU there means an old iOS')
+  assert.match(words(home), /^This iPhone needs iOS 26/, 'a home-screen app has no Version/ token: no WebGPU there means an old iOS')
   const homeNew = new Page()
   homeNew.ua = home.ua
   homeNew.nav = { standalone: true, gpu: {} }

@@ -60,6 +60,84 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   make it run its second file; seven sentences and two notes were corrected; and the tool learnt the spellings and
   file kinds it had misread). No person has signed any of it off. Run here before CI: the test file's 10 tests, and
   282 deliberate breaks of the tool, each of which fails a test.
+- **An iPhone that has not had iOS 26 is told so first, and the check for it runs in a real older Safari.** The
+  iPhone that started the Safari work may have been on any iOS, and before iOS 26 no browser on an iPhone turns
+  WebGPU on. Three things change for such an iPhone. The recovery card (`bootFailure.ts`), which already opened
+  with "This iPhone needs iOS 26" and the update, gains a step for an iPhone the update never reaches
+  (`tooOldFor26`): "If Software Update offers no iOS 26, this iPhone cannot get it: open the page on a newer iPhone
+  or iPad, or on a computer." (an iPad is told of iPadOS); its line on Lockdown Mode, for the home-screen app, which
+  carries no Version token, now names iPadOS on an iPad and is left out where the system's own version (below 18.6)
+  already says the iOS is older. The page's last way out, the watchdog in `index.html`'s head, which speaks when the
+  page's script never ran (a browser too old to read it among the reasons), used to open with "couldn't start" and
+  Restart and leave iOS 26 for its last line: on an iPhone or iPad known to be older than iOS 26 (Safari's version
+  below 26, an iPad that says it is a Mac included; the system's own version below 18.6, in any browser there; or
+  the home-screen app without WebGPU) it now opens with the same headline, what brings WebGPU, the update ("open
+  the app again" in the home-screen app), that step and, where nothing told the version, Lockdown Mode, as the
+  recovery card does for the same device, and says what happened to the load last. And `iphone.yml` gains a leg on
+  macOS 15's runner, in the newest iOS Simulator older than 26 that its Xcode carries (`safari.mjs --ios-below 26`):
+  it fails unless the Safari it got is older than 26 and has no WebGPU, the page's script runs to its end, and the
+  card opens with that headline, then the update and the step, each sentence whole and in an iPhone's words
+  (`deviceSays`), sending the iPhone to no other browser. Both iPhone legs also open the page with its script cut
+  off half way, from a host of its own (`--cut`, `cutPage`, `judgeCut`): nothing of the page's script runs, and the
+  watchdog's card must be up with its Restart button, send the iPhone to no other browser, and on the older iPhone
+  open as the recovery card does. `safari.mjs` now refuses an option it does not read, so a misspelt
+  `--ios-below` stops the run instead of quietly opening the newest iOS, and asks for a Safari session in the
+  Simulator for ten minutes by the clock, printing each refused try: on 2026-11-28 main's first iPhone run after
+  pull request 167 had four tries in three minutes all time out on a slow runner, before the page was opened, and
+  passed when run again. Pinned by `bootFailure.test.ts`, `bootWatchdog.test.ts` and `safariCheck.test.ts`, the
+  first two against the Safari check's own reading of a card. Not verified: a real iPhone, and any Safari older
+  than the one the older leg opens, which this workflow does not open.
+
+- **Talk to the person near you.** Walk up to a passer-by, someone you asked over or one of your hired agents, and
+  the nearest within 4 m on your floor, on screen and with no wall between (a generated region's buildings count as
+  walls, as the city's do) is offered: a label over their head with their name, their line and the key, and a
+  **Talk to …** chip on the HUD. `T`, the pad's west face button (the d-pad's up held left-handed, which the label
+  and the spoken hint then name), a tap on the chip or a spoken greeting ("hi", "excuse me") opens a small
+  conversation panel beside Sloane's chip, never over it, with the transcript and an ordinary text field; you speak
+  through the microphone or type (`src/08_Swarm/talkLink.ts`, `talkLines.ts`; `src/07_Execute_Actions/talk.ts`,
+  `talkField.ts`, `TalkLayer.tsx`; the engine's side in `engine.ts`). The person turns their head to you as the
+  conversation opens and back as it closes (`App.tsx` names them to `engine.ts` `setTalkingTo`, its one caller).
+  Where no place is clear of her chip (a phone held sideways, a large text size on a small phone, a narrow window)
+  her chip is tucked away while the conversation is open, still mounted, and comes back when it closes. On a small
+  phone at a large text size the panel then stands under the minimap, and takes the whole height only where even that
+  band is short. Wherever the panel lies over the minimap or the HUD's microphone pill, on any layout, the
+  microphone's switch moves into the panel's head, a tap away, and back to its corner as the panel goes; this is
+  asked again as the pill widens with a sentence heard. Where 11 rem is not left above the HUD's captions the panel
+  stands over them, so its field stays in view, and the captions are out of sight until it closes or rises above
+  them; on a wide screen they keep their place all the while, at least 16 rem wide when their words need it (or the
+  frame). They chat and do no work: a change to the city stays Sloane's, a spoken request for a skill still reaches
+  the recruiter first, and a typed line never recruits. A reply comes from a model only when it is ready and cheap to
+  ask (a model server on this machine, or the model in this page or the app once loaded on a desktop with a discrete
+  GPU), never from the `claude` provider, and otherwise, or after 5 s, from original scripted lines for their role.
+  The cognition router itself keeps a passer-by's reply off the gateway (`router.ts` `RouterRequest` with
+  `cloud: false`, set by `onboarding/voice.ts` `personChat`): before any look, once auto has found the gateway, after
+  the server it found stops answering, and with `claude` chosen, the script answers and no request reaches the
+  gateway. A hired agent with a provider voice is heard at their head; everyone else speaks in an offline browser
+  voice of their own, quieter with distance, with a caption saying where that lasts until they stop and follows them
+  as they walk. A voice that never finishes gives the turn back after 10 s plus 0.15 s a character. The conversation
+  ends on Done, Esc (from the field, the Done button or the page, never from another text field; with text in the
+  field the first Esc clears it), the pad's button again, a goodbye, a line to Sloane (which goes on to her), walking
+  away (past 6 m while nothing is in progress, past 6.5 m whatever is, or onto another floor, their feet more than
+  1.2 m above or below yours), a wall, a car, a card, the console, the pad's menu, a hidden HUD or tab, or a minute
+  of nothing. 6.5 m is 2 m inside the 8.5 m reach of the head's gaze, where it is still fully turned, and 1.2 m is
+  half a metre and more inside the floor the gaze keeps to, so a conversation always closes before the partner's head
+  stops turning. A goodbye leans one way on purpose, since a missed one costs a press of Done and a wrong one cuts
+  the player off: a line closes for sure when its last clause is a farewell alone ("ok bye", "bye Mira", "see you
+  when I see you", the whole line "later", or typed "thanks, that's what I needed, bye"), and any other line only
+  when nothing in it might ask (no question word, no verb before a person, no "tell me", "wait" or "one more thing",
+  no "?"), so "I have to go now" and "gotta go, see you" close. A spoken line has no punctuation and is one clause,
+  so a spoken "ok I know where to go now bye" stays open for Done. "Where do I need to go?", "so do I have to go",
+  "bye, what do you do", "see you later?" and "nice to see you" never close, typed or spoken. Done, Esc, the pad's
+  button, a line to Sloane, a car, a card, the console, the pad's menu and a hidden HUD or tab cut the person off;
+  walking away, a wall and their leaving let a line already being heard finish, and drop a hired agent's line still
+  being prepared. The screen reader's opening line ends with how to finish, by how the conversation was opened:
+  Escape after `T`, the same button again after the pad's, Done after a tap on the chip, a goodbye after a spoken
+  greeting. MANUAL.md, Talking to people, has the details.
+  - **What the tests check.** Who is offered and when the offer moves (`talkLink.test.ts`, with a 20,000-step fuzz:
+    a conversation never changes person and closes only with a reason); the reaches nested inside the gaze's reach and
+    floor, a conversation closed past 6.5 m whatever is in progress and past 1.2 m off the floor, and a frame-by-frame
+    race, walking and running away and back at every phase of the scan and of the crowd copy, in which it always
+    closes before the engine stops the partner's head turning (`talkLink.test.ts`); every scripted line for every
 - **Six console lessons on files and the shell, and `^` and `~` in the bits lesson.** After the ten lessons in Crimson
   Noir Script, `tutorial` now lists six more under their own heading, "on files and the shell": 11 where you are (`ls`,
   `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `rm`, and what is kept between visits),
@@ -315,7 +393,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   macOS 26, each on a Mac of its own: the city, and a drawing probe (seventeen small pieces of the renderer's work,
   each on a GPU device of its own, read back where there is a pixel to read). A probe first finds what the browser
   offers, and that decides what the page owes it: a browser with a working GPU owes a running city; one with no
-  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that names no other browser.
+  adapter, or no WebGPU, owes the card for exactly that, and on an iPhone a card that sends it to no other browser.
   **What CI has shown** (the runs of 2026-11-21 and 22): Safari 26.5 in the iOS Simulator, which WebKit gives no
   adapter, loads the page, runs its script to the end with no error and gets the no-adapter card in an iPhone's
   words; Safari 27.2 on macOS 15, which has no WebGPU, gets the card that says macOS 26 brings it; Safari 27.2 on
