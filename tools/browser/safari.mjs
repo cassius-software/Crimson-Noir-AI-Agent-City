@@ -14,6 +14,9 @@
  * - `--target mac`: Safari on this Mac, in its automation window;
  * - `--target iphone`: Safari in the iOS Simulator (an iPhone of the newest iOS runtime Xcode has here, or the one
  *   --device names), which is the iPhone's own WebKit build, user agent, screen and touch on this Mac's GPU.
+ *   `--ios-below 26` takes the newest runtime older than iOS 26 instead: an iPhone that has not had the update that
+ *   brings WebGPU, whose Safari has none. The run fails unless that Safari is as old as asked and has no WebGPU, and
+ *   the card it gets must say what the iPhone needs, where the update is, and what an iPhone too old for it can do.
  * In each it first runs a probe on a page of its own (what the browser offers: a secure context, WebGPU on the page
  * and inside a worker, the adapter's name, features and limits, a device, one compute pass read back), then opens the
  * city once per --query (default: a first-time visitor's own address with the onboarding off) and polls the page's own
@@ -37,6 +40,11 @@
  * a runner that stopped giving Safari a GPU would quietly turn the check from "the city draws" into "the card shows".
  * --fresh-safari (the Mac target) quits Safari before each page and starts it again, so a page starts in a browser
  * and a GPU process that nothing has touched, the probe included: for a runner, since it quits the Safari of the Mac.
+ * --cut opens one page more, from a host of its own (so no service worker of the city's answers for it): the page
+ * with its script cut off half way and the page around it whole (cutPage), a script the browser cannot parse, as a
+ * browser too old for the script finds it. Nothing of the page's script runs there, so what shows is the watchdog in
+ * the page's head, index.html's last way out, in a real WebKit: its card must be up with a Restart button, send an
+ * iPhone to no other browser, and on an iPhone before iOS 26 lead with what that iPhone needs (judgeCut).
  * --virtual-gpu is for a Mac whose GPU is a virtual one, a hosted runner's. There the Mac's kernel can find that GPU
  * hung, restart it and refuse the browser's GPU process everything after, and WebKit turns that into a lost device
  * with no words. hangOf reads the kernel's own lines for it from the system log, and what such a hang took, the
@@ -48,9 +56,9 @@
  * and in the order it first came (a failed Metal command buffer, an exit, a crash, memory pressure).
  * It writes report.json and a screenshot per page to --out, prints one line per check, and exits 1 on any failed one;
  * under GitHub Actions the checks are also the job's summary, and one not judged is a warning on the run.
- *   node tools/browser/safari.mjs --web dist-web --target mac|iphone [--device "iPhone 17 Pro"] [--query "<query>"]...
- *                                 [--out DIR] [--boot-ms 600000] [--port 4444] [--needs-gpu] [--trace] [--fresh-safari]
- *                                 [--virtual-gpu] [--part city|drawing]
+ *   node tools/browser/safari.mjs --web dist-web --target mac|iphone [--device "iPhone 17 Pro"] [--ios-below 26]
+ *                                 [--query "<query>"]... [--out DIR] [--boot-ms 600000] [--port 4444] [--needs-gpu]
+ *                                 [--trace] [--fresh-safari] [--virtual-gpu] [--part city|drawing] [--cut]
  * It needs macOS with Safari's "Allow remote automation" on (`sudo safaridriver --enable` once), and for the iPhone
  * target Xcode with an iOS Simulator runtime. Nothing here reaches any address but this machine.
  * What breaks if it is removed? An iPhone is again something the page is only believed to run on.
@@ -278,10 +286,27 @@ export function fileFor(root, pathname) {
 }
 
 /**
+ * Pure. A page with its script cut off half way: the module's text ends at its middle and the page around it is
+ * whole, so the page loads, the browser cannot parse the script (a SyntaxError, as a browser too old for the script
+ * meets it), none of it runs, and the watchdog in its head is all that is left to speak. A download that stops inside
+ * the script is another case (the script never runs and nothing is thrown), which this does not open. Null for a page
+ * with no module to cut.
+ */
+export function cutPage(html) {
+  const open = /<script type="module"[^>]*>/.exec(html)
+  if (!open) return null
+  const from = open.index + open[0].length
+  const to = html.indexOf('</script>', from)
+  if (to - from < 2) return null
+  return html.slice(0, from + Math.floor((to - from) / 2)) + html.slice(to)
+}
+
+/**
  * Serves `root` on 127.0.0.1 as a static host does (no isolation headers, nothing cached), and the probe's page. With
  * `record`, every HTML page goes out with the recorder in its head (withRecorder); every other file byte for byte.
+ * With `cut`, every HTML page goes out with its script cut off half way (cutPage), and a page with none is not found.
  */
-export async function serve(root, { record = false, trace = false } = {}) {
+export async function serve(root, { record = false, trace = false, cut = false } = {}) {
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
     if (url.pathname === '/__probe') { res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' }).end(PROBE_PAGE); return }
@@ -290,9 +315,14 @@ export async function serve(root, { record = false, trace = false } = {}) {
     try { const s = file ? statSync(file) : null; if (s?.isFile()) size = s.size } catch { size = -1 }
     if (size < 0) { res.writeHead(404, { 'Content-Type': TYPES['.txt'] }).end('not found'); return }
     const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream'
-    if (record && type === TYPES['.html']) {
+    if ((record || cut) && type === TYPES['.html']) {
       let body
-      try { body = Buffer.from(withRecorder(readFileSync(file, 'utf8'), trace)) } catch { res.writeHead(404, { 'Content-Type': TYPES['.txt'] }).end('not found'); return }
+      try {
+        const whole = readFileSync(file, 'utf8')
+        const html = cut ? cutPage(whole) : whole
+        if (html === null) throw new Error('no module to cut')
+        body = Buffer.from(record ? withRecorder(html, trace) : html)
+      } catch { res.writeHead(404, { 'Content-Type': TYPES['.txt'] }).end('not found'); return }
       res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store' })
       res.end(req.method === 'HEAD' ? undefined : body)
       return
@@ -692,7 +722,7 @@ export const STATE = `(() => {
   const details = card ? [...card.querySelectorAll('details p')].map((p) => String(p.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 1500)) : []
   return {
     ready: document.readyState, href: location.href, isolated: globalThis.crossOriginIsolated === true,
-    card: card ? { kind: card.getAttribute('data-failure'), text: text(card).slice(0, 3000), detail: details[0] ?? null, line: details[1] ?? null } : null,
+    card: card ? { kind: card.getAttribute('data-failure'), text: text(card).slice(0, 3000), detail: details[0] ?? null, line: details[1] ?? null, buttons: [...card.querySelectorAll('button')].map((b) => text(b)).slice(0, 8) } : null,
     veil: veil ? text(veil).slice(0, 400) : null, running,
     bootDone: globalThis.__bootDone === true,
     pageErrors: R ? R.errors.slice(0, 20) : [], lines: R ? R.lines.slice(0, 40) : [],
@@ -721,8 +751,38 @@ export function expected(target, probe) {
   return { outcome: 'running', kind: null, why: `this browser has a GPU for WebGPU on the page and in a worker (${JSON.stringify(adapter.info)})` }
 }
 
-/** What an iPhone's card must say of WebGPU, and what it must never say: every browser there is Safari's engine. */
-const IPHONE_SAYS = /which an iP(?:hone|ad) has from iP?(?:ad)?OS 26 on\. Chrome and the other browsers on an iP(?:hone|ad) are built on Safari’s engine, so another browser does not add it\./
+/** Pure. Safari's own version in a user agent (its 'Version/NN' token, which on an iPhone is the iOS's), or null. */
+export function safariVersion(ua) {
+  const m = /\bVersion\/(\d+)/.exec(String(ua ?? ''))
+  return m ? Number(m[1]) : null
+}
+
+/** A string as a pattern that matches it and nothing else. */
+const literally = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Pure. What a card must say to the device a user agent names, an iPhone or an iPad (one that says iPad: the iOS
+ * Simulator's devices here are iPhones), in that device's own words and no other's. `webgpu`: what brings WebGPU, and
+ * that every browser there is Safari's engine. `old`: what a device before iOS 26 must be told, by the recovery card
+ * and by the watchdog alike: first that it needs iOS 26, then where the update is (and, on an iPhone, which iPhones
+ * get it), then what a device that update never reaches can do, each sentence whole.
+ */
+export function deviceSays(ua) {
+  const ipad = /\biPad\b/.test(String(ua ?? ''))
+  const dev = ipad ? 'iPad' : 'iPhone'
+  const os = ipad ? 'iPadOS' : 'iOS'
+  return {
+    device: dev,
+    webgpu: new RegExp(literally(`which an ${dev} has from ${os} 26 on. Chrome and the other browsers on an ${dev} are built on Safari’s engine, so another browser does not add it.`)),
+    old: [
+      new RegExp(`^This ${dev} needs ${os} 26\\b`),
+      new RegExp(`${literally(`Update in Settings > General > Software Update${ipad ? '' : ' (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer)'}, then open the `)}(?:page|app) again\\.`),
+      new RegExp(literally(`If Software Update offers no ${os} 26, this ${dev} cannot get it: open the page on a newer ${ipad ? 'iPad or iPhone' : 'iPhone or iPad'}, or on a computer.`)),
+    ],
+  }
+}
+
+/** What an iPhone's card must never say: every browser there is Safari's engine. */
 const SENDS_ELSEWHERE = /a current Chrome|Edge or Brave|Chrome or Edge|in Chrome\b|Play Store|WebView2/
 
 /**
@@ -757,7 +817,13 @@ export function judge(target, probe, page, hang = null) {
     const right = page?.outcome === 'card' && (want.kind === null || card?.kind === want.kind)
     check(right, `${name}: the ${want.kind ?? 'recovery'} card, since ${want.why}`, right ? got : lost, hungHere)
     if (right && target === 'iphone') {
-      check(!SENDS_ELSEWHERE.test(card.text) && (want.kind === 'worker-gpu' || IPHONE_SAYS.test(card.text)), `${name}: the card sends an iPhone to no other browser, and says what brings WebGPU`, card.text)
+      const says = deviceSays(probe?.userAgent)
+      check(!SENDS_ELSEWHERE.test(card.text) && (want.kind === 'worker-gpu' || says.webgpu.test(card.text)), `${name}: the card sends an iPhone to no other browser, and says what brings WebGPU`, card.text)
+      // A Safari older than 26 with no WebGPU is an iPhone that has not had iOS 26: the card must lead with that.
+      const safari = safariVersion(probe?.userAgent)
+      if (want.kind === 'no-api' && safari !== null && safari < 26) {
+        check(says.old.every((said) => said.test(card.text)), `${name}: an iPhone before iOS 26 is told first that it needs iOS 26, then where the update is and what an iPhone too old for it can do`, card.text)
+      }
     }
     if (right && target === 'mac' && want.kind === 'no-api') {
       // The card's two wordings (bootFailure.ts): a Safari of 26 or newer on an older macOS, and an older Safari.
@@ -770,10 +836,40 @@ export function judge(target, probe, page, hang = null) {
 }
 
 /**
- * Pure. The iPhone to use among `xcrun simctl list devices available -j`'s devices: the one named, else an iPhone of
- * the newest iOS runtime (a Pro before a plain one, the highest number first). Null when there is none.
+ * Pure. The checks the cut page passes or fails (cutPage: none of its script runs, so the watchdog in its head is all
+ * that speaks), given how the page ended: the watchdog's card is up, with a Restart button; it sends an iPhone to no other
+ * browser; and on an iPhone or iPad whose Safari is older than 26 it leads with what the device needs, in the
+ * recovery card's own words. Each is { ok, unjudged, what, detail }.
  */
-export function pickIphone(listing, named = '') {
+export function judgeCut(target, probe, page) {
+  const end = page?.end ?? {}
+  const card = end.card ?? null
+  const checks = []
+  const check = (ok, what, detail = '') => { checks.push({ ok: Boolean(ok), unjudged: false, what, detail: String(detail).slice(0, 1200) }) }
+  const got = card ? `the ${card.kind} card: ${card.text}` : `no card after ${Math.round((page?.ms ?? 0) / 1000)} s: ${JSON.stringify({ veil: end.veil ?? null, body: end.body ?? null, bootDone: end.bootDone ?? null, threw: end.threw ?? null })}`
+  // The watchdog's own card (data-failure="page"), and the page's script not run: a page that started is not this check.
+  const up = card?.kind === 'page' && end.bootDone !== true
+  check(up, 'the cut page: the watchdog’s card is up, the page’s script not run', got)
+  if (!up) return checks
+  // The button itself: the card's general words say "Restart to load it again." whether or not the button is there.
+  check((card.buttons ?? []).includes('Restart'), 'the cut page: the card has Restart', `buttons: ${JSON.stringify(card.buttons ?? null)}`)
+  if (target === 'iphone') {
+    check(!SENDS_ELSEWHERE.test(card.text), 'the cut page: the card sends an iPhone to no other browser', card.text)
+    const safari = safariVersion(probe?.userAgent)
+    if (safari !== null && safari < 26) {
+      const says = deviceSays(probe?.userAgent)
+      check(says.old.every((said) => said.test(card.text)) && says.webgpu.test(card.text), 'the cut page: an iPhone before iOS 26 is told first that it needs iOS 26, then what brings WebGPU, where the update is and what an iPhone too old for it can do', card.text)
+    }
+  }
+  return checks
+}
+
+/**
+ * Pure. The iPhone to use among `xcrun simctl list devices available -j`'s devices: the one named, else an iPhone of
+ * the newest iOS runtime (a Pro before a plain one, the highest number first); with `below`, only runtimes older than
+ * that iOS count. Null when there is none.
+ */
+export function pickIphone(listing, named = '', below = 0) {
   const found = []
   for (const [runtime, devices] of Object.entries(listing?.devices ?? {})) {
     const m = /iOS-(\d+)(?:-(\d+))?(?:-(\d+))?$/.exec(runtime)
@@ -784,7 +880,7 @@ export function pickIphone(listing, named = '') {
       found.push({ name: d.name, udid: d.udid, state: d.state ?? '', version, ios: version.join('.').replace(/(\.0)+$/, '') })
     }
   }
-  const wanted = named ? found.filter((d) => d.name === named) : found
+  const wanted = found.filter((d) => (!named || d.name === named) && (!(below > 0) || d.version[0] < below))
   const model = (d) => Number(/iPhone (\d+)/.exec(d.name)?.[1] ?? 0)
   const rank = (d) => (/Pro Max/.test(d.name) ? 1 : /Pro/.test(d.name) ? 2 : 0)
   wanted.sort((a, b) => b.version[0] - a.version[0] || b.version[1] - a.version[1] || b.version[2] - a.version[2] || model(b) - model(a) || rank(b) - rank(a) || a.name.localeCompare(b.name))
@@ -795,6 +891,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** How long safaridriver gets to start listening, ms. */
 const DRIVER_UP_MS = 180_000
+
+/**
+ * How long a Safari session gets to start, ms, by the clock. safaridriver gives each try a short while of its own to
+ * find or launch Safari and see it in the Web Inspector. In a simulator that had only just started, on a hosted Mac
+ * that was slow that day, four tries over three minutes all ran out (the run of main after pull request 167), so an
+ * iPhone in the simulator is asked for ten minutes. On a Mac a refusal is an answer, and a minute is enough.
+ */
+export const sessionUpMs = (target) => (target === 'iphone' ? 600_000 : 60_000)
+
+/** The pause between two tries for a session, ms. */
+const SESSION_PAUSE_MS = 15_000
+
+/** How long the cut page gets to show the watchdog's card, ms: the page has only to load, and then it shows at once. */
+const CUT_MS = 120_000
 
 function run(cmd, args, { ms = 600_000 } = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: ms, maxBuffer: 64 * 2 ** 20 })
@@ -989,13 +1099,34 @@ async function evidence(since, name, hang = null) {
   console.log(`${name}: this Mac now: ${machine()}`)
 }
 
+/** The options main reads: those that take a value, and those that stand alone. */
+const VALUED = ['web', 'target', 'device', 'ios-below', 'query', 'out', 'boot-ms', 'port', 'part']
+const ALONE = ['help', 'needs-gpu', 'trace', 'fresh-safari', 'virtual-gpu', 'cut']
+
+/**
+ * Pure. The words of a command line this tool would not read: an option it has no such name for, and a word no
+ * option takes. A misspelt option must stop the run, not leave a check quietly undone (--ios-below, misspelt, would
+ * pick the newest iOS and never ask for an older Safari).
+ */
+export function unknownOptions(argv) {
+  const unread = []
+  for (let i = 0; i < argv.length; i++) {
+    const name = argv[i].startsWith('--') ? argv[i].slice(2) : null
+    if (name !== null && VALUED.includes(name)) i++
+    else if (name === null || !ALONE.includes(name)) unread.push(argv[i])
+  }
+  return unread
+}
+
 async function main() {
   const argv = process.argv.slice(2)
+  const unread = unknownOptions(argv)
+  if (unread.length) { console.error(`safari: ${unread.map((a) => JSON.stringify(a)).join(', ')}: no such option, or a word no option takes (--help lists them)`); return 2 }
   const arg = (name) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined }
   const all = (name) => argv.flatMap((a, i) => (a === `--${name}` && argv[i + 1] !== undefined ? [argv[i + 1]] : []))
   const flag = (name) => argv.includes(`--${name}`)
   if (flag('help')) {
-    console.log('usage: node tools/browser/safari.mjs --web dist-web --target mac|iphone [--device NAME] [--query QUERY]... [--out DIR] [--boot-ms MS] [--port 4444] [--needs-gpu] [--trace] [--fresh-safari] [--virtual-gpu] [--part city|drawing]')
+    console.log('usage: node tools/browser/safari.mjs --web dist-web --target mac|iphone [--device NAME] [--ios-below 26] [--query QUERY]... [--out DIR] [--boot-ms MS] [--port 4444] [--needs-gpu] [--trace] [--fresh-safari] [--virtual-gpu] [--part city|drawing] [--cut]')
     return 0
   }
   const web = resolve(arg('web') ?? 'dist-web')
@@ -1009,11 +1140,17 @@ async function main() {
   if (!['mac', 'iphone'].includes(target)) { console.error(`safari: no target named ${target} (mac or iphone)`); return 2 }
   if (!['both', 'city', 'drawing'].includes(part)) { console.error(`safari: no part named ${part} (city or drawing; both without --part)`); return 2 }
   if (!existsSync(join(web, 'index.html'))) { console.error(`safari: no index.html in ${web} (npm run build:web makes dist-web/)`); return 2 }
+  // --ios-below N: an iPhone of the newest iOS runtime older than N, and a run that fails unless its Safari is that old.
+  const below = arg('ios-below') === undefined ? 0 : Number(arg('ios-below'))
+  if (!Number.isInteger(below) || below < 0 || (flag('ios-below') && below < 1)) { console.error(`safari: --ios-below takes an iOS version's first number, 26 for instance, not ${arg('ios-below')}`); return 2 }
+  if (below > 0 && target !== 'iphone') { console.error('safari: --ios-below chooses an iPhone in the iOS Simulator: it goes with --target iphone'); return 2 }
+  // --cut: one page more, with its script cut off half way, where only the watchdog in the page's head can speak.
+  if (flag('cut') && cutPage(readFileSync(join(web, 'index.html'), 'utf8')) === null) { console.error(`safari: --cut found no module script to cut in ${join(web, 'index.html')}`); return 2 }
   mkdirSync(out, { recursive: true })
   const began = Date.now()
   if (process.platform === 'darwin') console.log(`${target}: this Mac: ${machine()}`)
 
-  const report = { target, part, web, queries, checks: [], pages: [], hang: null }
+  const report = { target, part, web, queries, checks: [], pages: [], cut: null, hang: null }
   let failed = 0
   let unjudged = 0
   // A check holds, fails, or, where a hung GPU took it (`notJudged`), is not judged: reported, and never a pass.
@@ -1044,9 +1181,9 @@ async function main() {
     const listed = run('xcrun', ['simctl', 'list', 'devices', 'available', '-j'])
     let listing = null
     try { listing = JSON.parse(listed.out) } catch { listing = null }
-    const phone = pickIphone(listing, arg('device') ?? '')
+    const phone = pickIphone(listing, arg('device') ?? '', below)
     if (!phone) {
-      check(false, `iphone: an iPhone in the iOS Simulator${arg('device') ? ` named ${arg('device')}` : ''}`, (listed.err || 'none is installed with this Xcode').trim().slice(0, 300))
+      check(false, `iphone: an iPhone in the iOS Simulator${arg('device') ? ` named ${arg('device')}` : ''}${below > 0 ? ` of an iOS older than ${below}` : ''}`, (listed.err || 'none is installed with this Xcode').trim().slice(0, 300))
       save()
       return 1
     }
@@ -1059,6 +1196,8 @@ async function main() {
   }
 
   const host = await serve(web, { record: true, trace: flag('trace') })
+  // The cut page has a host of its own: another origin, so no service worker the city's pages registered answers it.
+  const cutHost = flag('cut') ? await serve(web, { record: true, cut: true }) : null
   const driver = new Driver(`http://127.0.0.1:${port}`)
   let driverProcess = null
   /** Starts safaridriver and a Safari session with it; `label` names the checks. The session's capabilities, or null. */
@@ -1079,11 +1218,23 @@ async function main() {
     if (!check(listening, `${label}: safaridriver listens`, listening ? `after ${took}` : `it ${driverGone === null ? `never answered in ${took}` : `stopped (${driverGone})`}; sudo safaridriver --enable turns remote automation on`)) return null
     let session = null
     let why = ''
-    // A simulator that has just started can refuse its first session: a few tries, a pause between them.
-    for (let i = 0; i < 4 && !session; i++) {
-      try { session = await driver.start(capabilities) } catch (e) { why = e.message; await sleep(15_000) }
+    let tries = 0
+    // A simulator that has just started can refuse its first sessions: asked again by the clock (sessionUpMs), a pause
+    // between two tries, and every refusal printed with how long it took, so a run that never got one says how it went.
+    const wanted = Date.now()
+    while (!session && driverGone === null) {
+      tries++
+      const t0 = Date.now()
+      try { session = await driver.start(capabilities) } catch (e) {
+        why = e.message
+        console.log(`${label}: no Safari session at try ${tries}, after ${Math.round((Date.now() - t0) / 1000)} s (${why.slice(0, 240)})`)
+        if (Date.now() - wanted + SESSION_PAUSE_MS >= sessionUpMs(target)) break
+        await sleep(SESSION_PAUSE_MS)
+      }
     }
-    if (!check(Boolean(session), `${label}: a Safari session`, session ? `${session.browserName ?? 'safari'} ${session.browserVersion ?? ''} on ${session.platformName ?? '?'}`.trim() : why.slice(0, 500))) return null
+    const asking = `${tries} ${tries === 1 ? 'try' : 'tries'} over ${Math.round((Date.now() - wanted) / 1000)} s`
+    if (!session && target === 'iphone') console.log(`${label}: Safari in the simulator, as pgrep sees it on this Mac: ${run('pgrep', ['-fl', 'MobileSafari'], { ms: 10_000 }).out.trim().split('\n').map((l) => l.slice(0, 160)).join(' | ') || 'no such process'}`)
+    if (!check(Boolean(session), `${label}: a Safari session`, session ? `${`${session.browserName ?? 'safari'} ${session.browserVersion ?? ''} on ${session.platformName ?? '?'}`.trim()}, ${asking}` : `${driverGone === null ? '' : `safaridriver stopped (${driverGone}); `}${asking}: ${why.slice(0, 500)}`)) return null
     await driver.timeouts(120_000)
     if (target === 'mac') await driver.rect(1280, 800).catch(() => {})
     return session
@@ -1125,6 +1276,13 @@ async function main() {
     report.expected = want
     console.log(`${target}: WebGPU on the page: ${probe?.gpu === 'object' ? 'yes' : 'no'}; adapter: ${adapter ? (adapter.threw ?? JSON.stringify(adapter.info)) : 'none'}; compute pass: ${adapter?.computed === true ? 'read back right' : 'not run'}; in a worker: ${JSON.stringify(probe?.worker ?? null).slice(0, 300)}`)
     console.log(`${target}: so the page owes ${want.outcome === 'running' ? 'a running city' : `the ${want.kind ?? 'recovery'} card`}: ${want.why}`)
+    // --ios-below: the Safari must be as old as asked, by the user agent the page itself is given, and an iPhone
+    // before iOS 26 has no WebGPU: a run that quietly got a newer Safari, or one with WebGPU, proves nothing of an old one.
+    if (below > 0) {
+      const safari = safariVersion(probe?.userAgent)
+      check(safari !== null && safari < below, `${target}: this Safari is older than ${below}, as --ios-below asks`, `Safari ${safari ?? 'of no stated version'} (${String(probe?.userAgent ?? probe?.threw ?? 'no user agent').slice(0, 200)})`)
+      if (below <= 26) check(want.outcome === 'card' && want.kind === 'no-api', `${target}: a Safari before iOS 26 has no WebGPU on the page`, want.why)
+    }
     // What the browser's GPU draws, stage by stage, each with its own clock: a hang is placed among them.
     const drawn = probe?.render ? drawing(probe.render) : null
     for (const stage of drawn?.stages ?? []) spans.push({ name: `the drawing probe's ${stage.name}`, from: stage.began, to: stage.ended })
@@ -1183,14 +1341,38 @@ async function main() {
       spans.push({ name: `the city's start at ?${query}`, from: t0, to: t0 + page.ms })
       for (const c of judge(target, probe, page, outcome === 'running' ? null : hung())) check(c.ok, `${name} ${c.what}`, c.detail, c.unjudged)
     }
+    // The cut page, last: nothing of its script runs, so the watchdog in its head is what a visitor is left with.
+    if (cutHost) {
+      const page = { query: VISITOR, timeline: [], end: null, ms: 0 }
+      report.cut = page
+      const t0 = Date.now()
+      let state = null
+      let last = ''
+      await driver.go(`${cutHost.origin}/?${VISITOR}`)
+      while (Date.now() - t0 < CUT_MS) {
+        try { state = await driver.eval(STATE) } catch (e) { state = { threw: e.message.slice(0, 300) } }
+        const stage = JSON.stringify({ card: state?.card?.kind ?? null, ready: state?.ready ?? null, bootDone: state?.bootDone ?? null, threw: state?.threw ?? null })
+        if (stage !== last) { page.timeline.push({ ms: Date.now() - t0, state }); console.log(`${target}-cut: +${Math.round((Date.now() - t0) / 1000)} s ${JSON.stringify(state).slice(0, 1500)}`); last = stage }
+        // A card, or a page that started after all (which the check then fails): either ends the wait.
+        if (state?.card || state?.bootDone === true) break
+        await sleep(2000)
+      }
+      page.ms = Date.now() - t0
+      page.end = state
+      await driver.shot(join(out, `${target}-cut.png`)).catch((e) => console.log(`${target}-cut: no screenshot (${e.message.slice(0, 200)})`))
+      for (const line of state?.pageErrors ?? []) console.log(`${target}-cut: page ${line}`)
+      for (const c of judgeCut(target, probe, page)) check(c.ok, `${target}-cut ${c.what}`, c.detail, c.unjudged)
+    }
     if (failed > 0 || unjudged > 0) await evidence(began, target, report.hang)
   } catch (e) {
     check(false, `${target}: the run`, String(e?.stack ?? e).slice(0, 800))
   } finally {
     await driver.quit()
     driverProcess?.kill()
-    host.server.close()
-    host.server.closeAllConnections?.()
+    for (const h of [host, cutHost]) {
+      h?.server.close()
+      h?.server.closeAllConnections?.()
+    }
     save()
   }
   const verdict = verdictOf(target, report.checks, report.hang)

@@ -27,9 +27,15 @@ import { kernelLostFailure, kernelNoneFailure, KernelNoneError, KernelResetError
 import {
   appName, AUTO_RELOAD_GAP_MS, autoReload, BOOT_STAGE, BUILD_META, classify, detailsLine, deviceHints, explainHalt, firstScreen, FRAME_FAULT, GPU_CRASH_WINDOW_MS, GPU_LOSSES_KEY, GPU_PAUSE_MS, gpuPaused, GRAPHICS_RESET,
   appWebView, haltClass, installedApp, KERNEL_RESTART_GAP_MS, KERNEL_RESTART_KEY, kernelAddress, kernelFreeAddress, kernelRestartAddress, kindOf, noteGpuLoss, openInChrome, pageBuild, parseGpuLosses, parseKernelRestart, platformOf,
-  recentGpuLosses, WEBGPU_LINE, webgpuLine, iosBefore26, withGpuLoss, GPU_LOSS_SAME_MS, type Env, type Failure, CONSOLE_TALKS_LINE, consoleTalks, keptLeavesApp,
+  recentGpuLosses, WEBGPU_LINE, webgpuLine, iosBefore26, tooOldFor26, withGpuLoss, GPU_LOSS_SAME_MS, type Env, type Failure, CONSOLE_TALKS_LINE, consoleTalks, keptLeavesApp,
 } from './bootFailure.ts'
 import { createMindRouter, PROVIDERS } from '../09_Cognition/router.ts'
+
+// tools/ is plain JavaScript with no types; a computed specifier keeps the page's typecheck off it.
+const SAFARI: string = '../../tools/browser/safari.mjs'
+const safari = (await import(SAFARI)) as {
+  judge(target: string, probe: unknown, page: unknown): { ok: boolean; what: string; detail: string }[]
+}
 
 const UA = {
   ios18: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
@@ -84,12 +90,59 @@ test('no WebGPU: each device gets its own way out', () => {
   assert.match(ios18.headline, /This iPhone needs iOS 26/)
   assert.match(text(ios18), /iPhone 11, iPhone SE \(2nd generation\) and newer/, 'iOS 26 needs an iPhone 11 or SE 2: never "update" an XR')
   assert.match(text(ios18), /Safari 18 doesn’t turn WebGPU on/)
+  // The whole card of an iPhone before iOS 26, in order: what it lacks, the update and which iPhones get it, and what
+  // an iPhone too old for the update can do, so the owner of one is not sent to look for an update that never comes.
+  assert.deepEqual(ios18.steps, [
+    'Safari 18 doesn’t turn WebGPU on; the Safari that comes with iOS 26 does.',
+    'Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer), then open the page again.',
+    'If Software Update offers no iOS 26, this iPhone cannot get it: open the page on a newer iPhone or iPad, or on a computer.',
+  ])
+  assert.equal(ios18.steps[2], tooOldFor26(false))
+  assert.equal(tooOldFor26(true), 'If Software Update offers no iPadOS 26, this iPad cannot get it: open the page on a newer iPad or iPhone, or on a computer.')
+  const ipad17 = classify(err('no-api'), env('Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1', IPHONE))
+  assert.equal(ipad17.headline, 'This iPad needs iPadOS 26')
+  assert.deepEqual(ipad17.steps, [
+    'Safari 17 doesn’t turn WebGPU on; the Safari that comes with iPadOS 26 does.',
+    'Update in Settings > General > Software Update, then open the page again.',
+    tooOldFor26(true),
+  ])
+  // The Safari check reads this card in a real Safari before iOS 26 (iphone.yml, --ios-below 26), as the page lays it
+  // out: the headline, the steps, the buttons, the WebGPU line, Details. These words pass it; the card as it stood
+  // before the step for an iPhone too old, and one that led with anything else, do not.
+  const shown = (f: Failure) => ({ outcome: 'card', query: 'debug', ms: 4000, end: { card: { kind: f.kind, text: `${f.headline} ${f.steps.join(' ')} Restart Open the console ${f.webgpuLine ?? ''} Details` }, running: null, veil: null, bootDone: true, pageErrors: [] } })
+  const oldSafari = { secure: true, gpu: 'undefined', worker: { gpu: 'undefined' }, userAgent: UA.ios18 }
+  const failed = (f: Failure) => safari.judge('iphone', oldSafari, shown(f)).filter((v) => !v.ok).map((v) => v.what)
+  assert.deepEqual(failed(ios18), [])
+  assert.equal(safari.judge('iphone', oldSafari, shown(ios18)).length, 5, 'the card, no other browser, the lead for an iPhone before iOS 26, the script run, no page error')
+  assert.equal(failed({ ...ios18, steps: ios18.steps.slice(0, 2) }).length, 1, 'without the step for an iPhone too old for iOS 26')
+  assert.equal(failed({ ...ios18, headline: 'No WebGPU in this browser on this iPhone' }).length, 1, 'a card that does not open with what the iPhone needs')
   const ios26 = classify(err('no-api'), env(UA.ios26, IPHONE))
   assert.equal(ios26.headline, 'WebGPU is turned off in Safari', 'Safari 26 is told about Lockdown Mode, not to update')
   assert.match(text(ios26), /page menu beside the address, then Website Settings, and turn Lockdown Mode off for this site/, 'Safari on iOS has no Settings for This Website')
+  assert.deepEqual(ios26.steps, [
+    'Safari has WebGPU on from iOS 26 unless something turned it off.',
+    'Lockdown Mode turns it off: in Safari tap the page menu beside the address, then Website Settings, and turn Lockdown Mode off for this site, or turn it off in Settings > Privacy & Security > Lockdown Mode.',
+    'Or check Settings > Apps > Safari > Advanced > Feature Flags > WebGPU.',
+  ], 'Safari 26 is not told to update, nor that an iPhone may be too old for it')
+  // The home-screen app carries no Version token: where the system's own token (frozen from iOS 26 on) does not say
+  // older, it may be an iOS 26 under Lockdown Mode, and it is told so last; where the token says older, it is not.
   const home = classify(err('no-api'), env(UA.homeScreen, HOME_SCREEN))
-  assert.match(home.headline, /This iPhone needs iOS 26/)
-  assert.match(text(home), /open the app again/)
+  assert.equal(home.headline, 'This iPhone needs iOS 26')
+  assert.deepEqual(home.steps, [
+    'Crimson Noir: Agent City draws with WebGPU, which Safari turns on from iOS 26.',
+    'Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer), then open the app again.',
+    tooOldFor26(false),
+    'Already on iOS 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.',
+  ])
+  const home17 = classify(err('no-api'), env(UA.homeScreen.replace('18_6', '17_5'), HOME_SCREEN))
+  assert.deepEqual(home17.steps, home.steps.slice(0, 3), 'a system token below 18_6 already says older: no word of Lockdown Mode')
+  const padHome = classify(err('no-api'), env(UA.homeScreen.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS'), HOME_SCREEN))
+  assert.equal(padHome.headline, 'This iPad needs iPadOS 26')
+  assert.deepEqual(padHome.steps.slice(1), [
+    'Update in Settings > General > Software Update, then open the app again.',
+    tooOldFor26(true),
+    'Already on iPadOS 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.',
+  ], 'an iPad is told of iPadOS throughout')
   // Chrome on an iPhone and an app's built-in browser are Safari's engine and have WebGPU from iOS 26 too: without it
   // the update comes first (Safari on an older iOS has none either), and Safari second, where the iOS may be new enough.
   const crios = classify(err('no-api'), env(UA.crios, IPHONE))
@@ -97,15 +150,27 @@ test('no WebGPU: each device gets its own way out', () => {
   assert.deepEqual(crios.steps, [
     'On an iPhone, WebGPU comes with iOS 26, in Safari and in every other browser: they all use Safari’s engine.',
     'Update in Settings > General > Software Update (iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer), then open the page again.',
+    tooOldFor26(false),
     'Already on iOS 26? Open the page in Safari (the share button, then Open in Safari, or copy the link), and check that Lockdown Mode is off in Settings > Privacy & Security.',
   ])
   const inApp = classify(err('no-api'), env(UA.instagram, IPHONE))
   assert.equal(inApp.headline, 'No WebGPU in this browser on this iPhone')
   assert.match(text(inApp), /Already on iOS 26\? This is an app’s built-in browser, which can leave WebGPU off: use the app’s menu \(often ••• or the share button\) and choose Open in Safari/)
+  assert.deepEqual(inApp.steps.slice(0, 3), crios.steps.slice(0, 3), 'an app’s built-in browser: the same update and the same step for an iPhone it never reaches')
+  assert.equal(inApp.steps.length, 4)
+  // Chrome on an iPad: iPadOS, and the step in an iPad's words.
+  const padChrome = classify(err('no-api'), env('Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0.7390.96 Mobile/15E148 Safari/604.1', IPHONE))
+  assert.equal(padChrome.headline, 'No WebGPU in this browser on this iPad')
+  assert.deepEqual(padChrome.steps.slice(0, 3), [
+    'On an iPad, WebGPU comes with iPadOS 26, in Safari and in every other browser: they all use Safari’s engine.',
+    'Update in Settings > General > Software Update, then open the page again.',
+    tooOldFor26(true),
+  ])
   // A system token below 18_6 says the iOS is older outright: no Safari to send it to.
   const old17 = classify(err('no-api'), env(UA.crios.replace('18_6', '17_5'), IPHONE))
   assert.equal(old17.headline, 'This iPhone needs iOS 26')
-  assert.equal(old17.steps.length, 2)
+  assert.equal(old17.steps.length, 3)
+  assert.equal(old17.steps[2], tooOldFor26(false), 'and an iPhone too old for the update is told so')
   assert.doesNotMatch(text(old17), /Open the page in Safari|Already on/)
   assert.deepEqual([iosBefore26(UA.ios18), iosBefore26(UA.ios26), iosBefore26(UA.crios.replace('18_6', '18_5')), iosBefore26(UA.crios.replace('18_6', '16_7')), iosBefore26(UA.ipadDesktop), iosBefore26(UA.androidChrome), iosBefore26(UA.macSafari18)],
     [true, false, true, true, false, false, false], 'only a token below 18_6 on an iPhone or iPad says older; 18_6 and later are frozen and say nothing')
