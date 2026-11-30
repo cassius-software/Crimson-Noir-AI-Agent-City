@@ -11,24 +11,38 @@
  * two passes so they may recurse mutually; `query` scopes that put a table's columns in scope as the row's scalars; a
  * value left over at the end of a statement refused by name; and a non-void function that must return on every path.
  * Overloaded intrinsics resolve by argument type against the intrinsics table. Every refusal names a line and column
- * and both types when two are involved. The checker writes its findings onto the tree.
+ * and both types when two are involved. The checker writes its findings onto the tree. A program kept in a file is
+ * checked with `Env.file`: it reads the file's intrinsics (FILE_INTRINSICS: its arguments, input, output and exit beside
+ * every line's words) and refuses, by name and at its call, the four writes to the city and the first walk's three exam
+ * calls, which only a noir line at the prompt may reach. Without it, as on every noir line, the checker is the line's.
  * What breaks if it is removed? Ill-typed programs would reach the compiler and the VM would read cells as the
  * wrong type, or crash on a shape the bytecode has no instruction for.
  */
 import type { ArrayLit, AssignStmt, Binary, BinOp, Block, Call, Cast, Decl, Expr, Field, FnDecl, FnSig, IfExpr, IfStmt, Index, IntLit, Method, Pos, Program, Query, Stmt, Ty, Unary } from './ast.ts'
 import { T, arrayTy, isInteger, isNumeric, isVector, laneCount, laneTy, tyEq, tyName } from './ast.ts'
 import type { Intrinsic } from './intrinsics.ts'
-import { INTRINSICS } from './intrinsics.ts'
+import { FILE_INTRINSICS, INTRINSICS } from './intrinsics.ts'
 import { at } from './lexer.ts'
 import { MAX_NESTING } from './parser.ts'
 import { COLUMNS, SCALARS, TABLE_NAMES } from './vm.ts'
 
-/** What a line is checked against: the session's globals and functions, and the index its first new fn will take. */
+/**
+ * What a line is checked against: the session's globals and functions, and the index its first new fn will take.
+ * `file`: the source is a program kept in a file (program.ts), with the file's words and without the city's writes and
+ * the exam; a noir line never sets it.
+ */
 export interface Env {
   readonly globals: ReadonlyMap<string, Decl>
   readonly fns: ReadonlyMap<string, FnSig>
   readonly nextFnIndex: number
+  readonly file?: true
 }
+
+/** What a program file may not call, and why: the elite tier's writes to the city and the first walk's exam. */
+const NOT_IN_A_FILE: ReadonlyMap<string, string> = new Map([
+  ...['tune', 'intent', 'cull', 'steer'].map((name): [string, string] => [name, `'${name}' changes the city; a program in a file cannot (a noir line at the prompt can, with the elite tier open)`]),
+  ...['verify_ring0', 'spawn_subagents', 'unlock_city'].map((name): [string, string] => [name, `'${name}' belongs to the first walk's exam, which a program in a file cannot reach`]),
+])
 
 /** The annotated program, its new functions (in index order), its new globals (in declaration order) and the names it defined. */
 export interface Checked {
@@ -77,12 +91,15 @@ class Checker {
   private readonly newGlobals: Decl[] = []
   private readonly defined: string[] = []
   private readonly env: Env
+  /** The intrinsics names resolve against: a file's when `env.file` is set, else exactly the line's. */
+  private readonly intrinsics: ReadonlyMap<string, Intrinsic>
   /** Open expressions and blocks: the tree's depth, which the parser's own guard does not bound for a long
    *  left-leaning chain (`1 + 1 + 1 ...` is parsed in a loop), so the checker and the compiler never recurse past it. */
   private depth = 0
 
   constructor(env: Env) {
     this.env = env
+    this.intrinsics = env.file === true ? FILE_INTRINSICS : INTRINSICS
     this.scopes = [new Map(env.globals), new Map()]
     this.fnSigs = new Map(env.fns)
   }
@@ -121,7 +138,7 @@ class Checker {
 
   private reserved(name: string, p: Pos, verb: string): void {
     if (TABLE_NAMES.includes(name)) fail(p, `'${name}' is a table and cannot be ${verb}`)
-    if (INTRINSICS.has(name)) fail(p, `'${name}' is an intrinsic and cannot be ${verb}`)
+    if (this.intrinsics.has(name)) fail(p, `'${name}' is an intrinsic and cannot be ${verb}`)
   }
 
   private lookup(name: string): Decl | undefined {
@@ -381,7 +398,7 @@ class Checker {
         const d = this.lookup(e.name)
         if (d === undefined) {
           if (TABLE_NAMES.includes(e.name)) fail(e, `'${e.name}' is a table: use its fields (${fieldsOf(TABLE_NAMES.indexOf(e.name)).map((f) => `${e.name}.${f}`).join(', ')})`)
-          if (INTRINSICS.has(e.name) || this.fnSigs.has(e.name)) fail(e, `'${e.name}' is a fn: call it`)
+          if (this.intrinsics.has(e.name) || this.fnSigs.has(e.name)) fail(e, `'${e.name}' is a fn: call it`)
           fail(e, `unknown name '${e.name}'`)
         }
         e.ref = d
@@ -520,8 +537,12 @@ class Checker {
   }
 
   private call(e: Call): Ty {
-    const intr = INTRINSICS.get(e.callee)
-    if (intr !== undefined) return this.intrinsicCall(e, intr)
+    const intr = this.intrinsics.get(e.callee)
+    if (intr !== undefined) {
+      const refused = this.env.file === true ? NOT_IN_A_FILE.get(e.callee) : undefined
+      if (refused !== undefined) fail(e, refused)
+      return this.intrinsicCall(e, intr)
+    }
     const sig = this.fnSigs.get(e.callee)
     if (sig === undefined) {
       if (this.lookup(e.callee) !== undefined) fail(e, `'${e.callee}' is a variable, not a fn`)
@@ -544,7 +565,7 @@ class Checker {
         const t = this.expr(a, a.kind === 'str' ? T.str : null)
         if (t.kind === 'void') fail(a, `${intr.name}: argument ${i + 1} is void`)
       }
-      e.ref = { kind: 'print' }
+      e.ref = intr.fd === 2 ? { kind: 'print', fd: 2 } : { kind: 'print' }
       return T.void
     }
     // Literals are left open (null) until a form is chosen, so they can adopt that form's parameter type.

@@ -6,7 +6,10 @@
  * parameter types, the result type, and the instruction the compiler emits), in the order the checker tries them,
  * so integer forms win for bare literals. The checker resolves a call against it, the compiler copies its code
  * into the program, and the VM's typed opcodes do the work; INTRINSIC_NAMES is the same table as `words()` lists
- * it. `print` and `println` are here too, as the two variadic names the checker handles itself.
+ * it. `print` and `println` are here too, as the two variadic names the checker handles itself. A program kept in a
+ * file has more words (FILE_TABLE: its arguments, its input, put_byte, exit, and eprint and eprintln, print's two
+ * variadic names for the error output), so the checker of a file reads FILE_INTRINSICS, every line's intrinsics and
+ * these; a noir line reads INTRINSICS alone, and INTRINSIC_NAMES, what `words()` lists, is the line's table as before.
  * What breaks if it is removed? The checker, the compiler and the VM would each keep their own list of built-ins,
  * and the three would drift.
  */
@@ -17,7 +20,8 @@ import { Op } from './vm.ts'
 /** One overload: `code` is the full instruction (opcode and operands); empty for a constructor whose arguments
  *  already lie in lane order on the stack. */
 export interface IntrinsicForm { readonly params: readonly Ty[]; readonly ret: Ty; readonly code: readonly number[] }
-export interface Intrinsic { readonly name: string; readonly forms: readonly IntrinsicForm[]; readonly variadic: boolean }
+/** `fd`: 2 on a variadic name that writes to the error output (eprint, eprintln), whose calls compile to EPRINT. */
+export interface Intrinsic { readonly name: string; readonly forms: readonly IntrinsicForm[]; readonly variadic: boolean; readonly fd?: 2 }
 
 const form = (params: readonly Ty[], ret: Ty, code: readonly number[]): IntrinsicForm => Object.freeze({ params: Object.freeze([...params]), ret, code: Object.freeze([...code]) })
 
@@ -108,3 +112,24 @@ export const INTRINSICS: ReadonlyMap<string, Intrinsic> = new Map(TABLE.map(([na
 
 /** The intrinsic names in table order (what `words()` lists). */
 export const INTRINSIC_NAMES: readonly string[] = Object.freeze(TABLE.map(([name]) => name))
+
+/** The words only a program kept in a file has (vm.ts RunInput.file); on a noir line each is an ordinary name. */
+const FILE_TABLE: readonly (readonly [string, readonly IntrinsicForm[]])[] = [
+  ['arg_count', [form([], i32, [Op.ARGC])]],
+  ['arg_i32', [form([i32], i32, [Op.ARG_I32])]],
+  ['arg_f32', [form([i32], f32, [Op.ARG_F32])]],
+  ['exit', [form([i32], T.void, [Op.EXIT])]],
+  ['read_byte', [form([], i32, [Op.READ_BYTE])]],
+  ['put_byte', [form([i32], T.void, [Op.PUT_BYTE]), form([u32], T.void, [Op.PUT_BYTE])]],
+  ['has_input', [form([], bool, [Op.HAS_INPUT])]],
+  ['read_i32', [form([], i32, [Op.READ_I32])]],
+  ['read_f32', [form([], f32, [Op.READ_F32])]],
+  ['eprint', []],
+  ['eprintln', []],
+]
+
+/** A program file's intrinsics by name: every one of INTRINSICS, then FILE_TABLE's (eprint and eprintln write to fd 2). */
+export const FILE_INTRINSICS: ReadonlyMap<string, Intrinsic> = new Map([
+  ...INTRINSICS,
+  ...FILE_TABLE.map(([name, forms]): [string, Intrinsic] => [name, Object.freeze(forms.length === 0 ? { name, forms: Object.freeze([]), variadic: true, fd: 2 as const } : { name, forms: Object.freeze([...forms]), variadic: false })]),
+])

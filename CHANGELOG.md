@@ -15,6 +15,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
+  `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
+  language check and compile all of it, and only then runs it, with the words after the file as its arguments:
+  `cns sum.cns 1 2 3`, `seq 100 | cns sum.cns`, or a file whose first line is `#!/bin/cns`, run by its name from
+  `~/bin`. `cns -` reads the program from the input, `-n` checks only, `-t` writes the steps the run took, and `-s`
+  sets the step budget (100,000,000 unless given, from 1 to 1,000,000,000). A file has words a noir line does not:
+  `arg_count`, `arg_i32`, `arg_f32`, `read_byte`, `has_input`, `read_i32`, `read_f32`, `put_byte`, `eprint`,
+  `eprintln` and `exit`. The status is 0 at the end, n & 255 for `exit(n)`, 1 for a failure while running and 2 when
+  nothing ran. A file that does not compile gives `NAME:L:C:`, the source line and a caret; a failure while running
+  names the line where the failing statement starts, its source line and up to eight calls that led there. A program
+  runs in turns of 16,384 steps and lets the rest of the system run between them: Ctrl+C (130), `stop` (143) and a
+  closed pipe (141) end it as they end any program, one in the background leaves the prompt answering, and a program
+  takes the same steps in turns as in one go. Each run has an arena of its own and shares nothing with the console's
+  noir lines. A program that reads the city takes one snapshot of the tables when it starts, within the console's
+  share of the city per turn, and a file that calls `tune`, `intent`, `cull`, `steer` or the first walk's exam is
+  refused when it is checked, even with the elite tier open. A noir line typed at the prompt gives what it gave
+  before: a golden digest of the output, error, steps, fault and `noir asm` listing of every line of the fuzz corpora,
+  the adversarial shapes, the ten lessons' lines and a set of probes, computed before any change, passes unchanged,
+  and `noir words` lists the same 81 names. The new pages `man cns` and `man noir` are held to the manual's shape.
+  `docs/crimson-noir-script.md` has a new section, "Programs in files", whose examples `cnsbin.test.ts` runs as
+  written, and five passages of that page now say what the code does (a redefinition across lines, the bytecode's
+  pools and function table, what `words()` lists, where a string may stand, the f32 sum its tests pin). Tests: 19 in
+  `noirscript/program.test.ts`, 5 in `resume.test.ts` and 5 in `lines.test.ts`; four more in `fuzz.test.ts` (the
+  golden digest, the slicing check that runs corpus lines in quanta of 1, 2, 7, 64 and 4,096 steps against one run,
+  the line table, and 800 seeded programs that use every file word with their input in random pieces); and 15 in
+  `terminal/cnsbin.test.ts`, which runs `cns` end to end through the console and its layer. Not yet: integer types
+  smaller than a cell, structs, pointers, calls that open files, a listing and a step-through tool for files, and
+  compiled files.
 - **What is proven on which platform, as a table a test keeps honest.** `MANUAL.md` has a new section, *What is
   proven on which platform*: 17 platforms (the web copy in six kinds of browser, the seven apps, the NixOS launcher
   and the three UEFI images of Crimson Noir OS) against nine kinds of proof (built, package checked, started, keys

@@ -1294,8 +1294,9 @@ test('air gap: the terminal files reach nothing at runtime beyond React, the bra
   // from outside itself (os/airgap.test.ts), reached through its one door. cityfs.ts is the city as files for that
   // layer: it knows the bridge as a type and reaches the city only through what commands.ts hands it.
   // lessons.ts is the console's lessons (tutorial <n>): data and a small state machine, which takes only commands.ts's Line type.
-  const allowedRuntime = ['react', 'react-dom', '../../brand.ts', './bridge.ts', './commands.ts', './repl.ts', './noirscript/index.ts', './os/index.ts', './cityfs.ts', './lessons.ts']
-  for (const file of ['bridge.ts', 'commands.ts', 'Terminal.tsx', 'repl.ts', 'cityfs.ts', 'lessons.ts']) {
+  // cnsbin.ts is the layer's /bin/cns, which runs a Crimson Noir Script file: it reaches the language and the layer through their doors, and the city only through what commands.ts hands it.
+  const allowedRuntime = ['react', 'react-dom', '../../brand.ts', './bridge.ts', './commands.ts', './repl.ts', './noirscript/index.ts', './os/index.ts', './cityfs.ts', './lessons.ts', './cnsbin.ts']
+  for (const file of ['bridge.ts', 'commands.ts', 'Terminal.tsx', 'repl.ts', 'cityfs.ts', 'lessons.ts', 'cnsbin.ts']) {
     const src = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /\bimport\s*\(|\brequire\s*\(|__AC__|__SIM__/, `${file}: dynamic import or debug handle`)
     const imports = [...src.matchAll(/^\s*(import|export)\s+(type\s+)?(?:[^'";]*?\sfrom\s+)?'([^']+)'/gm)]
@@ -1777,7 +1778,7 @@ test('content rules: no combat vocabulary in anything the console prints', () =>
     .join('\n')
   assert.doesNotMatch(printed, /\b(attack|kill|weapon|target|shoot|gun|violence|injur\w*|damage)\b/i)
   // No third-party names in the sources either (comments included).
-  for (const file of ['bridge.ts', 'commands.ts', 'Terminal.tsx', 'repl.ts', 'lessons.ts', '../operator.ts', '../harness.ts']) {
+  for (const file of ['bridge.ts', 'commands.ts', 'Terminal.tsx', 'repl.ts', 'lessons.ts', '../operator.ts', '../harness.ts', 'cnsbin.ts']) {
     const src = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /\b(quake|matrix|gta|alpine|pathfinder|pf2e|paizo|busybox)\b/i, file)
   }

@@ -45,6 +45,7 @@ import { Machine } from './repl.ts'
 import { ELITE_LIMITS, EMPTY_TABLES, NoirSession, type NoirHost, type NoirTables } from './noirscript/index.ts'
 import { BUILTIN_NAMES, Later, MANUAL, OsError, PROGRAMS, SEAL_BYTES, System, hasOperator, sealed, sha256, type CityHost, type CityLine, type CityResult, type TtyEvent } from './os/index.ts'
 import { CITY_MANUAL, cityFiles } from './cityfs.ts'
+import { CNS_MANUAL, cnsPrograms } from './cnsbin.ts'
 import { LESSONS, finishedFrom, finishedText, lessonAfter, lessonHint, lessonList, lessonNext, lessonStart, lessonStop, lessonWhole, newLessonRun, type LessonRun } from './lessons.ts'
 
 /** The roster's pronoun choices, as its usage line names them (08_Swarm/roster.ts PRONOUNS; roster.test.ts pins the two). */
@@ -493,6 +494,16 @@ export class OsSession {
         }
       },
     })
+    // The programs written in Crimson Noir Script (/bin/cns): a run that reads the city takes its one snapshot of the
+    // tables within the same share of the city per turn as a console command or a city file, and an owed read is dropped
+    // once the run has given it up.
+    const programs = cnsPrograms({
+      tables: () => this.bridge.soa?.tables() ?? EMPTY_TABLES,
+      paced: (job) => {
+        const by = this.system.running
+        return this.paced(job, () => !this.system.givesUp(by))
+      },
+    })
     const store = this.store
     let image: Later<Uint8Array | null> | null = null
     /** Saved images whose seal the host's own digest found right, so restoring them spares the page its own SHA-256. */
@@ -534,8 +545,8 @@ export class OsSession {
       city,
       proc: files.proc,
       sys: files.sys,
-      programs: PROGRAMS,
-      manual: { ...MANUAL, ...CITY_MANUAL },
+      programs: { ...PROGRAMS, ...programs },
+      manual: { ...MANUAL, ...CITY_MANUAL, ...CNS_MANUAL },
     })
     // The first turn: the tree is laid out and the shell reaches its prompt (or waits for the saved disk).
     this.pump(LINE_MS)
