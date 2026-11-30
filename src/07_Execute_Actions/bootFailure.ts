@@ -162,6 +162,17 @@ export function consoleTalks(carried: unknown, kept: string | null = null): bool
 /** Which iPhones iOS 26 runs on: the ones that can have Safari 26. */
 const IOS26 = 'iOS 26 runs on iPhone 11, iPhone SE (2nd generation) and newer'
 
+/**
+ * Pure. The step under every browser card that asks an iPhone or iPad for iOS 26, for the device that update never
+ * reaches: what the reader sees in Software Update tells them, and the step says where to open the page instead. It
+ * names no browser (webgpuLine). index.html's watchdog says the same line where the page's script never ran. The
+ * app's own card (env.native) keeps its words: no iPhone installs the unsigned .ipa.
+ */
+export function tooOldFor26(ipad: boolean): string {
+  const os = ipad ? 'iPadOS' : 'iOS'
+  return `If Software Update offers no ${os} 26, this ${ipad ? 'iPad' : 'iPhone'} cannot get it: open the page on a newer ${ipad ? 'iPad or iPhone' : 'iPhone or iPad'}, or on a computer.`
+}
+
 const CODES: readonly FailureKind[] = ['insecure', 'no-api', 'no-adapter', 'compat-only', 'device', 'worker-gpu', 'wasm', 'shader', 'compiler', 'gpu-reset', 'kernel-lost', 'kernel-none', 'gpu-paused', 'stalled']
 
 /** The messages the page has shown, matched when an error carries no code (first match wins). */
@@ -585,6 +596,7 @@ function words(kind: FailureKind, env: Env, p: Platform, kept = true, webgl: boo
           return w(old ? `This ${device} needs ${os26}` : `No WebGPU in this browser on this ${device}`, [
             `On an ${device}, WebGPU comes with ${os26}, in Safari and in every other browser: they all use Safari’s engine.`,
             `${iosUpdate.replace(/\.$/, '')}, ${again}.`,
+            tooOldFor26(p.ipad),
             ...(old ? [] : [p.inApp
               ? `Already on ${os26}? This is an app’s built-in browser, which can leave WebGPU off: use the app’s menu (often ••• or the share button) and choose Open in Safari, or copy the link into Safari.`
               : `Already on ${os26}? Open the page in Safari (the share button, then Open in Safari, or copy the link), and check that Lockdown Mode is off in Settings > Privacy & Security.`]),
@@ -600,7 +612,10 @@ function words(kind: FailureKind, env: Env, p: Platform, kept = true, webgl: boo
         return w(`This ${device} needs ${p.ipad ? 'iPadOS 26' : 'iOS 26'}`, [
           p.safari !== null ? `Safari ${p.safari} doesn’t turn WebGPU on; the Safari that comes with ${p.ipad ? 'iPadOS' : 'iOS'} 26 does.` : `${BRAND.name} draws with WebGPU, which Safari turns on from ${p.ipad ? 'iPadOS' : 'iOS'} 26.`,
           `${iosUpdate.replace(/\.$/, '')}, ${again}.`,
-          ...(p.safari === null ? ['Already on iOS 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.'] : []),
+          tooOldFor26(p.ipad),
+          // A home-screen app has no Version token: unless the system's token says older outright, it may be an iOS 26
+          // whose WebGPU Lockdown Mode took (index.html's watchdog says the same line there).
+          ...(p.safari === null && !iosBefore26(env.ua) ? [`Already on ${p.ipad ? 'iPadOS' : 'iOS'} 26? Lockdown Mode turns WebGPU off: Settings > Privacy & Security > Lockdown Mode.`] : []),
         ], true)
       }
       if (p.os === 'android') {

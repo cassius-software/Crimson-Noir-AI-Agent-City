@@ -6,7 +6,10 @@
 # browser job fakes an iPhone inside Chrome, which proves the page's layout and words for an iPhone and nothing about
 # WebKit itself. Here the page owes each Safari what that Safari can do: on macOS 26, where WebKit has a GPU, the city
 # must draw with its crowd advancing; in the iOS Simulator and on macOS 15, where WebKit has none, the page must load,
-# run its script and show the card for exactly that. One thing is outside the page's power: a hosted Mac's GPU is a
+# run its script and show the card for exactly that. An iPhone that has not had iOS 26 has a job of its own: in the
+# newest iOS older than 26 that macOS 15's runner carries, whose Safari does not turn WebGPU on, it must be told first
+# that it needs iOS 26, where the update is and what an iPhone that update never reaches can do, by the page's card
+# and, where the page's script cannot be read, by the watchdog in its head. One thing is outside the page's power: a hosted Mac's GPU is a
 # virtual one, and when the Mac's own kernel writes down that it hung, what the hang took is reported as NOT JUDGED,
 # a warning on the run, never a pass and never the page's failure. Only GitHub's own actions run here.
 # What breaks if it is removed? An iPhone is again something the page is only believed to run on.
@@ -98,9 +101,22 @@ jobs:
   # WebKit never gives the iOS Simulator a WebGPU adapter, so this is the check of everything before the GPU on an
   # iPhone: its own WebKit build loads the page, runs its script, has WebGPU on the page and in a worker, and the card
   # it gets is the one for no adapter, in an iPhone's words. The newest iOS runtime the newest runner has.
+  # The second leg is an iPhone that has not had iOS 26 (--ios-below 26): the newest iOS runtime older than 26 that
+  # macOS 15's runner carries under its own Xcode (the run names it). Its Safari does not turn WebGPU on, so the page
+  # owes it the card that says, first, that this iPhone needs iOS 26, then where the update is and what an iPhone that
+  # update never reaches can do; a run that got a Safari of 26 or newer, or one with WebGPU, fails rather than pass
+  # for an old one. --cut, on both: one page more with its script cut off half way, where nothing of the page's script
+  # runs and the watchdog in its head is all that speaks, in a real WebKit; on the older iPhone its card must lead
+  # with iOS 26 too.
   iphone:
-    name: safari on an iPhone (iOS Simulator)
-    runs-on: macos-26
+    name: safari on an iPhone ${{ matrix.older && 'before iOS 26 ' || '' }}(iOS Simulator)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, older: false }
+          - { runner: macos-15, older: true }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -123,12 +139,12 @@ jobs:
         run: sudo safaridriver --enable
       - name: The web copy in Safari on an iPhone, in the iOS Simulator
         run: |
-          node tools/browser/safari.mjs --web dist-web --target iphone --boot-ms 420000 --out "$RUNNER_TEMP/safari/iphone" \
+          node tools/browser/safari.mjs --web dist-web --target iphone ${{ matrix.older && '--ios-below 26' || '' }} --cut --boot-ms 420000 --out "$RUNNER_TEMP/safari/iphone" \
             --query 'debug&onboarding=0&audio=0' --query 'debug&onboarding=0&crowd=512&cars=8&scale=0.5&cinema=0&audio=0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-iphone-${{ github.run_id }}
+          name: safari-iphone${{ matrix.older && '-before-ios-26' || '' }}-${{ github.run_id }}
           path: ${{ runner.temp }}/safari/
           if-no-files-found: ignore
           retention-days: 30
