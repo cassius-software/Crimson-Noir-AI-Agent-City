@@ -23,6 +23,9 @@ import { PHYSICS_LAYER, packGlobalState, type GlobalState } from '../01_Initiali
 import { FLOW } from '../06_Make_Decisions/flowField.ts'
 import { ROOM, ROOMS_FLOATS, WORK, workOneIn } from '../01_Initialize_World/interiors.ts'
 import { ROUTE_ROOM_VEC4S, ROUTE_VEC4S } from '../01_Initialize_World/region/workplaces.ts'
+import { OP_PLACE, OP_REAIM, ROW_FLOATS } from './crowdRows.ts'
+// The plan's rows live in crowdRows.ts, which the realm reads without the shaders this module loads.
+export { OP_PLACE, OP_REAIM, readRow, ROW_BYTES, ROW_FLOATS, writeRow, type PlanRow } from './crowdRows.ts'
 
 export { MAX_CARS }
 export const VARIANTS = 4
@@ -500,60 +503,8 @@ export const crowdApplyShader = (): string => crowdApplySource
 export const APPLY_PASSES = ['apply'] as const
 /** Invocations a workgroup of the apply pass: one row each. */
 export const APPLY_WORKGROUP = 64
-/** struct Row (crowdApply.wgsl): head (agent, op, -, -) as vec4u, then pos, vel, pose and the four rows of Brain as vec4f. */
-export const ROW_FLOATS = 32
-export const ROW_BYTES = ROW_FLOATS * 4
-/** A row's op: set the person down (every field but their own pace), or re-aim them (crowdApply.wgsl says when). */
-export const OP_PLACE = 1
-export const OP_REAIM = 2
 /** struct Apply (crowdApply.wgsl): count, agents, absent, -, then keep (x0, z0, x1, z1). */
 export const APPLY_UNIFORM_SIZE = 32
-
-/**
- * One person in a move's plan: `agent`, what to do with them, and for a place what they are set down with, as the
- * crowd's own buffers hold it (pos: x, y, z, heading; vel: vx, vz, walk phase, speed; pose; brain: a, b, c, d, sixteen
- * floats, crowd.wgsl Brain). A re-aim reads brain.a's goal (x, z) alone. A field left out, or the floats past the end
- * of a shorter one, are zero.
- */
-export interface PlanRow {
-  agent: number
-  op: typeof OP_PLACE | typeof OP_REAIM
-  pos?: ArrayLike<number>
-  vel?: ArrayLike<number>
-  pose?: ArrayLike<number>
-  brain?: ArrayLike<number>
-}
-
-/**
- * Writes row `n` of a plan (ROW_FLOATS a row) as crowdApply.wgsl reads it. Throws, writing nothing, for a row past the
- * plan, an agent that is not a whole number a u32 holds, or a field longer than its slot (crowdApply.wgsl would never
- * read the rest). Which agent and op are allowed is checkMove's to say.
- */
-export function writeRow(rows: Float32Array, n: number, r: PlanRow): void {
-  const o = n * ROW_FLOATS
-  if (!(Number.isInteger(n) && n >= 0 && o + ROW_FLOATS <= rows.length)) throw new RangeError(`row ${n} is outside the plan`)
-  if (!(Number.isInteger(r.agent) && r.agent >= 0 && r.agent < 2 ** 32)) throw new RangeError(`row ${n}: agent ${r.agent} is not a pedestrian's index`)
-  const fields = [['pos', 4, 4], ['vel', 8, 4], ['pose', 12, 4], ['brain', 16, 16]] as const
-  for (const [name, , size] of fields) {
-    const v = r[name]
-    if (v && v.length > size) throw new RangeError(`row ${n}: ${name} holds ${v.length} floats, its slot ${size}`)
-  }
-  rows.fill(0, o, o + ROW_FLOATS)
-  const u = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
-  u[o] = r.agent
-  u[o + 1] = r.op
-  for (const [name, at] of fields) {
-    const v = r[name]
-    if (v) for (let k = 0; k < v.length; k++) rows[o + at + k] = v[k]
-  }
-}
-
-/** Row `n` of a plan as written (writeRow): who, what, and the floats. */
-export function readRow(rows: Float32Array, n: number): { agent: number; op: number; pos: Float32Array; vel: Float32Array; pose: Float32Array; brain: Float32Array } {
-  const o = n * ROW_FLOATS
-  const u = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
-  return { agent: u[o], op: u[o + 1], pos: rows.slice(o + 4, o + 8), vel: rows.slice(o + 8, o + 12), pose: rows.slice(o + 12, o + 16), brain: rows.slice(o + 16, o + 32) }
-}
 
 const finite = (v: Float32Array, from: number, to: number): boolean => {
   for (let k = from; k < to; k++) if (!Number.isFinite(v[k])) return false
