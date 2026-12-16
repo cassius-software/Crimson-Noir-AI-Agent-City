@@ -2678,7 +2678,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
-      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      {/* The Garage's card open: the HUD's panels and Sloane's chip step aside, so the room the card leaves is the car's. */}
+      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
       {/* No touch controls under the Garage's card either: its stage takes the drags, and the pedals would stand in it. */}
       {!garageOpen && (
         <>
@@ -2696,7 +2697,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* Never over a halted city: the way-out card (RecoveryCard.tsx) holds focus on Restart, and Sloane's name field,
           shown as the veil finishes fading, would take it (a halt in the veil's last second, as the browser smoke's
           thrown frame is). The look card and the action card step aside the same way below. */}
+      {/* Under the Garage's card she steps out of the car's room, mounted still (what was said is kept): a box that
+          is none of the layout while she shows, and nothing at all while the card is open. */}
       {hud && (
+        <div className={garageOpen ? 'hidden' : 'contents'} data-sloane-room={garageOpen ? 'garage' : undefined}>
         <Concierge
           visible={veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null}
           profile={profile}
@@ -2723,6 +2727,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           zoom={access.scale / 100}
           onOpen={setSloaneOpen}
         />
+        </div>
       )}
       {/* The conversation with the person near (TalkLayer.tsx), where Sloane's card stands: hers cannot be open meanwhile
           (opening it closes the conversation), and her chip stays. Mounted with the HUD, so its screen-reader line exists

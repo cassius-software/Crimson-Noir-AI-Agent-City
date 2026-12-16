@@ -274,11 +274,14 @@ const DOOR_DEED_MS = 1500
  * body's length scale (it stands at the farthest with no wall between it and the car, and at the nearest when none is
  * clear); `keep`, the distance it holds from the car all the same, by rising as a wall brings it in (beside a wall it
  * looks down over the roof, and never from a bumper's length at the nose); how fast it eases back out, 1/s; the
- * heights it may be turned to above the car's centre, and the one it starts at, m; its own turn, rad/s, which waits
- * `rest` seconds after the operator turned it by hand; and the speed under which a car counts as stopped for the
- * card, m/s.
+ * heights it may be turned to above the car's centre, and the one it starts at, m (over the heads of the people who
+ * walk past a parked car, so a passer-by between the eye and the car never fills the picture); its own turn, rad/s, which waits
+ * `rest` seconds after the operator turned it by hand; the speed under which a car counts as stopped for the
+ * card, m/s; and `fit`: the least half picture, across the room the card leaves, at one metre (the tangent of half
+ * the view across, times the room's share of the screen) under which the camera stands farther out, so a car's
+ * length still fits a phone held upright, and the most it stands out by.
  */
-const GARAGE_ORBIT = Object.freeze({ radii: Object.freeze([6.4, 5.4, 4.6, 3.9, 3.3, 2.6, 1.9, 1.2]), keep: 5, ease: 2.5, lift: Object.freeze([0.25, 3.4]), start: 1.25, rate: 0.16, rest: 4, stopped: 0.6 })
+const GARAGE_ORBIT = Object.freeze({ radii: Object.freeze([6.4, 5.4, 4.6, 3.9, 3.3, 2.6, 1.9, 1.2]), keep: 5, ease: 2.5, lift: Object.freeze([0.25, 3.4]), start: 1.9, rate: 0.16, rest: 4, stopped: 0.6, fit: Object.freeze([0.4125, 1.7]) })
 /** How high the Garage's camera stands above its car's centre at `radius` (already times `reach`), turned to `lift`. */
 const garageLift = (lift: number, radius: number, reach: number): number => Math.max(lift, Math.sqrt(Math.max(0, (GARAGE_ORBIT.keep * reach) ** 2 - radius * radius)))
 /**
@@ -2184,6 +2187,17 @@ export class Engine {
   }
 
   /**
+   * How much farther out than GARAGE_ORBIT.radii the Garage's camera stands: 1 where the room the card leaves shows a
+   * car's length from the farthest of them (a desktop, a phone on its side), more where it does not (a phone held
+   * upright sees a third of the width at the same distance), never more than GARAGE_ORBIT.fit allows.
+   */
+  private garageFit(): number {
+    const cam = this.world.camera
+    const across = Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * (1 - Math.abs(this.garageFrame.x))
+    return Math.min(GARAGE_ORBIT.fit[1], Math.max(1, GARAGE_ORBIT.fit[0] / Math.max(1e-3, across)))
+  }
+
+  /**
    * How far the Garage's camera stands from its car this frame: the farthest of GARAGE_ORBIT.radii with no wall
    * between the car and the eye (audio.ts wallsBetween), taken at once when it is nearer than
    * now and eased out to when it is farther, so a wall never comes between and the view never jumps away.
@@ -2191,7 +2205,7 @@ export class Engine {
   private garageReach(lot: { car: number; angle: number; lift: number; radius: number }, poses: Float32Array, dt: number): void {
     // What hides a person hides the car: the same boxes the talk layer asks (a region's window buildings among them).
     const o = lot.car * POSE.stride, from = this.garageFrom, to = this.garageTo, walls = this.talkBoxes
-    const reach = kindOf(this.sim.meta.kind[lot.car]).scale[0]
+    const reach = kindOf(this.sim.meta.kind[lot.car]).scale[0] * this.garageFit()
     from.x = poses[o + POSE.x]; from.y = poses[o + POSE.y] + 0.6; from.z = poses[o + POSE.z]
     const radii = GARAGE_ORBIT.radii
     let clear = radii[radii.length - 1] * reach
@@ -2209,7 +2223,7 @@ export class Engine {
     if (!lot || lot.radius <= 0) return null
     const o = lot.car * POSE.stride, v = this.garageView
     const x = poses[o + POSE.x], y = poses[o + POSE.y], z = poses[o + POSE.z]
-    v.eye.x = x + Math.sin(lot.angle) * lot.radius; v.eye.y = y + garageLift(lot.lift, lot.radius, kindOf(this.sim.meta.kind[lot.car]).scale[0]); v.eye.z = z + Math.cos(lot.angle) * lot.radius
+    v.eye.x = x + Math.sin(lot.angle) * lot.radius; v.eye.y = y + garageLift(lot.lift, lot.radius, kindOf(this.sim.meta.kind[lot.car]).scale[0] * this.garageFit()); v.eye.z = z + Math.cos(lot.angle) * lot.radius
     // It looks past the car by as much as puts the car's centre at the frame's place on the screen: along the view's
     // own right (level) and up, by the frame's share of the half picture at the car's distance.
     const cy = y + 0.1

@@ -94,6 +94,26 @@ test('the Garage\'s camera: only at the wheel and out of a headset, ended when t
   assert.ok(reach.includes('if (wallsBetween(walls, from, to, 1) === 0) { clear = d; break }'))
   assert.ok(reach.includes('garageLift(lot.lift, d, reach)'))
   assert.ok(engine.includes('const garageLift = (lift: number, radius: number, reach: number): number => Math.max(lift, Math.sqrt(Math.max(0, (GARAGE_ORBIT.keep * reach) ** 2 - radius * radius)))'))
+  // Where the room the card leaves is too narrow for a car's length (a phone held upright), it stands farther out, in
+  // the distance it tries and in the height it keeps alike; and it starts above the heads of the people walking past.
+  const fit = between(engine, '  private garageFit(): number {', '\n  }\n')
+  assert.ok(fit.includes('const across = Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * (1 - Math.abs(this.garageFrame.x))'))
+  assert.ok(fit.includes('return Math.min(GARAGE_ORBIT.fit[1], Math.max(1, GARAGE_ORBIT.fit[0] / Math.max(1e-3, across)))'))
+  assert.ok(reach.includes('const reach = kindOf(this.sim.meta.kind[lot.car]).scale[0] * this.garageFit()'))
+  assert.ok(between(engine, '  private garageEye(', '\n  }\n').includes('garageLift(lot.lift, lot.radius, kindOf(this.sim.meta.kind[lot.car]).scale[0] * this.garageFit())'))
+  const orbit = /const GARAGE_ORBIT = Object\.freeze\(\{ radii: Object\.freeze\(\[([\d., ]+)\]\).* start: ([\d.]+),.* fit: Object\.freeze\(\[([\d.]+), ([\d.]+)\]\) \}\)/.exec(engine)
+  assert.ok(orbit, 'the orbit\'s numbers are read')
+  const farthest = Number(orbit[1].split(',')[0]), start = Number(orbit[2]), least = Number(orbit[3]), most = Number(orbit[4])
+  // The eye starts over a tall person's head: the car's centre stands about 0.56 m off the road.
+  assert.ok(0.56 + start > 2.1, `the eye starts ${0.56 + start} m up`)
+  // A desktop's room (a 62 degree view, 16:9, the card on the right third) needs no more distance; a phone held upright
+  // (9:19.5, the whole width) stands out by enough that half a car's length, 2.4 m and a tenth, fits half the picture.
+  const tan = Math.tan((62 * Math.PI) / 360)
+  const out = (aspect: number, room: number) => Math.min(most, Math.max(1, least / (tan * aspect * room)))
+  assert.equal(out(16 / 9, 0.6), 1)
+  const phone = out(9 / 19.5, 1)
+  assert.ok(phone > 1.3 && phone <= most, `a phone held upright stands out by ${phone}`)
+  assert.ok(farthest * phone * tan * (9 / 19.5) >= 2.4 * 1.1 - 1e-9, 'a car\'s length fits the phone\'s width')
   const frame = between(engine, '  frameCarShow(x: number, y: number): void {', '\n  }\n')
   assert.ok(frame.includes('Math.min(0.6, Math.max(-0.6, x))') && frame.includes('Math.min(0.6, Math.max(-0.6, y))'), 'the car never leaves the picture')
   const turn = between(engine, '  turnCarShow(turn: number, lift = 0): void {', '\n  }\n')
@@ -132,6 +152,17 @@ test('App keeps the garage, hands it and the try-on to the engine, and holds the
   // No touch controls under it.
   const touch = between(app, '{!garageOpen && (', '<TouchControls')
   assert.ok(touch.includes('{engine && hud && !termOpen && homeOpen === null && ('), 'the home card\'s own rule is kept inside it')
+})
+
+test('while the Garage is open the HUD\'s panels and Sloane\'s chip step aside: the room the card leaves is the car\'s', () => {
+  assert.ok(app.includes('<Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen}'))
+  // Sloane stays mounted (her card's own condition is other tests' to pin): the box round her is none of the layout
+  // while she shows and nothing at all under the Garage's card.
+  assert.match(app, /\{hud && \(\n\s*<div className=\{garageOpen \? 'hidden' : 'contents'\} data-sloane-room=\{garageOpen \? 'garage' : undefined\}>\n\s*<Concierge\n/)
+  assert.match(between(app, '<Concierge\n', '<TalkPanel\n'), /^[^]*?\/>\n\s*<\/div>\n\s*\)\}\n/)
+  // What outlives the H key outlives the Garage too: the captions and the microphone's badge are not behind `visible`.
+  const hud = read('./Hud.tsx')
+  assert.ok(hud.includes('const micShown = voice && (micOpen || (visible && (!compact || micNeeded)))'))
 })
 
 test('the console\'s car command works on the same builds, through the one purse', () => {
