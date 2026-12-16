@@ -86,31 +86,31 @@ export const POWERTRAINS: Readonly<Record<PowertrainId, Powertrain>> = Object.fr
   four: pt({
     id: 'four', fuel: 'petrol', banks: [[0, 180, 360, 540]], cross: 1, uneven: 0.07,
     idleRpm: 780, redlineRpm: 6200, upshiftRpm: 2500, downshiftRpm: 1300, stallRpm: 2100, gears: [3.6, 2.1, 1.4, 1.0, 0.78], finalDrive: 3.9,
-    pulse: 1.7, formants: [[128, 7, 2.2], [310, 4, 2.4]], cut: [240, 0.2, 900], exhaust: 0.8, engine: 1, rasp: [950, 0.1], turbo: 0.6, pops: 0.15,
+    pulse: 1.7, formants: [[128, 5, 1.8], [310, 3, 2]], cut: [240, 0.2, 900], exhaust: 0.8, engine: 1, rasp: [950, 0.1], turbo: 0.6, pops: 0.15,
     reduction: 0, whineOrder: 0, whine: 0, air: false,
   }),
   six: pt({
     id: 'six', fuel: 'petrol', banks: [[0, 240, 480], [120, 360, 600]], cross: 0.45, uneven: 0.06,
     idleRpm: 700, redlineRpm: 6200, upshiftRpm: 2400, downshiftRpm: 1250, stallRpm: 2000, gears: [4.2, 2.5, 1.6, 1.15, 0.86, 0.69], finalDrive: 3.5,
-    pulse: 1.55, formants: [[104, 8, 2], [255, 5, 2.3]], cut: [230, 0.2, 1000], exhaust: 1, engine: 0.9, rasp: [820, 0.12], turbo: 0, pops: 0.25,
+    pulse: 1.55, formants: [[104, 6, 1.8], [255, 4, 2]], cut: [230, 0.2, 1000], exhaust: 1, engine: 0.9, rasp: [820, 0.12], turbo: 0, pops: 0.25,
     reduction: 0, whineOrder: 0, whine: 0, air: false,
   }),
   eight: pt({
     id: 'eight', fuel: 'petrol', banks: [[0, 270, 450, 540], [90, 180, 360, 630]], cross: 0.3, uneven: 0.06,
     idleRpm: 650, redlineRpm: 6600, upshiftRpm: 2800, downshiftRpm: 1300, stallRpm: 2300, gears: [3.1, 1.9, 1.35, 1.0, 0.76, 0.62], finalDrive: 3.4,
-    pulse: 1.35, formants: [[78, 10, 1.8], [205, 6, 2]], cut: [260, 0.22, 1300], exhaust: 1.25, engine: 0.85, rasp: [700, 0.16], turbo: 0, pops: 0.6,
+    pulse: 1.35, formants: [[78, 7, 1.6], [205, 5, 1.8]], cut: [260, 0.22, 1300], exhaust: 1.25, engine: 0.85, rasp: [700, 0.16], turbo: 0, pops: 0.6,
     reduction: 0, whineOrder: 0, whine: 0, air: false,
   }),
   dieselFour: pt({
     id: 'dieselFour', fuel: 'diesel', banks: [[0, 180, 360, 540]], cross: 1, uneven: 0.12,
     idleRpm: 820, redlineRpm: 4400, upshiftRpm: 2200, downshiftRpm: 1200, stallRpm: 1700, gears: [4.4, 2.6, 1.6, 1.1, 0.84, 0.7], finalDrive: 3.9,
-    pulse: 1.9, formants: [[96, 8, 2], [240, 4, 2]], cut: [190, 0.16, 520], exhaust: 0.8, engine: 1.15, rasp: [2400, 0.3], turbo: 0.8, pops: 0,
+    pulse: 1.9, formants: [[96, 6, 1.8], [240, 3, 2]], cut: [190, 0.16, 520], exhaust: 0.8, engine: 1.15, rasp: [2400, 0.15], turbo: 0.8, pops: 0,
     reduction: 0, whineOrder: 0, whine: 0, air: false,
   }),
   dieselSix: pt({
     id: 'dieselSix', fuel: 'diesel', banks: [[0, 240, 480], [120, 360, 600]], cross: 0.8, uneven: 0.1,
     idleRpm: 620, redlineRpm: 2600, upshiftRpm: 1700, downshiftRpm: 1000, stallRpm: 1300, gears: [6.2, 3.8, 2.4, 1.6, 1.15, 0.85], finalDrive: 3.4,
-    pulse: 1.8, formants: [[62, 10, 1.8], [150, 6, 2]], cut: [160, 0.2, 420], exhaust: 1.1, engine: 1.3, rasp: [1900, 0.32], turbo: 1, pops: 0,
+    pulse: 1.8, formants: [[62, 7, 1.6], [150, 5, 1.8]], cut: [160, 0.2, 420], exhaust: 0.95, engine: 1.1, rasp: [1900, 0.16], turbo: 1, pops: 0,
     reduction: 0, whineOrder: 0, whine: 0, air: true,
   }),
   motor: pt({
@@ -168,6 +168,9 @@ export function pulseStrength(angles: readonly number[], k: number, weights?: re
   }
   return Math.hypot(re, im)
 }
+
+/** How loud a powertrain is beside the sedan's four (1), for choosing which cars are voiced. */
+export const loudnessOf = (p: Powertrain): number => (p.exhaust + p.engine) / (POWERTRAINS.four.exhaust + POWERTRAINS.four.engine)
 
 /** How many cylinders a powertrain has. */
 export const cylindersOf = (p: Powertrain): number => p.banks.reduce((n, b) => n + b.length, 0)
@@ -333,10 +336,13 @@ export function loadOf(throttle: number, accel: number): number {
 /** How far up its range the engine is, 0 at idle to 1 at eight tenths of the redline (where it is in full voice). */
 export const riseOf = (p: Powertrain, rpm: number): number => clamp01((rpm - p.idleRpm) / Math.max(1, p.redlineRpm * 0.8 - p.idleRpm))
 
-/** The exhaust's loudness before distance: with the revs, and much more with the load. */
+/**
+ * The exhaust's loudness before distance: with the revs, and much more with the load (a floored throttle is more
+ * than twice an idling one at the same revs; a closed one on the overrun falls away to a third).
+ */
 export function exhaustLevel(p: Powertrain, rpm: number, load: number): number {
   if (p.exhaust <= 0) return 0
-  return p.exhaust * (0.13 + 0.33 * riseOf(p, rpm)) * (0.32 + 0.68 * Math.pow(clamp01(load), 0.8))
+  return p.exhaust * (0.13 + 0.33 * riseOf(p, rpm)) * (0.3 + Math.pow(clamp01(load), 1.2))
 }
 
 /** The engine's own loudness before distance. An electric motor's is its alert tone: full to 5 m/s, gone by 9 m/s. */
@@ -388,10 +394,13 @@ export function whineOf(p: Powertrain, speed: number, load: number, boost: numbe
   }
 }
 
-/** The roughness noise's level: with the load for petrol (the rasp of a hard-driven engine); a diesel knocks loudest at idle. */
+/**
+ * The roughness noise's level: an engine is never only its note (the valve gear, the injectors, the belts are heard
+ * at idle), a petrol one rasps more the harder it is driven, and a diesel knocks loudest at idle.
+ */
 export function raspLevel(p: Powertrain, rpm: number, load: number): number {
   const r = riseOf(p, rpm)
-  return p.fuel === 'diesel' ? p.rasp[1] * (1 - 0.55 * r) * (0.6 + 0.4 * clamp01(load)) : p.rasp[1] * (0.25 + 0.75 * clamp01(load)) * (0.4 + 0.6 * r)
+  return p.fuel === 'diesel' ? p.rasp[1] * (1 - 0.55 * r) * (0.6 + 0.4 * clamp01(load)) : p.rasp[1] * (0.5 + 0.5 * clamp01(load)) * (0.55 + 0.45 * r)
 }
 
 /**
@@ -402,12 +411,12 @@ export function raspLevel(p: Powertrain, rpm: number, load: number): number {
 export interface Pipe { readonly gain: number; readonly bright: number; readonly ring: number; readonly pops: number; readonly at: 'tail' | 'side' | 'stack' }
 export const PIPES: readonly Pipe[] = Object.freeze([
   { gain: 1, bright: 1, ring: 0, pops: 1, at: 'tail' },
-  { gain: 1.12, bright: 1.12, ring: 0.5, pops: 1.2, at: 'tail' },
-  { gain: 1.22, bright: 1.22, ring: 1, pops: 1.5, at: 'tail' },
-  { gain: 1.45, bright: 1.5, ring: 3, pops: 2.4, at: 'tail' },
-  { gain: 1.4, bright: 1.7, ring: 2, pops: 2.8, at: 'tail' },
-  { gain: 1.6, bright: 2, ring: 2, pops: 3.2, at: 'side' },
-  { gain: 1.5, bright: 1.4, ring: 4, pops: 1, at: 'stack' },
+  { gain: 1.08, bright: 1.12, ring: 0.5, pops: 1.2, at: 'tail' },
+  { gain: 1.15, bright: 1.22, ring: 1, pops: 1.5, at: 'tail' },
+  { gain: 1.3, bright: 1.5, ring: 3, pops: 2.4, at: 'tail' },
+  { gain: 1.25, bright: 1.7, ring: 2, pops: 2.8, at: 'tail' },
+  { gain: 1.4, bright: 2, ring: 2, pops: 3.2, at: 'side' },
+  { gain: 1.35, bright: 1.4, ring: 4, pops: 1, at: 'stack' },
 ].map((p) => Object.freeze(p) as Pipe))
 
 /** The pipe of exhaust option `option` (the factory's for a number that is no option). */

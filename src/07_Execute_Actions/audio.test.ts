@@ -18,12 +18,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Euler, Vector3 } from 'three'
 import {
-  APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
-  dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, engineWave, listenerBasis, muffle, murmurLayout, murmurLevel,
+  APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, TRAIN, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
+  dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, listenerBasis, muffle, murmurLayout, murmurLevel,
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
+import { CAR, KIND } from './car.ts'
+import { PIPES, POWERTRAINS, alertHz, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
@@ -314,19 +316,6 @@ test('voice assignment over a busy minute: stable slots, min hold honoured, few 
   assert.ok(changes / 60 < 2, `${(changes / 60).toFixed(2)} voice changes per second`)
 })
 
-test('engine wave: the firing order dominates; phases spread; no DC', () => {
-  const { real, imag } = engineWave()
-  assert.equal(real.length, ENGINE.harmonics + 1)
-  assert.equal(real[0], 0)
-  assert.equal(imag[0], 0)
-  const amp = (k: number) => Math.hypot(real[k], imag[k])
-  for (let k = 1; k <= ENGINE.harmonics; k++) if (k !== 4) assert.ok(amp(4) > amp(k), `harmonic ${k}`)
-  assert.ok(amp(8) > amp(6) && amp(8) > amp(7), 'second firing harmonic above its neighbours')
-  let aligned = 0
-  for (let k = 1; k <= 16; k++) if (Math.abs(real[k]) < 1e-9) aligned++
-  assert.ok(aligned < 4, 'phases are spread, not all sines')
-})
-
 test('noise buffer: bounded, zero-mean, deterministic', () => {
   const a = new Float32Array(48000), b = new Float32Array(48000)
   renderNoise(a, 9)
@@ -466,14 +455,17 @@ class FakeNode {
   readonly ctx: FakeContext
   readonly outputs: FakeNode[] = []
   constructor(ctx: FakeContext) { this.ctx = ctx; ctx.nodes.push(this) }
-  connect(n: FakeNode): undefined {
-    this.outputs.push(n)
+  /** What this node modulates (a connection to an AudioParam, not to a node). */
+  readonly drives: FakeParam[] = []
+  connect(n: FakeNode | FakeParam): undefined {
+    if (n instanceof FakeParam) this.drives.push(n)
+    else this.outputs.push(n)
     return undefined // older WebKit returns nothing: chains must not be relied on
   }
   disconnect() { this.outputs.length = 0 }
 }
 class FakeGain extends FakeNode { gain = new FakeParam(1) }
-class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); Q = new FakeParam(1) }
+class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); Q = new FakeParam(1); gain = new FakeParam(0) }
 class FakeCompressor extends FakeNode { threshold = new FakeParam(-24); knee = new FakeParam(30); ratio = new FakeParam(12) }
 class FakePanner extends FakeNode {
   panningModel = 'equalpower'; distanceModel = 'inverse'; refDistance = 1; rolloffFactor = 1; maxDistance = 10000
@@ -663,9 +655,9 @@ test('nothing is created before the gesture; unlock builds one HRTF graph and is
   assert.deepEqual(ctx.options, { latencyHint: 'balanced' })
   assert.deepEqual(s.status(), { state: 'running', voices: 0, hrtf: true, volume: 0.8 })
   const panners = ctx.of(FakePanner)
-  assert.equal(panners.length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'cars, beds, walk tones, cues, speech')
+  assert.equal(panners.length, pannersOf(VOICE.count, MURMUR.sources), 'cars (the engine and the exhaust of each), beds, walk tones, cues, speech')
   for (const p of panners) { assert.equal(p.panningModel, 'HRTF'); assert.equal(p.distanceModel, 'inverse') }
-  assert.equal(ctx.of(FakeOsc).length, VOICE.count)
+  assert.equal(ctx.of(FakeOsc).length, VOICE.count * 3, 'an engine, an exhaust and a whine a voice')
   for (const o of ctx.of(FakeOsc)) assert.ok(o.started >= 0 && o.wave !== null)
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'the babble renders after the gesture, not inside it')
   // One babble chunk per control pass, then the beds start looping the finished buffer.
@@ -907,7 +899,7 @@ test('legacy panners (no position AudioParams) are placed through setPosition()'
   s.unlock()
   const ctx = ctxOf()
   const panners = ctx.of(LegacyPanner)
-  assert.equal(panners.length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'cars, beds, walk tones, cues, speech')
+  assert.equal(panners.length, pannersOf(VOICE.count, MURMUR.sources), 'cars, beds, walk tones, cues, speech')
   const cars = [car(210, 205, 8, Math.PI / 2)]
   for (let i = 0; i < 5; i++) tick(s, frame({ cars, walk: { ew: true, ns: false }, intersection: { x: 240, z: 200 } }))
   const gv = graphOf(s) as unknown as { voices: { car: number; pan: { node: LegacyPanner } }[]; beds: { pan: { node: LegacyPanner } }[]; tonePan: { node: LegacyPanner } }
@@ -1219,7 +1211,7 @@ test('check chime: head-locked into the master, one fresh source per play, only 
     assert.equal(ch[kind].sampleRate, SYNTH_RATE)
     assert.deepEqual(ch[kind].data, expected)
   }
-  const panners = VOICE.count + MURMUR.sources + 1 + CUE.slots + 1
+  const panners = pannersOf(VOICE.count, MURMUR.sources)
   assert.equal(ctx.of(FakePanner).length, panners, 'the chime adds no panner')
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'and no source up front')
   // Its gain joins the master (the gain that feeds the limiter): not the cabin's low-pass, a panner or a reverb send.
@@ -1563,7 +1555,7 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   const rv = reverbOf(s)!
   assert.ok(rv, 'a reverb where the engine has a convolver')
   assert.equal(ctx.of(FakeConvolver).length, 1, 'one convolver per soundscape: the sends fan in')
-  assert.equal(ctx.of(FakePanner).length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'the reverb adds no panner')
+  assert.equal(ctx.of(FakePanner).length, pannersOf(VOICE.count, MURMUR.sources), 'the reverb adds no panner')
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'and no source')
   assert.equal(rv.convolver.normalize, false, 'the rendered impulse has unit energy: the sends alone set the wetness')
   assert.ok(reachesDestination(ctx, rv.convolver), 'the tail returns to the bus')
@@ -1861,8 +1853,8 @@ test('every sound start, change and stop is reported once with its position; a l
 
 // Local split screen (Design B): several soundscapes over one shared context, each in head space
 
-/** The number of panners one soundscape builds: car voices, murmur beds, the walk tones, the cues, speech. */
-const pannersOf = (voices: number, beds: number) => voices + beds + 1 + CUE.slots + 1
+/** The number of panners one soundscape builds: car voices (the engine's place and the exhaust's tips of each), murmur beds, the walk tones, the cues, speech. */
+const pannersOf = (voices: number, beds: number) => voices * 2 + beds + 1 + CUE.slots + 1
 
 test('toHeadSpace: a rigid move into the head frame, the inverse of listenerBasis, right of the head to +x and ahead to −z', () => {
   const rng = createRng(0x5ea7)
@@ -2049,4 +2041,292 @@ test('the refusal chime plays its own buffer on the chime\'s gain, captioned as 
   assert.equal(src.buffer, ch.refused)
   assert.equal(src.outputs[0], ch.gain)
   assert.deepEqual(heard, [{ detail: 'refused', label: 'step out' }])
+}))
+
+// ---------------------------------------------------------------------------- each vehicle's own powertrain
+
+interface TrainVoice {
+  car: number; fading: boolean; gear: number; rpm: number; waves: string; pipe: number
+  pan: { node: FakePanner }; tail: { node: FakePanner }
+  freq: { param: FakeParam }; pipeFreq: { param: FakeParam }; whineFreq: { param: FakeParam }; pipeCut: { param: FakeParam }; squealCut: { param: FakeParam }
+  engineGain: { param: FakeParam }; tyreGain: { param: FakeParam }; pipeNear: { param: FakeParam }; pipeFar: { param: FakeParam }
+  raspGain: { param: FakeParam }; raspDepth: { param: FakeParam }; whineGain: { param: FakeParam }; squealGain: { param: FakeParam }
+  formants: [FakeBiquad, FakeBiquad]; raspBand: FakeBiquad; oscs: [FakeOsc, FakeOsc, FakeOsc]
+}
+const trainsOf = (s: Soundscape) => (s as unknown as { graph: { voices: TrainVoice[]; waves: Record<string, [unknown, unknown, unknown]> } }).graph
+const voiceOf = (s: Soundscape, index: number): TrainVoice => trainsOf(s).voices.find((v) => v.car === index)!
+const LEVELS = ['engineGain', 'tyreGain', 'pipeNear', 'pipeFar', 'raspGain', 'raspDepth', 'whineGain', 'squealGain'] as const
+
+test('the pool\'s own numbers agree with the powertrains\': the sedan\'s engine sits where the voice always sat', () => {
+  const out = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
+  emittersOf(KIND.sedan, pipeOf(0), out)
+  assert.deepEqual(out.engine, [VOICE.nose, VOICE.height, 0])
+  assert.equal(ENGINE.fundamental, 1 / 120, 'the oscillators run at the cycle\'s rate: half the crank\'s')
+  assert.ok(VOICE.tail[0] < VOICE.tail[1] && VOICE.tail[1] < VOICE.maxDistance)
+  assert.equal(carLoudness(12), carLoudness(12, 1))
+  assert.ok(carLoudness(12, loudnessOf(POWERTRAINS.dieselSix)) > carLoudness(12) && carLoudness(12, loudnessOf(POWERTRAINS.motor)) < carLoudness(12))
+  near(carLoudness(30, 0), tyreLevel(30), 1e-12, 'a silent engine still has its tyres')
+  // The loudest pipe on the loudest engine at full voice, as the pool plays it: under the tyres' own ceiling.
+  const loudest = Math.max(...Object.values(POWERTRAINS).map((p) => exhaustLevel(p, p.redlineRpm, 1))) * Math.max(...PIPES.map((p) => p.gain)) * TRAIN.pipe
+  assert.ok(loudest > 0.5 && loudest < 0.8, `${loudest}`)
+  assert.ok(TRAIN.rasp > 0 && TRAIN.raspDepth > 0 && TRAIN.squeal > 1 && TRAIN.squealQ > 10 && TRAIN.shiftCut > 0.05 && TRAIN.shiftLoad < 0.5 && TRAIN.blip > 0.4 && TRAIN.blipTo < 0.7)
+})
+
+test('a voice takes its car\'s powertrain: the waves, the pipe\'s resonances, the engine and the exhaust in step', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const g = trainsOf(s)
+  assert.deepEqual(Object.keys(g.waves).sort(), Object.keys(POWERTRAINS).sort())
+  for (const p of Object.values(POWERTRAINS)) assert.equal(g.waves[p.id][1] === null, p.fuel === 'electric', `${p.id}: only a motor has no exhaust wave`)
+  const cars: CarSample[] = [{ ...car(206, 205, 9, 0), kind: KIND.coupe, throttle: 0.4 }, { ...car(196, 205, 0, 0), kind: KIND.coach }, car(200, 212, 9, 0)]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const coupe = voiceOf(s, 0), coach = voiceOf(s, 1), sedan = voiceOf(s, 2)
+  assert.deepEqual([coupe.waves, coach.waves, sedan.waves], ['eight', 'dieselSix', 'four'])
+  for (const [v, id] of [[coupe, 'eight'], [coach, 'dieselSix'], [sedan, 'four']] as const) {
+    assert.deepEqual(v.oscs.map((o) => o.wave), [...g.waves[id]], `${id}: the three oscillators play its waves`)
+    const p = POWERTRAINS[id]
+    for (let i = 0; i < 2; i++) {
+      assert.equal(v.formants[i].type, 'peaking')
+      assert.equal(v.formants[i].frequency.target, p.formants[i][0])
+      assert.equal(v.formants[i].gain.target, p.formants[i][1], 'the factory pipe adds no ring')
+      assert.equal(v.formants[i].Q.target, p.formants[i][2])
+    }
+    assert.equal(v.raspBand.frequency.target, p.rasp[0])
+    assert.equal(v.pipeFreq.param.target, v.freq.param.target, `${id}: one engine, two voices, one rate`)
+    assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0 && v.raspGain.param.target > 0 && v.raspDepth.param.target > 0, id)
+  }
+  // The coupe's own gearbox and revs, not the sedan's; the coach idles at its own idle.
+  const scale = carTimbre(0), eight = POWERTRAINS.eight
+  const gear = gearOf(eight, 9, 0, wheelRadiusOf(KIND.coupe), scale, 0.4)
+  assert.equal(coupe.gear, gear)
+  const doppler = dopplerFactor(206, 205 + VOICE.nose, 0, 9, 200, 205, 0, 0)
+  near(coupe.freq.param.target, rpmOf(eight, 9, gear, 0.4, wheelRadiusOf(KIND.coupe), scale) * ENGINE.fundamental * scale * doppler, coupe.freq.param.target * 0.01)
+  near(coach.freq.param.target, POWERTRAINS.dieselSix.idleRpm * ENGINE.fundamental * carTimbre(1), coach.freq.param.target * 0.012)
+  // The roughness rides the engine's own pulses: its oscillator drives the noise's gain.
+  const drives = ctxOf().of(FakeGain).filter((gn) => gn.drives.length > 0)
+  assert.equal(drives.length, VOICE.count, 'one modulator a voice')
+  for (const v of g.voices) assert.ok(v.oscs[0].outputs.some((o) => o instanceof FakeGain && o.drives.includes(v.raspGain.param as FakeParam)), 'the engine oscillator, through its depth, into the roughness gain')
+  s.dispose()
+}))
+
+test('the exhaust sounds from the tips of a car close by, and from the engine\'s place for one far off', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const out = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
+  // Heading π/2: forward is +x, so the tail is towards −x and the car's right towards +z.
+  const cars: CarSample[] = [{ ...car(204, 205, 0, Math.PI / 2), kind: KIND.sedan }, { ...car(200 + (VOICE.tail[0] + VOICE.tail[1]) / 2, 205, 0, Math.PI / 2), kind: KIND.sedan }, { ...car(200 + VOICE.tail[1] + 8, 205, 0, Math.PI / 2), kind: KIND.sedan }]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars }))
+  const close = voiceOf(s, 0), mid = voiceOf(s, 1), far = voiceOf(s, 2)
+  emittersOf(KIND.sedan, pipeOf(0), out)
+  near(close.tail.node.positionX.target, 204 + out.exhaust[0], 0.02)
+  near(close.tail.node.positionY.target, out.exhaust[1], 1e-6)
+  near(close.tail.node.positionZ.target, 205 + out.exhaust[2], 0.02)
+  assert.ok(close.tail.node.positionX.target < 204 - 2 && close.pan.node.positionX.target > 204 + 1, 'the pipe behind, the engine ahead')
+  assert.ok(close.pipeNear.param.target > 0)
+  near(close.pipeFar.param.target, 0, 1e-9)
+  assert.ok(mid.pipeNear.param.target > 0 && mid.pipeFar.param.target > 0, 'between the two, both')
+  near(mid.pipeNear.param.target, mid.pipeFar.param.target, 1e-6)
+  near(far.pipeNear.param.target, 0, 1e-9)
+  assert.ok(far.pipeFar.param.target > 0)
+  // Equal power across the hand-over: the same exhaust, whichever panner carries it.
+  near(Math.hypot(mid.pipeNear.param.target, mid.pipeFar.param.target), close.pipeNear.param.target, close.pipeNear.param.target * 0.02)
+  // A side exit is at the sill on the car's right; stacks stand up behind the cab. (A car's kind never changes under
+  // a voice: only the pipe its build wears does.)
+  cars[0] = { ...cars[0], pipe: 5 }
+  for (let i = 0; i < 40; i++) tick(s, frame({ cars }))
+  emittersOf(KIND.sedan, pipeOf(5), out)
+  near(close.tail.node.positionZ.target, 205 + out.exhaust[2], 0.02)
+  assert.ok(close.tail.node.positionZ.target > 205 + 0.5)
+  cars[0] = { ...cars[0], pipe: 6 }
+  for (let i = 0; i < 40; i++) tick(s, frame({ cars }))
+  assert.ok(close.tail.node.positionY.target > 1.5, 'stacks end up high')
+  s.dispose()
+}))
+
+test('throttle is heard: the revs flare against the converter, the exhaust opens up, an upshift cuts the torque for a moment', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const cars: CarSample[] = [{ ...car(204, 205, 0, 0), kind: KIND.suv, throttle: 0 }]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const v = voiceOf(s, 0), six = POWERTRAINS.six
+  const idleHz = v.freq.param.target, idleExhaust = v.pipeNear.param.target, idleCut = v.pipeCut.param.target
+  near(v.rpm, six.idleRpm, 1)
+  cars[0] = { ...cars[0], throttle: 1 }
+  tick(s, frame({ cars }))
+  assert.ok(v.rpm > six.idleRpm && v.rpm < six.stallRpm, `one pass on the revs are on their way up, not there: ${v.rpm}`)
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  near(v.rpm, six.stallRpm, 2)
+  assert.ok(v.freq.param.target > idleHz * 2.5 && v.pipeNear.param.target > idleExhaust * 2.5 && v.pipeCut.param.target > idleCut * 2)
+  // A reversing throttle is the same load: the sign is only the direction.
+  cars[0] = { ...cars[0], throttle: -1 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.rpm, six.stallRpm, 2)
+  // Flat out through first: the gear is held far past the light-driving shift point, and the upshift dips the exhaust.
+  let dipped = false, peak = 0, before = 0
+  for (let speed = 0; speed <= 24; speed += 0.05) {
+    cars[0] = { ...cars[0], speed, throttle: 1 }
+    const gear = v.gear
+    before = v.pipeNear.param.target
+    tick(s, frame({ cars }))
+    if (v.gear > gear && !dipped) { dipped = v.pipeNear.param.target < before * 0.6; assert.ok(peak > six.upshiftRpm * 1.5, `first was held to ${Math.round(peak)} rpm`) }
+    peak = Math.max(peak, v.rpm)
+  }
+  assert.ok(dipped, 'the torque cut of the first upshift')
+  assert.ok(peak < six.redlineRpm)
+  // An unreadable throttle is a closed one.
+  cars[0] = { ...cars[0], speed: 0, throttle: Number.NaN }
+  for (let i = 0; i < 120; i++) tick(s, frame({ cars }))
+  near(v.rpm, six.idleRpm, 2)
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+}))
+
+test('a pod has no engine note: an alert tone at low speed, a whine with its turns, nothing from a pipe', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const cars: CarSample[] = [{ ...car(204, 205, 3, 0), kind: KIND.pod, throttle: 0.5 }]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const v = voiceOf(s, 0), motor = POWERTRAINS.motor
+  assert.equal(v.waves, 'motor')
+  const doppler = dopplerFactor(204, 205, 0, 3, 200, 205, 0, 0), scale = carTimbre(0)
+  near(v.freq.param.target, alertHz(3) * scale * doppler, 0.5)
+  near(v.pipeNear.param.target, 0, 1e-12); near(v.pipeFar.param.target, 0, 1e-12); near(v.raspGain.param.target, 0, 1e-12); near(v.raspDepth.param.target, 0, 1e-12)
+  assert.ok(v.engineGain.param.target > 0 && v.whineGain.param.target > 0)
+  const out = { hz: 0, level: 0 }
+  whineOf(motor, 3, 0.55, 0, wheelRadiusOf(KIND.pod), out)
+  near(v.whineFreq.param.target, out.hz * scale * doppler, out.hz * 0.01)
+  const slow = v.whineFreq.param.target
+  // At speed the alert is gone and the whine is an octave and more up.
+  cars[0] = { ...cars[0], speed: 12 }
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  near(v.engineGain.param.target, 0, 1e-9)
+  assert.ok(v.whineFreq.param.target > slow * 3)
+  // Standing still it is silent but for nothing at all.
+  cars[0] = { ...cars[0], speed: 0, throttle: 0 }
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  for (const k of LEVELS) near(v[k].param.target, 0, 1e-9, k)
+  // A diesel's turbocharger: no whistle at idle, one under load once the boost has built.
+  cars.push({ ...car(196, 205, 12, 0), kind: KIND.van, throttle: 0 })
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const van = voiceOf(s, 1)
+  near(van.whineGain.param.target, 0, 1e-9)
+  cars[1] = { ...cars[1], throttle: 1 }
+  tick(s, frame({ cars }))
+  const early = van.whineGain.param.target
+  for (let i = 0; i < 90; i++) tick(s, frame({ cars }))
+  assert.ok(van.whineGain.param.target > 0.01 && van.whineGain.param.target > early * 5, 'the whistle trails the throttle')
+  s.dispose()
+}))
+
+test('a tyre squeals when the car slides sideways or the handbrake locks it, and only then', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  // Heading 0: forward is +z. Straight ahead at 12 m/s: no squeal.
+  const cars: CarSample[] = [{ ...car(204, 205, 12, 0), vx: 0, vz: 12 }]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars }))
+  const v = voiceOf(s, 0)
+  near(v.squealGain.param.target, 0, 1e-12)
+  const calm = v.squealCut.param.target
+  // The tail steps out: 4 m/s across its own heading.
+  cars[0] = { ...cars[0], vx: 4 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.ok(v.squealGain.param.target > 1, `a sliding tyre is heard over the engine: ${v.squealGain.param.target}`)
+  assert.ok(v.squealCut.param.target > calm, 'and sings higher the harder it slides')
+  cars[0] = { ...cars[0], vx: 0 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.squealGain.param.target, 0, 1e-12)
+  cars[0] = { ...cars[0], handbrake: true }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.ok(v.squealGain.param.target > 1, 'locked wheels at speed')
+  cars[0] = { ...cars[0], speed: 0, vz: 0 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.squealGain.param.target, 0, 1e-12, 'a parked car with its handbrake on is silent')
+  // A velocity that cannot be read is no slide.
+  cars[0] = { ...cars[0], speed: 12, handbrake: false, vx: Number.NaN, vz: 12 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.squealGain.param.target, 0, 1e-12)
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+}))
+
+test('the Garage: a changed exhaust is fitted at once and the engine is revved once to hear it', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const listener = { x: 300, y: 1.9, z: 294, yaw: 0, pitch: 0 }
+  const cars: CarSample[] = [{ ...car(300, 300, 0, 0, true), kind: KIND.coupe, throttle: 0, pipe: 0 }]
+  // The Garage looks at the car from outside: not the cabin.
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars, listener, interior: false }))
+  const v = voiceOf(s, 0), eight = POWERTRAINS.eight
+  near(v.rpm, eight.idleRpm, 1)
+  const stock = v.pipeNear.param.target, stockCut = v.pipeCut.param.target
+  near(v.tail.node.positionZ.target, 300 - CAR.halfLength, 0.02)
+  cars[0] = { ...cars[0], pipe: 3 }
+  tick(s, frame({ cars, listener, interior: false }))
+  assert.equal(v.pipe, 3)
+  for (let i = 0; i < 2; i++) assert.equal(v.formants[i].gain.target, eight.formants[i][1] + pipeOf(3).ring)
+  let peak = 0
+  for (let i = 0; i < 20; i++) { tick(s, frame({ cars, listener, interior: false })); peak = Math.max(peak, v.rpm) }
+  assert.ok(peak > eight.idleRpm * 3 && peak < eight.redlineRpm * 0.7, `the rev reached ${Math.round(peak)} rpm`)
+  for (let i = 0; i < 120; i++) tick(s, frame({ cars, listener, interior: false }))
+  near(v.rpm, eight.idleRpm, 2, 'and settles back to its idle')
+  near(v.pipeNear.param.target, stock * pipeOf(3).gain, stock * 0.02, 'the same idle through a louder pipe')
+  near(v.pipeCut.param.target, stockCut * pipeOf(3).bright, stockCut * 0.02, 'and a brighter one')
+  // The same pipe again is no change: no second rev. Nor is one given to a car that is moving, or to another's car.
+  for (let i = 0; i < 30; i++) { tick(s, frame({ cars, listener, interior: false })); assert.ok(v.rpm < eight.idleRpm + 3) }
+  cars[0] = { ...cars[0], speed: 6, pipe: 4 }
+  for (let i = 0; i < 120; i++) tick(s, frame({ cars, listener, interior: false }))
+  assert.equal(v.pipe, 4)
+  near(v.rpm, rpmOf(eight, 6, v.gear, 0, wheelRadiusOf(KIND.coupe), carTimbre(0)), 3)
+  // An exhaust number that is none is the factory pipe.
+  cars[0] = { ...cars[0], speed: 0, pipe: 99 }
+  for (let i = 0; i < 200; i++) tick(s, frame({ cars, listener, interior: false }))
+  near(v.pipeNear.param.target, stock, stock * 0.02)
+  s.dispose()
+}))
+
+test('inside the car the driver\'s own exhaust is behind them, and every level of a voice fades before it changes car', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const listener = { x: 300, y: 1.2, z: 300, yaw: Math.PI, pitch: 0 }
+  const cars: CarSample[] = [{ ...car(300, 300.5, 9, 0, true), kind: KIND.sedan, throttle: 0.3, vx: 0, vz: 9 }]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars, listener, interior: true }))
+  const own = voiceOf(s, 0)
+  near(own.pan.node.positionZ.target, 300 + CABIN.engineBay, 0.02)
+  near(own.pan.node.positionY.target, 1.2 - CABIN.drop, 1e-6)
+  assert.ok(own.tail.node.positionZ.target < 300 - 1.5, `the pipe is behind the seat: ${own.tail.node.positionZ.target}`)
+  assert.ok(own.tail.node.positionY.target < 1.2 - 0.5, 'and low')
+  assert.ok(own.pipeNear.param.target > 0)
+  near(own.pipeFar.param.target, 0, 1e-12, 'always from its own place for the driver')
+  near(own.pipeFreq.param.target, own.freq.param.target, 1e-9, 'no Doppler between a driver and their own car')
+  // A pool of one, and a louder car arrives: the voice fades whole, switches silent, and comes back as the other car.
+  const one = new Soundscape({ voices: 1 })
+  one.unlock()
+  const street: CarSample[] = [{ ...car(204, 205, 8, 0), kind: KIND.van, throttle: 0.6, vx: 3, vz: 8 }]
+  for (let i = 0; i < 80; i++) tick(one, frame({ cars: street }))
+  const v = trainsOf(one).voices[0]
+  assert.equal(v.car, 0)
+  for (const k of ['engineGain', 'tyreGain', 'pipeNear', 'raspGain', 'raspDepth', 'squealGain'] as const) assert.ok(v[k].param.target > 0, k)
+  street[0] = { ...street[0], x: 260 }
+  street.push({ ...car(201, 205, 12, 0), kind: KIND.coupe, throttle: 1 })
+  tick(one, frame({ cars: street }))
+  assert.ok(v.fading)
+  for (const k of LEVELS) near(v[k].param.target, 0, 1e-12, `${k} fades`)
+  tick(one, frame({ cars: street }), 0.3)
+  assert.equal(v.car, 1)
+  assert.equal(v.waves, 'eight')
+  for (let i = 0; i < 30; i++) tick(one, frame({ cars: street }))
+  for (const k of LEVELS) {
+    let lastTarget: Ev | null = null
+    for (const e of v[k].param.events) {
+      if (e.kind === 'set') {
+        assert.equal(e.v, 0, `${k} only jumps to silence`)
+        if (lastTarget && lastTarget.v !== 0) assert.fail(`${k} jumped while audible`)
+        if (lastTarget) assert.ok(e.t - lastTarget.t >= 5 * VOICE.fade - 1e-9, `${k} jumped before the fade finished`)
+      }
+      if (e.kind === 'target') lastTarget = e
+    }
+  }
+  // The filters a new car resets are set while the voice is silent: after the fade, never during it.
+  s.dispose()
+  one.dispose()
 }))

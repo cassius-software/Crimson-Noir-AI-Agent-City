@@ -3731,9 +3731,14 @@ export class Engine {
     f.listener.x = cam.position.x; f.listener.y = cam.position.y; f.listener.z = cam.position.z
     f.listener.yaw = cam.rotation.y; f.listener.pitch = cam.rotation.x
     const p = st.poses
+    const kinds = this.sim.meta.kind
     for (let i = 0; i < f.cars.length; i++) {
       const c = f.cars[i], o = i * POSE.stride
       c.x = p[o + POSE.x]; c.z = p[o + POSE.z]; c.heading = p[o + POSE.heading]; c.speed = p[o + POSE.speed]; c.player = i === driving
+      // What it sounds like (carSound.ts): its kind's powertrain, how hard it is driven, how fast it slides, and the
+      // exhaust its build wears (a car the fleet draws has the factory pipe).
+      c.kind = kinds[i]; c.throttle = p[o + POSE.throttle]; c.vx = p[o + POSE.vx]; c.vz = p[o + POSE.vz]; c.handbrake = false
+      c.pipe = this.built.buildOf(i)?.exhaust ?? 0
     }
     f.crowd.near = this.crowd.stats.drawnNear; f.crowd.waiting = st.crowd.stats.waiting; f.crowd.crossing = st.crowd.stats.crossing
     f.daylight = this.sun.daylight
@@ -3751,6 +3756,9 @@ export class Engine {
     const cam = this.world.camera
     // HeadRig sets rotation (pitch, yaw, 0, 'YXZ'): the listener is the head, on foot or in the driver's seat.
     this.soundFrame(f, cam, st, dt, st.driving)
+    if (st.driving >= 0 && st.driving < f.cars.length) f.cars[st.driving].handbrake = this.drive.handbrake
+    // The Garage looks at the car from outside: the listener is out of the cabin, and hears the pipe it has just chosen.
+    if (this.carShow !== null) f.interior = false
     // The room the listener stands in (acoustics.ts), found again when the head crosses into another 2 m cell. A region
     // has no page-side geometry (its walls live in the worker): no room there, every voice dry.
     const cell = this.places ? Number.NaN : cellOf(cam.position.x, cam.position.z)
@@ -3795,6 +3803,8 @@ export class Engine {
   private listenFor(v: PlayerView, k: number, st: StepState, dt: number, speaking: { x: number; z: number } | undefined, speakerRoom: AudioFrame['room']): void {
     const f = v.sound, cam = v.camera
     this.soundFrame(f, cam, st, dt, st.drivings[k] ?? -1)
+    const own = st.drivings[k] ?? -1
+    if (own >= 0 && own < f.cars.length) f.cars[own].handbrake = v.drive.handbrake
     const cell = this.places ? Number.NaN : cellOf(cam.position.x, cam.position.z)
     if (cell !== v.listenerCell) {
       v.listenerCell = cell

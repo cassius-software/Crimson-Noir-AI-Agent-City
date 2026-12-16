@@ -311,7 +311,7 @@ test('load, rise and the levels: louder with revs, much louder with load, and a 
     const quiet = exhaustLevel(p, p.idleRpm, 0.1), pulling = exhaustLevel(p, p.upshiftRpm, 1), flat = exhaustLevel(p, p.redlineRpm, 1)
     assert.ok(quiet > 0 && quiet < pulling && pulling < flat, p.id)
     assert.ok(flat / quiet > 6, `${p.id}: full voice is ${Math.round(flat / quiet)} times the idle`)
-    assert.ok(flat <= 0.6, `${p.id}: ${flat} leaves the limiter alone`)
+    assert.ok(flat <= 0.8, `${p.id}: ${flat} is in the range the pool trims (audio.ts TRAIN.pipe)`)
     assert.ok(exhaustLevel(p, 3000, 1) > exhaustLevel(p, 3000, 0.2) * 1.8, `${p.id}: a lifted throttle falls away`)
     assert.ok(engineLevel(p, p.idleRpm, 0.1, 0) > 0)
     assert.ok(engineLevel(p, p.redlineRpm, 1, 30) > engineLevel(p, p.idleRpm, 0.1, 0))
@@ -324,8 +324,9 @@ test('load, rise and the levels: louder with revs, much louder with load, and a 
   // The eight is the loudest pipe in the city; a diesel knocks loudest at idle, a petrol engine rasps when driven.
   assert.ok(exhaustLevel(POWERTRAINS.eight, 4000, 1) > exhaustLevel(POWERTRAINS.four, 4000, 1))
   assert.ok(raspLevel(POWERTRAINS.dieselSix, POWERTRAINS.dieselSix.idleRpm, 0.3) > raspLevel(POWERTRAINS.dieselSix, POWERTRAINS.dieselSix.redlineRpm, 0.3))
-  assert.ok(raspLevel(POWERTRAINS.eight, 5000, 1) > raspLevel(POWERTRAINS.eight, 5000, 0.1) * 2)
-  assert.ok(raspLevel(POWERTRAINS.dieselFour, 900, 0.3) > raspLevel(POWERTRAINS.four, 900, 0.3) * 3)
+  assert.ok(raspLevel(POWERTRAINS.eight, 5000, 1) > raspLevel(POWERTRAINS.eight, 5000, 0.1) * 1.7)
+  assert.ok(raspLevel(POWERTRAINS.eight, POWERTRAINS.eight.idleRpm, 0.3) > 0.02, 'an idling engine is never only its note')
+  assert.ok(raspLevel(POWERTRAINS.dieselFour, 900, 0.3) > raspLevel(POWERTRAINS.four, 900, 0.3) * 2)
   for (const id of ['motor', 'smallMotor'] as const) {
     const p = POWERTRAINS[id]
     assert.equal(exhaustLevel(p, 5000, 1), 0)
@@ -392,15 +393,15 @@ test('the Garage has one pipe for every exhaust a build can wear, each louder or
   assert.deepEqual(PIPES[0], { gain: 1, bright: 1, ring: 0, pops: 1, at: 'tail' })
   for (let i = 1; i < PIPES.length; i++) {
     const p = PIPES[i]
-    assert.ok(p.gain > 1 && p.gain <= 1.6 && p.bright > 1 && p.bright <= 2 && p.ring >= 0 && p.pops >= 1, `pipe ${i}`)
+    assert.ok(p.gain > 1 && p.gain <= 1.4 && p.bright > 1 && p.bright <= 2 && p.ring >= 0 && p.pops >= 1, `pipe ${i}`)
     assert.ok(Object.isFrozen(p))
   }
   assert.equal(pipeOf(3), PIPES[3])
   assert.equal(pipeOf(-1), PIPES[0])
   assert.equal(pipeOf(7), PIPES[0])
   assert.equal(pipeOf(1.5), PIPES[0])
-  // The loudest pipe on the loudest engine at full voice still leaves the limiter alone.
-  assert.ok(exhaustLevel(POWERTRAINS.eight, POWERTRAINS.eight.redlineRpm, 1) * Math.max(...PIPES.map((p) => p.gain)) < 0.95)
+  // The loudest pipe on the loudest engine at full voice, before the pool's own trim.
+  assert.ok(exhaustLevel(POWERTRAINS.eight, POWERTRAINS.eight.redlineRpm, 1) * Math.max(...PIPES.map((p) => p.gain)) < 1.1)
 })
 
 test('a lifted throttle crackles only on a petrol engine that was pulling, and more through an open pipe', () => {
