@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  afterLoss, afterRefusal, clearKernelMemory, describeKernelMemory, KERNEL_MEMORY_KEY, kernelLostFailure, kernelNoneFailure, KernelResetError, KernelWatch, loadKernelMemory,
+  EARLIER_SOURCES, afterLoss, afterRefusal, clearKernelMemory, describeKernelMemory, KERNEL_MEMORY_KEY, kernelLostFailure, kernelNoneFailure, KernelResetError, KernelWatch, loadKernelMemory,
   familyKernel, heldNone, LOST_RETRY_MS, LOST_STRIKES, lostBefore, NONE_RETRY_MS, noneHoldMs, parseKernelMemory, planKernel, REFUSED_RETRY_MS, saveKernelMemory, type KernelMemory, type KernelStore, type KernelVerdict,
   type KernelWhere,
 } from './crowdKernelMemory.ts'
@@ -61,6 +61,15 @@ test('the record: read back only where it was learnt (the kernels\' fingerprint,
   assert.equal(loadKernelMemory(s, { ...HERE, sources: 'ffffffff' }), null, 'changed kernels')
   assert.equal(loadKernelMemory(s, { ...HERE, ua: HERE.ua.replace('156', '157') }), null, 'an updated browser')
   assert.equal(loadKernelMemory(s, { ...HERE, adapter: 'qualcomm / adreno-6xx' }), null, 'another GPU')
+  // A record learnt under an earlier text of the same kernels (EARLIER_SOURCES) holds under today's: the rung a GPU
+  // fell to is kept across an edit every GPU compiles alike. Under any other key it does not.
+  for (const earlier of EARLIER_SOURCES) {
+    const old = store()
+    assert.equal(saveKernelMemory(old, { ...HERE, sources: earlier }, { from: 'lite', why: 'lost', rung: 'full', words: GONE }, 1234), true)
+    assert.deepEqual(loadKernelMemory(old, HERE), record({ at: 1234, sources: earlier }), `learnt under ${earlier}`)
+    assert.equal(loadKernelMemory(old, { ...HERE, ua: HERE.ua.replace('156', '157') }), null, 'an earlier key keeps every other condition')
+  }
+  assert.ok(EARLIER_SOURCES.length > 0 && !EARLIER_SOURCES.includes(HERE.sources) && !EARLIER_SOURCES.includes('ffffffff'))
   // Anything that is not a record reads as nothing.
   const raw = JSON.stringify(record())
   for (const bad of [null, '', 'x', '[]', '{}', '"lite"', raw.replace('"v":1', '"v":2'), raw.replace('"from":"lite"', '"from":"full"'), raw.replace('"from":"lite"', '"from":"heavy"'),

@@ -28,6 +28,7 @@ import { CITY } from '../01_Initialize_World/city.ts'
 // Erased at runtime; the module itself is imported below, once the `?raw` hook is in place.
 import type { CarState, CrowdKernel, CullInput, CullSettings, SharedBuffers } from './crowdCompute.ts'
 import type { CrowdStepInput } from './crowdSensor.ts'
+import { EARLIER_SOURCES } from './crowdKernelMemory.ts'
 import { ACTIVITY, INTERVIEW_DISTANCE, onRoad, OperatorTrail, RECRUIT_SLOTS, sidewalkPath, SUMMON_ACCEPT, TETHER_PACE, TRAIL } from './skills.ts'
 import { kindOf } from '../07_Execute_Actions/bootFailure.ts'
 import { leanWgsl } from '../01_Initialize_World/leanWgsl.node.ts'
@@ -2304,9 +2305,11 @@ test('a region\'s module reads its window\'s corner from four uniforms; crowd.wg
 test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt under; the city\'s and the cull\'s modules are byte for byte the same', () => {
   // crowdKernelMemory.ts keeps what each GPU did with the kernels under kernelSourcesKey (the three .wgsl texts and the
   // workgroup widths). An edit to crowd.wgsl, crowdWay.wgsl or crowdWayLite.wgsl makes every device ask afresh: a GPU that
-  // once went down compiling the full kernel tries it again. A window that travels needs none (its corner moves through
-  // the header's uniforms), so such an edit must be deliberate: update these values with the reason.
-  assert.equal(kernelSourcesKey(), '213bc725', 'the kernels\' fingerprint over the source texts')
+  // once went down compiling the full kernel tries it again. Such an edit must be deliberate: update these values with
+  // the reason, and name the keys it replaces in EARLIER_SOURCES when every GPU compiles the new text as the old (the
+  // one line that leaves a travelling window's resting people as they are), or empty that list when it may not.
+  assert.equal(kernelSourcesKey(), '942d5684', 'the kernels\' fingerprint over the source texts')
+  assert.deepEqual(EARLIER_SOURCES, ['213bc725', '70e1ea00'], 'the texts before the resting line, development and shipped')
   const shipped = () => {
     let h = 0x811c9dc5
     for (const text of [JSON.stringify(CROWD_WORKGROUP), ...['crowd', 'crowdWay', 'crowdWayLite'].map((f) => leanWgsl(readFileSync(new URL(`./${f}.wgsl`, import.meta.url), 'utf8')))]) {
@@ -2315,10 +2318,10 @@ test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt 
     }
     return (h >>> 0).toString(16).padStart(8, '0')
   }
-  assert.equal(shipped(), '70e1ea00', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
+  assert.equal(shipped(), '57efc5a8', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
   const fnv = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16).padStart(8, '0') }
-  assert.equal(fnv(crowdShader(512)), 'b90da406', 'the city\'s module and the page\'s cull, full kernel')
-  assert.equal(fnv(crowdShader(2500, undefined, undefined, 'lite')), 'dbe102cc', 'the city\'s light kernel at the phone\'s crowd')
+  assert.equal(fnv(crowdShader(512)), 'd988655d', 'the city\'s module and the page\'s cull, full kernel')
+  assert.equal(fnv(crowdShader(2500, undefined, undefined, 'lite')), '26643201', 'the city\'s light kernel at the phone\'s crowd')
 })
 
 test('windowValues: the window\'s corner and its hash grid\'s, each at the start of its 256-byte slot; anything else refused', () => {
