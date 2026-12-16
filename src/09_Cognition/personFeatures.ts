@@ -24,6 +24,7 @@
  * What breaks if it is removed? Nobody can ask what one person in the crowd is doing or who is stuck, and a recruited
  * person answers without knowing what they were called away from.
  */
+import { REST_FLOOR } from '../03_Spawn_Agents/crowdRows.ts'
 import { PEDESTRIAN_MAX_SPEED } from '../03_Spawn_Agents/crowdSensor.ts'
 import { ACTIVITY } from '../03_Spawn_Agents/skills.ts'
 import { featureRow, topK } from './features.ts'
@@ -232,7 +233,10 @@ export class PersonReadings {
     const xz = this.#xz, from = this.#from, spin = this.#spin, speeds = this.#speed, activity = this.#activity, before = this.#before, calling = this.#calling
     const vel = 4 * agents, pose = 8 * agents, r2 = STUCK_RADIUS * STUCK_RADIUS
     for (let i = 0; i < agents; i++) {
-      const x = frame[4 * i], z = frame[4 * i + 2], s = frame[vel + 4 * i + 3]
+      // Someone a travelling street window has at rest (crowdRows.ts REST: under the floor, far off every map) is
+      // nobody: no place, so never measured, never near anyone and no card, until they are set down again.
+      const away = frame[4 * i + 1] < REST_FLOOR
+      const x = away ? Number.NaN : frame[4 * i], z = away ? Number.NaN : frame[4 * i + 2], s = frame[vel + 4 * i + 3]
       const speed = s > 0 ? Math.min(s, PEDESTRIAN_MAX_SPEED) : 0
       const code = codeOf(frame[pose + 4 * i + 3])
       xz[2 * i] = x

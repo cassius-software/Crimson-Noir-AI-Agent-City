@@ -243,6 +243,41 @@ test('view: the player\'s own body, a stranger and a place that is not a number 
   assert.equal(p.view(1)!.near, 0, 'the player and someone nowhere are not counted as close by')
 })
 
+test('someone a travelling window has at rest (below the floor, far off every map) is nobody: not measured, not near anyone, no card; back in the world they are read again', async () => {
+  const { REST, REST_FLOOR } = await import('../03_Spawn_Agents/crowdRows.ts')
+  // Five people at one corner, so every one of them is near the others; 2 and 4 are at rest.
+  const people = [{ x: 0, z: 0 }, { x: 0.5, z: 0 }, { x: 0.6, z: 0.2 }, { x: 0.4, z: 0.3 }, { x: 0.7, z: 0.1 }]
+  const rested = (f: Float32Array, who: number[], y: number = REST.y): Float32Array => {
+    for (const i of who) { f[4 * i] = REST.x; f[4 * i + 1] = y; f[4 * i + 2] = REST.z }
+    return f
+  }
+  const p = new PersonReadings()
+  p.observe(rested(frameOf(people), [2, 4]), 5, 0)
+  assert.equal(p.view(2), null, 'at rest: no card')
+  assert.equal(p.view(4), null)
+  assert.equal(p.lines(2), null)
+  assert.equal(p.crowd()!.measured, 2, 'people 1 and 3 only')
+  assert.equal(p.crowdLines()[0], 'people: 2 measured (person 0 is your own body)')
+  assert.equal(p.view(1)!.near, 1, 'person 3 only: neither the resting nor the player count as close by')
+  assert.equal(p.view(3)!.near, 1)
+  // Every resting person is gathered at one far spot; none of them makes anyone there crowded.
+  const pile = new PersonReadings()
+  pile.observe(rested(frameOf(people), [1, 2, 3, 4]), 5, 0)
+  assert.equal(pile.crowd()!.measured, 0)
+  assert.equal(pile.crowd()!.over[lane('CROWDED')], 0)
+  // The floor is the line: a person just above it is in the world (a cellar, a ravine), just below it is not.
+  const edge = new PersonReadings()
+  edge.observe(rested(frameOf(people), [2], REST_FLOOR + 0.01), 5, 0)
+  assert.notEqual(edge.view(2), null, 'above the floor: still in the world')
+  edge.observe(rested(frameOf(people), [2], REST_FLOOR - 0.01), 5, 0.25)
+  assert.equal(edge.view(2), null, 'below it: at rest')
+  // Woken: set down in the world again, they are read again from that frame on.
+  p.observe(frameOf(people), 5, 0.25)
+  assert.notEqual(p.view(2), null)
+  assert.equal(p.crowd()!.measured, 4)
+  assert.equal(p.view(1)!.near, 3)
+})
+
 test('property: the grid\'s neighbour count equals a plain count over every pair, on 60 seeded crowds, clusters, cell edges and nowheres among them', () => {
   forAll('crowd grid', { seed: 777, runs: 60 }, (g) => {
     const n = g.int(2, 260)
@@ -330,7 +365,7 @@ test('personAbout: plain ASCII lines that say it moves nobody, is hand-written a
 test('the module reads the crowd and never writes it: no import of the crowd\'s simulation, no buffer, no message to the realm', () => {
   const src = readFileSync(new URL('./personFeatures.ts', import.meta.url), 'utf8')
   const imports = [...src.matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1]).sort()
-  assert.deepEqual(imports, ['../03_Spawn_Agents/crowdSensor.ts', '../03_Spawn_Agents/skills.ts', './features.ts'])
+  assert.deepEqual(imports, ['../03_Spawn_Agents/crowdRows.ts', '../03_Spawn_Agents/crowdSensor.ts', '../03_Spawn_Agents/skills.ts', './features.ts'])
   assert.doesNotMatch(src.replace(/^\s*(\/\/|\*).*$/gm, ''), /GPUBuffer|createBuffer|postMessage|\.send\(|\.place\(|\.routeTo\(|summons/)
 })
 

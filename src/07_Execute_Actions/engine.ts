@@ -76,6 +76,8 @@ import { CrowdCull } from '../03_Spawn_Agents/crowdCull.ts'
 import { ACTIVITY } from '../03_Spawn_Agents/skills.ts'
 import { TalkGaze, withinTalk } from '../03_Spawn_Agents/talkGaze.ts'
 import { AGENTS_RANGE } from '../03_Spawn_Agents/crowdSensor.ts'
+import { isResting } from '../03_Spawn_Agents/crowdRows.ts'
+import { REGION_REACH, REGION_REACH_SPLIT } from '../03_Spawn_Agents/crowdReseat.ts'
 import { PULSE, pulseLevel, type HalOutputs } from '../04_Connect_Hardware/hal.ts'
 import { Input, TriggerFeedback } from '../04_Connect_Hardware/input.ts'
 import { KEYBOARD_SEAT, type Seat } from '../04_Connect_Hardware/seats.ts'
@@ -400,6 +402,18 @@ function flushProp(b: DissolveBuffer, amounts: PropAmounts): void {
 }
 
 /** The 2 m cell of a point as one number (NaN for a point that is not finite), for the room caches. */
+/**
+ * A crowd's (x, z) rows with everyone a travelling street window has at rest (crowdRows.ts REST: under the floor, far
+ * off every map) read as nobody: not a number, as a pedestrian the crowd has not placed reads (spatial.ts checkCrowd).
+ */
+function atRestUnplaced(xz: Float32Array): void {
+  for (let i = 0; i < xz.length; i += 2) {
+    if (!isResting(xz[i])) continue
+    xz[i] = Number.NaN
+    xz[i + 1] = Number.NaN
+  }
+}
+
 const cellOf = (x: number, z: number): number => (Number.isFinite(x + z) ? Math.floor(x / 2) * 1e6 + Math.floor(z / 2) : Number.NaN)
 
 
@@ -1296,6 +1310,8 @@ export class Engine {
         ragdoll: options.ragdoll !== false && !pack && !lite, craft: !lite,
         ...(spawns.length > 0 && { spawns }),
         ...(lots.length > 0 && { workplaces: lots }),
+        // The whole map's grid, over which the crowd's window travels with the players (crowdTravel.ts).
+        ...(propMap && { crowdMap: propMap }),
         ...(craftBoxes && craftBoxes.length > 0 && { craftBoxes }),
         ...(shopLots.length > 0 && { shops: shopLots }),
         ...(homeLots.length > 0 && { homes: homeLots }),
@@ -1350,8 +1366,11 @@ export class Engine {
       const mask = (k: QualityKnobs): QualityKnobs => ({ ...(lite ? liteCrowd(k) : k), shadows: k.shadows && options.shadows, post: k.post && options.post, lampLights: lite ? 0 : k.lampLights })
       const first = mask(governor.knobs())
       // In a region without a street window nobody of the procedural crowd is drawn (they walk the procedural grid,
-      // kilometres from the region).
-      const hidden = (c: CullSettings): CullSettings => (empty ? { ...c, maxDistance: 0 } : c)
+      // kilometres from the region). In a generated one the crowd's window travels with the players, and the people it
+      // sets down or rests are kept out of their sight (crowdReseat.ts HIDE): nobody is drawn further off than that
+      // allows (REGION_REACH, REGION_REACH_SPLIT on a shared screen), whatever the tier.
+      const reach = players > 1 ? REGION_REACH_SPLIT : REGION_REACH
+      const hidden = (c: CullSettings): CullSettings => (empty ? { ...c, maxDistance: 0 } : propMap ? { ...c, maxDistance: Math.min(c.maxDistance, reach) } : c)
       const live: QualityRig['live'] = {
         post: true,
         volumetrics: false,
@@ -3711,8 +3730,10 @@ export class Engine {
   /**
    * The city's structure-of-arrays columns for Crimson Noir Script (terminal/noirscript): every array a copy taken now,
    * so a run reads one consistent moment and nothing of the realm is handed out by reference. The crowd straight off
-   * the zero-copy bridge (as crowd.positions above), split into x and z; the cars from the newest poses (mode 0 ai, 1
-   * player, 2 parked, as simProtocol.ts MODES orders them); the kernel's counters; the frame clock.
+   * the zero-copy bridge (as crowd.positions above), split into x and z, the people in the world only (row 0 your own
+   * body, then each pedestrian in turn, those a travelling window has at rest out of sight left out: crowd.n counts the
+   * people the city has); the cars from the newest poses (mode 0 ai, 1 player, 2 parked, as simProtocol.ts MODES
+   * orders them); the kernel's counters; the frame clock.
    */
   private soaTables(): NoirTables {
     const b = this.sim.bridge
@@ -3721,9 +3742,11 @@ export class Engine {
       const n = b.counts.agents
       if (this.crowdXZ.length !== 2 * n) this.crowdXZ = new Float32Array(2 * n)
       b.agentXZ(this.crowdXZ)
-      crowdX = new Float32Array(n)
-      crowdZ = new Float32Array(n)
-      for (let i = 0; i < n; i++) { crowdX[i] = this.crowdXZ[2 * i]; crowdZ[i] = this.crowdXZ[2 * i + 1] }
+      let about = 0
+      for (let i = 0; i < n; i++) if (!isResting(this.crowdXZ[2 * i])) about++
+      crowdX = new Float32Array(about)
+      crowdZ = new Float32Array(about)
+      for (let i = 0, r = 0; i < n; i++) if (!isResting(this.crowdXZ[2 * i])) { crowdX[r] = this.crowdXZ[2 * i]; crowdZ[r] = this.crowdXZ[2 * i + 1]; r++ }
     }
     const p = this.sim.state.poses, cars = this.sim.meta.count
     const x = new Float32Array(cars), z = new Float32Array(cars), heading = new Float32Array(cars), speed = new Float32Array(cars), mode = new Int32Array(cars)
@@ -3827,7 +3850,8 @@ export class Engine {
       process: {
         // A surveyed region has no pedestrians of its own (the procedural crowd it keeps is hidden, kilometres away); a
         // generated one walks its street window.
-        pedestrians: this.places && !this.streets ? 0 : this.options.agents - 1, vehicles: this.options.cars, drawnNear: s.drawnNear, drawnFar: s.drawnFar,
+        // Over a travelling window, those it has at rest out of sight are not counted (CrowdState.about).
+        pedestrians: this.places && !this.streets ? 0 : st.crowd.about ?? this.options.agents - 1, vehicles: this.options.cars, drawnNear: s.drawnNear, drawnFar: s.drawnFar,
         waiting: this.places && !this.streets ? 0 : s.waiting, crossing: this.places && !this.streets ? 0 : s.crossing, yielding: s.retreating, safetyNudges: s.nudges, gpu: this.gpu.adapterInfo,
         sensingAgeMs: st.crowd.ageMs, sensingLagMs: st.crowd.lagMs, crowdFrames: this.crowdFrames, seed: this.options.seed, host: this.options.host,
         // The indoor workplaces (interiors.ts): the city's, a generated region's; a surveyed region has none.
@@ -4226,6 +4250,7 @@ export class Engine {
           if (this.crowdXZ.length !== 2 * b.counts.agents) this.crowdXZ = new Float32Array(2 * b.counts.agents)
           if (b.seq === 0) return new Float32Array(0)
           b.agentXZ(this.crowdXZ)
+          atRestUnplaced(this.crowdXZ)
           return this.crowdXZ.slice()
         },
         cull: (c) => {
