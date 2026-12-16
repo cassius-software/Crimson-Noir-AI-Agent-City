@@ -98,25 +98,25 @@
         },
         "keys": {
           "state": "ci",
-          "note": "Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, T, B, Y, Q, Z, 4, 5, Esc, Enter, tilde, arrows in a home, a drag, clicks. No mouse capture.",
-          "needs": "A, S, D, the arrows on foot, Shift, Space, R, V, H, Q as a ping, the bracket keys and a captured-mouse look added to the desktop scenario.",
+          "note": "Every change. In Linux Chrome injected keys and the mouse press each of the 15 control actions, each effect read back; the look both captured and as a drag.",
+          "needs": "A, S, D and the arrow keys on foot, the [ key and steering at the wheel; then a real keyboard and mouse.",
           "proofs": [
             {
-              "what": "A real key event for W, held, walks the avatar more than half a metre.",
+              "what": "The controls scenario presses each of the 15 control actions with a key or the mouse, each with a check of its own on what it did; this line fails when one is missing from those that passed.",
               "file": "tools/browser/smoke.mjs",
-              "text": "desktop: W walks the avatar",
+              "text": "every control action was pressed",
               "via": "ci-browser"
             },
             {
-              "what": "A mouse drag with the button held turns the head.",
+              "what": "A click on bare city must capture the mouse, and moving it with no button held must turn the head. The drag, read with the mouse free, is one of the 15 actions' checks.",
               "file": "tools/browser/smoke.mjs",
-              "text": "desktop: dragging the mouse turns the head",
+              "text": "controls: keys: a click on the city captures the mouse, and the captured mouse turns the head with no button held",
               "via": "ci-browser"
             },
             {
-              "what": "The E key enters the nearest parked car; W then drives it and E leaves it.",
+              "what": "At the wheel Space held with W through a second of the city's clock must keep the car within 0.25 m, and let go the car must drive on. W, S and R at the wheel have checks of their own.",
               "file": "tools/browser/smoke.mjs",
-              "text": "desktop: E enters the nearest car",
+              "text": "controls: keys: Space holds the car against a full throttle",
               "via": "ci-browser"
             },
             {
@@ -148,13 +148,19 @@
         },
         "pad": {
           "state": "partial",
-          "note": "A script replaces the browser's gamepad list on every page: no real pad, no browser mapping. Sticks, the south button, the d-pad and the console keys only.",
-          "needs": "A virtual pad device under a headed Chrome, or a real pad; triggers, shoulders and the pad's menu pressed in the city.",
+          "note": "A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it each of the 15 control actions is pressed and its effect read.",
+          "needs": "A virtual pad device under a headed Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised.",
           "proofs": [
             {
-              "what": "In Chrome a script pad's left stick walks the avatar and its right stick turns the head.",
+              "what": "With a script pad the controls scenario presses each of the 15 control actions: both sticks and their clicks, the d-pad, the face buttons, a shoulder, both triggers and the pad's menu.",
               "file": "tools/browser/smoke.mjs",
-              "text": "left stick walks the avatar",
+              "text": "every control action was pressed",
+              "via": "ci-browser"
+            },
+            {
+              "what": "Start opens the pad's menu, the d-pad steps to Hide HUD and the south button presses it: the HUD must go, and the same again must bring it back.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "controls: pad: Hide HUD in the pad menu hides the HUD, and Show HUD shows it again",
               "via": "ci-browser"
             },
             {
@@ -167,12 +173,6 @@
               "what": "On the console alone a script pad raises the on-screen keys, types with A and steps with the d-pad.",
               "file": "tools/browser/smoke.mjs",
               "text": "tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed",
-              "via": "ci-browser"
-            },
-            {
-              "what": "On the recovery card a script pad's d-pad moves the focus and A opens the console.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "A on Open the console opens the console shell (?boot=tty)",
               "via": "ci-browser"
             }
           ]
@@ -652,25 +652,31 @@
         },
         "touch": {
           "state": "partial",
-          "note": "Under the Android profile only Menu taps are driven. Stick, look and Enter car are driven in the same engine under the iPhone profile. No Android system.",
-          "needs": "Stick, look, Run, Ping and the car buttons tapped under the Android profile; then an emulator or a real phone.",
+          "note": "Under the Android profile, held upright, injected touches tap, hold or drag each of the 15 control actions and each effect is read back. No Android system.",
+          "needs": "An Android emulator or a real phone: Chrome on Linux with an Android user agent is not Android's own touch handling.",
           "proofs": [
+            {
+              "what": "Under the Android profile, held upright, the controls scenario taps, holds or drags each of the 15 control actions, each with a check of its own. The same line serves the iPhone profile.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "every control action was pressed",
+              "via": "ci-browser"
+            },
+            {
+              "what": "A tap on Run with the stick held must make the avatar run, faster than 3.4 m/s and more than 1.4 times its walk. One line, both phone profiles.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "touch: the Run button runs, faster than the walk",
+              "via": "ci-browser"
+            },
+            {
+              "what": "At the wheel a tap on Reset must lift the car to set it down again: it must be seen more than 0.15 m above where it stood. One line, both phone profiles.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "touch: the Reset button sets the car down again where it stands",
+              "via": "ci-browser"
+            },
             {
               "what": "Under the Android profile injected touch taps on Menu and then Console open the console.",
               "file": "tools/browser/smoke.mjs",
               "text": "lite: the Menu opens the console",
-              "via": "ci-browser"
-            },
-            {
-              "what": "In the same engine under the iPhone profile, injected touches on the virtual stick walk the avatar.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "phone: the virtual stick walks the avatar",
-              "via": "ci-browser"
-            },
-            {
-              "what": "In the same engine under the iPhone profile, a touch drag on the right half of the screen turns the head.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "phone: a drag on the right half turns the head",
               "via": "ci-browser"
             }
           ]
@@ -891,31 +897,31 @@
         },
         "touch": {
           "state": "partial",
-          "note": "Stand-in: Chrome as an iPhone, injected touches. Stick, look, Menu items, Enter car and the Talk chip are driven; Run, Ping, Brake, Handbrake, Reset never.",
-          "needs": "The untapped buttons added to the scenario; Safari's own touch handling needs a real iPhone, since no city runs in the Simulator.",
+          "note": "Stand-in: Chrome as an iPhone, injected touches. Each of the 15 control actions is tapped, held or dragged and its effect read. Not Safari's touch handling.",
+          "needs": "Safari's own touch handling on a real iPhone: no city runs in the Simulator, so no check can touch it there.",
           "proofs": [
+            {
+              "what": "Under the iPhone profile, lying down, the controls scenario taps, holds or drags each of the 15 control actions, each with a check of its own. The same line serves the Android profile.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "every control action was pressed",
+              "via": "ci-browser"
+            },
+            {
+              "what": "Two fingers at once: Handbrake held with the stick pushed up through a second of the city's clock must keep the car within 0.25 m, and it must drive on when that finger alone lifts. Both profiles.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "touch: the Handbrake button holds the car against a full throttle",
+              "via": "ci-browser"
+            },
+            {
+              "what": "A tap on the HUD's Talk chip must open a conversation with a stand-in partner that a debug hook offers. One line, both phone profiles.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "touch: the Talk chip opens a conversation with the person near",
+              "via": "ci-browser"
+            },
             {
               "what": "Under the iPhone profile injected touches on the virtual stick walk the avatar.",
               "file": "tools/browser/smoke.mjs",
               "text": "phone: the virtual stick walks the avatar",
-              "via": "ci-browser"
-            },
-            {
-              "what": "Under the iPhone profile a touch drag on the right half of the screen turns the head.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "phone: a drag on the right half turns the head",
-              "via": "ci-browser"
-            },
-            {
-              "what": "Under the iPhone profile a tap on the Menu item Clock +1 h moves the city clock an hour on.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "phone: Clock +1 h moves the clock an hour on",
-              "via": "ci-browser"
-            },
-            {
-              "what": "Under the iPhone profile a tap on the Enter car button enters the nearest car.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "'phone: the Enter car button enters the nearest car'",
               "via": "ci-browser"
             }
           ]

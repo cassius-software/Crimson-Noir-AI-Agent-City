@@ -96,6 +96,20 @@ A ping pressed again within a second asks the next kind: go, look, gather, wait 
 Recruitment). With `?players=2`…`4` the keyboard, the mouse and touch stay player 1's, and each further gamepad
 drives a player of its own, entering, leaving and righting its own car (see Split screen).
 
+**What a check presses.** On every change the browser job's `controls` scenario (`tools/browser/smoke.mjs`) presses each
+of the fifteen control actions the glyph tables name (walk, look, run, the car's door, handbrake, reset, throttle,
+brake, the clock, the console, the HUD, ghost view, a ping, the microphone, talk) four times over, and after each press
+reads from the city what it did: with the keyboard and the mouse, with a gamepad, by touch as an iPhone lying down,
+and by touch as an Android phone held upright. The walk must cover ground and the run outpace it, the clock must move an
+hour, the handbrake must hold the car through a second of full throttle, the reset must lift the car, and so on for
+each; `src/controlsSmoke.test.ts` fails when a control action is added to the city and not to the scenario's list.
+All four are one Chrome on Linux with injected events: the gamepad is a script in place of the browser's gamepad list,
+each phone is a user agent, a screen size and touch emulation, and the person the Talk control speaks to is a stand-in
+that a debug hook offers. So it shows the page answering each control, not a real pad, Safari or an Android system (see
+*What is proven on which platform*). It presses each action one way: W but not A, S, D or the arrow keys on foot, `]`
+but not `[`, and no steering at the wheel. The mouse's look alone is pressed two ways: captured by a click on the city
+and moved with no button held, and as a drag with the mouse free.
+
 - **Touch.** The round Menu button (three lines) rides with the action buttons at the bottom right: on foot above
   Ping and Run (beside Enter car near one), at the wheel just before Ping (the row above the brakes, in landscape).
   Like them it answers the touch itself, so it opens with the other thumb on the stick. It opens a sheet with the
@@ -6392,7 +6406,7 @@ The words:
 - **no**: nothing shows it; the note says what would.
 - **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (283 proofs for 17 platforms; 7 more are
+Every "yes" and "in part" names its check in `tools/verify/support.json` (284 proofs for 17 platforms; 7 more are
 sentences that record a run on a real device), and a test fails when a named line is renamed or removed, or is
 commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each
 check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a
@@ -6407,9 +6421,9 @@ plain yes.
 - Started: yes. Every change. Linux Chrome only, headless, on a software adapter with a light load (512 people, no
   onboarding, no sound). Never Edge, Brave, Windows or macOS. Still to show: The desktop scenario on Windows and
   macOS runners and in Edge and Brave; one run with the default load; one run of the published address.
-- Keys and mouse: yes. Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, T, B, Y, Q, Z, 4, 5, Esc,
-  Enter, tilde, arrows in a home, a drag, clicks. No mouse capture. Still to show: A, S, D, the arrows on foot,
-  Shift, Space, R, V, H, Q as a ping, the bracket keys and a captured-mouse look added to the desktop scenario.
+- Keys and mouse: yes. Every change. In Linux Chrome injected keys and the mouse press each of the 15 control
+  actions, each effect read back; the look both captured and as a drag. Still to show: A, S, D and the arrow keys on
+  foot, the [ key and steering at the wheel; then a real keyboard and mouse.
 - Touch: in part. No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone
   profile; the touch laptop rule is a Node test on fake events. Still to show: A desktop-profile scenario with touch
   points beside a mouse (a touch laptop), or a real two-in-one. Shown by: `tools/browser/smoke.mjs`, `phone: the
@@ -6417,13 +6431,13 @@ plain yes.
   file, Ultra and Peak, lite, the console alone`); `src/04_Connect_Hardware/input.test.ts`, `a touch laptop: a finger
   brings the touch overlay, the mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test
   suite, the build, the smoke test, the agent`).
-- Gamepad: in part. A script replaces the browser's gamepad list on every page: no real pad, no browser mapping.
-  Sticks, the south button, the d-pad and the console keys only. Still to show: A virtual pad device under a headed
-  Chrome, or a real pad; triggers, shoulders and the pad's menu pressed in the city. Shown by:
-  `tools/browser/smoke.mjs`, `left stick walks the avatar`, `split: a pad without the standard mapping walks player 1
-  (read by position)`, `tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed`, `A
-  on Open the console opens the console shell (?boot=tty)` (all run by `ci.yml`, job `browser`, `scenarios in Chrome
-  (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
+- Gamepad: in part. A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it
+  each of the 15 control actions is pressed and its effect read. Still to show: A virtual pad device under a headed
+  Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised. Shown by:
+  `tools/browser/smoke.mjs`, `every control action was pressed`, `controls: pad: Hide HUD in the pad menu hides the
+  HUD, and Show HUD shows it again`, `split: a pad without the standard mapping walks player 1 (read by position)`,
+  `tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed` (all run by `ci.yml`, job
+  `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Auto-scaling: yes. Every change, headless Chromium, a software adapter: class, tier range, a faked big card
   starting on Ultra, layouts to 1366 px wide, three views at 200 % text. Still to show: A real GPU to see a tier
   held; layouts at 1080p and 4K. At 200 % text only Sloane's chip, her goal view and a debug partner's conversation
@@ -6527,12 +6541,12 @@ plain yes.
   names the phone class, the lite profile and its 2,500 lanes`, `prompt is served by the on-screen keys, the phone`
   (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
   console alone`).
-- Touch: in part. Under the Android profile only Menu taps are driven. Stick, look and Enter car are driven in the
-  same engine under the iPhone profile. No Android system. Still to show: Stick, look, Run, Ping and the car buttons
-  tapped under the Android profile; then an emulator or a real phone. Shown by: `tools/browser/smoke.mjs`, `lite: the
-  Menu opens the console`, `phone: the virtual stick walks the avatar`, `phone: a drag on the right half turns the
-  head` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak,
-  lite, the console alone`).
+- Touch: in part. Under the Android profile, held upright, injected touches tap, hold or drag each of the 15 control
+  actions and each effect is read back. No Android system. Still to show: An Android emulator or a real phone: Chrome
+  on Linux with an Android user agent is not Android's own touch handling. Shown by: `tools/browser/smoke.mjs`,
+  `every control action was pressed`, `touch: the Run button runs, faster than the walk`, `touch: the Reset button
+  sets the car down again where it stands`, `lite: the Menu opens the console` (all run by `ci.yml`, job `browser`,
+  `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Gamepad: in part. No pad under the Android profile. In the same engine a script pad shows its glyphs beside the
   touch buttons (iPhone profile) and walks (desktop profile). Still to show: A pad paired with a real Android phone;
   no emulation reaches Android's own gamepad list. Shown by: `tools/browser/smoke.mjs`, `phone: a paired pad shows
@@ -6579,13 +6593,12 @@ plain yes.
   moving over a touch-first screen keeps the touch controls`, `walkphone: the exit program typed in the console ends
   the walk from stage` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra
   and Peak, lite, the console alone`).
-- Touch: in part. Stand-in: Chrome as an iPhone, injected touches. Stick, look, Menu items, Enter car and the Talk
-  chip are driven; Run, Ping, Brake, Handbrake, Reset never. Still to show: The untapped buttons added to the
-  scenario; Safari's own touch handling needs a real iPhone, since no city runs in the Simulator. Shown by:
-  `tools/browser/smoke.mjs`, `phone: the virtual stick walks the avatar`, `phone: a drag on the right half turns the
-  head`, `phone: Clock +1 h moves the clock an hour on`, `'phone: the Enter car button enters the nearest car'` (all
-  run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
-  console alone`).
+- Touch: in part. Stand-in: Chrome as an iPhone, injected touches. Each of the 15 control actions is tapped, held or
+  dragged and its effect read. Not Safari's touch handling. Still to show: Safari's own touch handling on a real
+  iPhone: no city runs in the Simulator, so no check can touch it there. Shown by: `tools/browser/smoke.mjs`, `every
+  control action was pressed`, `touch: the Handbrake button holds the car against a full throttle`, `touch: the Talk
+  chip opens a conversation with the person near`, `phone: the virtual stick walks the avatar` (all run by `ci.yml`,
+  job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Gamepad: in part. Stand-in twice over: Chrome as an iPhone, and a script in place of the pad. It shows the pad's
   glyphs beside the touch buttons; the pad never walks there. Still to show: A pad paired with a real iPhone or iPad
   in Safari. Shown by: `tools/browser/smoke.mjs`, `phone: a paired pad shows its glyphs and the touch buttons stay`
