@@ -1286,9 +1286,13 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   from 1,920 by 1,080 up, and every named part wholly on screen; the console at the foot of its output, 45 % of the
   window tall, its text enlarged; the text size 150 % at 3,840 by 2,160 making the zoom 3; then a second page, posing
   as Chrome on Windows with touch points, at 2,560 by 1,440 and 3,840 by 2,160, where the page judges the touch layout
-  valid and the stick walks. Those are window sizes set by the browser's device emulation in one Chrome on Linux, with
-  the city drawn at a quarter of its resolution each way (a sixteenth of its pixels): no real monitor, no display
-  scaling by a system, no zoom of the browser's own, no television, and above 1080p no view but those named. With a
+  valid and the stick walks. Those are window sizes set by the browser's device emulation in one Chrome on Linux in
+  the one font the runner has for the page (DejaVu Sans, by its figures), with the city drawn at a quarter of its
+  resolution each way (a sixteenth of its pixels): no real monitor, no display scaling by a system, no zoom of the
+  browser's own, no television, and above 1080p no view but those named. Which text stands at the edge of its box
+  changes with the font: in DejaVu Sans the HUD's label "Sensor flips" broke in two at 3,840 by 2,160, and the
+  quality's name "Minimal" was cut short at any size, until their columns were made as wide as what stands in them at
+  the least; no system font of Windows or of an Apple device was measured. With a
   larger text size the first
   walk's card stands beside Sloane's open card only in a window that wide at that size (1,920 px at 200 %; it steps
   aside while hers is open below that), and where the window is small at that size (under about 1,000 px tall at

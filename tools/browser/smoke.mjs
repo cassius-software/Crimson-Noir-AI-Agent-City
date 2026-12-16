@@ -1710,8 +1710,8 @@ const FIT_BOXES = `(() => { const boxes = [], said = []
     // box inside it: held by top and height alone, since their widths, places across and words change by themselves.
     const num = inNum || /(^| )tabular-nums( |$)/.test(cls)
     if (r.width > 0 && r.height > 0) {
-      boxes.push({ key, l: r.left, t: r.top, w: r.width, h: r.height, num })
       const words = !num && el.children.length === 0 ? el.textContent.trim() : ''
+      boxes.push({ key, l: r.left, t: r.top, w: r.width, h: r.height, num, says: words.slice(0, 32) })
       said.push(inNum ? key : key + '|' + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => a.name + '=' + a.value).join(',') + '|' + (/[0-9]/.test(words) ? '' : words))
     }
     let i = 0
@@ -1734,6 +1734,15 @@ const FIT_BOXES = `(() => { const boxes = [], said = []
  * that is one pixel of the smaller window (a line of text is fitted to whole pixels at each size, and its box came out
  * 2 px off at 3840x2160) and half a pixel more. A fraction is not for this: at 5120x2880 one paragraph of the first
  * walk's card wrapped a line shorter than at 1920x1080, which is text fitting and no fault (fitWidths is for those).
+ * A text that wraps at one size and not at the other is held against the page, though: its own box names its words
+ * and is listed first, before the boxes that are off because it is. CI's first run found one that no run in the cloud
+ * box had, whose default font is Inter: the HUD's label "Sensor flips", on one line at 1920x1080 and on two at
+ * 3840x2160. In DejaVu Sans it measures 63.906 px in a column of 63.891, and 127.813 in 127.781 (Hud.tsx now makes
+ * that column as wide as what stands in it at the least). That the runner's font is DejaVu Sans was not read from it:
+ * a run here with FONTCONFIG_FILE naming a fontconfig file that includes the system's own and makes DejaVu Sans the
+ * family of `system-ui` and the first of `sans-serif` and `sans` failed the same three checks as CI's first run, with
+ * the same figures. The first check now prints the font (fitFont), since which text stands at such an edge changes
+ * with it.
  */
 function fitDiffers(a, b, f) {
   const B = new Map(b.boxes.map((x) => [x.key, x])), A = new Set(a.boxes.map((x) => x.key))
@@ -1745,24 +1754,33 @@ function fitDiffers(a, b, f) {
     if (!y) { bad.push(`${x.key.slice(-48)} is gone`); continue }
     const d = [y.l - f * x.l, y.t - f * x.t, y.w - f * x.w, y.h - f * x.h]
     // A box in tabular figures is as wide as its digits just then: its top and height are what the factor must give.
-    if ((x.num ? [d[1], d[3]] : d).some((v) => Math.abs(v) > tol)) bad.push(`${x.key.slice(-48)} is off by ${d.map((v) => v.toFixed(1)).join(', ')} px (left, top, width, height)`)
+    if ((x.num ? [d[1], d[3]] : d).some((v) => Math.abs(v) > tol)) bad.push(`${x.key.slice(-48)}${x.says ? ` (“${x.says}”)` : ''} is off by ${d.map((v) => v.toFixed(1)).join(', ')} px (left, top, width, height)`)
     else same++
   }
   for (const y of b.boxes) if (!A.has(y.key)) bad.push(`${y.key.slice(-48)} is new`)
-  return { same, bad }
+  const worded = bad.filter((x) => x.includes(' (“'))
+  return { same, bad: [...worded, ...bad.filter((x) => !worded.includes(x))] }
 }
 
 /**
  * Two FIT_BOXES readings, `b` in a window whose fit is `f` times `a`'s: the named parts that stand in both, each once,
- * and which of them is not `f` times as wide in `b` (to 2 px of the smaller window and 2 more: text is fitted to whole
- * pixels). Widths, not heights or places: a paragraph may wrap a line shorter, and a wider window has more room across.
+ * and which of them is not `f` times as wide in `b`, to 2 px of the smaller window and 2 more. Widths, not heights or
+ * places: a paragraph may wrap a line shorter, and a wider window has more room across. A part as wide as its words
+ * (FIT_WORDED) is allowed a hundredth of its width besides where the fit is no whole number: there a hairline is drawn
+ * in whole pixels (a 1 px border measured 2 px at 2.666, and ten of them cross the capture line) and a line of words
+ * is not exactly in proportion either. The capture line, words and bordered key caps, came out 5.2 px narrower than
+ * 2.666 times its 463 px in Inter and 7.3 px narrower than 2.666 times its 493 px in DejaVu Sans (7.33 px were
+ * allowed, and CI's first run failed on it: 1306 px, not 1313). A part the fit did not reach is a quarter of its
+ * width off at the least; what the hundredth lets by is one length of up to some 8 px inside such a line that the fit
+ * did not reach (at 3840x2160 the every-box comparison still holds the capture line's own boxes to 2.5 px).
  */
 function fitWidths(a, b, f) {
   const once = (t) => new Map(t.parts.filter((x) => t.parts.filter((y) => y.name === x.name).length === 1).map((x) => [x.name, x.r - x.l]))
   const A = once(a), B = once(b), bad = [], same = []
   for (const [name, w] of A) {
     if (!B.has(name)) continue
-    if (Math.abs(B.get(name) - f * w) > 2 * f + 2) bad.push(`${name} is ${Math.round(B.get(name))} px wide, not ${Math.round(f * w)}`)
+    const worded = !Number.isInteger(f) && FIT_WORDED.includes(name) ? 0.01 * f * w : 0
+    if (Math.abs(B.get(name) - f * w) > 2 * f + 2 + worded) bad.push(`${name} is ${Math.round(B.get(name))} px wide, not ${Math.round(f * w)}`)
     else same.push(name)
   }
   return { same, bad }
@@ -1774,10 +1792,32 @@ function fitWidths(a, b, f) {
  */
 const FIT_NAMED = ["the microphone's pill", 'the progress line', 'the capture line', 'the minimap', "Sloane's card", "the first walk's card"]
 const FIT_HUD = FIT_NAMED.slice(0, 4)
+/** Those of them that are as wide as their words, not a set width: the three lines of text (see fitWidths). */
+const FIT_WORDED = FIT_NAMED.slice(0, 3)
 
 /** Which of `names` a FIT_BOXES reading does not hold exactly once. */
 function fitMissing(t, names = FIT_NAMED) {
   return names.filter((n) => t.parts.filter((x) => x.name === n).length !== 1)
+}
+
+/**
+ * The font a page draws the capture line's words in, as the browser itself names it (CDP's platform fonts), or why it
+ * could not be read. For the log alone: no check rests on it.
+ */
+async function fitFont(p) {
+  try {
+    await p.b.send('DOM.enable')
+    await p.b.send('CSS.enable')
+    const { root } = await p.b.send('DOM.getDocument', { depth: 0 })
+    const { nodeId } = await p.b.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-hint="capture"] span' })
+    const { fonts } = await p.b.send('CSS.getPlatformFontsForNode', { nodeId })
+    return fonts.map((f) => f.familyName).join(', ') || 'no font named'
+  } catch (e) {
+    return `not read (${String(e?.message ?? e).slice(0, 60)})`
+  } finally {
+    await p.b.send('CSS.disable').catch(() => {})
+    await p.b.send('DOM.disable').catch(() => {})
+  }
 }
 
 /** The named parts of a FIT_BOXES reading that do not stand wholly in its window. */
@@ -2708,9 +2748,10 @@ const SCENARIOS = {
       await p.booted()
       const walkCard = await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).then(() => true, () => false)
       let base = await take(1920, 1080, 1)
+      const font = await fitFont(p)
       const lacking = fitMissing(base)
       check(walkCard && lacking.length === 0, `bigscreen: the first walk's card, Sloane's card and the HUD are up at 1920x1080`,
-        lacking.length ? `not there, or there twice: ${lacking.join(', ')}` : `first walk ${walkCard}, stage ${await p.eval('window.__SIM__.walk()')}, ${base.parts.map((x) => x.name).join(', ')}`)
+        lacking.length ? `not there, or there twice: ${lacking.join(', ')}` : `first walk ${walkCard}, stage ${await p.eval('window.__SIM__.walk()')}, ${base.parts.map((x) => x.name).join(', ')}; words drawn in ${font}`)
 
       // The fit at each size; at twice the base every box against the base's; at the other sizes the named parts.
       // A window of the base's size or more holds all six named parts; a smaller one the HUD's four at the least.
@@ -2760,7 +2801,7 @@ const SCENARIOS = {
       const td = fitDiffers(tBase, tBig, 2), tOff = fitOff(tBig)
       check(talking && tBig.sig === tBase.sig && td.bad.length === 0 && td.same >= 60 && tOff.length === 0 && tBig.parts.some((x) => x.name === 'the conversation'),
         'bigscreen: with a conversation open, at 3840x2160 its panel and every other box are those of 1920x1080 doubled (lines in tabular figures as above), and the panel stands on screen',
-        (td.bad.length || tOff.length ? [...td.bad.slice(0, 4), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
+        (td.bad.length || tOff.length ? [...td.bad.slice(0, 6), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
       await p.eval(`window.__SIM__.talk(null)`)
       await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
 

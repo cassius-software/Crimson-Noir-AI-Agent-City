@@ -8,7 +8,8 @@
  * (07_Execute_Actions/screenFit.ts), the scenario to the kinds of screen its checks name (1440p, an ultrawide, 4K, 5K,
  * a screen stood on end, a laptop), and its comparisons to what makes them mean something: the same view read twice,
  * a least number of boxes, each named part asked for by its name, and both pages' health. It reads the smoke as text:
- * the smoke needs a browser, this does not.
+ * the smoke needs a browser, this does not. The two comparisons themselves (fitDiffers, fitWidths) are built from
+ * that text and run on readings made up here, CI's first failure among them.
  * What breaks if it is removed? The rule could change (another base, another rounding) with the scenario's own
  * figures left behind, and the first to say so would be a browser job forty minutes later; or a comparison could be
  * loosened to pass on an empty page.
@@ -27,6 +28,27 @@ const BODY = (() => {
   const to = SMOKE.indexOf('\n  },\n', from)
   assert.ok(to > from, 'the bigscreen scenario ends')
   return SMOKE.slice(from, to)
+})()
+
+/** A function of the smoke by its name, as its source: the smoke starts a browser when it is loaded, so it is not imported. */
+const source = (name: string) => {
+  const m = new RegExp(`^function ${name}\\([^)]*\\) \\{\\n(?:.*\\n)*?\\}$`, 'm').exec(SMOKE)
+  assert.ok(m, `smoke.mjs has ${name}`)
+  return m[0]
+}
+
+type Box = { key: string; l: number; t: number; w: number; h: number; num: boolean; says: string }
+type Reading = { boxes: Box[]; parts: { name: string; l: number; r: number }[] }
+/** The scenario's two comparisons and the names they go by, built here from the smoke's own source. */
+const { fitDiffers, fitWidths, FIT_NAMED, FIT_WORDED } = (() => {
+  const names = /^const FIT_NAMED = .*\nconst FIT_HUD = .*\n\/\*\*.*\*\/\nconst FIT_WORDED = .*$/m.exec(SMOKE)
+  assert.ok(names, 'smoke.mjs names the parts')
+  return new Function(`${names[0]}\n${source('fitDiffers')}\n${source('fitWidths')}\nreturn { fitDiffers, fitWidths, FIT_NAMED, FIT_WORDED }`)() as {
+    fitDiffers: (a: Pick<Reading, 'boxes'>, b: Pick<Reading, 'boxes'>, f: number) => { same: number; bad: string[] }
+    fitWidths: (a: Pick<Reading, 'parts'>, b: Pick<Reading, 'parts'>, f: number) => { same: string[]; bad: string[] }
+    FIT_NAMED: string[]
+    FIT_WORDED: string[]
+  }
 })()
 
 /** Every `[width, height, fit]` the scenario writes, in its order. */
@@ -87,15 +109,74 @@ test('a comparison passes only on the same view read twice, with boxes enough to
   assert.match(SMOKE, /^ {4}for \(const c of el\.children\) walk\(c, key \+ '\/' \+ c\.tagName\.toLowerCase\(\) \+ i\+\+, num\)$/m)
   assert.doesNotMatch(SMOKE, /^ {4}if \(num\) return$/m)
   assert.match(SMOKE, /^ {4}if \(\(x\.num \? \[d\[1\], d\[3\]\] : d\)\.some\(\(v\) => Math\.abs\(v\) > tol\)\) bad\.push\(/m)
-  // What a box may be off by: the rounding of a zoom, not a share of its size.
+  // What a box may be off by: the rounding of a zoom, not a share of its size. A named part's width likewise, but
+  // for the three lines as wide as their words, which get a hundredth of their width more, and only where the fit is
+  // no whole number (hairlines drawn in whole pixels, words not exactly in proportion); the minimap and the two
+  // cards never do.
   assert.match(SMOKE, /^function fitDiffers\(a, b, f\) \{\n(?:.*\n)*? {2}const tol = f \+ 0\.5\n/m)
-  assert.match(SMOKE, /^ {4}if \(Math\.abs\(B\.get\(name\) - f \* w\) > 2 \* f \+ 2\) bad\.push\(/m)
+  assert.match(SMOKE, /^const FIT_HUD = FIT_NAMED\.slice\(0, 4\)\n\/\*\*.*\*\/\nconst FIT_WORDED = FIT_NAMED\.slice\(0, 3\)$/m)
+  assert.match(SMOKE, /^ {4}const worded = !Number\.isInteger\(f\) && FIT_WORDED\.includes\(name\) \? 0\.01 \* f \* w : 0\n {4}if \(Math\.abs\(B\.get\(name\) - f \* w\) > 2 \* f \+ 2 \+ worded\) bad\.push\(/m)
   // The console's three measures, each with its own bound.
   for (const line of [
     /^ {10}if \(Math\.abs\(c\.fromFoot\) > 2\) cons\.push\(/m,
     /^ {10}if \(Math\.abs\(c\.height - 0\.45 \* h\) > 3\) cons\.push\(/m,
     /^ {10}if \(line0 > 0 && Math\.abs\(c\.line - line0 \* fit\) > 0\.75\) cons\.push\(/m,
   ]) assert.match(BODY, line)
+})
+
+test('the two comparisons, run here on readings made up: what each lets pass, what it does not, and what it names first', () => {
+  const box = (key: string, l: number, t: number, w: number, h: number, more: Partial<Box> = {}): Box => ({ key, l, t, w, h, num: false, says: '', ...more })
+  // A panel, a row in it, a label in the row, and a line of figures beside them.
+  const base = { boxes: [box('main/div0', 100, 20, 288, 322), box('main/div0/div2', 121, 232, 64, 33), box('main/div0/div2/div0', 121, 232, 64, 16.5, { says: 'Sensor flips' }), box('main/div1', 300, 20, 40, 16.5, { num: true })] }
+  const times = (f: number, by: (b: Box) => Partial<Box> = () => ({})) => ({ boxes: base.boxes.map((b) => ({ ...b, l: f * b.l, t: f * b.t, w: f * b.w, h: f * b.h, ...by({ ...b, l: f * b.l, t: f * b.t, w: f * b.w, h: f * b.h }) })) })
+  assert.deepEqual(fitDiffers(base, times(2), 2), { same: 4, bad: [] }, 'every box doubled')
+  assert.equal(fitDiffers(base, times(2, (b) => ({ w: b.w + 2.5 })), 2).bad.length, 0, 'a zoom\'s rounding passes: 2.5 px at twice the size')
+  assert.equal(fitDiffers(base, times(2, (b) => ({ w: b.w + 2.6 })), 2).bad.length, 3, 'more does not, but for the line of figures, whose width is its digits\'')
+  assert.equal(fitDiffers(base, times(2, (b) => (b.num ? { l: b.l + 40, w: b.w + 30 } : {})), 2).bad.length, 0, 'a line of figures may be wider and stand elsewhere across')
+  assert.equal(fitDiffers(base, times(2, (b) => (b.num ? { t: b.t + 3 } : {})), 2).bad.length, 1, 'but not lower')
+  // CI's first run: the label a line taller at twice the size, and the row and the panel with it. The label's own
+  // box is listed first and by its words; the boxes off because of it follow.
+  const wrapped = fitDiffers(base, times(2, (b) => (b.num ? {} : { h: b.h + 33 })), 2)
+  assert.equal(wrapped.same, 1)
+  assert.deepEqual(wrapped.bad, [
+    'main/div0/div2/div0 (“Sensor flips”) is off by 0.0, 0.0, 0.0, 33.0 px (left, top, width, height)',
+    'main/div0 is off by 0.0, 0.0, 0.0, 33.0 px (left, top, width, height)',
+    'main/div0/div2 is off by 0.0, 0.0, 0.0, 33.0 px (left, top, width, height)',
+  ])
+  const fewer = fitDiffers(base, { boxes: [...times(2).boxes.slice(1), box('main/div9', 0, 0, 10, 10)] }, 2)
+  assert.deepEqual(fewer.bad, ['main/div0 is gone', 'main/div9 is new'])
+
+  // The named parts' widths. The figures are the capture line's in DejaVu Sans: 492.53125 px at 1920x1080 and
+  // 1305.75 px at 5120x2880, which is 7.34 px under 2.666 times and failed CI's first run by a hundredth of a pixel.
+  assert.deepEqual(FIT_WORDED, ["the microphone's pill", 'the progress line', 'the capture line'])
+  const widths = [180, 240, 492.53125, 208, 608, 416]
+  const reading = (f: number, off: Partial<Record<string, number>> = {}) => ({ parts: FIT_NAMED.map((name, i) => ({ name, l: 10, r: 10 + f * widths[i]! + (off[name] ?? 0) })) })
+  const one = reading(1)
+  assert.deepEqual(fitWidths(one, reading(2.666), 2.666), { same: FIT_NAMED, bad: [] })
+  assert.deepEqual(fitWidths(one, reading(2.666, { 'the capture line': 1305.75 - 2.666 * 492.53125 }), 2.666).bad, [], 'the capture line as CI\'s font draws it at 5120x2880')
+  assert.deepEqual(fitWidths(one, reading(2.666, { 'the minimap': -7.34 }), 2.666).bad, ['the minimap is 547 px wide, not 555'], 'a part of a set width gets no hundredth')
+  assert.deepEqual(fitWidths(one, reading(2.666, { "Sloane's card": 7.34 }), 2.666).bad.length, 1, 'nor does a card')
+  assert.deepEqual(fitWidths(one, reading(2, { 'the capture line': -6.1 }), 2).bad, ['the capture line is 979 px wide, not 985'], 'at a whole fit a line of words gets none either: 6 px')
+  assert.deepEqual(fitWidths(one, reading(2, { 'the capture line': -5.9 }), 2).bad, [])
+  // The most a line of words may be off at a fit that is no whole number: 2 px of the smaller window, 2 more, and a
+  // hundredth of its width. A line the fit did not reach is far outside it.
+  const most = 2 * 2.666 + 2 + 0.01 * 2.666 * 492.53125
+  assert.deepEqual(fitWidths(one, reading(2.666, { 'the capture line': -(most - 0.01) }), 2.666).bad, [])
+  assert.equal(fitWidths(one, reading(2.666, { 'the capture line': -(most + 0.01) }), 2.666).bad.length, 1)
+  assert.equal(fitWidths(one, { parts: reading(1).parts }, 1.333).bad.length, FIT_NAMED.length, 'nothing enlarged: every part is off')
+  // A part that a reading holds twice, or not at all, is compared by neither list (the scenario counts them).
+  const twice = { parts: [...reading(2).parts, { name: 'the minimap', l: 0, r: 5 }] }
+  const m = fitWidths(one, twice, 2)
+  assert.equal(m.same.length + m.bad.length, FIT_NAMED.length - 1)
+})
+
+test('the first check prints the font the words are drawn in, and both every-box checks list six boxes, a text\'s own first', () => {
+  assert.match(BODY, /^ {6}let base = await take\(1920, 1080, 1\)\n {6}const font = await fitFont\(p\)\n {6}const lacking = fitMissing\(base\)$/m)
+  assert.match(BODY, /; words drawn in \$\{font\}`\)$/m)
+  assert.match(SMOKE, /^async function fitFont\(p\) \{\n {2}try \{\n(?:.*\n)*? {4}const \{ fonts \} = await p\.b\.send\('CSS\.getPlatformFontsForNode', \{ nodeId \}\)\n/m)
+  assert.match(BODY, /\[\.\.\.d\.bad\.slice\(0, 6\), \.\.\.dw\.bad\]/)
+  assert.match(BODY, /\[\.\.\.td\.bad\.slice\(0, 6\), \.\.\.tOff\]/)
+  assert.match(SMOKE, /^ {2}const worded = bad\.filter\(\(x\) => x\.includes\(' \(“'\)\)\n {2}return \{ same, bad: \[\.\.\.worded, \.\.\.bad\.filter\(\(x\) => !worded\.includes\(x\)\)\] \}\n\}$/m)
 })
 
 test('the touch page is no phone, keeps its buttons\' size, is judged by the page itself, and walks; both pages answer for their health', () => {

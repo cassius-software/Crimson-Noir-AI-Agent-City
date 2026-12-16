@@ -3258,17 +3258,39 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   Windows (its user agent and client hints) with touch points, which the page must profile as a desktop: at 2560x1440
   and 3840x2160 the touch buttons must keep the size they have at 1920x1080 (Menu 48 px, Ping and Run 76 px), the
   page's own judge must call the touch layout valid, and the stick must walk the avatar more than half a metre. That
-  is 18 checks with the two pages' health. `src/bigscreenSmoke.test.ts` (4 tests) holds each fit the scenario expects
-  to the rule itself, so the two cannot drift apart, and pins each comparison's floor: the same view read twice, sixty
-  boxes at the least, each named part by its name. Run here before CI: `bigscreen` alone in the local Chrome, ten
-  runs of 291 to 328 s. The last two, 316 and 312 s, are of the scenario and the page as they stand and passed every
-  check. The eight before them were of the scenario as it was being written: five passed every check they then had
-  (two of those with a touch page the product profiled as a phone, before it posed as Windows; the last two before
-  the boxes inside a line of figures were read) and three failed on the scenario's own reading (a comparison too
-  strict, see below, then the page's profile read from the wrong place), not on the page. What it is
-  not: window sizes set by the browser's device emulation in one Chrome on Linux on a software GPU, the city drawn at
-  a quarter of its resolution each way (a sixteenth of its pixels); no real monitor, no display scaling by a system,
-  no zoom of the browser's own, no television. Above 1080p it reads the first view, one conversation with a stand-in
+  is 18 checks with the two pages' health. `src/bigscreenSmoke.test.ts` (6 tests) holds each fit the scenario expects
+  to the rule itself, so the two cannot drift apart, pins each comparison's floor (the same view read twice, sixty
+  boxes at the least, each named part by its name), and runs the two comparisons themselves, built from the smoke's
+  source, on readings made up there, CI's first failure among them. Run here before CI: `bigscreen` alone in the local
+  Chrome, ten runs of 291 to 328 s. The last two, 316 and 312 s, were of the scenario and the page as first sent to CI
+  and passed every check. The eight before them were of the scenario as it was being written: five passed every check
+  they then had (two of those with a touch page the product profiled as a phone, before it posed as Windows; the last
+  two before the boxes inside a line of figures were read) and three failed on the scenario's own reading (a
+  comparison too strict, see below, then the page's profile read from the wrong place), not on the page. CI's first
+  run then failed
+  three of the 18 checks (325 s, Chrome 158 on the hosted Linux runner), on something no run here had shown: the font.
+  This machine's default is Inter; the runner's is DejaVu Sans by its figures, not by a reading of it (the local
+  Chrome given that font failed the same three checks with the same figures, below; the first check now prints the
+  font the words are drawn in, DejaVu Sans and Inter Medium in the two runs here, so the next log says). In DejaVu
+  Sans the HUD's label "Sensor flips" broke in two at 3840x2160 (under Fixed below), which failed both every-box
+  comparisons by 33 px of height, and the capture line was 1306 px wide at 5120x2880 where the check asked for 1313:
+  measured here in that font, 7.34 px narrower than 2.666 times its width, where 7.33 were allowed. That second one
+  was the scenario's: at a fit that is no whole number a hairline is drawn in whole pixels (a 1 px border measured 2
+  px at 2.666, and ten of them cross that line) and a line of words is not exactly in proportion either; the same line
+  is 5.2 px narrower in Inter. The three named parts that are as wide as their words (the microphone's pill and the
+  progress and capture lines) are now allowed a hundredth of their width besides, at such a fit only; the minimap and
+  the two cards are held as before. With DejaVu Sans made the default font of the local Chrome (a fontconfig file),
+  the scenario and the page as first sent failed the same three checks with the same figures (304 s); as they stand
+  they passed all 18 in DejaVu Sans (347 s) and in Inter (302 s). Two earlier forms of the fix had passed all 18 in
+  both fonts too: one that kept that row's labels on one line (300 and 298 s), dropped so that a longer label in
+  another language can still wrap, and one that gave only the last column its content (300 and 327 s), before the read
+  named below found the quality's name. A text's own box that is off now names its words in the failure line and is
+  listed first, before the boxes that are off because it is, and both every-box checks list six boxes: shown by the
+  test on made-up readings, not by a failed run, since none has failed since. What it is not: window sizes set by the
+  browser's device emulation in one Chrome on Linux on a software GPU, in the one font that machine has for it, the
+  city drawn at a quarter of its resolution each way (a sixteenth of its pixels); no real monitor, no display scaling
+  by a system, no zoom of the browser's own, no television, no system font of Windows or of an Apple device. Above
+  1080p it reads the first view, one conversation with a stand-in
   partner and the console, and nothing else: no shop's or home's card, no wardrobe, no later card of the first walk,
   no split screen, and the on-screen keys only in that one trial by hand. Three smaller things came with the zoom no
   longer being one of five text sizes: the touch Menu decides whether its sheet fits beside it by the whole zoom, not
@@ -3295,7 +3317,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   first walk's card wrapped a line shorter than at 1920x1080, which is why a fraction is compared by the named parts'
   widths and only the whole factor box by box; and the first walk lends a hand to a visitor who stands still, which
   changes the card between two readings, so a comparison is made only on a view read twice with the same elements,
-  marks and words.
+  marks and words. A third came with CI's first run: which text stands at the edge of its box changes with the font,
+  so a run in another default font than CI's shows less than it seems to. An independent read of this fix by AI
+  assistants (two readers, one on the code and one on these words against the logs, each followed by a run that tried
+  to refute what it raised) made 15 points, three of them raised by both: 12 were upheld and 3 in part, and all are
+  answered: the quality's name; the font said to be known by its figures and now printed by the first check; a text's
+  own box listed first, six boxes in both checks, and both shown by a test and not by a run; the fontconfig file's
+  rules spelt out where the scenario speaks of it; the old row's class no longer held whole by any file, since the
+  stylesheet is built from every class a file holds; and six sentences here that said more than a log or the code
+  gave.
 - **The support table, read twice more and corrected.** *What is proven on which platform* (`MANUAL.md`, written from
   `tools/verify/support.json`) has two more readings by AI assistants answered in it. The first went over the Safari and
   iPhone rows as they were rewritten for the Safari check: 20 points, of which a second run tried 12 and upheld 9, and
@@ -3954,6 +3984,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   here only as the two measures of Sloane's card at a zoom of 2 in the local Chrome (1,216 px by the rect, 608 px by
   `offsetWidth`); the furnishing card itself was not opened above 1080p or at a larger text size in any run, and no
   other browser was tried.
+- **The HUD's readout broke one text in two and cut another short in DejaVu Sans.** The readout's row of three
+  (Quality, First Law, Sensor flips) gave its columns fixed shares of its 230 px: 102.219 px to the first and 63.891 px
+  to each of the others. In DejaVu Sans, the default font of many Linux systems and by its figures of CI's runner, two
+  texts stood at the edge of theirs. The label "Sensor flips" is 63.906 px wide: a 64th of a pixel more than its
+  share, which the browser lets stand on one line. Under a zoom of 2 it is two 64ths more (127.813 px in 127.781) and
+  broke in two, so on a 3840x2160 screen, which the fit above enlarges twice, the readout stood 33 px taller than its
+  double and the figure under the label a line lower. At 2560x1440 and 5120x2880 the text is narrower than its column
+  (85.14 px in 85.36, 170.28 in 170.72) and at 5120x2880 it was seen on one line. And the quality's name "Minimal"
+  with its Auto badge needs 102.578 px, 0.36 px more than the first column's share: its box was 57.5 px for 57.9 px of
+  text at 1920x1080 and 115.1 px for 115.8 at 3840x2160, where a screenshot of a run here reads "Mini…" (at 5120x2880
+  it fit: the badge's hairlines are thinner there). That one does not come from the fit: the row is the same on main.
+  The first and the last column are now their share or the width of what stands in them, whichever is more
+  (`minmax(max-content, …)`, `src/07_Execute_Actions/Hud.tsx`), and the middle one gives way. Measured after the
+  change in the local headless Chromium 153: in DejaVu Sans the columns are 102.578, 63.516 and 63.906 px, the name
+  whole and the label on one line at 1920x1080, 3840x2160, 2560x1440 and 5120x2880; in Inter, where both texts fit
+  their shares (the label is 61.56 px), the columns are 102.219, 63.891 and 63.891 px as before, at the places they
+  had to the tenth of a pixel the earlier reading kept. What follows from the rule and was not tried: a much longer
+  text in the first or the last column, as a translation may bring, takes its room from the middle one, whose label
+  then wraps, and the quality's name is no longer cut short unless the row itself is too narrow for all three; a
+  large count of sensor flips (some five or six digits, by the widths of the digits) would widen the last column
+  with each digit, where before it ran into the readout's padding. Found by CI's first run of the `bigscreen` scenario
+  (the label) and by the independent read of this fix, from a reading and a screenshot of the runs here (the name);
+  the scenario failed on the label before the change and passes after it, and holds nothing on the name. A source pin
+  in `accessWiring.test.ts` holds the row's columns. Before the fit a text size of 200 % set this same zoom of 2 on a
+  screen of any size (it still does in a window no wider than 1920 px or no taller than 1080), so the broken label
+  was likely there before; that was not tried. No third font was measured.
 - **The console lessons no longer break when a program is added to `/bin`.** Lesson 13 said `/bin` held 67 programs
   and expected `ls /bin | wc -l` to print 67, so when `cns` came in (68 programs) the lesson told a visitor who typed
   the line exactly "not yet", and main's ci went red. The lessons now name no count: the line that counts `/bin`, and
