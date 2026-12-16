@@ -15,6 +15,39 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The on-screen keys are a whole keyboard now: a buzz under the finger, copy and paste, selection, and the
+  characters a console needs under a held key.** (`04_Connect_Hardware/keyLayout.ts`, `keysDesk.ts`, `textEntry.ts`,
+  `ScreenKeys.tsx`, new `keysBuzz.ts`.)
+  *Buzz.* A finger on a key asks the phone for a short buzz: 18 ms for a letter at the default strength, a little
+  longer for a key that types nothing and as a held key's bubble opens, shorter for a step. `access buzz
+  off|light|medium|strong` sets it and keeps it, `?buzz=` sets it for one visit. It is the browser's vibration call,
+  so it can only work in Chrome and the browsers built on it on Android. It does nothing in Firefox for Android (which
+  has ignored the call since 2020), in any browser on an iPhone or an iPad (which have no such call), or with the
+  phone's own touch vibration switched off; the Android app does not ask for leave to vibrate, so none is expected
+  there yet.
+  *Editing board.* A new key beside `123` opens a fourth board: Select (the arrows, Home and End then stretch a
+  selection), All, Cut, Copy, Paste, Home, End, PgUp, PgDn, Del and the kept copies. With Ctrl latched the arrows move
+  by a word, Backspace and Del delete a word, and A, C, X and V select all, copy, cut and paste.
+  *Clipboard.* Copy and Cut write the device's clipboard and keep the last three copies on keys of the editing board,
+  in the page's memory only. Paste reads the device's clipboard and, where the browser keeps it from the page, puts in
+  the keys' latest copy and says so. Copy with nothing selected in the field takes the lines selected in the
+  console's output. A password is never copied or cut. A line above the keys says what was done.
+  *Held keys.* A letter held for a third of a second offers its digit or symbol and its accents in a bubble; a slide
+  picks one. A pressed key shows its face above the finger. A finger slid along the space bar walks the caret.
+  The bottom row is now the same on every device; the key that hands a field to the phone's own keyboard moved to the
+  editing board.
+  What was checked: 109 unit tests in the keys' seven suites (20 of them new, others widened), the whole suite
+  (5,827 passed, 11 skipped as before, none failed), the type check, the lint and the page's size; and in the
+  browser job's `tty` scenario 10 new checks on an emulated Android phone in the console alone, where emulated touches
+  tap the keys: a tap on the prompt raises them inside the screen, taps type, a held key's bubble offers and types an
+  accent, the space bar's slide moves the caret, All, Copy, Paste and a kept copy's key work, Select and Cut work,
+  Enter runs the line, and with the buzz off nothing is asked of the phone. The buzz is checked as what the page asks
+  of the browser, not as a motor turning; that browser gave the page no read of its clipboard, so only the fallback
+  Paste was seen. Not tried on a real phone, tablet, iPhone or pad, nor with a screen reader. Not in this change: undo
+  and redo, Alt and the function keys, key sounds, word suggestions, a way to open a held key's bubble from a pad (the
+  accent key and the boards remain its path), and the `access` command in the console alone (`?boot=tty`), where the
+  buzz is set by `?buzz=` or by what the city kept.
+
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held

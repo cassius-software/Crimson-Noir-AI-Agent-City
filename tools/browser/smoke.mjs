@@ -96,7 +96,11 @@
  *   request it made was a look at this machine, none for a model file; the console lessons (tutorial lists them,
  *   lesson 1 run line by line, its finished mark kept and listed); then the on-screen keys from a pad (none shown
  *   before a pad is used; Select raises them on the prompt, A types, the d-pad steps, X deletes, a click types, RT is
- *   Enter, B folds them to the chip, and a real keyboard's key puts them away);
+ *   Enter, B folds them to the chip, and a real keyboard's key puts them away); then the same console on the lite
+ *   scenario's Android phone, the keys under a finger: a tap on the prompt raises them, a tapped key types and asks the
+ *   phone for its buzz, a held key offers its other characters and a slide picks one, the space bar walks the caret,
+ *   the editing board selects, copies, cuts and pastes (the copy kept on a key of its own), Enter runs the line, and
+ *   with the buzz switched off (?buzz=off) the keys ask the phone for nothing;
  * - pwa: the installable copy a phone plays (tools/web/pwa.mjs, built from dist/ into a temporary folder) served as a
  *   static host serves it, to an iPhone: the manifest read through the page's policy, the icons, the service worker
  *   installed, the second load cross-origin isolated by the worker and costing the host only its build word, a model
@@ -948,6 +952,21 @@ const CSP_PROBE = `new Promise((resolve) => {
   w.onerror = (e) => { got.push({ kind: 'error', error: String(e.message) }); end() }
   setTimeout(end, 10000)
 })`
+
+/**
+ * Records what a page asks of the phone's motor: each `navigator.vibrate` call's argument and what the browser
+ * answered (true, false, or 'threw'), in `window.__smokeBuzzes`. The real call still runs.
+ */
+const BUZZ_RECORDER = `(() => {
+  window.__smokeBuzzes = []
+  const real = Navigator.prototype.vibrate
+  Navigator.prototype.vibrate = function (pattern) {
+    let took = null
+    try { took = real ? real.call(this, pattern) : null } catch { took = 'threw' }
+    window.__smokeBuzzes.push([pattern, took])
+    return took === true
+  }
+})()`
 
 /** Taps (x, y) with one finger. */
 async function tapAt(p, [x, y], id = 40) {
@@ -3030,6 +3049,120 @@ const SCENARIOS = {
       await p.shot('tty')
       check(p.errors.length === 0, 'tty: no exception in the page', p.errors.slice(0, 3).join(' | ').slice(0, 400))
     } finally { await p.b.close() }
+    // The on-screen keys under a finger (ScreenKeys.tsx, keysDesk.ts), on the lite scenario's Android phone with the
+    // console alone. What the page asks of the phone's motor is recorded where it is asked (BUZZ_RECORDER); whether a
+    // motor turned is not something a browser without one can show.
+    const q = await androidPhone(chrome)
+    try {
+      await q.b.send('Page.addScriptToEvaluateOnNewDocument', { source: BUZZ_RECORDER })
+      await q.goto(`${origin}/?boot=tty`)
+      await q.waitFor(`!!document.querySelector('[aria-label$="Ring-0 terminal"][data-full]')`, 30_000).catch(() => {})
+      const PROMPT = `document.querySelector('[aria-label="Ring-0 command line"]')`
+      const value = () => q.eval(`${PROMPT}?.value`)
+      const caret = () => q.eval(`[${PROMPT}?.selectionStart, ${PROMPT}?.selectionEnd]`)
+      const holds = (text, ms = 10_000) => q.waitFor(`${PROMPT}?.value === ${JSON.stringify(text)}`, ms).then(() => true, () => false)
+      const keyAt = (id) => q.eval(`(() => { const r = [...document.querySelectorAll('.sk-root [data-key]')].find((k) => k.getAttribute('data-key') === ${JSON.stringify(id)})?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null })()`)
+      const tapKey = async (id) => { const at = await keyAt(id); if (at) await tapAt(q, at); return !!at }
+      const buzzes = () => q.eval('window.__smokeBuzzes.map((b) => b[0])')
+      const note = () => q.eval(`document.querySelector('.sk-note')?.textContent ?? ''`)
+      const promptAt = await q.eval(`(() => { const r = ${PROMPT}?.getBoundingClientRect(); return r ? [r.x + Math.min(r.width / 2, 120), r.y + r.height / 2] : null })()`)
+      if (promptAt) await tapAt(q, promptAt)
+      const raised = await q.waitFor(`!!document.querySelector('.sk-root') && document.documentElement.hasAttribute('data-keys-open') && ${PROMPT}?.getAttribute('inputmode') === 'none' && document.activeElement === ${PROMPT}`, 10_000).then(() => true, () => false)
+      check(raised, 'tty: on a phone a tap on the prompt raises the on-screen keys, and the phone keyboard is kept down')
+      const fits = await q.eval(`(() => { const keys = [...document.querySelectorAll('.sk-root [data-key]')].map((k) => k.getBoundingClientRect()); const root = document.querySelector('.sk-root')?.getBoundingClientRect(); const a = ${PROMPT}?.getBoundingClientRect()
+        return { keys: keys.length, least: Math.round(Math.min(...keys.map((r) => Math.min(r.width, r.height)))), inside: keys.every((r) => r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5), clear: !!a && !!root && a.bottom <= root.top + 1, share: root ? Math.round(100 * root.height / innerHeight) : 0 } })()`)
+      check(fits.keys >= 40 && fits.inside && fits.clear && fits.least >= 24 && fits.share <= 50, 'tty: on a phone held upright every key is on the screen, the prompt stands above the keys, and they take at most half of it',
+        `${fits.keys} keys, the smallest side ${fits.least} px, ${fits.share}% of the height`)
+      await q.shot('tty-phone-keys')
+      // A tapped key types, and the phone is asked for one buzz a press at the kept strength (medium: 18 ms).
+      const before = (await buzzes()).length
+      await tapKey('l'); await holds('l')
+      await tapKey('s')
+      const typed = await holds('ls')
+      const felt = (await buzzes()).slice(before)
+      check(typed && felt.length === 2 && felt.every((ms) => ms === 18), 'tty: a tapped key types, and each press asks the phone for one short buzz (18 ms at the medium strength)', `${await value()}; asked ${JSON.stringify(felt)}`)
+      info('tty: what this browser answered when asked to buzz', JSON.stringify(await q.eval('window.__smokeBuzzes.slice(-2).map((b) => b[1])')))
+      // A held key offers its other characters; a slide along them picks one, and the lift types it, not the key.
+      const eAt = await keyAt('e')
+      await q.touch('touchStart', [[eAt[0], eAt[1], 41]])
+      const offered = await q.waitFor(`!!document.querySelector('.sk-pop[data-more]')`, 5_000).then(() => true, () => false)
+      const cells = await q.eval(`[...document.querySelectorAll('.sk-pop[data-more] .sk-pop-cell')].map((c) => [c.textContent, Math.round(c.getBoundingClientRect().x + c.getBoundingClientRect().width / 2), c.hasAttribute('data-at'), c.getBoundingClientRect().left >= 0 && c.getBoundingClientRect().right <= innerWidth + 0.5])`)
+      const accent = cells.find((c) => c[0] === 'é')
+      if (accent) for (const x of [(eAt[0] + accent[1]) / 2, accent[1]]) await q.touch('touchMove', [[x, eAt[1], 41]])
+      const picked = await q.waitFor(`document.querySelector('.sk-pop[data-more] .sk-pop-cell[data-at]')?.textContent === 'é'`, 5_000).then(() => true, () => false)
+      await q.shot('tty-phone-keys-held')
+      await q.touch('touchEnd', [])
+      const accented = await holds('lsé')
+      const steps = (await buzzes()).slice(before + 2)
+      check(offered && cells[0]?.[0] === '3' && cells[0]?.[2] === true && cells.every((c) => c[3]) && picked && accented && steps[0] === 18 && steps[1] === 31 && steps.slice(2).length >= 1 && steps.slice(2).every((ms) => ms === 11),
+        'tty: a held key offers its other characters in a bubble on the screen, and a slide to one and a lift types it, with a longer buzz as the bubble opens and a light one a step',
+        `offered ${cells.map((c) => c[0]).join(' ')}; typed ${await value()}; asked ${JSON.stringify(steps)}`)
+      await tapKey('Backspace')
+      await holds('ls')
+      // A finger slid along the space bar walks the caret a character a step and types no space.
+      const spaceAt = await keyAt('space')
+      await q.touch('touchStart', [[spaceAt[0], spaceAt[1], 42]])
+      for (const dx of [8, 16, 26, 36]) await q.touch('touchMove', [[spaceAt[0] - dx, spaceAt[1], 42]])
+      const walked = await q.waitFor(`${PROMPT}?.selectionStart === 0 && ${PROMPT}?.selectionEnd === 0`, 5_000).then(() => true, () => false)
+      await q.touch('touchEnd', [])
+      await q.frames(3)
+      check(walked && await value() === 'ls', 'tty: a finger slid along the space bar walks the caret and types no space', `${JSON.stringify(await value())}, caret ${JSON.stringify(await caret())}`)
+      // The editing board: All selects the line, Copy keeps it (on the device's clipboard where the browser lets a
+      // page, and always on a key of the board), Backspace takes the selection out, Paste and the kept copy's key put
+      // it back.
+      await tapKey('edit')
+      const editing = await q.waitFor(`document.querySelector('.sk-board')?.getAttribute('data-layer') === 'edit' && !!document.querySelector('.sk-root [data-key="copy"]')`, 5_000).then(() => true, () => false)
+      await tapKey('all')
+      const all = await q.waitFor(`${PROMPT}?.selectionStart === 0 && ${PROMPT}?.selectionEnd === 2`, 5_000).then(() => true, () => false)
+      await tapKey('copy')
+      const kept = await q.waitFor(`document.querySelector('.sk-root [data-key="clip:0"]')?.textContent === 'ls' && (document.querySelector('.sk-note')?.textContent ?? '').startsWith('Copied')`, 5_000).then(() => true, () => false)
+      const copyNote = await note()
+      await q.shot('tty-phone-keys-edit')
+      await tapKey('Backspace')
+      const emptied = await holds('')
+      await tapKey('paste')
+      const pasted = await holds('ls')
+      const pasteNote = await note()
+      await tapKey('clip:0')
+      const again = await holds('lsls')
+      check(editing && all && kept && emptied && pasted && again, 'tty: on the editing board All selects the line, Copy keeps it on a key and says so, and Paste and that key put it back',
+        `board ${editing}, all ${all}, kept ${kept}, emptied ${emptied}, pasted ${pasted}, again ${again}`)
+      info('tty: what the keys said of this browser and its clipboard', `copy: ${copyNote || 'nothing'}; paste: ${pasteNote === copyNote ? 'read from the clipboard' : pasteNote || 'nothing'}`)
+      // Select turns the arrows into the keys that stretch a selection; Cut takes it out and keeps it.
+      await tapKey('select')
+      const selecting = await q.waitFor(`document.querySelector('.sk-root [data-key="select"]')?.getAttribute('aria-pressed') === 'true'`, 5_000).then(() => true, () => false)
+      await tapKey('ArrowLeft')
+      await q.waitFor(`${PROMPT}?.selectionStart === 3 && ${PROMPT}?.selectionEnd === 4`, 5_000).catch(() => {})
+      await tapKey('ArrowLeft')
+      const stretched = await q.waitFor(`${PROMPT}?.selectionStart === 2 && ${PROMPT}?.selectionEnd === 4`, 5_000).then(() => true, () => false)
+      await tapKey('cut')
+      const cut = await holds('ls')
+      const shelf = await q.eval(`[0, 1, 2].map((i) => document.querySelector('.sk-root [data-key="clip:' + i + '"]')?.textContent ?? null)`)
+      check(selecting && stretched && cut && shelf[0] === 'ls' && shelf[1] === null, 'tty: Select makes the arrows stretch a selection, and Cut takes it out and keeps it, once, with the copies',
+        `selecting ${selecting}, stretched ${stretched}, left ${JSON.stringify(await value())}, kept ${JSON.stringify(shelf)}`)
+      // Back on the letters, Enter runs the line.
+      await tapKey('edit')
+      await q.waitFor(`document.querySelector('.sk-board')?.getAttribute('data-layer') === 'letters'`, 5_000).catch(() => {})
+      await tapKey('Enter')
+      const ran = await q.waitFor(`(${CONSOLE_LOG}?.innerText ?? '').includes('# ls') && ${PROMPT}?.value === ''`, 10_000).then(() => true, () => false)
+      check(ran && await q.eval(`document.documentElement.hasAttribute('data-keys-open')`), 'tty: Enter on the keys runs the line, and the keys stay up for the next')
+      await q.shot('tty-phone')
+      // The buzz switched off (here for one visit, ?buzz=off; `access buzz off` keeps it, in the city's console): the
+      // keys type as before and the phone is asked for nothing.
+      await q.goto(`${origin}/?boot=tty&buzz=off`)
+      await q.waitFor(`!!document.querySelector('[aria-label$="Ring-0 terminal"][data-full]') && document.documentElement.dataset.buzz === 'off'`, 30_000).catch(() => {})
+      const againAt = await q.eval(`(() => { const r = ${PROMPT}?.getBoundingClientRect(); return r ? [r.x + Math.min(r.width / 2, 120), r.y + r.height / 2] : null })()`)
+      if (againAt) await tapAt(q, againAt)
+      await q.waitFor(`!!document.querySelector('.sk-root') && document.documentElement.hasAttribute('data-keys-open')`, 10_000).catch(() => {})
+      await tapKey('l')
+      const still = await holds('l')
+      const off = await q.eval(`document.documentElement.dataset.buzz`)
+      const asked = await buzzes()
+      check(off === 'off' && still && asked.length === 0, 'tty: with the buzz switched off the keys type as before and the phone is asked for nothing', `data-buzz ${off}, typed ${still}, asked ${JSON.stringify(asked)}`)
+      await tapKey('Backspace')
+      await holds('')
+      check(q.errors.length === 0, 'tty: no exception in the page on the phone', q.errors.slice(0, 3).join(' | ').slice(0, 400))
+    } finally { await q.b.close() }
   },
 
   /**
