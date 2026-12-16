@@ -174,14 +174,19 @@ const GOING = '(?:gotta|got to|have to|need to|must|should|better) (?:go|run|get
  * which may ask after one ('I have to go, OK?').
  */
 const BYE_TAIL = '(?: (?:now|then|for now|for today|tomorrow|again|soon|boss|friend|pal|mate|buddy|man|everyone|everybody|all|guys|folks|thanks|thank you|thank u|thx|cheers))*'
-/** The small words a farewell alone may open with: 'ok, bye', 'well, goodbye', 'thanks, take care'. */
-const BYE_LEAD = '(?: (?:ok|okay|k|well|alright|all right|right|so|oh|and|anyway|anyways|then|now|thanks|thank you|thank u|thx|cheers|great|cool|sure|yeah|yes|yep|no))*'
+/**
+ * The small words a farewell alone may open with: 'ok, bye', 'well, goodbye', 'thanks, take care'. STATES are those
+ * that may also say how something is ('is everyone's car ok', 'is the order right'), so BYE_LEAD_SAID leaves them out.
+ */
+const STATES = 'ok|okay|k|well|alright|all right|right|great|cool|sure'
+const BYE_LEAD_SAID = '(?: (?:so|oh|and|anyway|anyways|then|now|thanks|thank you|thank u|thx|cheers|yeah|yes|yep|no))*'
+const BYE_LEAD = `(?: (?:${STATES}|so|oh|and|anyway|anyways|then|now|thanks|thank you|thank u|thx|cheers|yeah|yes|yep|no))*`
 /**
  * The end of a clause, or only a farewell before it ('... again', '... again bye', '... number gotta go', '... I have
  * to go'): how a wish or a statement that ends there is told from a question that goes on. `going` is the going a
- * farewell may say with no 'I' or 'we' first.
+ * farewell may say with no 'I' or 'we' first, `lead` the small words it may open with.
  */
-const onlyBye = (going: string): string => `(?:${BYE_LEAD}(?: (?:i|we) (?:${GOING})| (?:${FAREWELL}|${going}|i m off|i m leaving|i ll be off|i ll be going))${BYE_TAIL})? $`
+const onlyBye = (going: string, lead = BYE_LEAD): string => `(?:${lead}(?: (?:i|we) (?:${GOING})| (?:${FAREWELL}|${going}|i m off|i m leaving|i ll be off|i ll be going))${BYE_TAIL})? $`
 const ONLY_BYE = onlyBye(GOING)
 /** ONLY_BYE but a bare 'got to go' (HAVE_DONE). */
 const ONLY_BYE_NOT_GOT = onlyBye(GOING.replace('|got to|', '|'))
@@ -195,34 +200,58 @@ const PARTICIPLE = '(?!(?:need|feed|seed|speed|breed|bleed|proceed|succeed|excee
  * for, so anything else asks ('may they have water', 'may he rest a while', 'may she be my partner', 'may the dog sleep
  * inside', 'may it be possible to stay'). WISH_HAVE is 'have' and a good thing: a good, great, safe or happy day,
  * night, trip or one, a long life, fun, the best of luck, sweet dreams, luck or peace ('may you have a great day', 'may
- * all of you have a good one'); 'have' and anything else asks ('may he have my seat', 'may they have a room').
+ * all of you have a good one'); 'have' and anything else asks ('may he have my seat', 'may they have a room'). 'one' is
+ * a wish's only after you (THING_NOUN: 'may she have the best one' asks for it).
  */
 const WISH_ADJ = 'good|great|nice|safe|lovely|wonderful|happy|blessed|fantastic|pleasant|peaceful|merry|beautiful|healthy|brilliant|grand|restful|calm|smooth|bright|joyful|joyous|amazing|awesome|magical|marvellous|marvelous|splendid|super|terrific|relaxing|cosy|cozy|sweet|fun'
-const WISH_NOUN = 'one|day|days|night|nights|time|times|trip|journey|evening|weekend|week|year|years|life|lives|holiday|holidays|vacation|flight|rest|sleep|dream|dreams|morning|afternoon|birthday|christmas|summer|winter|future|retirement|road|ride home|trip home|way home|drive home|walk home|journey home'
-const WISH_HAVE = `have (?:(?:a|an) )?(?:(?:very|really|truly|most|wonderfully) )?(?:${WISH_ADJ}) (?:${WISH_NOUN})|have (?:a )?long (?:and (?:happy|healthy) )?li(?:fe|ves)|have (?:fun|a blast|a ball|the best (?:of luck|of everything|of times|${WISH_NOUN})|the time of (?:your|their|his|her|our) li(?:fe|ves)|sweet dreams|(?:good |the best of )?luck|all the (?:luck|best)|peace|joy|happiness|good health|good fortune|many happy returns)`
+const WISH_NOUN = 'day|days|night|nights|time|times|trip|journey|evening|weekend|week|year|years|life|lives|holiday|holidays|vacation|flight|rest|sleep|dream|dreams|morning|afternoon|birthday|christmas|summer|winter|future|retirement|road|ride home|trip home|way home|drive home|walk home|journey home'
+const THING_NOUN = `one|${WISH_NOUN}`
+const wishHave = (noun: string): string => `have (?:(?:a|an) )?(?:(?:very|really|truly|most|wonderfully) )?(?:${WISH_ADJ}) (?:${noun})|have (?:a )?long (?:and (?:happy|healthy) )?li(?:fe|ves)|have (?:fun|a blast|a ball|the best (?:of luck|of everything|of times|${noun})|the time of (?:your|their|his|her|our) li(?:fe|ves)|sweet dreams|(?:good |the best of )?luck|all the (?:luck|best)|peace|joy|happiness|good health|good fortune|many happy returns)`
 /**
  * The other wishes (WISH): 'be' and a good state (WISH_BE: 'be well', 'be blessed', 'be at peace', 'be ever in your
- * favour'); enjoy your evening or the rest of the day (not 'enjoy the pool'); never forget, change or end; rest in
- * peace or easy, sleep well or tight, find your way or peace, live long, get home safe, get well, stay safe, feel
- * better; and 'always' or 'forever' only before a wish's verb (WISH_ALWAYS: 'may we always be friends', 'may we always
- * have this', but 'may they always park here' asks). Each of these (WISH_DONE) is no wish before 'if', 'whether', 'to'
- * or a word that asks leave (WISH_STOP: 'may they be happy here'). Prosper, thrive, flourish or fare wish before
- * anything but such a word or a past participle (MAY_LEAVE), and shine, win, rise or last only where the clause ends or
- * only a farewell follows (WISH_END: 'may your light shine', 'may the best one win', but 'may the kids win a prize'
- * asks).
+ * favour'); enjoy your evening or the rest of the day (not 'enjoy the pool'; after anyone but you, only a day, a night,
+ * a trip or the like: ENJOY_SAID, so 'may my wife enjoy your garden' asks); never forget, change or end; rest in peace
+ * or easy, sleep well or tight, find your way or peace, live long, get home safe, get well, stay safe, feel better; and
+ * 'always' or 'forever' only before a wish's verb (WISH_ALWAYS: 'may we always be friends', 'may we always have this',
+ * but 'may they always park here' and 'may we always have this table' ask). After you each of these (WISH_DONE) is no
+ * wish before 'if', 'whether', 'to' or a word that asks leave (WISH_STOP: 'may you be happy here'). Prosper, thrive,
+ * flourish or fare wish before anything but such a word or a past participle (MAY_LEAVE), and shine, win, rise or last
+ * only where the clause ends or only a farewell follows (WISH_END: 'may you win', 'may your light shine', but 'may the
+ * kids win a prize' asks). After a noun 'win' wishes only after 'the best' ('may the best one win', but 'may the kids
+ * win' asks leave); after he, she or they none of these wishes ('may he win' asks).
  */
 const WISH_BE = 'be (?:(?:ever|always|forever) )?(?:well|safe|happy|blessed|healthy|at peace|in peace|loved|strong|proud|merry|bright|peace|joy|love|light|lucky|glad|cherished|remembered|yours|kind to (?:you|us|them|him|her)|good to (?:you|us|them|him|her)|on your side|in your favou?r)'
 const WISH_ENJOY = 'enjoy (?:(?:your|their|his|her|our|every|each) [a-z]+|the (?:rest|night|day|evening|weekend|holidays?|trip|journey|years|moment|ride home)|life|it all|yourselves|yourself|themselves|himself|herself)'
-const WISH_NEVER = 'never (?:forget|be|lose|walk alone|stop|change|part|fade|end|grow old|give up|want for|lack|fear|worry|say goodbye|have to (?:say goodbye|part|worry))'
+const ENJOY_SAID = `enjoy (?:(?:your|their|his|her|our|every|each|the) (?:${WISH_NOUN}|moment|moments|stay|visit)|the rest of (?:the|your|their|his|her|our) (?:${WISH_NOUN})|life|it all|yourselves|yourself|themselves|himself|herself)`
+const WISH_NEVER = 'never (?:forget(?: (?:it|this|that|you|us|them|him|her|each other|this day|today|tonight))?|be(?: (?:lonely|alone|sad|afraid|apart|hungry|cold|lost|forgotten))?|lose|walk alone|stop|change|part|fade|end|grow old|give up|want for|lack|fear|worry|say goodbye|have to (?:say goodbye|part|worry))'
 const WISH_FIND = 'find (?:(?:your|their|his|her|its|our) )?(?:way|peace|happiness|love|joy|comfort|strength)|find what (?:you|they|he|she|we) (?:seek|need|want|are looking for|re looking for)'
 const WISH_LIVE = 'live (?:long|well|forever|happily|in peace)'
 const WISH_STAY = 'stay (?:safe|well|warm|strong|healthy|happy|blessed|young)'
-const WISH_ALWAYS = `(?:always|forever) (?:be|remember|love|cherish|${WISH_FIND}|${WISH_LIVE}|${WISH_STAY}|have (?:this|each other|days like (?:this|these)|fun|peace|love|joy|hope|faith|friends)|keep (?:in touch|each other|the faith|our word|our promise|smiling|going)|stay (?:friends|close|together|in touch)|walk (?:together|side by side|tall|in the light)|stand (?:together|tall|strong|by each other))`
-const WISH_DONE = `${WISH_HAVE}|${WISH_BE}|${WISH_ENJOY}|${WISH_NEVER}|rest (?:in peace|easy|well|peacefully|soundly)|sleep (?:well|tight|soundly|sound|peacefully|easy)|${WISH_FIND}|${WISH_LIVE}|get home (?:safe|safely|well|soon|ok|okay|alright|all right|in one piece)|get (?:well|better)(?: soon)?|${WISH_STAY}|feel better(?: soon)?|${WISH_ALWAYS}`
+/**
+ * What a wish may end with where the clause must end after it (WISH_SAID, MAY_NOUN_WISH): soon, always, forever, again,
+ * one day, ever after, or 'and' and another good state ('may she rest in peace forever', 'may they live long and
+ * prosper'). Not 'too', 'tomorrow', 'tonight', 'here' or a place, which a question asks with ('may the kids have fun
+ * too', 'may my friend come to you tomorrow').
+ */
+const WISH_TAIL = '(?: (?:soon|always|forever|for ever|for always|again|one day|someday|some day|ever after|and (?:prosper|thrive|flourish|(?:be )?(?:well|happy|healthy|safe|strong|blessed|loved|free|whole|sound|merry|bright|joyful|lucky|glad|proud|at peace|in peace)))){0,2}'
+const WISH_ALWAYS = `(?:always|forever) (?:(?:be|remember|love|cherish)(?: (?:friends|together|close|family|this|that|it|each other|you|us|them|him|her|this day))?|${WISH_FIND}|${WISH_LIVE}|${WISH_STAY}|have (?:this|each other|days like (?:this|these)|fun|peace|love|joy|hope|faith|friends)(?=${WISH_TAIL}${ONLY_BYE})|keep (?:in touch|each other|the faith|our word|our promise|smiling|going)|stay (?:friends|close|together|in touch)|walk (?:together|side by side|tall|in the light)|stand (?:together|tall|strong|by each other))`
+const wishDone = (have: string, enjoy: string): string => `${have}|${WISH_BE}|${enjoy}|${WISH_NEVER}|rest (?:in peace|easy|well|peacefully|soundly)|sleep (?:well|tight|soundly|sound|peacefully|easy)(?: tonight)?|${WISH_FIND}|${WISH_LIVE}|get home (?:safe|safely|well|soon|ok|okay|alright|all right|in one piece)|get (?:well|better)(?: soon)?|${WISH_STAY}|feel better(?: soon)?|${WISH_ALWAYS}`
+const WISH_DONE = wishDone(wishHave(THING_NOUN), WISH_ENJOY)
 const WISH_STOP = 'if|whether|to|here|there|now|first|next|over|off|let|please'
 const MAY_LEAVE = `here|there|now|first|next|too|over|let|${PARTICIPLE}`
-const WISH_END = 'shine(?: (?:on|bright|brightly|forever|always))?|win|rise|last(?: forever| long)?'
+const WISH_LAST = 'shine(?: (?:on|bright|brightly|forever|always))?|rise|last(?: forever| long)?'
+const WISH_END = `${WISH_LAST}|win`
 const WISH = `(?:${WISH_DONE}) (?!(?:${WISH_STOP}) )|(?:prosper|thrive|flourish|fare) (?!(?:${MAY_LEAVE}) )|(?:${WISH_END})${ONLY_BYE}`
+/**
+ * A wish after a noun (WISH_SAID) or he, she or they (WISH_HE_SAID): the same wishes, but 'one' is no wish's noun
+ * there, enjoying asks but for a day, a night or a trip (ENJOY_SAID), shine, rise or last wish only after a noun, and
+ * each wishes only where the clause ends, maybe after WISH_TAIL, or only a farewell follows. A permission question goes
+ * on past the wish's words where a wish has nothing more: 'may the kids have fun in the pool', 'may he get better
+ * seats', 'may the kids stay warm inside', 'may my friend come to you tomorrow', 'may she have the best one'.
+ */
+const wishSaid = (end: string): string => `(?:${wishDone(wishHave(WISH_NOUN), ENJOY_SAID)}|prosper|thrive|flourish|fare well${end})${WISH_TAIL}${ONLY_BYE}`
+const WISH_SAID = wishSaid(`|${WISH_LAST}`)
+const WISH_HE_SAID = wishSaid('')
 /**
  * After we, 'never' or 'always' before a wish's verb ('may we never forget it', 'may we always be friends'; 'may we
  * always stay here' asks), or meeting again (we or all of us: 'may we meet again', 'may all of us see each other again
@@ -231,25 +260,36 @@ const WISH = `(?:${WISH_DONE}) (?!(?:${WISH_STOP}) )|(?:prosper|thrive|flourish|
 const MAY_WE_WISH = `we (?:${WISH_ALWAYS}|${WISH_NEVER}) (?!(?:${WISH_STOP}) )|(?:we|all of (?:us|you)) (?:meet|see each other|cross paths) (?:again|once more)(?: soon| someday| one day)?${ONLY_BYE}`
 /**
  * A noun after 'may' (MAY_NOUN): 'it', 'this', 'that', 'there' or 'all' and up to three words, or 'the', 'my', 'your'
- * and the like and one to three words, none of them 'be', 'have', 'and', 'or' or 'to' (so 'may the kids stay and have
- * fun' asks). Before a wish (WISH, or MAY_NOUN_WISH: come true, go well, work out, come your way, bless you, rise to
- * meet you, and the force, the lord or the light be with you) it wishes: 'may all your dreams come true', 'may it go
- * well', 'may there be peace', 'may the force be with you', 'may your days be blessed'. Before anything else it asks:
- * 'may my friend come too', 'may the kids stay', 'may this wait till Monday', 'may the dog sleep inside', 'may it be
- * possible to stay'.
+ * and the like and one to three words, none of them 'be', 'have', 'and', 'or', 'to' or a verb that leads another
+ * ('come', 'go', 'try': so 'may the kids stay and have fun' and 'may the kids come have fun' ask). Before a wish where
+ * the clause ends (WISH_SAID, or MAY_NOUN_WISH: come true, go well, bless you, rise to meet you, the force, the lord or
+ * the light be with you; work out only after it, this, that, all or everything; come to you or your way only after
+ * things, luck, joy or the like, since a person may ask to) it wishes: 'may all your dreams come true', 'may it go
+ * well', 'may there be peace', 'may the force be with you', 'may your days be blessed', 'may it all work out'. Before
+ * anything else it asks: 'may my friend come too', 'may the kids stay', 'may this wait till Monday', 'may the dog sleep
+ * inside', 'may it be possible to stay', 'may my brother work out', 'may my friend come to you'; and 'it', 'this' or
+ * 'that' before 'be yours' asks ('may this be yours').
  */
-const NOUN_WORD = ' (?!(?:be|have|and|or|to) )[a-z]+'
+const NOUN_WORD = ' (?!(?:be|have|and|or|to|come|go|run|try|help|let) )[a-z]+'
 const MAY_NOUN = `(?:${IT}|all)(?:${NOUN_WORD}){0,3}|(?:${DETERMINERS})(?:${NOUN_WORD}){1,3}`
-const MAY_NOUN_WISH = `(?:${MAY_NOUN}) (?:come true|go (?:well|smoothly)|work out|come (?:to you|your way)|bless (?:you|us|them|him|her|all)|rise (?:up )?to meet) (?!(?:${WISH_STOP}) )|(?:the|your|our) (?:force|lord|light|spirit|angels|stars|saints|gods?) be (?:ever |always )?with (?:you|you all|us|us all|all of you) (?!(?:${WISH_STOP}) )`
+const WISH_THING = 'things|luck|fortune|blessings|joy|love|happiness|success|peace|wishes|wealth|health|riches|light'
+const MAY_NOUN_WISH = `(?:(?:${MAY_NOUN}) (?:come true|go (?:well|smoothly)(?: for (?:you|you all|all of you|both of you|us|us all|all of us|them|him|her))?|bless (?:you|us|them|him|her|all)|rise (?:up )?to meet (?:you|us|them|him|her))|(?:${IT}|all|everything|things)(?: all| of (?:it|this|that))? work out|(?:all|(?:all )?(?:${DETERMINERS}))(?:${NOUN_WORD}){0,2} (?:${WISH_THING}) come (?:to you|your way)|(?:the|your|our) (?:force|lord|light|spirit|angels|stars|saints|gods?) be (?:ever |always )?with (?:you|you all|us|us all|all of you))${WISH_TAIL}${ONLY_BYE}`
 /**
- * 'may' before a wish, which wishes, not asks: after you, they, he or she (maybe 'all' or 'both' first) or a noun
- * (MAY_NOUN) a wish (WISH: 'may you have a great day', 'may she rest in peace', 'may you all have a great night', 'may
- * you be blessed'), MAY_WE_WISH and MAY_NOUN_WISH; 'may I' always asks. A clause is read for a question with the 'may'
- * of each wish in it read as 'wish' (unwished), so anything else with 'may' asks: 'may I go', 'may you help me', 'may
- * he come too', 'may we go now', 'may they have water'. The wish after a subject sits in a lookahead of its own, which
- * keeps the pattern quick to compile (the first line with 'may' in it compiles it).
+ * 'may' before a wish, which wishes, not asks: after you (maybe 'all' or 'both', or all, both or each of you) a wish
+ * before anything but a word that asks leave (WISH: 'may you have a great day', 'may you have a great day at work',
+ * 'may you all have a great night', 'may you be blessed'); after they, he or she or a noun (MAY_NOUN) a wish where the
+ * clause ends, maybe after WISH_TAIL, or only a farewell follows (WISH_HE_SAID, WISH_SAID: 'may she rest in peace',
+ * 'may they be safe', 'may all of us be happy'); 'the best' and a word before 'win' there; MAY_WE_WISH and
+ * MAY_NOUN_WISH; 'may I' always asks. A clause is read for a question with the 'may' of each wish in it read as 'wish'
+ * (unwished), so anything else with 'may' asks: 'may I go', 'may you help me', 'may he come too', 'may we go now', 'may
+ * they have water', 'may the kids have fun in the pool'. The wish after a subject sits in a lookahead of its own, which
+ * keeps the pattern quick to compile (the first line with 'may' in it compiles it). It is over 20 KB, past which V8
+ * compiles a pattern without optimising it: measured on one machine (not by a test), its first use takes about 20 ms
+ * and each later read a few microseconds. Written under 20 KB (WISH_SAID once for he, she, they and a noun) it read
+ * two to nine times quicker but its first use took 60 to 80 ms, a longer stall on the first line with 'may' in it.
  */
-const MAY_WISHES = new RegExp(` may (?=(?:(?:you|u|ya|they|he|she)(?: all| both)?|${MAY_NOUN})(?= (?:${WISH}))|${MAY_WE_WISH}|${MAY_NOUN_WISH})`, 'g')
+const YOU_ALL = '(?:you|u|ya)(?: all| both| two| guys)?|(?:all|both|each) of you(?: all)?'
+const MAY_WISHES = new RegExp(` may (?=(?:${YOU_ALL})(?= (?:${WISH}))|(?:they|he|she)(?: all| both)?(?= (?:${WISH_HE_SAID}))|(?!(?:${IT}) be yours )(?:${MAY_NOUN})(?= (?:${WISH_SAID}))|the best(?: [a-z]+)? win${ONLY_BYE}|${MAY_WE_WISH}|${MAY_NOUN_WISH})`, 'g')
 /** Clause `c` (padded normal form) with the 'may' of each wish in it read as 'wish'. */
 const unwished = (c: string): string => (c.includes(' may ') ? c.replace(MAY_WISHES, ' wish ') : c)
 /** A verb before a person, which asks ('do you', 'can I', "don't we", 'may he come too'). */
@@ -280,12 +320,21 @@ const HAVE_DONE = `(?:(?:a?round|over|ready)${ONLY_BYE_NOT_GOT}|(?!(?:every|any|
  */
 const ASKS_OTHERS = `(?:(?:do|did) (?:${OTHERS})(?! (?:a|an|proud) )|(?:have|has|had) (?:${OTHERS})(?! ${HAVE_DONE})|(?:${auxBut('do', 'did', 'have', 'has', 'had')}) (?:${OTHERS}))`
 /**
+ * ASKS_OTHERS at the head of a clause, where 'has' before one of OTHERS always asks ('has anyone charging cables', 'has
+ * anyone around'): a statement drops 'I' before 'have' or 'had' ('have someone waiting', 'had people over'), but seldom
+ * a subject before 'has', so one worded so ('Has someone waiting, gotta go') stays open for Done.
+ */
+const HEAD_ASKS_OTHERS = `(?:has (?:${OTHERS})|${ASKS_OTHERS})`
+/**
  * ASKS_OTHERS after a name, where the name is the verb's subject when the one of OTHERS owns a noun that ends the
  * clause or comes only before a farewell ("Mira is everyone's favourite", "Jo does everyone's hair", "Mira has
  * everyone's number, gotta go"); one that goes on asks ("boss, does anyone's phone work", "boss, is everyone's bag
- * packed").
+ * packed"). After 'is', 'are', 'was', 'were' or 'am' a word that may say how the noun is (STATES: ok, alright, right,
+ * well, great, cool, sure) is no farewell's small word there (ONLY_BYE_SAID), so "boss is everyone's car ok bye" asks.
  */
-const NAMED_ASKS_OTHERS = `(?:(?![a-z]+ (?:${OTHERS}) s (?:(?:favourite|favorite|best|own) )?[a-z]+${ONLY_BYE})${ASKS_OTHERS})`
+const ONLY_BYE_SAID = onlyBye(GOING, BYE_LEAD_SAID)
+const OWNED = `(?:${OTHERS}) s (?:(?:favourite|favorite|best|own) )?[a-z]+`
+const NAMED_ASKS_OTHERS = `(?:has (?:anyone|anybody)(?! s )|(?!(?:is|are|was|were|am) ${OWNED}${ONLY_BYE_SAID}|(?!(?:is|are|was|were|am) )[a-z]+ ${OWNED}${ONLY_BYE})${ASKS_OTHERS})`
 /** What may open a noun after 'all': 'the', 'my', 'your', 'these', 'those' or 'of the'. */
 const ALL_DET = '(?:(?:the|my|your|these|those|of the) )?'
 /** A noun of up to three words after 'all' (the last word follows this), maybe with ALL_DET first. */
@@ -295,28 +344,41 @@ const ALL_NOUN = `${ALL_DET}(?:[a-z]+ ){0,2}`
  * understood', 'have all the guests at the party left', 'had all the kids already eaten', 'have all my friends left'),
  * but before what a wish or a statement has there (ALL_TELLS): the fun, the best, the luck or the time, sorts or kinds
  * of, of it, a day or a night, that or this, a person and a want ('have all you need', 'had all I needed'), my love or
- * my best; and none of these before a word and a going word or a participle (TELLS_ENDS: 'have all the best seats gone'
- * asks). 'had all my' or 'had all our' tells too ('Had all my questions answered'), so a question worded so ('had all
- * my bags packed') closes without its mark; before people (PEOPLE_NOUN) it asks ('had all my agents gone'), so a
- * statement worded so ('Had all my friends over') stays open for Done.
+ * my best; each only where, within the next six words (a person and the word after it count as one), none of them a
+ * going word or a participle, the clause ends or only a farewell follows (TELLS_REST: 'had all the time in the world',
+ * 'had all the fun we wanted', 'had all the time in the world, I have to go', but 'have all the best seats already
+ * gone' and 'have all the best rooms in the hotel been taken' ask). The six words are read once and never given back,
+ * which keeps the pattern quick; a farewell's words count among them, so a statement that runs on past them ('had all
+ * sorts of fun with the kids today gotta go') stays open for Done, and so does 'had all the fun I could have had'. 'had
+ * all my' or 'had all our' tells too ('Had all my questions answered'), so a question worded so ('had all my bags
+ * packed') closes without its mark, but not before up to six words and a going word (HAD_ALL_GONE: 'had all my bags
+ * gone' asks, after small words too); before people (PEOPLE_NOUN) it asks ('had all my agents gone'), so a statement
+ * worded so ('Had all my friends over') stays open for Done.
  * After a name (NAMED_HAVE_ALL), which may be a plural that is the verb's subject ('Kids have all gone home', 'Guests
- * had all left', 'Prices have all gone up'), they ask only before people ('boss, have all the others gone', "have
- * y'all left": PEOPLE_ALL), a noun of a few words and a going word (gone, left, been, come, arrived, finished or got,
- * the noun not opening with one: 'boss, had all the kids gone'), a plural or a group and 'got to', 'gotta' or 'had to'
- * (PLURAL_TO: 'have all the staff gotta go'), and 'have all' before 'the', 'my', 'your', 'these' or 'those', a noun and
- * a past participle ('Mira, have all the guests checked in'), which holds a statement worded so open for Done ('Kids
- * have all the bags packed'). 'boss had all the answers, gotta go' and 'Mira had all the guests seated' tell.
+ * had all left', 'Prices have all gone up'), they ask only before people ('boss, have all the others gone', "have y'all
+ * left": PEOPLE_ALL), up to six words and a going word (GONE: gone, left, been, come, arrived, finished or got, the
+ * first word not one of these, 'gotta', 'had to' or a participle: NOT_NOUN; 'boss, had all the kids gone', 'boss, have
+ * all the best rooms in the hotel been taken'), a plural or a group and 'got to', 'gotta' or 'had to' (PLURAL_TO: 'have
+ * all the staff gotta go'), and 'have all' before up to four words and a past participle ('Mira, have all the guests
+ * checked in', 'boss, have all night buses already stopped'), which holds a statement worded so open for Done ('Kids
+ * have all the bags packed', 'Shops have all prices reduced'). 'boss had all the answers, gotta go' and 'Mira had all
+ * the guests seated' tell.
  */
 const ALL_TELLS = 'the (?:fun|best|luck|time)|fun|luck|(?:sorts|kinds|sort|kind|manner) of|of (?:it|this|that)|day|night|week|morning|evening|afternoon|weekend|year|summer|winter|along|together|that|this|(?:i|we|you|they|he|she) (?:need|needed|want|wanted|wish|wished|could|can|asked|like|liked|ever)|my (?:love|best|thanks|heart|blessings)'
 const PEOPLE_NOUN = 'others|rest|people|guys|folks|folk|kids|children|guests|agents|recruits|staff|team|crew|men|women|friends|players|workers|members|visitors|students|family|gang|class|group|band|squad|crowd|boys|girls|lads|ladies|neighbours|neighbors|passengers|customers|clients|officers|drivers|parents|mates|pals|colleagues|cousins|brothers|sisters'
 const GOING_ALL = 'gone|left|been|come|arrived|finished|got'
-const TELLS_ENDS = `(?! (?:(?!(?:i|we|you|they|he|she|it) )[a-z]+ )?(?:${GOING_ALL}|${PARTICIPLE}) )`
-const HAVE_ALL = `(?:have all|had all(?! (?:my|our) (?!(?:${PEOPLE_NOUN}) )[a-z]+ ))(?! (?:${ALL_TELLS})${TELLS_ENDS} )`
+/** A person and the word after it count as one word in TELLS_REST: 'had all the fun we wanted', 'have all you need'. */
+const PERSON = 'i|we|you|they|he|she|it'
+const TELLS_REST = `(?=(?<rest>(?: (?:(?:${PERSON})(?= )(?: [a-z]+)?|(?!(?:${GOING_ALL}|${PARTICIPLE}) )[a-z]+)){0,6}))\\k<rest>${ONLY_BYE}`
+const HAVE_ALL = `(?:have all|had all(?! (?:my|our) (?!(?:${PEOPLE_NOUN}) )[a-z]+ ))(?! (?:${ALL_TELLS})${TELLS_REST})`
 const PEOPLE_ALL = '(?:the )?(?:others|rest|people|guys|folks|lot)|of (?:you|us|them)|y all|yall|you (?:guys|lot|people|folks|two)'
 const PLURAL_TO = `${ALL_NOUN}(?:[a-z]+s|staff|team|crew|men|women|children|folk|family|gang|class|group|band|squad|crowd) (?:got to|gotta|had to)`
-const NAMED_HAVE_ALL = `(?:have all (?:${PEOPLE_ALL})|(?:have|had) all (?!(?:${GOING_ALL}|gotta|had to|${PARTICIPLE}) )${ALL_DET}(?:[a-z]+ ){0,4}[a-z]+ (?:gone|left|been|come|arrived|finished|got(?! to ))|have all ${PLURAL_TO}|have all (?:the|my|your|these|those) (?:[a-z]+ ){0,2}[a-z]+ (?:${PARTICIPLE}))`
-/** The small words a clause may open with before what it says ('ok, but', 'so', 'excuse me', 'by the way'). */
-const HEAD_WORDS = 'ok|okay|alright|right|well|and|but|so|oh|hey|hi|hello|then|now|also|anyway|actually|wait|sorry|thanks|thank you|cheers|no|yes|yeah|um|uh|hmm|please|really|excuse me|pardon me|by the way|btw'
+const GONE = 'gone|left|been|come|arrived|finished|got(?! to )'
+const NOT_NOUN = `(?:${GOING_ALL}|gotta|had to|${PARTICIPLE})`
+const HAD_ALL_GONE = `had all (?!${NOT_NOUN} )(?:[a-z]+ ){1,6}(?:${GONE})`
+const NAMED_HAVE_ALL = `(?:have all (?:${PEOPLE_ALL}|(?!${NOT_NOUN} )(?:(?:[a-z]+ ){1,6}(?:${GONE})|(?:[a-z]+ ){1,4}(?:${PARTICIPLE})|${PLURAL_TO}))|${HAD_ALL_GONE})`
+/** The small words a clause may open with before what it says ('ok, but', 'so', 'erm', 'excuse me', 'by the way'). */
+const HEAD_WORDS = 'ok|okay|alright|right|well|and|but|so|oh|hey|hi|hello|then|now|also|anyway|actually|wait|sorry|thanks|thank you|cheers|no|yes|yeah|um|uh|hmm|er|erm|umm|uhm|hm|mm|please|really|excuse me|pardon me|by the way|btw'
 /**
  * Words that are never a name (a person, a pointer, a verb that asks, a word that joins, a word that talks about a
  * farewell instead of saying it), so a name before a farewell or a question ('Mira, bye', 'Mira where is it') is told
@@ -328,22 +390,28 @@ const NOT_NAME = new Set(NOT_NAME_WORDS.split('|'))
 const NAME = `(?!(?:${NOT_NAME_WORDS}) )[a-z]+`
 /**
  * The lead-ins a question may follow at the head of a clause, past the small words ('I mean do I have to go', 'in that
- * case does everyone have to go', 'quick question, do I have to go', 'tell me do I have to go'): a bounded list, so a
- * plain goodbye that opens so still closes ('I mean it, bye', 'one thing at a time, bye', 'tell me later, bye').
+ * case does everyone have to go', 'quick question, do I have to go', 'tell me do I have to go', 'to be honest is it
+ * far', 'like I said may my friend come'): a bounded list, so a plain goodbye that opens so still closes ('I mean it,
+ * bye', 'one thing at a time, bye', 'tell me later, bye', 'to be honest I had fun, bye'). No entry is a run of others
+ * or of the small words ('so tell me' is 'so' and 'tell me'): a run with two readings, said many times over, doubles
+ * the work for each time it is said in a loop that may go back (HAVE_ALL_ASKED).
  */
-const LEAD_INS = 'i mean|in that case|in which case|i wonder|i was wondering|i m wondering|quick question|just checking|just asking|just wondering|just curious|one (?:more |last )?thing|last thing|tell me|so tell me|let me ask|out of curiosity|real quick|oh my god|oh my gosh|omg|come to think of it|on second thought|i guess|i suppose|serious question|honest question|honestly|seriously|frankly|listen|look|say'
+const LEAD_INS = 'i mean|in that case|in which case|i wonder|i was wondering|i m wondering|quick question|just checking|just asking|just wondering|just curious|one (?:more |last )?thing|last thing|tell me|let me ask|out of curiosity|real quick|oh my god|oh my gosh|omg|come to think of it|on second thought|i guess|i suppose|serious question|honest question|honestly|seriously though|seriously|frankly|listen|look|say|to be honest|to be fair|as i said|like i said|as i say|like i say|not sure but|just to check|the thing is|in any case|out of interest|before i forget|i was just wondering|i m just wondering|(?:one )?last question|final question|for the record|quick one'
 /**
  * A clause that opens as a question, after the small words a clause may open with or a lead-in (LEAD_INS) and maybe a
  * name ('ok, but what do you do', 'Mira, where is it', 'so do I have to go', 'I mean do I have to go', 'is it far'): a
- * question word, a verb before a person (AUX_PEOPLE) or someone else (ASKS_OTHERS, or NAMED_ASKS_OTHERS after a name),
- * a verb that asks before 'it', a modal before a noun ('Mira can the others come'), or 'have all' before people or a
- * going (NAMED_HAVE_ALL: 'boss, have all the others gone'); and with no name first, a verb before 'all' or a noun ('is
- * all well', 'may all of us come too', 'so do the others need to go', 'does your boss need to go') or 'have all' or
- * 'had all' but before what a wish or a statement has (HAVE_ALL). A statement opens with its subject ("that's what I
- * needed", 'I did it', 'Mira is the best') or a verb that does not ask ('then do it', 'have it your way', 'got it',
- * 'have the best day', 'have all the fun', 'may it go well').
+ * question word, a verb before a person (AUX_PEOPLE) or someone else (HEAD_ASKS_OTHERS, or NAMED_ASKS_OTHERS after a
+ * name), a verb that asks before 'it', a modal before a noun ('Mira can the others come'), or 'have all' before people
+ * or a going (NAMED_HAVE_ALL: 'boss, have all the others gone'); and with no name first, a verb before 'all' or a noun
+ * ('is all well', 'may all of us come too', 'so do the others need to go', 'does your boss need to go') or 'have all'
+ * or 'had all' but before what a wish or a statement has (HAVE_ALL, HAD_ALL_GONE). A statement opens with its subject
+ * ("that's what I needed", 'I did it', 'Mira is the best') or a verb that does not ask ('then do it', 'have it your
+ * way', 'got it', 'have the best day', 'have all the fun', 'may it go well'). The small words and lead-ins are read
+ * once, a lead-in before a small word ('oh my god' before 'oh'), and never given back, which keeps the pattern linear
+ * in a long run of them ('ok ok ok ...'); so none of them is read as a name ('ok have all my thanks gotta go' closes,
+ * as it does without the 'ok').
  */
-const OPENS = new RegExp(`^(?: (?:${HEAD_WORDS}|${LEAD_INS}))*(?: ${NAME}(?: (?:${HEAD_WORDS}))* (?:${WH}|${AUX_PEOPLE}|${NAMED_ASKS_OTHERS}|(?:${ASK_IT}) (?:${IT})|${MODAL_ASKS}|${NAMED_HAVE_ALL})| (?:${WH}|${AUX_PEOPLE}|${ASKS_OTHERS}|(?:${ASK_IT}) (?:${IT})|${MODAL_ASKS}|(?:${AUX_ASKS_NOUN}) all|${HAVE_ALL}|(?:${AUX_ASKS_NOUN}) (?:${DETERMINERS}))) `)
+const OPENS = new RegExp(`^(?=(?<lead>(?: (?:${LEAD_INS}|${HEAD_WORDS})(?= ))*))\\k<lead>(?: ${NAME}(?: (?:${HEAD_WORDS}))* (?:${WH}|${AUX_PEOPLE}|${NAMED_ASKS_OTHERS}|(?:${ASK_IT}) (?:${IT})|${MODAL_ASKS}|${NAMED_HAVE_ALL})| (?:${WH}|${AUX_PEOPLE}|${HEAD_ASKS_OTHERS}|(?:${ASK_IT}) (?:${IT})|${MODAL_ASKS}|(?:${AUX_ASKS_NOUN}) all|${HAVE_ALL}|${HAD_ALL_GONE}|(?:${AUX_ASKS_NOUN}) (?:${DETERMINERS}))) `)
 /**
  * A question word, a verb and its subject, in that order, anywhere: only a question turns them round ('so what do you
  * do', 'which way is it', 'what time is it'); a relative keeps the subject first ("that's what you do", 'that's how it
@@ -362,8 +430,20 @@ const ASKED_FOR = / (?:tell|show|teach|remind|explain|wonder|wondering)(?: me| u
  * order; one that does stays open for Done (a spoken 'Mira, as do the others, gotta go').
  */
 const OTHERS_GOING = `(?:${glued('do|does|did|have|has|had|don t|doesn t|didn t|haven t|hasn t|hadn t')}) (?:${OTHERS}) (?:have to|need to|got to|gotta)`
-/** OTHERS_GOING in a clause, which holds the line open even when its last clause is a farewell alone. */
-const GOING_ASKED = new RegExp(` ${OTHERS_GOING} `)
+/**
+ * A question about the player or the one they talk to going, anywhere in a clause, however it is led in ('to be honest
+ * do I have to go', 'like I said should I go now', 'not sure but do you have to go'): a verb that asks before a person,
+ * maybe 'have to', 'need to', 'got to' or 'want to', and a going word; 'have' or 'has' before a person and 'got to' and
+ * a going word; or 'am', 'is' or 'are' before a person and going, leaving or off. A statement puts the person first ('I
+ * do have to go', 'I should head out'), and 'so do I' has no going after it.
+ */
+const GO_WORDS = 'go|leave|run|head (?:out|off|home|back)|get going|be going|be off|be leaving|take off|get (?:out|home)'
+const SELF_GOING = `(?:${glued('do|does|did|should|must|can|could|may|shall|will|would|might|don t|doesn t|didn t|shouldn t|can t|couldn t|won t|wouldn t|mustn t')}) (?:${PEOPLE}) (?:(?:really |still |actually |even |just )?(?:have to|need to|got to|gotta|ought to|want to|wanna) )?(?:${GO_WORDS})|(?:${glued('have|has|haven t|hasn t')}) (?:${PEOPLE}) got to (?:${GO_WORDS})|(?:${glued('am|is|are|was|were|isn t|aren t|wasn t|weren t')}) (?:${PEOPLE}) (?:going|leaving|heading (?:out|off|home|back)|off)`
+/**
+ * OTHERS_GOING or SELF_GOING in a clause, which holds the line open even when its last clause is a farewell alone. The
+ * clause is read with the 'may' of each wish in it read as 'wish' (unwished: 'may you get home safe' asks nothing).
+ */
+const GOING_ASKED = new RegExp(` (?:${OTHERS_GOING}|${SELF_GOING}) `)
 /** 'have all' or 'had all' at the head of a clause before anything, as a clause typed with a question mark reads it. */
 const HAVE_ALL_ASKED = new RegExp(`^(?: (?:${HEAD_WORDS}|${LEAD_INS}))* (?:have|had) all `)
 /**
@@ -408,13 +488,13 @@ const SAY_NOT_AFTER = new Set(['say', 'says', 'said', 'saying', 'a', 'the', 'my'
 
 /**
  * Words that are never the name after a farewell ('bye Mira'): only one that takes the farewell back or holds more to
- * say ('bye wait', 'see you um', 'take care hold on', 'see you er'), tags it as a question ('see you ok', 'take care
- * yeah', 'see you tomorrow eh', 'see you later really') or may lead into one ('see you so', 'see you btw'), so a spoken
- * 'bye wait' stays open as a typed 'bye, wait' does. Any other word there is a name or a word said in passing, and the
- * farewell closes: 'see you anyway', 'take care please', 'well, see you anyway', and so 'bye actually' and 'bye sorry'
- * too.
+ * say ('bye wait', 'see you um', 'take care hold on', 'see you er', 'see you later also', 'see you oh'), tags it as a
+ * question ('see you ok', 'take care yeah', 'see you tomorrow eh', 'see you tomorrow hey', 'see you later really') or
+ * may lead into one ('see you so', 'see you btw'), so a spoken 'bye wait' stays open as a typed 'bye, wait' does. Any
+ * other word there is a name or a word said in passing, and the farewell closes: 'see you anyway', 'take care please',
+ * 'well, see you anyway', and so 'bye actually' and 'bye sorry' too.
  */
-const NOT_LAST_NAME = new Set(['wait', 'hold', 'hang', 'question', 'explain', 'wonder', 'wondering', 'wondered', 'btw', 'um', 'uh', 'hmm', 'er', 'so', 'ok', 'okay', 'alright', 'right', 'yeah', 'yes', 'really', 'eh', 'huh'])
+const NOT_LAST_NAME = new Set(['wait', 'hold', 'hang', 'question', 'explain', 'wonder', 'wondering', 'wondered', 'btw', 'um', 'uh', 'hmm', 'er', 'so', 'ok', 'okay', 'alright', 'right', 'yeah', 'yes', 'really', 'eh', 'huh', 'hey', 'also', 'oh'])
 
 /** Whether clause `c` (padded normal form) is a farewell alone, maybe with a name first or last ('bye Mira', 'Mira bye'). */
 function bare(c: string): boolean {
@@ -444,8 +524,9 @@ function closes(c: string): boolean {
  * goodbye when the line ends with a question mark, a clause opens as a question (OPENS) or, typed with its question
  * mark, does so with its 'may' read as it is, not as a wish, or has 'have all' or 'had all' at its head before anything
  * (HAVE_ALL_ASKED: 'may we meet again? Bye', 'Have all the fun? See you'; but 'may we meet again, bye' closes), a
- * clause asks about everyone going (OTHERS_GOING: 'oh my god do the others need to go, bye'), a question word turns a
- * verb and its subject round, or it asks to be told something.
+ * clause asks about everyone going or the player or the one they talk to going, however it is led in (GOING_ASKED:
+ * 'oh my god do the others need to go, bye', 'to be honest do I have to go, bye'), a question word turns a verb and its
+ * subject round, or it asks to be told something.
  * - Then for sure: the line is only 'later' or 'so long', or its last clause is a farewell alone (with small words, a
  *   name or 'boss': "Thanks, that's what I needed. Bye!", "I'll tell you what, bye", 'ok bye', 'bye Mira', 'thanks,
  *   take care'; a word that takes the farewell back, tags it or may ask is no name: 'bye wait', 'see you ok', but 'see
@@ -465,7 +546,7 @@ function farewell(raw: string, t: string): boolean {
   const marked = raw.split(/[?？]/).slice(0, -1).map((part) => ` ${normalise(part.split(CLAUSE).pop() ?? '')} `)
   const clauses = raw.split(CLAUSE).map((part) => ` ${normalise(part)} `).filter((c) => c !== '  ')
   if (clauses.length === 0 || ASKED_FOR.test(t) || WH_TURNED.test(t) || marked.some((c) => OPENS.test(c) || HAVE_ALL_ASKED.test(c))) return false
-  if (clauses.some((c) => OPENS.test(unwished(c)) || GOING_ASKED.test(c))) return false
+  if (clauses.some((c) => { const u = unwished(c); return OPENS.test(u) || GOING_ASKED.test(u) })) return false
   if (BYE_ALONE.test(t) || bare(clauses[clauses.length - 1])) return true
   const mayAsk = (some: readonly string[]): boolean => /[?？]/.test(raw) || some.some((c) => MAY_ASK.test(unwished(c)))
   if (bare(clauses[0])) return !mayAsk(clauses.slice(1))
