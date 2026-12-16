@@ -259,8 +259,9 @@ export type SimCommand =
   | { c: 'interact'; player?: number }
   // `player` picks whose car is righted (default 0); a player on foot has none, and the reset does nothing.
   | { c: 'reset'; player?: number }
-  // `y`: put down at that height (a network room's truth), else just above standing height.
-  | { c: 'teleport'; x: number; z: number; y?: number; player?: number }
+  // `y`: put down at that height (a network room's truth), else just above standing height. `party`: on a shared
+  // screen, from player 1, a spot for each other player in order, within 12 m of player 1's: they are taken together.
+  | { c: 'teleport'; x: number; z: number; y?: number; player?: number; party?: readonly { x: number; z: number }[] }
   /**
    * A network room's drift resync: player 1, on foot, carried by (dx, dy, dz) with nothing else
    * changed. Refused outside a room and at the wheel (a car's correction is a netCar).

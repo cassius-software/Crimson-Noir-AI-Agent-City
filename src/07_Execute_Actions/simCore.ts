@@ -64,6 +64,10 @@ import {
 const MAX_DT = 0.1
 /** Commands applied per step; the rest of a flood is refused. */
 const MAX_COMMANDS = 64
+/** Doors that wait at most for players on their way somewhere (SimCore #doors): one a player and some to spare. */
+const MAX_DOORS = 8
+/** How far from player 1's spot a teleport's party may stand, m (engine.ts goHome: along one frontage, a few metres). */
+const PARTY_SPREAD = 12
 /** A harness may blind person sensing for at most this long, ms. */
 const MAX_BLIND_MS = 20_000
 /** The largest drift resync ('shift') the realm takes, m: the room's own bound on an honest page's drift on foot (mirror.node.ts MIRROR.drift.foot; mirror.node.test.ts holds them equal). */
@@ -283,6 +287,12 @@ export class SimCore {
    * newest of each, taken as a step ends once the move shows.
    */
   readonly #waiting = new Map<number, { x: number; z: number; y?: number }>()
+  /**
+   * Doors asked for (the 'interact' command) by a player whose teleport has not gone yet (held for the crowd's cut, or
+   * waiting for its move), by player, in order: opened from the step after they arrive, before that step's commands,
+   * so a door asked for after a teleport opens where it took them. At most MAX_DOORS.
+   */
+  readonly #doors: number[] = []
   /** The rooms' frames (properties.ts homeFrames, then skyFrames for rooms 7 and 8): the city's nine, a generated region's halls, or none. */
   readonly #homeFrames: readonly (HomeFrame | null)[]
   /** Per home: the solid boxes the page last set (the 'home' command), city boxes, or null for none. */
@@ -490,6 +500,16 @@ export class SimCore {
       const signalTime = this.#simTime
       const cmds = input.cmds
       this.#doored = false
+      // Doors asked for on the way somewhere, once there (a player still on the way keeps theirs waiting).
+      if (this.#doors.length > 0) {
+        for (const k of this.#doors.splice(0)) {
+          try {
+            this.#command({ c: 'interact', player: k })
+          } catch (e) {
+            this.noteRejected(message(e))
+          }
+        }
+      }
       for (let i = 0; i < cmds.length; i++) {
         if (i >= MAX_COMMANDS) { this.noteRejected(`command flood: ${cmds.length - MAX_COMMANDS} dropped`); break }
         try {
@@ -598,7 +618,10 @@ export class SimCore {
     // the window's move on its way, in the step whose frame first shows that move.
     if (this.#panic === null && this.#travel) {
       const landing = this.#travel.land(this.#crowd, this.#simTime, this.#crowdSeq)
-      if (landing) this.#goTo(0, landing)
+      if (landing) {
+        this.#goTo(0, landing)
+        landing.party?.forEach((p, j) => this.#goTo(j + 1, p))
+      }
       if (this.#waiting.size > 0 && !this.#travel.inFlight(this.#crowd)) {
         for (const [k, to] of this.#waiting) this.#goTo(k, to)
         this.#waiting.clear()
@@ -824,6 +847,12 @@ export class SimCore {
           if (this.#doored) throw new Error('interact: one door a step in a network room')
           this.#doored = true
         }
+        // On the way somewhere: the door is the one where they arrive.
+        if (this.#onTheWay(k)) {
+          if (this.#doors.length >= MAX_DOORS) throw new Error(`interact: ${MAX_DOORS} doors already wait for a teleport to go`)
+          this.#doors.push(k)
+          return
+        }
         this.#interact(k)
         return
       }
@@ -919,23 +948,31 @@ export class SimCore {
         if (Number.isNaN(x) || Number.isNaN(z)) throw new Error('teleport: x and z must be finite')
         const y = cmd.y === undefined ? undefined : finite(cmd.y, NaN)
         if (Number.isNaN(y)) throw new Error('teleport: y must be finite')
-        // A lone player taken past where the crowd's window can follow: the people they were with stay (let go), and
-        // the teleport waits for the crowd to be set down round the destination (crowdTravel.ts, landed as the step
-        // ends). Within its reach it goes at once, unless the window's last move is still on its way: then it waits
-        // for that to show (a step or two), so nobody that move sets down comes into view after the player arrives.
-        // Players sharing a screen are never held for a cut (their window is never cut), only for a move on its way.
-        const to = { x, z, ...(y !== undefined && { y }) }
-        if (k === 0 && this.#avatars.length === 1 && this.#travel?.teleport(to, this.#simTime, this.#crowdSeq) === 'held') {
-          this.#waiting.delete(0)
+        // On a shared screen, player 1's teleport may name every other player's spot (`party`, players 2, 3, 4 in
+        // order: engine.ts goHome's Visit takes everyone together); one that does takes them all.
+        const party = cmd.party === undefined ? undefined : this.#party(k, cmd.party, x, z)
+        // A lone player taken past where the crowd's window can follow (or a shared screen's players taken together):
+        // the people they were with stay (let go), and the teleport waits for the crowd to be set down round the
+        // destination (crowdTravel.ts, landed as the step ends). Within its reach it goes at once, unless the window's
+        // last move is still on its way: then it waits for that to show (a step or two), so nobody that move sets down
+        // comes into view after the player arrives. One player of several taken alone is never held for a cut (the
+        // others would see it), only for a move on its way.
+        const to = { x, z, ...(y !== undefined && { y }), ...(party && { party }) }
+        if (k === 0 && (this.#avatars.length === 1 || party) && this.#travel?.teleport(to, this.#simTime, this.#crowdSeq) === 'held') {
+          this.#waiting.clear()
           for (const rec of [...this.#recruits]) this.#release(rec, 'the operator went elsewhere')
           return
         }
-        if (this.#travel?.inFlight(this.#crowd)) {
-          this.#waiting.set(k, to)
-          return
+        const goes: [number, { x: number; z: number; y?: number }][] = [[k, { x, z, ...(y !== undefined && { y }) }], ...(party ?? []).map((p, j): [number, { x: number; z: number }] => [j + 1, p])]
+        const wait = this.#travel?.inFlight(this.#crowd) === true
+        for (const [j, spot] of goes) {
+          if (wait) {
+            this.#waiting.set(j, spot)
+            continue
+          }
+          this.#waiting.delete(j)
+          this.#goTo(j, spot)
         }
-        this.#waiting.delete(k)
-        this.#goTo(k, to)
         return
       }
       case 'shift': {
@@ -963,6 +1000,11 @@ export class SimCore {
         const x = opt(cmd.x), z = opt(cmd.z), heading = opt(cmd.heading)
         if ([x, z, heading].some((n) => Number.isNaN(n))) throw new Error('recover: x, z and heading must be finite')
         const at = fleet.position(v, this.#pos)
+        // A driver is taken past the crowd's travelling window by a teleport, which sets the crowd down round them out
+        // of their sight; their car put back there would leave them in streets nobody walks (crowdTravel.ts).
+        if (this.#travel && this.#driving.includes(v) && this.#travel.isJump(x ?? at.x, z ?? at.z)) {
+          throw new Error(`recover: car ${v.index} has a driver, who would be taken past the crowd's window with it (teleport them instead)`)
+        }
         this.#clearOfPeople('recover', x ?? at.x, z ?? at.z)
         fleet.recover(v, x, z, heading)
         // Moved: every reading dispatched so far measured it somewhere else. It holds until one taken here lands.
@@ -1347,6 +1389,29 @@ export class SimCore {
       this.#aboutCount = n
     }
     return this.#aboutCount
+  }
+
+  /** Whether player `k`'s teleport has not gone yet: held for the crowd's cut, or waiting for the window's move. */
+  #onTheWay(k: number): boolean {
+    if (this.#waiting.has(k)) return true
+    const to = this.#travel?.landing
+    return !!to && (k === 0 || k <= (to.party?.length ?? 0))
+  }
+
+  /**
+   * A teleport's `party`: on a shared screen, from player 1 alone, a finite spot for each other player (2, 3, 4 in
+   * order), within PARTY_SPREAD of player 1's own (the spots beside one doorway); anything else is refused.
+   */
+  #party(k: number, raw: unknown, x0: number, z0: number): { x: number; z: number }[] {
+    if (k !== 0) throw new Error('teleport: only player 1 takes the others along')
+    if (!Array.isArray(raw) || raw.length !== this.#avatars.length - 1 || raw.length === 0) throw new Error(`teleport: party must name a spot for each of the ${this.#avatars.length - 1} other players`)
+    return raw.map((p: unknown, j) => {
+      const q = p as { x?: unknown; z?: unknown } | null
+      const x = finite(q?.x, NaN), z = finite(q?.z, NaN)
+      if (Number.isNaN(x) || Number.isNaN(z)) throw new Error(`teleport: party[${j}] must be a finite x, z pair`)
+      if (Math.hypot(x - x0, z - z0) > PARTY_SPREAD) throw new Error(`teleport: party[${j}] stands more than ${PARTY_SPREAD} m from player 1's spot`)
+      return { x, z }
+    })
   }
 
   /** Player `k` taken to `to`: out of the car they drive first. */

@@ -40,19 +40,31 @@ export function writeRow(rows: Float32Array, n: number, r: PlanRow): void {
   const o = n * ROW_FLOATS
   if (!(Number.isInteger(n) && n >= 0 && o + ROW_FLOATS <= rows.length)) throw new RangeError(`row ${n} is outside the plan`)
   if (!(Number.isInteger(r.agent) && r.agent >= 0 && r.agent < 2 ** 32)) throw new RangeError(`row ${n}: agent ${r.agent} is not a pedestrian's index`)
-  const fields = [['pos', 4, 4], ['vel', 8, 4], ['pose', 12, 4], ['brain', 16, 16]] as const
-  for (const [name, , size] of fields) {
+  for (const [name, , size] of FIELDS) {
     const v = r[name]
     if (v && v.length > size) throw new RangeError(`row ${n}: ${name} holds ${v.length} floats, its slot ${size}`)
   }
   rows.fill(0, o, o + ROW_FLOATS)
-  const u = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
+  const u = wordsOf(rows)
   u[o] = r.agent
   u[o + 1] = r.op
-  for (const [name, at] of fields) {
+  for (const [name, at] of FIELDS) {
     const v = r[name]
     if (v) for (let k = 0; k < v.length; k++) rows[o + at + k] = v[k]
   }
+}
+
+/** A row's float fields: name, first float, floats. */
+const FIELDS = [['pos', 4, 4], ['vel', 8, 4], ['pose', 12, 4], ['brain', 16, 16]] as const
+/** Each plan's rows as words (the head's agent and op), made once a plan: a planner writes thousands of rows. */
+const WORDS = new WeakMap<Float32Array, Uint32Array>()
+function wordsOf(rows: Float32Array): Uint32Array {
+  let u = WORDS.get(rows)
+  if (!u) {
+    u = new Uint32Array(rows.buffer, rows.byteOffset, rows.length)
+    WORDS.set(rows, u)
+  }
+  return u
 }
 
 /** Row `n` of a plan as written (writeRow): who, what, and the floats. */
@@ -74,3 +86,41 @@ export const REST = Object.freeze({ x: -65536, y: -100, z: -65536 })
 export const REST_FLOOR = -50
 /** Whether a readback's x is a resting pedestrian's (every map and the city lie far above it). */
 export const isResting = (x: number): boolean => x <= REST.x / 2
+
+/**
+ * A copy of a crowd's (x, z) rows with everyone at rest read as nobody: not a number, as a pedestrian the crowd has not
+ * placed reads (spatial.ts checkCrowd). `xz` itself is never written: a reader's scratch keeps the last good reading for
+ * a read the bridge refused.
+ */
+export function unplacedAtRest(xz: Float32Array): Float32Array {
+  const out = xz.slice()
+  for (let i = 0; i < out.length; i += 2) {
+    if (!isResting(out[i])) continue
+    out[i] = Number.NaN
+    out[i + 1] = Number.NaN
+  }
+  return out
+}
+
+/** The people with a place among a crowd's first `n` (x, z) rows, in order, split into x and z: nobody at rest, and no row whose place is not a number. */
+export function placedTables(xz: Float32Array, n: number): { x: Float32Array<ArrayBuffer>; z: Float32Array<ArrayBuffer> } {
+  const placed = (i: number) => Number.isFinite(xz[2 * i]) && Number.isFinite(xz[2 * i + 1]) && !isResting(xz[2 * i])
+  let count = 0
+  for (let i = 0; i < n; i++) if (placed(i)) count++
+  const x = new Float32Array(count), z = new Float32Array(count)
+  for (let i = 0, r = 0; i < n; i++) if (placed(i)) { x[r] = xz[2 * i]; z[r] = xz[2 * i + 1]; r++ }
+  return { x, z }
+}
+
+/**
+ * Person `row`'s place in a crowd frame or pose copy (4 floats a person, x, feet y, z first) into `out`: not a number
+ * where the frame has no such row, or the person is not in the world (at rest, at or under REST_FLOOR), so a caption, a
+ * voice or a label never points at the far place a person at rest is kept.
+ */
+export function rowPlace(frame: Float32Array, row: number, out: { x: number; y: number; z: number }): void {
+  const o = 4 * row, y = Number.isInteger(row) && row >= 0 && o + 2 < frame.length ? frame[o + 1] : Number.NaN
+  const here = y > REST_FLOOR
+  out.x = here ? frame[o] : Number.NaN
+  out.y = here ? y : Number.NaN
+  out.z = here ? frame[o + 2] : Number.NaN
+}

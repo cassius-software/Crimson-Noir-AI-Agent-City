@@ -64,7 +64,7 @@ test('engine: the followed row is read from every state after the contact scan a
   before(received, 'this.talkFollow(s.crowdFrame)', 'this.crowd.upload(', 'before the frame goes back to the worker')
   assert.equal(count(ENGINE, /this\.talkFollow\(/g), 1, 'read in one place')
   const follow = method(ENGINE, '  private talkFollow(frame: Float32Array): void {')
-  assert.match(follow, /const o = 4 \* this\.talkRow/, 'the one row, x, feet y and z')
+  assert.match(follow, /rowPlace\(frame, this\.talkRow, this\.talkAt\)/, 'the one row, x, feet y and z (crowdRows.ts rowPlace: no place for someone at rest)')
   assert.doesNotMatch(follow, /for \(/, 'one row a state, never the crowd')
 })
 
@@ -145,7 +145,7 @@ test('engine: a browser voice\'s caption is kept alive until its stop, where the
   assert.match(live, /if \(c\.row < 0 \|\| this\.audio\.clock - c\.at < CAPTION_REFRESH\) return\n\s*c\.at = this\.audio\.clock\n\s*this\.talkCaptionPush\(c\.row, c\.label, 'start'\)/, 'every CAPTION_REFRESH, as the soundscape refreshes its own voice')
   const push = method(ENGINE, "  private talkCaptionPush(row: number, label: string, phase: 'start' | 'stop'): void {")
   assert.match(push, /if \(!this\.captionsOn \|\| this\.halted \|\| this\.disposed\) return/)
-  assert.match(push, /const x = mine \? this\.talkAt\.x : known \? pose\[o\] : Number\.NaN/, 'the followed row as the newest state has it, else the pose copy')
+  assert.match(push, /if \(row === this\.talkRow\) \{ at\.x = this\.talkAt\.x; at\.z = this\.talkAt\.z \} else if \(row > 0\) rowPlace\(this\.crowdPose, row, at\)/, 'the followed row as the newest state has it, else the pose copy (no place for someone at rest)')
   const listen = between(ENGINE, '  private listen(', '  private wallsTo(')
   before(listen, 'this.audio.update(f)', 'this.talkCaptionLive()', 'each frame player 1 hears')
   assert.equal(count(ENGINE, /this\.talkCaptionLive\(\)/g), 1)

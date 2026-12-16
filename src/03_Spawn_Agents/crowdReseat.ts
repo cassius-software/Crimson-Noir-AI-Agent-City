@@ -130,7 +130,14 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
   const ox = g.originX, oz = g.originZ
   const keep = [ox - KEEP_MARGIN, oz - KEEP_MARGIN, ox + SIDE + KEEP_MARGIN, oz + SIDE + KEEP_MARGIN] as const
   const kept = (x: number, z: number) => x >= keep[0] && x <= keep[2] && z >= keep[1] && z <= keep[3]
-  const seen = (x: number, z: number) => anchors.some((a) => Math.hypot(a.x - x, a.z - z) < hide)
+  const hide2 = hide * hide
+  const seen = (x: number, z: number) => {
+    for (const a of anchors) {
+      const dx = a.x - x, dz = a.z - z
+      if (dx * dx + dz * dz < hide2) return true
+    }
+    return false
+  }
   const rows = input.rows && input.rows.length >= (n - 1) * ROW_FLOATS ? input.rows : new Float32Array(Math.max(1, n - 1) * ROW_FLOATS)
   const epoch = from.epoch + 1
   const lane = g.lane
@@ -154,18 +161,32 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
   }
   if (all.length === 0) return null
   // How many already stand on each segment (the people the move keeps), and the most one takes.
-  const load = new Map<number, number>()
   const key = (s: Segment) => (s.axis * (B + 1) + s.line) * B + s.a
-  const segAt = (x: number, z: number): Segment | null => {
+  const load = new Int32Array(2 * (B + 1) * B)
+  // Each segment's two sidewalk corners on each side (crowd.wgsl cornerPos), worked out once a plan: x0, z0, x1, z1.
+  const ends = new Float64Array(2 * (B + 1) * B * 2 * 4)
+  const endsKnown = new Uint8Array(2 * (B + 1) * B * 2)
+  const endsOf = (s: Segment, side: 1 | -1): number => {
+    const e = key(s) * 2 + (side > 0 ? 1 : 0)
+    if (!endsKnown[e]) {
+      const c0 = s.axis === 0 ? cornerXZ(g, s.a, s.line, 1, side) : cornerXZ(g, s.line, s.a, side, 1)
+      const c1 = s.axis === 0 ? cornerXZ(g, s.a + 1, s.line, -1, side) : cornerXZ(g, s.line, s.a + 1, side, -1)
+      ends[4 * e] = c0.x; ends[4 * e + 1] = c0.z; ends[4 * e + 2] = c1.x; ends[4 * e + 3] = c1.z
+      endsKnown[e] = 1
+    }
+    return 4 * e
+  }
+  // The key of the segment a spot stands on, or -1 off the window's streets.
+  const segAt = (x: number, z: number): number => {
     const lx = x - ox, lz = z - oz
     const k = Math.round(lx / P), m = Math.round(lz / P)
     const dx = Math.abs(lx - k * P), dz = Math.abs(lz - m * P)
     if (dz <= dx) {
       const a = Math.floor(lx / P)
-      return m >= 0 && m <= B && a >= 0 && a < B ? { axis: 0, line: m, a } : null
+      return m >= 0 && m <= B && a >= 0 && a < B ? m * B + a : -1
     }
     const a = Math.floor(lz / P)
-    return k >= 0 && k <= B && a >= 0 && a < B ? { axis: 1, line: k, a } : null
+    return k >= 0 && k <= B && a >= 0 && a < B ? ((B + 1) + k) * B + a : -1
   }
   // How many the window is to hold: the crowd, or the density over its walkable segments when one is given.
   const dense = input.density !== undefined && Number.isFinite(input.density) && input.density >= 0
@@ -193,7 +214,7 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
     } else {
       keptAt.push(i)
       const s = segAt(x, z)
-      if (s && !input.cut) load.set(key(s), (load.get(key(s)) ?? 0) + 1)
+      if (s >= 0 && !input.cut) load[s]++
     }
   }
 
@@ -206,15 +227,16 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
     if (segs.length === 0) return false
     for (let t = 0; t < THROWS; t++) {
       const s = segs[hash3(epoch, i, salt + t * 8) % segs.length]
-      if ((load.get(key(s)) ?? 0) >= limit) continue
+      const sk = key(s)
+      if (load[sk] >= limit) continue
       const side: 1 | -1 = hash3(epoch, i, salt + t * 8 + 1) & 1 ? 1 : -1
       const along = 0.1 + 0.8 * unit(epoch, i, salt + t * 8 + 2)
       const across = side * lane + (unit(epoch, i, salt + t * 8 + 3) - 0.5) * 2 * LANE_SPREAD
       // The segment's two corners on that side (crowd.wgsl cornerPos), and the spot between them.
-      const c0 = s.axis === 0 ? cornerXZ(g, s.a, s.line, 1, side) : cornerXZ(g, s.line, s.a, side, 1)
-      const c1 = s.axis === 0 ? cornerXZ(g, s.a + 1, s.line, -1, side) : cornerXZ(g, s.line, s.a + 1, side, -1)
-      const x = s.axis === 0 ? c0.x + (c1.x - c0.x) * along : ox + s.line * P + across
-      const z = s.axis === 0 ? oz + s.line * P + across : c0.z + (c1.z - c0.z) * along
+      const e = endsOf(s, side)
+      const c0x = ends[e], c0z = ends[e + 1], c1x = ends[e + 2], c1z = ends[e + 3]
+      const x = s.axis === 0 ? c0x + (c1x - c0x) * along : ox + s.line * P + across
+      const z = s.axis === 0 ? oz + s.line * P + across : c0z + (c1z - c0z) * along
       if (seen(x, z)) continue
       // Never in a car, moving or standing; a moving one near is held if it cannot be helped.
       let near: number[] | null = []
@@ -227,7 +249,7 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
       }
       if (!near || (near.length > 0 && t < CLEAR_THROWS)) continue
       for (const c of near) holdCars.add(c)
-      const goal = hash3(epoch, i, salt + t * 8 + 4) & 1 ? c1 : c0
+      const goal = hash3(epoch, i, salt + t * 8 + 4) & 1 ? { x: c1x, z: c1z } : { x: c0x, z: c0z }
       const heading = Math.atan2(goal.x - x, goal.z - z)
       writeRow(rows, count++, {
         agent: i, op: OP_PLACE,
@@ -237,7 +259,7 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
         // Their own pace is kept by the pass; the rest of the brain as the spawn starts it.
         brain: [goal.x, goal.z],
       })
-      load.set(key(s), (load.get(key(s)) ?? 0) + 1)
+      load[sk]++
       return true
     }
     return false
@@ -245,9 +267,8 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
   // The segments with a stretch out of every player's sight (a sidewalk's ends or middle, on either side): the far ring.
   const far = hide > 0 ? all.filter((s) => {
     for (const side of [1, -1] as const) {
-      const c0 = s.axis === 0 ? cornerXZ(g, s.a, s.line, 1, side) : cornerXZ(g, s.line, s.a, side, 1)
-      const c1 = s.axis === 0 ? cornerXZ(g, s.a + 1, s.line, -1, side) : cornerXZ(g, s.line, s.a + 1, side, -1)
-      for (const f of [0.1, 0.5, 0.9]) if (!seen(c0.x + (c1.x - c0.x) * f, c0.z + (c1.z - c0.z) * f)) return true
+      const e = endsOf(s, side)
+      for (const f of [0.1, 0.5, 0.9]) if (!seen(ends[e] + (ends[e + 2] - ends[e]) * f, ends[e + 1] + (ends[e + 3] - ends[e + 1]) * f)) return true
     }
     return false
   }) : all
@@ -268,13 +289,13 @@ export function planMove(win: CrowdWindow, from: CrowdWindowStamp, to: WindowCor
     const unseen = keptAt.filter((i) => !seen(input.xz[2 * i], input.xz[2 * i + 1]))
     const crowding = (i: number) => {
       const s = segAt(input.xz[2 * i], input.xz[2 * i + 1])
-      return s ? load.get(key(s)) ?? 0 : 0
+      return s >= 0 ? load[s] : 0
     }
     unseen.sort((a, b) => crowding(b) - crowding(a) || a - b)
     for (const i of unseen) {
       if (surplus <= 0) break
       const s = segAt(input.xz[2 * i], input.xz[2 * i + 1])
-      if (s) load.set(key(s), (load.get(key(s)) ?? 1) - 1)
+      if (s >= 0) load[s]--
       rest(i); rested++; surplus--
     }
   }

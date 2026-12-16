@@ -800,3 +800,25 @@ test('on seed 1337\'s metropolis, a walk east and back keeps every promise with 
   }
   assert.ok(moves >= 4)
 })
+
+test('the planner\'s copies of the crowd kernel\'s numbers are the kernel\'s: its containment margin, its spawn\'s spread round the lane, a car\'s contact pad and when a car stands', () => {
+  const wgsl = readFileSync(new URL('./crowd.wgsl', import.meta.url), 'utf8')
+  const one = (re: RegExp, what: string): RegExpExecArray => {
+    const m = re.exec(wgsl)
+    assert.ok(m, `crowd.wgsl: ${what}`)
+    return m
+  }
+  // clampCity: the keep box's margin past the window's streets (who the crowd keeps, so who a move leaves).
+  const clampCity = one(/fn clampCity\(p: vec2f\) -> vec2f \{ return clamp\(p, origin\(\) - ([\d.]+), origin\(\) \+ CITY_SIZE \+ ([\d.]+)\); \}/, 'clampCity')
+  assert.equal(Number(clampCity[1]), KEEP_MARGIN)
+  assert.equal(Number(clampCity[2]), KEEP_MARGIN)
+  // spawn: someone starts between two corners, 0.1 to 0.9 of the way, within ±LANE_SPREAD of the lane.
+  const spawn = one(/let p = mix\(c, goal, ([\d.]+) \+ ([\d.]+) \* rand\(i, 8u\)\) \+ vec2f\(0\.0, \(rand\(i, 9u\) - 0\.5\) \* ([\d.]+)\);/, 'spawn\'s place')
+  assert.deepEqual([Number(spawn[1]), Number(spawn[2])], [0.1, 0.8])
+  assert.equal(Number(spawn[3]), 2 * LANE_SPREAD)
+  // A car's contact footprint (its box grown by BODY_PAD) and the speed at or under which it stands.
+  assert.equal(Number(one(/const BODY_PAD: f32 = ([\d.]+);/, 'BODY_PAD')[1]), CAR_PAD)
+  assert.equal(Number(one(/const CAR_STANDING: f32 = ([\d.]+);/, 'CAR_STANDING')[1]), STANDING)
+  // And the planner sets people down as the spawn does: 0.1 to 0.9 of the way between the corners.
+  assert.match(readFileSync(new URL('./crowdReseat.ts', import.meta.url), 'utf8'), /const along = 0\.1 \+ 0\.8 \* unit\(epoch, i, salt \+ t \* 8 \+ 2\)/)
+})

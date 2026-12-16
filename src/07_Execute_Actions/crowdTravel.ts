@@ -9,12 +9,16 @@
  * (CrowdSensor.recenter). A teleport of a lone player past where the window can follow waits (the landing hold) while
  * a cut sets the crowd down round the destination; it lands in the step whose readback first shows the cut, so the
  * first state with the player there is the first whose people are there (after LANDING_S whatever the crowd says: a
- * crowd that stalled). A cut moves people wherever it likes, so it is only ever taken for a lone player who is held,
- * whom nobody sees. Everywhere else the window moves out of every player's sight: a block at a time as they walk, or
- * straight to where they stand when they got there some other way (a car put back further on, a second player who
- * left the screen). Players sharing a screen are never held: their window waits while they stand further apart than
- * it can cover. Any teleport waits while a move is on its way (inFlight), so nobody it sets down out of the old spot's
- * sight comes into view after the player arrives.
+ * crowd that stalled; the cut, once planned, has LANDING_S of its own). A cut moves people wherever it likes, so it is
+ * only ever taken while every player is held, whom nobody sees: a lone player, or a shared screen's players taken
+ * together (a teleport that names every player's spot, as Visit does). Everywhere else the window moves out of every
+ * player's sight: a block at a time as they walk, or straight to where they stand when they got there some other way
+ * (a second player who left the screen, a hold that gave up on a stalled crowd). A shared screen's window keeps the
+ * crowd's end past the 160 m its players see people (REGION_REACH_SPLIT) while they stand within some 240 m of each
+ * other along an axis (crowdTravel.test.ts measures it): further apart it follows later, and the one in front sees
+ * where the crowd ends (at 320 m apart, 80 m or more ahead); one of them taken further alone (a console's or a
+ * script's teleport) walks empty streets until the others come. Any teleport waits while a move is on
+ * its way (inFlight), so nobody it sets down out of the old spot's sight comes into view after the player arrives.
  * What breaks if it is removed? The crowd stays round the start: walk off and the streets empty.
  */
 import { CITY } from '../01_Initialize_World/city.ts'
@@ -30,18 +34,24 @@ const P = CITY.pitch
 /** After a move the planner refused, how long before another is planned, s (a plan is a pass over the whole crowd). */
 export const RETRY_S = 0.25
 /**
- * The longest a teleport past the window's reach waits for its cut to show, s of simulated time: a crowd that stalled.
- * A cut normally shows in three to six states (planned two steps on, read back one to three later); a phone at 5 fps
- * steps 0.1 s at a time, so half a second could pass before it shows, and a hold that gave up then would land the
- * player first and set the crowd down round them after, in their sight.
+ * The longest a teleport past the window's reach waits for its cut to be planned, and then for the cut to show, s of
+ * simulated time each: a crowd that stalled. A cut normally shows in three to six states (planned two steps on, read
+ * back one to three later); a phone at 5 fps steps 0.1 s at a time, so half a second could pass before it shows, and a
+ * hold that gave up then would land the player first and set the crowd down round them after, in their sight. A cut
+ * waits to be planned while the window's last move is still on its way, which takes as long again: so the cut's own
+ * wait starts when it is planned.
  */
 export const LANDING_S = 2
 
-/** Where a held teleport goes. */
+/**
+ * Where a held teleport goes: player 1's spot, and on a shared screen, where a teleport takes everyone (engine.ts
+ * goHome), every other player's spot in order (players 2, 3, 4).
+ */
 export interface Landing {
   readonly x: number
   readonly z: number
   readonly y?: number
+  readonly party?: readonly { readonly x: number; readonly z: number }[]
 }
 
 const NONE: readonly number[] = Object.freeze([])
@@ -104,8 +114,9 @@ export class CrowdTravel {
   }
 
   /**
-   * A lone player taken to `to` (players sharing a screen are never held: the caller teleports them at once): 'now'
-   * when the teleport goes at once, 'held' when it waits for a cut (the caller lets the recruits go). `seq`: the last
+   * A lone player taken to `to`, or a shared screen's players taken together (`to.party`; one player of several alone
+   * is never held: the caller teleports them at once): 'now' when the teleport goes at once, 'held' when it waits for a
+   * cut (the caller lets the recruits go). `seq`: the last
    * crowd step dispatched; a new cut waits for the step after the next, whose apply pass comes after the step that read
    * the summons gone.
    * - Within the window's reach, with no cut on its way: at once (and a held teleport whose cut is not planned yet is
@@ -144,9 +155,13 @@ export class CrowdTravel {
     const L = this.#landing
     if (L) {
       if (L.epoch !== null || seq <= L.after + 1) return NONE
-      return this.#apply(crowd, planMove(this.window, this.#at, this.window.recentre(L.to), {
-        agentCount: this.agentCount, xz: r.xz, anchors: [L.to], protect: protect(), cars: cars(), cut: true, density: this.density, rows: this.#rows,
-      }), L)
+      const plan = planMove(this.window, this.#at, this.window.recentre(L.to), {
+        agentCount: this.agentCount, xz: r.xz, anchors: [L.to, ...(L.to.party ?? [])], protect: protect(), cars: cars(), cut: true, density: this.density, rows: this.#rows,
+      })
+      if (!plan) return NONE
+      // The cut's own wait: the teleport's may have gone on a move still on its way when it came.
+      L.until = Math.max(L.until, time + LANDING_S)
+      return this.#apply(crowd, plan, L)
     }
     if (time < this.#retryAt) return NONE
     const at = anchors()
@@ -158,10 +173,10 @@ export class CrowdTravel {
     if (!Number.isFinite(centre.x) || !Number.isFinite(centre.z)) return NONE
     const input = { agentCount: this.agentCount, xz: r.xz, anchors: at, protect: protect(), cars: cars(), density: this.density, rows: this.#rows, hide: solo ? HIDE : HIDE_SPLIT }
     const tries: WindowCorner[] = []
-    // Players who got further than a step away some other way than a held teleport (a car put back further along, a
-    // second player who left the screen, a hold that gave up on a stalled crowd): the window goes straight to them, out
-    // of everyone's sight as a step is (whoever it leaves stands past the new window, over 300 m from its centre), and
-    // never by a cut, which would set down again the people they stand among.
+    // Players who got further than a step away some other way than a held teleport (a second player who left the
+    // screen, a hold that gave up on a stalled crowd): the window goes straight to them, out of everyone's sight as a
+    // step is (whoever it leaves stands past the new window, over 300 m from its centre), and never by a cut, which
+    // someone not held would see. A driver's car is never put back that far (simCore.ts recover).
     if (this.isJump(centre.x, centre.z)) tries.push(this.window.recentre(centre))
     const next = this.window.follow(this.#at, centre)
     if (next !== this.#at) {
