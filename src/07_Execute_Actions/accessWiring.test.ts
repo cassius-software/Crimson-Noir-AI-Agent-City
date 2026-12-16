@@ -153,12 +153,12 @@ test('every overlay root carries the zoom class, every card the blur utility the
 test('the post chain ends in the filter on both paths, the identity until the host sets it, after the ghost so its colours move with the frame', () => {
   assert.match(POSTFX, /const vision: VisionUniform = uniform\(new Matrix3\(\)\)/, 'a three Matrix3 is the identity')
   assert.match(POSTFX, /const over = ghost && ghostPass \? ghostComposite\(image, ghostPass\.getTextureNode\('output'\), ghost\) : image\n\s+return vec4\(vision\.mul\(over\.rgb\)\.clamp\(\), over\.a\)/)
-  assert.equal(POSTFX.match(/, vision, ao, release \}$/gm)?.length, 2, 'returned with and without the cinema camera')
+  assert.equal(POSTFX.match(/, vision, ao, rush, release \}$/gm)?.length, 2, 'returned with and without the cinema camera')
   assert.match(POSTFX, /^ {2}vision: VisionUniform$/m, 'a member of the chain the engine is handed')
   // The chain built at boot, and the one rebuilt at one sample when the four-sample scene pass is refused: the engine
   // keeps the vision uniform of the chain it draws.
-  assert.match(ENGINE, /let \{ pipeline: post, volumetrics, cinema, vision, ao, release \} = chainOf\(sceneSamples\)/)
-  assert.match(ENGINE, /;\(\{ pipeline: post, volumetrics, cinema, vision, ao, release \} = chainOf\(sceneSamples\)\)/)
+  assert.match(ENGINE, /let \{ pipeline: post, volumetrics, cinema, vision, ao, rush, release \} = chainOf\(sceneSamples\)/)
+  assert.match(ENGINE, /;\(\{ pipeline: post, volumetrics, cinema, vision, ao, rush, release \} = chainOf\(sceneSamples\)\)/)
   assert.match(ENGINE, /this\.vision = p\.vision/)
   assert.equal(ENGINE.match(/this\.vision\.value\.set\(/g)?.length, 1, 'set in one place')
 })

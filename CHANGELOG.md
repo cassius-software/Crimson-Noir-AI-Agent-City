@@ -15,6 +15,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Nitrous for the car you drive.** Every car carries a tank (`car.ts` `NITROUS`). Held open with the throttle (Shift
+  on the keyboard, the left shoulder on a gamepad or select with one hand on the pad, a Nitrous hold button on touch),
+  it multiplies the engine's pull for the four seconds a full tank lasts and refills in eighteen. In the physics realm
+  the sedan reaches 100 km/h in about 4 s with the tank lit, against 8.3 s without. It adds acceleration alone: the
+  kernel's 50 m/s limit and the Ring-0 audit are untouched, and a burn at the limit runs on as one burn. The valve opens
+  only for a person at the wheel of their own car with the Sanctuary on, never against the brake or the handbrake or
+  rolling backwards, and it stays shut in a network room (the room replays a command that carries no valve). It is
+  called plain nitrous everywhere: the three-letter name it is often known by is a maker's registered mark.
+  - **Seen:** a gauge at the wheel; from the seat the lens opens by 11°, the cinema camera's shutter stays open half as
+    long again, the vignette closes in, the frame trembles by at most 7 mm (never a roll, laid on the camera for the
+    draw alone), the first instant is brighter and a dim blue lamp washes the cowl; from outside a blue-white flame at
+    each tailpipe and its light in a pool on the road. A headset gets none of the camera's part and reduced motion gets
+    no lens, tremor or longer shutter; rain mode draws no flame.
+  - **Heard:** each burning car is a positioned voice of its own through the head-related panners (a jet, a low roar, a
+    rising whine, the valve's crack and a shutting hush with two pops, a reverb send), the driver hears the line hiss
+    in the cabin, and the captions name it. Sloane says "Nitrous system online." as a burn lights, at most once in
+    twenty seconds and never over another line.
+  - **Felt:** the grips shake and a DualSense's lightbar turns blue, wherever the limiter's hum and the thump leave them.
+  - **Checked:** the rule in the rig and through the kernel with its limiter and in a room (`vehicles.test.ts`,
+    `simCore.test.ts`), the camera's numbers and their wiring (`rush.test.ts`), the flames' placement and the lamp
+    (`burnView.test.ts`), that both new materials build (`shadowShaders.test.ts`), the sound graph and its renderers
+    (`audio.test.ts`), the spoken line's rule (`nitrousVoice.test.ts`), and the browser job's `controls` scenario, which
+    now presses sixteen actions and holds the nitrous by keys, pad and both touch layouts.
+  - **Not checked:** nobody has heard the sound or seen the picture on a real GPU; the pictures looked at were the
+    software adapter's at its Minimal and High tiers. No real pad, phone or headset. A headset's controller has no
+    nitrous control yet, and a network room does not carry a burn.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
