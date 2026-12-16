@@ -41,7 +41,7 @@ export const ROOM = Object.freeze({
   door: 2.0,
   /**
    * Rooms the crowd shader's uniform carries: one per workplace kind (WORKPLACE_KINDS.length). Sixteen rooms of
-   * struct Room (416 bytes each) put Params at about 11,360 bytes, well inside the 65,536 a uniform binding has.
+   * struct Room (416 bytes each) put Params at about 12,128 bytes, well inside the 65,536 a uniform binding has.
    */
   slots: 16,
   /** Furniture boxes per room the uniform carries (a layout has at most this many). */

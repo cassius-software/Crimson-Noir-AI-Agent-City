@@ -15,6 +15,36 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
+  across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
+  all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the
+  minimap to 0.50, the speedometer to 0.55, the stick, the thumb buttons and Sloane's chip to 0.42
+  (`brand/tokens.json` `glass.rest`). Only the opacity changes: every piece keeps its place, its size and its press, so
+  a button is pressed at rest exactly as before. Everything is up for 8 s when the city shows and 4 s after a wake. A
+  group comes back for its own news (another district, into or out of a car, a car in reach, a ping, the clock set, a
+  different controller picked up, Sloane's card closing), for a press on its box, for a tap on the bare city
+  (everything), and for a mouse that moves while it is not captured (what the cursor rests on stays up). The
+  speedometer stays up over the posted limit and everything stays up while the pad's menu is open. A control under a
+  finger is lit alone; a latch that is on stays lit. Cards, prompts that apply now, toasts, captions, the recording's
+  chip and an open microphone never rest. It is off under high contrast, switch scanning, the dwell click, reduced
+  transparency and forced colours, and by the player's own switch: `access fade off`, the Menu's Auto-fade item,
+  `?fade=0`. The rules are one pure file (`src/07_Execute_Actions/idleFade.ts`, 12 tests beside it, which also hold
+  each resting piece to a glass element and the styles to the token file); `idleFadeHost.ts` reads presses passively
+  and writes `data-rest` on `<html>`, and `src/index.css` does the fading. The browser job has a new scenario,
+  `quiet` (22 checks): as a phone held upright at 360 by 552 it reads every piece's opacity and box at rest and lit,
+  taps the city, presses the header, holds a button, latches Run, walks with the stick, comes into reach of a car,
+  takes the wheel and switches Auto-fade off and on in the Menu; on a desktop it moves the mouse, rests it on a panel,
+  captures it, walks, clicks with it captured, types `access fade off`, `on` and `access contrast high`, and opens a script pad's menu. What it
+  is not: one Chrome on Linux on a software GPU with injected events; the phone is a user agent, a screen size and
+  touch emulation, the pad a script. The speedometer held up over the limit is tested in the rule book only (no car
+  gets to speed in time at a few frames a second). The levels were chosen on screenshots of that software render; how
+  they read over the real city on a real display, and on a phone outdoors, is unverified. A piece at rest is below the
+  contrast the glass promises, by design: it is there to be found, not read. One thing the harness learnt: an injected
+  touch's end is sent once the page has answered its start, so the page saw a plain injected tap down for 108 to 298 ms
+  at 5 frames a second and for about 448 ms with its main thread held up further, which is a hold and wakes nothing
+  (0 of 8 such taps counted; on a slower machine the check failed one run in three). The scenario's tap now carries its
+  own stamps, 60 ms apart (8 of 8 on the same held-up page), and its row says how long the page saw the press down. A
+  real phone stamps a touch when the glass feels it, so the city's rule, which reads those stamps, is unchanged.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
@@ -51,6 +81,26 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   read. Each is answered in the scenario, its test and the wording. Run here before CI: `desktop` and `controls` in the
   local Chrome on this change as it stands on main, every check passing (150 s and 462 s); an earlier run failed two
   gamepad checks on the menu fault named above, which is how that was found.
+- **`cnslist` lists the orders a Crimson Noir Script file compiles to.** With the console's operating layer,
+  `/bin/cnslist` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads and compiles a file as `cns` does, with `cns`'s
+  messages under its own name and `cns`'s statuses for a file it cannot read or compile, and prints the orders instead
+  of running them: each function under its header, and before the orders of each statement the number and text of the
+  line it starts on (`; 5  for i in 1..4 {`, each control character in it shown as a space, so a carriage return or a
+  backspace in the file never writes over the number on the screen). `cnslist -p` leaves those lines out and prints
+  exactly what `noir asm` prints for the same source typed at the prompt before anything was defined: a test holds that
+  for every source of the fuzz corpora, the probes and the lessons' lines that compiles both as a noir line and as a
+  file, and another that every note of their listings sits at its line-table pair and shows that line. `cnslist -`
+  reads the program from the input, and a second file is refused. The status is 0 when the file was listed, 2 when
+  nothing was, and 1, with the system's message, when the listing could not be written. Nothing runs and the city is
+  never read. The listing is written in pieces of at most 1,024 lines and 65,536 characters with a breath before each,
+  so the rest of the system runs while a long one is written, and Ctrl+C (130), `stop` (143) and a closed pipe (141)
+  end it as they end any program. Tab after `cns` now offers `cns` and `cnslist`. A print's types are named once a
+  function rather than once a value, in code `noir asm` shares. The 12 tests of what `cns` does pass unchanged (its
+  tests of its name, its page and the docs are only extended), and so does the golden digest of what every noir line of
+  the fuzz corpora, the adversarial shapes, the lessons and the probes gives, `noir asm` listings included. The new page
+  `man cnslist` is held to the manual's shape, and `man cns` and `man noir` name it. `docs/crimson-noir-script.md` has
+  a new part, "Listing one: `cnslist`", whose examples `cnsbin.test.ts` runs as written. Tests: 11 in
+  `noirscript/listing.test.ts`, 2 in `fuzz.test.ts` and 8 in `cnsbin.test.ts`.
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
   `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
   language check and compile all of it, and only then runs it, with the words after the file as its arguments:
@@ -256,6 +306,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   none of the official repositories is gated, which the tool does not check; every number in the rule on real
   hardware; that the runtimes the builds carry load these files (their llama.cpp has the `qwen35` architecture, but
   none of these files was run); the working-memory and fixed-state estimates.
+- **Nightglass slice 2: indirect draws and dispatches, and copies within one buffer or one image, on the GPU.** The
+  WebGPU back end no longer refuses these with code `device`. Before a render pass with indirect draws, a compute pass
+  runs the draw check kernel (`nightglassKernels.ts`) over the app's numbers and writes checked ones into a page of
+  slots, and each draw is made from its own slot, never from the app's buffer. So a draw the reference renderer skips
+  (out of range, or bound where a buffer holds nothing) draws nothing on the GPU either. An indirect dispatch is
+  checked the same way by the dispatch kernel, in the same compute pass just before it, and a count past the workgroup
+  limit is skipped as WebGPU skips it. A copy within one buffer, which WebGPU refuses, runs through the submit's
+  scratch region in chunks of at most 4 MiB. A copy within one level and layer of an image runs through a scratch
+  image of its own format, in tiles of at most 1024 texels on a side. Two storage bindings of one resource that
+  overlap, with one of them writable, are still refused (`device`, not yet). The strict fake of WebGPU gains the rule
+  that a copy's aspect must exist in the image's format, and it records an indirect dispatch past the limit as
+  skipped. The browser check (`page-nightglass`) now runs sixteen scenes, five of them new: `strips` (restarts in u16
+  and u32 lists, base vertices), `vertex-reach` (an attribute whose bytes lie outside its buffer reads zero, a stride
+  of 0, a buffer with no attributes), `indirect` (draws and dispatches the kernels keep and skip, 1000 workgroups
+  along each axis, arguments written by the scene's own compute pass), `unwritten-position` (a triangle with a vertex
+  that wrote no position draws nothing) and `fuzz-int` (32 seeded integer programs). The `memory` scene adds copies
+  within one buffer and within one image. The corpus grows from 218 to 256 entries. The integer program generator
+  moves into the Nightglass folder as `fuzz.ts`, and `lowered.test.ts` runs its 32 programs through the WGSL evaluator
+  against the reference renderer. Locally, an independent review confirmed 6 findings, all fixed. A mutation pass then
+  planted 137 faults in the back end, the fake, the planner, the scenes and the generator, and the tests missed 22
+  groups of them, each confirmed by a second check. Each now has a test that fails under it, except one part: a draw
+  check kernel that keeps a draw bound past the end of its index buffer, which Chrome's WebGPU refuses on its own
+  before the GPU runs it. 985 tests across the folder and the Nightglass test files. Not verified on a real GPU, and
+  nothing in the page uses Nightglass yet.
+
 - **Nightglass slice 2: the browser check compares the WebGPU back end with the reference renderer.** In CI's
   browser job (first shard, `page-nightglass`), `tools/browser/nightglass.mjs` serves Nightglass's TypeScript to
   Chrome on its software WebGPU adapter (with the types stripped by Node, and only from the two Nightglass folders) and
@@ -3959,6 +4034,54 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
+  6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
+  right into people crossing with the walk signal, its nose closing on them at up to 2.7 m/s), and every step of a
+  touch added another stagger to the one before. Four things change in the crowd's shader
+  (`src/03_Spawn_Agents/crowd.wgsl`) and in what feeds it:
+  - **People wait for a car that could not stop.** Nobody takes a step into the path of a car under way where it is
+    nearer than the car could stop (its speed for 0.4 s, the kernel's emergency braking, a metre to spare): they
+    stand at its edge until it has gone by or slowed. Someone already in its path may cross it or leave it, and is
+    held only from walking towards the car. A car that can stop is told of them instead, and it is the car that
+    waits. Nobody waits for a car a person is driving, which passes through people as before.
+  - **Cars are told sooner.** Each car's reading counts a person where their walk will have them 0.6 and 1.2 s on,
+    as well as where they stand. A car an AI drives round its ring is also told of anyone on the corner the ring
+    turns next, from up to 20 m before it (`tracks.ts` `turnAhead`, `TrackDriver.turn`, `Fleet.crowdStates`, a
+    third vector in the car's record in the shader's uniform): straight wheels did not show the crosswalk round a
+    corner until the car was turning into it.
+  - **A touch is the car's doing only where its body closes on the person.** Then they are pushed aside with one
+    stagger, given to a body standing calm and never added to one already swaying. Someone who walks into a standing
+    or passing car is set back at its side as at a wall, with no stagger and nothing counted.
+  - **A person's reach is round.** The contact margin is the body's box with its corners rounded by 0.35 m, where
+    it was a larger box: the square corner swung outside the path the car senses at full lock, so a car could touch
+    someone its reading never saw. `wgslHost.test.ts` now drives the body past 12,000 random points, at locks up to
+    full lock, driving on and reversing: whatever the margin will touch, the reading has seen first.
+  Sixteen runs of 6,000 steps (twelve seeds, readings 0, 1 and 3 steps old) count no step in which a car's body closes
+  on a person inside their reach, no nudge and no stagger, with the distance walked and driven unchanged (54.7 km
+  and 15.1 km on the seed measured before). `crowdSoak.test.ts` is the stress test that stays: 48 cars and 500
+  people for 1,800 steps on every change (10,000 nightly), every pedestrian against every body by the test's own
+  geometry, and a third run in which a person drives a car through a busy sidewalk, leaves it rolling, and it
+  becomes an ordinary car again; the same file run against the code before this change fails with 13 steps of a
+  car pushing someone and a stagger more than three times the size of one. The crowd's kernels are new text to every GPU, so
+  each device compiles them afresh once. The full kernel's source reachable from its main pass grew 7.5%; every
+  rung compiles in a headless browser's software WebGPU in the time it took before (6.6 s against 6.7 s for the
+  full kernel here). Not verified on a phone's GPU or any real one.
+
+- **The documents are checked against the repository, and four stale claims are corrected.**
+  `tools/verify/manual_refs.mjs`, run with the suite by `src/manualRefs.test.ts`, reads `MANUAL.md`, `README.md` and
+  eleven pages under `docs/` and fails when one names a file that is not in the repository or an `npm run` script
+  `package.json` does not have, when an address option of the manual's "URL options" is read by no source file, or
+  when a console command of `terminal/commands.ts` is not written up in the manual. Six names that a build makes and
+  nobody commits are allowed, each with its reason. It checks that names lead somewhere, not that sentences are true.
+  `docs/MANUAL_AUDIT.md` records the audit it came from (main `876ad03`, 2026-12-16): the commands that were run and
+  what each printed, three sections read sentence by sentence against the code and the tests that pin them
+  (Ghost-mode collision, The ethical kernel, Vehicles), a table of the manual's 39 sections with the tests beside
+  them, what a plan pasted into the project named that the repository does not have, and what the audit does not
+  show. Corrected: the manual's quick start said `npm test` runs 1,316 tests (the suite declares 5,813, and the line
+  now names no count); the README gave the action gate twelve checks (it has fifteen) and said no ambient occlusion
+  is built (Ultra and Peak build it); `docs/joint-bridge-spec.md` named an engine file that does not exist. No
+  product code changed.
 
 - **The console lost its place in its output when its box changed size.** A console standing at the foot of its
   output (`src/07_Execute_Actions/terminal/Terminal.tsx`) and then resized with nothing printed (the window maximised,

@@ -28,7 +28,7 @@ wardrobe.
 npm install
 npm run dev      # local dev server
 npm run build    # typecheck (app + tests), then emit dist/index.html: one file, every asset inlined
-npm test         # 1,316 tests (node --test), including real Rapier physics and a real WebSocket host in Node
+npm test         # the whole suite (node --test), including real Rapier physics and a real WebSocket host in Node
 npm run lint     # oxlint
 npm run verify   # the formal verification step (tools/verify/fvps.sh for cmd and PowerShell too): see FVPS below
 npm run serve:net  # the optional network host (Node only, never bundled): see Networking
@@ -196,7 +196,7 @@ and moved with no button held, and as a drag with the mouse free.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
   holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Text size, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  Text size, Auto-fade, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -278,6 +278,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?dwell=1`, `?scan=1` | The dwell click, or single-switch scanning, for this visit (`0` turns a kept one off; see Accessibility) |
 | `?pad=left`, `?pad=right` | A one-handed pad layout for this visit (`both` restores the two-handed one; see Accessibility) |
 | `?announce=0` | No screen-reader lines of the district, vehicles, seats and toasts for this visit (see Accessibility) |
+| `?fade=0` | Every panel and control at full strength for this visit: the quiet screen off (`1` turns a kept off back on; see The quiet screen under Onboarding and the spatial HUD) |
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
 | `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
@@ -1242,6 +1243,41 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   inside its own edge, so the ring shows against any sky. `src/brand/brand.test.ts` works out from the token file that text on
   the glass holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white behind it. How the glass looks over the
   real city on a real display, and what the blur costs on a real phone above the lite profile, are unverified.
+- **The quiet screen** (`07_Execute_Actions/idleFade.ts`, `idleFadeHost.ts`, the styles in `src/index.css`). Left
+  alone, the interface rests: each piece fades to a ghost of itself, in its place and pressed like any other time, so
+  the city is the picture and not what shows between the panels. The pieces rest in five groups, each with its level
+  (`brand/tokens.json` `glass.rest`): the header, the readouts, the on-foot line, the standing and the shut
+  microphone's pill (`status`, 0.30); the minimap and the microphone's badge on it (`map`, 0.50); the speedometer
+  (`speed`, 0.55); the stick and the thumb buttons (`controls`, 0.42); Sloane's chip (`guide`, 0.42). Everything is up
+  for 8 s when the city shows and when H shows the HUD again, and a group is up for 4 s after something wakes it; a
+  piece is back in 150 ms and fades over 900 ms. **What wakes a group:** its own news (another district: the header
+  and the map; into or out of a car, or another kind of controller in the hands: everything; a car coming into reach:
+  the buttons, Enter car among them; a ping placed or the first walk's marker: the map; the clock set an hour on or
+  back: the header; Sloane's card settling into her chip: the chip); a press on a resting panel's box (a finger or a
+  click there brings that panel's group back, while the panel still takes no pointer and the stick or the look under
+  it has the touch as before); a tap on the bare city (down and up within 0.3 s and 12 px, timed by the touch's own
+  clock so a phone drawing five frames a second still counts it: everything, the way a video's controls come back;
+  a click with the mouse captured is the same tap, and the captured mouse's way to glance at everything);
+  and a mouse that moves while it is not captured (everything, and what the cursor rests on stays up while it rests
+  there). **Held up for as long as they last:** the speedometer over the posted limit, and everything while the pad's
+  menu is open (a pad cannot press a panel, so its menu button is its way to see them all). A control under a finger
+  is lit while held and 1.2 s more, alone: a thumb on the stick does not bring the buttons up. A latch that is on
+  (Run), the open Menu's button and whatever holds the keyboard's focus stay lit. Walking, looking and steering are
+  not news. **What never rests:** a card, a prompt that applies now (Enter vehicle, Browse, a home's chip, Talk), a
+  toast, the captions, the recording's chip, an open microphone's pill and badge, ghost view's and render off's
+  chips, a ping's chip, the first walk's marker, a fresh progress cue, and, while the first walk lends its hand, the
+  controls and Sloane's chip. **Off, with every piece at full strength:** under high contrast, single-switch scanning
+  and the dwell click (`access` says which holds it off), where the system asks for reduced transparency or forces
+  colours, and by the player's own switch: `access fade off` (kept between visits), the Menu's Auto-fade item (touch
+  and pad; left out while high contrast, scanning or the dwell click holds the quiet screen off, where it would change
+  nothing), `?fade=0` for one visit. Under reduced motion a piece rests and returns at once. A piece at rest is under
+  the contrast the glass promises; it is there to be found, not read, which is why everything above brings it back
+  and why what is read never rests. Each way of playing has its way to see everything at full strength: a finger taps
+  the city, a free mouse moves, a captured mouse clicks, a pad opens its menu, the keyboard's focus lights what it is
+  on, and `access fade off` ends it. The browser smoke's `quiet` scenario checks this in Chrome as a phone held upright
+  at 360 by 552, on a desktop with a mouse, the keys and the console, and with a script pad (22 checks); the rule book
+  has its own tests (`src/07_Execute_Actions/idleFade.test.ts`). How the levels read over the real city on a real
+  display, and on a phone outdoors, is unverified.
 - **Accessibility** (`07_Execute_Actions/access.ts`). Four settings, kept between visits (key
   `civic-simulation:access:v1`) and set for one visit in the URL (a URL's setting stays for that visit: changing
   another setting keeps only the one changed). Changing any of them never restarts the city. **High contrast** (`access contrast high`, the touch
@@ -1327,7 +1363,9 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   them off; `07_Execute_Actions/announcer.ts`): a live region on the HUD tells of the district walked into (once it
   has been held four seconds), a vehicle beside you and what enters it, a seat taken or left, and every toast, oldest
   first, one line at a time and at most one every 2.5 s; the captions, the microphone pill and Sloane's lines have live regions of their
-  own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) are under Controls. Sticky keys are the operating
+  own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) are under Controls. **Auto-fade** (`access fade
+  on|off`, the Menu's Auto-fade item, `?fade=`) is the quiet screen above: off, every panel and control stays at full
+  strength. Sticky keys are the operating
   system's own feature. How the filter and the zoom look on a real display, and the
   dwell and the scan with a real head mouse or switch interface, are unverified.
 - **Glyphs:** every control hint follows the input in use. When a pad is picked up it switches silently to
@@ -2014,7 +2052,11 @@ anywhere in the product.
 
   The ranking follows Isaac Asimov's Three Laws of Robotics (1942). The wording is original.
 - **Sensing** (`crowd.wgsl`, `crowdSim.ts`). Every step the GPU measures, for each car, the distance to the
-  nearest pedestrian inside its steering-bent corridor ahead and behind. It does this in the physics worker, on
+  nearest pedestrian inside its steering-bent corridor ahead and behind. It measures each person where they stand
+  and, in the way the car is going, where their walk will have them 0.6 and 1.2 s on, so a car brakes for the
+  person about to step into its path. A car an AI drives round its ring is also measured along the corner the ring
+  turns next, from up to 20 m before it (`tracks.ts` `turnAhead`): straight wheels do not show the crosswalk round
+  a corner until the car is turning into it. It does this in the physics worker, on
   a GPU device of the worker's own, over pedestrians that only the worker simulates. The CPU measures the avatar
   exactly. Before the Bouncer uses a reading, the worker makes it safe for its age:
   - It takes off how far the car has actually driven since (its odometer on the realm clock, beyond the sensing
@@ -2038,8 +2080,14 @@ anywhere in the product.
     after a car pulling away. A car pulling away never nudges anyone: it clears them by itself.
   - The collider becomes solid again once every car is clear.
   - Wheel ray casts ignore sensors, so a car never rides over anyone.
-  - The GPU pedestrians are never Rapier bodies, so they carry no kinetic impact to begin with. A car
-    that touches one only pushes them aside into a spring-damper stagger (a "safety nudge"). The car you sit in
+  - The GPU pedestrians are never Rapier bodies, so they carry no kinetic impact to begin with, and they keep out
+    of a car's way themselves. Nobody takes a step into the path of a car under way that could not stop for them
+    (its speed for 0.4 s, its emergency braking, and a metre to spare): they wait at its edge until it has gone by
+    or slowed. Someone already in its path may cross it or leave it, and is held only from walking towards the car.
+    A person who walks into a standing or passing car is set back at its side, 0.35 m from its body, as at a wall.
+    Only where a car's body closes on a person does it push them aside into a spring-damper stagger (a "safety
+    nudge"), once and not on every step of the touch. With 48 cars on their rings and 500 people,
+    `crowdSoak.test.ts` fails if a single one is counted, by the shader or by its own geometry. The car you sit in
     does not even do that.
 - **The car you sit in** (`07_Execute_Actions/vehicles.ts`, `simCore.ts`). While a person sits at its wheel (a
   player's car on that player's own controls, with the Sanctuary on), the Bouncer rules it on the Second Law alone, so
@@ -2509,15 +2557,19 @@ cinema camera, the HUD. Track B is this console on its own.
     ran; a message names the file and the line, with the source line under it (`walls.cns:3: index 3 out of bounds (len
     3)`). A program runs in turns of 16,384 steps, so it never holds the page and Ctrl+C ends it; each run starts
     afresh, never sees what noir lines defined, reads the city's tables as they were when it started, and cannot change
-    the city or reach the first walk's exam, even with the elite tier open. `man cns` and `man noir` are the pages;
-    `docs/crimson-noir-script.md`, "Programs in files", has the rules and the examples `cnsbin.test.ts` runs.
+    the city or reach the first walk's exam, even with the elite tier open. `cnslist file` prints the orders a file
+    compiles to instead of running it: each function under its header, and before the orders of each statement the
+    number and text of the line it starts on (`; 5  for i in 1..4 {`); `cnslist -p` leaves those lines out and prints
+    exactly what `noir asm` prints for the same source typed at the prompt before anything was defined. `man cns`,
+    `man cnslist` and `man noir` are the pages; `docs/crimson-noir-script.md`, "Programs in files", has the rules and
+    the examples `cnsbin.test.ts` runs.
 - **Not a headless engine.** Track B is "no engine" plus `render off`; a page-side simulation without a renderer
   is not attempted.
 
 ### Files, programs and the shell
 
-The prompt is also a small operating system of its own: a tree of directories, 68 programs in `/bin` and a shell
-that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
+The prompt is also a small operating system of its own: a tree of directories, dozens of programs in `/bin` and a
+shell that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
 console hands it. The design, every limit and what is not there yet are in `docs/console-operating-layer.md`.
 
 - **Two kinds of line, one prompt.** A console command typed alone (`stats`, `time 18:30`, `rain on`) runs exactly as
@@ -2586,7 +2638,7 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The console commands inside a shell line (`rain on | wc -l`, `time 10:00` in a loop), and reading or
   writing a file under `/proc/city` or `/sys/city`, earn none of the console commands' own checks.
 - **The full list.** `ls /bin` shows every program (files, text, system, `diff`, `cmp`, `comm`, `grep`, `sed`, `sh`),
-  `man` alone lists all 72 pages, `man -k <word>` searches their names and summaries, and `man <name>` says what one
+  `man` alone lists every page, `man -k <word>` searches their names and summaries, and `man <name>` says what one
   does and, where its page has NOTES, what it does not.
 
 ### The operator tier
@@ -7119,15 +7171,16 @@ Verified in headless Brave (WebGPU, AMD GCN-5 integrated GPU, 1280×720), about 
 The physics worker is verified the same way: the acceptance probes pass against it, and a hostile-script probe on
 the production page finds no physics object in the page and has every crafted message refused.
 
-**Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI
-run, the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh
-page-nightglass`). It draws eleven scenes (clears, memory, quads, facing, triangles, blend, texel-extent, storage,
-alu, constants, bindings) twice: with the WebGPU back end in Chrome on the software adapter, and with the reference
-renderer in Node. It compares them picture by picture and word by word within the spec's ledger, and compiles 218
-shader entries, any compiler message counting as a failure. One scene has a known exception. On SwiftShader,
-`texel-extent` is deferred for two words, where SwiftShader itself reads the wrong mip level (a page without
-Nightglass shows the same); every other word of that scene is still compared. To run the same scenes on a phone's
-GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository, then:
+**Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI run,
+the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh page-nightglass`). It
+draws sixteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, blend, texel-extent, storage,
+alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back end in Chrome on the
+software adapter, and with the reference renderer in Node. It compares them picture by picture and word by word
+within the spec's ledger, and compiles 256 shader entries, any compiler message counting as a failure. One scene has
+a known exception. On SwiftShader, `texel-extent` is deferred for two words, where SwiftShader itself reads the wrong
+mip level (a page without Nightglass shows the same); every other word of that scene is still compared. To run the
+same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository,
+then:
 - **Android:** run `adb reverse tcp:8123 tcp:8123`, and open `http://localhost:8123/` in Chrome on the phone.
 - **iPhone:** make a certificate for the computer's LAN address with mkcert, and trust mkcert's root on the phone.
   Run the check with `--serve --tls cert.pem key.pem --host <lan address>`, and open `https://<lan address>:8123/` in
