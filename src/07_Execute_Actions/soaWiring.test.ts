@@ -32,8 +32,10 @@ test('engine: one reader on the bridge, building copies of the columns from the 
   const method = between(src, '  private soaTables(): NoirTables {', '  private crowdStats(): CrowdStats {')
   // The crowd off the zero-copy bridge, split into two fresh arrays; the cars from the poses into fresh arrays.
   assert.match(method, /b\.agentXZ\(this\.crowdXZ\)/)
-  assert.match(method, /crowdX = new Float32Array\(about\)/)
-  assert.match(method, /crowdZ = new Float32Array\(about\)/)
+  // Two arrays made for the call (crowdRows.ts placedTables, which crowdTravelWiring.test.ts holds to fresh copies).
+  assert.match(method, /const people = placedTables\(this\.crowdXZ, n\)/)
+  assert.match(method, /crowdX = people\.x/)
+  assert.match(method, /crowdZ = people\.z/)
   assert.match(method, /const x = new Float32Array\(cars\), z = new Float32Array\(cars\), heading = new Float32Array\(cars\), speed = new Float32Array\(cars\), mode = new Int32Array\(cars\)/)
   assert.match(method, /p\[o \+ POSE\.x\]/)
   assert.match(method, /p\[o \+ POSE\.speed\]/)

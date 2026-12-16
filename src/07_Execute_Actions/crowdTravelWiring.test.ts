@@ -62,6 +62,9 @@ test('the HUD counts the people in the world, and a script or a check never read
   assert.deepEqual([...out], [10, 10, Number.NaN, Number.NaN, 100, 200, Number.NaN, Number.NaN, 5, 6])
   assert.deepEqual(placedTables(xz, 5), { x: new Float32Array([10, 100, 5]), z: new Float32Array([10, 200, 6]) })
   assert.deepEqual(placedTables(xz, 3), { x: new Float32Array([10, 100]), z: new Float32Array([10, 200]) })
+  // Fresh copies, never a view of the scratch: a script's tables stay as they were read.
+  const tables = placedTables(xz, 5)
+  assert.ok(tables.x.buffer !== xz.buffer && tables.z.buffer !== xz.buffer && tables.x.buffer !== tables.z.buffer)
   // A read the bridge refused leaves the scratch as it was: positions read in between never left a NaN in it, so the
   // tables read from it are the last good ones.
   const scratch = new Float32Array([10, 10, REST.x, REST.z, 100, 200])
