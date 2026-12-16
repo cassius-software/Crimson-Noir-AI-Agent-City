@@ -142,6 +142,13 @@ export interface SimInit {
    */
   streets?: StreetGrid | null
   /**
+   * The whole map's street grid (01_Initialize_World/region/streets.ts mapStreetGrid) that a generated region's crowd
+   * window travels over (crowdTravel.ts): the window follows the players across it, so people walk the whole map. Only
+   * with a street window, which must be the map's own where it stands (streets.ts crowdMapProblem). Absent (or null):
+   * the window stays where it starts.
+   */
+  crowdMap?: StreetGrid | null
+  /**
    * A generated region's indoor workplaces (01_Initialize_World/region/placement.ts regionPlacement): at most sixteen
    * lots of the region (anywhere on its map, not only in the street window), each with its kind and its doorway's
    * street front, which the page picked from its pack and the worker builds the same rooms from (interiors.ts

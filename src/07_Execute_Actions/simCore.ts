@@ -45,7 +45,7 @@ import { JointRealm } from './jointRealm.ts'
 import { JOINT_SLOT } from './jointBridge.ts'
 import { MAX_ROBOTS } from '../04_Connect_Hardware/jointState.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
-import { streetCapacity, type StreetGrid } from '../01_Initialize_World/region/streets.ts'
+import { crowdMapProblem, streetCapacity, type StreetGrid } from '../01_Initialize_World/region/streets.ts'
 import { windowNetwork } from '../01_Initialize_World/region/transit.ts'
 import { AGENTS_RANGE, MAX_CARS, PEDESTRIAN_MAX_SPEED, type CrowdKernel, type CrowdSensor, type Summon } from '../03_Spawn_Agents/crowdSensor.ts'
 import {
@@ -266,6 +266,11 @@ export class SimCore {
   readonly #held: Vehicle[] = []
   /** Player 1 took a door this step (a network room hears one a step). */
   #doored = false
+  /**
+   * The whole map's street grid a region's crowd window travels over (SimInit.crowdMap: checked against the street
+   * window, streets.ts crowdMapProblem), or null: the city, a surveyed region, or a window that stays where it starts.
+   */
+  readonly #crowdMap: StreetGrid | null
   /** The rooms' frames (properties.ts homeFrames, then skyFrames for rooms 7 and 8): the city's nine, a generated region's halls, or none. */
   readonly #homeFrames: readonly (HomeFrame | null)[]
   /** Per home: the solid boxes the page last set (the 'home' command), city boxes, or null for none. */
@@ -294,6 +299,7 @@ export class SimCore {
     // On tracks, the network is built here from the seed: nothing about the routes crosses from the page. In a region
     // with a street window (streets.ts) the rings are the window's, laid over its own car streets.
     const streets = r ? (o.streets ?? null) : null
+    this.#crowdMap = streets ? (o.crowdMap ?? null) : null
     // With a street window the network is the window's own (region/transit.ts windowNetwork): its car rings, then its
     // elevated loop, drone corridors, racetrack (held inside the region) and VTOL routes between the roofs of the craft
     // boxes the page sent; the page builds the same from the same four arguments for the craft view.
@@ -355,6 +361,11 @@ export class SimCore {
     let cars = Math.floor(finite(o.cars))
     if (!(cars >= 0 && cars <= MAX_CARS)) throw new Error(`cars must be 0–${MAX_CARS}, got ${o.cars}`)
     if (o.region && o.streets && o.tracks === true) cars = Math.min(cars, streetCapacity(o.streets, Math.floor(finite(o.seed)) >>> 0))
+    // The map a region's window travels over must be the window's own map where it stands (the worker checked its shape).
+    if (o.region && o.streets && o.crowdMap) {
+      const problem = crowdMapProblem(o.crowdMap, o.streets)
+      if (problem) throw new Error(problem)
+    }
     const [lo, hi] = AGENTS_RANGE
     const agents = Math.floor(finite(o.agents, lo))
     if (makeCrowd && !(agents >= lo && agents <= hi)) throw new Error(`agents must be ${lo}–${hi}, got ${o.agents}`)
@@ -405,6 +416,11 @@ export class SimCore {
 
   get panic(): string | null {
     return this.#panic
+  }
+
+  /** The map the crowd's window travels over (SimInit.crowdMap), or null where it stays where it starts. */
+  get crowdMap(): StreetGrid | null {
+    return this.#crowdMap
   }
 
   /** Every pedestrian's activity code in the newest crowd readout (crowdSensor.ts), or null before one (for the bridge's state words). */

@@ -18,7 +18,7 @@ import { JointBuffer } from './jointBridge.ts'
 import type { RegionGround } from './physics.ts'
 import { CITY } from '../01_Initialize_World/city.ts'
 import { CROWD_KERNELS, crowdKernelOf } from '../03_Spawn_Agents/crowdSensor.ts'
-import { WINDOW_BLOCKS, type StreetGrid } from '../01_Initialize_World/region/streets.ts'
+import { crowdMapProblem, WINDOW_BLOCKS, type StreetGrid } from '../01_Initialize_World/region/streets.ts'
 import { MAX_CRAFT_BOXES } from '../01_Initialize_World/region/transit.ts'
 import type { Box } from '../01_Initialize_World/city.ts'
 import { ROOM, WORKPLACE_KINDS, type Side, type WorkplaceLot } from '../01_Initialize_World/interiors.ts'
@@ -64,19 +64,48 @@ function streetsOf(u: unknown): StreetGrid | null | undefined {
   if (blocks !== WINDOW_BLOCKS || (originX as number) % CITY.pitch !== 0 || (originZ as number) % CITY.pitch !== 0) return undefined
   if (!((roadHalf as number) > 0 && (lane as number) > (roadHalf as number) && (furniture as number) > 0)) return undefined
   const n = (WINDOW_BLOCKS + 1) * WINDOW_BLOCKS
-  const list = (x: unknown): Uint8Array | null => {
-    const a = x instanceof Uint8Array || Array.isArray(x) ? (x as ArrayLike<number>) : null
-    if (!a || a.length !== n) return null
-    const out = new Uint8Array(n)
-    for (let i = 0; i < n; i++) {
-      if (!(Number.isInteger(a[i]) && a[i] >= 0 && a[i] <= 3)) return null
-      out[i] = a[i]
-    }
-    return out
-  }
-  const hs = list(h), vs = list(v)
+  const hs = segmentsOf(h, n), vs = segmentsOf(v, n)
   if (!hs || !vs) return undefined
   return { originX: originX as number, originZ: originZ as number, blocks: WINDOW_BLOCKS, roadHalf: roadHalf as number, lane: lane as number, furniture: furniture as number, h: hs, v: vs }
+}
+
+/** A grid's segment list, checked: `n` whole numbers with bits 0..3 (walk, drive), copied; null otherwise. */
+function segmentsOf(x: unknown, n: number): Uint8Array | null {
+  const a = x instanceof Uint8Array || Array.isArray(x) ? (x as ArrayLike<number>) : null
+  if (!a || a.length !== n) return null
+  const out = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    if (!(Number.isInteger(a[i]) && a[i] >= 0 && a[i] <= 3)) return null
+    out[i] = a[i]
+  }
+  return out
+}
+
+/** The most blocks across a region's whole street grid may be (SimInit.crowdMap): far past any region's map. */
+export const MAX_MAP_BLOCKS = 1024
+
+/**
+ * The whole map's street grid a region's crowd window travels over (SimInit.crowdMap), checked: null when there is
+ * none, else the grid as plain data, or the reason it is refused. It needs a region's street window (the window
+ * travels over it), a whole number of blocks from WINDOW_BLOCKS to MAX_MAP_BLOCKS, its corner on the pitch, segment
+ * lists of the right length with bits 0..3, and the window's own widths and segments where the window stands
+ * (streets.ts crowdMapProblem).
+ */
+function crowdMapOf(u: unknown, streets: StreetGrid | null): StreetGrid | null | string {
+  if (u === undefined || u === null) return null
+  if (!streets) return "init: a crowd map needs a region's street window"
+  const shape = `init: a crowd map is a street grid on the pitch, ${WINDOW_BLOCKS} to ${MAX_MAP_BLOCKS} blocks across, with segment bits`
+  if (!isRecord(u)) return shape
+  const { originX, originZ, blocks, roadHalf, lane, furniture, h, v } = u
+  if (![originX, originZ, roadHalf, lane, furniture].every((n) => typeof n === 'number' && Number.isFinite(n))) return shape
+  if (!(typeof blocks === 'number' && Number.isInteger(blocks) && blocks >= WINDOW_BLOCKS && blocks <= MAX_MAP_BLOCKS)) return shape
+  if ((originX as number) % CITY.pitch !== 0 || (originZ as number) % CITY.pitch !== 0) return shape
+  const n = (blocks + 1) * blocks
+  const hs = segmentsOf(h, n), vs = segmentsOf(v, n)
+  if (!hs || !vs) return shape
+  const map: StreetGrid = { originX: originX as number, originZ: originZ as number, blocks, roadHalf: roadHalf as number, lane: lane as number, furniture: furniture as number, h: hs, v: vs }
+  const problem = crowdMapProblem(map, streets)
+  return problem ? `init: ${problem}` : map
 }
 
 /**
@@ -285,6 +314,11 @@ export function createSimHost(post: Post, create: (o: SimCoreOptions) => Promise
           post({ t: 'error', message: homes })
           return
         }
+        const crowdMap = crowdMapOf(init.crowdMap, region ? streets : null)
+        if (typeof crowdMap === 'string') {
+          post({ t: 'error', message: crowdMap })
+          return
+        }
         // The first crowd kernel the page asks for (what it remembers of this GPU, crowdKernelMemory.ts): a kernel's name or nothing.
         const crowdKernel = init.crowdKernel === undefined || init.crowdKernel === null ? undefined : crowdKernelOf(init.crowdKernel)
         if (crowdKernel === null) {
@@ -294,7 +328,7 @@ export function createSimHost(post: Post, create: (o: SimCoreOptions) => Promise
         core = await create({
           seed: init.seed, cars: init.cars, agents: init.agents, boxes: init.boxes, furniture: init.furniture, spawn: init.spawn, spawns, debug: init.debug === true, region,
           streets: region ? streets : null, workplaces, craftBoxes, shops, homes, tracks: init.tracks === true, ragdoll: init.ragdoll === true, craft: init.craft !== false,
-          ...(crowdKernel && { crowdKernel }),
+          ...(crowdKernel && { crowdKernel }), ...(crowdMap && { crowdMap }),
         })
         for (let i = 0; i < refusedEarly; i++) core.noteRejected('message before init')
         post({ t: 'ready', meta: core.meta })

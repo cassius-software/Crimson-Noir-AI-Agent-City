@@ -190,6 +190,20 @@ export function windowOf(map: StreetGrid, k0: number, m0: number): StreetGrid {
 }
 
 /**
+ * Why a whole map's grid (mapStreetGrid) cannot be the one a street window travels over, or null when it can: it is
+ * at least a window across, its corner on the pitch, with the window's widths, and the window is its window where the
+ * window stands (windowOf at the window's corner gives the window's segments), so the crowd that starts there walks
+ * what the map says. Both grids are taken as well formed (the worker checks their shapes first).
+ */
+export function crowdMapProblem(map: StreetGrid, window: StreetGrid): string | null {
+  if (!(Number.isInteger(map.blocks) && map.blocks >= WINDOW_BLOCKS) || !onGrid(map.originX) || !onGrid(map.originZ)) return 'a crowd map is a street grid on the pitch at least a window across'
+  if (map.roadHalf !== window.roadHalf || map.lane !== window.lane || map.furniture !== window.furniture) return "a crowd map has the street window's widths"
+  const at = windowOf(map, Math.round(window.originX / P), Math.round(window.originZ / P))
+  for (let i = 0; i < at.h.length; i++) if (at.h[i] !== window.h[i] || at.v[i] !== window.v[i]) return "the street window is not the crowd map's where it stands"
+  return null
+}
+
+/**
  * The window of a region pack's grid streets around `around` (engine metres), or null when none of its roads lies on
  * the grid (a surveyed region): the whole map's grid (mapStreetGrid), cropped (windowOf) to WINDOW_BLOCKS across where
  * windowOrigin puts it, centred on the block under `around` and kept inside the map's streets.
