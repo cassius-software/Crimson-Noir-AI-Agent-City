@@ -42,9 +42,11 @@ export const GRID_CAP = 8
 // Byte layout of struct Params (crowd.wgsl): the global word (globalState.ts GlobalState) sits at 80, the planes after it.
 const PARAMS_GLOBAL = 80
 const PARAMS_PLANES = PARAMS_GLOBAL + 16
-const PARAMS_CARS = PARAMS_PLANES + 6 * 16
+export const PARAMS_CARS = PARAMS_PLANES + 6 * 16
 /** struct Summon { at: vec2f, agent: u32, flags: u32 } × RECRUIT_SLOTS, after the cars; agent 0 is an empty slot. */
-const PARAMS_SUMMONS = PARAMS_CARS + MAX_CARS * 32
+/** Bytes of one car in Params: crowd.wgsl's Car, three vec4f. */
+export const CAR_BYTES = 48
+const PARAMS_SUMMONS = PARAMS_CARS + MAX_CARS * CAR_BYTES
 /** The street window's bit field (streets.ts packStreets), STREET_VEC4S × vec4u, after the summons. */
 export const PARAMS_STREETS = PARAMS_SUMMONS + RECRUIT_SLOTS * 16
 /** The indoor workplaces (interiors.ts packRooms: struct Room × ROOM.slots), after the streets. */
@@ -125,6 +127,13 @@ export interface CarState {
    * stagger and no step back. Packed as the sign of the corridor reach (packCrowdParams). Absent: an ordinary car.
    */
   passage?: boolean
+  /**
+   * The turn the car's route takes next, for a car whose route is known (a ring follower, vehicles.ts): `lead` m of
+   * straight before it starts (0 inside it), then `length` m of it, the heading turning `curvature` rad/m on average
+   * (signed like `curvature` above). The crowd then senses people on the turn itself, from before the car's wheels
+   * show it. Absent, or of no length: only the path the wheels hold is sensed.
+   */
+  route?: { lead: number; curvature: number; length: number }
 }
 
 /** What the page's cull pass needs each frame. */
@@ -284,6 +293,7 @@ function header(agentCount: number, flow: FlowPlacement, geometry: Readonly<Stre
     ...WALK_START.delay.map((d, k) => `const WALK_DELAY_${k}: f32 = ${f(d)};`),
     `const KERNEL_CORRIDOR: f32 = ${f(KERNEL.corridor)};`,
     `const KERNEL_RANGE: f32 = ${f(KERNEL.range)};`,
+    `const KERNEL_EMERGENCY_DECEL: f32 = ${f(KERNEL.emergencyDecel)};`,
     `const CAR_AXLE: f32 = ${f(WHEELBASE / 2)};`,
     `const FLAG_NON_FINITE: u32 = ${FLAG_NON_FINITE}u;`,
     `const PHYSICS_BODY: u32 = ${PHYSICS_LAYER.body}u;`,
@@ -471,7 +481,7 @@ function packCrowdParams(f: Float32Array, u: Uint32Array, frame: number, agentCo
   packGlobalState(f, PARAMS_GLOBAL / 4, { time: input.time, on: input.matrixMode === true, originX: 0, originZ: 0 })
   for (let j = 0; j < cars; j++) {
     const c = input.cars[j]
-    const o = PARAMS_CARS / 4 + j * 8
+    const o = PARAMS_CARS / 4 + j * (CAR_BYTES / 4)
     f[o] = c.x; f[o + 1] = c.z; f[o + 2] = c.heading; f[o + 3] = c.speed
     // A missing, NaN or infinite curvature would bend the First-Law corridor unpredictably (WGSL leaves
     // non-finite values undefined); sense a straight path instead.
@@ -480,6 +490,12 @@ function packCrowdParams(f: Float32Array, u: Uint32Array, frame: number, agentCo
     // passes through people (crowd.wgsl skips its contact and its save). Strictly true only: anything else is ordinary.
     const reach = corridorReach(c)
     f[o + 7] = c.passage === true ? -reach : reach
+    // The route's next turn, all of it or none: a length of 0 is "no turn known", and a value that is not a finite
+    // distance ahead (or a curvature that is not finite) is no route rather than a bent one.
+    const t = c.route
+    if (t !== undefined && Number.isFinite(t.lead) && t.lead >= 0 && Number.isFinite(t.curvature) && Number.isFinite(t.length) && t.length > 0) {
+      f[o + 8] = t.lead; f[o + 9] = t.curvature; f[o + 10] = t.length
+    }
   }
 }
 

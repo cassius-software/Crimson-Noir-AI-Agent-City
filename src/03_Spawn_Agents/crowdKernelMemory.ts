@@ -63,13 +63,13 @@ export type KernelFloor = Exclude<CrowdKernel, 'full'> | 'none'
  * Fingerprints (crowdCompute.ts kernelSourcesKey) of earlier texts of today's kernels that every GPU compiles as it
  * compiles today's: a record learnt under one of them holds under today's, so a phone keeps the rung it learnt. The
  * development server's key and the shipped build's (vite.config.ts leanShaders strips the comments) are both named.
- * - 213bc725, 70e1ea00: the kernels before a travelling window's resting people (crowd.wgsl simulate's one early
- *   return for anyone under the floor, as binAgents and cull already had).
+ * - 765088e8, 12b5c582: the kernels before a travelling window's resting people (crowd.wgsl simulate's one early
+ *   return for anyone under the floor, as binAgents and cull already had), those of the pedestrians' wait for a car.
  * An edit that could change what a compiler accepts or how long it takes (a new loop, a new binding, a new pass)
  * must empty this list instead: every GPU is then asked afresh. crowdCompute.test.ts works these keys out from
  * today's texts without the resting line, so any other edit to the kernels stops there until the list is decided again.
  */
-export const EARLIER_SOURCES: readonly string[] = Object.freeze(['213bc725', '70e1ea00'])
+export const EARLIER_SOURCES: readonly string[] = Object.freeze(['765088e8', '12b5c582'])
 
 /** Where a record was learnt: it holds only there. */
 export interface KernelWhere {

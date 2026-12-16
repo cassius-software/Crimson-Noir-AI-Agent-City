@@ -660,7 +660,7 @@ function params(device: MockDevice, label: string) {
   const at = (name: string) => L.get(name)!.offset / 4
   const carLayout = layoutOf('Car', MODULE)
   const carsAt = at('cars'), stride = layoutOf('array<Car, MAX_CARS>', MODULE).stride! / 4
-  const carField = (j: number, field: 'a' | 'b') => [...f.subarray(carsAt + j * stride + carLayout.members!.get(field)!.offset / 4).slice(0, 4)]
+  const carField = (j: number, field: 'a' | 'b' | 'c') => [...f.subarray(carsAt + j * stride + carLayout.members!.get(field)!.offset / 4).slice(0, 4)]
   return { f, u, at, carField }
 }
 
@@ -903,11 +903,14 @@ test('the narrow kernel is the full module at half the workgroup; the light kern
   // The same two functions, signature for signature, so crowd.wgsl calls either.
   for (const name of ['roomWay', 'lastStretch']) assert.deepEqual(functions(lite).get(name)!.params, functions(full).get(name)!.params, name)
   // What the light kernel sheds, by source reachable from simulate (the measure before a compiler inlines it, when the
-  // routing's loops of loops weigh more): the routing is an eighth of the full kernel, give or take; the sensing and the
-  // simulate body itself are most of it and stay. Pinned so a change to either side is seen for its size.
+  // routing's loops of loops weigh more): the routing is a tenth of the full kernel, give or take; the sensing, the
+  // wait for a car and the simulate body itself are most of it and stay. Pinned so a change to either side is seen
+  // for its size: both the share and the full kernel's own reachable source (32,084 characters with the wait for a
+  // car and the sensing along a route; 29,836 before them).
   const size = (code: string, names: Set<string>) => [...names].reduce((n, name) => n + functions(code).get(name)!.body.replace(/\s+/g, ' ').length, 0)
   const ratio = size(lite, l) / size(full, f)
-  assert.ok(ratio >= 0.8 && ratio <= 0.9, `the light kernel is ${(ratio * 100).toFixed(0)}% of the full one`)
+  assert.ok(ratio >= 0.8 && ratio <= 0.92, `the light kernel is ${(ratio * 100).toFixed(1)}% of the full one`)
+  assert.ok(size(full, f) <= 32500, `the full kernel reaches ${size(full, f)} characters of source from simulate`)
 })
 
 test('a GPU whose own compiler refuses the full simulate pass gets the narrow kernel, then the light one, with the refusals kept (a refusal Safari reports as validation too); every rung refused, or the WGSL itself refused, fails with the browser\'s words, the pass and the compiler messages', async () => {
@@ -1113,10 +1116,10 @@ test('struct layouts obey the uniform address-space rules and match the CPU size
   // (ROOM.slots × struct Room: a, b, ROOM.furniture boxes, ROOM.stations stations, every one a vec4f), and the commute's
   // route table (ROUTE_VEC4S rows of vec4u: ROUTE_ROOM_VEC4S per room slot), and last the operator's trail (TRAIL_VEC4S
   // rows of two points each) and its count, padded to the struct's 16-byte alignment.
-  assert.equal(p.size, 1856 + STREET_VEC4S * 16 + ROOM.slots * (32 + 16 * (ROOM.furniture + ROOM.stations)) + ROUTE_VEC4S * 16 + TRAIL_VEC4S * 16 + 16)
+  assert.equal(p.size, 192 + MAX_CARS * 48 + RECRUIT_SLOTS * 16 + STREET_VEC4S * 16 + ROOM.slots * (32 + 16 * (ROOM.furniture + ROOM.stations)) + ROUTE_VEC4S * 16 + TRAIL_VEC4S * 16 + 16)
   assert.equal(p.size, PARAMS_SIZE)
   assert.ok(PARAMS_SIZE <= 65536, `${PARAMS_SIZE} bytes: within WebGPU's default maxUniformBufferBindingSize`)
-  assert.equal(m.get('streets')!.offset, 192 + MAX_CARS * 32 + RECRUIT_SLOTS * 16)
+  assert.equal(m.get('streets')!.offset, 192 + MAX_CARS * 48 + RECRUIT_SLOTS * 16)
   assert.equal(m.get('streets')!.offset, PARAMS_STREETS)
   assert.equal(m.get('rooms')!.offset, PARAMS_STREETS + STREET_VEC4S * 16)
   assert.equal(m.get('rooms')!.offset, PARAMS_ROOMS)
@@ -1137,7 +1140,7 @@ test('struct layouts obey the uniform address-space rules and match the CPU size
   assert.equal(m.get('planes')!.offset, 96)
   assert.equal(m.get('cars')!.offset, 192)
   // The operator's summons ride after the cars: RECRUIT_SLOTS × (at.xy, agent, flags).
-  assert.equal(m.get('summons')!.offset, 192 + MAX_CARS * 32)
+  assert.equal(m.get('summons')!.offset, 192 + MAX_CARS * 48)
   assert.equal(layoutOf('array<Summon, SUMMON_SLOTS>', MODULE).size, RECRUIT_SLOTS * 16)
   const sm = layoutOf('Summon', MODULE)
   assert.equal(sm.size, 16)
@@ -1148,8 +1151,9 @@ test('struct layouts obey the uniform address-space rules and match the CPU size
     if (type.startsWith('array')) assert.equal(layoutOf(type, MODULE).stride! % 16, 0, name)
   }
   const c = layoutOf('Car', MODULE)
-  assert.equal(c.size, 32)
+  assert.equal(c.size, 48)
   assert.equal(c.members!.get('b')!.offset, 16)
+  assert.equal(c.members!.get('c')!.offset, 32)
   assert.equal(layoutOf('Brain', MODULE).size, 64)
   assert.equal(layoutOf(bindings(MODULE).get('hazards')!.type, MODULE).size, 2 * MAX_CARS * 4)
   // Four counters, the Ring-0 flags word and three spare: 32 bytes, 16-byte aligned.
@@ -1233,9 +1237,30 @@ test('Params: every field each side writes lands where the WGSL struct reads it,
   assert.deepEqual(turned.carField(0, 'b'), [0.92, 2.3, 0.05, -corridorReach(input.cars[0])].map(f32))
   assert.deepEqual(turned.carField(0, 'a'), [10, 7, 0.3, 9].map(f32))
   assert.deepEqual(turned.carField(1, 'b'), [0.92, 2.3, -0.1, corridorReach(input.cars[1])].map(f32))
-  // The shader reads them by these names: Car.b = (half width, half length, curvature, corridor reach), aux =
-  // (avatar visible, density beyond nearRadius, max draw distance, -).
-  assert.match(flat('simulate'), /corridorGap\(lz, -lx, car\.b\.x, car\.b\.y, car\.b\.z, -CAR_AXLE\)/)
+  // The turn a car's route takes next rides in Car.c = (straight before it, mean curvature, length left, -): all of
+  // it or none. A car with none, a turn of no length, a turn behind the car and one that is not finite pack zeros,
+  // which the shader reads as "no turn known"; nothing else of the car differs.
+  assert.deepEqual(carField(0, 'c'), [0, 0, 0, 0])
+  const routes = [{ lead: 4, curvature: -0.2, length: 6 }, { lead: 0, curvature: 0.11, length: 2.5 }, { lead: 4, curvature: -0.2, length: 0 }, { lead: -1, curvature: -0.2, length: 6 }, { lead: 4, curvature: NaN, length: 6 }, { lead: Infinity, curvature: -0.2, length: 6 }]
+  const routed = simInput()
+  routed.cars = [...routes.map((route) => ({ ...routed.cars[0], route })), routed.cars[1]]
+  crowd.step(routed)
+  const turns = params(device, 'crowd.params')
+  assert.deepEqual(turns.carField(0, 'c'), [4, -0.2, 6, 0].map(f32))
+  assert.deepEqual(turns.carField(1, 'c'), [0, 0.11, 2.5, 0].map(f32))
+  for (let j = 2; j <= routes.length; j++) assert.deepEqual(turns.carField(j, 'c'), [0, 0, 0, 0], `car ${j}: no turn`)
+  for (let j = 0; j < routes.length; j++) {
+    assert.deepEqual(turns.carField(j, 'a'), [10, 7, 0.3, 9].map(f32))
+    assert.deepEqual(turns.carField(j, 'b'), [0.92, 2.3, 0.05, corridorReach(input.cars[0])].map(f32))
+  }
+  // A step later with no route, nothing of it is left behind in the buffer.
+  crowd.step(simInput())
+  assert.deepEqual(params(device, 'crowd.params').carField(0, 'c'), [0, 0, 0, 0])
+  // The shader reads them by these names: Car.b = (half width, half length, curvature, corridor reach), Car.c =
+  // (straight before the turn, its curvature, its length, -), aux = (avatar visible, density beyond nearRadius, max
+  // draw distance, -).
+  assert.ok(flat('simulate').includes('corridorGap(e * dot(q, f) - lead, -dot(q, r), car.b.x, car.b.y, select(car.b.z, car.c.y, onRoute), -e * CAR_AXLE)'))
+  assert.ok(flat('simulate').includes('let routed = car.c.z > 0.0 && car.a.w >= 0.0;'))
   assert.ok(flat('simulate').includes('let vis = P.aux.x > 0.5;'))
 
   const page = await cullRig()
@@ -1725,14 +1750,21 @@ test('simulate senses every car in its own frame, driving on and reversing, and 
     'let f = vec2f(sin(car.a.z), cos(car.a.z));',
     'let r = vec2f(-f.y, f.x);',
     'let rel = me - car.a.xy;',
-    'var lz = dot(rel, f);',
-    'var lx = dot(rel, r);',
-    'if (dot(rel, rel) <= car.b.w * car.b.w) { let ahead',
-    'let ahead = corridorGap(lz, -lx, car.b.x, car.b.y, car.b.z, -CAR_AXLE);',
-    'if (ahead >= 0.0) { atomicMin(&hazards[j], u32(ahead * 100.0)); }',
-    'let behind = corridorGap(-lz, -lx, car.b.x, car.b.y, car.b.z, CAR_AXLE);',
-    'if (behind >= 0.0) { atomicMin(&hazards[MAX_CARS + j], u32(behind * 100.0)); }',
+    'let lz = dot(rel, f);',
+    'let lx = dot(rel, r);',
+    'if (dot(rel, rel) <= car.b.w * car.b.w) { let way = select(-1.0, 1.0, car.a.w >= 0.0);',
+    // One call measures every reading: e is +1 driving on and −1 reversing (the frame turned about, the rear axle on
+    // the other side of the centre), the first two readings one each way from where the person stands, on the lock.
+    'for (var s = 0u; s < 7u; s++) {',
+    'let e = select(way, select(1.0, -1.0, s == 1u), s < 2u || onRoute);',
+    'let q = select(rel, rel + v.xy * later, later > 0.0);',
+    'let gap = corridorGap(e * dot(q, f) - lead, -dot(q, r), car.b.x, car.b.y, select(car.b.z, car.c.y, onRoute), -e * CAR_AXLE);',
+    // Outside the path is no reading; only standing in the footprint itself reads 0 m; a turn is read to its end.
+    'if (gap < 0.0 || (s >= 2u && gap == 0.0) || (onRoute && gap > car.c.z + SENSE_OVER)) { continue; }',
+    'atomicMin(&hazards[select(j, MAX_CARS + j, e < 0.0)], u32((gap + lead) * 100.0));',
   ]) assert.ok(sim.includes(line), line)
+  // corridorGap is called from two places, each once in a loop: the sensing and the wait.
+  assert.equal(sim.split('corridorGap(').length - 1, 2)
   // The avatar's branch returns before the car loop: Fleet measures the avatar on the CPU.
   const avatar = sim.indexOf('if (i == PLAYER_INDEX) {'), after = sim.indexOf('var p = pos[i];')
   assert.ok(avatar >= 0 && avatar < after && after < sim.indexOf('for (var j = 0u; j < P.carCount; j++)'))
@@ -2150,7 +2182,9 @@ test('simulate: a summons comes after the safety reflexes, is taken only on the 
     // The kerb binds the step actually taken (after separation and the cap), not only the step asked for; a recruit is
     // not carried along by passing flows.
     'if (cnt > 0.0 && dot(desired, desired) > 0.01 && !asked && !working) {',
-    'if (asked && !road) { if (onRoad(me + vec2f(nv.x * dt, 0.0))) { nv.x = 0.0; } if (onRoad(me + vec2f(0.0, nv.y * dt))) { nv.y = 0.0; } } let next = me + nv * dt;',
+    'if (asked && !road) { if (onRoad(me + vec2f(nv.x * dt, 0.0))) { nv.x = 0.0; } if (onRoad(me + vec2f(0.0, nv.y * dt))) { nv.y = 0.0; } } let stride = length(nv);',
+    // The wait for a car under way is the last word on the step: whatever moves them is held alike.
+    'if (wait) { nv = vec2f(0.0); activity = ACT_WAITING; } } let next = me + nv * dt;',
   ]) at(line)
   assert.ok(at('} else if (summoned) { asked = true;') > 0, 'only the summons arm binds the step to the kerb (never the step back from a car)')
   assert.ok(at('if (sp > 3.0) { nv *= 3.0 / sp; }') < at('if (asked && !road) {'), 'after the cap: the step actually taken')
@@ -2305,10 +2339,14 @@ test('a region\'s module reads its window\'s corner from four uniforms; crowd.wg
 test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt under; the city\'s and the cull\'s modules are byte for byte the same', () => {
   // crowdKernelMemory.ts keeps what each GPU did with the kernels under kernelSourcesKey (the three .wgsl texts and the
   // workgroup widths). An edit to crowd.wgsl, crowdWay.wgsl or crowdWayLite.wgsl makes every device ask afresh: a GPU that
-  // once went down compiling the full kernel tries it again. Such an edit must be deliberate: update these values with
-  // the reason, and name the keys it replaces in EARLIER_SOURCES when every GPU compiles the new text as the old (the
-  // one line that leaves a travelling window's resting people as they are), or empty that list when it may not.
-  assert.equal(kernelSourcesKey(), '942d5684', 'the kernels\' fingerprint over the source texts')
+  // once went down compiling the full kernel tries it again. A window that travels needs none (its corner moves through
+  // the header's uniforms), so such an edit must be deliberate: update these values with the reason, and name the keys
+  // it replaces in EARLIER_SOURCES when every GPU compiles the new text as the old (the one line that leaves a
+  // travelling window's resting people as they are), or empty that list when it may not.
+  // Last moved for the pedestrians' wait for a car under way and the cars' sensing ahead of a walk and round the next
+  // corner of their route (Car grew a third vec4f, so the uniform's layout moved with the text), then for the resting
+  // line, which every GPU compiles as the text before it.
+  assert.equal(kernelSourcesKey(), '07d7c733', 'the kernels\' fingerprint over the source texts')
   // kernelSourcesKey over given texts of the three files, as they are (development) or as the build ships them.
   const texts = () => ['crowd', 'crowdWay', 'crowdWayLite'].map((f) => readFileSync(new URL(`./${f}.wgsl`, import.meta.url), 'utf8'))
   const keyOf = (wgsl: readonly string[], lean: boolean) => {
@@ -2320,7 +2358,7 @@ test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt 
     return (h >>> 0).toString(16).padStart(8, '0')
   }
   assert.equal(keyOf(texts(), false), kernelSourcesKey(), 'the files on disk are the texts the key is taken over')
-  assert.equal(keyOf(texts(), true), '57efc5a8', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
+  assert.equal(keyOf(texts(), true), '2003b35a', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
   // EARLIER_SOURCES names the texts as they were before the resting line, worked out here rather than pinned, so that
   // whoever brings another edit in from either side is stopped: after an edit every GPU compiles alike, the keys of
   // the texts before it go in the list (and this check moves to them); after any other, the list is emptied and this
@@ -2334,8 +2372,8 @@ test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt 
   assert.deepEqual(EARLIER_SOURCES, [keyOf(before, false), keyOf(before, true)],
     'crowdKernelMemory.ts EARLIER_SOURCES names the kernels before the resting line, development and shipped: an edit besides it came in (decide the list again: see its comment)')
   const fnv = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16).padStart(8, '0') }
-  assert.equal(fnv(crowdShader(512)), 'd988655d', 'the city\'s module and the page\'s cull, full kernel')
-  assert.equal(fnv(crowdShader(2500, undefined, undefined, 'lite')), '26643201', 'the city\'s light kernel at the phone\'s crowd')
+  assert.equal(fnv(crowdShader(512)), '390233c3', 'the city\'s module and the page\'s cull, full kernel')
+  assert.equal(fnv(crowdShader(2500, undefined, undefined, 'lite')), '05da8023', 'the city\'s light kernel at the phone\'s crowd')
 })
 
 test('windowValues: the window\'s corner and its hash grid\'s, each at the start of its 256-byte slot; anything else refused', () => {
