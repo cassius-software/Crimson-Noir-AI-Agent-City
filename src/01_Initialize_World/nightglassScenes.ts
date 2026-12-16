@@ -30,12 +30,14 @@
  *   under it, covers a centre on an edge shared by two triangles with the same endpoints exactly once, whatever the
  *   tie rule, and both sides give the pixel the same value. Edges between shapes count.
  * - Nothing here reads a clock, randomness or the host: the same scene gives the same bytes on every run.
+ * - A part that needs an optional feature (unclipped depth) is drawn only on a device opened with it, into pictures
+ *   of its own that `needs` names; every other picture is the same with or without the feature.
  */
 import {
   BINARY, FORMATS, LENS_LIMITS, TERNARY, UNARY, VALUE_TYPES, arrayOf, block, isFault, isGrid, lens, scalarOf, toWgsl, vectorOf, widthOf,
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type {
-  BinaryFn, BindingEntry, BindingLayout, BindingSet, BindingWrite, Block, Buffer, ColorOutput, CommandList, ComputePipeline, DepthState, Device,
+  BinaryFn, BindingEntry, BindingLayout, BindingSet, BindingWrite, Block, Buffer, ColorOutput, CommandList, Compare, ComputePipeline, DepthState, Device,
   Feature, Format, Image, ImageInfo, ImageLayout, ImageRegion, Instance, Lens, LensBuilder, LensModule, Limits, MemoryKindName, PipelineLayout,
   Range, RenderPipeline, Scope, Stage, TernaryFn, Topology, UnaryFn, Val, ValueType, VertexBufferLayout, View, ViewInfo, WgslOptions,
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
@@ -56,14 +58,22 @@ export interface Scene {
   readonly name: string
   /** The pinned rules it exercises (by the words of design section 12.1) and the approximations (A-numbers, section 12.2). */
   readonly rules: readonly string[]
-  /** What the device is opened with. */
-  readonly device: { readonly limits?: Partial<Limits>; readonly features?: readonly Feature[] }
+  /**
+   * What the device is opened with: the limits, the features it must have, and the `optional` features it is opened
+   * with only when the adapter offers them (the parts that need one are drawn only then: see `needs`).
+   */
+  readonly device: { readonly limits?: Partial<Limits>; readonly features?: readonly Feature[]; readonly optional?: readonly Feature[] }
   /** Records, submits and waits on the instance's first adapter; closes the device it opened. */
   run(instance: Instance): Promise<SceneOutput>
   /** How each of its pictures is compared. */
   tolerance(picture: ScenePicture): ImageTolerance
   /** A grid scene's shapes, as drawn, in framebuffer pixels of its pictures: each the triangles one draw gives the same values (empty for the others). */
   readonly grid: readonly (readonly Tri[])[]
+  /**
+   * The pictures a run makes only on a device opened with one of its `optional` features, by name, with that feature:
+   * a device without it leaves them out, and the check says so instead of comparing them (nightglassCheck.ts unopened).
+   */
+  readonly needs?: { readonly [picture: string]: Feature }
 }
 
 /** The tolerance of an exact picture: the stored bits, and no outliers. */
@@ -103,6 +113,7 @@ export interface RenderSpec {
   readonly topology?: Topology
   readonly cull?: 'none' | 'front' | 'back'
   readonly front?: 'ccw' | 'cw'
+  readonly samples?: 1 | 4
 }
 
 export interface ComputeSpec {
@@ -150,7 +161,9 @@ class Rig {
 
   constructor(instance: Instance, scene: { readonly name: string; readonly device: Scene['device'] }) {
     const adapter = instance.adapters()[0]
-    this.device = instance.open(adapter, { label: scene.name, ...(scene.device.features === undefined ? {} : { features: scene.device.features }), ...(scene.device.limits === undefined ? {} : { limits: scene.device.limits }) })
+    const optional = (scene.device.optional ?? []).filter((f) => adapter.features.includes(f))
+    const features = [...(scene.device.features ?? []), ...optional]
+    this.device = instance.open(adapter, { label: scene.name, ...(features.length === 0 ? {} : { features }), ...(scene.device.limits === undefined ? {} : { limits: scene.device.limits }) })
     this.arena = this.device.createCommandArena({ label: scene.name })
     this.pool = this.device.createBindingPool({ sets: 256, label: scene.name })
   }
@@ -240,6 +253,7 @@ class Rig {
           ...(spec.cull === undefined ? {} : { cull: spec.cull }),
           ...(spec.front === undefined ? {} : { front: spec.front }),
           ...(spec.depth === undefined ? {} : { depth: spec.depth }),
+          ...(spec.samples === undefined ? {} : { samples: spec.samples }),
         })
     const made = { pipeline, layout, sets }
     this.pipes.set(spec, made)
@@ -402,7 +416,7 @@ const PLAIN_BUFFERS: readonly VertexBufferLayout[] = Object.freeze([
   Object.freeze({ stride: 8, attributes: Object.freeze([Object.freeze({ slot: 0, format: 'f32x2', offset: 0 } as const)]) }),
 ])
 
-type RGBA = readonly [number, number, number, number]
+export type RGBA = readonly [number, number, number, number]
 
 /** Vertices for flatVertex: x, y, depth, w, then the colour, per vertex. */
 function flatVertices(tris: readonly { readonly tri: Tri; readonly colour: RGBA; readonly z?: readonly [number, number, number]; readonly w?: readonly [number, number, number] }[]): Float32Array {
@@ -688,8 +702,8 @@ const memory: Scene = {
 // ---------------------------------------------------------------------------------------------------
 // 3. quads
 
-/** Colours whose unorm bytes sit at least 1/8 of a step from a rounding tie. */
-const PALETTE: readonly RGBA[] = [
+/** Colours whose unorm bytes sit at least 1/8 of a step from a rounding tie (exported for the tests). */
+export const PALETTE: readonly RGBA[] = [
   [1, 0.125, 0.25, 1], [0.25, 0.875, 0.125, 1], [0.125, 0.375, 1, 1], [0.875, 0.75, 0.125, 1], [0.625, 0.125, 0.875, 1], [0.375, 1, 0.75, 1],
   [1, 0.625, 0.375, 1], [0.75, 0.25, 0.625, 1], [0, 0.625, 0.75, 1], [0.875, 0.875, 0.875, 1],
 ]
@@ -1299,6 +1313,234 @@ const vertexReach: Scene = {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// 8. depth
+
+/**
+ * Vertex: as flatVertex, its position computed by the same instructions (the lowering hands the position on
+ * invariant, so a pipeline with either lens lands on the same depths), the colour handed on turned over (1 - c in each
+ * colour channel): a test draw that draws flatVertex's triangles again shows another colour on the very same depths.
+ */
+function turnedVertex(w: number, h: number): LensModule {
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x4')
+  const c = b.input(1, 'f32x4')
+  b.out(b.output(0, 'f32x4', { flat: true }), b.make('f32x4', b.sub(1, b.pick(c, 'xyz')), b.pick(c, 'w')))
+  b.position(toClip(b, p, w, h))
+  return b.finish()
+}
+
+/**
+ * A rectangle from (x0, y0) to (x1, y1) whose depth and clip w run from their left values (at x0) to their right ones
+ * (at x1). The depth given is z / w, so it is linear in x on the screen whatever w does.
+ */
+interface DepthRect {
+  readonly x0: number
+  readonly y0: number
+  readonly x1: number
+  readonly y1: number
+  readonly z: readonly [number, number]
+  readonly w?: readonly [number, number]
+  readonly colour: RGBA
+}
+
+/** A rectangle's two triangles for flatVertices. */
+function depthTris(r: DepthRect): readonly { readonly tri: Tri; readonly colour: RGBA; readonly z: readonly [number, number, number]; readonly w: readonly [number, number, number] }[] {
+  const at = (pair: readonly [number, number], p: Point): number => (p[0] === r.x0 ? pair[0] : pair[1])
+  const w = r.w ?? [1, 1]
+  return rect(r.x0, r.y0, r.x1, r.y1).map((tri) => ({ tri, colour: r.colour, z: [at(r.z, tri[0]), at(r.z, tri[1]), at(r.z, tri[2])], w: [at(w, tri[0]), at(w, tri[1]), at(w, tri[2])] }))
+}
+
+/**
+ * The compares, one to a 16 x 16 cell of the top half (cell c at (16 (c mod 4), 16 floor(c / 4))), and whether the
+ * cell's test draws write depth. `less` and `greater-equal` write none, so the read-only pass can test with them.
+ */
+export const DEPTH_COMPARES: readonly { readonly compare: Compare; readonly write: boolean }[] = [
+  { compare: 'never', write: false }, { compare: 'less', write: false }, { compare: 'equal', write: true }, { compare: 'less-equal', write: true },
+  { compare: 'greater', write: false }, { compare: 'not-equal', write: true }, { compare: 'greater-equal', write: false }, { compare: 'always', write: true },
+]
+/**
+ * Band b (0 to 2) of cell c's base surface: 14 x 4 pixels, its depth from 0.25 at the left to 0.75 at the right, its
+ * clip w from 1 to 2.
+ */
+function depthBand(c: number, b: number): DepthRect {
+  const ox = 16 * (c % 4)
+  const oy = 16 * Math.floor(c / 4)
+  return { x0: ox + 1, y0: oy + 1 + 5 * b, x1: ox + 15, y1: oy + 5 + 5 * b, z: [0.25, 0.75], w: [1, 2], colour: PALETTE[(c + b) % 10] }
+}
+/**
+ * The test draw over band 0 (b = 0) or band 2 (b = 2) of cell c: 10 x 4 pixels at depth 0.125, nearer than the band
+ * everywhere, or 0.875, farther. Over band 1 the test draw is the band's own two triangles drawn again (`equal`).
+ */
+function depthProbe(c: number, b: 0 | 2): DepthRect {
+  const ox = 16 * (c % 4)
+  const oy = 16 * Math.floor(c / 4)
+  const z = b === 0 ? 0.125 : 0.875
+  return { x0: ox + 3, y0: oy + 1 + 5 * b, x1: ox + 13, y1: oy + 5 + 5 * b, z: [z, z], colour: PALETTE[(c + b + 5) % 10] }
+}
+const DEPTH_BANDS: readonly (readonly DepthRect[])[] = Array.from({ length: 8 }, (_, c) => [0, 1, 2].map((b) => depthBand(c, b)))
+const DEPTH_TESTS: readonly (readonly [DepthRect, DepthRect])[] = Array.from({ length: 8 }, (_, c) => [depthProbe(c, 0), depthProbe(c, 2)] as const)
+/** Depth x / 32 (z from 1/32 to 31/32), drawn through a viewport whose depth range is 0.25 to 0.75: 0.25 + x / 64. */
+const DEPTH_RANGED: DepthRect = { x0: 1, y0: 33, x1: 31, y1: 39, z: [1 / 32, 31 / 32], colour: PALETTE[3] }
+/** The same slope drawn through a viewport whose depth range is 0.5 to 0.5: 0.5 everywhere. */
+const DEPTH_FLAT: DepthRect = { x0: 1, y0: 41, x1: 31, y1: 47, z: [1 / 32, 31 / 32], colour: PALETTE[4] }
+/**
+ * Drawn with `less` through the full depth range: at 0.5 over the ranged slope (kept right of x = 16, where the slope
+ * is farther), and at 0.4375 and 0.5625 over the flat one (kept on the left, not on the right). Where a test flips,
+ * the depths differ by at least 1/128 at every pixel centre, hundreds of depth16 steps.
+ */
+const DEPTH_RANGE_PROBES: readonly DepthRect[] = [
+  { x0: 1, y0: 34, x1: 31, y1: 38, z: [0.5, 0.5], colour: PALETTE[6] },
+  { x0: 1, y0: 42, x1: 16, y1: 46, z: [0.4375, 0.4375], colour: PALETTE[7] },
+  { x0: 16, y0: 42, x1: 31, y1: 46, z: [0.5625, 0.5625], colour: PALETTE[8] },
+]
+/**
+ * Depth (x - 40) / 16, from -0.4375 at x = 33 to 1.4375 at x = 63, clip w from 0.5 to 2: the near and far planes cut it
+ * at x = 40 and x = 56, where its depth is 0 and 1 (the depth is z / w, so the planes cut it there whatever w does).
+ */
+const DEPTH_CLIPPED: DepthRect = { x0: 33, y0: 33, x1: 63, y1: 47, z: [-0.4375, 1.4375], w: [0.5, 2], colour: PALETTE[5] }
+/** What is left of DEPTH_CLIPPED once the planes cut it. */
+const DEPTH_CUT = rect(40, 33, 56, 47)
+/** Depth x / 64: the surface the read-only pass tests. */
+const DEPTH_SLOPE: DepthRect = { x0: 1, y0: 49, x1: 63, y1: 63, z: [1 / 64, 63 / 64], colour: PALETTE[9] }
+/**
+ * The read-only pass's tests of DEPTH_SLOPE: `less` at 0.5 (kept right of x = 32) and `greater-equal` at 0.25 (kept left
+ * of x = 16), neither writing depth.
+ */
+const DEPTH_READ_PROBES: readonly { readonly rect: DepthRect; readonly test: number }[] = [
+  { rect: { x0: 1, y0: 50, x1: 63, y1: 55, z: [0.5, 0.5], colour: PALETTE[1] }, test: 1 },
+  { rect: { x0: 1, y0: 57, x1: 63, y1: 62, z: [0.25, 0.25], colour: PALETTE[2] }, test: 6 },
+]
+/**
+ * Drawn unclipped into 64 x 16 depth images through a viewport whose depth range is 0.25 to 0.75: depth (x - 16) / 32
+ * and (48 - x) / 32 (clip w from 2 to 0.5), each past 0 and past 1 at its ends, so the stored depth is 0.25 + z / 2
+ * held to 0.25 and to 0.75.
+ */
+const DEPTH_UNCLIPPED: readonly DepthRect[] = [
+  { x0: 1, y0: 1, x1: 63, y1: 7, z: [-15 / 32, 47 / 32], colour: PALETTE[0] },
+  { x0: 1, y0: 9, x1: 63, y1: 15, z: [47 / 32, -15 / 32], w: [2, 0.5], colour: PALETTE[1] },
+]
+
+const DEPTH_FORMATS = ['depth16', 'depth32f'] as const
+const DEPTH_VERTEX = flatVertex(64, 64)
+const DEPTH_TURNED = turnedVertex(64, 64)
+const DEPTH_FRAGMENT = flatFragment()
+const DEPTH_UNCLIPPED_VERTEX = flatVertex(64, 16)
+const DEPTH_PIPES: { readonly [F in (typeof DEPTH_FORMATS)[number]]: { readonly base: RenderSpec; readonly tests: readonly RenderSpec[]; readonly unclipped: RenderSpec } } = {
+  depth16: depthPipes('depth16'),
+  depth32f: depthPipes('depth32f'),
+}
+function depthPipes(format: (typeof DEPTH_FORMATS)[number]): { readonly base: RenderSpec; readonly tests: readonly RenderSpec[]; readonly unclipped: RenderSpec } {
+  const outputs = [{ format: 'rgba8' as const }]
+  return {
+    base: renderSpec({ name: `depth ${format} base`, sets: [], vertex: DEPTH_VERTEX, fragment: DEPTH_FRAGMENT, buffers: FLAT_BUFFERS, outputs, depth: { format, write: true, compare: 'always' } }),
+    tests: DEPTH_COMPARES.map((t) => renderSpec({
+      name: `depth ${format} ${t.compare}${t.write ? ' writing' : ''}`, sets: [], vertex: DEPTH_TURNED, fragment: DEPTH_FRAGMENT, buffers: FLAT_BUFFERS, outputs, depth: { format, write: t.write, compare: t.compare },
+    })),
+    unclipped: renderSpec({ name: `depth ${format} unclipped`, sets: [], vertex: DEPTH_UNCLIPPED_VERTEX, fragment: null, buffers: FLAT_BUFFERS, outputs: [], depth: { format, write: true, compare: 'always', unclipped: true } }),
+  }
+}
+
+const depthScene: Scene = {
+  name: 'depth',
+  rules: [
+    'the viewport and its depth range', 'every compare, on depth16 and on depth32f', '`equal` holds for a surface drawn again by a different pipeline', 'depth is linear in screen space, mapped to near..far',
+    'clipping against the near and far planes', 'with depth.unclipped, kept and clamped to near..far', 'depthReadOnly', 'a depth image copied out whole', 'A3', 'A1 (grid)',
+  ],
+  device: { optional: ['depth-unclipped'] },
+  needs: { 'unclipped depth16': 'depth-unclipped', 'unclipped depth32f': 'depth-unclipped' },
+  grid: [
+    ...DEPTH_BANDS.flat(),
+    ...DEPTH_TESTS.flat(),
+    DEPTH_RANGED, DEPTH_FLAT, ...DEPTH_RANGE_PROBES, DEPTH_SLOPE, ...DEPTH_READ_PROBES.map((p) => p.rect), ...DEPTH_UNCLIPPED,
+  ].map((r) => rect(r.x0, r.y0, r.x1, r.y1)).concat([DEPTH_CUT]),
+  tolerance: (p) => (p.format === 'depth16' ? tol({ c: 'depth16', k: 1 }) : p.format === 'depth32f' ? tol({ c: 'depth32', abs: 2 ** -20 }) : EXACT),
+  run: (instance) => withRig(instance, depthScene, async (rig) => {
+    // Every rectangle in one buffer, each at its own first vertex.
+    const firsts = new Map<DepthRect, number>()
+    const tris: ReturnType<typeof depthTris>[number][] = []
+    const add = (r: DepthRect): void => {
+      firsts.set(r, tris.length * 3)
+      tris.push(...depthTris(r))
+    }
+    for (const r of [...DEPTH_BANDS.flat(), ...DEPTH_TESTS.flat()]) add(r)
+    for (const r of [DEPTH_RANGED, DEPTH_FLAT, ...DEPTH_RANGE_PROBES, DEPTH_CLIPPED, DEPTH_SLOPE, ...DEPTH_READ_PROBES.map((p) => p.rect), ...DEPTH_UNCLIPPED]) add(r)
+    const verts = flatVertices(tris)
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'depth vertices')
+    const unclipped = rig.device.features.includes('depth-unclipped')
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    full(l)
+    const draw = (r: DepthRect): void => {
+      const first = firsts.get(r)
+      if (first === undefined) throw new Error('a rectangle not in the buffer')
+      l.draw(6, 1, first)
+    }
+    const bind = (spec: RenderSpec): void => {
+      l.bindPipeline(rig.pipe(spec).pipeline as RenderPipeline)
+    }
+    const whole = { x: 0, y: 0, width: 64, height: 64 }
+    for (const format of DEPTH_FORMATS) {
+      const pipes = DEPTH_PIPES[format]
+      const colour = rig.image({ format: 'rgba8', width: 64, height: 64, use: ['color', 'copy-src'], label: `${format} colour` })
+      const depth = rig.image({ format, width: 64, height: 64, use: ['depth', 'copy-src'], label: format })
+      move(l, colour, 'blank', 'color')
+      move(l, depth, 'blank', 'depth')
+      l.beginPass({ colors: [{ view: rig.view(colour), load: 'clear', store: 'keep', clear: [0.125, 0.25, 0.375, 1] }], depth: { view: rig.view(depth), load: 'clear', store: 'keep', clear: 1 } })
+      l.bindVertices(0, [{ buffer: vb }])
+      bind(pipes.base)
+      for (const r of DEPTH_BANDS.flat()) draw(r)
+      DEPTH_COMPARES.forEach((_, c) => {
+        bind(pipes.tests[c])
+        draw(DEPTH_TESTS[c][0])
+        draw(DEPTH_BANDS[c][1])
+        draw(DEPTH_TESTS[c][1])
+      })
+      bind(pipes.base)
+      l.setViewport({ ...whole, near: 0.25, far: 0.75 })
+      draw(DEPTH_RANGED)
+      l.setViewport({ ...whole, near: 0.5, far: 0.5 })
+      draw(DEPTH_FLAT)
+      l.setViewport(whole)
+      draw(DEPTH_CLIPPED)
+      draw(DEPTH_SLOPE)
+      bind(pipes.tests[1])
+      for (const r of DEPTH_RANGE_PROBES) draw(r)
+      l.endPass()
+      move(l, depth, 'depth', 'depth-read')
+      full(l)
+      l.beginPass({ colors: [{ view: rig.view(colour), load: 'keep', store: 'keep' }], depth: { view: rig.view(depth), load: 'keep', store: 'keep', readOnly: true } })
+      l.bindVertices(0, [{ buffer: vb }])
+      for (const p of DEPTH_READ_PROBES) {
+        bind(pipes.tests[p.test])
+        draw(p.rect)
+      }
+      l.endPass()
+      move(l, colour, 'color', 'copy-src')
+      move(l, depth, 'depth-read', 'copy-src')
+      rig.grabImage(l, colour, { width: 64, height: 64 }, `${format} colour`)
+      rig.grabImage(l, depth, { width: 64, height: 64 }, format)
+    }
+    if (unclipped) {
+      for (const format of DEPTH_FORMATS) {
+        const depth = rig.image({ format, width: 64, height: 16, use: ['depth', 'copy-src'], label: `unclipped ${format}` })
+        move(l, depth, 'blank', 'depth')
+        l.beginPass({ colors: [], depth: { view: rig.view(depth), load: 'clear', store: 'keep', clear: 1 } })
+        l.bindVertices(0, [{ buffer: vb }])
+        bind(DEPTH_PIPES[format].unclipped)
+        l.setViewport({ x: 0, y: 0, width: 64, height: 16, near: 0.25, far: 0.75 })
+        for (const r of DEPTH_UNCLIPPED) draw(r)
+        l.endPass()
+        move(l, depth, 'depth', 'copy-src')
+        rig.grabImage(l, depth, { width: 64, height: 16 }, `unclipped ${format}`)
+      }
+    }
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
 // 9. blend
 
 const BLEND_FACTORS = ['zero', 'one', 'src', 'one-minus-src', 'src-alpha', 'one-minus-src-alpha', 'dst', 'one-minus-dst', 'dst-alpha', 'one-minus-dst-alpha', 'src-alpha-saturated', 'constant', 'one-minus-constant'] as const
@@ -1406,6 +1648,110 @@ const blend: Scene = {
     images.forEach((img, s) => {
       move(l, img, 'color', 'copy-src')
       rig.grabImage(l, img, { width: 64, height: 64 }, `blend ${BLEND_FORMATS[s]}`)
+    })
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 10. msaa
+
+/**
+ * The background and the shapes' colours. Every colour channel is 0.1875, 0.25 or 0.3125: one sample of four moves a
+ * pixel by 4 units or more, and a resolve that averages sRGB bytes instead of light lands within 1 unit of one that
+ * averages light, for any four samples (A26: the averaging space is not pinned). Alpha is 0.625, 0.875 or 1. Stored
+ * in rgba8, any two values lie a multiple of 16 units apart, so the average of four stored samples is a whole number
+ * of units; in rgba16f every value and every average is an exact binary fraction.
+ */
+export const MSAA_BACK: RGBA = [0.25, 0.25, 0.25, 1]
+export const MSAA_COLOURS: readonly RGBA[] = [[0.3125, 0.1875, 0.25, 0.875], [0.1875, 0.3125, 0.3125, 0.625], [0.3125, 0.3125, 0.1875, 1], [0.1875, 0.1875, 0.3125, 0.875], [0.25, 0.3125, 0.1875, 0.625]]
+
+/** Fragment: the flat colour at slot 0 written to colour slots 0 to 2. */
+function msaaFragment(): LensModule {
+  const b = lens('fragment')
+  const c = b.input(0, 'f32x4', { flat: true })
+  for (let s = 0; s < 3; s++) b.out(b.output(s, 'f32x4'), c)
+  return b.finish()
+}
+
+/**
+ * A shape: its triangles, its colour, its depth (in the second pass). The rectangles' edges sit a quarter, a half or
+ * three quarters into a pixel, so they cover one, two or three of its four samples, each at least 1/8 pixel from
+ * every sample; the triangles' edges are slanted, on a 1/16 pixel grid, at least 1/64 pixel from every sample.
+ */
+export interface MsaaShape {
+  readonly tris: readonly Tri[]
+  readonly colour: RGBA
+  readonly z: number
+}
+/** Drawn in the first pass, which keeps its four samples (store `keep`, no resolve). */
+export const MSAA_FIRST_SHAPES: readonly MsaaShape[] = [
+  { tris: rect(2.25, 2.5, 12.75, 11.75), colour: MSAA_COLOURS[0], z: 0 },
+  { tris: [[[15.75, 2.75], [29.75, 6.25], [19.25, 13.3125]]], colour: MSAA_COLOURS[1], z: 0 },
+]
+/**
+ * Drawn in the second pass, which loads those samples, tests depth per sample (`less`) and resolves with store `any`:
+ * a rectangle over parts of both first shapes; a near rectangle, then a farther one behind it, which shows only in the
+ * samples the near one left; a slanted triangle, then a farther rectangle behind its edge.
+ */
+export const MSAA_SECOND_SHAPES: readonly MsaaShape[] = [
+  { tris: rect(7.5, 8.25, 17.25, 18), colour: MSAA_COLOURS[4], z: 0.5 },
+  { tris: rect(34.5, 2.75, 44.25, 10.5), colour: MSAA_COLOURS[2], z: 0.25 },
+  { tris: rect(38, 5, 52, 16), colour: MSAA_COLOURS[3], z: 0.75 },
+  { tris: [[[6, 24], [57.75, 29.75], [20.25, 59.75]]], colour: MSAA_COLOURS[2], z: 0.5 },
+  { tris: rect(40.25, 36.75, 60.5, 50.5), colour: MSAA_COLOURS[0], z: 0.875 },
+]
+const MSAA_FORMATS = ['rgba8', 'rgba8-srgb', 'rgba16f'] as const
+const MSAA_VERTEX = flatVertex(64, 64)
+const MSAA_FRAGMENT = msaaFragment()
+const MSAA_OUTPUTS: readonly ColorOutput[] = MSAA_FORMATS.map((format) => ({ format }))
+const MSAA_FIRST = renderSpec({ name: 'msaa first pass', sets: [], vertex: MSAA_VERTEX, fragment: MSAA_FRAGMENT, buffers: FLAT_BUFFERS, outputs: MSAA_OUTPUTS, samples: 4 })
+const MSAA_SECOND = renderSpec({
+  name: 'msaa second pass', sets: [], vertex: MSAA_VERTEX, fragment: MSAA_FRAGMENT, buffers: FLAT_BUFFERS, outputs: MSAA_OUTPUTS, depth: { format: 'depth32f', write: true, compare: 'less' }, samples: 4,
+})
+
+const msaa: Scene = {
+  name: 'msaa',
+  rules: [
+    'four samples at the standard positions, each pixel shaded once', 'the resolve averages the four samples', 'a four-sample attachment stored with any is still resolved',
+    'samples kept from one pass to the next', 'depth tested at each sample', 'rgba8, rgba8-srgb and rgba16f', 'A5', 'A26', 'A1',
+  ],
+  device: {},
+  grid: [],
+  tolerance: (p) => (p.format === 'rgba16f' ? tol({ c: 'f16', k: 2 }, 0.02) : tol({ c: 'u8', k: 2 }, 0.02)),
+  run: (instance) => withRig(instance, msaa, async (rig) => {
+    const shapes = [...MSAA_FIRST_SHAPES, ...MSAA_SECOND_SHAPES]
+    const verts = flatVertices(shapes.flatMap((s) => s.tris.map((tri) => ({ tri, colour: s.colour, z: [s.z, s.z, s.z] as const }))))
+    const first = MSAA_FIRST_SHAPES.reduce((n, s) => n + 3 * s.tris.length, 0)
+    const second = MSAA_SECOND_SHAPES.reduce((n, s) => n + 3 * s.tris.length, 0)
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'msaa vertices')
+    const many = MSAA_FORMATS.map((format) => rig.image({ format, width: 64, height: 64, samples: 4, use: ['color'], label: `four-sample ${format}` }))
+    const one = MSAA_FORMATS.map((format) => rig.image({ format, width: 64, height: 64, use: ['color', 'copy-src'], label: `resolved ${format}` }))
+    const depth = rig.image({ format: 'depth32f', width: 64, height: 64, samples: 4, use: ['depth'], label: 'four-sample depth' })
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    full(l)
+    for (const img of [...many, ...one]) move(l, img, 'blank', 'color')
+    move(l, depth, 'blank', 'depth')
+    l.beginPass({ colors: many.map((img) => ({ view: rig.view(img), load: 'clear', store: 'keep', clear: MSAA_BACK })) })
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindPipeline(rig.pipe(MSAA_FIRST).pipeline)
+    l.draw(first)
+    l.endPass()
+    full(l)
+    l.beginPass({
+      colors: many.map((img, s) => ({ view: rig.view(img), load: 'keep', store: 'any', resolve: rig.view(one[s]) })),
+      depth: { view: rig.view(depth), load: 'clear', store: 'any', clear: 1 },
+    })
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindPipeline(rig.pipe(MSAA_SECOND).pipeline)
+    l.draw(second, 1, first)
+    l.endPass()
+    one.forEach((img, s) => {
+      move(l, img, 'color', 'copy-src')
+      rig.grabImage(l, img, { width: 64, height: 64 }, `msaa ${MSAA_FORMATS[s]}`)
     })
     rig.hostBarrier(l)
     l.end()
@@ -2593,7 +2939,7 @@ const fuzzInt: Scene = {
 // The scenes, in the order the check runs them
 
 export const SCENES: readonly Scene[] = Object.freeze([
-  clears, memory, quads, facing, triangles, strips, vertexReach, blend, texelExtent, storage, alu, constants, bindings, indirect, unwrittenPosition, fuzzInt,
+  clears, memory, quads, facing, triangles, strips, vertexReach, depthScene, blend, msaa, texelExtent, storage, alu, constants, bindings, indirect, unwrittenPosition, fuzzInt,
 ])
 
 
@@ -2610,7 +2956,7 @@ export interface CorpusEntry {
   readonly name: string
   /**
    * `compute`: one compute module, made into a pipeline of its own. `render`: a vertex module and a fragment module
-   * (or none), made into a render pipeline with the buffers, outputs, depth state and topology given. `module`: a
+   * (or none), made into a render pipeline with the buffers, outputs, depth state, topology and samples given. `module`: a
    * vertex or fragment module compiled on its own.
    */
   readonly kind: 'compute' | 'render' | 'module'
@@ -2619,6 +2965,7 @@ export interface CorpusEntry {
   readonly outputs?: readonly (ColorOutput | null)[]
   readonly depth?: DepthState
   readonly topology?: Topology
+  readonly samples?: 1 | 4
 }
 
 const NATIVE = (o: Partial<WgslOptions>): WgslOptions => ({ storage: [], outputs: [], vertexRate: 0, live: null, arithmetic: 'native', ...o })
@@ -2648,6 +2995,7 @@ function specEntry(spec: RenderSpec | ComputeSpec): CorpusEntry {
   return {
     name: `scene: ${spec.name}`, kind: 'render', modules, buffers: spec.buffers, outputs: spec.outputs,
     ...(spec.depth === undefined ? {} : { depth: spec.depth }), ...(spec.topology === undefined ? {} : { topology: spec.topology }),
+    ...(spec.samples === undefined ? {} : { samples: spec.samples }),
   }
 }
 

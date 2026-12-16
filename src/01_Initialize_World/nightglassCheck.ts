@@ -14,7 +14,8 @@
  * The file also holds what the page and the Node side must agree on: the paths results are posted to, the time a
  * scene may take, the descriptor a corpus entry's pipeline is made with, and the scenes the check runs and reports
  * but does not count on an adapter with a known fault outside the ledger (DEFERRED, with the evidence, and pinned to
- * the words that fault changes and the values it gives: anything else wrong in such a scene still fails).
+ * the words that fault changes and the values it gives: anything else wrong in such a scene still fails), and which
+ * of a scene's pictures are left out of the comparison on a device without the feature they need (unopened).
  * What breaks if it is removed? The browser check would have no page: nothing would run the WebGPU back end on a real
  * GPU or hand the lowered WGSL to a real compiler, and a back end, lowering or browser change that draws wrong would
  * be found on a phone instead of in CI.
@@ -158,6 +159,19 @@ export function deferralOf(scene: string, adapter: string): Deferral | null {
 const hex = (w: number): string => `0x${(w >>> 0).toString(16).padStart(8, '0')}`
 
 /**
+ * A scene's reference run without the pictures it makes only with a feature the GPU's device was not opened with
+ * (Scene `needs`; `features` as the page's info lists them, or null when the page said nothing), and those pictures,
+ * each with the feature it needs: the page did not draw them, so they are not compared, and the check says so. Every
+ * other picture is compared, so one whose feature the device has and which the GPU run lacks still fails.
+ */
+export function unopened(scene: Scene, ref: SceneOutput, features: readonly string[] | null): { readonly ref: SceneOutput; readonly skipped: readonly string[] } {
+  const needs = scene.needs ?? {}
+  const left = (name: string): boolean => features !== null && Object.hasOwn(needs, name) && !features.includes(needs[name])
+  const skipped = ref.pictures.filter((p) => left(p.name)).map((p) => `${p.name} (needs ${needs[p.name]})`)
+  return { ref: skipped.length === 0 ? ref : { pictures: ref.pictures.filter((p) => !left(p.name)), words: ref.words }, skipped }
+}
+
+/**
  * Why a run of a deferred scene goes beyond the deferral's known fault, in words, or null when that fault explains
  * every difference. Each of the deferral's words must hold the reference's value or the known one; then, with those
  * words put back to the reference's, every picture and every word of the run must match the reference as it must on
@@ -208,9 +222,10 @@ export interface EntryModule {
 
 /**
  * The pipeline a corpus entry is made into, with layout 'auto' (so the WGSL alone decides the layout), or null for a
- * module compiled on its own. A render entry's buffers, attachments and depth are the back end's own reading
+ * module compiled on its own. A render entry's buffers, attachments, depth and samples are the back end's own reading
  * (nightglassGpu.ts createRenderPipeline): stride 0 for a buffer with no attributes, trailing empty attachments
- * trimmed, a strip with no index format.
+ * trimmed, a strip with no index format. A pipeline that keeps depth unclipped is made clipped here: the corpus is
+ * compiled on any device, and the feature that pipeline needs only changes its rasterisation, not its WGSL.
  */
 export function corpusPipeline(e: CorpusEntry, modules: readonly EntryModule[]): { readonly kind: 'compute'; readonly desc: GPUComputePipelineDescriptor } | { readonly kind: 'render'; readonly desc: GPURenderPipelineDescriptor } | null {
   if (e.kind === 'module') return null
@@ -228,6 +243,7 @@ export function corpusPipeline(e: CorpusEntry, modules: readonly EntryModule[]):
       })),
     },
     primitive: { topology: e.topology === 'triangle-strip' ? 'triangle-strip' : 'triangle-list' },
+    multisample: { count: e.samples ?? 1 },
   }
   if (e.depth !== undefined) desc.depthStencil = { format: FORMAT_MAP[e.depth.format] as GPUTextureFormat, depthWriteEnabled: e.depth.write ?? false, depthCompare: e.depth.compare ?? 'always' }
   if (modules[1] !== undefined) {

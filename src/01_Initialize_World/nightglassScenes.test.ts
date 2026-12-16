@@ -7,8 +7,13 @@
  * - the gallery: every scene of nightglassScenes.ts run on softBackend(), its output pinned by SHA-256, run twice to
  *   the same bytes, and checked for sense (no one-colour picture, a class for every word, every picture equal to
  *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so,
- *   every picture compared under an approximation's allowance only in a scene whose rules name it, and an edge budget
- *   ImageTolerance documents);
+ *   every picture compared under an approximation's allowance only in a scene whose rules name it, an edge budget
+ *   ImageTolerance documents, and every picture drawn only with a feature drawn on the reference renderer);
+ * - what the depth and msaa scenes show: each compare keeps its test draws in exactly the bands it should (on
+ *   depth16 and depth32f), the depth range, the near and far planes, the read-only tests and the unclipped clamp land
+ *   where the depths say, an adapter without unclipped depth leaves out exactly the pictures that need it, and the
+ *   resolved pictures mix one, two and three samples of a shape in more pixels than the edge budget (so a resolve
+ *   that kept one sample fails), with every msaa edge clear of the sample positions;
  * - what a scene sends the GPU where its output alone cannot show it: the strips' lists (two restarts in a row in a
  *   u16 and a u32 strip, one opening a strip, the pieces, a restart beside a base vertex), the memory scene's copies
  *   within one resource (in one call each: regions that touch end to end, and two in one level and layer), the
@@ -41,10 +46,12 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import type { Format, Instance } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type { Backend, Format, Instance } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
-import { INDIRECT_BYTES, INDIRECT_DRAWS, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
+import {
+  DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_SECOND_SHAPES, PALETTE, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry,
+} from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
 
 const soft = () => createInstance({ backends: [softBackend()] })
@@ -67,7 +74,9 @@ const GALLERY: { readonly [scene: string]: string } = {
   'triangles': '59b85f07094aaebe0a0a6c081d75c581d92a6764fed67aa609c59fe1715798ea',
   'strips': '6a8bfb118eb3b99137da0a9e90f826f40111cabcb1e9daf688bac93dd4ebae68',
   'vertex-reach': 'f628bc465b7b7bc41dbbb2ea6b530b6a768b6fb488cb92f19d3d5f86dbcbccaa',
+  'depth': '67334b85bf6053a23c3039b43124af9d90653f7f119248b2854b3877ecb2a637',
   'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
+  'msaa': 'c38f64ea0bcc9c71757a2b0799fc048b33261a9e6a339a2109e4b85961331136',
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
@@ -103,20 +112,23 @@ function classKey(c: PixelClass): string {
 
 /**
  * The ledger entries (design section 12.2) that allow each class the scenes compare a picture under: unorm8 within 1
- * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 and f16 within 2 (A4's blending), f32 within
- * A2's interpolation bound, and f32 within 1 ULP (A15's unorm8x4 attribute). A class that needs no entry is exact. A
- * picture whose edge budget is not 0 leans on A1 (rasterisation) or A17 (the unwritten position) as well, and one with
- * level steps on A8.
+ * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 and f16 within 2 (A4's blending, or A5's
+ * resolve, with A26's interior sRGB pixels), f32 within A2's interpolation bound, f32 within 1 ULP (A15's unorm8x4
+ * attribute), and depth16 within 1 step and depth32f within 2^-20 (A3's depth). A class that needs no entry is exact.
+ * A picture whose edge budget is not 0 leans on A1 (rasterisation) or A17 (the unwritten position) as well, and one
+ * with level steps on A8.
  */
 const ALLOWED_BY: { readonly [cls: string]: readonly string[] } = {
   'exact': [],
   'u8 0': [],
   'u8 1': ['A2', 'A6'],
   'f16 1': ['A6'],
-  'u8 2': ['A4'],
-  'f16 2': ['A4'],
+  'u8 2': ['A4', 'A5'],
+  'f16 2': ['A4', 'A5'],
   [`f32 rel ${2 ** -16} abs ${2 ** -20}`]: ['A2'],
   [`f32 rel ${2 ** -23} abs 0`]: ['A15'],
+  'depth16 1': ['A3'],
+  [`depth32 abs ${2 ** -20}`]: ['A3'],
 }
 
 /** How many different texels a picture holds. */
@@ -127,9 +139,10 @@ function distinctTexels(p: ScenePicture): number {
   return seen.size
 }
 
-test('gallery: the scenes are the sixteen of PRs 7 and 8, in the design\'s order, each naming its rules and approximations', () => {
+test('gallery: the scenes are those of PRs 7 and 8 with depth and msaa of PR 9, in the design\'s order, each naming its rules and approximations', () => {
   assert.deepEqual(SCENES.map((s) => s.name), [
-    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings', 'indirect', 'unwritten-position', 'fuzz-int',
+    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'depth', 'blend', 'msaa', 'texel-extent', 'storage', 'alu', 'constants', 'bindings', 'indirect',
+    'unwritten-position', 'fuzz-int',
   ])
   assert.deepEqual(Object.keys(GALLERY), SCENES.map((s) => s.name), 'every scene has a pinned hash, and only the scenes')
   for (const s of SCENES) {
@@ -178,6 +191,12 @@ for (const scene of SCENES) {
       // The edge budget is one ImageTolerance documents: 0, 1 % of the pixels, or 2 % with four samples (A5's resolve).
       assert.ok(t.edge === 0 || t.edge === 0.01 || (t.edge === 0.02 && named.has('A5')), `${p.name}: an edge budget of ${t.edge}`)
       if (t.steps !== undefined) assert.ok(named.has('A8'), `${p.name}: level steps, which A8 allows, and the rules do not name it`)
+    }
+    // A picture drawn only with a feature is one the reference renderer, which has every feature, draws; and the scene
+    // opens its device with that feature whenever the adapter offers it.
+    for (const [picture, feature] of Object.entries(scene.needs ?? {})) {
+      assert.ok(out.pictures.some((p) => p.name === picture), `${picture}: named in needs, and drawn on the reference renderer`)
+      assert.ok(scene.device.optional?.includes(feature), `${picture}: needs ${feature}, which the scene's device takes when the adapter offers it`)
     }
     for (const w of out.words) {
       assert.equal(w.classes.length, w.words.length, `${w.name}: a class for every word`)
@@ -446,7 +465,7 @@ test('packOutput and unpackOutput: a round trip keeps pictures, words and classe
 
 test('grid scenes keep every edge of their shapes at least 1/8 pixel from every pixel centre', () => {
   const grids = SCENES.filter((s) => s.grid.length > 0)
-  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'constants', 'bindings', 'indirect'])
+  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'strips', 'vertex-reach', 'depth', 'blend', 'texel-extent', 'storage', 'constants', 'bindings', 'indirect'])
   for (const s of grids) {
     const least = edgeClearance(s.grid, 64, 64)
     assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
@@ -662,6 +681,121 @@ test('unwritten-position: the cells cover each vertex of B unwritten, two, all t
   const taken = colours([32, 64])
   assert.ok(free.size > 0 && taken.size > 0, 'both pipelines draw')
   assert.deepEqual([...taken].filter((c) => free.has(c)), [], 'cells 8 to 15 show only colours cells 0 to 7 never show')
+})
+
+/** The rgba8 bytes a colour is written as. */
+const bytesOf = (c: readonly number[]): string => c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(',')
+
+test('depth: each compare keeps its test draws exactly where it should, on depth16 and depth32f; the depth range, the planes, the read-only tests and the clamp land where the depths say', async () => {
+  const scene = SCENES.find((s) => s.name === 'depth')
+  assert.ok(scene !== undefined)
+  const out = await scene.run(soft())
+  // Which bands of a cell show its test draw: band 0 nearer, band 1 the base's own triangles drawn again by another
+  // pipeline (equal), band 2 farther.
+  const keeps: { readonly [compare: string]: string } = { 'never': '---', 'less': 'x--', 'equal': '-x-', 'less-equal': 'xx-', 'greater': '--x', 'not-equal': 'x-x', 'greater-equal': '-xx', 'always': 'xxx' }
+  assert.deepEqual(DEPTH_COMPARES.map((t) => t.compare), Object.keys(keeps), 'every compare, once')
+  const turned = (c: readonly number[]): readonly number[] => [1 - c[0], 1 - c[1], 1 - c[2], c[3]]
+  for (const format of ['depth16', 'depth32f']) {
+    const p = out.pictures.find((x) => x.name === `${format} colour`)
+    assert.ok(p !== undefined && p.format === 'rgba8')
+    const at = (x: number, y: number): string => Array.from(p.bytes.subarray((y * 64 + x) * 4, (y * 64 + x + 1) * 4)).join(',')
+    DEPTH_COMPARES.forEach(({ compare }, c) => {
+      const ox = 16 * (c % 4)
+      const oy = 16 * Math.floor(c / 4)
+      const shown = [0, 1, 2].map((b) => {
+        const here = at(ox + 7, oy + 3 + 5 * b)
+        const base = bytesOf(PALETTE[(c + b) % 10])
+        const test = bytesOf(turned(PALETTE[(c + b + (b === 1 ? 0 : 5)) % 10]))
+        assert.ok(here === base || here === test, `${format} ${compare} band ${b}: ${here}`)
+        return here === test ? 'x' : '-'
+      }).join('')
+      assert.equal(shown, keeps[compare], `${format}: ${compare}`)
+    })
+    const row = (y: number, xs: readonly number[]): string[] => xs.map((x) => at(x, y))
+    // The 0.5 test over the slope 0.25 + x / 64 flips at x = 16; over the flat 0.5, 0.4375 is kept and 0.5625 is not.
+    assert.deepEqual(row(36, [15, 16]), [bytesOf(PALETTE[3]), bytesOf(turned(PALETTE[6]))], `${format}: the depth range`)
+    assert.deepEqual(row(44, [8, 24]), [bytesOf(turned(PALETTE[7])), bytesOf(PALETTE[4])], `${format}: a depth range of no width`)
+    // The near and far planes cut the slope at x = 40 and x = 56.
+    const clear = bytesOf([0.125, 0.25, 0.375, 1])
+    assert.deepEqual(row(40, [39, 40, 55, 56]), [clear, bytesOf(PALETTE[5]), bytesOf(PALETTE[5]), clear], `${format}: the planes`)
+    // The read-only pass: less at 0.5 kept right of x = 32, greater-equal at 0.25 kept left of x = 16.
+    assert.deepEqual(row(52, [31, 32]), [bytesOf(PALETTE[9]), bytesOf(turned(PALETTE[1]))], `${format}: read-only less`)
+    assert.deepEqual(row(59, [15, 16]), [bytesOf(turned(PALETTE[2])), bytesOf(PALETTE[9])], `${format}: read-only greater-equal`)
+  }
+  // Unclipped, through the depth range 0.25 to 0.75: held to its ends where the slope runs past 0 and past 1.
+  const u = out.pictures.find((x) => x.name === 'unclipped depth32f')
+  assert.ok(u !== undefined)
+  const depth = (x: number, y: number): number => new DataView(u.bytes.buffer, u.bytes.byteOffset).getFloat32((y * 64 + x) * 4, true)
+  assert.deepEqual([depth(0, 4), depth(4, 4), depth(32, 4), depth(60, 4), depth(4, 12), depth(60, 12)], [1, 0.25, Math.fround(0.25 + (32.5 - 16) / 64), 0.75, 0.75, 0.25])
+})
+
+test('depth on an adapter without depth-unclipped: the run leaves out exactly the pictures its needs names, and draws every other one as with the feature', async () => {
+  const scene = SCENES.find((s) => s.name === 'depth')
+  assert.ok(scene !== undefined)
+  const inner = softBackend()
+  const without: Backend = {
+    name: inner.name,
+    adapters: () => inner.adapters().map((a) => ({ ...a, features: a.features.filter((f) => f !== 'depth-unclipped') })),
+    open: (adapter, features, limits) => inner.open(adapter, features, limits),
+  }
+  const full = await scene.run(soft())
+  const part = await scene.run(createInstance({ backends: [without] }))
+  const needs = scene.needs ?? {}
+  assert.ok(Object.keys(needs).length > 0)
+  assert.deepEqual(part.pictures.map((p) => p.name), full.pictures.map((p) => p.name).filter((n) => !Object.hasOwn(needs, n)))
+  for (const p of part.pictures) assert.equal(sha(p.bytes), sha(full.pictures.find((q) => q.name === p.name)?.bytes ?? new Uint8Array()), p.name)
+})
+
+test('msaa: the resolved pictures mix one, two and three samples of a shape, in more pixels than the edge budget, so a resolve that kept one sample fails', async () => {
+  const scene = SCENES.find((s) => s.name === 'msaa')
+  assert.ok(scene !== undefined)
+  const out = await scene.run(soft())
+  const p = out.pictures.find((x) => x.name === 'msaa rgba8')
+  assert.ok(p !== undefined)
+  const pure = [MSAA_BACK, ...MSAA_COLOURS].map((c) => c.map((v) => Math.round(v * 255)))
+  const texels = Array.from({ length: 64 * 64 }, (_, i) => Array.from(p.bytes.subarray(i * 4, i * 4 + 4)))
+  const mixed = texels.filter((t) => !pure.some((c) => c.every((v, k) => v === t[k])))
+  assert.ok(mixed.length > 0.02 * 64 * 64 * 2, `${mixed.length} mixed pixels`)
+  // The first shape's colour over the background, by one, two and three samples of four.
+  for (const k of [1, 2, 3]) {
+    const want = pure[0].map((b, i) => (b * (4 - k) + pure[1][i] * k) / 4)
+    assert.ok(texels.some((t) => t.every((v, i) => v === want[i])), `${k} of 4 samples: ${want.join(',')}`)
+  }
+  // Each mixed pixel replaced by the pure colour nearest it, as a resolve that kept one sample would leave it.
+  const near = (t: readonly number[]): readonly number[] => pure.reduce((a, c) => (c.reduce((n, v, i) => n + Math.abs(v - t[i]), 0) < a.reduce((n, v, i) => n + Math.abs(v - t[i]), 0) ? c : a))
+  const one = { ...p, bytes: Uint8Array.from(texels.flatMap((t) => [...near(t)])) }
+  assert.equal(compareImage(p, one, scene.tolerance(p)).ok, false)
+})
+
+test('msaa: every edge keeps clear of the four sample positions, a rectangle\'s (a quarter, a half or three quarters into a pixel) by 1/8 pixel, a slanted one by 1/64', () => {
+  const samples: readonly Point[] = [[0.375, 0.125], [0.875, 0.375], [0.125, 0.625], [0.625, 0.875]]
+  const key = (a: Point, b: Point): string => `${a[0]},${a[1]} ${b[0]},${b[1]}`
+  for (const shape of [...MSAA_FIRST_SHAPES, ...MSAA_SECOND_SHAPES]) {
+    const edges = new Set(shape.tris.flatMap((t) => [0, 1, 2].map((e) => key(t[e], t[(e + 1) % 3]))))
+    for (const t of shape.tris) {
+      for (let e = 0; e < 3; e++) {
+        const a = t[e]
+        const b = t[(e + 1) % 3]
+        if (edges.has(key(b, a))) continue
+        const dx = b[0] - a[0]
+        const dy = b[1] - a[1]
+        let least = Infinity
+        for (let y = Math.floor(Math.min(a[1], b[1])) - 1; y <= Math.ceil(Math.max(a[1], b[1])); y++) {
+          for (let x = Math.floor(Math.min(a[0], b[0])) - 1; x <= Math.ceil(Math.max(a[0], b[0])); x++) {
+            for (const [sx, sy] of samples) {
+              const px = x + sx
+              const py = y + sy
+              const k = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy)))
+              least = Math.min(least, Math.hypot(px - (a[0] + k * dx), py - (a[1] + k * dy)))
+            }
+          }
+        }
+        const slanted = dx !== 0 && dy !== 0
+        assert.ok(least >= (slanted ? 1 / 64 : 1 / 8), `${key(a, b)}: ${least} px from a sample`)
+        for (const v of [a, b]) assert.ok(Number.isInteger(v[0] * 16) && Number.isInteger(v[1] * 16), `${key(a, b)}: on the 1/16 pixel grid`)
+      }
+    }
+  }
 })
 
 test('a scene pipeline has a vertex buffer with no attributes before one with attributes', () => {

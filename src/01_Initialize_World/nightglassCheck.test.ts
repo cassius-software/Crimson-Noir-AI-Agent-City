@@ -5,15 +5,18 @@
  * Why does this file exist? It pins, in Node and without a browser, what the Nightglass browser check is built from
  * (design section 14): the page's side (nightglassCheck.ts) and the Node side (tools/browser/nightglass.mjs).
  * - The page: the scenes `?only=` picks, the deferrals (only texel-extent, only on SwiftShader, only its words 18 and
- *   19 at the values the fault gives), the 'auto' pipeline each corpus entry is made into, and that runOnGpu posts
- *   `done` whatever goes wrong before it.
+ *   19 at the values the fault gives), the pictures left out on a device without the feature they need (unopened:
+ *   only those, named, and none when the device has it), the 'auto' pipeline each corpus entry is made into (with
+ *   its samples), and that runOnGpu posts `done` whatever goes wrong before it.
  * - The server: it serves the stub and the two folders' TypeScript with the types stripped, and 404s everything else,
  *   `..` and encoded traversal included; the stub imports nightglassCheck.ts, where the import closure test of
  *   nightglassScenes.test.ts starts.
  * - The options: --host only with --tls, and both only with --serve; the port.
  * - The lines and the pictures: a scene compared on its output prints ok, a changed one FAIL (with reference.png,
  *   gpu.png, diff.png and words.txt under --out), a deferred one `deferred` and counts as no failure while its known
- *   fault is all that differs (anything more fails); a page failure, a missing output, a missing corpus, a reference
+ *   fault is all that differs (anything more fails), one drawn in part on a device without a feature names the
+ *   pictures it left out (and fails when they are missing on a device with it); a page failure, a missing output, a
+ *   missing corpus, a reference
  *   error, an output that does not read and an error each fail the run on their own; the PNG writer's bytes read back
  *   as PNG; and the 120 s limit covers Chrome's start and the first navigation.
  * What breaks if it is removed? A change could quietly widen what the server hands out, drop a scene's line, count a
@@ -32,7 +35,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32 as zlibCrc32, inflateSync } from 'node:zlib'
 import { FORMATS, createInstance, decodeTexel, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import { CHECK_PATHS, DEFERRED, beyondDeferral, corpusPipeline, deferralOf, onlyOf, runOnGpu, scenesOf } from './nightglassCheck.ts'
+import { CHECK_PATHS, DEFERRED, beyondDeferral, corpusPipeline, deferralOf, onlyOf, runOnGpu, scenesOf, unopened } from './nightglassCheck.ts'
 import { compareOutput, packOutput, unpackOutput } from './nightglassCompare.ts'
 import type { SceneOutput } from './nightglassCompare.ts'
 import { FORMAT_MAP } from './nightglassPlan.ts'
@@ -83,7 +86,7 @@ test('onlyOf and scenesOf: a comma list picks scenes in SCENES order; an unknown
   assert.deepEqual(onlyOf(' quads, ,alu '), ['quads', 'alu'])
   assert.equal(scenesOf(null), SCENES)
   assert.deepEqual(scenesOf(['alu', 'quads']).map((s) => s.name), ['quads', 'alu'])
-  assert.throws(() => scenesOf(['quads', 'msaa']), /no scene named msaa/)
+  assert.throws(() => scenesOf(['quads', 'no-such-scene']), /no scene named no-such-scene/)
 })
 
 test('DEFERRED: only texel-extent, only on SwiftShader, with its evidence, and only its words 18 and 19 at the values the fault gives', async () => {
@@ -117,6 +120,7 @@ test('corpusPipeline: layout auto for every entry, modules alone make none, buff
   let render = 0
   let compute = 0
   let none = 0
+  let multisampled = 0
   for (const e of corpus()) {
     const p = corpusPipeline(e, e.modules.map(() => fake))
     if (e.kind === 'module') {
@@ -143,7 +147,10 @@ test('corpusPipeline: layout auto for every entry, modules alone make none, buff
     assert.ok(targets.length === 0 || targets[targets.length - 1] !== null, `${e.name}: trailing empty attachments trimmed`)
     for (const t of targets) if (t !== null && t !== undefined) assert.ok(Object.values(FORMAT_MAP).includes(t.format), `${e.name}: ${t.format}`)
     assert.equal(d.fragment === undefined, e.modules.length === 1, `${e.name}: a fragment stage when the entry has a fragment module`)
+    assert.equal(d.multisample?.count, e.samples ?? 1, `${e.name}: the samples`)
+    if (e.samples === 4) multisampled++
   }
+  assert.ok(multisampled > 0, 'a scene pipeline with four samples')
   assert.ok(render > 40 && compute > 100 && none > 0, `${render} render, ${compute} compute, ${none} alone`)
 })
 
@@ -322,7 +329,7 @@ test('sheet: pictures stacked, each scaled by a whole factor to at least 64 wide
 // ---------------------------------------------------------------------------------------------------
 // Runs: the lines, the counts and the pictures of a failing scene
 
-const MODS = { index: { FORMATS, decodeTexel }, compare: { compareOutput, unpackOutput }, check: { CHECK_PATHS, deferralOf, beyondDeferral } }
+const MODS = { index: { FORMATS, decodeTexel }, compare: { compareOutput, unpackOutput }, check: { CHECK_PATHS, deferralOf, beyondDeferral, unopened } }
 const soft = (name: string): Promise<SceneOutput> => (SCENES.find((s) => s.name === name) as (typeof SCENES)[number]).run(createInstance({ backends: [softBackend()] }))
 const INFO = { adapter: 'google / swiftshader', kind: 'software', features: [], fine: true, startedMs: 100, adapterMs: 120, deviceMs: 130, preparedMs: 400 }
 const CORPUS = { entries: 218, modules: 275, pipelines: 211, ms: 7000, failures: [] }
@@ -386,6 +393,45 @@ test('a run where every scene matches (one deferred and passing) exits 0; a corp
     assert.equal(run.summary(null, null), failures.length === 0 ? 0 : 1)
     if (failures.length > 0) assert.ok(lines.includes('nightglass: corpus FAIL scene: quads: warning at line 3:1: unused "let x"'))
     assert.match(lines[lines.length - 1], failures.length === 0 ? /^nightglass: 2 scenes, 0 failed, 1 deferred, corpus ok, / : /^nightglass: 2 scenes, 0 failed, 1 deferred, corpus FAIL, /)
+  }
+})
+
+test('unopened: a picture a scene draws only with a feature is left out on a device without it, and named; with the feature, or with no info, nothing is', async () => {
+  const depth = SCENES.find((s) => s.name === 'depth')
+  const quads = SCENES.find((s) => s.name === 'quads')
+  assert.ok(depth !== undefined && quads !== undefined)
+  const ref = await soft('depth')
+  const needed = Object.keys(depth.needs ?? {})
+  assert.deepEqual(needed, ['unclipped depth16', 'unclipped depth32f'])
+  const without = unopened(depth, ref, ['float32-filter'])
+  assert.deepEqual(without.skipped, ['unclipped depth16 (needs depth-unclipped)', 'unclipped depth32f (needs depth-unclipped)'])
+  assert.deepEqual(without.ref.pictures.map((p) => p.name), ref.pictures.map((p) => p.name).filter((n) => !needed.includes(n)))
+  assert.equal(without.ref.words, ref.words)
+  for (const features of [['depth-unclipped'], null]) {
+    const all = unopened(depth, ref, features)
+    assert.equal(all.ref, ref)
+    assert.deepEqual(all.skipped, [])
+  }
+  const q = await soft('quads')
+  assert.equal(unopened(quads, q, []).ref, q, 'a scene that needs nothing')
+})
+
+test('a run of depth: without depth-unclipped the pictures that need it are not compared and the line names them; with it, a run that lacks them fails', async () => {
+  const ref = await soft('depth')
+  const scenes = SCENES.filter((s) => s.name === 'depth')
+  const refs = new Map([['depth', { out: ref }]])
+  const part = { pictures: ref.pictures.filter((p) => !p.name.startsWith('unclipped ')), words: ref.words }
+  const cases: readonly (readonly [readonly string[], number, RegExp])[] = [
+    [[], 0, /^nightglass: depth ok \(4 pictures, max 0, 0 edge px of 16384, 0 outside; not drawn on this device: unclipped depth16 \(needs depth-unclipped\), unclipped depth32f \(needs depth-unclipped\); 30 ms\)$/],
+    [['depth-unclipped'], 1, /^nightglass: depth FAIL \(unclipped depth16: the GPU run has no such picture; unclipped depth32f: the GPU run has no such picture; 30 ms; rules: /],
+  ]
+  for (const [features, code, line] of cases) {
+    const lines: string[] = []
+    const run = new tool.Run({ mods: MODS, scenes, refs, out: null, print: (l) => lines.push(l), corpus: false })
+    await run.posted(CHECK_PATHS.info, q(), buf(JSON.stringify({ ...INFO, features })))
+    assert.match(await run.posted(`${CHECK_PATHS.scene}depth`, q('ms=30'), buf(packOutput(part))), line)
+    run.settle()
+    assert.equal(run.summary(null, null), code, lines.join('\n'))
   }
 })
 
