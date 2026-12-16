@@ -25,7 +25,7 @@
  * microphone's badge) take their taps; its panels take none and let every touch through to the stick and the look.
  * What breaks if it is removed? The player loses location, time, speed, signals and control hints.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { isOpen, phaseWord, pillLabel, pillWord, type MicMeter } from '../04_Connect_Hardware/microphone.ts'
 import { CITY, CITY_SIZE, LAKE, districtOfLot } from '../01_Initialize_World/city.ts'
@@ -154,29 +154,39 @@ function publishFoot(el: HTMLDivElement | null) {
 }
 
 /** The wide layout's caption strip while a conversation is open: its top over the frame's foot in window pixels, as it
- *  stands (--hud-captions) and the highest since the window took its size and the text size its zoom
- *  (--hud-captions-peak, latched like the compact foot), which the conversation's panel stands above while 11 rem is
- *  left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked again as
- *  the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
+ *  stands (--hud-captions) and the highest since the window took its size, the text size its zoom and the captions
+ *  their size (--hud-captions-peak, latched like the compact foot), which the conversation's panel stands above while
+ *  11 rem is left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked
+ *  again as the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
 let captionsPeak: FootPeak | null = null
-/** Lets the captions' latch go when the window changes size or the text size its zoom, with a conversation open or not
- *  (installed once, ahead of any strip's own): a peak measured at another size would place the next conversation's
- *  panel too high over empty space, and it would drop to its real place as the first caption came. */
+/** Lets the captions' latch go when the window changes size, the text size its zoom or the captions their size, with a
+ *  conversation open or not (installed once, ahead of any strip's own): a peak measured at another size would place the
+ *  next conversation's panel too high over empty space, and it would drop to its real place as the first caption came
+ *  (huge captions latched 392 px at 1920 x 1080 and 150 %, and with that peak kept for normal ones the next
+ *  conversation opened at 403..646 px, where a fresh latch opens it at 603..846). */
 let captionsSized = false
-function captionsKey(root: CSSStyleDeclaration): string { return `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'}` }
+/** The captions' size in px (Hud's captionPx, set by captionsSize): the latch's key holds it too. */
+let captionsPx = 13
+function captionsKey(root: CSSStyleDeclaration): string { return `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'} ${captionsPx}` }
+function captionsLetGo(): void {
+  const root = document.documentElement.style
+  if (captionsPeak === null || captionsPeak.size === captionsKey(root)) return
+  captionsPeak = null
+  root.removeProperty('--hud-captions-peak')
+}
+/** A new caption size (the Hud's layout effect on captionPx, before the strip is measured at it): the latch lets go. */
+function captionsSize(px: number): void {
+  captionsPx = px
+  captionsLetGo()
+}
 function publishCaptions(el: HTMLDivElement | null) {
   if (!el) return
   const root = document.documentElement.style
   if (!captionsSized) {
     captionsSized = true
-    const letGo = () => {
-      if (captionsPeak === null || captionsPeak.size === captionsKey(root)) return
-      captionsPeak = null
-      root.removeProperty('--hud-captions-peak')
-    }
-    window.addEventListener('resize', letGo)
+    window.addEventListener('resize', captionsLetGo)
     // The text size is written onto <html>'s style (access.ts applyAccess), which no resize reports.
-    if (typeof MutationObserver === 'function') new MutationObserver(letGo).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    if (typeof MutationObserver === 'function') new MutationObserver(captionsLetGo).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   }
   const publish = () => {
     const frame = el.offsetParent?.getBoundingClientRect()
@@ -287,6 +297,9 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const roomy = useSyncExternalStore(ROOMY.subscribe, ROOMY.matches, ROOMY.server)
   const narrow = useSyncExternalStore(NARROW.subscribe, NARROW.matches, NARROW.server)
   const noteFresh = useFresh(s?.supplier.recruiting?.news ?? 0, NOTE_MS)
+  // The captions' size is part of their latch's key (publishCaptions): a new one lets it go, before the strip is
+  // measured at that size.
+  useLayoutEffect(() => captionsSize(captionPx), [captionPx])
   if (!s) return null
   const c = s.customer
   const touch = s.supplier.touch

@@ -1809,15 +1809,19 @@ const SCENARIOS = {
       const meets = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1
       const inside = (a, w, h) => a.l >= -1 && a.t >= -1 && a.r <= w + 1 && a.b <= h + 1
       // The microphone's badge while a conversation stands (`mic`: where it stood before it opened): on screen, a tap at
-      // its centre reaching it, and either clear of the panel in the minimap's corner or in the panel's head (where the
-      // panel lies over the minimap, TalkLayer.tsx); `back`, once it has closed: in the corner again.
-      const micTalking = async (at, mic, panel, w, h, out) => {
+      // its centre reaching it, and either clear of the panel in the minimap's corner or in the panel's head only where
+      // the panel lies over the minimap (`map`, TalkLayer.tsx: after a conversation at 200 % text the next one, clear of
+      // the minimap, kept it in its head); `back`, once it has closed: in the corner again.
+      const touches = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+      const micTalking = async (at, mic, panel, w, h, out, map) => {
         if (!mic) return
-        const now = await p.eval(TALK_MIC)
+        let now = await p.eval(TALK_MIC)
+        if (now?.inPanel && map && !touches(panel, map)) now = await p.waitFor(`(() => { const m = ${TALK_MIC}; return m && !m.inPanel && m })()`, 2_000).catch(() => now)
         if (!now) { out.push(`${at}: the microphone's badge went while the conversation stood`); return }
         if (!inside(now, w, h)) out.push(`${at}: the microphone's badge off screen while the conversation stood ${JSON.stringify(now)}`)
         if (!now.hit) out.push(`${at}: a tap cannot reach the microphone's badge while the conversation stands ${JSON.stringify(now)}`)
         if (!now.inPanel && meets(panel, now)) out.push(`${at}: the conversation over the microphone's badge ${JSON.stringify(now)}`)
+        if (now.inPanel && map && !touches(panel, map)) out.push(`${at}: the microphone's badge in the panel's head, the panel clear of the minimap ${JSON.stringify({ panel, map })}`)
       }
       const micBack = async (at, mic, out) => {
         if (!mic) return
@@ -1916,8 +1920,8 @@ const SCENARIOS = {
               // microphone's badge and the HUD's panels; a tap on it opens the conversation, whose panel is judged by
               // her card's rules (on screen, clear of every control, clear of the stick from 600 px across) and its own
               // (clear of the stick held upright and wherever the band between the thumbs holds 10 rem; the microphone's
-              // badge in view and a tap away while it stands, in its corner or in the panel's head, and back in its
-              // corner after) and whose field a tap leaves alone (no soft keyboard comes up unasked); then the stand-in
+              // badge in view and a tap away while it stands, in its corner or, only while the panel lies over the
+              // minimap, in the panel's head, and back in its corner after) and whose field a tap leaves alone (no soft keyboard comes up unasked); then the stand-in
               // is let go.
               await p.eval(`(() => { window.__SIM__.talk('near'); const e = window.__SIM__.engine; e.toast('Clock', '18:00'); e.toast('Transit coach', 'Stick ▲ to drive · Brake to brake or reverse · Exit car to leave') })()`)
               const offered = await p.waitFor(TALK_CHIP, 10_000).catch(() => null)
@@ -1964,7 +1968,7 @@ const SCENARIOS = {
                     else if (pill && meets(panel, pill)) overChip.push(`${at} ${JSON.stringify(panel)} over ${JSON.stringify(pill)}`)
                     const inner = await p.eval(TALK_INNER)
                     if (!inner || !inner.every((r) => r && r.t >= panel.t - 1 && r.b <= panel.b + 1)) talkBad.push(`${at}: the conversation's field or Send is not wholly in its panel ${JSON.stringify(inner)}`)
-                    await micTalking(at, T.mic, panel, T.w, T.h, talkBad)
+                    await micTalking(at, T.mic, panel, T.w, T.h, talkBad, T.minimap)
                   }
                   if (await p.eval(`document.activeElement === document.querySelector(${JSON.stringify(TALK_FIELD)})`)) talkBad.push(`${at}: the conversation's field took the keyboard on a tap`)
                 }
@@ -1980,7 +1984,7 @@ const SCENARIOS = {
         await p.frames(3)
         check(bad.length === 0, `phone: ${mode}, at ${views.length} phone and tablet views, every control is on screen and clear of the others, the stick, the speedometer, Sloane's chip and her card, the chip clear of the HUD, the microphone's badge clear of them all, the overlay's own judge says valid, and the Menu opens inside the screen`, bad.slice(0, 24).join('; '))
         if (talks) {
-          check(talkBad.length === 0, `phone: ${mode}, at ${views.length} phone and tablet views, the HUD's Talk chip is on screen and clear of every control, the stick, Sloane's chip, the minimap, the microphone's badge and the HUD's panels, a tap on it opens the conversation, and its panel stands on screen clear of every control (and of the stick from 600 px across, held upright, and wherever the band between the thumbs holds 10 rem) without taking the keyboard, the microphone's badge in view and a tap away while it stands (in its corner or in the panel's head) and back in its corner after`, talkBad.slice(0, 24).join('; '))
+          check(talkBad.length === 0, `phone: ${mode}, at ${views.length} phone and tablet views, the HUD's Talk chip is on screen and clear of every control, the stick, Sloane's chip, the minimap, the microphone's badge and the HUD's panels, a tap on it opens the conversation, and its panel stands on screen clear of every control (and of the stick from 600 px across, held upright, and wherever the band between the thumbs holds 10 rem) without taking the keyboard, the microphone's badge in view and a tap away while it stands (in its corner, or in the panel's head only while the panel lies over the minimap) and back in its corner after`, talkBad.slice(0, 24).join('; '))
           check(overChip.length === 0, `phone: ${mode}, at ${views.length} phone and tablet views, the conversation's panel never lies over Sloane's chip: it stands clear of it, or her chip is tucked away while it stands and back once it closes`, overChip.slice(0, 12).join('; '))
           info(`phone: ${mode}, Sloane's chip tucked away while the conversation stood`, tuckedAt.length ? tuckedAt.join(', ') : 'at no view')
         }
@@ -1989,7 +1993,8 @@ const SCENARIOS = {
       // The conversation at 200 % and 150 % text (access.ts writes the zoom onto <html> as --ui-zoom; set here as it does),
       // upright and sideways: Sloane's chip on screen, the panel on screen, clear of every control, never over her chip
       // she can still be seen in, the microphone's badge in view and a tap away (in the minimap's corner clear of the
-      // panel, or in the panel's head where it lies over the minimap) and back in its corner after, and the stick clear
+      // panel, or in the panel's head only where it lies over the minimap, also after a conversation at another size or
+      // text size) and back in its corner after, and the stick clear
       // where the panel can keep clear of it (held upright, and held sideways where the band between the thumbs holds its
       // least width, 10 rem).
       // Its field and Send wholly in it with nothing at the HUD's foot, and with two and with three caption lines there
@@ -2041,7 +2046,7 @@ const SCENARIOS = {
                 if (pill && !pill.hidden && meets(panel, pill)) large.push(`${what}: the conversation over Sloane's chip`)
                 const inner = await p.eval(TALK_INNER)
                 if (!inner || !inner.every((r) => r && r.t >= panel.t - 1 && r.b <= panel.b + 1)) large.push(`${what}: the field or Send is not wholly in the panel ${JSON.stringify({ panel, inner })}`)
-                await micTalking(what, L.mic, panel, L.w, L.h, large)
+                await micTalking(what, L.mic, panel, L.w, L.h, large, L.minimap)
               }
             }
             if (footBefore) await p.eval(`document.documentElement.style.setProperty('--hud-foot', ${JSON.stringify(footBefore)})`)
@@ -2056,7 +2061,7 @@ const SCENARIOS = {
         else await p.eval(`document.documentElement.style.removeProperty('--ui-zoom')`)
         await p.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.width, height: IPHONE.height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } })
         await p.frames(3)
-        check(large.length === 0, 'phone: at 200 % and 150 % text, upright and sideways, Sloane\'s chip is on screen and the conversation stands on screen clear of every control, of Sloane\'s chip, and of the stick held upright and wherever the band between the thumbs holds 10 rem; the microphone\'s badge stays in view and a tap away (in its corner or in the panel\'s head) and goes back after; its field and Send in view with nothing, two and three caption lines at the foot', large.slice(0, 24).join('; '))
+        check(large.length === 0, 'phone: at 200 % and 150 % text, upright and sideways, Sloane\'s chip is on screen and the conversation stands on screen clear of every control, of Sloane\'s chip, and of the stick held upright and wherever the band between the thumbs holds 10 rem; the microphone\'s badge stays in view and a tap away (in its corner, or in the panel\'s head only while the panel lies over the minimap) and goes back after; its field and Send in view with nothing, two and three caption lines at the foot', large.slice(0, 24).join('; '))
       }
       // The Menu opens with the other thumb on the stick, as Ping and Run do (a browser makes no click of a tap then).
       const mAt = await menuAt()
