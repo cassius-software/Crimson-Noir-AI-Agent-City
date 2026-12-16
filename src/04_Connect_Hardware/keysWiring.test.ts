@@ -6,8 +6,9 @@
  * console shell, which App returns on its own, has them too); the pad's menu and keys buttons carried from the engine
  * to App; the pads lent per lender and given back; a card that must be answered first folding the keys; Sloane's card
  * and the first walk not taking a finger on a key for a press outside them; the panels standing clear of the keys; the
- * watcher's device changes reaching the desk. Structural: the behaviour is in keysDesk.test.ts, keyboardSense.test.ts,
- * keysPad.test.ts and the browser smoke test (tty, lite).
+ * watcher's device changes reaching the desk; the buzz, the held key's other characters, the space bar's slide and
+ * the page's selection reaching the desk from the page. Structural: the behaviour is in keysDesk.test.ts,
+ * keyboardSense.test.ts, keysPad.test.ts, keysBuzz.test.ts and the browser smoke test (tty, lite).
  * What breaks if it is removed? A refactor could mount the keys inside one shell only, leave the game reading the pad
  * while the keys type, or let a tap on a key put Sloane's card away under the player's thumb.
  */
@@ -83,4 +84,23 @@ test('the watcher\'s device changes reach the desk, and the panels stand clear o
   const cardAt = /const CARD_AT = \{[\s\S]*?\} as const/.exec(CONCIERGE)?.[0] ?? ''
   assert.equal(cardAt.split('calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))').length - 1, 5)
   assert.ok(!cardAt.includes('calc(100dvh_/_var(--ui-zoom,1))'), 'no height left that ignores the keys')
+})
+
+test('a finger on a key reaches the desk: its buzz, its other characters when held, the space bar\'s slide', () => {
+  // The buzz is the player's word on <html>, asked of the real navigator; the desk only says which kind.
+  assert.match(SCREEN_KEYS, /buzz: \(kind\) => \{ buzz\(navigator, buzzLevelOf\(document\.documentElement\.dataset\.buzz\), kind\) \}/)
+  assert.match(read('../07_Execute_Actions/access.ts'), /root\.dataset\.buzz = s\.buzz/, 'access.ts writes the word the keys read')
+  // What a page shows selected outside a field is offered to Copy; a field's own selection is the desk's to read.
+  assert.match(SCREEN_KEYS, /pageSelection: \(\) => \{/)
+  // Down tells the desk (buzz, the wait for more), a move picks or slides, up commits; a cancel never types.
+  before(SCREEN_KEYS, 'desk.keyDown(id, finger)', 'const onPointerMove', 'the press is told before any move')
+  assert.match(SCREEN_KEYS, /if \(more && more\.key === p\.id\) \{ desk\.morePick\(cellAt\(e\.clientX, e\.clientY, p\)\); return \}/)
+  assert.match(SCREEN_KEYS, /desk\.caretStep\(dir\)/)
+  assert.match(SCREEN_KEYS, /if \(desk\.get\(\)\.more\?\.key === p\.id\) \{ desk\.moreEnd\(commit\); return \}/)
+  assert.match(SCREEN_KEYS, /onPointerMove=\{onPointerMove\}/)
+  // The row height is the root's, so the bubble above a key is cut from the same measure as the keys.
+  assert.match(CSS, /\.sk-root \{[^}]*--sk-row: clamp\(/)
+  assert.doesNotMatch(/\.sk-board \{[^}]*\}/.exec(CSS)?.[0] ?? '', /--sk-row:/)
+  assert.match(CSS, /\.sk-pop \{[^}]*pointer-events: none;/, 'the bubble never takes the finger from the key under it')
+  assert.match(CSS, /\.sk-more \{[^}]*pointer-events: none;/)
 })

@@ -8,7 +8,11 @@
  * typed puts them away; one stroke goes per task; a field taken away gets nothing; a card swapping one field for
  * another keeps them open; a held Backspace repeats and comes up once; the device's own keyboard is kept down only
  * while ours serve the field and is handed the field when asked; an OK card folds them; the pads are lent only while
- * they stand open; and the pad's buttons type, shift, change layer and put them away.
+ * they stand open; and the pad's buttons type, shift, change layer and put them away. The clipboard as well: Copy and
+ * Cut take the field's selection (a password's never) or lines selected on the page, to the device's clipboard and to
+ * a shelf of the keys' own; Paste falls back to that shelf where the browser keeps its clipboard; a cut never loses
+ * text that is kept nowhere. And the finger: a key held offers its other characters, a slide picks one, a lift types
+ * it; a slide along the space bar walks the caret; each is answered with a buzz, and a mouse or a pad with none.
  * What breaks if it is removed? A change to when the keys show, or to where their strokes go, would reach a player
  * holding a pad or a phone before anything noticed.
  */
@@ -53,6 +57,7 @@ class Field extends EventTarget implements FieldLike {
   form: FormLike | null = null
   selectionStart: number | null = 0
   selectionEnd: number | null = 0
+  selectionDirection: string | null = 'none'
   isConnected = true
   shown = true
   inert = false
@@ -68,7 +73,10 @@ class Field extends EventTarget implements FieldLike {
     this.addEventListener('keyup', (e) => { this.keys.push(`up:${(e as Event & { key: string }).key}`) })
   }
   getAttribute(name: string): string | null { return this.attrs.get(name) ?? null }
-  setSelectionRange(a: number, b: number): void { this.selectionStart = a; this.selectionEnd = b }
+  setSelectionRange(a: number, b: number, direction = 'none'): void { this.selectionStart = a; this.selectionEnd = b; this.selectionDirection = a === b ? 'none' : direction }
+  /** Puts text in the field with a selection, as a test's starting point. */
+  holds(value: string, a: number, b = a): this { this.value = value; this.selectionStart = a; this.selectionEnd = b; this.selectionDirection = 'none'; return this }
+  get selected(): string { return this.value.slice(this.selectionStart ?? 0, this.selectionEnd ?? 0) }
   closest(sel: string): object | null { return sel.includes('inert') && this.inert ? {} : null }
   checkVisibility(): boolean { return this.shown }
 }
@@ -91,12 +99,16 @@ interface Rig {
   shown: FieldLike[]
   focus: { el: unknown }
   consoles: number
-  clip: { text: string; reads: number }
+  clip: { text: string; reads: number; writes: string[] }
   fields: Field[]
   scopes: Map<FieldLike, unknown>
+  /** The buzzes asked for, by kind, and what is selected on the page outside any field. */
+  buzzes: string[]
+  page: { selection: string }
 }
 
-function rig(opts: { touchFirst?: boolean; hands?: Partial<DeskHands>; console?: Field | null | true; refuseClip?: boolean } = {}): Rig {
+/** The clipboard: a browser's that answers, one that refuses a write (`refuseClip`) or a read (`refuseRead`), or none at all (`noClip`). */
+function rig(opts: { touchFirst?: boolean; hands?: Partial<DeskHands>; console?: Field | null | true; refuseClip?: boolean; refuseRead?: boolean; noClip?: boolean } = {}): Rig {
   const clock = new Clock()
   const marks = new Map<FieldLike, boolean>()
   const lends: boolean[] = []
@@ -105,7 +117,9 @@ function rig(opts: { touchFirst?: boolean; hands?: Partial<DeskHands>; console?:
   const focus = { el: null as unknown }
   const fields: Field[] = []
   const scopes = new Map<FieldLike, unknown>()
-  const clip = { text: 'pasted', reads: 0 }
+  const clip = { text: 'pasted', reads: 0, writes: [] as string[] }
+  const buzzes: string[] = []
+  const page = { selection: '' }
   const s = { last: null as LastDevice | null, pointerAt: -Infinity, touchFirst: opts.touchFirst === true, keyboardLately: false }
   const sense: SenseLike = {
     get last() { return s.last },
@@ -119,7 +133,7 @@ function rig(opts: { touchFirst?: boolean; hands?: Partial<DeskHands>; console?:
     later: (fn) => { clock.timer(fn, 0) },
     active: () => null,
   }
-  const r: Rig = { clock, desk: null as unknown as KeysDesk, sense: s, marks, lends, said, shown, focus, consoles: 0, clip, fields, scopes }
+  const r: Rig = { clock, desk: null as unknown as KeysDesk, sense: s, marks, lends, said, shown, focus, consoles: 0, clip, fields, scopes, buzzes, page }
   const env: DeskEnv = {
     entry,
     now: () => clock.now,
@@ -142,8 +156,10 @@ function rig(opts: { touchFirst?: boolean; hands?: Partial<DeskHands>; console?:
       r.consoles++
       return true
     },
-    readClip: () => { clip.reads++; return Promise.resolve(clip.text) },
-    writeClip: (t) => { if (opts.refuseClip) return Promise.reject(new Error('refused')); clip.text = t; return Promise.resolve() },
+    readClip: () => { if (opts.noClip) return null; clip.reads++; return opts.refuseRead ? Promise.reject(new Error('refused')) : Promise.resolve(clip.text) },
+    writeClip: (t) => { if (opts.noClip) return null; if (opts.refuseClip) return Promise.reject(new Error('refused')); clip.text = t; clip.writes.push(t); return Promise.resolve() },
+    pageSelection: () => page.selection,
+    buzz: (kind) => { buzzes.push(kind) },
     say: (t) => { said.push(t) },
   }
   r.desk = new KeysDesk(env, sense)
@@ -440,7 +456,9 @@ test('the system key hands the field to the device\'s keyboard inside the press,
   r.sense.last = 'touch'
   const p = prompt()
   focusOn(r, p, true)
-  assert.ok(r.desk.get().board.rows.flat().some((k) => k.id === 'system'), 'a touch-first device has the key')
+  assert.ok(!r.desk.get().board.rows.flat().some((k) => k.id === 'system'), 'not among the letters: the space bar keeps its room')
+  r.desk.press('edit')
+  assert.ok(r.desk.get().board.rows.flat().some((k) => k.id === 'system'), 'a touch-first device has the key, on the editing board')
   r.desk.press('system')
   assert.deepEqual(r.shown, [p], 'at once, not in a later task')
   assert.equal(r.desk.get().mode, 'hidden')
@@ -469,6 +487,7 @@ test('a field handed to the device\'s keyboard is handed over while it keeps the
   r.sense.last = 'touch'
   const p = prompt()
   focusOn(r, p, true)
+  r.desk.press('edit')
   r.desk.press('system')
   assert.equal(r.desk.get().mode, 'hidden')
   r.focus.el = null
@@ -512,6 +531,9 @@ test('Tab goes to the card\'s next field and the keys stay open there; Ctrl+C co
   r.desk.press('c')
   r.clock.advance(0)
   assert.equal(r.clip.text, 'world')
+  // The clipboard has answered: what it holds from now on (something copied in another app) is what Ctrl+V pastes.
+  await Promise.resolve()
+  await Promise.resolve()
   b.selectionStart = b.selectionEnd = 11
   r.clip.text = '!'
   r.desk.press('ctrl')
@@ -523,39 +545,470 @@ test('Tab goes to the card\'s next field and the keys stay open there; Ctrl+C co
   assert.equal(r.clip.reads, 1)
 })
 
-test('Ctrl+X cuts only once the text is on the clipboard; a refused write loses nothing', async () => {
-  const r = rig()
+/** Lets promises settle and the tasks they queue run. */
+async function settle(r: Rig): Promise<void> {
+  for (let i = 0; i < 4; i++) { await Promise.resolve(); r.clock.advance(0) }
+}
+
+/** A pad player with the keys open on a field (a pad's press is no person's press on the page, the hardest case for a clipboard). */
+function opened(opts: Parameters<typeof rig>[0] = {}, field: Field = new Field()): { r: Rig; f: Field } {
+  const r = rig(opts)
   r.sense.last = 'gamepad'
-  const f = new Field()
-  r.fields.push(f)
-  focusOn(r, f)
+  r.fields.push(field)
+  focusOn(r, field)
   r.desk.summon()
-  f.value = 'keep this'
-  f.selectionStart = 5
-  f.selectionEnd = 9
+  assert.equal(r.desk.get().mode, 'open')
+  return { r, f: field }
+}
+
+/** The copies the editing board shows as keys, by what a screen reader hears. */
+const shelfOf = (r: Rig): string[] => r.desk.get().board.rows.flat().filter((k) => k.kind === 'clip' && k.clip !== -1).map((k) => k.say.replace(/^Paste: /, ''))
+
+test('Ctrl+X cuts once the text is kept somewhere: at once onto the keys\' shelf, and a refused clipboard loses nothing', async () => {
+  const { r, f } = opened()
+  f.holds('keep this', 5, 9)
   r.desk.press('ctrl')
   r.desk.press('x')
   r.clock.advance(0)
-  assert.equal(f.value, 'keep this', 'not before the clipboard has it')
-  await Promise.resolve()
-  await Promise.resolve()
+  assert.equal(f.value, 'keep ', 'cut at once: the shelf has the text')
+  await settle(r)
+  assert.equal(r.clip.text, 'this', 'and the device\'s clipboard has it too')
+  assert.equal(r.said.at(-1), 'Cut')
+  r.desk.press('edit')
+  assert.deepEqual(shelfOf(r), ['this'])
+  // The clipboard refuses (a browser that wants a person's own press for it): the text is cut to the shelf, and said so.
+  const refused = opened({ refuseClip: true })
+  refused.f.holds('secret plan', 0, 6)
+  refused.r.desk.press('ctrl')
+  refused.r.desk.press('x')
+  await settle(refused.r)
+  assert.equal(refused.f.value, ' plan')
+  assert.match(refused.r.said.at(-1) ?? '', /^Cut to the keys' own shelf only/)
+  refused.r.desk.press('edit')
+  refused.r.desk.press('paste')
+  await settle(refused.r)
+  assert.equal(refused.f.value, 'secret plan', 'and Paste puts it back: the clipboard holds something older')
+  assert.equal(refused.r.clip.reads, 0, 'the clipboard was not asked')
+  assert.equal(refused.r.said.at(-1), 'Pasted the latest copy kept on the keys')
+  // Too long for the shelf and refused by the clipboard: kept nowhere, so nothing is cut.
+  const long = opened({ refuseClip: true }, new Field({}, 'TEXTAREA', 'textarea'))
+  const text = 'x'.repeat(DESK.clipMax + 1)
+  long.f.holds(text, 0, text.length)
+  long.r.desk.press('ctrl')
+  long.r.desk.press('x')
+  await settle(long.r)
+  assert.equal(long.f.value, text)
+  assert.match(long.r.said.at(-1) ?? '', /nothing was cut/)
+  // Too long for the shelf, and the clipboard takes it: cut once the clipboard has answered, not before.
+  const big = opened({}, new Field({}, 'TEXTAREA', 'textarea'))
+  big.f.holds(text, 0, text.length)
+  big.r.desk.press('ctrl')
+  big.r.desk.press('x')
+  big.r.clock.advance(0)
+  assert.equal(big.f.value, text, 'not before the clipboard has it')
+  await settle(big.r)
+  assert.equal(big.f.value, '')
+  assert.equal(big.r.clip.text, text)
+  // What was selected changed while the clipboard was answering: the cut is not made on other text.
+  const moved = opened({}, new Field({}, 'TEXTAREA', 'textarea'))
+  moved.f.holds(text, 0, text.length)
+  moved.r.desk.press('ctrl')
+  moved.r.desk.press('x')
+  moved.f.selectionStart = 3
+  await settle(moved.r)
+  assert.equal(moved.f.value, text)
+})
+
+test('Copy takes the field\'s selection, or lines selected on the page; a password\'s never; nothing selected says so', async () => {
+  const { r, f } = opened()
+  r.desk.press('edit')
+  f.holds('echo hello', 5, 10)
+  r.desk.press('copy')
+  await settle(r)
+  assert.equal(r.clip.text, 'hello')
+  assert.equal(r.said.at(-1), 'Copied')
+  assert.equal(f.value, 'echo hello', 'a copy changes nothing')
+  assert.deepEqual([f.selectionStart, f.selectionEnd], [5, 10], 'and leaves the selection')
+  assert.deepEqual(shelfOf(r), ['hello'])
+  // Nothing selected in the field, lines selected in the console's output: those are copied.
+  f.holds('echo hello', 10)
+  r.page.selection = 'total 4\ndrwxr-xr-x  home'
+  r.desk.press('copy')
+  await settle(r)
+  assert.equal(r.clip.text, 'total 4\ndrwxr-xr-x  home')
+  assert.deepEqual(shelfOf(r), ['total 4 drwxr-xr-x home', 'hello'], 'shown on one line; the text itself keeps its lines')
+  // The field's own selection comes first.
+  f.holds('echo hello', 0, 4)
+  r.desk.press('copy')
+  await settle(r)
+  assert.equal(r.clip.text, 'echo')
+  // Cut never takes the page's lines: they are not the field's to remove.
+  f.holds('echo hello', 10)
+  r.desk.press('cut')
+  await settle(r)
+  assert.equal(r.said.at(-1), 'Nothing is selected to cut')
+  assert.equal(f.value, 'echo hello')
+  // Nothing selected anywhere.
+  r.page.selection = ''
+  r.desk.press('copy')
+  assert.equal(r.said.at(-1), 'Nothing is selected to copy')
+  assert.equal(r.clip.writes.length, 3, 'nothing was written for it')
+  // A password is never copied or cut, to the clipboard or to the shelf.
+  const secret = opened({}, new Field({}, 'INPUT', 'password'))
+  secret.f.holds('hunter2', 0, 7)
+  secret.r.desk.press('edit')
+  secret.r.desk.press('copy')
+  secret.r.desk.press('cut')
+  secret.r.desk.press('ctrl')
+  secret.r.desk.press('ArrowLeft')
+  await settle(secret.r)
+  assert.equal(secret.r.clip.writes.length, 0)
+  assert.deepEqual(shelfOf(secret.r), [])
+  assert.equal(secret.f.value, 'hunter2')
+  assert.match(secret.r.said.join('|'), /A password is never copied\|A password is never cut/)
+})
+
+test('a word about the clipboard stands above the keys for a moment, for the eye; a pad\'s step along the keys is only spoken', async () => {
+  const { r, f } = opened()
+  assert.equal(r.desk.get().note, null)
+  r.desk.press('edit')
+  r.desk.press('copy')
+  assert.equal(r.desk.get().note, 'Nothing is selected to copy', 'at once: nothing else on the screen changed')
+  assert.equal(r.said.at(-1), 'Nothing is selected to copy', 'and a screen reader has the same words')
+  r.clock.advance(DESK.noteMs - 1)
+  assert.equal(r.desk.get().note, 'Nothing is selected to copy')
+  // A later word takes its place and its own full moment.
+  f.holds('echo hello', 5, 10)
+  r.desk.press('copy')
+  await settle(r)
+  assert.equal(r.desk.get().note, 'Copied')
+  r.clock.advance(DESK.noteMs - 1)
+  assert.equal(r.desk.get().note, 'Copied', 'the first word\'s clock does not take the second away early')
+  r.clock.advance(1)
+  assert.equal(r.desk.get().note, null)
+  // A pad's highlight names each key it lands on to a screen reader; that is never a note.
+  const before = r.said.length
+  r.desk.padAsk({ control: 'right', repeat: false })
+  assert.ok(r.said.length > before, 'the key under the highlight is spoken')
+  assert.equal(r.desk.get().note, null)
+  // The keys put away take their word with them.
+  r.desk.press('copy')
+  await settle(r)
+  assert.equal(r.desk.get().note, 'Copied')
+  r.desk.press('hide')
+  assert.equal(r.desk.get().mode !== 'open' && r.desk.get().note === null, true)
+  // Gone with the desk: its clock is stopped, and a clipboard that answers late writes nothing.
+  const { r: q, f: g } = opened()
+  g.holds('late', 0, 4)
+  q.desk.press('edit')
+  q.desk.press('copy')
+  q.desk.dispose()
+  const said = q.said.length
+  await settle(q)
+  q.clock.advance(DESK.noteMs * 2)
+  assert.equal(q.said.length, said, 'nothing is said by a desk the page let go')
+  assert.equal(q.desk.get().note, null)
+})
+
+test('the shelf keeps the last three copies, each once, the latest first; a copy\'s key puts it back in; Clear forgets them', async () => {
+  const { r, f } = opened()
+  r.desk.press('edit')
+  assert.equal(r.desk.get().board.rows.flat().find((k) => k.kind === 'clip')?.say, 'Nothing copied yet')
+  r.desk.press('clip:none')
+  assert.equal(r.said.at(-1), 'Nothing copied yet')
+  for (const word of ['one', 'two', 'three', 'two', 'four']) {
+    f.holds(word, 0, word.length)
+    r.desk.press('copy')
+    await settle(r)
+  }
+  assert.deepEqual(shelfOf(r), ['four', 'two', 'three'], 'three kept, "two" moved to the front when copied again, "one" pushed off')
+  f.holds('say ', 4)
+  r.desk.press('clip:2')
+  await settle(r)
+  assert.equal(f.value, 'say three')
+  assert.equal(r.clip.text, 'four', 'putting a kept copy in does not touch the device\'s clipboard')
+  assert.deepEqual(shelfOf(r), ['four', 'two', 'three'], 'nor the order')
+  // Over a selection, as any paste.
+  f.holds('say three', 4, 9)
+  r.desk.press('clip:0')
+  await settle(r)
+  assert.equal(f.value, 'say four')
+  r.desk.press('clear')
+  assert.deepEqual(shelfOf(r), [])
+  assert.match(r.said.at(-1) ?? '', /forgotten/)
+  assert.ok(!r.desk.get().board.rows.flat().some((k) => k.kind === 'clear'))
+  // The shelf is the desk's, not the field's: another field of the page gets the same copies.
+  f.holds('kept', 0, 4)
+  r.desk.press('copy')
+  await settle(r)
+  const other = new Field()
+  r.fields.push(other)
+  focusOn(r, other)
+  r.desk.summon()
+  r.desk.press('edit')
+  assert.deepEqual(shelfOf(r), ['kept'])
+})
+
+test('Paste puts in the device\'s clipboard, and the keys\' latest copy where the browser keeps its clipboard from the page', async () => {
+  // A browser that hands it over: what is on the device's clipboard goes in, whatever the shelf holds.
+  const ok = opened()
+  ok.f.holds('abc', 0, 3)
+  ok.r.desk.press('edit')
+  ok.r.desk.press('copy')
+  await settle(ok.r)
+  ok.r.clip.text = 'from another app'
+  ok.f.holds('', 0)
+  ok.r.desk.press('paste')
+  await settle(ok.r)
+  assert.equal(ok.f.value, 'from another app', 'the clipboard took the copy, so it is asked, and holds something newer')
+  // A browser that refuses the read (a pad's press is no person's press; a permission not given).
+  const refused = opened({ refuseRead: true })
+  refused.r.desk.press('edit')
+  refused.r.desk.press('paste')
+  await settle(refused.r)
+  assert.equal(refused.f.value, '')
+  assert.equal(refused.r.said.at(-1), 'The clipboard could not be read')
+  refused.f.holds('ls -la', 0, 6)
+  refused.r.desk.press('copy')
+  await settle(refused.r)
+  refused.f.holds('', 0)
+  refused.r.desk.press('paste')
+  await settle(refused.r)
+  assert.equal(refused.f.value, 'ls -la', 'what was copied here can be pasted here')
+  assert.equal(refused.r.said.at(-1), 'Pasted the latest copy kept on the keys')
+  // The same from Ctrl+V, among the letters.
+  refused.r.desk.press('edit')
+  refused.r.desk.press('ctrl')
+  refused.r.desk.press('v')
+  await settle(refused.r)
+  assert.equal(refused.f.value, 'ls -lals -la')
+  // A page with no clipboard at all (an insecure origin): copy and paste work from the shelf, and say so.
+  const none = opened({ noClip: true })
+  none.r.desk.press('edit')
+  none.r.desk.press('paste')
+  assert.equal(none.r.said.at(-1), 'Pasting is not allowed here')
+  none.f.holds('pwd', 0, 3)
+  none.r.desk.press('copy')
+  assert.match(none.r.said.at(-1) ?? '', /^Copied to the keys' own shelf only/)
+  none.f.holds('', 0)
+  none.r.desk.press('paste')
+  await settle(none.r)
+  assert.equal(none.f.value, 'pwd')
+  none.f.holds('pwd', 0, 3)
+  none.r.desk.press('cut')
+  await settle(none.r)
+  assert.equal(none.f.value, '', 'cut to the shelf')
+  assert.match(none.r.said.at(-1) ?? '', /^Cut to the keys' own shelf only/)
+  // An empty clipboard and an empty shelf.
+  const empty = opened()
+  empty.r.clip.text = ''
+  empty.r.desk.press('edit')
+  empty.r.desk.press('paste')
+  await settle(empty.r)
+  assert.equal(empty.r.said.at(-1), 'The clipboard is empty')
+})
+
+test('Ctrl+C with lines of the page selected copies them, and the prompt never hears it as a stop', async () => {
+  const p = prompt()
+  const { r } = opened({}, p)
+  let stops = 0
+  // The console's prompt: Ctrl+C with nothing selected in it stops the job (and takes the key).
+  p.addEventListener('keydown', (e) => {
+    const k = e as Event & { key: string; ctrlKey: boolean }
+    if (k.ctrlKey && k.key === 'c' && p.selectionStart === p.selectionEnd) { stops++; e.preventDefault() }
+  })
+  r.page.selection = 'drwxr-xr-x  home'
+  r.desk.press('ctrl')
+  r.desk.press('c')
+  await settle(r)
+  assert.equal(stops, 0)
+  assert.equal(r.clip.text, 'drwxr-xr-x  home')
+  assert.ok(!p.keys.includes('down:c'), 'the key never went to the prompt')
+  assert.equal(r.desk.get().keys.ctrl, false, 'Ctrl was used up')
+  // Nothing selected on the page: it is the prompt's stop, as before.
+  r.page.selection = ''
+  r.desk.press('ctrl')
+  r.desk.press('c')
+  await settle(r)
+  assert.equal(stops, 1)
+  assert.equal(r.clip.writes.length, 1)
+  // Selected in the prompt itself: the page leaves it, and the keys copy it (the page's lines are not asked about).
+  p.holds('cat notes', 4, 9)
+  r.page.selection = 'something else'
+  r.desk.press('ctrl')
+  r.desk.press('c')
+  await settle(r)
+  assert.equal(stops, 1)
+  assert.equal(r.clip.text, 'notes')
+})
+
+test('Select and the arrows stretch a selection through the field; Cut takes it and selecting ends', async () => {
+  const { r, f } = opened()
+  f.holds('rm -rf build dist', 17)
+  r.desk.press('edit')
+  r.desk.press('select')
+  assert.equal(r.desk.get().keys.select, true)
+  for (let i = 0; i < 4; i++) { r.desk.press('ArrowLeft'); r.clock.advance(0) }
+  assert.equal(f.selected, 'dist')
+  assert.equal(f.selectionDirection, 'backward')
+  r.desk.press('ctrl')
+  r.desk.press('ArrowLeft')
   r.clock.advance(0)
-  assert.equal(r.clip.text, 'this')
-  assert.equal(f.value, 'keep ')
-  // The clipboard refuses (a browser that wants a person's own press for it): the text stays.
-  const refused = rig({ refuseClip: true })
-  refused.sense.last = 'gamepad'
-  const g = new Field()
-  focusOn(refused, g)
-  refused.desk.summon()
-  g.value = 'secret'
-  g.selectionStart = 0
-  g.selectionEnd = 6
-  refused.desk.press('ctrl')
-  refused.desk.press('x')
-  for (let i = 0; i < 4; i++) { await Promise.resolve(); refused.clock.advance(0) }
-  assert.equal(g.value, 'secret')
-  assert.match(refused.said.at(-1) ?? '', /nothing was cut/)
+  assert.equal(f.selected, 'build dist', 'Ctrl goes with it: a word more')
+  r.desk.press('ArrowRight')
+  r.clock.advance(0)
+  assert.equal(f.selected, 'uild dist', 'the moving end comes back')
+  assert.ok(f.keys.includes('down:ArrowLeft'), 'the field heard the arrows as keys')
+  r.desk.press('Home')
+  r.clock.advance(0)
+  assert.equal(f.selected, 'rm -rf build dist')
+  r.desk.press('cut')
+  await settle(r)
+  assert.equal(f.value, '')
+  assert.equal(r.clip.text, 'rm -rf build dist')
+  assert.equal(r.desk.get().keys.select, false, 'the cut ends selecting')
+  // All selects everything, as Ctrl+A does.
+  f.holds('one two', 3)
+  r.desk.press('all')
+  r.clock.advance(0)
+  assert.equal(f.selected, 'one two')
+  // Off, the arrows only move the caret.
+  r.desk.press('ArrowLeft')
+  r.clock.advance(0)
+  assert.deepEqual([f.selectionStart, f.selectionEnd], [0, 0])
+})
+
+test('a key held offers its other characters: a slide picks one and a lift types it; slid away, nothing; a quick tap, the key', () => {
+  const { r, f } = opened()
+  // A quick tap: down, up before the wait is over.
+  r.desk.keyDown('e', true)
+  r.clock.advance(DESK.moreMs - 1)
+  assert.equal(r.desk.get().more, null)
+  r.desk.keyLeft()
+  r.desk.press('e')
+  r.clock.advance(DESK.moreMs)
+  assert.equal(f.value, 'e')
+  assert.equal(r.desk.get().more, null, 'the wait ended with the tap')
+  // Held: the digit first, then the accents; the first is the one a lift types.
+  r.desk.keyDown('e', true)
+  r.clock.advance(DESK.moreMs)
+  assert.deepEqual(r.desk.get().more, { key: 'e', options: ['3', 'é', 'è', 'ê', 'ë', 'ē', 'ę', 'ě'], at: 0 })
+  r.desk.moreEnd(true)
+  r.clock.advance(0)
+  assert.equal(f.value, 'e3')
+  assert.equal(r.desk.get().more, null)
+  // A slide to another, then the lift.
+  r.desk.keyDown('e', true)
+  r.clock.advance(DESK.moreMs)
+  r.desk.morePick(1)
+  assert.equal(r.desk.get().more?.at, 1)
+  r.desk.morePick(99)
+  assert.equal(r.desk.get().more?.at, 7, 'no further than the last')
+  r.desk.morePick(1)
+  r.desk.moreEnd(true)
+  r.clock.advance(0)
+  assert.equal(f.value, 'e3é')
+  assert.deepEqual(f.keys.slice(-2), ['down:é', 'up:é'], 'typed as a key of its own')
+  // Slid away from all of them, or the press cancelled: nothing is typed, the key itself included.
+  r.desk.keyDown('e', true)
+  r.clock.advance(DESK.moreMs)
+  r.desk.morePick(-1)
+  r.desk.moreEnd(true)
+  r.desk.keyDown('e', true)
+  r.clock.advance(DESK.moreMs)
+  r.desk.moreEnd(false)
+  r.clock.advance(0)
+  assert.equal(f.value, 'e3é')
+  // The finger left the key before the wait was over: nothing is offered.
+  r.desk.keyDown('e', true)
+  r.desk.keyLeft()
+  r.clock.advance(DESK.moreMs * 2)
+  assert.equal(r.desk.get().more, null)
+  // A capital offers capitals, and its accent uses up a one-letter Shift as the letter would.
+  r.desk.press('shift')
+  r.desk.keyDown('e', true)
+  r.clock.advance(DESK.moreMs)
+  assert.deepEqual(r.desk.get().more?.options.slice(0, 2), ['3', 'É'])
+  r.desk.morePick(1)
+  r.desk.moreEnd(true)
+  r.clock.advance(0)
+  assert.equal(f.value, 'e3éÉ')
+  assert.equal(r.desk.get().keys.shift, 'off')
+  // A key that acts while held (Backspace) and a key that types nothing offer none, however long held.
+  for (const id of ['Backspace', 'shift', 'Enter', 'space']) {
+    r.desk.keyDown(id, true)
+    r.clock.advance(DESK.moreMs * 2)
+    assert.equal(r.desk.get().more, null, id)
+    r.desk.keyLeft()
+  }
+  // Another finger's press puts an offer away; the keys put away take it with them.
+  r.desk.keyDown('a', true)
+  r.clock.advance(DESK.moreMs)
+  assert.equal(r.desk.get().more?.key, 'a')
+  r.desk.keyDown('s', true)
+  assert.equal(r.desk.get().more, null)
+  r.clock.advance(DESK.moreMs)
+  assert.equal(r.desk.get().more?.key, 's')
+  r.desk.padAsk({ control: 'close', repeat: false })
+  assert.equal(r.desk.get().more, null)
+  assert.equal(r.desk.get().mode, 'peek')
+  r.desk.moreEnd(true)
+  r.clock.advance(0)
+  assert.equal(f.value, 'e3éÉ', 'nothing left to type')
+})
+
+test('a finger on a key is answered on the hand: a letter, a key that types nothing, an offer, each step; a mouse is not', () => {
+  const { r } = opened()
+  r.desk.keyDown('a', true)
+  r.desk.keyLeft()
+  r.desk.keyDown('shift', true)
+  r.desk.keyDown('Backspace', true)
+  r.desk.keyDown('space', true)
+  assert.deepEqual(r.buzzes, ['key', 'mod', 'mod', 'key'])
+  // A mouse, a switch's click and a pad press nothing with a finger: no buzz, though a held key still offers its characters.
+  r.buzzes.length = 0
+  r.desk.keyDown('a', false)
+  r.desk.press('a')
+  r.desk.padAsk({ control: 'press', repeat: false })
+  assert.deepEqual(r.buzzes, [])
+  r.desk.keyDown('o', false)
+  r.clock.advance(DESK.moreMs)
+  assert.equal(r.desk.get().more?.key, 'o')
+  assert.deepEqual(r.buzzes, ['more'], 'the offer itself is felt')
+  r.desk.morePick(2)
+  r.desk.morePick(2)
+  r.desk.morePick(-1)
+  r.desk.morePick(0)
+  assert.deepEqual(r.buzzes, ['more', 'step', 'step'], 'one for each character reached, none for the same again or for none')
+  r.desk.moreEnd(false)
+  // Away or only offered, the keys answer nothing.
+  r.buzzes.length = 0
+  r.desk.padAsk({ control: 'close', repeat: false })
+  r.desk.keyDown('a', true)
+  r.desk.caretStep(1)
+  assert.deepEqual(r.buzzes, [])
+})
+
+test('a slide along the space bar walks the caret, a character a step, and stretches the selection while selecting is on', () => {
+  const { r, f } = opened()
+  f.holds('hello', 5)
+  r.desk.caretStep(-1)
+  r.desk.caretStep(-1)
+  r.clock.advance(0)
+  r.clock.advance(0)
+  assert.equal(f.selectionStart, 3)
+  r.desk.caretStep(1)
+  r.clock.advance(0)
+  assert.equal(f.selectionStart, 4)
+  assert.deepEqual(r.buzzes, ['step', 'step', 'step'])
+  assert.equal(f.value, 'hello', 'no space was typed')
+  r.desk.press('edit')
+  r.desk.press('select')
+  r.desk.caretStep(-1)
+  r.desk.caretStep(-1)
+  r.clock.advance(0)
+  r.clock.advance(0)
+  assert.equal(f.selected, 'll')
 })
 
 test('off is never on screen, even summoned; a card that must be answered first is not covered by a summon', () => {
@@ -656,6 +1109,8 @@ test('the pad types: the highlight steps, Shift and the layer change the board, 
   assert.equal(r.desk.get().board.layer, 'numbers')
   r.desk.padAsk({ control: 'layer', repeat: false })
   assert.equal(r.desk.get().board.layer, 'symbols')
+  r.desk.padAsk({ control: 'layer', repeat: false })
+  assert.equal(r.desk.get().board.layer, 'edit', 'the editing board comes round after the symbols')
   r.desk.padAsk({ control: 'layer', repeat: false })
   assert.equal(r.desk.get().board.layer, 'letters')
   r.desk.padAsk({ control: 'space', repeat: false })

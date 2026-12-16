@@ -3314,7 +3314,7 @@ test('agent, sloane and goal: the roster, the concierge\'s voice and a goal in p
     reset: () => { accessCalls.push('reset'); return 'access: the defaults' },
   }
   const withAccess = { ...t, access }
-  const ACCESS_USAGE = 'usage: access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]'
+  const ACCESS_USAGE = 'usage: access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|buzz off|light|medium|strong|reset]'
   assert.deepEqual(texts(run('access', withAccess, [])), ['contrast  auto', 'vision    none'])
   assert.deepEqual(run('access contrast high', withAccess, []).lines, [{ kind: 'sys', text: 'access: contrast  high' }])
   assert.deepEqual(texts(run('access contrast loud', withAccess, [])), ['access: contrast is one of auto, high, normal', ACCESS_USAGE])
@@ -3324,7 +3324,9 @@ test('agent, sloane and goal: the roster, the concierge\'s voice and a goal in p
   assert.deepEqual(texts(run('access text 150 please', withAccess, [])), [ACCESS_USAGE])
   assert.deepEqual(accessCalls, ['contrast=high', 'contrast=loud', 'reset'])
   assert.deepEqual(texts(run('access', t, [])), ['access: the accessibility settings are not available on this bridge'])
-  assert.deepEqual(complete('access '), ['access announce', 'access captions', 'access contrast', 'access dwell', 'access pad', 'access reset', 'access scan', 'access text', 'access vision'])
+  assert.deepEqual(complete('access '), ['access announce', 'access buzz', 'access captions', 'access contrast', 'access dwell', 'access keys', 'access pad', 'access reset', 'access scan', 'access text', 'access vision'])
+  assert.deepEqual(complete('access keys '), ['access keys auto', 'access keys off', 'access keys on'])
+  assert.deepEqual(complete('access buzz '), ['access buzz light', 'access buzz medium', 'access buzz off', 'access buzz strong'])
   assert.deepEqual(complete('access pad '), ['access pad both', 'access pad left', 'access pad right'])
   assert.deepEqual(complete('access vision '), ['access vision deutan', 'access vision none', 'access vision protan', 'access vision tritan'])
   const g = run('goal make it night and less crowded', t, [])
