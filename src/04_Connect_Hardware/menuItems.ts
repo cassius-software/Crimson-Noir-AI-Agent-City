@@ -5,7 +5,7 @@
  * Why does this file exist? It is the one list of the keyboard's one-key actions that a phone's touch Menu
  * (TouchControls.tsx MenuSheet) and a pad's menu (07_Execute_Actions/PadMenu.tsx) both draw, so the two never drift
  * apart: the console, the model file, the clock, ghost view, rain mode, the microphone, the headset, high contrast,
- * the text size and the HUD.
+ * the text size, the quiet screen's switch and the HUD.
  * What breaks if it is removed? Both menus lose their items.
  */
 import type { Input } from './input.ts'
@@ -38,6 +38,8 @@ export function menuItems(host: TouchMenuHost, input: Pick<Input, 'press'>): Men
     // Accessibility (access.ts): the two settings most wanted on a phone; the rest is the console's `access`.
     ...(host.onContrast ? [{ label: 'High contrast', on: host.contrast === true, run: host.onContrast }] : []),
     ...(host.onTextScale ? [{ label: `Text size ${host.textScale ?? 100} %`, id: 'text-size', run: host.onTextScale, keep: true }] : []),
+    // The quiet screen (07_Execute_Actions/idleFade.ts): the interface rests, faded, while nothing needs it.
+    ...(host.onFade ? [{ label: 'Auto-fade', on: host.fade === true, run: host.onFade }] : []),
     { label: host.hudVisible ? 'Hide HUD' : 'Show HUD', run: host.onHud },
   ]
 }

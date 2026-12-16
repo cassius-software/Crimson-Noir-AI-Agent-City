@@ -6,18 +6,32 @@
  * section 15.4), so that what the page later compares is itself known good:
  * - the gallery: every scene of nightglassScenes.ts run on softBackend(), its output pinned by SHA-256, run twice to
  *   the same bytes, and checked for sense (no one-colour picture, a class for every word, every picture equal to
- *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so);
+ *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so,
+ *   every picture compared under an approximation's allowance only in a scene whose rules name it, and an edge budget
+ *   ImageTolerance documents);
+ * - what a scene sends the GPU where its output alone cannot show it: the strips' lists (two restarts in a row in a
+ *   u16 and a u32 strip, one opening a strip, the pieces, a restart beside a base vertex), the memory scene's copies
+ *   within one resource (in one call each: regions that touch end to end, and two in one level and layer), the
+ *   indirect scene's indirect buffer written only by its own pass (no copy-dst use) and its draws bound where a buffer
+ *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
+ *   location taken gives, and a vertex buffer with no attributes before one with attributes;
+ * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
  *   budgets bite, and `exact` tells -0 from +0;
- * - the grid scenes' geometry (every edge at least 1/8 pixel from every pixel centre), WGSL_ACCURACY at spot inputs,
- *   the corpus lowering without a throw, and the byte form the page posts;
+ * - the grid scenes' geometry (every edge at least 1/8 pixel from every pixel centre, and the colour pictures of
+ *   strips, vertex-reach and indirect painted exactly where their shapes lie), the strips' restarts (a strip assembler
+ *   that counts its triangles on across a restart, or from the draw position, turns some around in a u16 and in a u32
+ *   strip), WGSL_ACCURACY at spot inputs, the corpus lowering without a throw, and the byte form the page posts;
  * - the import closure, walked from nightglassCheck.ts (the module the check's stub page imports): every file the
  *   page loads is a relative `.ts` path inside the Nightglass folder or this one, with no bare specifier and no
- *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way).
+ *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way); and the files
+ *   nightglassScenes.ts itself imports.
  * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
- * compare the GPU with a reference nobody reviewed; a comparison could quietly accept everything, or refuse what the
- * design allows; and the page could fail to load a file the stripper refuses or a bare import it cannot resolve.
+ * compare the GPU with a reference nobody reviewed; a scene could stop sending the GPU a case its pictures cannot show
+ * (a second restart, a pipeline, a binding) and the check would still say ok; a comparison could quietly accept
+ * everything, or refuse what the design allows; the page could fail to load a file the stripper refuses or a bare
+ * import it cannot resolve; and the manual could describe a check that no longer runs.
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -27,11 +41,11 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type { Format, Instance } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
-import { SCENES, SCENE_PIPELINES, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
-import type { Tri } from './nightglassScenes.ts'
+import { INDIRECT_BYTES, INDIRECT_DRAWS, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
+import type { Point, Tri } from './nightglassScenes.ts'
 
 const soft = () => createInstance({ backends: [softBackend()] })
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
@@ -47,16 +61,21 @@ const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).di
  */
 const GALLERY: { readonly [scene: string]: string } = {
   'clears': '537c4be09ad725198844867b55dbac6aeccce58c33cb721833a78e23d6534196',
-  'memory': '4ce7823190e3e77d6c8662839166d207767d1435c30c7aa52b2f3a95868d00bd',
+  'memory': 'ed43d1d685a7d1edbcae424eaeba49c9fc7b962b7dc42c342a0418485cfb318a',
   'quads': '9c65a7edff0ac0dae635089247596cb577c64c7d4111306a5b2e47fc6fa011b2',
   'facing': 'fa76498d5fb47e1fdc64b9954c0306c0772f8887c3fb725bae5be631c7aff7c5',
   'triangles': '59b85f07094aaebe0a0a6c081d75c581d92a6764fed67aa609c59fe1715798ea',
+  'strips': '6a8bfb118eb3b99137da0a9e90f826f40111cabcb1e9daf688bac93dd4ebae68',
+  'vertex-reach': 'f628bc465b7b7bc41dbbb2ea6b530b6a768b6fb488cb92f19d3d5f86dbcbccaa',
   'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
   'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
+  'indirect': 'c8bbec266ad671c19da0bf5ab5c226b24160bd4268b63063970ae3f514570ebb',
+  'unwritten-position': 'df7d3f468b5fa0595e1e27a6751b4a4dd49eda1a3c2d3d065ed921d09903e8c3',
+  'fuzz-int': 'ba7a0864978e5e201d0d557202990af2265bd66492df569a7b8199d156852544',
 }
 
 const QUIET_NAN = 0x7fc00000
@@ -74,6 +93,32 @@ function itemHashes(out: SceneOutput): string {
   ].join('\n  ')
 }
 
+/** A tolerance class, as the key of ALLOWED_BY. */
+function classKey(c: PixelClass): string {
+  if (c.c === 'exact') return 'exact'
+  if (c.c === 'f32') return `f32 rel ${c.rel} abs ${c.abs}`
+  if (c.c === 'depth32') return `depth32 abs ${c.abs}`
+  return `${c.c} ${c.k}`
+}
+
+/**
+ * The ledger entries (design section 12.2) that allow each class the scenes compare a picture under: unorm8 within 1
+ * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 and f16 within 2 (A4's blending), f32 within
+ * A2's interpolation bound, and f32 within 1 ULP (A15's unorm8x4 attribute). A class that needs no entry is exact. A
+ * picture whose edge budget is not 0 leans on A1 (rasterisation) or A17 (the unwritten position) as well, and one with
+ * level steps on A8.
+ */
+const ALLOWED_BY: { readonly [cls: string]: readonly string[] } = {
+  'exact': [],
+  'u8 0': [],
+  'u8 1': ['A2', 'A6'],
+  'f16 1': ['A6'],
+  'u8 2': ['A4'],
+  'f16 2': ['A4'],
+  [`f32 rel ${2 ** -16} abs ${2 ** -20}`]: ['A2'],
+  [`f32 rel ${2 ** -23} abs 0`]: ['A15'],
+}
+
 /** How many different texels a picture holds. */
 function distinctTexels(p: ScenePicture): number {
   const size = FORMATS[p.format].bytes
@@ -82,14 +127,32 @@ function distinctTexels(p: ScenePicture): number {
   return seen.size
 }
 
-test('gallery: the scenes are the eleven of PR 7, in the design\'s order, each naming its rules and approximations', () => {
-  assert.deepEqual(SCENES.map((s) => s.name), ['clears', 'memory', 'quads', 'facing', 'triangles', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings'])
+test('gallery: the scenes are the sixteen of PRs 7 and 8, in the design\'s order, each naming its rules and approximations', () => {
+  assert.deepEqual(SCENES.map((s) => s.name), [
+    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings', 'indirect', 'unwritten-position', 'fuzz-int',
+  ])
   assert.deepEqual(Object.keys(GALLERY), SCENES.map((s) => s.name), 'every scene has a pinned hash, and only the scenes')
   for (const s of SCENES) {
     assert.ok(s.rules.some((r) => !/^A\d+/.test(r)), `${s.name} names a pinned rule`)
     assert.ok(s.rules.some((r) => /^A\d+/.test(r)), `${s.name} names an approximation`)
     assert.equal(s.grid.length > 0, s.rules.includes('A1 (grid)'), `${s.name}: a grid scene, and only a grid scene, names A1 (grid)`)
   }
+})
+
+/** A count below 30 in words, as the manual writes the number of scenes. */
+const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+const inWords = (n: number): string => (n < 20 ? SMALL[n] : n === 20 ? 'twenty' : n < 30 ? `twenty-${SMALL[n - 20]}` : String(n))
+
+test('the manual names the scenes the check draws, in order, and the number of corpus entries it compiles', () => {
+  assert.deepEqual([11, 16, 20, 22].map(inWords), ['eleven', 'sixteen', 'twenty', 'twenty-two'])
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  const drawn = [...manual.matchAll(/It draws ([a-z-]+) scenes \(([^)]*)\)/g)]
+  assert.equal(drawn.length, 1, 'the manual says once which scenes the check draws')
+  assert.equal(drawn[0][1], inWords(SCENES.length), 'the number of scenes')
+  assert.deepEqual(drawn[0][2].split(', '), SCENES.map((s) => s.name), 'the scenes, in the order the check draws them')
+  const compiled = [...manual.matchAll(/compiles (\d+) shader entries/g)]
+  assert.equal(compiled.length, 1, 'the manual says once how many shader entries the check compiles')
+  assert.equal(Number(compiled[0][1]), corpus().length, 'the corpus entries')
 })
 
 for (const scene of SCENES) {
@@ -100,11 +163,21 @@ for (const scene of SCENES) {
     assert.ok(out.pictures.length + out.words.length > 0, 'it hands back something')
     const names = [...out.pictures.map((p) => p.name), ...out.words.map((w) => w.name)]
     assert.equal(new Set(names).size, names.length, 'names are unique')
+    const named = new Set(scene.rules.flatMap((r) => /^A\d+/.exec(r)?.[0] ?? []))
     for (const p of out.pictures) {
       assert.equal(p.bytes.length, p.width * p.height * FORMATS[p.format].bytes, `${p.name}: tight rows`)
       assert.ok(p.width <= 64 && p.height <= 64, `${p.name}: at most 64 x 64`)
       assert.ok(distinctTexels(p) >= 2, `${p.name}: not one colour (a GPU that drew nothing could match a one-colour picture)`)
       if (scene.grid.length > 0) assert.equal(scene.tolerance(p).edge, 0, `${p.name}: a grid scene's coverage is exact`)
+      // A picture compared under a ledger entry's allowance is compared so only in a scene whose rules name that entry.
+      const t = scene.tolerance(p)
+      const by = ALLOWED_BY[classKey(t.cls)]
+      assert.ok(by !== undefined, `${p.name}: the class ${classKey(t.cls)} is in ALLOWED_BY`)
+      if (by.length > 0) assert.ok(by.some((a) => named.has(a)), `${p.name}: compared under ${classKey(t.cls)}, which ${by.join(' or ')} allows, and the rules name none of them`)
+      if (t.edge > 0) assert.ok(named.has('A1') || named.has('A17'), `${p.name}: edge outliers, which A1 or A17 allows, and the rules name neither`)
+      // The edge budget is one ImageTolerance documents: 0, 1 % of the pixels, or 2 % with four samples (A5's resolve).
+      assert.ok(t.edge === 0 || t.edge === 0.01 || (t.edge === 0.02 && named.has('A5')), `${p.name}: an edge budget of ${t.edge}`)
+      if (t.steps !== undefined) assert.ok(named.has('A8'), `${p.name}: level steps, which A8 allows, and the rules do not name it`)
     }
     for (const w of out.words) {
       assert.equal(w.classes.length, w.words.length, `${w.name}: a class for every word`)
@@ -373,11 +446,227 @@ test('packOutput and unpackOutput: a round trip keeps pictures, words and classe
 
 test('grid scenes keep every edge of their shapes at least 1/8 pixel from every pixel centre', () => {
   const grids = SCENES.filter((s) => s.grid.length > 0)
-  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'blend', 'texel-extent', 'storage', 'constants', 'bindings'])
+  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'constants', 'bindings', 'indirect'])
   for (const s of grids) {
     const least = edgeClearance(s.grid, 64, 64)
     assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
   }
+})
+
+/** Whether a pixel centre lies inside a triangle (a grid shape's edges never pass through one). */
+function inside(t: Tri, px: number, py: number): boolean {
+  const side = (a: Point, b: Point): number => (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])
+  const s = [side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0])]
+  return s.every((x) => x > 0) || s.every((x) => x < 0)
+}
+
+test('strips, vertex-reach and indirect: the colour picture is painted exactly where the grid shapes lie, so a culled or skipped draw paints nothing', async () => {
+  for (const name of ['strips', 'vertex-reach', 'indirect']) {
+    const scene = SCENES.find((s) => s.name === name)
+    assert.ok(scene !== undefined)
+    const p = (await scene.run(soft())).pictures[0]
+    assert.equal(p.format, 'rgba8')
+    // The clear colour (0.125, 0.25, 0.375, 1) in bytes; every probe paints another colour, zero included.
+    const clear = '32,64,96,255'
+    const tris = scene.grid.flat()
+    let painted = 0
+    for (let y = 0; y < p.height; y++) {
+      for (let x = 0; x < p.width; x++) {
+        const texel = Array.from(p.bytes.subarray((y * p.width + x) * 4, (y * p.width + x + 1) * 4)).join(',')
+        const covered = tris.some((t) => inside(t, x + 0.5, y + 0.5))
+        assert.equal(texel !== clear, covered, `${name}: pixel ${x}, ${y}`)
+        if (covered) painted++
+      }
+    }
+    // Every shape is half of a 4 x 8 or 8 x 4 box, cut along a diagonal no pixel centre lies on, and none overlap: 16 pixels each.
+    assert.equal(painted, 16 * tris.length, `${name}: pixels painted`)
+  }
+})
+
+/**
+ * The triangles a strip's list gives (-1 a restart), each as its draw positions in winding order, by a rule for
+ * which triangles are odd: `reset` counts them from 0 again after each restart (the rule the spec pins), `running`
+ * counts them on across restarts, and `position` takes the parity of the triangle's first draw position.
+ */
+function stripOrder(list: readonly number[], rule: 'reset' | 'running' | 'position'): string[] {
+  const out: string[] = []
+  let run = 0
+  let count = 0
+  list.forEach((l, i) => {
+    if (l < 0) {
+      run = 0
+      return
+    }
+    run++
+    if (run < 3) return
+    const j = i - 2
+    const odd = rule === 'reset' ? (run - 3) % 2 === 1 : rule === 'running' ? count % 2 === 1 : j % 2 === 1
+    count++
+    out.push(odd ? `${j + 1} ${j} ${j + 2}` : `${j} ${j + 1} ${j + 2}`)
+  })
+  return out
+}
+
+test('strips: a strip assembler that counts on across a restart, or from the draw position, turns a triangle of a u16 and of a u32 strip around', () => {
+  assert.deepEqual(stripOrder([0, 1, 2, 3, -1, 4, 5, 6], 'reset'), ['0 1 2', '2 1 3', '5 6 7'])
+  assert.deepEqual(stripOrder([0, 1, 2, -1, 3, 4, 5], 'running'), ['0 1 2', '5 4 6'])
+  assert.deepEqual(stripOrder([0, 1, 2, -1, 3, 4, 5], 'position'), ['0 1 2', '4 5 6'])
+  for (const kind of ['u16', 'u32'] as const) {
+    const draws = STRIP_DRAWS.filter((d) => d.kind === kind)
+    // Every indexed strip faces the viewer, so a triangle turned around is culled, and its 16 pixels show the clear
+    // colour (the test above holds the picture to the shapes).
+    assert.ok(draws.every((d) => d.piece.away !== true), `${kind}: every strip faces the viewer`)
+    for (const rule of ['running', 'position'] as const) {
+      const caught = draws.filter((d) => stripOrder(d.list, rule).some((t, k) => t !== stripOrder(d.list, 'reset')[k]))
+      assert.ok(caught.length > 0, `${kind}: some strip tells the ${rule} count from the count that begins again at each restart`)
+    }
+  }
+})
+
+test('strips: the lists hold what STRIP_DRAWS names: two restarts in a row (u16 and u32), a strip opening with one, the pieces, and a restart beside each base vertex', () => {
+  /** The vertex counts of a list's pieces, between restarts. */
+  const pieces = (list: readonly number[]): number[] => {
+    const out: number[] = []
+    let n = 0
+    for (const l of [...list, -1]) {
+      if (l >= 0) n++
+      else if (n > 0) {
+        out.push(n)
+        n = 0
+      }
+    }
+    return out
+  }
+  const twice = (list: readonly number[]): boolean => list.some((l, i) => l < 0 && list[i + 1] < 0)
+  const of = (kind: 'u16' | 'u32') => STRIP_DRAWS.filter((d) => d.kind === kind)
+  for (const kind of ['u16', 'u32'] as const) assert.ok(of(kind).some((d) => twice(d.list)), `${kind}: two restarts in a row`)
+  assert.ok(STRIP_DRAWS.some((d) => d.kind !== 'draw' && d.list[0] < 0), 'an indexed strip opens with a restart')
+  const u16 = of('u16').flatMap((d) => pieces(d.list))
+  assert.ok(u16.every((n) => n >= 2 && n <= 8) && u16.includes(2) && u16.includes(5), `u16 pieces of 2 to 8 vertices, one of two and one of five: ${u16.join(', ')}`)
+  const u32 = of('u32').flatMap((d) => pieces(d.list))
+  assert.ok(u32.every((n) => n >= 3 && n <= 12), `u32 pieces of 3 to 12 vertices: ${u32.join(', ')}`)
+  // A restart compares the index, before the base vertex: a u16 strip with a base vertex other than 0 restarts, and
+  // one whose index 0xFFFD plus a base of 2 is element 0xFFFF draws on.
+  assert.ok(of('u16').some((d) => d.base !== 0 && d.list.includes(-1)), 'a u16 strip with a base vertex other than 0 restarts')
+  assert.ok(of('u16').some((d) => d.base === 2 && d.list.some((l) => l >= 0 && d.piece.first + l - d.base === 0xfffd)), 'a u16 index 0xFFFD with a base vertex of 2')
+  assert.deepEqual(of('u32').filter((d) => d.list.includes(-1)).map((d) => d.base), [10, -10], 'u32 strips that restart, with base vertices 10 and -10')
+})
+
+/**
+ * A soft instance whose command lists record each call of the methods named, with its arguments, in order; its device
+ * records each createBuffer too (method `createBuffer`, the info and the buffer made).
+ */
+function traced(methods: readonly string[]): { readonly instance: Instance; readonly calls: { readonly method: string; readonly args: readonly unknown[]; readonly made?: unknown }[] } {
+  type Methods = Record<string, (...a: unknown[]) => unknown>
+  const calls: { method: string; args: readonly unknown[]; made?: unknown }[] = []
+  const wrap = <T>(o: T, method: string, then: (made: unknown) => void): T => {
+    const m = o as unknown as Methods
+    const real = m[method].bind(o)
+    m[method] = (...a: unknown[]) => {
+      const made = real(...a)
+      then(made)
+      return made
+    }
+    return o
+  }
+  /** Records each call of a method of an object, and what it made. */
+  const record = (o: unknown, method: string): void => {
+    const m = o as Methods
+    const real = m[method].bind(o)
+    m[method] = (...args: unknown[]) => {
+      const made = real(...args)
+      calls.push({ method, args, made })
+      return made
+    }
+  }
+  const instance = wrap(soft(), 'open', (device) => {
+    record(device, 'createBuffer')
+    wrap(device, 'createCommandArena', (arena) => wrap(arena, 'allocate', (list) => methods.forEach((m) => record(list, m))))
+  })
+  return { instance, calls }
+}
+
+test('memory: one copy within a buffer has regions that touch end to end, and one copy within an image has two regions in one level and layer beside one into another layer', async () => {
+  const scene = SCENES.find((s) => s.name === 'memory')
+  assert.ok(scene !== undefined)
+  const { instance, calls } = traced(['copyBuffer', 'copyImage'])
+  await scene.run(instance)
+  const within = (method: string) => calls.filter((c) => c.method === method && c.args[0] === c.args[1]).map((c) => c.args[2])
+  // A region whose destination ends where another's source begins, or begins where it ends.
+  type BufferRegion = { readonly from: number; readonly to: number; readonly size: number }
+  const touch = (a: BufferRegion, b: BufferRegion): boolean => a.to + a.size === b.from || b.from + b.size === a.to
+  const buffers = within('copyBuffer') as (readonly BufferRegion[])[]
+  assert.ok(buffers.some((rs) => rs.some((a, i) => rs.some((b, j) => i !== j && touch(a, b)))), 'a copy within one buffer whose regions touch end to end')
+  type ImageRegion = { readonly from: { readonly level?: number; readonly layer?: number }; readonly to: { readonly level?: number; readonly layer?: number } }
+  const inPlace = (r: ImageRegion): boolean => (r.from.level ?? 0) === (r.to.level ?? 0) && (r.from.layer ?? 0) === (r.to.layer ?? 0)
+  const images = within('copyImage') as (readonly ImageRegion[])[]
+  assert.ok(images.some((rs) => rs.filter(inPlace).length >= 2 && rs.some((r) => !inPlace(r))), 'a copy within one image with two regions in one level and layer, and one into another layer')
+})
+
+test('indirect: only the pass of the scene\'s own compute pipeline writes the indirect buffer (it has no copy-dst use), before the first indirect draw', async () => {
+  const scene = SCENES.find((s) => s.name === 'indirect')
+  assert.ok(scene !== undefined)
+  const { instance, calls } = traced(['copyBuffer', 'updateBuffer', 'zeroBuffer', 'dispatch', 'drawIndirect', 'drawIndexedIndirect'])
+  await scene.run(instance)
+  const first = calls.findIndex((c) => c.method === 'drawIndirect' || c.method === 'drawIndexedIndirect')
+  assert.ok(first >= 0)
+  const args = calls[first].args[0]
+  const made = calls.find((c) => c.method === 'createBuffer' && c.made === args)
+  const use = (made?.args[0] as { readonly use?: readonly string[] } | undefined)?.use
+  assert.ok(use !== undefined && use.includes('storage') && !use.includes('copy-dst'), `the indirect buffer's uses: ${use?.join(', ')}`)
+  const into = (c: (typeof calls)[number]): unknown => (c.method === 'copyBuffer' ? c.args[1] : c.method === 'updateBuffer' || c.method === 'zeroBuffer' ? c.args[0] : undefined)
+  assert.deepEqual(calls.filter((c) => into(c) === args).map((c) => c.method), [], 'no transfer command writes it')
+  assert.ok(calls.slice(0, first).some((c) => c.method === 'dispatch'), 'a dispatch runs before the first indirect draw')
+})
+
+test('indirect: draws bound where a buffer holds nothing are skipped, and draws reach every instance element the instance buffer holds from where it is bound', () => {
+  const reach = SCENE_PIPELINES.find((p) => p.name === 'vertex reach')
+  assert.ok(reach !== undefined && reach.kind === 'render')
+  const [vertex, instance] = reach.buffers
+  const end = (a: { readonly offset: number; readonly format: string }): number => a.offset + (a.format === 'f32x4' ? 16 : a.format === 'f32x2' ? 8 : 4)
+  const at = (k: 'vertex' | 'instance' | 'index') => INDIRECT_DRAWS.filter((d) => d.at?.[k] !== undefined)
+  // Buffer 0 bound where none of its attributes has a whole element (vNone, and no attribute of it limits the draw).
+  assert.ok(at('vertex').some((d) => d.kind === 'draw' && !d.drawn && d.args[0] > 0 && vertex.attributes.every((a) => INDIRECT_BYTES.vertex - (d.at?.vertex ?? 0) < end(a))), 'buffer 0 holding no element')
+  // The instance buffer bound where it holds none (iNone).
+  assert.ok(at('instance').some((d) => !d.drawn && d.args[1] > 0 && instance.attributes.every((a) => INDIRECT_BYTES.instance - (d.at?.instance ?? 0) < end(a))), 'the instance buffer holding no element')
+  // The index buffer bound at its end (no index), an indexed draw with indices.
+  assert.ok(at('index').some((d) => d.kind === 'u16' && !d.drawn && d.args[0] > 0 && d.at?.index === INDIRECT_BYTES.u16), 'the index buffer bound at its end')
+  // Drawn, plain and indexed, with as many instances as the instance buffer holds from where it is bound.
+  for (const kind of ['draw', 'u16'] as const) {
+    assert.ok(at('instance').some((d) => d.kind === kind && d.drawn && d.args[1] === (INDIRECT_BYTES.instance - (d.at?.instance ?? 0)) / instance.stride), `${kind}: every instance element`)
+  }
+})
+
+test('unwritten-position: the cells cover each vertex of B unwritten, two, all three, A\'s first and last, and none; the pipeline with every location taken draws in colours the other never gives', async () => {
+  const is = (vs: readonly number[], want: readonly number[]): boolean => vs.length === want.length && want.every((v) => vs.includes(v))
+  for (const b of [[0], [1], [2], [1, 2], [0, 1, 2]]) assert.ok(UNWRITTEN_CELLS.some((c) => is(c.b, b)), `B with ${b.join(', ')} unwritten`)
+  for (const a of [[0], [2]]) assert.ok(UNWRITTEN_CELLS.some((c) => is(c.a, a)), `A with ${a.join(', ')} unwritten`)
+  assert.ok(UNWRITTEN_CELLS.some((c) => c.a.length === 0 && c.b.length === 0), 'a cell with every position written')
+  const scene = SCENES.find((s) => s.name === 'unwritten-position')
+  assert.ok(scene !== undefined)
+  const p = (await scene.run(soft())).pictures[0]
+  assert.equal(p.format, 'rgba8')
+  // Cells 0 to 7 (a free location) lie above y = 32, cells 8 to 15 (all 16 taken) below; the clear colour is in both.
+  const clear = '32,64,96,255'
+  const colours = (rows: readonly [number, number]): Set<string> => {
+    const out = new Set<string>()
+    for (let y = rows[0]; y < rows[1]; y++) {
+      for (let x = 0; x < p.width; x++) {
+        const texel = Array.from(p.bytes.subarray((y * p.width + x) * 4, (y * p.width + x + 1) * 4)).join(',')
+        if (texel !== clear) out.add(texel)
+      }
+    }
+    return out
+  }
+  const free = colours([0, 32])
+  const taken = colours([32, 64])
+  assert.ok(free.size > 0 && taken.size > 0, 'both pipelines draw')
+  assert.deepEqual([...taken].filter((c) => free.has(c)), [], 'cells 8 to 15 show only colours cells 0 to 7 never show')
+})
+
+test('a scene pipeline has a vertex buffer with no attributes before one with attributes', () => {
+  const hits = SCENE_PIPELINES.filter((s) => s.kind === 'render' && s.buffers.some((b, i) => b.attributes.length === 0 && s.buffers.slice(i + 1).some((c) => c.attributes.length > 0)))
+  assert.ok(hits.length > 0, 'a back end that dropped such a layout and numbered the buffers after it anew would read the wrong buffer')
 })
 
 test('constants: every draw the scene lists shows in its picture, and nothing it does not list paints there', async () => {
@@ -578,7 +867,7 @@ test('compareWords: fma keeps the larger gap at a power of two, where rounding t
 // ---------------------------------------------------------------------------------------------------
 // The corpus
 
-test('corpus: every scene pipeline, the families, the goldens, the bounds, 32 fuzzed modules and the kernels', () => {
+test('corpus: every scene pipeline (fuzz-int\'s 32 programs among them), the families, the goldens, the bounds, 32 fuzzed modules and the kernels', () => {
   const entries = corpus()
   const names = entries.map((e) => e.name)
   assert.equal(new Set(names).size, names.length, 'names are unique')
@@ -589,6 +878,12 @@ test('corpus: every scene pipeline, the families, the goldens, the bounds, 32 fu
   assert.ok(count('golden: ') >= 20)
   assert.equal(count('bounds: '), 4)
   assert.equal(count('fuzz: '), 32)
+  assert.equal(count('scene: fuzz-int '), 32)
+  const entry = (name: string) => entries.find((e) => e.name === name)
+  assert.equal(entry('scene: strips')?.topology, 'triangle-strip')
+  // The live value goes to the lowest free location; with all 16 taken there is none, and only the NaN position is left (A17).
+  assert.deepEqual(entry('scene: unwritten position, a location free')?.modules.map((m) => m.options.live), [1, 1])
+  assert.deepEqual(entry('scene: unwritten position, all locations taken')?.modules.map((m) => m.options.live), [null, null])
   assert.deepEqual(names.filter((n) => n.startsWith('kernel: ')), ['kernel: draws', 'kernel: dispatches'])
   for (const e of entries) {
     assert.ok(e.modules.length >= 1 && e.modules.length <= 2, e.name)
@@ -738,4 +1033,11 @@ test('import closure: from nightglassCheck.ts, relative .ts paths inside the two
   }
   // Node-only files never reach the page: the fake, and every test.
   assert.deepEqual(reached.filter((f) => f.endsWith('.node.ts') || f.endsWith('.test.ts')), [])
+})
+
+test('nightglassScenes.ts imports the public interface, fuzz.ts (the integer programs lowered.test.ts holds too), the comparison, the live location and the kernels, nothing else', () => {
+  const src = readFileSync(resolve(ROOT, 'src/01_Initialize_World/nightglassScenes.ts'), 'utf8')
+  assert.deepEqual([...new Set(specifiers(src))].sort(), [
+    '../07_Execute_Actions/terminal/nightglass/fuzz.ts', '../07_Execute_Actions/terminal/nightglass/index.ts', './nightglassCompare.ts', './nightglassGpu.ts', './nightglassKernels.ts',
+  ])
 })
