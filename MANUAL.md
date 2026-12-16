@@ -7051,8 +7051,8 @@ the production page finds no physics object in the page and has every crafted me
 
 **Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI run,
 the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh page-nightglass`). It
-draws eighteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, depth, blend, msaa,
-texel-extent, storage, alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back
+draws twenty scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, depth, blend, msaa, sampling,
+lod, texel-extent, storage, alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back
 end in Chrome on the software adapter, and with the reference renderer in Node. It compares them picture by picture
 and word by word within the spec's ledger, and compiles 278 shader entries, any compiler message counting as a
 failure. The `depth` scene draws its unclipped pictures only on a device that offers unclipped depth (the software
