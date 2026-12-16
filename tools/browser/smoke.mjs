@@ -1715,9 +1715,9 @@ const QUIET_TAP_MS = 60
  * A page script: keeps how long the last press was down by its two events' own stamps, which is what the rule book
  * times a tap by (idleFade.ts press, lift); null before any. A check that rests on a tap says it in its row.
  */
-const QUIET_HELD = `(() => { const down = new Map(); window.__smokeHeld = null
+const QUIET_HELD = `(() => { const down = new Map(); window.__smokeDownMs = null
   addEventListener('pointerdown', (e) => down.set(e.pointerId, e.timeStamp), { capture: true, passive: true })
-  addEventListener('pointerup', (e) => { if (down.has(e.pointerId)) window.__smokeHeld = Math.round(e.timeStamp - down.get(e.pointerId)); down.delete(e.pointerId) }, { capture: true, passive: true })
+  addEventListener('pointerup', (e) => { if (down.has(e.pointerId)) window.__smokeDownMs = Math.round(e.timeStamp - down.get(e.pointerId)); down.delete(e.pointerId) }, { capture: true, passive: true })
   return true })()`
 /** A page expression: a place where a finger lands on the bare city (the canvas or the look area) with no resting piece's box under it, or null. */
 const QUIET_BARE = `(() => { const boxes = [...document.querySelectorAll('[data-fade]')].map((e) => e.getBoundingClientRect())
@@ -5186,7 +5186,9 @@ const SCENARIOS = {
       await p.b.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: t, touchPoints: [{ x, y, id, radiusX: 4, radiusY: 4, force: 1 }] })
       await p.b.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: t + QUIET_TAP_MS / 1000, touchPoints: [] })
     }
-    const held = async (p) => { const ms = await p.eval('window.__smokeHeld'); return `the page saw the press down ${ms === null ? 'not at all' : `${ms} ms`} by its events' stamps (a tap is at most ${FADE.tapMs})` }
+    // (Named apart from everything the two blocks below declare: a boolean called `held` in the desktop block once
+    // stood in front of this, and the row that asked it stopped the scenario with "held is not a function".)
+    const sawDown = async (p) => { const ms = await p.eval('window.__smokeDownMs'); return `the page saw the press down ${ms === null ? 'not at all' : `${ms} ms`} by its events' stamps (a tap is at most ${FADE.tapMs})` }
 
     const run = async (p, who) => {
       const restIs = (want, ms = patience) => p.waitFor(`${QUIET_REST} === ${JSON.stringify(want)}`, ms).then(() => true, () => false)
@@ -5232,7 +5234,7 @@ const SCENARIOS = {
       const woke = await q.restIs('', 5_000)
       wrong = await q.off('1')
       const lit = await p.eval(QUIET_PIECES)
-      check(bare !== null && woke && wrong.length === 0, q.label('a tap on the city brings everything back at full strength'), `tapped ${bare}; ${await held(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      check(bare !== null && woke && wrong.length === 0, q.label('a tap on the city brings everything back at full strength'), `tapped ${bare}; ${await sawDown(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
       const moved = boxes(lit).filter((b, i) => b !== boxes(atRest)[i])
       check(lit.length === atRest.length && moved.length === 0, q.label('at rest every piece keeps its place and its size'), moved.slice(0, 4).join(' | '))
       await p.shot('quiet-phone-lit')
@@ -5348,10 +5350,10 @@ const SCENARIOS = {
       check(woke && wrong.length === 0, q.label('a mouse that moves brings everything back at full strength'), `data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
       const head = await p.eval(centreOf(`[...document.querySelectorAll('[data-fade="status"]')].find((e) => e.getBoundingClientRect().width > 0)`))
       if (head) { await p.mouse('mouseMoved', head[0] - 4, head[1]); await p.mouse('mouseMoved', head[0], head[1]) }
-      const held = await q.restIs(without('status'))
+      const cursorHolds = await q.restIs(without('status'))
       await sleep(1_500)
       const stillHeld = await q.rest()
-      check(head !== null && held && stillHeld === without('status'), q.label('the cursor resting on a panel keeps that panel up while the others rest'), `cursor at ${head}; data-rest ${JSON.stringify(stillHeld)}`)
+      check(head !== null && cursorHolds && stillHeld === without('status'), q.label('the cursor resting on a panel keeps that panel up while the others rest'), `cursor at ${head}; data-rest ${JSON.stringify(stillHeld)}`)
 
       // A click on the city captures the mouse: from then on it turns the head, and neither it nor the keys are news.
       await p.mouse('mouseMoved', city[0], city[1])
@@ -5371,7 +5373,7 @@ const SCENARIOS = {
       await p.mouse('mouseReleased', city[0], city[1])
       const glanced = await q.restIs('', 5_000)
       wrong = await q.off('1')
-      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `${await held(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `${await sawDown(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
 
       // The console's words: off and on, and high contrast, which holds the quiet screen off and says so.
       const opened = await p.openConsole()
