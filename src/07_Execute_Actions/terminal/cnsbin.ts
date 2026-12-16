@@ -442,15 +442,18 @@ OPTIONS
 
 NOTES
     Options go before the file, and only one file can be named. A line
-    of the file is shown without the blanks at its ends, each tab as a
-    space, and cut after 120 characters, with ... added. A statement
-    that goes on over more lines is listed under the line it starts on.
-    The orders of one line can come in more than one stretch: the step
-    and the jump back of a loop follow its body, under the loop's line
-    again, and the end of a function comes under its closing brace.
-    Nothing runs, so the city is never read. A long listing is written
-    a piece at a time, and the rest of the system runs between two
-    pieces.
+    of the file is shown without the blanks at its ends, each tab or
+    other control character in it (a carriage return, a backspace, an
+    escape) as a space, and cut after 120 characters, with ... added. A
+    statement that goes on over more lines is listed under the line it
+    starts on, but the value a block ends with and each else if come
+    under the lines they start on, and what follows a block under the
+    line of the statement around it again. So the orders of one line can
+    come in more than one stretch: the step and the jump back of a loop
+    follow its body, under the loop's line again, and the end of a
+    function comes under its closing brace. Nothing runs, so the city is
+    never read. A long listing is written a piece at a time, and the
+    rest of the system runs between two pieces.
 
 STATUS
     0 when the file was listed. 1 when the listing could not be written

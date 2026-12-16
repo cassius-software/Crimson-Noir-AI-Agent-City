@@ -505,8 +505,10 @@ const MAKE_BIG = 'print("let mut x = 0;");\nfor i in 0..4094 { print("x += 1;");
 const WIDE = `let a = [[[[1; 1]; 1]; 1]; 1];\nprint(a${',a'.repeat(16_363)});\n`
 const MAKE_WIDE = 'print("let a = [[[[1; 1]; 1]; 1]; 1];");\nput_byte(112); put_byte(114); put_byte(105); put_byte(110); put_byte(116); put_byte(40); put_byte(97);\nfor i in 0..16363 { put_byte(44); put_byte(97); }\nput_byte(41); put_byte(59); put_byte(10);\n'
 /**
- * A file whose plain listing is about as long as a file's can be: one print of a 250-deep array 15,749 times, a line
- * of 19,749,264 characters (the checker refuses nesting past 256 levels); and the program that writes it.
+ * A file with a long plain listing: one print of a 250-deep array 15,749 times, a line of 19,749,264 characters; and
+ * the program that writes it. It is not the longest a file can give: the checker refuses nesting past 256 levels only
+ * where the source writes it, and a type it infers through a chain of fills (`let a2 = [a1; 1];`) can be deeper, so a
+ * file of the same size lists in more (one found lists in 35,818,598 characters).
  */
 const DEEP = `let a = ${'['.repeat(250)}1${'; 1]'.repeat(250)};\nprint(a${',a'.repeat(15_748)});\n`
 const MAKE_DEEP = 'put_byte(108); put_byte(101); put_byte(116); put_byte(32); put_byte(97); put_byte(32); put_byte(61); put_byte(32);\nfor i in 0..250 { put_byte(91); }\nput_byte(49);\nfor i in 0..250 { put_byte(59); put_byte(32); put_byte(49); put_byte(93); }\nput_byte(59); put_byte(10);\nput_byte(112); put_byte(114); put_byte(105); put_byte(110); put_byte(116); put_byte(40); put_byte(97);\nfor i in 0..15748 { put_byte(44); put_byte(97); }\nput_byte(41); put_byte(59); put_byte(10);\n'
@@ -659,7 +661,7 @@ test('cnslist: one piece a turn, the rest of the system running between, the who
   assert.deepEqual(all('cns mkwide.cns > wide.cns; wc -c wide.cns', b, s), [`${WIDE.length} wide.cns`])
   const wide = text(listingOf(WIDE, true))
   assert.deepEqual(all('cnslist -p wide.cns > w.txt; wc -c w.txt; sha256sum w.txt', b, s), [`${wide.length} w.txt`, `${hex(sha256(new TextEncoder().encode(wide)))}  w.txt`])
-  // About the longest listing a file can give, 20,108,250 characters, goes through a pipe whole (no disk holds it).
+  // A listing of 20,108,250 characters goes through a pipe whole (no disk holds it).
   put('mkdeep.cns', MAKE_DEEP, b, s)
   assert.deepEqual(all('cns mkdeep.cns > deep.cns; wc -c deep.cns; cnslist -p deep.cns | wc -c', b, s), [`${DEEP.length} deep.cns`, '20108250'])
   // In the background, held by a reader that never reads, the prompt answers while it lists.
@@ -689,6 +691,20 @@ test('cnslist: Ctrl+C, stop and a closed pipe end it with 130, 143 and 141, from
   assert.deepEqual(all('stop %1; wait %1; echo $?', b, s), ['143'])
   assert.ok(!os.system.kernel.ps().some((p) => p.name === 'cnslist'), 'cnslist ended')
   assert.deepEqual(all("sh -c 'cnslist big.cns; echo $? >&2' | head -n 1", b, s), [listingOf(BIG, false)[0], '!141'])
+})
+
+test('cnslist: a control character inside a source line reaches the screen as a space, so each note there starts with ; and its line\'s number, and the runs are as before', () => {
+  const b = city()
+  const s = replSession(host())
+  // A stray carriage return, old carriage-return line ends, backspaces in a comment, and an escape that would open a
+  // sequence the screen eats.
+  const bs = '\\010'.repeat(12)
+  assert.deepEqual(all(`printf 'print(1);\\rprint(2);\\n' > cr.cns; printf 'let x = 1;\\rprint(x);\\rprint(x + 1);\\r' > mac.cns; printf 'print(7); // ${bs}(8);\\n' > bs.cns; printf 'print(1); //\\033]2;x\\n' > esc.cns`, b, s), [])
+  assert.deepEqual(all('cnslist cr.cns | head -n 2', b, s), ['fn <main>() -> void  frame 0 stack 1', '; 1  print(1); print(2);'])
+  assert.deepEqual(all('cnslist mac.cns | head -n 2', b, s), ['fn <main>() -> void  frame 0 stack 2', '; 1  let x = 1; print(x); print(x + 1);'])
+  assert.deepEqual(all('cnslist bs.cns | head -n 2', b, s), ['fn <main>() -> void  frame 0 stack 1', `; 1  print(7); // ${' '.repeat(12)}(8);`])
+  assert.deepEqual(all('cnslist esc.cns | head -n 2; echo $?', b, s), ['fn <main>() -> void  frame 0 stack 1', '; 1  print(1); // ]2;x', '0'])
+  assert.deepEqual(all('cns cr.cns; cns mac.cns; cns bs.cns; cns esc.cns', b, s), ['1', '2', '1', '2', '7', '1'])
 })
 
 /** The language's page, whose section "Programs in files" the last test runs. */

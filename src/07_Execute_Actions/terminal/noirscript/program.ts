@@ -66,8 +66,10 @@ export interface NoirProgram {
 /**
  * A listing, or why there is none: `shown` is 'NAME: internal error: MESSAGE' when something thrown inside stopped it
  * (no line of it is given then). A note's source is the line without the blanks at either end (spaces, tabs and
- * carriage returns, as the lexer counts blanks), each tab left inside it a space, cut after 120 code points with '...'
- * added.
+ * carriage returns, as the lexer counts blanks), each control character left inside it (U+0000 to U+001F, U+007F to
+ * U+009F: a tab, a carriage return, a backspace, an escape) a space, cut after 120 code points with '...' added. So a
+ * note holds no control character for the console's screen to act on, and there it starts with its `; L` whatever
+ * its line holds.
  */
 export type NoirListing =
   | { readonly ok: true; readonly lines: readonly string[] }
@@ -121,11 +123,13 @@ function shownLine(source: string, line: number): string[] {
 
 /** Whether a UTF-16 unit is a blank of the lexer's: a space, a tab or a carriage return. */
 const blank = (unit: number): boolean => unit === 0x20 || unit === 0x09 || unit === 0x0d
+/** Whether a UTF-16 unit is a control character: below 0x20 (a tab among them), DEL, or the second set (0x80 to 0x9f). */
+const control = (unit: number): boolean => unit < 0x20 || (unit >= 0x7f && unit <= 0x9f)
 
 /**
- * Source line `text` as a listing's note shows it (see NoirListing): its blanks at either end dropped, each tab left a
- * space, cut after NOTED_LINE code points with '...' added. It reads no more of the line than the note shows, past the
- * blanks at its ends.
+ * Source line `text` as a listing's note shows it (see NoirListing): its blanks at either end dropped, each control
+ * character left a space, cut after NOTED_LINE code points with '...' added. It reads no more of the line than the note
+ * shows, past the blanks at its ends.
  */
 function noted(text: string): string {
   let from = 0
@@ -136,7 +140,7 @@ function noted(text: string): string {
   let count = 0
   for (const ch of text.slice(from, to)) {
     if (count === NOTED_LINE) return `${shown}...`
-    shown += ch === '\t' ? ' ' : ch
+    shown += control(ch.charCodeAt(0)) ? ' ' : ch
     count++
   }
   return shown

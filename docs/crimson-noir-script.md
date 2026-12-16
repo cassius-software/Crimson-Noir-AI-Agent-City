@@ -481,12 +481,17 @@ instead of running them; `cnslist -` reads the program from the input. Options g
 refused. Each function comes under the header `noir asm` gives it (its name, its parameter and return types, its frame
 and its operand stack), the file's fns in the order written and then its top level, `<main>`, with an empty line between
 two. A note, `; L  source`, comes before the first order of each stretch of code that the line table gives to line L:
-the line's number and its text, without the blanks (spaces, tabs, carriage returns) at either end, each tab inside it a
-space, cut after 120 code points with `...` added. A statement's orders come under the line it starts on, even when it
-goes on over more lines, and statements that share a line share its note. A line's code can come in more than one
-stretch: the step and the jump back of a loop follow its body, under the loop's line again, and a fn's `RET` comes under
-its closing brace (`<main>`'s comes under its last statement's line). A first line that starts with `#!` is read as an
-empty one, as `cns` reads it, so the notes keep the file's line numbers.
+the line's number and its text, without the blanks (spaces, tabs, carriage returns) at either end, each control
+character left inside it (U+0000 to U+001F and U+007F to U+009F: a tab, a carriage return, a backspace, an escape) a
+space, and cut after 120 code points with `...` added, so that on the screen a note always starts with its `; L`. The
+table gives a statement's orders to the line it starts on, even when it goes on over more lines, and statements that
+share a line share its note; but a block's tail expression and an `else if` each come under the line they start on, and
+what follows a nested block (a loop's step and jump back, the jump past an `else`, the rest of the statement) comes
+under the line of the statement or tail around it again. So one statement that holds a block can be listed under
+several lines, and one line's code can come in more than one stretch. A fn's `RET` comes under its closing brace;
+`<main>`'s comes under its last statement's line, or under the last `else if` when that statement is an `if` with one.
+A first line that starts with `#!` is read as an empty one, as `cns` reads it, so the notes keep the file's line
+numbers.
 
 ```console
 $ cnslist squares.cns

@@ -5,17 +5,21 @@
  * Why does this file exist? It pins the listing of a Crimson Noir Script program kept in a file (program.ts `listing`,
  * disasm.ts `annotate`), which /bin/cnslist prints: each function under its header, one order a line, a note
  * `; L  source` before each stretch of code its line table gives a line, an empty line between two functions; the
- * plain listing, which is `noir asm`'s for the same source; how a note shows its source line (the ends trimmed, a tab
- * as a space, cut after 120 code points); the file's own orders by name; a listing that never throws and never
- * changes a run; and the two shapes that once made a listing slow: many functions on one long line, and one print of a
- * deep type thousands of times.
- * What breaks if it is removed? cnslist could show an order under the wrong line, drift from `noir asm`, or stop with a
- * throw on a file it cannot list, and no test would say so.
+ * plain listing, which is `noir asm`'s for the same source; how a note shows its source line (the ends trimmed, each
+ * control character inside it a space, cut after 120 code points); the lines a block's tail, an `else if` and what
+ * follows a nested block come under; the file's own orders by name; a listing that never throws and never changes a
+ * run; and the two shapes that once made a listing slow, many functions on one long line and one print of a deep type
+ * thousands of times, with a count that each type a print names and each line's note are worked out once.
+ * What breaks if it is removed? cnslist could show an order under the wrong line, drift from `noir asm`, write a
+ * character that moves the screen's cursor, grow slow again, or stop with a throw on a file it cannot list, and no
+ * test would say so.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { tyName } from './ast.ts'
 import type { NoirListing, NoirProgram } from './index.ts'
 import { MAX_SOURCE, NoirSession, compileProgram } from './index.ts'
+import type { CompiledFn } from './vm.ts'
 
 const NAME = 'test.cns'
 const SQUARES = 'fn square(n: i32) -> i32 {\n  n * n\n}\nlet mut total = 0;\nfor i in 1..4 {\n  print(i, square(i));\n  total += square(i);\n}\nprint(total);\n'
@@ -176,4 +180,101 @@ test('one print of a deep type thousands of times, as long as a file may be: the
   assert.equal(line.length, 19_749_264)
   assert.deepEqual(plain, new NoirSession().asm(src).out)
   assert.deepEqual(listed(src).filter((l) => l !== '' && !l.startsWith('; ')), plain)
+})
+
+test('notes: each control character left inside a line is a space (a carriage return, a backspace, an escape, DEL, the second set), so the screen shows each note from its ; L', () => {
+  const notes = (src: string): string[] => listed(src).filter((l) => l.startsWith('; '))
+  // A lone carriage return is a blank to the lexer, so a file with old carriage-return line ends is one line, one note.
+  assert.deepEqual(notes('print(1);\rprint(2);\n'), ['; 1  print(1); print(2);'])
+  assert.deepEqual(notes('let x = 1;\rprint(x);\rprint(x + 1);\r'), ['; 1  let x = 1; print(x); print(x + 1);'])
+  // On the screen a carriage return would go back to the start and write over the note's own start.
+  assert.deepEqual(notes('print(1); //\r; 1  print(2);\n'), ['; 1  print(1); // ; 1  print(2);'])
+  assert.deepEqual(notes(`print(7); // ${'\b'.repeat(12)}(8);\n`), [`; 1  print(7); // ${' '.repeat(12)}(8);`])
+  assert.deepEqual(notes('/*\x1b]2;x\x07*/ print(3);\n'), ['; 1  /* ]2;x */ print(3);'])
+  assert.deepEqual(notes('print(1); // \x00\x01\x7f\x85\x9b\x9fx\n'), [`; 1  print(1); // ${' '.repeat(6)}x`])
+  // Characters that are not control characters stay: a no-break space, a line separator, a wide moon.
+  assert.deepEqual(notes('print(1); // a\u00a0b\u2028c\u{1F319}\n'), ['; 1  print(1); // a\u00a0b\u2028c\u{1F319}'])
+  // Each counts as one code point toward the cut, as any character does.
+  const ctl = `print(1); //${'\x01'.repeat(120)}`
+  assert.deepEqual(notes(`${ctl}\n`), [`; 1  print(1); //${' '.repeat(108)}...`])
+  // A run is not changed by what a note shows.
+  const r = program('print(1);\rprint(2);\n').start({ args: [] })
+  assert.deepEqual(r.resume(Infinity), { kind: 'ended', status: 0 })
+  assert.deepEqual(r.take(), [{ fd: 1, text: '1' }, { fd: 1, text: '2' }])
+})
+
+test('notes: a block\'s tail and each else if come under the line each starts on, what follows a nested block under its statement\'s line again, and <main>\'s RET under the last else if of an if that ends the file', () => {
+  // One statement over eight lines, holding blocks, comes under five of them, its own line three times.
+  assert.deepEqual(listed('let a = 3;\nlet x = if a == 1 {\n  1\n} else if a == 2 {\n  2\n} else {\n  3\n};\nprint(x);\n'), [
+    'fn <main>() -> void  frame 0 stack 2',
+    '; 1  let a = 3;',
+    '0000  PUSH 3',
+    '0002  STORE_GLOBAL 0 1',
+    '; 2  let x = if a == 1 {',
+    '0005  LOAD_GLOBAL 0 1',
+    '0008  PUSH 1',
+    '0010  EQ_32',
+    '0012  JMP_IF_NOT 0018',
+    '; 3  1',
+    '0014  PUSH 1',
+    '; 2  let x = if a == 1 {',
+    '0016  JMP 0033',
+    '; 4  } else if a == 2 {',
+    '0018  LOAD_GLOBAL 0 1',
+    '0021  PUSH 2',
+    '0023  EQ_32',
+    '0025  JMP_IF_NOT 0031',
+    '; 5  2',
+    '0027  PUSH 2',
+    '; 4  } else if a == 2 {',
+    '0029  JMP 0033',
+    '; 7  3',
+    '0031  PUSH 3',
+    '; 2  let x = if a == 1 {',
+    '0033  STORE_GLOBAL 1 1',
+    '; 9  print(x);',
+    '0036  LOAD_GLOBAL 1 1',
+    '0039  PRINT 1 i32',
+    '0042  RET 0',
+  ])
+  // An if statement with an else if, last in the file: nothing after it notes line 2 again, so the RET is line 4's.
+  assert.deepEqual(listed('let a = 2;\nif a == 1 {\n  print(1);\n} else if a == 2 {\n  print(2);\n}\n').slice(-6), ['0028  JMP_IF_NOT 0035', '; 5  print(2);', '0030  PUSH 2', '0032  PRINT 1 i32', '; 4  } else if a == 2 {', '0035  RET 0'])
+  // With a plain else, the RET is the if's line, its last statement's.
+  assert.deepEqual(listed('let a = 2;\nif a == 1 {\n  print(1);\n} else {\n  print(2);\n}\n').slice(-2), ['; 2  if a == 1 {', '0026  RET 0'])
+})
+
+test('a listing works out each type a print names once a function, and each source line\'s note once, however many values or functions share them', () => {
+  // A print of 601 values of two types: the function's two types are each read once, by the plain and the annotated
+  // listing alike, not once a value.
+  const p = program(`let a = [[1; 1]; 1];\nlet b = 2.5;\nprint(a${',b,a'.repeat(300)});\n`)
+  const { fns, main } = Reflect.get(p, 'compiled') as { readonly fns: readonly CompiledFn[]; readonly main: CompiledFn }
+  assert.deepEqual(main.types.map(tyName), ['[[i32; 1]; 1]', 'f32'])
+  let reads = 0
+  const types = new Proxy(main.types, {
+    get(t, key, receiver): unknown {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+      return Reflect.get(t, key, receiver)
+    },
+  })
+  Object.defineProperty(p, 'compiled', { value: { fns, main: { ...main, types } } })
+  for (const plain of [true, false]) {
+    reads = 0
+    assert.ok(lines(p.listing(plain)).includes(`1813  PRINT 601 [[i32; 1]; 1]${' f32 [[i32; 1]; 1]'.repeat(300)}`), `plain ${plain}`)
+    assert.equal(reads, 2, `plain ${plain}`)
+  }
+  // Forty fns on one line, then a loop whose line has two stretches: each line of the source is read once.
+  const q = program(`${Array.from({ length: 40 }, (_, i) => `fn g${i}() {}`).join(' ')}\nfor i in 0..2 {\n  print(i);\n}\n`)
+  const source = Reflect.get(q, 'source') as string
+  const read = new Map<number, number>()
+  const split = (at: string): string[] => new Proxy(source.split(at), {
+    get(t, key, receiver): unknown {
+      if (typeof key === 'string' && /^\d+$/.test(key)) read.set(Number(key) + 1, (read.get(Number(key) + 1) ?? 0) + 1)
+      return Reflect.get(t, key, receiver)
+    },
+  })
+  Object.defineProperty(q, 'source', { value: { split } })
+  const notes = lines(q.listing(false)).filter((l) => l.startsWith('; '))
+  assert.equal(notes.filter((l) => l.startsWith('; 1  ')).length, 40)
+  assert.deepEqual(notes.slice(40), ['; 2  for i in 0..2 {', '; 3  print(i);', '; 2  for i in 0..2 {'])
+  assert.deepEqual([...read].sort((x, y) => x[0] - y[0]), [[1, 1], [2, 1], [3, 1]])
 })

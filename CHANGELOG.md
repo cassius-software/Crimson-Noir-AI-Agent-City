@@ -19,21 +19,22 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `/bin/cnslist` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads and compiles a file as `cns` does, with `cns`'s
   messages under its own name and `cns`'s statuses for a file it cannot read or compile, and prints the orders instead
   of running them: each function under its header, and before the orders of each statement the number and text of the
-  line it starts on (`; 5  for i in 1..4 {`). `cnslist -p` leaves those lines out and prints exactly what `noir asm`
-  prints for the same source typed at the prompt before anything was defined: a test holds that for every source of the
-  fuzz corpora, the probes and the lessons' lines that compiles both as a noir line and as a file, and another that
-  every note of their listings sits at its line-table pair and shows that line. `cnslist -` reads the program from the
-  input, and a second file is refused. The status is 0 when the file was listed, 2 when nothing was, and 1, with the
-  system's message, when the listing could not be written. Nothing runs and the city is never read. The listing is
-  written in pieces of at most 1,024 lines and 65,536 characters with a breath before each, so the rest of the system
-  runs while a long one is written, and Ctrl+C (130), `stop` (143) and a closed pipe (141) end it as they end any
-  program. Tab after `cns` now offers `cns` and `cnslist`. A print's types are named once a function rather than once a
-  value, in code `noir asm` shares. The 12 tests of what `cns` does pass unchanged (its tests of its name, its page and
-  the docs are only extended), and so does the golden digest of what every noir line of the fuzz corpora, the
-  adversarial shapes, the lessons and the probes gives, `noir asm` listings included. The new page `man cnslist` is held
-  to the manual's shape, and `man cns` and `man noir` name it. `docs/crimson-noir-script.md` has a new part, "Listing
-  one: `cnslist`", whose examples `cnsbin.test.ts` runs as written. Tests: 8 in `noirscript/listing.test.ts`, 2 in
-  `fuzz.test.ts` and 7 in `cnsbin.test.ts`.
+  line it starts on (`; 5  for i in 1..4 {`, each control character in it shown as a space, so a carriage return or a
+  backspace in the file never writes over the number on the screen). `cnslist -p` leaves those lines out and prints
+  exactly what `noir asm` prints for the same source typed at the prompt before anything was defined: a test holds that
+  for every source of the fuzz corpora, the probes and the lessons' lines that compiles both as a noir line and as a
+  file, and another that every note of their listings sits at its line-table pair and shows that line. `cnslist -`
+  reads the program from the input, and a second file is refused. The status is 0 when the file was listed, 2 when
+  nothing was, and 1, with the system's message, when the listing could not be written. Nothing runs and the city is
+  never read. The listing is written in pieces of at most 1,024 lines and 65,536 characters with a breath before each,
+  so the rest of the system runs while a long one is written, and Ctrl+C (130), `stop` (143) and a closed pipe (141)
+  end it as they end any program. Tab after `cns` now offers `cns` and `cnslist`. A print's types are named once a
+  function rather than once a value, in code `noir asm` shares. The 12 tests of what `cns` does pass unchanged (its
+  tests of its name, its page and the docs are only extended), and so does the golden digest of what every noir line of
+  the fuzz corpora, the adversarial shapes, the lessons and the probes gives, `noir asm` listings included. The new page
+  `man cnslist` is held to the manual's shape, and `man cns` and `man noir` name it. `docs/crimson-noir-script.md` has
+  a new part, "Listing one: `cnslist`", whose examples `cnsbin.test.ts` runs as written. Tests: 11 in
+  `noirscript/listing.test.ts`, 2 in `fuzz.test.ts` and 8 in `cnsbin.test.ts`.
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
   `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
   language check and compile all of it, and only then runs it, with the words after the file as its arguments:
