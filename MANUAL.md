@@ -2484,9 +2484,15 @@ cinema camera, the HUD. Track B is this console on its own.
     the city or reach the first walk's exam, even with the elite tier open. `cnslist file` prints the orders a file
     compiles to instead of running it: each function under its header, and before the orders of each statement the
     number and text of the line it starts on (`; 5  for i in 1..4 {`); `cnslist -p` leaves those lines out and prints
-    exactly what `noir asm` prints for the same source typed at the prompt before anything was defined. `man cns`,
-    `man cnslist` and `man noir` are the pages; `docs/crimson-noir-script.md`, "Programs in files", has the rules and
-    the examples `cnsbin.test.ts` runs.
+    exactly what `noir asm` prints for the same source typed at the prompt before anything was defined. `cnsdebug
+    file` steps through a run: it starts the program stopped before its first order and reads words at the prompt
+    `cnsdebug> `: `mark 6` or `mark square` stops the run before line 6 or fn square, `go` runs on to a mark or the
+    end, `step`, `over` and `out` move by lines and calls, `order` by one order, and `here`, `lines`, `show NAME`,
+    `locals`, `globals` and `calls` show where it stands and what its variables hold, after a failure too; `restart`
+    runs it again with the marks kept, `words` lists the words and `quit` leaves. A mark changes no step: the run takes
+    the steps `cns -t` counts. `-i file` gives the program its input. `man cns`, `man cnslist`, `man cnsdebug` and
+    `man noir` are the pages; `docs/crimson-noir-script.md`, "Programs in files", has the rules and the examples
+    `cnsbin.test.ts` runs.
 - **Not a headless engine.** Track B is "no engine" plus `render off`; a page-side simulation without a renderer
   is not attempted.
 
