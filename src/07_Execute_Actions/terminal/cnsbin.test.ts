@@ -12,7 +12,8 @@
  * (plain, exactly what noir asm prints for the same source), each refusal it shares with cns, its own wrong calls, a
  * write that fails, its pieces and its turns, and its ends by Ctrl+C, stop and a closed pipe; cnsdebug's prompt at the
  * terminal, its echo away from it (CR LF line ends read as LF, only a space, tab or CR dropped from a line's end, and a
- * line with no end in WORD_LINE_READ bytes ending it), words from a file as from a pipe, read a byte at a time so that
+ * line with no end in WORD_LINE_READ bytes ending it, a CR among them, while at the terminal a typed line is read whole
+ * and refused), words from a file as from a pipe, read a byte at a time so that
  * nothing past the line of its last word is taken, a line of WORD_LINE bytes taken and a longer one refused, its
  * refusals (cns's, its own and -i's), its input, its statuses (a write that fails and words that cannot be read among
  * them), a part-written line ended where its two outputs reach one place (the terminal, one file, one pipe) and
@@ -790,6 +791,13 @@ test('cnsdebug: at the terminal the console shows cnsdebug> while it reads and a
   assert.deepEqual(all("printf 'here\\f\\nquit\\n' | cnsdebug squares.cns | head -n 3 | tail -n 1 | wc -c", b, s), ['16'], 'cnsdebug> here, the form feed and the line end')
   // A line with no line end in its first WORD_LINE_READ bytes ends cnsdebug: the words never come.
   assert.deepEqual(all('cnsdebug squares.cns < /dev/zero; echo $?', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;', `!cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes`, '2'])
+  // A carriage return at a line's end is not counted against WORD_LINE, but it is one of those WORD_LINE_READ bytes: a
+  // line of WORD_LINE_READ - 1 bytes then LF is read and refused as too long, and the words go on; the same line then
+  // CR LF has no line end in its first WORD_LINE_READ bytes, and ends cnsdebug.
+  put('fill.cns', 'for i in 0..arg_i32(0) { put_byte(120); }\nif arg_i32(1) == 1 { put_byte(13); }\nput_byte(10);\nprint(1234);\n', b, s)
+  const filled = (cr: number): string[] => all(`cns fill.cns ${WORD_LINE_READ - 1} ${cr} > w.txt; cnsdebug squares.cns < w.txt > out.txt; echo $?; tail -n 3 out.txt | cut -c 1-40`, b, s)
+  assert.deepEqual(filled(0), ['0', `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> 1234', "no word '1234': words lists them"])
+  assert.deepEqual(filled(1), [`!cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes`, '2', 'squares.cns: stopped before its first or', 'line 4 of <main>: let mut total = 0;'])
 })
 
 test('cnsdebug: each refusal cns gives for the same file, with cnsdebug\'s name; its own wrong calls; and -i\'s refusals; each with status 2', () => {
@@ -958,7 +966,7 @@ test('cnsdebug: through one pipe (2>&1 | cat) a part-written line ends at the pr
   assert.ok(CNS_MANUAL.cnsdebug.replace(/\s+/g, ' ').includes("1, with the system's message, when what it writes could not be written or its words could not be read (a full disk, a closed descriptor)."))
 })
 
-test('cnsdebug: its page and the language\'s page say what it does: which words say where the run stands, what an answer repeats, how the run comes to a loop\'s line, and when a line of words gives status 2', () => {
+test('cnsdebug: its page and the language\'s page say what it does: which words say where the run stands, what an answer repeats, how the run comes to a loop\'s line, and when a line of words gives status 2 (only away from the terminal)', () => {
   const b = city()
   const s = replSession(host())
   put('squares.cns', SQUARES, b, s)
@@ -969,6 +977,15 @@ test('cnsdebug: its page and the language\'s page say what it does: which words 
   assert.ok(doc.includes('After each word that runs the program (`go`, `step`, `over`, `out`, `order`, and an empty line that repeats one) and after `here` and `restart`, it says where the run stands'), 'the language\'s page')
   assert.ok(doc.includes('an answer repeats at most 40 characters of a word, a number or a name it does not know, and shows a name, a type, an order or a source line cut after 120 characters'))
   assert.ok(doc.includes('at a line of words with no line end in its first 65,536 bytes, and after an internal error'))
+  // Only away from the terminal: there a typed line is read whole, however long, and refused (sixth review).
+  assert.ok(page.includes('A line of words holds at most 1024 bytes, and away from the terminal one with no line end in its first 65536 bytes ends cnsdebug.'))
+  assert.ok(page.includes('2 away from the terminal at a line of words with no line end in its first 65536 bytes, and after an internal error.'))
+  assert.ok(doc.includes('away from the terminal at a line of words with no line end in its first 65,536 bytes, and after an internal error'))
+  assert.deepEqual(all('cnsdebug squares.cns', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;'])
+  assert.deepEqual(all('x'.repeat(WORD_LINE_READ + 1), b, s), [`a line of words holds at most ${WORD_LINE} bytes`])
+  assert.deepEqual(all('here', b, s), ['line 4 of <main>: let mut total = 0;', 'next order: 0000  PUSH 0', 'steps so far: 0'])
+  assert.deepEqual(all('quit', b, s), [])
+  assert.deepEqual(all('echo $?', b, s), ['0'])
   assert.ok(doc.includes("So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of its own."))
   // The words that neither run the program nor are here or restart say nothing of where it stands.
   const said = all("printf 'mark 7\\nmarks\\nshow total\\nlocals\\nglobals\\ncalls\\nlines 1\\nunmark 1\\nwords quit\\nquit\\n' | cnsdebug squares.cns", b, s)

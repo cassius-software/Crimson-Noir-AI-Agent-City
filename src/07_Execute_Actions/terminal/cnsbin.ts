@@ -457,9 +457,10 @@ function* readInput(sys: Sys, file: string): Task<Uint8Array | number> {
  * one typed line whole, and the console shows DEBUG_PROMPT before it; anywhere else the line is read a byte at a time
  * (as the shell's `read` reads), so nothing after it is taken from the input. `long` is set, and the bytes past
  * WORD_LINE dropped (with the start of a character the cut left unfinished, so the text ends on a whole one), when the
- * line holds more; a carriage return at its end is a blank (stepper.ts word) and is not counted, so a words file with
- * CR LF line ends reads as one with LF at every length. Away from the terminal at most WORD_LINE_READ bytes of a line
- * are read: `endless` is set when none of them ended it.
+ * line holds more; a carriage return at its end is a blank (stepper.ts word) and is not counted against WORD_LINE, so a
+ * words file with CR LF line ends is held to WORD_LINE as one with LF is. Away from the terminal at most WORD_LINE_READ
+ * bytes of a line are read, a carriage return among them: `endless` is set when none of them ended it (so a line of
+ * 65,535 bytes then CR LF ends cnsdebug, where the same line then LF is refused as too long).
  */
 function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; readonly long: boolean; readonly endless: boolean } | null> {
   const bytes: number[] = []
@@ -782,7 +783,8 @@ NOTES
     The input holds the words, so neither the program nor its input can
     be -. Away from the terminal each line of words is shown after the
     prompt, before its answer. A line of words holds at most 1024 bytes,
-    and one with no line end in its first 65536 bytes ends cnsdebug.
+    and away from the terminal one with no line end in its first 65536
+    bytes ends cnsdebug.
     A value longer than 1024 characters is not shown: show NAME[i] shows
     one element. locals, globals, calls and marks show at most 64. When
     the program has written part of a line, cnsdebug ends that line
@@ -798,9 +800,10 @@ STATUS
     system's message, when what it writes could not be written or its
     words could not be read (a full disk, a closed descriptor). 2 when
     nothing ran: a wrong call, a file or an input that could not be
-    read, or a file that did not compile; 2 at a line of words with no
-    line end in its first 65536 bytes, and after an internal error. 130
-    after Ctrl+C, 143 after stop, 141 when what it writes to has gone.
+    read, or a file that did not compile; 2 away from the terminal at a
+    line of words with no line end in its first 65536 bytes, and after
+    an internal error. 130 after Ctrl+C, 143 after stop, 141 when what
+    it writes to has gone.
 
 EXAMPLE
     printf 'let x = 6;\\nprint(x * 7);\\n' > six.cns

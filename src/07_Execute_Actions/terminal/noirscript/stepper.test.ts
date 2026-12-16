@@ -30,7 +30,10 @@
  * compare is come to each time; an if used as a value with its then block on the statement's line comes to that line
  * a second time (pinned, as documented); a mark on a `loop {` line stops after each pass, never before the first; show
  * reads a query's column inside its where; and here before a print of one type thousands of arrays deep answers, and
- * the session goes on.
+ * the session goes on. After the sixth review: where two blocks end on one line after an inner for, an outer for's step
+ * is come to after each pass, an outer while's compare each time it runs, and a break never stops at an if's jump past
+ * its else; a mark on a `loop {` line after a statement stops at the loop's jump back after each pass; and the run is
+ * given its input a piece at a time, so an order over a mebibyte of blanks takes many turns.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
@@ -40,7 +43,7 @@ import { test } from 'node:test'
 import type { Ty } from './ast.ts'
 import { T } from './ast.ts'
 import type { Named, Stopped, Way } from './debug.ts'
-import { Code, DebugRun, QUANTUM_MAX, SHOWN_NAMES, SHOWN_TEXT, SHOWN_VALUE, STEP_MAX, saneQuantum } from './debug.ts'
+import { Code, DebugRun, INPUT_PIECE, QUANTUM_MAX, SHOWN_NAMES, SHOWN_TEXT, SHOWN_VALUE, STEP_MAX, TURN_PIECES, saneQuantum } from './debug.ts'
 import type { NoirOut, NoirProgram, NoirStop, NoirTables } from './index.ts'
 import { compileProgram, startStepper } from './index.ts'
 import type { NoirDebugStart, NoirStepper } from './stepper.ts'
@@ -582,7 +585,7 @@ test('bounds: a go turn runs at most QUANTUM steps, and a turn of step, over, ou
   }
 })
 
-test('input: the whole of it is given before the first order, and the status is the program\'s once it ended, 1 once it failed, 0 before', () => {
+test('input: the whole of it is given before the first order, and the status is the program\'s once it ended, 1 once it failed, 0 before; the run takes it INPUT_PIECE bytes at a time, at most TURN_PIECES pieces a turn', () => {
   const sum = stepper(SUM, 'sum.cns', { input: new TextEncoder().encode('1 2 3\n') })
   assert.deepEqual(sum.say('go'), ['6', 'the run ended with status 0 after 36 steps'])
   assert.equal(sum.s.status, 0)
@@ -615,7 +618,25 @@ test('input: the whole of it is given before the first order, and the status is 
   const MIXED = 'put_byte(65); eprintln(2);\nprint(3);\n'
   assert.deepEqual(stepper(MIXED, 'mixed.cns').say('step'), ['b:A', '!2', '', 'line 2 of <main>: print(3);'])
   assert.deepEqual(stepper(MIXED, 'mixed.cns', { joined: false }).say('step'), ['b:A', '!2', '', 'line 2 of <main>: print(3);'])
-  assert.deepEqual(stepper(MIXED, 'mixed.cns', { joined: true }).say('step'), ['b:A', '!2', 'line 2 of <main>: print(3);'])
+  // The run is given its input INPUT_PIECE bytes at a time as it asks for more, at most TURN_PIECES pieces a turn (sixth
+  // review): a read skips every blank the run holds in one order, so one order over 1 MiB of blanks takes a turn for
+  // each TURN_PIECES pieces, and the end of the input one more piece, not one turn for the whole; its steps and its
+  // output are a plain run's.
+  const READS = 'let mut n = 0;\nwhile has_input() { n += read_i32(); }\nprint(n);\n'
+  const blanks = ' '.repeat(1_048_576)
+  const wide = stepper(READS, 'reads.cns', { input: new TextEncoder().encode(blanks) })
+  assert.deepEqual(wide.say('step'), ['line 2 of <main>: while has_input() { n += read_i32(); }'])
+  assert.deepEqual(wide.say('order'), ['part way through line 2 of <main>: while has_input() { n += read_i32(); }'])
+  assert.equal(wide.turns, Math.ceil((blanks.length / INPUT_PIECE + 1) / TURN_PIECES))
+  assert.deepEqual(wide.say('here').slice(1), ['next order: 0006  JMP_IF_NOT 0019', 'steps so far: 3'])
+  assert.deepEqual(wide.say('go'), ['0', 'the run ended with status 0 after 7 steps'])
+  assert.equal(plain(READS, [], blanks).steps, 7)
+  // Numbers over many pieces, a word cut between two of them among them, read as a plain run reads them.
+  const numbers = Array.from({ length: 20_000 }, (_, k) => String(k % 1000)).join('\n')
+  const many = stepper(READS, 'reads.cns', { input: new TextEncoder().encode(numbers) })
+  const run = plain(READS, [], numbers)
+  assert.deepEqual(many.say('go'), [...shown(run.out).map((l) => l.slice(2)), `the run ended with status 0 after ${run.steps} steps`])
+  assert.ok(numbers.length > 8 * INPUT_PIECE)
 })
 
 test('locals and values: the innermost of two names, a for\'s variable over its loop only, a let once stored, a global before its let, a column of the city, and a value over SHOWN_VALUE characters', () => {
@@ -1142,7 +1163,7 @@ test('at a fn\'s closing brace the locals of its body still hold their values: l
   assert.deepEqual(rows(H), [`h.c:0-${fnH.code.length}`, `h.a:5-${fnH.code.length - 2} body`, `h.x:15-${fnH.code.length - 2}`])
 })
 
-test('where two blocks end on one line (`} }`), the outer statement\'s jump only leaves the line, as the inner one\'s does: a break that lands on it does not stop there, and an outer while\'s compare is where a mark on its line stops each time it runs', () => {
+test('where two blocks end on one line (`} }`), the outer statement\'s jump only leaves the line, as the inner one\'s does: a break that lands on it does not stop there, and an outer while\'s compare is where a mark on its line stops each time it runs; after an inner for as well, whose step code starts that stretch, and an outer for\'s step is where the run comes to the line after each pass', () => {
   /** The answers of `words` typed one after another. */
   const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
   // A while in an if's then block, both opened on line 2: the break lands on the if's jump past its else, which goes on
@@ -1182,6 +1203,56 @@ test('where two blocks end on one line (`} }`), the outer statement\'s jump only
     at(35, outerCompare, 1, null), at(45, innerCompare, 2, 0), at(54, innerCompare, 2, 1), at(63, innerCompare, 2, 2),
     at(68, outerCompare, 2, null), '2 / the run ended with status 0 after 75 steps',
   ])
+  // After an inner for, whose step code starts the stretch under the line again (sixth review): the outer statement's
+  // code after the inner for's jump back is entered only by a jump, and is taken as a stretch of its own. A mark on a
+  // line that holds both loops stops at each one's place: the inner for's step after each of its passes, and an outer
+  // for's step after each of its own (i = 3 too, whose inner loop never runs), as with one statement a line.
+  /** Each stop of go after go with a mark on `line`: the steps, the order it stands before and `show NAME`; then the end. */
+  const marked = (src: string, line: number, name: string): string[] => {
+    const m = stepper(src)
+    m.say(`mark ${line}`)
+    const seen: string[] = []
+    for (let k = 0; k < 40; k++) {
+      const g = m.say('go')
+      if (!g.at(-1)!.startsWith('mark 1: ')) {
+        seen.push(g.join(' / '))
+        break
+      }
+      seen.push(`${m.s.steps} ${m.say('here')[1]!.slice('next order: '.length)} ${m.say(`show ${name}`)[0]!.replace(/ here: .*/, '')}`)
+    }
+    return seen
+  }
+  const FOR = 'let mut pairs = 0;\nfor i in 0..4 { for j in i + 1..4 {\n  pairs += 1;\n} }\nprint(pairs);\n'
+  const innerStep = '0060  LOAD_LOCAL 2 1'
+  const outerStep = '0072  LOAD_LOCAL 0 1'
+  const pass = (steps: number, order: string, i: number): string => `${steps} ${order} i: i32 = ${i}`
+  assert.deepEqual(marked(FOR, 2, 'i'), [
+    "2 0005  PUSH 0 no 'i'", pass(24, innerStep, 0), pass(37, innerStep, 0), pass(50, innerStep, 0), pass(59, outerStep, 0),
+    pass(82, innerStep, 1), pass(95, innerStep, 1), pass(104, outerStep, 1), pass(127, innerStep, 2), pass(136, outerStep, 2),
+    pass(155, outerStep, 3), '6 / the run ended with status 0 after 167 steps',
+  ])
+  // An outer while whose compare is part way through line 1, around an inner for: its jump back only leaves the line, and
+  // a mark there stops at the compare each time it runs (n = 0, 1, 2, 3), and at the inner for's step after its pass.
+  const WHILE_FOR = 'let mut n = 0; while n < 3 { n += 1; for i in 0..n % 2 {\n  print(i);\n} }\nprint(n);\n'
+  const whileCompare = '0005  LOAD_GLOBAL 0 1'
+  assert.deepEqual(marked(WHILE_FOR, 1, 'n'), [
+    `2 ${whileCompare} n: i32 = 0`, '22 0055  LOAD_LOCAL 0 1 n: i32 = 1', `32 ${whileCompare} n: i32 = 1`, `51 ${whileCompare} n: i32 = 2`,
+    '71 0055  LOAD_LOCAL 0 1 n: i32 = 3', `81 ${whileCompare} n: i32 = 3`, '3 / the run ended with status 0 after 88 steps',
+  ])
+  // A for in an if's then block, both opened on line 2: the break lands on the if's jump past its else, which only
+  // leaves the line, so step goes from the break's line to line 8, as with the while above.
+  const IF_FOR = 'let n = 3;\nif n > 0 { for i in 0..n {\n  if i == 1 { break; }\n  print(i);\n} } else {\n  print(-1);\n}\nprint(n);\n'
+  const head = 'line 2 of <main>: if n > 0 { for i in 0..n {'
+  const brk = 'line 3 of <main>: if i == 1 { break; }'
+  assert.deepEqual(said(stepper(IF_FOR), Array(7).fill('step')), [[head], [brk], ['line 4 of <main>: print(i);'], ['0', head], [brk], ['line 8 of <main>: print(n);'], ['3', 'the run ended with status 0 after 38 steps']])
+  for (const src of [FOR, WHILE_FOR, IF_FOR]) {
+    const code = debugRun(src).code
+    for (let line = 1; line <= code.lines.length; line++) {
+      const places = code.placesOf(line)
+      assert.equal(places.length > 0, code.nextWithCode(line - 1) === line, `${src}: line ${line}`)
+      for (const a of places) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
+    }
+  }
   // Each place a mark by line is written is where the run comes to that line, and every line with code has one.
   for (const src of [IF, WHILE, LINE]) {
     const code = debugRun(src).code
@@ -1205,7 +1276,7 @@ test('an if used as a value, its then block on the statement\'s line and its els
   assert.deepEqual(said(stepper(LABEL, 'test.cns', { args: ['1'] }), ['mark 2', 'go', 'go', 'go']).slice(1), [[`mark 1: ${line2}`], [`mark 1: ${line2}`], ['0', 'the run ended with status 0 after 11 steps']])
 })
 
-test('a mark on a loop { line whose body is on the lines below stops at the loop\'s jump back after each pass that runs to the end of its body, so never before the first pass (one on a loop written on one line does), and words mark says so', () => {
+test('a mark on a loop { line whose body is on the lines below stops at the loop\'s jump back after each pass that runs to the end of its body, so never before the first pass (one on a loop written on one line does), and words mark says so; a statement before the loop on its line changes none of that', () => {
   /** The answers of `words` typed one after another. */
   const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
   const LOOP = 'let mut k = 0;\nloop {\n  k += 1;\n  if k > 2 { break; }\n}\nprint(k);\n'
@@ -1217,6 +1288,17 @@ test('a mark on a loop { line whose body is on the lines below stops at the loop
   const ONE = 'mark 1: line 2 of <main>: loop { k += 1; if k > 2 { break; } }'
   assert.deepEqual(said(stepper('let mut k = 0;\nloop { k += 1; if k > 2 { break; } }\nprint(k);\n'), ['mark 2', 'go', 'show k', 'go', 'show k', 'go', 'show k', 'go']).slice(1), [[ONE], ['k: i32 = 0'], [ONE], ['k: i32 = 1'], [ONE], ['k: i32 = 2'], ['3', 'the run ended with status 0 after 32 steps']])
   assert.deepEqual(stepper(LOOP).say('words mark').slice(3), ['On a loop { line with its body on the lines below, a mark stops at the', "loop's jump back, after a pass that runs to the end of its body: never", 'before the first pass, nor after one that ends in continue or break.'])
+  // A statement before the loop on its line (sixth review): the loop's jump back to its body's first line is still where
+  // the run comes to that line, after each pass that runs to the end of the body, as with `loop {` on a line of its own;
+  // the mark stops at the statement once, before the loop.
+  const BEFORE = 'let mut tries = 0; loop {\n  tries += 1;\n  if tries > 3 { break; }\n}\nprint(tries);\n'
+  const shared = 'line 1 of <main>: let mut tries = 0; loop {'
+  assert.deepEqual(said(stepper(BEFORE), ['mark 1', 'go', 'show tries', 'here', 'go', 'show tries', 'go', 'show tries', 'go']), [
+    [`mark 1 on ${shared.replace(' of <main>', '')}`], [`mark 1: ${shared}`], ['tries: i32 = 1'], [shared, 'next order: 0026  JMP 0005', 'steps so far: 10'],
+    [`mark 1: ${shared}`], ['tries: i32 = 2'], [`mark 1: ${shared}`], ['tries: i32 = 3'], ['4', 'the run ended with status 0 after 41 steps'],
+  ])
+  const body = ['line 2 of <main>: tries += 1;', 'line 3 of <main>: if tries > 3 { break; }']
+  assert.deepEqual(said(stepper(BEFORE), Array(13).fill('step')).flat(), [...body, shared, ...body, shared, ...body, shared, ...body, 'line 5 of <main>: print(tries);', '4', 'the run ended with status 0 after 41 steps'])
 })
 
 test('inside a query\'s where, show NAME of a column of its table shows the column at the row the where reads, as the where reads the name there: over a global or a local of the same name begun before the query, not over a local declared inside it, and after a failure in the where too', () => {

@@ -755,8 +755,10 @@ The run comes to a line, for a mark on it, `step` and `over`, where the line tab
 except at a stretch that only leaves a line it has a stretch of already: a `while`'s jump back after its body and an
 `if`'s jump past its `else`, which the compiler puts under the statement's line again after a block on later lines.
 There it comes to the line the jump lands on, or leaves the fn. Where two blocks end on one line (`} }`, the statements
-around them begun on one line too), the outer statement's jump follows the inner one's in that stretch and only leaves
-the line as well: a `break;` out of the inner loop that lands on it comes to the line it goes on to. A `return;`,
+around them begun on one line too), the outer statement's code follows the inner one's jump in that stretch, and is
+taken as a stretch of its own: an outer `for`'s step is where the run comes to the line after each pass (as it is with
+one statement a line), and an outer jump only leaves the line as well, so a `break;` out of the inner loop that lands
+on it comes to the line it goes on to. A `return;`,
 `break;` or `continue;` that starts a later stretch of a line (`print(n); } else { return; }`) is that line's own code,
 and the run comes to the line there.
 `<main>`'s return after its last statement is never where the run comes to a line: after it the run has ended. And
@@ -766,10 +768,11 @@ even where its `where` holds an `if` over several lines (each row comes to the l
 loop written inside the `where` comes to its own line again, on each pass, as any loop does.
 So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its
 compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of
-its own. A `loop {` whose body is on the lines below it has no code on its line but its jump back: a mark there stops
-after each pass that runs to the end of the body, so never before the first pass, nor after a pass that ends in
-`continue;` or `break;` (a loop that leaves in its first pass never stops it); written on one line, a `loop` is come to
-before each pass. Where a block of an `if` ends part way through a later line than the `if`'s own
+its own. A `loop {` whose body is on the lines below it has no code of its own on its line but its jump back, where
+the run comes to the line even when a statement comes before the loop on it: a mark there stops at the jump back after
+each pass that runs to the end of the body, so never before the loop's first pass (the statement before it stops it
+once), nor after a pass that ends in `continue;` or `break;` (a loop that leaves in its first pass never stops it
+there); written on one line, a `loop` is come to before each pass. Where a block of an `if` ends part way through a later line than the `if`'s own
 (`print(2); } print(3);`), the rest of that line is where the jump past the block lands: the run comes to the line there
 on the path that jumps past the block (when the condition skips a `then` block with no `else`, or after the `then`
 block, past an `else` block), and on the path through the block, already on that line, it comes to it a second time when
@@ -822,16 +825,16 @@ and local with its type, its cells in the frame and the orders where it holds it
 up to the fn's closing brace, where `step` stops before the fn returns); the code is the same with the table as without
 it, and a noir line is compiled with neither. `go` runs in turns of 16,384 steps, as `cns` does, and
 `step`, `over`, `out` and `order`, which run one order at a time, in turns of 2,048; each turn queues at most 65,536
-characters of the program's output and the characters of its last order, its bytes handed on in one piece, and `step`,
+characters of the program's output and the characters of its last order, its bytes handed on in one piece, and gives
+the program at most 65,536 bytes of its input, 8,192 at a time as it asks for more (as `cns` reads it), and `step`,
 `over` and `out` give up after 1,000,000 steps and say where the run still is, so a word never holds the page, and
 Ctrl+C ends `cnsdebug` (130) at the end of a turn. A program that reads the city gets one snapshot when `cnsdebug`
 starts, kept for every `restart`. The status is the program's own once it ended, 1 once it failed, and 0 when the words
 ended before the run did; 2 when nothing ran (a wrong call, a file or an input that could not be read, a file that did
-not compile), at a line of words with no line end in its first 65,536 bytes, and after an internal error, which
-`cnsdebug` answers as
-`NAME: internal error: MESSAGE` instead of throwing. It is 1 as well when the city's tables could not be read for the
-program, and, with the system's message, when what `cnsdebug` writes cannot be written (a disk that fills, or
-`/dev/full`) or its words cannot be read (a closed input), as for `cns`.
+not compile), away from the terminal at a line of words with no line end in its first 65,536 bytes, and after an
+internal error, which `cnsdebug` answers as `NAME: internal error: MESSAGE` instead of throwing. It is 1 as well when
+the city's tables could not be read for the program, and, with the system's message, when what `cnsdebug` writes
+cannot be written (a disk that fills, or `/dev/full`) or its words cannot be read (a closed input), as for `cns`.
 
 ### Limits
 - `FILE_LIMITS`: 100,000,000 steps unless `-s` gives another budget (from 1 to 1,000,000,000); 262,144 cells (1 MiB,

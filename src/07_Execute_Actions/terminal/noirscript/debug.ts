@@ -9,15 +9,18 @@
  * next mark or its end (`go`, with an optional count of steps), to where the run next comes to a source line (`step`),
  * the same without stopping inside a call it runs into (`over`, even once the fn it began in has returned), until the
  * running fn returns (`out`), or one order (`order`). Where the run comes to a line (stopsOf) is read from the line
- * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump (two,
- * where two blocks end on one line) or a return, and <main>'s own return; where a loop's jump back lands inside its own
- * stretch, so a loop written on one line is come to on each pass, as one over more lines is (a query's loop over its
- * rows is no such loop, and the code after a block in its `where`, under its line again, is no place the run comes to
- * the line: a query's line is come to once, unless a loop is written inside the `where`); and where a jump from another
- * line lands part way through a stretch (the rest of a line after an if's block that ends part way through it). go goes
- * in turns of at most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one
- * order a resume, in turns of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its
- * bytes joined into one piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark
+ * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump or a
+ * return, and <main>'s own return (where two blocks end on one line, each part of that stretch after a jump counts as a
+ * stretch of its own, so an outer for's step is one and an outer jump is not; and a `loop`'s jump back to its body's
+ * first line below is one, a statement before the loop on its line or not); where a loop's jump back lands inside its
+ * own stretch, so a loop written on one line is come to on each pass, as one over more lines is (a query's loop over
+ * its rows is no such loop, and the code after a block in its `where`, under its line again, is no place the run comes
+ * to the line: a query's line is come to once, unless a loop is written inside the `where`); and where a jump from
+ * another line lands part way through a stretch (the rest of a line after an if's block that ends part way through
+ * it). go goes in turns of at most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which
+ * run one order a resume, in turns of an eighth of that; each turn queues at most twice TURN_OUT characters of output,
+ * its bytes joined into one piece, and gives the run at most TURN_PIECES pieces of its input, INPUT_PIECE bytes each,
+ * as it asks for them; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark
  * the run stands on is written back for the one order it covers and then written again, so a run stopped at marks takes
  * exactly the steps of a run without them. It reads the run as it stands, after a failure too: the line and the order
  * it stands before (cut at SHOWN_TEXT characters, its types named only that far), the open calls, a frame's locals by
@@ -46,6 +49,13 @@ export const SHOWN_VALUE = 1_024
 export const SHOWN_NAMES = 64
 /** The most characters of a source line, a name, a type or an order shown; a longer one is cut there with '...'. */
 export const SHOWN_TEXT = 120
+/** The most bytes of its input a run is given at once, as cns reads them (cnsbin.ts PIECE). */
+export const INPUT_PIECE = 8_192
+/**
+ * The most pieces of its input one turn gives the run. A read order skips every blank the run holds in one step, so a
+ * run given its whole input at once could skip all of it in one order (a mebibyte of blanks, from cnsdebug -i).
+ */
+export const TURN_PIECES = 8
 /** The steps of a go turn when DebugStart.quantum is no finite number: cns's quantum. */
 export const QUANTUM_DEFAULT = 16_384
 /** The most steps a go turn runs, whatever DebugStart.quantum asks: a longer turn would hold the page. */
@@ -81,9 +91,12 @@ export function typeText(ty: Ty): string {
 /** How a debugger's run goes on: see the doc comment. */
 export type Way = 'go' | 'step' | 'over' | 'out' | 'order'
 
-/** A run's start for a debugger: `start`'s, the whole of its standard input given at once, and the steps of a turn. */
+/** A run's start for a debugger: `start`'s, the whole of its standard input, and the steps of a turn. */
 export interface DebugStart extends NoirStart {
-  /** The program's whole standard input (its end follows it); empty when absent. */
+  /**
+   * The program's whole standard input (its end follows it); empty when absent. The run is given it INPUT_PIECE bytes
+   * at a time, when it asks for more, as cns gives what it reads.
+   */
   readonly input?: Uint8Array
   /** The most steps one go turn runs (saneQuantum makes it a whole number from 1 to QUANTUM_MAX). */
   readonly quantum: number
@@ -137,9 +150,14 @@ interface Query { readonly pc: number; readonly row: number; readonly table: num
  * compiler adds after a block nested in a statement, under the statement's line again (compiler.ts block), so its line
  * is below the highest line of the stretches before it; a `break;`, `continue;` or `return;` that starts a later
  * stretch of a line is a statement of its own, on the highest line so far, and is one. Where two blocks end on one line
- * (`} }`, the statements around them begun on one line too), the outer statement's jump follows the inner one's in that
- * stretch: it only leaves the line too, and where it lands is one, not the jump itself where a `break` from the inner
- * loop lands on it. And where a loop's jump back lands inside the jump's own stretch (a loop written on one line), the
+ * (`} }`, the statements around them begun on one line too), the outer statement's code follows the inner one's jump in
+ * that stretch (after an inner for's step code and jump back, or an inner while's or if's jump), and is entered only by
+ * a jump: each part of the stretch after a jump (a query's jump back to its next row aside) or a return counts as a
+ * stretch of its own, as it would be with one statement a line. So an outer for's step is one, and an outer jump only
+ * leaves the line: where it lands is one, not the jump itself where a `break` from the inner loop lands on it. A
+ * `loop`'s jump back to its body's first line below is one even when a statement before the loop has a stretch of its
+ * line already (`let k = 0; loop {`): the run comes to the loop's line there, as at a `loop {` line's only code. And
+ * where a loop's jump back lands inside the jump's own stretch (a loop written on one line), the
  * run comes to the line again each pass: one too; a query's jump back to its next row (QNEXT) is not a loop written in
  * the source, and adds none. Nor is a stretch inside a query's row loop on the query's own line one: it is the code the
  * compiler adds after a block in the query's `where` (the rest of the expression, the row's count and the jump back),
@@ -150,9 +168,9 @@ interface Query { readonly pc: number; readonly row: number; readonly table: num
  * end. So does a path that never left a line where the rest of a statement after an if used as a value comes under the
  * statement's line again (its then block on that line, its else block on later lines: the rest of `let label = if n > 0
  * { 1 } else {`, then `0` and `};`, is a stretch start of line 1, where the jump past the else lands). A `loop {` whose
- * body has lines of its own has no code on its line but its jump back, a stretch of a line with none before it, so one:
- * the run comes to that line after a pass that runs to the end of the body, never before the first. <main>'s own
- * return, its last order, is never one: after it the run has ended.
+ * body has lines of its own has no code of its own on its line but its jump back, which is one: the run comes to that
+ * line after a pass that runs to the end of the body, never before the first. <main>'s own return, its last order, is
+ * never one: after it the run has ended.
  */
 function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; readonly pairs: Int32Array } {
   const code = fn.code
@@ -176,14 +194,27 @@ function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; read
   for (let k = 0; k < t.length; k += 2) {
     const pc = t[k]!
     const line = t[k + 1]!
-    const op = code[pc]
-    if (seen.has(line) && line < highest && (op === Op.JMP || op === Op.RET)) {
-      leaves.set(pc, op === Op.JMP ? code[pc + 1]! : -1)
-      // Two blocks that end on one line (`} }`, their statements' headers on one line too): the outer statement's jump
-      // (an if's past its else, a while's back) follows the inner one's in the same stretch, and only leaves the line
-      // as well; the run comes to it only by a jump that ends the inner statement (its compare's exit, a break).
+    if (seen.has(line) && line < highest) {
+      // The code after a nested block, under the statement's line again. Where two blocks end on one line (`} }`, their
+      // statements begun on one line too) it is the inner statement's code, then the outer one's: each part after a
+      // jump (but a query's jump back to its next row, after which its expression goes on) or a return is entered only
+      // by a jump (the inner loop's exit, a break), as the outer statement's stretch would be with one statement a
+      // line, and is taken as one.
       const end = k + 2 < t.length ? t[k + 2]! : code.length
-      for (let q = pc + 2; op === Op.JMP && q < end && code[q] === Op.JMP; q += 2) leaves.set(q, code[q + 1]!)
+      for (let q = pc, part = true; q < end;) {
+        const op = code[q]!
+        const to = code[q + 1]!
+        // A jump only leaves the line, but for a loop's jump back to its body's first line below (`let k = 0; loop {`):
+        // the run comes to the loop's line there, as at a `loop {` line's only code.
+        if (part) {
+          if (op === Op.RET) leaves.set(q, -1)
+          else if (op === Op.JMP && (to > q || lineOf[to] === line)) leaves.set(q, to)
+          else at[q] = 1
+        }
+        part = (op === Op.JMP && code[to] !== Op.QNEXT) || op === Op.RET
+        const n = OPERANDS[op] ?? 0
+        q += 1 + (n < 0 ? 1 + to : n)
+      }
     } else at[pc] = 1
     seen.add(line)
     if (line > highest) highest = line
@@ -408,6 +439,10 @@ export class DebugRun {
   /** The most steps a go turn runs, and a turn of the ways that run one order a resume (an eighth, at least 1). */
   private readonly quantum: number
   private readonly orderQuantum: number
+  /** The program's whole input, how many of its bytes the run has been given, and whether its end has been given. */
+  private readonly given: Uint8Array
+  private fed = 0
+  private closed = false
   /** What the run wrote and the debugger has not handed on; `bytes` holds the bytes written since its last line. */
   private out: NoirOut[] = []
   private bytes: Uint8Array[] = []
@@ -420,8 +455,7 @@ export class DebugRun {
     this.orderQuantum = Math.max(1, this.quantum >> 3)
     const input = runInput(code.parts, opts, true)
     this.input = input
-    input.file.input.give(opts.input ?? null)
-    input.file.input.give(null)
+    this.given = opts.input ?? new Uint8Array(0)
     this.own = [...input.fns, input.main]
     this.covered = this.own.map(() => undefined)
     this.callMarks = this.own.map(() => undefined)
@@ -543,14 +577,15 @@ export class DebugRun {
 
   /**
    * One turn of a way: at most `quantum` steps for go and an eighth of that for the ways that run one order a resume,
-   * and about twice TURN_OUT characters of output, then `going`; or where it stopped. Never throws past the run: a
-   * throw out of here is the caller's internal error.
+   * about twice TURN_OUT characters of output and TURN_PIECES pieces of input, then `going`; or where it stopped.
+   * Never throws past the run: a throw out of here is the caller's internal error.
    */
   turn(g: Going): Stopped {
     const st = this.state
     const from = st.steps
     const most = g.way === 'go' ? this.quantum : this.orderQuantum
     let queued = 0
+    let pieces = 0
     /** Where the call the last order made entered a fn, when a fn's mark covered that call. */
     let entered: At | null = null
     for (;;) {
@@ -563,7 +598,7 @@ export class DebugRun {
       }
       if (g.taken >= g.limit) return g.way === 'go' ? { kind: 'arrived' } : { kind: 'still' }
       const used = st.steps - from
-      if (used >= most || queued >= TURN_OUT) return { kind: 'going' }
+      if (used >= most || queued >= TURN_OUT || pieces >= TURN_PIECES) return { kind: 'going' }
       const w = this.where()
       const before = st.steps
       let r
@@ -579,9 +614,13 @@ export class DebugRun {
         } finally {
           if (w.marked) code[w.at.pc] = BREAK
         }
-        g.orders++
-        // A fn's mark covered the call this order made: the run stops where it entered the fn, before its first order.
-        if (st.depth > depth && (this.callMarks[w.at.fn]?.[w.at.pc] ?? 0) > 0) entered = this.where().at
+        // A read that waited for input did not run (vm.ts gave its step back): it runs again once more is given.
+        if (r.input !== true) {
+          g.orders++
+          // A fn's mark covered the call this order made: the run stops where it entered the fn, before its first
+          // order.
+          if (st.depth > depth && (this.callMarks[w.at.fn]?.[w.at.pc] ?? 0) > 0) entered = this.where().at
+        }
       }
       g.taken += st.steps - before
       if (st.depth < g.floor) g.floor = st.depth
@@ -599,9 +638,29 @@ export class DebugRun {
         }
       }
       if (r.paused === true || r.mark === true) continue
-      // A run fed its whole input never waits for more: the input stop cannot come, and is a failure if it does.
-      this.settle(r.input === true ? 'internal error: the run asked for input it was given' : r.error, r.fault, r.exit)
+      // The run waits for more of its input: the next piece, or its end, and the read runs again.
+      if (r.input === true && this.feed()) {
+        pieces++
+        continue
+      }
+      // A run that was given the end of its input never waits for more: the input stop is a failure if it comes.
+      this.settle(r.input === true ? 'internal error: the run asked for input after its end' : r.error, r.fault, r.exit)
     }
+  }
+
+  /** Gives the run the next INPUT_PIECE bytes of its input, or its end after the last; false once the end was given. */
+  private feed(): boolean {
+    if (this.closed) return false
+    const file = this.input.file.input
+    if (this.fed < this.given.length) {
+      const to = Math.min(this.given.length, this.fed + INPUT_PIECE)
+      file.give(this.given.subarray(this.fed, to))
+      this.fed = to
+    } else {
+      file.give(null)
+      this.closed = true
+    }
+    return true
   }
 
   /** Whether a step, over, out or order has arrived where it was going, the run standing before the order at `at`. */
