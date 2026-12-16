@@ -3,9 +3,9 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is /bin/cns, the program that runs a program written in Crimson Noir Script and kept in
- * a file, and /bin/cnslist, which lists the orders such a file compiles to; and it is the one place where the language
- * (noirscript/) and the console's operating layer (os/) meet: neither folder imports the other, and the types of the
- * layer's programs are derived here from what it exports.
+ * a file, /bin/cnslist, which lists the orders such a file compiles to, and /bin/cnsdebug, which steps through a run of
+ * one; and it is the one place where the language (noirscript/) and the console's operating layer (os/) meet: neither
+ * folder imports the other, and the types of the layer's programs are derived here from what it exports.
  * `cns` reads the file (refused by its size before it is read, a device refused unread, then decoded as UTF-8 text),
  * has the language check and compile all of it, and only then runs it, in turns of QUANTUM steps with a breath between
  * them (one quantum lasting across its stops for input), so a long program never holds the page and Ctrl+C or `stop`
@@ -18,15 +18,24 @@
  * messages, then writes the program's listing (program.ts `listing`; with -p, `noir asm`'s listing of the same source)
  * in pieces of at most LIST_LINES lines and LIST_CHARS characters, with a breath before each. It never runs the
  * program and never reads the city. Its status is 0 when the file was listed, 2 when nothing was (a wrong call, a file
- * that could not be read or did not compile, or an internal error), and the kernel's 1 when a write failed. The manual
- * pages `cns`, `cnslist` and `noir` are kept here, beside the programs they describe. commands.ts builds the console
- * object beside cityFiles and adds the programs and the pages to the system.
- * What breaks if it is removed? /bin/cns, /bin/cnslist and their pages are gone: a program in a file has nothing to
- * run it or list its orders, and a script whose first line is #!/bin/cns no longer runs.
+ * that could not be read or did not compile, or an internal error), and the kernel's 1 when a write failed.
+ * `cnsdebug` reads and compiles the file as `cns` does, with the same messages, reads the whole input -i names, takes
+ * the one snapshot of the city a run gets and keeps it for every restart, then hands each line of words it reads to the
+ * language's stepper (noirscript/stepper.ts) and writes the answer: one word a turn, and a word that runs the program
+ * one turn after another (go QUANTUM steps a turn, the others an eighth of that), with a breath between. At the
+ * terminal the console shows DEBUG_PROMPT while it reads a line; anywhere else it reads a byte at a time, as the
+ * shell's `read` does, writes each line after the prompt (the blanks at its end dropped) before its answer, and ends
+ * with 2 at a line with no line end in its first WORD_LINE_READ bytes. Its status is the program's once the run ended,
+ * 1 once it failed, 0 before, and 2 when nothing ran, at such a line, or after an internal error. The manual pages
+ * `cns`, `cnslist`, `cnsdebug` and `noir` are kept here, beside the programs they describe. commands.ts builds the
+ * console object beside cityFiles and adds the programs and the pages to the system.
+ * What breaks if it is removed? /bin/cns, /bin/cnslist, /bin/cnsdebug and their pages are gone: a program in a file
+ * has nothing to run it, list its orders or step through it, and a script whose first line is #!/bin/cns no longer
+ * runs.
  */
 import { Later, OsError } from './os/index.ts'
 import type { SystemOptions } from './os/index.ts'
-import { MAX_SOURCE, compileProgram } from './noirscript/index.ts'
+import { MAX_SOURCE, compileProgram, startStepper } from './noirscript/index.ts'
 import type { NoirOut, NoirTables } from './noirscript/index.ts'
 
 /** A program of the operating layer, its system calls, and what its body yields when it waits (os/kernel.ts, os/task.ts). */
@@ -354,15 +363,205 @@ function* cnslist(sys: Sys, argv: readonly string[]): Task<number> {
   return 0
 }
 
-/** The programs written in Crimson Noir Script, by the name each runs by under /bin: `cns` and `cnslist`. */
+const DEBUG_USAGE = 'usage: cnsdebug [-i input] [-s steps] file [argument ...]'
+/** What cnsdebug shows before each line of words it reads. */
+export const DEBUG_PROMPT = 'cnsdebug> '
+/** The most bytes a line of words may hold; a longer line is read to its end and refused. */
+export const WORD_LINE = 1_024
+/** The most bytes -i may give the program: its whole input is read before the run starts. */
+export const DEBUG_INPUT_MAX = 1_048_576
+/**
+ * The most bytes of one line of words read away from the terminal: a line with no line end in them (a device that never
+ * ends one) ends cnsdebug with 2 rather than being read for ever.
+ */
+export const WORD_LINE_READ = 65_536
+
+/** The answer to a line of words longer than WORD_LINE bytes. */
+const TOO_LONG = Object.freeze({ out: Object.freeze([Object.freeze({ fd: 1 as const, text: `a line of words holds at most ${WORD_LINE} bytes` })]), going: false, done: false })
+
+/** A call of cnsdebug as its options read: the program's input file, its step budget, the file and its arguments. */
+interface DebugCall {
+  readonly input: string | null
+  readonly steps: number | null
+  readonly file: string
+  readonly args: readonly string[]
+}
+
+/**
+ * cnsdebug's options, by cns's rules: letters may be joined, `-s5` or `-s 5`, `-i name` or `-iname`, `--` ends them,
+ * and they stop at the file. The input holds the words, so neither the program nor its input can be `-`. A wrong call
+ * is the lines to say instead.
+ */
+function parseDebug(argv: readonly string[]): DebugCall | readonly string[] {
+  let input: string | null = null
+  let steps: number | null = null
+  let i = 1
+  for (; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--') { i++; break }
+    if (a.length < 2 || a[0] !== '-') break
+    if (a.startsWith('--')) return [`cnsdebug: unknown option '${a}'`, DEBUG_USAGE]
+    for (let j = 1; j < a.length; j++) {
+      const c = a[j]
+      if (c !== 'i' && c !== 's') return [`cnsdebug: unknown option '-${c}'`, DEBUG_USAGE]
+      const value = j + 1 < a.length ? a.slice(j + 1) : argv[++i]
+      if (value === undefined) return [`cnsdebug: option '-${c}' needs a value`, DEBUG_USAGE]
+      if (c === 'i') {
+        if (value === '-') return ['cnsdebug: -i must name a file: the input holds the words']
+        input = value
+      } else {
+        const n = /^[0-9]+$/.test(value) ? Number(value) : 0
+        if (n < 1 || n > STEPS_MAX) return [`cnsdebug: -s takes a whole number from 1 to ${STEPS_MAX}, not '${value}'`]
+        steps = n
+      }
+      break
+    }
+  }
+  if (i >= argv.length) return [DEBUG_USAGE]
+  if (argv[i] === '-') return ['cnsdebug: the program must be a file: the input holds the words']
+  return { input, steps, file: argv[i], args: argv.slice(i + 1) }
+}
+
+/**
+ * The program's whole input for cnsdebug, from the file -i names: refused by its size before a byte is read (a device
+ * unread), and again by what was read. A refusal is written as `cnsdebug: NAME: why`, and its status, 2, answered.
+ */
+function* readInput(sys: Sys, file: string): Task<Uint8Array | number> {
+  const tooLarge = (size: number): string => `cnsdebug: ${file}: input too large (${size} bytes; the most is ${DEBUG_INPUT_MAX})\n`
+  try {
+    const st = yield* sys.stat(file)
+    if (st.kind === 'stream') {
+      yield* sys.eprint(`cnsdebug: ${file}: a device, not a file\n`)
+      return 2
+    }
+    if (st.size > DEBUG_INPUT_MAX) {
+      yield* sys.eprint(tooLarge(st.size))
+      return 2
+    }
+    const bytes = yield* sys.readFile(file)
+    if (bytes.length > DEBUG_INPUT_MAX) {
+      yield* sys.eprint(tooLarge(bytes.length))
+      return 2
+    }
+    return bytes
+  } catch (e) {
+    if (!(e instanceof OsError)) throw e
+    yield* sys.eprint(`cnsdebug: ${file}: ${e.message}\n`)
+    return 2
+  }
+}
+
+/**
+ * One line of words from the input, without its line end; null at the end of the input. At the terminal a read hands
+ * one typed line whole, and the console shows DEBUG_PROMPT before it; anywhere else the line is read a byte at a time
+ * (as the shell's `read` reads), so nothing after it is taken from the input. `long` is set, and the bytes past
+ * WORD_LINE dropped, when the line holds more. Away from the terminal at most WORD_LINE_READ bytes of a line are read:
+ * `endless` is set when none of them ended it.
+ */
+function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; readonly long: boolean; readonly endless: boolean } | null> {
+  const bytes: number[] = []
+  let long = false
+  let ended = false
+  let read = 0
+  if (tty) sys.prompt(DEBUG_PROMPT, 'input')
+  try {
+    for (;;) {
+      if (!tty && read >= WORD_LINE_READ) return { text: '', long: true, endless: true }
+      const chunk = yield* sys.read(0, tty ? 65_536 : 1)
+      if (chunk.length === 0) break
+      read += chunk.length
+      for (const b of chunk) {
+        if (b === 10) { ended = true; break }
+        if (bytes.length < WORD_LINE) bytes.push(b)
+        else long = true
+      }
+      if (ended) break
+    }
+  } finally {
+    if (tty) sys.prompt('')
+  }
+  if (!ended && bytes.length === 0) return null
+  return { text: new TextDecoder('utf-8').decode(Uint8Array.from(bytes)), long, endless: false }
+}
+
+/**
+ * The body of cnsdebug: the file read and compiled as cns reads and compiles it, the input -i names read whole, one
+ * snapshot of the city for a program that reads it, kept for every restart; then a line of words at a time, one a
+ * turn, each answered (noirscript/stepper.ts), and a word that runs the program given one turn after another (go at
+ * most QUANTUM steps a turn, the others an eighth of that), with a breath between. Away from the terminal each line of
+ * words is written after the prompt before its answer, so what it writes reads as it would at the terminal, and a line
+ * with no line end in its first WORD_LINE_READ bytes ends cnsdebug with 2.
+ */
+function* cnsdebug(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number> {
+  const call = parseDebug(argv)
+  if (!('file' in call)) {
+    yield* sys.eprint(text(call))
+    return 2
+  }
+  const read = yield* readProgram(sys, 'cnsdebug', call.file)
+  if (typeof read === 'number') return read
+  let input: Uint8Array | undefined
+  if (call.input !== null) {
+    const got = yield* readInput(sys, call.input)
+    if (typeof got === 'number') return got
+    input = got
+  }
+  const { name, source } = read
+  const compiled = compileProgram(source, name)
+  if (!compiled.ok) {
+    yield* sys.eprint(text(compiled.shown))
+    return 2
+  }
+  // The compile, bounded by the file's size, takes a turn of its own, as cnslist's does.
+  yield* sys.breathe()
+  const program = compiled.program
+  let tables: NoirTables | undefined
+  if (program.usesTables) {
+    try {
+      tables = yield* snapshot(c)
+    } catch (e) {
+      yield* sys.eprint(`${name}: the city's tables could not be read: ${reason(e)}\n`)
+      return 1
+    }
+  }
+  const stepper = startStepper(program, { args: call.args, tables, input, limits: call.steps === null ? undefined : { steps: call.steps }, quantum: QUANTUM })
+  const tty = sys.isatty(0)
+  // One turn of the stepper each turn of the system: its answer written, then a breath.
+  let turn = stepper.start()
+  for (;;) {
+    yield* write(sys, turn.out)
+    if (turn.done) break
+    yield* sys.breathe()
+    if (turn.going) {
+      turn = stepper.more()
+      continue
+    }
+    const line = yield* readWords(sys, tty)
+    if (line === null) break
+    if (line.endless) {
+      yield* sys.eprint(`cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes\n`)
+      return 2
+    }
+    // The line after the prompt, as the terminal would show it, without blanks at its end.
+    if (!tty) yield* sys.print(`${`${DEBUG_PROMPT}${line.text}`.trimEnd()}\n`)
+    turn = line.long ? TOO_LONG : stepper.word(line.text)
+  }
+  return stepper.status
+}
+
+/** The programs written in Crimson Noir Script, by the name each runs by under /bin: `cns`, `cnslist`, `cnsdebug`. */
 export function cnsPrograms(c: ProgramConsole): Readonly<Record<string, Program>> {
   return Object.freeze({
     cns: (sys: Sys, argv: readonly string[]) => cns(c, sys, argv),
     cnslist: (sys: Sys, argv: readonly string[]) => cnslist(sys, argv),
+    cnsdebug: (sys: Sys, argv: readonly string[]) => cnsdebug(c, sys, argv),
   })
 }
 
-/** Their manual pages: `cns`, `cnslist`, and `noir`, the language's own page, which the console's noir lines share. */
+/**
+ * Their manual pages: `cns`, `cnslist`, `cnsdebug`, and `noir`, the language's own page, which the console's noir lines
+ * share.
+ */
 export const CNS_MANUAL: Readonly<Record<string, string>> = Object.freeze({
   cns: `NAME
     cns - run a program written in Crimson Noir Script
@@ -415,7 +614,7 @@ EXAMPLE
     echo 'print(arg_i32(0) * 2);' > double.cns; cns double.cns 21
 
 SEE ALSO
-    cnslist, noir, sh
+    cnsdebug, cnslist, noir, sh
 `,
   cnslist: `NAME
     cnslist - list the orders a Crimson Noir Script file compiles to
@@ -466,7 +665,81 @@ EXAMPLE
     echo 'print(1 + 2);' > three.cns; cnslist three.cns
 
 SEE ALSO
-    cns, noir, sh
+    cns, cnsdebug, noir, sh
+`,
+  cnsdebug: `NAME
+    cnsdebug - step through a run of a Crimson Noir Script file
+
+USAGE
+    cnsdebug [-i input] [-s steps] file [argument ...]
+
+WHAT IT DOES
+    Reads the file and checks all of it, as cns does, then starts the
+    program stopped before its first order and reads words from the
+    input, a line at a time, at the prompt cnsdebug>. The words after
+    the file are the program's arguments. These are the words:
+      mark LINE|FN  stop before the code of a line, or the start of a fn
+      unmark N|all  take mark N off, or every mark
+      marks         list the marks
+      go [STEPS]    run on to a mark or the end, or for STEPS steps
+      step          run to the next line, into a fn if one is called
+      over          run to the next line, calls and all
+      out           run until the running fn returns
+      order         run one order
+      here          where the run stands, its next order and its steps
+      lines [LINE]  the source around where it stands, or around LINE
+      show NAME     a variable's value; show NAME[i] one element
+      locals        the running fn's variables that hold a value
+      globals       the program's globals
+      calls         the open calls, the running fn first
+      restart       run the program again from the start, marks kept
+      words [WORD]  this list, or more about one word
+      quit          leave cnsdebug
+    An empty line repeats the last step, over, out or order. After each
+    word cnsdebug says where the run stands. What the program writes
+    comes out as it runs, among cnsdebug's own lines.
+
+OPTIONS
+    -i input   the program's input: the whole file, read before the run
+               starts, at most 1048576 bytes; empty unless given
+    -s steps   the step budget, a whole number from 1 to 1000000000;
+               100000000 unless given. Running out is an error.
+
+NOTES
+    A mark changes no step: a run stopped at marks takes the steps it
+    takes without them, the steps cns -t counts. go runs in turns of
+    16384 steps, and step, over, out and order in turns of 2048, and
+    the rest of the system runs between them, so Ctrl+C ends cnsdebug
+    while it runs. step, over and out give up after 1000000 steps and
+    say where the run still is. When the run fails, cnsdebug shows what
+    cns would show, and the run stays as it stood: here, calls, locals
+    and show read it, with the variables that held a value at the order
+    that failed. restart starts it again, with the same arguments, input
+    and city, and the marks kept.
+    The input holds the words, so neither the program nor its input can
+    be -. Away from the terminal each line of words is shown after the
+    prompt, before its answer. A line of words holds at most 1024 bytes,
+    and one with no line end in its first 65536 bytes ends cnsdebug.
+    A value longer than 1024 characters is not shown: show NAME[i] shows
+    one element. locals, globals, calls and marks show at most 64. When
+    the program has written part of a line, cnsdebug ends that line
+    before it says anything.
+
+STATUS
+    The program's own status once it ended, 1 once it failed, and 0 when
+    the words ended (quit, or the end of the input) before the run did.
+    1 when the city's tables could not be read for it. 2 when nothing
+    ran: a wrong call, a file or an input that could not be read, or a
+    file that did not compile; 2 at a line of words with no line end in
+    its first 65536 bytes, and after an internal error. 130 after
+    Ctrl+C, 143 after stop, 141 when what it writes to has gone.
+
+EXAMPLE
+    printf 'let x = 6;\\nprint(x * 7);\\n' > six.cns
+    printf 'step\\nshow x\\nquit\\n' | cnsdebug six.cns
+
+SEE ALSO
+    cns, cnslist, noir, sh
 `,
   noir: `NAME
     noir - Crimson Noir Script, typed at the prompt or kept in a file
@@ -500,6 +773,6 @@ NOTES
     same steps on every machine.
 
 SEE ALSO
-    cns, cnslist, sh
+    cns, cnsdebug, cnslist, sh
 `,
 })
