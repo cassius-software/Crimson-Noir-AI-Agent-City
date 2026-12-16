@@ -330,11 +330,17 @@ const HEAD_ASKS_OTHERS = `(?:has (?:${OTHERS})|${ASKS_OTHERS})`
  * clause or comes only before a farewell ("Mira is everyone's favourite", "Jo does everyone's hair", "Mira has
  * everyone's number, gotta go"); one that goes on asks ("boss, does anyone's phone work", "boss, is everyone's bag
  * packed"). After 'is', 'are', 'was', 'were' or 'am' a word that may say how the noun is (STATES: ok, alright, right,
- * well, great, cool, sure) is no farewell's small word there (ONLY_BYE_SAID), so "boss is everyone's car ok bye" asks.
+ * well, great, cool, sure) is no farewell's small word there (ONLY_BYE_SAID), so "boss is everyone's car ok bye" asks,
+ * and nor is 'good' before 'bye' or 'night' ("mira was everyone's food good bye", "good? Bye" with no punctuation). After
+ * 'do', 'does' or 'did' only a farewell word may follow the noun (ONLY_BYE_WORD), as 'see you' or 'have to go' there is
+ * the question's own verb ("mira did everyone's family see you", "mira does everyone's family have to go"), and after
+ * 'have', 'has' or 'had' no bare 'got to go' ("mira has everyone's family got to go").
  */
 const ONLY_BYE_SAID = onlyBye(GOING, BYE_LEAD_SAID)
+const ONLY_BYE_WORD = `(?:${BYE_LEAD}(?: (?:${BYE_WORD}|laters|good night|goodnight))${BYE_TAIL})? $`
+const DO_OWNED = 'do|does|did|dont|doesnt|didnt'
 const OWNED = `(?:${OTHERS}) s (?:(?:favourite|favorite|best|own) )?[a-z]+`
-const NAMED_ASKS_OTHERS = `(?:has (?:anyone|anybody)(?! s )|(?!(?:is|are|was|were|am) ${OWNED}${ONLY_BYE_SAID}|(?!(?:is|are|was|were|am) )[a-z]+ ${OWNED}${ONLY_BYE})${ASKS_OTHERS})`
+const NAMED_ASKS_OTHERS = `(?:has (?:anyone|anybody)(?! s )|(?!(?:is|are|was|were|am) ${OWNED}(?! good (?:bye|night) )${ONLY_BYE_SAID}|(?:${DO_OWNED}) ${OWNED}${ONLY_BYE_WORD}|(?:have|has|had) ${OWNED}${ONLY_BYE_NOT_GOT}|(?!(?:is|are|was|were|am|have|has|had|${DO_OWNED}) )[a-z]+ ${OWNED}${ONLY_BYE})${ASKS_OTHERS})`
 /** What may open a noun after 'all': 'the', 'my', 'your', 'these', 'those' or 'of the'. */
 const ALL_DET = '(?:(?:the|my|your|these|those|of the) )?'
 /** A noun of up to three words after 'all' (the last word follows this), maybe with ALL_DET first. */

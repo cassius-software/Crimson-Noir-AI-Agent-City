@@ -600,6 +600,27 @@ test('intentOf: after a name, a possessive that ends the clause and "has" before
   ] as const) asked(q, after)
 })
 
+test('intentOf: after a name, a possessive whose own verb is "see you", "have to go" or "got to go", or how it is said as "good", asks', () => {
+  // Each closed before spoken, with no comma after the name or as the page's recogniser writes it: the verb after the
+  // noun ('see you', 'have to go', 'got to go') or 'good' before 'bye' (Chrome's "good? Bye") was read as a farewell.
+  for (const [q, after] of [
+    ["mira did everyone's family see you", ''], ["mira does everyone's family have to go", ''], ["mira do everyone's kids need to go", ''], ["sir did anyone's kids see you there", ''],
+    ["mira did anyone's mum see you", ''], ["mira did everyone's parents see you later", ''], ["mira did everyone's team have to run", ''], ["mira did everyone's family see you", ', bye'],
+    ["mira has everyone's family got to go", ''], ["mira was everyone's food good", ' bye'], ["mira is everyone's room good", ' bye'], ["mira were everyone's seats good", ' bye'],
+    ["boss is everyone's order good", ' bye'], ["hey boss is everyone's stuff good", ' bye'],
+  ] as const) asked(q, after)
+  // A farewell word after 'do', 'does' or 'did' and a possessive, and 'gotta' after 'has', still tell.
+  for (const text of ["jo does everyone's hair bye", "mira has everyone's number gotta go", "mira is everyone's favourite bye"]) everyForm(text, closes, 'tells')
+  // The price: spoken, 'see you' after 'does' and a possessive, 'got to go' after 'has' and one, and 'good night' after
+  // 'is' and one are read as the question's own words, so these stay open for Done (typed with their commas they close).
+  for (const said of ["jo does everyone's hair see you", "mira has everyone's number got to go", "mira is everyone's favourite good night"]) {
+    assert.notEqual(intentOf(said), 'bye', said)
+  }
+  for (const text of ["Jo does everyone's hair, see you", "Mira has everyone's number, got to go", "Mira is everyone's favourite, good night"]) {
+    for (const said of [text, ...heard(text)]) assert.equal(intentOf(said), 'bye', JSON.stringify(said))
+  }
+})
+
 test('intentOf: the prices of leaning one way, pinned so the docs can name them', () => {
   // A name, a noun or 'these' as the subject is not told from a verb's object, so without the mark these close.
   for (const q of ['does Mira have to go', 'hey boss do my agents have to go', 'do these guys have to go']) {
@@ -719,9 +740,12 @@ test('intentOf: a question whether the player or the one they talk to has to go 
   ]) everyForm(text, closes, 'closes')
   for (const said of ['you have to go and so do I, bye', ...heard('you have to go and so do I, bye')]) assert.equal(intentOf(said), 'bye', JSON.stringify(said))
   // The price: 'so do I' is not told from a question cut short ('so do I?'), and a verb turned after a clause of
-  // its own ('whenever I can I go') is not told from a question after a lead-in, so these stay open for Done;
-  // spoken, a goodbye with 'so do I' in the middle stays open too.
-  for (const text of ['so do I, bye', 'whenever I can I go, bye']) everyForm(text, stays, 'held open')
+  // its own ('whenever I can I go', "sorry I can't I have to go" with no comma inside) is not told from a question
+  // after a lead-in, so these stay open for Done; spoken, a goodbye with 'so do I' in the middle stays open too.
+  for (const text of [
+    'so do I, bye', 'whenever I can I go, bye', "sorry I can't I have to go, bye", 'I wish I could I have to go, bye', 'yes I will I have to go, bye',
+  ]) everyForm(text, stays, 'held open')
+  for (const said of ["sorry I can't, I have to go, bye", ...heard("sorry I can't, I have to go, bye")]) assert.equal(intentOf(said), 'bye', JSON.stringify(said))
   assert.notEqual(intentOf(spoken('you have to go and so do I, bye')), 'bye')
 })
 
