@@ -28,6 +28,10 @@
  *   while it stands, its field and Send in view, also at 200 % and 150 % text with two and three caption lines at the
  *   foot; a car entered from its button and, held upright while driving, Ping, Reset and Exit car clear of the stick,
  *   every text field reads at 16 px, and a mouse moving over a touch-first screen leaves the touch overlay where it is;
+ * - controls: each of the fifteen control actions the city names (07_Execute_Actions/glyphs.ts ControlAction) pressed
+ *   from each input family, and what the press did read back from the city: the keyboard and mouse (the look both with
+ *   the mouse captured by a click on the city and as a drag), a gamepad, touch on an iPhone lying down and touch on an
+ *   Android phone held upright; a family that leaves one action without its effect fails by that action's name;
  * - split: two players (?players=2) on two pads, one of them without the standard mapping: that pad moves nobody until
  *   a face button wakes it, then walks player 1, and player 2's own pad enters and leaves a car of their own; then
  *   ?msaa=1 split in two, both views drawn 4 samples a pixel on the renderer's own frame (the post chain is off, and
@@ -213,7 +217,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,realmodel,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,realmodel,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do. `--model <file.gguf>` gives realmodel its model, `--expect-arch <name>` the architecture its
  * runtime log must name, and `--expect-think` asks it to think and answer in words (an answer whose tokens all went
@@ -653,8 +657,8 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
 }
 
 /** A browser faking the lite scenario's phone (ANDROID, MALI_G52) before any page loads. */
-async function androidPhone(chrome) {
-  const p = await open(chrome, { width: ANDROID.width, height: ANDROID.height })
+async function androidPhone(chrome, args = []) {
+  const p = await open(chrome, { width: ANDROID.width, height: ANDROID.height, args })
   await p.b.send('Emulation.setUserAgentOverride', { userAgent: ANDROID.userAgent, platform: 'Linux armv8l', userAgentMetadata: ANDROID.metadata })
   await p.b.send('Emulation.setDeviceMetricsOverride', { width: ANDROID.width, height: ANDROID.height, deviceScaleFactor: ANDROID.dpr, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
   await p.b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
@@ -1478,7 +1482,7 @@ const realLine = (r) => JSON.stringify({ ...r, text: typeof r.text === 'string' 
  * reading in it), and after its first piece (text reaches the followers a whole word at a time, operator.ts gatedAsk:
  * an answer of one long word has no time after it, '?').
  */
-const paceOf = (r) => {
+const tokenPace = (r) => {
   const first = r.firstThinking ?? r.firstText
   const after = typeof first === 'number' ? r.ms - first : 0
   return {
@@ -1488,7 +1492,7 @@ const paceOf = (r) => {
 }
 /** An answer's times as an info row: in all, to its first piece, its tokens and pace, and the runtime's own timings where its log gives them. */
 const timingLine = (r, log) => {
-  const pace = paceOf(r), ms = (v) => (typeof v === 'number' ? Math.round(v) : '?')
+  const pace = tokenPace(r), ms = (v) => (typeof v === 'number' ? Math.round(v) : '?')
   return `${ms(r.ms)} ms in all, ${r.tokens ?? '?'} tokens (about ${pace.all} a second with the prompt's reading, ${pace.after} after the first piece); the first piece after ${ms(r.firstThinking ?? r.firstText)} ms`
     + (log.prompt ? `; the runtime's log: ${log.prompt.tokens} prompt tokens read in ${log.prompt.ms} ms` : '')
     + (log.evals ? `, ${log.evals.tokens} written at ${log.evals.perSecond} a second` : '')
@@ -1510,6 +1514,381 @@ async function realAudit(watch, origin, label) {
   check(a.security.length === 0, `${label}: no security message (a CSP violation among them) from the page or any worker`, a.security.slice(0, 3).map((x) => `${x.type}: ${x.text}`).join(' | ').slice(0, 400))
   check(a.missing.length === 0 && a.discovered === a.attached, `${label}: every worker the browser created was attached and watched`,
     `${a.discovered} discovered, ${a.attached} attached${a.missing.length ? `; missing ${a.missing.map((m) => m.url.slice(0, 60) || `a ${m.type} with no URL yet`).join(', ')}` : ''}`)
+}
+
+/**
+ * The controls scenario's subject: every action the city names a control for (07_Execute_Actions/glyphs.ts
+ * ControlAction), in the order the scenario presses them, on foot first and then at the wheel.
+ * src/controlsSmoke.test.ts holds this list to that type, and each family's table below to this list.
+ */
+const CONTROL_ACTIONS = ['move', 'run', 'look', 'clock', 'ghost', 'hud', 'ping', 'mic', 'console', 'talk', 'interact', 'handbrake', 'throttle', 'brake', 'reset']
+
+/** A fake microphone for the controls scenario, so the mute has something to mute (Chrome's own test device). */
+const FAKE_MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
+
+/** What the controls scenario reads a press's effect by, as page expressions. */
+const CTL = {
+  /** Where player 1 stands (the driven car at the wheel), the realm's clock, the head, the car's speed and height. */
+  at: `(() => { const e = window.__SIM__.engine, st = e.sim.state, d = st.driving, P = st.poses
+    const a = d >= 0 ? { x: P[d * 28], z: P[d * 28 + 2] } : st.avatar
+    return { x: a.x, z: a.z, t: st.simTime, yaw: e.input.yaw, driving: d, speed: d >= 0 ? P[d * 28 + 8] : 0, y: d >= 0 ? P[d * 28 + 1] : 0,
+      handbrake: e.drive.handbrake === true, mode: d >= 0 ? 'vehicle' : 'foot' } })()`,
+  hours: '(window.__SIM__.engine.hours)',
+  ghost: '(window.__SIM__.snapshot().output.ghost === true)',
+  /** The HUD's minimap, which both of its layouts draw (Hud.tsx Minimap: a canvas of 208 by 208) and a hidden HUD does not. */
+  hud: `(!!document.querySelector('canvas[width="208"][height="208"]'))`,
+  pings: '((window.__SIM__.snapshot().output.pings ?? []).length)',
+  /**
+   * The microphone's state as the screen reader's line tells it (Hud.tsx micTold: "Microphone listening",
+   * "Microphone muted"), which is in the page on every layout and with the HUD hidden; a phone's badge is not.
+   */
+  mic: `((document.querySelector('[data-mic-told]')?.textContent ?? '').replace(/,.*$/, ''))`,
+  console: `(!!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]'))`,
+}
+
+/**
+ * A page expression: a place where a press lands on the city itself, clear of every card and panel, or null. A press
+ * at a fixed place did not always: Sloane's card stands in the middle of a desktop window until she is answered, and a
+ * click or a drag begun on it never reaches the canvas.
+ */
+const BARE_CITY = `(() => { const w = innerWidth, h = innerHeight
+  for (const [fx, fy] of [[0.5, 0.28], [0.62, 0.28], [0.38, 0.28], [0.5, 0.12], [0.75, 0.4], [0.25, 0.4]]) {
+    const x = Math.round(w * fx), y = Math.round(h * fy)
+    if (document.elementFromPoint(x, y)?.tagName === 'CANVAS') return [x, y]
+  }
+  return null })()`
+
+/**
+ * A look as a drag of the mouse, begun on bare city with the mouse free, 120 px to the right (and `rise` px up for
+ * every 20 across). A drag is a look only while the mouse is not captured (input.ts: under the lock a press starts no
+ * drag, and the captured mouse turns the head by another path), and this headless Chrome does grant the lock to a
+ * click that lands on the city: so the lock is let go first, by the page's own word too (it hears of the lock's end an
+ * event later than the document shows it, and a press in between starts no drag), and read again after. False when the
+ * mouse could not be freed, no bare city shows, or the mouse was captured by the end: the look was then no drag.
+ */
+async function dragLook(p, rise = 0) {
+  await p.eval('(document.pointerLockElement && document.exitPointerLock(), true)')
+  const free = await p.waitFor('document.pointerLockElement === null && window.__SIM__.engine.input.locked === false', 5_000).then(() => true, () => false)
+  await p.frames(1)
+  const at = await p.eval(BARE_CITY)
+  if (!free || !at) return false
+  await p.mouse('mousePressed', at[0], at[1], 1)
+  for (let i = 1; i <= 6; i++) await p.mouse('mouseMoved', at[0] + i * 20, at[1] - i * rise, 1)
+  await p.mouse('mouseReleased', at[0] + 120, at[1] - 6 * rise)
+  return await p.eval('document.pointerLockElement === null')
+}
+
+/** Metres a second between two readings of CTL.at, by the realm's own clock (never the wall's: frames here are slow). */
+const paceOf = (a, b) => (b.t > a.t ? Math.hypot(b.x - a.x, b.z - a.z) / (b.t - a.t) : 0)
+
+/**
+ * Presses every control action of one input family on a booted city and checks what each press did: the avatar
+ * walks, the head turns, a run outpaces a walk, the clock moves, ghost view and the HUD switch, a ping stands, the
+ * microphone's state changes, the console opens; then at the wheel of a parked car: the door, the handbrake holding
+ * the car against the throttle, the throttle, the brake, and the reset that sets the car down again. `d` is the
+ * family's table: for each action its check's label and how the family presses it (`down`/`up` for what is held,
+ * `tap` for what is pressed once, `sweep` for a look). A family that cannot do something in this browser says so in
+ * its own check; nothing is skipped silently, and the last check counts the actions whose own check passed: one that
+ * was not pressed, or whose press showed nothing, is missing from it.
+ */
+async function pressEveryControl(p, family, d) {
+  const pressed = []
+  const say = (action, ok, detail) => { if (check(ok, d[action].label, detail)) pressed.push(action) }
+  const at = () => p.eval(CTL.at)
+  const until = (x, ms = 10_000) => p.waitFor(x, ms).then(() => true, () => false)
+
+  // On foot. Walk, then the same walk with the run on: paced by the realm's clock.
+  const m0 = await at()
+  const gone = (from, metres) => `(() => { const a = ${CTL.at}; return Math.hypot(a.x - ${from.x}, a.z - ${from.z}) > ${metres} })()`
+  await d.move.down()
+  // (Waited for by where the avatar is, not by a count of frames: a fast machine draws ten frames in no time at all.)
+  await until(gone(m0, 0.5))
+  const w0 = await at()
+  await p.frames(6)
+  const w1 = await at()
+  say('move', Math.hypot(w1.x - m0.x, w1.z - m0.z) > 0.5, `${Math.hypot(w1.x - m0.x, w1.z - m0.z).toFixed(2)} m, ${paceOf(w0, w1).toFixed(2)} m/s`)
+  await d.run.down()
+  await p.frames(4)
+  const r0 = await at()
+  await p.frames(6)
+  const r1 = await at()
+  await d.run.up()
+  await d.move.up()
+  await p.frames(2)
+  const walk = paceOf(w0, w1), run = paceOf(r0, r1)
+  say('run', run > 3.4 && run > walk * 1.4, `${run.toFixed(2)} m/s running, ${walk.toFixed(2)} m/s walking`)
+
+  // (A family's sweep answers false when it could not be the look its label names: the keys' drag under a captured mouse.)
+  const l0 = await at()
+  const swept = await d.look.sweep()
+  await p.frames(2)
+  const l1 = await at()
+  say('look', swept !== false && Math.abs(turn(l0.yaw, l1.yaw)) > 0.05, `${turn(l0.yaw, l1.yaw).toFixed(3)} rad${swept === false ? ', but not as the look named' : ''}`)
+
+  const h0 = Number(await p.eval(CTL.hours))
+  await d.clock.tap()
+  await p.frames(2)
+  const h1 = Number(await p.eval(CTL.hours))
+  say('clock', Math.abs((((h1 - h0) % 24) + 24) % 24 - 1) < 0.25, `${h0.toFixed(2)} h to ${h1.toFixed(2)} h`)
+
+  await d.ghost.tap()
+  const ghostOn = await until(CTL.ghost)
+  await d.ghost.tap()
+  const ghostOff = await until(`!(${CTL.ghost})`)
+  say('ghost', ghostOn && ghostOff, `on ${ghostOn}, off again ${ghostOff}`)
+
+  const hudUp = await p.eval(CTL.hud)
+  await d.hud.tap()
+  const hudGone = await until(`!(${CTL.hud})`)
+  await d.hud.tap()
+  const hudBack = await until(CTL.hud)
+  say('hud', hudUp === true && hudGone && hudBack, `shown ${hudUp}, hidden ${hudGone}, shown again ${hudBack}`)
+
+  // A ping lands where the head's ray meets a person, a car, a pole or the road (ping.ts): the head is tipped down
+  // at the road first, since a ray at the sky lands nowhere and places nothing.
+  await p.eval('window.__SIM__.look(window.__SIM__.engine.input.yaw, -0.35)')
+  await p.frames(2)
+  const p0 = Number(await p.eval(CTL.pings))
+  await d.ping.tap()
+  const pinged = await until(`${CTL.pings} > ${p0}`)
+  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after`)
+
+  const mic0 = String(await p.eval(CTL.mic))
+  await d.mic.tap()
+  // Waited for until it has settled at the other of the two: on its way from muted it reads "opening" first, and a
+  // microphone refused reads "blocked", neither of which is the switch the label names.
+  const micMoved = await until(`${CTL.mic} === ${JSON.stringify(mic0 === 'Microphone muted' ? 'Microphone listening' : 'Microphone muted')}`)
+  const mic1 = String(await p.eval(CTL.mic))
+  say('mic', mic0 !== '' && micMoved, `"${mic0}" to "${mic1}"`)
+
+  await d.console.tap()
+  const opened = await until(CTL.console)
+  await d.console.shut()
+  const shut = await until(`!(${CTL.console})`)
+  say('console', opened && shut, `opened ${opened}, shut again ${shut}`)
+
+  // A word with someone near. Whom the city offers is another check's (the desktop scenario's): here the smoke's
+  // stand-in partner is offered (talk.ts preview: no scan, the replies real), the control opens the conversation with
+  // them, and the stand-in is let go again, which closes it.
+  await p.eval(`window.__SIM__.talk('near')`)
+  const offered = await until(`${TALK_CHIP} !== null`)
+  await d.talk.tap()
+  const talking = await until(`!!document.querySelector('[data-talk="panel"]')`, 15_000)
+  await p.eval(`window.__SIM__.talk(null)`)
+  const parted = await until(`!document.querySelector('[data-talk="panel"]')`)
+  say('talk', offered && talking && parted, `someone offered ${offered}, the conversation opened ${talking}, closed again ${parted}`)
+
+  // At the wheel of the nearest car, parked: the door, then the handbrake against the throttle, the throttle alone,
+  // the brake, and the reset.
+  const car = await p.eval(nearestCarParked(0))
+  let near = false
+  if (car >= 0) {
+    await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+    for (const [ox, oz] of SIDES) {
+      await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+      if (await until('window.__SIM__.snapshot().input.nearVehicle', 15_000)) { near = true; break }
+    }
+  }
+  if (near) await d.interact.tap()
+  const inCar = near && await until(`window.__SIM__.snapshot().input.mode === 'vehicle'`, 20_000)
+  say('interact', inCar, near ? `car ${car}` : `no car in reach (nearest ${car})`)
+  if (!inCar) {
+    for (const action of ['handbrake', 'throttle', 'brake', 'reset']) say(action, false, 'not at the wheel')
+  } else {
+    await p.frames(2)
+    const k0 = await at()
+    await d.handbrake.down()
+    await d.throttle.down()
+    // Held for a second of the realm's own clock, not for a count of frames: at full throttle a car with nothing
+    // holding it is about two metres on by then, whatever the frame rate (in eight fast frames it had gone 0.12 m,
+    // inside the quarter metre a held car is allowed).
+    await until(`${CTL.at}.t >= ${k0.t + 1}`, 30_000)
+    const k1 = await at()
+    await d.handbrake.up()
+    await until(gone(k1, 0.5))
+    const t1 = await at()
+    const held = Math.hypot(k1.x - k0.x, k1.z - k0.z), drove = Math.hypot(t1.x - k1.x, t1.z - k1.z)
+    say('handbrake', k1.handbrake === true && t1.handbrake === false && held < 0.25 && drove > held + 0.3,
+      `held: ${held.toFixed(2)} m under full throttle; let go: ${drove.toFixed(2)} m`)
+    say('throttle', drove > 0.3 && t1.speed > 0.3, `${drove.toFixed(2)} m, ${t1.speed.toFixed(2)} m/s`)
+    await d.throttle.up()
+    await d.brake.down()
+    await p.frames(8)
+    const b1 = await at()
+    await d.brake.up()
+    say('brake', b1.speed < t1.speed - 0.3, `${t1.speed.toFixed(2)} m/s to ${b1.speed.toFixed(2)} m/s`)
+    // The reset sets the car down from a little above the road, at rest: its height is watched frame by frame.
+    await d.throttle.down()
+    await p.frames(6)
+    await d.throttle.up()
+    const s0 = await at()
+    // (The realm's state is a new object each step, its buffers handed back: read afresh on every frame.)
+    await p.eval(`(() => { window.__ctlTop = 0; let n = 0
+      const tick = () => { const st = window.__SIM__.engine.sim.state, d = st.driving, y = d >= 0 ? st.poses[d * 28 + 1] : 0
+        if (y > window.__ctlTop) window.__ctlTop = y
+        if (++n < 240) requestAnimationFrame(tick) }
+      requestAnimationFrame(tick) })()`)
+    await d.reset.tap()
+    const lifted = await until(`window.__ctlTop > ${s0.y + 0.15}`, 15_000)
+    say('reset', lifted, `car at ${s0.y.toFixed(2)} m, seen as high as ${Number(await p.eval('window.__ctlTop')).toFixed(2)} m after the reset`)
+  }
+  const missing = CONTROL_ACTIONS.filter((a) => !pressed.includes(a))
+  check(missing.length === 0 && pressed.length === CONTROL_ACTIONS.length, `controls: ${family}: every control action was pressed, ${CONTROL_ACTIONS.length} of them`, missing.length ? `no press shown: ${missing.join(', ')}` : pressed.join(', '))
+}
+
+/** The keyboard and mouse: each action by the key the Controls table names for it (glyphs.ts, controls.ts, input.ts). */
+function keysFamily(p) {
+  const hold = (code, key, vk) => ({ down: () => p.key('keyDown', code, key, vk), up: () => p.key('keyUp', code, key, vk) })
+  const tap = (code, key, vk) => ({ tap: () => p.tap(code, key, vk) })
+  return {
+    move: { label: 'controls: keys: W walks the avatar', ...hold('KeyW', 'w', 87) },
+    // The drag, with the mouse free (dragLook); the captured mouse is a check of the scenario's own, before this.
+    look: { label: 'controls: keys: a drag of the mouse turns the head', sweep: () => dragLook(p) },
+    run: { label: 'controls: keys: Shift with W runs, faster than the walk', ...hold('ShiftLeft', 'Shift', 16) },
+    clock: { label: 'controls: keys: ] moves the clock an hour on', ...tap('BracketRight', ']', 221) },
+    ghost: { label: 'controls: keys: G turns ghost view on, and off again', ...tap('KeyG', 'g', 71) },
+    hud: { label: 'controls: keys: H hides the HUD, and shows it again', ...tap('KeyH', 'h', 72) },
+    ping: { label: 'controls: keys: Q leaves a ping where the head looks', ...tap('KeyQ', 'q', 81) },
+    mic: { label: 'controls: keys: V switches the microphone between open and muted', ...tap('KeyV', 'v', 86) },
+    console: { label: 'controls: keys: the tilde key opens the console, and Esc shuts it', ...tap('Backquote', '`', 192), shut: () => p.tap('Escape', 'Escape', 27) },
+    talk: { label: 'controls: keys: T opens a conversation with the person near', ...tap('KeyT', 't', 84) },
+    interact: { label: 'controls: keys: E takes the wheel of the car in reach', ...tap('KeyE', 'e', 69) },
+    handbrake: { label: 'controls: keys: Space holds the car against a full throttle', ...hold('Space', ' ', 32) },
+    throttle: { label: 'controls: keys: W drives the car forward', ...hold('KeyW', 'w', 87) },
+    brake: { label: 'controls: keys: S slows the car', ...hold('KeyS', 's', 83) },
+    reset: { label: 'controls: keys: R sets the car down again where it stands', ...tap('KeyR', 'r', 82) },
+  }
+}
+
+/**
+ * A gamepad, as a script in place of the browser's gamepad list (PAD_SHIM, a standard-mapped pad): each action by
+ * the button gamepad.ts reads for it (PAD), the console, the HUD and ghost view through the pad's menu (PadMenu.tsx).
+ */
+function padFamily(p) {
+  const pad = { axes: [0, 0, 0, 0], pressed: new Set() }
+  const apply = () => p.eval(`window.__smokePad.set(${JSON.stringify(pad.axes)}, ${JSON.stringify([...pad.pressed])})`)
+  const axis = (i, v) => { pad.axes[i] = v; return apply() }
+  const button = (b, on) => { if (on) pad.pressed.add(b); else pad.pressed.delete(b); return apply() }
+  const click = async (b) => { await button(b, true); await p.frames(3); await button(b, false); await p.frames(3) }
+  const hold = (b) => ({ down: () => button(b, true), up: () => button(b, false) })
+  /**
+   * In the menu a button is let go as soon as the page shows what it did, not after a count of frames: a direction or
+   * a press held there acts again after 380 ms (keysPad.ts KEYS_PAD), and with the menu's glass over the city three
+   * frames on a software GPU took 1.3 to 1.5 s, so one counted press of the d-pad stepped three items and the
+   * highlight went round the twelve of them without ever landing on the last.
+   */
+  const pressUntil = async (b, seen, ms = 3_000) => {
+    await button(b, true)
+    const ok = await p.waitFor(seen, ms).then(() => true, () => false)
+    await button(b, false)
+    await p.frames(2)
+    return ok
+  }
+  const MENU = `(() => { const m = document.querySelector('[data-pad-menu]'); if (!m) return null
+    const b = [...m.querySelectorAll('button')]
+    return { at: b.findIndex((x) => x.hasAttribute('data-at')), words: b.map((x) => x.textContent.trim()) } })()`
+  const MENU_SHUT = `!document.querySelector('[data-pad-menu]')`
+  /**
+   * Start opens the menu, the d-pad steps the highlight to the item whose words match, the shorter way round (it
+   * wraps at both ends: PadMenu.tsx), and the south button presses it, which closes the menu. An item the menu does
+   * not hold, or that the highlight never reaches, is not pressed: the east button closes the menu, and the check
+   * that asked for the item fails on what it reads back.
+   */
+  const menu = async (words) => {
+    if (!await pressUntil(9, `!!document.querySelector('[data-pad-menu] [data-at]')`, 10_000)) return
+    for (let i = 0; i < 24; i++) {
+      const m = await p.eval(MENU)
+      if (!m) return
+      const n = m.words.length, want = m.words.findIndex((w) => words.test(w))
+      if (want < 0 || m.at < 0) break
+      if (want === m.at) { await pressUntil(0, MENU_SHUT); return }
+      const down = (want - m.at + n) % n
+      await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)
+    }
+    await pressUntil(1, MENU_SHUT)
+  }
+  return {
+    move: { label: 'controls: pad: the left stick pushed up walks the avatar', down: () => axis(1, -1), up: () => axis(1, 0) },
+    look: { label: 'controls: pad: the right stick pushed aside turns the head', sweep: async () => { await axis(2, 0.9); await p.frames(8); await axis(2, 0) } },
+    // The run is a latch on the left stick's click, let go by the stick coming back to its centre (gamepad.ts).
+    run: { label: 'controls: pad: a click of the left stick runs, faster than the walk', down: () => click(10), up: async () => {} },
+    clock: { label: 'controls: pad: the d-pad to the right moves the clock an hour on', tap: () => click(15) },
+    ghost: { label: 'controls: pad: Ghost view in the pad menu turns ghost view on, and off again', tap: () => menu(/^Ghost view/) },
+    hud: { label: 'controls: pad: Hide HUD in the pad menu hides the HUD, and Show HUD shows it again', tap: () => menu(/^(Hide|Show) HUD/) },
+    ping: { label: 'controls: pad: the right shoulder leaves a ping where the head looks', tap: () => click(5) },
+    mic: { label: 'controls: pad: a click of the right stick switches the microphone between open and muted', tap: () => click(11) },
+    console: { label: 'controls: pad: Console in the pad menu opens the console, and Esc shuts it', tap: () => menu(/^Console/), shut: () => p.tap('Escape', 'Escape', 27) },
+    talk: { label: 'controls: pad: the west button opens a conversation with the person near', tap: () => click(2) },
+    interact: { label: 'controls: pad: the south button takes the wheel of the car in reach', tap: () => click(0) },
+    handbrake: { label: 'controls: pad: the east button holds the car against a full throttle', ...hold(1) },
+    throttle: { label: 'controls: pad: the right trigger drives the car forward', ...hold(7) },
+    brake: { label: 'controls: pad: the left trigger slows the car', ...hold(6) },
+    reset: { label: 'controls: pad: the north button sets the car down again where it stands', tap: () => click(3) },
+  }
+}
+
+/**
+ * A touch screen, as injected touches on what TouchControls.tsx draws: the stick, a drag on the look zone, the
+ * buttons by their words, and the Menu's items. `who` names the phone the browser poses as; every place touched is
+ * read from the page, so the same table serves a phone lying down and one held upright.
+ */
+function touchFamily(p, who) {
+  const fingers = new Map()
+  const points = () => [...fingers].map(([id, [x, y]]) => [x, y, id])
+  const put = async (id, x, y) => { fingers.set(id, [x, y]); await p.touch('touchStart', points()) }
+  const drag = async (id, x, y) => { fingers.set(id, [x, y]); await p.touch('touchMove', points()) }
+  // A finger lifted while another stays down: a touchEnd that lists the lifted finger alone. The browser lets go the
+  // fingers a touchEnd lists, and all of them when it lists none; a touchMove without a finger lets nothing go.
+  const lift = async (id) => { const at = fingers.get(id); fingers.delete(id); await p.touch('touchEnd', at && fingers.size ? [[at[0], at[1], id]] : []) }
+  const centreOf = (find) => `(() => { const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null })()`
+  const shown = (selector) => centreOf(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().width > 0)`)
+  const worded = (words) => centreOf(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && b.getBoundingClientRect().width > 0)`)
+  const where = (expr) => p.waitFor(expr, 15_000).catch(() => null)
+  const tapOn = async (expr, id) => { const c = await where(expr); if (c) { await put(id, c[0], c[1]); await lift(id) } return c !== null }
+  const holdOn = (words, id) => ({ down: async () => { const c = await where(worded(words)); if (c) await put(id, c[0], c[1]) }, up: () => lift(id) })
+  const stickUp = async () => {
+    const c = await where(shown('[data-touch="stick"]'))
+    if (!c) return
+    await put(1, c[0], c[1])
+    for (let i = 1; i <= 5; i++) await drag(1, c[0], c[1] - i * 12)
+  }
+  /** The Menu's sheet: opened by the Menu button on screen, the item scrolled to and tapped; a sheet left open is closed by a tap beside it. */
+  const menu = async (words) => {
+    if (!(await p.eval(`!!document.querySelector('[role="menu"][aria-label="Menu"]')`))) await tapOn(shown('button[aria-label="Menu"]'), 5)
+    await where(`!!document.querySelector('[role="menu"][aria-label="Menu"]')`)
+    await tapOn(centreOf(`(() => { const b = [...document.querySelectorAll('[role="menu"] button')].find((b) => ${words}.test(b.textContent.trim())); if (b) b.scrollIntoView({ block: 'nearest' }); return b })()`), 6)
+    await p.frames(2)
+    if (await p.eval(`!!document.querySelector('[role="menu"][aria-label="Menu"]')`)) { await put(7, 6, 6); await lift(7) }
+    await p.waitFor(`!document.querySelector('[role="menu"][aria-label="Menu"]')`, 5_000).catch(() => {})
+  }
+  return {
+    move: { label: `controls: ${who} touch: the stick pushed up walks the avatar`, down: stickUp, up: () => lift(1) },
+    look: { label: `controls: ${who} touch: a drag on the look zone turns the head`, sweep: async () => {
+      const c = await where(shown('[data-touch="look"]'))
+      if (!c) return
+      await put(2, c[0], c[1])
+      for (let i = 1; i <= 6; i++) await drag(2, c[0] - i * 12, c[1])
+      await lift(2)
+    } },
+    // Run is a latch on its button (input.ts): pressed with the other thumb while the stick is held, and pressed again to let go.
+    run: { label: `controls: ${who} touch: the Run button runs, faster than the walk`, down: () => tapOn(worded('Run'), 3), up: () => tapOn(worded('Run'), 3) },
+    clock: { label: `controls: ${who} touch: Clock +1 h in the Menu moves the clock an hour on`, tap: () => menu('/^Clock \\+1 h/') },
+    ghost: { label: `controls: ${who} touch: Ghost view in the Menu turns ghost view on, and off again`, tap: () => menu('/^Ghost view/') },
+    hud: { label: `controls: ${who} touch: Hide HUD in the Menu hides the HUD, and Show HUD shows it again`, tap: () => menu('/^(Hide|Show) HUD/') },
+    ping: { label: `controls: ${who} touch: the Ping button leaves a ping where the head looks`, tap: () => tapOn(worded('Ping'), 3) },
+    mic: { label: `controls: ${who} touch: Microphone in the Menu switches the microphone between open and muted`, tap: () => menu('/^Microphone/') },
+    console: { label: `controls: ${who} touch: Console in the Menu opens the console, and its Close button shuts it`, tap: () => menu('/^Console/'), shut: async () => {
+      await p.waitFor(`document.querySelector('[aria-label$="Ring-0 terminal"]').getBoundingClientRect().top >= 0`, 5_000).catch(() => {})
+      await tapOn(shown('.r0-close'), 8)
+    } },
+    // Touch has no button for it: the HUD's Talk chip, shown while someone is near, is the control (glyphs.ts).
+    talk: { label: `controls: ${who} touch: the Talk chip opens a conversation with the person near`, tap: () => tapOn(shown('[data-hint="talk"]'), 3) },
+    interact: { label: `controls: ${who} touch: the Enter car button takes the wheel of the car in reach`, tap: () => tapOn(worded('Enter car'), 3) },
+    handbrake: { label: `controls: ${who} touch: the Handbrake button holds the car against a full throttle`, ...holdOn('Handbrake', 3) },
+    throttle: { label: `controls: ${who} touch: the stick pushed up drives the car forward`, down: stickUp, up: () => lift(1) },
+    brake: { label: `controls: ${who} touch: the Brake button slows the car`, ...holdOn('Brake', 4) },
+    reset: { label: `controls: ${who} touch: the Reset button sets the car down again where it stands`, tap: () => tapOn(worded('Reset'), 3) },
+  }
 }
 
 const SCENARIOS = {
@@ -1576,14 +1955,13 @@ const SCENARIOS = {
       const w1 = await p.snap()
       check(dist(w0, w1) > 0.5, 'desktop: W walks the avatar', `${dist(w0, w1).toFixed(2)} m`)
 
-      // Look: a drag with the button held turns the head (headless browsers cannot take pointer lock).
+      // Look: a drag with the button held turns the head, begun on bare city with the mouse free (dragLook says why:
+      // a press at a fixed place could land on Sloane's card, and under a captured mouse it would be no drag at all).
       const l0 = await p.snap()
-      await p.mouse('mousePressed', 600, 300, 1)
-      for (let i = 1; i <= 6; i++) await p.mouse('mouseMoved', 600 + i * 20, 300 - i * 4, 1)
-      await p.mouse('mouseReleased', 720, 276)
+      const dragged = await dragLook(p, 4)
       await p.frames(2)
       const l1 = await p.snap()
-      check(Math.abs(turn(l0.yaw, l1.yaw)) > 0.05, 'desktop: dragging the mouse turns the head', `yaw ${turn(l0.yaw, l1.yaw).toFixed(3)} rad, pitch ${(l1.pitch - l0.pitch).toFixed(3)}`)
+      check(dragged && Math.abs(turn(l0.yaw, l1.yaw)) > 0.05, 'desktop: dragging the mouse turns the head', `yaw ${turn(l0.yaw, l1.yaw).toFixed(3)} rad, pitch ${(l1.pitch - l0.pitch).toFixed(3)}${dragged ? '' : ', but the mouse was not free or no bare city showed'}`)
 
       // Gamepad: left stick forward walks, right stick turns.
       await p.eval('window.__smokePad.connect()')
@@ -2329,6 +2707,64 @@ const SCENARIOS = {
       }
       await p.shot('phone')
       p.health('phone')
+    } finally { await p.b.close() }
+  },
+
+  /**
+   * Every control action the city names (glyphs.ts ControlAction), pressed from every input family, and what each
+   * press did read back from the city (pressEveryControl): the keyboard and mouse and then a gamepad on a desktop,
+   * touch on an iPhone lying down, touch on an Android phone held upright. The other scenarios press what their own
+   * subject needs; this one is the list, so a control that stops answering in one family fails here by its name.
+   * All of it is this one Chrome with injected events: the pad is a script in place of the browser's gamepad list,
+   * the phones are a user agent, a screen and touch emulation, and the microphone is Chrome's own fake device.
+   */
+  async controls(chrome, origin) {
+    const foot = `window.__SIM__.snapshot().input.mode === 'foot'`
+    let p = await open(chrome, { args: FAKE_MIC })
+    try {
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      // Sloane's name question takes the keyboard once the veil has gone (the desktop scenario says why): skipped first.
+      if (await p.waitFor(`!document.querySelector('.boot-veil') && document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) await p.tap('Escape', 'Escape', 27)
+      // A click on the city captures the mouse (input.ts capturePointer; this headless Chrome grants the lock), and the
+      // captured mouse turns the head with no button held, which is how a desktop player looks. The drag is the
+      // routine's own look.
+      const city = await p.eval(BARE_CITY) ?? [480, 150]
+      await p.mouse('mousePressed', city[0], city[1], 1)
+      await p.mouse('mouseReleased', city[0], city[1])
+      const captured = await p.waitFor(`document.pointerLockElement?.tagName === 'CANVAS' && window.__SIM__.engine.input.locked === true`, 10_000).then(() => true, () => false)
+      const c0 = await p.eval(CTL.at)
+      for (let i = 1; i <= 6; i++) await p.mouse('mouseMoved', city[0] + i * 20, city[1])
+      await p.frames(2)
+      const c1 = await p.eval(CTL.at)
+      check(captured && Math.abs(turn(c0.yaw, c1.yaw)) > 0.05, 'controls: keys: a click on the city captures the mouse, and the captured mouse turns the head with no button held', `captured ${captured}, ${turn(c0.yaw, c1.yaw).toFixed(3)} rad`)
+      await pressEveryControl(p, 'keys', keysFamily(p))
+      // Out of the car and on foot again before the pad takes its turn.
+      await p.tap('KeyE', 'e', 69)
+      await p.waitFor(foot, 30_000).catch(() => {})
+      await p.eval('window.__smokePad.connect()')
+      await p.frames(2)
+      await pressEveryControl(p, 'pad', padFamily(p))
+      await p.shot('controls-desktop')
+      p.health('controls, a desktop')
+    } finally { await p.b.close() }
+
+    p = await open(chrome, { mobile: true, args: FAKE_MIC })
+    try {
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await pressEveryControl(p, 'iPhone touch', touchFamily(p, 'iPhone'))
+      await p.shot('controls-iphone')
+      p.health('controls, an iPhone')
+    } finally { await p.b.close() }
+
+    p = await androidPhone(chrome, FAKE_MIC)
+    try {
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await pressEveryControl(p, 'Android touch', touchFamily(p, 'Android'))
+      await p.shot('controls-android')
+      p.health('controls, an Android phone')
     } finally { await p.b.close() }
   },
 

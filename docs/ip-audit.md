@@ -725,7 +725,8 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
    generated it with Google's Gemini and means to replace it later; the policy records both. Until it is replaced:
    which Gemini plan made it is not recorded, so its terms for commercial use have not been read; a picture a model
    made may carry no copyright of the owner's, which matters if it is to be the product's box art; and it shows the
-   earlier title. The gate repeats this as an open question on every run until the picture is replaced.
+   earlier title. The gate repeats this as an open question on every run for as long as the policy's entry carries
+   it: the gate reads the entry, not the picture, so the entry is to be rewritten when the picture is replaced.
 6. **Checked and found in order.** The AppImage carries the copyright file of each system library it bundles
    (`usr/share/doc/<package>/copyright`), the LGPL ones included; an earlier lead that it did not was wrong.
 
