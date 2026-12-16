@@ -24,7 +24,13 @@
  * once; a value thousands of arrays deep costs what is shown of it; show takes an index into an element; and lines
  * names at most SHOWN_NAMES marks on a line. After the fourth review: the rest of a line after an if's block that ends
  * part way through it (a then block with no else, an else block after a then block on the if's line) is come to, by
- * step and by a mark, on the path that jumps past the block, and a second time on the path through it.
+ * step and by a mark, on the path that jumps past the block, and a second time on the path through it. After the fifth
+ * review: a fn's body's locals are read at its closing brace, not a global of the same name, and after a failure
+ * there too; where two blocks end on one line, a break never stops at the outer one's jump and an outer while's
+ * compare is come to each time; an if used as a value with its then block on the statement's line comes to that line
+ * a second time (pinned, as documented); a mark on a `loop {` line stops after each pass, never before the first; show
+ * reads a query's column inside its where; and here before a print of one type thousands of arrays deep answers, and
+ * the session goes on.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
@@ -1098,6 +1104,182 @@ test('lines names at most SHOWN_NAMES marks on a line and counts the rest, as ma
   assert.deepEqual(t.say('lines'), [`    1  ${clipped(`${fns} g0();`)}  <- here, ${ids} and 6 more`])
   assert.deepEqual(t.say('unmark all'), [`marks ${Array.from({ length: SHOWN_NAMES }, (_, k) => k + 1).join(', ')} and 6 more taken off`])
   assert.deepEqual(t.say('lines'), [`    1  ${clipped(`${fns} g0();`)}  <- here`])
+})
+
+test('at a fn\'s closing brace the locals of its body still hold their values: locals and show read them there, not a global of the same name, and after a failure there too, while a block nested in the body has ended there and its locals with it', () => {
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  // A void fn's local shadows a global: at the brace, after the fn's last statement ran, the local is still the one.
+  const ADD = 'let total = 100;\nfn add(n: i32) {\n  let mut total = 0;\n  total += n;\n}\nadd(5);\nprint(total);\n'
+  assert.deepEqual(said(stepper(ADD), ['step', 'step', 'step', 'show total', 'step', 'show total', 'locals', 'step', 'show total', 'locals']), [
+    ['line 6 of <main>: add(5);'], ['line 3 of fn add: let mut total = 0;'], ['line 4 of fn add: total += n;'], ['total: i32 = 0'],
+    ['line 5 of fn add: }'], ['total: i32 = 5'], ['n: i32 = 5', 'total: i32 = 5'],
+    ['line 7 of <main>: print(total);'], ['total: i32 = 100'], ['no locals hold a value here'],
+  ])
+  // A fn that ends with a value: its local is read at the brace, after the value was worked out.
+  const G = 'fn g(n: i32) -> i32 {\n  let d = n * 2;\n  d + 1\n}\nprint(g(3));\n'
+  assert.deepEqual(said(stepper(G), ['mark g', 'go', 'step', 'step', 'locals', 'show d']).slice(3), [['line 4 of fn g: }'], ['n: i32 = 3', 'd: i32 = 6'], ['d: i32 = 6']])
+  // A local of an if's block, and one of a bare block that shadows the body's: gone at the brace, where the block has
+  // ended (it holds a value in the frame still, and a path that skips the block never gave it one).
+  const H = 'fn h(c: bool) {\n  let a = 1;\n  if c {\n    let x = 2;\n    print(a, x);\n  }\n}\nh(true);\n'
+  assert.deepEqual(said(stepper(H), ['mark h', 'go', 'step', 'step', 'step', 'locals', 'step', 'locals', 'show x']).slice(5), [
+    ['c: bool = true', 'a: i32 = 1', 'x: i32 = 2'], ['1 2', 'line 7 of fn h: }'], ['c: bool = true', 'a: i32 = 1'], ["no 'x' here: not a variable of the running fn, nor a global"],
+  ])
+  const K = 'fn k() {\n  let x = 1;\n  {\n    let x = 2;\n    print(x);\n  }\n}\nk();\n'
+  assert.deepEqual(said(stepper(K), ['mark k', 'go', 'step', 'step', 'locals', 'step', 'locals', 'show x']).slice(4), [['x: i32 = 2'], ['2', 'line 7 of fn k: }'], ['x: i32 = 1'], ['x: i32 = 1']])
+  // A run whose step budget runs out on the closing brace's RET failed at that order, where the body's own locals
+  // held their values and the nested block's did not: the variables of the failing order, as after any failure.
+  assert.deepEqual(said(stepper(ADD, 'test.cns', { limits: { steps: 10 } }), ['go', 'here', 'locals', 'show total']), [
+    ['!test.cns:5: step budget exhausted (10)', '!    }', '!  in fn add, called from test.cns:6', 'the run failed after 10 steps: calls, locals and show say how it stood'],
+    ['line 5 of fn add: }', 'the run failed here after 10 steps: step budget exhausted (10)'], ['n: i32 = 5', 'total: i32 = 5'], ['total: i32 = 5'],
+  ])
+  assert.deepEqual(said(stepper(H, 'test.cns', { limits: { steps: 11 } }), ['go', 'here', 'locals', 'show x']).slice(1), [
+    ['line 7 of fn h: }', 'the run failed here after 11 steps: step budget exhausted (11)'], ['c: bool = true', 'a: i32 = 1'], ["no 'x' here: not a variable of the running fn, nor a global"],
+  ])
+  // The table says which locals are the body's own: the parameters and the locals of nested blocks are not.
+  const rows = (src: string): unknown[] => new Code(programParts(program(src))!).fns.flatMap((fn) => (fn.locals ?? []).map((l) => `${fn.name}.${l.name}:${l.from}-${l.to}${l.body ? ' body' : ''}`))
+  const fnH = new Code(programParts(program(H))!).fns[0]!
+  assert.deepEqual(rows(H), [`h.c:0-${fnH.code.length}`, `h.a:5-${fnH.code.length - 2} body`, `h.x:15-${fnH.code.length - 2}`])
+})
+
+test('where two blocks end on one line (`} }`), the outer statement\'s jump only leaves the line, as the inner one\'s does: a break that lands on it does not stop there, and an outer while\'s compare is where a mark on its line stops each time it runs', () => {
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  // A while in an if's then block, both opened on line 2: the break lands on the if's jump past its else, which goes on
+  // to line 7.
+  const IF = 'let mut k = 0;\nif k == 0 { while true {\n  if k > 1 { break; } k += 1;\n} } else {\n  print(0);\n}\nprint(k);\n'
+  const compare = 'part way through line 2 of <main>: if k == 0 { while true {'
+  const body = 'line 3 of <main>: if k > 1 { break; } k += 1;'
+  assert.deepEqual(said(stepper(IF), Array(9).fill('step')), [['line 2 of <main>: if k == 0 { while true {'], [compare], [body], [compare], [body], [compare], [body], ['line 7 of <main>: print(k);'], ['2', 'the run ended with status 0 after 39 steps']])
+  // A while in a while, both opened on line 3: the break lands on the outer while's jump back, which goes on to its
+  // compare, the start of line 3: one stop, not two.
+  const WHILE = 'let mut a = 0;\nlet mut b = 0;\nwhile a < 2 { a += 1; while b < 9 {\n  if b > 1 { break; } b += 1;\n} }\nprint(a, b);\n'
+  const outer = 'line 3 of <main>: while a < 2 { a += 1; while b < 9 {'
+  const inner = 'part way through line 3 of <main>: while a < 2 { a += 1; while b < 9 {'
+  const line4 = 'line 4 of <main>: if b > 1 { break; } b += 1;'
+  assert.deepEqual(said(stepper(WHILE), Array(14).fill('step')), [
+    ['line 2 of <main>: let mut b = 0;'], [outer], [inner], [line4], [inner], [line4], [inner], [line4], [outer], [inner], [line4], [outer], ['line 6 of <main>: print(a, b);'], ['2 2', 'the run ended with status 0 after 74 steps'],
+  ])
+  // An outer while whose compare is part way through line 1: a mark there stops at it each time it runs (a = 0, 1, 2),
+  // and at the inner while's compare each time that runs.
+  const LINE = 'let mut a = 0; while a < 2 { a += 1; let mut b = 0; while b < 2 {\n  b += 1;\n} }\nprint(a);\n'
+  const t = stepper(LINE)
+  t.say('mark 1')
+  const stops: string[] = []
+  for (let k = 0; k < 12; k++) {
+    const g = t.say('go')
+    if (!g.at(-1)!.startsWith('mark 1: part way through line 1 of <main>: ')) {
+      stops.push(g.join(' / '))
+      break
+    }
+    stops.push(`${t.s.steps} ${t.say('here')[1]!.slice('next order: '.length)} ${t.say('show a')[0]} ${t.say('show b')[0]!.replace(/ here: .*/, '')}`)
+  }
+  const at = (steps: number, order: string, a: number, b: number | null): string => `${steps} ${order} a: i32 = ${a} ${b === null ? "no 'b'" : `b: i32 = ${b}`}`
+  const outerCompare = '0005  LOAD_GLOBAL 0 1'
+  const innerCompare = '0029  LOAD_LOCAL 0 1'
+  assert.deepEqual(stops, [
+    at(2, outerCompare, 0, null), at(12, innerCompare, 1, 0), at(21, innerCompare, 1, 1), at(30, innerCompare, 1, 2),
+    at(35, outerCompare, 1, null), at(45, innerCompare, 2, 0), at(54, innerCompare, 2, 1), at(63, innerCompare, 2, 2),
+    at(68, outerCompare, 2, null), '2 / the run ended with status 0 after 75 steps',
+  ])
+  // Each place a mark by line is written is where the run comes to that line, and every line with code has one.
+  for (const src of [IF, WHILE, LINE]) {
+    const code = debugRun(src).code
+    for (let line = 1; line <= code.lines.length; line++) {
+      const places = code.placesOf(line)
+      assert.equal(places.length > 0, code.nextWithCode(line - 1) === line, `${src}: line ${line}`)
+      for (const a of places) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
+    }
+  }
+})
+
+test('an if used as a value, its then block on the statement\'s line and its else block on later lines: the rest of the statement comes under that line again, so the else path comes back to the line there, and the then path, which never left it, comes to it a second time (documented, as the if\'s block that ends part way through a line is)', () => {
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  const LABEL = 'let n = arg_count();\nlet label = if n == 0 { 1 } else {\n  0\n};\nprint(label);\n'
+  const line2 = 'line 2 of <main>: let label = if n == 0 { 1 } else {'
+  const store = [line2, 'next order: 0019  STORE_GLOBAL 1 1']
+  assert.deepEqual(said(stepper(LABEL), ['step', 'step', 'here', 'step', 'step']), [[line2], [line2], [...store, 'steps so far: 8'], ['line 5 of <main>: print(label);'], ['1', 'the run ended with status 0 after 12 steps']])
+  assert.deepEqual(said(stepper(LABEL, 'test.cns', { args: ['1'] }), ['step', 'step', 'step', 'here', 'step', 'step']), [[line2], ['line 3 of <main>: 0'], [line2], [...store, 'steps so far: 7'], ['line 5 of <main>: print(label);'], ['0', 'the run ended with status 0 after 11 steps']])
+  assert.deepEqual(said(stepper(LABEL), ['mark 2', 'go', 'go', 'go']).slice(1), [[`mark 1: ${line2}`], [`mark 1: ${line2}`], ['1', 'the run ended with status 0 after 12 steps']])
+  assert.deepEqual(said(stepper(LABEL, 'test.cns', { args: ['1'] }), ['mark 2', 'go', 'go', 'go']).slice(1), [[`mark 1: ${line2}`], [`mark 1: ${line2}`], ['0', 'the run ended with status 0 after 11 steps']])
+})
+
+test('a mark on a loop { line whose body is on the lines below stops at the loop\'s jump back after each pass that runs to the end of its body, so never before the first pass (one on a loop written on one line does), and words mark says so', () => {
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  const LOOP = 'let mut k = 0;\nloop {\n  k += 1;\n  if k > 2 { break; }\n}\nprint(k);\n'
+  const back = 'mark 1: line 2 of <main>: loop {'
+  assert.deepEqual(said(stepper(LOOP), ['mark 2', 'go', 'show k', 'go', 'show k', 'go']), [['mark 1 on line 2: loop {'], [back], ['k: i32 = 1'], [back], ['k: i32 = 2'], ['3', 'the run ended with status 0 after 32 steps']])
+  // A loop that leaves in its first pass never runs its jump back: the mark is taken, and never stops the run.
+  assert.deepEqual(said(stepper('let mut k = 0;\nloop {\n  k += 1;\n  break;\n}\nprint(k);\n'), ['mark 2', 'go']), [['mark 1 on line 2: loop {'], ['1', 'the run ended with status 0 after 10 steps']])
+  // Written on one line, the loop's line is its body's: a mark there stops before each pass.
+  const ONE = 'mark 1: line 2 of <main>: loop { k += 1; if k > 2 { break; } }'
+  assert.deepEqual(said(stepper('let mut k = 0;\nloop { k += 1; if k > 2 { break; } }\nprint(k);\n'), ['mark 2', 'go', 'show k', 'go', 'show k', 'go', 'show k', 'go']).slice(1), [[ONE], ['k: i32 = 0'], [ONE], ['k: i32 = 1'], [ONE], ['k: i32 = 2'], ['3', 'the run ended with status 0 after 32 steps']])
+  assert.deepEqual(stepper(LOOP).say('words mark').slice(3), ['On a loop { line with its body on the lines below, a mark stops at the', "loop's jump back, after a pass that runs to the end of its body: never", 'before the first pass, nor after one that ends in continue or break.'])
+})
+
+test('inside a query\'s where, show NAME of a column of its table shows the column at the row the where reads, as the where reads the name there: over a global or a local of the same name begun before the query, not over a local declared inside it, and after a failure in the where too', () => {
+  const city: NoirTables = {
+    crowd: { n: 3, x: Float32Array.of(1.5, -2, 4), z: Float32Array.of(0, 0.5, 0) },
+    cars: { n: 2, x: Float32Array.of(7, 8), z: new Float32Array(2), heading: new Float32Array(2), speed: new Float32Array(2), mode: Int32Array.of(5, 6) },
+    kernel: { law1: 0, law2: 0, law3: 0, flips: 0, shielded: false },
+    frame: { fps: 60, ms: 16, p95: 18 },
+  }
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  // A global x, and the crowd's column x in the where: rows 0 and 2 run the then block, row 1 the else block.
+  const GLOBAL = 'let x = 99.0;\nlet n = query crowd where if x > 1.0 {\n  true\n} else {\n  false\n};\nprint(n);\n'
+  assert.deepEqual(said(stepper(GLOBAL, 'query.cns', { tables: city }), ['show x', 'step', 'step', 'show x', 'show z', 'show x[0]', 'step', 'show x', 'show z', 'step', 'show x', 'step', 'show x']), [
+    ['x: f32 = 0'], ['line 2 of <main>: let n = query crowd where if x > 1.0 {'], ['line 3 of <main>: true'], ['x: f32 = 1.5'], ['z: f32 = 0'], ['x[0]: f32 has no elements'],
+    ['line 5 of <main>: false'], ['x: f32 = -2'], ['z: f32 = 0.5'], ['line 3 of <main>: true'], ['x: f32 = 4'], ['line 7 of <main>: print(n);'], ['x: f32 = 99'],
+  ])
+  // In a fn: the column over the fn's own x, and a local x declared inside the where over the column.
+  const LOCAL = 'fn f() -> i32 {\n  let x = 7.0;\n  query crowd where if x > 1.0 {\n    let x = 5.0;\n    x > 2.0\n  } else {\n    false\n  }\n}\nprint(f());\n'
+  assert.deepEqual(said(stepper(LOCAL, 'query.cns', { tables: city }), ['mark f', 'go', 'step', 'show x', 'step', 'show x', 'step', 'show x', 'step', 'show x']).slice(3), [
+    ['x: f32 = 7'], ['line 4 of fn f: let x = 5.0;'], ['x: f32 = 1.5'], ['line 5 of fn f: x > 2.0'], ['x: f32 = 5'], ['line 7 of fn f: false'], ['x: f32 = -2'],
+  ])
+  // A query inside a where: the inner query's columns over the outer's, and only inside the inner where.
+  const NESTED = 'let n = query crowd where if (query cars where if x > 7.5 {\n  true\n} else { false }) > 0 {\n  x > 0.0\n} else { false };\nprint(n);\n'
+  assert.deepEqual(said(stepper(NESTED, 'query.cns', { tables: city }), ['step', 'step', 'show x', 'show mode', 'step', 'show x', 'show mode']).slice(1), [
+    ['line 2 of <main>: true'], ['x: f32 = 8'], ['mode: i32 = 6'], ['line 4 of <main>: x > 0.0'], ['x: f32 = 1.5'], ["no 'mode' here: not a variable of the running fn, nor a global"],
+  ])
+  // After a failure in the where, the row it failed on.
+  const FAIL = 'let zero = 0;\nlet n = query crowd where if x > 1.0 {\n  10 / zero > 0\n} else {\n  false\n};\nprint(n);\n'
+  assert.deepEqual(said(stepper(FAIL, 'query.cns', { tables: city }), ['go', 'show x']), [['!query.cns:3: division by zero', '!      10 / zero > 0', 'the run failed after 14 steps: calls, locals and show say how it stood'], ['x: f32 = 1.5']])
+})
+
+test('here before a print of one type thousands of arrays deep answers one short line, and the session goes on: the type is named only as far as SHOWN_TEXT characters show it, never in full', () => {
+  // A type far deeper than the host's stack could name one call a level, each level counting the reads of its element.
+  let reads = 0
+  let ty: Ty = T.i32
+  for (let k = 0; k < 100_000; k++) {
+    const elem = ty
+    const level = { kind: 'array', n: 1 }
+    Object.defineProperty(level, 'elem', { enumerable: true, get: (): Ty => { reads++; return elem } })
+    ty = level as Ty
+  }
+  // A program whose print names that type: its parts as compileProgram made them, its types made that deep.
+  const real = program('let a = [7];\nprint(a);\n', 'deep.cns')
+  const parts = programParts(real)!
+  const main = Object.freeze({ ...parts.compiled.main, types: Object.freeze(parts.compiled.main.types.map(() => ty)) })
+  const deep = Object.assign(Object.create(Object.getPrototypeOf(real) as object) as NoirProgram, { compiled: { ...parts.compiled, main }, name: parts.name, source: parts.source, usesTables: false })
+  assert.equal(programParts(deep)!.compiled.main, main)
+  const s = startStepper(deep, { args: [], quantum: QUANTUM })
+  const words = (w: string): string[] => {
+    let r = s.word(w)
+    const out = shown(r.out)
+    while (r.going) out.push(...shown((r = s.more()).out))
+    return out
+  }
+  s.start()
+  assert.deepEqual(['mark 2', 'go', 'order'].map(words), [['1:mark 1 on line 2: print(a);'], ['1:mark 1: line 2 of <main>: print(a);'], ['1:part way through line 2 of <main>: print(a);']])
+  reads = 0
+  const order = '0008  PRINT 1 '
+  assert.deepEqual(words('here'), ['1:part way through line 2 of <main>: print(a);', `1:next order: ${order}${'['.repeat(SHOWN_TEXT - order.length)}...`, '1:steps so far: 3'])
+  assert.ok(reads <= SHOWN_TEXT + 8, `${reads} reads`)
+  assert.deepEqual(words('calls'), ['1:line 2 of <main>: print(a);'])
+  assert.equal(s.status, 0)
 })
 
 test('never throws: a program whose code was broken answers NAME: internal error: MESSAGE on fd 2 and the session is over with status 2; so do an object compileProgram did not make, a revoked proxy, options that throw, and a throw whose words cannot be read', () => {

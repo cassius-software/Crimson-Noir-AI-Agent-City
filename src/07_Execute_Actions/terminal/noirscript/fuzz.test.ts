@@ -48,7 +48,7 @@ import { programParts, runInput } from './program.ts'
 import type { Checked } from './types.ts'
 import { check } from './types.ts'
 import type { Arena, CompiledFn, ResumeOutput, RunInput, RunOutput } from './vm.ts'
-import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, OPERANDS, begin, execute, makeArena, resume } from './vm.ts'
+import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, OPERANDS, Op, begin, execute, makeArena, resume } from './vm.ts'
 
 /** Small limits keep a runaway case to a fraction of a millisecond; the properties hold for any limits. */
 const FUZZ_LIMITS: NoirLimits = Object.freeze({ steps: 20_000, out: 4_096, cells: 65_536, depth: 64 })
@@ -1411,7 +1411,7 @@ test('locals table: every corpus source compiled as a file with a locals table b
   const sources = [...corpus(0xc0ffee, 1200, soup).map((l) => l.src), ...grammar, ...grammar.map((src) => src.replaceAll(' ', '\n')), ...PROBES]
   const g = gen(0xf11e)
   for (let i = 0; i < 800; i++) sources.push(fileProgram(g))
-  const count = { compiled: 0, rows: 0, params: 0 }
+  const count = { compiled: 0, rows: 0, params: 0, body: 0 }
   for (const [i, src] of sources.entries()) {
     const why = `source ${i}: ${JSON.stringify(src.length > 300 ? `${src.slice(0, 300)}...` : src)}`
     const lined = compiledFile(src, false)
@@ -1439,13 +1439,19 @@ test('locals table: every corpus source compiled as a file with a locals table b
           cells += tyWidth(row.ty)
           count.params++
         } else assert.ok(row.slot >= fn.paramCells && row.from > 0, `${why}: local ${row.name}`)
+        // A local of a fn's body itself ends at the fn's closing brace, its last order, a RET; a parameter never is one.
+        assert.equal(typeof row.body, 'boolean', `${why}: ${row.name}`)
+        if (row.body) {
+          assert.ok(fn.name !== '<main>' && row.from > 0 && row.to === fn.code.length - 2 && fn.code[row.to] === Op.RET, `${why}: body local ${row.name}`)
+          count.body++
+        }
         count.rows++
       }
       assert.equal(cells, fn.paramCells, `${why}: fn ${fn.name} names every parameter cell`)
     }
   }
   const seen = JSON.stringify(count)
-  assert.ok(count.compiled > 500 && count.rows > 800 && count.params > 200, seen)
+  assert.ok(count.compiled > 500 && count.rows > 800 && count.params > 200 && count.body > 100, seen)
 })
 
 /** A plain run of a file one step at a time: where it stood at each order boundary, by its steps, and before the order that ended it. */

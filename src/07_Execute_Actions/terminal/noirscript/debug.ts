@@ -9,32 +9,34 @@
  * next mark or its end (`go`, with an optional count of steps), to where the run next comes to a source line (`step`),
  * the same without stopping inside a call it runs into (`over`, even once the fn it began in has returned), until the
  * running fn returns (`out`), or one order (`order`). Where the run comes to a line (stopsOf) is read from the line
- * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump or a
- * return, and <main>'s own return; where a loop's jump back lands inside its own stretch, so a loop written on one
- * line is come to on each pass, as one over more lines is (a query's loop over its rows is no such loop, and the code
- * after a block in its `where`, under its line again, is no place the run comes to the line: a query's line is come to
- * once, unless a loop is written inside the `where`); and where a jump from another line lands part way through a
- * stretch (the rest of a line after an if's block that ends part way through it). go goes in turns of at most `quantum`
- * steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one order a resume, in turns of an
- * eighth of that, and each turn queues at most twice TURN_OUT characters of output, its bytes joined into one piece;
- * step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark the run stands on is written
- * back for the one order it covers and then written again, so a run stopped at marks takes exactly the steps of a run
- * without them. It reads the run as it stands, after a failure too: the line and the order it stands before (cut at
- * SHOWN_TEXT characters), the open calls, a frame's locals by the function's locals table (compiler.ts; after a
- * failure, those that held a value at the failing order), the globals, and a value as print shows it (format.ts), cut
- * at SHOWN_VALUE characters, and its type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value
- * thousands of arrays deep costs what is shown of it; the open calls only as many as are shown, so a recursion 1,024
- * calls deep costs no more to read than one of 64. The program's own code, and every other run's, is never written.
+ * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump (two,
+ * where two blocks end on one line) or a return, and <main>'s own return; where a loop's jump back lands inside its own
+ * stretch, so a loop written on one line is come to on each pass, as one over more lines is (a query's loop over its
+ * rows is no such loop, and the code after a block in its `where`, under its line again, is no place the run comes to
+ * the line: a query's line is come to once, unless a loop is written inside the `where`); and where a jump from another
+ * line lands part way through a stretch (the rest of a line after an if's block that ends part way through it). go goes
+ * in turns of at most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one
+ * order a resume, in turns of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its
+ * bytes joined into one piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark
+ * the run stands on is written back for the one order it covers and then written again, so a run stopped at marks takes
+ * exactly the steps of a run without them. It reads the run as it stands, after a failure too: the line and the order
+ * it stands before (cut at SHOWN_TEXT characters, its types named only that far), the open calls, a frame's locals by
+ * the function's locals table (compiler.ts; at a fn's closing brace, its body's own; after a failure, those that held a
+ * value at the failing order), the globals, what a name names where the run stands (inside a query's where, a column of
+ * its table at the row the where reads), and a value as print shows it (format.ts), cut at SHOWN_VALUE characters, and
+ * its type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value thousands of arrays deep costs
+ * what is shown of it; the open calls only as many as are shown, so a recursion 1,024 calls deep costs no more to read
+ * than one of 64. The program's own code, and every other run's, is never written.
  * What breaks if it is removed? cnsdebug has nothing to run a program with and nothing to show of it.
  */
 import type { NoirFault, Ty } from './ast.ts'
-import { laneTy, tyName, tyWidth } from './ast.ts'
-import { orderAt } from './disasm.ts'
+import { T, laneTy, tyWidth } from './ast.ts'
+import { orderAt, typeName } from './disasm.ts'
 import { formatLine } from './format.ts'
 import type { NoirOut, NoirStart, NoirStop, ProgramParts } from './program.ts'
 import { failedStop, runInput, takeWritten } from './program.ts'
 import type { CompiledFn, FileSurface, LocalEntry, NoirTables, RunInput, RunState } from './vm.ts'
-import { BREAK, OPERANDS, Op, TURN_OUT, begin, column, openCall, resume } from './vm.ts'
+import { BREAK, COLUMNS, OPERANDS, Op, TURN_OUT, begin, column, openCall, resume } from './vm.ts'
 
 /** The most steps step, over and out run before they give up and say where the run still is. */
 export const STEP_MAX = 1_000_000
@@ -69,12 +71,11 @@ export function clip(text: string, most: number): string {
 
 /**
  * A type's name cut after SHOWN_TEXT characters, as clip(tyName(ty), SHOWN_TEXT) gives it, read only that far: a type
- * more than SHOWN_TEXT arrays deep starts with more than SHOWN_TEXT `[`s, and its name is never built.
+ * more than SHOWN_TEXT arrays deep starts with more than SHOWN_TEXT `[`s, and its name is never built (disasm.ts
+ * typeName, which the order `here` names reads its types by too).
  */
 export function typeText(ty: Ty): string {
-  let depth = 0
-  for (let t = ty; t.kind === 'array' && depth <= SHOWN_TEXT; t = t.elem) depth++
-  return depth > SHOWN_TEXT ? `${'['.repeat(SHOWN_TEXT)}...` : clip(tyName(ty), SHOWN_TEXT)
+  return clip(typeName(ty, SHOWN_TEXT), SHOWN_TEXT)
 }
 
 /** How a debugger's run goes on: see the doc comment. */
@@ -122,22 +123,36 @@ export type Stopped =
 export interface Named { readonly name: string; readonly ty: Ty; readonly cell: number }
 
 /**
+ * A query's row loop in a function's code (compiler.ts query): its QNEXT's pc, the frame cell of its row counter, its
+ * table and where it exits. Its `where` runs from the order after the QNEXT (pc + 4) up to its QACC (exit - 5), the
+ * row counter on the row the `where` reads.
+ */
+interface Query { readonly pc: number; readonly row: number; readonly table: number; readonly exit: number }
+
+/**
  * Where the run comes to a line in `fn`, from its line table: 1 at each such pc, and the (pc, line) pairs of those
  * places in order. Each stretch start is one, except a stretch that only leaves a line which has a stretch before it
  * already, by a jump (a while's jump back, an if's jump past its else) or a return (<main>'s, after its last
  * statement): there the run comes to the line where it lands instead, which is one. Such a stretch is the code the
  * compiler adds after a block nested in a statement, under the statement's line again (compiler.ts block), so its line
  * is below the highest line of the stretches before it; a `break;`, `continue;` or `return;` that starts a later
- * stretch of a line is a statement of its own, on the highest line so far, and is one. And where a loop's jump back
- * lands inside the jump's own stretch (a loop written on one line), the run comes to the line again each pass: one
- * too; a query's jump back to its next row (QNEXT) is not a loop written in the source, and adds none. Nor is a
- * stretch inside a query's row loop on the query's own line one: it is the code the compiler adds after a block in the
- * query's `where` (the rest of the expression, the row's count and the jump back), run once a row. And where a jump
- * from another line lands part way through a stretch, the run comes to that stretch's line there: one too. That is the
- * rest of a line after an if's block that ends part way through it (compiler.ts at drops the empty note after the
- * block, then the next statement's note of the same line), where the jump past the block lands; the path through the
- * block, already on the line, comes to it there a second time when the block runs to its end. <main>'s own return,
- * its last order, is never one: after it the run has ended.
+ * stretch of a line is a statement of its own, on the highest line so far, and is one. Where two blocks end on one line
+ * (`} }`, the statements around them begun on one line too), the outer statement's jump follows the inner one's in that
+ * stretch: it only leaves the line too, and where it lands is one, not the jump itself where a `break` from the inner
+ * loop lands on it. And where a loop's jump back lands inside the jump's own stretch (a loop written on one line), the
+ * run comes to the line again each pass: one too; a query's jump back to its next row (QNEXT) is not a loop written in
+ * the source, and adds none. Nor is a stretch inside a query's row loop on the query's own line one: it is the code the
+ * compiler adds after a block in the query's `where` (the rest of the expression, the row's count and the jump back),
+ * run once a row. And where a jump from another line lands part way through a stretch, the run comes to that stretch's
+ * line there: one too. That is the rest of a line after an if's block that ends part way through it (compiler.ts at
+ * drops the empty note after the block, then the next statement's note of the same line), where the jump past the block
+ * lands; the path through the block, already on the line, comes to it there a second time when the block runs to its
+ * end. So does a path that never left a line where the rest of a statement after an if used as a value comes under the
+ * statement's line again (its then block on that line, its else block on later lines: the rest of `let label = if n > 0
+ * { 1 } else {`, then `0` and `};`, is a stretch start of line 1, where the jump past the else lands). A `loop {` whose
+ * body has lines of its own has no code on its line but its jump back, a stretch of a line with none before it, so one:
+ * the run comes to that line after a pass that runs to the end of the body, never before the first. <main>'s own
+ * return, its last order, is never one: after it the run has ended.
  */
 function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; readonly pairs: Int32Array } {
   const code = fn.code
@@ -162,8 +177,14 @@ function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; read
     const pc = t[k]!
     const line = t[k + 1]!
     const op = code[pc]
-    if (seen.has(line) && line < highest && (op === Op.JMP || op === Op.RET)) leaves.set(pc, op === Op.JMP ? code[pc + 1]! : -1)
-    else at[pc] = 1
+    if (seen.has(line) && line < highest && (op === Op.JMP || op === Op.RET)) {
+      leaves.set(pc, op === Op.JMP ? code[pc + 1]! : -1)
+      // Two blocks that end on one line (`} }`, their statements' headers on one line too): the outer statement's jump
+      // (an if's past its else, a while's back) follows the inner one's in the same stretch, and only leaves the line
+      // as well; the run comes to it only by a jump that ends the inner statement (its compare's exit, a break).
+      const end = k + 2 < t.length ? t[k + 2]! : code.length
+      for (let q = pc + 2; op === Op.JMP && q < end && code[q] === Op.JMP; q += 2) leaves.set(q, code[q + 1]!)
+    } else at[pc] = 1
     seen.add(line)
     if (line > highest) highest = line
   }
@@ -181,8 +202,9 @@ function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; read
       if (to <= pc && start[to] === start[pc] && code[to] !== Op.QNEXT) at[to] = 1
       // A jump forward from another line that lands part way through a stretch: the rest of a line after an if's block
       // that ends part way through it (compiler.ts at drops the empty note after the block, then the next statement's
-      // note of the same line), where the run comes to that line when it jumps past the block.
-      else if (to > pc && to < code.length && start[to] !== to && lineOf[to] !== lineOf[pc]) at[to] = 1
+      // note of the same line), where the run comes to that line when it jumps past the block; not a jump that only
+      // leaves its line (a break's landing on the outer jump of `} }`), where the run comes to the line it lands on.
+      else if (to > pc && to < code.length && start[to] !== to && lineOf[to] !== lineOf[pc] && !leaves.has(to)) at[to] = 1
     }
     if (op === Op.QNEXT) queries.push(pc)
     const n = OPERANDS[op] ?? 0
@@ -230,6 +252,8 @@ export class Code {
   private readonly shown = new Map<number, string>()
   /** Each fn's calls, by its place: made when first asked for. */
   private calling: At[][] | null = null
+  /** Each function's queries, by its place: made when first asked for. */
+  private querying: Query[][] | null = null
 
   constructor(parts: ProgramParts) {
     this.parts = parts
@@ -287,6 +311,24 @@ export class Code {
       this.calling = calling
     }
     return this.calling[f] ?? []
+  }
+
+  /** Every query of the function at place `f`, in order. */
+  queriesOf(f: number): readonly Query[] {
+    if (this.querying === null) {
+      this.querying = this.fns.map((fn) => {
+        const queries: Query[] = []
+        const code = fn.code
+        for (let pc = 0; pc < code.length;) {
+          const op = code[pc]!
+          if (op === Op.QNEXT) queries.push({ pc, row: code[pc + 1]!, table: code[pc + 2]!, exit: code[pc + 3]! })
+          const n = OPERANDS[op] ?? 0
+          pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
+        }
+        return queries
+      })
+    }
+    return this.querying[f] ?? []
   }
 
   /** The place of a fn of the file by its name (not `<main>`), or -1. */
@@ -611,18 +653,16 @@ export class DebugRun {
 
   /**
    * The innermost frame's named locals that hold their value where the run stands, each name once (the innermost
-   * declaration). A stopped run stands before the order at pc: a row holds there when from <= pc < to. A failed run's
-   * pc is past the failing order's start s, inside that order or just after it (vm.ts RunState), and a row's from and
-   * to are order boundaries, so from < pc <= to holds exactly when from <= s < to: the rows that held a value at the
-   * failing order, the last order of its block among them.
+   * declaration). A row holds its value from `from` up to its end: `to`, or, for a local of the fn's body itself, the
+   * end of the closing brace's RET at `to` (a block nested in the body has ended there). A stopped run stands before
+   * the order at pc: a row holds there when from <= pc < end. A failed run's pc is past the failing order's start s,
+   * inside that order or just after it (vm.ts RunState), and a row's from and end are order boundaries, so
+   * from < pc <= end holds exactly when from <= s < end: the rows that held a value at the failing order, the last
+   * order of its block among them (and the body's own locals when the closing brace's RET failed).
    */
   locals(): Named[] {
     const st = this.state
-    const pc = st.pc
-    const f = this.place(st.fn)
-    const table: readonly LocalEntry[] = this.code.fns[f]!.locals ?? []
-    const failed = this.outcome?.kind === 'failed'
-    const live = table.filter((l) => (failed ? l.from < pc && pc <= l.to : l.from <= pc && pc < l.to))
+    const live = this.live()
     // Each name's latest start, found in one pass: a fn may hold thousands of rows, and a scan of every row for every
     // row would hold the page.
     const latest = new Map<string, number>()
@@ -632,9 +672,48 @@ export class DebugRun {
     return named
   }
 
+  /** The rows of the running fn's locals table that hold their value where the run stands (see locals). */
+  private live(): LocalEntry[] {
+    const pc = this.state.pc
+    const table: readonly LocalEntry[] = this.code.fns[this.place(this.state.fn)]!.locals ?? []
+    const failed = this.outcome?.kind === 'failed'
+    // A local of the fn's body itself holds through the closing brace's RET at `to`, two words long.
+    const end = (l: LocalEntry): number => (l.body ? l.to + 2 : l.to)
+    return table.filter((l) => (failed ? l.from < pc && pc <= end(l) : l.from <= pc && pc < end(l)))
+  }
+
   /** The program's globals, in the order written. */
   globals(): Named[] {
     return this.code.parts.compiled.globals.map((d) => ({ name: d.name, ty: d.ty, cell: d.slot }))
+  }
+
+  /**
+   * What `name` names where the run stands, as the program reads it there: the innermost of the running fn's locals
+   * that hold a value (`locals`); but inside a query's `where`, a column of the query's table is in scope by its bare
+   * name (types.ts query), so the name is that column at the row the `where` reads, where the query began after that
+   * local was declared (the innermost such query); else a global of that name. Once the run has ended no fn is
+   * running, and the name is only a global's.
+   */
+  variable(name: string): Named | undefined {
+    const global = (): Named | undefined => this.globals().find((g) => g.name === name)
+    if (this.outcome?.kind === 'ended') return global()
+    const st = this.state
+    let local: LocalEntry | undefined
+    for (const l of this.live()) if (l.name === name && (local === undefined || l.from > local.from)) local = l
+    // The start of the scope that gives the name so far: the local's first order, then a query's QNEXT.
+    let start = local?.from ?? -1
+    let named: Named | undefined = local === undefined ? undefined : { name, ty: local.ty, cell: st.fp + local.slot }
+    for (const q of this.code.queriesOf(this.place(st.fn))) {
+      if (q.pc <= start || st.pc < q.pc + 4 || st.pc > q.exit - 5) continue
+      const c = COLUMNS.find((k) => k.table === q.table && k.name === name)
+      if (c === undefined) continue
+      const row = this.input.arena.i32[st.fp + q.row]!
+      const col = column(st, c.id + 1)
+      if (!(row >= 0 && row < col.len)) continue
+      named = { name, ty: T[c.elem], cell: col.base + row }
+      start = q.pc
+    }
+    return named ?? global()
   }
 
   /** A value as print shows it, or null past SHOWN_VALUE characters, worked out only that far (format.ts formatLine). */

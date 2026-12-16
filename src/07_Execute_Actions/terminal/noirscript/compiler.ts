@@ -21,7 +21,8 @@
  * or `else if` starts, so an expression that goes on over more lines stays under that first line. The code words are
  * the same with the table as without it. With `locals` as well (compileProgram asks for both), each function also
  * keeps a locals table: each named parameter and local with its type, its frame cells and the pcs where it holds its
- * value, which a debugger reads a frame's variables by; the code words are the same with it too. A program file's
+ * value (a local of a function's body itself still at the closing brace's RET), which a debugger reads a frame's
+ * variables by; the code words are the same with it too. A program file's
  * eprint and eprintln (print-kind calls to fd 2) become EPRINT, which takes the same operands as PRINT.
  * What breaks if it is removed? The checked tree has no way to become instructions the VM can run.
  */
@@ -116,7 +117,7 @@ class FnBuilder {
   /** With a line table: (pc, line) pairs as they are noted; null when the compile did not ask for one. */
   readonly lines: number[] | null
   /** With a line table: the locals table as it is built (an entry's `to` is -1 while its block is open). */
-  readonly locals: { name: string; ty: Ty; slot: number; from: number; to: number }[] | null
+  readonly locals: { name: string; ty: Ty; slot: number; from: number; to: number; body: boolean }[] | null
   /** The entries of `locals` whose block is still open, innermost last. */
   private readonly open: number[] = []
 
@@ -149,15 +150,22 @@ class FnBuilder {
   named(d: Decl): void {
     if (this.locals === null) return
     this.open.push(this.locals.length)
-    this.locals.push({ name: d.name, ty: d.ty, slot: d.slot, from: this.code.length, to: -1 })
+    this.locals.push({ name: d.name, ty: d.ty, slot: d.slot, from: this.code.length, to: -1, body: false })
   }
   /** How many locals are in scope now: what `close` goes back to when the block opened here ends. */
   scope(): number { return this.open.length }
-  /** With a line table, ends the scope of every local noted since `scope()` gave `depth`: here. */
-  close(depth: number): void {
+  /**
+   * With a line table, ends the scope of every local noted since `scope()` gave `depth`: here. `body` says that the
+   * block ending is a function's body, whose closing brace's RET comes next (CompiledFn.locals `body`).
+   */
+  close(depth: number, body = false): void {
     const t = this.locals
     if (t === null) return
-    while (this.open.length > depth) t[this.open.pop()!]!.to = this.code.length
+    while (this.open.length > depth) {
+      const l = t[this.open.pop()!]!
+      l.to = this.code.length
+      l.body = body
+    }
   }
 
   push(cells: number): void { this.depth += cells; if (this.depth > this.maxDepth) this.maxDepth = this.depth }
@@ -221,7 +229,7 @@ class Compiler {
     for (const d of f.paramDecls!) { d.slot = off; off += tyWidth(d.ty); this.b.named(d) }
     // The RET after the body is the closing brace's code; an empty body has it at pc 0.
     this.line = f.body.end.line
-    this.block(f.body)
+    this.block(f.body, true)
     this.b.emit(Op.RET, tyWidth(sig.ret))
     return this.b.finish(f.name, sig.params, sig.ret, cells)
   }
@@ -236,7 +244,8 @@ class Compiler {
 
   // ---- statements ----
 
-  private block(blk: Block): void {
+  /** A block's code; `body` says it is a function's body, whose closing brace's RET the caller emits next. */
+  private block(blk: Block, body = false): void {
     const mark = this.b.frameTop
     const scope = this.b.scope()
     for (const s of blk.stmts) this.stmt(s)
@@ -248,7 +257,7 @@ class Compiler {
       this.line = outer
     }
     this.b.frameTop = mark
-    this.b.close(scope)
+    this.b.close(scope, body)
     // What follows a nested block (a loop's step and jump back, the jump past an else, the rest of an expression) is
     // the code of the statement or tail around it again.
     this.b.at(this.line)

@@ -11,7 +11,8 @@
  * use, names the failing order's line from inside it and the call's line at a return address, even where a block
  * ends right after the call. The fuzz suite (fuzz.test.ts) checks the same table over its whole corpus. It pins the
  * locals table a function keeps when compiled with `locals` as well (a debugger reads a frame's variables by it): each
- * row's name, type, slot and the pcs where it holds its value, with the code unchanged by it.
+ * row's name, type, slot and the pcs where it holds its value, and which rows are the body's own (still holding their
+ * value at the closing brace's RET), with the code unchanged by it.
  * What breaks if it is removed? A table that put an order under the wrong line would show a program's failure on a
  * line that did not fail, and nothing would say which order had moved.
  */
@@ -299,6 +300,8 @@ test('locals: compiled with lines and locals, as compileProgram compiles a file,
   const both = compiled(SRC, { lines: true, locals: true })
   const rows = (fn: CompiledFn): unknown[] => (fn.locals ?? []).map((l) => [l.name, tyName(l.ty), l.slot, l.from, l.to])
   assert.deepEqual(rows(both.fns[0]!), [['a', 'i32', 0, 0, 86], ['b', 'i32', 1, 0, 86], ['c', 'i32', 2, 11, 84], ['d', 'i32', 3, 30, 36], ['i', 'i32', 3, 47, 81], ['c', 'i32', 5, 63, 69]])
+  // Only the body's own local is the body's: it still holds its value at the closing brace's RET, at 84.
+  assert.deepEqual(both.fns[0]!.locals!.map((l) => l.body), [false, false, true, false, false, false])
   assert.deepEqual(rows(both.main), [])
   assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).fns[0]!), [['n', 'i32', 0, 0, 10]])
   assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).main), [['i', 'i32', 0, 15, 62]])

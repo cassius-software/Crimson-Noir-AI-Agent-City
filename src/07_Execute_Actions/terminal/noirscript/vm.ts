@@ -338,14 +338,16 @@ export interface CompiledFn {
    * with its frame cells (`slot`, as wide as its type) and the pcs where it holds its value: from `from` (0 for a
    * parameter; for a for's variable, the loop's first compare, after its bound is stored, since a name in the bound is
    * the one outside the loop; else the order after the one that stores its first value) up to `to` (the function's end
-   * for a parameter; else the end of the block or loop that declared it). A debugger reads a frame's variables by it.
-   * The code is the same with the table as without it.
+   * for a parameter; else the end of the block or loop that declared it), and whether it is a local of the function's
+   * body itself (`body`), not of a block nested in it: the body's block ends at its closing brace, whose RET is at
+   * `to`, and the local still holds its value there. A debugger reads a frame's variables by it. The code is the same
+   * with the table as without it.
    */
   readonly locals?: readonly LocalEntry[]
 }
 
 /** One row of a function's locals table (CompiledFn.locals). */
-export interface LocalEntry { readonly name: string; readonly ty: Ty; readonly slot: number; readonly from: number; readonly to: number }
+export interface LocalEntry { readonly name: string; readonly ty: Ty; readonly slot: number; readonly from: number; readonly to: number; readonly body: boolean }
 
 export interface Arena { readonly cells: number; readonly i32: Int32Array; readonly u32: Uint32Array; readonly f32: Float32Array }
 

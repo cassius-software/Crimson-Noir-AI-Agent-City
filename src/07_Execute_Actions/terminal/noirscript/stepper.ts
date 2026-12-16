@@ -9,9 +9,10 @@
  * order, here, lines, show, locals, globals, calls, restart, words and quit; an empty line repeats the last step, over,
  * out or order; a carriage return is a blank, as a space and a tab are. Marks are kept by number across a restart and
  * planted again in the new run (debug.ts); a fn's mark stops the run each time a call enters the fn. show takes a
- * name and any number of indexes, each into the element the ones before it picked. A word that runs the program, here
- * and restart say where the run stands; a failure's lines are the ones cns gives, on the error output, and the run
- * stays to be read (after a setup that failed there is nothing to read, and it says so). An answer repeats at most
+ * name and any number of indexes, each into the element the ones before it picked, and reads the name as the program
+ * reads it where the run stands (inside a query's where, a column's: DebugRun.variable). A word that runs the program,
+ * here and restart say where the run stands; a failure's lines are the ones cns gives, on the error output, and the
+ * run stays to be read (after a setup that failed there is nothing to read, and it says so). An answer repeats at most
  * ECHO characters of a word, number or name it does not know, shows a name, a type, an order or a source line cut
  * after SHOWN_TEXT characters, and marks, locals, globals and calls list at most SHOWN_NAMES lines, as a line of
  * `lines` names at most SHOWN_NAMES marks. A line the program left part written on its output is ended before the
@@ -91,7 +92,10 @@ const WORDS: readonly (readonly [string, string, string])[] = [
 
 /** More about each word, for `words WORD`. */
 const MORE: Readonly<Record<string, readonly string[]>> = {
-  mark: ['mark 6 stops the run before the code of line 6 each time it comes to it;', 'mark square stops it each time fn square is called, before its first', 'order. A mark changes no step.'],
+  mark: [
+    'mark 6 stops the run before the code of line 6 each time it comes to it;', 'mark square stops it each time fn square is called, before its first', 'order. A mark changes no step.',
+    'On a loop { line with its body on the lines below, a mark stops at the', "loop's jump back, after a pass that runs to the end of its body: never", 'before the first pass, nor after one that ends in continue or break.',
+  ],
   unmark: ["unmark 2 takes mark 2 off; unmark all takes every mark off. A mark's", 'number is never given to another.'],
   marks: ['marks lists each mark by its number, with its line.'],
   go: ['go runs on until a mark, the end of the run or a failure; go 100 stops', 'once 100 more steps have run (a few past, when the last order copies an', 'array). It runs in turns, and Ctrl+C ends cnsdebug.'],
@@ -101,7 +105,10 @@ const MORE: Readonly<Record<string, readonly string[]>> = {
   order: ['order runs one order, as cnslist lists them.'],
   here: ['here says the line the run stands on, the order it runs next and the', 'steps it has taken.'],
   lines: ['lines shows nine lines of the source around where the run stands, or', 'around LINE, with <- by where it stands and by each mark.'],
-  show: ['show NAME shows a variable of the running fn, or a global, as print', 'would; show NAME[3] shows one element of an array, a vector or a column,', 'and show NAME[3][1] one element of that element.'],
+  show: [
+    'show NAME shows a variable of the running fn, or a global, as print', 'would; show NAME[3] shows one element of an array, a vector or a column,', 'and show NAME[3][1] one element of that element.',
+    "Inside a query's where, the name of a column of its table shows the", "column's value at the row the where reads.",
+  ],
   locals: ['locals shows each variable of the running fn that holds a value where', 'the run stands: its parameters, then its locals.'],
   globals: ['globals shows each global of the program in the order written; one whose', 'let has not run yet holds zeros.'],
   calls: ['calls shows the running fn and its line, then each fn that called it and', 'the line of the call.'],
@@ -450,9 +457,7 @@ class Stepper implements NoirStepper {
     if (m === null) return this.say('show takes a name, or a name and an index: show xs, show xs[2]')
     if (this.run.failedAtSetup) return this.say(SETUP_NOTHING)
     const name = m[1]!
-    const f = this.run.final
-    const local = f?.kind === 'ended' ? undefined : this.run.locals().find((l) => l.name === name)
-    const v = local ?? this.run.globals().find((g) => g.name === name)
+    const v = this.run.variable(name)
     if (v === undefined) return this.say(`no '${cut(name)}' here: not a variable of the running fn, nor a global`)
     // Each index picks an element of what the ones before it picked: show grid[0][1].
     let label = nameText(name)

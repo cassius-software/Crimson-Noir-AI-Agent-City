@@ -14,6 +14,7 @@
  * stands before (debug.ts).
  * What breaks if it is removed? `asm` and cnslist have nothing to show and no test can pin the compiler's output by eye.
  */
+import type { Ty } from './ast.ts'
 import { tyName } from './ast.ts'
 import type { CompiledFn } from './vm.ts'
 import { LANED, OPERANDS, OP_NAMES, Op } from './vm.ts'
@@ -72,10 +73,22 @@ function operandsAt(code: Int32Array, pc: number): number[] {
 }
 
 /**
+ * A type's name as tyName gives it; for a type more than `most` arrays deep, only the `[`s it starts with, most + 1 of
+ * them, so that the name cut after `most` characters reads the same, and a type thousands of arrays deep is never
+ * named in full (tyName goes one call deeper for each array, and so far the host's stack runs out).
+ */
+export function typeName(t: Ty, most: number): string {
+  let depth = 0
+  for (let u = t; u.kind === 'array' && depth <= most; u = u.elem) depth++
+  return depth > most ? '['.repeat(depth) : tyName(t)
+}
+
+/**
  * The one order of `fn` that starts at `pc`, as its line of the listing reads (`0033  PRINT 2 i32 i32`), the order
  * read from `code` (a debugger passes the compiled code, never a copy with its marks in it), cut after `most`
  * characters with '...' (a print of thousands of values would name thousands of types: its names stop being worked out
- * once the line is that long). A debugger shows the order a run stands before with it.
+ * once the line is that long, and a type more than `most` arrays deep is named only by its `[`s, typeName). A
+ * debugger shows the order a run stands before with it.
  */
 export function orderAt(fn: CompiledFn, code: Int32Array, pc: number, callee: (index: number) => CompiledFn | undefined, most: number): string {
   const op = code[pc]!
@@ -85,7 +98,7 @@ export function orderAt(fn: CompiledFn, code: Int32Array, pc: number, callee: (i
   if (op === Op.PRINT || op === Op.EPRINT) {
     const shown: string[] = []
     line = `${addr(pc)}  ${name} ${operands[0]}`
-    for (let k = 1; k < operands.length && line.length <= most; k++) line += (shown[operands[k]!] ??= ` ${tyName(fn.types[operands[k]!]!)}`)
+    for (let k = 1; k < operands.length && line.length <= most; k++) line += (shown[operands[k]!] ??= ` ${typeName(fn.types[operands[k]!]!, most)}`)
   } else line = `${addr(pc)}  ${render(op, name, operands, (t) => ` ${tyName(fn.types[t]!)}`, callee)}`
   return line.length > most ? `${line.slice(0, most)}...` : line
 }

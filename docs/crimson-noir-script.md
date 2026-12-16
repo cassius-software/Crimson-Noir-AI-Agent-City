@@ -649,7 +649,7 @@ line end in its first 65,536 bytes ends `cnsdebug` with status 2.
 | `order` | run one order, as `cnslist` lists them |
 | `here` | where the run stands, the order it runs next and the steps it has taken |
 | `lines`, `lines LINE` | nine lines of the source around where the run stands, or around LINE, with `<- here` and each mark |
-| `show NAME`, `show NAME[i]`, `show NAME[i][j]` | a variable of the running fn, or a global, as `print` shows it; or one element of an array, a vector or a column; or an element of that element, as deep as the indexes go |
+| `show NAME`, `show NAME[i]`, `show NAME[i][j]` | a variable of the running fn, or a global, as `print` shows it; or one element of an array, a vector or a column; or an element of that element, as deep as the indexes go; inside a query's `where`, where a column of its table goes by its bare name, the column at the row the `where` reads |
 | `locals` | each parameter and local of the running fn that holds a value where the run stands |
 | `globals` | each global, in the order written (one whose `let` has not run yet holds zeros) |
 | `calls` | the running fn and its line, then each fn that called it and the line of the call |
@@ -754,8 +754,11 @@ cnsdebug: -i must name a file: the input holds the words
 The run comes to a line, for a mark on it, `step` and `over`, where the line table starts a stretch of the line's code,
 except at a stretch that only leaves a line it has a stretch of already: a `while`'s jump back after its body and an
 `if`'s jump past its `else`, which the compiler puts under the statement's line again after a block on later lines.
-There it comes to the line the jump lands on, or leaves the fn. A `return;`, `break;` or `continue;` that starts a later
-stretch of a line (`print(n); } else { return; }`) is that line's own code, and the run comes to the line there.
+There it comes to the line the jump lands on, or leaves the fn. Where two blocks end on one line (`} }`, the statements
+around them begun on one line too), the outer statement's jump follows the inner one's in that stretch and only leaves
+the line as well: a `break;` out of the inner loop that lands on it comes to the line it goes on to. A `return;`,
+`break;` or `continue;` that starts a later stretch of a line (`print(n); } else { return; }`) is that line's own code,
+and the run comes to the line there.
 `<main>`'s return after its last statement is never where the run comes to a line: after it the run has ended. And
 where a loop's jump back lands inside the stretch it jumps from (a loop written on one line), it comes to the line there
 on each pass; a `query` loops over its table's rows as well, but it is one expression, and its line is come to once,
@@ -763,11 +766,18 @@ even where its `where` holds an `if` over several lines (each row comes to the l
 loop written inside the `where` comes to its own line again, on each pass, as any loop does.
 So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its
 compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of
-its own. Where a block of an `if` ends part way through a later line than the `if`'s own (`print(2); } print(3);`), the
-rest of that line is where the jump past the block lands: the run comes to the line there on the path that jumps past
-the block (when the condition skips a `then` block with no `else`, or after the `then` block, past an `else` block), and
-on the path through the block, already on that line, it comes to it a second time when the block runs to its end (not
-after a `return;`, `break;` or `continue;` in it).
+its own. A `loop {` whose body is on the lines below it has no code on its line but its jump back: a mark there stops
+after each pass that runs to the end of the body, so never before the first pass, nor after a pass that ends in
+`continue;` or `break;` (a loop that leaves in its first pass never stops it); written on one line, a `loop` is come to
+before each pass. Where a block of an `if` ends part way through a later line than the `if`'s own
+(`print(2); } print(3);`), the rest of that line is where the jump past the block lands: the run comes to the line there
+on the path that jumps past the block (when the condition skips a `then` block with no `else`, or after the `then`
+block, past an `else` block), and on the path through the block, already on that line, it comes to it a second time when
+the block runs to its end (not after a `return;`, `break;` or `continue;` in it). So does an `if` used as a value whose
+`then` block is on the statement's line and whose `else` block goes on over later lines
+(`let label = if n == 0 { 1 } else {`, then `0` and `};`): the compiler puts the rest of the statement after it (here
+the store into `label`) under the statement's line again, so the run comes back to the line there after the `else`
+block, and on the `then` path, which never left the line, it comes to it a second time.
 
 ```cns passes.cns
 let mut total = 0;
@@ -808,8 +818,9 @@ written over each call of the fn and stops the run once the call has entered it,
 opens the fn's body stops it once a call, not on each pass (a mark on the loop's line stops it there); `fuzz.test.ts`
 holds that a mark on every fn stops the run where each call enters its fn and nowhere else. The variables come
 from each function's locals table, which `compileProgram` asks the compiler for beside the line table: each parameter
-and local with its type, its cells in the frame and the orders where it holds its value; the code is the same with the
-table as without it, and a noir line is compiled with neither. `go` runs in turns of 16,384 steps, as `cns` does, and
+and local with its type, its cells in the frame and the orders where it holds its value (a local of a fn's body itself
+up to the fn's closing brace, where `step` stops before the fn returns); the code is the same with the table as without
+it, and a noir line is compiled with neither. `go` runs in turns of 16,384 steps, as `cns` does, and
 `step`, `over`, `out` and `order`, which run one order at a time, in turns of 2,048; each turn queues at most 65,536
 characters of the program's output and the characters of its last order, its bytes handed on in one piece, and `step`,
 `over` and `out` give up after 1,000,000 steps and say where the run still is, so a word never holds the page, and
