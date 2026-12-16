@@ -17,9 +17,10 @@
  * list where the window is short at the zoom), her chip never passes the frame's top, the captions keep their place
  * with the panel above them (or step aside), and the microphone's pill has a stand-in in the panel's head wherever the
  * panel lies over it, asked again as the pill grows and held there until the panel goes or moves; her chip's band is
- * measured before a conversation opens. Two of these run for real in a fake page: the captions' latch letting go as the
- * window, the text size or the caption size changes, and the stand-in, held only from an overlap still there once the
- * panel has come to rest, never from a box read before its place was drawn.
+ * measured before a conversation opens. Three of these run for real in a fake page: the captions' latch letting go as
+ * the window, the text size or the caption size changes; the stand-in, held only from an overlap still there once the
+ * panel has come to rest, never from a box read before its place was drawn, asked afresh as the text size changes, and
+ * moved before the paint where a ResizeObserver asks; and the line reader read twice in idle moments, once a page.
  * What breaks if it is removed? A conversation that never closes for being idle after a typed line, T that leaves the
  * keyboard on a button so the letters fire the city's keys, an Esc keycap that does nothing after a sent line, a field
  * filling with t's, a left-handed player told to press a dead button, the panel back over Sloane's chip or the
@@ -27,14 +28,16 @@
  * 200 % text her goal field below her card's foot or her lines a sliver over it, her chip off the top, captions lifted
  * off the frame's top and under the panel, the microphone's switch under the panel or hopping in and out of its head
  * with every sentence heard, or kept in the head of a panel clear of the minimap after a conversation at another text
- * size or a phone turned, and a conversation placed for another window or caption size, dropping as its first caption
- * comes.
+ * size, a phone turned or the Menu's Text size changed mid-conversation, a widened pill under the panel for a frame, a
+ * first sent line waiting on the line reader's patterns, and a conversation placed for another window or caption size,
+ * dropping as its first caption comes.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Script, createContext } from 'node:vm'
 import ts from 'typescript'
+import { intentOf } from '../08_Swarm/talkLines.ts'
 import { nextFootPeak } from './footPeak.ts'
 import { escapeAction, FieldDraft, mayFocus, RepeatGate } from './talkField.ts'
 
@@ -311,7 +314,7 @@ test('the panel\'s head and field stay in view at any text size: 11 rem above th
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
   assert.match(conv, /setOverCaptions\(Array\.from\(document\.querySelectorAll\('\[data-hud="foot"\] \[data-hint="captions"\] > \*, \[data-hud="captions"\] \[data-hint="captions"\] > \*'\), \(line\) => line\.getBoundingClientRect\(\)\)\.some\(\(line\) => meets\(a, line\)\)\)/, 'line by line, not the strip\'s padding')
   assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overCaptions\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-captions', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-captions'\)\n\s+\}, \[overCaptions\]\)/)
-  assert.match(conv, /restyled\?\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['style'\] \}\)/, 'asked again as the HUD publishes its foot')
+  assert.match(conv, /const root = document\.documentElement\n[^]*?restyled\?\.observe\(root, \{ attributes: true, attributeFilter: \['style'\] \}\)/, 'asked again as the HUD publishes its foot')
   assert.match(CSS, /html\[data-talk-captions\] :is\(\[data-hud='foot'\], \[data-hud='captions'\]\) \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
 })
 
@@ -602,7 +605,7 @@ test('the panel asks again whether it lies over the microphone\'s switch as the 
   // that grew under the panel's edge stayed there, its switch half covered, with no stand-in in the head.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
   const effect = between(conv, '  const [overCaptions, setOverCaptions] = useState(false)\n', '\n  }, [spot])')
-  assert.match(effect, /const sized = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => check\(\)\) : null\n\s+let held = false\n[^]*?const check = \(rested = false\) => \{/)
+  assert.match(effect, /const sized = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => flushSync\(\(\) => check\(\)\)\) : null\n\s+let held = false\n[^]*?const check = \(rested = false\) => \{/)
   assert.match(effect, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^\n]*\n\s+for \(const m of mics\) sized\?\.observe\(m\)\n/, 'each box it reads is watched for a change of size')
   assert.match(effect, /sized\?\.observe\(el\)\n\s+check\(\)\n/, 'and the panel itself')
   assert.match(effect, /return \(\) => \{\n\s+sized\?\.disconnect\(\)/, 'all let go together as the panel goes')
@@ -626,36 +629,46 @@ test('the microphone\'s switch is asked afresh wherever the panel stands anew, a
  * TalkLayer.tsx's question whether the panel lies over the microphone's switch (the Conversation's layout effect as it
  * stands in the source) in a fake page: the panel's box, the HUD's minimap and pill (left, top, right, bottom in window
  * pixels; no pill where `pill` is null), the ResizeObserver it asks again on (`ask`), the window's resize (`resize`),
- * animation frames (`frame`) and the panel's entrance still running (`moving`). `said` is each answer it gave, in order.
+ * <html>'s inline style (`restyle`), animation frames (`frame`) and the panel's entrance still running (`moving`). `said`
+ * is each answer it gave, in order, and `flushed` whether each was given inside flushSync.
  */
 function micPage(panel: number[], pill: number[] | null, map: number[] = [30, 378, 342, 690]) {
   const box = ([left, top, right, bottom]: number[]) => ({ left, top, right, bottom, width: right - left, height: bottom - top })
   const sized: (() => void)[] = []
   const resized: (() => void)[] = []
+  const restyled: (() => void)[] = []
   const frames = new Map<number, () => void>()
   let frameId = 0
   const said: boolean[] = []
-  const page = { panel, pill, map, said, moving: false }
+  // Whether each answer in `said` was given inside flushSync (drawn before the browser paints).
+  const flushed: boolean[] = []
+  let flushing = 0
+  const page = { panel, pill, map, said, flushed, moving: false }
   const el = { getBoundingClientRect: () => box(page.panel), getAnimations: () => (page.moving ? [{}] : []), addEventListener() {}, removeEventListener() {} }
   const mapEl = { getBoundingClientRect: () => box(page.map) }
   const pillEl = { getBoundingClientRect: () => box(page.pill ?? [0, 0, 0, 0]) }
   class Sizes { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe() { if (!sized.includes(this.fn)) sized.push(this.fn) } disconnect() { const i = sized.indexOf(this.fn); if (i >= 0) sized.splice(i, 1) } }
-  class Mutations { observe() {} disconnect() {} }
-  const document = { documentElement: {}, querySelectorAll: (sel: string) => sel.includes('[data-mic-pill]') ? (page.pill ? [mapEl, pillEl] : [mapEl]) : [] }
+  class Mutations { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe() { restyled.push(this.fn) } disconnect() { const i = restyled.indexOf(this.fn); if (i >= 0) restyled.splice(i, 1) } }
+  const props = new Map<string, string>()
+  const document = { documentElement: { style: { getPropertyValue: (k: string) => props.get(k) ?? '' } }, querySelectorAll: (sel: string) => sel.includes('[data-mic-pill]') ? (page.pill ? [mapEl, pillEl] : [mapEl]) : [] }
   const window = {
     addEventListener(type: string, fn: () => void) { if (type === 'resize') resized.push(fn) },
     removeEventListener(type: string, fn: () => void) { const i = resized.indexOf(fn); if (type === 'resize' && i >= 0) resized.splice(i, 1) },
   }
   const requestAnimationFrame = (fn: () => void): number => { frames.set(++frameId, fn); return frameId }
   const cancelAnimationFrame = (id: number) => { frames.delete(id) }
+  const flushSync = (fn: () => void) => { flushing++; try { fn() } finally { flushing-- } }
+  const setOverMap = (v: boolean) => { said.push(v); flushed.push(flushing > 0) }
   const head = '  const [overCaptions, setOverCaptions] = useState(false)\n  useLayoutEffect('
   const effect = between(LAYER.slice(LAYER.indexOf('function Conversation(')), head, '\n  }, [').slice(head.length) + '\n  }'
-  const ctx = createContext({ panel: { current: el }, setOverMap: (v: boolean) => said.push(v), setOverCaptions: () => {}, document, window, ResizeObserver: Sizes, MutationObserver: Mutations, requestAnimationFrame, cancelAnimationFrame })
+  const ctx = createContext({ panel: { current: el }, setOverMap, setOverCaptions: () => {}, document, window, ResizeObserver: Sizes, MutationObserver: Mutations, requestAnimationFrame, cancelAnimationFrame, flushSync })
   const run = new Script(plain(`(${effect})`)).runInContext(ctx) as () => () => void
   return Object.assign(page, {
     run,
     ask: () => { for (const fn of [...sized]) fn() },
     resize: () => { for (const fn of [...resized]) fn() },
+    /** <html>'s inline style gets `value` for `name` (access.ts writes --ui-zoom there), its observers told. */
+    restyle: (name: string, value: string) => { props.set(name, value); for (const fn of [...restyled]) fn() },
     /** `n` animation frames: each runs the callbacks asked for before it began. */
     frame: (n = 1) => { for (let i = 0; i < n; i++) { const now = [...frames]; frames.clear(); for (const [, fn] of now) fn() } },
   })
@@ -756,6 +769,149 @@ test('a box read before the panel rests in its place never holds the switch in i
   entering.ask()
   assert.equal(entering.said.at(-1), true, 'at rest over the widened pill: held')
   shut()
+})
+
+test('a text size changed during a conversation asks afresh where the microphone\'s switch belongs, as a window that changes size does', () => {
+  // On an iPhone page held sideways (667 x 375, touch) at 200 % text the panel rests at 143..463 x 24..351 over the
+  // minimap at 419..643 x 24..248, the switch in its head; the Menu's Text size at 100 % moved it to 200..471 x
+  // 167..363, clear of the minimap now at 543..655 x 12..124, yet the switch stayed in its head until Done (the browser
+  // probe; the same from 200 % to 125 % and to 150 %, and at 568 x 320). Held sideways the panel's place keeps its name
+  // at any text size, so nothing asked afresh.
+  const page = micPage([143, 24, 463, 351], null, [419, 24, 643, 248])
+  page.restyle('--ui-zoom', '2')
+  const shut = page.run()
+  page.frame(4)
+  assert.equal(page.said.at(-1), true, 'at rest over the minimap at 200 %: the switch in its head')
+  // Another of <html>'s properties (the HUD's foot published), or the same zoom written again (access.ts writes it on any
+  // change of the settings), asks again with the hold kept, as the panel's own box changing does.
+  page.panel = [143, 24, 463, 300]
+  page.restyle('--hud-foot', '40px')
+  page.restyle('--ui-zoom', '2')
+  page.ask()
+  page.frame(3)
+  assert.equal(page.said.at(-1), true, 'held while the text size stays')
+  // The Menu's Text size to 100 %: the zoom written onto <html>, then the panel's box at its new size (its observer).
+  page.panel = [200, 167, 471, 363]
+  page.map = [543, 12, 655, 124]
+  page.restyle('--ui-zoom', '1')
+  page.ask()
+  assert.equal(page.said.at(-1), false, 'clear of the minimap at 100 %: back in its corner')
+  page.frame(4)
+  assert.equal(page.said.at(-1), false, 'and it stays there')
+  // Back to 200 %: over the minimap again, followed at once and held once at rest.
+  page.panel = [143, 24, 463, 351]
+  page.map = [419, 24, 643, 248]
+  page.restyle('--ui-zoom', '2')
+  page.ask()
+  assert.equal(page.said.at(-1), true)
+  page.frame(4)
+  // To 150 % with no box changing size (no observer asks): the next frame asks afresh all the same.
+  page.panel = [200, 18, 467, 357]
+  page.map = [481, 18, 649, 186]
+  page.restyle('--ui-zoom', '1.5')
+  page.frame()
+  assert.equal(page.said.at(-1), false, 'clear of the minimap at 150 %: back in its corner on the next frame')
+  page.frame(4)
+  assert.equal(page.said.at(-1), false)
+  shut()
+})
+
+test('the answer a ResizeObserver gives is drawn before the browser paints: flushed from its callback, never inside React\'s commit', () => {
+  // At 1100 x 600 and 150 % a sentence heard widened the pill under the panel's edge, and for a frame it showed there
+  // before the switch moved into the panel's head (the browser probe): the observer's answer, set as React state, was
+  // drawn after that paint.
+  assert.match(LAYER, /\nimport \{ flushSync \} from 'react-dom'\n/)
+  const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
+  assert.equal(conv.match(/flushSync\(/g)?.length, 1, 'only from the observer\'s callback')
+  const page = micPage([474, 150, 1002, 570], [30, 147, 148, 192])
+  const shut = page.run()
+  assert.deepEqual([...page.flushed], [false], 'the first ask runs inside React\'s commit, where nothing may be flushed')
+  page.pill = [30, 147, 549, 192]
+  page.ask()
+  assert.equal(page.said.at(-1), true, 'the widened pill under the panel')
+  assert.equal(page.flushed.at(-1), true, 'asked by the observer: drawn before the paint')
+  page.frame(3)
+  page.pill = [30, 147, 148, 192]
+  page.ask()
+  assert.equal(page.said.at(-1), true)
+  assert.equal(page.flushed.at(-1), true)
+  shut()
+  assert.deepEqual([page.said.at(-1), page.flushed.at(-1)], [false, false], 'let go as the panel goes, inside React\'s commit')
+})
+
+/**
+ * TalkLayer.tsx's warmLines and what it reads, as they stand in the source, in a fake page: idle callbacks (or timers
+ * only, where `idle` is false), each kept in `pending` until `step` runs them, and the line reader replaced by one that
+ * notes each line it is given in `read`.
+ */
+function warmPage(idle = true) {
+  const src = between(LAYER, '/** Lines read through the line reader while the page is idle', '\n/** The focus requests')
+  const pending = new Map<number, { fn: () => void; how: string; wait: number }>()
+  let id = 0
+  const read: string[] = []
+  const later = (how: string) => (fn: () => void, wait: number | { timeout: number }) => {
+    pending.set(++id, { fn, how, wait: typeof wait === 'number' ? wait : wait.timeout })
+    return id
+  }
+  const forget = (n: number) => { pending.delete(n) }
+  const ctx = createContext({
+    intentOf: (line: string) => { read.push(line); return 'greet' },
+    setTimeout: later('timer'), clearTimeout: forget,
+    ...(idle ? { requestIdleCallback: later('idle'), cancelIdleCallback: forget } : {}),
+  })
+  const got = new Script(plain(`${src}\n;({ warmLines, WARM_LINES })`)).runInContext(ctx) as { warmLines: () => () => void; WARM_LINES: readonly string[] }
+  return {
+    ...got, read, pending,
+    /** Runs what is pending (an idle moment, or the timer's time). */
+    step: () => { const now = [...pending.values()]; pending.clear(); for (const p of now) p.fn() },
+  }
+}
+
+test('the line reader is read twice while the page is idle, once a page, so the first line a player sends never waits on its patterns', () => {
+  // The first read of the line reader (talkLines.ts intentOf) compiles the goodbye rule's large patterns, tens of
+  // milliseconds on a desktop and more on a phone, and the second tiers them up: both landed on the first line the
+  // player sent, as they sent it.
+  assert.match(between(LAYER, 'export function TalkPanel(', '\n  return (\n'), /\n {2}useEffect\(\(\) => warmLines\(\), \[\]\)\n/, 'from the talk layer\'s mount')
+  assert.match(LAYER, /\nimport \{ intentOf \} from '\.\.\/08_Swarm\/talkLines\.ts'\n/)
+  const page = warmPage()
+  assert.equal(page.WARM_LINES.length, 2)
+  page.warmLines()
+  assert.deepEqual(page.read, [], 'nothing read as the layer mounts')
+  assert.deepEqual([...page.pending.values()].map((p) => p.how), ['idle'], 'one idle moment asked for')
+  assert.ok([...page.pending.values()].every((p) => p.wait > 0 && p.wait <= 10_000), 'with a longest wait, for a page never idle')
+  page.step()
+  assert.deepEqual(page.read, [page.WARM_LINES[0]], 'one line per idle moment')
+  assert.equal(page.pending.size, 1)
+  page.step()
+  assert.deepEqual(page.read, [...page.WARM_LINES])
+  assert.equal(page.pending.size, 0, 'and no more')
+  page.warmLines()
+  assert.equal(page.pending.size, 0, 'once a page: a layer mounted again reads nothing more')
+  // A layer unmounted before its idle moment cancels it, and the next mount reads what is left (React's strict mode
+  // mounts it twice).
+  const again = warmPage()
+  again.warmLines()()
+  assert.equal(again.pending.size, 0)
+  const stop = again.warmLines()
+  again.step()
+  stop()
+  assert.deepEqual([again.read, again.pending.size], [[again.WARM_LINES[0]], 0])
+  again.warmLines()
+  again.step()
+  assert.deepEqual(again.read, [...again.WARM_LINES], 'each line read once')
+  // A browser without idle callbacks (Safari): a timer instead.
+  const safari = warmPage(false)
+  safari.warmLines()
+  assert.deepEqual([...safari.pending.values()].map((p) => p.how), ['timer'])
+  assert.ok([...safari.pending.values()].every((p) => p.wait > 0))
+  safari.step()
+  safari.step()
+  assert.deepEqual(safari.read, [...safari.WARM_LINES])
+  // What it reads reaches the goodbye rule (no question mark ends it early) and passes the 14A screen (not refused).
+  for (const line of page.WARM_LINES) {
+    assert.ok(line.length <= 40 && !line.includes('?'), line)
+    assert.notEqual(intentOf(line), 'refused', line)
+  }
 })
 
 test('in a wide window short at the text size her lines keep their room: the ORC Notice closes the Controls list instead of standing under every view', () => {
