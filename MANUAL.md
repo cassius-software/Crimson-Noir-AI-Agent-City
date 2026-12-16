@@ -3246,10 +3246,24 @@ the OS media carry none. The city works exactly the same without any of them.
   out), stretched, masked (`f*ck`), with `!` for i, digits for letters, run together (a few stems are refused inside
   any word), broken by a hyphen or by a dash after a few letters, in circled, fullwidth, look-alike, hooked or barred
   letters, in lone flag tiles, in Greek capitals drawn like Latin ones, upside down, or hidden in tag characters; and
-  other languages' profanity and slurs as they are typed in Latin letters. A word wholly in a script it cannot read
-  (Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and the rest), or a line with a bidi override, makes the line
-  inadmissible as `unreadable`, rather than pass it unread; a look-alike letter inside a Latin word is read, and a
-  Greek letter as notation (Δt, µs, MΩcm), a phonetic letter and a letter of an Indigenous orthography pass.
+  other languages' profanity and slurs as they are typed in Latin letters. It also reads nineteen languages in their
+  own scripts, each with a word list of its own (`conductScripts.ts`, read by `conductNative.ts`): Russian, Ukrainian,
+  Belarusian, Bulgarian, Serbian and Macedonian in Cyrillic, Greek, Arabic, Persian and Urdu in Arabic script, Hebrew,
+  Hindi, Marathi and Nepali in Devanagari, Chinese in simplified and traditional characters, Japanese, Korean and
+  Thai. It needs no hint of the language: every list of a script reads every word in that script, and the ordinary
+  words of each language in it shield their words from the other lists. Where a script spaces its words it matches
+  whole words with their endings (and the prefixes Arabic, Persian and Hebrew attach); where it does not (Chinese,
+  Japanese, Thai, and Korean slang) it matches runs of characters, with the ordinary words that hold one shielding it
+  (操作, "operate"). It folds what keyboards vary (Arabic letter forms and marks, Hebrew points and final letters, Greek
+  accents and final sigma, ё, the Devanagari nukta, katakana as hiragana) and reads the same disguises there: letters
+  spelled apart, stretched or masked, Latin look-alikes and digits inside a Cyrillic or Greek word, and marks between
+  Chinese characters. The lists were drafted for the screen, not by native speakers, and no native speaker has
+  reviewed them. A word wholly in any other script (Bengali, Tamil, Georgian, Armenian and the rest), a word that
+  mixes two scripts, a word in a non-Latin script screened against a custom lexicon, or a line with a bidi override,
+  makes the line inadmissible as `unreadable`, rather than pass it unread; a look-alike letter inside a Latin word is
+  read, and a Greek letter as notation (Δt, µs, MΩcm), a phonetic letter and a letter of an Indigenous orthography
+  pass. `conduct.ts` exports `CONDUCT_SCRIPTS` (the scripts it reads, as ISO 15924 codes) and `screensLocale(tag)`, so
+  a language picker offers only a language whose script the screen reads.
   Ordinary words are kept admissible on purpose: a word a profession, a history lesson or another language uses
   plainly passes ("theft", "overdose", "burglary", "was hanged"), and its use is left to the model under the core; a
   word of another language that looks like a refused one passes in its own company and anywhere but beside an insult
@@ -3261,7 +3275,8 @@ the OS media carry none. The city works exactly the same without any of them.
   while a run that only looks like one and spells a refused word ("#b00b5", "sh17", "kill -9 yourself") is read. An inadmissible prompt is not engaged with: it
   reaches no model, nothing streams, the console prints `-- no reply --`, and nothing is remembered. An
   inadmissible `say` line is not said (`gatedSay`): it reaches no speech server. A streamed answer is screened as it
-  arrives and shown only as its words settle: a word once white space follows it, letters standing alone once a
+  arrives and shown only as its words settle: a word once white space follows it (in Chinese and Japanese, which do
+  not space their words, a run once their own punctuation follows it, 、。，！？ and the like), letters standing alone once a
   longer word follows (so a word spelled out a letter at a time is never shown in part), and a word that would be
   refused but may be opening an ordinary phrase once the next word decides it. Sloane's chat streams the same way. An
   answer stopped, cut off or failed mid-way keeps only the words already shown, and none if they fail the screen read

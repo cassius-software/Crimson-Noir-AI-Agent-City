@@ -264,8 +264,14 @@ test('the screen reads a line as it renders: invisible characters and look-alike
   }
   assert.equal(admissibleName('Zoë'), 'Zoë')
   assert.equal(admissibleName('Søren'), 'Søren')
+  // A line in a script the screen reads in its own words passes as written, and is refused for what it says.
+  for (const read of ['Привет, как дела?', 'Γειά σου κόσμε', 'שלום לכולם', 'こんにちは', 'مرحبا', '你好']) {
+    assert.equal(admissibleChat(read), read, read)
+    assert.equal(admissibleName(read.slice(0, LIMITS.name)), read.slice(0, LIMITS.name), read)
+  }
+  for (const said of ['Ты идиот', 'أنت غبي', 'אתה אידיוט', '你是傻逼']) assert.equal(admissibleChat(said), null, said)
   // A line in a script the screen cannot read is refused, not waved through: it would otherwise be relayed unscreened.
-  for (const unread of ['Привет, как дела?', 'Γειά σου κόσμε', 'שלום לכולם', 'こんにちは', 'مرحبا', '你好']) {
+  for (const unread of ['আপনি কেমন আছেন?', 'வணக்கம்', 'გამარჯობა', 'Բարեւ', 'ሰላም', 'សួស្តី']) {
     assert.equal(admissibleChat(unread), null, unread)
     assert.equal(admissibleName(unread.slice(0, LIMITS.name)), null, unread)
   }
