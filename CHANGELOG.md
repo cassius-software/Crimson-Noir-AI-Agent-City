@@ -31,10 +31,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `?fade=0`. The rules are one pure file (`src/07_Execute_Actions/idleFade.ts`, 11 tests beside it, which also hold
   each resting piece to a glass element and the styles to the token file); `idleFadeHost.ts` reads presses passively
   and writes `data-rest` on `<html>`, and `src/index.css` does the fading. The browser job has a new scenario,
-  `quiet` (21 checks): as a phone held upright at 360 by 552 it reads every piece's opacity and box at rest and lit,
+  `quiet` (22 checks): as a phone held upright at 360 by 552 it reads every piece's opacity and box at rest and lit,
   taps the city, presses the header, holds a button, latches Run, walks with the stick, comes into reach of a car,
   takes the wheel and switches Auto-fade off and on in the Menu; on a desktop it moves the mouse, rests it on a panel,
-  captures it, walks, types `access fade off`, `on` and `access contrast high`, and opens a script pad's menu. What it
+  captures it, walks, clicks with it captured, types `access fade off`, `on` and `access contrast high`, and opens a script pad's menu. What it
   is not: one Chrome on Linux on a software GPU with injected events; the phone is a user agent, a screen size and
   touch emulation, the pad a script. The speedometer held up over the limit is tested in the rule book only (no car
   gets to speed in time at a few frames a second). The levels were chosen on screenshots of that software render; how

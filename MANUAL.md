@@ -1256,7 +1256,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   back: the header; Sloane's card settling into her chip: the chip); a press on a resting panel's box (a finger or a
   click there brings that panel's group back, while the panel still takes no pointer and the stick or the look under
   it has the touch as before); a tap on the bare city (down and up within 0.3 s and 12 px, timed by the touch's own
-  clock so a phone drawing five frames a second still counts it: everything, the way a video's controls come back);
+  clock so a phone drawing five frames a second still counts it: everything, the way a video's controls come back;
+  a click with the mouse captured is the same tap, and the captured mouse's way to glance at everything);
   and a mouse that moves while it is not captured (everything, and what the cursor rests on stays up while it rests
   there). **Held up for as long as they last:** the speedometer over the posted limit, and everything while the pad's
   menu is open (a pad cannot press a panel, so its menu button is its way to see them all). A control under a finger
@@ -1271,8 +1272,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   and pad; left out while high contrast, scanning or the dwell click holds the quiet screen off, where it would change
   nothing), `?fade=0` for one visit. Under reduced motion a piece rests and returns at once. A piece at rest is under
   the contrast the glass promises; it is there to be found, not read, which is why everything above brings it back
-  and why what is read never rests. The browser smoke's `quiet` scenario checks this in Chrome as a phone held upright
-  at 360 by 552, on a desktop with a mouse, the keys and the console, and with a script pad (21 checks); the rule book
+  and why what is read never rests. Each way of playing has its way to see everything at full strength: a finger taps
+  the city, a free mouse moves, a captured mouse clicks, a pad opens its menu, the keyboard's focus lights what it is
+  on, and `access fade off` ends it. The browser smoke's `quiet` scenario checks this in Chrome as a phone held upright
+  at 360 by 552, on a desktop with a mouse, the keys and the console, and with a script pad (22 checks); the rule book
   has its own tests (`src/07_Execute_Actions/idleFade.test.ts`). How the levels read over the real city on a real
   display, and on a phone outdoors, is unverified.
 - **Accessibility** (`07_Execute_Actions/access.ts`). Four settings, kept between visits (key

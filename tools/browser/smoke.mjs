@@ -185,8 +185,9 @@
  *   alone; a held button is lit alone, Run still latches from rest and stays lit while on, the stick walks; a car in
  *   reach brings the buttons back and the wheel everything, and there the speedometer rests too; Auto-fade in the Menu
  *   turns it off (kept) and on. On a desktop: the panels rest, a moving mouse brings them back and holds the one it
- *   rests on, the captured mouse and the keys are not news, `access fade off|on` and high contrast switch it, and a
- *   script pad's menu holds everything up while it is open;
+ *   rests on, the captured mouse and the keys are not news while a click with the mouse captured brings everything
+ *   back, `access fade off|on` and high contrast switch it, and a script pad's menu holds everything up while it is
+ *   open;
  * - fail: the ways out when the city cannot start or stops, each in its own browser: navigator.gpu taken away (the
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
@@ -4992,6 +4993,13 @@ const SCENARIOS = {
       await p.key('keyUp', 'KeyW', 'w', 87)
       const playing = (await q.rest() ?? '').split(' ')
       check(captured && lockRest && ['status', 'map', 'guide'].every((g) => playing.includes(g)), q.label('with the mouse captured, looking and walking leave the screen at rest'), `captured ${captured}; data-rest ${JSON.stringify(playing.join(' '))}`)
+      // Under the lock a press starts no drag and does nothing in the city, so a click there is the captured mouse's
+      // way to glance at everything (the tap on the city, by mouse).
+      await p.mouse('mousePressed', city[0], city[1], 1)
+      await p.mouse('mouseReleased', city[0], city[1])
+      const glanced = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
 
       // The console's words: off and on, and high contrast, which holds the quiet screen off and says so.
       const opened = await p.openConsole()

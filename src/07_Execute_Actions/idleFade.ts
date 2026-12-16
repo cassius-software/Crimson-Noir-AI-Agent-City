@@ -21,7 +21,8 @@
  * - a press on it (`press`): a finger or a click that lands on a resting panel's box wakes that panel's group, though
  *   the panel itself takes no pointer and the stick or the look area under it takes the touch as ever;
  * - a tap on the city (`press` then `lift` in FADE.tapMs within FADE.tapPx, on no control): everything, the way a
- *   video's controls come back;
+ *   video's controls come back; a click with the mouse captured is the same tap (under the lock a press does nothing
+ *   in the city), so the captured mouse has its way to glance at everything too;
  * - a mouse that moves while it is not captured (`hover`): everything, and whatever lies under the cursor stays up
  *   while the cursor rests on it.
  *
