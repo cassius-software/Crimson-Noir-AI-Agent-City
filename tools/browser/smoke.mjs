@@ -1702,6 +1702,16 @@ const QUIET_REST = `document.documentElement.getAttribute('data-rest')`
 const QUIET_PIECES = `[...document.querySelectorAll('[data-fade]')].map((e) => ({ e, r: e.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.height > 0).map(({ e, r }) => ({
   group: e.dataset.fade, name: (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24) || e.tagName.toLowerCase(), stick: !!e.closest('[data-touch="stick"]'),
   opacity: Number(getComputedStyle(e).opacity), box: [r.x, r.y, r.width, r.height].map((v) => Math.round(v)).join(' ') }))`
+/** How long the quiet scenario's tap on the city keeps its finger down, ms, by the two events' own stamps (well inside FADE.tapMs). */
+const QUIET_TAP_MS = 60
+/**
+ * A page script: keeps how long the last press was down by its two events' own stamps, which is what the rule book
+ * times a tap by (idleFade.ts press, lift); null before any. A check that rests on a tap says it in its row.
+ */
+const QUIET_HELD = `(() => { const down = new Map(); window.__smokeHeld = null
+  addEventListener('pointerdown', (e) => down.set(e.pointerId, e.timeStamp), { capture: true, passive: true })
+  addEventListener('pointerup', (e) => { if (down.has(e.pointerId)) window.__smokeHeld = Math.round(e.timeStamp - down.get(e.pointerId)); down.delete(e.pointerId) }, { capture: true, passive: true })
+  return true })()`
 /** A page expression: a place where a finger lands on the bare city (the canvas or the look area) with no resting piece's box under it, or null. */
 const QUIET_BARE = `(() => { const boxes = [...document.querySelectorAll('[data-fade]')].map((e) => e.getBoundingClientRect())
   for (let y = Math.round(innerHeight * 0.3); y < innerHeight * 0.7; y += 12) for (let x = Math.round(innerWidth * 0.55); x < innerWidth - 20; x += 12) {
@@ -4817,6 +4827,21 @@ const SCENARIOS = {
     const centreOf = (find) => `(() => { const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] : null })()`
     const worded = (words) => `[...document.querySelectorAll('button[data-fade]')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && b.getBoundingClientRect().width > 0)`
     const boxes = (pieces) => pieces.map((x) => `${x.group} ${x.name}: ${x.box}`)
+    /**
+     * A tap as a finger makes it: down and up QUIET_TAP_MS apart by the events' own clock. The plain tapAt sends the
+     * touch's end once the page has answered its start, most of a frame later on a software GPU: measured on this
+     * phone at 5 frames a second, the page saw that finger down for 108 to 298 ms over 30 taps (median 184), and one
+     * slow frame more makes it a hold, which is no tap and wakes nothing (on a slower machine the check failed one run
+     * in three). A real phone stamps a touch when the glass feels it, whatever the page is doing, and those stamps are
+     * what the rule book reads; so this tap carries its own, and the page sees 60 ms every time. (A mouse's press and
+     * release are not held up so: 1 to 16 ms apart over 30 clicks at 1.4 frames a second.)
+     */
+    const stampedTap = async (p, [x, y], id) => {
+      const t = Date.now() / 1000
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: t, touchPoints: [{ x, y, id, radiusX: 4, radiusY: 4, force: 1 }] })
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: t + QUIET_TAP_MS / 1000, touchPoints: [] })
+    }
+    const held = async (p) => { const ms = await p.eval('window.__smokeHeld'); return `the page saw the press down ${ms === null ? 'not at all' : `${ms} ms`} by its events' stamps (a tap is at most ${FADE.tapMs})` }
 
     const run = async (p, who) => {
       const restIs = (want, ms = patience) => p.waitFor(`${QUIET_REST} === ${JSON.stringify(want)}`, ms).then(() => true, () => false)
@@ -4840,6 +4865,7 @@ const SCENARIOS = {
       await p.b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 552, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
       await p.goto(`${origin}/?${LIGHT}`)
       await p.booted()
+      await p.eval(QUIET_HELD)
       const q = await run(p, 'phone')
       const arrived = await q.restIs('', 10_000)
       check(arrived, q.label('when the city shows, the quiet screen is in force with everything up to be read once'), `data-rest ${JSON.stringify(await q.rest())}`)
@@ -4857,11 +4883,11 @@ const SCENARIOS = {
 
       // A tap on the city: everything, the way a video's controls come back.
       const bare = await p.eval(QUIET_BARE)
-      if (bare) await tapAt(p, bare, 50)
+      if (bare) await stampedTap(p, bare, 50)
       const woke = await q.restIs('', 5_000)
       wrong = await q.off('1')
       const lit = await p.eval(QUIET_PIECES)
-      check(bare !== null && woke && wrong.length === 0, q.label('a tap on the city brings everything back at full strength'), `tapped ${bare}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      check(bare !== null && woke && wrong.length === 0, q.label('a tap on the city brings everything back at full strength'), `tapped ${bare}; ${await held(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
       const moved = boxes(lit).filter((b, i) => b !== boxes(atRest)[i])
       check(lit.length === atRest.length && moved.length === 0, q.label('at rest every piece keeps its place and its size'), moved.slice(0, 4).join(' | '))
       await p.shot('quiet-phone-lit')
@@ -4956,6 +4982,7 @@ const SCENARIOS = {
     try {
       await p.goto(`${origin}/?${LIGHT}`)
       await p.booted()
+      await p.eval(QUIET_HELD)
       const q = await run(p, 'desktop')
       // Sloane's name question takes the keyboard once the veil has gone: answered with Escape, it settles into her chip.
       if (await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) await p.tap('Escape', 'Escape', 27)
@@ -4999,7 +5026,7 @@ const SCENARIOS = {
       await p.mouse('mouseReleased', city[0], city[1])
       const glanced = await q.restIs('', 5_000)
       wrong = await q.off('1')
-      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `${await held(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
 
       // The console's words: off and on, and high contrast, which holds the quiet screen off and says so.
       const opened = await p.openConsole()

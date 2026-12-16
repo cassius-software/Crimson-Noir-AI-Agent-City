@@ -39,7 +39,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   touch emulation, the pad a script. The speedometer held up over the limit is tested in the rule book only (no car
   gets to speed in time at a few frames a second). The levels were chosen on screenshots of that software render; how
   they read over the real city on a real display, and on a phone outdoors, is unverified. A piece at rest is below the
-  contrast the glass promises, by design: it is there to be found, not read.
+  contrast the glass promises, by design: it is there to be found, not read. One thing the harness learnt: an injected
+  touch's end is sent once the page has answered its start, so the page saw a plain injected tap down for 108 to 298 ms
+  at 5 frames a second and for about 448 ms with its main thread held up further, which is a hold and wakes nothing
+  (0 of 8 such taps counted; on a slower machine the check failed one run in three). The scenario's tap now carries its
+  own stamps, 60 ms apart (8 of 8 on the same held-up page), and its row says how long the page saw the press down. A
+  real phone stamps a touch when the glass feels it, so the city's rule, which reads those stamps, is unchanged.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held

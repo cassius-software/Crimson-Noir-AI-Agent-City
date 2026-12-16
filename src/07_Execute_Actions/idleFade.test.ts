@@ -9,7 +9,8 @@
  * speedometer and the pad's menu holds everything; and the switch is held off by high contrast, scanning and dwell.
  * And it pins the wiring no Node test can run: that every resting piece carries its group, that the stylesheet fades
  * exactly those groups to the brand's levels and leaves a pressed, focused or latched piece alone, and that App starts
- * the host only while the quiet screen is in force and feeds it every snapshot.
+ * the host only while the quiet screen is in force and feeds it every snapshot; and that the browser check's tap on
+ * the city carries its own stamps, since an injected tap's length otherwise depends on how fast the page draws.
  * What breaks if it is removed? A rule that wakes too much (the screen never rests) or too little (a new button
  * appears as a ghost) ships with every other test green.
  */
@@ -329,4 +330,20 @@ test('the host listens without ever holding a press up, and App runs it only whi
   // The Menu's item only where it changes something: not while high contrast, scanning or the dwell click holds it off.
   assert.match(APP, /fade: access\.fade,\n\s+onFade: fadeHeldBy\(access, high\) === '' \? \(\) => onAccess\(toggleFade\(access\)\) : undefined,/)
   assert.match(MENU_ITEMS, /\.\.\.\(host\.onFade \? \[\{ label: 'Auto-fade', on: host\.fade === true, run: host\.onFade \}\] : \[\]\),/)
+})
+
+test("the browser check's tap on the city is a tap by the events' own stamps, however slowly the page draws", () => {
+  // An injected touch's end is sent once the page has answered its start, most of a frame later on a software GPU: at 5
+  // frames a second the page saw the plain tap down for 108 to 298 ms, and with the page held up further, 448 ms: a
+  // hold, which wakes nothing. So the scenario's tap says when its finger went down and came up.
+  const smoke = read('../../tools/browser/smoke.mjs')
+  const ms = Number(/\nconst QUIET_TAP_MS = (\d+)\n/.exec(smoke)?.[1])
+  assert.ok(ms >= 30 && ms <= FADE.tapMs / 2, `a tap of ${ms} ms, well inside the ${FADE.tapMs} ms a tap may last`)
+  const scenario = smoke.slice(smoke.indexOf('\n  async quiet(chrome, origin) {\n'), smoke.indexOf('\n  async fail(chrome, origin, port) {\n'))
+  assert.match(scenario, /type: 'touchStart', timestamp: t, touchPoints:/)
+  assert.match(scenario, /type: 'touchEnd', timestamp: t \+ QUIET_TAP_MS \/ 1000, touchPoints: \[\]/)
+  assert.match(scenario, /if \(bare\) await stampedTap\(p, bare, 50\)/, 'the tap the check rests on')
+  // And each check that rests on a tap says in its row how long the page saw the press down.
+  assert.equal(scenario.match(/await p\.eval\(QUIET_HELD\)/g)?.length, 2, 'watched on the phone and on the desktop')
+  assert.equal(scenario.match(/\$\{await held\(p\)\}/g)?.length, 2)
 })
