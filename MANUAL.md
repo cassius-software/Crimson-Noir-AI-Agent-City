@@ -7055,9 +7055,10 @@ draws twenty-two scenes (clears, memory, quads, facing, triangles, strips, verte
 sampling, lod, texel-extent, storage, alu, discard-deriv, constants, bindings, indirect, unwritten-position, limits,
 fuzz-int) twice: with the WebGPU back end in Chrome on the software adapter, and with the reference renderer in Node.
 It compares them picture by picture and word by word within the spec's ledger, and compiles 289 shader entries,
-any compiler message counting as a failure. The `depth` scene draws its unclipped pictures only on a device that
-offers unclipped depth (the software adapter does); on one that does not, the check leaves those pictures out and
-names them. One scene has a known exception. On SwiftShader, `texel-extent` is deferred for two words, where
+any compiler message counting as a failure. The `depth` scene draws its unclipped pictures only where the adapter
+offers unclipped depth (the software adapter does), and the page then opens the device with it, so the check compares
+them; on an adapter that does not offer it, the check leaves those pictures out and names them. One scene has a known
+exception. On SwiftShader, `texel-extent` is deferred for two words, where
 SwiftShader itself reads the wrong mip level (a page without Nightglass shows the same); every other word of that
 scene is still compared. To run the same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve`
 on a computer with the repository, then:

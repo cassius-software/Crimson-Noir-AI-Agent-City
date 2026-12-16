@@ -7,7 +7,8 @@
  * order, each with its rule, why the GPU differs, the tolerance the check uses and its scenes; every A-number a scene
  * of nightglassScenes.ts names in its rules has that scene in its row, and every scene a row lists names that
  * A-number; A12's row names every function WGSL_ACCURACY bounds; and the section names each deferral
- * nightglassCheck.ts keeps, its adapter and the words it waives.
+ * nightglassCheck.ts keeps in a paragraph of its own, with its adapter in the sentence that names its scene, and the
+ * words it waives.
  * What breaks if it is removed? A scene could lean on an approximation the ledger does not give it, a row could claim
  * a scene that no longer exercises it or no longer exists, WGSL_ACCURACY could bound a function the ledger does not
  * name, or a deferral could change, and the specification would go on describing a check that no longer runs as it
@@ -69,13 +70,16 @@ test('A12 names every function WGSL_ACCURACY bounds', () => {
   for (const fn of Object.keys(WGSL_ACCURACY)) assert.ok(rule.includes(`\`${fn}\``), `A12's rule does not name ${fn}`)
 })
 
-test('the section names each deferral the browser check keeps: its scene, its adapter and the words it waives', () => {
-  const text = SECTION.replace(/\s+/g, ' ')
+test('the section names each deferral the browser check keeps in a paragraph of its own: its scene, with its adapter in the same sentence, and the words it waives', () => {
+  const paragraphs = SECTION.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim())
   assert.ok(DEFERRED.length > 0, 'a deferral to describe; with none, say so in the section and here')
   for (const d of DEFERRED) {
-    assert.ok(text.includes(`\`${d.scene}\``), `the section names ${d.scene}`)
-    assert.match(text, d.adapter, `the section names the adapter ${String(d.adapter)}`)
+    const own = paragraphs.filter((p) => /\bdeferral\b/.test(p) && p.includes(`\`${d.scene}\``))
+    assert.equal(own.length, 1, `one paragraph tells of the deferral of ${d.scene}`)
+    const text = own[0]
+    const sentence = text.split(/(?<=\.) /).find((x) => x.includes(`\`${d.scene}\``)) ?? ''
+    assert.match(sentence, d.adapter, `the sentence that names ${d.scene} names the adapter ${String(d.adapter)}: "${sentence}"`)
     const words = d.words.known.map(([w]) => w)
-    assert.ok(text.includes(`words ${words.slice(0, -1).join(', ')}${words.length > 1 ? ' and ' : ''}${words[words.length - 1]}`), `the section names words ${words.join(', ')} of ${d.scene}`)
+    assert.ok(text.includes(`words ${words.slice(0, -1).join(', ')}${words.length > 1 ? ' and ' : ''}${words[words.length - 1]}`), `the paragraph names words ${words.join(', ')} of ${d.scene}`)
   }
 })

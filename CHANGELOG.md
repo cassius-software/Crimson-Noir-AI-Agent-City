@@ -220,6 +220,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   none of the official repositories is gated, which the tool does not check; every number in the rule on real
   hardware; that the runtimes the builds carry load these files (their llama.cpp has the `qwen35` architecture, but
   none of these files was run); the working-memory and fixed-state estimates.
+- **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
+  join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
+  another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
+  to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
+  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture), `sampling`
+  (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips, sRGB decoded
+  before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of change),
+  `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept and none
+  after) and `limits` (each limit the reference renderer reports, met exactly). The corpus grows from 256 to 289
+  entries. `docs/nightglass.md` gains "The GPU back end": how the host hands Nightglass a device, the ledger (the rules
+  kept exactly, A1 to A26 with the tolerance the check uses for each, and what is not pinned), where WebGPU is
+  stricter or looser than the core, and the browser check; `nightglassLedger.test.ts` holds the ledger to the scenes.
+  The `depth` scene's two unclipped pictures need `depth-unclipped`. The page opens the device with every such
+  feature the adapter offers, and the check leaves a picture out only where the adapter does not offer its feature.
+  SwiftShader offers it, so all six of depth's pictures are compared there. The deferral is unchanged: only words 18
+  and 19 of `texel-extent`, on SwiftShader. Locally, an independent review confirmed 9 findings, all fixed: a page
+  that stopped asking for unclipped depth let depth's unclipped pictures drop out without a failure; `msaa` could not
+  fail a GPU that shaded per sample or at the centroid (planted in the lowering, they now fail it by 1689 and 329
+  pixels); `discard-deriv` held rates of interpolated values tighter than A2 allows (now 2^-15, twice A2's bound for
+  one value below 1); the ledger's account of clears, and of A23 and A24, contradicted itself; three tests read fewer
+  pictures, or a wider stretch of text, than their titles promised; and this entry was missing. Every other fault it
+  planted in the back end and the lowering was caught by a browser scene or a Node test. 1010 tests across the folder
+  and the Nightglass test files, and the full browser check ends "22 scenes, 0 failed, 1 deferred, ... corpus ok". Not
+  verified on a real GPU or a phone, and nothing in the page uses Nightglass yet.
+
 - **Nightglass slice 2: indirect draws and dispatches, and copies within one buffer or one image, on the GPU.** The
   WebGPU back end no longer refuses these with code `device`. Before a render pass with indirect draws, a compute pass
   runs the draw check kernel (`nightglassKernels.ts`) over the app's numbers and writes checked ones into a page of

@@ -2752,10 +2752,12 @@ const alu: Scene = {
  * Fragment. First a storage write (word 3p of pixel p = 64 y + x). Then t = x y of frag-coord (exact at every pixel
  * centre of 64 x 64), doubled before a discard where (3 x + 5 y) mod 7 < 2, so the helper that discard makes runs on
  * with a value of its own, which its neighbours' fine differences take. Then, at the top level: the fine rates of t
- * (all exact) and of the interpolated slot 0 (A2) to the two rgba32f outputs (32 bytes, all a pass may take); an
- * implicit-level sample at frag-coord / 32, which makes the rates 1/32 of a 64-texel image, a level of exactly 1, and
- * coordinates at level 1's texel centres, so with nearest filters and mips nothing of A7 or A8 is left; and words
- * 3p + 1 (the sample's bytes) and 3p + 2, written only where the pixel was not discarded.
+ * (all exact) to the first rgba32f output, and the fine rates along x and y of the interpolated slot 0's x and y to
+ * the second (32 bytes, all a pass may take): each a difference of two interpolated values below 1, so within twice
+ * A2's bound for one value, 2^-15 (DERIV_RATES); an implicit-level sample at frag-coord / 32, which makes the rates
+ * 1/32 of a 64-texel image, a level of exactly 1, and coordinates at level 1's texel centres, so with nearest filters
+ * and mips nothing of A7 or A8 is left; and words 3p + 1 (the sample's bytes) and 3p + 2, written only where the
+ * pixel was not discarded.
  */
 function derivFragment(): LensModule {
   const b = lens('fragment')
@@ -2778,7 +2780,9 @@ function derivFragment(): LensModule {
   const v = b.get(t)
   const width = b.deriv('width', v)
   b.out(b.output(0, 'f32x4'), b.make('f32x4', b.dx(v), b.dy(v), width, v))
-  b.out(b.output(1, 'f32x4'), b.make('f32x4', b.dx(b.pick(a, 'x')), b.dy(b.pick(a, 'y')), b.deriv('width', b.pick(a, 'z')), b.pick(a, 'w')))
+  const ax = b.pick(a, 'x')
+  const ay = b.pick(a, 'y')
+  b.out(b.output(1, 'f32x4'), b.make('f32x4', b.dx(ax), b.dy(ax), b.dx(ay), b.dy(ay)))
   const c = b.cast(b.round(b.mul(b.sample(img, smp, b.mul(xy, 1 / 32)), 255)), 'u32x4')
   b.write(out, ['w', b.add(word, 1)], b.or(b.or(b.pick(c, 'x'), b.shl(b.pick(c, 'y'), 8)), b.or(b.shl(b.pick(c, 'z'), 16), b.shl(b.pick(c, 'w'), 24))))
   b.write(out, ['w', b.add(word, 2)], b.add(b.bits(width, 'u32'), x))
@@ -2795,7 +2799,7 @@ const DERIV_PIPE = renderSpec({
 })
 
 /** A vertex: pixel x and y, clip w, and the value interpolated into slot 0. */
-type DerivVertex = readonly [x: number, y: number, w: number, a: RGBA]
+export type DerivVertex = readonly [x: number, y: number, w: number, a: RGBA]
 /** One plane of values inside [0, 1], with rates of change that are powers of two. */
 const derivPlane = (x: number, y: number): DerivVertex => [x, y, 1, [x / 64, y / 64, (x + y) / 128, 0.75 - x / 256]]
 /**
@@ -2805,13 +2809,20 @@ const derivPlane = (x: number, y: number): DerivVertex => [x, y, 1, [x / 64, y /
  * different values and perspectives. Every vertex is a whole pixel, so every edge passes at least 1/8 pixel from
  * every pixel centre.
  */
-const DERIV_SHAPES: readonly (readonly (readonly [DerivVertex, DerivVertex, DerivVertex])[])[] = [
+export const DERIV_SHAPES: readonly (readonly (readonly [DerivVertex, DerivVertex, DerivVertex])[])[] = [
   [[derivPlane(2, 2), derivPlane(34, 2), derivPlane(2, 18)], [derivPlane(34, 2), derivPlane(34, 18), derivPlane(2, 18)]],
   [[derivPlane(38, 4), derivPlane(62, 16), derivPlane(53, 34)]],
   [[[4, 24, 1, [0.875, 0.125, 0.2, 0.3]], [30, 37, 2, [0.2, 0.8, 0.6, 0.9]], [4, 50, 0.5, [0.4, 0.5, 1, 0.1]]]],
   [[[34, 42, 1.5, [0.1, 0.9, 0.3, 0.7]], [62, 42, 1, [0.6, 0.4, 0.9, 0.2]], [62, 56, 0.75, [0.3, 0.2, 0.5, 1]]]],
   [[[34, 42, 1, [0.5, 0.25, 0.75, 0.125]], [62, 56, 2, [0.9, 0.7, 0.1, 0.4]], [34, 56, 1.25, [0.2, 0.6, 0.8, 0.6]]]],
 ]
+/**
+ * The class of the 'interpolated' picture, which holds fine rates of change of interpolated values: each a difference
+ * of two values A2 bounds by max(2^-16 abs(r), 2^-20), all below 1 in magnitude (helpers included:
+ * nightglassScenes.test.ts measures it), so within 2 x 2^-16 = 2^-15, whatever the rate itself is.
+ */
+export const DERIV_RATES: ImageTolerance = tol({ c: 'f32', rel: 0, abs: 2 ** -15 })
+
 /** Level l's texel (i, j) of the sampled image: blue tells the three levels apart. */
 export const derivTexel = (i: number, j: number, level: number): number[] => [4 * i + 1, 4 * j + 2, 60 + 80 * level + ((i ^ j) & 15), 255]
 
@@ -2819,11 +2830,12 @@ const discardDeriv: Scene = {
   name: 'discard-deriv',
   rules: [
     'discard makes a helper that runs on and writes nothing', 'derivatives and implicit sampling sit at the top level', 'fine derivatives: within the row for x, within the column for y',
-    'a write before a discard takes place; one after it does not', 'an implicit-level sample after a discard, at a level of exactly 1 and at texel centres, so nothing is left to filter', 'A16', 'A2', 'A1 (grid)',
+    'a write before a discard takes place; one after it does not', 'an implicit-level sample after a discard, at a level of exactly 1 and at texel centres, so nothing is left to filter', 'A16',
+    'A2 (rates of change of interpolated values, each a difference of two)', 'A1 (grid)',
   ],
   device: {},
   grid: DERIV_SHAPES.map((s) => s.map((t) => t.map(([x, y]) => [x, y] as const) as unknown as Tri)),
-  tolerance: (p) => (p.name === 'interpolated' ? tol({ c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }) : EXACT),
+  tolerance: (p) => (p.name === 'interpolated' ? DERIV_RATES : EXACT),
   run: (instance) => withRig(instance, discardDeriv, async (rig) => {
     const v: number[] = []
     for (const shape of DERIV_SHAPES) for (const tri of shape) for (const [px, py, w, a] of tri) v.push((px / 32 - 1) * w, (1 - py / 32) * w, 0.5 * w, w, ...a)

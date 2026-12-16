@@ -432,8 +432,9 @@ all.
 - Draws and passes: indirect numbers a direct command would refuse are skipped, and so is a first instance other than
   0 and a `dispatch-indirect` past the device's `groups`; draws with zero counts draw nothing; binding state per list,
   cleared at `beginPass` and `endPass`; the constants start at zero, the blend constant transparent black, the
-  viewport and scissor over the whole attachment; clears are pre-quantised (handed to WebGPU as values that store
-  the reference renderer's bytes); read-only depth.
+  viewport and scissor over the whole attachment; clears are pre-quantised (WebGPU is handed the value the reference
+  renderer's stored bytes decode to), so unorm, 32-bit float, integer and depth clears store its bytes exactly, while
+  an sRGB or 16-bit float clear goes through the GPU's own conversion and is held to A6; read-only depth.
 - Memory: host-visible memory is not coherent, and the stale bytes look the same; a submission sees every flush made
   before it; copies (within one buffer, and within one level and layer of an image, included), `updateBuffer` and
   `zeroBuffer`; readback bytes after `done`, in command order, with the padding between rows untouched; fresh memory
@@ -443,12 +444,14 @@ all.
 
 **Approximated** (A1 to A26). Units are the format's own: 8-bit steps for unorm and sRGB formats, half-float steps
 for 16-bit floats, and depth16 steps. The classes in backticks are the browser check's (see The browser check), and a
-scene's tolerance is never wider than its row allows.
+scene's tolerance is never wider than its row allows. The rows keep the design's numbers: A18 to A25 are differences
+the browser check does not compare, and A23 and A24 pin nothing at all; they keep their rows for the difference the
+GPU makes, and are listed again under **Not pinned** below.
 
 | # | Pinned rule | Why the GPU differs | Tolerance in the browser check | Scenes |
 |---|---|---|---|---|
 | A1 | Rasterisation: coverage at pixel centres with the top-left rule, positions snapped to 1/256 of a pixel, clipping against w >= 2^-126 and the planes | The GPU's sub-pixel precision, tie rule and guard band | Exact on a grid scene, whose every edge lies at least 1/8 pixel from any pixel centre (a test measures each grid scene's shapes). Otherwise outliers only inside the edge mask, at most 1 % of the pixels (2 % with four samples) and 25 % of the mask. A fan drawn with additive 1/255 into r8 is compared at 0 units, so it covers every interior pixel exactly once | quads, facing, triangles, strips, vertex-reach, depth, blend, msaa, sampling, lod, texel-extent, storage, discard-deriv, constants, bindings, indirect, unwritten-position, limits |
-| A2 | Interpolation: perspective-correct, worked in double precision and rounded once; the fragment position's z and 1/w | The GPU's interpolators | unorm8 +-1 unit (`u8:1`); f32 abs(g - r) <= max(2^-16 abs(r), 2^-20) (`f32:2^-16,2^-20`). `msaa` squares an interpolated position's distance from the pixel's centre, which takes that error to at most 2^-21, far inside its `f16:2` (A5) | facing, triangles, msaa, discard-deriv |
+| A2 | Interpolation: perspective-correct, worked in double precision and rounded once; the fragment position's z and 1/w | The GPU's interpolators | unorm8 +-1 unit (`u8:1`); f32 abs(g - r) <= max(2^-16 abs(r), 2^-20) (`f32:2^-16,2^-20`); a fine rate of change of values below 1, the difference of two, abs(g - r) <= 2^-15 (`f32:0,2^-15`). `msaa` squares an interpolated position's distance from the pixel's centre, which takes that error to at most 2^-21, far inside its `f16:2` (A5) | facing, triangles, msaa, discard-deriv |
 | A3 | Depth: linear in screen space, mapped to near..far, clamped, stored at the format's precision | The GPU's depth arithmetic | depth32f within 2^-20 (`depth32:2^-20`); depth16 +-1 step (`depth16:1`); an `equal` redraw by another pipeline exact, as the lowering marks the position `@invariant` | facing, depth |
 | A4 | Blending worked in double precision and rounded once, unorm colours clamped first | The GPU's blend unit (some phone GPUs blend 8-bit colour at half precision) | +-2 units for unorm and sRGB (`u8:2`), +-2 half-float steps for f16 (`f16:2`) | blend |
 | A5 | The resolve averages the four samples | The implementation's rounding | +-2 units: `u8:2` for unorm and sRGB, `f16:2` for f16 | msaa |
@@ -469,8 +472,8 @@ scene's tolerance is never wider than its row allows.
 | A20 | `lost()` names a loss from the first call after it | WebGPU reports a loss later | Submits made between a loss and its report are never done; `lost()` names the loss once it is reported. Tested in Node on the fake | - |
 | A21 | An index list never restarts | WebGPU leaves a list's all-ones index to the implementation | Not compared: no scene puts 0xFFFF or 0xFFFFFFFF in a list | - |
 | A22 | Host access to readback bytes while a submission that writes them is in flight | The reference renderer writes them during `submit`; the back end, just before `done` | Not compared: this text calls it a race. The scene checks the order of `done` only | memory |
-| A23 | Contents of memory a destroyed resource used | GPU objects start at zero | Not pinned; no scene reads them | - |
-| A24 | Contents after an `any` load or store | The back end clears on an `any` load and discards on an `any` store | Not pinned; not read | - |
+| A23 | None: the contents of memory a destroyed resource used are not pinned (see **Not pinned** below) | GPU objects start at zero | Not pinned; no scene reads them | - |
+| A24 | None: the contents after an `any` load or store are not pinned (see **Not pinned** below) | The back end clears on an `any` load and discards on an `any` store | Not pinned; not read | - |
 | A25 | A triangle with a clip coordinate that is not finite | The GPU's clipper | Not compared; no scene makes one | - |
 | A26 | The space an sRGB resolve averages in | Implementations differ | +-2 units; a partly covered edge pixel past that counts against A1's edge budget of 2 % | msaa |
 

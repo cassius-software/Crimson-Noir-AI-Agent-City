@@ -15,17 +15,16 @@
  *   indirect scene's indirect buffer written only by its own pass (no copy-dst use) and its draws bound where a buffer
  *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
  *   location taken gives, and a vertex buffer with no attributes before one with attributes;
- * - what PR 9's scenes must be to test what they name: depth's compares keep their draws in the right bands (depth16
- *   and depth32f), its range, planes, read-only tests and unclipped clamp (on depth16 and depth32f) land where the
- *   depths say, and an adapter without unclipped depth leaves out exactly the pictures that need it; each of msaa's
- *   resolved pictures (rgba8, rgba8-srgb, rgba16f) mixes one, two and three samples of a shape in more pixels than its
- *   edge budget, its edges clear of the sample positions, and its rgba16f picture moves far past its class wherever a
- *   pixel is shaded off its centre; sampling's exact cases read
- *   one texel and level within 1/8 of each coordinate and level, its linear filters stay within f32's sub-texel
- *   precision, and every case is drawn; lod's plane has no crease and runs from magnified to past the last level;
- *   discard-deriv parts quads, keeps the write before its discard and none after, and samples level 1 at texel
- *   centres; limits sits exactly at each limit it names (vertex buffers and attributes, values between stages,
- *   colour attachment bytes as WebGPU counts them, workgroup invocations, varBytes, nesting);
+ * - what PR 9's scenes must be to test what they name: depth's compares keep their draws in the right bands, and its
+ *   range, planes, read-only tests and unclipped clamp land where the depths say (depth16 and depth32f each), and an
+ *   adapter without unclipped depth leaves out exactly the pictures that need it; each msaa picture mixes one, two and
+ *   three samples of a shape in more pixels than its edge budget, its edges clear of the samples, and its rgba16f one
+ *   moves far past its class where a pixel is shaded off its centre; sampling's exact cases read one texel and level
+ *   within 1/8 of each coordinate and level, its linear filters stay within f32's sub-texel precision, and every case
+ *   is drawn; lod's plane has no crease and runs from magnified to past the last level; discard-deriv parts quads,
+ *   keeps the write before its discard and none after, samples level 1 at texel centres, and takes rates of values
+ *   below 1; limits sits exactly at each limit it names (vertex buffers and attributes, values between stages, colour
+ *   attachment bytes as WebGPU counts them, workgroup invocations, varBytes, nesting);
  * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
@@ -57,7 +56,7 @@ import type { Backend, Block, DataType, Format, Inst, Instance, LensModule, Valu
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
 import {
-  DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, LOD_VERTICES, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_OFF_CENTRE, MSAA_SECOND_SHAPES, PALETTE, SAMPLE_PICTURES, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, cellCases, corpus,
+  DEPTH_COMPARES, DERIV_RATES, DERIV_SHAPES, INDIRECT_BYTES, INDIRECT_DRAWS, LOD_VERTICES, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_OFF_CENTRE, MSAA_SECOND_SHAPES, PALETTE, SAMPLE_PICTURES, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, cellCases, corpus,
   derivTexel, edgeClearance, fuzzModule, lowerEntry,
 } from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
@@ -90,7 +89,7 @@ const GALLERY: { readonly [scene: string]: string } = {
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
-  'discard-deriv': 'cc39ecc11805752769ea358aec2e077936583cf449c5c5ead063ea6d5bd8719a',
+  'discard-deriv': '7ca3874f2ad5313f53537e4efe255a0e7c2419cb7c1f848ab4fe6a6593fd2893',
   'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
   'indirect': 'c8bbec266ad671c19da0bf5ab5c226b24160bd4268b63063970ae3f514570ebb',
@@ -126,7 +125,8 @@ function classKey(c: PixelClass): string {
  * The ledger entries (design section 12.2) that allow each class the scenes compare a picture under: unorm8 within 1
  * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 within 2 (A4's blending, A5's resolve with A26's
  * interior sRGB pixels, A7's filtering at an explicit level, A8's implicit level), f16 within 2 (A4, A5), f32 within
- * A2's interpolation bound, f32 within 1 ULP (A15's unorm8x4 attribute), and depth16 within 1 step and depth32f within
+ * A2's interpolation bound, f32 within 2^-15 (A2's bound for the difference of two interpolated values below 1, a
+ * fine rate of change), f32 within 1 ULP (A15's unorm8x4 attribute), and depth16 within 1 step and depth32f within
  * 2^-20 (A3's depth). A class that needs no entry is exact. A picture whose edge budget is not 0 leans on A1
  * (rasterisation) or A17 (the unwritten position) as well, and one with level steps on A8.
  */
@@ -138,6 +138,7 @@ const ALLOWED_BY: { readonly [cls: string]: readonly string[] } = {
   'u8 2': ['A4', 'A5', 'A7', 'A8'],
   'f16 2': ['A4', 'A5'],
   [`f32 rel ${2 ** -16} abs ${2 ** -20}`]: ['A2'],
+  [`f32 rel 0 abs ${2 ** -15}`]: ['A2'],
   [`f32 rel ${2 ** -23} abs 0`]: ['A15'],
   'depth16 1': ['A3'],
   [`depth32 abs ${2 ** -20}`]: ['A3'],
@@ -1076,8 +1077,33 @@ test('discard-deriv: a discard parts quads, so surviving pixels take a discarded
   }
   assert.ok(fromHelper >= 400, `rates that take a discarded neighbour's own value: ${fromHelper}`)
   assert.ok(partial >= 32, `surviving pixels in quads the shapes cover in part: ${partial}`)
-  // Only the interpolated values are compared within A2; the rates of frag-coord, the sample and the words are exact.
-  for (const p of out.pictures) assert.equal(scene.tolerance(p).cls.c, p.name === 'interpolated' ? 'f32' : 'exact', p.name)
+  // Only the rates of the interpolated values are compared within A2 (DERIV_RATES); the rates of frag-coord, the
+  // sample and the words are exact.
+  for (const p of out.pictures) {
+    if (p.name === 'interpolated') assert.equal(scene.tolerance(p), DERIV_RATES)
+    else assert.equal(scene.tolerance(p).cls.c, 'exact', p.name)
+  }
+  // DERIV_RATES takes each rate as a difference of two interpolated values below 1 in magnitude: slot 0's x and y,
+  // perspective-correct, at every pixel centre of a quad one of the triangles covers in part or whole (its helpers'
+  // centres included), stay below 1.
+  let most = 0
+  for (const tri of DERIV_SHAPES.flat()) {
+    const [[x0, y0, w0, a0], [x1, y1, w1, a1], [x2, y2, w2, a2]] = tri
+    const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+    const shape: Tri = [[x0, y0], [x1, y1], [x2, y2]]
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        if (![0, 1, 2, 3].some((k) => inside(shape, (x & ~1) + (k & 1) + 0.5, (y & ~1) + (k >> 1) + 0.5))) continue
+        const b1 = ((x + 0.5 - x0) * (y2 - y0) - (x2 - x0) * (y + 0.5 - y0)) / area
+        const b2 = ((x1 - x0) * (y + 0.5 - y0) - (x + 0.5 - x0) * (y1 - y0)) / area
+        const b0 = 1 - b1 - b2
+        const d = b0 / w0 + b1 / w1 + b2 / w2
+        for (const c of [0, 1]) most = Math.max(most, Math.abs((b0 * a0[c] / w0 + b1 * a1[c] / w1 + b2 * a2[c] / w2) / d))
+      }
+    }
+  }
+  assert.ok(most < 1, `slot 0's x and y reach ${most}`)
+  assert.deepEqual(DERIV_RATES.cls, { c: 'f32', rel: 0, abs: 2 * Math.max(2 ** -16 * 1, 2 ** -20) }, 'twice A2\'s bound for one value below 1')
 })
 
 /** Every instruction of a module's body, nested ones included, with the number of loops around it. */
