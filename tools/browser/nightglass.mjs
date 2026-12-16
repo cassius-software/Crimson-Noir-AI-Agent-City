@@ -20,7 +20,8 @@
  * - Each scene prints one line as its GPU result arrives (`ok`, `FAIL`, or `deferred` for a scene
  *   nightglassCheck.ts DEFERRED names on this adapter, with its evidence, when its known fault is all that differs:
  *   the words the deferral names at the values it names, and nothing else; a picture the scene draws only with a
- *   feature the device was not opened with is left out and named: nightglassCheck.ts unopened); the corpus prints
+ *   feature the adapter does not offer is left out and named, while one whose feature the adapter offers is compared
+ *   even if the page did not open the device with it, and fails: nightglassCheck.ts unopened); the corpus prints
  *   one line, or one FAIL line per message; then the times of each step and a summary line.
  * - The exit code is 1 for a failed scene, a corpus message, any WebGPU error (an uncaptured one, or one that lost a
  *   scene's device), a page exception or console error, a refused prepare, a scene past 20 s, Chrome failing to
@@ -370,7 +371,9 @@ export class Run {
       this.info = JSON.parse(body.toString('utf8'))
       this.infoAt = performance.now()
       const i = this.info
-      return this.line(`nightglass: adapter ${i.adapter} (${i.kind}); features ${i.features.join(', ') || 'none'}; fine derivatives ${i.fine ? 'yes' : 'no'}`)
+      const unasked = (i.offered ?? []).filter((f) => !i.features.includes(f))
+      const asked = unasked.length === 0 ? '' : ` (offered by the adapter and not opened: ${unasked.join(', ')})`
+      return this.line(`nightglass: adapter ${i.adapter} (${i.kind}); features ${i.features.join(', ') || 'none'}${asked}; fine derivatives ${i.fine ? 'yes' : 'no'}`)
     }
     if (path === CHECK_PATHS.corpus) {
       this.corpus = JSON.parse(body.toString('utf8'))
@@ -444,9 +447,11 @@ export class Run {
       this.failed++
       return this.line(`nightglass: ${name} FAIL (the reference renderer: ${ref.error})`)
     }
-    // The pictures a scene draws only with a feature the device lacks are left out, and the line says so.
-    const { ref: refOut, skipped } = this.mods.check.unopened(scene, ref.out, this.info === null ? null : this.info.features)
-    const notDrawn = skipped.length === 0 ? '' : `; not drawn on this device: ${skipped.join(', ')}`
+    // The pictures a scene draws only with a feature the adapter does not offer are left out, and the line says so;
+    // those whose feature the adapter offers and the device lacks are compared (and missing), and the line says why.
+    const { ref: refOut, skipped, unasked } = this.mods.check.unopened(scene, ref.out, this.info === null ? null : this.info.features, this.info === null ? null : (this.info.offered ?? null))
+    const notDrawn = (skipped.length === 0 ? '' : `; not drawn on this device: ${skipped.join(', ')}`) +
+      (unasked.length === 0 ? '' : `; the adapter offers ${unasked.join(', ')}, and the page did not open the device with it`)
     const verdicts = this.mods.compare.compareOutput(refOut, g.out, scene.tolerance)
     const v = verdictWords(verdicts)
     const deferral = this.info === null ? null : this.mods.check.deferralOf(name, this.info.adapter)

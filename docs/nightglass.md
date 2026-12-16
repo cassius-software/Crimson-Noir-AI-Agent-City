@@ -558,7 +558,9 @@ it on its first shard (`page-nightglass`); a scene may take 20 s, and the whole 
 - Zero WebGPU errors: none in any scope and no uncaptured one. That is the evidence that the core refused first.
 
 A part of a scene that needs a feature the adapter may lack is drawn only on a device that has it, into pictures of
-its own; elsewhere the check leaves those pictures out and names them. The `depth` scene's two unclipped pictures need
+its own. The page opens the device with every such feature the adapter offers, and the check leaves those pictures
+out, and names them, only on an adapter that does not offer the feature: where the adapter offers it, they are
+compared, so a page that did not open the device with it fails. The `depth` scene's two unclipped pictures need
 `depth-unclipped`, which SwiftShader offers, so they are drawn and compared there.
 
 One deferral is kept, on SwiftShader alone: `texel-extent` (`DEFERRED` in `nightglassCheck.ts`, with its evidence).

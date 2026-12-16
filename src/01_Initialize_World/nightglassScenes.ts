@@ -71,7 +71,9 @@ export interface Scene {
   readonly grid: readonly (readonly Tri[])[]
   /**
    * The pictures a run makes only on a device opened with one of its `optional` features, by name, with that feature:
-   * a device without it leaves them out, and the check says so instead of comparing them (nightglassCheck.ts unopened).
+   * a device without it leaves them out. Where the adapter does not offer the feature, the check says so instead of
+   * comparing them; where it offers it, the page opens the device with it and they are compared (nightglassCheck.ts
+   * unopened).
    */
   readonly needs?: { readonly [picture: string]: Feature }
 }
