@@ -5,7 +5,7 @@
  * Why does this file exist? It is the touch Supplier for phones and tablets: a smoked-glass, thumb-sized
  * overlay with a floating virtual stick on the left (walk, or steer + throttle), drag on the right half to
  * turn the first-person head (yaw and pitch), and context buttons — Enter/Exit car when relevant, Run on
- * foot, Brake, Handbrake and Reset while driving, and Ping (a mark where the head looks) in both modes. A Menu
+ * foot, Brake, Handbrake, Nitrous and Reset while driving, and Ping (a mark where the head looks) in both modes. A Menu
  * button beside them opens what a keyboard reaches with one key and a phone has no key for: the Ring-0 console (and
  * through it `ask`, the agents and every setting), the model file kept in this page (the browser's file picker), the
  * clock an hour back or on, ghost view, rain mode, the microphone, and hiding the HUD. Only its own controls take pointer events, so
@@ -134,6 +134,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
   useEffect(() => () => {
     input.setTouchButton('brake', false)
     input.setTouchButton('handbrake', false)
+    input.setTouchButton('nitrous', false)
   }, [input, driving])
   useEffect(() => () => input.setTouchStick(0, 0), [input])
 
@@ -143,6 +144,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
       input.setTouchStick(0, 0)
       input.setTouchButton('brake', false)
       input.setTouchButton('handbrake', false)
+      input.setTouchButton('nitrous', false)
       reset()
     }
     const onVisibility = () => { if (document.visibilityState === 'hidden') release() }
@@ -224,6 +226,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
                 </div>
               </div>
               <div className="flex items-end gap-3 portrait:max-[376px]:flex-col">
+                <HoldButton label="Nitrous" size={BRAKE_SIZE.nitrous} button="nitrous" input={input} />
                 <HoldButton label="Handbrake" size={BRAKE_SIZE.handbrake} button="handbrake" input={input} />
                 <HoldButton label="Brake" size={BRAKE_SIZE.brake} button="brake" input={input} />
               </div>
@@ -505,6 +508,7 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
  * minimap on a phone in landscape.
  */
 const BRAKE_SIZE = {
+  nitrous: 'size-[72px] [@media(max-height:499px)]:size-16',
   handbrake: 'size-[72px] [@media(max-height:499px)]:size-16',
   brake: 'size-[84px] [@media(max-height:499px)]:size-[72px]',
 } as const

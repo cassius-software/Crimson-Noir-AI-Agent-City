@@ -1312,7 +1312,7 @@ const CAPTIONS_OFF = `(() => { const e = window.__SIM__.engine; e.captions.clear
  * ControlAction), in the order the scenario presses them, on foot first and then at the wheel.
  * src/controlsSmoke.test.ts holds this list to that type, and each family's table below to this list.
  */
-const CONTROL_ACTIONS = ['move', 'run', 'look', 'clock', 'ghost', 'hud', 'ping', 'mic', 'console', 'talk', 'interact', 'handbrake', 'throttle', 'brake', 'reset']
+const CONTROL_ACTIONS = ['move', 'run', 'look', 'clock', 'ghost', 'hud', 'ping', 'mic', 'console', 'talk', 'interact', 'handbrake', 'throttle', 'nitrous', 'brake', 'reset']
 
 /** A fake microphone for the controls scenario, so the mute has something to mute (Chrome's own test device). */
 const FAKE_MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
@@ -1335,6 +1335,8 @@ const CTL = {
    */
   mic: `((document.querySelector('[data-mic-told]')?.textContent ?? '').replace(/,.*$/, ''))`,
   console: `(!!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]'))`,
+  /** The driven car's nitrous as the HUD's gauge is told it (telemetry.ts customer.nitrous): the tank and whether it burns; null on foot. */
+  nitrous: `(window.__SIM__.snapshot().customer.nitrous ?? null)`,
 }
 
 /**
@@ -1376,7 +1378,8 @@ const paceOf = (a, b) => (b.t > a.t ? Math.hypot(b.x - a.x, b.z - a.z) / (b.t - 
  * Presses every control action of one input family on a booted city and checks what each press did: the avatar
  * walks, the head turns, a run outpaces a walk, the clock moves, ghost view and the HUD switch, a ping stands, the
  * microphone's state changes, the console opens; then at the wheel of a parked car: the door, the handbrake holding
- * the car against the throttle, the throttle, the brake, and the reset that sets the car down again. `d` is the
+ * the car against the throttle, the throttle, the nitrous burning from its tank while its control is held, the brake,
+ * and the reset that sets the car down again. `d` is the
  * family's table: for each action its check's label and how the family presses it (`down`/`up` for what is held,
  * `tap` for what is pressed once, `sweep` for a look). A family that cannot do something in this browser says so in
  * its own check; nothing is skipped silently, and the last check counts the actions whose own check passed: one that
@@ -1484,7 +1487,7 @@ async function pressEveryControl(p, family, d) {
   const inCar = near && await until(`window.__SIM__.snapshot().input.mode === 'vehicle'`, 20_000)
   say('interact', inCar, near ? `car ${car}` : `no car in reach (nearest ${car})`)
   if (!inCar) {
-    for (const action of ['handbrake', 'throttle', 'brake', 'reset']) say(action, false, 'not at the wheel')
+    for (const action of ['handbrake', 'throttle', 'nitrous', 'brake', 'reset']) say(action, false, 'not at the wheel')
   } else {
     await p.frames(2)
     const k0 = await at()
@@ -1502,12 +1505,26 @@ async function pressEveryControl(p, family, d) {
     say('handbrake', k1.handbrake === true && t1.handbrake === false && held < 0.25 && drove > held + 0.3,
       `held: ${held.toFixed(2)} m under full throttle; let go: ${drove.toFixed(2)} m`)
     say('throttle', drove > 0.3 && t1.speed > 0.3, `${drove.toFixed(2)} m, ${t1.speed.toFixed(2)} m/s`)
+    // The nitrous, with the throttle still held: the tank is full and shut before the press, burns and goes down while
+    // the control is held, and is shut again once it is let go. Read from what the HUD's gauge is told, and waited
+    // for by that reading (a burn is four seconds of the realm's clock, many frames of this browser's).
+    const n0 = await p.eval(CTL.nitrous)
+    await d.nitrous.down()
+    const lit = await until(`${CTL.nitrous}?.burning === true`, 20_000)
+    const fell = lit && await until(`${CTL.nitrous}?.level < ${Number(n0?.level ?? 0) - 0.02}`, 20_000)
+    const n1 = await p.eval(CTL.nitrous)
+    await d.nitrous.up()
+    const out = await until(`${CTL.nitrous}?.burning === false`, 20_000)
+    say('nitrous', n0?.burning === false && n0.level > 0.9 && lit && fell && out,
+      `tank ${Number(n0?.level ?? NaN).toFixed(2)} and shut before; held: burning ${lit}, tank down to ${Number(n1?.level ?? NaN).toFixed(2)}; let go: shut again ${out}`)
     await d.throttle.up()
+    // (The speed is read afresh: the burn has added to what the throttle's check read.)
+    const t2 = await at()
     await d.brake.down()
     await p.frames(8)
     const b1 = await at()
     await d.brake.up()
-    say('brake', b1.speed < t1.speed - 0.3, `${t1.speed.toFixed(2)} m/s to ${b1.speed.toFixed(2)} m/s`)
+    say('brake', b1.speed < t2.speed - 0.3, `${t2.speed.toFixed(2)} m/s to ${b1.speed.toFixed(2)} m/s`)
     // The reset sets the car down from a little above the road, at rest: its height is watched frame by frame.
     await d.throttle.down()
     await p.frames(6)
@@ -1546,6 +1563,7 @@ function keysFamily(p) {
     interact: { label: 'controls: keys: E takes the wheel of the car in reach', ...tap('KeyE', 'e', 69) },
     handbrake: { label: 'controls: keys: Space holds the car against a full throttle', ...hold('Space', ' ', 32) },
     throttle: { label: 'controls: keys: W drives the car forward', ...hold('KeyW', 'w', 87) },
+    nitrous: { label: 'controls: keys: Shift held with W burns the nitrous, and let go shuts it', ...hold('ShiftLeft', 'Shift', 16) },
     brake: { label: 'controls: keys: S slows the car', ...hold('KeyS', 's', 83) },
     reset: { label: 'controls: keys: R sets the car down again where it stands', ...tap('KeyR', 'r', 82) },
   }
@@ -1613,6 +1631,7 @@ function padFamily(p) {
     interact: { label: 'controls: pad: the south button takes the wheel of the car in reach', tap: () => click(0) },
     handbrake: { label: 'controls: pad: the east button holds the car against a full throttle', ...hold(1) },
     throttle: { label: 'controls: pad: the right trigger drives the car forward', ...hold(7) },
+    nitrous: { label: 'controls: pad: the left shoulder held with the trigger burns the nitrous, and let go shuts it', ...hold(4) },
     brake: { label: 'controls: pad: the left trigger slows the car', ...hold(6) },
     reset: { label: 'controls: pad: the north button sets the car down again where it stands', tap: () => click(3) },
   }
@@ -1677,6 +1696,7 @@ function touchFamily(p, who) {
     interact: { label: `controls: ${who} touch: the Enter car button takes the wheel of the car in reach`, tap: () => tapOn(worded('Enter car'), 3) },
     handbrake: { label: `controls: ${who} touch: the Handbrake button holds the car against a full throttle`, ...holdOn('Handbrake', 3) },
     throttle: { label: `controls: ${who} touch: the stick pushed up drives the car forward`, down: stickUp, up: () => lift(1) },
+    nitrous: { label: `controls: ${who} touch: the Nitrous button held with the stick burns the nitrous, and let go shuts it`, ...holdOn('Nitrous', 9) },
     brake: { label: `controls: ${who} touch: the Brake button slows the car`, ...holdOn('Brake', 4) },
     reset: { label: `controls: ${who} touch: the Reset button sets the car down again where it stands`, tap: () => tapOn(worded('Reset'), 3) },
   }

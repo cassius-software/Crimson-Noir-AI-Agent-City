@@ -47,6 +47,44 @@ export const CAR = {
 } as const
 
 /**
+ * Nitrous: a tank every car carries, burnt by the driver seated at its wheel for a few seconds of far more drive, and
+ * filled again slowly once the valve is shut. It is acceleration, not top speed: the Ring-0 velocity cap (ring0.ts
+ * RING0.maxVelocity) stands as it stood, and the car reaches it within a few city blocks instead of a long causeway.
+ * `force` scales the drive force at the wheels at low speed and `power` the power limit above it. Measured in Rapier
+ * (vehicles.test.ts): a sedan that makes 55 km/h in its first four seconds makes about 100 with the tank lit, and one
+ * rolling at 80 km/h leaves a four-second burn past 150, straight or at full lock, with no more slip at the rear
+ * than the engine alone gives (the raycast wheels turn drive past the tyres' grip into forward push, never a spin).
+ * A burn starts only on `ready` of a tank or more, then runs until the valve shuts or the tank is empty, so a valve held
+ * open on an empty tank lights nothing until a fifth of it is back. At the cap the kernel's limiter closes the throttle
+ * and the burn goes on for what is left of the tank, pushing nothing: the valve is the driver's, the speed is not. One substep's rule for it is carRig.ts
+ * nitrousStep; who may open the valve is vehicles.ts drive (a person seated at the wheel, nobody else).
+ */
+export const NITROUS = Object.freeze({
+  /** Drive force at the wheels while it burns, times the engine's own (below the power limit's speed). */
+  force: 1.8,
+  /** Peak power at the wheels while it burns, times the engine's own. */
+  power: 3,
+  /** Seconds a full tank burns. */
+  burn: 4,
+  /** Seconds an empty tank takes to fill with the valve shut. */
+  refill: 18,
+  /** The least tank (0..1) a burn lights on. */
+  ready: 0.2,
+  /** Seconds a running burn outlasts a closed throttle (the kernel's limiter at the velocity cap closes it in short turns). */
+  lull: 0.25,
+})
+
+/**
+ * A car's nitrous as the page shows it, from the two readings a step reports of a driven car (simProtocol.ts
+ * NitrousState): the tank held to 0..1 (0 for one that is not a number), whether it burns, and whether a burn would
+ * light or go on (burning already, or NITROUS.ready of a tank or more).
+ */
+export function nitrousReading(tank: number, burning: boolean): { level: number; burning: boolean; ready: boolean } {
+  const level = tank >= 0 ? Math.min(1, tank) : 0
+  return { level, burning, ready: burning || level >= NITROUS.ready }
+}
+
+/**
  * The chassis collider in chassis space: a cuboid of half extents (hx along the car, hy up, hz across), raised y
  * above the chassis origin. The physics worker builds each car's collider from it (vehicles.ts); the page's ghost
  * view draws the same box (ghost.ts).

@@ -89,7 +89,7 @@ import {
   readDeviceHints, tierRange,
   type DeviceHints, type DeviceProfile, type HardwareClass, type QualityKnobs,
 } from '../05_Observe_Environment/governor.ts'
-import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, type CarTuning } from './car.ts'
+import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, nitrousReading, type CarTuning } from './car.ts'
 import { itemById } from './storeCatalog.ts'
 import { floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, roomName, staffFigures, type Draft, type FloorWhere, type HomeSeat, type StaffPost } from './homeView.ts'
 import { FleetView } from './fleetView.ts'
@@ -129,7 +129,7 @@ import { CAPTION_REFRESH, SPEECH, Soundscape, sharedAudioContext, wallsBetween, 
 import { roomAt, type Room } from './acoustics.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
-import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
+import { familyOf, glyph, modeGlyph } from './glyphs.ts'
 import { OFF_SCREEN, screenPoint, type ScreenPoint } from './screenPoint.ts'
 import { PING_KINDS, PING_WORDS, PingBoard, pickPing, pingLine, rallyPlan, type Ping, type Pick, type PingKind, type RallyRequest } from '../08_Swarm/ping.ts'
 import { blankScan, CHEST_AT, HEAD_AT, LABEL_ABOVE, nearestPeople, TALK_JUMP, TALK_POOL, TALK_WALL_CHECKS, talkScore, type TalkEye } from '../08_Swarm/talkLink.ts'
@@ -283,7 +283,7 @@ const RIG_SLOT_WORD = 3
  * Split screen: how far apart players 1..3 spawn along the sidewalk beside player 0, m, and each player's audio pools
  * (audio.ts Design B: smaller car-voice and murmur pools per head keep the panner count near forty for four players).
  */
-const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2 } as const
+const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2, burns: 1 } as const
 /**
  * Whether three's WebGPU canvas viewport is measured from the bottom-left corner (viewports.ts originBottomLeft). The
  * WebGPU backend hands setViewport/setScissor straight to the pass, whose origin is the top-left corner: no flip.
@@ -328,7 +328,7 @@ interface PlayerView {
 /** One soundscape's frame, mutated in place every tick; car slots keep fleet order (voice hysteresis is by index). */
 function audioFrameOf(cars: number): AudioFrame {
   const list = []
-  for (let i = 0; i < cars; i++) list.push({ x: 0, z: 0, heading: 0, speed: 0, player: false })
+  for (let i = 0; i < cars; i++) list.push({ x: 0, z: 0, heading: 0, speed: 0, player: false, burn: -1 })
   return {
     dt: 0,
     listener: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
@@ -1057,7 +1057,7 @@ export class Engine {
     // per context); alone, player 1's soundscape owns its context and its listener is the head, as ever.
     const players = p.options.players
     const share = players > 1 ? sharedAudioContext() : null
-    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds }) : new Soundscape())
+    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, burns: SPLIT.burns }) : new Soundscape())
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     this.captionsOn = p.options.captions !== false
@@ -2592,7 +2592,7 @@ export class Engine {
         // Touch names its buttons in words, so "Handbrake handbrake" would read twice: it says what each one does.
         this.toast(kindOf(ev.kind).name, this.glyphs === 'touch'
           ? `${g('throttle')} to drive · ${g('brake')} to brake or reverse · ${g('interact')} to leave`
-          : `${g('throttle')} / ${g('brake')} throttle and brake · ${g('handbrake')} handbrake · ${g('interact')} to leave`)
+          : `${g('throttle')} / ${g('brake')} throttle and brake · ${g('handbrake')} handbrake · ${glyph('nitrous', this.glyphs, this.input.hand)} nitrous · ${g('interact')} to leave`)
         // Piloting, for a car the player boarded with the door key (stamped where frame() takes it). A room's
         // correction, a script's or a harness's interact() and the debug hook never stamp it, so they earn nothing.
         if (!ev.room && performance.now() - this.doorPressedAt < DOOR_DEED_MS) {
@@ -3539,6 +3539,12 @@ export class Engine {
     for (let i = 0; i < f.cars.length; i++) {
       const c = f.cars[i], o = i * POSE.stride
       c.x = p[o + POSE.x]; c.z = p[o + POSE.z]; c.heading = p[o + POSE.heading]; c.speed = p[o + POSE.speed]; c.player = i === driving
+      c.burn = -1
+    }
+    // The tank of each car whose nitrous burns (audio.ts BURN): a driven car's, this player's or another's at the table.
+    for (let k = 0; k < st.drivings.length; k++) {
+      const n = st.nitrous?.[k], c = f.cars[st.drivings[k]]
+      if (c && n?.burning) c.burn = n.tank
     }
     f.crowd.near = this.crowd.stats.drawnNear; f.crowd.waiting = st.crowd.stats.waiting; f.crowd.crossing = st.crowd.stats.crossing
     f.daylight = this.sun.daylight
@@ -3798,6 +3804,7 @@ export class Engine {
     const z = driving ? p[o + POSE.z] : st.avatar.z
     const heading = driving ? p[o + POSE.heading] : this.avatarHeading
     const speed = driving ? p[o + POSE.speed] : 0
+    const nitrous = driving ? st.nitrous?.[0] ?? null : null
     const phase = ((st.simTime % SIGNAL.cycle) + SIGNAL.cycle) % SIGNAL.cycle
     const next = [SIGNAL.ewGreen, SIGNAL.ewAmber, SIGNAL.nsGreen, SIGNAL.cycle].find((b) => b > phase) ?? SIGNAL.cycle
     const kernel = this.kernelStats()
@@ -3860,6 +3867,8 @@ export class Engine {
         clock, daylight: this.sun.daylight, viewYaw: this.input.yaw,
         district: this.places ? this.regionPlace(x, z) : `${districtName(x, z)} · ${ordinal(Math.round(x / CITY.pitch) + 1)} Ave & ${ordinal(Math.round(z / CITY.pitch) + 1)} St`,
         speedKmh, gear,
+        // The driven car's nitrous tank; in a network room the realm keeps the valve shut (simCore.ts), so it is not shown.
+        ...(nitrous && !this.netRoom && { nitrous: nitrousReading(nitrous.tank, nitrous.burning) }),
         x, z, heading, signalEW: signalFor('ew', st.simTime), signalNS: signalFor('ns', st.simTime), signalRemaining: next - phase,
         region: this.regionName,
         streets: this.streets !== null,

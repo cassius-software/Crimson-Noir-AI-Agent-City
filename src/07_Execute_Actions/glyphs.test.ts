@@ -16,28 +16,28 @@ import {
   padMenuWord, controlHints, familyOf, glyph, glyphKind, isPadFamily, modeGlyph, PAD_BUTTON_NAMES, padButtonName, spokenGlyph, type ControlAction, type GlyphFamily,
 } from './glyphs.ts'
 
-const ACTIONS: readonly ControlAction[] = ['move', 'look', 'run', 'interact', 'handbrake', 'reset', 'throttle', 'brake', 'clock', 'console', 'hud', 'ghost', 'ping', 'mic', 'talk']
+const ACTIONS: readonly ControlAction[] = ['move', 'look', 'run', 'interact', 'handbrake', 'reset', 'throttle', 'brake', 'clock', 'console', 'hud', 'ghost', 'ping', 'mic', 'talk', 'nitrous']
 const FAMILIES: readonly GlyphFamily[] = ['keyboard', 'abxy', 'bayx', 'numbered', 'generic', 'touch']
 const row = (family: GlyphFamily) => Object.fromEntries(ACTIONS.map((a) => [a, glyph(a, family)]))
 
 test('keyboard glyphs are the keys the Input class reads', () => {
   assert.deepEqual(row('keyboard'), {
     move: 'W A S D', look: 'Mouse', run: 'Shift', interact: 'E', handbrake: 'Space', reset: 'R',
-    throttle: 'W', brake: 'S', clock: '[ ]', console: '~', hud: 'H', ghost: 'G', ping: 'Q', mic: 'V', talk: 'T',
+    throttle: 'W', brake: 'S', clock: '[ ]', console: '~', hud: 'H', ghost: 'G', ping: 'Q', mic: 'V', talk: 'T', nitrous: 'Shift',
   })
 })
 
 test('numbered layout: face buttons by position (no button symbols), shoulders and stick clicks by number', () => {
   assert.deepEqual(row('numbered'), {
     move: 'L', look: 'R', run: 'L3', interact: 'South', handbrake: 'East', reset: 'North',
-    throttle: 'R2', brake: 'L2', clock: 'D-pad ◀ ▶', console: 'Start', hud: 'Start', ghost: 'Start', ping: 'R1', mic: 'R3', talk: 'West',
+    throttle: 'R2', brake: 'L2', clock: 'D-pad ◀ ▶', console: 'Start', hud: 'Start', ghost: 'Start', ping: 'R1', mic: 'R3', talk: 'West', nitrous: 'L1',
   })
 })
 
 test('abxy layout: A south, B east, X west, Y north', () => {
   assert.deepEqual(row('abxy'), {
     move: 'L', look: 'R', run: 'LS', interact: 'A', handbrake: 'B', reset: 'Y',
-    throttle: 'RT', brake: 'LT', clock: 'D-pad ◀ ▶', console: 'Menu', hud: 'Menu', ghost: 'Menu', ping: 'RB', mic: 'RS', talk: 'X',
+    throttle: 'RT', brake: 'LT', clock: 'D-pad ◀ ▶', console: 'Menu', hud: 'Menu', ghost: 'Menu', ping: 'RB', mic: 'RS', talk: 'X', nitrous: 'LB',
   })
 })
 
@@ -50,6 +50,7 @@ test('bayx layout is position-true: south B, east A, west Y, north X', () => {
   assert.equal(n.throttle, 'ZR')
   assert.equal(n.brake, 'ZL')
   assert.equal(n.ping, 'R', 'the right shoulder, by this layout\'s name')
+  assert.equal(n.nitrous, 'L', 'and the left one')
   // Same positions, different letters from the abxy layout.
   assert.notEqual(n.interact, glyph('interact', 'abxy'))
 })
@@ -63,6 +64,7 @@ test('generic pads are named by button position', () => {
   assert.equal(g.look, 'R')
   assert.equal(g.ping, 'RB')
   assert.equal(g.talk, 'West')
+  assert.equal(g.nitrous, 'LB')
 })
 
 test('touch glyphs are the on-screen control labels; the keyboard\'s one-key actions are in the Menu', () => {
@@ -73,6 +75,7 @@ test('touch glyphs are the on-screen control labels; the keyboard\'s one-key act
   assert.equal(t.interact, 'Enter car')
   assert.equal(t.brake, 'Brake')
   assert.equal(t.handbrake, 'Handbrake')
+  assert.equal(t.nitrous, 'Nitrous')
   assert.equal(t.reset, 'Reset')
   assert.equal(t.ping, 'Ping')
   assert.equal(t.clock, 'Menu')
@@ -157,8 +160,8 @@ test('talk follows a one-handed pad: the left hand\'s is the d-pad\'s up, as its
   assert.equal(glyphKind('talk', 'abxy', 'right'), 'button')
   assert.equal(glyph('talk', 'keyboard', 'left'), 'T')
   assert.equal(glyph('talk', 'touch', 'left'), '')
-  // Only talk: the other actions keep their buttons whatever the hand (the mic is not hand-aware yet).
-  for (const a of ACTIONS.filter((x) => x !== 'talk')) assert.equal(glyph(a, 'abxy', 'left'), glyph(a, 'abxy'), a)
+  // Only talk and the nitrous: the other actions keep their buttons whatever the hand (the mic is not hand-aware yet).
+  for (const a of ACTIONS.filter((x) => x !== 'talk' && x !== 'nitrous')) assert.equal(glyph(a, 'abxy', 'left'), glyph(a, 'abxy'), a)
 })
 
 test('spokenGlyph reads the arrows and symbols as words for screen readers', () => {
@@ -207,11 +210,11 @@ test('all controls: complete per family, unbound ones skipped', () => {
   // At the wheel nobody is talked to (the engine takes no talk while driving): no family's driving list has it.
   for (const f of FAMILIES) assert.ok(!controlHints(f, true, 'all').some((h) => h.action === 'talk'), `${f}: not at the wheel`)
   assert.deepEqual(summary('keyboard', true, 'all'), [
-    'A D=Steer', 'W=Accelerate', 'S=Brake · reverse', 'Space=Handbrake', 'R=Right the car', 'E=Leave the car', 'Q=Ping a spot or a person',
+    'A D=Steer', 'W=Accelerate', 'S=Brake · reverse', 'Space=Handbrake', 'Shift=Nitrous (hold)', 'R=Right the car', 'E=Leave the car', 'Q=Ping a spot or a person',
     'Mouse=Look around', 'V=Microphone on · mute', '[ ]=Clock −1 h / +1 h', '~=Ring-0 console', 'H=Hide the HUD', 'G=Ghost view',
   ])
   assert.deepEqual(summary('numbered', true, 'all'), [
-    'L=Steer', 'R2=Accelerate', 'L2=Brake · reverse', 'East=Handbrake', 'North=Right the car', 'South=Leave the car', 'R1=Ping a spot or a person',
+    'L=Steer', 'R2=Accelerate', 'L2=Brake · reverse', 'East=Handbrake', 'L1=Nitrous (hold)', 'North=Right the car', 'South=Leave the car', 'R1=Ping a spot or a person',
     'R=Look around', 'R3=Microphone on · mute', 'D-pad ◀ ▶=Clock −1 h / +1 h', 'Start=Menu: console, HUD, ghost view, on-screen keys',
   ])
   // Touch's Menu holds five keyboard rows: one row says so, or the list would push a landscape phone's card off the top.
@@ -220,9 +223,21 @@ test('all controls: complete per family, unbound ones skipped', () => {
     'Stick=Walk', 'Drag=Look around', 'Run=Run', 'Enter car=Enter a car', 'Ping=Ping a spot or a person', 'Menu=Microphone, clock, console, HUD, ghost view',
   ])
   assert.deepEqual(summary('touch', true, 'all'), [
-    'Stick=Steer and accelerate', 'Brake=Brake · reverse', 'Handbrake=Handbrake', 'Reset=Right the car', 'Exit car=Leave the car', 'Ping=Ping a spot or a person', 'Drag=Look around',
+    'Stick=Steer and accelerate', 'Brake=Brake · reverse', 'Handbrake=Handbrake', 'Nitrous=Nitrous (hold)', 'Reset=Right the car', 'Exit car=Leave the car', 'Ping=Ping a spot or a person', 'Drag=Look around',
     'Menu=Microphone, clock, console, HUD, ghost view',
   ])
+  // The nitrous is the wheel's alone: no family's foot list has it. With one hand on a pad it is select held (that
+  // hand's shoulder is its glance), and the list names that button as the pad prints it.
+  for (const f of FAMILIES) assert.ok(!controlHints(f, false, 'all').some((h) => h.action === 'nitrous'), `${f}: not on foot`)
+  for (const f of ['abxy', 'bayx', 'numbered', 'generic'] as const) {
+    assert.equal(controlHints(f, true, 'all').find((h) => h.action === 'nitrous')?.glyph, padButtonName(f, 4), `${f}: both hands, the left shoulder`)
+    for (const hand of ['left', 'right'] as const) {
+      assert.equal(glyph('nitrous', f, hand), padButtonName(f, 8), `${f}: ${hand} hand`)
+      assert.equal(controlHints(f, true, 'all', hand).find((h) => h.action === 'nitrous')?.glyph, padButtonName(f, 8), `${f}: ${hand} hand's list`)
+    }
+  }
+  assert.equal(glyph('nitrous', 'keyboard', 'left'), 'Shift', 'a hand is a pad\'s: the keyboard\'s key is the same')
+  assert.equal(glyph('nitrous', 'touch', 'right'), 'Nitrous')
   for (const f of FAMILIES) {
     for (const d of [false, true]) {
       const hints = controlHints(f, d, 'all')
