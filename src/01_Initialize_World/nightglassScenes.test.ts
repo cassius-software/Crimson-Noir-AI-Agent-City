@@ -10,11 +10,13 @@
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
  *   budgets bite, and `exact` tells -0 from +0;
- * - the grid scenes' geometry (every edge at least 1/8 pixel from every pixel centre), WGSL_ACCURACY at spot inputs,
- *   the corpus lowering without a throw, and the byte form the page posts;
+ * - the grid scenes' geometry (every edge at least 1/8 pixel from every pixel centre, and the colour pictures of
+ *   strips, vertex-reach and indirect painted exactly where their shapes lie), WGSL_ACCURACY at spot inputs, the
+ *   corpus lowering without a throw, and the byte form the page posts;
  * - the import closure, walked from nightglassCheck.ts (the module the check's stub page imports): every file the
  *   page loads is a relative `.ts` path inside the Nightglass folder or this one, with no bare specifier and no
- *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way).
+ *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way); and the files
+ *   nightglassScenes.ts itself imports.
  * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
  * compare the GPU with a reference nobody reviewed; a comparison could quietly accept everything, or refuse what the
  * design allows; and the page could fail to load a file the stripper refuses or a bare import it cannot resolve.
@@ -31,7 +33,7 @@ import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
 import { SCENES, SCENE_PIPELINES, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
-import type { Tri } from './nightglassScenes.ts'
+import type { Point, Tri } from './nightglassScenes.ts'
 
 const soft = () => createInstance({ backends: [softBackend()] })
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
@@ -47,16 +49,21 @@ const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).di
  */
 const GALLERY: { readonly [scene: string]: string } = {
   'clears': '537c4be09ad725198844867b55dbac6aeccce58c33cb721833a78e23d6534196',
-  'memory': '4ce7823190e3e77d6c8662839166d207767d1435c30c7aa52b2f3a95868d00bd',
+  'memory': 'ed43d1d685a7d1edbcae424eaeba49c9fc7b962b7dc42c342a0418485cfb318a',
   'quads': '9c65a7edff0ac0dae635089247596cb577c64c7d4111306a5b2e47fc6fa011b2',
   'facing': 'fa76498d5fb47e1fdc64b9954c0306c0772f8887c3fb725bae5be631c7aff7c5',
   'triangles': '59b85f07094aaebe0a0a6c081d75c581d92a6764fed67aa609c59fe1715798ea',
+  'strips': '260c0951dba153a3fb46fecefea03a020a99dff2c75470d34e5aa2783c720a7a',
+  'vertex-reach': 'f628bc465b7b7bc41dbbb2ea6b530b6a768b6fb488cb92f19d3d5f86dbcbccaa',
   'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
   'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
+  'indirect': 'dda1712318dd919c4ebb1225e38480886a9b69b8117dab821e7f098ec704e245',
+  'unwritten-position': '5428304b467565a6f9b94b5cded7807a907a6652e4631a5351821f30480681a4',
+  'fuzz-int': 'ba7a0864978e5e201d0d557202990af2265bd66492df569a7b8199d156852544',
 }
 
 const QUIET_NAN = 0x7fc00000
@@ -82,8 +89,10 @@ function distinctTexels(p: ScenePicture): number {
   return seen.size
 }
 
-test('gallery: the scenes are the eleven of PR 7, in the design\'s order, each naming its rules and approximations', () => {
-  assert.deepEqual(SCENES.map((s) => s.name), ['clears', 'memory', 'quads', 'facing', 'triangles', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings'])
+test('gallery: the scenes are the sixteen of PRs 7 and 8, in the design\'s order, each naming its rules and approximations', () => {
+  assert.deepEqual(SCENES.map((s) => s.name), [
+    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings', 'indirect', 'unwritten-position', 'fuzz-int',
+  ])
   assert.deepEqual(Object.keys(GALLERY), SCENES.map((s) => s.name), 'every scene has a pinned hash, and only the scenes')
   for (const s of SCENES) {
     assert.ok(s.rules.some((r) => !/^A\d+/.test(r)), `${s.name} names a pinned rule`)
@@ -373,10 +382,40 @@ test('packOutput and unpackOutput: a round trip keeps pictures, words and classe
 
 test('grid scenes keep every edge of their shapes at least 1/8 pixel from every pixel centre', () => {
   const grids = SCENES.filter((s) => s.grid.length > 0)
-  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'blend', 'texel-extent', 'storage', 'constants', 'bindings'])
+  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'constants', 'bindings', 'indirect'])
   for (const s of grids) {
     const least = edgeClearance(s.grid, 64, 64)
     assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
+  }
+})
+
+/** Whether a pixel centre lies inside a triangle (a grid shape's edges never pass through one). */
+function inside(t: Tri, px: number, py: number): boolean {
+  const side = (a: Point, b: Point): number => (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])
+  const s = [side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0])]
+  return s.every((x) => x > 0) || s.every((x) => x < 0)
+}
+
+test('strips, vertex-reach and indirect: the colour picture is painted exactly where the grid shapes lie, so a culled or skipped draw paints nothing', async () => {
+  for (const name of ['strips', 'vertex-reach', 'indirect']) {
+    const scene = SCENES.find((s) => s.name === name)
+    assert.ok(scene !== undefined)
+    const p = (await scene.run(soft())).pictures[0]
+    assert.equal(p.format, 'rgba8')
+    // The clear colour (0.125, 0.25, 0.375, 1) in bytes; every probe paints another colour, zero included.
+    const clear = '32,64,96,255'
+    const tris = scene.grid.flat()
+    let painted = 0
+    for (let y = 0; y < p.height; y++) {
+      for (let x = 0; x < p.width; x++) {
+        const texel = Array.from(p.bytes.subarray((y * p.width + x) * 4, (y * p.width + x + 1) * 4)).join(',')
+        const covered = tris.some((t) => inside(t, x + 0.5, y + 0.5))
+        assert.equal(texel !== clear, covered, `${name}: pixel ${x}, ${y}`)
+        if (covered) painted++
+      }
+    }
+    // Every shape is half of a 4 x 8 or 8 x 4 box, cut along a diagonal no pixel centre lies on, and none overlap: 16 pixels each.
+    assert.equal(painted, 16 * tris.length, `${name}: pixels painted`)
   }
 })
 
@@ -578,7 +617,7 @@ test('compareWords: fma keeps the larger gap at a power of two, where rounding t
 // ---------------------------------------------------------------------------------------------------
 // The corpus
 
-test('corpus: every scene pipeline, the families, the goldens, the bounds, 32 fuzzed modules and the kernels', () => {
+test('corpus: every scene pipeline (fuzz-int\'s 32 programs among them), the families, the goldens, the bounds, 32 fuzzed modules and the kernels', () => {
   const entries = corpus()
   const names = entries.map((e) => e.name)
   assert.equal(new Set(names).size, names.length, 'names are unique')
@@ -589,6 +628,12 @@ test('corpus: every scene pipeline, the families, the goldens, the bounds, 32 fu
   assert.ok(count('golden: ') >= 20)
   assert.equal(count('bounds: '), 4)
   assert.equal(count('fuzz: '), 32)
+  assert.equal(count('scene: fuzz-int '), 32)
+  const entry = (name: string) => entries.find((e) => e.name === name)
+  assert.equal(entry('scene: strips')?.topology, 'triangle-strip')
+  // The live value goes to the lowest free location; with all 16 taken there is none, and only the NaN position is left (A17).
+  assert.deepEqual(entry('scene: unwritten position, a location free')?.modules.map((m) => m.options.live), [1, 1])
+  assert.deepEqual(entry('scene: unwritten position, all locations taken')?.modules.map((m) => m.options.live), [null, null])
   assert.deepEqual(names.filter((n) => n.startsWith('kernel: ')), ['kernel: draws', 'kernel: dispatches'])
   for (const e of entries) {
     assert.ok(e.modules.length >= 1 && e.modules.length <= 2, e.name)
@@ -738,4 +783,11 @@ test('import closure: from nightglassCheck.ts, relative .ts paths inside the two
   }
   // Node-only files never reach the page: the fake, and every test.
   assert.deepEqual(reached.filter((f) => f.endsWith('.node.ts') || f.endsWith('.test.ts')), [])
+})
+
+test('nightglassScenes.ts imports the public interface, fuzz.ts (the integer programs lowered.test.ts holds too), the comparison, the live location and the kernels, nothing else', () => {
+  const src = readFileSync(resolve(ROOT, 'src/01_Initialize_World/nightglassScenes.ts'), 'utf8')
+  assert.deepEqual([...new Set(specifiers(src))].sort(), [
+    '../07_Execute_Actions/terminal/nightglass/fuzz.ts', '../07_Execute_Actions/terminal/nightglass/index.ts', './nightglassCompare.ts', './nightglassGpu.ts', './nightglassKernels.ts',
+  ])
 })
