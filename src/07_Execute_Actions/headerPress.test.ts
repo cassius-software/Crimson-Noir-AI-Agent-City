@@ -1,7 +1,16 @@
 // Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
-// Run: node --test src/07_Execute_Actions/headerPress.test.ts
+/**
+ * Why does this file exist? It holds the rule for a phone header's click (headerPress.ts) to its cases: a tap or a
+ * click that began on the header's button opens the progress card, however long it was held; the click of a tap that
+ * only woke the resting header does not, nor does a stale press lend itself to a later click; a click with no pointer
+ * behind it (a key, a switch, a screen reader) always counts; and the grace after a lift is shorter than the time a
+ * pressed header stays lit, so the two can never meet.
+ * What breaks if it is removed? The rule can drift either way unseen: the tap that wakes a resting header opens the
+ * card over the city, or a plain tap on the lit header stops opening it.
+ * Run: node --test src/07_Execute_Actions/headerPress.test.ts
+ */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HEADER_CLICK_GRACE_MS, noHeaderPress, ownHeaderClick } from './headerPress.ts'

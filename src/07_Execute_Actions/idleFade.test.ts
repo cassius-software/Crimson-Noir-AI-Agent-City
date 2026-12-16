@@ -347,5 +347,37 @@ test("the browser check's tap on the city is a tap by the events' own stamps, ho
   assert.match(scenario, /if \(bare\) await stampedTap\(p, bare, 50\)/, 'the tap the check rests on')
   // And each check that rests on a tap says in its row how long the page saw the press down.
   assert.equal(scenario.match(/await p\.eval\(QUIET_HELD\)/g)?.length, 2, 'watched on the phone and on the desktop')
-  assert.equal(scenario.match(/\$\{await held\(p\)\}/g)?.length, 2)
+  assert.equal(scenario.match(/\$\{await sawDown\(p\)\}/g)?.length, 2)
+})
+
+test("nothing inside the browser check's scenario takes the name of one of its own helpers", () => {
+  // The scenario's helpers are declared once at its top and used in both of its blocks (the phone's, the desktop's). A
+  // `const held` inside the desktop block once stood in front of the helper of that name: the block's later row called a
+  // boolean, and the scenario stopped with "held is not a function" on main, where no Node test runs it.
+  const file = ts.createSourceFile('smoke.mjs', read('../../tools/browser/smoke.mjs'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+  let quiet: ts.MethodDeclaration | undefined
+  const find = (n: ts.Node): void => {
+    if (ts.isMethodDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'quiet') quiet = n
+    else ts.forEachChild(n, find)
+  }
+  find(file)
+  assert.ok(quiet?.body, 'smoke.mjs has its quiet scenario')
+  const helpers = new Set<string>()
+  for (const st of quiet.body.statements) {
+    if (!ts.isVariableStatement(st)) continue
+    for (const d of st.declarationList.declarations) {
+      if (ts.isIdentifier(d.name) && d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer))) helpers.add(d.name.text)
+    }
+  }
+  for (const name of ['sleep', 'without', 'centreOf', 'worded', 'boxes', 'stampedTap', 'sawDown', 'run']) assert.ok(helpers.has(name), `the helper ${name}`)
+  const taken: string[] = []
+  const top = new Set<ts.Node>(quiet.body.statements.flatMap((st) => (ts.isVariableStatement(st) ? [...st.declarationList.declarations] : [])))
+  const walk = (n: ts.Node): void => {
+    if ((ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) && !top.has(n) && ts.isIdentifier(n.name) && helpers.has(n.name.text)) {
+      taken.push(`${n.name.text} (line ${file.getLineAndCharacterOfPosition(n.getStart()).line + 1})`)
+    }
+    ts.forEachChild(n, walk)
+  }
+  walk(quiet.body)
+  assert.deepEqual(taken, [], 'a name declared again inside the scenario hides its helper from the rest of that block')
 })
