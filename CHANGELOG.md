@@ -3796,6 +3796,20 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The documents are checked against the repository, and four stale claims are corrected.**
+  `tools/verify/manual_refs.mjs`, run with the suite by `src/manualRefs.test.ts`, reads `MANUAL.md`, `README.md` and
+  eleven pages under `docs/` and fails when one names a file that is not in the repository or an `npm run` script
+  `package.json` does not have, when an address option of the manual's "URL options" is read by no source file, or
+  when a console command of `terminal/commands.ts` is not written up in the manual. Six names that a build makes and
+  nobody commits are allowed, each with its reason. It checks that names lead somewhere, not that sentences are true.
+  `docs/MANUAL_AUDIT.md` records the audit it came from (main `876ad03`, 2026-12-16): the commands that were run and
+  what each printed, three sections read sentence by sentence against the code and the tests that pin them
+  (Ghost-mode collision, The ethical kernel, Vehicles), a table of the manual's 39 sections with the tests beside
+  them, what a plan pasted into the project named that the repository does not have, and what the audit does not
+  show. Corrected: the manual's quick start said `npm test` runs 1,316 tests (the suite declares 5,813, and the line
+  now names no count); the README gave the action gate twelve checks (it has fifteen) and said no ambient occlusion
+  is built (Ultra and Peak build it); `docs/joint-bridge-spec.md` named an engine file that does not exist. No
+  product code changed.
 - **Sloane's chip and her card ran off the screen at a large text size.** Under the minimap on a phone
   (`src/07_Execute_Actions/Concierge.tsx` `CHIP_AT.compact`) her chip kept 18 rem, anchored at the right, so at 150 %
   text it ran 38 px off the left edge of a 390x844 screen and 53 px off a 375x667 window, and at 200 % 143 px off a

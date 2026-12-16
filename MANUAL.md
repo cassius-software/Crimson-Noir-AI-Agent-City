@@ -28,7 +28,7 @@ wardrobe.
 npm install
 npm run dev      # local dev server
 npm run build    # typecheck (app + tests), then emit dist/index.html: one file, every asset inlined
-npm test         # 1,316 tests (node --test), including real Rapier physics and a real WebSocket host in Node
+npm test         # the whole suite (node --test), including real Rapier physics and a real WebSocket host in Node
 npm run lint     # oxlint
 npm run verify   # the formal verification step (tools/verify/fvps.sh for cmd and PowerShell too): see FVPS below
 npm run serve:net  # the optional network host (Node only, never bundled): see Networking
