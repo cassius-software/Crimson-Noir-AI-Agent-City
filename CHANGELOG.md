@@ -224,16 +224,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
   another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
   to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
-  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture), `sampling`
-  (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips, sRGB decoded
-  before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of change),
-  `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept and none
-  after) and `limits` (each limit the reference renderer reports, met exactly). The corpus grows from 256 to 289
-  entries. `docs/nightglass.md` gains "The GPU back end": how the host hands Nightglass a device, the ledger (the rules
-  kept exactly, A1 to A26 with the tolerance the check uses for each, and what is not pinned), where WebGPU is
+  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture),
+  `sampling` (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips,
+  sRGB decoded before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of
+  change), `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept
+  and none after) and `limits` (each limit the reference renderer reports, met exactly). The corpus grows from 256 to
+  289 entries. `docs/nightglass.md` gains "The GPU back end": how the host hands Nightglass a device, the ledger (the
+  rules kept exactly, A1 to A26 with the tolerance the check uses for each, and what is not pinned), where WebGPU is
   stricter or looser than the core, and the browser check; `nightglassLedger.test.ts` holds the ledger to the scenes.
-  The `depth` scene's two unclipped pictures need `depth-unclipped`. The page opens the device with every such
-  feature the adapter offers, and the check leaves a picture out only where the adapter does not offer its feature.
+  The `depth` scene's two unclipped pictures need `depth-unclipped`. The page opens the device with every such feature
+  the adapter offers, and the check leaves a picture out only where the adapter does not offer its feature.
   SwiftShader offers it, so all six of depth's pictures are compared there. The deferral is unchanged: only words 18
   and 19 of `texel-extent`, on SwiftShader. Locally, an independent review confirmed 9 findings, all fixed: a page
   that stopped asking for unclipped depth let depth's unclipped pictures drop out without a failure; `msaa` could not
