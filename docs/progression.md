@@ -202,8 +202,8 @@ p.subscribe(() => { /* the record changed */ })  // returns an unsubscribe
 p.record[16]                                     // credits, read-only by convention; level is p.record[14]
 ```
 
-- **Spaces.** `look` (indices 0 to 1023: the wardrobe, the dyes and the body art), `property` (0 to 63) and
-  `furniture` (0 to 511). An index outside its space is `PURCHASE.invalid`. Each selling thread owns its space and
+- **Spaces.** `look` (indices 0 to 1023: the wardrobe, the dyes and the body art), `property` (0 to 63),
+  `furniture` (0 to 511) and `car` (0 to 447: the workshop's parts). An index outside its space is `PURCHASE.invalid`. Each selling thread owns its space and
   numbers its own items in it; an index, once shipped, keeps its meaning, since the bit is what the record remembers.
   The claims so far:
 
@@ -213,6 +213,7 @@ p.record[16]                                     // credits, read-only by conven
   | `look` | 512-767 | the retail storefronts |
   | `property` | 0-63 (the seven homes are 0-6) | the properties |
   | `furniture` | 0-511 | the furnishing of the properties |
+  | `car` | 0-267 (268-447 kept for later parts) | the workshop (`src/07_Execute_Actions/carShop.ts`) |
 
   A storefront's worn line (`look` 512 + its catalogue id) is also what opens it in the wardrobe: until its bit is
   set, the wardrobe card and the console's `look` lock what the line sells on the player's own look
