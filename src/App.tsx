@@ -118,7 +118,7 @@ import { beaconOf, machineOf, useFirstWalk } from './07_Execute_Actions/onboardi
 import { ROOM, toWorld } from './01_Initialize_World/interiors.ts'
 import { yawFacing } from './07_Execute_Actions/head.ts'
 import { MAX_WALK_MS } from './07_Execute_Actions/scriptedWalk.ts'
-import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
+import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, surpriseToast, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
 import { SKILL_TITLE } from './02_Define_The_Rules/progression.ts'
 import { agentBridge, identityLine, Roster, voiceProfile } from './08_Swarm/roster.ts'
 import { parseRequest, SKILLS } from './03_Spawn_Agents/skills.ts'
@@ -1857,6 +1857,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           if (worthCue(c)) {
             cue = cueOf(c, performance.now())
             e.checkCue(c.degree, SKILL_TITLE[c.skill])
+            // A find and a windfall are rare and worth a toast on every screen: what was found, from whom, and that
+            // nothing was paid (progress.ts surpriseToast). A bonus is the chip's to say.
+            const surprise = surpriseToast(c)
+            if (surprise) e.toast(surprise.title, surprise.body)
           }
         })
         unearn = earnFromRecruiter(pageProgress(), r)

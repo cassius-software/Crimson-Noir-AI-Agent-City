@@ -1012,6 +1012,8 @@ let glowedAt = -Infinity
  * region, so the round refilling is not read aloud; the chime's caption already says a check happened. A success
  * brings one soft ring in titanium (a warmer one, the palette's amber, for a critical success, which the words also
  * say): opacity alone, once, at most once a second, and none under reduced motion. Its dot is the operator's: crimson.
+ * A bonus or a windfall on the payout turns the second line amber and is named in it ('Bonus ×2'); a find adds a
+ * third line naming what was found, for as long as the check is fresh.
  */
 function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; muted: string }) {
   const ring = useRef<HTMLSpanElement>(null)
@@ -1036,7 +1038,8 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
         <span className="h-2 w-2 shrink-0 rounded-full bg-noir-crimson" />
         <span className="truncate">{p.text}</span>
       </span>
-      {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${muted}`}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
+      {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${p.bonus ? 'text-noir-amber' : muted}`} data-bonus={p.bonus || undefined}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
+      {p.cue && p.found && <span aria-hidden className="max-w-full truncate pl-4 font-medium text-white" data-found>Found: {p.found}</span>}
       <span className="sr-only">{p.label}</span>
     </div>
   )
@@ -1045,8 +1048,9 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
 /**
  * The operator's standing as a line of a phone's header panel: the level and the credits, and under them the XP toward
  * the next level as a thin bar, the operator's crimson on the panel's divider. While a success is fresh the line says
- * what it paid instead, in white (amber for a critical success), and goes back to the standing: its box is the same
- * either way, so the header never changes size for a check. A screen reader reads the chip's own full words, as plain
+ * what it paid instead, in white (amber for a critical success, and for a bonus or a windfall, whose multiple leads
+ * the line: '×2 +40 XP, +300 credits'), and goes back to the standing: its box is the same either way while the
+ * header's first row is the wider, so the header does not change size for a check. A screen reader reads the chip's own full words, as plain
  * text beside the symbols it hides; never a live region (ProgressChip says why). The bar's fill is square-ended inside
  * its rounded track: under high contrast every empty rounded mark is ringed as a status dot (index.css), and a ring
  * round a bar this thin would be all there was to see.
@@ -1054,8 +1058,8 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
 function WalletLine({ p, muted }: { p: HudProgress; muted: string }) {
   const paid = p.cue !== null && p.delta !== ''
   return (
-    <div className="mt-1 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined}>
-      <div aria-hidden className={`truncate ${paid ? (p.cue === 'critical' ? 'text-noir-amber' : 'text-white') : muted}`}>{paid ? p.delta : p.brief}</div>
+    <div className="mt-1 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined} data-bonus={(paid && p.bonus) || undefined}>
+      <div aria-hidden className={`truncate ${paid ? (p.cue === 'critical' || p.bonus ? 'text-noir-amber' : 'text-white') : muted}`}>{paid ? (p.bonus ? `${p.bonus} ${p.delta}` : p.delta) : p.brief}</div>
       <div aria-hidden className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">
         <div className="h-full bg-noir-crimson" style={{ width: `${(p.xp * 100).toFixed(1)}%` }} />
       </div>

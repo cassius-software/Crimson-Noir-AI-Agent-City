@@ -15,6 +15,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Surprise bonuses and finds, with every odd printed.** The owner's decision of 16 December 2026 ("Everything,
+  shown openly") overturns the first slices' refusal of variable rewards, on the condition its wording carries: nothing
+  about them is hidden. A check that pays (a success or a critical success at its first roll) now draws its surprises
+  from a stream of its own, so no die moves and the same record still rolls the same next check
+  (`02_Define_The_Rules/progression.ts`):
+  - **A bonus** on the payout one time in 8 (twice the credits) and **a windfall** one time in 64 (five times). The
+    XP is never multiplied, so the levels keep their pace. Over time this adds about a fifth to what checks pay.
+  - **The sure bonus.** Record word 22, free until now, counts paying checks in a row with no bonus; after eleven the
+    next one's bonus is certain and its line says why. `progress` says how many are left at any time.
+  - **A find** one time in 16: a line the shops sell (`07_Execute_Actions/finds.ts`: worn or placed, on sale, never a
+    deed, never the prosthetics atelier's) that the operator does not own and that asks no more than two levels above
+    theirs becomes theirs, its unlock bit set under the same seal as the check with nothing debited. With none left,
+    a purse of one payout.
+  - **Said where it happens:** the console's check lines with the odds, the chip in amber (`Success in Piloting ·
+    Bonus ×2 · +50 XP, +374 credits`, then `Found: Overcoat in slate`), the phone header's line (`×2 +50 XP, +374
+    credits`), a screen reader's words, and a toast for a find or a windfall. `progress table` prints the odds and
+    the rule. Records written before read as before: words 22, 41 and 42 were zero in all of them.
+
+  What was shown: 9 new tests in `progression.test.ts` (each of the 256 draws lands where the odds say; over 60,000
+  seeds the bonus, the windfall and the find come within a point of 1 in 8, 1 in 64 and 1 in 16; the longest run
+  without a bonus over 20,000 checks is exactly eleven; a find only ever sets the bit of a line that was findable; a
+  find moves no die), 5 in `progress.test.ts` (every word, the toast, the keeper's save), 3 in `finds.test.ts`, and a
+  new browser scenario, `luck` (24 checks, run in the cloud container's Chrome on a software GPU): on an operator
+  whose first three checks are a plain success, a bonus and a find, the record, the console, the chip, the toast and
+  the shopkeeper each say so on a desktop, and the phone header's line leads with `×2` in amber. What was not: a
+  windfall in a browser (its toast and its words are node's); any real phone; how the amber reads under each colour
+  vision setting.
+
 - **The operator's level, XP and credits are on every screen, and the city pays for playing it.** The progression, the
   rewards and the currency were reported as turned off. Nothing had been removed: on a desktop the HUD's chip showed the
   standing and a check paid. On a phone the chip showed for four seconds after a check with the phone held upright and

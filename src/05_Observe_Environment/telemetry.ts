@@ -121,9 +121,13 @@ export interface HudProgress {
   pips: string
   /** The fresh check: a success or a critical success; null when there is none or it is no longer fresh. */
   cue: 'success' | 'critical' | null
-  /** What the fresh check was, 'Critical success in Piloting', and what it paid, '+40 XP, +150 credits'; '' with no cue. */
+  /** What the fresh check was, 'Critical success in Piloting' (then ' · Bonus ×2' with one), and what it paid, '+40 XP, +150 credits'; '' with no cue. */
   cueText: string
   delta: string
+  /** The fresh check's surprise on its payout as a multiple, '×2' or '×5' (cueText names it too); '' for none. */
+  bonus: string
+  /** What the fresh check turned up ('Burgundy scarf', 'a purse of 150 credits'); '' for nothing. */
+  found: string
   /** When the fresh check was made (the host's clock, ms), so a glow can key on it once; -1 with no cue. */
   cueAt: number
   /** Ms since the fresh check; Infinity with no cue. */

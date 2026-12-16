@@ -40,7 +40,7 @@ the indices the plan gave them, so a reader of the plan finds them where it said
 | 19 | Actions left this round (bits 0-1) and the reaction (bit 2) |
 | 20 | Skills used this cycle, one bit each |
 | 21 | Misses in a row |
-| 22 | Kept free (the plan's running reward expectation, not kept) |
+| 22 | Paying checks in a row with no bonus, 0 to 11: the count to the sure bonus (the plan's hidden expectation is not kept) |
 | 23 | Skill increases not yet spent |
 | 24 | Partial boosts, one bit per attribute |
 | 25-26 | The dice's seed and position |
@@ -50,6 +50,7 @@ the indices the plan gave them, so a reader of the plan finds them where it said
 | 37-38 | Credits earned and spent, all time |
 | 39 | Layout (1) |
 | 40 | A rest at home: its item bonus (bits 0-1) and the checks it lasts yet (bits 2-7); 0 for none |
+| 41-42 | Bonuses and windfalls paid, and finds made, all time |
 | 63 | Seal (FNV-1a of every other word) |
 | 64-127 | 2,048 unlock bits |
 
@@ -144,6 +145,30 @@ where furnishing is (`furnishRefusal`): in a network room it waits, and a rest a
 made there. Each check line shows it (`12 +5 +1 prepared = 18`), the HUD chip ends with `prepared +1` while it adds to
 checks, and `progress` says how much and for how many more checks.
 
+**Surprises** (third slice, the owner's decision of 16 December 2026: "Everything, shown openly"). A check that pays,
+a success or a critical success at its first roll, draws from a stream of its own (the record's seed and the dice's
+position again, salted, so no die moves and the same record still rolls the same next check):
+
+- **A bonus** on the payout, twice the credits, one time in 8 (32 of 256); **a windfall**, five times, one time in 64
+  (4 of 256). The credits only: XP is never multiplied, so the levels keep the pace the tables set. A hero point's
+  reroll keeps its first roll's bonus and draws none of its own.
+- **The sure bonus.** Word 22 counts the paying checks in a row that had no bonus. After eleven, the next one's bonus
+  is certain, and its line says that is why. This is a pity counter, and it is the opposite of a hidden one:
+  `progress` and the progress card say how many paying checks are left at any time.
+- **A find**, one time in 16 (16 of 256): one line of what the shops sell (`07_Execute_Actions/finds.ts`: every line
+  on sale that is worn or placed, never a deed, never the prosthetics atelier's, which nothing locks) that the
+  operator does not own and that asks no more than two levels above theirs. Its unlock bit is set in the same record
+  and under the same seal as the check, with nothing debited, so the shop's card and the wardrobe show it as owned at
+  once. With no such line left, the find is a purse of one success's payout at the operator's level.
+
+Every one of them is said where it happens: the check's own lines at the console (with the odds), the HUD's chip
+(`Success in Piloting · Bonus ×2 · +50 XP, +374 credits`, in amber, and `Found: Overcoat in slate` under it), the
+phone header's line (`×2 +50 XP, +374 credits`), a screen reader's words, and for a find or a windfall a toast that
+says what, from whom and that nothing was paid. `progress table` prints the odds and the rule; `progress` counts the
+bonuses and the finds so far and the paying checks until a bonus is certain. Over time the bonuses add about a fifth
+to what checks pay in credits (1/8 at double and 1/64 at five times is +18.75%, and the sure bonus a little more).
+Words 22, 41 and 42 were zero in every record written before, so the layout did not change.
+
 **XP.** 1,000 a level; what is left over rolls into the next. At level 20 the XP stops at 999.
 
 ## The city's checks and the cues
@@ -198,7 +223,8 @@ including a hero-point reroll that climbs to one (a reroll that stayed a success
   (`WalletLine`, `data-hint="wallet"`), always on screen: `brief` ('Level 3 · 1,250 credits'), the XP as a thin bar
   under it, and for the four seconds what the check paid in the line's own place, white (amber for a critical
   success), so the header keeps its size and nothing moves. A screen reader reads the chip's full words there too.
-  A check the city earns makes no toast: the chip and the chime's caption report it. Captions only describe sounds
+  A check the city earns makes no toast, unless it found something or had a windfall (`surpriseToast`): the chip and
+  the chime's caption report it. Captions only describe sounds
   that play, so with the sound off (`audio off`, `?audio=0`) the chip alone shows it; `audio 0` silences the city and
   keeps every caption, the chime's too.
 
@@ -258,11 +284,14 @@ controller's rumble and the phone's vibration. The terminal app (`tty`) has no c
 
 ## Not built
 
-- **The plan's reward-prediction-error multiplier** (a payout scaled up to five times by how much it surprises the
-  player, word 22 of its record) and **its hidden pity counter** (a large payout guaranteed on a variable ratio).
-  Their purpose is to make play compulsive, which a 14A city that people return to on their own terms does not need.
-  Payouts here are a fixed table anyone can print, and the bad-luck guard is visible.
-- **Drop tokens** and any real money: credits are earned in the city and spent in the city, nothing else.
+- **Anything hidden about a reward.** The first two slices declined the plan's surprise multiplier, its pity counter
+  and its drops outright. In December 2026 the owner asked for all of it back, shown openly, and the third slice
+  built it that way ("Surprises" above): a bonus, a windfall and a find, each at fixed odds that `progress table`
+  prints, with the count to the sure bonus on screen. What stays out is the hidden part of the plan: a multiplier
+  scaled by a running expectation of what would surprise this player most (word 22 of its record), a pity counter
+  the player cannot read, and odds that shift with how long someone has played or been away.
+- **Drop tokens** and any real money: a find is a line of the shops', owned at once, and credits are earned in the
+  city and spent in the city, nothing else. Nothing can be bought with money, and no chance is ever paid for.
 - **The plan's conditioning vocabulary** stays out of the product's text; a check says what it paid and nothing
   more.
 - **From the pasted rest-at-home spec:** a rest at the start or the end of a session (a session
@@ -281,4 +310,5 @@ controller's rumble and the phone's vibration. The terminal app (`tty`) has no c
 - Done in the third slice (December 2026, after the progression was found as good as off on a phone): the
   standing always on a phone's screen, and the deeds by distance and the conversation's, so playing the city pays on
   every device.
+  The same slice added the surprises (a bonus, a windfall, a find), on the owner's decision.
 - Left: an action card's cost in pips; a card for the standing, the skills and `train` that needs no console.

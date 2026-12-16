@@ -11,22 +11,26 @@
  * understood), and writes the words: the console's `progress` text and the HUD's progress chip, finished here so the
  * HUD imports nothing of the keeper. The wardrobe and the properties buy through `buy`, which debits the credits and
  * sets the unlock in the same record and the same save. It keeps a rest at home (the home card's Rest), and its words.
+ * It hands each check the lines a find can turn up (what the shops sell, finds.ts) and writes a surprise's words: the
+ * bonus on the chip, the toast for a windfall or a find, the odds in `progress table`.
  * What breaks if it is removed? Nothing earns XP or credits, `progress` and the HUD have nothing to show, and nothing
  * can be bought.
  */
 import { CRIT_FAILURE, CRIT_SUCCESS, FAILURE, RANKS, SUCCESS } from '../02_Define_The_Rules/degrees.ts'
 import {
-  ACTIONS_PER_ROUND, AT, ATTRIBUTE_SHORT, ATTRIBUTES, BREADTH_Q8, COMFORT_STEPS, CYCLE_CHECKS, DC_BY_LEVEL, EASY, GUARD_AFTER, HERO_MAX,
-  ITEM_BONUS_LEVELS, LEVEL_TREASURE, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, REST_CHECKS, REWARD, ROUND_MS, SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_DOES,
-  SKILL_REST_MS, SKILL_TITLE, TASK_PAYOUT, XP_PER_LEVEL, actionsLeft, attempt, buy as buyIn, canBuy as canBuyIn, dcOf, homeRest as homeRestIn,
-  itemBonusOf, modifierOf, newRecord, newRound, owns as ownsIn, popcount, preparedLeft, reactionLeft, reroll as rerollIn, resolveCap, restBonus,
-  skillIndex, spend as spendIn, spendAction, spendResolve as spendResolveIn, startSession, train as trainIn, whyNoIncrease, whyNoRest, wordsOf,
-  type Check, type OperatorSkill, type ProgressRecord, type PurchaseResult, type UnlockSpace,
+  ACTIONS_PER_ROUND, AT, ATTRIBUTE_SHORT, ATTRIBUTES, BONUS, BONUS_CHANCE, BONUS_SURE_AFTER, BONUS_TIMES, BONUS_WORD, BREADTH_Q8, COMFORT_STEPS,
+  CYCLE_CHECKS, DC_BY_LEVEL, EASY, FIND_CHANCE, FIND_REACH, GUARD_AFTER, HERO_MAX, ITEM_BONUS_LEVELS, LEVEL_TREASURE, LUCK_IN, MAX_LEVEL,
+  OPERATOR_SKILLS, PURCHASE, REST_CHECKS, REWARD, ROUND_MS, SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_DOES, SKILL_REST_MS, SKILL_TITLE, TASK_PAYOUT,
+  WINDFALL_CHANCE, XP_PER_LEVEL, actionsLeft, attempt, buy as buyIn, canBuy as canBuyIn, dcOf, homeRest as homeRestIn, itemBonusOf, modifierOf,
+  newRecord, newRound, owns as ownsIn, popcount, preparedLeft, reactionLeft, reroll as rerollIn, resolveCap, restBonus, skillIndex,
+  spend as spendIn, spendAction, spendResolve as spendResolveIn, startSession, sureBonusIn, train as trainIn, whyNoIncrease, whyNoRest, wordsOf,
+  type Check, type FindLine, type Found, type OperatorSkill, type ProgressRecord, type PurchaseResult, type UnlockSpace,
 } from '../02_Define_The_Rules/progression.ts'
 import { loadProgress, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import type { HudProgress } from '../05_Observe_Environment/telemetry.ts'
 import type { RecruitEvents } from '../08_Swarm/recruitment.ts'
+import { SHOP_FINDS } from './finds.ts'
 
 const COMPUTERS = 0, ROBOTICS = 2, SECURITY = 3, SWARM = 4, VOICE = 5, OPTICS = 6, COMMERCE = 7
 
@@ -37,6 +41,8 @@ export interface ProgressOptions {
   readonly seed?: () => number
   /** The clock rounds and rests are measured on, ms. */
   readonly now?: () => number
+  /** The lines a find can turn up (the page gives what the shops sell, finds.ts); with none, a find is a purse of credits. */
+  readonly finds?: readonly FindLine[]
 }
 
 /** The keeper. Every method that changes the record saves it and tells the listeners. */
@@ -133,7 +139,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
       if (t - rested[s] < SKILL_REST_MS) return null
       if (!spendAction(record, reaction)) return null
       rested[s] = t
-      last = attempt(record, s)
+      last = attempt(record, s, opts.finds)
       changed(last)
       return last
     },
@@ -195,7 +201,7 @@ export function createProgress(opts: ProgressOptions = {}): Progress {
 let page: Progress | null = null
 /** The page's one keeper, made on first use over this browser's storage (the console, the wardrobe and the properties share it). */
 export function pageProgress(): Progress {
-  return (page ??= createProgress())
+  return (page ??= createProgress({ finds: SHOP_FINDS }))
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -276,12 +282,21 @@ export function commandSkill(name: string, args: readonly string[]): number {
 /** Thousands with commas (the same on every machine, unlike a locale's). */
 export const grouped = (n: number): string => String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 const signed = (n: number): string => (n < 0 ? `-${-n}` : `+${n}`)
+const counted = (n: number, one: string, many = `${one}s`): string => `${grouped(n)} ${n === 1 ? one : many}`
 const times = (q8: number): string => `x${(q8 / 256).toFixed(2).replace(/0$/, '')}`
 const DEGREE_WORD: readonly string[] = ['critical failure', 'failure', 'success', 'critical success']
 /** A rest's steps as words: '+1 from <the first, named>, +2 from 9, +3 from 17'. */
 const ladder = (steps: readonly number[], first: (n: number) => string): string =>
   steps.map((n, i) => `+${i + 1} from ${i === 0 ? first(n) : n}`).join(', ')
 const kindsOf = (n: number): string => `${n} kind${n === 1 ? '' : 's'}`
+
+/** A chance out of LUCK_IN as the odds a person reads: '1 in 8'. */
+const oneIn = (chance: number): string => `1 in ${Math.round(LUCK_IN / chance)}`
+/** A bonus as its name and its multiple: 'Bonus x2' at the console, 'Bonus ×2' on the HUD. */
+const bonusWords = (bonus: number, x = 'x'): string => `${BONUS_WORD[bonus]} ${x}${BONUS_TIMES[bonus]}`
+/** What a find turned up, as a sentence's middle: 'Burgundy scarf (Verrin & Vale Tailors, 240 credits there)' or 'a purse of 150 credits'. */
+export const foundWords = (f: Found): string =>
+  f.line ? `${f.line.name} (${f.line.from}, ${grouped(f.line.worth)} credits there)` : `a purse of ${grouped(f.credits)} credits`
 
 /** The round's actions as pips: filled for each left, hollow for each spent, and the reaction's mark while it is left. */
 export function pips(rec: ProgressRecord): string {
@@ -298,6 +313,11 @@ export function checkLines(c: Check, heroLeft = 0): string[] {
       `${pay ? ` · ${pay}` : c.reroll ? ' · nothing more than the first roll paid' : ''}${c.breadth > 1 && (c.xp || c.credits) ? ` (${c.breadth} skills this cycle, ${times(c.breadthQ8)})` : ''}`,
   ]
   if (c.guarded) lines.push(`  ${GUARD_AFTER} misses in a row, so this check rolled twice and kept the higher die`)
+  if (c.bonus !== BONUS.none && c.credits > 0) {
+    lines.push(c.sure ? `  ${bonusWords(c.bonus)} on the payout: ${BONUS_SURE_AFTER} paying checks went without one, so this one was certain`
+      : `  ${bonusWords(c.bonus)} on the payout (${oneIn(c.bonus === BONUS.windfall ? WINDFALL_CHANCE : BONUS_CHANCE)} for a paying check)`)
+  }
+  if (c.found) lines.push(`  found: ${foundWords(c.found)}${c.found.line ? '. It is yours, with nothing to pay' : ''} (${oneIn(FIND_CHANCE)} for a paying check)`)
   if (c.overdrive) lines.push(`  all ${SKILL_COUNT} skills this cycle: ${times(BREADTH_Q8[SKILL_COUNT])} for the rest of it, and +1 resolve`)
   for (const up of c.levels) {
     lines.push(`  level ${up.level}: a skill increase to spend (progress train <skill>)${up.boosts.length ? `; attribute boosts ${up.boosts.join(', ')}` : ''}`)
@@ -325,6 +345,8 @@ export function statusLines(p: Progress): string[] {
     ...skills,
     `  cycle: ${used} of ${SKILL_COUNT} skills (${times(BREADTH_Q8[used])}), ${rec[AT.cycle]} of ${CYCLE_CHECKS} checks · next check DC ${dcOf(rec)} (easy) · a success pays ${grouped(TASK_PAYOUT[level])} credits`,
   ]
+  const sure = sureBonusIn(rec)
+  lines.push(`  surprises: a bonus is certain ${sure === 1 ? 'on the next paying check' : `within ${sure} paying checks`} · ${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far`)
   const left = preparedLeft(rec), prep = itemBonusOf(rec)
   if (left > 0) {
     const more = `${left} more check${left === 1 ? '' : 's'}`
@@ -356,6 +378,8 @@ export function tableLines(): string[] {
     `  degrees: ${[CRIT_FAILURE, FAILURE, SUCCESS, CRIT_SUCCESS].map(deg).join(' · ')}`,
     `  breadth: ${BREADTH_Q8.slice(1).map((q, i) => `${i + 1} ${times(q)}`).join(' · ')} (skills used in a cycle of ${CYCLE_CHECKS} checks; XP and credits alike)`,
     `  ${ACTIONS_PER_ROUND} actions and a reaction every ${ROUND_MS / 1000} s; each skill earns again after ${SKILL_REST_MS / 1000} s; after ${GUARD_AFTER} misses in a row the next check rolls twice`,
+    `  surprises, on a check that pays: ${bonusWords(BONUS.bonus)} on the payout ${oneIn(BONUS_CHANCE)}, ${bonusWords(BONUS.windfall)} ${oneIn(WINDFALL_CHANCE)}, and a bonus for certain after ${BONUS_SURE_AFTER} paying checks without one` +
+      ` (credits only: the XP is never multiplied); a find ${oneIn(FIND_CHANCE)}: a line the shops sell, up to ${FIND_REACH} levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left`,
     `  rest at a home you own (its card's Rest tab): a hero point, a new round, and on the next ${REST_CHECKS} checks the lower of the home's bonus` +
       ` (${ladder(ITEM_BONUS_LEVELS, (n) => `a level ${n} deed`)}) and its comfort's (${ladder(COMFORT_STEPS, (n) => `${kindsOf(n)} of furniture standing there`)})`,
   ]
@@ -436,6 +460,9 @@ export interface ProgressCue {
   readonly xp: number
   readonly credits: number
   readonly hero: number
+  /** The surprise on the payout (progression.ts BONUS), and what was found ('' for nothing). */
+  readonly bonus: number
+  readonly found: string
   readonly at: number
 }
 
@@ -453,11 +480,28 @@ export const worthCue = (c: Check | null): c is Check =>
 
 /** The cue for check `c` made at `at`. */
 export const cueOf = (c: Check, at: number): ProgressCue =>
-  Object.freeze({ degree: c.degree, skill: c.skill, xp: c.xp, credits: c.credits, hero: c.hero, at })
+  Object.freeze({
+    degree: c.degree, skill: c.skill, xp: c.xp, credits: c.credits, hero: c.hero,
+    bonus: c.credits > 0 ? c.bonus : BONUS.none, found: c.found ? (c.found.line ? c.found.line.name : `a purse of ${grouped(c.found.credits)} credits`) : '', at,
+  })
 
-const counted = (n: number, one: string): string => `${grouped(n)} ${one}${n === 1 ? '' : 's'}`
+/**
+ * The toast for a check's surprise, or null for none: a find (what, who sells it and for how much, and that it is the
+ * operator's now) and a windfall. A bonus is on the chip and makes no toast: one paying check in eight has one.
+ */
+export function surpriseToast(c: Check): { title: string; body: string } | null {
+  const windfall = c.bonus === BONUS.windfall && c.credits > 0 ? `${bonusWords(c.bonus, '×')}: this check paid ${grouped(c.credits)} credits` : ''
+  if (c.found) {
+    const f = c.found
+    const body = f.line ? `${f.line.from} asks ${grouped(f.line.worth)} credits for it. It is yours, with nothing to pay.` : 'Nothing was left to find at your level, so the find is credits.'
+    return { title: `Found: ${f.line ? f.line.name : `a purse of ${grouped(f.credits)} credits`}`, body: windfall ? `${body} ${windfall}.` : body }
+  }
+  return windfall ? { title: bonusWords(c.bonus, '×'), body: `${windfall}, five times its payout.` } : null
+}
+
 const sameCue = (a: ProgressCue | null, b: ProgressCue | null): boolean =>
-  a === b || (a !== null && b !== null && a.at === b.at && a.degree === b.degree && a.skill === b.skill && a.xp === b.xp && a.credits === b.credits && a.hero === b.hero)
+  a === b || (a !== null && b !== null && a.at === b.at && a.degree === b.degree && a.skill === b.skill && a.xp === b.xp && a.credits === b.credits && a.hero === b.hero &&
+    a.bonus === b.bonus && a.found === b.found)
 
 /** What the chip was last built from, per keeper, so a HUD tick with nothing new builds no strings. */
 interface HudMemo {
@@ -505,15 +549,21 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number): 
   ].join(', ')
   let cueText = ''
   let delta = ''
+  let bonus = ''
+  let found = ''
   let label = said
   if (fresh) {
     const critical = cue.degree >= CRIT_SUCCESS
-    cueText = `${critical ? 'Critical success' : 'Success'} in ${SKILL_TITLE[cue.skill] ?? 'a skill'}`
+    const won = cue.bonus === BONUS.bonus || cue.bonus === BONUS.windfall
+    bonus = won ? `×${BONUS_TIMES[cue.bonus]}` : ''
+    found = cue.found
+    cueText = `${critical ? 'Critical success' : 'Success'} in ${SKILL_TITLE[cue.skill] ?? 'a skill'}${won ? ` · ${bonusWords(cue.bonus, '×')}` : ''}`
     delta = [cue.xp ? `+${grouped(cue.xp)} XP` : '', cue.credits ? `+${grouped(cue.credits)} credits` : '', cue.hero ? `+${counted(cue.hero, 'hero point')}` : '']
       .filter(Boolean).join(', ')
     const paid = [cue.xp ? counted(cue.xp, 'experience point') : '', cue.credits ? counted(cue.credits, 'credit') : '', cue.hero ? counted(cue.hero, 'hero point') : '']
       .filter(Boolean).join(', ')
-    label = `${said}. ${cueText}${paid ? `: ${paid}` : ''}`
+    const spoken = `${critical ? 'Critical success' : 'Success'} in ${SKILL_TITLE[cue.skill] ?? 'a skill'}${won ? `, ${BONUS_WORD[cue.bonus].toLowerCase()}, ${BONUS_TIMES[cue.bonus]} times the payout` : ''}`
+    label = `${said}. ${spoken}${paid ? `: ${paid}` : ''}${found ? `. Found: ${found}` : ''}`
   }
   const out: HudProgress = Object.freeze({
     text: `Level ${level} · ${xp} · ${counted(rec[AT.credits], 'credit')} · hero ${hero} · ${round}${prep ? ` · prepared +${prep}` : ''}`,
@@ -524,6 +574,8 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number): 
     cue: fresh ? (cue.degree >= CRIT_SUCCESS ? 'critical' : 'success') : null,
     cueText,
     delta,
+    bonus,
+    found,
     cueAt: fresh ? cue.at : -1,
     cueAge: fresh ? age : Infinity,
   })

@@ -190,6 +190,14 @@
  *   with the header's box unmoved, then shows the new standing and a longer bar; held upright the line is still in
  *   the header, which stays clear of the minimap and of Sloane's chip; and the Menu's Hide HUD takes it away with the
  *   rest and Show HUD brings it back;
+ * - luck: a paying check's surprises, on an operator whose first checks are chosen for them (LUCKY_OPERATOR): on a
+ *   desktop the clock key's check is a plain success; the boarding's has a bonus, so the chip names it and its line
+ *   turns amber, the credits are doubled and the XP is not, and the record counts one bonus; `ping go` at the console
+ *   is a success that finds an overcoat, so the console says what was found, from whom and that it is the operator's,
+ *   a toast says the same, the chip names it, the record holds the line's bit and the credits are untouched by it;
+ *   `progress` counts the bonus and the find and says when a bonus is certain, and `progress table` prints the odds;
+ *   then as a phone the Menu's Clock +1 h is the plain success and the Enter car button the bonus, whose multiple
+ *   leads the header's line, in amber;
  * - fail: the ways out when the city cannot start or stops, each in its own browser: navigator.gpu taken away (the
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
@@ -208,7 +216,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,earn,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,earn,luck,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -439,19 +447,19 @@ const aaLine = (a) => `scene ${a.scene}x, renderer ${a.renderer}, ${a.pipelines 
   `ao ${a.ao ? (a.ao.on ? `${a.ao.taps} taps at ${a.ao.strength}` : 'built, off') : 'not built'}${a.pipelines ? ` (${a.pipelines.ao} pipelines, ${a.pipelines.aoDraws} draws)` : ''}`
 
 /**
- * The earn scenario's operator, put in this browser before the page's scripts run: a new operator's record as
+ * A page script that puts an operator in this browser before the page's own scripts run: a new operator's record as
  * progression.ts newRecord makes it (every attribute +1, every skill trained, level 1, 150 credits, a hero point,
- * resolve 6, a full round, layout 1), with the dice's seed set to one whose first checks succeed, and sealed as
- * progression.ts sealOf does (FNV-1a over every word but the seal's). Left alone when a record is already there, so a
- * reload keeps what the scenario earned. The scenario reads what the checks paid; a rule change that made this record
- * invalid, or its first checks misses, shows there.
+ * resolve 6, a full round, layout 1), with the dice's seed set to `seed`, and sealed as progression.ts sealOf does
+ * (FNV-1a over every word but the seal's). Left alone when a record is already there, so a reload keeps what the
+ * scenario earned. A seed is chosen for what its first checks come to; the scenario reads what they paid, so a rule
+ * change that made the record invalid, or moved its checks, shows there.
  */
-const NEW_OPERATOR = `(() => { try {
+const newOperator = (seed) => `(() => { try {
   const key = 'civic-simulation:progress:v1'
   if (localStorage.getItem(key)) return
   const w = new Array(128).fill(0)
   for (let i = 0; i < 14; i++) w[i] = 1
-  w[14] = 1; w[16] = 150; w[17] = 1; w[18] = 6; w[19] = 7; w[25] = 365; w[39] = 1
+  w[14] = 1; w[16] = 150; w[17] = 1; w[18] = 6; w[19] = 7; w[25] = ${seed | 0}; w[39] = 1
   let h = 0x811c9dc5
   for (let i = 0; i < w.length; i++) {
     if (i === 63) continue
@@ -464,6 +472,24 @@ const NEW_OPERATOR = `(() => { try {
   w[63] = h | 0
   localStorage.setItem(key, JSON.stringify({ v: 1, words: w }))
 } catch { /* a browser that keeps nothing starts a new operator of its own, and the scenario's first check says so */ } })()`
+/** The earn scenario's operator: the first checks succeed, with no surprise among them. */
+const NEW_OPERATOR = newOperator(365)
+/**
+ * The luck scenario's operator: the first check (Optics) is a plain success, the second (Piloting) a success with a
+ * bonus on its payout, the third (Swarm command) a success that finds a line of the tailor's, an overcoat in slate.
+ */
+const LUCKY_OPERATOR = newOperator(6448)
+
+/**
+ * Sloane's card put away to her chip, as a visitor who wants the city does: Skip, then the card's Close. Her name card
+ * opens when the veil is gone and its field holds the keyboard, so a scenario that presses keys does this first.
+ */
+async function toChip(p) {
+  await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
+  await p.frames(2)
+  await p.eval(`document.querySelector('aside[data-concierge] button[aria-label="Close"]')?.click()`)
+  return p.waitFor(`!document.querySelector('aside[data-concierge]') && !!document.querySelector('[data-concierge-pill]')`, 15_000).then(() => true, () => false)
+}
 
 /**
  * A page expression that starts recording, in window.__earnSeen, every different thing the element `sel` shows (the
@@ -4841,13 +4867,6 @@ const SCENARIOS = {
     const meters = (p) => p.eval(`(() => { const e = window.__SIM__.engine, x = window.__SIM__.snapshot().experience; return { drive: e.deedMeters[0], walk: e.deedMeters[1], driven: x.distanceDriven, walked: x.distanceWalked } })()`)
     const seen = (p) => p.eval('window.__earnSeen ?? []')
     const m2 = (n) => Number(n).toFixed(2)
-    /** Sloane's card put away to her chip, as a visitor who wants the city does: Skip, then the card's Close. */
-    const toChip = async (p) => {
-      await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
-      await p.frames(2)
-      await p.eval(`document.querySelector('aside[data-concierge] button[aria-label="Close"]')?.click()`)
-      return p.waitFor(`!document.querySelector('aside[data-concierge]') && !!document.querySelector('[data-concierge-pill]')`, 15_000).then(() => true, () => false)
-    }
 
     // A desktop: the chip, the clock key, and whose metres count.
     const p = await open(chrome)
@@ -5009,6 +5028,119 @@ const SCENARIOS = {
       const errs = (await q.snap()).errors
       check(errs.length === 0, 'earn: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
       q.health('earn phone')
+    } finally { await q.b.close() }
+  },
+
+  /**
+   * A paying check's surprises (02_Define_The_Rules/progression.ts bonusOf and find, 07_Execute_Actions/finds.ts,
+   * progress.ts surpriseToast, Hud.tsx), on LUCKY_OPERATOR's record: a plain success, a bonus and a find, each read
+   * from the record, the console, the chip and the toast; then the bonus on a phone's header line. The odds and the
+   * rule are node's to prove (progression.test.ts); here the page shows what the rule decided.
+   */
+  async luck(chrome, origin) {
+    const KEY = 'civic-simulation:progress:v1'
+    // Credits (16), the count to a sure bonus (22), bonuses (41) and finds (42); the tailor's overcoat in slate is
+    // catalogue line 4, whose bit is look 512 + 4: word 64 + 16, bit 4.
+    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return { xp: w[15], credits: w[16], dry: w[22], checks: w[27], bonuses: w[41], finds: w[42], coat: (w[80] >>> 4) & 1, skills: w.slice(28, 36) } } catch { return null } })()`)
+    const checksAre = (p, n, ms = 15_000) => p.waitFor(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words[27] === ${n} } catch { return false } })()`, ms).then(() => true, () => false)
+    const seen = (p) => p.eval('window.__earnSeen ?? []')
+    /** Beside the nearest car, parked, with its door in reach; false when no car could be reached. */
+    const besideCar = async (p) => {
+      const car = await p.eval(nearestCarParked(0))
+      if (car < 0) return false
+      await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+      for (const [ox, oz] of SIDES) {
+        await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+        if (await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)) return true
+      }
+      return false
+    }
+
+    const p = await open(chrome)
+    try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: LUCKY_OPERATOR })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await toChip(p)
+      await p.waitFor(`!!document.querySelector('[data-hint="progress"]')`, 15_000).catch(() => {})
+      await p.eval(earnWatch('[data-hint="progress"]', '[data-hint="progress"]'))
+
+      // The first check: a plain success.
+      await p.tap('BracketRight', ']', 221)
+      const first = await checksAre(p, 1)
+      const r1 = await record(p)
+      check(first && r1?.credits === 300 && r1.xp === 40 && r1.dry === 1 && r1.bonuses === 0 && r1.finds === 0,
+        `luck: the clock key's check is a plain success: 150 credits, and one paying check counted toward the sure bonus`, JSON.stringify(r1))
+
+      // The second: the boarding, with a bonus. 187 credits at two skills this cycle, doubled; the XP as it was.
+      const near = await besideCar(p)
+      if (near) await p.tap('KeyE', 'e', 69)
+      const second = near && await checksAre(p, 2)
+      const r2 = await record(p)
+      check(second && r2?.skills[1] === 1 && r2.credits === 300 + 374 && r2.xp === 90 && r2.dry === 0 && r2.bonuses === 1,
+        `luck: the boarding's check has a bonus: its 187 credits are doubled, its 50 XP is not, and the record counts the bonus and starts the count again`, near ? JSON.stringify(r2) : 'no car in reach')
+      const named = await p.waitFor(`(() => { const c = document.querySelector('[data-hint="progress"] [data-bonus]'); return c && { bonus: c.getAttribute('data-bonus'), text: c.textContent, amber: c.className.includes('text-noir-amber'), label: document.querySelector('[data-hint="progress"] .sr-only')?.textContent ?? '' } })()`, 10_000).catch(() => null)
+      const rows = await seen(p)
+      check(rows.some((r) => r.includes('Success in Piloting · Bonus ×2 · +50 XP, +374 credits')), `luck: the chip names the bonus and what the check paid with it`, rows.join(' | ').slice(0, 500))
+      check(!named || (named.bonus === '×2' && named.amber && / Success in Piloting, bonus, 2 times the payout: 50 experience points, 374 credits$/.test(named.label)),
+        `luck: while it is fresh the chip's line is amber and a screen reader hears the bonus in words`, named ? JSON.stringify(named) : 'the four seconds had passed when the page was asked (the line above saw it)')
+      await p.shot('luck-bonus')
+
+      // The third: `ping go` at the console, a success in Swarm command that finds a line of the tailor's.
+      const opened = await p.openConsole()
+      const out = opened ? await p.command('ping go', /found: /, 30_000) : null
+      const third = await checksAre(p, 3)
+      const r3 = await record(p)
+      check(/Swarm command: .* success · \+60 XP, \+225 credits/.test(out ?? '') && /found: Overcoat in slate \(Verrin & Vale Tailors, 500 credits there\)\. It is yours, with nothing to pay \(1 in 16 for a paying check\)/.test(out ?? ''),
+        `luck: the console says what the check found, who sells it and for how much, that it is the operator's, and the odds`, (out ?? 'the console never said so').slice(0, 400))
+      check(third && r3?.coat === 1 && r3.finds === 1 && r3.credits === 300 + 374 + 225 && r3.dry === 1,
+        `luck: the record holds the overcoat's bit and counts the find; the credits are the three checks' pay and nothing was debited`, JSON.stringify(r3))
+      const toast = await p.waitFor(`(() => { const t = [...document.querySelectorAll('[data-hud="panel"]')].find((e) => e.firstElementChild?.textContent === 'Found: Overcoat in slate'); return t && t.lastElementChild.textContent })()`, 15_000).catch(() => null)
+      check(toast === 'Verrin & Vale Tailors asks 500 credits for it. It is yours, with nothing to pay.', `luck: a toast says what was found, from whom and that nothing was paid`, String(toast))
+      const rows3 = await seen(p)
+      check(rows3.some((r) => r.includes('Success in Swarm command · +60 XP, +225 credits / Found: Overcoat in slate')), `luck: the chip names the find under what the check paid`, rows3.slice(-4).join(' | ').slice(0, 500))
+      await p.shot('luck-find')
+      const status = opened ? await p.command('progress', /surprises: /) : null
+      check(/surprises: a bonus is certain within 11 paying checks · 1 bonus and 1 find so far/.test(status ?? ''), 'luck: progress counts the bonus and the find, and says when a bonus is certain', (status ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' '))
+      const table = opened ? await p.command('progress table', /surprises, on a check that pays/) : null
+      check(/Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 paying checks without one/.test(table ?? '') && /a find 1 in 16/.test(table ?? ''), 'luck: progress table prints every odd', (table ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' ').slice(0, 300))
+      // The shop's own answer: the tailor's card would show the overcoat as owned.
+      const owned = await p.eval('window.__SIM__.shopkeeper.owns(4)')
+      check(owned === true, `luck: the shopkeeper sees the overcoat as owned, as the tailor's card will show it`, String(owned))
+      p.saveTranscript('luck')
+      const errs = (await p.snap()).errors
+      check(errs.length === 0, 'luck: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      p.health('luck')
+    } finally { await p.b.close() }
+
+    // A phone: the bonus's multiple leads the header's line.
+    const q = await open(chrome, { mobile: true })
+    try {
+      await q.b.send('Page.addScriptToEvaluateOnNewDocument', { source: LUCKY_OPERATOR })
+      await q.goto(`${origin}/?${LIGHT}`)
+      await q.booted()
+      await toChip(q)
+      await q.waitFor(`!!document.querySelector('[data-hint="wallet"]')`, 15_000).catch(() => {})
+      await q.eval(earnWatch('[data-hint="wallet"]', '[data-hud="panel"]'))
+      const tapped = await menuTap(q, 'Clock +1 h')
+      await q.frames(2)
+      if (await q.eval(`!!document.querySelector('[role="menu"][aria-label="Menu"]')`)) await tapAt(q, [6, 6], 43)
+      const first = tapped && await checksAre(q, 1)
+      const near = first && await besideCar(q)
+      const enter = near ? await q.waitFor(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Enter car' && b.getBoundingClientRect().width > 0); if (!b) return null; const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`, 15_000).catch(() => null) : null
+      if (enter) await tapAt(q, enter, 44)
+      const second = !!enter && await checksAre(q, 2, 20_000)
+      const r2 = await record(q)
+      check(second && r2?.credits === 300 + 374 && r2.bonuses === 1, `luck: on the phone the Menu's clock and the Enter car button earn the same two checks, the second with its bonus`, enter ? JSON.stringify(r2) : `first ${first}, near ${near}, no Enter car button`)
+      await q.waitFor(`(window.__earnSeen ?? []).some((r) => r.startsWith('×2 +50 XP, +374 credits'))`, 10_000).catch(() => {})
+      const rows = await seen(q)
+      check(rows.some((r) => r.startsWith('×2 +50 XP, +374 credits @ ')), `luck: the header's line leads with the bonus's multiple`, rows.join(' | ').slice(0, 400))
+      const fresh = await q.eval(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c && { bonus: c.getAttribute('data-bonus'), amber: c.querySelector('.truncate').className.includes('text-noir-amber'), text: c.querySelector('.truncate').textContent } })()`)
+      check(fresh?.bonus !== '×2' || fresh.amber, `luck: while the bonus is fresh the line is amber`, JSON.stringify(fresh))
+      await q.shot('luck-phone')
+      const errs = (await q.snap()).errors
+      check(errs.length === 0, 'luck: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      q.health('luck phone')
     } finally { await q.b.close() }
   },
 

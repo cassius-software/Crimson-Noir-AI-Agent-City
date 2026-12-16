@@ -2790,6 +2790,18 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   while you are away; `progress reset --yes` ends it.
 - **Credits** buy the wardrobe, the properties and their furniture through one gate: the credits are debited and the
   unlock set in the same record and the same save, so a purchase never takes the credits without the item.
+- **Surprises.** A check that pays (a success or a critical success) can carry one, and each has fixed odds that
+  `progress table` prints. One time in 8 it has a **bonus**: twice the credits. One time in 64 a **windfall**: five
+  times. The XP is never multiplied. If eleven paying checks in a row had no bonus, the next one's bonus is certain,
+  and `progress` says at any time how many are left (`a bonus is certain within 4 paying checks`). One time in 16 the
+  check **finds** something: a line the shops sell that you do not own and that asks no more than two levels above
+  yours (clothes, scarves, watches, tattoo designs, furniture; never a home's deed) becomes yours with nothing to
+  pay, and the shop's card and the wardrobe show it as owned at once. When nothing is left to find, the find is a
+  purse of one payout. A bonus is named on the chip in amber (`Success in Piloting · Bonus ×2 · +50 XP, +374
+  credits`; on a phone the header's line reads `×2 +50 XP, +374 credits`), a find on a line under it
+  (`Found: Overcoat in slate`), and a find or a windfall also makes a toast that says what, from whom and that
+  nothing was paid. The console's check line says each with its odds. Nothing about them is hidden, nothing is sold
+  for money, and no odds change with how long you have played or been away.
 - **What earns.** At the console: `noir`, `r0` and `run` for computers, the robots' commands for robotics,
   `harness run` and the verifications for security, `recruit rally`, asking, `swarm run`, `act ok` and pings for swarm
   command, `say` and `sloane say` for voice, `rain`, `ghost`, `time`, `xr` and `record start` for optics, `look` for
@@ -2814,7 +2826,7 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   side, the standing is a line of the header panel instead, always on screen: `Level 3 · 1,250 credits` with the XP
   toward the next level as a thin bar under it, and for those four seconds what the check paid
   (`+40 XP, +150 credits`) in the line's own place, so nothing on the screen moves; the H key or the menu's Hide HUD
-  hides it with the rest. A check the city earns makes no toast: the chip and the
+  hides it with the rest. A check the city earns makes no toast unless it found something or had a windfall: the chip and the
   chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
   `?audio=0`) the chip alone shows it; `audio 0` silences the city and keeps every caption. `haptics off` or
   `?haptics=0` stills the tap and the vibration. How they feel on real controllers and phones is unverified.
