@@ -34,12 +34,12 @@
  *   of its own that `needs` names; every other picture is the same with or without the feature.
  */
 import {
-  BINARY, FORMATS, LENS_LIMITS, TERNARY, UNARY, VALUE_TYPES, arrayOf, block, isFault, isGrid, lens, scalarOf, toWgsl, vectorOf, widthOf,
+  BINARY, FORMATS, LENS_LIMITS, TERNARY, UNARY, VALUE_TYPES, arrayOf, block, isFault, isGrid, layoutBlock, lens, scalarOf, toWgsl, vectorOf, widthOf,
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type {
   BinaryFn, BindingEntry, BindingLayout, BindingSet, BindingWrite, Block, Buffer, ColorOutput, CommandList, Compare, ComputePipeline, DepthState, Device,
   Feature, Format, Image, ImageInfo, ImageLayout, ImageRegion, Instance, Lens, LensBuilder, LensModule, Limits, MemoryKindName, PipelineLayout,
-  Range, RenderPipeline, SamplerInfo, Scope, Stage, TernaryFn, Topology, UnaryFn, Val, ValueType, VertexBufferLayout, View, ViewInfo, WgslOptions,
+  Range, RenderPipeline, SamplerInfo, Scope, Stage, TernaryFn, Topology, UnaryFn, Val, ValueType, VertexBufferLayout, VertexFormat, View, ViewInfo, WgslOptions,
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { f32Of, wordOf } from './nightglassCompare.ts'
 import type { AccFn, ImageTolerance, PixelClass, SceneOutput, ScenePicture, SceneWords, WordClass } from './nightglassCompare.ts'
@@ -2712,6 +2712,130 @@ const alu: Scene = {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// 16. discard-deriv
+
+/**
+ * Fragment. First a storage write (word 3p of pixel p = 64 y + x). Then t = x y of frag-coord (exact at every pixel
+ * centre of 64 x 64), doubled before a discard where (3 x + 5 y) mod 7 < 2, so the helper that discard makes runs on
+ * with a value of its own, which its neighbours' fine differences take. Then, at the top level: the fine rates of t
+ * (all exact) and of the interpolated slot 0 (A2) to the two rgba32f outputs (32 bytes, all a pass may take); an
+ * implicit-level sample at frag-coord / 32, which makes the rates 1/32 of a 64-texel image, a level of exactly 1, and
+ * coordinates at level 1's texel centres, so with nearest filters and mips nothing of A7 or A8 is left; and words
+ * 3p + 1 (the sample's bytes) and 3p + 2, written only where the pixel was not discarded.
+ */
+function derivFragment(): LensModule {
+  const b = lens('fragment')
+  const out = b.storage(0, 0, { w: arrayOf('u32') }, { writable: true })
+  const img = b.image(0, 1)
+  const smp = b.sampler(0, 2)
+  const a = b.input(0, 'f32x4')
+  const fc = b.builtin('frag-coord')
+  const xy = b.pick(fc, 'xy')
+  const at = b.cast(xy, 'u32x2')
+  const x = b.pick(at, 'x')
+  const y = b.pick(at, 'y')
+  const word = b.mul(b.add(b.mul(y, 64), x), 3)
+  b.write(out, ['w', word], b.add(b.mul(x, 256), b.add(y, 1)))
+  const t = b.var('f32', b.mul(b.pick(fc, 'x'), b.pick(fc, 'y')))
+  b.if(b.lt(b.rem(b.add(b.mul(x, 3), b.mul(y, 5)), 7), 2), () => {
+    b.set(t, b.mul(b.get(t), 2))
+    b.discard()
+  })
+  const v = b.get(t)
+  const width = b.deriv('width', v)
+  b.out(b.output(0, 'f32x4'), b.make('f32x4', b.dx(v), b.dy(v), width, v))
+  b.out(b.output(1, 'f32x4'), b.make('f32x4', b.dx(b.pick(a, 'x')), b.dy(b.pick(a, 'y')), b.deriv('width', b.pick(a, 'z')), b.pick(a, 'w')))
+  const c = b.cast(b.round(b.mul(b.sample(img, smp, b.mul(xy, 1 / 32)), 255)), 'u32x4')
+  b.write(out, ['w', b.add(word, 1)], b.or(b.or(b.pick(c, 'x'), b.shl(b.pick(c, 'y'), 8)), b.or(b.shl(b.pick(c, 'z'), 16), b.shl(b.pick(c, 'w'), 24))))
+  b.write(out, ['w', b.add(word, 2)], b.add(b.bits(width, 'u32'), x))
+  return b.finish()
+}
+
+const DERIV_ENTRIES: readonly BindingEntry[] = [
+  { binding: 0, kind: 'storage', stages: ['fragment'] },
+  { binding: 1, kind: 'image', stages: ['fragment'] },
+  { binding: 2, kind: 'sampler', stages: ['fragment'] },
+]
+const DERIV_PIPE = renderSpec({
+  name: 'discard-deriv', sets: [DERIV_ENTRIES], vertex: smoothVertex(), fragment: derivFragment(), buffers: FLAT_BUFFERS, outputs: [{ format: 'rgba32f' }, { format: 'rgba32f' }],
+})
+
+/** A vertex: pixel x and y, clip w, and the value interpolated into slot 0. */
+type DerivVertex = readonly [x: number, y: number, w: number, a: RGBA]
+/** One plane of values inside [0, 1], with rates of change that are powers of two. */
+const derivPlane = (x: number, y: number): DerivVertex => [x, y, 1, [x / 64, y / 64, (x + y) / 128, 0.75 - x / 256]]
+/**
+ * The shapes, none overlapping: a rectangle in one plane cut along a (-2, 1) diagonal, so quads across the cut are
+ * shaded once for each triangle; a triangle with edges along (2, 1), (-1, 2) and (1, 2), so quads all along them are
+ * partly covered; a triangle in perspective; and a rectangle cut along a (2, 1) diagonal into two triangles of
+ * different values and perspectives. Every vertex is a whole pixel, so every edge passes at least 1/8 pixel from
+ * every pixel centre.
+ */
+const DERIV_SHAPES: readonly (readonly (readonly [DerivVertex, DerivVertex, DerivVertex])[])[] = [
+  [[derivPlane(2, 2), derivPlane(34, 2), derivPlane(2, 18)], [derivPlane(34, 2), derivPlane(34, 18), derivPlane(2, 18)]],
+  [[derivPlane(38, 4), derivPlane(62, 16), derivPlane(53, 34)]],
+  [[[4, 24, 1, [0.875, 0.125, 0.2, 0.3]], [30, 37, 2, [0.2, 0.8, 0.6, 0.9]], [4, 50, 0.5, [0.4, 0.5, 1, 0.1]]]],
+  [[[34, 42, 1.5, [0.1, 0.9, 0.3, 0.7]], [62, 42, 1, [0.6, 0.4, 0.9, 0.2]], [62, 56, 0.75, [0.3, 0.2, 0.5, 1]]]],
+  [[[34, 42, 1, [0.5, 0.25, 0.75, 0.125]], [62, 56, 2, [0.9, 0.7, 0.1, 0.4]], [34, 56, 1.25, [0.2, 0.6, 0.8, 0.6]]]],
+]
+/** Level l's texel (i, j) of the sampled image: blue tells the three levels apart. */
+export const derivTexel = (i: number, j: number, level: number): number[] => [4 * i + 1, 4 * j + 2, 60 + 80 * level + ((i ^ j) & 15), 255]
+
+const discardDeriv: Scene = {
+  name: 'discard-deriv',
+  rules: [
+    'discard makes a helper that runs on and writes nothing', 'derivatives and implicit sampling sit at the top level', 'fine derivatives: within the row for x, within the column for y',
+    'a write before a discard takes place; one after it does not', 'an implicit-level sample after a discard, at a level of exactly 1 and at texel centres, so nothing is left to filter', 'A16', 'A2', 'A1 (grid)',
+  ],
+  device: {},
+  grid: DERIV_SHAPES.map((s) => s.map((t) => t.map(([x, y]) => [x, y] as const) as unknown as Tri)),
+  tolerance: (p) => (p.name === 'interpolated' ? tol({ c: 'f32', rel: 2 ** -16, abs: 2 ** -20 }) : EXACT),
+  run: (instance) => withRig(instance, discardDeriv, async (rig) => {
+    const v: number[] = []
+    for (const shape of DERIV_SHAPES) for (const tri of shape) for (const [px, py, w, a] of tri) v.push((px / 32 - 1) * w, (1 - py / 32) * w, 0.5 * w, w, ...a)
+    const verts = new Float32Array(v)
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'discard-deriv vertices')
+    const words = rig.buffer(64 * 64 * 12, ['storage', 'copy-src', 'copy-dst'], 'discard-deriv words')
+    const tex = rig.image({ format: 'rgba8', width: 64, height: 64, levels: 3, use: ['sampled', 'copy-dst'], label: 'levels' })
+    const texels = new Uint8Array(256 * (64 + 32 + 16))
+    let row = 0
+    for (let level = 0; level < 3; level++) {
+      const s = 64 >> level
+      for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) texels.set(derivTexel(i, j, level), (row + j) * 256 + i * 4)
+      row += s
+    }
+    const up = rig.upload(texels, 'levels')
+    const sampler = rig.device.createSampler({ mag: 'nearest', min: 'nearest', mip: 'nearest', wrap: 'repeat', label: 'nearest' })
+    const derivs = rig.image({ format: 'rgba32f', width: 64, height: 64, use: ['color', 'copy-src'], label: 'derivatives' })
+    const interp = rig.image({ format: 'rgba32f', width: 64, height: 64, use: ['color', 'copy-src'], label: 'interpolated' })
+    const { pipeline, layout, sets } = rig.pipe(DERIV_PIPE)
+    const set = rig.set(sets[0], [{ binding: 0, buffer: words }, { binding: 1, view: rig.view(tex) }, { binding: 2, sampler }])
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    l.updateBuffer(words, 0, new Uint32Array(64 * 64 * 3).fill(SENTINEL))
+    move(l, tex, 'blank', 'copy-dst')
+    l.copyBufferToImage(up, tex, [0, 1, 2].map((level) => ({ offset: 256 * (level === 0 ? 0 : level === 1 ? 64 : 96), rowBytes: 256, region: { level, width: 64 >> level, height: 64 >> level } })))
+    full(l)
+    move(l, tex, 'copy-dst', 'shader-read')
+    for (const img of [derivs, interp]) move(l, img, 'blank', 'color')
+    l.beginPass({ colors: [derivs, interp].map((img) => ({ view: rig.view(img), load: 'clear', store: 'keep', clear: [0.125, 0.25, 0.375, 1] as const })) })
+    l.bindPipeline(pipeline)
+    l.bindSets(layout, 0, [set])
+    l.bindVertices(0, [{ buffer: vb }])
+    l.draw(verts.length / 8)
+    l.endPass()
+    full(l)
+    for (const img of [derivs, interp]) move(l, img, 'color', 'copy-src')
+    rig.grabImage(l, derivs, { width: 64, height: 64 }, 'derivatives')
+    rig.grabImage(l, interp, { width: 64, height: 64 }, 'interpolated')
+    rig.grabWords(l, words, 0, 64 * 64 * 12, 'discard-deriv words', exactClasses(64 * 64 * 3))
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
 // 17. constants
 
 /** Vertex: slot 0 f32x2, scaled and moved by the constants' first 12 bytes. */
@@ -3263,6 +3387,281 @@ const unwrittenPosition: Scene = {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// 21. limits
+
+/**
+ * The 16 vertex attributes, two to each of the 8 vertex buffers (slots 2k and 2k + 1 in buffer k; buffer 5 at the
+ * instance rate). Slot 0 is the position in pixels of the 16 x 16 picture.
+ */
+const LIMIT_SLOTS: readonly VertexFormat[] = ['f32x2', 'u32', 'u32x2', 'i32', 'f32', 'unorm8x4', 'u32x4', 'i32x2', 'u32x3', 'f32x2', 'i32x4', 'u32', 'f32x4', 'i32x3', 'u32', 'f32x3']
+const LIMIT_INSTANCED = 5
+const limitType = (f: VertexFormat): ValueType => (f === 'unorm8x4' ? 'f32x4' : f)
+const limitBytes = (f: VertexFormat): number => (f === 'unorm8x4' ? 4 : 4 * widthOf(f))
+const LIMIT_BUFFERS: readonly VertexBufferLayout[] = Object.freeze(Array.from({ length: 8 }, (_, k): VertexBufferLayout => {
+  const [a, b] = [LIMIT_SLOTS[2 * k], LIMIT_SLOTS[2 * k + 1]]
+  return Object.freeze({
+    stride: limitBytes(a) + limitBytes(b),
+    ...(k === LIMIT_INSTANCED ? { rate: 'instance' as const } : {}),
+    attributes: Object.freeze([Object.freeze({ slot: 2 * k, format: a, offset: 0 }), Object.freeze({ slot: 2 * k + 1, format: b, offset: limitBytes(a) })]),
+  })
+}))
+
+/**
+ * One slot's value folded into a u32 below 1024: the sum of its components, component c weighted 2c + 1. Slot 0's
+ * components are whole pixels, the unorm8x4 slot's bytes come back as round(255 x), and the i32 slots' components
+ * are moved up by 16. So every component is a whole number from 0 to 63 and the sum stays below 1024.
+ */
+function limitFold(b: LensBuilder, v: Val, f: VertexFormat): Val {
+  const n = widthOf(limitType(f))
+  const one = (c: Val): Val => (f === 'unorm8x4' ? b.cast(b.round(b.mul(c, 255)), 'u32') : scalarOf(limitType(f)) === 'f32' ? b.cast(c, 'u32') : scalarOf(limitType(f)) === 'i32' ? b.cast(b.add(c, 16), 'u32') : c)
+  let sum: Val | null = null
+  for (let c = 0; c < n; c++) {
+    const term = b.mul(one(n === 1 ? v : b.pick(v, 'xyzw'[c])), 2 * c + 1)
+    sum = sum === null ? term : b.add(sum, term)
+  }
+  return sum as Val
+}
+
+/**
+ * Vertex: all 16 attributes read; with 16 values, each passed on flat at its own location; with 15, slot 15 folded
+ * into location 14's value, so the fragment lens can read front-facing as the sixteenth.
+ */
+function limitsVertex(values: 15 | 16): LensModule {
+  const b = lens('vertex')
+  const ins = LIMIT_SLOTS.map((f, k) => b.input(k, limitType(f)))
+  for (let k = 0; k < values; k++) {
+    if (values === 15 && k === 14) b.out(b.output(14, 'u32', { flat: true }), b.add(ins[14], limitFold(b, ins[15], LIMIT_SLOTS[15])))
+    else b.out(b.output(k, limitType(LIMIT_SLOTS[k]), { flat: true }), ins[k])
+  }
+  b.position(toClip(b, b.make('f32x4', ins[0], 0, 1), 16, 16))
+  return b.finish()
+}
+
+/** The 8 colour attachments: 2 bytes, 2 of padding, then 7 of 4 bytes, 32 in all as WebGPU counts them (limits.colorBytes). */
+const LIMIT_FORMATS = ['r16f', 'r32u', 'r32i', 'r32f', 'rg16f', 'r32u', 'r32u', 'r32u'] as const
+
+/**
+ * Fragment: the 16 values read (with `facing`, 15 and front-facing as the sixteenth), each folded below 1024, and
+ * packed into the 8 attachments so that every value shows: r16f r0; r32u r1 r2; r32i the bits of not (r3 r4); r32f
+ * 1024 r5 + r6; rg16f r7 and r8; r32u r9 r10, r11 r12, and r13 r14 r15 (10 bits each).
+ */
+function limitsFragment(facing: boolean): LensModule {
+  const b = lens('fragment')
+  const r: Val[] = []
+  for (let k = 0; k < 16; k++) {
+    if (facing && k === 15) r.push(b.cast(b.builtin('front-facing'), 'u32'))
+    else if (facing && k === 14) r.push(b.input(14, 'u32', { flat: true }))
+    else r.push(limitFold(b, b.input(k, limitType(LIMIT_SLOTS[k]), { flat: true }), LIMIT_SLOTS[k]))
+  }
+  const pair = (i: number, j: number): Val => b.or(b.shl(r[i], 16), r[j])
+  b.out(b.output(0, 'f32'), b.cast(r[0], 'f32'))
+  b.out(b.output(1, 'u32'), pair(1, 2))
+  b.out(b.output(2, 'i32'), b.bits(b.bitnot(pair(3, 4)), 'i32'))
+  b.out(b.output(3, 'f32'), b.cast(b.add(b.mul(r[5], 1024), r[6]), 'f32'))
+  b.out(b.output(4, 'f32x2'), b.cast(b.make('u32x2', r[7], r[8]), 'f32x2'))
+  b.out(b.output(5, 'u32'), pair(9, 10))
+  b.out(b.output(6, 'u32'), pair(11, 12))
+  b.out(b.output(7, 'u32'), b.or(b.or(b.shl(r[13], 20), b.shl(r[14], 10)), r[15]))
+  return b.finish()
+}
+
+const LIMIT_OUTPUTS: readonly ColorOutput[] = LIMIT_FORMATS.map((format) => ({ format }))
+const LIMITS_VALUES_PIPE = renderSpec({ name: 'limits: 16 values', sets: [], vertex: limitsVertex(16), fragment: limitsFragment(false), buffers: LIMIT_BUFFERS, outputs: LIMIT_OUTPUTS })
+const LIMITS_FACING_PIPE = renderSpec({ name: 'limits: 15 values and front-facing', sets: [], vertex: limitsVertex(15), fragment: limitsFragment(true), buffers: LIMIT_BUFFERS, outputs: LIMIT_OUTPUTS })
+/**
+ * Four triangles, each with values of its own: two drawn by the pipeline of 16 values (top), two by the one with
+ * front-facing (bottom), wound opposite ways. Edges run along the axes and (2, -1), so every one passes at least 1/8
+ * pixel from every pixel centre.
+ */
+const LIMIT_TRIS: readonly Tri[] = [[[1, 1], [13, 1], [1, 7]], [[15, 2], [15, 8], [3, 8]], [[1, 9], [13, 9], [1, 15]], [[15, 10], [3, 16], [15, 16]]]
+/** Component c of slot k for element e (a vertex, or for the instance-rate buffer an instance): a whole number from 1 to 31. */
+const limitValue = (e: number, k: number, c: number): number => ((e * 7 + k * 3 + c * 5) % 31) + 1
+
+/** Buffer k's bytes: one element per vertex (12), or per triangle for the instance-rate buffer (4). */
+function limitBuffer(k: number): Uint8Array {
+  const count = k === LIMIT_INSTANCED ? LIMIT_TRIS.length : 3 * LIMIT_TRIS.length
+  const layout = LIMIT_BUFFERS[k]
+  const view = new DataView(new ArrayBuffer(layout.stride * count))
+  for (let e = 0; e < count; e++) {
+    for (const a of layout.attributes) {
+      const at = e * layout.stride + a.offset
+      const t = limitType(a.format)
+      for (let c = 0; c < widthOf(t); c++) {
+        const x = limitValue(e, a.slot, c)
+        if (a.slot === 0) view.setFloat32(at + 4 * c, LIMIT_TRIS[Math.floor(e / 3)][e % 3][c], true)
+        else if (a.format === 'unorm8x4') view.setUint8(at + c, 2 * x + 1)
+        else if (scalarOf(t) === 'f32') view.setFloat32(at + 4 * c, x, true)
+        else if (scalarOf(t) === 'i32') view.setInt32(at + 4 * c, x - 16, true)
+        else view.setUint32(at + 4 * c, x, true)
+      }
+    }
+  }
+  return new Uint8Array(view.buffer)
+}
+
+/** Compute: workgroups of 256 invocations; each writes its local id and group (word 2i) and its global id and group count (word 2i + 1), i its local index plus 256 times its group. */
+function groupModule(group: readonly [number, number, number]): LensModule {
+  const b = lens('compute', { group: [group[0], group[1], group[2]] })
+  const out = b.storage(0, 0, { w: arrayOf('u32') }, { writable: true })
+  const lid = b.builtin('local-id')
+  const g = b.builtin('group-id')
+  const gid = b.builtin('global-id')
+  const i = b.add(b.builtin('local-index'), b.mul(b.pick(g, 'x'), 256))
+  const pack = (v: Val, last: Val): Val => b.or(b.or(b.pick(v, 'x'), b.shl(b.pick(v, 'y'), 9)), b.or(b.shl(b.pick(v, 'z'), 18), b.shl(last, 27)))
+  b.write(out, ['w', b.mul(i, 2)], pack(lid, b.pick(g, 'x')))
+  b.write(out, ['w', b.add(b.mul(i, 2), 1)], pack(gid, b.pick(b.builtin('group-count'), 'x')))
+  return b.finish()
+}
+const GROUP_SHAPES: readonly (readonly [number, number, number])[] = [[256, 1, 1], [2, 2, 64]]
+const GROUP_PIPES: readonly ComputeSpec[] = GROUP_SHAPES.map((s) => computeSpec({ name: `limits: workgroup ${s.join(' x ')}`, sets: [[{ binding: 0, kind: 'storage', stages: ['compute'] }]], module: groupModule(s) }))
+
+/**
+ * Compute: variables of exactly LENS_LIMITS.varBytes (125 m4, 15 f32 and a u32: 8064 bytes) in loops nested
+ * LENS_LIMITS.depth deep, so the 32 loop counters the lowering adds bring the WGSL function to its 8192 bytes. Each
+ * grid is the input times its number; f32 k grows by k + 1 in loop k; the innermost loop has no break, so the u32
+ * counts the cap's 65,536 iterations. Every sum is of whole numbers below 2^24, so exact.
+ */
+function varBytesModule(): LensModule {
+  const b = lens('compute')
+  const inp = b.storage(0, 0, { g: 'm4', f: arrayOf('f32', 15) })
+  const out = b.storage(0, 1, { g: 'm4', f: arrayOf('f32', 15), n: 'u32' }, { writable: true })
+  const g = b.read(inp, 'g')
+  const grids = Array.from({ length: 125 }, (_, i) => b.var('m4', b.mul(g, i + 1)))
+  const fs = Array.from({ length: 15 }, (_, i) => b.var('f32', b.read(inp, 'f', i)))
+  const n = b.var('u32', 0)
+  const nest = (d: number): void => {
+    b.loop(() => {
+      if (d < fs.length) b.set(fs[d], b.add(b.get(fs[d]), d + 1))
+      if (d < LENS_LIMITS.depth - 1) {
+        nest(d + 1)
+        b.break()
+      } else b.set(n, b.add(b.get(n), 1))
+    })
+  }
+  nest(0)
+  let sum = b.get(grids[0])
+  for (let i = 1; i < grids.length; i++) sum = b.add(sum, b.get(grids[i]))
+  b.write(out, ['g'], sum)
+  fs.forEach((f, i) => b.write(out, ['f', i], b.get(f)))
+  b.write(out, ['n'], b.get(n))
+  return b.finish()
+}
+const VAR_BYTES_PIPE = computeSpec({
+  name: 'limits: variables at varBytes', sets: [[{ binding: 0, kind: 'storage-read', stages: ['compute'] }, { binding: 1, kind: 'storage', stages: ['compute'] }]], module: varBytesModule(),
+})
+
+/**
+ * A block whose number fields sit LENS_LIMITS.nesting (8) levels below its top: nested blocks and arrays of two
+ * blocks, with fields of several types at every level between.
+ */
+const NESTED: Block = block({
+  a: 'u32', v: 'f32x3',
+  s: { b: 'i32x2', s: arrayOf({ c: 'f32', m: 'm2', s: { d: 'u32x4', s: { e: 'f32x2', s: { f: 'i32', s: arrayOf({ g: 'u32', h: 'f32x4' }, 2) } } } }, 2) },
+})
+/** Every number field of NESTED as a path (each array element taken), with its type. */
+function nestedLeaves(blk: Block, prefix: readonly (string | number)[] = []): { readonly path: readonly (string | number)[]; readonly t: ValueType }[] {
+  const out: { path: readonly (string | number)[]; t: ValueType }[] = []
+  const visit = (t: Block['fields'][number]['type'], path: readonly (string | number)[]): void => {
+    if (typeof t === 'string') out.push({ path, t })
+    else if ('struct' in t) out.push(...nestedLeaves(t.struct, path))
+    else for (let i = 0; i < t.len; i++) visit(t.array, [...path, i])
+  }
+  for (const f of blk.fields) visit(f.type, [...prefix, f.name])
+  return out
+}
+
+/**
+ * Compute: the uniform block and the storage block, both NESTED (each laid out by its own space), and every number
+ * field of the storage one replaced by its sum with the uniform one's; then one field reached through value-held
+ * indices into both arrays, a large u32 (clamped to the last element) and a negative i32 (clamped to the first).
+ */
+function nestedModule(): LensModule {
+  const b = lens('compute')
+  const u = b.uniform(0, 0, NESTED)
+  const s = b.storage(0, 1, NESTED, { writable: true })
+  for (const leaf of nestedLeaves(NESTED)) b.write(s, leaf.path, b.add(b.read(s, ...leaf.path), b.read(u, ...leaf.path)))
+  const big = b.read(u, 'a')
+  const negative = b.neg(b.bits(big, 'i32'))
+  b.write(s, ['a'], b.add(b.read(s, 'a'), b.read(u, 's', 's', big, 's', 's', 's', 's', negative, 'g')))
+  return b.finish()
+}
+const NESTED_PIPE = computeSpec({ name: 'limits: blocks nested 8 deep', sets: [[{ binding: 0, kind: 'uniform', stages: ['compute'] }, { binding: 1, kind: 'storage', stages: ['compute'] }]], module: nestedModule() })
+
+/** Words of f32 whole numbers from `from` up: every word a different number, and every integer field a different word. */
+const wholeFloats = (n: number, from: number): Uint32Array => new Uint32Array(Array.from({ length: n }, (_, i) => wordOf(from + i)))
+
+const limits: Scene = {
+  name: 'limits',
+  rules: [
+    'the limits are equal to the reference renderer\'s', '16 values between stages, or 15 and front-facing', '8 colour attachments taking 32 bytes per sample, counted as WebGPU counts them',
+    '8 vertex buffers with 16 attributes', '256 invocations in a workgroup', 'variables of exactly varBytes in loops nested to the depth bound', 'blocks nested to the nesting bound',
+    'the loop cap of 65,536', 'flat values come from the first vertex', 'facing and culling, in framebuffer coordinates', 'value-held fixed-array indices are clamped', 'A15', 'A1 (grid)',
+  ],
+  device: {},
+  grid: LIMIT_TRIS.map((t) => [t]),
+  tolerance: () => EXACT,
+  run: (instance) => withRig(instance, limits, async (rig) => {
+    const limitsNow = rig.device.limits as unknown as { readonly [name: string]: number | readonly number[] }
+    rig.hold('device limits', new Uint32Array(Object.keys(limitsNow).sort().flatMap((k) => [limitsNow[k]].flat()).map((x) => x >>> 0)), exactClasses(Object.values(limitsNow).flat().length))
+    const vbs = LIMIT_BUFFERS.map((_, k) => {
+      const bytes = limitBuffer(k)
+      const vb = rig.buffer(bytes.length, ['vertex', 'copy-dst'], `limits buffer ${k}`)
+      return { vb, bytes }
+    })
+    const images = LIMIT_FORMATS.map((format, s) => rig.image({ format, width: 16, height: 16, use: ['color', 'copy-src'], label: `limits slot ${s}` }))
+    const groupOuts = GROUP_PIPES.map((spec) => rig.buffer(512 * 8, ['storage', 'copy-src'], spec.name))
+    const varIn = rig.buffer(256, ['storage', 'copy-dst'], 'varBytes input')
+    const varOut = rig.buffer(256, ['storage', 'copy-src'], 'varBytes output')
+    const uSize = roundUp(layoutBlock(NESTED, 'uniform').size, 16)
+    const sSize = roundUp(layoutBlock(NESTED, 'storage').size, 16)
+    const nu = rig.buffer(uSize, ['uniform', 'copy-dst'], 'nested uniform')
+    const ns = rig.buffer(sSize, ['storage', 'copy-src', 'copy-dst'], 'nested storage')
+    const l = rig.list()
+    for (const { vb, bytes } of vbs) l.updateBuffer(vb, 0, bytes)
+    const grid = Array.from({ length: 16 }, (_, i) => ((i * 5) % 16) + 1)
+    l.updateBuffer(varIn, 0, new Float32Array([...grid, ...Array.from({ length: 15 }, (_, i) => 100 * (i + 1))]))
+    l.updateBuffer(nu, 0, wholeFloats(uSize / 4, 1))
+    l.updateBuffer(ns, 0, wholeFloats(sSize / 4, 1000))
+    full(l)
+    for (const img of images) move(l, img, 'blank', 'color')
+    l.beginPass({ colors: images.map((img) => ({ view: rig.view(img), load: 'clear', store: 'keep' })) })
+    l.bindVertices(0, vbs.map(({ vb }) => ({ buffer: vb })))
+    l.bindPipeline(rig.pipe(LIMITS_VALUES_PIPE).pipeline)
+    l.draw(3, 1, 0, 0)
+    l.draw(3, 1, 3, 1)
+    l.bindPipeline(rig.pipe(LIMITS_FACING_PIPE).pipeline)
+    l.draw(3, 1, 6, 2)
+    l.draw(3, 1, 9, 3)
+    l.endPass()
+    GROUP_PIPES.forEach((spec, i) => {
+      const p = rig.pipe(spec)
+      l.bindPipeline(p.pipeline)
+      l.bindSets(p.layout, 0, [rig.set(p.sets[0], [{ binding: 0, buffer: groupOuts[i] }])])
+      l.dispatch(2)
+    })
+    const vp = rig.pipe(VAR_BYTES_PIPE)
+    l.bindPipeline(vp.pipeline)
+    l.bindSets(vp.layout, 0, [rig.set(vp.sets[0], [{ binding: 0, buffer: varIn }, { binding: 1, buffer: varOut }])])
+    l.dispatch(1)
+    const np = rig.pipe(NESTED_PIPE)
+    l.bindPipeline(np.pipeline)
+    l.bindSets(np.layout, 0, [rig.set(np.sets[0], [{ binding: 0, buffer: nu }, { binding: 1, buffer: ns }])])
+    l.dispatch(1)
+    full(l)
+    images.forEach((img, s) => {
+      move(l, img, 'color', 'copy-src')
+      rig.grabImage(l, img, { width: 16, height: 16 }, `limits slot ${s} ${LIMIT_FORMATS[s]}`)
+    })
+    GROUP_PIPES.forEach((spec, i) => rig.grabWords(l, groupOuts[i], 0, 512 * 8, spec.name, exactClasses(1024)))
+    rig.grabWords(l, varOut, 0, 256, 'variables at varBytes', exactClasses(64))
+    rig.grabWords(l, ns, 0, sSize, 'blocks nested 8 deep', exactClasses(sSize / 4))
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
 // 22. fuzz-int
 
 /** The 32 seeded integer programs the differential of lowered.test.ts holds too (fuzz.ts). */
@@ -3309,7 +3708,8 @@ const fuzzInt: Scene = {
 // The scenes, in the order the check runs them
 
 export const SCENES: readonly Scene[] = Object.freeze([
-  clears, memory, quads, facing, triangles, strips, vertexReach, depthScene, blend, msaa, sampling, lod, texelExtent, storage, alu, constants, bindings, indirect, unwrittenPosition, fuzzInt,
+  clears, memory, quads, facing, triangles, strips, vertexReach, depthScene, blend, msaa, sampling, lod, texelExtent, storage, alu, discardDeriv, constants, bindings, indirect,
+  unwrittenPosition, limits, fuzzInt,
 ])
 
 

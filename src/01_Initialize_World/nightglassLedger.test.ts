@@ -5,11 +5,13 @@
  * Why does this file exist? It holds the specification's account of the GPU back end (docs/nightglass.md, "The GPU
  * back end") to the browser check it describes: the ledger's table of approximations lists A1 to A26 once each, in
  * order, each with its rule, why the GPU differs, the tolerance the check uses and its scenes; every A-number a scene
- * of nightglassScenes.ts names in its rules has that scene in its row; A12's row names every function WGSL_ACCURACY
- * bounds; and the section names each deferral nightglassCheck.ts keeps, its adapter and the words it waives.
- * What breaks if it is removed? A scene could lean on an approximation the ledger does not give it, WGSL_ACCURACY could
- * bound a function the ledger does not name, or a deferral could change, and the specification would go on describing
- * a check that no longer runs as it says.
+ * of nightglassScenes.ts names in its rules has that scene in its row, and every scene a row lists names that
+ * A-number; A12's row names every function WGSL_ACCURACY bounds; and the section names each deferral
+ * nightglassCheck.ts keeps, its adapter and the words it waives.
+ * What breaks if it is removed? A scene could lean on an approximation the ledger does not give it, a row could claim
+ * a scene that no longer exercises it or no longer exists, WGSL_ACCURACY could bound a function the ledger does not
+ * name, or a deferral could change, and the specification would go on describing a check that no longer runs as it
+ * says.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -41,13 +43,23 @@ test('the ledger lists A1 to A26 once each, in order, each with its rule, why th
   }
 })
 
-test('every A-number a scene of the browser check names has that scene in its ledger row', () => {
+/** The A-numbers a scene names in its rules. */
+const namedBy = (s: (typeof SCENES)[number]): ReadonlySet<number> => new Set(s.rules.flatMap((r) => [...r.matchAll(/\bA(\d+)\b/g)].map((m) => Number(m[1]))))
+
+test('every A-number a scene of the browser check names has that scene in its ledger row, and only those scenes', () => {
   for (const s of SCENES) {
-    const named = new Set(s.rules.flatMap((r) => [...r.matchAll(/\bA(\d+)\b/g)].map((m) => Number(m[1]))))
-    for (const n of named) {
+    for (const n of namedBy(s)) {
       const row = ROWS[n - 1]
       assert.ok(row !== undefined, `${s.name} names A${n}, which the ledger has no row for`)
       assert.ok(scenesOf(row).includes(s.name), `${s.name} names A${n}, and the ledger's row A${n} does not list it among its scenes (${row[4]})`)
+    }
+  }
+  for (const row of ROWS) {
+    const n = Number(row[0].slice(1))
+    for (const name of scenesOf(row)) {
+      const s = SCENES.find((x) => x.name === name)
+      assert.ok(s !== undefined, `the ledger's row ${row[0]} lists ${name}, which is not a scene of the browser check`)
+      assert.ok(namedBy(s).has(n), `the ledger's row ${row[0]} lists ${name}, which does not name ${row[0]} in its rules`)
     }
   }
 })

@@ -9,21 +9,21 @@
  *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so,
  *   every picture compared under an approximation's allowance only in a scene whose rules name it, an edge budget
  *   ImageTolerance documents, and every picture drawn only with a feature drawn on the reference renderer);
- * - what the depth and msaa scenes show: each compare keeps its test draws in exactly the bands it should (on
- *   depth16 and depth32f), the depth range, the near and far planes, the read-only tests and the unclipped clamp land
- *   where the depths say, an adapter without unclipped depth leaves out exactly the pictures that need it, and the
- *   resolved pictures mix one, two and three samples of a shape in more pixels than the edge budget (so a resolve
- *   that kept one sample fails), with every msaa edge clear of the sample positions;
  * - what a scene sends the GPU where its output alone cannot show it: the strips' lists (two restarts in a row in a
  *   u16 and a u32 strip, one opening a strip, the pieces, a restart beside a base vertex), the memory scene's copies
  *   within one resource (in one call each: regions that touch end to end, and two in one level and layer), the
  *   indirect scene's indirect buffer written only by its own pass (no copy-dst use) and its draws bound where a buffer
  *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
  *   location taken gives, and a vertex buffer with no attributes before one with attributes;
- * - what a scene's tolerance assumes of its data: the sampling scene's exactly compared cases read one texel and one
- *   level within 1/8 of each coordinate and level (nearest filters only), its linear filters wrap no coordinate past
- *   an f32 texel position's sub-texel precision, every case is drawn, and the lod scene's plane is one plane (no crease
- *   between its triangles) whose level runs from magnified to past the last level;
+ * - what PR 9's scenes must be to test what they name: depth's compares keep their draws in the right bands (depth16
+ *   and depth32f), its range, planes, read-only tests and unclipped clamp land where the depths say, and an adapter
+ *   without unclipped depth leaves out exactly the pictures that need it; msaa mixes one, two and three samples of a
+ *   shape in more pixels than its edge budget, its edges clear of the sample positions; sampling's exact cases read
+ *   one texel and level within 1/8 of each coordinate and level, its linear filters stay within f32's sub-texel
+ *   precision, and every case is drawn; lod's plane has no crease and runs from magnified to past the last level;
+ *   discard-deriv parts quads, keeps the write before its discard and none after, and samples level 1 at texel
+ *   centres; limits sits exactly at each limit it names (vertex buffers and attributes, values between stages,
+ *   colour attachment bytes as WebGPU counts them, workgroup invocations, varBytes, nesting);
  * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
@@ -38,9 +38,10 @@
  *   nightglassScenes.ts itself imports.
  * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
  * compare the GPU with a reference nobody reviewed; a scene could stop sending the GPU a case its pictures cannot show
- * (a second restart, a pipeline, a binding) and the check would still say ok; a comparison could quietly accept
- * everything, or refuse what the design allows; the page could fail to load a file the stripper refuses or a bare
- * import it cannot resolve; and the manual could describe a check that no longer runs.
+ * (a second restart, a pipeline, a binding) and the check would still say ok; limits could slip below a limit it
+ * names, or discard-deriv stop parting quads, and still pass; a comparison could quietly accept everything, or refuse
+ * what the design allows; the page could fail to load a file the stripper refuses or a bare import it cannot resolve;
+ * and the manual could describe a check that no longer runs.
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -49,13 +50,13 @@ import * as nodeModule from 'node:module'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import type { Backend, Format, Instance, Wrap } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import { FORMATS, LENS_LIMITS, SOFT_LIMITS, createInstance, placeValue, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type { Backend, Block, DataType, Format, Inst, Instance, LensModule, ValueType, Wrap } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
 import {
   DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, LOD_VERTICES, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_SECOND_SHAPES, PALETTE, SAMPLE_PICTURES, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, cellCases, corpus,
-  edgeClearance, fuzzModule, lowerEntry,
+  derivTexel, edgeClearance, fuzzModule, lowerEntry,
 } from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
 
@@ -87,10 +88,12 @@ const GALLERY: { readonly [scene: string]: string } = {
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
+  'discard-deriv': 'cc39ecc11805752769ea358aec2e077936583cf449c5c5ead063ea6d5bd8719a',
   'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
   'indirect': 'c8bbec266ad671c19da0bf5ab5c226b24160bd4268b63063970ae3f514570ebb',
   'unwritten-position': 'df7d3f468b5fa0595e1e27a6751b4a4dd49eda1a3c2d3d065ed921d09903e8c3',
+  'limits': 'b878846610f2591e4983d7df762c4a92d7db1648509229b18db5747ba4490d50',
   'fuzz-int': 'ba7a0864978e5e201d0d557202990af2265bd66492df569a7b8199d156852544',
 }
 
@@ -146,10 +149,10 @@ function distinctTexels(p: ScenePicture): number {
   return seen.size
 }
 
-test('gallery: the scenes are those of PRs 7 and 8 with those of PR 9, in the design\'s order, each naming its rules and approximations', () => {
+test('gallery: the scenes are the twenty-two of PRs 7 to 9, in the design\'s order, each naming its rules and approximations', () => {
   assert.deepEqual(SCENES.map((s) => s.name), [
-    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'depth', 'blend', 'msaa', 'sampling', 'lod', 'texel-extent', 'storage', 'alu', 'constants', 'bindings',
-    'indirect', 'unwritten-position', 'fuzz-int',
+    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'depth', 'blend', 'msaa', 'sampling', 'lod', 'texel-extent', 'storage', 'alu', 'discard-deriv', 'constants',
+    'bindings', 'indirect', 'unwritten-position', 'limits', 'fuzz-int',
   ])
   assert.deepEqual(Object.keys(GALLERY), SCENES.map((s) => s.name), 'every scene has a pinned hash, and only the scenes')
   for (const s of SCENES) {
@@ -472,7 +475,9 @@ test('packOutput and unpackOutput: a round trip keeps pictures, words and classe
 
 test('grid scenes keep every edge of their shapes at least 1/8 pixel from every pixel centre', () => {
   const grids = SCENES.filter((s) => s.grid.length > 0)
-  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'strips', 'vertex-reach', 'depth', 'blend', 'sampling', 'lod', 'texel-extent', 'storage', 'constants', 'bindings', 'indirect'])
+  assert.deepEqual(grids.map((s) => s.name), [
+    'quads', 'facing', 'strips', 'vertex-reach', 'depth', 'blend', 'sampling', 'lod', 'texel-extent', 'storage', 'discard-deriv', 'constants', 'bindings', 'indirect', 'limits',
+  ])
   for (const s of grids) {
     const least = edgeClearance(s.grid, 64, 64)
     assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
@@ -940,6 +945,130 @@ test('lod: one plane in perspective (1/w, u/w and v/w affine in the picture acro
     assert.equal(red(x, 63), 40, 'the near edge is magnified and reads the first')
     for (let y = 1; y < 64; y++) assert.ok(red(x, y) <= red(x, y - 1), `column ${x}: the level falls toward the near edge`)
   }
+})
+
+test('discard-deriv: a discard parts quads, so surviving pixels take a discarded neighbour\'s own value in their rates; a write before the discard stays and none after it; the sample reads level 1 at its texel centres', async () => {
+  const scene = SCENES.find((s) => s.name === 'discard-deriv')
+  assert.ok(scene !== undefined)
+  const out = await scene.run(soft())
+  const d = out.pictures.find((p) => p.name === 'derivatives')
+  const w = out.words.find((x) => x.name === 'discard-deriv words')
+  assert.ok(d !== undefined && d.format === 'rgba32f' && w !== undefined)
+  const f = new Float32Array(d.bytes.buffer, d.bytes.byteOffset, d.bytes.byteLength / 4)
+  const words = w.words
+  const tris = scene.grid.flat()
+  const covered = (x: number, y: number): boolean => tris.some((t) => inside(t, x + 0.5, y + 0.5))
+  const discarded = (x: number, y: number): boolean => (3 * x + 5 * y) % 7 < 2
+  const SENTINEL = 0xeeeeeeee
+  let fromHelper = 0
+  let partial = 0
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const p = 64 * y + x
+      const [w0, w1, w2] = words.subarray(3 * p, 3 * p + 3)
+      if (!covered(x, y)) {
+        assert.deepEqual([w0, w1, w2], [SENTINEL, SENTINEL, SENTINEL], `${x},${y}: not covered, nothing written`)
+        continue
+      }
+      assert.equal(w0, x * 256 + y + 1, `${x},${y}: the write before the discard`)
+      if (discarded(x, y)) {
+        assert.deepEqual([w1, w2], [SENTINEL, SENTINEL], `${x},${y}: discarded, nothing written after`)
+        continue
+      }
+      // Level 1's texel at this pixel: the level is exactly 1, and the coordinate a texel centre (no A7, no A8).
+      const [r, g, b, a] = derivTexel(x % 32, y % 32, 1)
+      assert.equal(w1, (r | (g << 8) | (b << 16) | (a << 24)) >>> 0, `${x},${y}: the sample`)
+      // The fine rate along x, in the row: the plain rate is the other frag-coord, y + 0.5; next to a discarded pixel
+      // the helper's doubled value shows instead.
+      const nx = x ^ 1
+      const ny = y ^ 1
+      const plain = (k: number): number => (k === 0 ? y + 0.5 : x + 0.5)
+      const t = (px: number, py: number): number => (px + 0.5) * (py + 0.5) * (discarded(px, py) ? 2 : 1)
+      const at = 4 * p
+      assert.equal(f[at], (x & 1) === 0 ? t(nx, y) - t(x, y) : t(x, y) - t(nx, y), `${x},${y}: dx`)
+      assert.equal(f[at + 1], (y & 1) === 0 ? t(x, ny) - t(x, y) : t(x, y) - t(x, ny), `${x},${y}: dy`)
+      if (discarded(nx, y) && f[at] !== plain(0)) fromHelper++
+      if (discarded(x, ny) && f[at + 1] !== plain(1)) fromHelper++
+      if (!covered(nx, y) || !covered(x, ny)) partial++
+    }
+  }
+  assert.ok(fromHelper >= 400, `rates that take a discarded neighbour's own value: ${fromHelper}`)
+  assert.ok(partial >= 32, `surviving pixels in quads the shapes cover in part: ${partial}`)
+  // Only the interpolated values are compared within A2; the rates of frag-coord, the sample and the words are exact.
+  for (const p of out.pictures) assert.equal(scene.tolerance(p).cls.c, p.name === 'interpolated' ? 'f32' : 'exact', p.name)
+})
+
+/** Every instruction of a module's body, nested ones included, with the number of loops around it. */
+function instructions(body: readonly Inst[], loops = 0): { readonly i: Inst; readonly loops: number }[] {
+  return body.flatMap((i) => [
+    { i, loops },
+    ...(i.op === 'if' ? [...instructions(i.then, loops), ...instructions(i.else, loops)] : i.op === 'loop' ? instructions(i.body, loops + 1) : []),
+  ])
+}
+
+/** How deep the number fields of a block sit: the top block's fields at 0, a nested block's or an array's contents one deeper. */
+function fieldDepth(b: Block, level = 0): number {
+  const of = (t: DataType, l: number): number => (typeof t === 'string' ? l : 'struct' in t ? fieldDepth(t.struct, l + 1) : of(t.array, l + 1))
+  return Math.max(...b.fields.map((f) => of(f.type, level)))
+}
+
+test('limits: the scene sits at the limits it names', () => {
+  const pipe = (name: string) => {
+    const p = SCENE_PIPELINES.find((x) => x.name === name)
+    assert.ok(p !== undefined, name)
+    return p
+  }
+  const values = pipe('limits: 16 values')
+  const facing = pipe('limits: 15 values and front-facing')
+  assert.ok(values.kind === 'render' && facing.kind === 'render' && values.fragment !== null && facing.fragment !== null)
+  const reads = (m: LensModule, name: string): boolean => instructions(m.body).some(({ i }) => i.op === 'builtin' && i.name === name)
+  for (const p of [values, facing]) {
+    assert.equal(p.buffers.length, SOFT_LIMITS.vertexBuffers, `${p.name}: vertex buffers`)
+    assert.deepEqual(p.buffers.flatMap((b) => b.attributes.map((a) => a.slot)).sort((a, b) => a - b), Array.from({ length: SOFT_LIMITS.vertexAttributes }, (_, k) => k), `${p.name}: attributes`)
+    assert.equal(p.vertex.inputs.length, SOFT_LIMITS.vertexAttributes)
+    assert.equal(p.outputs.length, SOFT_LIMITS.colorAttachments, `${p.name}: colour attachments`)
+    // WebGPU's count: each format first rounds the count up to its alignment, then adds its cost.
+    let bytes = 0
+    let unaligned = 0
+    for (const o of p.outputs) {
+      assert.ok(o !== null)
+      bytes = Math.ceil(bytes / FORMATS[o.format].colorAlign) * FORMATS[o.format].colorAlign + FORMATS[o.format].colorCost
+      unaligned += FORMATS[o.format].colorCost
+    }
+    assert.equal(bytes, SOFT_LIMITS.colorBytes, `${p.name}: colour bytes`)
+    assert.ok(unaligned < bytes, `${p.name}: the count reaches the limit only through an alignment`)
+  }
+  assert.equal(values.vertex.outputs.length, SOFT_LIMITS.interStage)
+  assert.equal(values.fragment.inputs.length, SOFT_LIMITS.interStage)
+  assert.equal(reads(values.fragment, 'front-facing'), false)
+  assert.equal(facing.vertex.outputs.length, SOFT_LIMITS.interStage - 1)
+  assert.equal(facing.fragment.inputs.length, SOFT_LIMITS.interStage - 1)
+  assert.equal(reads(facing.fragment, 'front-facing'), true)
+  // Workgroups of the limit's invocations, one reaching the limit along x and one along z.
+  const groups = SCENE_PIPELINES.filter((p) => p.name.startsWith('limits: workgroup '))
+  assert.equal(groups.length, 2)
+  for (const g of groups) {
+    assert.ok(g.kind === 'compute')
+    assert.equal(g.module.group[0] * g.module.group[1] * g.module.group[2], SOFT_LIMITS.groupInvocations, g.name)
+  }
+  assert.ok(groups.some((g) => g.kind === 'compute' && g.module.group[0] === SOFT_LIMITS.groupSize[0]), 'x at its limit')
+  assert.ok(groups.some((g) => g.kind === 'compute' && g.module.group[2] === SOFT_LIMITS.groupSize[2]), 'z at its limit')
+  // Variables of exactly varBytes, each counted once at its rounded size, in loops nested to the depth bound.
+  const vars = pipe('limits: variables at varBytes')
+  assert.ok(vars.kind === 'compute')
+  const all = instructions(vars.module.body)
+  const size = (t: ValueType): number => {
+    const p = placeValue(t as Parameters<typeof placeValue>[0])
+    return Math.ceil(p.size / p.align) * p.align
+  }
+  assert.equal(all.reduce((n, { i }) => n + (i.op === 'var' ? size(i.t) : 0), 0), LENS_LIMITS.varBytes)
+  assert.equal(Math.max(...all.map(({ loops }) => loops)), LENS_LIMITS.depth)
+  // Blocks nested to the bound in both spaces.
+  const nested = pipe('limits: blocks nested 8 deep')
+  assert.ok(nested.kind === 'compute')
+  const blocks = nested.module.resources.flatMap((r) => (r.kind === 'uniform' || r.kind === 'storage' ? [r] : []))
+  assert.deepEqual(blocks.map((r) => r.kind).sort(), ['storage', 'uniform'])
+  for (const r of blocks) assert.equal(fieldDepth(r.block), LENS_LIMITS.nesting, `${r.kind}: the depth of its number fields`)
 })
 
 test('edgeClearance measures the distance from pixel centres to the edges', () => {
