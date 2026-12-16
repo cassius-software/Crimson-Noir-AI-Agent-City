@@ -326,10 +326,12 @@ class Compiler {
         this.expr(s.from)
         this.b.emit(Op.STORE_LOCAL, d.slot, 1)
         this.b.pop(1)
-        this.b.named(d)
         this.expr(s.to)
         this.b.emit(Op.STORE_LOCAL, end, 1)
         this.b.pop(1)
+        // The variable is named from the loop's first compare on: the checker binds it only for the body, so a name in
+        // the bound is the one outside the loop, and a debugger reading the bound's code must find that one.
+        this.b.named(d)
         const top = this.b.here()
         this.b.emit(Op.LOAD_LOCAL, d.slot, 1, Op.LOAD_LOCAL, end, 1)
         this.b.emit(s.inclusive ? (unsigned ? Op.LE_U32 : Op.LE_I32) : unsigned ? Op.LT_U32 : Op.LT_I32, 1)

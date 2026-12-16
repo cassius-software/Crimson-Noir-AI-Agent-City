@@ -5,16 +5,19 @@
  * Why does this file exist? It is how a debugger runs a Crimson Noir Script program kept in a file a little at a time
  * and looks inside it: one run with an arena of its own and its own copy of every function's code, marks written into
  * that copy (vm.ts BREAK) by source line or by fn, and the ways a run goes on: to the next mark or its end (`go`, with
- * an optional count of steps), to the next stretch of a source line (`step`), the same without stopping inside the
- * calls it makes (`over`), until the running fn returns (`out`), or one order (`order`). go goes in turns of at most
- * `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one order a resume, in turns
- * of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its bytes joined into one
- * piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark the run stands on is
- * written back for the one order it covers and then written again, so a run stopped at marks takes exactly the steps of
- * a run without them. It reads the run as it stands, after a failure too: the line and the order it stands before, the
- * open calls, a frame's locals by the function's locals table (compiler.ts; after a failure, those that held a value at
- * the failing order), the globals, and a value as print shows it (format.ts), cut at SHOWN_VALUE characters. The
- * program's own code, and every other run's, is never written.
+ * an optional count of steps), to where the run next comes to a source line (`step`), the same without stopping inside
+ * a call it runs into (`over`, even once the fn it began in has returned), until the running fn returns (`out`), or one
+ * order (`order`). Where the run comes to a line (stopsOf) is read from the line table: each stretch's start, except a
+ * stretch that only leaves a line it has a stretch of already, by a jump or a return, and where a loop's jump back
+ * lands inside its own stretch, so a loop written on one line is come to on each pass, as one over more lines is. go
+ * goes in turns of at most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one
+ * order a resume, in turns of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its
+ * bytes joined into one piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark
+ * the run stands on is written back for the one order it covers and then written again, so a run stopped at marks takes
+ * exactly the steps of a run without them. It reads the run as it stands, after a failure too: the line and the order
+ * it stands before (cut at SHOWN_TEXT characters), the open calls, a frame's locals by the function's locals table
+ * (compiler.ts; after a failure, those that held a value at the failing order), the globals, and a value as print shows
+ * it (format.ts), cut at SHOWN_VALUE characters. The program's own code, and every other run's, is never written.
  * What breaks if it is removed? cnsdebug has nothing to run a program with and nothing to show of it.
  */
 import type { NoirFault, Ty } from './ast.ts'
@@ -24,7 +27,7 @@ import { formatLine } from './format.ts'
 import type { NoirOut, NoirStart, NoirStop, ProgramParts } from './program.ts'
 import { failedStop, lineBefore, runInput, takeWritten } from './program.ts'
 import type { CompiledFn, FileSurface, LocalEntry, NoirTables, RunInput, RunState } from './vm.ts'
-import { BREAK, TURN_OUT, begin, column, openCall, resume } from './vm.ts'
+import { BREAK, OPERANDS, Op, TURN_OUT, begin, column, openCall, resume } from './vm.ts'
 
 /** The most steps step, over and out run before they give up and say where the run still is. */
 export const STEP_MAX = 1_000_000
@@ -32,6 +35,8 @@ export const STEP_MAX = 1_000_000
 export const SHOWN_VALUE = 1_024
 /** The most lines locals, globals, calls and marks show before they count the rest. */
 export const SHOWN_NAMES = 64
+/** The most characters of a source line, a name, a type or an order shown; a longer one is cut there with '...'. */
+export const SHOWN_TEXT = 120
 /** The steps of a go turn when DebugStart.quantum is no finite number: cns's quantum. */
 export const QUANTUM_DEFAULT = 16_384
 /** The most steps a go turn runs, whatever DebugStart.quantum asks: a longer turn would hold the page. */
@@ -43,6 +48,16 @@ export const QUANTUM_MAX = 65_536
  */
 export function saneQuantum(quantum: unknown): number {
   return typeof quantum === 'number' && Number.isFinite(quantum) ? Math.min(QUANTUM_MAX, Math.max(1, Math.floor(quantum))) : QUANTUM_DEFAULT
+}
+
+/** `text` cut after `most` characters (code points, so a character is never split) with '...' after them. */
+export function clip(text: string, most: number): string {
+  let units = 0
+  for (let n = 0; n < most; n++) {
+    if (units >= text.length) return text
+    units += (text.codePointAt(units) ?? 0) > 0xffff ? 2 : 1
+  }
+  return units >= text.length ? text : `${text.slice(0, units)}...`
 }
 
 /** How a debugger's run goes on: see the doc comment. */
@@ -62,8 +77,13 @@ export interface At { readonly fn: number; readonly pc: number }
 /** A way the run goes on, as it stands between turns. */
 export interface Going {
   readonly way: Way
-  /** The calls open when it began (over and out stop by them). */
+  /** The calls open when it began (out stops by them). */
   readonly depth: number
+  /**
+   * The fewest calls open since it began (over stops by them): once the fn it began in has returned, a call its caller
+   * makes is run through as well.
+   */
+  floor: number
   /** The most steps it may take: go N's N, STEP_MAX for step, over and out, unbounded for go. */
   readonly limit: number
   /** The steps and the orders it has taken so far. */
@@ -83,7 +103,59 @@ export type Stopped =
 /** A named place in a frame or among the globals, and what it holds as a value of its type. */
 export interface Named { readonly name: string; readonly ty: Ty; readonly cell: number }
 
-/** The source's lines, a function's first order's line and its stretch starts, read once a program. */
+/**
+ * Where the run comes to a line in `fn`, from its line table: 1 at each such pc, and the (pc, line) pairs of those
+ * places in order. Each stretch start is one, except a stretch that only leaves a line which has a stretch before it
+ * already, by a jump (a while's jump back, an if's jump past its else) or a return (<main>'s, after its last
+ * statement): there the run comes to the line where it lands instead, which is one. And where a loop's jump back lands
+ * inside the jump's own stretch (a loop written on one line), the run comes to the line again each pass: one too.
+ */
+function stopsOf(fn: CompiledFn): { readonly at: Uint8Array; readonly pairs: Int32Array } {
+  const code = fn.code
+  const at = new Uint8Array(code.length + 1)
+  const t = fn.lines
+  if (t === undefined || t.length === 0) return { at, pairs: new Int32Array(0) }
+  // The start of the stretch each pc lies in, and its line (the table's first pair is at pc 0).
+  const start = new Int32Array(code.length)
+  const lineOf = new Int32Array(code.length)
+  for (let k = 0; k < t.length; k += 2) {
+    const to = k + 2 < t.length ? t[k + 2]! : code.length
+    for (let pc = t[k]!; pc < to; pc++) {
+      start[pc] = t[k]!
+      lineOf[pc] = t[k + 1]!
+    }
+  }
+  const seen = new Set<number>()
+  /** The stretches that only leave their line, by their start: where the jump lands, or -1 for a return. */
+  const leaves = new Map<number, number>()
+  for (let k = 0; k < t.length; k += 2) {
+    const pc = t[k]!
+    const op = code[pc]
+    if (seen.has(t[k + 1]!) && (op === Op.JMP || op === Op.RET)) leaves.set(pc, op === Op.JMP ? code[pc + 1]! : -1)
+    else at[pc] = 1
+    seen.add(t[k + 1]!)
+  }
+  for (const to of leaves.values()) {
+    // On through any stretch that only jumps on, to where the run comes to a line.
+    let land = to
+    for (let n = 0; n < leaves.size && leaves.has(land); n++) land = leaves.get(land)!
+    if (land >= 0 && !leaves.has(land)) at[land] = 1
+  }
+  for (let pc = 0; pc < code.length;) {
+    const op = code[pc]!
+    if (op === Op.JMP || op === Op.JMP_IF || op === Op.JMP_IF_NOT) {
+      const to = code[pc + 1]!
+      if (to <= pc && start[to] === start[pc]) at[to] = 1
+    }
+    const n = OPERANDS[op] ?? 0
+    pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
+  }
+  const pairs: number[] = []
+  for (let pc = 0; pc < code.length; pc++) if (at[pc] === 1) pairs.push(pc, lineOf[pc]!)
+  return { at, pairs: Int32Array.from(pairs) }
+}
+
+/** The source's lines, each function's stretch starts and where the run comes to a line, read once a program. */
 export class Code {
   readonly parts: ProgramParts
   /** The fns in the order written, then `<main>`: a function's place here is its `At.fn`. */
@@ -91,6 +163,8 @@ export class Code {
   readonly lines: readonly string[]
   /** For each function, 1 at each pc where its line table starts a stretch. */
   private readonly starts: Uint8Array[]
+  /** For each function, where the run comes to a line (stopsOf). */
+  private readonly stops: { readonly at: Uint8Array; readonly pairs: Int32Array }[]
 
   constructor(parts: ProgramParts) {
     this.parts = parts
@@ -105,6 +179,7 @@ export class Code {
       if (t !== undefined) for (let k = 0; k < t.length; k += 2) s[t[k]!] = 1
       return s
     })
+    this.stops = this.fns.map(stopsOf)
   }
 
   /** Whether `pc` of function `fn` starts a stretch of its line table. */
@@ -112,13 +187,15 @@ export class Code {
     return this.starts[fn]![pc] === 1
   }
 
-  /** Every stretch start of `line`, in every function, in order. */
+  /** Whether the run comes to a line at `pc` of function `fn` (stopsOf): where step and over arrive. */
+  stopsAt(fn: number, pc: number): boolean {
+    return this.stops[fn]!.at[pc] === 1
+  }
+
+  /** Every place where the run comes to `line`, in every function, in order: where a mark on the line is written. */
   placesOf(line: number): At[] {
     const at: At[] = []
-    for (const [f, fn] of this.fns.entries()) {
-      const t = fn.lines
-      if (t !== undefined) for (let k = 0; k < t.length; k += 2) if (t[k + 1] === line) at.push({ fn: f, pc: t[k]! })
-    }
+    for (const [f, s] of this.stops.entries()) for (let k = 0; k < s.pairs.length; k += 2) if (s.pairs[k + 1] === line) at.push({ fn: f, pc: s.pairs[k]! })
     return at
   }
 
@@ -146,7 +223,7 @@ export class Code {
 
   /**
    * Source line `line` as a debugger shows it: control characters as spaces, the blanks at its end dropped, cut after
-   * 120 code points with '...'; `trim` drops the blanks at its start as well.
+   * SHOWN_TEXT code points with '...'; `trim` drops the blanks at its start as well.
    */
   text(line: number, trim: boolean): string {
     let text = this.lines[line - 1] ?? ''
@@ -158,7 +235,7 @@ export class Code {
     let shown = ''
     let count = 0
     for (const ch of text) {
-      if (count === 120) return `${shown}...`
+      if (count === SHOWN_TEXT) return `${shown}...`
       const u = ch.charCodeAt(0)
       shown += u < 0x20 || (u >= 0x7f && u <= 0x9f) ? ' ' : ch
       count++
@@ -313,7 +390,8 @@ export class DebugRun {
 
   /** Starts a way of going on. */
   going(way: Way, limit?: number): Going {
-    return { way, depth: this.state.depth, limit: limit ?? (way === 'go' ? Infinity : STEP_MAX), taken: 0, orders: 0 }
+    const depth = this.state.depth
+    return { way, depth, floor: depth, limit: limit ?? (way === 'go' ? Infinity : STEP_MAX), taken: 0, orders: 0 }
   }
 
   /**
@@ -353,6 +431,7 @@ export class DebugRun {
         g.orders++
       }
       g.taken += st.steps - before
+      if (st.depth < g.floor) g.floor = st.depth
       if (g.way === 'go' && st.steps !== before) g.orders++
       // Bytes wait in `bytes` until a line or the take, so an order-a-resume way that writes a byte an order hands on
       // one piece a turn, not one a byte.
@@ -377,8 +456,8 @@ export class DebugRun {
     const depth = this.state.depth
     switch (g.way) {
       case 'order': return true
-      case 'step': return this.code.startsStretch(at.fn, at.pc)
-      case 'over': return depth <= g.depth && this.code.startsStretch(at.fn, at.pc)
+      case 'step': return this.code.stopsAt(at.fn, at.pc)
+      case 'over': return depth <= g.floor && this.code.stopsAt(at.fn, at.pc)
       case 'out': return depth < g.depth
       default: return false
     }
@@ -405,11 +484,14 @@ export class DebugRun {
     return calls
   }
 
-  /** The order the run stands before, as cnslist lists it (from the program's own code, never the marked copy). */
+  /**
+   * The order the run stands before, as cnslist lists it (from the program's own code, never the marked copy), cut
+   * after SHOWN_TEXT characters: a print of thousands of values names thousands of types.
+   */
   nextOrder(): string {
     const w = this.where()
     const fns = this.code.parts.compiled.fns
-    return orderAt(w.fn, w.fn.code, w.at.pc, (i) => fns[i])
+    return orderAt(w.fn, w.fn.code, w.at.pc, (i) => fns[i], SHOWN_TEXT)
   }
 
   /**
@@ -457,7 +539,7 @@ export class DebugRun {
       return { ty: laneTy(ty), cell: c.base + i }
     }
     const n = ty.kind === 'array' ? ty.n : ty.kind === 'f32x4' || ty.kind === 'i32x4' || ty.kind === 'u32x4' ? 4 : ty.kind === 'u32x8' ? 8 : 0
-    if (n === 0) return { why: `${tyName(ty)} has no elements` }
+    if (n === 0) return { why: `${clip(tyName(ty), SHOWN_TEXT)} has no elements` }
     if (!(i < n)) return { len: n }
     const elem = laneTy(ty)
     return { ty: elem, cell: cell + i * tyWidth(elem) }

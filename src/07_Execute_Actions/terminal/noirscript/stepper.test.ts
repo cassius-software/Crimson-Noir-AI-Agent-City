@@ -6,13 +6,17 @@
  * with no operating layer: every answer to the letter, over the programs of the language's page; that marks change
  * nothing (a mark on every line with code, and go after go, give the output, the steps and the outcome of a plain run,
  * over a corpus of programs); that order, step and over repeated, and out begun inside a call, stop where a plain run
- * stands after as many steps, step only where a line's stretch starts, over never deeper than it began and out only
- * shallower; that no BREAK is left where no mark is, after unmark, unmark all and restart, and the program's own code
- * is never written; the bounds of a turn (QUANTUM steps for go and an eighth of that for the others, TURN_OUT
- * characters, bytes in one piece, STEP_MAX for step, over and out, a quantum made sane); a run read after its failure
- * (walls.cns: `i: i32 = 3`; a block's own variables when its last order failed; nothing after a setup that failed); the
- * input, the statuses, the locals table's scopes, values cut at SHOWN_VALUE, long lists and long echoes cut, and an
- * internal error that answers `NAME: internal error: MESSAGE` instead of throwing.
+ * stands after as many steps, step only where the run comes to a line, over never deeper than it began and out only
+ * shallower; a loop's line come to on each pass and an if's line not again after its branch, over running a call
+ * through after the fn it began in returned, and a for's bound reading the name outside the loop; that no BREAK is left
+ * where no mark is, after unmark, unmark all and restart, the marks kept across a restart stop the new run, and the
+ * program's own code is never written; the bounds of a turn (QUANTUM steps for go and an eighth of that for the others,
+ * TURN_OUT characters, bytes in one piece, STEP_MAX for step, over and out, a quantum made sane); a run read after its
+ * failure (walls.cns: `i: i32 = 3`; a block's own variables when its last order failed; nothing after a setup that
+ * failed); the input, a part-written line ended before the stepper's own, the statuses, the locals table's scopes,
+ * values cut at SHOWN_VALUE, long lists (calls too) and long echoes cut, a character never split, long names, types and
+ * orders cut at SHOWN_TEXT, an empty <main>, and an internal error that answers `NAME: internal error: MESSAGE` instead
+ * of throwing.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
@@ -20,7 +24,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Stopped, Way } from './debug.ts'
-import { Code, DebugRun, QUANTUM_MAX, SHOWN_NAMES, SHOWN_VALUE, STEP_MAX, saneQuantum } from './debug.ts'
+import { Code, DebugRun, QUANTUM_MAX, SHOWN_NAMES, SHOWN_TEXT, SHOWN_VALUE, STEP_MAX, saneQuantum } from './debug.ts'
 import type { NoirOut, NoirProgram, NoirStop, NoirTables } from './index.ts'
 import { compileProgram, startStepper } from './index.ts'
 import type { NoirDebugStart, NoirStepper } from './stepper.ts'
@@ -297,6 +301,18 @@ test('refusals: every word that cannot do what it was asked says why, to the let
     [`words ${long}`, `no word '${'x'.repeat(40)}...': words lists them`],
   ]
   for (const [word, answer] of echoed) assert.deepEqual(t.say(word), [answer], word)
+  // The cut counts characters, so a character outside the first plane (two halves in a string) is never split.
+  const face = '\u{1F600}'
+  const wide = `a${face.repeat(45)}`
+  const wideCut = `a${face.repeat(39)}...`
+  const wides: [string, string][] = [
+    [wide, `no word '${wideCut}': words lists them`],
+    [`mark ${wide}`, `no fn named '${wideCut}' in walls.cns`],
+    [`go ${wide}`, `go takes a whole number of steps from 1 to 1000000000, not '${wideCut}'`],
+    [`unmark ${wide}`, `no mark ${wideCut}: marks lists them`],
+    [`words ${wide}`, `no word '${wideCut}': words lists them`],
+  ]
+  for (const [word, answer] of wides) assert.deepEqual(t.say(word), [answer], word)
   assert.equal(t.s.steps, 0)
 })
 
@@ -337,6 +353,11 @@ test('long lists: marks and unmark all name at most SHOWN_NAMES marks and count 
   const locals = f.say('locals')
   assert.deepEqual([locals.length, locals[0], locals[SHOWN_NAMES - 1], locals[SHOWN_NAMES]], [SHOWN_NAMES + 1, 'v1: i32 = 1', `v${SHOWN_NAMES}: i32 = ${SHOWN_NAMES}`, '... and 6 more: show NAME shows one'])
   assert.deepEqual(f.say('show v0'), ['v0: i32 = 99'])
+  // The open calls after a stack overflow: 1,025 of them, the first SHOWN_NAMES named and the rest counted.
+  const deep = stepper('fn f(n: i32) -> i32 {\n  f(n + 1)\n}\nprint(f(0));\n', 'deep.cns')
+  assert.deepEqual(deep.say('go').at(-1), 'the run failed after 4098 steps: calls, locals and show say how it stood')
+  const calls = deep.say('calls')
+  assert.deepEqual([calls.length, calls[0], calls[SHOWN_NAMES - 1], calls[SHOWN_NAMES]], [SHOWN_NAMES + 1, 'line 2 of fn f: f(n + 1)', '  called from line 2 of fn f: f(n + 1)', `  ... and ${1_025 - SHOWN_NAMES} more`])
 })
 
 test('marks change nothing: a mark on every line with code, and go after go, give the output, the steps and the outcome of a plain run, for every program of the corpus', () => {
@@ -364,7 +385,7 @@ test('marks change nothing: a mark on every line with code, and go after go, giv
   }
 })
 
-test('way after way: order, step and over repeated reach the end with the plain run\'s output, steps and outcome; out, begun inside a call, stops shallower; every stop stands where the plain run stands after as many steps, step\'s and over\'s where a stretch starts', () => {
+test('way after way: order, step and over repeated reach the end with the plain run\'s output, steps and outcome; out, begun inside a call, stops shallower; every stop stands where the plain run stands after as many steps, step\'s and over\'s where the run comes to a line', () => {
   let outs = 0
   let deeper = 0
   for (const [src, args, input] of CORPUS) {
@@ -383,8 +404,8 @@ test('way after way: order, step and over repeated reach the end with the plain 
         assert.ok(run.steps > before, `${way} took a step: ${src}`)
         assert.equal(standing(run), at.get(run.steps), `${way} at step ${run.steps}: ${src}`)
         const w = run.where()
-        if (way === 'step') assert.ok(run.code.startsStretch(w.at.fn, w.at.pc), `${src}: step stopped inside a stretch`)
-        if (way === 'over') assert.ok(run.depth <= depth && run.code.startsStretch(w.at.fn, w.at.pc), `${src}: over`)
+        if (way === 'step') assert.ok(run.code.stopsAt(w.at.fn, w.at.pc), `${src}: step stopped where the run comes to no line`)
+        if (way === 'over') assert.ok(run.depth <= depth && run.code.stopsAt(w.at.fn, w.at.pc), `${src}: over`)
       }
       assert.equal(run.steps, want.steps, `${way}: ${src}`)
       assert.deepEqual(merged(out), merged(want.out), `${way}: ${src}`)
@@ -435,6 +456,20 @@ test('no BREAK is left where no mark is: after unmark, unmark all, restart and q
   t.word('quit')
   const parts = programParts(p)!.compiled
   for (const [k, fn] of [...parts.fns, parts.main].entries()) assert.deepEqual(fn.code, [...fresh.fns, fresh.main][k]!.code, 'the program\'s code as compiled')
+  // The marks kept across a restart stop the new run.
+  const again = stepper(SQUARES, 'squares.cns')
+  const said: [string, string[]][] = [
+    ['mark 6', ['mark 1 on line 6: print(i, square(i));']],
+    ['mark square', ['mark 2 on fn square, line 2: n * n']],
+    ['go', ['mark 1: line 6 of <main>: print(i, square(i));']],
+    ['restart', ['the run starts again', 'line 4 of <main>: let mut total = 0;']],
+    ['go', ['mark 1: line 6 of <main>: print(i, square(i));']],
+    ['go', ['mark 2: line 2 of fn square: n * n']],
+    ['unmark 1', ['mark 1 taken off']],
+    ['restart', ['the run starts again', 'line 4 of <main>: let mut total = 0;']],
+    ['go', ['mark 2: line 2 of fn square: n * n']],
+  ]
+  for (const [word, answer] of said) assert.deepEqual(again.say(word), answer, word)
 })
 
 test('bounds: a go turn runs at most QUANTUM steps, and a turn of step, over, out or order an eighth of that (and the moves of its last order); a turn queues at most TURN_OUT characters (and its last order\'s) and hands its bytes on in one piece; step, over and out give up after STEP_MAX steps; a quantum that is no whole number from 1 to QUANTUM_MAX is made one', () => {
@@ -454,17 +489,35 @@ test('bounds: a go turn runs at most QUANTUM steps, and a turn of step, over, ou
     }
     return { turns: outs.length, most, outs }
   }
-  // Steps: a loop on one line, so step and over never arrive.
-  for (const word of ['step', 'over', 'go 300000']) {
-    const s = startStepper(program(loop), { args: [], quantum: QUANTUM })
+  // Steps: over from <main> and out from inside a fn whose loop never ends never arrive, and go with a count.
+  const spin = 'fn spin() {\n  let mut i = 0;\n  while i < 100000000 { i += 1; }\n}\nspin();\n'
+  const spun = `still on line 3 of fn spin after ${STEP_MAX} steps: while i < 100000000 { i += 1; }`
+  const ways: readonly (readonly [string, readonly string[], number, number, string])[] = [
+    [spin, ['over'], QUANTUM / 8, STEP_MAX, spun],
+    [spin, ['step', 'out'], QUANTUM / 8, STEP_MAX, spun],
+    [loop, ['go 300000'], QUANTUM, 300_000, `part way through line 1 of <main>: ${loop}`],
+  ]
+  for (const [src, words, per, limit, last] of ways) {
+    const s = startStepper(program(src), { args: [], quantum: QUANTUM })
     s.start()
-    const per = word === 'go 300000' ? QUANTUM : QUANTUM / 8
+    for (const word of words.slice(0, -1)) turnsOf(s, word)
+    const word = words[words.length - 1]!
     const { turns, most, outs } = turnsOf(s, word)
     assert.equal(most, per, `${word}: the most steps in a turn`)
-    const limit = word === 'go 300000' ? 300_000 : STEP_MAX
     assert.equal(turns, Math.ceil(limit / per), word)
-    assert.deepEqual(outs[outs.length - 1]!.map((o) => ('text' in o ? o.text : '')), [word === 'go 300000' ? `part way through line 1 of <main>: ${loop}` : `still on line 1 of <main> after ${STEP_MAX} steps: ${loop}`])
+    assert.deepEqual(outs[outs.length - 1]!.map((o) => ('text' in o ? o.text : '')), [last])
   }
+  // A line whose orders each copy an array of 80,000 cells (5,000 steps a move) has no place where the run comes to a
+  // line inside it: step gives up after STEP_MAX steps, in turns of an eighth of the quantum and their last order.
+  const copies = 'b = a; '.repeat(110).trimEnd()
+  const heavy = startStepper(program(`let a = [0; 80000];\nlet mut b = a;\n${copies}\nprint(b[0]);\n`), { args: [], quantum: QUANTUM })
+  heavy.start()
+  const said = (out: (readonly NoirOut[])[]): string[] => out.flat().map((o) => ('text' in o ? o.text : ''))
+  assert.deepEqual([...said(turnsOf(heavy, 'step').outs), ...said(turnsOf(heavy, 'step').outs)], ['line 2 of <main>: let mut b = a;', `line 3 of <main>: ${copies.slice(0, 120)}...`])
+  const copied = turnsOf(heavy, 'step')
+  assert.ok(copied.most > QUANTUM / 8 && copied.most <= QUANTUM / 8 + 5_001, `${copied.most} steps in a turn`)
+  assert.ok(copied.turns >= STEP_MAX / (QUANTUM / 8 + 5_001), `${copied.turns} turns`)
+  assert.deepEqual(copied.outs[copied.outs.length - 1]!.map((o) => ('text' in o ? o.text : '')), [`still on line 3 of <main> after ${STEP_MAX} steps: ${copies.slice(0, 120)}...`])
   // Characters: each print of eight arrays of 64 floats is over 8,000 characters for a few steps.
   const count = (out: readonly NoirOut[]): number => out.reduce((n, o) => n + ('bytes' in o ? o.bytes.length : o.text.length + 1), 0)
   const floats = startStepper(program('let a = [-1.2345678e-30; 64];\nloop { print(a, a, a, a, a, a, a, a); }\n'), { args: [], quantum: QUANTUM })
@@ -496,16 +549,17 @@ test('bounds: a go turn runs at most QUANTUM steps, and a turn of step, over, ou
   const quanta: readonly (readonly [unknown, number])[] = [[Number.NaN, QUANTUM], [Infinity, QUANTUM], [-Infinity, QUANTUM], ['5', QUANTUM], [undefined, QUANTUM], [0, 1], [-1, 1], [2.5, 2], [1e12, QUANTUM_MAX], [QUANTUM_MAX, QUANTUM_MAX]]
   for (const [quantum, per] of quanta) {
     assert.equal(saneQuantum(quantum), per, String(quantum))
-    const s = startStepper(program(loop), { args: [], quantum: quantum as number })
+    const s = startStepper(program(spin), { args: [], quantum: quantum as number })
     s.start()
     const limit = per < 16 ? 200 : 300_000
     const { turns, most } = turnsOf(s, `go ${limit}`)
     assert.deepEqual({ turns, most }, { turns: Math.ceil(limit / per), most: Math.min(per, limit) }, `quantum ${String(quantum)}`)
-    // step's first ten turns: an eighth of the quantum each, at least 1 (the word is left going).
+    // The first ten turns of out, from inside spin: an eighth of the quantum each, at least 1 (the word is left going).
     let before = s.steps
-    let r = s.word('step')
-    for (let k = 0; k < 10 && r.going; k++) {
-      assert.equal(s.steps - before, Math.max(1, per >> 3), `quantum ${String(quantum)}: step`)
+    let r = s.word('out')
+    for (let k = 0; k < 10; k++) {
+      assert.ok(r.going, `quantum ${String(quantum)}: out goes on`)
+      assert.equal(s.steps - before, Math.max(1, per >> 3), `quantum ${String(quantum)}: out`)
       before = s.steps
       r = s.more()
     }
@@ -539,6 +593,13 @@ test('input: the whole of it is given before the first order, and the status is 
   assert.deepEqual(up.say('go'), ['b:B', '', 'mark 1: line 4 of <main>: if b < 0 { break; }'])
   assert.deepEqual(up.say('go'), ['the run ended with status 0 after 52 steps'])
   assert.equal(plain(UPPER, [], 'ab').steps, 52)
+  // A line on the error output ends a part-written line only where both outputs reach one place (`joined`: the
+  // terminal, or one file); elsewhere the stepper still ends it on the ordinary output, so its own line never joins
+  // the program's.
+  const MIXED = 'put_byte(65); eprintln(2);\nprint(3);\n'
+  assert.deepEqual(stepper(MIXED, 'mixed.cns').say('step'), ['b:A', '!2', '', 'line 2 of <main>: print(3);'])
+  assert.deepEqual(stepper(MIXED, 'mixed.cns', { joined: false }).say('step'), ['b:A', '!2', '', 'line 2 of <main>: print(3);'])
+  assert.deepEqual(stepper(MIXED, 'mixed.cns', { joined: true }).say('step'), ['b:A', '!2', 'line 2 of <main>: print(3);'])
 })
 
 test('locals and values: the innermost of two names, a for\'s variable over its loop only, a let once stored, a global before its let, a column of the city, and a value over SHOWN_VALUE characters', () => {
@@ -573,6 +634,176 @@ test('locals and values: the innermost of two names, a for\'s variable over its 
   assert.deepEqual(t.say('show xs[3]'), ['xs[3]: index 3 out of bounds (len 3)'])
   assert.deepEqual(t.say('show g[0]'), ['g[0]: i32 has no elements'])
   assert.deepEqual(t.say('go'), ['6 -1.2345678e-30 3', 'the run ended with status 0 after 64 steps'])
+})
+
+test('where the run comes to a line: a mark on a loop\'s line stops before a for starts and then once a pass, at a while\'s or a one-line for\'s compare or at a for\'s step, and step stops there too; never twice on one pass, nor on an if\'s line after its branch ran, nor at the end of <main> after its last if', () => {
+  /** The steps and the place of each stop of go after go with a mark on `line`. */
+  const marked = (src: string, line: number): string[] => {
+    const t = stepper(src)
+    t.say(`mark ${line}`)
+    const stops: string[] = []
+    for (let k = 0; k < 20; k++) {
+      const said = t.say('go')
+      const last = said[said.length - 1]!
+      if (!last.startsWith('mark 1: ')) break
+      stops.push(`${t.s.steps} ${last.slice('mark 1: '.length)}`)
+    }
+    return stops
+  }
+  /** The steps and the place of each stop of step after step, to the end. */
+  const stepped = (src: string): string[] => {
+    const t = stepper(src)
+    const stops: string[] = []
+    for (let k = 0; k < 30; k++) {
+      const said = t.say('step')
+      const last = said[said.length - 1]!
+      stops.push(`${t.s.steps} ${last}`)
+      if (last.startsWith('the run')) break
+    }
+    return stops
+  }
+  const forOne = 'for i in 0..3 { total += i; }'
+  const FOR1 = `let mut total = 0;\n${forOne}\nprint(total);\n`
+  const part = `part way through line 2 of <main>: ${forOne}`
+  // A for on one line: before it starts, then at its compare each time it runs (i = 0, 1, 2 and the 3 that ends it).
+  assert.deepEqual(marked(FOR1, 2), [`2 line 2 of <main>: ${forOne}`, `6 ${part}`, `19 ${part}`, `32 ${part}`, `45 ${part}`])
+  assert.deepEqual(stepped(FOR1), [`2 line 2 of <main>: ${forOne}`, `6 ${part}`, `19 ${part}`, `32 ${part}`, `45 ${part}`, '49 line 3 of <main>: print(total);', '52 the run ended with status 0 after 52 steps'])
+  const t = stepper(FOR1)
+  t.say('mark 2')
+  assert.deepEqual(['go', 'show i', 'go', 'show i', 'go', 'show i'].map((w) => t.say(w).at(-1)), [`mark 1: line 2 of <main>: ${forOne}`, "no 'i' here: not a variable of the running fn, nor a global", `mark 1: ${part}`, 'i: i32 = 0', `mark 1: ${part}`, 'i: i32 = 1'])
+  // A for over more lines: before it starts, then at its step after each pass.
+  const FOR3 = 'let mut total = 0;\nfor i in 0..3 {\n  total += i;\n}\nprint(total);\n'
+  assert.deepEqual(marked(FOR3, 2), ['2', '14', '27', '40'].map((n) => `${n} line 2 of <main>: for i in 0..3 {`))
+  // A while over more lines: at its compare each time it runs, never at its jump back as well.
+  const WHILE3 = 'let mut k = 0;\nwhile k < 2 {\n  k += 1;\n}\nprint(k);\n'
+  const compare = 'line 2 of <main>: while k < 2 {'
+  assert.deepEqual(marked(WHILE3, 2), [`2 ${compare}`, `11 ${compare}`, `20 ${compare}`])
+  assert.deepEqual(stepped(WHILE3), [`2 ${compare}`, '6 line 3 of <main>: k += 1;', `11 ${compare}`, '15 line 3 of <main>: k += 1;', `20 ${compare}`, '24 line 5 of <main>: print(k);', '27 the run ended with status 0 after 27 steps'])
+  // A while on one line, alone or after a let on the same line.
+  assert.deepEqual(marked('let mut k = 0;\nwhile k < 2 { k += 1; }\nprint(k);\n', 2), ['2', '11', '20'].map((n) => `${n} line 2 of <main>: while k < 2 { k += 1; }`))
+  assert.deepEqual(marked('let mut k = 0; while k < 2 { k += 1; }\nprint(k);\n', 1), ['2', '11', '20'].map((n) => `${n} part way through line 1 of <main>: let mut k = 0; while k < 2 { k += 1; }`))
+  assert.deepEqual(marked('let mut k = 0; while k < 2 {\n  k += 1;\n}\nprint(k);\n', 1), ['2', '11', '20'].map((n) => `${n} part way through line 1 of <main>: let mut k = 0; while k < 2 {`))
+  // An if's line is come to once: its jump past the else, and <main>'s return after a last if, are not its line again.
+  const SIGN = 'fn sign(x: i32) -> i32 {\n  if x < 0 {\n    -1\n  } else {\n    1\n  }\n}\nprint(sign(0 - 5));\n'
+  assert.deepEqual(marked(SIGN, 2), ['4 line 2 of fn sign: if x < 0 {'])
+  assert.deepEqual(stepped(SIGN), ['4 line 2 of fn sign: if x < 0 {', '8 line 3 of fn sign: -1', '10 line 7 of fn sign: }', '13 the run ended with status 0 after 13 steps'])
+  const LAST = 'let c = true;\nif c {\n  print(1);\n} else {\n  print(2);\n}\n'
+  assert.deepEqual(marked(LAST, 2), ['2 line 2 of <main>: if c {'])
+  assert.deepEqual(stepped(LAST), ['2 line 2 of <main>: if c {', '4 line 3 of <main>: print(1);', '8 the run ended with status 0 after 8 steps'])
+  // Each place a mark by line is written is where the run comes to that line, and every line with code has one.
+  for (const src of [FOR1, FOR3, WHILE3, SIGN, LAST, SQUARES, SUM, UPPER]) {
+    const code = debugRun(src).code
+    for (let line = 1; line <= code.lines.length; line++) {
+      const at = code.placesOf(line)
+      assert.equal(at.length > 0, code.nextWithCode(line - 1) === line, `${src}: line ${line}`)
+      for (const a of at) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
+    }
+  }
+})
+
+test('over runs every call through: begun on a fn\'s closing brace, it stands next where that fn returned to, never inside a call its caller makes after (a mark still stops it there)', () => {
+  const fib = stepper('fn fib(n: i32) -> i32 {\n  if n < 2 { n } else { fib(n - 1) + fib(n - 2) }\n}\nprint(fib(3));\n', 'fib.cns')
+  for (const word of ['step', 'step', 'step']) fib.say(word)
+  assert.deepEqual(fib.say('locals'), ['n: i32 = 1'])
+  const said: [string, string[]][] = [
+    ['over', ['line 3 of fn fib: }']],
+    ['locals', ['n: i32 = 1']],
+    // fib(1) returns into fib(2), which calls fib(0): over runs fib(0) through and stands at fib(2)'s closing brace.
+    ['over', ['line 3 of fn fib: }']],
+    ['locals', ['n: i32 = 2']],
+    ['calls', ['line 3 of fn fib: }', '  called from line 2 of fn fib: if n < 2 { n } else { fib(n - 1) + fib(n - 2) }', '  called from line 4 of <main>: print(fib(3));']],
+    ['over', ['line 3 of fn fib: }']],
+    ['locals', ['n: i32 = 3']],
+    ['over', ['2', 'the run ended with status 0 after 53 steps']],
+  ]
+  for (const [word, answer] of said) assert.deepEqual(fib.say(word), answer, word)
+  const SQUARE = 'fn square(n: i32) -> i32 {\n  n * n\n}\nprint(square(2) + square(3));\n'
+  const sq = stepper(SQUARE, 'square.cns')
+  assert.deepEqual(['step', 'over', 'over'].map((w) => sq.say(w)), [['line 2 of fn square: n * n'], ['line 3 of fn square: }'], ['13', 'the run ended with status 0 after 15 steps']])
+  const marked = stepper(SQUARE, 'square.cns')
+  assert.deepEqual(['mark square', 'go', 'over', 'over', 'locals'].map((w) => marked.say(w)), [['mark 1 on fn square, line 2: n * n'], ['mark 1: line 2 of fn square: n * n'], ['line 3 of fn square: }'], ['mark 1: line 2 of fn square: n * n'], ['n: i32 = 3']])
+})
+
+test('a for\'s variable holds its value from the loop\'s first compare: its bound reads the name outside the loop, and after a failure there locals and show read that one', () => {
+  const inner = stepper('fn f(i: i32) {\n  for i in 1..10 / i {\n    print(i);\n  }\n}\nf(0);\n', 'bound.cns')
+  assert.deepEqual(inner.say('go'), ['!bound.cns:2: division by zero', '!      for i in 1..10 / i {', '!  in fn f, called from bound.cns:6', 'the run failed after 7 steps: calls, locals and show say how it stood'])
+  assert.deepEqual(inner.say('locals'), ['i: i32 = 0'])
+  assert.deepEqual(inner.say('show i'), ['i: i32 = 0'])
+  const top = stepper('let n = 0;\nfor n in 1..10 / n { }\n', 'top.cns')
+  assert.deepEqual(top.say('go').at(-1), 'the run failed after 7 steps: calls, locals and show say how it stood')
+  assert.deepEqual([top.say('locals'), top.say('show n')], [['no locals hold a value here'], ['n: i32 = 0']])
+  // Before the failure too: in the bound's code the parameter, in the body the loop's own i.
+  const five = stepper('fn f(i: i32) {\n  for i in 1..10 / i {\n    print(i);\n  }\n}\nf(5);\n', 'bound.cns')
+  const said: [string, string[]][] = [
+    ['mark f', ['mark 1 on fn f, line 2: for i in 1..10 / i {']],
+    ['go', ['mark 1: line 2 of fn f: for i in 1..10 / i {']],
+    ['order', ['part way through line 2 of fn f: for i in 1..10 / i {']],
+    ['order', ['part way through line 2 of fn f: for i in 1..10 / i {']],
+    ['here', ['part way through line 2 of fn f: for i in 1..10 / i {', 'next order: 0005  PUSH 10', 'steps so far: 4']],
+    ['show i', ['i: i32 = 5']],
+    ['mark 3', ['mark 2 on line 3: print(i);']],
+    ['go', ['mark 2: line 3 of fn f: print(i);']],
+    ['locals', ['i: i32 = 1']],
+  ]
+  for (const [word, answer] of said) assert.deepEqual(five.say(word), answer, word)
+})
+
+test('where no line is: a file with no statement (empty, only comments, only fns) stands at the end of <main>, and calls says so as here does', () => {
+  for (const src of ['', 'fn f() {}\n', '// only a comment\n']) {
+    const t = stepper(src, 'none.cns')
+    assert.deepEqual(t.first, ['none.cns: stopped before its first order (words lists what you can type)', 'the end of <main>'], JSON.stringify(src))
+    assert.deepEqual(t.say('here'), ['the end of <main>', 'next order: 0000  RET 0', 'steps so far: 0'], JSON.stringify(src))
+    assert.deepEqual(t.say('calls'), ['the end of <main>'], JSON.stringify(src))
+    assert.deepEqual(t.say('step'), ['the run ended with status 0 after 1 steps'], JSON.stringify(src))
+  }
+})
+
+test('long names: a fn, a variable and a type are shown cut after SHOWN_TEXT characters in every answer that names them, and here cuts the order it names', () => {
+  const F = 'f'.repeat(130)
+  const G = 'g'.repeat(130)
+  const H = 'h'.repeat(130)
+  let deep = '0'
+  for (let k = 0; k < 30; k++) deep = `[${deep}; 1]`
+  const src = `fn ${F}(n: i32) -> i32 {\n  let ${H} = n;\n  ${H}\n}\nlet ${G} = ${deep};\nprint(${F}(1));\n`
+  const t = stepper(src, 'names.cns')
+  const cut = (text: string): string => `${text.slice(0, SHOWN_TEXT)}...`
+  const fn = `fn ${cut(F)}`
+  const line2 = cut(`let ${H} = n;`)
+  let ty = 'i32'
+  for (let k = 0; k < 30; k++) ty = `[${ty}; 1]`
+  const said: [string, string[]][] = [
+    [`mark ${F}`, [`mark 1 on ${fn}, line 2: ${line2}`]],
+    [`mark ${F}`, [`${fn} has mark 1 already`]],
+    ['marks', [`mark 1 on ${fn}, line 2: ${line2}`]],
+    ['go', [`mark 1: line 2 of ${fn}: ${line2}`]],
+    ['calls', [`line 2 of ${fn}: ${line2}`, `  called from line 6 of <main>: ${cut(`print(${F}(1));`)}`]],
+    ['order', [`part way through line 2 of ${fn}: ${line2}`]],
+    ['order', [`line 3 of ${fn}: ${cut(H)}`]],
+    ['locals', ['n: i32 = 1', `${cut(H)}: i32 = 1`]],
+    [`show ${H}`, [`${cut(H)}: i32 = 1`]],
+    ['globals', [`${cut(G)}: ${cut(ty)} = ${'['.repeat(30)}0${']'.repeat(30)}`]],
+    [`show ${G}[0]`, [`${cut(G)}[0]: ${cut(ty.slice(1, -4))} = ${'['.repeat(29)}0${']'.repeat(29)}`]],
+    ['restart', ['the run starts again', `line 5 of <main>: ${cut(`let ${G} = ${deep};`)}`]],
+    ['go 3', [`part way through line 6 of <main>: ${cut(`print(${F}(1));`)}`]],
+    ['here', [`part way through line 6 of <main>: ${cut(`print(${F}(1));`)}`, `next order: ${cut(`0007  CALL ${F} 1`)}`, 'steps so far: 3']],
+  ]
+  for (const [word, answer] of said) assert.deepEqual(t.say(word), answer, word.slice(0, 20))
+})
+
+test('here before a print of thousands of values of a deep type answers one short line: the order is cut after SHOWN_TEXT characters, its type names worked out only that far', () => {
+  let lit = '0'
+  for (let k = 0; k < 200; k++) lit = `[${lit}; 1]`
+  let src = `let x = ${lit};\nprint(`
+  const n = Math.floor((31_990 - src.length) / 2)
+  src += `${Array(n).fill('x').join(',')});\n`
+  const t = stepper(src, 'big.cns')
+  t.say('step')
+  t.say(`go ${n}`)
+  const here = t.say('here')
+  assert.equal(here.length, 3)
+  const m = /^next order: (\d+)  PRINT (\d+) (\[+)\.\.\.$/.exec(here[1]!)
+  assert.ok(m !== null && Number(m[2]) === n && here[1]!.length === 'next order: '.length + SHOWN_TEXT + 3, here[1]!.slice(0, 200))
+  assert.equal(here[2], `steps so far: ${n + 2}`)
 })
 
 test('never throws: a program whose code was broken answers NAME: internal error: MESSAGE on fd 2 and the session is over with status 2; so do an object compileProgram did not make, a revoked proxy, options that throw, and a throw whose words cannot be read', () => {

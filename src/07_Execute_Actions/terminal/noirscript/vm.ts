@@ -336,9 +336,10 @@ export interface CompiledFn {
   /**
    * Only with a line table: each named parameter and local, in the order its value starts (the parameters first),
    * with its frame cells (`slot`, as wide as its type) and the pcs where it holds its value: from `from` (0 for a
-   * parameter; else the order after the one that stores its first value) up to `to` (the function's end for a
-   * parameter; else the end of the block that declared it). A debugger reads a frame's variables by it. The code is the
-   * same with the table as without it.
+   * parameter; for a for's variable, the loop's first compare, after its bound is stored, since a name in the bound is
+   * the one outside the loop; else the order after the one that stores its first value) up to `to` (the function's end
+   * for a parameter; else the end of the block or loop that declared it). A debugger reads a frame's variables by it.
+   * The code is the same with the table as without it.
    */
   readonly locals?: readonly LocalEntry[]
 }

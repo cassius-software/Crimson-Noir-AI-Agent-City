@@ -875,6 +875,76 @@ test('cnsdebug: go runs in turns of QUANTUM steps and the rest of the system run
   assert.deepEqual(all("sh -c 'echo go | cnsdebug yes.cns; echo $? >&2' | head -n 1", b, s), ['yes.cns: stopped before its first order (words lists what you can type)', '!141'])
 })
 
+test('cnsdebug: at the console go runs at most QUANTUM steps a turn and over at most an eighth of that, a turn of cnsdebug to each turn of the system', () => {
+  const b = city()
+  const h = host()
+  moving(h)
+  const s = replSession(h)
+  const os = osOf(s)
+  // A line a pass, inside a fn, so over from <main> runs it through without arriving.
+  put('count.cns', 'fn count(n: i32) {\n  let mut i = 0;\n  while i < n {\n    print(i);\n    i += 1;\n  }\n}\ncount(arg_i32(0));\n', b, s)
+  // Its steps a pass, measured: what 1000 more passes cost.
+  const stepsOf = (n: number): number => Number(/^-- (\d+) steps --$/.exec(all(`cns -t count.cns ${n} 2>&1 >/dev/null`, b, s).join('\n'))?.[1])
+  const k = (stepsOf(2000) - stepsOf(1000)) / 1000
+  assert.ok(k > 0, String(k))
+  for (const [word, per] of [['go', QUANTUM], ['over', QUANTUM >> 3]] as const) {
+    moving(h)
+    all('cnsdebug -s 1000000000 count.cns 100000000', b, s)
+    assert.equal(os.prompt, DEBUG_PROMPT)
+    all(word, b, s)
+    assert.equal(os.prompt, '', `${word} still runs`)
+    // A clock that stands still, and one call into the kernel each time: each is one turn of cnsdebug, whose lines
+    // are its passes: at most a turn's steps of them, and at least half that many.
+    h.clock = () => h.t
+    const shown: number[] = []
+    for (let i = 0; i < 12; i++) shown.push(os.system.run(1, Number.POSITIVE_INFINITY).filter((e) => e.kind === 'out').length)
+    const most = Math.ceil(per / k) + 1
+    assert.ok(shown.every((n) => n <= most && n >= per / k / 2), `${word}: ${shown.join(' ')} lines a turn; at most ${most}`)
+    moving(h)
+    os.system.interrupt()
+    os.pump(LINE_MS)
+    drained(os)
+    assert.deepEqual(all('echo $?', b, s), ['130'])
+  }
+})
+
+test('cnsdebug: a line the program left part written ends before cnsdebug\'s own, whether the error output goes elsewhere, to the same file or to the terminal; the echo of a line too long ends on a whole character; the marks stop the run again after restart', () => {
+  const b = city()
+  const s = replSession(host())
+  put('mixed.cns', 'put_byte(65); eprintln(2);\nprint(3);\n', b, s)
+  put('squares.cns', SQUARES, b, s)
+  const begun = ['mixed.cns: stopped before its first order (words lists what you can type)', 'line 1 of <main>: put_byte(65); eprintln(2);', 'cnsdebug> step']
+  assert.deepEqual(all("printf 'step\\nquit\\n' | cnsdebug mixed.cns > out.txt 2> err.txt; cat out.txt; cat err.txt", b, s), [...begun, 'A', 'line 2 of <main>: print(3);', 'cnsdebug> quit', '2'])
+  assert.deepEqual(all("printf 'step\\nquit\\n' | cnsdebug mixed.cns > both.txt 2>&1; cat both.txt", b, s), [...begun, 'A2', 'line 2 of <main>: print(3);', 'cnsdebug> quit'])
+  assert.deepEqual(all('cnsdebug mixed.cns', b, s), begun.slice(0, 2))
+  assert.deepEqual(all('step', b, s), ['A', '!2', 'line 2 of <main>: print(3);'])
+  assert.deepEqual(all('quit', b, s), [])
+  // 1,023 bytes and then a character of two: the cut at WORD_LINE bytes falls inside it, and the echo drops its start.
+  const a = 'a'.repeat(WORD_LINE - 1)
+  assert.deepEqual(all(`printf '%s\\303\\251bc\\nquit\\n' ${a} | cnsdebug squares.cns | tail -n 3`, b, s), [`cnsdebug> ${a}`, `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> quit'])
+  assert.deepEqual(all(`printf '%s\\303\\251\\nquit\\n' ${'a'.repeat(WORD_LINE - 2)} | cnsdebug squares.cns | tail -n 3`, b, s), [`cnsdebug> ${'a'.repeat(WORD_LINE - 2)}é`, "no word '" + 'a'.repeat(40) + "...': words lists them", 'cnsdebug> quit'])
+  assert.deepEqual(all("printf 'mark 6\\ngo\\nrestart\\ngo\\n' | cnsdebug squares.cns | tail -n 4", b, s), ['the run starts again', 'line 4 of <main>: let mut total = 0;', 'cnsdebug> go', 'mark 1: line 6 of <main>: print(i, square(i));'])
+})
+
+test('cnsdebug: its page and the language\'s page say what it does: which words say where the run stands, what an answer repeats, how the run comes to a loop\'s line, and when a line of words gives status 2', () => {
+  const b = city()
+  const s = replSession(host())
+  put('squares.cns', SQUARES, b, s)
+  put('walls.cns', WALLS, b, s)
+  const page = CNS_MANUAL.cnsdebug.replace(/\s+/g, ' ')
+  const doc = readFileSync(DOC, 'utf8').replace(/\s+/g, ' ')
+  assert.ok(page.includes('After each word that runs the program, and after here and restart, cnsdebug says where the run stands.'), 'the page')
+  assert.ok(doc.includes('After each word that runs the program (`go`, `step`, `over`, `out`, `order`, and an empty line that repeats one) and after `here` and `restart`, it says where the run stands'), 'the language\'s page')
+  assert.ok(doc.includes('an answer repeats at most 40 characters of a word, a number or a name it does not know, and shows a name, a type, an order or a source line cut after 120 characters'))
+  assert.ok(doc.includes('at a line of words with no line end in its first 65,536 bytes, and after an internal error'))
+  assert.ok(doc.includes("So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of its own."))
+  // The words that neither run the program nor are here or restart say nothing of where it stands.
+  const said = all("printf 'mark 7\\nmarks\\nshow total\\nlocals\\nglobals\\ncalls\\nlines 1\\nunmark 1\\nwords quit\\nquit\\n' | cnsdebug squares.cns", b, s)
+  assert.deepEqual(said.slice(2).filter((l) => /^(part way through )?line \d+ of /.test(l)), ['line 4 of <main>: let mut total = 0;'], 'only calls names the line, as its answer')
+  // A last line of words with no line end is read: the status is the run's own.
+  assert.deepEqual(all("printf 'go' | cnsdebug walls.cns > /dev/null 2>&1; echo $?; printf 'quit' | cnsdebug walls.cns > /dev/null; echo $?", b, s), ['1', '0'])
+})
+
 test('cnsdebug: one snapshot of the city for a program that reads it, taken at the start and kept for every restart; none for one that does not', () => {
   const b = city()
   const s = replSession(host())

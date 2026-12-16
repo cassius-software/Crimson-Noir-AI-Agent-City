@@ -294,14 +294,14 @@ test('the line of the order before a pc names a failing order\'s line from anywh
   assert.equal(lineBefore(line.main, 6), 4, 'the call at 4 returns to 6')
 })
 
-test('locals: compiled with lines and locals, as compileProgram compiles a file, each function names its parameters from pc 0 to its end, each let from the order after its first store to the end of its block, and a for\'s variable over its loop; the code, pools, frame and ceiling are the same, and without lines there is no table', () => {
+test('locals: compiled with lines and locals, as compileProgram compiles a file, each function names its parameters from pc 0 to its end, each let from the order after its first store to the end of its block, and a for\'s variable over its loop from its first compare, after its bound (which reads the names outside the loop); the code, pools, frame and ceiling are the same, and without lines there is no table', () => {
   const SRC = 'fn f(a: i32, b: i32) -> i32 {\n  let c = a + b;\n  if c > 3 {\n    let d = c * 2;\n    print(d);\n  }\n  for i in 0..c {\n    let c = i;\n    print(c);\n  }\n  c\n}\nprint(f(1, 2));\n'
   const both = compiled(SRC, { lines: true, locals: true })
   const rows = (fn: CompiledFn): unknown[] => (fn.locals ?? []).map((l) => [l.name, tyName(l.ty), l.slot, l.from, l.to])
-  assert.deepEqual(rows(both.fns[0]!), [['a', 'i32', 0, 0, 86], ['b', 'i32', 1, 0, 86], ['c', 'i32', 2, 11, 84], ['d', 'i32', 3, 30, 36], ['i', 'i32', 3, 41, 81], ['c', 'i32', 5, 63, 69]])
+  assert.deepEqual(rows(both.fns[0]!), [['a', 'i32', 0, 0, 86], ['b', 'i32', 1, 0, 86], ['c', 'i32', 2, 11, 84], ['d', 'i32', 3, 30, 36], ['i', 'i32', 3, 47, 81], ['c', 'i32', 5, 63, 69]])
   assert.deepEqual(rows(both.main), [])
   assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).fns[0]!), [['n', 'i32', 0, 0, 10]])
-  assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).main), [['i', 'i32', 0, 10, 62]])
+  assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).main), [['i', 'i32', 0, 15, 62]])
   assert.deepEqual(rows(compiled(WALLS, { lines: true, locals: true }).fns[0]!), [['xs', '[i32; 3]', 0, 0, 10], ['i', 'i32', 3, 0, 10]])
   for (const src of [SQUARES, WALLS, SRC, 'print(1);', 'fn f(x: f32) -> f32 {\n  let mut y = x;\n  { let z = y; y = z * 2.0; }\n  y\n}\nprint(f(1.5), "two\\tthree", 7u);\n', '']) {
     const plain = compiled(src, {})

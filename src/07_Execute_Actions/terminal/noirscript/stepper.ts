@@ -8,21 +8,34 @@
  * after the rest of the system has had one. The words are plain English: mark, unmark, marks, go, step, over, out,
  * order, here, lines, show, locals, globals, calls, restart, words and quit; an empty line repeats the last step, over,
  * out or order; a carriage return is a blank, as a space and a tab are. Marks are kept by number across a restart and
- * planted again in the new run (debug.ts). Every answer says where the run stands; a failure's lines are the ones cns
- * gives, on the error output, and the run stays to be read (after a setup that failed there is nothing to read, and it
- * says so). An answer repeats at most ECHO characters of what was typed, and marks, locals, globals and calls list at
- * most SHOWN_NAMES lines. Nothing thrown inside escapes: it answers `NAME: internal error: MESSAGE` on the error output
- * and ends the session with status 2.
+ * planted again in the new run (debug.ts). A word that runs the program, here and restart say where the run stands; a
+ * failure's lines are the ones cns gives, on the error output, and the run stays to be read (after a setup that failed
+ * there is nothing to read, and it says so). An answer repeats at most ECHO characters of a word, number or name it
+ * does not know, shows a name, a type, an order or a source line cut after SHOWN_TEXT characters, and marks, locals,
+ * globals and calls list at most SHOWN_NAMES lines. A line the program left part written on its output is ended before
+ * the stepper says anything. Nothing thrown inside escapes: it answers `NAME: internal error: MESSAGE` on the error
+ * output and ends the session with status 2.
  * What breaks if it is removed? cnsdebug has no words, and a host would have to build them again over debug.ts.
  */
 import type { NoirOut, NoirProgram } from './program.ts'
 import { programParts } from './program.ts'
 import type { At, DebugStart, Going, Named, Way } from './debug.ts'
-import { Code, DebugRun, SHOWN_NAMES, STEP_MAX, SHOWN_VALUE, keptTables } from './debug.ts'
+import { Code, DebugRun, SHOWN_NAMES, SHOWN_TEXT, STEP_MAX, SHOWN_VALUE, clip, keptTables } from './debug.ts'
 import { tyName } from './ast.ts'
+import type { CompiledFn } from './vm.ts'
 
-/** How cnsdebug starts a program (debug.ts DebugStart): `start`'s options, its whole input and the steps of a turn. */
-export type NoirDebugStart = DebugStart
+/**
+ * How cnsdebug starts a program (debug.ts DebugStart): `start`'s options, its whole input and the steps of a turn; and
+ * whether the program's two outputs reach one place.
+ */
+export interface NoirDebugStart extends DebugStart {
+  /**
+   * True when the ordinary and the error output reach one place (both the terminal, or one file), where a line on the
+   * error output also ends a line the program left part written on the ordinary one. Absent or false, they are taken
+   * to go to two places, and only a line end on the ordinary output ends it.
+   */
+  readonly joined?: boolean
+}
 
 /** What one turn of the stepper gave: what to write, in order, and whether the word goes on or the session is over. */
 export interface NoirStepperTurn {
@@ -99,10 +112,17 @@ const line1 = (text: string): NoirOut => Object.freeze({ fd: 1, text })
 const DONE: NoirStepperTurn = Object.freeze({ out: Object.freeze([]), going: false, done: true })
 /** What locals, globals and show answer after a setup that failed: no order ran, and the arena may not hold globals. */
 const SETUP_NOTHING = 'the run failed before its first order: nothing holds a value'
-/** The most characters of a person's own text an answer repeats; a longer text is cut there and ends in `...`. */
+/**
+ * The most characters of a person's own text an answer repeats when it is no word, number or name it knows; a longer
+ * text is cut there and ends in `...`.
+ */
 const ECHO = 40
-/** A person's text as an answer repeats it: cut after ECHO characters. */
-const cut = (text: string): string => (text.length > ECHO ? `${text.slice(0, ECHO)}...` : text)
+/** A person's text as an answer repeats it: cut after ECHO characters (code points, so a character is never split). */
+const cut = (text: string): string => clip(text, ECHO)
+/** A name of the program or a type as an answer shows it: cut after SHOWN_TEXT characters. */
+const nameText = (text: string): string => clip(text, SHOWN_TEXT)
+/** A function as an answer names it: `<main>`, or `fn NAME`. */
+const fnText = (fn: CompiledFn): string => (fn.name === '<main>' ? '<main>' : `fn ${nameText(fn.name)}`)
 /** The words of something thrown; one whose words cannot be read says so instead of throwing again. */
 function why(e: unknown): string {
   try {
@@ -241,7 +261,7 @@ class Stepper implements NoirStepper {
     for (const o of this.run.take()) {
       if ('bytes' in o) {
         if (o.bytes.length > 0) this.partial = o.bytes[o.bytes.length - 1] !== 10
-      } else this.partial = false
+      } else if (o.fd === 1 || this.opts.joined === true) this.partial = false
       this.out.push(o)
     }
   }
@@ -249,7 +269,7 @@ class Stepper implements NoirStepper {
   /** `line 5 of <main>`, `part way through line 6 of <main>`, or `the end of <main>`. */
   private place(): string {
     const w = this.run.where()
-    const fn = w.fn.name === '<main>' ? '<main>' : `fn ${w.fn.name}`
+    const fn = fnText(w.fn)
     const line = this.code.lineAt(w.fn, w.at.pc)
     if (line === 0) return `the end of ${fn}`
     const start = this.code.startsStretch(w.at.fn, w.at.pc)
@@ -259,7 +279,7 @@ class Stepper implements NoirStepper {
   /** `still on line 1 of <main> after 1000000 steps: TEXT`: where a step, over or out gave up. */
   private still(): string {
     const w = this.run.where()
-    const fn = w.fn.name === '<main>' ? '<main>' : `fn ${w.fn.name}`
+    const fn = fnText(w.fn)
     const line = this.code.lineAt(w.fn, w.at.pc)
     if (line === 0) return `still at the end of ${fn} after ${STEP_MAX} steps`
     return `still on line ${line} of ${fn} after ${STEP_MAX} steps: ${this.code.text(line, true)}`
@@ -332,7 +352,7 @@ class Stepper implements NoirStepper {
     const f = this.code.fnNamed(what)
     if (f < 0) return this.say(`no fn named '${cut(what)}' in ${this.code.parts.name}`)
     const had = this.marks.find((m) => m.fn === what)
-    if (had !== undefined) return this.say(`fn ${what} has mark ${had.id} already`)
+    if (had !== undefined) return this.say(`fn ${nameText(what)} has mark ${had.id} already`)
     const fn = this.code.fns[f]!
     this.add({ id: this.nextMark++, line: this.code.lineAt(fn, 0), fn: what, at: [{ fn: f, pc: 0 }] })
   }
@@ -345,7 +365,7 @@ class Stepper implements NoirStepper {
 
   private markText(m: Mark): string {
     const text = m.line === 0 ? '' : `: ${this.code.text(m.line, true)}`
-    return m.fn === null ? `mark ${m.id} on line ${m.line}${text}` : `mark ${m.id} on fn ${m.fn}, line ${m.line}${text}`
+    return m.fn === null ? `mark ${m.id} on line ${m.line}${text}` : `mark ${m.id} on fn ${nameText(m.fn)}, line ${m.line}${text}`
   }
 
   private unmark(rest: readonly string[]): void {
@@ -377,7 +397,7 @@ class Stepper implements NoirStepper {
     if (f !== null && f.kind === 'failed') {
       if (this.run.failedAtSetup) return this.say(`the run failed before its first order: ${f.error}`)
       const fn = this.run.calls()[0]!
-      this.say(`line ${f.line} of ${fn.fn.name === '<main>' ? '<main>' : `fn ${fn.fn.name}`}: ${this.code.text(f.line, true)}`)
+      this.say(`line ${f.line} of ${fnText(fn.fn)}: ${this.code.text(f.line, true)}`)
       return this.say(`the run failed here after ${this.run.steps} steps: ${f.error}`)
     }
     this.say(this.place())
@@ -413,24 +433,26 @@ class Stepper implements NoirStepper {
     const local = f?.kind === 'ended' ? undefined : this.run.locals().find((l) => l.name === name)
     const v = local ?? this.run.globals().find((g) => g.name === name)
     if (v === undefined) return this.say(`no '${cut(name)}' here: not a variable of the running fn, nor a global`)
-    if (m[2] === undefined) return this.value(name, v)
+    if (m[2] === undefined) return this.value(nameText(name), v)
     const i = Number(m[2])
     const e = this.run.element(v.ty, v.cell, i)
-    if ('len' in e) return this.say(`${name}[${cut(m[2])}]: index ${cut(m[2])} out of bounds (len ${e.len})`)
-    if ('why' in e) return this.say(`${name}[${cut(m[2])}]: ${e.why}`)
-    this.value(`${name}[${i}]`, { name, ty: e.ty, cell: e.cell })
+    if ('len' in e) return this.say(`${nameText(name)}[${cut(m[2])}]: index ${cut(m[2])} out of bounds (len ${e.len})`)
+    if ('why' in e) return this.say(`${nameText(name)}[${cut(m[2])}]: ${e.why}`)
+    this.value(`${nameText(name)}[${i}]`, { name, ty: e.ty, cell: e.cell })
   }
 
+  /** `LABEL: TYPE = VALUE`, the label's name and the type cut after SHOWN_TEXT characters. */
   private value(label: string, v: Named): void {
     const text = this.run.value(v.ty, v.cell)
-    this.say(text === null ? `${label}: ${tyName(v.ty)} is longer than ${SHOWN_VALUE} characters: show ${label}[i] shows one element` : `${label}: ${tyName(v.ty)} = ${text}`)
+    const ty = nameText(tyName(v.ty))
+    this.say(text === null ? `${label}: ${ty} is longer than ${SHOWN_VALUE} characters: show ${label}[i] shows one element` : `${label}: ${ty} = ${text}`)
   }
 
   private named(list: readonly Named[] | null, none: string): void {
     if (this.run.failedAtSetup) return this.say(SETUP_NOTHING)
     if (list === null) return this.say('the run has ended: no fn is running')
     if (list.length === 0) return this.say(none)
-    for (const v of list.slice(0, SHOWN_NAMES)) this.value(v.name, v)
+    for (const v of list.slice(0, SHOWN_NAMES)) this.value(nameText(v.name), v)
     if (list.length > SHOWN_NAMES) this.say(`... and ${list.length - SHOWN_NAMES} more: show NAME shows one`)
   }
 
@@ -440,8 +462,8 @@ class Stepper implements NoirStepper {
     if (this.run.failedAtSetup) return this.say('the run failed before its first order: no calls are open')
     const calls = this.run.calls()
     for (const [k, c] of calls.slice(0, SHOWN_NAMES).entries()) {
-      const fn = c.fn.name === '<main>' ? '<main>' : `fn ${c.fn.name}`
-      const at = `line ${c.line} of ${fn}: ${this.code.text(c.line, true)}`
+      // A pc with no line (an empty <main>) is the end of its fn, as where the run stands says.
+      const at = c.line === 0 ? `the end of ${fnText(c.fn)}` : `line ${c.line} of ${fnText(c.fn)}: ${this.code.text(c.line, true)}`
       this.say(k === 0 ? at : `  called from ${at}`)
     }
     if (calls.length > SHOWN_NAMES) this.say(`  ... and ${calls.length - SHOWN_NAMES} more`)

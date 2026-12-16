@@ -20,22 +20,24 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   messages under its own name, then starts the program stopped before its first order and reads plain words at the
   prompt `cnsdebug> `: `mark` by line or fn, `unmark`, `marks`, `go` (to a mark or the end, or for a number of steps),
   `step`, `over`, `out`, `order`, `here`, `lines`, `show` (a variable, or one element of it), `locals`, `globals`,
-  `calls`, `restart`, `words` and `quit`; an empty line repeats the last `step`, `over`, `out` or `order`. After a
-  failure it shows what `cns` shows, and the run stays to be read, each variable that held a value at the failing
-  order: `walls.cns` shows `i: i32 = 3`. A mark is written into the run's own copy of the code (a `BREAK` the compiler
-  never emits, met only in the VM's default case), so a run stopped at marks takes the steps `cns -t` counts, which
-  tests hold over a corpus with a mark on every line and, stop by stop, over hundreds of seeded programs. A file's
-  compile now keeps a locals table beside the line table, and the code is the same with it; a noir line is compiled
-  with neither, and the golden digest of what every noir line of the fuzz corpora, the adversarial shapes, the lessons
-  and the probes gives (`noir asm` listings included) is unchanged, as are the tests of what `cns` and `cnslist` give.
-  `go` runs in turns of 16,384 steps and `step`, `over`, `out` and `order` in turns of 2,048, `step`, `over` and `out`
-  give up after 1,000,000, and each turn queues at most 65,536 characters of output and its last order's, so it never
-  holds the page and Ctrl+C (130), `stop` (143) and a closed pipe (141) end it. `-i file` gives the program its input
-  and `-s` its budget. The status is the program's own once it ended, 1 once it failed and 0 before; 2 when nothing
-  ran. `man cnsdebug` is the page, `man cns`, `man cnslist` and `man noir` name it, and `docs/crimson-noir-script.md`
-  has a new part, "Stepping through one: `cnsdebug`", whose examples `cnsbin.test.ts` runs as written. Tests: 13 in
-  `noirscript/stepper.test.ts`, 2 in `fuzz.test.ts`, 3 in `program.test.ts`, 1 each in `lines.test.ts` and
-  `resume.test.ts`, and 7 in `cnsbin.test.ts`.
+  `calls`, `restart`, `words` and `quit`; an empty line repeats the last `step`, `over`, `out` or `order`. A mark on a
+  line, `step` and `over` stop where the run comes to the line: a loop's line on each pass, a loop written on one line
+  too, and never again for a `while`'s jump back or an `if`'s jump past its `else`; `over` runs through every call it
+  meets, even once the fn it began in has returned. After a failure it shows what `cns` shows, and the run stays to be
+  read, each variable that held a value at the failing order: `walls.cns` shows `i: i32 = 3`. A mark is written into
+  the run's own copy of the code (a `BREAK` the compiler never emits, met only in the VM's default case), so a run
+  stopped at marks takes the steps `cns -t` counts, which tests hold over a corpus with a mark on every line and, stop
+  by stop, over hundreds of seeded programs. A file's compile now keeps a locals table beside the line table, and the
+  code is the same with it; a noir line is compiled with neither, and the golden digest of what every noir line of the
+  fuzz corpora, the adversarial shapes, the lessons and the probes gives (`noir asm` listings included) is unchanged,
+  as are the tests of what `cns` and `cnslist` give. `go` runs in turns of 16,384 steps and `step`, `over`, `out` and
+  `order` in turns of 2,048, `step`, `over` and `out` give up after 1,000,000, and each turn queues at most 65,536
+  characters of output and its last order's, so it never holds the page and Ctrl+C (130), `stop` (143) and a closed
+  pipe (141) end it. `-i file` gives the program its input and `-s` its budget. The status is the program's own once
+  it ended, 1 once it failed and 0 before; 2 when nothing ran. `man cnsdebug` is the page, `man cns`, `man cnslist`
+  and `man noir` name it, and `docs/crimson-noir-script.md` has a new part, "Stepping through one: `cnsdebug`", whose
+  examples `cnsbin.test.ts` runs as written. Tests: 19 in `noirscript/stepper.test.ts`, 2 in `fuzz.test.ts`, 3 in
+  `program.test.ts`, 1 each in `lines.test.ts` and `resume.test.ts`, and 10 in `cnsbin.test.ts`.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held

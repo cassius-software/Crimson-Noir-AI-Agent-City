@@ -455,8 +455,9 @@ function* readInput(sys: Sys, file: string): Task<Uint8Array | number> {
  * One line of words from the input, without its line end; null at the end of the input. At the terminal a read hands
  * one typed line whole, and the console shows DEBUG_PROMPT before it; anywhere else the line is read a byte at a time
  * (as the shell's `read` reads), so nothing after it is taken from the input. `long` is set, and the bytes past
- * WORD_LINE dropped, when the line holds more. Away from the terminal at most WORD_LINE_READ bytes of a line are read:
- * `endless` is set when none of them ended it.
+ * WORD_LINE dropped (with the start of a character the cut left unfinished, so the text ends on a whole one), when the
+ * line holds more. Away from the terminal at most WORD_LINE_READ bytes of a line are read: `endless` is set when none
+ * of them ended it.
  */
 function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; readonly long: boolean; readonly endless: boolean } | null> {
   const bytes: number[] = []
@@ -481,7 +482,35 @@ function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; reado
     if (tty) sys.prompt('')
   }
   if (!ended && bytes.length === 0) return null
-  return { text: new TextDecoder('utf-8').decode(Uint8Array.from(bytes)), long, endless: false }
+  return { text: new TextDecoder('utf-8').decode(Uint8Array.from(long ? whole(bytes) : bytes)), long, endless: false }
+}
+
+/** `bytes` without the start of a UTF-8 character that a cut left unfinished at their end. */
+function whole(bytes: readonly number[]): readonly number[] {
+  let lead = bytes.length - 1
+  while (lead >= 0 && bytes.length - lead < 4 && (bytes[lead] & 0xc0) === 0x80) lead--
+  if (lead < 0) return bytes
+  const b = bytes[lead]
+  const needs = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1
+  return bytes.length - lead < needs ? bytes.slice(0, lead) : bytes
+}
+
+/**
+ * Whether the ordinary and the error output reach one place, the terminal or one file, where a line on the error output
+ * also ends a line left part written on the ordinary one. Two pipes cannot be told apart, so a pipe is taken as a place
+ * of its own.
+ */
+function* joined(sys: Sys): Task<boolean> {
+  if (sys.isatty(1) && sys.isatty(2)) return true
+  if (!sys.isOpen(1) || !sys.isOpen(2)) return false
+  try {
+    const out = yield* sys.fstat(1)
+    const err = yield* sys.fstat(2)
+    return out !== null && err !== null && out.dev === err.dev && out.ino === err.ino
+  } catch (e) {
+    if (!(e instanceof OsError)) throw e
+    return false
+  }
 }
 
 /**
@@ -524,7 +553,7 @@ function* cnsdebug(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<n
       return 1
     }
   }
-  const stepper = startStepper(program, { args: call.args, tables, input, limits: call.steps === null ? undefined : { steps: call.steps }, quantum: QUANTUM })
+  const stepper = startStepper(program, { args: call.args, tables, input, limits: call.steps === null ? undefined : { steps: call.steps }, quantum: QUANTUM, joined: yield* joined(sys) })
   const tty = sys.isatty(0)
   // One turn of the stepper each turn of the system: its answer written, then a breath.
   let turn = stepper.start()
@@ -696,8 +725,9 @@ WHAT IT DOES
       words [WORD]  this list, or more about one word
       quit          leave cnsdebug
     An empty line repeats the last step, over, out or order. After each
-    word cnsdebug says where the run stands. What the program writes
-    comes out as it runs, among cnsdebug's own lines.
+    word that runs the program, and after here and restart, cnsdebug
+    says where the run stands. What the program writes comes out as it
+    runs, among cnsdebug's own lines.
 
 OPTIONS
     -i input   the program's input: the whole file, read before the run

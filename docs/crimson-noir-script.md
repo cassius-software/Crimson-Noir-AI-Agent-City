@@ -623,23 +623,25 @@ fn <main>() -> void  frame 0 stack 2
 starts the program stopped before its first order and reads words from its input, a line at a time, at the prompt
 `cnsdebug> `. The words after the file are the program's arguments, `-s` sets the step budget as for `cns`, and the
 program's input is the whole file `-i` names, read before the run starts (at most 1,048,576 bytes), or empty. The input
-of `cnsdebug` holds the words, so neither the program nor its input can be `-`. After each word it says where the run
-stands: `line 5 of <main>: TEXT` before the first order of a stretch of the line table, `part way through line 6 of
-<main>: TEXT` anywhere else in one, a fn by `fn NAME`, and each source line as `cnslist` notes it. What the program
-writes comes out as it runs, among the lines of `cnsdebug`; when the program has written part of a line, `cnsdebug`
-ends that line before it says anything. Away from the terminal each line of words is shown after the prompt, before
-its answer, so a transcript reads as it would at the terminal; a carriage return before a line end is a blank, so a
-words file with CR LF line ends reads as one with LF. A line of words holds at most 1,024 bytes (a longer one is
-refused), and away from the terminal a line with no line end in its first 65,536 bytes ends `cnsdebug` with status 2.
+of `cnsdebug` holds the words, so neither the program nor its input can be `-`. After each word that runs the program
+(`go`, `step`, `over`, `out`, `order`, and an empty line that repeats one) and after `here` and `restart`, it says where
+the run stands: `line 5 of <main>: TEXT` before the first order of a stretch of the line table, `part way through line 6
+of <main>: TEXT` anywhere else in one, `the end of <main>` where no line is (an empty file), a fn by `fn NAME`, and each
+source line as `cnslist` notes it. What the program writes comes out as it runs, among the lines of `cnsdebug`; when the
+program has written part of a line, `cnsdebug` ends that line before it says anything. Away from the terminal each line
+of words is shown after the prompt, before its answer, so a transcript reads as it would at the terminal; a carriage
+return before a line end is a blank, so a words file with CR LF line ends reads as one with LF. A line of words holds at
+most 1,024 bytes (a longer one is refused), and away from the terminal a line with no line end in its first 65,536 bytes
+ends `cnsdebug` with status 2.
 
 | word | what it does |
 |---|---|
-| `mark LINE`, `mark FN` | stop before the first order of each stretch of that line, in every fn; or before the first order of fn FN |
+| `mark LINE`, `mark FN` | stop each time the run comes to that line, in every fn; or before the first order of fn FN |
 | `unmark N`, `unmark all` | take mark N off, or every mark; a mark's number is never given to another |
 | `marks` | list the marks |
 | `go`, `go STEPS` | run on to a mark, the end of the run or a failure; with STEPS, stop once that many more steps have run |
-| `step` | run to the first order of a stretch, in any fn: the next line, a call's first line, or the same line again |
-| `over` | as `step`, but never stopping deeper in the calls than where it began (a mark still stops it) |
+| `step` | run until the run comes to a line, in any fn: the next line, a call's first line, or the same line on a loop's next pass |
+| `over` | as `step`, but never stopping inside a call made since it began, even once its fn has returned (a mark still stops it) |
 | `out` | run until the running fn has returned; refused in `<main>` |
 | `order` | run one order, as `cnslist` lists them |
 | `here` | where the run stands, the order it runs next and the steps it has taken |
@@ -656,8 +658,8 @@ An empty line repeats the last `step`, `over`, `out` or `order`. A failure shows
 output, and the run stays as it stood: `here`, `calls`, `locals` and `show` read the frames and the variables of the
 failed run, each variable that held a value at the order that failed (the last order of a block too). A run whose
 setup failed (an arena too small to start) ran no order, and `cnsdebug` says so instead of reading it. `marks`,
-`locals`, `globals` and `calls` show at most 64 and count the rest, and an answer repeats at most 40 characters of
-what was typed.
+`locals`, `globals` and `calls` show at most 64 and count the rest; an answer repeats at most 40 characters of a word,
+a number or a name it does not know, and shows a name, a type, an order or a source line cut after 120 characters.
 
 ```console
 $ printf 'mark third\ngo\nlocals\ngo\nstep\ncalls\nshow i\nshow xs[2]\n' | cnsdebug walls.cns; echo $?
@@ -744,6 +746,43 @@ cnsdebug: -i must name a file: the input holds the words
 2
 ```
 
+The run comes to a line, for a mark on it, `step` and `over`, where the line table starts a stretch of the line's code,
+except at a stretch that only leaves a line it has a stretch of already: a `while`'s jump back after its body, an `if`'s
+jump past its `else`, and `<main>`'s return after its last statement. There it comes to the line the jump lands on, or
+leaves the fn. And where a loop's jump back lands inside the stretch it jumps from (a loop written on one line), it
+comes to the line there on each pass. So a mark on a loop's line stops at a `while`'s compare each time it runs; and
+before a `for` starts, then at its compare each time it runs when it is written on one line, or at its step after each
+pass when its body has lines of its own.
+
+```cns passes.cns
+let mut total = 0;
+for i in 0..3 { total += i; }
+print(total);
+```
+
+```console
+$ printf 'mark 2\ngo\ngo\nshow i\ngo\ngo\ngo\ngo\n' | cnsdebug passes.cns
+passes.cns: stopped before its first order (words lists what you can type)
+line 1 of <main>: let mut total = 0;
+cnsdebug> mark 2
+mark 1 on line 2: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> show i
+i: i32 = 0
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+3
+the run ended with status 0 after 52 steps
+```
+
 A mark changes no step. `cnsdebug` writes a mark into its run's own copy of a function's code, never into the program's
 (vm.ts `BREAK`, an order the compiler never emits); the VM meets it only in its switch's default case and stops before
 it without taking a step, and `cnsdebug` runs the order the mark covers alone before writing the mark again. So a run
@@ -759,7 +798,8 @@ characters of the program's output and the characters of its last order, its byt
 Ctrl+C ends `cnsdebug` (130) at the end of a turn. A program that reads the city gets one snapshot when `cnsdebug`
 starts, kept for every `restart`. The status is the program's own once it ended, 1 once it failed, and 0 when the words
 ended before the run did; 2 when nothing ran (a wrong call, a file or an input that could not be read, a file that did
-not compile), at a line of words with no line end, and after an internal error, which `cnsdebug` answers as
+not compile), at a line of words with no line end in its first 65,536 bytes, and after an internal error, which
+`cnsdebug` answers as
 `NAME: internal error: MESSAGE` instead of throwing.
 
 ### Limits
