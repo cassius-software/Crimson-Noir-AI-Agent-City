@@ -403,13 +403,17 @@ function drawPlan(el: HTMLCanvasElement | null, o: PlanScene): void {
   ctx.fill()
 }
 
-/** The card's width in CSS px while `active` (the plan's cells are sized from it); 416 until it is measured. */
+/**
+ * The card's width in its own CSS px while `active` (the plan's cells are sized from it); 416 until it is measured.
+ * `offsetWidth`, not the bounding rect's: inside the zoomed layer (.ui-zoom) the rect is in the window's px, the zoom
+ * times as wide, and a plan sized from it stood wider than the card's room from a zoom of 1.02 up.
+ */
 function useWidth(ref: RefObject<HTMLElement | null>, active: boolean): number {
   const [width, setWidth] = useState(416)
   useEffect(() => {
     const el = ref.current
     if (!active || !el) return
-    const read = () => setWidth(Math.round(el.getBoundingClientRect().width) || 416)
+    const read = () => setWidth(el.offsetWidth || 416)
     read()
     if (typeof ResizeObserver !== 'function') return
     const watch = new ResizeObserver(read)

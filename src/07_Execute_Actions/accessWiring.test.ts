@@ -257,6 +257,12 @@ test('inside the text zoom, every length measured in the window\'s pixels is div
     assert.equal(edges.length, 1, `--${v} places the lifted foot`)
     assert.equal(lifted.match(new RegExp(`calc\\(var\\(--${v},[^)]*\\)_/_var\\(--ui-zoom,1\\)\\)`, 'g'))?.length, 1, `--${v} is divided by the zoom`)
   }
+  // The furnishing card sizes its plan's cells from its own width: read in the card's own px, never from a bounding
+  // rect, which inside the zoomed layer is the zoom times as wide (a hall's plan then outgrew the card's room).
+  const width = HOME.slice(HOME.indexOf('function useWidth('), HOME.indexOf('// ---------------------------------------------------------------- the sky floor\'s row'))
+  assert.ok(width.includes('const read = () => setWidth(el.offsetWidth || 416)'), 'the card\'s own px')
+  assert.ok(!width.includes('getBoundingClientRect'), 'no rect in the window\'s px')
+  assert.ok(HOME.includes('const cell = Math.max(9, Math.floor(Math.min(width - 40, 384) / cols))'), 'the cells from that width')
 })
 
 test('the glass: the shell writes it onto <html> from the city\'s profile, once, and the stylesheet answers with solid ink', () => {
