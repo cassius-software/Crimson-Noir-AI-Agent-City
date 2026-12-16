@@ -65,7 +65,7 @@ html[data-contrast='high'] .noir-titlebar {
 
 /* Accessibility (07_Execute_Actions/access.ts writes these onto <html>). --ui-zoom scales every overlay that carries
    .ui-zoom (the HUD, Sloane's card and chip, the wardrobe, the action card, the way-out card, the shops' card, a home's doorstep card, the
-   first walk's card, the onboarding, the touch Menu's sheet, the conversation's label and panel) without the canvas or the touch buttons, 100 % to 200 %. data-contrast="high" flattens every glass surface (matched by the glass's own classes, brand/tokens.css, so every
+   first walk's card, the onboarding, the touch Menu's sheet, the conversation's label and panel) without the canvas or the touch buttons: the text size, 100 % to 200 %, times the screen's fit (07_Execute_Actions/screenFit.ts, 1 to 4). data-contrast="high" flattens every glass surface (matched by the glass's own classes, brand/tokens.css, so every
    panel holds without each file knowing) to white on black with a solid border and no blur, light or shadow, lifts
    every control on one to black on white, and gives keyboard focus a thick ring; pulsing dots hold still. */
 :root {
