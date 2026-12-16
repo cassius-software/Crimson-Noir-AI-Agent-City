@@ -409,7 +409,7 @@ test('the screen takes time in proportion to the line: no pattern backtracks on 
   }
   screen('warm')
   const base = Math.min(time('word '.repeat(20_000)), time('word '.repeat(20_000)))
-  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000)]) {
+  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000), '#d7f '.repeat(20_000), ' '.repeat(100_000) + '#d7f', 'color:' + ' \t'.repeat(50_000) + '#d7f']) {
     const ms = Math.min(time(t), time(t))
     assert.ok(ms < 20 * Math.max(base, 5), `${t.slice(0, 6)}… took ${ms.toFixed(0)} ms against ${base.toFixed(0)} ms for plain words`)
   }
