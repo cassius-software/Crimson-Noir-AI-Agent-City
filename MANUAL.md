@@ -1575,7 +1575,9 @@ numbers read 0.
   begins a note the shell skips, a script's path is refused until `chmod +x` while `sh` runs it anyway, a script in
   `~/bin` runs by its name, `man -k` searches only the pages' names and one-line summaries, `${#name}` counts every
   character, `unset` takes a name away, `*` matches any characters, the home folder outlives a reload and `/tmp` does
-  not), that no shell lesson writes outside `~/lessons`, how a shell line is compared, and when it is judged: a line
+  not), that no shell lesson writes outside `~/lessons`, that no lesson names how many programs `/bin` holds (the
+  lines that read `/bin` as a whole pass with a bigger `/bin` too, so a program added later leaves every lesson true),
+  how a shell line is compared, and when it is judged: a line
   still going after its first moment when it ends, also with a background job running and over several rows; not after
   Ctrl+C, a line typed behind it or a lesson moved on. The browser smoke's
   `tty` scenario lists the lessons, runs lesson 1 line by line in Chrome and sees its finished mark kept and listed, and
