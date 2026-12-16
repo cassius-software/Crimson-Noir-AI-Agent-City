@@ -8,20 +8,21 @@
  * after the rest of the system has had one. The words are plain English: mark, unmark, marks, go, step, over, out,
  * order, here, lines, show, locals, globals, calls, restart, words and quit; an empty line repeats the last step, over,
  * out or order; a carriage return is a blank, as a space and a tab are. Marks are kept by number across a restart and
- * planted again in the new run (debug.ts). A word that runs the program, here and restart say where the run stands; a
- * failure's lines are the ones cns gives, on the error output, and the run stays to be read (after a setup that failed
- * there is nothing to read, and it says so). An answer repeats at most ECHO characters of a word, number or name it
- * does not know, shows a name, a type, an order or a source line cut after SHOWN_TEXT characters, and marks, locals,
- * globals and calls list at most SHOWN_NAMES lines. A line the program left part written on its output is ended before
- * the stepper says anything. Nothing thrown inside escapes: it answers `NAME: internal error: MESSAGE` on the error
- * output and ends the session with status 2.
+ * planted again in the new run (debug.ts); a fn's mark stops the run each time a call enters the fn. show takes a
+ * name and any number of indexes, each into the element the ones before it picked. A word that runs the program, here
+ * and restart say where the run stands; a failure's lines are the ones cns gives, on the error output, and the run
+ * stays to be read (after a setup that failed there is nothing to read, and it says so). An answer repeats at most
+ * ECHO characters of a word, number or name it does not know, shows a name, a type, an order or a source line cut
+ * after SHOWN_TEXT characters, and marks, locals, globals and calls list at most SHOWN_NAMES lines, as a line of
+ * `lines` names at most SHOWN_NAMES marks. A line the program left part written on its output is ended before the
+ * stepper says anything. Nothing thrown inside escapes: it answers `NAME: internal error: MESSAGE` on the error output
+ * and ends the session with status 2.
  * What breaks if it is removed? cnsdebug has no words, and a host would have to build them again over debug.ts.
  */
 import type { NoirOut, NoirProgram } from './program.ts'
 import { programParts } from './program.ts'
 import type { At, DebugStart, Going, Named, Way } from './debug.ts'
-import { Code, DebugRun, SHOWN_NAMES, SHOWN_TEXT, STEP_MAX, SHOWN_VALUE, clip, keptTables } from './debug.ts'
-import { tyName } from './ast.ts'
+import { Code, DebugRun, SHOWN_NAMES, SHOWN_TEXT, STEP_MAX, SHOWN_VALUE, clip, keptTables, typeText } from './debug.ts'
 import type { CompiledFn } from './vm.ts'
 
 /**
@@ -90,7 +91,7 @@ const WORDS: readonly (readonly [string, string, string])[] = [
 
 /** More about each word, for `words WORD`. */
 const MORE: Readonly<Record<string, readonly string[]>> = {
-  mark: ['mark 6 stops the run before the code of line 6 each time it comes to it;', 'mark square stops it before the first order of fn square. A mark changes', 'no step.'],
+  mark: ['mark 6 stops the run before the code of line 6 each time it comes to it;', 'mark square stops it each time fn square is called, before its first', 'order. A mark changes no step.'],
   unmark: ["unmark 2 takes mark 2 off; unmark all takes every mark off. A mark's", 'number is never given to another.'],
   marks: ['marks lists each mark by its number, with its line.'],
   go: ['go runs on until a mark, the end of the run or a failure; go 100 stops', 'once 100 more steps have run (a few past, when the last order copies an', 'array). It runs in turns, and Ctrl+C ends cnsdebug.'],
@@ -100,7 +101,7 @@ const MORE: Readonly<Record<string, readonly string[]>> = {
   order: ['order runs one order, as cnslist lists them.'],
   here: ['here says the line the run stands on, the order it runs next and the', 'steps it has taken.'],
   lines: ['lines shows nine lines of the source around where the run stands, or', 'around LINE, with <- by where it stands and by each mark.'],
-  show: ['show NAME shows a variable of the running fn, or a global, as print', 'would; show NAME[3] shows one element of an array, a vector or a column.'],
+  show: ['show NAME shows a variable of the running fn, or a global, as print', 'would; show NAME[3] shows one element of an array, a vector or a column,', 'and show NAME[3][1] one element of that element.'],
   locals: ['locals shows each variable of the running fn that holds a value where', 'the run stands: its parameters, then its locals.'],
   globals: ['globals shows each global of the program in the order written; one whose', 'let has not run yet holds zeros.'],
   calls: ['calls shows the running fn and its line, then each fn that called it and', 'the line of the call.'],
@@ -133,11 +134,15 @@ function why(e: unknown): string {
   }
 }
 
-/** A mark: its number, what was marked (a line, or a fn by its name), and the orders it covers. */
+/**
+ * A mark: its number, what was marked (a line, or a fn by its name and its place among Code.fns, -1 for a line), and
+ * the orders it covers: a line's places, or each call of the fn.
+ */
 interface Mark {
   readonly id: number
   readonly line: number
   readonly fn: string | null
+  readonly place: number
   readonly at: readonly At[]
 }
 
@@ -315,7 +320,8 @@ class Stepper implements NoirStepper {
     this.going = null
     switch (stop.kind) {
       case 'mark': {
-        const m = this.marks.find((k) => k.at.some((a) => a.fn === stop.at.fn && a.pc === stop.at.pc))
+        // Where a call entered a fn, the fn's mark; anywhere else, the mark of a line that covers the order.
+        const m = stop.entry ? this.marks.find((k) => k.place === stop.at.fn) : this.marks.find((k) => k.fn === null && k.at.some((a) => a.fn === stop.at.fn && a.pc === stop.at.pc))
         return this.say(`mark ${m?.id ?? '?'}: ${this.place()}`)
       }
       case 'still': return this.say(this.still())
@@ -348,20 +354,32 @@ class Stepper implements NoirStepper {
       }
       const had = this.marks.find((m) => m.fn === null && m.line === line)
       if (had !== undefined) return this.say(`line ${line} has mark ${had.id} already`)
-      return this.add({ id: this.nextMark++, line, fn: null, at })
+      return this.add({ id: this.nextMark++, line, fn: null, place: -1, at })
     }
     const f = this.code.fnNamed(what)
     if (f < 0) return this.say(`no fn named '${cut(what)}' in ${this.code.parts.name}`)
     const had = this.marks.find((m) => m.fn === what)
     if (had !== undefined) return this.say(`fn ${nameText(what)} has mark ${had.id} already`)
     const fn = this.code.fns[f]!
-    this.add({ id: this.nextMark++, line: this.code.lineAt(fn, 0), fn: what, at: [{ fn: f, pc: 0 }] })
+    // Written over each call of the fn, it stops the run once the call has entered it: a loop that opens the fn's body
+    // comes back to its first order on each pass, and is no call.
+    this.add({ id: this.nextMark++, line: this.code.lineAt(fn, 0), fn: what, place: f, at: this.code.callsOf(f) })
   }
 
   private add(m: Mark): void {
     this.marks.push(m)
-    for (const at of m.at) this.run.plant(at)
+    this.plant(m)
     this.say(this.markText(m))
+  }
+
+  /** Writes mark `m` into the run, over each order it covers. */
+  private plant(m: Mark): void {
+    for (const at of m.at) this.run.plant(at, m.fn !== null)
+  }
+
+  /** Takes mark `m` out of the run. */
+  private lift(m: Mark): void {
+    for (const at of m.at) this.run.lift(at, m.fn !== null)
   }
 
   private markText(m: Mark): string {
@@ -374,7 +392,7 @@ class Stepper implements NoirStepper {
     if (rest[0] === 'all') {
       if (this.marks.length === 0) return this.say('no marks')
       const ids = this.marks.map((m) => m.id)
-      for (const m of this.marks) for (const at of m.at) this.run.lift(at)
+      for (const m of this.marks) this.lift(m)
       this.marks.length = 0
       const more = ids.length > SHOWN_NAMES ? ` and ${ids.length - SHOWN_NAMES} more` : ''
       return this.say(`${ids.length === 1 ? 'mark' : 'marks'} ${ids.slice(0, SHOWN_NAMES).join(', ')}${more} taken off`)
@@ -382,7 +400,7 @@ class Stepper implements NoirStepper {
     const k = /^[0-9]+$/.test(rest[0]!) ? this.marks.findIndex((m) => m.id === Number(rest[0])) : -1
     if (k < 0) return this.say(`no mark ${cut(rest[0]!)}: marks lists them`)
     const [m] = this.marks.splice(k, 1)
-    for (const at of m!.at) this.run.lift(at)
+    this.lift(m!)
     this.say(`mark ${m!.id} taken off`)
   }
 
@@ -418,14 +436,17 @@ class Stepper implements NoirStepper {
     for (let line = from; line <= to; line++) {
       const notes: string[] = []
       if (line === here) notes.push(f === null ? 'here' : 'failed here')
-      for (const m of this.marks) if (m.line === line) notes.push(`mark ${m.id}`)
+      // Many fns on one line put their marks on it: at most SHOWN_NAMES are named, the rest counted.
+      let marks = 0
+      for (const m of this.marks) if (m.line === line && ++marks <= SHOWN_NAMES) notes.push(`mark ${m.id}`)
+      const more = marks > SHOWN_NAMES ? ` and ${marks - SHOWN_NAMES} more` : ''
       const text = `${String(line).padStart(5)}  ${this.code.text(line, false)}`
-      this.say(notes.length === 0 ? text.trimEnd() : `${text}  <- ${notes.join(', ')}`)
+      this.say(notes.length === 0 ? text.trimEnd() : `${text}  <- ${notes.join(', ')}${more}`)
     }
   }
 
   private show(rest: readonly string[]): void {
-    const m = rest.length === 1 ? /^([A-Za-z_][A-Za-z0-9_]*)(?:\[([0-9]+)\])?$/.exec(rest[0]!) : null
+    const m = rest.length === 1 ? /^([A-Za-z_][A-Za-z0-9_]*)((?:\[[0-9]+\])*)$/.exec(rest[0]!) : null
     if (m === null) return this.say('show takes a name, or a name and an index: show xs, show xs[2]')
     if (this.run.failedAtSetup) return this.say(SETUP_NOTHING)
     const name = m[1]!
@@ -433,18 +454,23 @@ class Stepper implements NoirStepper {
     const local = f?.kind === 'ended' ? undefined : this.run.locals().find((l) => l.name === name)
     const v = local ?? this.run.globals().find((g) => g.name === name)
     if (v === undefined) return this.say(`no '${cut(name)}' here: not a variable of the running fn, nor a global`)
-    if (m[2] === undefined) return this.value(nameText(name), v)
-    const i = Number(m[2])
-    const e = this.run.element(v.ty, v.cell, i)
-    if ('len' in e) return this.say(`${nameText(name)}[${cut(m[2])}]: index ${cut(m[2])} out of bounds (len ${e.len})`)
-    if ('why' in e) return this.say(`${nameText(name)}[${cut(m[2])}]: ${e.why}`)
-    this.value(`${nameText(name)}[${i}]`, { name, ty: e.ty, cell: e.cell })
+    // Each index picks an element of what the ones before it picked: show grid[0][1].
+    let label = nameText(name)
+    let at: Named = v
+    for (const [, index] of m[2]!.matchAll(/\[([0-9]+)\]/g)) {
+      const e = this.run.element(at.ty, at.cell, Number(index))
+      if ('len' in e) return this.say(`${label}[${cut(index!)}]: index ${cut(index!)} out of bounds (len ${e.len})`)
+      if ('why' in e) return this.say(`${label}[${cut(index!)}]: ${e.why}`)
+      label = `${label}[${Number(index)}]`
+      at = { name, ty: e.ty, cell: e.cell }
+    }
+    this.value(label, at)
   }
 
   /** `LABEL: TYPE = VALUE`, the label's name and the type cut after SHOWN_TEXT characters. */
   private value(label: string, v: Named): void {
     const text = this.run.value(v.ty, v.cell)
-    const ty = nameText(tyName(v.ty))
+    const ty = typeText(v.ty)
     this.say(text === null ? `${label}: ${ty} is longer than ${SHOWN_VALUE} characters: show ${label}[i] shows one element` : `${label}: ${ty} = ${text}`)
   }
 
@@ -472,7 +498,7 @@ class Stepper implements NoirStepper {
 
   private restart(): void {
     this.run = new DebugRun(this.code, this.opts)
-    for (const m of this.marks) for (const at of m.at) this.run.plant(at)
+    for (const m of this.marks) this.plant(m)
     this.say('the run starts again')
     this.stood()
   }

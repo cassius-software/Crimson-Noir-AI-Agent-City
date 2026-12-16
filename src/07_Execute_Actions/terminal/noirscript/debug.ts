@@ -4,22 +4,26 @@
 /**
  * Why does this file exist? It is how a debugger runs a Crimson Noir Script program kept in a file a little at a time
  * and looks inside it: one run with an arena of its own and its own copy of every function's code, marks written into
- * that copy (vm.ts BREAK) by source line or by fn, and the ways a run goes on: to the next mark or its end (`go`, with
- * an optional count of steps), to where the run next comes to a source line (`step`), the same without stopping inside
- * a call it runs into (`over`, even once the fn it began in has returned), until the running fn returns (`out`), or one
- * order (`order`). Where the run comes to a line (stopsOf) is read from the line table: each stretch's start, except a
- * stretch that only leaves a line it has a stretch of already, by a jump or a return, and <main>'s own return; and
- * where a loop's jump back lands inside its own stretch, so a loop written on one line is come to on each pass, as one
- * over more lines is (a query's loop over its rows is no such loop: its line is come to once). go goes in turns of at
- * most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one order a resume, in
- * turns of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its bytes joined into
- * one piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark the run stands on
- * is written back for the one order it covers and then written again, so a run stopped at marks takes exactly the steps
- * of a run without them. It reads the run as it stands, after a failure too: the line and the order it stands before
- * (cut at SHOWN_TEXT characters), the open calls, a frame's locals by the function's locals table (compiler.ts; after a
- * failure, those that held a value at the failing order), the globals, and a value as print shows it (format.ts), cut
- * at SHOWN_VALUE characters; the open calls only as many as are shown, so a recursion 1,024 calls deep costs no more to
- * read than one of 64. The program's own code, and every other run's, is never written.
+ * that copy (vm.ts BREAK) by source line, or by fn over each call of the fn (it stops the run once the call has entered
+ * the fn, so a loop that opens the fn's body stops it once a call, not once a pass), and the ways a run goes on: to the
+ * next mark or its end (`go`, with an optional count of steps), to where the run next comes to a source line (`step`),
+ * the same without stopping inside a call it runs into (`over`, even once the fn it began in has returned), until the
+ * running fn returns (`out`), or one order (`order`). Where the run comes to a line (stopsOf) is read from the line
+ * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump or a
+ * return, and <main>'s own return; and where a loop's jump back lands inside its own stretch, so a loop written on one
+ * line is come to on each pass, as one over more lines is (a query's loop over its rows is no such loop, and the code
+ * after a block in its `where`, under its line again, is no place the run comes to the line: a query's line is come to
+ * once, unless a loop is written inside the `where`). go goes in turns of at most `quantum` steps (made sane: a whole
+ * number from 1 to QUANTUM_MAX), the others, which run one order a resume, in turns of an eighth of that, and each turn
+ * queues at most twice TURN_OUT characters of output, its bytes joined into one piece; step, over and out give up after
+ * STEP_MAX steps, so no word ever holds the page. A mark the run stands on is written back for the one order it covers
+ * and then written again, so a run stopped at marks takes exactly the steps of a run without them. It reads the run as
+ * it stands, after a failure too: the line and the order it stands before (cut at SHOWN_TEXT characters), the open
+ * calls, a frame's locals by the function's locals table (compiler.ts; after a failure, those that held a value at the
+ * failing order), the globals, and a value as print shows it (format.ts), cut at SHOWN_VALUE characters, and its
+ * type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value thousands of arrays deep costs what
+ * is shown of it; the open calls only as many as are shown, so a recursion 1,024 calls deep costs no more to read than
+ * one of 64. The program's own code, and every other run's, is never written.
  * What breaks if it is removed? cnsdebug has nothing to run a program with and nothing to show of it.
  */
 import type { NoirFault, Ty } from './ast.ts'
@@ -62,6 +66,16 @@ export function clip(text: string, most: number): string {
   return units >= text.length ? text : `${text.slice(0, units)}...`
 }
 
+/**
+ * A type's name cut after SHOWN_TEXT characters, as clip(tyName(ty), SHOWN_TEXT) gives it, read only that far: a type
+ * more than SHOWN_TEXT arrays deep starts with more than SHOWN_TEXT `[`s, and its name is never built.
+ */
+export function typeText(ty: Ty): string {
+  let depth = 0
+  for (let t = ty; t.kind === 'array' && depth <= SHOWN_TEXT; t = t.elem) depth++
+  return depth > SHOWN_TEXT ? `${'['.repeat(SHOWN_TEXT)}...` : clip(tyName(ty), SHOWN_TEXT)
+}
+
 /** How a debugger's run goes on: see the doc comment. */
 export type Way = 'go' | 'step' | 'over' | 'out' | 'order'
 
@@ -97,7 +111,8 @@ export interface Going {
 export type Stopped =
   | { readonly kind: 'going' }
   | { readonly kind: 'arrived' }
-  | { readonly kind: 'mark'; readonly at: At }
+  /** `entry`: a fn's mark over a call stopped it, the call having entered the fn at `at` (its pc 0). */
+  | { readonly kind: 'mark'; readonly at: At; readonly entry: boolean }
   | { readonly kind: 'still' }
   | { readonly kind: 'ended'; readonly status: number }
   | { readonly kind: 'failed'; readonly shown: readonly string[] }
@@ -114,7 +129,9 @@ export interface Named { readonly name: string; readonly ty: Ty; readonly cell: 
  * is below the highest line of the stretches before it; a `break;`, `continue;` or `return;` that starts a later
  * stretch of a line is a statement of its own, on the highest line so far, and is one. And where a loop's jump back
  * lands inside the jump's own stretch (a loop written on one line), the run comes to the line again each pass: one
- * too; a query's jump back to its next row (QNEXT) is not a loop written in the source, and adds none. <main>'s own
+ * too; a query's jump back to its next row (QNEXT) is not a loop written in the source, and adds none. Nor is a
+ * stretch inside a query's row loop on the query's own line one: it is the code the compiler adds after a block in the
+ * query's `where` (the rest of the expression, the row's count and the jump back), run once a row. <main>'s own
  * return, its last order, is never one: after it the run has ended.
  */
 function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; readonly pairs: Int32Array } {
@@ -151,15 +168,19 @@ function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; read
     for (let n = 0; n < leaves.size && leaves.has(land); n++) land = leaves.get(land)!
     if (land >= 0 && !leaves.has(land)) at[land] = 1
   }
+  const queries: number[] = []
   for (let pc = 0; pc < code.length;) {
     const op = code[pc]!
     if (op === Op.JMP || op === Op.JMP_IF || op === Op.JMP_IF_NOT) {
       const to = code[pc + 1]!
       if (to <= pc && start[to] === start[pc] && code[to] !== Op.QNEXT) at[to] = 1
     }
+    if (op === Op.QNEXT) queries.push(pc)
     const n = OPERANDS[op] ?? 0
     pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
   }
+  // A query's row loop runs from its QNEXT to the jump back to it, just before the QNEXT's exit (compiler.ts query).
+  for (const q of queries) for (let pc = q + 1; pc < code[q + 3]! && pc < code.length; pc++) if (start[pc] === pc && lineOf[pc] === lineOf[q]) at[pc] = 0
   // <main>'s return is its last order (compiler.ts compileMain); a bare block that ends <main> leaves it starting a
   // stretch of the block's first line.
   if (main && code.length >= 2 && code[code.length - 2] === Op.RET) at[code.length - 2] = 0
@@ -198,6 +219,8 @@ export class Code {
   private readonly stops: { readonly at: Uint8Array; readonly pairs: Int32Array }[]
   /** Each source line as `text` shows it, by line and whether trimmed, kept once made: a line never changes. */
   private readonly shown = new Map<number, string>()
+  /** Each fn's calls, by its place: made when first asked for. */
+  private calling: At[][] | null = null
 
   constructor(parts: ProgramParts) {
     this.parts = parts
@@ -237,6 +260,24 @@ export class Code {
     let best = 0
     for (const s of this.stops) for (let k = 1; k < s.pairs.length; k += 2) if (s.pairs[k]! > line && (best === 0 || s.pairs[k]! < best)) best = s.pairs[k]!
     return best
+  }
+
+  /** Every call of the fn at place `f`, in every function, in order: each order that is a CALL of it. */
+  callsOf(f: number): readonly At[] {
+    if (this.calling === null) {
+      const calling: At[][] = this.fns.map(() => [])
+      for (const [g, fn] of this.fns.entries()) {
+        const code = fn.code
+        for (let pc = 0; pc < code.length;) {
+          const op = code[pc]!
+          if (op === Op.CALL) calling[code[pc + 1]!]?.push({ fn: g, pc })
+          const n = OPERANDS[op] ?? 0
+          pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
+        }
+      }
+      this.calling = calling
+    }
+    return this.calling[f] ?? []
   }
 
   /** The place of a fn of the file by its name (not `<main>`), or -1. */
@@ -309,6 +350,8 @@ export class DebugRun {
   private readonly own: readonly CompiledFn[]
   /** For each function, how many marks cover each pc (made when the first is written). */
   private readonly covered: (Uint16Array | undefined)[]
+  /** For each function, how many of those are a fn's mark over a call of the fn (made when the first is written). */
+  private readonly callMarks: (Uint16Array | undefined)[]
   /** Each of the run's own functions' place among `code.fns`. */
   private readonly places: Map<CompiledFn, number>
   /** The most steps a go turn runs, and a turn of the ways that run one order a resume (an eighth, at least 1). */
@@ -330,6 +373,7 @@ export class DebugRun {
     input.file.input.give(null)
     this.own = [...input.fns, input.main]
     this.covered = this.own.map(() => undefined)
+    this.callMarks = this.own.map(() => undefined)
     this.places = new Map(this.own.map((f, i) => [f, i]))
     this.state = begin(input)
     // A setup that failed (the arena too small) is the run's outcome before any order: the first resume answers it.
@@ -358,18 +402,25 @@ export class DebugRun {
     return this.outcome?.kind === 'failed' && this.state.steps === 0
   }
 
-  /** Writes a mark over the order at `at` (one mark more covers it). */
-  plant(at: At): void {
+  /**
+   * Writes a mark over the order at `at` (one mark more covers it). A mark stops the run before the order; with `call`,
+   * a fn's mark over a CALL of the fn (Code.callsOf), it stops the run once that call has entered the fn instead.
+   */
+  plant(at: At, call = false): void {
     const code = this.own[at.fn]!.code
     const c = (this.covered[at.fn] ??= new Uint16Array(code.length))
     c[at.pc]!++
+    if (call) (this.callMarks[at.fn] ??= new Uint16Array(code.length))[at.pc]!++
     code[at.pc] = BREAK
   }
 
-  /** Takes one mark off the order at `at`; the order is written back once none covers it. */
-  lift(at: At): void {
+  /** Takes one mark off the order at `at` (with `call`, a fn's mark); the order is written back once none covers it. */
+  lift(at: At, call = false): void {
     const c = this.covered[at.fn]
-    if (c === undefined || c[at.pc] === 0) return
+    const k = this.callMarks[at.fn]
+    const calls = k?.[at.pc] ?? 0
+    if (c === undefined || (call ? calls : c[at.pc]! - calls) === 0) return
+    if (call) k![at.pc]!--
     if (--c[at.pc]! === 0) this.own[at.fn]!.code[at.pc] = this.code.fns[at.fn]!.code[at.pc]!
   }
 
@@ -396,12 +447,16 @@ export class DebugRun {
     return this.places.get(fn) ?? 0
   }
 
-  /** Where the run stands: the function, the pc of the next order, and whether a mark covers that order. */
-  where(): { readonly fn: CompiledFn; readonly at: At; readonly marked: boolean } {
+  /**
+   * Where the run stands: the function, the pc of the next order, whether a mark covers that order, and whether one
+   * that stops the run before it does (any but a fn's mark over a call, which stops it once the call has run).
+   */
+  where(): { readonly fn: CompiledFn; readonly at: At; readonly marked: boolean; readonly stops: boolean } {
     const st = this.state
     const f = this.place(st.fn)
     const at = { fn: f, pc: st.pc }
-    return { fn: this.code.fns[f]!, at, marked: (this.covered[f]?.[st.pc] ?? 0) > 0 }
+    const covered = this.covered[f]?.[st.pc] ?? 0
+    return { fn: this.code.fns[f]!, at, marked: covered > 0, stops: covered > (this.callMarks[f]?.[st.pc] ?? 0) }
   }
 
   /** What the run wrote since this was last asked, each stretch of bytes in one piece. */
@@ -445,11 +500,14 @@ export class DebugRun {
     const from = st.steps
     const most = g.way === 'go' ? this.quantum : this.orderQuantum
     let queued = 0
+    /** Where the call the last order made entered a fn, when a fn's mark covered that call. */
+    let entered: At | null = null
     for (;;) {
       if (this.outcome !== null) return this.finalStop()
+      if (entered !== null) return { kind: 'mark', at: entered, entry: true }
       if (g.orders > 0) {
         const w = this.where()
-        if (w.marked) return { kind: 'mark', at: w.at }
+        if (w.stops) return { kind: 'mark', at: w.at, entry: false }
         if (this.arrived(g, w.at)) return { kind: 'arrived' }
       }
       if (g.taken >= g.limit) return g.way === 'go' ? { kind: 'arrived' } : { kind: 'still' }
@@ -463,6 +521,7 @@ export class DebugRun {
       } else {
         // One order: the mark that covers it, if one does, is lifted for it and written again after.
         const code = this.own[w.at.fn]!.code
+        const depth = st.depth
         if (w.marked) code[w.at.pc] = this.code.fns[w.at.fn]!.code[w.at.pc]!
         try {
           r = resume(this.input, st, 1, queued)
@@ -470,6 +529,8 @@ export class DebugRun {
           if (w.marked) code[w.at.pc] = BREAK
         }
         g.orders++
+        // A fn's mark covered the call this order made: the run stops where it entered the fn, before its first order.
+        if (st.depth > depth && (this.callMarks[w.at.fn]?.[w.at.pc] ?? 0) > 0) entered = this.where().at
       }
       g.taken += st.steps - before
       if (st.depth < g.floor) g.floor = st.depth
@@ -567,7 +628,7 @@ export class DebugRun {
     return this.code.parts.compiled.globals.map((d) => ({ name: d.name, ty: d.ty, cell: d.slot }))
   }
 
-  /** A value as print shows it, or null past SHOWN_VALUE characters. */
+  /** A value as print shows it, or null past SHOWN_VALUE characters, worked out only that far (format.ts formatLine). */
   value(ty: Ty, cell: number): string | null {
     const st = this.state
     return formatLine([ty], cell, this.input.arena, st.fn.strs, (c) => column(st, c).len, SHOWN_VALUE)
@@ -584,9 +645,10 @@ export class DebugRun {
       return { ty: laneTy(ty), cell: c.base + i }
     }
     const n = ty.kind === 'array' ? ty.n : ty.kind === 'f32x4' || ty.kind === 'i32x4' || ty.kind === 'u32x4' ? 4 : ty.kind === 'u32x8' ? 8 : 0
-    if (n === 0) return { why: `${clip(tyName(ty), SHOWN_TEXT)} has no elements` }
+    if (n === 0) return { why: `${typeText(ty)} has no elements` }
     if (!(i < n)) return { len: n }
     const elem = laneTy(ty)
-    return { ty: elem, cell: cell + i * tyWidth(elem) }
+    // The first element starts where the value does: a type thousands of arrays deep is not walked for it.
+    return { ty: elem, cell: i === 0 ? cell : cell + i * tyWidth(elem) }
   }
 }

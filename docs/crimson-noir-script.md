@@ -633,13 +633,13 @@ place (the terminal, one file, or one pipe, as in `2>&1 | tee log.txt`), a line 
 ends it too. One file opened twice for them (`> out.txt 2>> out.txt`) is taken as one place as well, and there each
 output writes over the other whatever `cnsdebug` does. Away from the terminal each line of words is shown after the
 prompt, before its answer, so a transcript reads as it would at the terminal; a carriage return before a line end is a
-blank, so a words file with CR LF line ends reads as one with LF. A line of words holds at most 1,024 bytes (a longer
-one is refused), and away from the terminal a line with no line end in its first 65,536 bytes ends `cnsdebug` with
-status 2.
+blank, so a words file with CR LF line ends reads as one with LF. A line of words holds at most 1,024 bytes, its line
+end and a carriage return before it not counted (a longer one is refused), and away from the terminal a line with no
+line end in its first 65,536 bytes ends `cnsdebug` with status 2.
 
 | word | what it does |
 |---|---|
-| `mark LINE`, `mark FN` | stop each time the run comes to that line, in every fn; or before the first order of fn FN |
+| `mark LINE`, `mark FN` | stop each time the run comes to that line, in every fn; or each time a call enters fn FN, before its first order |
 | `unmark N`, `unmark all` | take mark N off, or every mark; a mark's number is never given to another |
 | `marks` | list the marks |
 | `go`, `go STEPS` | run on to a mark, the end of the run or a failure; with STEPS, stop once that many more steps have run |
@@ -649,7 +649,7 @@ status 2.
 | `order` | run one order, as `cnslist` lists them |
 | `here` | where the run stands, the order it runs next and the steps it has taken |
 | `lines`, `lines LINE` | nine lines of the source around where the run stands, or around LINE, with `<- here` and each mark |
-| `show NAME`, `show NAME[i]` | a variable of the running fn, or a global, as `print` shows it; or one element of an array, a vector or a column |
+| `show NAME`, `show NAME[i]`, `show NAME[i][j]` | a variable of the running fn, or a global, as `print` shows it; or one element of an array, a vector or a column; or an element of that element, as deep as the indexes go |
 | `locals` | each parameter and local of the running fn that holds a value where the run stands |
 | `globals` | each global, in the order written (one whose `let` has not run yet holds zeros) |
 | `calls` | the running fn and its line, then each fn that called it and the line of the call |
@@ -661,8 +661,10 @@ An empty line repeats the last `step`, `over`, `out` or `order`. A failure shows
 output, and the run stays as it stood: `here`, `calls`, `locals` and `show` read the frames and the variables of the
 failed run, each variable that held a value at the order that failed (the last order of a block too). A run whose
 setup failed (an arena too small to start) ran no order, and `cnsdebug` says so instead of reading it. `marks`,
-`locals`, `globals` and `calls` show at most 64 and count the rest; an answer repeats at most 40 characters of a word,
-a number or a name it does not know, and shows a name, a type, an order or a source line cut after 120 characters.
+`locals`, `globals` and `calls` show at most 64 and count the rest, and `lines` names at most 64 marks on a line; an
+answer repeats at most 40 characters of a word, a number or a name it does not know, and shows a name, a type, an order
+or a source line cut after 120 characters. A value and its type are worked out only as far as they are shown, so a
+value thousands of arrays deep costs `locals` what one of 1,024 characters does.
 
 ```console
 $ printf 'mark third\ngo\nlocals\ngo\nstep\ncalls\nshow i\nshow xs[2]\n' | cnsdebug walls.cns; echo $?
@@ -756,7 +758,9 @@ There it comes to the line the jump lands on, or leaves the fn. A `return;`, `br
 stretch of a line (`print(n); } else { return; }`) is that line's own code, and the run comes to the line there.
 `<main>`'s return after its last statement is never where the run comes to a line: after it the run has ended. And
 where a loop's jump back lands inside the stretch it jumps from (a loop written on one line), it comes to the line there
-on each pass; a `query` loops over its table's rows as well, but it is one expression, and its line is come to once.
+on each pass; a `query` loops over its table's rows as well, but it is one expression, and its line is come to once,
+even where its `where` holds an `if` over several lines (each row comes to the lines of the branch it runs); only a
+loop written inside the `where` comes to its own line again, on each pass, as any loop does.
 So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its
 compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of
 its own. Where an `if`'s `else` block ends part way through a line (`print(2); } print(3);`), the rest of that line is
@@ -797,7 +801,10 @@ A mark changes no step. `cnsdebug` writes a mark into its run's own copy of a fu
 it without taking a step, and `cnsdebug` runs the order the mark covers alone before writing the mark again. So a run
 stopped at marks takes the steps it takes without them, the steps `cns -t` counts: `stepper.test.ts` holds that over a
 corpus with a mark on every line, and `fuzz.test.ts` holds that every stop, with marks on every order or by each word
-that runs, stands where a plain run stands after as many steps, over hundreds of seeded programs. The variables come
+that runs, stands where a plain run stands after as many steps, over hundreds of seeded programs. A mark on a fn is
+written over each call of the fn and stops the run once the call has entered it, before its first order, so a loop that
+opens the fn's body stops it once a call, not on each pass (a mark on the loop's line stops it there); `fuzz.test.ts`
+holds that a mark on every fn stops the run where each call enters its fn and nowhere else. The variables come
 from each function's locals table, which `compileProgram` asks the compiler for beside the line table: each parameter
 and local with its type, its cells in the frame and the orders where it holds its value; the code is the same with the
 table as without it, and a noir line is compiled with neither. `go` runs in turns of 16,384 steps, as `cns` does, and

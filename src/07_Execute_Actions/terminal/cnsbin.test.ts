@@ -1019,6 +1019,11 @@ test('cnsdebug: words from a file read as words from a pipe; nothing past the li
   // WORD_LINE bytes are a word (an unknown one, its echo cut); one more is refused whole.
   const z = 'z'.repeat(WORD_LINE)
   assert.deepEqual(all(`printf '%s\\n%sz\\n' ${z} ${z} | cnsdebug squares.cns | tail -n 4`, b, s), [`cnsdebug> ${z}`, `no word '${'z'.repeat(40)}...': words lists them`, `cnsdebug> ${z}`, `a line of words holds at most ${WORD_LINE} bytes`])
+  // With CR LF line ends the same: the carriage return before a line end is a blank and no byte of the words, so
+  // WORD_LINE bytes and a CR LF are a word, one more byte is refused, and so is a CR with a byte after it.
+  assert.deepEqual(all(`printf '%s\\r\\n%sz\\r\\n%s\\rz\\r\\nquit\\r\\n' ${z} ${z} ${z} | cnsdebug squares.cns | tail -n 7`, b, s), [`cnsdebug> ${z}`, `no word '${'z'.repeat(40)}...': words lists them`, `cnsdebug> ${z}`, `a line of words holds at most ${WORD_LINE} bytes`, `cnsdebug> ${z}`, `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> quit'])
+  put('here.txt', `here${' '.repeat(WORD_LINE - 4)}\r\nquit\r\n`, b, s)
+  assert.deepEqual(all('cnsdebug squares.cns < here.txt | tail -n 5', b, s), ['cnsdebug> here', 'line 4 of <main>: let mut total = 0;', 'next order: 0000  PUSH 0', 'steps so far: 0', 'cnsdebug> quit'])
   all('cnsdebug squares.cns', b, s)
   assert.deepEqual(all(z, b, s), [`no word '${'z'.repeat(40)}...': words lists them`])
   assert.deepEqual(all('stats', b, s), ["no word 'stats': words lists them"])

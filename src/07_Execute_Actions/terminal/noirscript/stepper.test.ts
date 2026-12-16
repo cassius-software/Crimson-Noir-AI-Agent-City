@@ -19,14 +19,19 @@
  * statuses, the locals table's scopes, values cut at SHOWN_VALUE, long lists (calls too, read only as far as they are
  * shown) and long echoes cut, a source line made once, a line's place found by halves as lineBefore finds it, a
  * character never split, long names, types and orders cut at SHOWN_TEXT, an empty <main>, and an internal error that
- * answers `NAME: internal error: MESSAGE` instead of throwing.
+ * answers `NAME: internal error: MESSAGE` instead of throwing. After the third review: a fn's mark stops once a call,
+ * never on a pass of a loop that opens the fn's body; a query whose `where` holds an if over lines comes to its line
+ * once; a value thousands of arrays deep costs what is shown of it; show takes an index into an element; and lines
+ * names at most SHOWN_NAMES marks on a line.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Stopped, Way } from './debug.ts'
+import type { Ty } from './ast.ts'
+import { T } from './ast.ts'
+import type { Named, Stopped, Way } from './debug.ts'
 import { Code, DebugRun, QUANTUM_MAX, SHOWN_NAMES, SHOWN_TEXT, SHOWN_VALUE, STEP_MAX, saneQuantum } from './debug.ts'
 import type { NoirOut, NoirProgram, NoirStop, NoirTables } from './index.ts'
 import { compileProgram, startStepper } from './index.ts'
@@ -888,6 +893,155 @@ test('reading a deep recursion costs what showing it does: calls reads only the 
   Object.defineProperty(code, 'lines', { value: new Proxy(lines, { get: (to, key, by) => { if (key === '0') reads++; return Reflect.get(to, key, by) } }) })
   for (let k = 0; k < SHOWN_NAMES; k++) assert.equal(code.text(1, true), 'print(1);')
   assert.equal(reads, 1)
+})
+
+test('a fn mark stops where a call enters the fn, once a call: never on a pass of a loop that opens its body, so out and over from there reach the caller; a mark on that loop\'s line still stops each pass; restart and unmark keep the marks and the code agreeing', () => {
+  const WHILE = 'let mut k = 0;\nfn f() {\n  while k < 3 {\n    k += 1;\n  }\n}\nf();\nprint(k);\n'
+  const entry = 'mark 1: line 3 of fn f: while k < 3 {'
+  const ended = ['3', 'the run ended with status 0 after 38 steps']
+  const once = stepper(WHILE)
+  assert.deepEqual(['mark f', 'go', 'go'].map((w) => once.say(w)), [['mark 1 on fn f, line 3: while k < 3 {'], [entry], ended])
+  const out = stepper(WHILE)
+  assert.deepEqual(['mark f', 'go', 'out', 'step', 'step'].map((w) => out.say(w)), [['mark 1 on fn f, line 3: while k < 3 {'], [entry], ['line 8 of <main>: print(k);'], ended, ['the run has ended: restart runs it again']])
+  // A fn that reads its whole input in a while: go stops once, at the call; out and over from <main> run it through.
+  const DRAIN = 'fn drain() -> i32 {\n  while has_input() {\n    let b = read_byte();\n  }\n  7\n}\nprint(drain());\n'
+  const input = new TextEncoder().encode('abcd')
+  const drained = 'mark 1: line 2 of fn drain: while has_input() {'
+  const d = stepper(DRAIN, 'drain.cns', { input })
+  assert.deepEqual(['mark drain', 'go', 'out', 'go'].map((w) => d.say(w)), [['mark 1 on fn drain, line 2: while has_input() {'], [drained], ['part way through line 7 of <main>: print(drain());'], ['7', 'the run ended with status 0 after 27 steps']])
+  const o = stepper(DRAIN, 'drain.cns', { input })
+  assert.deepEqual(['mark drain', 'over', 'out', 'over'].map((w) => o.say(w)), [['mark 1 on fn drain, line 2: while has_input() {'], [drained], ['part way through line 7 of <main>: print(drain());'], ['7', 'the run ended with status 0 after 27 steps']])
+  // A fn whose while calls the fn again: one stop for each of its four calls, none for its three passes back.
+  const DOWN = 'let mut k = 0;\nfn down(n: i32) {\n  while k < n {\n    k += 1;\n    down(n - 1);\n  }\n}\ndown(3);\nprint(k);\n'
+  const t = stepper(DOWN, 'down.cns')
+  t.say('mark down')
+  const called: string[] = []
+  for (let k = 0; k < 10; k++) {
+    const said = t.say('go')
+    if (said.at(-1) !== 'mark 1: line 3 of fn down: while k < n {') break
+    called.push(t.say('show n')[0]!)
+  }
+  assert.deepEqual(called, ['n: i32 = 3', 'n: i32 = 2', 'n: i32 = 1', 'n: i32 = 2'])
+  assert.equal(t.s.status, 0)
+  assert.equal(t.s.steps, plain(DOWN, [], '').steps)
+  // A mark on the loop's line as well: the call's entry is the fn's mark, each pass back the line's.
+  const both = stepper(WHILE)
+  const pass = 'mark 1: line 3 of fn f: while k < 3 {'
+  assert.deepEqual(['mark 3', 'mark f', 'go', 'go', 'go', 'go', 'go'].map((w) => both.say(w)), [['mark 1 on line 3: while k < 3 {'], ['mark 2 on fn f, line 3: while k < 3 {'], ['mark 2: line 3 of fn f: while k < 3 {'], [pass], [pass], [pass], ended])
+  // The fn's mark is written over each call of it, and taken off, and written again in a restarted run, with the code
+  // and the marks agreeing after each word.
+  const s = startStepper(program(DOWN), { args: [], quantum: QUANTUM })
+  s.start()
+  const run = (): DebugRun => (s as unknown as { run: DebugRun }).run
+  const breaks = (): number => run().ownCode().reduce((n, c) => n + c.filter((w) => w === BREAK).length, 0)
+  for (const [word, count] of [['mark down', 2], ['go', 2], ['mark 3', 3], ['go', 3], ['unmark 1', 1], ['restart', 1], ['unmark all', 0], ['mark down', 2], ['restart', 2], ['go', 2]] as const) {
+    let r = s.word(word)
+    while (r.going) r = s.more()
+    assert.ok(run().marksHold(), `${word}: the marks and the code agree`)
+    assert.equal(breaks(), count, word)
+  }
+})
+
+test('a query whose where holds an if over several lines: the query\'s line is come to once each time, never once a row, and the if\'s lines once a row', () => {
+  const rows = 4
+  const city: NoirTables = {
+    crowd: { n: rows, x: Float32Array.from({ length: rows }, (_, k) => k), z: new Float32Array(rows) },
+    cars: { n: 0, x: new Float32Array(0), z: new Float32Array(0), heading: new Float32Array(0), speed: new Float32Array(0), mode: new Int32Array(0) },
+    kernel: { law1: 0, law2: 0, law3: 0, flips: 0, shielded: false },
+    frame: { fps: 60, ms: 16, p95: 18 },
+  }
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  // Rows 0 and 1 run the else block on line 3, rows 2 and 3 the then block on line 2; line 1 is not come to again.
+  const QL = 'let n = query crowd where if x > 1.0 {\n  true\n} else { false };\nprint(n);\n'
+  const otherwise = ['line 3 of <main>: } else { false };']
+  const then = ['line 2 of <main>: true']
+  for (const way of ['step', 'over']) {
+    assert.deepEqual(said(stepper(QL, 'query.cns', { tables: city }), Array(6).fill(way)), [otherwise, otherwise, then, then, ['line 4 of <main>: print(n);'], ['2', 'the run ended with status 0 after 44 steps']], way)
+  }
+  assert.deepEqual(new Code(programParts(program(QL))!).placesOf(1), [{ fn: 0, pc: 0 }])
+  assert.deepEqual(said(stepper(QL, 'query.cns', { tables: city }), ['mark 1', 'go']), [['mark 1 on line 1: let n = query crowd where if x > 1.0 {'], ['2', 'the run ended with status 0 after 44 steps']])
+  // In a loop's body a mark on the query's line stops once a pass.
+  const LOOPED = 'for i in 0..2 {\n  let n = query crowd where if x > 1.0 {\n    true\n  } else { false };\n  print(i, n);\n}\n'
+  const pass = 'mark 1: line 2 of <main>: let n = query crowd where if x > 1.0 {'
+  assert.deepEqual(said(stepper(LOOPED, 'query.cns', { tables: city }), ['mark 2', 'go', 'go', 'go']).slice(1), [[pass], ['0 2', pass], ['1 2', 'the run ended with status 0 after 115 steps']])
+  // An else if on a line of its own: each row comes to the lines of the branch it runs, once each.
+  const ELSEIF = 'let n = query crowd where if x > 2.0 {\n  true\n} else if x > 0.5 {\n  true\n} else { false };\nprint(n);\n'
+  const steps = said(stepper(ELSEIF, 'query.cns', { tables: city }), Array(9).fill('step')).map((a) => a.at(-1)!.replace(/ of <main>: .*/, ''))
+  assert.deepEqual(steps, ['line 3', 'line 5', 'line 3', 'line 4', 'line 3', 'line 4', 'line 2', 'line 6', 'the run ended with status 0 after 57 steps'])
+  for (const src of [QL, LOOPED, ELSEIF]) {
+    const code = new Code(programParts(program(src))!)
+    for (let line = 1; line <= code.lines.length; line++) for (const a of code.placesOf(line)) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
+  }
+})
+
+test('a value many arrays deep costs what is shown of it: show, locals and globals read its type about once for each level shown, not once for each level below every level shown', () => {
+  // A chain of 1,900 arrays of one over an i32, built so that each read of a level's element is counted.
+  let reads = 0
+  let ty: Ty = T.i32
+  for (let k = 0; k < 1_900; k++) {
+    const elem = ty
+    const level = { kind: 'array', n: 1 }
+    Object.defineProperty(level, 'elem', { enumerable: true, get: (): Ty => { reads++; return elem } })
+    ty = level as Ty
+  }
+  const run = debugRun('let g = 7;\nprint(g);\n')
+  assert.equal(run.value(ty, run.globals()[0]!.cell), null)
+  assert.ok(reads <= SHOWN_VALUE + 8, `one value: ${reads} reads`)
+  // Sixty-four of them, as locals shows them.
+  const t = stepper('fn f() {\n  print(1);\n}\nf();\n')
+  t.say('mark f')
+  t.say('go')
+  const inner = (t.s as unknown as { run: DebugRun }).run
+  Object.defineProperty(inner, 'locals', { value: (): Named[] => Array.from({ length: SHOWN_NAMES }, (_, k) => ({ name: `x${k}`, ty, cell: 0 })) })
+  reads = 0
+  const said = t.say('locals')
+  assert.equal(said.length, SHOWN_NAMES)
+  assert.equal(said[0], `x0: ${'['.repeat(SHOWN_TEXT)}... is longer than ${SHOWN_VALUE} characters: show x0[i] shows one element`)
+  assert.ok(reads <= SHOWN_NAMES * (SHOWN_VALUE + SHOWN_TEXT + 8), `locals: ${reads} reads`)
+  // A program's own chain of lets, each one array deeper: its values are shown as print would show them.
+  const names = Array.from({ length: 301 }, (_, k) => `q${k}`)
+  const lets = names.slice(1).map((name, k) => `let ${name} = [${names[k]}];`).join('\n')
+  const deep = stepper(`let q0 = 5;\n${lets}\nprint(q0);\n`, 'deep.cns')
+  deep.say(`mark ${names.length + 1}`)
+  deep.say('go')
+  assert.deepEqual(deep.say('show q300'), [`q300: ${'['.repeat(SHOWN_TEXT)}... = ${'['.repeat(300)}5${']'.repeat(300)}`])
+  assert.deepEqual(deep.say('show q300[0]'), [`q300[0]: ${'['.repeat(SHOWN_TEXT)}... = ${'['.repeat(299)}5${']'.repeat(299)}`])
+  assert.deepEqual(deep.say('show q10'), [`q10: ${'['.repeat(10)}i32${'; 1]'.repeat(10)} = ${'['.repeat(10)}5${']'.repeat(10)}`])
+})
+
+test('show NAME[i][j]: an element of an element, as deep as the indexes go, so the answer to an element too long to show names a form show takes', () => {
+  const GRID = 'let v = f32x4(1.5, 2.5, 3.5, 4.5);\nlet grid = [[v; 64]; 4];\nprint(grid[0][0]);\n'
+  const t = stepper(GRID, 'grid.cns')
+  t.say('step')
+  t.say('step')
+  const steps = t.s.steps
+  const said: [string, string[]][] = [
+    ['show grid', [`grid: [[f32x4; 64]; 4] is longer than ${SHOWN_VALUE} characters: show grid[i] shows one element`]],
+    ['show grid[0]', [`grid[0]: [f32x4; 64] is longer than ${SHOWN_VALUE} characters: show grid[0][i] shows one element`]],
+    ['show grid[0][1]', ['grid[0][1]: f32x4 = f32x4(1.5, 2.5, 3.5, 4.5)']],
+    ['show grid[3][63][2]', ['grid[3][63][2]: f32 = 3.5']],
+    ['show grid[0][64]', ['grid[0][64]: index 64 out of bounds (len 64)']],
+    ['show grid[4][0]', ['grid[4]: index 4 out of bounds (len 4)']],
+    ['show grid[0][1][4]', ['grid[0][1][4]: index 4 out of bounds (len 4)']],
+    ['show grid[0][1][2][0]', ['grid[0][1][2][0]: f32 has no elements']],
+    [`show grid[0][${'9'.repeat(60)}]`, [`grid[0][${'9'.repeat(40)}...]: index ${'9'.repeat(40)}... out of bounds (len 64)`]],
+    ['show grid[0]1]', ['show takes a name, or a name and an index: show xs, show xs[2]']],
+    ['show grid[0][]', ['show takes a name, or a name and an index: show xs, show xs[2]']],
+  ]
+  for (const [word, answer] of said) assert.deepEqual(t.say(word), answer, word.slice(0, 30))
+  assert.equal(t.s.steps, steps, 'show ran nothing')
+})
+
+test('lines names at most SHOWN_NAMES marks on a line and counts the rest, as marks and unmark all do', () => {
+  const count = SHOWN_NAMES + 6
+  const clipped = (text: string): string => (text.length > SHOWN_TEXT ? `${text.slice(0, SHOWN_TEXT)}...` : text)
+  const fns = Array.from({ length: count }, (_, k) => `fn g${k}() { print(${k}); }`).join(' ')
+  const t = stepper(`${fns} g0();\n`, 'one.cns')
+  for (let k = 0; k < count; k++) t.say(`mark g${k}`)
+  const ids = Array.from({ length: SHOWN_NAMES }, (_, k) => `mark ${k + 1}`).join(', ')
+  assert.deepEqual(t.say('lines'), [`    1  ${clipped(`${fns} g0();`)}  <- here, ${ids} and 6 more`])
+  assert.deepEqual(t.say('unmark all'), [`marks ${Array.from({ length: SHOWN_NAMES }, (_, k) => k + 1).join(', ')} and 6 more taken off`])
+  assert.deepEqual(t.say('lines'), [`    1  ${clipped(`${fns} g0();`)}  <- here`])
 })
 
 test('never throws: a program whose code was broken answers NAME: internal error: MESSAGE on fd 2 and the session is over with status 2; so do an object compileProgram did not make, a revoked proxy, options that throw, and a throw whose words cannot be read', () => {

@@ -25,7 +25,8 @@
  * programs, their twins, the file programs and programs whose fns are called, a debugger's run (debug.ts) with a mark
  * on every order, or moved by step, over, out and order, or by random mixes of marks and ways, stands at every stop
  * where a plain run stands after as many steps, ends as it ends, leaves no BREAK where no mark is, and after a failure
- * names the variables of the failing order.
+ * names the variables of the failing order; with a mark on every fn it stops once where each call enters its fn and
+ * nowhere else.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
  * tests until a player found it, and a change to what a noir line gives, a run that pauses giving other numbers than
  * the same run in one go, a file's line table that moved its code, a program in a file that read its input
@@ -1512,7 +1513,7 @@ test('debugger marks: over the grammar programs, their twins with a line break f
     cases.push({ src, args: [], input: new Uint8Array(0) })
     kept++
   }
-  const count = { compiled: 0, marks: 0, stops: 0, outs: 0, mixes: 0, failed: 0 }
+  const count = { compiled: 0, marks: 0, stops: 0, outs: 0, mixes: 0, failed: 0, entries: 0 }
   for (const [i, { src, args, input }] of cases.entries()) {
     const c = compileProgram(src, 'p.cns')
     if (!c.ok) continue
@@ -1557,6 +1558,33 @@ test('debugger marks: over the grammar programs, their twins with a line break f
         const want = held.filter((l) => !held.some((m) => m.name === l.name && m.from > l.from)).map((l) => l.name)
         assert.deepEqual(run.locals().map((l) => l.name), want, `the variables after the failure on ${why}`)
       }
+    }
+    // A mark on every fn, written over each call of it as `mark FN` writes it, and go after go: the run stops where
+    // each call enters its fn, before the fn's first order, and nowhere else (a loop's pass back to that order is no
+    // call): at every step where the plain run stands one call deeper than at the order before.
+    {
+      const entered = new Set<number>()
+      let depth = 0
+      for (const [steps, place] of at) {
+        const d = Number(place.slice(place.lastIndexOf('/') + 1))
+        if (d > depth) entered.add(steps)
+        depth = d
+      }
+      const run = new DebugRun(code, opts)
+      for (let f = 0; f < parts.compiled.fns.length; f++) for (const a of code.callsOf(f)) run.plant(a, true)
+      const out: NoirOut[] = []
+      let stops = 0
+      while (run.final === null) {
+        const s = drained(run, 'go')
+        out.push(...run.take())
+        if (s.kind !== 'mark') continue
+        stops++
+        stood(run, 'a fn mark')
+        assert.ok(s.entry && entered.has(run.steps) && run.where().at.pc === 0 && run.where().at.fn === s.at.fn, `a fn mark stopped where no call entered, at step ${run.steps} on ${why}`)
+      }
+      ended(run, out, 'go from call to call')
+      assert.equal(stops, entered.size, `a stop for each call on ${why}`)
+      count.entries += stops
     }
     // Each way repeated to the end; out begins only inside a call (in <main> a step moves on instead).
     for (const way of ['step', 'over', 'out', 'order'] as const) {
@@ -1611,4 +1639,5 @@ test('debugger marks: over the grammar programs, their twins with a line break f
   }
   const seen = JSON.stringify(count)
   assert.ok(count.compiled > 400 && count.marks > 100_000 && count.stops > 500_000 && count.outs > 500 && count.failed > 100, seen)
+  assert.ok(count.entries > 1_000, seen)
 })

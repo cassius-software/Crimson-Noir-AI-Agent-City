@@ -457,8 +457,9 @@ function* readInput(sys: Sys, file: string): Task<Uint8Array | number> {
  * one typed line whole, and the console shows DEBUG_PROMPT before it; anywhere else the line is read a byte at a time
  * (as the shell's `read` reads), so nothing after it is taken from the input. `long` is set, and the bytes past
  * WORD_LINE dropped (with the start of a character the cut left unfinished, so the text ends on a whole one), when the
- * line holds more. Away from the terminal at most WORD_LINE_READ bytes of a line are read: `endless` is set when none
- * of them ended it.
+ * line holds more; a carriage return at its end is a blank (stepper.ts word) and is not counted, so a words file with
+ * CR LF line ends reads as one with LF at every length. Away from the terminal at most WORD_LINE_READ bytes of a line
+ * are read: `endless` is set when none of them ended it.
  */
 function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; readonly long: boolean; readonly endless: boolean } | null> {
   const bytes: number[] = []
@@ -474,13 +475,18 @@ function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; reado
       read += chunk.length
       for (const b of chunk) {
         if (b === 10) { ended = true; break }
-        if (bytes.length < WORD_LINE) bytes.push(b)
+        // One byte past WORD_LINE is kept, so that a carriage return there, at the line's end, can be let go.
+        if (bytes.length <= WORD_LINE) bytes.push(b)
         else long = true
       }
       if (ended) break
     }
   } finally {
     if (tty) sys.prompt('')
+  }
+  if (bytes.length > WORD_LINE) {
+    if (long || bytes[WORD_LINE] !== 13) long = true
+    bytes.length = WORD_LINE
   }
   if (!ended && bytes.length === 0) return null
   return { text: new TextDecoder('utf-8').decode(Uint8Array.from(long ? whole(bytes) : bytes)), long, endless: false }
