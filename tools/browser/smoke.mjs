@@ -13,7 +13,8 @@
  *   stand-in partner, window.__SIM__.talk) shown by the HUD's Talk chip, the T key opening the conversation with its
  *   field taking the keyboard even from a focused button, T's repeats typing nothing there, its panel clear of Sloane's
  *   chip, "hi" typed and sent with Enter answered in the transcript by the scripted provider chosen on purpose, Esc
- *   then closing it, and Done closing it again, and a car entered, driven and left; and the software adapter left as
+ *   then closing it, and Done closing it again, no error event reaching the window through the conversation's steps (a
+ *   ResizeObserver loop is reported only so), and a car entered, driven and left; and the software adapter left as
  *   every device that is not a Peak candidate is: its range stops at Ultra, three writes no GPU timestamps, and there
  *   is no Peak rule; nor is it a multisampling candidate: one sample a pixel everywhere (FXAA alone); its ambient
  *   occlusion built and drawn once at boot (its two pipelines), then skipped below Ultra;
@@ -26,8 +27,11 @@
  *   all, a tap on it opening the conversation, and its panel judged as her card is and never over her chip (tucked away
  *   while the panel stands where no band is clear of it, and back once it closes), the microphone's badge a tap away
  *   while it stands, its field and Send in view, also at 200 % and 150 % text with two and three caption lines at the
- *   foot; a car entered from its button and, held upright while driving, Ping, Reset and Exit car clear of the stick,
- *   every text field reads at 16 px, and a mouse moving over a touch-first screen leaves the touch overlay where it is;
+ *   foot; conversations opened from the Talk chip at 200 % text upright (375x812) and sideways (667x375), one with
+ *   captions coming and going at the foot, and no error event reaching the window through any of those conversations
+ *   (a ResizeObserver loop is reported only so); a car entered from its button and, held upright while driving, Ping,
+ *   Reset and Exit car clear of the stick, every text field reads at 16 px, and a mouse moving over a touch-first
+ *   screen leaves the touch overlay where it is;
  * - controls: each of the fifteen control actions the city names (07_Execute_Actions/glyphs.ts ControlAction) pressed
  *   from each input family, and what the press did read back from the city: the keyboard and mouse (the look both with
  *   the mouse captured by a click on the city and as a drag), a gamepad, touch on an iPhone lying down and touch on an
@@ -192,11 +196,13 @@
  *   frame that throws on every frame. Where a failure is the point, the GPU-error check is left out; nothing may throw
  *   uncaught in any of them.
  * Every scenario also fails on an exception in the page, a GPU validation error, a lost device, or the crowd's flow
- * field falling back to the CPU. Every browser can reach nothing but this machine (cdp.mjs loopbackOnly: no name
- * resolves but 127.0.0.1, and no proxy). It serves dist/ itself on 127.0.0.1 with the two isolation headers, writes a
- * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
- * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
- * fails.
+ * field falling back to the CPU. Every page also keeps the message of each error event its window hears
+ * (WINDOW_ERRORS), which the DevTools protocol's exceptions never show for a ResizeObserver loop; the desktop and phone
+ * scenarios fail on any heard during their conversations. Every browser can reach nothing but this machine (cdp.mjs
+ * loopbackOnly: no name resolves but 127.0.0.1, and no proxy). It serves dist/ itself on 127.0.0.1 with the two
+ * isolation headers, writes a screenshot per scenario to --out (default: a temporary directory), and the console's
+ * transcript where a scenario types in it, prints one row per check (and an `info` row for what is recorded, not
+ * asserted) and exits 1 if any fails.
  * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
@@ -428,6 +434,14 @@ const aaLine = (a) => `scene ${a.scene}x, renderer ${a.renderer}, ${a.pipelines 
   `ao ${a.ao ? (a.ao.on ? `${a.ao.taps} taps at ${a.ao.strength}` : 'built, off') : 'not built'}${a.pipelines ? ` (${a.pipelines.ao} pipelines, ${a.pipelines.aoDraws} draws)` : ''}`
 
 const FRAME_COUNTER = `(() => { window.__smokeFrames = 0; const tick = () => { window.__smokeFrames++; requestAnimationFrame(tick) }; requestAnimationFrame(tick) })()`
+/**
+ * Every error event the window hears, its message kept in window.__smokeWindowErrors (Page.windowErrors reads them). The
+ * DevTools protocol's exceptionThrown, which `health` counts, reports what is thrown and not caught, but never the
+ * browser's own report of a ResizeObserver loop (its notifications left undelivered), which reaches the window only as
+ * an error event: on an iPhone page upright at 200 % text one came with every conversation opened, and no check saw it.
+ */
+const WINDOW_ERRORS = `(() => { window.__smokeWindowErrors = []
+  window.addEventListener('error', (e) => { window.__smokeWindowErrors.push(String(e.message || e.error || e.type).slice(0, 200)) }) })()`
 
 /**
  * Serves dist/index.html (and nothing else) on 127.0.0.1 with the isolation headers the dev and preview servers send.
@@ -472,6 +486,10 @@ class Page {
   }
   eval(x) { return this.b.eval(x) }
   waitFor(x, ms = 60_000) { return this.b.waitFor(x, ms) }
+  /** How many error events this document's window has heard so far (WINDOW_ERRORS): a mark for windowErrors. */
+  windowErrorMark() { return this.eval('window.__smokeWindowErrors?.length ?? 0') }
+  /** The messages of the error events this document's window has heard since `mark` (windowErrorMark). */
+  windowErrors(mark = 0) { return this.eval(`(window.__smokeWindowErrors ?? []).slice(${Number(mark)})`) }
   async goto(url) {
     await this.b.send('Page.navigate', { url })
   }
@@ -592,6 +610,7 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PAD_SHIM })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FRAME_COUNTER })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PIPELINE_COUNTER })
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: WINDOW_ERRORS })
   if (mobile) {
     await b.send('Emulation.setUserAgentOverride', { userAgent: IPHONE.userAgent, platform: 'iPhone' })
     await b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.width, height: IPHONE.height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } })
@@ -1210,9 +1229,10 @@ const TALK_PILL = `(() => { const e = document.querySelector('[data-concierge-pi
 /**
  * A page expression: the microphone's badge (Hud.tsx MicBadge, data-hint="voice") as it shows, or null while none does:
  * its box, whether a tap at its centre lands on it, and whether it stands in the conversation's panel (TalkLayer.tsx's
- * mic slot, where the panel lies over the minimap).
+ * mic slot, where the panel lies over the minimap). With a conversation open there are two, the corner's and the one in
+ * the panel's head, and only one shows: the other is hidden (the corner's) or out of the layout (the head's).
  */
-const TALK_MIC = `(() => { const v = document.querySelector('[data-hint="voice"]'); if (!v) return null; const r = v.getBoundingClientRect(); if (r.width === 0) return null
+const TALK_MIC = `(() => { const v = [...document.querySelectorAll('[data-hint="voice"]')].find((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'); if (!v) return null; const r = v.getBoundingClientRect()
   const x = r.left + r.width / 2, y = r.top + r.height / 2, panel = document.querySelector('[data-talk="panel"]')
   return { l: r.left, t: r.top, r: r.right, b: r.bottom, hit: v.contains(document.elementFromPoint(x, y)), inPanel: !!panel && panel.contains(v) } })()`
 /** A page expression: the boxes of the conversation's field and Send (null for one that is missing). */
@@ -1315,6 +1335,13 @@ const CAPTIONS_ON = `(() => { const e = window.__SIM__.engine; if (!window.__smo
   e.captions.clear()
   const p = e.rig.pose, said = ['the station is two blocks north, past the bakery on the corner', 'are you new around here?', 'mind the tram lines when you cross']
   for (let i = 0; i < 3; i++) e.captions.push({ kind: 'speech', phase: 'start', source: 900 + i, x: p.x + 1 + i, z: p.z + 2, t: e.audio.clock, label: said[i], agent: 900 + i }, p)
+  return true })()`
+/** Page code: CAPTIONS_ON with its first `n` lines only (none for 0): captions coming and going at the foot. */
+const captionLines = (n) => `(() => { const e = window.__SIM__.engine; if (!window.__smokeAudioStatus) window.__smokeAudioStatus = e.audio.status
+  const real = window.__smokeAudioStatus; e.audio.status = function () { return { ...real.call(this), state: 'running' } }
+  e.captions.clear()
+  const p = e.rig.pose, said = ['the station is two blocks north, past the bakery on the corner', 'are you new around here?', 'mind the tram lines when you cross']
+  for (let i = 0; i < ${Number(n)}; i++) e.captions.push({ kind: 'speech', phase: 'start', source: 900 + i, x: p.x + 1 + i, z: p.z + 2, t: e.audio.clock, label: said[i], agent: 900 + i }, p)
   return true })()`
 /** A page expression: CAPTIONS_ON undone, the captions cleared and the audio's own status back. */
 const CAPTIONS_OFF = `(() => { const e = window.__SIM__.engine; e.captions.clear(); if (window.__smokeAudioStatus) { e.audio.status = window.__smokeAudioStatus; delete window.__smokeAudioStatus } return true })()`
@@ -1837,6 +1864,8 @@ const SCENARIOS = {
       // clear of Sloane's chip (or her chip is tucked away while it stands); "hi" typed and sent with Enter gets a reply
       // in the transcript, the field lets go, and Esc then closes the conversation; T opens it again and Done closes it.
       // Every step waits on the page's state.
+      // Every error event the page hears through the conversation's steps is counted at their end (WINDOW_ERRORS).
+      const talkMark = await p.windowErrorMark()
       check(await p.openConsole(), 'desktop: the console opens again')
       await p.command('operator unlock', /unlocked/)
       const scripted = await p.command('ask provider scripted', /provider\s+scripted/)
@@ -2055,6 +2084,8 @@ const SCENARIOS = {
         if (zoomed) check(await textSize(100), 'desktop: access text 100 puts the text size back')
         await p.frames(3)
       }
+      const talkErrors = await p.windowErrors(talkMark)
+      check(talkErrors.length === 0, 'desktop: no error event reaches the page through the conversation\'s steps (T, the panel at 200 % and 150 % text, a long sentence in the pill, captions): no ResizeObserver loop', `${talkErrors.length} error events${talkErrors.length ? `: ${[...new Set(talkErrors)].slice(0, 4).join(' | ')}` : ''}`)
       const e = await p.snap()
       check(e.errors.length === 0, 'desktop: the engine recorded no error', e.errors.join(' | ').slice(0, 300))
       await p.shot('desktop')
@@ -2387,6 +2418,9 @@ const SCENARIOS = {
           info(`phone: ${mode}, Sloane's chip tucked away while the conversation stood`, tuckedAt.length ? tuckedAt.join(', ') : 'at no view')
         }
       }
+      // Every error event the page hears from here through the conversations' steps (the views on foot, the text sizes,
+      // the Menu's Text size during one, and openings at 200 %) is counted at their end (WINDOW_ERRORS).
+      const talkMark = await p.windowErrorMark()
       await layouts('on foot')
       // The conversation at 200 % and 150 % text (access.ts writes the zoom onto <html> as --ui-zoom; set here as it does),
       // upright and sideways: Sloane's chip on screen, the panel on screen, clear of every control, never over her chip
@@ -2520,7 +2554,53 @@ const SCENARIOS = {
         await p.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.width, height: IPHONE.height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } })
         await p.frames(3)
         check(textBad.length === 0, 'phone: held sideways (667x375 from 200 % to 100 %, 568x320 from 200 % to 125 %), the Menu\'s Text size changed during a conversation leaves it open, the microphone\'s badge in the panel\'s head while the panel lies over the minimap and back in the minimap\'s corner, a tap away, once it stands clear', (textBad.length ? textBad : textAt).join('; '))
+
+        // Conversations opened at 200 % text (the Menu's Text size) from someone offered, so the HUD's Talk chip leaves its
+        // foot as each opens: three upright (375x812) and three sideways (667x375), the last of each with captions coming
+        // and going at the foot while it stands (1, 2, 3, 1, none and 3 lines). No error event may reach the window: upright,
+        // each opening reported a ResizeObserver loop (TalkLayer.tsx drew its answer from an observer's callback, and with it
+        // the HUD's newest snapshot, the chip gone from the foot and the panel grown inside the observers' turn), and each
+        // caption that changed the foot's height did too (the HUD published its foot from its own observer, and the panel,
+        // observed and a shallower box, changed height with it).
+        const loopBad = [], loopAt = []
+        for (const [width, height] of [[375, 812], [667, 375]]) {
+          const at = `${width}x${height} at 200 %`
+          await p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true, screenOrientation: height > width ? { type: 'portraitPrimary', angle: 0 } : { type: 'landscapePrimary', angle: 90 } })
+          await p.frames(3)
+          if (!(await textVia(200))) { loopBad.push(`${at}: the Menu's Text size did not reach 200 %`); continue }
+          const mark = await p.windowErrorMark()
+          let opened = 0, chips = 0, over = 0
+          for (let i = 0; i < 3; i++) {
+            await p.eval(`window.__SIM__.talk('near')`)
+            if (await p.waitFor(TALK_CHIP, 10_000).catch(() => null)) chips++
+            await p.eval(`window.__SIM__.talk('open')`)
+            if (await rested()) opened++
+            await p.frames(4)
+            if ((await p.eval(TALK_MIC))?.inPanel) over++
+            if (i === 2) {
+              for (const n of [1, 2, 3, 1, 0, 3]) {
+                await p.eval(captionLines(n))
+                await p.frames(6)
+              }
+              await p.eval(CAPTIONS_OFF)
+              await p.frames(3)
+            }
+            await p.eval(`window.__SIM__.talk(null)`)
+            await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 5_000).catch(() => {})
+            await p.frames(4)
+          }
+          const errs = await p.windowErrors(mark)
+          if (chips < 3 || opened < 3) loopBad.push(`${at}: the Talk chip showed ${chips} and the conversation opened ${opened} of 3 times`)
+          if (errs.length) loopBad.push(`${at}: ${errs.length} error events (${[...new Set(errs)].join(' | ')})`)
+          else loopAt.push(`${at}: opened 3 times, the badge in the panel's head ${over} of them, captions at the foot during the last, no error event`)
+        }
+        if (!(await textVia(100))) loopBad.push('the Menu\'s Text size did not go back to 100 %')
+        await p.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.width, height: IPHONE.height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } })
+        await p.frames(3)
+        check(loopBad.length === 0, 'phone: at 200 % text, upright (375x812) and sideways (667x375), conversations opened from the Talk chip, one with captions coming and going at the foot while it stands, leave no error event in the page (no ResizeObserver loop)', (loopBad.length ? loopBad : loopAt).join('; '))
       }
+      const talkErrors = await p.windowErrors(talkMark)
+      check(talkErrors.length === 0, 'phone: no error event reaches the page through the conversations\' steps (every view on foot, 200 % and 150 % text, the Menu\'s Text size during one, the openings at 200 %): no ResizeObserver loop', `${talkErrors.length} error events${talkErrors.length ? `: ${[...new Set(talkErrors)].slice(0, 4).join(' | ')}` : ''}`)
       // The Menu opens with the other thumb on the stick, as Ping and Run do (a browser makes no click of a tap then).
       const mAt = await menuAt()
       if (mAt) {

@@ -268,15 +268,23 @@ test('the microphone\'s badge is never under the panel: upright her chip tucked,
   for (const name of ['tallTucked', 'tallTouchTucked']) assert.ok(place(name).includes('right-[calc(max(0.75rem,env(safe-area-inset-right))_+_clamp(0px,calc(calc(100%_-_max(0.75rem,env(safe-area-inset-left))_-_calc(max(0.75rem,env(safe-area-inset-right))_+_7.5rem)_-_18rem)_*_10000),7.5rem))] left-[max(0.75rem,env(safe-area-inset-left))] mx-auto'), `${name}: clear of the minimap where the window is wide enough`)
   // Where it lies over the minimap all the same, the badge goes into the head's slot (the same button), and comes back.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^]*?const over = Array\.from\(mics, \(e\) => e\.getBoundingClientRect\(\)\)\.some\(\(m\) => meets\(a, m\)\)\n[^]*?setOverMap\(held \|\| over\)/)
-  assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overMap\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-mic', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-mic'\)\n\s+\}, \[overMap\]\)/, 'before paint, and let go as the panel goes')
-  assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">[^]*?<span className="contents" data-talk="mic-slot" \/>\n\s+<button type="button" onClick=\{\(\) => talk\.end\('done'\)\}/, 'in the head, beside Done')
+  assert.match(conv, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^]*?const over = Array\.from\(mics, \(e\) => e\.getBoundingClientRect\(\)\)\.some\(\(m\) => meets\(a, m\)\)\n[^]*?root\.toggleAttribute\('data-talk-mic', held \|\| over\)\n/)
+  assert.match(conv, /return \(\) => \{\n\s+ask\.current = null\n[^]*?root\.removeAttribute\('data-talk-mic'\)\n\s+root\.removeAttribute\('data-talk-captions'\)\n\s+\}\n\s+\}, \[spot\]\)/, 'let go as the panel goes')
+  assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">[^]*?<span ref=\{talkMicSlotRef\} className="contents" data-talk="mic-slot" \/>\n\s+<button type="button" onClick=\{\(\) => talk\.end\('done'\)\}/, 'in the head, beside Done')
+  assert.match(LAYER, /\nimport \{ GlyphKey, talkMicSlotRef \} from '\.\/Hud\.tsx'\n/)
   assert.match(HUD, /import \{ createPortal \} from 'react-dom'/)
-  const badge = between(HUD, 'function MicBadge(', '\nfunction talkMicSubscribe(')
+  // The corner's badge, and while a conversation is open a second one in its head: <html>'s attribute alone shows the
+  // one and hides the other, so the swap needs no render (TalkLayer.tsx writes it wherever it asks, an observer among them).
+  const badge = between(HUD, 'function MicBadge(', '\n/** The conversation panel\'s slot for the badge')
   assert.match(badge, /const slot = useSyncExternalStore\(talkMicSubscribe, talkMicSlot, noTalkMicSlot\)/)
-  assert.match(badge, /return slot \? createPortal\(badge, slot\) : slotOnly \? null : badge\n\}/, 'the same button, in the slot or on the minimap\'s corner')
-  assert.match(HUD, /watch\.observe\(document\.documentElement, \{ attributes: true, attributeFilter: \['data-talk-mic'\] \}\)/)
-  assert.match(HUD, /return document\.documentElement\.hasAttribute\('data-talk-mic'\) \? document\.querySelector<HTMLElement>\('\[data-talk="mic-slot"\]'\) : null/)
+  assert.match(badge, /const badge = \(head: boolean\) => \(\n\s+<button\n/)
+  assert.match(badge, /className=\{`pointer-events-auto relative flex h-7 w-7 \$\{head \? 'shrink-0 \[html:not\(\[data-talk-mic\]\)_&\]:hidden' : '\[html\[data-talk-mic\]_&\]:invisible'\} /, 'out of the head\'s layout until the panel lies over it; the corner\'s hidden, keeping its place, meanwhile')
+  assert.match(badge, /return <>\{!slotOnly && badge\(false\)\}\{slot && createPortal\(badge\(true\), slot\)\}<\/>\n\}/, 'the corner\'s, and one in the slot while there is one')
+  // The slot comes from the head's ref, as a panel comes or goes (inside React's commit): never from the attribute.
+  const store = between(HUD, '\n/** The conversation panel\'s slot for the badge', '\nfunction noTalkMicSlot(')
+  assert.match(store, /\nexport function talkMicSlotRef\(el: HTMLElement \| null\): void \{\n\s+talkMicHead = el\n\s+for \(const fn of talkMicHeard\) fn\(\)\n\}\n/)
+  assert.match(store, /function talkMicSlot\(\): HTMLElement \| null \{\n\s+return talkMicHead\n\}$/)
+  assert.doesNotMatch(store, /MutationObserver|hasAttribute|querySelector/)
   assert.match(CSS, /html\[data-talk-mic\] \[data-mic-chip\],\nhtml\[data-talk-mic\] \[data-mic-pill\] \{\n\s+visibility: hidden;\n\}/, 'no words beside an empty corner')
 })
 
@@ -312,8 +320,7 @@ test('the panel\'s head and field stay in view at any text size: 11 rem above th
   }
   // The captions it stands over step aside (hidden, so the strip keeps its size and the panel its place).
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /setOverCaptions\(Array\.from\(document\.querySelectorAll\('\[data-hud="foot"\] \[data-hint="captions"\] > \*, \[data-hud="captions"\] \[data-hint="captions"\] > \*'\), \(line\) => line\.getBoundingClientRect\(\)\)\.some\(\(line\) => meets\(a, line\)\)\)/, 'line by line, not the strip\'s padding')
-  assert.match(conv, /useLayoutEffect\(\(\) => \{\n\s+if \(!overCaptions\) return\n\s+const root = document\.documentElement\n\s+root\.setAttribute\('data-talk-captions', ''\)\n\s+return \(\) => root\.removeAttribute\('data-talk-captions'\)\n\s+\}, \[overCaptions\]\)/)
+  assert.match(conv, /root\.toggleAttribute\('data-talk-captions', Array\.from\(document\.querySelectorAll\('\[data-hud="foot"\] \[data-hint="captions"\] > \*, \[data-hud="captions"\] \[data-hint="captions"\] > \*'\), \(line\) => line\.getBoundingClientRect\(\)\)\.some\(\(line\) => meets\(a, line\)\)\)/, 'line by line, not the strip\'s padding')
   assert.match(conv, /const root = document\.documentElement\n[^]*?restyled\?\.observe\(root, \{ attributes: true, attributeFilter: \['style'\] \}\)/, 'asked again as the HUD publishes its foot')
   assert.match(CSS, /html\[data-talk-captions\] :is\(\[data-hud='foot'\], \[data-hud='captions'\]\) \[data-hint='captions'\] \{\n\s+visibility: hidden;\n\}/)
 })
@@ -591,9 +598,9 @@ test('on a wide screen the microphone\'s pill is never under the panel: where th
   assert.match(HUD, /data-hint="voice"\n\s+data-mic=\{voice\.phase\}\n\s+data-mic-pill\n\s+>/, 'the pill is marked as itself (the badge shares data-hint)')
   assert.match(HUD, /const micStandIn = micShown && !\(visible && compact\) && <MicBadge voice=\{voice\} onMic=\{onMic\} panel=\{panel\} slotOnly \/>/, 'wherever the pill is what shows')
   assert.match(HUD, /data-mic-heard>[^\n]*<\/span>\n\s+\{micStandIn\}\n/)
-  const badge = between(HUD, 'function MicBadge(', '\nfunction talkMicSubscribe(')
+  const badge = between(HUD, 'function MicBadge(', '\n/** The conversation panel\'s slot for the badge')
   assert.match(badge, /slotOnly = false \}: \{/)
-  assert.match(badge, /return slot \? createPortal\(badge, slot\) : slotOnly \? null : badge\n\}/, 'nothing at all while the panel is not over the pill')
+  assert.match(badge, /return <>\{!slotOnly && badge\(false\)\}\{slot && createPortal\(badge\(true\), slot\)\}<\/>\n\}/, 'none in the corner: only the one in the head, out of its layout while the panel is not over the pill')
   // The panel asks of the pill as of the minimap, on every layout, and the pill is hidden (its place kept) meanwhile.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
   assert.ok(conv.includes(`document.querySelectorAll('[data-hud="minimap"], [data-mic-pill]')`))
@@ -604,11 +611,10 @@ test('the panel asks again whether it lies over the microphone\'s switch as the 
   // The pill widens with its words (a sentence heard, as one talks to the person): asked only as the panel moved, a pill
   // that grew under the panel's edge stayed there, its switch half covered, with no stand-in in the head.
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  const effect = between(conv, '  const [overCaptions, setOverCaptions] = useState(false)\n', '\n  }, [spot])')
-  assert.match(effect, /const sized = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => flushSync\(\(\) => check\(\)\)\) : null\n\s+let held = false\n[^]*?const check = \(rested = false\) => \{/)
+  const effect = between(conv, '  const ask = useRef<(() => void) | null>(null)\n', '\n  }, [spot])')
+  assert.match(effect, /const sized = typeof ResizeObserver === 'function' \? new ResizeObserver\(\(\) => check\(\)\) : null\n\s+let held = false\n[^]*?const check = \(rested = false\) => \{/)
   assert.match(effect, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^\n]*\n\s+for \(const m of mics\) sized\?\.observe\(m\)\n/, 'each box it reads is watched for a change of size')
-  assert.match(effect, /sized\?\.observe\(el\)\n\s+check\(\)\n/, 'and the panel itself')
-  assert.match(effect, /return \(\) => \{\n\s+sized\?\.disconnect\(\)/, 'all let go together as the panel goes')
+  assert.match(effect, /return \(\) => \{\n\s+ask\.current = null\n\s+sized\?\.disconnect\(\)/, 'all let go together as the panel goes')
 })
 
 test('the microphone\'s switch is asked afresh wherever the panel stands anew, and her chip\'s band is measured before a conversation opens', () => {
@@ -622,15 +628,16 @@ test('the microphone\'s switch is asked afresh wherever the panel stands anew, a
   // A new place (the wide column, or a compact place: another text size or window, a phone turned) asks afresh.
   assert.match(panel, /<Conversation talk=\{talk\} ui=\{ui\} family=\{family\} at=\{at\} spot=\{wide \? column : place\} /)
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.match(conv, /\n {2}\}, \[spot\]\)\n {2}\/\/ Meanwhile the microphone's badge/, 'the question\'s effect runs again for each place, its hold let go')
+  assert.match(conv, /\n {2}\}, \[spot\]\)\n {2}\/\/ After each render, before its paint\./, 'the question\'s effect runs again for each place, its hold let go')
 })
 
 /**
  * TalkLayer.tsx's question whether the panel lies over the microphone's switch (the Conversation's layout effect as it
- * stands in the source) in a fake page: the panel's box, the HUD's minimap and pill (left, top, right, bottom in window
- * pixels; no pill where `pill` is null), the ResizeObserver it asks again on (`ask`), the window's resize (`resize`),
- * <html>'s inline style (`restyle`), animation frames (`frame`) and the panel's entrance still running (`moving`). `said`
- * is each answer it gave, in order, and `flushed` whether each was given inside flushSync.
+ * stands in the source, and the one it runs after each render) in a fake page: the panel's box, the HUD's minimap and pill
+ * (left, top, right, bottom in window pixels; no pill where `pill` is null), the ResizeObserver it asks again on (`ask`),
+ * the window's resize (`resize`), <html>'s inline style (`restyle`), a render of the panel (`render`), animation frames
+ * (`frame`) and the panel's entrance still running (`moving`). `said` is each answer it wrote onto <html>
+ * (data-talk-mic), in order, and `observed` each box its ResizeObserver was ever asked to watch.
  */
 function micPage(panel: number[], pill: number[] | null, map: number[] = [30, 378, 342, 690]) {
   const box = ([left, top, right, bottom]: number[]) => ({ left, top, right, bottom, width: right - left, height: bottom - top })
@@ -640,35 +647,44 @@ function micPage(panel: number[], pill: number[] | null, map: number[] = [30, 37
   const frames = new Map<number, () => void>()
   let frameId = 0
   const said: boolean[] = []
-  // Whether each answer in `said` was given inside flushSync (drawn before the browser paints).
-  const flushed: boolean[] = []
-  let flushing = 0
-  const page = { panel, pill, map, said, flushed, moving: false }
+  const observed = new Set<object>()
+  const page = { panel, pill, map, said, observed, moving: false }
   const el = { getBoundingClientRect: () => box(page.panel), getAnimations: () => (page.moving ? [{}] : []), addEventListener() {}, removeEventListener() {} }
   const mapEl = { getBoundingClientRect: () => box(page.map) }
   const pillEl = { getBoundingClientRect: () => box(page.pill ?? [0, 0, 0, 0]) }
-  class Sizes { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe() { if (!sized.includes(this.fn)) sized.push(this.fn) } disconnect() { const i = sized.indexOf(this.fn); if (i >= 0) sized.splice(i, 1) } }
+  class Sizes { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe(target: object) { observed.add(target); if (!sized.includes(this.fn)) sized.push(this.fn) } disconnect() { const i = sized.indexOf(this.fn); if (i >= 0) sized.splice(i, 1) } }
   class Mutations { fn: () => void; constructor(fn: () => void) { this.fn = fn } observe() { restyled.push(this.fn) } disconnect() { const i = restyled.indexOf(this.fn); if (i >= 0) restyled.splice(i, 1) } }
   const props = new Map<string, string>()
-  const document = { documentElement: { style: { getPropertyValue: (k: string) => props.get(k) ?? '' } }, querySelectorAll: (sel: string) => sel.includes('[data-mic-pill]') ? (page.pill ? [mapEl, pillEl] : [mapEl]) : [] }
+  const root = {
+    style: { getPropertyValue: (k: string) => props.get(k) ?? '' },
+    toggleAttribute: (name: string, on: boolean) => { if (name === 'data-talk-mic') said.push(on); return on },
+    removeAttribute: (name: string) => { if (name === 'data-talk-mic') said.push(false) },
+  }
+  const document = { documentElement: root, querySelectorAll: (sel: string) => sel.includes('[data-mic-pill]') ? (page.pill ? [mapEl, pillEl] : [mapEl]) : [] }
   const window = {
     addEventListener(type: string, fn: () => void) { if (type === 'resize') resized.push(fn) },
     removeEventListener(type: string, fn: () => void) { const i = resized.indexOf(fn); if (type === 'resize' && i >= 0) resized.splice(i, 1) },
   }
   const requestAnimationFrame = (fn: () => void): number => { frames.set(++frameId, fn); return frameId }
   const cancelAnimationFrame = (id: number) => { frames.delete(id) }
-  const flushSync = (fn: () => void) => { flushing++; try { fn() } finally { flushing-- } }
-  const setOverMap = (v: boolean) => { said.push(v); flushed.push(flushing > 0) }
-  const head = '  const [overCaptions, setOverCaptions] = useState(false)\n  useLayoutEffect('
-  const effect = between(LAYER.slice(LAYER.indexOf('function Conversation(')), head, '\n  }, [').slice(head.length) + '\n  }'
-  const ctx = createContext({ panel: { current: el }, setOverMap, setOverCaptions: () => {}, document, window, ResizeObserver: Sizes, MutationObserver: Mutations, requestAnimationFrame, cancelAnimationFrame, flushSync })
+  const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
+  const head = '  const ask = useRef<(() => void) | null>(null)\n  useLayoutEffect('
+  const effect = between(conv, head, '\n  }, [').slice(head.length) + '\n  }'
+  const after = '  // After each render, before its paint.\n  useLayoutEffect('
+  const each = between(conv, after, '\n  })').slice(after.length) + '\n  }'
+  const ask = { current: null }
+  const ctx = createContext({ panel: { current: el }, ask, document, window, ResizeObserver: Sizes, MutationObserver: Mutations, requestAnimationFrame, cancelAnimationFrame })
   const run = new Script(plain(`(${effect})`)).runInContext(ctx) as () => () => void
+  const rendered = new Script(plain(`(${each})`)).runInContext(ctx) as () => void
   return Object.assign(page, {
+    el, mapEl, pillEl,
     run,
     ask: () => { for (const fn of [...sized]) fn() },
     resize: () => { for (const fn of [...resized]) fn() },
     /** <html>'s inline style gets `value` for `name` (access.ts writes --ui-zoom there), its observers told. */
     restyle: (name: string, value: string) => { props.set(name, value); for (const fn of [...restyled]) fn() },
+    /** The panel rendered again (React's commit), its layout effects run. */
+    render: () => rendered(),
     /** `n` animation frames: each runs the callbacks asked for before it began. */
     frame: (n = 1) => { for (let i = 0; i < n; i++) { const now = [...frames]; frames.clear(); for (const [, fn] of now) fn() } },
   })
@@ -816,27 +832,47 @@ test('a text size changed during a conversation asks afresh where the microphone
   shut()
 })
 
-test('the answer a ResizeObserver gives is drawn before the browser paints: flushed from its callback, never inside React\'s commit', () => {
-  // At 1100 x 600 and 150 % a sentence heard widened the pill under the panel's edge, and for a frame it showed there
-  // before the switch moved into the panel's head (the browser probe): the observer's answer, set as React state, was
-  // drawn after that paint.
-  assert.match(LAYER, /\nimport \{ flushSync \} from 'react-dom'\n/)
+test('the switch moves in the paint that shows what put the panel over it, and no ResizeObserver callback draws React: the answer goes onto <html>', () => {
+  // On an iPhone page upright (375 x 812, touch) at 200 % text every conversation's opening reported a ResizeObserver loop
+  // (notifications left undelivered, a window error event; the browser probe): drawn from the observer's callback
+  // (flushSync), the answer drew every update then waiting, the HUD's newest snapshot among them, which took the Talk chip
+  // off the HUD's foot; the panel grew as the foot went, inside the observers' turn, and its new size went undelivered.
+  // With the panel itself observed, a caption coming or going at that phone's foot during a conversation did the same
+  // from the HUD's own observer (the foot it publishes sets the panel's height, and the panel is the shallower box). At
+  // 1100 x 600 and 150 % a sentence heard widened the pill under the panel's edge, and that frame must not show it there.
+  assert.doesNotMatch(LAYER, /flushSync/)
   const conv = LAYER.slice(LAYER.indexOf('function Conversation('))
-  assert.equal(conv.match(/flushSync\(/g)?.length, 1, 'only from the observer\'s callback')
-  const page = micPage([474, 150, 1002, 570], [30, 147, 148, 192])
-  const shut = page.run()
-  assert.deepEqual([...page.flushed], [false], 'the first ask runs inside React\'s commit, where nothing may be flushed')
-  page.pill = [30, 147, 549, 192]
-  page.ask()
-  assert.equal(page.said.at(-1), true, 'the widened pill under the panel')
-  assert.equal(page.flushed.at(-1), true, 'asked by the observer: drawn before the paint')
-  page.frame(3)
-  page.pill = [30, 147, 148, 192]
-  page.ask()
-  assert.equal(page.said.at(-1), true)
-  assert.equal(page.flushed.at(-1), true)
+  assert.doesNotMatch(conv, /setOverMap|setOverCaptions|\[overMap\]|\[overCaptions\]/, 'no React state for the answer')
+  assert.match(conv, /\n {2}\/\/ After each render, before its paint\.\n {2}useLayoutEffect\(\(\) => \{\n {4}ask\.current\?\.\(\)\n {2}\}\)\n/, 'asked after every render too')
+  // A sentence in the HUD's snapshot: the pill drawn wider in the same commit as the panel, whose render asks.
+  const heard = micPage([474, 150, 1002, 570], [30, 147, 148, 192])
+  let shut = heard.run()
+  assert.deepEqual([...heard.said], [false], 'clear of the pill as it opens')
+  assert.ok(heard.observed.has(heard.mapEl) && heard.observed.has(heard.pillEl), 'the minimap and the pill are watched')
+  assert.ok(!heard.observed.has(heard.el), 'never the panel itself')
+  heard.pill = [30, 147, 549, 192]
+  heard.render()
+  assert.equal(heard.said.at(-1), true, 'written in the commit that widened it')
   shut()
-  assert.deepEqual([page.said.at(-1), page.flushed.at(-1)], [false, false], 'let go as the panel goes, inside React\'s commit')
+  assert.equal(heard.said.at(-1), false, 'let go as the panel goes')
+  // The pill wider with no render (its observer): written in the observer's own callback.
+  const grown = micPage([474, 150, 1002, 570], [30, 147, 148, 192])
+  shut = grown.run()
+  grown.pill = [30, 147, 549, 192]
+  const before = grown.said.length
+  grown.ask()
+  assert.deepEqual(grown.said.slice(before), [true])
+  shut()
+  // The panel moved by a length on <html> (a wide strip's captions published from the HUD's own observer, here over the
+  // pill): <html>'s style asks, with no observer on the panel.
+  const moved = micPage([474, 220, 1002, 570], [30, 147, 549, 192])
+  shut = moved.run()
+  assert.equal(moved.said.at(-1), false)
+  moved.panel = [474, 160, 1002, 570]
+  moved.restyle('--hud-captions-peak', '120px')
+  assert.equal(moved.said.at(-1), true, 'written as the length changes')
+  assert.ok(!moved.observed.has(moved.el))
+  shut()
 })
 
 /**

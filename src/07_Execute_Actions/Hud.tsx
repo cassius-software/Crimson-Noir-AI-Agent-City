@@ -428,7 +428,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const micBadge = micShown && visible && compact && <MicBadge voice={voice} onMic={onMic} panel={panel} />
   // Wherever the pill is what shows (a wide screen, or the HUD hidden), the badge stands in for it in a conversation's
   // head while the panel lies over the pill (TalkLayer.tsx data-talk-mic; index.css hides the pill meanwhile, keeping its
-  // place): nothing at all otherwise.
+  // place): out of the layout otherwise, and nothing at all with no conversation open.
   const micStandIn = micShown && !(visible && compact) && <MicBadge voice={voice} onMic={onMic} panel={panel} slotOnly />
   // The badge has no room for words: on a compact layout the sentence last understood, or where the page's own
   // recogniser stands while nothing reads words yet ("words 40%", "no words"), stands in a small chip beside the badge,
@@ -894,14 +894,16 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
  * and the pill's coloured dot at its shoulder (go while it hears speech, amber while Sloane speaks, titanium-100 while
  * it listens, crimson when it could not open or sends nothing); no meter. A device that is open and sends nothing has a
  * dashed stroke the other way. A tap does what the pill's does, and its accessible name is the pill's. The words the
- * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation's panel lies
- * over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>), the badge stands in
- * the panel's head instead (its mic slot), the same button, so its switch and light are never under the panel; it
- * comes back to the minimap's corner as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the
- * HUD hidden) and the panel lies over it (a window too narrow for the panel beside Sloane's chip, at a large text size,
- * or a sentence heard widening the pill under it), the badge stands in the head the same way while the pill is hidden,
- * until the panel goes (TalkLayer.tsx holds the answer, so a sentence's words fading never send it back), and is
- * nothing at all otherwise.
+ * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation is open a
+ * second one stands in its panel's head (the slot TalkLayer.tsx hands over by talkMicSlotRef), out of the layout until
+ * the panel lies over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>);
+ * then the one in the head shows and the corner's is hidden, keeping its place, so its switch and light are never under
+ * the panel, and back as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the HUD hidden),
+ * only the one in the head, shown the same way while the panel lies over the pill (a window too narrow for the panel
+ * beside Sloane's chip, at a large text size, or a sentence heard widening the pill under it) and the pill is hidden,
+ * until the panel goes (TalkLayer.tsx holds the answer, so a sentence's words fading never send it back). The swap is
+ * that attribute and these classes alone, never a render: TalkLayer.tsx sets it wherever it asks, a ResizeObserver's
+ * callback among them, and it shows in the next paint.
  */
 function MicBadge({ voice, onMic, panel, slotOnly = false }: {
   voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string; slotOnly?: boolean
@@ -912,14 +914,15 @@ function MicBadge({ voice, onMic, panel, slotOnly = false }: {
   const hushed = !quiet && voice.hushed === true && voice.phase === 'listening' && !voice.speaking
   const dot = voice.phase === 'speech' ? 'bg-noir-go' : quiet ? 'bg-noir-crimson' : open && voice.speaking ? 'bg-noir-amber' : open ? 'bg-noir-titanium-100' : failed ? 'bg-noir-crimson' : 'bg-noir-titanium-400'
   const slot = useSyncExternalStore(talkMicSubscribe, talkMicSlot, noTalkMicSlot)
-  const badge = (
+  // `head`: the one in the panel's head, out of the layout unless <html> has data-talk-mic; the corner's is hidden then.
+  const badge = (head: boolean) => (
     <button
       type="button"
       onClick={onMic}
       aria-label={pillLabel(voice.phase, voice.speaking, failed || quiet || hushed ? voice.detail : '', 'V', quiet, hushed)}
       aria-pressed={open}
       title={[voice.detail, voice.speech].filter(Boolean).join(' · ') || undefined}
-      className={`pointer-events-auto relative flex h-7 w-7 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
+      className={`pointer-events-auto relative flex h-7 w-7 ${head ? 'shrink-0 [html:not([data-talk-mic])_&]:hidden' : '[html[data-talk-mic]_&]:invisible'} cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
       data-hint="voice"
       data-mic={voice.phase}
     >
@@ -932,19 +935,24 @@ function MicBadge({ voice, onMic, panel, slotOnly = false }: {
       <span className={`absolute top-0 right-0 h-2 w-2 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
     </button>
   )
-  return slot ? createPortal(badge, slot) : slotOnly ? null : badge
+  return <>{!slotOnly && badge(false)}{slot && createPortal(badge(true), slot)}</>
 }
 
-/** The conversation panel's slot for the badge while it lies over the minimap (TalkLayer.tsx: data-talk-mic on <html>,
- *  and the slot in its head), or null: an external store on <html>'s attribute. */
+/** The conversation panel's slot for the badge (TalkLayer.tsx: the span in its head, while a conversation is open), or
+ *  null: an external store its ref fills. It changes only as a panel comes or goes, inside React's commit, so the
+ *  badges render then, never as the answer flips. */
+let talkMicHead: HTMLElement | null = null
+const talkMicHeard = new Set<() => void>()
+export function talkMicSlotRef(el: HTMLElement | null): void {
+  talkMicHead = el
+  for (const fn of talkMicHeard) fn()
+}
 function talkMicSubscribe(onChange: () => void): () => void {
-  if (typeof MutationObserver !== 'function') return () => {}
-  const watch = new MutationObserver(onChange)
-  watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-talk-mic'] })
-  return () => watch.disconnect()
+  talkMicHeard.add(onChange)
+  return () => { talkMicHeard.delete(onChange) }
 }
 function talkMicSlot(): HTMLElement | null {
-  return document.documentElement.hasAttribute('data-talk-mic') ? document.querySelector<HTMLElement>('[data-talk="mic-slot"]') : null
+  return talkMicHead
 }
 function noTalkMicSlot(): HTMLElement | null {
   return null
