@@ -14,7 +14,9 @@
  * calls that led there, innermost first. The host writes out what `take` gives and passes what it reads to `give`.
  * A program also gives its listing (`listing`, which cnslist prints): the orders it compiled to, each function under
  * its header, either plain, as `noir asm` lists the same source, or with a note `; L  source` before each stretch of
- * code its line table gives a line. Neither `compileProgram`, `resume` nor `listing` throws.
+ * code its line table gives a line. Neither `compileProgram`, `resume` nor `listing` throws. Each function also keeps a
+ * locals table beside its line table (compiler.ts `locals`), and a debugger (debug.ts) builds a run of its own from the
+ * parts a run is built from: `programParts`, `runInput` with its own copy of the code, `takeWritten` and `failedStop`.
  * What breaks if it is removed? A program kept in a file has nothing to compile it, run it or list it.
  */
 import type { NoirFault } from './ast.ts'
@@ -147,7 +149,7 @@ function noted(text: string): string {
 }
 
 /** The line of the order before `pc` in `fn`: the line table's last pair whose pc is below it (0 when none is). */
-function lineBefore(fn: CompiledFn, pc: number): number {
+export function lineBefore(fn: CompiledFn, pc: number): number {
   const t = fn.lines
   let line = 0
   if (t !== undefined) for (let k = 0; k < t.length && t[k]! < pc; k += 2) line = t[k + 1]!
@@ -184,7 +186,7 @@ export function compileProgram(source: string, name: string): NoirCompiled {
   let compiled: CompiledLine
   try {
     const checked = check(parse(src), { globals: new Map(), fns: new Map(), nextFnIndex: 0, file: true })
-    compiled = compile(checked, { globalTop: 0, cells: FILE_LIMITS.cells, lineCells: FILE_LIMITS.cells, lines: true })
+    compiled = compile(checked, { globalTop: 0, cells: FILE_LIMITS.cells, lineCells: FILE_LIMITS.cells, lines: true, locals: true })
   } catch (e) {
     const message = e instanceof NoirError ? e.message : `internal error: ${e instanceof Error ? e.message : String(e)}`
     const at = /^(\d+):(\d+): /.exec(message)
@@ -211,11 +213,69 @@ export function compileProgram(source: string, name: string): NoirCompiled {
   return Object.freeze({ ok: true, program: new FileProgram(compiled, label, text) })
 }
 
+/** What a debugger (debug.ts) reads of a program compileProgram made: its code, the name messages give it, and its text. */
+export interface ProgramParts { readonly compiled: CompiledLine; readonly name: string; readonly source: string }
+
+/** The parts of a program compileProgram made; undefined for any other object. */
+export function programParts(program: NoirProgram): ProgramParts | undefined {
+  return program instanceof FileProgram ? program.parts : undefined
+}
+
+/**
+ * A run's input as `start` sets it up: a fresh arena of its own, its arguments, an empty standard input, the tables
+ * (EMPTY_TABLES when absent) and its limits. With `own`, each function's code is a copy kept by this run alone (a
+ * debugger writes its marks there, debug.ts), and its CALLs reach those copies; without, the program's code itself.
+ */
+export function runInput(parts: ProgramParts, opts: NoirStart, own: boolean): RunInput & { readonly file: FileSurface } {
+  const limits = saneLimits(opts.limits, FILE_LIMITS)
+  let arena
+  try {
+    arena = makeArena(limits.cells)
+  } catch {
+    // The machine would not give the cells: with none, a program that needs any fails to start, as "memory exhausted".
+    arena = makeArena(0)
+  }
+  const file: FileSurface = { args: Array.from(opts.args, String), argI32: [], argF32: [], input: new InputBuffer(), written: [] }
+  const { compiled } = parts
+  const copy = (f: CompiledFn): CompiledFn => (own ? Object.freeze({ ...f, code: f.code.slice() }) : f)
+  return {
+    arena, fns: own ? compiled.fns.map(copy) : compiled.fns, main: copy(compiled.main), globalTop: compiled.globalTop,
+    tables: opts.tables ?? EMPTY_TABLES, write: undefined, locked: DEFAULT_LOCKED, exam: undefined, noExam: DEFAULT_NO_EXAM,
+    limits, file,
+  }
+}
+
+/** What the run wrote since the last take, in order (see NoirRun.take), taken out of its queue. */
+export function takeWritten(file: FileSurface): readonly NoirOut[] {
+  const written = file.written
+  if (written.length === 0) return NOTHING
+  return Object.freeze(written.splice(0).map((w): NoirOut => ('bytes' in w ? Object.freeze({ fd: 1, bytes: Uint8Array.from(w.bytes) }) : w)))
+}
+
+/** The failed stop: the error on the line table's line of the order that ran last, that line, and each open call's line, innermost first. */
+export function failedStop(parts: ProgramParts, st: RunState, error: string, fault: NoirFault | undefined): NoirStop {
+  const name = parts.name
+  const line = lineBefore(st.fn, st.pc)
+  const shown = line > 0 ? [`${name}:${line}: ${error}`, ...shownLine(parts.source, line)] : [`${name}: ${error}`]
+  for (let k = 0; k < Math.min(st.depth, SHOWN_CALLS); k++) {
+    const call = openCall(st, k)
+    shown.push(`  in fn ${call.callee.name}, called from ${name}:${lineBefore(call.caller, call.pc)}`)
+  }
+  if (st.depth > SHOWN_CALLS) shown.push(`  ... and ${st.depth - SHOWN_CALLS} more`)
+  Object.freeze(shown)
+  return Object.freeze(fault === undefined ? { kind: 'failed', error, line, shown } : { kind: 'failed', error, line, fault, shown })
+}
+
 class FileProgram implements NoirProgram {
   readonly usesTables: boolean
   private readonly compiled: CompiledLine
   private readonly name: string
   private readonly source: string
+
+  /** Its code, name and text, for a debugger (programParts). */
+  get parts(): ProgramParts {
+    return { compiled: this.compiled, name: this.name, source: this.source }
+  }
 
   constructor(compiled: CompiledLine, name: string, source: string) {
     this.compiled = compiled
@@ -225,7 +285,7 @@ class FileProgram implements NoirProgram {
   }
 
   start(opts: NoirStart): NoirRun {
-    return new FileRun(this.compiled, this.name, this.source, opts)
+    return new FileRun(this.parts, opts)
   }
 
   listing(plain: boolean): NoirListing {
@@ -254,30 +314,18 @@ class FileProgram implements NoirProgram {
 }
 
 class FileRun implements NoirRun {
-  private readonly name: string
-  private readonly source: string
+  private readonly parts: ProgramParts
   private readonly file: FileSurface
   private readonly input: RunInput
   private readonly state: RunState
   /** The stop the run ended or failed with, which every later resume answers; null while it can go on. */
   private final: NoirStop | null = null
 
-  constructor(compiled: CompiledLine, name: string, source: string, opts: NoirStart) {
-    this.name = name
-    this.source = source
-    const limits = saneLimits(opts.limits, FILE_LIMITS)
-    let arena
-    try {
-      arena = makeArena(limits.cells)
-    } catch {
-      // The machine would not give the cells: with none, a program that needs any fails to start, as "memory exhausted".
-      arena = makeArena(0)
-    }
-    this.file = { args: Array.from(opts.args, String), argI32: [], argF32: [], input: new InputBuffer(), written: [] }
-    this.input = {
-      arena, fns: compiled.fns, main: compiled.main, globalTop: compiled.globalTop, tables: opts.tables ?? EMPTY_TABLES,
-      write: undefined, locked: DEFAULT_LOCKED, exam: undefined, noExam: DEFAULT_NO_EXAM, limits, file: this.file,
-    }
+  constructor(parts: ProgramParts, opts: NoirStart) {
+    this.parts = parts
+    const input = runInput(parts, opts, false)
+    this.input = input
+    this.file = input.file
     this.state = begin(this.input)
   }
 
@@ -291,31 +339,14 @@ class FileRun implements NoirRun {
     if (r.input === true) return INPUT
     if (r.paused === true) return PAUSED
     if (r.error === undefined) return (this.final = Object.freeze({ kind: 'ended', status: r.exit ?? 0 }))
-    return (this.final = this.failed(r.error, r.fault))
+    return (this.final = failedStop(this.parts, this.state, r.error, r.fault))
   }
 
   take(): readonly NoirOut[] {
-    const written = this.file.written
-    if (written.length === 0) return NOTHING
-    return Object.freeze(written.splice(0).map((w): NoirOut => ('bytes' in w ? Object.freeze({ fd: 1, bytes: Uint8Array.from(w.bytes) }) : w)))
+    return takeWritten(this.file)
   }
 
   give(input: Uint8Array | null): void {
     this.file.input.give(input)
-  }
-
-  /** The failed stop: the error on the line table's line of the order that ran last, that line, and each open call's line, innermost first. */
-  private failed(error: string, fault: NoirFault | undefined): NoirStop {
-    const st = this.state
-    const name = this.name
-    const line = lineBefore(st.fn, st.pc)
-    const shown = line > 0 ? [`${name}:${line}: ${error}`, ...shownLine(this.source, line)] : [`${name}: ${error}`]
-    for (let k = 0; k < Math.min(st.depth, SHOWN_CALLS); k++) {
-      const call = openCall(st, k)
-      shown.push(`  in fn ${call.callee.name}, called from ${name}:${lineBefore(call.caller, call.pc)}`)
-    }
-    if (st.depth > SHOWN_CALLS) shown.push(`  ... and ${st.depth - SHOWN_CALLS} more`)
-    Object.freeze(shown)
-    return Object.freeze(fault === undefined ? { kind: 'failed', error, line, shown } : { kind: 'failed', error, line, fault, shown })
   }
 }

@@ -9,7 +9,8 @@
  * changes nothing; a run that ended or failed answers the same outcome to every later resume and does nothing more; a
  * move whose cost carries the steps past the quota's end gives the same steps as the run in one go; and the budget
  * fails at exactly limits.steps whatever the quantum. The fuzz suite (fuzz.test.ts) checks the same sameness over its
- * whole corpus; this file holds the hand-made cases and the invariants that need the state between orders.
+ * whole corpus; this file holds the hand-made cases and the invariants that need the state between orders. BREAK, a
+ * debugger's mark, is an unknown order to a run without a file, as on every noir line.
  * What breaks if it is removed? A paused run could drift from the run in one go (a lost step, a frame left half
  * built, a second end), and nothing would show it until a program in a file gave other numbers than its noir line.
  */
@@ -19,7 +20,7 @@ import { compile } from './compiler.ts'
 import { parse } from './parser.ts'
 import { check } from './types.ts'
 import type { CompiledFn, NoirHost, NoirLimits, NoirTables, ResumeOutput, RunInput, RunOutput, RunState } from './vm.ts'
-import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, EMPTY_TABLES, OPERANDS, begin, execute, makeArena, resume } from './vm.ts'
+import { BREAK, DEFAULT_LOCKED, DEFAULT_NO_EXAM, EMPTY_TABLES, OPERANDS, begin, execute, makeArena, resume } from './vm.ts'
 
 /** The console's limits with a smaller budget and arena, so that a run one order at a time stays quick. */
 const SMALL: NoirLimits = Object.freeze({ steps: 20_000, out: 16_384, cells: 16_384, depth: 1_024 })
@@ -222,4 +223,20 @@ test('the budget fails at exactly limits.steps, with its fault, for every quantu
       if (quantum >= limits.steps) assert.equal(resumes, 1, `${src}: quantum ${quantum}`)
     }
   }
+})
+
+test('BREAK is no order of a run without a file (a noir line, a lane): there it is an unknown order like any other, internal error: bad opcode 127, and the compiler never emits it', () => {
+  assert.equal(OPERANDS[BREAK], undefined, 'no operand count: no order of Op')
+  for (const src of PROGRAMS) {
+    const make = prepare(src, SMALL, cityHost().host)
+    for (const fn of [make().main, ...make().fns]) for (const pc of starts(fn)) assert.notEqual(fn.code[pc], BREAK, `${src}: ${fn.name} at ${pc}`)
+  }
+  const input = prepare('print(1); print(2);')()
+  const code = input.main.code.slice()
+  // Over the third order, the second print's PUSH 2.
+  code[[...starts(input.main)][2]!] = BREAK
+  const marked = { ...input, main: { ...input.main, code } }
+  assert.deepEqual(outcome(execute(marked)), { out: ['1'], error: 'internal error: bad opcode 127', steps: 3, fault: null })
+  const st = begin(marked)
+  assert.equal(resume(marked, st, Infinity).error, 'internal error: bad opcode 127')
 })

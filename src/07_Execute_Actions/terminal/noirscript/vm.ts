@@ -67,6 +67,15 @@
  * long it is. A read whose input has not arrived yet puts pc back on its order, takes back its step and stops with
  * `input`; the host gives more input and resumes, and the order runs again, so the steps never depend on how the input
  * arrives. EXIT ends the run with a status.
+ *
+ * MARKS. A debugger (debug.ts) stops a file run before chosen orders by writing BREAK over them in the run's own copy
+ * of a function's code: the compiler never emits it, no session or other run shares that copy, and it is no order of
+ * the Op table, so the switch meets it only in its default case, after every order a line can run. There it puts pc
+ * back on itself, gives back the step it counted and stops with `mark`, so a run stopped at its marks takes the same
+ * steps as one that never was. The debugger writes the order back, runs it alone, and writes BREAK again. A resume can
+ * start its count of queued characters where the caller's turn stands (`queued`), so that a debugger making many
+ * resumes in one turn still queues at most twice TURN_OUT. After a failure the registers stay where the failing order
+ * left them and the arena as it was, so the debugger can read the frames and the variables of a failed run.
  */
 import type { NoirFault, Ty } from './ast.ts'
 import { NoirError, tyWidth } from './ast.ts'
@@ -261,6 +270,13 @@ export const Op = Object.freeze({
 
 export type Opcode = (typeof Op)[keyof typeof Op]
 
+/**
+ * A debugger's mark: written only over an order of a run's own copy of a function's code (debug.ts), never emitted by
+ * the compiler and no order of Op, so OP_NAMES and OPERANDS have no entry for it. A file run that meets it stops with
+ * `mark` before it, its step given back; any other run meets an unknown order.
+ */
+export const BREAK = 127
+
 /** Opcode names by number, for the disassembler. */
 export const OP_NAMES: readonly string[] = Object.freeze((() => {
   const names: string[] = []
@@ -317,7 +333,18 @@ export interface CompiledFn {
    * is the same with the table as without it.
    */
   readonly lines?: Int32Array
+  /**
+   * Only with a line table: each named parameter and local, in the order its value starts (the parameters first),
+   * with its frame cells (`slot`, as wide as its type) and the pcs where it holds its value: from `from` (0 for a
+   * parameter; else the order after the one that stores its first value) up to `to` (the function's end for a
+   * parameter; else the end of the block that declared it). A debugger reads a frame's variables by it. The code is the
+   * same with the table as without it.
+   */
+  readonly locals?: readonly LocalEntry[]
 }
+
+/** One row of a function's locals table (CompiledFn.locals). */
+export interface LocalEntry { readonly name: string; readonly ty: Ty; readonly slot: number; readonly from: number; readonly to: number }
 
 export interface Arena { readonly cells: number; readonly i32: Int32Array; readonly u32: Uint32Array; readonly f32: Float32Array }
 
@@ -458,9 +485,10 @@ const saturateU32 = (x: number): number => (x !== x ? 0 : x >= 4294967295 ? 4294
 
 /**
  * What a resume gave: the run's outcome once it ended or failed, or `paused` with its output and steps so far, or (a
- * file run only) `input`: it needs more of its standard input, or its end, before it can go on.
+ * file run only) `input`: it needs more of its standard input, or its end, before it can go on; or (a file run whose
+ * code a debugger marked) `mark`: the next order is a BREAK, and nothing of it ran.
  */
-export interface ResumeOutput extends RunOutput { readonly paused?: true; readonly input?: true }
+export interface ResumeOutput extends RunOutput { readonly paused?: true; readonly input?: true; readonly mark?: true }
 
 /**
  * A run between two resumes. `begin` makes one and only `resume` changes it. The registers below may be read (as of
@@ -544,6 +572,16 @@ export function openCall(state: RunState, k: number): { readonly callee: Compile
 }
 
 /**
+ * Where a col cell's column lies in this run's snapshot, as of its last stop: its first cell in the arena and its
+ * length (a col names its column by id, which the run resolves through its register file). Debuggers read it.
+ */
+export function column(state: RunState, cell: number): { readonly base: number; readonly len: number } {
+  const regs = (state as Run).regs
+  const reg = REG_COL + 2 * (cell & COL_MASK)
+  return { base: regs[reg]!, len: regs[reg + 1]! }
+}
+
+/**
  * Runs `main` to its final RET: one resume with no quota. Never throws: a NoirError ends the run with its message;
  * anything else (which the compiler's invariants rule out, or an allocation the machine refuses) is reported as an
  * internal error rather than escaping.
@@ -557,15 +595,14 @@ export function execute(input: RunInput): RunOutput {
  * quota by its cost, as it may pass nothing else), then pauses before the next order. The budget still ends the run
  * by name at exactly limits.steps, whatever the quota. A quota counts whole steps: below 1, or not a number, it takes
  * none. After the run ended or failed, every resume answers that same outcome and does nothing. Never throws. `input`
- * must be the one the state began with. A file run also pauses once this resume has queued TURN_OUT characters, and
- * stops with `input` at a read its input cannot answer yet, before that order and without its step.
+ * must be the one the state began with. A file run also pauses once it has queued TURN_OUT characters, counted from
+ * `queued` (what the caller's turn has queued already; 0 unless given), and stops with `input` at a read its input
+ * cannot answer yet, before that order and without its step, and with `mark` before a BREAK (see MARKS).
  */
-export function resume(input: RunInput, state: RunState, quota: number): ResumeOutput {
+export function resume(input: RunInput, state: RunState, quota: number, queued = 0): ResumeOutput {
   const st = state as Run
   if (st.done !== null) return st.done
   const { arena, fns, limits, write, file } = input
-  /** The characters this resume has queued on a file run, against TURN_OUT. */
-  let queued = 0
   const { i32, u32, f32 } = arena
   const bound = st.bound
   const out = st.out
@@ -1067,7 +1104,16 @@ export function resume(input: RunInput, state: RunState, quota: number): ResumeO
           else f32[sp++] = wordF32(w, 'input word')
           break
         }
-        default: fail(`internal error: bad opcode ${op}`)
+        default:
+          // A debugger's mark, met only here (see MARKS): pc back on it and its step given back, so the run stands as
+          // it did before the order the mark covers.
+          if (op === BREAK && file !== undefined) {
+            pc--
+            steps--
+            st.fn = fn; st.pc = pc; st.fp = fp; st.sp = sp; st.depth = depth; st.steps = steps; st.printed = printed
+            return { out, steps, mark: true }
+          }
+          fail(`internal error: bad opcode ${op}`)
       }
     }
   } catch (e) {

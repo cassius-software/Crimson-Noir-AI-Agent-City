@@ -19,8 +19,10 @@
  * noted at the pc of its first order, the enclosing statement's line again where a nested block ends, and the
  * closing brace's line for a function's RET; every other order falls under the line where its statement, block tail
  * or `else if` starts, so an expression that goes on over more lines stays under that first line. The code words are
- * the same with the table as without it. A program file's eprint and eprintln (print-kind calls to fd 2)
- * become EPRINT, which takes the same operands as PRINT.
+ * the same with the table as without it. With `locals` as well (compileProgram asks for both), each function also
+ * keeps a locals table: each named parameter and local with its type, its frame cells and the pcs where it holds its
+ * value, which a debugger reads a frame's variables by; the code words are the same with it too. A program file's
+ * eprint and eprintln (print-kind calls to fd 2) become EPRINT, which takes the same operands as PRINT.
  * What breaks if it is removed? The checked tree has no way to become instructions the VM can run.
  */
 import type { AssignOp, BinOp, Block, Call, Decl, Expr, FnDecl, IfExpr, Stmt, Ty } from './ast.ts'
@@ -42,9 +44,10 @@ export interface CompiledLine {
 /**
  * Where the line's globals go: above the session's, in an arena of `cells`, adding at most what `lineCells` allows.
  * `lines: true` asks for each function's line table (CompiledFn.lines), meant for a program file; a noir line never
- * sets it.
+ * sets it. `locals: true` asks for each function's locals table as well (CompiledFn.locals, with `lines` only; a
+ * debugger reads a frame's variables by it); compileProgram sets both.
  */
-export interface Layout { readonly globalTop: number; readonly cells: number; readonly lineCells: number; readonly lines?: boolean }
+export interface Layout { readonly globalTop: number; readonly cells: number; readonly lineCells: number; readonly lines?: boolean; readonly locals?: boolean }
 
 const tyOf = (e: Expr): Ty => {
   if (e.ty === undefined) throw new NoirError('internal error: unchecked expression')
@@ -112,11 +115,16 @@ class FnBuilder {
   readonly loops: Loop[] = []
   /** With a line table: (pc, line) pairs as they are noted; null when the compile did not ask for one. */
   readonly lines: number[] | null
+  /** With a line table: the locals table as it is built (an entry's `to` is -1 while its block is open). */
+  readonly locals: { name: string; ty: Ty; slot: number; from: number; to: number }[] | null
+  /** The entries of `locals` whose block is still open, innermost last. */
+  private readonly open: number[] = []
 
-  constructor(paramCells: number, lines: boolean) {
+  constructor(paramCells: number, lines: boolean, locals: boolean) {
     this.frameTop = paramCells
     this.frameMax = paramCells
     this.lines = lines ? [] : null
+    this.locals = lines && locals ? [] : null
   }
 
   emit(...words: number[]): void { for (const w of words) this.code.push(w) }
@@ -135,6 +143,21 @@ class FnBuilder {
     // The note before already gives this line.
     if (t.length > 0 && t[t.length - 1] === line) return
     t.push(pc, line)
+  }
+
+  /** With a line table, notes that `d` (placed in the frame) holds its value from the next order on. */
+  named(d: Decl): void {
+    if (this.locals === null) return
+    this.open.push(this.locals.length)
+    this.locals.push({ name: d.name, ty: d.ty, slot: d.slot, from: this.code.length, to: -1 })
+  }
+  /** How many locals are in scope now: what `close` goes back to when the block opened here ends. */
+  scope(): number { return this.open.length }
+  /** With a line table, ends the scope of every local noted since `scope()` gave `depth`: here. */
+  close(depth: number): void {
+    const t = this.locals
+    if (t === null) return
+    while (this.open.length > depth) t[this.open.pop()!]!.to = this.code.length
   }
 
   push(cells: number): void { this.depth += cells; if (this.depth > this.maxDepth) this.maxDepth = this.depth }
@@ -166,31 +189,36 @@ class FnBuilder {
       name, params, ret, code: Int32Array.from(this.code), strs: Object.freeze([...this.strs]), types: Object.freeze([...this.types]),
       paramCells, frameSize: this.frameMax, maxStack: this.maxDepth, retCells: tyWidth(ret),
     }
-    // Without a line table the function has no `lines` key at all, exactly as before the table existed.
-    return Object.freeze(this.lines === null ? fn : { ...fn, lines: Int32Array.from(this.lines) })
+    // Without a table the function has no `lines` or `locals` key at all, exactly as before the tables existed.
+    if (this.lines === null) return Object.freeze(fn)
+    if (this.locals === null) return Object.freeze({ ...fn, lines: Int32Array.from(this.lines) })
+    this.close(0)
+    return Object.freeze({ ...fn, lines: Int32Array.from(this.lines), locals: Object.freeze(this.locals.map((l) => Object.freeze({ ...l }))) })
   }
 }
 
 class Compiler {
-  /** Whether each function keeps a line table (Layout.lines). */
+  /** Whether each function keeps a line table (Layout.lines), and a locals table (Layout.locals). */
   private readonly lines: boolean
+  private readonly locals: boolean
   private b: FnBuilder
   /** The line whose code is being emitted: the innermost statement, block tail or `else if`, or a closing brace. */
   private line = 0
 
-  constructor(lines: boolean) {
+  constructor(lines: boolean, locals: boolean) {
     this.lines = lines
-    this.b = new FnBuilder(0, lines)
+    this.locals = locals
+    this.b = new FnBuilder(0, lines, locals)
   }
 
   compileFn(f: FnDecl): CompiledFn {
     const sig = f.sig!
     let cells = 0
     for (const p of sig.params) cells += tyWidth(p)
-    this.b = new FnBuilder(cells, this.lines)
+    this.b = new FnBuilder(cells, this.lines, this.locals)
     // Parameters are the frame's first cells, in order.
     let off = 0
-    for (const d of f.paramDecls!) { d.slot = off; off += tyWidth(d.ty) }
+    for (const d of f.paramDecls!) { d.slot = off; off += tyWidth(d.ty); this.b.named(d) }
     // The RET after the body is the closing brace's code; an empty body has it at pc 0.
     this.line = f.body.end.line
     this.block(f.body)
@@ -199,7 +227,7 @@ class Compiler {
   }
 
   compileMain(items: readonly (FnDecl | Stmt)[]): CompiledFn {
-    this.b = new FnBuilder(0, this.lines)
+    this.b = new FnBuilder(0, this.lines, this.locals)
     this.line = 0
     for (const it of items) if (it.kind !== 'fn') this.stmt(it)
     this.b.emit(Op.RET, 0)
@@ -210,6 +238,7 @@ class Compiler {
 
   private block(blk: Block): void {
     const mark = this.b.frameTop
+    const scope = this.b.scope()
     for (const s of blk.stmts) this.stmt(s)
     if (blk.tail !== null) {
       const outer = this.line
@@ -219,6 +248,7 @@ class Compiler {
       this.line = outer
     }
     this.b.frameTop = mark
+    this.b.close(scope)
     // What follows a nested block (a loop's step and jump back, the jump past an else, the rest of an expression) is
     // the code of the statement or tail around it again.
     this.b.at(this.line)
@@ -246,6 +276,7 @@ class Compiler {
           this.b.emit(global ? Op.STORE_GLOBAL : Op.STORE_LOCAL, d.slot, w)
           this.b.pop(w)
         }
+        if (!global) this.b.named(d)
         break
       }
       case 'assign': this.assign(s.ref!, s.index, s.op, s.value); break
@@ -289,11 +320,13 @@ class Compiler {
         const d = s.decl!
         const unsigned = d.ty.kind === 'u32'
         const mark = this.b.frameTop
+        const scope = this.b.scope()
         d.slot = this.b.alloc(1)
         const end = this.b.alloc(1)
         this.expr(s.from)
         this.b.emit(Op.STORE_LOCAL, d.slot, 1)
         this.b.pop(1)
+        this.b.named(d)
         this.expr(s.to)
         this.b.emit(Op.STORE_LOCAL, end, 1)
         this.b.pop(1)
@@ -316,6 +349,7 @@ class Compiler {
         this.b.pop(2)
         this.closeLoop(loop, cont, exit)
         this.b.frameTop = mark
+        this.b.close(scope)
         break
       }
       case 'break':
@@ -625,7 +659,7 @@ export function compile(checked: Checked, layout: Layout): CompiledLine {
     top += w
     if (top > ceiling) throw new NoirError('memory exhausted', 'memory')
   }
-  const c = new Compiler(layout.lines === true)
+  const c = new Compiler(layout.lines === true, layout.locals === true)
   const fns = checked.fns.map((f) => fits(c.compileFn(f), layout.cells))
   const main = fits(c.compileMain(checked.program.items), layout.cells)
   return { main, fns, globals: checked.globals, defined: checked.defined, globalTop: top }

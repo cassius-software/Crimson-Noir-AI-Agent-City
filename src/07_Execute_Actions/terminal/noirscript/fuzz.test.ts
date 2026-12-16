@@ -20,7 +20,8 @@
  * that each gives what the same run gives with its input all at once and in one go. Two listing checks close the file:
  * every source that compiles both as a noir line and as a file lists plain (program.ts `listing`, cnslist -p) exactly
  * as `asm` lists it, and in every annotated listing each note sits before the order its line-table pair names and
- * shows that line.
+ * shows that line. A locals-table check follows them: every source compiled as a file with the locals table cnsdebug
+ * reads (compiler.ts `locals`) gives the same function as without it, with well-formed rows.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
  * tests until a player found it, and a change to what a noir line gives, a run that pauses giving other numbers than
  * the same run in one go, a file's line table that moved its code, a program in a file that read its input
@@ -29,6 +30,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, Expr, Stmt } from './ast.ts'
+import { tyWidth } from './ast.ts'
 import type { CompiledLine } from './compiler.ts'
 import { compile } from './compiler.ts'
 import type { NoirHost, NoirLimits, NoirOut, NoirProgram, NoirResult, NoirStop, NoirTables, NoirWrites } from './index.ts'
@@ -1358,4 +1360,77 @@ test('listing: in every annotated listing of the corpora, the probes, the lesson
     listed++
   }
   assert.ok(listed >= 500 && notes >= 3_000, `${listed} sources listed with ${notes} notes`)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// A debugger's tables and marks, against the code and the run without them
+
+// What this guards: a program file is compiled with a locals table beside its line table (compiler.ts `locals`), which
+// cnsdebug reads a frame's variables by; the code must not move for it.
+
+/** A file's source compiled as compileProgram compiles it (a '#!' line read as an empty one), with or without the locals table. */
+function compiledFile(src: string, locals: boolean): CompiledLine | { error: string } {
+  const nl = src.indexOf('\n')
+  const body = src.startsWith('#!') ? (nl < 0 ? '' : src.slice(nl)) : src
+  try {
+    const checked = check(parse(body), { globals: new Map(), fns: new Map(), nextFnIndex: 0, file: true })
+    return compile(checked, { globalTop: 0, cells: 262_144, lineCells: 262_144, lines: true, locals })
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** The pc of every order of a function's code, and its end. */
+function orderStarts(code: Int32Array): Set<number> {
+  const starts = new Set<number>()
+  let pc = 0
+  while (pc < code.length) {
+    starts.add(pc)
+    const n = OPERANDS[code[pc]!] ?? 0
+    pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
+  }
+  starts.add(code.length)
+  return starts
+}
+
+test('locals table: every corpus source compiled as a file with a locals table beside its line table gives the very function it gives without one, and rows within the code and the frame: the parameters first, from pc 0 to the end, then each local from an order start to an order start', () => {
+  const grammar = corpus(0x110, 1200, program).map((l) => l.src)
+  const sources = [...corpus(0xc0ffee, 1200, soup).map((l) => l.src), ...grammar, ...grammar.map((src) => src.replaceAll(' ', '\n')), ...PROBES]
+  const g = gen(0xf11e)
+  for (let i = 0; i < 800; i++) sources.push(fileProgram(g))
+  const count = { compiled: 0, rows: 0, params: 0 }
+  for (const [i, src] of sources.entries()) {
+    const why = `source ${i}: ${JSON.stringify(src.length > 300 ? `${src.slice(0, 300)}...` : src)}`
+    const lined = compiledFile(src, false)
+    const both = compiledFile(src, true)
+    if ('error' in lined || 'error' in both) {
+      assert.deepEqual(both, lined, `${why}: compiled one way and not the other, or with another error`)
+      continue
+    }
+    count.compiled++
+    const fns = [...lined.fns, lined.main]
+    const tabled = [...both.fns, both.main]
+    assert.equal(tabled.length, fns.length, why)
+    for (const [k, fn] of tabled.entries()) {
+      const { locals, ...rest } = fn
+      assert.deepEqual(rest, fns[k], `${why}: fn ${fn.name} moved with the locals table`)
+      assert.ok(locals !== undefined && Object.isFrozen(locals), `${why}: fn ${fn.name} has a frozen table`)
+      const starts = orderStarts(fn.code)
+      let cells = 0
+      for (const row of locals) {
+        assert.ok(Object.isFrozen(row) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(row.name), `${why}: ${JSON.stringify(row)}`)
+        assert.ok(row.slot >= 0 && row.slot + tyWidth(row.ty) <= fn.frameSize, `${why}: ${row.name} outside the frame`)
+        assert.ok(starts.has(row.from) && starts.has(row.to) && row.from <= row.to, `${why}: ${row.name} from ${row.from} to ${row.to}`)
+        if (cells < fn.paramCells) {
+          assert.ok(row.slot === cells && row.from === 0 && row.to === fn.code.length, `${why}: parameter ${row.name}`)
+          cells += tyWidth(row.ty)
+          count.params++
+        } else assert.ok(row.slot >= fn.paramCells && row.from > 0, `${why}: local ${row.name}`)
+        count.rows++
+      }
+      assert.equal(cells, fn.paramCells, `${why}: fn ${fn.name} names every parameter cell`)
+    }
+  }
+  const seen = JSON.stringify(count)
+  assert.ok(count.compiled > 500 && count.rows > 800 && count.params > 200, seen)
 })
