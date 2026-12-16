@@ -4,12 +4,14 @@
 /**
  * Why does this file exist? It pins the page-side wiring of the operator's progression cues and the checks the city
  * earns, which App, the engine and the HUD carry and Node cannot run: the deeds the engine hands App (the door key's
- * boarding, the clock, ghost and rain keys, a headset from the touch menu) and nowhere else, so no setter the console,
- * a script or an agent's act shares ever earns; a check's tap on the pad only while no guardrail holds the motors and
+ * boarding, the clock, ghost and rain keys, a headset from the touch menu, a stretch driven or walked by the player's
+ * own input, a word with someone near from the one setter a conversation names its partner through) and nowhere else,
+ * so no setter the console, a script or an agent's act shares ever earns; a check's tap on the pad only while no guardrail holds the motors and
  * the page is shown, on the rumble alone; the chime in player 1's ears alone; one keeper listener in App, cueing a
  * success but not a reroll that stayed one, taken back on a halt and with the city; the wardrobe's check once per
  * visit from the card; the HUD's chip from the snapshot alone, read as text, its glow once, never cut, and still under
- * reduced motion; the keeper never built at module scope or by the engine or the recruiter; and a rest at home only
+ * reduced motion, and on a phone the standing as a line of the header itself, always there, so no check moves the
+ * screen; the keeper never built at module scope or by the engine or the recruiter; and a rest at home only
  * through the furnishing hooks, where the engine allows furnishing.
  * What breaks if it is removed? A shared setter could start earning (the console's own check would then be lost to the
  * skill's rest), a check's tap could drown out or stand in for the limiter's hum, the chime could play in every seat,
@@ -47,6 +49,8 @@ const FRAME = between(ENGINE, '  frame(nowMs: number): void {', '  /** One drawn
 const RECEIVED = method(ENGINE, 'private received(s: StepState, prev: StepState): void {')
 const ENTERED = between(RECEIVED, "if (ev.e === 'entered') {", "} else if (ev.e === 'exited') {")
 const TOGGLE_XR = method(ENGINE, 'toggleXr(): void {')
+const DISTANCE_DEED = method(ENGINE, 'private distanceDeed(d: number, metres: number): void {')
+const TALKING_TO = method(ENGINE, 'setTalkingTo(agent: number | null): void {')
 const CHECK_CUE = method(ENGINE, 'checkCue(degree: number, label?: string): void {')
 /** The effect that builds the city around the engine (its frame loop, the engine's wiring, its teardown). */
 const EFFECT = between(APP, '    const canvas = canvasRef.current\n', '  // The boot\'s failure first')
@@ -85,15 +89,23 @@ test('engine: checkCue chimes in player 1\'s ears alone, taps a pad only unsplit
   assert.doesNotMatch(code(CHECK_CUE), /\bset[A-Z]\w*\(|await\b|new (?:Float32Array|AudioBuffer)\b/, 'it starts a buffer and sets numbers, nothing more')
 })
 
-test('engine: the deeds are player 1\'s presses and boarding, never a setter the console, a script or an agent\'s act shares', () => {
+test('engine: the deeds are player 1\'s presses, boarding and own stretches, never a setter the console, a script or an agent\'s act shares', () => {
   const deeds = count(ENGINE_CODE, /this\.deed\(/g)
   const inFrame = count(code(FRAME), /this\.deed\(/g)
   const inEntered = count(code(ENTERED), /this\.deed\(/g)
   const inXr = count(code(TOGGLE_XR), /this\.deed\(/g)
+  const inDistance = count(code(DISTANCE_DEED), /this\.deed\(/g)
+  const inTalk = count(code(TALKING_TO), /this\.deed\(/g)
   assert.equal(inFrame, 4, 'the two clock keys, the ghost key and the rain key')
   assert.equal(inEntered, 1, 'the boarding')
   assert.equal(inXr, 1, 'a headset from the touch menu')
-  assert.equal(deeds, inFrame + inEntered + inXr, 'and nowhere else')
+  assert.equal(inDistance, 1, 'a stretch driven or walked')
+  assert.equal(inTalk, 1, 'a word with someone near')
+  assert.equal(deeds, inFrame + inEntered + inXr + inDistance + inTalk, 'and nowhere else')
+  // A word with someone near: from the one setter a conversation names its partner through (talk.ts #link, which the
+  // debug hook's stand-in never reaches), once for each person named and never for nobody or the same person again.
+  assert.match(TALKING_TO, /const was = this\.talkingTo\n\s+this\.talkingTo = [^\n]+\n(?:\s+\/\/[^\n]*\n)+\s+if \(this\.talkingTo >= 0 && this\.talkingTo !== was\) this\.deed\('voice'\)/)
+  assert.match(read('./talk.ts'), /False for the debug partner: no link, no partner call, no caption\./, 'the stand-in is nobody\'s deed')
   for (const sig of ['setGhost(on: boolean): string {', 'setMatrix(on: boolean): string {', 'debugSetHour(h: number): void {', 'cityKnobs(): CityKnobs {', 'interact(): void {', 'private xrHost(): XrHost {', 'checkCue(degree: number, label?: string): void {']) {
     assert.doesNotMatch(code(method(ENGINE, sig)), /\bdeed\(|onDeed/, `${sig} earns nothing`)
   }
@@ -110,8 +122,33 @@ test('engine: the deeds are player 1\'s presses and boarding, never a setter the
   assert.equal(count(ENGINE_CODE, /this\.doorPressedAt = performance\.now\(\)/g), 1)
   assert.match(ENTERED, /if \(!ev\.room && performance\.now\(\) - this\.doorPressedAt < DOOR_DEED_MS\) \{\n\s+this\.doorPressedAt = -Infinity\n\s+this\.deed\('piloting'\)/, 'a room\'s correction never pays, and one press pays one boarding')
   assert.match(TOGGLE_XR, /if \(!this\.xr\.presenting\) this\.toast\('Headset', line\)\n\s+else this\.deed\('optics'\)/)
-  // A host's error never breaks the frame.
-  assert.match(method(ENGINE, 'private deed(skill: OperatorSkill): void {'), /try \{ this\.onDeed\?\.\(skill\) \} catch \(e\) \{ this\.errors\.push\(`progress: /)
+  // A host's error never breaks the frame, and the host's answer (a check was made) comes back for the meters.
+  const deed = method(ENGINE, 'private deed(skill: OperatorSkill): boolean {')
+  assert.match(deed, /if \(this\.halted \|\| this\.disposed\) return false/)
+  assert.match(deed, /try \{ return this\.onDeed\?\.\(skill\) === true \} catch \(e\) \{ this\.errors\.push\(`progress: /)
+  assert.match(ENGINE, /^ {2}onDeed: \(\(skill: OperatorSkill\) => boolean\) \| null = null$/m)
+})
+
+test('engine: a stretch earns only by player 1\'s own keys, stick or pedals, counted from the audited states, and a refused one is settled, never banked', () => {
+  // The rule is cityDeeds.ts's (tested there); the engine only says which metres are the player's own.
+  assert.match(ENGINE, /^import \{ DEED, DEED_SKILL, cover, newDeedMeters, settle \} from '\.\.\/02_Define_The_Rules\/cityDeeds\.ts'$/m)
+  assert.match(DISTANCE_DEED, /if \(!this\.onDeed \|\| !cover\(this\.deedMeters, d, metres\)\) return\n\s+settle\(this\.deedMeters, d, this\.deed\(DEED_SKILL\[d\]\)\)/, 'nothing counted without a host; the host\'s answer settles the meter')
+  assert.equal(count(ENGINE_CODE, /this\.distanceDeed\(/g), 2)
+  assert.equal(count(code(RECEIVED), /this\.distanceDeed\(/g), 2, 'both from the audited states, where the distance is measured')
+  assert.match(RECEIVED, /if \(d <= 0\.5 \+ RUN \* stepDt \* 1\.5\) \{\n\s+this\.walked \+= d\n\s+if \(this\.ownWalk\) this\.distanceDeed\(DEED\.walk, d\)\n\s+\}/, 'a teleport is not a walk, and a walk nobody made is not a deed')
+  assert.match(RECEIVED, /const d = Math\.abs\(s\.poses\[s\.driving \* POSE\.stride \+ POSE\.speed\]\) \* stepDt\n\s+this\.driven \+= d\n\s+if \(this\.ownDrive\) this\.distanceDeed\(DEED\.drive, d\)/)
+  // Whose move it is: read off the controls frame() built for player 1, before a script's walk takes the feet over.
+  assert.deepEqual(ENGINE_CODE.match(/this\.own(?:Walk|Drive) = [^\n;}]+/g)?.map((m) => m.trim()), [
+    'this.ownDrive = driving >= 0 && (drive.fwd > 0 || drive.back > 0)',
+    'this.ownWalk = driving < 0 && (foot.x !== 0 || foot.z !== 0)',
+    'this.ownWalk = false',
+    'this.ownWalk = false',
+  ], 'set in one place, and only ever taken back after it')
+  assert.equal(count(code(FRAME), /this\.own(?:Walk|Drive) = /g), 4, 'all in frame()')
+  before(FRAME, 'readControls(input, driving >= 0, foot, drive)', 'this.ownDrive = driving >= 0', 'from the controls just read')
+  before(FRAME, 'this.ownWalk = driving < 0', 'applyWalk(this.scriptedWalk, nowMs, foot)', 'before a script\'s walk overrides the keys')
+  assert.match(FRAME, /if \(applyWalk\(this\.scriptedWalk, nowMs, foot\)\) this\.ownWalk = false\n/, 'a script\'s or a harness\'s walk earns nothing')
+  assert.match(FRAME, /if \(this\.homeCard !== null\) \{ foot\.x = 0; foot\.z = 0 \}\n(?:\s+\/\/[^\n]*\n)?\s+if \(foot\.x === 0 && foot\.z === 0\) this\.ownWalk = false\n/, 'nor a stick held under a card that holds the avatar')
 })
 
 test('the keeper: built in App\'s city shell alone, never at module scope, never by the engine or the recruiter', () => {
@@ -131,7 +168,8 @@ test('App: one keeper listener cues every success and is taken back on a halt an
   const listener = between(EFFECT, '        uncheck = pageProgress().subscribe((c) => {', '\n        })\n')
   assert.match(listener, /if \(worthCue\(c\)\) \{\n\s+cue = cueOf\(c, performance\.now\(\)\)\n\s+e\.checkCue\(c\.degree, SKILL_TITLE\[c\.skill\]\)\n\s+\}/, 'a success, but not a reroll that stayed one (progress.ts worthCue, tested there)')
   assert.doesNotMatch(code(listener), /\bset[A-Z]\w*\(|await\b/, 'a check inside a frame or a worker message touches no React state')
-  assert.match(EFFECT, /^ {8}e\.onDeed = \(skill\) => \{ pageProgress\(\)\.earn\(skill\) \}$/m)
+  assert.match(EFFECT, /^ {8}e\.onDeed = \(skill\) => pageProgress\(\)\.earn\(skill\) !== null$/m, 'and the engine hears whether a check was made')
+  assert.equal(count(APP_CODE, /earn\('voice'\)/g), 0, 'a word with someone near is the engine\'s to say (setTalkingTo), through that seam')
   assert.match(EFFECT, /^ {8}unearn = earnFromRecruiter\(pageProgress\(\), r\)$/m)
   before(EFFECT, 'e.onRally = (req) =>', 'e.onDeed = (skill) =>', 'beside the engine\'s other host seam')
   for (const [where, slice] of [['onHalt', HALT], ['the cleanup', TEARDOWN]] as const) {
@@ -181,15 +219,29 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   assert.doesNotMatch(HUD, /^import[^\n]*progress(?:Store)?\.ts'/m, 'the HUD imports no keeper: its words come finished in the snapshot')
   assert.match(HUD, /^import type \{ HudPing, HudProgress, Light, SipocSnapshot \} from '\.\.\/05_Observe_Environment\/telemetry\.ts'$/m)
   assert.match(HUD, /^const CALM = mediaStore\('\(prefers-reduced-motion: reduce\)'\)$/m)
-  assert.match(HUD, /const progressChip = pr && \(!compact \|\| \(pr\.cue !== null && !short && !toastAtWheel\)\) && <ProgressChip /, 'on a phone only while a check is fresh, never on a short screen')
-  assert.match(HUD, /const toastAtWheel = compact && !short && s\.input\.mode === 'vehicle' && s\.toasts\.length > 0\n/, 'and at the wheel upright it is not shown while a toast is up (its chime and tap still mark it): Sloane\'s chip under the column cannot move lower than the car\'s buttons')
+  assert.match(HUD, /const progressChip = pr && !compact && <ProgressChip /, 'the chip is the wide screen\'s')
+  assert.match(HUD, /const wallet = pr && compact && <WalletLine /, 'a phone has the standing in its header instead, whatever way it is held')
+  assert.doesNotMatch(HUD, /toastAtWheel/, 'nothing comes and goes in the phone\'s column for a check any more')
   before(HUD, 'const progressChip =', 'const renderChip =', 'before the render chip\'s pinned stretch')
-  assert.equal(count(HUD, /\{progressChip\}/g), 2, 'after the render chip in both layouts')
+  assert.equal(count(HUD, /\{progressChip\}/g), 1, 'after the render chip in the wide layout')
   assert.equal(count(HUD, /\{renderChip\}/g), 3, 'the render chip\'s pin is untouched')
   assert.match(HUD, /\{renderChip\}\n\s+\{progressChip\}\n\s+<\/div>/, 'the wide column\'s last chip')
-  assert.match(HUD, /\{renderChip\}\n\s+\{progressChip\}\n\s+\{stacked && /, 'the compact column\'s, measured with the panels')
+  assert.match(HUD, /\{renderChip\}\n\s+\{stacked && /, 'the compact column holds no chip of the progression\'s')
+  // The phone's line: inside the header panel (so the panels' measure and Sloane's chip under them take it in), under
+  // the name row, in both the upright and the short layout, and nowhere else.
+  assert.equal(count(HUD, /\{wallet\}/g), 1)
+  const header = between(HUD, '<div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">', '{/* On a short screen the readout keeps to three lines')
+  assert.match(header, /\n {18}<\/div>\n {18}\{wallet\}\n {18}\{upright && \(/, 'the header\'s second row, not gated on upright or short')
   const hidden = HUD.slice(HUD.indexOf('{!visible && (recChip || rc?.listening || captionStrip) && ('))
-  assert.doesNotMatch(hidden, /progressChip|ProgressChip p=/, 'game feedback: it goes with the H key')
+  assert.doesNotMatch(hidden, /progressChip|ProgressChip p=|\{wallet\}|WalletLine p=/, 'game feedback: it goes with the H key')
+  const line = between(HUD, 'function WalletLine(', '\n}\n')
+  assert.match(line, /data-hint="wallet" data-cue=\{p\.cue \?\? undefined\}/, 'its own name: [data-hint="progress"] stays the wide chip')
+  assert.match(line, /\{paid \? p\.delta : p\.brief\}/, 'what the check paid in the standing\'s own place, so the header never changes size')
+  assert.match(line, /const paid = p\.cue !== null && p\.delta !== ''/, 'a check that paid nothing leaves the standing up')
+  assert.match(line, /style=\{\{ width: `\$\{\(p\.xp \* 100\)\.toFixed\(1\)\}%` \}\}/, 'the XP as a bar')
+  assert.match(line, /\n {6}<span className="sr-only">\{p\.label\}<\/span>\n/, 'read in the chip\'s full words')
+  assert.doesNotMatch(line, /aria-live|role="status"|role="alert"|animate-|scale-|translate-|\.animate\(/, 'not a live region, and nothing moves')
+  assert.doesNotMatch(between(line, 'data-wallet="xp"', '</div>\n      <span'), /<div className="[^"]*rounded-full[^"]*" style=/, 'the fill is square-ended: high contrast rings every empty rounded mark as a dot (index.css)')
   const chip = between(HUD, 'function ProgressChip(', '\n}\n')
   assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way)')
   assert.doesNotMatch(chip, /role="group"|aria-label=/, 'no name on a container whose content is all hidden')

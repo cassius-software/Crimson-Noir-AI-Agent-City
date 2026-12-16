@@ -181,11 +181,13 @@ test('the round clock runs without a check: round() refills after ROUND_MS, says
   assert.match(statusLines(p)[0], /actions ◆◆◇ ↺$/)
   t.now += ROUND_MS
   assert.match(statusLines(p)[0], /actions ◆◆◆ ↺$/)
-  // Its summary of what earns says what the city really pays: the boarding alone, and a request understood.
+  // Its summary of what earns says what the city really pays: the boarding and the drive, a request understood and a
+  // word with someone near, the look, a purchase and a walk.
   const lines = statusLines(p)
-  assert.ok(lines.some((l) => /^ {2}piloting .*boarding a parked car with the door key(?: \(rests \d+ s\))?$/.test(l)), 'Piloting: the door key\'s boarding')
-  assert.ok(lines.some((l) => /^ {2}voice .*a spoken request understood(?: \(rests \d+ s\))?$/.test(l)), 'voice: a spoken request understood')
-  assert.ok(lines.every((l) => !/\bdriving\b|\blistening\b/.test(l)), 'driving and opening the microphone earn nothing')
+  assert.ok(lines.some((l) => /^ {2}piloting .*boarding a parked car with the door key, and driving it(?: \(rests \d+ s\))?$/.test(l)), 'Piloting: the door key\'s boarding, and the drive')
+  assert.ok(lines.some((l) => /^ {2}voice .*a spoken request understood, a word with someone near(?: \(rests \d+ s\))?$/.test(l)), 'voice: a spoken request understood, a conversation opened')
+  assert.ok(lines.some((l) => /^ {2}commerce .*your look, what you buy, and the city walked(?: \(rests \d+ s\))?$/.test(l)), 'commerce: the look, a purchase, a walk')
+  assert.ok(lines.every((l) => !/\blistening\b/.test(l)), 'opening the microphone earns nothing')
 })
 
 test('the recruiter: an arrival earns Swarm command from the reaction, an understood request Acoustics and voice; once each, nothing while resting, nothing once unsubscribed', () => {
@@ -241,6 +243,9 @@ test('the HUD chip: the standing as finished strings and in full words; the same
   assert.equal(h.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◆ ↺')
   assert.equal(h.label, 'Level 3, 420 of 1,000 experience points, 1,250 credits, 2 hero points, 3 of 3 actions left this round, reaction ready')
   assert.equal(h.pips, '◆◆◆ ↺')
+  // A phone's header has room for the level and the credits; the XP is its bar's share.
+  assert.equal(h.brief, 'Level 3 · 1,250 credits')
+  assert.equal(h.xp, 0.42)
   assert.deepEqual([h.cue, h.cueText, h.delta, h.cueAt, h.cueAge], [null, '', '', -1, Infinity])
   assert.ok(Object.isFrozen(h))
   assert.equal(hudProgress(p, null, 100), h, 'nothing new: the same object, no strings built')
@@ -259,6 +264,8 @@ test('the HUD chip: the standing as finished strings and in full words; the same
   seal(p.record)
   const top = hudProgress(p, null, 400)
   assert.equal(top.text, `Level ${MAX_LEVEL} · top level · 1 credit · hero 1 · ◆◆◆ ↺`)
+  assert.equal(top.brief, `Level ${MAX_LEVEL} · 1 credit`)
+  assert.equal(top.xp, 1, 'the top level\'s bar is full')
   assert.equal(top.label, `Level ${MAX_LEVEL}, the top level, 1 credit, 1 hero point, 3 of 3 actions left this round, reaction ready`)
 })
 
@@ -476,6 +483,7 @@ test('while prepared every check says so, progress says how much and for how man
   const chip = hudProgress(p, null, 0)
   assert.notEqual(chip, before, 'rebuilt when the rest starts')
   assert.equal(chip.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 3 · ◆◆◆ ↺ · prepared +2')
+  assert.equal(chip.brief, 'Level 3 · 1,250 credits · prepared +2')
   assert.equal(chip.label, 'Level 3, 420 of 1,000 experience points, 1,250 credits, 3 hero points, 3 of 3 actions left this round, reaction ready, prepared: 2 added to every check')
   assert.equal(hudProgress(p, null, 50), chip, 'the same object while nothing changed')
   assert.ok(statusLines(p).includes('  prepared: +2 to every check for 30 more checks (a rest at home)'))

@@ -2793,11 +2793,15 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
 - **What earns.** At the console: `noir`, `r0` and `run` for computers, the robots' commands for robotics,
   `harness run` and the verifications for security, `recruit rally`, asking, `swarm run`, `act ok` and pings for swarm
   command, `say` and `sloane say` for voice, `rain`, `ghost`, `time`, `xr` and `record start` for optics, `look` for
-  commerce. In the city: boarding a car with the door key (piloting); someone you recruited arriving, however you
-  asked (swarm command, from the round's reaction, so `recruit <skill>` and `recruit listen` earn nothing themselves);
-  a spoken request the recruiter understood (voice); the clock keys, the rain key, the ghost key when the view shows
-  or goes, and the touch menu's Headset (optics); and the wardrobe card's first real change of a visit (commerce). A
-  script's, a harness's or an agent's act earns nothing, and neither does a key held down.
+  commerce. In the city: boarding a car with the door key, and every 250 m you drive it yourself (piloting); every
+  120 m you walk or run on your own keys or stick (commerce: the city seen from its pavements); someone you recruited
+  arriving, however you asked (swarm command, from the round's reaction, so `recruit <skill>` and `recruit listen`
+  earn nothing themselves); a spoken request the recruiter understood, and a conversation opened with someone near
+  (voice); the clock keys, the rain key, the ghost key when the view shows or goes, their items in the touch menu and
+  its Headset (optics); and the wardrobe card's first real change of a visit (commerce). So a phone or a controller
+  earns as a keyboard does: by playing. The pace above still decides: a stretch covered while its skill rests is not
+  banked, and the next one is offered a few metres on. A script's, a harness's or an agent's act earns nothing, and
+  neither does a key held down, a car that rolls with no pedal pressed or a walk the page made for you.
 - **Cues.** Every success and critical success, at the console or in the city, plays a short chime in your ears
   (an arpeggio, or a chord for a critical success, captioned as `[chime: Piloting, success]`), taps a controller once
   or twice on its rumble while no guardrail holds it, the screen is not split and the page is shown, vibrates a phone
@@ -2806,8 +2810,11 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   sounding, and one that starts over it fades it out. A hero point's reroll that stayed a success is not cued again. The chip, under the
   status chips at the top left, reads `Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺` (◆ an action left,
   ◇ one spent, ↺ the reaction ready; `· prepared +2` at the end while a rest at home adds to checks), and for four seconds after a check which degree, in which skill and what it
-  paid, with one soft ring around it (none when the system asks for reduced motion). On a phone it shows only for
-  those four seconds, and not at all held in landscape. A check the city earns makes no toast: the chip and the
+  paid, with one soft ring around it (none when the system asks for reduced motion). On a phone, upright or on its
+  side, the standing is a line of the header panel instead, always on screen: `Level 3 · 1,250 credits` with the XP
+  toward the next level as a thin bar under it, and for those four seconds what the check paid
+  (`+40 XP, +150 credits`) in the line's own place, so nothing on the screen moves; the H key or the menu's Hide HUD
+  hides it with the rest. A check the city earns makes no toast: the chip and the
   chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
   `?audio=0`) the chip alone shows it; `audio 0` silences the city and keeps every caption. `haptics off` or
   `?haptics=0` stills the tap and the vibration. How they feel on real controllers and phones is unverified.

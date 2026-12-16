@@ -115,13 +115,13 @@ export const SKILL_TITLE: readonly string[] = Object.freeze([
 /** What earns a check in each skill (the page's keeper decides, 07_Execute_Actions/progress.ts; this is its summary). */
 export const SKILL_DOES: readonly string[] = Object.freeze([
   'Crimson Noir Script, R0 and scripts at the console',
-  'boarding a parked car with the door key',
+  'boarding a parked car with the door key, and driving it',
   'the robots and the workplaces\' stations',
   'audits: the act log, the swarm\'s trail, the harnesses',
   'recruiting, asking, the swarm, allowing an act',
-  'speech: say, Sloane, a spoken request understood',
+  'speech: say, Sloane, a spoken request understood, a word with someone near',
   'the camera, the clock, rain mode, ghost view, the headset',
-  'your look, and what you buy',
+  'your look, what you buy, and the city walked',
 ])
 /** The attribute each skill adds (INT, DEX, STR, WIS, CHA, CHA, WIS, INT). Constitution keys no skill: it sets the resolve cap. */
 export const SKILL_ATTRIBUTE: readonly number[] = Object.freeze([INT, DEX, STR, WIS, CHA, CHA, WIS, INT])

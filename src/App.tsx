@@ -1846,11 +1846,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // The microphone opens as the city starts: on a first visit (the one line), or as the visitor left it (on, not muted).
         if (mic.opensAtBoot()) { unasked = true; void mic.listen() }
         // The operator's progression (progress.ts, the page's one keeper). The city's own deeds earn into it: the engine
-        // says which (a boarding, the clock, ghost and rain keys), someone recruited arriving, a spoken request understood.
+        // says which (a boarding, a stretch driven or walked, a word with someone near, the clock, ghost and rain keys),
+        // someone recruited arriving, a spoken request understood. The engine is told whether a check was made, so a
+        // stretch the keeper refused is offered again a little farther on.
         // One listener cues every success, the console's and the city's alike: the chime and the tap (checkCue) at once,
         // and the HUD's chip from the loop. A reroll that climbs to a success is cued as any success is; one that stayed
         // a success paid nothing and is not cued again (worthCue).
-        e.onDeed = (skill) => { pageProgress().earn(skill) }
+        e.onDeed = (skill) => pageProgress().earn(skill) !== null
         uncheck = pageProgress().subscribe((c) => {
           if (worthCue(c)) {
             cue = cueOf(c, performance.now())

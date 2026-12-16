@@ -499,15 +499,15 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   )
 
   // The operator's progression (progress.ts hudProgress; App puts the finished words on the snapshot): the standing,
-  // and for a few seconds after a success what it was and what it paid. Game feedback, so it goes with the H key. On
-  // a phone it shows only while a check is fresh and never on a short screen, so Sloane's chip under the column moves
-  // only for those seconds. At the wheel of a phone held upright the column also holds a toast (`stacked` below), and
-  // Sloane's chip under it can go no lower than the car's buttons: while a toast is up the check is not shown there
-  // (its chime and its tap still mark it), so the column never grows down under her chip (getting into a car pays a
-  // check and raises a toast in the same moment, and the toast's words say how to drive).
+  // and for a few seconds after a success what it was and what it paid. Game feedback, so it goes with the H key. A
+  // wide screen has the chip under the header. A phone (any compact window) has no room for a chip that comes and
+  // goes: one more in its column would push Sloane's chip down under it, and a short screen has no column at all. So
+  // there the standing is a line of the header panel itself (`wallet`), always on screen, upright and on its side:
+  // the level and the credits, the XP as a bar under them, and for those few seconds what the check paid in the
+  // line's own place, so nothing on the screen moves when a check lands.
   const pr = s.supplier.progress
-  const toastAtWheel = compact && !short && s.input.mode === 'vehicle' && s.toasts.length > 0
-  const progressChip = pr && (!compact || (pr.cue !== null && !short && !toastAtWheel)) && <ProgressChip p={pr} panel={panel} muted={muted} />
+  const progressChip = pr && !compact && <ProgressChip p={pr} panel={panel} muted={muted} />
+  const wallet = pr && compact && <WalletLine p={pr} muted={muted} />
 
   // Render off (the console's render knob): the black canvas says why, and how to draw again. It outlives the
   // H key like the recorder's chip: a blank screen is never left unexplained.
@@ -696,6 +696,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                       {upright && <div className={`text-[10px] leading-tight whitespace-nowrap tabular-nums ${muted}`} data-hud="rate">{(s.output.camera ? s.output.camera.fps : s.output.fps).toFixed(0)} fps</div>}
                     </div>
                   </div>
+                  {wallet}
                   {upright && (
                     <div className="mt-1 flex max-w-full items-center gap-2 text-[11px]" data-hud="status">
                       {(!c.region || c.streets) && (
@@ -746,7 +747,6 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
               {micChip}
               {ghostChip}
               {renderChip}
-              {progressChip}
               {stacked && <div className="flex w-68 max-w-full flex-col gap-2">{toasts}</div>}
             </div>
             {!stacked && !short && <div className="mt-[max(0px,calc(var(--chip-bottom,0px)_-_var(--hud-bottom,0px)_/_var(--ui-zoom,1)))] flex w-68 max-w-full flex-col gap-2">{toasts}</div>}
@@ -1037,6 +1037,28 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
         <span className="truncate">{p.text}</span>
       </span>
       {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${muted}`}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
+      <span className="sr-only">{p.label}</span>
+    </div>
+  )
+}
+
+/**
+ * The operator's standing as a line of a phone's header panel: the level and the credits, and under them the XP toward
+ * the next level as a thin bar, the operator's crimson on the panel's divider. While a success is fresh the line says
+ * what it paid instead, in white (amber for a critical success), and goes back to the standing: its box is the same
+ * either way, so the header never changes size for a check. A screen reader reads the chip's own full words, as plain
+ * text beside the symbols it hides; never a live region (ProgressChip says why). The bar's fill is square-ended inside
+ * its rounded track: under high contrast every empty rounded mark is ringed as a status dot (index.css), and a ring
+ * round a bar this thin would be all there was to see.
+ */
+function WalletLine({ p, muted }: { p: HudProgress; muted: string }) {
+  const paid = p.cue !== null && p.delta !== ''
+  return (
+    <div className="mt-1 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined}>
+      <div aria-hidden className={`truncate ${paid ? (p.cue === 'critical' ? 'text-noir-amber' : 'text-white') : muted}`}>{paid ? p.delta : p.brief}</div>
+      <div aria-hidden className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">
+        <div className="h-full bg-noir-crimson" style={{ width: `${(p.xp * 100).toFixed(1)}%` }} />
+      </div>
       <span className="sr-only">{p.label}</span>
     </div>
   )

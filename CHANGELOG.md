@@ -15,6 +15,42 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The operator's level, XP and credits are on every screen, and the city pays for playing it.** The progression, the
+  rewards and the currency were reported as turned off. Nothing had been removed: on a desktop the HUD's chip showed the
+  standing and a check paid. On a phone the chip showed for four seconds after a check with the phone held upright and
+  never with it on its side, and little a phone or a controller does in the city earned (a boarding by the door key,
+  the clock, rain and ghost items, the wardrobe's first change of a visit, someone recruited arriving, a spoken request
+  understood), so from a phone the system read as off. Now:
+  - **A phone's header panel holds the standing, always** (`07_Execute_Actions/Hud.tsx` `WalletLine`,
+    `data-hint="wallet"`): `Level 3 · 1,250 credits` with the XP toward the next level as a thin bar under it, and for
+    four seconds after a check what it paid (`+40 XP, +150 credits`) in the line's own place, so a check moves nothing
+    on the screen. A screen reader gets the whole standing in words, as it did from the chip. The H key and the Menu's
+    Hide HUD hide it with the rest. A desktop keeps the chip.
+  - **Deeds by distance** (`02_Define_The_Rules/cityDeeds.ts`): every 250 m driven earns a Piloting check and every
+    120 m walked or run earns an Architecture and commerce check. Only metres player 1 covers on their own keys, stick
+    or pedals count: a walk a script or the page made, a teleport and a car rolling with no pedal pressed count for
+    nothing. The keeper's pace still decides (three actions a round, each skill once a minute): a stretch covered while
+    its skill rests is not banked, and the deed is offered again 20 m on.
+  - **A conversation opened with someone near** earns an Acoustics and voice check, however it was opened: the engine
+    says so from `setTalkingTo`, the one setter a conversation names its partner through, once for each person named
+    (the debug hook's stand-in partner is never named there).
+  - The payouts are the fixed table's, as before; nothing here is random beyond the check's own roll, which every line
+    shows.
+
+  What was shown: `cityDeeds.test.ts` (5 tests: with the real keeper, ten minutes of driving make exactly ten Piloting
+  checks at least a minute apart, and a stop of five minutes banks nothing), the wiring pins in
+  `progressWiring.test.ts` and the HUD's words in `progress.test.ts`; and a new browser scenario, `earn`
+  (`tools/browser/smoke.mjs`, 26 checks, run in the cloud container's Chrome on a software GPU before the push): on a
+  desktop the chip, the clock key's check and its words, metres on the W key counted in full while a teleport
+  and a scripted walk counted for none, a boarding paid, metres under the throttle counted and the roll after it did
+  not; as an iPhone on its side the line, the Menu's Clock +1 h paid in the line's place with the header's box
+  unmoved, and upright the header clear of the minimap and of Sloane's chip. By hand in the same Chrome, as a 360 px
+  wide phone, 120 m walked on the thumb stick paid a success of 50 XP and 187 credits at 121 m. The `phone` scenario
+  (32 checks) passed there on the same build with the header a line taller. What was not: any real phone, pad or
+  headset; the 250 m drive paid end to end in a browser (the rule is node's, the counting the scenario's); a
+  conversation's check in a browser at all (its wiring is pinned in `progressWiring.test.ts`, and no scenario opens a
+  conversation with a real partner near).
+
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held

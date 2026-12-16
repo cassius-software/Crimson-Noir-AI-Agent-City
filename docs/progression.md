@@ -72,13 +72,13 @@ used most, so the operator grows into the work they do.
 | Skill | Attribute | Earned at the console | Earned in the city |
 |---|---|---|---|
 | computers | INT | `noir`, `r0`, `run` | |
-| piloting | DEX | | boarding a car with the door key |
+| piloting | DEX | | boarding a car with the door key; every 250 m driven with a pedal of your own pressed |
 | robotics | STR | `robot spawn`, `urdf`, `demo`, `set`, `arm`, `calibrate`, `mode` | |
 | cyber security | WIS | `harness run`, `act gate`, `act log verify`, `swarm audit verify` | |
 | swarm command | CHA | `act ok`, `swarm run`, `recruit rally`, `ask`, `ping` | someone recruited arriving (from the reaction) |
-| acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood |
-| optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes, the touch menu's Headset |
-| architecture and commerce | INT | `look` (with a change) | the wardrobe card's first real change of a visit |
+| acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood; a conversation opened with someone near |
+| optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes (the touch menu's items press the same keys), the touch menu's Headset |
+| architecture and commerce | INT | `look` (with a change) | the wardrobe card's first real change of a visit; every 120 m walked or run on your own keys or stick |
 
 Every skill starts trained. A level from 2 brings one skill increase: expert at any level, master from level 7,
 legendary from level 15 (Player Core's gates). A skill's modifier is its attribute plus, when trained or better,
@@ -159,6 +159,23 @@ round's actions stay the operator's; so `recruit <skill>` and `recruit listen` a
 The wardrobe card calls back on every swatch and slider step, so only its first change of a visit that alters the look
 earns; the console's `look` earns for itself. The keeper's rests and rounds still decide every one of these.
 
+**Deeds by distance** (`src/02_Define_The_Rules/cityDeeds.ts`). Until the third slice the only deeds a visitor could
+do without a keyboard were a car's door and a menu item, so on a phone or a controller playing the city earned next
+to nothing. Now 250 m driven earns a Piloting check and 120 m walked or run earns one in Architecture and commerce
+(the city seen from its pavements). The engine counts the metres in `received()`, from the audited states, and only
+those of player 1's own input: `frame()` reads the controls it built from the keys, the stick and the pedals
+(`ownDrive`: forward or back pressed at the wheel; `ownWalk`: a move on foot) before a script's walk takes the feet
+over, so a harness's walk, a home card that holds the avatar, a teleport, a room's correction and a car rolling with
+no pedal pressed count for nothing. When a deed's distance is covered the engine asks the keeper once (`onDeed` now
+answers whether a check was made). A check made starts the count again; one the keeper refused, because the skill
+rests or the round has no action left, is asked again 20 m on and never banked, so ten minutes of driving make ten
+checks, a minute apart, and stopping makes none arrive later. At the posted limit the drive takes a little over
+twenty seconds, the walk a minute and a run under half of one, so the pace is the keeper's and the distance only
+makes each check a deed. A conversation opened with someone near earns Acoustics and voice, however it was opened
+(the T key, the pad, the chip's tap, a greeting): the engine says so from `setTalkingTo`, the one setter a
+conversation names its partner through, once for each person named. The debug hook's stand-in partner is never named
+there and earns nothing.
+
 **The cues.** One listener in App cues every success and critical success, the console's and the city's alike,
 including a hero-point reroll that climbs to one (a reroll that stayed a success paid nothing and is not cued again):
 
@@ -175,7 +192,12 @@ including a hero-point reroll that climbs to one (a reroll that stayed a success
 - the HUD's progress chip: the level, the XP ('420 of 1,000 XP'), the credits, the hero points and the round's pips
   (◆ left, ◇ spent, ↺ the reaction), and for four seconds after a check which degree, in which skill and what it paid,
   with one soft ring around the chip (warmer for a critical success), at most once a second and none when the system
-  asks for reduced motion. On a phone the chip shows only for those four seconds, and not at all held in landscape.
+  asks for reduced motion. On a phone (any compact window) there is no chip: one that came and went in the column
+  pushed Sloane's chip down under it, and a phone on its side has no column, so until the third slice the standing
+  showed only for those four seconds upright and never in landscape. It is a line of the header panel now
+  (`WalletLine`, `data-hint="wallet"`), always on screen: `brief` ('Level 3 · 1,250 credits'), the XP as a thin bar
+  under it, and for the four seconds what the check paid in the line's own place, white (amber for a critical
+  success), so the header keeps its size and nothing moves. A screen reader reads the chip's full words there too.
   A check the city earns makes no toast: the chip and the chime's caption report it. Captions only describe sounds
   that play, so with the sound off (`audio off`, `?audio=0`) the chip alone shows it; `audio 0` silences the city and
   keeps every caption, the chime's too.
@@ -256,4 +278,7 @@ controller's rumble and the phone's vibration. The terminal app (`tty`) has no c
 
 - Done in the second slice: the cues (the chime, the controller's tap and the phone's vibration, the HUD chip) and
   the checks the city itself earns (above).
-- Left: an action card's cost in pips.
+- Done in the third slice (December 2026, after the progression was found as good as off on a phone): the
+  standing always on a phone's screen, and the deeds by distance and the conversation's, so playing the city pays on
+  every device.
+- Left: an action card's cost in pips; a card for the standing, the skills and `train` that needs no console.

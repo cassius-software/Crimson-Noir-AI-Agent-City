@@ -111,6 +111,10 @@ export interface HudBeacon {
 export interface HudProgress {
   /** The chip's line: 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺'. */
   text: string
+  /** The standing in a phone header's width: 'Level 3 · 1,250 credits', then ' · prepared +2' while a rest at home adds to checks. */
+  brief: string
+  /** The XP toward the next level as a share, 0 to 1 (1 at the top level): the phone header draws it as a bar. */
+  xp: number
   /** The same standing in full words (the chip's aria-label), and the fresh check's words while there is one. */
   label: string
   /** The round alone: ◆ for each action left, ◇ for each spent, ↺ while the reaction is ready. */

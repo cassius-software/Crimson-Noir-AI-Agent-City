@@ -62,6 +62,7 @@ import { SIGNAL, signalFor, walkAllowed } from '../02_Define_The_Rules/civic.ts'
 import { LAWS } from '../02_Define_The_Rules/laws.ts'
 import { CRIT_SUCCESS, SUCCESS } from '../02_Define_The_Rules/degrees.ts'
 import type { OperatorSkill } from '../02_Define_The_Rules/progression.ts'
+import { DEED, DEED_SKILL, cover, newDeedMeters, settle } from '../02_Define_The_Rules/cityDeeds.ts'
 import { airgapInstalled } from '../02_Define_The_Rules/airgap.ts'
 import { kernelPanic } from '../02_Define_The_Rules/ring0Panic.ts'
 import { CrowdView, FIGURE_QUADS } from '../03_Spawn_Agents/crowd.ts'
@@ -902,11 +903,20 @@ export class Engine {
   onHome: ((home: number) => void) | null = null
   /**
    * The host's progression hand-off (App.tsx: the page's keeper earns the skill): called with the skill a deed of the
-   * player's own earns, from a key frame() takes or a car door the player opened (received()). Null: the city earns
-   * nothing. The engine keeps no record of its own, and never calls this per frame or from a setter the console,
-   * scripts or agents share.
+   * player's own earns, from a key frame() takes, a car door the player opened or a stretch they drove or walked
+   * (received()). It answers whether a check was made (false while the skill rests or the round is spent), which the
+   * distance deeds ask so a refused one is tried again a little farther on. Null: the city earns nothing. The engine
+   * keeps no record of its own, and never calls this per frame or from a setter the console, scripts or agents share.
    */
-  onDeed: ((skill: OperatorSkill) => void) | null = null
+  onDeed: ((skill: OperatorSkill) => boolean) | null = null
+  /**
+   * The metres toward the deeds paid by distance (cityDeeds.ts): driven and walked by player 1's own input, counted
+   * in received() from the audited states. `ownWalk` and `ownDrive` are frame()'s reading of the controls it sent:
+   * the keys, the stick or the pedals held, never a script's walk, a card that holds the avatar or a room's correction.
+   */
+  private readonly deedMeters = newDeedMeters()
+  private ownWalk = false
+  private ownDrive = false
   /** Real-time end of the current haptic thump (ms, rAF clock). */
   private pulseUntil = 0
   /**
@@ -2491,7 +2501,12 @@ export class Engine {
    * the person looks again if the operator gets out beside them.
    */
   setTalkingTo(agent: number | null): void {
+    const was = this.talkingTo
     this.talkingTo = agent !== null && Number.isInteger(agent) && agent > PLAYER_INDEX && agent < this.options.agents ? agent : -1
+    // A word with someone near is a deed in Acoustics and voice, however it was opened (T, the pad, the chip, a
+    // greeting): once for each person named, never for nobody, and never for the debug hook's stand-in, whom the
+    // conversation does not name (talk.ts preview).
+    if (this.talkingTo >= 0 && this.talkingTo !== was) this.deed('voice')
   }
 
   /**
@@ -2611,9 +2626,14 @@ export class Engine {
     if (s.driving < 0 && prev.driving < 0) {
       const d = Math.hypot(s.avatar.x - prev.avatar.x, s.avatar.z - prev.avatar.z)
       // A teleport is not a walk.
-      if (d <= 0.5 + RUN * stepDt * 1.5) this.walked += d
+      if (d <= 0.5 + RUN * stepDt * 1.5) {
+        this.walked += d
+        if (this.ownWalk) this.distanceDeed(DEED.walk, d)
+      }
     } else if (s.driving >= 0) {
-      this.driven += Math.abs(s.poses[s.driving * POSE.stride + POSE.speed]) * stepDt
+      const d = Math.abs(s.poses[s.driving * POSE.stride + POSE.speed]) * stepDt
+      this.driven += d
+      if (this.ownDrive) this.distanceDeed(DEED.drive, d)
     }
     if (s.driving >= 0 && s.haptics.thump) this.pulseUntil = performance.now() + HAPTICS.pulseMs
     const waiters = this.waiters.splice(0)
@@ -2675,10 +2695,24 @@ export class Engine {
     if (!guarded) this.input.hal.output({ rumble: PULSE.level })
   }
 
-  /** Hands a deed's skill to the host (onDeed). A host's error joins the engine's errors and never breaks the frame. */
-  private deed(skill: OperatorSkill): void {
-    if (this.halted || this.disposed) return
-    try { this.onDeed?.(skill) } catch (e) { this.errors.push(`progress: ${e instanceof Error ? e.message : String(e)}`) }
+  /**
+   * Hands a deed's skill to the host (onDeed) and returns whether a check was made. A host's error joins the engine's
+   * errors and never breaks the frame.
+   */
+  private deed(skill: OperatorSkill): boolean {
+    if (this.halted || this.disposed) return false
+    try { return this.onDeed?.(skill) === true } catch (e) { this.errors.push(`progress: ${e instanceof Error ? e.message : String(e)}`) }
+    return false
+  }
+
+  /**
+   * `metres` more of player 1's own driving or walking (cityDeeds.ts): the deed is handed over once its distance is
+   * covered, and the host's answer settles the meter. Without a host nothing is counted, so a city that starts
+   * earning later starts from zero.
+   */
+  private distanceDeed(d: number, metres: number): void {
+    if (!this.onDeed || !cover(this.deedMeters, d, metres)) return
+    settle(this.deedMeters, d, this.deed(DEED_SKILL[d]))
   }
 
   /**
@@ -3135,11 +3169,17 @@ export class Engine {
       readControls(input.intent(v.seat), (st.drivings[k] ?? -1) >= 0, v.foot, v.drive)
     }
     let rumble = 0, trigger = 0, hold = 0, snap = 0, lightbar: number = LIGHTBAR.rest
+    // Whose move this step is, for the deeds paid by distance (received()): the keys, the stick or the pedals, read
+    // before a script's walk takes the feet over.
+    this.ownDrive = driving >= 0 && (drive.fwd > 0 || drive.back > 0)
+    this.ownWalk = driving < 0 && (foot.x !== 0 || foot.z !== 0)
     if (driving < 0) {
       // A script's walk (a harness's, say) overrides the keys while it lasts; the worker still caps it at a run.
-      applyWalk(this.scriptedWalk, nowMs, foot)
+      if (applyWalk(this.scriptedWalk, nowMs, foot)) this.ownWalk = false
       // A home's doorstep card holds the avatar still: the stick walks even under suspend, and a script's walk waits.
       if (this.homeCard !== null) { foot.x = 0; foot.z = 0 }
+      // Feet held still are nobody's walk, whatever the stick says.
+      if (foot.x === 0 && foot.z === 0) this.ownWalk = false
       this.pulseUntil = 0
     } else {
       // What the wheels received (vetted, L2-limited) in the audited state: the brake trigger feels it, the rumble

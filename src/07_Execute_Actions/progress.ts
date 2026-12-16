@@ -472,7 +472,8 @@ const SHOWN = [AT.level, AT.xp, AT.credits, AT.hero, AT.actions, AT.prepared] as
 
 /**
  * The HUD's progress chip as finished strings: the standing ('Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 ·
- * ◆◆◇ ↺', then ' · prepared +2' while a rest at home adds to checks), the same in full words for a screen reader,
+ * ◆◆◇ ↺', then ' · prepared +2' while a rest at home adds to checks), the same in a phone header's width (`brief`,
+ * the level and the credits, with the XP as a share for its bar), the same in full words for a screen reader,
  * and the fresh check (`cue`, made within HUD_CUE_MS of `now`): which degree, in which skill, and what it paid. Runs
  * the round clock first, so the pips refill on their own. Returns the same object while nothing it shows has changed,
  * so calling it at the HUD's cadence costs a few comparisons.
@@ -516,6 +517,8 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number): 
   }
   const out: HudProgress = Object.freeze({
     text: `Level ${level} · ${xp} · ${counted(rec[AT.credits], 'credit')} · hero ${hero} · ${round}${prep ? ` · prepared +${prep}` : ''}`,
+    brief: `Level ${level} · ${counted(rec[AT.credits], 'credit')}${prep ? ` · prepared +${prep}` : ''}`,
+    xp: top ? 1 : Math.min(1, Math.max(0, rec[AT.xp] / XP_PER_LEVEL)),
     label,
     pips: round,
     cue: fresh ? (cue.degree >= CRIT_SUCCESS ? 'critical' : 'success') : null,

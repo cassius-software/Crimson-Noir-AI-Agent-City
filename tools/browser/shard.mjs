@@ -19,7 +19,7 @@
 export const SHARD_SECONDS = Object.freeze({
   desktop: 96, phone: 427, controls: 740, split: 134, file: 58, ultra: 348, peak: 153, lite: 96, tty: 10, pwa: 170, inpage: 225,
   sitemodel: 800, launcher: 300, actions: 65, walk: 104, walkshop: 82, walkhome: 85, walkphone: 125, lakefront: 93,
-  homes: 119, furnish: 191, rest: 230, fail: 251,
+  homes: 119, furnish: 191, rest: 230, earn: 240, fail: 251,
 })
 
 /** What a scenario missing from SHARD_SECONDS counts as, s. */
