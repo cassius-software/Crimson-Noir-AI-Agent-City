@@ -317,37 +317,38 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   everyone have to go" and "do the others need to go". A clause that only looks like a question does not hold a goodbye
   open: a wish ("may it go well, bye", "may you have a great day, bye", "may we always be friends, bye"), a request or a
   statement ("have everyone over, bye", "do everyone a favour, bye", "Mira is everyone's favourite, bye", "have all the
-  fun, bye"; but "boss is everyone's car ok bye" asks how it is and stays open). "May" wishes only before a wish's verb
-  and what it wishes for, from a fixed list (after he, she, they or a noun only where the clause then ends, maybe after
-  soon, again, forever and the like, or only a farewell follows: "may the kids have fun, bye" closes, "may the kids have
-  fun in the pool, bye" does not; after you a wish keeps its reach: "may you have a great day at work, bye" closes), and
-  any other "may" first in a clause before I, you, we, they, he or she, everyone and the like, it or this, or the, my or
-  your and a noun asks ("may I go now, bye", "may he come too, bye", "may they have water, bye", "may my friend come
-  too, bye"); "have all" and "had all" first in a clause ask too ("have all the kids gone, bye"), but not before what a
-  wish or a statement has there, when within six words, none of them a going word or a participle, the clause ends or
-  only a farewell follows ("have all the fun, bye", "had all day, see you", "Had all I needed, bye"; "have all the best
-  seats already gone, bye" asks). A clause typed with its own "?" before a farewell holds the line open when it opens as
-  a question with its "may" read as "may", not as a wish, or has "have all" or "had all" at its head ("may we meet
-  again? Bye", "Have all the fun? See you"), while "You too? Bye" closes. Otherwise a line closes when its last clause
-  is a farewell alone ("ok bye", "bye Mira", "see you when I see you", the whole line "later", or typed "thanks, that's
-  what I needed, bye"; only a word that takes it back, tags it or may lead into a question, such as "wait", "um", "er",
-  "ok", "so", "eh" or "hey", is never the name after it, so "bye wait" stays open and "see you anyway" closes), and any
-  other line only when nothing in it might ask (no question word, no verb that asks before I, you or the like, no "tell
-  me", "wait" or "one more thing", no "?") and its farewell is the player's own, so "I have to go now" and "gotta go,
-  see you" close and "I don't have to go" does not. A name as the subject is not told apart: "does Mira have to go"
-  closes without a "?" at its end. Desktop Chrome's own recogniser, which reads where the page's own is not ready or not
-  to be had, writes no punctuation, so a line heard there is one clause and a spoken "ok I know where to go now bye"
-  stays open for Done. The page's own recogniser writes capitals and sentence punctuation, so a line it heard reads as
-  typed, but where a rising voice asked it may write a full stop: a clip of "See you later?" came back "See you later."
-  and closes, while typed "see you later?" stays open. "Where do I need to go?", "so do I have to go", "to be honest do
-  I have to go, bye", "does everyone have to go", "bye, what do you do" and "nice to see you" never close, typed or
-  spoken. The rule's patterns are compiled while the page is idle, once a page (`TalkLayer.tsx` `warmLines`: two short
-  lines, each read in an idle moment or after 4 s at most, or after 2 s where the browser has no idle callback), so the
-  first line the player sends need not wait for that. Done, Esc, the pad's button, a line to Sloane, a car, a card, the
-  console, the pad's menu and a hidden HUD or tab cut the person off; walking away, a wall and their leaving let a line
-  already being heard finish, and drop a hired agent's line still being prepared. The screen reader's opening line ends
-  with how to finish, by how the conversation was opened: Escape after `T`, the same button again after the pad's, Done
-  after a tap on the chip, a goodbye after a spoken greeting. MANUAL.md, Talking to people, has the details.
+  fun, bye"; but "boss is everyone's car ok bye" asks how it is, and "mira did everyone's family see you" and "mira was
+  everyone's food good bye" ask too, so they stay open). "May" wishes only before a wish's verb and what it wishes for,
+  from a fixed list (after he, she, they or a noun only where the clause then ends, maybe after soon, again, forever and
+  the like, or only a farewell follows: "may the kids have fun, bye" closes, "may the kids have fun in the pool, bye"
+  does not; after you a wish keeps its reach: "may you have a great day at work, bye" closes), and any other "may" first
+  in a clause before I, you, we, they, he or she, everyone and the like, it or this, or the, my or your and a noun asks
+  ("may I go now, bye", "may he come too, bye", "may they have water, bye", "may my friend come too, bye"); "have all"
+  and "had all" first in a clause ask too ("have all the kids gone, bye"), but not before what a wish or a statement has
+  there, when within six words, none of them a going word or a participle, the clause ends or only a farewell follows
+  ("have all the fun, bye", "had all day, see you", "Had all I needed, bye"; "have all the best seats already gone, bye"
+  asks). A clause typed with its own "?" before a farewell holds the line open when it opens as a question with its
+  "may" read as "may", not as a wish, or has "have all" or "had all" at its head ("may we meet again? Bye", "Have all
+  the fun? See you"), while "You too? Bye" closes. Otherwise a line closes when its last clause is a farewell alone ("ok
+  bye", "bye Mira", "see you when I see you", the whole line "later", or typed "thanks, that's what I needed, bye"; only
+  a word that takes it back, tags it or may lead into a question, such as "wait", "um", "er", "ok", "so", "eh" or "hey",
+  is never the name after it, so "bye wait" stays open and "see you anyway" closes), and any other line only when
+  nothing in it might ask (no question word, no verb that asks before I, you or the like, no "tell me", "wait" or "one
+  more thing", no "?") and its farewell is the player's own, so "I have to go now" and "gotta go, see you" close and "I
+  don't have to go" does not. A name as the subject is not told apart: "does Mira have to go" closes without a "?" at
+  its end. Desktop Chrome's own recogniser, which reads where the page's own is not ready or not to be had, writes no
+  punctuation, so a line heard there is one clause and a spoken "ok I know where to go now bye" stays open for Done. The
+  page's own recogniser writes capitals and sentence punctuation, so a line it heard reads as typed, but where a rising
+  voice asked it may write a full stop: a clip of "See you later?" came back "See you later." and closes, while typed
+  "see you later?" stays open. "Where do I need to go?", "so do I have to go", "to be honest do I have to go, bye",
+  "does everyone have to go", "bye, what do you do" and "nice to see you" never close, typed or spoken. The rule's
+  patterns are compiled while the page is idle, once a page (`TalkLayer.tsx` `warmLines`: two short lines, each read in
+  an idle moment or after 4 s at most, or after 2 s where the browser has no idle callback), so the first line the
+  player sends need not wait for that. Done, Esc, the pad's button, a line to Sloane, a car, a card, the console, the
+  pad's menu and a hidden HUD or tab cut the person off; walking away, a wall and their leaving let a line already being
+  heard finish, and drop a hired agent's line still being prepared. The screen reader's opening line ends with how to
+  finish, by how the conversation was opened: Escape after `T`, the same button again after the pad's, Done after a tap
+  on the chip, a goodbye after a spoken greeting. MANUAL.md, Talking to people, has the details.
   - **What the tests check.** Who is offered and when the offer moves (`talkLink.test.ts`, with a 20,000-step fuzz: a
     conversation never changes person and closes only with a reason); the reaches nested inside the gaze's reach and
     floor, the 2.4 m margin worked out again from the same speeds and times and the engine's own crowd copy interval, a
@@ -380,65 +381,66 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     seats already gone, bye", "had all my bags gone, bye"); a request or a statement with "do" or "have" before everyone
     or the others, and a possessive after a name that ends its clause, close, while the questions listed beside them
     stay open, and after a name "is", "are", "was" or "were", a possessive and how it is ask ("boss is everyone's car ok
-    bye"); a clause typed with its own "?" holds a farewell after it open when it opens as a question with its "may" as
-    it is or has "have all" or "had all" at its head ("may we meet again? Bye"), and those the test lists beside them
-    close ("You too? Bye"); the prices Known lists as pinned; and a line that only its "?" makes a question closes as
-    the page's recogniser writes it), 3000 random lines and the worst shapes (among them a lead-in said two dozen times
-    before a typed mark) read quickly with no pattern backtracking without bound, a thanks that asks something answered
-    as its question, and a roster name with a `$` in it said as written (`talkLines.test.ts`); the controller's
-    openings, endings, timers, the model's patience, a request queued behind Sloane's answer given up at once, a reply
-    that reads as a recruitment request replaced, a greeting or a question that only sounds like a farewell answered
-    with the conversation left open, a voice that never ends handing the turn back, a hired agent's line still being
-    prepared dropped at a walk, the screen reader's opening line after `T`, the pad, a tap and a greeting, the staring
-    setter told once on opening and once on every ending, a busy conversation held to 6.1 m, the idle close and the 6 m
-    walk-away after an Esc from the page clears a draft, and the label written only when it moves and kept inside the
-    screen by its width and height (`talk.test.ts`); the field's draft after a sent line, Esc from the page, `T` from a
-    focused button, a held key's repeats and the panel's places beside Sloane's chip, with the microphone's badge never
-    under it, its field in view over the captions at any text size, the stick and the minimap kept clear where 10 rem is
-    left, her column and her card kept on screen, and her chip never wider than the frame; on a wide screen at a large
-    text size, her card a column whose Close, field and buttons never scroll away, its ORC Notice in the Controls list
-    where the window is short at the text size, her chip under the frame's top, the captions keeping their place, the
-    height the panel keeps clear for them let go as the window changes size, the text size changes or the captions
-    change size, and the microphone's switch standing in the panel's head wherever the panel lies over the minimap or
-    its pill, asked again as the pill grows, kept there through three sentences heard until the panel goes, held only
-    for an overlap still there once the panel has come to rest (never for a box read before it rests: a phone's next
-    conversation after one at 200 % text, a tablet turned) and asked afresh as the window or the text size changes, the
-    switch moved in the paint that shows what put the panel over it, its answer written onto the page's root on a
-    render, on an observer's call and on a change of the root's style, with no ResizeObserver callback drawing React and
-    the panel itself never observed, these by running `Hud.tsx`'s and `TalkLayer.tsx`'s own code in a stand-in page; the
-    line reader read twice while the page is idle, once a page (a line an idle moment, a capped wait, cancel and resume,
-    and a timer where there is no idle callback); and, read as source, the band under her chip measured with no
-    conversation open and each new place of the panel asking afresh (`talkLayer.test.ts`); how a talk press was made,
-    kept as it is queued (`input.test.ts`); a passer-by's reply never sending any request to the Claude gateway
-    (`router.auto.test.ts`, `chat.test.ts`); the person's voice tiers in Sloane's speaker, the line that names Sloane,
-    the T key, the pad's buttons for both hands and each hand, the glyphs and the screen reader's line for each hand,
-    and the HUD's snapshot field; and the wiring in `App.tsx` and `engine.ts`, read as source (the one adapter that
-    names the partner to the engine's gaze, the partner's feet measured against the player's), with the caption kept
-    alive driven through the real caption track (`talkLayerWiring.test.ts`). The browser smoke test's desktop scenario
-    opens a conversation with a stand-in partner (`window.__SIM__.talk`) by `T` while a button holds the focus, checks
-    that the field takes the keyboard, that `T` held on types nothing into it and that the panel stands clear of
-    Sloane's chip at 960x540, sends "hi" and waits for the scripted reply, checks that the field lets go and that Esc
-    closes the conversation, then opens it again and closes it with Done. At 200 % text it then checks Sloane's chip on
-    screen with each of its buttons a click away at 700x500 and 960x540, and her goal view at 1280x720 with the field,
-    Continue and Close inside her card and her line and the first goal to try in view; and conversations of eight lines
-    with three caption lines at 200 % (1280x720, 1024x640, 900x600) and 150 % (1100x600, 1280x720): the microphone's
-    switch a click away (the pill or its stand-in) and no pill under the panel, even widened by a long sentence, not
-    even in the frame it grows in (a ResizeObserver of the test's own watches it), every caption line on screen and
-    clear of the panel or out of sight while it stands, and the field and Send in the panel; and no error event reaching
-    the page through all those conversation steps (a ResizeObserver loop is reported only so). Its phone scenario checks
-    the chip and the panel on foot at fourteen phone and tablet views, the panel judged by the rules of Sloane's card
-    and never over her chip (clear of it, or her chip tucked away and back once it closes), the microphone's badge on
-    screen and a tap away while the panel stands (in its corner, or in the panel's head only while the panel lies over
-    the minimap) and back in its corner after, and the stick wherever the band between the thumbs holds 10 rem; and at
-    200 % text at six phone views and 150 % at five, upright and sideways, Sloane's chip on screen, the microphone's
-    badge as above and, with no, two and three caption lines at the foot, the field and Send in view; and, held
-    sideways, the Menu's Text size changed during a conversation (667x375 from 200 % to 100 %, 568x320 from 200 % to
-    125 %): the conversation stays open, and the microphone's badge, in the panel's head at 200 % while the panel lies
-    over the minimap, goes back to the minimap's corner, a tap away, once it stands clear; and at 200 % text, upright
-    (375x812) and sideways (667x375), three conversations each opened from the Talk chip, the last with one, two, three,
-    one, no and three caption lines coming and going at the foot while it stands; and no error event reaching the page
-    through all its conversation steps. Both scenarios passed in a local Chromium on the software adapter; CI's browser
-    jobs run them too.
+    bye", "mira was everyone's food good bye"), and so does a possessive whose own verb is "see you", "have to go" or
+    "got to go" ("mira did everyone's family see you", "mira does everyone's family have to go"); a clause typed with
+    its own "?" holds a farewell after it open when it opens as a question with its "may" as it is or has "have all" or
+    "had all" at its head ("may we meet again? Bye"), and those the test lists beside them close ("You too? Bye"); the
+    prices Known lists as pinned; and a line that only its "?" makes a question closes as the page's recogniser writes
+    it), 3000 random lines and the worst shapes (among them a lead-in said two dozen times before a typed mark) read
+    quickly with no pattern backtracking without bound, a thanks that asks something answered as its question, and a
+    roster name with a `$` in it said as written (`talkLines.test.ts`); the controller's openings, endings, timers, the
+    model's patience, a request queued behind Sloane's answer given up at once, a reply that reads as a recruitment
+    request replaced, a greeting or a question that only sounds like a farewell answered with the conversation left
+    open, a voice that never ends handing the turn back, a hired agent's line still being prepared dropped at a walk,
+    the screen reader's opening line after `T`, the pad, a tap and a greeting, the staring setter told once on opening
+    and once on every ending, a busy conversation held to 6.1 m, the idle close and the 6 m walk-away after an Esc from
+    the page clears a draft, and the label written only when it moves and kept inside the screen by its width and height
+    (`talk.test.ts`); the field's draft after a sent line, Esc from the page, `T` from a focused button, a held key's
+    repeats and the panel's places beside Sloane's chip, with the microphone's badge never under it, its field in view
+    over the captions at any text size, the stick and the minimap kept clear where 10 rem is left, her column and her
+    card kept on screen, and her chip never wider than the frame; on a wide screen at a large text size, her card a
+    column whose Close, field and buttons never scroll away, its ORC Notice in the Controls list where the window is
+    short at the text size, her chip under the frame's top, the captions keeping their place, the height the panel keeps
+    clear for them let go as the window changes size, the text size changes or the captions change size, and the
+    microphone's switch standing in the panel's head wherever the panel lies over the minimap or its pill, asked again
+    as the pill grows, kept there through three sentences heard until the panel goes, held only for an overlap still
+    there once the panel has come to rest (never for a box read before it rests: a phone's next conversation after one
+    at 200 % text, a tablet turned) and asked afresh as the window or the text size changes, the switch moved in the
+    paint that shows what put the panel over it, its answer written onto the page's root on a render, on an observer's
+    call and on a change of the root's style, with no ResizeObserver callback drawing React and the panel itself never
+    observed, these by running `Hud.tsx`'s and `TalkLayer.tsx`'s own code in a stand-in page; the line reader read twice
+    while the page is idle, once a page (a line an idle moment, a capped wait, cancel and resume, and a timer where
+    there is no idle callback); and, read as source, the band under her chip measured with no conversation open and each
+    new place of the panel asking afresh (`talkLayer.test.ts`); how a talk press was made, kept as it is queued
+    (`input.test.ts`); a passer-by's reply never sending any request to the Claude gateway (`router.auto.test.ts`,
+    `chat.test.ts`); the person's voice tiers in Sloane's speaker, the line that names Sloane, the T key, the pad's
+    buttons for both hands and each hand, the glyphs and the screen reader's line for each hand, and the HUD's snapshot
+    field; and the wiring in `App.tsx` and `engine.ts`, read as source (the one adapter that names the partner to the
+    engine's gaze, the partner's feet measured against the player's), with the caption kept alive driven through the
+    real caption track (`talkLayerWiring.test.ts`). The browser smoke test's desktop scenario opens a conversation with
+    a stand-in partner (`window.__SIM__.talk`) by `T` while a button holds the focus, checks that the field takes the
+    keyboard, that `T` held on types nothing into it and that the panel stands clear of Sloane's chip at 960x540, sends
+    "hi" and waits for the scripted reply, checks that the field lets go and that Esc closes the conversation, then
+    opens it again and closes it with Done. At 200 % text it then checks Sloane's chip on screen with each of its
+    buttons a click away at 700x500 and 960x540, and her goal view at 1280x720 with the field, Continue and Close inside
+    her card and her line and the first goal to try in view; and conversations of eight lines with three caption lines
+    at 200 % (1280x720, 1024x640, 900x600) and 150 % (1100x600, 1280x720): the microphone's switch a click away (the
+    pill or its stand-in) and no pill under the panel, even widened by a long sentence, not even in the frame it grows
+    in (a ResizeObserver of the test's own watches it), every caption line on screen and clear of the panel or out of
+    sight while it stands, and the field and Send in the panel; and no error event reaching the page through all those
+    conversation steps (a ResizeObserver loop is reported only so). Its phone scenario checks the chip and the panel on
+    foot at fourteen phone and tablet views, the panel judged by the rules of Sloane's card and never over her chip
+    (clear of it, or her chip tucked away and back once it closes), the microphone's badge on screen and a tap away
+    while the panel stands (in its corner, or in the panel's head only while the panel lies over the minimap) and back
+    in its corner after, and the stick wherever the band between the thumbs holds 10 rem; and at 200 % text at six phone
+    views and 150 % at five, upright and sideways, Sloane's chip on screen, the microphone's badge as above and, with
+    no, two and three caption lines at the foot, the field and Send in view; and, held sideways, the Menu's Text size
+    changed during a conversation (667x375 from 200 % to 100 %, 568x320 from 200 % to 125 %): the conversation stays
+    open, and the microphone's badge, in the panel's head at 200 % while the panel lies over the minimap, goes back to
+    the minimap's corner, a tap away, once it stands clear; and at 200 % text, upright (375x812) and sideways (667x375),
+    three conversations each opened from the Talk chip, the last with one, two, three, one, no and three caption lines
+    coming and going at the foot while it stands; and no error event reaching the page through all its conversation
+    steps. Both scenarios passed in a local Chromium on the software adapter; CI's browser jobs run them too.
   - **Not verified.** Real browser voices and their timing, an iPhone's Safari, Firefox, Android and any phone; what
     desktop Chrome's own recogniser writes (the tests take its lines as lower case with no punctuation), and what the
     page's own writes for a person's voice rather than a synthesized clip; the voice placed at a hired agent's head by
@@ -491,30 +493,33 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     the modal), "Had all my friends over, bye", "Kids have all the bags packed, bye", "have all my bags packed, gotta
     go", "see you er", "see you tomorrow eh", "see you tomorrow hey", "see you later also", "Has someone waiting, gotta
     go" ("has" and someone first in a clause asks), "so do I, bye" (not told from a question cut short, "so do I?"),
-    "whenever I can I go, bye" (a verb turned after a clause of its own), "to be honest was the best day ever, bye" and
-    "erm was the best day ever bye" (a statement with no subject after a lead-in or a small word); after "have all" or
-    "had all", a statement that runs on past six words ("had all sorts of fun with the kids today gotta go"), one with a
-    participle after a person ("had all the fun I could have had, bye") and, after a name, a bare noun and a participle
-    ("Shops have all prices reduced, bye"); after he, she, they or a noun, a wish the narrower list there does not hold
-    or one that goes on past its words ("may they have a good one, bye", "may your plans work out, bye", "may she shine,
-    bye", "may he win, bye", "may they enjoy their meal, bye", "may the force be with you my friend, bye"); and, spoken,
-    "mira have all your things gotta go", "mira have all my thanks gotta go", "mira as do the others gotta go", "mira is
-    everyone's best friend ok bye", "you have to go and so do i bye", "quick question answered thanks bye", "tell me
-    later bye" and "i wonder see you" (typed or heard with their commas, the last four close). Found by running the
-    rule, not pinned by a test: "may we see each other again, bye" closes even when it asks, and so do typed "Boss have
-    all left? bye", "come true" after any noun ("may the kids come true, bye") and, with no comma after a name, "had
-    all" before a noun and a participle that is no going word ("boss had all the fun rides already closed, bye", spoken
-    "mira had all the kids already eaten bye") and "have all" before more than six words and a going word ("boss have
-    all the best seats in the whole big stadium already gone, bye"); a question that asks nothing about going, led into
-    by words that are neither small words, a listed lead-in nor a name, with no comma after them, closes when a farewell
-    alone follows in a clause of its own, typed or as the page's recogniser writes it ("between you and me is it far,
-    bye", "real talk is it far, bye"; spoken, as one clause, or with a comma after the lead-in, it stays open); and
-    these goodbyes stay open for Done: "take care er", "mira as does everyone gotta go"; wishes the list does not hold,
-    such as "may everyone have a great day, bye", "may we all have a good night, bye", "may your day be great, bye",
-    "may you have a great day off, bye" ("off" stops the wish) and "bye, may all your days be filled with joy"; more of
-    the kind after a noun or they, such as "may the plan work out, bye" and "may they stay safe out there, bye"; and,
-    spoken, "may you find what you seek bye" and "god bless you gotta go". Below 30 frames a second, as you walk or run
-    away, the partner's head may stop turning just before the conversation closes.
+    "whenever I can I go, bye", "sorry I can't I have to go, bye", "I wish I could I have to go, bye" and "yes I will I
+    have to go, bye" (a verb turned after a clause of its own; typed or heard with a comma after that clause, "sorry I
+    can't, I have to go, bye" closes), "to be honest was the best day ever, bye" and "erm was the best day ever bye" (a
+    statement with no subject after a lead-in or a small word); after "have all" or "had all", a statement that runs on
+    past six words ("had all sorts of fun with the kids today gotta go"), one with a participle after a person ("had all
+    the fun I could have had, bye") and, after a name, a bare noun and a participle ("Shops have all prices reduced,
+    bye"); after he, she, they or a noun, a wish the narrower list there does not hold or one that goes on past its
+    words ("may they have a good one, bye", "may your plans work out, bye", "may she shine, bye", "may he win, bye",
+    "may they enjoy their meal, bye", "may the force be with you my friend, bye"); and, spoken, "mira have all your
+    things gotta go", "mira have all my thanks gotta go", "mira as do the others gotta go", "mira is everyone's best
+    friend ok bye", "jo does everyone's hair see you", "mira has everyone's number got to go", "mira is everyone's
+    favourite good night", "you have to go and so do i bye", "quick question answered thanks bye", "tell me later bye"
+    and "i wonder see you" (typed or heard with their commas, the last seven close). Found by running the rule, not
+    pinned by a test: "may we see each other again, bye" closes even when it asks, and so do typed "Boss have all left?
+    bye", "come true" after any noun ("may the kids come true, bye") and, with no comma after a name, "had all" before a
+    noun and a participle that is no going word ("boss had all the fun rides already closed, bye", spoken "mira had all
+    the kids already eaten bye") and "have all" before more than six words and a going word ("boss have all the best
+    seats in the whole big stadium already gone, bye"); a question that asks nothing about going, led into by words that
+    are neither small words, a listed lead-in nor a name, with no comma after them, closes when a farewell alone follows
+    in a clause of its own, typed or as the page's recogniser writes it ("between you and me is it far, bye", "real talk
+    is it far, bye"; spoken, as one clause, or with a comma after the lead-in, it stays open); and these goodbyes stay
+    open for Done: "take care er", "mira as does everyone gotta go"; wishes the list does not hold, such as "may
+    everyone have a great day, bye", "may we all have a good night, bye", "may your day be great, bye", "may you have a
+    great day off, bye" ("off" stops the wish) and "bye, may all your days be filled with joy"; more of the kind after a
+    noun or they, such as "may the plan work out, bye" and "may they stay safe out there, bye"; and, spoken, "may you
+    find what you seek bye" and "god bless you gotta go". Below 30 frames a second, as you walk or run away, the
+    partner's head may stop turning just before the conversation closes.
 
 - **The web copy is opened in a real Safari on every change** (`.github/workflows/iphone.yml`,
   `tools/browser/safari.mjs`). ci's browser job fakes an iPhone inside Chrome, which shows the page's layout and
