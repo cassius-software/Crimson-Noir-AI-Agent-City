@@ -43,7 +43,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   are new, and the browser smoke's `lakefront` now jumps to the farthest home, 1,742 m off: in CI nobody stood there
   before the jump and 43 people stood round the start; after it, 41 stood there and none round the start, and the HUD
   counted the 322 people the window placed. Two independent review rounds confirmed 22 findings, each answered with a
-  fix or a measurement and a test. How it looks and runs on a real phone or GPU is unverified (CI's pictures are
+  fix or a measurement. How it looks and runs on a real phone or GPU is unverified (CI's pictures are
   software WebGPU).
 
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
