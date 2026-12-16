@@ -78,7 +78,7 @@ used most, so the operator grows into the work they do.
 | swarm command | CHA | `act ok`, `swarm run`, `recruit rally`, `ask`, `ping` | someone recruited arriving (from the reaction) |
 | acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood |
 | optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes, the touch menu's Headset |
-| architecture and commerce | INT | `look` (with a change) | the wardrobe card's first real change of a visit |
+| architecture and commerce | INT | `look` (with a change), `car` (with a change or a purchase) | the wardrobe card's first real change of a visit |
 
 Every skill starts trained. A level from 2 brings one skill increase: expert at any level, master from level 7,
 legendary from level 15 (Player Core's gates). A skill's modifier is its attribute plus, when trained or better,
@@ -157,7 +157,7 @@ agents share them and the console earns for its own commands. Recruiting earns o
 they were asked (the console, a voice, `agent hire`), and from the reaction, since the city chose the moment and the
 round's actions stay the operator's; so `recruit <skill>` and `recruit listen` at the console earn nothing themselves.
 The wardrobe card calls back on every swatch and slider step, so only its first change of a visit that alters the look
-earns; the console's `look` earns for itself. The keeper's rests and rounds still decide every one of these.
+earns; the console's `look` and `car` earn for themselves (the Garage card earns nothing: it spends). The keeper's rests and rounds still decide every one of these.
 
 **The cues.** One listener in App cues every success and critical success, the console's and the city's alike,
 including a hero-point reroll that climbs to one (a reroll that stayed a success paid nothing and is not cued again):

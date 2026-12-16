@@ -23,15 +23,15 @@ import {
   MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector2, Vector3, Vector4, type UniformNode,
 } from 'three/webgpu'
 import {
-  Fn, If, abs, atan, attribute, clamp, cos, dot, exp, float, floor, fract, frontFacing, hash, length, max, mix, mod, normalGeometry, normalView,
-  positionGeometry, positionLocal, positionViewDirection, pow, select, sin, smoothstep, time, uniform, uv, vec2, vec3,
+  Fn, If, abs, atan, attribute, cameraPosition, clamp, cos, dot, exp, float, floor, fract, frontFacing, hash, length, max, mix, mod, modelNormalMatrix,
+  normalGeometry, normalize, positionGeometry, positionLocal, positionWorld, pow, select, sin, smoothstep, time, uniform, uv, vec2, vec3,
 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import { applyCodeDissolve } from '../01_Initialize_World/codeDissolve.ts'
 import { applyMatrixMode } from '../01_Initialize_World/matrixMode.ts'
 import { CAR, RIDE_HEIGHT, VEHICLE_KINDS, WHEELS, type VehicleKind } from './car.ts'
 import { CABIN_GLOWS, GLOWS, PAINTS, STOCK, accentHex, fitBuild, isStock, paintHex, vinylHex, type Build } from './carBuild.ts'
-import { kitShapes, kitTriangles, stanceOf, wheelSpec, type Stance, type WheelSpec } from './carKit.ts'
+import { WHEEL_TUCK, archOf, kitShapes, kitTriangles, stanceOf, wheelSpec, type Stance, type WheelSpec } from './carKit.ts'
 import { PROFILES } from './carProfile.ts'
 import { DISSOLVE_COLOR } from './dissolve.ts'
 import { beaconOf, beaconPulse, bodyRegions, carBodyGeometry, type FleetView } from './fleetView.ts'
@@ -181,6 +181,44 @@ export function hubGeometry(spec: WheelSpec): BufferGeometry {
   return g
 }
 
+/** How many steps a well's arc is drawn in. */
+const WELL_STEPS = 14
+
+/**
+ * The four wheel wells of `kind`, in the body's own space (carBodyGeometry's): behind each arch (carKit.ts archOf) a
+ * wall across it, inboard of the wheel, and a band from that wall out to the skin along the arch's edge, both only
+ * above the body's underside. They are what shows round a wheel through the arch in place of the cabin's lining.
+ */
+export function wellGeometry(kind: VehicleKind): BufferGeometry {
+  const arch = archOf(kind)
+  // A hair outside the arch's own edge, so the skin's cut edge hides the band's.
+  const rx = arch.rx * 1.01, ry = arch.ry * 1.01
+  // The arc runs between the two places the arch's edge meets the underside.
+  const from = Math.asin(Math.min(1, Math.max(-1, (arch.floor - arch.cy) / ry)))
+  const pos: number[] = []
+  const tri = (a: readonly number[], b: readonly number[], c: readonly number[]): void => { pos.push(...a, ...b, ...c) }
+  for (const cx of [arch.x, -arch.x]) {
+    for (const side of [1, -1]) {
+      const zin = arch.inner * side, zout = CAR.halfWidth * side
+      const at = (i: number): [number, number] => {
+        const a = from + ((Math.PI - 2 * from) * i) / WELL_STEPS
+        return [cx + Math.cos(a) * rx, arch.cy + Math.sin(a) * ry - RIDE_HEIGHT]
+      }
+      const [x0, y0] = at(0)
+      for (let i = 0; i < WELL_STEPS; i++) {
+        const [xa, ya] = at(i), [xb, yb] = at(i + 1)
+        tri([xa, ya, zin], [xa, ya, zout], [xb, yb, zout])
+        tri([xa, ya, zin], [xb, yb, zout], [xb, yb, zin])
+        if (i > 0) tri([x0, y0, zin], [xa, ya, zin], [xb, yb, zin])
+      }
+    }
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+  g.computeVertexNormals()
+  return g
+}
+
 /** The kit of `build` on `kind` as a mesh's geometry (carKit.ts kitTriangles), or null for a body with no kit. */
 export function kitGeometry(kind: VehicleKind['id'], build: Build): BufferGeometry | null {
   const shapes = kitShapes(kind, build)
@@ -193,9 +231,20 @@ export function kitGeometry(kind: VehicleKind['id'], build: Build): BufferGeomet
   return g
 }
 
+/** A kit with nothing in it: the kit's attributes at no length, so its mesh (hidden meanwhile) is still one the kit's material can be built for. */
+function emptyKit(): BufferGeometry {
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(new Float32Array(0), 3))
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(0), 3))
+  g.setAttribute('tone', new BufferAttribute(new Float32Array(0), 1))
+  return g
+}
+
 // ---------------------------------------------------------------- shading
 
 const one = (c: B): F => select(c, float(1), float(0))
+/** 1 at and below `lo`, 0 at and above `hi`, smooth between: a smoothstep written with its edges in order (one whose first edge is the greater is no defined value in WGSL). */
+const fall = (lo: number, hi: number, x: F): F => float(1).sub(smoothstep(lo, hi, x))
 /** A twill weave on a surface: two dark greys in diagonal steps, a hand's breadth to the centimetre. */
 const weave = (p: V3): V3 => {
   const cell = floor(p.x.add(p.z).mul(90)).add(floor(p.y.mul(90)))
@@ -223,7 +272,7 @@ export const vinylMask = Fn(([d, p, n, y]: [F, V3, V3, F]): F => {
     .ElseIf(d.lessThan(4.5), () => { m.assign(one(flank.and(within(y, 0.66, 0.74)))) })
     .ElseIf(d.lessThan(5.5), () => { m.assign(one(flank.and(within(y, 0.44, 0.52).or(within(y, 0.54, 0.56))))) })
     .ElseIf(d.lessThan(6.5), () => {
-      const back = smoothstep(1.9, -2.0, x)
+      const back = fall(-2.0, 1.9, x)
       m.assign(one(flank.and(abs(y.sub(back.mul(0.22).add(0.5))).lessThan(back.mul(0.05).add(0.02)))))
     })
     .ElseIf(d.lessThan(7.5), () => {
@@ -239,7 +288,7 @@ export const vinylMask = Fn(([d, p, n, y]: [F, V3, V3, F]): F => {
     .ElseIf(d.lessThan(11.5), () => {
       const u = x.div(0.16), v = t.div(0.14)
       const fu = fract(u).sub(0.5), fv = fract(v.add(mod(floor(u), 2).mul(0.5))).sub(0.5)
-      m.assign(one(max(abs(fu), abs(fv)).lessThan(smoothstep(1.6, -1.8, x).mul(0.45))))
+      m.assign(one(max(abs(fu), abs(fv)).lessThan(fall(-1.8, 1.6, x).mul(0.45))))
     })
     .ElseIf(d.lessThan(12.5), () => {
       m.assign(one(flank.and(abs(y.sub(0.88)).lessThan(0.008).or(abs(y.sub(0.85)).lessThan(0.004))).or(lid.and(abs(az.sub(0.62)).lessThan(0.008).or(abs(az.sub(0.58)).lessThan(0.004))))))
@@ -414,8 +463,11 @@ type Mode = UniformNode<'vec4', Vector4> | null
 export function builtBodyMaterial(kind: VehicleKind, u: BuildUniforms, night: Night, matrixMode: Mode): MeshPhysicalNodeMaterial {
   const mat = new MeshPhysicalNodeMaterial()
   const { p, n, y, glass, front, rear, head, tail, grille, bumper, bed } = bodyRegions(kind)
-  // How glancing the view is: 0 square on, 1 edge on.
-  const glance = float(1).sub(clamp(dot(normalView, positionViewDirection), 0, 1))
+  // How glancing the view is: 0 square on, 1 edge on. Taken from the face's own normal and the eye's place, not from
+  // three's normalView and positionViewDirection: those are variables three sets where a shader first reads them, and
+  // read first here, inside the paint's branch, they stayed unset for every fragment outside it (the glass, the lamps,
+  // the trim and the whole lining were lit with no normal: the cabin drew black from the driver's seat).
+  const glance = float(1).sub(clamp(abs(dot(normalize(modelNormalMatrix.mul(n)), normalize(cameraPosition.sub(positionWorld)))), 0, 1))
   // The second colour's share of the paint: the two-tone split.
   const tt = u.twoTone
   const top = n.y.greaterThan(0.35)
@@ -424,7 +476,7 @@ export function builtBodyMaterial(kind: VehicleKind, u: BuildUniforms, night: Ni
       select(tt.lessThan(2.5), one(y.lessThan(0.62)),
         select(tt.lessThan(3.5), one(top.and(abs(p.x).greaterThan(1.2)).and(y.lessThan(u.roofLine.sub(0.06)))),
           select(tt.lessThan(4.5), smoothstep(0.2, 2.2, p.x),
-            select(tt.lessThan(5.5), smoothstep(-0.2, -2.2, p.x), one(y.greaterThan(0.84))))))))
+            select(tt.lessThan(5.5), fall(-2.2, -0.2, p.x), one(y.greaterThan(0.84))))))))
   const toned = mix(u.paint, u.accent, split)
   const turned = mix(toned, u.accent, clamp(pow(glance, u.shift.y).mul(u.shift.x), 0, 1))
   // The flake: one cell in twelve of a four-millimetre grid catches the light.
@@ -451,7 +503,11 @@ export function builtBodyMaterial(kind: VehicleKind, u: BuildUniforms, night: Ni
   exterior = select(brow, vec3(0.85, 0.85, 0.85), exterior)
   const lining = mix(u.cabin.xyz, weave(p), u.cabin.w)
   mat.side = DoubleSide
-  mat.maskNode = frontFacing.or(glass.not())
+  // The wheel arches: the skin and the underside are open round each wheel, out from the well's wall (wellGeometry).
+  const arch = archOf(kind)
+  const ax = abs(p.x).sub(arch.x).div(arch.rx), ay = y.sub(arch.cy).div(arch.ry)
+  const inArch = abs(p.z).greaterThan(arch.inner).and(ax.mul(ax).add(ay.mul(ay)).lessThan(1))
+  mat.maskNode = frontFacing.or(glass.not()).and(inArch.not())
   mat.colorNode = select(frontFacing, exterior, lining)
   const inside = frontFacing.not()
   const plain: B = glass.or(trimmed).or(head).or(tailOn)
@@ -467,6 +523,18 @@ export function builtBodyMaterial(kind: VehicleKind, u: BuildUniforms, night: Ni
   if (kind.lights === 'interior') lamps = select(glass, vec3(1.0, 0.75, 0.45).mul(night.mul(0.6)), lamps)
   else if (kind.lights === 'beacon') lamps = select(beaconOf(kind.id, p, y), vec3(1.0, 0.45, 0.05).mul(beaconPulse().mul(5).add(0.5)), lamps)
   mat.emissiveNode = select(frontFacing, lamps, u.cabinGlow.mul(night.mul(0.3).add(0.04)))
+  if (matrixMode) applyMatrixMode(mat, matrixMode)
+  applyCodeDissolve(mat, u.dissolve as unknown as F, positionLocal.mul(0), DISSOLVE_COLOR.cars)
+  return mat
+}
+
+/** The wheel wells' material: bare dark lining, seen from either side. */
+export function builtWellMaterial(u: BuildUniforms, matrixMode: Mode): MeshStandardNodeMaterial {
+  const mat = new MeshStandardNodeMaterial()
+  mat.side = DoubleSide
+  mat.colorNode = vec3(0.012, 0.012, 0.014)
+  mat.metalnessNode = float(0)
+  mat.roughnessNode = float(0.92)
   if (matrixMode) applyMatrixMode(mat, matrixMode)
   applyCodeDissolve(mat, u.dissolve as unknown as F, positionLocal.mul(0), DISSOLVE_COLOR.cars)
   return mat
@@ -572,8 +640,11 @@ export function builtHubMaterial(u: BuildUniforms, matrixMode: Mode): MeshStanda
 /** The underglow's reach: the quad's size (along, across), and the footprint the light spills from, m. */
 export const GLOW = Object.freeze({ along: 6.2, across: 3.6, halfLength: 2.1, halfWidth: 0.8, height: 0.035 })
 
-/** The underglow: light added to the road under and round the car, fading with distance from its footprint, in the build's mode. */
-export function builtGlowMaterial(u: BuildUniforms, night: Night): MeshBasicNodeMaterial {
+/**
+ * The underglow: light added to the road under and round the car, fading with distance from its footprint, in the
+ * build's mode. It is light, not a surface: rain mode (matrixMode.ts, its uniform's y at 1) puts it out with the lamps.
+ */
+export function builtGlowMaterial(u: BuildUniforms, night: Night, matrixMode: Mode = null): MeshBasicNodeMaterial {
   const mat = new MeshBasicNodeMaterial()
   const q = uv().sub(0.5).mul(vec2(GLOW.along, GLOW.across))
   const dx = max(abs(q.x).sub(GLOW.halfLength), 0), dz = max(abs(q.y).sub(GLOW.halfWidth), 0)
@@ -582,9 +653,10 @@ export function builtGlowMaterial(u: BuildUniforms, night: Night): MeshBasicNode
   const mode = u.glow.w
   const breathing = sin(time.mul(1.6)).mul(0.35).add(0.65)
   const pulse = pow(abs(sin(time.mul(3.2))), 6).mul(0.8).add(0.2)
-  const chase = smoothstep(0.5, 0.0, abs(fract(q.x.div(GLOW.along).add(time.mul(0.6))).sub(0.5)).mul(2)).mul(0.75).add(0.25)
+  const chase = fall(0, 0.5, abs(fract(q.x.div(GLOW.along).add(time.mul(0.6))).sub(0.5)).mul(2)).mul(0.75).add(0.25)
   const beat = select(mode.lessThan(0.5), float(1), select(mode.lessThan(1.5), breathing, select(mode.lessThan(2.5), pulse, chase)))
-  const level = spill.mul(beat).mul(night.mul(0.7).add(0.3)).mul(float(1).sub(u.dissolve as unknown as F))
+  const lit = spill.mul(beat).mul(night.mul(0.7).add(0.3)).mul(float(1).sub(u.dissolve as unknown as F))
+  const level = matrixMode ? lit.mul(float(1).sub(matrixMode.y)) : lit
   mat.colorNode = u.glow.xyz.mul(level).mul(1.6)
   mat.transparent = true
   mat.blending = AdditiveBlending
@@ -603,6 +675,7 @@ export class BuiltCar {
   readonly uniforms = createBuildUniforms()
   readonly body: Mesh
   readonly kit: Mesh
+  readonly wells: Mesh
   readonly glow: Mesh
   readonly wheels: InstancedMesh
   readonly hubs: InstancedMesh
@@ -624,9 +697,10 @@ export class BuiltCar {
     this.stance = { drop: 0, camber: 0, track: 0 }
     this.spec = { radius: 1, rim: 0.647, dish: 0 }
     this.body = new Mesh(carBodyGeometry(kind.id), builtBodyMaterial(kind, u, night, matrixMode))
-    this.kit = new Mesh(new BufferGeometry(), builtKitMaterial(u, night, matrixMode))
+    this.kit = new Mesh(emptyKit(), builtKitMaterial(u, night, matrixMode))
     this.kit.visible = false
-    this.glow = new Mesh(new PlaneGeometry(GLOW.along, GLOW.across).rotateX(-Math.PI / 2), builtGlowMaterial(u, night))
+    this.wells = new Mesh(wellGeometry(kind), builtWellMaterial(u, matrixMode))
+    this.glow = new Mesh(new PlaneGeometry(GLOW.along, GLOW.across).rotateX(-Math.PI / 2), builtGlowMaterial(u, night, matrixMode))
     this.glow.position.y = (-RIDE_HEIGHT + GLOW.height) / kind.scale[1]
     this.glow.renderOrder = 2
     this.spin = new InstancedBufferAttribute(new Float32Array(4), 1)
@@ -634,15 +708,16 @@ export class BuiltCar {
     wheelGeo.setAttribute('spin', this.spin)
     this.wheels = new InstancedMesh(wheelGeo, builtWheelMaterial(u, matrixMode), 4)
     this.hubs = new InstancedMesh(hubGeometry(this.spec), builtHubMaterial(u, matrixMode), 4)
-    this.shell.add(this.body, this.kit)
+    this.shell.add(this.body, this.kit, this.wells)
     this.group.add(this.shell, this.glow)
     this.group.scale.set(kind.scale[0], kind.scale[1], kind.scale[2])
     this.body.name = `Built:${kind.id}`
     this.kit.name = `Built:${kind.id}:kit`
+    this.wells.name = `Built:${kind.id}:wells`
     this.wheels.name = `Built:${kind.id}:wheels`
     this.hubs.name = `Built:${kind.id}:hubs`
     this.glow.name = `Built:${kind.id}:glow`
-    for (const mesh of [this.body, this.kit, this.wheels, this.hubs]) { mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true }
+    for (const mesh of [this.body, this.kit, this.wells, this.wheels, this.hubs]) { mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true }
     this.glow.frustumCulled = false
     this.setVisible(false)
   }
@@ -668,7 +743,7 @@ export class BuiltCar {
       this.kitKey = kitKey
       const g = kitGeometry(this.kind.id, b)
       this.kit.geometry.dispose()
-      this.kit.geometry = g ?? new BufferGeometry()
+      this.kit.geometry = g ?? emptyKit()
       this.kit.visible = g !== null
     }
     const wheelKey = `${b.rimSize},${this.spec.dish}`
@@ -687,7 +762,7 @@ export class BuiltCar {
 
   /** Releases the meshes' geometries and materials. */
   dispose(): void {
-    for (const mesh of [this.body, this.kit, this.glow, this.wheels, this.hubs]) {
+    for (const mesh of [this.body, this.kit, this.wells, this.glow, this.wheels, this.hubs]) {
       mesh.geometry.dispose()
       ;(mesh.material as { dispose(): void }).dispose()
     }
@@ -802,7 +877,7 @@ export class BuiltCars {
         // Steered about the car's up, leant in at the top about its length (the camber), then rolled about the axle.
         this.q2.setFromAxisAngle(this.up, w < 2 ? steer : 0).multiply(this.q4.setFromAxisAngle(this.fore, -out * car.stance.camber))
         this.q3.copy(q).multiply(this.q2)
-        this.v3.set(wx * sx, -susp - drop, wz * sz + out * car.stance.track).applyQuaternion(q).add(this.v4.set(x, y, z))
+        this.v3.set(wx * sx, -susp - drop, wz * sz + out * (car.stance.track - WHEEL_TUCK)).applyQuaternion(q).add(this.v4.set(x, y, z))
         this.m.compose(this.v3, this.q3, this.s3.set(r, r, 1))
         car.hubs.setMatrixAt(w, this.m)
         this.q3.multiply(this.q4.setFromAxisAngle(this.axle, roll))
@@ -832,4 +907,4 @@ export class BuiltCars {
 }
 
 /** The paints' count, for a test that the uniforms' tables cover every option. */
-export const TABLES = Object.freeze({ finishes: FINISHES.length, glass: GLASS.length, cabins: CABINS.length, headlamps: HEADLAMPS.length, rimFinishes: RIM_FINISHES.length, rimLips: RIM_LIPS.length, calipers: CALIPERS.length, rims: RIMS.length, vinylFinishes: VINYL_FINISH.length, paints: PAINTS.length })
+export const TABLES = Object.freeze({ rimColours: Object.freeze(RIM_FINISHES.map(([hex]) => hex)), finishes: FINISHES.length, glass: GLASS.length, cabins: CABINS.length, headlamps: HEADLAMPS.length, rimFinishes: RIM_FINISHES.length, rimLips: RIM_LIPS.length, calipers: CALIPERS.length, rims: RIMS.length, vinylFinishes: VINYL_FINISH.length, paints: PAINTS.length })

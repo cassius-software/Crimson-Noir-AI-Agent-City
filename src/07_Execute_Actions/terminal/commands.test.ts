@@ -18,15 +18,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, continuationPrompt, formatHardware, formatRecording, formatStats,
+  CAR_PRESET_ARGS, CAR_SLOT_ARGS, CAR_STYLE_ARGS, FEATURE_IDS, HARNESS_NAMES, LOOK_BODY_ARGS, LOOK_BOTTOM_CUT_ARGS, LOOK_BUILD_ARGS, LOOK_CUT_ARGS, LOOK_FACE_ARGS, LOOK_GARMENT_ARGS, LOOK_INK_ARGS, LOOK_PRESET_ARGS, LOOK_SLOT_ARGS, LOOK_TATTOO_ARGS, LOOK_WEAVE_ARGS, PROVIDER_ARGS, SKILL_ARGS, actEventLines, commonPrefix, complete, continuationPrompt, formatHardware, formatRecording, formatStats,
   closesOpenConsole, isToggleKey, motd, recallsHistory, redactForHistory, replSession, run, runsWhole, scrubSecrets, type CommandResult, type Line,
 } from './commands.ts'
 import {
-  offlineBridge, ring0Stats, type ActEnd, type ActEvent, type ActsBridge, type AskResult, type GatedAsk, type GatedRun, type GatedSay, type HalDevice, type HardwareReport, type LookBridge, type LookChange,
+  offlineBridge, ring0Stats, type ActEnd, type ActEvent, type ActsBridge, type AskResult, type GatedAsk, type GatedRun, type GatedSay, type CarBridge, type CarChange, type HalDevice, type HardwareReport, type LookBridge, type LookChange,
   type MemoryBridge, type ModelBridge, type NetBridge, type NetReport, type OperatorBridge, type PendingAct, type Piece, type PingBridge, type PingPick, type PingPoint, type RecordBridge,
   type RecruitBridge, type Ring0Stats, type RobotConsole, type RobotRow, type SayResult, type TerminalBridge, type TopicBridge, type AgentBridge, type ConciergeBridge, type MicBridge, type AccessBridge, type FeaturesBridge, type EliteBridge,
 } from './bridge.ts'
 import { SKILLS } from '../../03_Spawn_Agents/skills.ts'
+import { VEHICLE_KINDS } from '../car.ts'
+import { BUILD_PRESETS, BUILD_SLOT_NAMES } from '../carBuild.ts'
 import { LOOK_BODIES, LOOK_BUILDS, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_PRESETS, LOOK_SLOTS, WARDROBE, lookOptions } from '../../03_Spawn_Agents/look.ts'
 import { PING_KINDS, PING_WORDS } from '../../08_Swarm/ping.ts'
 import { apiDoc, exec, scriptApi, type SimControls } from '../operator.ts'
@@ -53,7 +55,7 @@ const LAWS = [
 ] as const
 
 const CORE_NAMES = [
-  'help', 'stats', 'laws', 'kernel', 'topic', 'feature', 'quality', 'hardware', 'time', 'audio', 'ghost', 'rain', 'xr', 'render', 'captions', 'haptics', 'ping', 'look', 'agent', 'sloane', 'mic', 'access', 'goal', 'lanes', 'progress', 'hal', 'robot', 'recruit', 'memory', 'clear', 'history', 'echo',
+  'help', 'stats', 'laws', 'kernel', 'topic', 'feature', 'quality', 'hardware', 'time', 'audio', 'ghost', 'rain', 'xr', 'render', 'captions', 'haptics', 'ping', 'look', 'car', 'agent', 'sloane', 'mic', 'access', 'goal', 'lanes', 'progress', 'hal', 'robot', 'recruit', 'memory', 'clear', 'history', 'echo',
   'uname', 'whoami', 'version', 'boot', 'map', 'rooms', 'r0', 'noir', 'tutorial', 'exit',
 ]
 const OPERATOR_NAMES = ['operator', 'ring0', 'run', 'ask', 'swarm', 'act', 'say', 'api', 'get', 'set', 'harness', 'record', 'net', 'sim']
@@ -538,6 +540,39 @@ function fakeLook(calls: string[]): FakeLook {
   return l
 }
 
+interface FakeCar extends CarBridge {
+  changes: CarChange[]
+}
+
+const BUILT = ['Executive sedan (at the wheel)', 'paint      signal red  [3/48]', 'code CN-ABCDE-FGHJ']
+
+/** Logs to the bridge's shared `calls` (as 'car <verb> …'); the host's own refusals are thrown reasons. */
+function fakeCar(calls: string[]): FakeCar {
+  const c: FakeCar = {
+    changes: [],
+    show: (style) => {
+      calls.push(`car show ${style ?? 'now'}`)
+      if (style === 'hovercraft') throw new Error("no body style named 'hovercraft': sedan, pod")
+      return style === undefined ? BUILT : [style, 'code CN-0']
+    },
+    style: (name) => { calls.push(`car style ${name}`); return [`car: working on the ${name}`] },
+    parts: (slot) => { calls.push(`car parts ${slot ?? 'all'}`); return slot === undefined ? ['Executive sedan · level 1 · 150 cr', 'Paint: paint (48)'] : [`${slot} · Executive sedan`, ' 0  factory  free'] },
+    set: (change) => {
+      calls.push(`car set ${change.kind}`)
+      c.changes.push(change)
+      if (change.kind === 'slot' && change.value === '99') throw new Error(`${change.slot} has no option '99' (car parts ${change.slot} lists them)`)
+      if (change.kind === 'code' && change.code === 'CN-ZZZZZ') throw new Error('not a build code (CN- and groups of five letters and digits; one wrong character is caught)')
+      return [`${change.kind.padEnd(11)}set`, ...BUILT.slice(1)]
+    },
+    buy: (slot, value) => {
+      calls.push(`car buy ${slot ?? 'waiting'}${value === undefined ? '' : ` ${value}`}`)
+      if (slot === undefined) throw new Error('nothing is waiting to be bought (car buy <slot> <n|name> buys one part)')
+      return [`${slot} ${value} bought for 400 cr; 100 cr left`, ...BUILT]
+    },
+  }
+  return c
+}
+
 interface FakeNet extends NetBridge {
   report: NetReport
   joinResult: Promise<string> | (() => never)
@@ -631,6 +666,7 @@ interface Fake extends TerminalBridge {
   recruit: FakeRecruit
   ping: FakePing
   look: FakeLook
+  car: FakeCar
   net: FakeNet
   robot: FakeRobot
   model: FakeModel
@@ -698,6 +734,7 @@ function fake(): Fake {
     record: fakeRecord(),
     recruit: undefined as unknown as FakeRecruit,
     look: undefined as unknown as FakeLook,
+    car: undefined as unknown as FakeCar,
     net: undefined as unknown as FakeNet,
     robot: undefined as unknown as FakeRobot,
     model: undefined as unknown as FakeModel,
@@ -709,6 +746,7 @@ function fake(): Fake {
   f.recruit = fakeRecruit(f.calls)
   f.memory = fakeMemory(f.calls)
   f.look = fakeLook(f.calls)
+  f.car = fakeCar(f.calls)
   f.net = fakeNet(f.calls)
   f.robot = fakeRobot(f.calls)
   f.model = fakeModel(f.calls)
@@ -805,6 +843,7 @@ test('help lists every command with usage, in two groups; help <cmd> explains on
   assert.match(all, /haptics \[on\|off\]/)
   assert.match(all, /ping \[go\|look\|gather\|wait\|clear\]/)
   assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|reset\]/)
+  assert.match(all, /car \[show \[<body style>\]\|style <body style\|auto>\|parts \[<slot>\]\|<slot> <n\|name>\|buy \[<slot> <n\|name>\]\|preset <name>\|code <code>\|random \[<seed>\]\|reset\]/)
   assert.match(all, /boot \[gui\|tty\|status\]/)
   assert.match(all, /r0 <words\.\.\.>\|r0 reset\|r0 words/)
   assert.match(all, /net \[join <ws-url> \[<token>\]\|leave\|status\|forget\]/)
@@ -1158,7 +1197,8 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
     'swarm', 'swarm status', 'swarm roles', 'swarm guardrails', 'swarm audit', 'swarm plan x', 'swarm run x', 'swarm stop',
     'say voice v', 'say stop', 'memory', 'memory 7', 'memory forget 7', 'api', 'api clock', 'get', 'set physics.car.power 1', 'harness', 'harness list', 'harness run sanctuary', 'sim',
     'record', 'record status', 'record start', 'record start camera', 'record stop', 'render', 'render off', 'captions', 'captions on', 'haptics', 'haptics off', 'ping', 'ping go', 'ping clear',
-    'look', 'look show 7', 'look reset', 'look top 2', 'recruit', 'recruit rally 7', 'recruit rally 7 1 2', 'topic', 'topic list', 'topic list ~/#', 'topic get ~/x', 'topic tree', 'topic watch',
+    'look', 'look show 7', 'look reset', 'look top 2', 'car', 'car show coupe', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car style coupe', 'car reset',
+    'recruit', 'recruit rally 7', 'recruit rally 7 1 2', 'topic', 'topic list', 'topic list ~/#', 'topic get ~/x', 'topic tree', 'topic watch',
     'robot', 'robot demo', 'robot relay', 'robot relay off', 'robot mode sim:demo sim', 'robot set sim:demo elbow 1', 'robot disarm sim:demo', 'robot remove sim:demo',
     'lanes', 'lanes ledger', 'lanes ledger verify', 'lanes stop']) {
     const r = run(c, off, [])
@@ -1193,6 +1233,9 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
   const bare = fake()
   Object.assign(bare, { look: undefined })
   for (const c of ['look', 'look show 7', 'look reset', 'look preset navy suit']) assert.match(only(run(c, bare, [])).text, /look not available/, c)
+  // A bridge whose host keeps no car builds (no `car`): likewise.
+  Object.assign(bare, { car: undefined })
+  for (const c of ['car', 'car show', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car reset']) assert.match(only(run(c, bare, [])).text, /^car: car not available on this bridge$/, c)
   // A host that publishes no topics (no `topics`): the namespace says so, and nothing goes live.
   const quiet = fake()
   Object.assign(quiet, { topics: undefined })
@@ -1210,7 +1253,7 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
   }
 })
 
-test('air gap: while locked, across every command and completion, the only knobs touched are the view knobs, haptics, clock, quality, audio, pairing, pings, the look, recruitment and the model file kept in this page', () => {
+test('air gap: while locked, across every command and completion, the only knobs touched are the view knobs, haptics, clock, quality, audio, pairing, pings, the look, the car builds, recruitment and the model file kept in this page', () => {
   const b = fake()
   const lines = complete('').flatMap((c) => [c, ...complete(`${c} `), ...complete(`${c} `).flatMap((a) => complete(`${a} `))])
   // `operator unlock` is the one line that changes the lock state; every other line runs against the locked tier.
@@ -1220,7 +1263,7 @@ test('air gap: while locked, across every command and completion, the only knobs
     'noir print(crowd.n);', 'noir print(tune("car.power", 2.0));', 'feature person 7']
   for (const l of sweep) void run(l, b, ['help'])
   const touched = new Set(b.calls.map((c) => c.split(' ')[0]))
-  assert.deepEqual([...touched].sort(), ['audio', 'captions', 'features', 'ghost', 'haptics', 'hardware', 'look', 'memory', 'model', 'net', 'pair', 'ping', 'quality', 'rain', 'recruit', 'render', 'robot', 'setClock', 'soa', 'stats', 'topics', 'xr'])
+  assert.deepEqual([...touched].sort(), ['audio', 'captions', 'car', 'features', 'ghost', 'haptics', 'hardware', 'look', 'memory', 'model', 'net', 'pair', 'ping', 'quality', 'rain', 'recruit', 'render', 'robot', 'setClock', 'soa', 'stats', 'topics', 'xr'])
   // The feature inspector is only ever read while locked: no bias, clamp, release or reset reaches the tier.
   const featureVerbs = new Set(b.calls.filter((c) => c.startsWith('features ')).map((c) => c.split(' ')[1]))
   assert.deepEqual([...featureVerbs].sort(), ['about', 'explain', 'lines', 'people', 'person', 'prompt'])
@@ -1820,6 +1863,12 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('ping '), ['ping clear', 'ping gather', 'ping go', 'ping look', 'ping wait'])
   assert.deepEqual(complete('ping g'), ['ping gather', 'ping go'])
   assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
+  assert.deepEqual(complete('car '), [...['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'], ...CAR_SLOT_ARGS].sort().map((a) => `car ${a}`))
+  assert.deepEqual(complete('car s'), ['car show', 'car skirts', 'car spoiler', 'car style'])
+  assert.deepEqual(complete('car style '), ['auto', ...CAR_STYLE_ARGS].sort().map((a) => `car style ${a}`))
+  assert.deepEqual(complete('car style co'), ['car style coach', 'car style coupe', 'car style courier'])
+  assert.deepEqual(complete('car preset '), [...CAR_PRESET_ARGS].sort().map((a) => `car preset ${a}`))
+  assert.deepEqual(complete('car preset c'), ['car preset chameleon', 'car preset crimson-noir'])
   assert.deepEqual(complete('look b'), ['look bag', 'look bagStyle', 'look body', 'look bottom', 'look bottomCut', 'look bottomWeave', 'look brow', 'look build'])
   assert.deepEqual(complete('look bottomCut p'), ['look bottomCut palazzo', 'look bottomCut panelled', 'look bottomCut pencil', 'look bottomCut piped seam', 'look bottomCut pleated', 'look bottomCut pleated turn-ups', 'look bottomCut pressed crease'])
   assert.deepEqual(complete('look topWeave h'), ['look topWeave herringbone', 'look topWeave houndstooth'])
@@ -2253,6 +2302,63 @@ test('recruit rally: an Active recruit to the newest ping, or to a typed point; 
   b.recruit.rally = () => Promise.reject(new Error('the city is not running'))
   assert.deepEqual(await run('recruit rally 7 1 2', b, []).pending, [{ kind: 'err', text: 'recruit: the city is not running' }])
   assert.deepEqual(b.operator.opCalls, [])
+})
+
+test('car: the build worked on, a body style, the parts, a slot by number or name, a purchase, a preset, a code, random and reset; the host\'s refusals are lines; malformed lines touch nothing', () => {
+  const b = fake()
+  assert.deepEqual(texts(run('car', b, [])), BUILT)
+  assert.deepEqual(texts(run('car show', b, [])), BUILT)
+  assert.deepEqual(texts(run('car show Gullwing coupe', b, [])), ['Gullwing coupe', 'code CN-0'], 'a body style\'s name keeps its spaces')
+  assert.deepEqual(texts(run('car style coupe', b, [])), ['car: working on the coupe'])
+  assert.deepEqual(texts(run('car style auto', b, [])), ['car: working on the auto'])
+  assert.deepEqual(texts(run('car parts', b, [])), ['Executive sedan · level 1 · 150 cr', 'Paint: paint (48)'])
+  assert.deepEqual(texts(run('car parts spoiler', b, [])), ['spoiler · Executive sedan', ' 0  factory  free'])
+  assert.deepEqual(texts(run('car buy rim 1', b, [])), ['rim 1 bought for 400 cr; 100 cr left', ...BUILT])
+  assert.deepEqual(texts(run('car buy spoiler low wing', b, [])), ['spoiler low wing bought for 400 cr; 100 cr left', ...BUILT], 'an option\'s name keeps its spaces')
+  assert.deepEqual(run('car buy', b, []).lines, [{ kind: 'err', text: 'car: nothing is waiting to be bought (car buy <slot> <n|name> buys one part)' }])
+  assert.deepEqual(b.calls, ['car show now', 'car show now', 'car show Gullwing coupe', 'car style coupe', 'car style auto', 'car parts all', 'car parts spoiler', 'car buy rim 1', 'car buy spoiler low wing', 'car buy waiting'])
+  b.calls.length = 0
+  assert.deepEqual(texts(run('car paint 3', b, [])), ['slot       set', ...BUILT.slice(1)])
+  run('car spoiler low wing', b, [])
+  run('car preset crimson-noir', b, [])
+  run('car code cn-abcde-fghj', b, [])
+  run('car random 77', b, [])
+  run('car random', b, [])
+  run('car reset', b, [])
+  assert.deepEqual(b.car.changes, [
+    { kind: 'slot', slot: 'paint', value: '3' },
+    { kind: 'slot', slot: 'spoiler', value: 'low wing' },
+    { kind: 'preset', name: 'crimson-noir' },
+    { kind: 'code', code: 'cn-abcde-fghj' },
+    { kind: 'random', seed: 77 },
+    { kind: 'random', seed: Number.NaN },
+    { kind: 'reset' },
+  ])
+  assert.deepEqual(b.calls, ['car set slot', 'car set slot', 'car set preset', 'car set code', 'car set random', 'car set random', 'car set reset'])
+  // The host's own refusals are lines, said once under the command's name.
+  assert.deepEqual(run('car show hovercraft', b, []).lines, [{ kind: 'err', text: "car: no body style named 'hovercraft': sedan, pod" }])
+  assert.deepEqual(run('car rim 99', b, []).lines, [{ kind: 'err', text: "car: rim has no option '99' (car parts rim lists them)" }])
+  assert.deepEqual(run('car code CN-ZZZZZ', b, []).lines, [{ kind: 'err', text: 'car: not a build code (CN- and groups of five letters and digits; one wrong character is caught)' }])
+  b.calls.length = 0
+  b.car.changes.length = 0
+  assert.deepEqual(texts(run('car paint', b, [])), ['usage: car paint <n|name> (car parts lists the slots)'])
+  assert.deepEqual(texts(run('car style', b, [])), [`usage: car style <${CAR_STYLE_ARGS.join('|')}|auto>`])
+  assert.deepEqual(texts(run('car preset', b, [])), [`usage: car preset <${CAR_PRESET_ARGS.join('|')}>`])
+  assert.deepEqual(texts(run('car code', b, [])), ['usage: car code <CN-XXXXX-...>'])
+  assert.deepEqual(texts(run('car buy rim', b, [])), ['usage: car buy [<slot> <n|name>]'])
+  assert.deepEqual(texts(run('car parts rim finish', b, [])), ['usage: car parts [<slot>]'])
+  assert.deepEqual(texts(run('car random x', b, [])), ["car: the seed must be a number, not 'x'"])
+  for (const l of ['car reset now', 'car random 1 2', 'car random -4', 'car random 1.5', 'car code a b']) {
+    const r = run(l, b, [])
+    assert.ok(isErr(r), l)
+  }
+  assert.deepEqual(b.calls, [], 'a refused line touches nothing')
+  assert.deepEqual(b.car.changes, [])
+  assert.deepEqual(b.operator.opCalls, [])
+  // The slots, presets and body styles offered are the workshop's (carBuild.ts and car.ts, which the console must not import).
+  assert.deepEqual([...CAR_SLOT_ARGS], [...BUILD_SLOT_NAMES])
+  assert.deepEqual([...CAR_PRESET_ARGS], BUILD_PRESETS.map((p) => p.id))
+  assert.deepEqual([...CAR_STYLE_ARGS], VEHICLE_KINDS.map((k) => k.id))
 })
 
 test('look: the look worn (or a pedestrian\'s), a slot by number or name, a preset, a code, random and reset; the host\'s refusals are lines; malformed lines touch nothing', () => {

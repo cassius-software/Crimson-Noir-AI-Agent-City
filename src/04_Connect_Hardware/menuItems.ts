@@ -4,7 +4,7 @@
 /**
  * Why does this file exist? It is the one list of the keyboard's one-key actions that a phone's touch Menu
  * (TouchControls.tsx MenuSheet) and a pad's menu (07_Execute_Actions/PadMenu.tsx) both draw, so the two never drift
- * apart: the console, the model file, the clock, ghost view, rain mode, the microphone, the headset, high contrast,
+ * apart: the console, the Garage, the model file, the clock, ghost view, rain mode, the microphone, the headset, high contrast,
  * the text size and the HUD.
  * What breaks if it is removed? Both menus lose their items.
  */
@@ -27,6 +27,8 @@ export interface MenuItem { label: string; id?: string; on?: boolean; run: () =>
 export function menuItems(host: TouchMenuHost, input: Pick<Input, 'press'>): MenuItem[] {
   return [
     { label: 'Console', run: host.onConsole },
+    // The Garage's card, at the wheel: a pad has no key for it.
+    ...(host.onGarage ? [{ label: 'Garage', run: host.onGarage }] : []),
     ...(host.onModelFile ? [{ label: 'Model file', run: host.onModelFile, gesture: true }] : []),
     { label: 'Clock −1 h', run: () => input.press('timeBack'), keep: true },
     { label: 'Clock +1 h', run: () => input.press('timeForward'), keep: true },

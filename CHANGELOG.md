@@ -15,6 +15,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The Garage: every car you can take can be built into your own.** At the wheel of a car that stands still, B, the
+  HUD's Garage chip or the Menu's Garage item opens a card where the car is rebuilt while the city's camera circles
+  it. A build is 38 slots in six sections, every name the city's own and none a maker's: paint (47 colours, eight
+  finishes from gloss to candy, chrome and a colour shift, six two-tones, trim, eight kinds of glass, eight cabin
+  linings), wheels (16 rims drawn spoke by spoke in seven sizes and eight finishes, rim lips, tyre walls, coloured
+  calipers, spinner and floating caps), stance (ride height from slammed to lifted, camber, track), body (front and
+  rear bumpers, side skirts, bonnets, 11 spoilers and wings, roof pieces, arches up to a wide body, exhaust layouts,
+  the kit's finish), lights (head-lamp tints, tail lamps, running lights, underglow in 15 colours and four modes, a
+  cabin light) and two layers of vinyl in 19 designs. A body style takes what its family can carry (a saloon's wings
+  do not fit the box truck; the courier robot takes paint, wheels, lights and vinyl). Colours are free; the other 189
+  options are bought once with civic credits (150 cr to 12,000 cr, levels 1 to 11) through the purse every shop uses,
+  and then fit every car that can carry them; an option not owned can be tried on and waits in the card with its
+  price. Eight presets, a drawn build and a build code (`CN-…`, copy and paste) work on a whole build. One build a
+  body style is kept in this browser; the car you take wears it, and a car you leave keeps it where it stands. The
+  console's new `car` command reads and edits the same builds (`car rim mesh`, `car buy spoiler high wing`,
+  `car preset track`, `car code CN-…`). A build changes how a car looks and nothing about how it drives; performance
+  parts, car sound and a drive-in workshop are later work. A built car's body has open wheel arches with a dark well
+  behind each wheel, and its kit is fitted to each body's own outline. 58 new tests in eight files hold the build's
+  packing and codes, the kit's shapes on every body (convex, clear of the arches, above the road at the lowest
+  stance, inside the dissolve's reach), the price list and its purchases, the saved garage, the console's command,
+  the side drawing, the built car's meshes and the wiring; `shadowShaders.test.ts` builds every built-car material
+  to WGSL in both passes and now fails when any material of the city first sets a view variable inside a branch (a
+  built car's lining drew black from the driver's seat that way while it was being made). What it is not: the card
+  and a built sedan were looked at in Chrome on a software WebGPU adapter in a cloud container, at a desktop size;
+  no real GPU, phone, pad or headset has drawn a built car, the other cars of the city stay as they came, and a
+  network room does not yet show another player's build.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held

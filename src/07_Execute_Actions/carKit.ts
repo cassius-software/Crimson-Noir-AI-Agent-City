@@ -15,7 +15,7 @@
  * car.ts's and are not touched.
  * What breaks if it is removed? A build's bodywork has no shape: the view and the card would have nothing to draw.
  */
-import { CAR, VEHICLE_KINDS, chassisBox, type VehicleKind } from './car.ts'
+import { CAR, RIDE_HEIGHT, VEHICLE_KINDS, chassisBox, type VehicleKind } from './car.ts'
 import { fitBuild, type Build } from './carBuild.ts'
 import { PROFILES, type Profile } from './carProfile.ts'
 import { DISSOLVE } from './dissolve.ts'
@@ -111,6 +111,42 @@ export function stanceOf(b: Build): Stance {
   return { drop: DROP[b.ride] ?? 0, camber: CAMBER[b.camber] ?? 0, track: TRACK[b.track] ?? 0 }
 }
 
+/** A body's wheel arch (archOf). */
+export interface Arch {
+  /** The wheels' place along the car, ± this, in the profile's own x. */
+  readonly x: number
+  /** The arch's centre above the road and its half axes along and up, in the profile's own space. */
+  readonly cy: number; readonly rx: number; readonly ry: number
+  /** The circle those axes draw once the kind's scale is on them, m. */
+  readonly radius: number
+  /** How far from the car's middle the well behind the wheel closes, in the profile's own z (the skin is at CAR.halfWidth). */
+  readonly inner: number
+  /** The body's underside there, in the profile's own y: the well is open below it. */
+  readonly floor: number
+}
+
+/** How far a built wheel stands in from the fleet's own place, m: its wall sits just inside the body's skin, not in it. */
+export const WHEEL_TUCK = 0.015
+/** The room a well leaves inboard of a wheel's centre, m: half the tyre, the tuck, the deepest camber's lean and a gap. */
+const WELL_ROOM = 0.24
+
+/**
+ * A body's wheel arch, in its profile's own space: the kind's scale turns its half axes into a circle of `radius`
+ * metres about the wheel's own centre as the car came (the largest rim's tyre and a finger's gap). It is the body's:
+ * a lowered body brings it down over the wheel, and a taller rim fills it.
+ */
+export function archOf(kind: VehicleKind): Arch {
+  const [sx, sy, sz] = kind.scale
+  const wheel = CAR.wheelRadius * kind.wheel
+  const radius = wheel * RADIUS_FACTOR[RADIUS_FACTOR.length - 1] + 0.03
+  // The profile is drawn with a bevel of 0.06 m outside its own outline (fleetView.ts carBodyGeometry).
+  const floor = Math.min(...PROFILES[kind.id].map(([, y]) => y)) - 0.06
+  return {
+    x: CAR.wheelbase / 2, cy: RIDE_HEIGHT + (wheel - RIDE_HEIGHT) / sy, rx: radius / sx, ry: radius / sy, radius,
+    inner: ((CAR.track / 2) * sz - WELL_ROOM) / sz, floor,
+  }
+}
+
 /** The deepest any stance sets a body down, m: what the road clearance of a part is judged at. */
 export const MAX_DROP = Math.max(...DROP)
 
@@ -149,6 +185,9 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
   const fore = Math.min(limit.along - 0.005, nose + BEVEL), aft = -Math.min(limit.along - 0.005, -tail + BEVEL)
   const side = Math.min(limit.across - 0.005, SKIN + BEVEL + 0.11)
   const flank = SKIN + BEVEL - 0.02
+  // No part stands in a wheel's arch: a bumper's ends beyond it, a sill between the two.
+  const arch = archOf(kind)
+  const ahead = arch.x + arch.rx + 0.01, behind = -ahead
   const out: KitShape[] = []
   const top = (x: number): number => topAt(profile, x)
   /** A point `dy` above the body's upper skin at `x`. */
@@ -160,19 +199,21 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
 
   // ---- the front bumper: everything hangs under the nose or stands on its face, never past it.
   switch (b.frontBumper) {
-    case 1: across('frontBumper', 'kit', [[nose - 0.5, floor - 0.05], [fore, floor - 0.07], [fore, floor - 0.02], [nose - 0.5, floor + 0.0]], -0.84, 0.84); break
+    case 1: { const x0 = Math.max(nose - 0.5, ahead); across('frontBumper', 'kit', [[x0, floor - 0.05], [fore, floor - 0.07], [fore, floor - 0.02], [x0, floor + 0.0]], -0.84, 0.84); break }
     case 2:
     case 4: {
-      across('frontBumper', 'kit', rect(nose - 0.62, fore, floor - 0.06, floor - 0.02), -flank, flank)
-      pair('frontBumper', 'kit', [[nose - 0.4, floor - 0.06], [fore, floor - 0.06], [fore, floor + 0.08], [nose - 0.4, floor + 0.02]], flank - 0.03, flank)
+      const x0 = Math.max(nose - 0.4, ahead)
+      across('frontBumper', 'kit', rect(Math.max(nose - 0.62, ahead), fore, floor - 0.06, floor - 0.02), -flank, flank)
+      pair('frontBumper', 'kit', [[x0, floor - 0.06], [fore, floor - 0.06], [fore, floor + 0.08], [x0, floor + 0.02]], flank - 0.03, flank)
       if (b.frontBumper === 4) {
         // Two fins on each corner of the bumper, their noses down.
-        pair('frontBumper', 'kit', [[nose - 0.4, 0.44], [nose - 0.06, 0.5], [nose - 0.06, 0.53], [nose - 0.4, 0.5]], flank, side)
-        pair('frontBumper', 'kit', [[nose - 0.34, 0.6], [nose - 0.1, 0.64], [nose - 0.1, 0.665], [nose - 0.34, 0.65]], flank, side - 0.02)
+        const x1 = Math.max(nose - 0.34, ahead)
+        pair('frontBumper', 'kit', [[x0, 0.44], [nose - 0.06, 0.5], [nose - 0.06, 0.53], [x0, 0.5]], flank, side)
+        pair('frontBumper', 'kit', [[x1, 0.6], [nose - 0.1, 0.64], [nose - 0.1, 0.665], [x1, 0.65]], flank, side - 0.02)
       }
       break
     }
-    case 3: across('frontBumper', 'kit', [[nose - 0.44, floor - 0.14], [fore - 0.01, floor - 0.14], [fore, floor - 0.0], [nose - 0.5, floor - 0.0]], -(SKIN - 0.02), SKIN - 0.02); break
+    case 3: across('frontBumper', 'kit', [[Math.max(nose - 0.44, ahead + 0.04), floor - 0.14], [fore - 0.01, floor - 0.14], [fore, floor - 0.0], [Math.max(nose - 0.5, ahead), floor - 0.0]], -(SKIN - 0.02), SKIN - 0.02); break
     case 5: {
       // A hoop on the bumper's face: two uprights, a top rail and a wider middle rail.
       const x0 = fore - 0.05
@@ -183,7 +224,7 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
     }
     case 6: {
       // A plate under the nose, turned up over the bumper's lower edge.
-      across('frontBumper', 'metal', rect(nose - 0.6, nose - 0.06, floor - 0.05, floor - 0.02), -0.5, 0.5)
+      across('frontBumper', 'metal', rect(Math.max(nose - 0.6, ahead), nose - 0.06, floor - 0.05, floor - 0.02), -0.5, 0.5)
       across('frontBumper', 'metal', [[nose - 0.1, floor - 0.05], [fore, floor + 0.1], [fore - 0.035, floor + 0.1], [nose - 0.1, floor - 0.02]], -0.5, 0.5)
       break
     }
@@ -191,11 +232,12 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
 
   // ---- the rear bumper.
   switch (b.rearBumper) {
-    case 1: across('rearBumper', 'kit', [[aft, floor - 0.07], [tail + 0.45, floor - 0.05], [tail + 0.45, floor + 0.0], [aft, floor - 0.02]], -0.84, 0.84); break
+    case 1: { const x1 = Math.min(tail + 0.45, behind); across('rearBumper', 'kit', [[aft, floor - 0.07], [x1, floor - 0.05], [x1, floor + 0.0], [aft, floor - 0.02]], -0.84, 0.84); break }
     case 2:
     case 3: {
-      across('rearBumper', 'dark', [[aft, floor + 0.04], [tail + 0.6, floor - 0.07], [tail + 0.6, floor - 0.02], [aft, floor + 0.08]], -0.7, 0.7)
-      if (b.rearBumper === 3) for (const z of [-0.5, -0.25, 0, 0.25, 0.5]) across('rearBumper', 'kit', [[aft, floor - 0.1], [tail + 0.5, floor - 0.1], [tail + 0.5, floor - 0.03], [aft, floor + 0.08]], z - 0.0125, z + 0.0125)
+      const x1 = Math.min(tail + 0.6, behind), x2 = Math.min(tail + 0.5, behind)
+      across('rearBumper', 'dark', [[aft, floor + 0.04], [x1, floor - 0.07], [x1, floor - 0.02], [aft, floor + 0.08]], -0.7, 0.7)
+      if (b.rearBumper === 3) for (const z of [-0.5, -0.25, 0, 0.25, 0.5]) across('rearBumper', 'kit', [[aft, floor - 0.1], [x2, floor - 0.1], [x2, floor - 0.03], [aft, floor + 0.08]], z - 0.0125, z + 0.0125)
       break
     }
     case 4: {
@@ -206,7 +248,7 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
   }
 
   // ---- the skirts, between the wheels.
-  const sill0 = -CAR.wheelbase / 2 + CAR.wheelRadius + 0.04, sill1 = CAR.wheelbase / 2 - CAR.wheelRadius - 0.04
+  const sill1 = arch.x - arch.rx - 0.02, sill0 = -sill1
   switch (b.skirts) {
     case 1: pair('skirts', 'kit', rect(sill0, sill1, floor - 0.05, floor + 0.03), SKIN, flank + 0.03); break
     case 2: pair('skirts', 'kit', [[sill0, floor - 0.06], [sill1, floor - 0.1], [sill1, floor + 0.06], [sill0, floor + 0.06]], SKIN, flank + 0.05); break
@@ -279,7 +321,7 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
     } else if (b.spoiler === 8 || b.spoiler === 9) {
       const r0 = anchors.roof[0]
       const back = Math.max(aft, r0 - 0.16)
-      if (b.spoiler === 8) across('spoiler', 'kit', [on(r0, -0.02), [back, top(r0) - 0.035], [back, top(r0) + 0.005], on(r0 + 0.3, 0.03), on(r0 + 0.32, -0.01)], -0.8, 0.8)
+      if (b.spoiler === 8) across('spoiler', 'kit', [[back, top(r0) - 0.035], [back, top(r0) + 0.005], on(r0 + 0.3, 0.03), on(r0 + 0.32, -0.01)], -0.8, 0.8)
       else {
         const cx = r0 + 0.06, cy = top(r0 + 0.1) + 0.14
         across('spoiler', 'kit', blade(cx, cy, 0.34, 0.034, -0.12), -0.78, 0.78)
@@ -323,14 +365,15 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
     const tone: KitTone = b.flares === 1 ? 'dark' : 'kit'
     const thick = [0, 0.035, 0.07, 0.1][b.flares]
     const zOut = Math.min(side, SKIN + BEVEL + [0, 0.015, 0.07, 0.11][b.flares])
-    const cy = CAR.wheelRadius * kind.wheel
-    const inner = CAR.wheelRadius * kind.wheel * RADIUS_FACTOR[RADIUS_FACTOR.length - 1] + 0.03
-    for (const cx of [CAR.wheelbase / 2, -CAR.wheelbase / 2]) {
-      const steps = 4
+    // Round the body's own arch (archOf): its edge and `thick` metres beyond it, as the kind's scale will draw them.
+    for (const cx of [arch.x, -arch.x]) {
+      // Eight flat pieces from 20 to 160 degrees; their inner edges touch the arch's and never cross into it.
+      const steps = 8, sweep = (140 / steps) * (Math.PI / 180)
+      const clear = 1 / Math.cos(sweep / 2)
       for (let i = 0; i < steps; i++) {
-        const a0 = (20 + (140 * i) / steps) * (Math.PI / 180), a1 = (20 + (140 * (i + 1)) / steps) * (Math.PI / 180)
-        const p = (a: number, r: number): Pt => [cx + Math.cos(a) * r, cy + Math.sin(a) * r]
-        pair('flares', tone, [p(a0, inner), p(a0, inner + thick), p(a1, inner + thick), p(a1, inner)], SKIN, zOut)
+        const a0 = (20 * Math.PI) / 180 + sweep * i, a1 = a0 + sweep
+        const p = (a: number, more: number): Pt => [cx + Math.cos(a) * arch.rx * (clear + more / arch.radius), arch.cy + Math.sin(a) * arch.ry * (clear + more / arch.radius)]
+        pair('flares', tone, [p(a0, 0), p(a0, thick), p(a1, thick), p(a1, 0)], SKIN, zOut)
       }
     }
   }
@@ -338,15 +381,38 @@ export function kitShapes(kindId: VehicleKind['id'], build: Build): KitShape[] {
   // ---- the exhaust's tips.
   if (b.exhaust > 0) {
     const y = floor - 0.035
-    const pipe = (z: number, r = 0.05): void => along('exhaust', 'metal', ring(z, y, r), aft, tail + 0.24)
+    const pipe = (z: number, r = 0.05): void => along('exhaust', 'metal', ring(z, y, r), aft, Math.min(tail + 0.24, behind))
     switch (b.exhaust) {
       case 1: pipe(0.52); break
       case 2: pipe(0.44); pipe(0.57); break
       case 3: for (const z of [-0.57, -0.44, 0.44, 0.57]) pipe(z); break
       case 4: pipe(-0.065, 0.055); pipe(0.065, 0.055); break
-      case 5: across('exhaust', 'metal', ring(sill0 - 0.02, floor - 0.03, 0.05), SKIN - 0.1, flank + 0.03); break
+      case 5: across('exhaust', 'metal', ring(sill0 + 0.06, floor - 0.03, 0.05), SKIN - 0.1, flank + 0.03); break
       case 6: if (anchors.stack) { const [x, z] = anchors.stack; pair('exhaust', 'metal', rect(x, x + 0.08, 0.95, top((anchors.roof[0] + anchors.roof[1]) / 2) + 0.24), z, Math.min(side, z + 0.08)) } break
     }
+  }
+  // Nothing hangs lower than a taller body's lowest stance leaves clear of the road: each outline is cut off there.
+  const lowest = RIDE_HEIGHT - (RIDE_HEIGHT - MAX_DROP - ROAD_CLEAR) / kind.scale[1]
+  const kept: KitShape[] = []
+  for (const s of out) {
+    if (s.poly.every(([, y]) => y >= lowest)) { kept.push(s); continue }
+    const poly = cutBelow(s.poly, lowest)
+    if (poly.length >= 3 && Math.abs(signedArea(poly)) > 2e-4) kept.push({ ...s, poly })
+  }
+  return kept
+}
+
+/** What a part keeps clear of the road with the body at its lowest, m. */
+const ROAD_CLEAR = 0.045
+
+/** A convex outline with everything below `y` cut away (still convex; empty when it was all below). */
+function cutBelow(poly: readonly Pt[], y: number): Pt[] {
+  const out: Pt[] = []
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j], b = poly[i]
+    const ain = a[1] >= y, bin = b[1] >= y
+    if (ain !== bin) { const t = (y - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * t, y]) }
+    if (bin) out.push(b)
   }
   return out
 }

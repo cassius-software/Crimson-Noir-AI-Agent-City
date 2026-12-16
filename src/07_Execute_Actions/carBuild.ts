@@ -147,6 +147,9 @@ export const STOCK: Build = Object.freeze(Object.fromEntries(BUILD_SLOT_NAMES.ma
 /** Whether `b` is the car as it came. */
 export const isStock = (b: Build): boolean => BUILD_SLOT_NAMES.every((s) => b[s] === 0)
 
+/** Whether two builds wear the same thing in every slot. */
+export const sameBuild = (a: Build, b: Build): boolean => a === b || BUILD_SLOT_NAMES.every((s) => a[s] === b[s])
+
 /** How many options slot `s` has (its indices are 0 … count − 1). */
 export const optionCount = (s: BuildSlot): number => spec(s).options.length
 

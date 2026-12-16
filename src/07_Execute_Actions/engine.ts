@@ -89,10 +89,13 @@ import {
   readDeviceHints, tierRange,
   type DeviceHints, type DeviceProfile, type HardwareClass, type QualityKnobs,
 } from '../05_Observe_Environment/governor.ts'
-import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, type CarTuning } from './car.ts'
+import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, type CarTuning, type VehicleKind } from './car.ts'
 import { itemById } from './storeCatalog.ts'
 import { floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, roomName, staffFigures, type Draft, type FloorWhere, type HomeSeat, type StaffPost } from './homeView.ts'
 import { FleetView } from './fleetView.ts'
+import { BuiltCars } from './builtCar.ts'
+import type { Build } from './carBuild.ts'
+import { EMPTY_GARAGE, type Garage } from '../05_Observe_Environment/garageStore.ts'
 import { CraftView } from './craftView.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
 import { RigView } from './rigView.ts'
@@ -266,6 +269,18 @@ const LIGHTBAR = { rest: 0xe8203a, limited: 0xd89a2a, thump: 0xffffff } as const
  * script's interact()), earns nothing.
  */
 const DOOR_DEED_MS = 1500
+/**
+ * The Garage's camera (Engine.garageEye): the distances it tries from the car's centre, farthest first, each times the
+ * body's length scale (it stands at the farthest with no wall between it and the car, and at the nearest when none is
+ * clear); `keep`, the distance it holds from the car all the same, by rising as a wall brings it in (beside a wall it
+ * looks down over the roof, and never from a bumper's length at the nose); how fast it eases back out, 1/s; the
+ * heights it may be turned to above the car's centre, and the one it starts at, m; its own turn, rad/s, which waits
+ * `rest` seconds after the operator turned it by hand; and the speed under which a car counts as stopped for the
+ * card, m/s.
+ */
+const GARAGE_ORBIT = Object.freeze({ radii: Object.freeze([6.4, 5.4, 4.6, 3.9, 3.3, 2.6, 1.9, 1.2]), keep: 5, ease: 2.5, lift: Object.freeze([0.25, 3.4]), start: 1.25, rate: 0.16, rest: 4, stopped: 0.6 })
+/** How high the Garage's camera stands above its car's centre at `radius` (already times `reach`), turned to `lift`. */
+const garageLift = (lift: number, radius: number, reach: number): number => Math.max(lift, Math.sqrt(Math.max(0, (GARAGE_ORBIT.keep * reach) ** 2 - radius * radius)))
 /**
  * How long a boot whose own GPU device was lost waits for the physics worker to say whether its device went too, ms
  * (Engine.create): a driver reset takes the two a moment apart, and the worker's word names the crowd kernel it was
@@ -642,6 +657,26 @@ export class Engine {
   private shopHere = -1
   /** The mirror camera while a shop's catalogue is open: the shop and the orbit's angle, rad; null in first person. */
   private showroom: { shop: number; angle: number } | null = null
+  /** The cars that wear a build (builtCar.ts): at most one a body style, each in the place of the fleet's own instance. */
+  private readonly built: BuiltCars
+  /** The operator's builds, one a body style (garageStore.ts), as the host last gave them (setGarage). */
+  private garage: Garage = EMPTY_GARAGE
+  /** A build tried on in the Garage card: worn by its body style's car in the place of the kept one, never saved. */
+  private tryBuild: { kind: VehicleKind['id']; build: Build } | null = null
+  /**
+   * The Garage's camera while its card is open at the wheel: the car it circles, the orbit's angle (rad) and height
+   * above the car's centre (m), the distance it stands at now (m; eased out to the farthest clear of every wall), and
+   * the seconds since the operator last turned it by hand (it turns by itself after GARAGE_ORBIT.rest); null in first
+   * person.
+   */
+  private carShow: { car: number; angle: number; lift: number; radius: number; idle: number } | null = null
+  /** The host's Garage card (GarageCard.tsx): B at the wheel of a stopped car asks for it (openGarage). */
+  onGarage: (() => void) | null = null
+  private readonly garageFrom = { x: 0, y: 0, z: 0 }
+  private readonly garageTo = { x: 0, y: 0, z: 0 }
+  private readonly garageView = { eye: { x: 0, y: 0, z: 0 }, at: { x: 0, y: 0, z: 0 } }
+  /** Where on the screen the Garage's camera keeps the car's centre: −1 … 1 across and up from the middle (frameCarShow). */
+  private readonly garageFrame = { x: 0, y: 0 }
   /**
    * The world's homes (01_Initialize_World/properties.ts): the city's seven from its seed, or a generated region's on
    * lots all over its map (region/placement.ts: up to seven, none in a surveyed region), each with its deed's name, its
@@ -973,7 +1008,7 @@ export class Engine {
   readonly ao: AmbientOcclusion | null
 
   private constructor(p: {
-    canvas: HTMLCanvasElement; gpu: Gpu; world: World; crowd: CrowdCull; sim: SimClient; view: FleetView; craftView: CraftView | null; rigView: RigView; profile: DeviceProfile
+    canvas: HTMLCanvasElement; gpu: Gpu; world: World; crowd: CrowdCull; sim: SimClient; view: FleetView; built: BuiltCars; craftView: CraftView | null; rigView: RigView; profile: DeviceProfile
     hardware: HardwareClass; hints: DeviceHints; kernelWhy: 'refused' | 'lost' | 'asked' | 'family' | null; kernelKept: boolean
     post: RenderPipeline; volumetrics: Volumetrics; cinema: CinemaPost | null; vision: VisionUniform; sceneSamples: 0 | 4; ao: AmbientOcclusion | null; crowdFrameSeconds: UniformNode<'float', number>; crowdGaze: UniformNode<'vec4', Vector4>; crowdRigs: (stream: Float32Array | null) => void; crowdTalk: (who: Float32Array, weight: Float32Array) => void; ghost: GhostView
     options: EngineConfig; quality: QualityRig; places: RegionPlaces | null; landmark: Landmark | null; streets: StreetGrid | null; rooms: readonly Workplace[]; shops: readonly Shop[]
@@ -1004,6 +1039,7 @@ export class Engine {
     this.crowd = p.crowd
     this.sim = p.sim
     this.view = p.view
+    this.built = p.built
     this.craftView = p.craftView
     this.rigView = p.rigView
     this.post = p.post
@@ -1400,6 +1436,9 @@ export class Engine {
       const rigShapes = sim.meta.rigSlots > 0 ? rigView.meshes : []
       const rigMeshes = options.rigCapsules ? rigShapes : []
       world.scene.add(...view0.meshes, ...view.bodies, view.wheels, ...rigMeshes)
+      // The cars that wear a build (builtCar.ts): an empty group until the operator takes a car whose body style has one.
+      const built = new BuiltCars(view, sim.meta.paint, world.night, world.matrixMode.globalState)
+      world.scene.add(built.group)
       if (craftView) world.scene.add(...craftView.meshes)
       // The network ghosts (netView.ts): two hidden instanced meshes until a session's poses arrive, compiled with the rest.
       const netView = new NetView()
@@ -1501,6 +1540,8 @@ export class Engine {
         crowdFigure,
         netView,
         craftView,
+        // The cars that wear the operator's builds (builtCar.ts), over the fleet's view.
+        built,
       })
       if (start) engine.input.yaw = yawFacing(start.heading)
       return engine
@@ -2062,6 +2103,128 @@ export class Engine {
     return true
   }
 
+  /** The build body style `kind`'s car wears: the one tried on in the Garage card, else the kept one, else none. */
+  private buildFor(kind: VehicleKind['id']): Build | null {
+    return this.tryBuild && this.tryBuild.kind === kind ? this.tryBuild.build : this.garage[kind] ?? null
+  }
+
+  /**
+   * The operator's builds from now on (garageStore.ts Garage: one a body style), and the build tried on in the Garage
+   * card, if any (worn in the kept one's place, never saved). The car at the wheel and every car that already wears a
+   * build put theirs on at once; a body style whose build is stock, or has none, is the fleet's own again.
+   */
+  setGarage(garage: Garage, trying: { kind: VehicleKind['id']; build: Build } | null = null): void {
+    this.garage = garage
+    this.tryBuild = trying
+    if (this.disposed) return
+    const st = this.sim.state, kinds = this.sim.meta.kind
+    for (let k = 0; k < this.view.bodies.length; k++) {
+      const worn = this.built.carOf(k)
+      const car = st.driving >= 0 && this.view.kindOf[st.driving] === k ? st.driving : worn
+      if (car < 0) continue
+      if (worn >= 0 && worn !== car) this.built.dress(worn, null)
+      this.built.dress(car, this.buildFor(kindOf(kinds[car]).id))
+    }
+    // Drawn at once, whatever the realm's next state: the fleet's own meshes first, then the built cars over them.
+    this.view.sync(st.poses)
+    this.built.sync(st.poses)
+  }
+
+  /** The car the Garage works on: the one at the wheel, with its body style, the build it wears and whether it stands still; null on foot. */
+  garageCar(): { index: number; kind: VehicleKind['id']; build: Build | null; stopped: boolean } | null {
+    const st = this.sim.state, car = st.driving
+    if (this.disposed || car < 0) return null
+    return { index: car, kind: kindOf(this.sim.meta.kind[car]).id, build: this.built.buildOf(car), stopped: Math.abs(st.poses[car * POSE.stride + POSE.speed]) < GARAGE_ORBIT.stopped }
+  }
+
+  /**
+   * Asks the host for the Garage card (onGarage): B at the wheel, the HUD's chip, the Menu's item. It opens at the
+   * wheel of a car that stands still: on foot, or with the car still moving, a toast says what to do first. Never in
+   * a headset, where nothing would show the card. Returns whether it asked.
+   */
+  openGarage(): boolean {
+    if (this.halted || this.disposed || !this.onGarage || this.rig.headset) return false
+    const car = this.garageCar()
+    if (!car) { this.toast('Garage', 'Take the wheel of a parked car first.'); return false }
+    if (!car.stopped) { this.toast('Garage', 'Stop the car first.'); return false }
+    this.onGarage()
+    return true
+  }
+
+  /**
+   * The Garage's camera on (it circles the car at the wheel) or off (the eye goes back to the seat). Returns whether
+   * it is on: only at the wheel, and never under a headset.
+   */
+  setCarShow(on: boolean): boolean {
+    if (!on) { this.carShow = null; return false }
+    const st = this.sim.state, car = st.driving
+    if (this.disposed || car < 0 || this.rig.headset) { this.carShow = null; return false }
+    // It starts off the car's front corner, on the driver's side, where the paint, a wheel and the nose all show.
+    if (!this.carShow || this.carShow.car !== car) this.carShow = { car, angle: st.poses[car * POSE.stride + POSE.heading] + 0.7, lift: GARAGE_ORBIT.start, radius: 0, idle: GARAGE_ORBIT.rest }
+    return true
+  }
+
+  /**
+   * Where on the screen the Garage's camera keeps the car: `x` across and `y` up from the middle, each −1 … 1 of the
+   * half screen (the card tells it the middle of the room it leaves: left of a card that stands on the right, above
+   * one that stands at the bottom of a phone). Held to ±0.6, so the car never leaves the picture.
+   */
+  frameCarShow(x: number, y: number): void {
+    this.garageFrame.x = Number.isFinite(x) ? Math.min(0.6, Math.max(-0.6, x)) : 0
+    this.garageFrame.y = Number.isFinite(y) ? Math.min(0.6, Math.max(-0.6, y)) : 0
+  }
+
+  /** Turns the Garage's camera by hand: `turn` radians round the car and `lift` metres up; its own turn then rests a while. */
+  turnCarShow(turn: number, lift = 0): void {
+    const lot = this.carShow
+    if (!lot || !Number.isFinite(turn) || !Number.isFinite(lift)) return
+    lot.angle += turn
+    lot.lift = Math.min(GARAGE_ORBIT.lift[1], Math.max(GARAGE_ORBIT.lift[0], lot.lift + lift))
+    lot.idle = 0
+  }
+
+  /**
+   * How far the Garage's camera stands from its car this frame: the farthest of GARAGE_ORBIT.radii with no wall
+   * between the car and the eye (audio.ts wallsBetween), taken at once when it is nearer than
+   * now and eased out to when it is farther, so a wall never comes between and the view never jumps away.
+   */
+  private garageReach(lot: { car: number; angle: number; lift: number; radius: number }, poses: Float32Array, dt: number): void {
+    // What hides a person hides the car: the same boxes the talk layer asks (a region's window buildings among them).
+    const o = lot.car * POSE.stride, from = this.garageFrom, to = this.garageTo, walls = this.talkBoxes
+    const reach = kindOf(this.sim.meta.kind[lot.car]).scale[0]
+    from.x = poses[o + POSE.x]; from.y = poses[o + POSE.y] + 0.6; from.z = poses[o + POSE.z]
+    const radii = GARAGE_ORBIT.radii
+    let clear = radii[radii.length - 1] * reach
+    for (let i = 0; i < radii.length; i++) {
+      const d = radii[i] * reach
+      to.x = from.x + Math.sin(lot.angle) * d; to.y = poses[o + POSE.y] + garageLift(lot.lift, d, reach); to.z = from.z + Math.cos(lot.angle) * d
+      if (wallsBetween(walls, from, to, 1) === 0) { clear = d; break }
+    }
+    lot.radius = lot.radius <= 0 || clear < lot.radius ? clear : Math.min(clear, lot.radius + (clear - lot.radius) * Math.min(1, GARAGE_ORBIT.ease * dt))
+  }
+
+  /** The Garage's camera for this draw: its eye on the orbit and the car's centre it looks at; null in first person. */
+  private garageEye(poses: Float32Array): { eye: { x: number; y: number; z: number }; at: { x: number; y: number; z: number } } | null {
+    const lot = this.carShow
+    if (!lot || lot.radius <= 0) return null
+    const o = lot.car * POSE.stride, v = this.garageView
+    const x = poses[o + POSE.x], y = poses[o + POSE.y], z = poses[o + POSE.z]
+    v.eye.x = x + Math.sin(lot.angle) * lot.radius; v.eye.y = y + garageLift(lot.lift, lot.radius, kindOf(this.sim.meta.kind[lot.car]).scale[0]); v.eye.z = z + Math.cos(lot.angle) * lot.radius
+    // It looks past the car by as much as puts the car's centre at the frame's place on the screen: along the view's
+    // own right (level) and up, by the frame's share of the half picture at the car's distance.
+    const cy = y + 0.1
+    const fx = x - v.eye.x, fy = cy - v.eye.y, fz = z - v.eye.z
+    const d = Math.hypot(fx, fy, fz), flat = Math.hypot(fx, fz)
+    const cam = this.world.camera
+    const tanV = Math.tan((cam.fov * Math.PI) / 360), tanH = tanV * cam.aspect
+    const across = this.garageFrame.x * d * tanH, up = this.garageFrame.y * d * tanV
+    // Right is (−fz, 0, fx) / flat; up is right × forward.
+    const rx = flat > 1e-6 ? -fz / flat : 1, rz = flat > 1e-6 ? fx / flat : 0
+    const ux = (-rz * fy) / d, uy = (rz * fx - rx * fz) / d, uz = (rx * fy) / d
+    v.at.x = x - rx * across - ux * up; v.at.y = cy - uy * up; v.at.z = z - rz * across - uz * up
+    return v
+  }
+
   /**
    * Opens the doorstep card of the home the avatar stands in, through the host (onHome), on foot: browse()'s rule, so
    * `interact` (the E key's and the pad's south button's ask) leaves the press to a car in reach. Never in a headset:
@@ -2588,6 +2751,8 @@ export class Engine {
         // Sit down facing the windscreen; the head then turns with the car.
         this.carHeading = ev.heading
         this.input.yaw = yawFacing(ev.heading)
+        // The car the operator takes wears their build for its body style from here on (builtCar.ts).
+        this.built.dress(ev.index, this.buildFor(kindOf(ev.kind).id))
         const g = (a: Parameters<typeof glyph>[0]) => modeGlyph(a, this.glyphs, true)
         // Touch names its buttons in words, so "Handbrake handbrake" would read twice: it says what each one does.
         this.toast(kindOf(ev.kind).name, this.glyphs === 'touch'
@@ -3098,6 +3263,9 @@ export class Engine {
     // whether or not a car is near. Inside a home (properties.ts), E and B open its doorstep card the same way. Only a
     // press that went to the door is stamped.
     if (input.take('interact') && !this.browse(true) && !this.openHome(true)) { this.doorPressedAt = performance.now(); this.interact() }
+    // At the wheel B asks for the Garage (nothing else answers it there); the press is taken here, so the line below
+    // finds none.
+    if (driving >= 0 && input.take('browse')) this.openGarage()
     if (input.take('browse') && !this.browse()) this.openHome()
     if (input.take('timeForward')) { this.hours = (this.hours + 1) % 24; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
     if (input.take('timeBack')) { this.hours = (this.hours + 23) % 24; this.toast('Clock', formatClock(this.hours)); this.deed('optics') }
@@ -3184,7 +3352,8 @@ export class Engine {
     if (driving >= 0) {
       const p = st.poses, o = driving * POSE.stride
       const t = this.carPos, r = this.carRot
-      t.x = p[o + POSE.x]; t.y = p[o + POSE.y]; t.z = p[o + POSE.z]
+      // A built car's body sits down (or up) on its springs by its stance (builtCar.ts dropOf), and the seat with it.
+      t.x = p[o + POSE.x]; t.y = p[o + POSE.y] - this.built.dropOf(driving); t.z = p[o + POSE.z]
       r.x = p[o + POSE.qx]; r.y = p[o + POSE.qy]; r.z = p[o + POSE.qz]; r.w = p[o + POSE.qw]
       focusX = t.x; focusZ = t.z
       const h = p[o + POSE.heading]
@@ -3203,6 +3372,15 @@ export class Engine {
     const show = this.showroom
     if (show && (this.shopHere !== show.shop || this.rig.headset || this.netRoom)) this.showroom = null
     else if (show) show.angle += (SHOP_ORBIT[this.shops[show.shop].kind] ?? SHOP.orbit).rate * dt
+    // The Garage's camera: it ends with the seat (the car left, a headset on) and turns by itself once the operator
+    // has let it rest.
+    const lot = this.carShow
+    if (lot && (driving !== lot.car || this.rig.headset)) this.carShow = null
+    else if (lot) {
+      lot.idle += dt
+      if (lot.idle > GARAGE_ORBIT.rest) lot.angle += GARAGE_ORBIT.rate * dt
+      this.garageReach(lot, st.poses, dt)
+    }
     // Which home the avatar stands in on foot; out of the home with its card open (a teleport, the console's moves),
     // the hold ends here and the host puts the card away at its next look.
     this.homeHere = driving >= 0 ? -1 : this.homeRoomAt(av.x, av.feetY, av.z)
@@ -3260,7 +3438,7 @@ export class Engine {
     // cull, the sun shafts and the cinema camera's motion read them, and the head's pose is put back after the draw,
     // so the listener, the gaze and the ping keep the head. The draft camera (a home being furnished: furnishView) is
     // posed the same way, looking down at the draft's cursor from the side the card asks for.
-    const mirror = this.showroom && orbitEye(st.avatar.x, st.avatar.feetY, st.avatar.z, this.showroom.angle, SHOP_ORBIT[this.shops[this.showroom.shop].kind] ?? SHOP.orbit) || this.furnishView()
+    const mirror = this.showroom && orbitEye(st.avatar.x, st.avatar.feetY, st.avatar.z, this.showroom.angle, SHOP_ORBIT[this.shops[this.showroom.shop].kind] ?? SHOP.orbit) || this.furnishView() || this.garageEye(st.poses)
     if (mirror) {
       this.headPos.copy(cam.position)
       this.headRot.copy(cam.quaternion)
@@ -3280,6 +3458,8 @@ export class Engine {
 
     if (this.fresh) {
       this.view.sync(st.poses)
+      // After the fleet's: each built car to its pose, and its vehicle out of the fleet's meshes.
+      this.built.sync(st.poses)
       if (st.craft) this.craftView?.sync(st.craft)
       this.fresh = false
     }
@@ -3491,6 +3671,7 @@ export class Engine {
       copyDirty(set.cars, fleet.wheels.array as Float32Array, 4)
       // The body amounts are staged by vehicle index; the view scatters them to each silhouette's own attribute.
       this.view.flushDissolve()
+      this.built.flushDissolve(fleet.bodies.array as Float32Array, fleet.wheels.array as Float32Array)
       fleet.wheels.needsUpdate = true
       set.cars.clean()
     }
@@ -3867,6 +4048,8 @@ export class Engine {
         ...(this.shopHere >= 0 && { shop: { index: this.shopHere, kind: this.shops[this.shopHere].kind, name: this.shops[this.shopHere].name, showroom: this.showroom !== null } }),
         // The home the avatar stands in (properties.ts), for the HUD's chip and the card; absent outside every home.
         ...(this.homeHere >= 0 && { home: this.homeView(this.homeHere) }),
+        // The car at the wheel, for the HUD's Garage chip and the card; absent on foot.
+        ...(st.driving >= 0 && { car: { index: st.driving, kind: kindOf(this.sim.meta.kind[st.driving]).id, built: this.built.buildOf(st.driving) !== null, stopped: Math.abs(speedKmh) < GARAGE_ORBIT.stopped * 3.6, showroom: this.carShow !== null } }),
         ownedHomes: this.ownedHomes,
         ...(this.captionsOn && { captions: this.captionLines() }),
       },
@@ -4378,6 +4561,7 @@ export class Engine {
     for (let k = 1; k < this.views.length; k++) this.views[k].audio.dispose()
     this.netView.dispose()
     this.staffView.dispose()
+    this.built.dispose()
     this.craftView?.dispose()
     // Input.dispose() also disposes the hardware bus, which resets trigger effects and closes ports.
     this.input.dispose()

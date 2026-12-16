@@ -77,6 +77,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Enter / exit a car | E | south face button | Enter car / Exit car |
 | Browse a shop (on foot inside a storefront) | E (a car in reach keeps E for its door), or B | south face button | tap the Browse chip |
 | Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door), or B | south face button (with no car near) | tap the For sale or Furnish chip |
+| Open the Garage (at the wheel of a car that stands still) | B, or click the Garage chip | menu button, then Garage | tap the Garage chip, or Menu: Garage |
 | Handbrake | Space | east face button | Handbrake |
 | Right the car | R | north face button | Reset |
 | Ping (mark a spot or a person where you look) | Q, or the middle mouse button | right shoulder button | Ping |
@@ -2221,7 +2222,8 @@ suspended while you type.
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
   `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]`,
   `ping [go|look|gather|wait|clear]`,
-  `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
+  `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`,
+  `car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
   `robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]`,
   `recruit [<skill>|rally <agent> [<x> <z>]|listen|stop|install|dismiss]`, `memory [<agent>|forget <agent>|forget all]`,
   `clear`, `history`, `echo [text]`, `uname [-asnrvmi]`, `whoami`, `version`, `boot [gui|tty|status]`,
@@ -2322,6 +2324,18 @@ suspended while you type.
   card's words ("Silk tie: sold at Verrin & Vale Tailors, Midtown Avenue, for 120 cr (level 1); buy it there to wear
   it"), and a preset, a code, `random` or `reset` is worn with what the shops still hold put back, the first line
   saying what ("worn without what the shops still hold: …").
+- `car` shows the build of the car at the wheel (on foot, the executive sedan's), one line per section and its code;
+  `car show <body style>` another body style's, and `car style <body style>` works on that one until `car style auto`
+  hands the choice back to the car at the wheel. `car parts` lists the slots that body has with what each is set to,
+  and `car parts <slot>` one slot's options with their level and price. `car <slot> <n|name>` sets one slot
+  (`car paint crimson`, `car rim mesh`, `car ride low`, `car spoiler 3`; Tab completes the slots): a colour or an
+  option you own is kept at once, and a part the workshop sells that you have not bought is refused with what it
+  asks ("Spoiler: high wing: needs level 7"). `car buy <slot> <n|name>` buys that part through the one purse every
+  shop uses and fits it. `car preset <name>` wears one of the eight presets, `car code CN-…` a shared build,
+  `car random [<seed>]` a drawn one and `car reset` the car as it came; each is kept with what the workshop still
+  holds put back, the first line saying what, and `car buy` alone then buys what that build was waiting for, in
+  order, as far as the purse and the level go (see The Garage under Vehicles). A change or a purchase is one
+  commerce check, as `look`'s is.
 - `recruit <skill>` asks someone nearby with that skill over; `recruit rally <agent> [<x> <z>]` asks an Active
   recruit to walk to the newest ping's sidewalk point, or to a typed one (the page checks its own copy, the
   physics worker decides); `recruit listen`, `recruit stop`, `recruit install` and `recruit dismiss` run the voice
@@ -5151,6 +5165,73 @@ AI drivers keep the right-hand lane, turn on Bézier paths, brake feed-forward t
 (`v²/2d`) and hold it until green. They keep a safe following distance and steer by pure pursuit. By default they
 drive the fixed track network below; `?tracks=0` restores the random street-hopping routes of the earlier
 releases, byte for byte (the same seats, drivers and paint from the same stream).
+
+### The Garage (car builds)
+
+Every car you may take can be built into your own. At the wheel of a car that stands still, **B**, the HUD's
+**Garage** chip or the Menu's **Garage** item opens the Garage's card (`07_Execute_Actions/GarageCard.tsx`); on foot
+the key says "Take the wheel of a parked car first.", and with the car still rolling "Stop the car first.". While
+the card is open the city's own camera circles the car (a drag, the arrow keys or a pad's right stick turn it, and it
+rises over the roof when a wall leaves it no room beside the car), and every choice is worn by the car at once. The
+console's `car` edits the same builds (see Ring-0 console).
+
+- **A build** (`carBuild.ts`) is thirty-eight slots in six sections, every name the city's own and none a maker's:
+  - **Paint:** forty-seven colours or the factory's; eight finishes (gloss, metallic, pearl, candy, satin, matte,
+    chrome, colour shift); a second colour laid as one of six two-tones (roof, lower body, bonnet and boot, a nose or a
+    tail fade, the upper half); four trims; eight kinds of glass, five of them mirrors; eight cabin linings.
+  - **Wheels:** sixteen rims, drawn spoke by spoke, in seven sizes and eight finishes, with a rim lip, a tyre wall
+    (a whitewall or a stripe), brake calipers in seven colours behind them, and four centre caps (a spinner turns on
+    its own; a floating cap stays level while the wheel turns).
+  - **Stance:** six ride heights from slammed to lifted, four cambers, four track widths.
+  - **Body:** seven front bumpers, five rear, four side skirts, six bonnets, eleven spoilers and wings, six roof
+    pieces, four arch treatments up to a wide body, seven exhaust layouts, and the kit's finish (body colour, gloss
+    black, carbon weave, the second colour).
+  - **Lights:** seven head-lamp tints, four tail lamps (a light bar across the tail among them), running lights,
+    underglow in fifteen colours with four modes (steady, breathing, pulse, chase), and a cabin light.
+  - **Vinyl:** two layers, each one of nineteen designs (stripes, sweeps, a checker band, flames, fades, a circuit
+    trace, chevrons, a roundel and more) in any colour and four finishes.
+- **What fits what.** A body style takes what its family can carry (`carBuild.ts` `BODY_FAMILY`, `optionsFor`): the
+  sedan and the coupe a saloon's kit (splitters, canards, diffusers, bonnet scoops and vents, every wing); the SUV and
+  the van a wagon's (a bull bar, a skid plate, running boards, roof rails, a cargo box, a light bar, a roof spoiler or
+  a roof wing); the utility rig and the box truck a hauler's (a bull bar, a step bar, running boards, a light bar,
+  stacks); the pod and the coach a lip, a valance and a sill (the coach a roof spoiler too); the courier robot, the
+  guided vehicle and the forklift paint, wheels, lights and vinyl only. The card shows a body only the slots and
+  options it has, and an option carried over from another body is fitted back (`fitBuild`). The card's arrows step
+  through the body styles; one that is not the car at the wheel is drawn from the side (`carBlueprint.ts`).
+- **One build a body style, kept on this machine** (`05_Observe_Environment/garageStore.ts`, this browser's
+  localStorage under `civic-simulation:garage:v1`; nothing leaves the device). The car you take wears the build kept
+  for its body style, and a car you leave keeps it where it stands until you take another of its kind. The other
+  cars of the city are as they came.
+- **The workshop's price list** (`carShop.ts`): every colour is free, and so is the car as it came. Every other
+  option, 189 of them, is a licence bought once with civic credits, from 150 cr (level 1) to 12,000 cr (the
+  colour-shift finish, level 10), the level asked rising to 11; once bought it fits every car that can carry it. An
+  option you do not own is **tried on**: the car wears it while the card is open, nothing is saved, and it stands in
+  the card's Waiting list with its level and price, where **Buy** (or **Buy all**) takes it through the one purse
+  every shop uses (see The operator's progression) and keeps it. Closing the card puts a try-on away. The purchases
+  live in the progression record's unlock bits, a space of their own (`progression.ts` `UNLOCK_SPACE.car`).
+- **Whole builds.** Eight presets (Factory, Executive, Crimson noir, Track day, Show night, Colour shift, Overland,
+  Heritage), a drawn build, the car as it came, and a **build code** (`CN-…`, copy yours to share it, paste one to
+  wear it; a code with one character wrong is refused). What such a build asks for that you do not own waits the
+  same way.
+- **How it is drawn** (`builtCar.ts`). A built car is the fleet's own body shape with a material of its own: the
+  paint and its finish (flake that sparkles, a clear coat, a colour that turns with the angle), the vinyls and the
+  two-tone laid on the body's own regions, the glass, the lamps and the lining. Its wheel arches are open, with a
+  dark well behind each wheel, so the rim, the tyre wall and the caliper show. The kit (`carKit.ts`) is plain
+  prisms fitted to each body's own outline: nothing reaches into a wheel's arch, under the road at the lowest
+  stance, or past the reach of the dissolve (`carKit.test.ts`). The car as it came draws nothing extra. A build
+  changes how a car looks and nothing about how it drives: the chassis, its mass and the First Law's stopping
+  envelope are the kind's own.
+- **On a small screen** the card is a sheet along the bottom, at most 58% of the screen's height, and the car stands
+  in the room above it. With a pad the d-pad walks the card, the shoulder buttons change section, and the east button
+  or the menu button closes it.
+
+What is checked: the build's packing, codes and fitting (`carBuild.test.ts`), the kit's shapes on every body
+(`carKit.test.ts`), the price list and its purchases through the progression keeper (`carShop.test.ts`), the saved
+garage (`garageStore.test.ts`), the console's command (`carConsole.test.ts`), the side drawing (`carBlueprint.test.ts`),
+the built car's meshes and uniforms (`builtCar.test.ts`), the wiring of the key, the chip, the Menu and the card
+(`garageWiring.test.ts`), and that every built-car material builds to WGSL in the main and the shadow pass with every
+view variable set before a branch reads it (`shadowShaders.test.ts`). In a browser the card and the built sedan were
+looked at on a software WebGPU adapter in the cloud; no real GPU, phone or pad has drawn it yet.
 
 ### The fixed track network
 

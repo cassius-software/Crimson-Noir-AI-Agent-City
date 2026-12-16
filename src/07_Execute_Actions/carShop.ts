@@ -151,6 +151,21 @@ export function fitOwned(b: Build, kept: Build, owns: OwnsLine): Build {
   return out ? Object.freeze(out) : b
 }
 
+/**
+ * `b` with `line` taken off: every slot that wears it (a vinyl design may be on both layers) put back to what `kept`
+ * wears there when that is owned or free, else to the car as it came. The same object when no slot wears it.
+ */
+export function withoutLine(b: Build, kept: Build, line: CarLine, owns: OwnsLine): Build {
+  let out: Record<BuildSlot, number> | null = null
+  for (const slot of BUILD_SLOT_NAMES) {
+    if (lineFor(slot, b[slot]) !== line) continue
+    const back = lineFor(slot, kept[slot])
+    out ??= { ...b }
+    out[slot] = back !== line && (!back || owns(back)) ? kept[slot] : 0
+  }
+  return out ? Object.freeze(out) : b
+}
+
 /** What a purchase of one line came to, in the gate's words. */
 export interface LineResult { readonly line: CarLine; readonly verdict: GateVerdict; readonly message: string }
 
