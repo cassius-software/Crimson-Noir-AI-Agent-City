@@ -10,9 +10,10 @@
  * player's sight in the frames on both sides; a far teleport holds the player where they were until the very step
  * whose frame first shows people round the destination (or after LANDING_S, if the crowd is slow to say); teleports
  * sent every step still land; a second far teleport during a cut lands after the first; any teleport waits for a move
- * on its way; split screen is never held, and two players some 230 m apart never see where the crowd ends, even
- * driving against a late readback; recruits and
- * rallies wait while a teleport is held; and the HUD's count is the people in the world.
+ * on its way; a shared screen is held only by Visit, which takes everyone, and two players some 230 m apart never see
+ * where the crowd ends, even driving against a late readback; doors, recoveries, recruits and rallies wait or are
+ * refused while a teleport is on its way; the HUD's count is the people in the world; and with the fleet on the
+ * streets nobody is set down in a car's footprint, every car under way near them is held, and no car nudges anyone.
  * What breaks if it is removed? The window could cut in front of a player, land them in empty streets, never land
  * them, or show people popping in at the edge of their view, and only a player would see it.
  */
@@ -38,10 +39,11 @@ const { regionPlacement } = await import('../01_Initialize_World/region/placemen
 const { mapStreetGrid, SEG, streetGridOf } = await import('../01_Initialize_World/region/streets.ts')
 const { workplacesAt } = await import('../01_Initialize_World/interiors.ts')
 const { CrowdHost } = await import('../03_Spawn_Agents/crowdHost.ts')
-const { HIDE, HIDE_SPLIT, REGION_REACH, REGION_REACH_SPLIT } = await import('../03_Spawn_Agents/crowdReseat.ts')
+const { CAR_CLEAR, CAR_PAD, HIDE, HIDE_SPLIT, inFootprint, REGION_REACH, REGION_REACH_SPLIT, STANDING } = await import('../03_Spawn_Agents/crowdReseat.ts')
 const { isResting, OP_PLACE, readRow, REST_FLOOR, ROW_FLOATS } = await import('../03_Spawn_Agents/crowdRows.ts')
 const { FOLLOW } = await import('../03_Spawn_Agents/crowdWindow.ts')
 const { skillsOf } = await import('../03_Spawn_Agents/skills.ts')
+const { CAR } = await import('./car.ts')
 const { CrowdTravel, LANDING_S } = await import('./crowdTravel.ts')
 const { SimCore } = await import('./simCore.ts')
 const { ENTER_RANGE, MODES, POSE } = await import('./simProtocol.ts')
@@ -983,4 +985,73 @@ test('a driven car is not put back while its driver is on the way somewhere, nor
     assert.ok(refusals(st).some((r) => /has a driver, who would be taken past the crowd's window/.test(r)), JSON.stringify(st.events))
     assert.ok(Math.hypot(st.poses[car.i * POSE.stride + POSE.x] - to.x, st.poses[car.i * POSE.stride + POSE.z] - to.z) > 500, 'the car stays')
   }
+})
+
+test('with the fleet on the streets, nobody the window sets down stands in a car\'s footprint, every car under way near them is held and slows, and no car pushes or nudges anyone', async () => {
+  const CARS = 48
+  const latency = 2
+  const { core, host, gpu, step } = await boot({ cars: CARS, latency, gpu: true })
+  const t = core.travel!
+  // Every plan the window hands the crowd, with the cars it asked the realm to hold.
+  type Move = Parameters<NonNullable<Host['recenter']>>[0]
+  const plans: { rows: Float32Array; count: number; hold: readonly number[] }[] = []
+  let made: { rows: Float32Array; count: number } | null = null
+  const recenter = host.recenter!
+  Object.defineProperty(gpu, 'recenter', { value: (move: Move) => { made = { rows: move.rows.slice(0, move.count * ROW_FLOATS), count: move.count }; recenter(move) } })
+  const plan = t.step.bind(t)
+  Object.assign(t, {
+    step: (...a: Parameters<typeof t.step>) => {
+      const hold = plan(...a)
+      if (made) plans.push({ ...made, hold })
+      made = null
+      return hold
+    },
+  })
+  const nudges = () => host.readout!.stats.nudges
+  let st = step()
+  const before = nudges()
+  const z = METRO.start.z
+  let x = METRO.start.x
+  // East 400 m, west 800 m, back to the start, then a cut far off and one back.
+  const route = [...Array.from({ length: 160 }, () => 2.5), ...Array.from({ length: 320 }, () => -2.5), ...Array.from({ length: 160 }, () => 2.5)]
+  const far = farSpot(core)
+  const cmds: unknown[][] = [...route.map((dx) => [{ c: 'teleport', x: (x += dx), z }]), [{ c: 'teleport', x: far.x, z: far.z }], ...Array.from({ length: 90 }, () => []), [{ c: 'teleport', x: METRO.start.x, z }], ...Array.from({ length: 90 }, () => [])]
+  let seen = 0, set = 0, held = 0
+  const slowing: { j: number; v0: number; due: number }[] = []
+  for (let s = 0; s < cmds.length; s++) {
+    st = step(cmds[s])
+    const cars = carsOf(st, CARS).map((c) => ({ ...c, speed: st.poses[c.i * POSE.stride + POSE.speed], halfWidth: CAR.halfWidth, halfLength: CAR.halfLength, curvature: 0 }))
+    // A plan made this step: the cars stand where its state has them (planned after the step's physics).
+    for (; seen < plans.length; seen++) {
+      const p = plans[seen]
+      for (let r = 0; r < p.count; r++) {
+        const row = readRow(p.rows, r)
+        if (row.op !== OP_PLACE || isResting(row.pos[0])) continue
+        const px = row.pos[0], pz = row.pos[2]
+        set++
+        for (const c of cars) {
+          assert.ok(!inFootprint(c, px, pz, CAR_PAD), `step ${s}: ${row.agent} set down in car ${c.i}'s footprint`)
+          if (Math.abs(c.speed) > STANDING && Math.hypot(c.x - px, c.z - pz) < CAR_CLEAR) {
+            assert.ok(p.hold.includes(c.i), `step ${s}: car ${c.i} under way ${Math.hypot(c.x - px, c.z - pz).toFixed(1)} m from ${row.agent}, not held`)
+          }
+        }
+      }
+      for (const j of p.hold) {
+        held++
+        const v0 = Math.abs(st.poses[j * POSE.stride + POSE.speed])
+        if (v0 > 2 * STANDING) slowing.push({ j, v0, due: s + latency + 2 })
+      }
+    }
+    // A held car brakes until a reading taken after the plan lands.
+    for (const w of slowing.filter((w) => w.due === s)) assert.ok(Math.abs(st.poses[w.j * POSE.stride + POSE.speed]) < w.v0, `step ${s}: held car ${w.j} did not slow from ${w.v0.toFixed(2)} m/s`)
+    // Nobody stands inside a car's body.
+    const pos = host.state.pos
+    for (let i = 1; i < N; i++) {
+      if (pos[4 * i + 1] < REST_FLOOR) continue
+      for (const c of cars) assert.ok(!inFootprint(c, pos[4 * i], pos[4 * i + 2], 0), `step ${s}: ${i} inside car ${c.i}`)
+    }
+  }
+  assert.ok(t.at.epoch >= 30, `${t.at.epoch} moves`)
+  assert.ok(set > 1000 && held > 0 && slowing.length > 0, `${set} set down, ${held} cars held, ${slowing.length} of them under way`)
+  assert.equal(nudges() - before, 0, 'no car nudged anyone')
 })
