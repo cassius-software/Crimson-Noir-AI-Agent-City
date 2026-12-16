@@ -4770,8 +4770,9 @@ Under the cinema camera, measured in headless Brave on this machine (AMD integra
 
 `07_Execute_Actions/audio.ts` is a procedural Web Audio soundscape with no audio files and
 HRTF-panned sources:
-- **Cars:** the nearest cars get engine notes that follow a 5-speed gearbox, plus tyre noise, with
-  Doppler.
+- **Cars:** the nearest cars are voiced, each with its own kind's powertrain (an engine's note at its nose, the
+  exhaust at its tips, a motor's or a turbocharger's whine, tyre noise and a squeal when it slides), through its own
+  gearbox, with Doppler (see Vehicles, Car sound).
 - **Crowd:** a murmur on the sidewalks scales with crowd density and daylight.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
@@ -5222,16 +5223,63 @@ console's `car` edits the same builds (see Ring-0 console).
   changes how a car looks and nothing about how it drives: the chassis, its mass and the First Law's stopping
   envelope are the kind's own.
 - **On a small screen** the card is a sheet along the bottom, at most 58% of the screen's height, and the car stands
-  in the room above it. With a pad the d-pad walks the card, the shoulder buttons change section, and the east button
-  or the menu button closes it.
+  in the room above it: on a phone held upright the camera stands back until the whole car fits that room
+  (`engine.ts` `garageFit`). With a pad the d-pad walks the card, the shoulder buttons change section, and the east
+  button or the menu button closes it.
+- **The stage.** While the card is open the HUD and Sloane's chip step aside, so nothing lies over the car, and the
+  camera starts above head height (1.9 m), so a passer-by between it and the car does not fill the picture. The
+  listener is outside the cabin: the engine idles where it stands, and an exhaust you choose is fitted at once and
+  the engine revved once to hear it (see Car sound).
 
 What is checked: the build's packing, codes and fitting (`carBuild.test.ts`), the kit's shapes on every body
 (`carKit.test.ts`), the price list and its purchases through the progression keeper (`carShop.test.ts`), the saved
 garage (`garageStore.test.ts`), the console's command (`carConsole.test.ts`), the side drawing (`carBlueprint.test.ts`),
 the built car's meshes and uniforms (`builtCar.test.ts`), the wiring of the key, the chip, the Menu and the card
 (`garageWiring.test.ts`), and that every built-car material builds to WGSL in the main and the shadow pass with every
-view variable set before a branch reads it (`shadowShaders.test.ts`). In a browser the card and the built sedan were
-looked at on a software WebGPU adapter in the cloud; no real GPU, phone or pad has drawn it yet.
+view variable set before a branch reads it (`shadowShaders.test.ts`). In a browser the card and five built bodies
+(the sedan, the coupe, the SUV, the van and the utility rig) were looked at on a software WebGPU adapter in the
+cloud, at desktop sizes and at a phone's size held upright and on its side; no real GPU, phone or pad has drawn it yet.
+
+### Car sound
+
+Every vehicle sounds like what it is. The numbers are in `07_Execute_Actions/carSound.ts` (pure functions, no Web
+Audio); `audio.ts` plays them on the car voices of the soundscape (see Spatial audio). Nothing is recorded: there
+is no sample of any real car in the city.
+
+- **Seven powertrains** (`POWERTRAINS`, `KIND_POWERTRAIN`): the sedan an in-line four; the SUV a six with one pipe a
+  bank; the coupe a cross-plane eight; the van and the utility rig a diesel four; the coach and the box truck a
+  diesel six; the pod an electric motor; the courier robot, the guided vehicle and the forklift a small one.
+- **A note worked out from the firing order.** A piston engine is a train of exhaust pulses, one a cylinder every two
+  turns of the crank, so its wave is the sum of each cylinder's pulse at its own crank angle through its bank's pipe
+  (`exhaustSpectrum`): a four hums at twice the crank's rate and next to nothing between; a six growls at one and a
+  half times; a cross-plane eight fires evenly as a whole and unevenly on each bank, which is the lope under its
+  note. No two cylinders fire quite alike, so the half orders are small, not absent. The pulses ring in the pipe:
+  two resonances that stay where they are while the note moves through them.
+- **Two places a car.** The engine's own note (the intake, the valve gear) sounds at its nose and the exhaust at its
+  tips, each through its own HRTF panner for a car within 14 m; beyond 26 m, where the ear cannot tell a car's two
+  ends apart, both sound from the engine's place. In the driver's seat the engine is ahead of you and the exhaust
+  behind.
+- **A gearbox of its own** (`gearOf`, `rpmOf`): each powertrain has its ratios, its idle and its redline. In light
+  driving the box shifts early; a floored throttle holds each gear towards the redline and kicks down, and lifting
+  off shifts up. At a standstill the throttle raises the revs against the torque converter. The revs the ear follows
+  gather faster than they shed (a flywheel), and an upshift under load cuts the torque for a moment. The sedan in
+  light driving shifts exactly where the city's one engine used to.
+- **Load is heard.** The exhaust is more than twice as loud floored as idling at the same revs, and brighter; on a
+  closed throttle it falls away. A diesel knocks, loudest at idle; a turbocharger whistles, trailing the throttle;
+  an electric motor has no pulses at all, only the whine of its poles far above them, and at low speed the soft
+  alert tone a quiet vehicle plays so that people on foot hear it coming.
+- **Tyres.** Road noise rises with speed; a tyre squeals when the car slides sideways (from 1.2 m/s across its own
+  heading) or the handbrake locks the wheels at speed, higher the harder it slides.
+- **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
+  brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
+- **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
+  Chrome for fifteen scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin) and its levels and
+  spectra read. Nobody has listened to it on a speaker or a headset yet. Engines do not backfire, doors and starters
+  are silent, and a build's exhaust is heard only on the car you take.
+
+What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal and emitter places (`carSound.test.ts`,
+19 tests), and that a voice takes its car's powertrain, places the exhaust, follows the throttle, revs in the Garage
+and fades whole before it changes car (`audio.test.ts`).
 
 ### The fixed track network
 

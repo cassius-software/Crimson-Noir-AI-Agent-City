@@ -31,16 +31,35 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   body style is kept in this browser; the car you take wears it, and a car you leave keeps it where it stands. The
   console's new `car` command reads and edits the same builds (`car rim mesh`, `car buy spoiler high wing`,
   `car preset track`, `car code CN-…`). A build changes how a car looks and nothing about how it drives; performance
-  parts, car sound and a drive-in workshop are later work. A built car's body has open wheel arches with a dark well
+  parts and a drive-in workshop are later work. While the card is open the HUD and Sloane's chip step aside, and on
+  a phone held upright the camera stands back until the whole car fits the room above the card. A built car's body has open wheel arches with a dark well
   behind each wheel, and its kit is fitted to each body's own outline. 58 new tests in eight files hold the build's
   packing and codes, the kit's shapes on every body (convex, clear of the arches, above the road at the lowest
   stance, inside the dissolve's reach), the price list and its purchases, the saved garage, the console's command,
   the side drawing, the built car's meshes and the wiring; `shadowShaders.test.ts` builds every built-car material
   to WGSL in both passes and now fails when any material of the city first sets a view variable inside a branch (a
   built car's lining drew black from the driver's seat that way while it was being made). What it is not: the card
-  and a built sedan were looked at in Chrome on a software WebGPU adapter in a cloud container, at a desktop size;
+  and five built bodies (sedan, coupe, SUV, van, utility rig) were looked at in Chrome on a software WebGPU adapter
+  in a cloud container, at desktop sizes and at a phone's size held upright and on its side;
   no real GPU, phone, pad or headset has drawn a built car, the other cars of the city stay as they came, and a
   network room does not yet show another player's build.
+- **Every vehicle sounds like what it is.** The city played one four-cylinder note for every vehicle, the coach and
+  the courier robot alike. Each kind now has a powertrain of its own (`carSound.ts`): an in-line four, a six, a
+  cross-plane eight, a diesel four and six, and two electric motors. Nothing is recorded; a piston engine's wave is
+  worked out from where in its cycle each cylinder fires and which pipe its pulse leaves by, so the four hums at
+  twice its crank's rate, the six growls at one and a half times, and the eight lopes. A car voice is the engine's
+  note at its nose and the exhaust at its tips (two HRTF panners for a car close by; in the driver's seat the engine
+  is ahead and the exhaust behind), a turbocharger's or a motor's whine, a diesel's knock, and tyres that squeal
+  when the car slides or the handbrake locks them. Each powertrain has its own gearbox: a floored throttle holds a
+  gear towards the redline and kicks down, an upshift under load cuts the torque for a moment, and the revs rise
+  against the converter at a standstill. An electric vehicle plays a soft alert tone at low speed. The Garage's
+  seven exhausts are seven pipes, each louder and brighter; one chosen there is fitted at once and the engine revved
+  once to hear it. Tyre noise sits lower and nearer 1 kHz, so a drive's dynamics are the engine's: rendered offline
+  through the real sound graph, a sedan at 50 km/h is 4 dB louder floored than cruising (it was the same before).
+  27 new tests in two files hold the firing orders, spectra, gearboxes, pipes and the wiring. What it is not: the
+  balance was set by measuring offline renders of fifteen scenes in Chrome, not by ear; nobody has listened to it on
+  a speaker or a headset. Engines do not backfire, doors and starters are silent, and a build's exhaust is heard
+  only on the car you take.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
