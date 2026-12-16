@@ -13,9 +13,9 @@ deterministic; `airgap.test.ts` pins that. It is built for two back ends:
 
 - **The reference renderer** (`soft.ts`, in the folder): every command run in TypeScript on the host, bit for bit the
   same on every machine. It is what the tests draw with, and it draws for a device whose browser offers no GPU.
-- **The GPU back end** (slice 2, outside the folder, beside the page's own GPU code): the same commands over the
-  browser's WebGPU, with Lens lowered to WGSL. Once it lands, the browser job in CI draws the same scenes through
-  both and compares them.
+- **The GPU back end** (`src/01_Initialize_World/`, outside the folder, beside the page's own GPU code): the same
+  commands over the browser's WebGPU, with Lens lowered to WGSL by `wgsl.ts`. The browser job in CI draws the same
+  scenes through both and compares them (see The GPU back end).
 
 Where this text says less than the implementation had to decide, the decision is marked **pinned** and a test holds it.
 
@@ -93,7 +93,7 @@ Four kinds, each on a heap (`adapter.kinds`, `adapter.heaps`):
 
 Host-visible memory is not coherent (**pinned**): bytes written into `map()` reach the device only at `flush`, and
 bytes the device wrote reach `map()` only at `invalidate`. The reference renderer keeps a device copy and a host copy
-(and the GPU back end is to do the same), so a forgotten flush or invalidate shows the same stale bytes on every
+(and the GPU back end does the same), so a forgotten flush or invalidate shows the same stale bytes on every
 back end. A submission sees every flush made before it. `needs()` gives an alignment of 256 for buffers with
 `uniform`, `storage` or `indirect` use and 4 otherwise, and of 256 for images; sizes round up to 4.
 
@@ -243,7 +243,8 @@ each counted at roundUp(align, size) of its type (4 for a scalar; 8, 16 and 16 f
 is made. WGSL caps a function's variables at 8192 bytes, and the GPU back end keeps 128 of them for its 32 loop
 counters.
 
-Semantics shared by every back end (**pinned**, and the GPU back end is to emit code that makes them hold):
+Semantics shared by every back end (**pinned**; the GPU back end keeps each exactly or within the tolerance its
+ledger names, see The GPU back end):
 
 - f32 arithmetic rounds to binary32 after each operation; i32 and u32 arithmetic wraps. Integer division by zero
   gives the dividend and the remainder 0; the most negative i32 divided by -1 gives itself (remainder 0). Float `rem`
@@ -294,7 +295,8 @@ those lists only ever grow at their ends
 ## The reference renderer (`soft.ts`)
 
 It runs every command on the host in submission order, at once (a fence signals when `submit` returns). Its
-rasterisation rules (**pinned**; the GPU back end's results are to be compared against them with a small tolerance):
+rasterisation rules (**pinned**; the browser check compares the GPU back end's results against them within the
+ledger's tolerances, see The GPU back end):
 
 - Clip space keeps w >= 2^-126, -w <= x <= w, -w <= y <= w and 0 <= z <= w (z unclipped with `depth.unclipped`).
   Polygons are clipped against those planes with attributes interpolated in clip space, and drawn as a fan.
@@ -331,10 +333,242 @@ rasterisation rules (**pinned**; the GPU back end's results are to be compared a
   dispatches nothing. So is an indirect draw whose first instance is not 0, as WebGPU skips one without its optional
   `indirect-first-instance` feature; a direct draw keeps its first instance.
 
+## The GPU back end
+
+The GPU back end runs Nightglass's commands on the browser's WebGPU. It lives outside the folder, in
+`src/01_Initialize_World/` beside the page's own GPU code, and keeps the reference renderer's contract: an app's calls
+give the same results on both, exactly where this text pins a result, and within a named tolerance (the ledger below)
+where a GPU can only come close. Today only the browser check draws with it; nothing in the page uses Nightglass yet.
+
+| Files | What they hold |
+|---|---|
+| `nightglassGpu.ts` | The prepare step, the factory, and the device: memory, resources, binding sets, pipelines, submission and loss. |
+| `nightglassPlan.ts`, `nightglassEncode.ts` | The planner, which turns a recorded list into WebGPU work once, with no GPU object made, and lays out each submit; the encoder, which replays a submit's plans on one command encoder. |
+| `nightglassKernels.ts` | The two kernels that check indirect draws and dispatches on the GPU, written in Lens and lowered by `wgsl.ts`, and their mirror on the CPU. |
+| `nightglassFake.node.ts` | A strict fake of WebGPU for the tests in Node: it refuses, as WebGPU does, every call the back end could get wrong, and keeps real bytes. |
+| `nightglassScenes.ts`, `nightglassCompare.ts`, `nightglassCheck.ts` | The browser check: its scenes and corpus, its comparisons, and its page. |
+
+### Handing it a device
+
+The host makes the GPUDevice itself (WebGPU's default limits are enough; the browser check asks for
+`float32-filterable` and `depth-clip-control` where the adapter has them) and hands it over in two steps:
+
+- `prepareNightglassGpu(device, adapterInfo)` checks once per GPUDevice that it can carry Nightglass exactly, and
+  answers `{ refused }` with words a card can show when it cannot, so the host stays on the reference renderer. P0:
+  each WebGPU limit the reference renderer's limits rest on is at least what they need (the two offset alignments at
+  most 256), and each need lies within WebGPU's defaults, so a device made with the default limits passes. P1: WGSL in
+  the shapes the lowering prints compiles with no message and makes a pipeline (a position that may be left unwritten,
+  a flat output, `front-facing`, an implicit-level sample and derivatives after a loop whose exit depends on the
+  pixel). P2: a viewport reaching past its attachment is taken; a browser that keeps the old viewport rule is refused.
+  P3: the stage interface at its two maxima, 16 values, and 15 with `front-facing`. P4: the two check kernels compile.
+  P5 never refuses: it finds whether fine derivatives tell the pixels of a quad apart. The step also makes what every
+  Nightglass device on that GPUDevice shares: the empty and the hidden group layouts, the empty group, and a zero
+  block that is never written.
+- `webgpuBackend(facts, options?)` is a `Backend` for `createInstance({ backends })`, with one adapter: named
+  `WebGPU: <adapter>` (with `, coarse derivatives` after it when P5 found them coarse); of kind `software`,
+  `integrated` or `gpu` by what the browser says of it; with the reference renderer's limits (`SOFT_LIMITS`, the same
+  object); with the features the GPUDevice was created with (`float32-filter` for `float32-filterable`,
+  `depth-unclipped` for `depth-clip-control`); with a device heap of 1 GiB and a host heap of 512 MiB unless
+  `deviceHeap` and `hostHeap` say otherwise, the four memory kinds in the reference renderer's order, and one queue
+  that draws, dispatches and copies. Its other options are `name`, `labels` (labels on GPU objects and debug groups),
+  `holdLimitMs` (60 s by default), `onLost`, `clock` (what the hold reads time from) and `arithmetic` (`native`;
+  `stepwise` is not lowered yet, and the lowering refuses it with code `device`).
+
+Each `open` makes a Nightglass device of its own on the shared GPUDevice. A loss is that device's alone, and the back
+end never destroys the GPUDevice; a loss of the GPUDevice itself loses every Nightglass device on it.
+
+What the device does to keep the contract:
+
+- Upload and readback memory never become GPU objects: as in the reference renderer, their bytes are a host copy and
+  a device copy, so a forgotten `flush` or `invalidate` shows the same stale bytes. Each buffer in `device` memory,
+  and each image, is a GPU buffer or texture of its own, which starts at zero. The heaps are budgets: `allocate`
+  refuses past them with code `memory`.
+- Every WebGPU call it makes sits inside a validation, out-of-memory and internal error scope. The core refused first,
+  so a WebGPU error is a bug of the back end, and it loses the device (with a reason that starts `validation:`,
+  `memory:` or `internal:`) rather than draw a wrong picture.
+- A recorded list is planned once: a list submitted again is not planned again. Binding state is set lazily: a
+  pipeline, group, vertex buffer or index buffer is set only right before a draw that reads it, and only when it
+  changed. Each draw and dispatch binds its hidden block at group 3: 208 bytes holding the inline constants and, for
+  an indexed draw, the vertex limits that make an attribute past its buffer read zero. A block of zeros, such as that
+  of a draw with no constants and no limits, binds the shared zero block.
+- A submit is one command encoder and one queue submit, after the queue writes of the uploads that can go first. It
+  is either refused before any of its work reaches the queue (code `device`, and the device goes on) or, once a queue
+  call has run, the device is lost. Pipelines compile asynchronously: a submit that names one not ready yet is held,
+  with the host bytes it reads and the bind groups of its sets taken at once, and every later submit waits behind it;
+  a hold longer than `holdLimitMs` loses the device.
+- `done` comes once per submit, in submission order, from a promise callback outside any Nightglass call, after the
+  submit's readback bytes have landed: copied into staging buffers on the GPU, then merged in command order, the bytes
+  of each row only. A loss drops every submit taken and not done, so its fence never signals and the app can destroy
+  what it used.
+
+### The ledger
+
+Every pinned rule is exact on the GPU, or approximated within a tolerance the browser check names, or not pinned at
+all.
+
+**Exact** (natively, or emulated by the lowering or the back end):
+
+- Integers and casts: i32 and u32 wrap; division by zero gives the dividend and the remainder 0, and the most
+  negative i32 divided by -1 gives itself; shift counts are taken modulo 32, and `shr` of i32 is arithmetic; `abs` of
+  the most negative i32 is itself; comparisons and bit operations; f32 to i32 and u32 saturate, NaN giving 0; i32 and
+  u32 keep their bits; a number to bool is "not zero" (NaN true); an integer to f32 rounds to nearest even.
+- f32 rules that do not depend on precision: `min` and `max` give way to a NaN's partner, and the first operand wins a
+  tie of signed zeros; `clamp` as `min(max())`, `lo > hi` included; `saturate` (NaN gives 0, -0 stays), `step` (NaN
+  gives 0), `sign` (NaN and both zeros give +0); `round` takes halves to even; `floor`, `ceil`, `trunc`, `abs` and
+  `neg`; `fract` as `x - floor(x)`; `bits`; the domain edges of the library functions and of `pow`. Each of these
+  rules whose result depends on a NaN tests the bits, which no fast-math compiler can fold.
+- Indexing and resources: `lane` and value-held fixed-array indices are clamped; a final array is clamped to the
+  elements held, with none held reads give zero and writes do nothing, and reads past the binding give zero; `texel`
+  reads zero outside the image, the level or the layer, `put` writes nothing outside, and `extent` clamps the level;
+  storage images write the view's first level and first layer; a sampler takes a NaN coordinate as 0 and holds
+  coordinates to +-2^24, its wrap modes apply, the layer is clamped, and the level is clamped to lodMin..lodMax with
+  NaN reading lodMin.
+- Control and stages: the loop cap of 65,536 iterations; `return` keeps the outputs written, and outputs never
+  written are zero; `discard` makes a helper that runs on and writes nothing; derivatives and implicit sampling at the
+  top level; a vertex attribute whose bytes lie outside its buffer, or whose element (index plus base vertex, not
+  wrapped) is negative or, unless its stride is 0, at or past 2^32, reads zero; the vertex-index and instance-index
+  builtins; flat values from the first vertex; strip order, and restarts (strips only, compared before the base
+  vertex); facing and culling, in framebuffer coordinates; the viewport and its depth range.
+- Draws and passes: indirect numbers a direct command would refuse are skipped, and so is a first instance other than
+  0 and a `dispatch-indirect` past the device's `groups`; draws with zero counts draw nothing; binding state per list,
+  cleared at `beginPass` and `endPass`; the constants start at zero, the blend constant transparent black, the
+  viewport and scissor over the whole attachment; clears are pre-quantised (handed to WebGPU as values that store
+  the reference renderer's bytes); read-only depth.
+- Memory: host-visible memory is not coherent, and the stale bytes look the same; a submission sees every flush made
+  before it; copies (within one buffer, and within one level and layer of an image, included), `updateBuffer` and
+  `zeroBuffer`; readback bytes after `done`, in command order, with the padding between rows untouched; fresh memory
+  starts at zero.
+- Calls: calls run one at a time, callbacks run outside calls, and `done` calls come in submission order; the limits
+  are the reference renderer's.
+
+**Approximated** (A1 to A26). Units are the format's own: 8-bit steps for unorm and sRGB formats, half-float steps
+for 16-bit floats, and depth16 steps. The classes in backticks are the browser check's (see The browser check), and a
+scene's tolerance is never wider than its row allows.
+
+| # | Pinned rule | Why the GPU differs | Tolerance in the browser check | Scenes |
+|---|---|---|---|---|
+| A1 | Rasterisation: coverage at pixel centres with the top-left rule, positions snapped to 1/256 of a pixel, clipping against w >= 2^-126 and the planes | The GPU's sub-pixel precision, tie rule and guard band | Exact on a grid scene, whose every edge lies at least 1/8 pixel from any pixel centre (a test measures each grid scene's shapes). Otherwise outliers only inside the edge mask, at most 1 % of the pixels (2 % with four samples) and 25 % of the mask. A fan drawn with additive 1/255 into r8 is compared at 0 units, so it covers every interior pixel exactly once | quads, facing, triangles, strips, vertex-reach, depth, blend, msaa, sampling, lod, texel-extent, storage, discard-deriv, constants, bindings, indirect, unwritten-position, limits |
+| A2 | Interpolation: perspective-correct, worked in double precision and rounded once; the fragment position's z and 1/w | The GPU's interpolators | unorm8 +-1 unit (`u8:1`); f32 abs(g - r) <= max(2^-16 abs(r), 2^-20) (`f32:2^-16,2^-20`) | facing, triangles, discard-deriv |
+| A3 | Depth: linear in screen space, mapped to near..far, clamped, stored at the format's precision | The GPU's depth arithmetic | depth32f within 2^-20 (`depth32:2^-20`); depth16 +-1 step (`depth16:1`); an `equal` redraw by another pipeline exact, as the lowering marks the position `@invariant` | facing, depth |
+| A4 | Blending worked in double precision and rounded once, unorm colours clamped first | The GPU's blend unit (some phone GPUs blend 8-bit colour at half precision) | +-2 units for unorm and sRGB (`u8:2`), +-2 half-float steps for f16 (`f16:2`) | blend |
+| A5 | The resolve averages the four samples | The implementation's rounding | +-2 units | msaa |
+| A6 | Writes: unorm rounds to nearest, sRGB encodes, f16 rounds to nearest even (attachments and `put`) | The GPU's conversion units | +-1 unit (`u8:1` for sRGB, `f16:1`); the other formats exact | clears, storage |
+| A7 | Filtering: linear weights in double precision; sRGB decoded before filtering; a `nearest` mip takes level ceil(lod + 0.5) - 1 | The GPU's sub-texel weights (often 8 bits), its sRGB tables, its rounding at exact half levels | +-2 units (`u8:2`) at an explicit level, which the scene keeps off exact halves; addressing exact | sampling |
+| A8 | The implicit level of detail, from fine rates of change | The GPU's own level arithmetic, often per quad | +-2 units, and up to 1 % of the pixels within one level step (the levels coloured 16 units apart) | lod |
+| A9 | f32 rounds after every operation, in chains of products and sums (`dot`, the grid products, `cross`, `reflect`, `mix`, float `rem`, and any `a * b + c` an app writes) | A compiler may contract `a * b + c` into one rounding, and reorder inside a builtin | `chain:k`: for k products summed, abs(g - r) <= (k + 1) 2^-23 times the sum of the terms' magnitudes; float `rem` at quotients away from whole numbers, as `chain:1` | alu |
+| A10 | f32 division, and through it `smoothstep` and `normalize` | WGSL allows 2.5 ULP | Division within 3 ULP (`ulp:3`), at divisors inside [2^-126, 2^126]; `smoothstep` within 2^-20 (`abs:2^-20`); `normalize` within A12's bound | alu |
+| A11 | `fma` rounds once | WGSL lets it round twice | `fma`: abs(g - r) <= ulp(r) + 2^-24 abs(a b) | alu |
+| A12 | `sqrt`, `rsqrt`, `exp`, `exp2`, `log`, `log2`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pow`, `length`, `normalize` and `distance` are worked in double precision and rounded once | The GPU's precision | `acc:<fn>`: within WGSL's f32 accuracy bound at those inputs (`WGSL_ACCURACY` in `nightglassCompare.ts`, transcribed from WGSL's table: for example `sin` and `cos` absolute 2^-11 on [-pi, pi], `exp` 3 + 2 abs(x) ULP, `log` 3 ULP outside [0.5, 2] and absolute 2^-21 inside, `atan` and `atan2` 4096 ULP, inherited bounds composed by interval arithmetic). Where WGSL bounds nothing (`sin` past pi, an `exp` that overflows) the word is not compared; the emulated domain edges are compared exactly | alu |
+| A13 | Subnormals are kept | Several phone GPUs flush them to zero | `sub`: the reference's word, or the word of the same operation with its subnormal inputs flushed to zero, or a zero where either is subnormal | alu, fuzz-int |
+| A14 | Comparisons with NaN are false, and `ne` true | A finite-math compiler may fold them; Chrome's WGSL compiler reads f32 `!=` as ordered, false beside a NaN (the browser check found it on SwiftShader) | Exact: the plain comparisons are WGSL's own, and the lowering prints f32 `ne` as `!(a == b)`, which gives IEEE's true. Exact on SwiftShader; no other device has run the check yet | alu |
+| A15 | `unorm8x4` attributes read k/255 rounded to f32 | The GPU's attribute conversion | Within 1 f32 ULP of k/255 (`f32:2^-23,0`) | vertex-reach, indirect |
+| A16 | Fine derivatives: within the row for x, within the column for y | Some drivers compute fine ones as coarse | Exact on SwiftShader. P5 finds coarse ones, and the adapter's name says so | discard-deriv |
+| A17 | A triangle with a vertex that wrote no position draws nothing | Emulated: a vertex lens that may leave its position unwritten starts it as NaN, and a live value at the lowest free location as 1 (0 once the position is written); the fragment stage discards where the live value is not exactly 0. Inexact only where an implementation turns a NaN position into a finite one and a pixel centre lies exactly where the unpositioned vertex's weight is 0, or when all 16 locations are taken (the NaN alone) | Outliers only inside the edge mask (`u8:0`, at most 1 %) | unwritten-position |
+| A18 | The step budget: work past it stops with `bound`, and the device is lost | The back end counts no steps; work that runs too long is the browser's to stop, and its loss of the GPUDevice loses the device | Not compared; no scene comes near the budget, and the folder's own tests pin `bound` on the reference renderer | - |
+| A19 | `allocate` and resource creation refuse with `memory` at once | WebGPU reports running out of memory later | The heaps refuse at once; WebGPU's own out-of-memory arrives as a loss whose reason starts `memory:`. Tested in Node on the fake | - |
+| A20 | `lost()` names a loss from the first call after it | WebGPU reports a loss later | Submits made between a loss and its report are never done; `lost()` names the loss once it is reported. Tested in Node on the fake | - |
+| A21 | An index list never restarts | WebGPU leaves a list's all-ones index to the implementation | Not compared: no scene puts 0xFFFF or 0xFFFFFFFF in a list | - |
+| A22 | Host access to readback bytes while a submission that writes them is in flight | The reference renderer writes them during `submit`; the back end, just before `done` | Not compared: this text calls it a race. The scene checks the order of `done` only | memory |
+| A23 | Contents of memory a destroyed resource used | GPU objects start at zero | Not pinned; no scene reads them | - |
+| A24 | Contents after an `any` load or store | The back end clears on an `any` load and discards on an `any` store | Not pinned; not read | - |
+| A25 | A triangle with a clip coordinate that is not finite | The GPU's clipper | Not compared; no scene makes one | - |
+| A26 | The space an sRGB resolve averages in | Implementations differ | +-2 units; a partly covered edge pixel past that counts against A1's edge budget of 2 % | msaa |
+
+**Not pinned** (nothing to match): the contents after an `any` load or store; the contents of memory a destroyed
+resource used; NaN payloads; and what a draw gives with a binding set written again while its submit is pending, with
+checks off (the back end encodes each set as it was at submit).
+
+### Where WebGPU is stricter than the core
+
+WebGPU refuses some calls, and some WGSL, that the core allows. The back end never makes one: it emulates the core's
+rule, or refuses the command first. The strict fake refuses each of these WebGPU calls as WebGPU does, with a test
+for each; the WGSL rows are held by the lowering's tests (the checker of `lowered.test.ts` refuses what WGSL refuses)
+and by the corpus the browser check compiles, and the viewport row by P2.
+
+| WebGPU refuses | The core allows | The back end |
+|---|---|---|
+| A copy from a buffer into itself | Disjoint regions of one buffer | Each region, in chunks of at most 4 MiB, through the submit's scratch region of a work page: into scratch, then out |
+| A copy between images with one level and layer as both source and destination | Disjoint rectangles of one level and layer | Tile by tile, at most 1024 on a side, through a pooled scratch image of the image's own format |
+| A copy of part of a level of a depth image | Any rectangle of a depth image copied into a buffer | Into readback memory: the level whole into staging, and the merge picks the rows out. Into a device buffer: the level whole into scratch, then each tile through a colour scratch image of the texel's bytes (`rg8` for depth16, `rgba8` for depth32f) |
+| A `bytesPerRow` that is not a multiple of 256 | Any `rowBytes` for a region of one row | `bytesPerRow` left out for one row |
+| A direct draw with a zero count whose range passes its buffer | Zero counts are not checked against buffers | The draw is dropped |
+| A group, vertex buffer or index buffer set in a pass that conflicts in the usage scope, though no draw reads it | Only what draws see is in the scope | Lazy binding |
+| An index of the pipeline layout with no group set | Sets no lens reads may stay unbound | Each pipeline gets its own layout: the sets its lenses read, the empty group at the other indices, and the hidden block at 3 |
+| A 13th uniform buffer in a stage; a 9th dynamic one | `stageUniforms` 11; `dynamicUniforms` 8 | The hidden block is the 12th, and it is not dynamic |
+| A storage binding smaller than one element of a WGSL array without a length | A binding that holds the fixed part of a block only | Such a block is lowered as raw `array<u32>` words |
+| WGSL storage access that differs from the layout entry | A lens's read-only block on a `storage` entry | The access comes from the entry's kind, never from the lens |
+| A strip index format that differs from the draw's | One strip pipeline for u16 and u32 indices | A `uint16` variant and a `uint32` one, made the first time a draw needs it; the restarts are then WebGPU's own |
+| A buffer layout with no attributes and a stride, checked against the buffer | Nothing checks a buffer no attribute reads | A stride of 0 |
+| A colour slot with a write mask and no shader output, or an output of another kind | An output a slot of mask 0 does not take | Each output shaped to its slot's kind and to four components; one that meets no attachment of its kind is left out |
+| Read-only depth with load or store operations | Read-only depth with `keep` and `keep` | The operations left out |
+| WGSL constant expressions that overflow, divide by zero, make a NaN or an infinity, or shift by 32 or more; the literal `-2147483648i` | Literal operands | Every literal is a `let`; an f32 that is not a whole number below 2^24, and the most negative i32, are `bitcast`s of u32 `let`s |
+| WGSL's derivative uniformity check | Lens's own top-level rule | A fragment module with a derivative or an implicit-level sample starts with the directive that turns WGSL's check off |
+| A function's variables past 8192 bytes | At most 8064 bytes of a module's variables (`varBytes`) | The lowering's 32 loop counters take the other 128 |
+| A viewport past the attachment, in an older browser | WebGPU's current rule | P2 refuses such a browser |
+
+Where browsers might read a WebGPU rule in two ways, the back end takes a form both readings accept: trailing empty
+colour slots trimmed on both the pass and the pipeline, and attachments and storage images bound through views of
+one level and one layer of dimension `2d`. Where the core already keeps WebGPU's rule (copy offsets, sizes and row
+alignment; index and vertex offset alignment; binding offsets and sizes; depth images copied only into buffers; no
+copies of four-sample images; formats kept by image copies; the formats that take four samples or storage use; no
+writable storage in the vertex stage; min and max blends with the factor `one`; colour bytes per sample; attachments
+of one level and one layer; `front-facing` counted among the 16 inter-stage values; workgroup sizes and counts), the
+fake enforces it too, so the two stay aligned.
+
+Where WebGPU is looser than the core, the back end and the lowering emulate the core's rule:
+
+- **Indirect work.** Before a render pass with indirect draws, one compute pass runs the draw kernel over every
+  indirect draw of the pass. It reads the app's numbers (through a binding of at most 128 MiB of the app's buffer) and
+  writes checked ones into a slot page: the same numbers with the first instance 0, or zeros for a draw the reference
+  renderer skips, which WebGPU accepts and draws nothing for. WebGPU then draws from the slot page, never from the
+  app's buffer. An indirect dispatch is checked the same way by the dispatch kernel, right before it, and a count past
+  `groups` gives zeros. The usage scope keeps the render pass from writing a buffer it draws from, so the kernels read
+  what the draws would have read. The kernels are Lens modules, lowered like any app's; the tests run them on the
+  reference renderer and hold them to `indirectVerdict()`, and it to the reference renderer's own skips.
+- **Vertex attributes.** The vertex entry reads zero in place of an attribute the reference renderer reads none for,
+  by the limits in the draw's hidden block.
+- **Unwritten positions.** The NaN position and the live value at a free location (A17). A pipeline with no fragment
+  lens whose vertex lens carries the live value gets an empty fragment stage to discard through.
+- **Rules WGSL leaves open.** NaN, signed zeros, roundings and the library functions' edges are worked on the bits
+  in the lowering (`wgsl.ts` says how), and f32 `ne` is printed as `!(a == b)` (A14).
+
+One case is refused rather than emulated, on purpose: WebGPU refuses a draw or dispatch two of whose storage bindings,
+in one shader stage, cover the same bytes of one buffer with either of them writable, or the same level and layer of
+one image as storage images, while the core lets such bindings share a usage scope. A submit whose lists hold such a
+draw or dispatch is refused before any of its work runs, with code `device` and words that say the WebGPU back end
+does not support it yet. No scene asks for one.
+
+### The browser check
+
+`tools/browser/nightglass.mjs` runs every scene of `nightglassScenes.ts` twice: with the GPU back end in headless
+Chrome on its software WebGPU adapter (SwiftShader), and with the reference renderer in a Node worker. It also
+compiles the corpus (every pipeline the scenes make, a module per instruction family, the lowering's goldens, modules
+at Lens's bounds, fuzzed modules and the two kernels), and any compiler message fails the check. CI's browser job runs
+it on its first shard (`page-nightglass`); a scene may take 20 s, and the whole run 120 s. Each scene names in its
+`rules` the pinned rules it exercises and its A-numbers, and compares under the classes of `nightglassCompare.ts`:
+
+- A picture: every channel within its class, `exact` (the stored bits), `u8:k`, `f16:k`, `f32:rel,abs` (abs(g - r) <=
+  max(rel abs(r), abs)), `depth16:k` or `depth32:abs`. The pixels outside it are the outliers. They must all lie
+  inside the edge mask (the pixels whose 3 x 3 neighbourhood in the reference spans more than 4 times the class in
+  some channel, grown by one pixel), and number at most the scene's edge budget of all the pixels (0 on a grid scene,
+  so its coverage is exact; 1 %, or 2 % with four samples) and at most 25 % of the mask. `lod` also lets up to 1 % of
+  the pixels differ by one level step.
+- A word: `exact` (bitwise, so -0 and +0 differ), `nan` (any NaN), `ulp:k`, `abs:e`, `chain:k`, `fma`, `sub` and
+  `acc:<fn>`, as the ledger gives them.
+- Zero WebGPU errors: none in any scope and no uncaptured one. That is the evidence that the core refused first.
+
+One deferral is kept, on SwiftShader alone: `texel-extent` (`DEFERRED` in `nightglassCheck.ts`, with its evidence).
+Through a view whose base level is above 0 and which holds more than one level, SwiftShader's `textureLoad` reads the
+wrong level, and a plain WebGPU page with no Nightglass in it shows the same. It changes words 18 and 19 of the
+scene's 82. The check holds those two to the reference's value or the known wrong one, and compares every other word
+and picture of the scene as on any other adapter. The rule stays pinned exactly, the back end carries no workaround
+for one software adapter, and the scene counts on every other adapter. So far the check has run only on SwiftShader:
+no real GPU or phone has run it yet. `--serve` serves the same page to a phone's browser (the manual says how).
+
 ## Limits
 
 The reference renderer reports limits within WebGPU's defaults, so a device opened with the default limits gives them,
-and the GPU back end is to report the same limits, so an app that runs on one runs on the other: images up to 8192
+and the GPU back end reports the same limits, so an app that runs on one runs on the other: images up to 8192
 pixels and 256 layers, three binding sets of up to 16 bindings, 64 KiB uniform and 128 MiB storage bindings at 256-byte
 offsets, 11 uniform bindings in a stage, 8 vertex buffers with 16 attributes and strides up to 2048 bytes, 16 values
 between stages (a fragment lens that reads `front-facing` uses one of the `interStage` values, so its vertex lens passes
@@ -353,10 +587,12 @@ to a multiple of the adapter's. Lens's own bounds are `LENS_LIMITS`.
 
 ## Not yet
 
-Slice 1, the core, Lens and the reference renderer, is done. Slice 2, under way, is the GPU back end and its browser
-check; its first part is the amendments above that let every back end keep the same rules (11 uniform bindings in a
-stage, the bytes of a module's variables, `front-facing` among the inter-stage values, and the contents of memory a
-destroyed resource used). Then come surfaces (a ring of images per console pane, presented by the host) and the app kit
-every console app draws its interface with (slice 3). Cube and 3D images, comparison samplers, anisotropic filtering,
-lines and points, stencil, depth bias, timestamps and occlusion queries, workgroup memory and atomics, and a text form
-of Lens with a language that compiles to it, come after.
+Slice 1, the core, Lens and the reference renderer, is done. Slice 2, the GPU back end and its browser check, is done
+too, with the amendments above that let every back end keep the same rules (11 uniform bindings in a stage, the bytes
+of a module's variables, `front-facing` among the inter-stage values, and the contents of memory a destroyed resource
+used). Left open from it: stepwise arithmetic (planned to make A9 and A14 exact under any compiler), the draws whose
+storage bindings WebGPU refuses as aliasing, and a run of the browser check on a real GPU and on phones. Next is slice
+3: the host hands Nightglass the page's own device, surfaces give each console pane a ring of images presented by the
+host, and the app kit is what every console app draws its interface with. Cube and 3D images, comparison samplers,
+anisotropic filtering, lines and points, stencil, depth bias, timestamps and occlusion queries, workgroup memory and
+atomics, and a text form of Lens with a language that compiles to it, come after.
