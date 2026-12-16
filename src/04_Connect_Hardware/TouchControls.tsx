@@ -103,6 +103,9 @@ export interface TouchMenuHost {
   /** High contrast (07_Execute_Actions/access.ts) in force now, and its switch; without the switch there is no item. */
   contrast?: boolean
   onContrast?: () => void
+  /** The glass solid now (07_Execute_Actions/access.ts solidGlass), and its switch; without the switch there is no item. */
+  solidGlass?: boolean
+  onSolidGlass?: () => void
   /** The text size of every card, percent, and the step to the next size; without the step there is no item. */
   textScale?: number
   onTextScale?: () => void

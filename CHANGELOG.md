@@ -15,6 +15,29 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The player chooses the glass: Solid glass in the Menu, `access glass auto|on|off` in the console.** The black glass
+  over the city (`src/brand/tokens.css`) was blurred or solid by the machine alone; now the player chooses too
+  (`07_Execute_Actions/access.ts` `glass`, kept with the other accessibility settings, `?glass=auto|on|off` for one
+  visit, `1` and `0` too). `off` is solid ink on every machine (`data-glass="solid"`), for a phone's battery and frames
+  or a bright room; `on` blurs the city even on the lite profile and even where the system asks for less transparency
+  (`data-glass="clear"`, the one rule it overrides), never in a browser that cannot blur; `auto`, the default, is what
+  the page did before. With no city running the glass stays solid whatever the setting. Safari passes on no
+  reduced-transparency setting, so on an iPhone this is the way to ask for solid glass short of high contrast. The
+  touch Menu and the pad's menu have a **Solid glass** item beside High contrast, which turns what is drawn now (solid
+  by any cause to blurred, blurred to solid) and is left out where turning it changes nothing drawn: a browser that
+  cannot blur, and high contrast or the system's forced colours, which draw every panel flat whatever the glass says
+  (`glassTurns`); `access` prints a glass line with what is set, what is drawn and why (the lite profile, the system's
+  switch, high contrast, forced colours, a browser that cannot blur, no city). Forced colours (a Windows contrast
+  theme) now fill every panel and card with the system's opaque Canvas (`tokens.css`): a forced colour keeps the alpha
+  of the one it replaces, so until now the city showed through them, no longer blurred (seen in Chromium with forced
+  colours emulated: the glass's fill came out white at 0.66, Canvas opaque). The console's `access` usage and
+  completion now name `keys` and `glass`. Pinned by `access.test.ts`, `accessWiring.test.ts`, `brand.test.ts` and
+  `commands.test.ts`; the browser smoke's lite scenario turns it on over the lite profile and off over `?lite=0` from
+  the console, turns high contrast on over it, and reads the computed backdrop filter of every panel.
+  `dist/index.html` grows by 2,662 bytes, from 12,932,010 to 12,934,672; the limit in `tools/verify/page_dist.mjs` is
+  unchanged. Not verified: the blur's cost on a real lite phone with `access glass on`, and forced colours in a real
+  Windows contrast theme.
+
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
   `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
   language check and compile all of it, and only then runs it, with the words after the file as its arguments:

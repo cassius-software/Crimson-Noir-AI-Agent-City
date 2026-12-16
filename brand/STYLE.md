@@ -85,8 +85,10 @@ top edge, the crimson light (`crimson` at 0.10 at the top edge, gone by 46% of t
   it out from the token file, so a change that breaks it fails.
 - **Solid instead of blurred** wherever the city cannot be blurred behind it: a browser without `backdrop-filter`,
   a system asked for reduced transparency, and `data-glass="solid"` on `<html>`, which the page writes on the lite
-  profile (a phone's GPU has no frame to spare for the blur) and while no city is running (nothing lies behind a
-  card). Solid is darker than blurred at its worst, so contrast never drops. High contrast flattens the glass to white on black; forced colours hand it to the system.
+  profile (a phone's GPU has no frame to spare for the blur), while no city is running (nothing lies behind a
+  card) and when the player turns it off (`access glass off`, the Menu's Solid glass). The player's `access glass on`
+  writes `data-glass="clear"`: blurred even where the system asks for less transparency, never where the browser
+  cannot blur. Solid is darker than blurred at its worst, so contrast never drops. High contrast flattens the glass to white on black; forced colours hand it to the system.
 - **Focus** is a 2 px ring in `crimson-tint` `#ffd0d6`: around a control on the glass, offset 2 px; on a glass
   surface that is itself pressed (a HUD chip, a thumb control), inside its own edge, because outside it a pale
   ring is lost against a bright sky. It shows on black glass and beside the crimson button, and is never mistaken
