@@ -2481,15 +2481,19 @@ cinema camera, the HUD. Track B is this console on its own.
     ran; a message names the file and the line, with the source line under it (`walls.cns:3: index 3 out of bounds (len
     3)`). A program runs in turns of 16,384 steps, so it never holds the page and Ctrl+C ends it; each run starts
     afresh, never sees what noir lines defined, reads the city's tables as they were when it started, and cannot change
-    the city or reach the first walk's exam, even with the elite tier open. `man cns` and `man noir` are the pages;
-    `docs/crimson-noir-script.md`, "Programs in files", has the rules and the examples `cnsbin.test.ts` runs.
+    the city or reach the first walk's exam, even with the elite tier open. `cnslist file` prints the orders a file
+    compiles to instead of running it: each function under its header, and before the orders of each statement the
+    number and text of the line it starts on (`; 5  for i in 1..4 {`); `cnslist -p` leaves those lines out and prints
+    exactly what `noir asm` prints for the same source typed at the prompt before anything was defined. `man cns`,
+    `man cnslist` and `man noir` are the pages; `docs/crimson-noir-script.md`, "Programs in files", has the rules and
+    the examples `cnsbin.test.ts` runs.
 - **Not a headless engine.** Track B is "no engine" plus `render off`; a page-side simulation without a renderer
   is not attempted.
 
 ### Files, programs and the shell
 
-The prompt is also a small operating system of its own: a tree of directories, 68 programs in `/bin` and a shell
-that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
+The prompt is also a small operating system of its own: a tree of directories, dozens of programs in `/bin` and a
+shell that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
 console hands it. The design, every limit and what is not there yet are in `docs/console-operating-layer.md`.
 
 - **Two kinds of line, one prompt.** A console command typed alone (`stats`, `time 18:30`, `rain on`) runs exactly as
@@ -2558,7 +2562,7 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The console commands inside a shell line (`rain on | wc -l`, `time 10:00` in a loop), and reading or
   writing a file under `/proc/city` or `/sys/city`, earn none of the console commands' own checks.
 - **The full list.** `ls /bin` shows every program (files, text, system, `diff`, `cmp`, `comm`, `grep`, `sed`, `sh`),
-  `man` alone lists all 72 pages, `man -k <word>` searches their names and summaries, and `man <name>` says what one
+  `man` alone lists every page, `man -k <word>` searches their names and summaries, and `man <name>` says what one
   does and, where its page has NOTES, what it does not.
 
 ### The operator tier
