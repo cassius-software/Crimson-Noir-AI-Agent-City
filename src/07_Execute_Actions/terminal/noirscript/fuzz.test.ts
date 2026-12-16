@@ -1298,7 +1298,7 @@ function noteText(line: string): string {
   let to = line.length
   while (from < to && ' \t\r'.includes(line[from]!)) from++
   while (to > from && ' \t\r'.includes(line[to - 1]!)) to--
-  const shown = Array.from(line.slice(from, to).replace(/[\x00-\x1f\x7f-\x9f]/g, ' '))
+  const shown = Array.from(line.slice(from, to).replace(/\p{Cc}/gu, ' '))
   return shown.length > 120 ? `${shown.slice(0, 120).join('')}...` : shown.join('')
 }
 
@@ -1340,7 +1340,7 @@ test('listing: in every annotated listing of the corpora, the probes, the lesson
       if (row === '') continue
       // No line of a listing holds a control character: a note shows each one its line holds as a space. `s`: a note shows
       // a line's line separators (U+2028, U+2029) as they are, and is still a note.
-      assert.doesNotMatch(row, /[\x00-\x1f\x7f-\x9f]/, `${why}: a control character in ${JSON.stringify(row)}`)
+      assert.doesNotMatch(row, /\p{Cc}/u, `${why}: a control character in ${JSON.stringify(row)}`)
       const note = /^; (\d+)  (.*)$/s.exec(row)
       if (note !== null) {
         const at = Number(note[1])
