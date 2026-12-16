@@ -20,12 +20,17 @@
  * that each gives what the same run gives with its input all at once and in one go. Two listing checks close the file:
  * every source that compiles both as a noir line and as a file lists plain (program.ts `listing`, cnslist -p) exactly
  * as `asm` lists it, and in every annotated listing each note sits before the order its line-table pair names and
- * shows that line. A locals-table check follows them: every source compiled as a file with the locals table cnsdebug
- * reads (compiler.ts `locals`) gives the same function as without it, with well-formed rows.
+ * shows that line. Two debugger checks follow them: every source compiled as a file with the locals table cnsdebug
+ * reads (compiler.ts `locals`) gives the same function as without it, with well-formed rows; and over the grammar
+ * programs, their twins, the file programs and programs whose fns are called, a debugger's run (debug.ts) with a mark
+ * on every order, or moved by step, over, out and order, or by random mixes of marks and ways, stands at every stop
+ * where a plain run stands after as many steps, ends as it ends, leaves no BREAK where no mark is, and after a failure
+ * names the variables of the failing order.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
  * tests until a player found it, and a change to what a noir line gives, a run that pauses giving other numbers than
  * the same run in one go, a file's line table that moved its code, a program in a file that read its input
- * differently in pieces, or a listing that drifted from `asm` or put a note at the wrong order, could pass unnoticed.
+ * differently in pieces, a listing that drifted from `asm` or put a note at the wrong order, or a debugger whose marks
+ * cost a step or stopped a run where a plain run never stands, could pass unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -33,9 +38,12 @@ import type { Block, Expr, Stmt } from './ast.ts'
 import { tyWidth } from './ast.ts'
 import type { CompiledLine } from './compiler.ts'
 import { compile } from './compiler.ts'
+import type { Stopped, Way } from './debug.ts'
+import { Code, DebugRun } from './debug.ts'
 import type { NoirHost, NoirLimits, NoirOut, NoirProgram, NoirResult, NoirStop, NoirTables, NoirWrites } from './index.ts'
 import { ELITE_LIMITS, EMPTY_TABLES, INTRINSIC_NAMES, KEYWORDS, LANE_LIMITS, NoirSession, TYPE_NAMES, compileProgram } from './index.ts'
 import { parse } from './parser.ts'
+import { programParts, runInput } from './program.ts'
 import type { Checked } from './types.ts'
 import { check } from './types.ts'
 import type { Arena, CompiledFn, ResumeOutput, RunInput, RunOutput } from './vm.ts'
@@ -1366,7 +1374,11 @@ test('listing: in every annotated listing of the corpora, the probes, the lesson
 // A debugger's tables and marks, against the code and the run without them
 
 // What this guards: a program file is compiled with a locals table beside its line table (compiler.ts `locals`), which
-// cnsdebug reads a frame's variables by; the code must not move for it.
+// cnsdebug reads a frame's variables by; the code must not move for it. And cnsdebug (debug.ts) writes BREAK into its
+// run's own copy of the code and runs one order a resume for step, over, out and order: at every stop the run must
+// stand exactly where a plain run stands after as many steps, end as the plain run ends, leave no BREAK where no mark
+// is, and never write the program's own code; after a failure it must name the variables that held a value at the
+// failing order.
 
 /** A file's source compiled as compileProgram compiles it (a '#!' line read as an empty one), with or without the locals table. */
 function compiledFile(src: string, locals: boolean): CompiledLine | { error: string } {
@@ -1433,4 +1445,170 @@ test('locals table: every corpus source compiled as a file with a locals table b
   }
   const seen = JSON.stringify(count)
   assert.ok(count.compiled > 500 && count.rows > 800 && count.params > 200, seen)
+})
+
+/** A plain run of a file one step at a time: where it stood at each order boundary, by its steps, and before the order that ended it. */
+function boundaries(p: NoirProgram, args: readonly string[], input: Uint8Array, limits: NoirLimits): { at: Map<number, string>; last: { fn: CompiledFn; pc: number } } {
+  const run = runInput(programParts(p)!, { args, limits }, false)
+  run.file.input.give(input)
+  run.file.input.give(null)
+  const st = begin(run)
+  const at = new Map<number, string>()
+  let last = { fn: st.fn, pc: st.pc }
+  for (let k = 0; k <= limits.steps; k++) {
+    at.set(st.steps, `${st.fn.name}@${st.pc}/${st.depth}`)
+    last = { fn: st.fn, pc: st.pc }
+    if (resume(run, st, 1).paused !== true) break
+  }
+  return { at, last }
+}
+
+/** A program whose fns are called from <main> (and may call one another, or themselves), so out and over have calls to leave. */
+function callingProgram(g: Gen): string {
+  const ctx: Ctx = { vars: [], fns: [], loop: false, ret: null, names: { n: 0 } }
+  const parts: string[] = []
+  for (let i = g.int(1, 3); i > 0; i--) parts.push(fnDecl(g, ctx, parts.length))
+  for (let i = g.int(2, 5); i > 0; i--) {
+    const f = g.pick(ctx.fns)
+    const called = `${f.name}(${f.params.map((t) => expr(g, ctx, t, 1)).join(', ')})`
+    if (f.ret === 'void') parts.push(`${called};`)
+    else {
+      const name = fresh(ctx)
+      parts.push(`let mut ${name} = ${called};`)
+      ctx.vars.push({ name, ty: f.ret, mut: true })
+    }
+    if (g.bool(0.4)) parts.push(stmt(g, ctx, 2))
+  }
+  return parts.join(g.bool(0.7) ? '\n' : ' ')
+}
+
+/** Where a debugger's run stands, as `boundaries` names a place. */
+const standing = (run: DebugRun): string => `${run.where().fn.name}@${run.where().at.pc}/${run.depth}`
+
+/** Turns of `way` until it stops. */
+function drained(run: DebugRun, way: Way, limit?: number): Stopped {
+  const g = run.going(way, limit)
+  for (;;) {
+    const s = run.turn(g)
+    if (s.kind !== 'going') return s
+  }
+}
+
+test('debugger marks: over the grammar programs, their twins with a line break for every space and the file programs, a mark on every order, each of step, over, out and order repeated, and random mixes of marks and ways stop exactly where a plain run stands after as many steps, end with its output, steps and stop, leave no BREAK where no mark is, and read the variables of the failing order after a failure', () => {
+  const limits: NoirLimits = { ...FUZZ_LIMITS, out: Number.MAX_SAFE_INTEGER }
+  const cases: { src: string; args: readonly string[]; input: Uint8Array }[] = []
+  for (const src of corpus(0x110, 1200, program).map((l) => l.src)) cases.push({ src, args: [], input: new Uint8Array(0) }, { src: src.replaceAll(' ', '\n'), args: [], input: new Uint8Array(0) })
+  const g = gen(0xf11e)
+  for (let i = 0; i < 800; i++) {
+    const src = fileProgram(g)
+    const args = Array.from({ length: g.int(0, 4) }, () => g.pick(ARGS))
+    cases.push({ src, args, input: randomInput(g) })
+  }
+  // The grammar's faults leave about one calling program in eight that compiles: the first 250 that do are kept.
+  const h = gen(0xca11)
+  for (let i = 0, kept = 0; i < 4_000 && kept < 250; i++) {
+    const src = callingProgram(h)
+    if (!compileProgram(src, 'p.cns').ok) continue
+    cases.push({ src, args: [], input: new Uint8Array(0) })
+    kept++
+  }
+  const count = { compiled: 0, marks: 0, stops: 0, outs: 0, mixes: 0, failed: 0 }
+  for (const [i, { src, args, input }] of cases.entries()) {
+    const c = compileProgram(src, 'p.cns')
+    if (!c.ok) continue
+    count.compiled++
+    const why = `case ${i} (${JSON.stringify(args)}, ${input.length} bytes of input): ${JSON.stringify(src.length > 300 ? `${src.slice(0, 300)}...` : src)}`
+    const p = c.program
+    const parts = programParts(p)!
+    const code = new Code(parts)
+    const compiled = code.fns.map((f) => Int32Array.from(f.code))
+    const opts = { args, limits, input, quantum: 16_384 }
+    const plain = fileRun(p, args, input, [Math.max(1, input.length)], Infinity, limits)
+    const { at, last } = boundaries(p, args, input, limits)
+    const every = code.fns.flatMap((f, fn) => [...orderStarts(f.code)].filter((pc) => pc < f.code.length).map((pc) => ({ fn, pc })))
+    /** One stop of a way: where the run stands must be where the plain run stood after as many steps. */
+    const stood = (run: DebugRun, what: string): void => {
+      count.stops++
+      assert.equal(standing(run), at.get(run.steps), `${what}: at step ${run.steps} on ${why}`)
+    }
+    /** The end of a run: the plain run's output, steps and stop, and no BREAK where no mark is. */
+    const ended = (run: DebugRun, out: NoirOut[], what: string): void => {
+      out.push(...run.take())
+      assert.deepEqual({ stop: run.final, out: joined(out), steps: run.steps }, plain, `${what} on ${why}`)
+      assert.ok(run.marksHold(), `${what}: the marks and the code agree on ${why}`)
+    }
+    // A mark on every order of every function, and go after go.
+    {
+      const run = new DebugRun(code, opts)
+      for (const a of every) run.plant(a)
+      const out: NoirOut[] = []
+      while (run.final === null) {
+        const s = drained(run, 'go')
+        out.push(...run.take())
+        if (s.kind !== 'mark') continue
+        count.marks++
+        stood(run, 'a mark')
+      }
+      ended(run, out, 'go from mark to mark')
+      // After a failure in an order, the variables are those of the failing order's function that held a value there.
+      if (plain.stop.kind === 'failed' && plain.stop.line > 0) {
+        count.failed++
+        const held = (last.fn.locals ?? []).filter((l) => l.from <= last.pc && last.pc < l.to)
+        const want = held.filter((l) => !held.some((m) => m.name === l.name && m.from > l.from)).map((l) => l.name)
+        assert.deepEqual(run.locals().map((l) => l.name), want, `the variables after the failure on ${why}`)
+      }
+    }
+    // Each way repeated to the end; out begins only inside a call (in <main> a step moves on instead).
+    for (const way of ['step', 'over', 'out', 'order'] as const) {
+      const run = new DebugRun(code, opts)
+      const out: NoirOut[] = []
+      while (run.final === null) {
+        const depth = run.depth
+        const w: Way = way === 'out' && depth === 0 ? 'step' : way
+        const s = drained(run, w)
+        out.push(...run.take())
+        if (run.final !== null) break
+        assert.equal(s.kind, 'arrived', `${w} on ${why}`)
+        stood(run, w)
+        if (w === 'out') {
+          assert.ok(run.depth < depth, `out stops shallower than it began on ${why}`)
+          count.outs++
+        }
+      }
+      ended(run, out, `${way} after ${way}`)
+    }
+    // Marks planted and lifted at random among the ways, go with a count among them, then go to the end.
+    {
+      const r = gen(i)
+      const run = new DebugRun(code, opts)
+      const planted: { fn: number; pc: number }[] = []
+      const out: NoirOut[] = []
+      for (let k = 0; k < 60 && run.final === null; k++) {
+        const roll = r.int(0, 9)
+        if (roll <= 2) {
+          const a = r.pick(every)
+          run.plant(a)
+          planted.push(a)
+        } else if (roll === 3 && planted.length > 0) run.lift(planted.splice(r.int(0, planted.length - 1), 1)[0]!)
+        else {
+          const way = r.pick(['go', 'step', 'over', 'out', 'order'] as const)
+          const w: Way = way === 'out' && run.depth === 0 ? 'order' : way
+          drained(run, w, w === 'go' && r.bool() ? r.int(1, 50) : undefined)
+          out.push(...run.take())
+          if (run.final === null) stood(run, `${w} among marks`)
+        }
+        assert.ok(run.marksHold(), `the marks and the code agree after a mix on ${why}`)
+      }
+      while (run.final === null) {
+        drained(run, 'go')
+        out.push(...run.take())
+      }
+      for (const a of planted) run.lift(a)
+      ended(run, out, 'a mix of marks and ways')
+      count.mixes++
+    }
+    assert.deepEqual(code.fns.map((f) => Int32Array.from(f.code)), compiled, `the program's own code was written on ${why}`)
+  }
+  const seen = JSON.stringify(count)
+  assert.ok(count.compiled > 400 && count.marks > 100_000 && count.stops > 500_000 && count.outs > 500 && count.failed > 100, seen)
 })

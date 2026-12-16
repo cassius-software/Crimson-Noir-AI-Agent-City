@@ -9,7 +9,8 @@
  * reads the same opcode tables the VM runs, so the listing cannot disagree with the machine. A function compiled with a
  * line table (a program file's) can also be listed with the table read out (`annotate`): before the first order of each
  * stretch of code the table gives a source line, a note the caller writes for that line (cnslist's `; L  source`).
- * A print's type names are worked out once a function, not once a value.
+ * A print's type names are worked out once a function, not once a value. `orderAt` gives the one line of the order at
+ * a pc, as the listing reads it, which cnsdebug shows as the order a run stands before (debug.ts).
  * What breaks if it is removed? `asm` and cnslist have nothing to show and no test can pin the compiler's output by eye.
  */
 import { tyName } from './ast.ts'
@@ -48,18 +49,35 @@ function listed(fn: CompiledFn, callee: (index: number) => CompiledFn | undefine
   while (pc < code.length) {
     const start = pc
     if (table !== undefined) for (; pair < table.length && table[pair]! <= start; pair += 2) lines.push(note!(table[pair + 1]!))
-    const op = code[pc++]!
-    const name = OP_NAMES[op] ?? `OP_${op}`
-    const count = OPERANDS[op] ?? 0
-    const operands: number[] = []
-    if (count < 0) {
-      const n = code[pc++]!
-      operands.push(n)
-      for (let k = 0; k < n; k++) operands.push(code[pc++]!)
-    } else for (let k = 0; k < count; k++) operands.push(code[pc++]!)
-    lines.push(`${addr(start)}  ${render(op, name, operands, operand, callee)}`)
+    const op = code[pc]!
+    const operands = operandsAt(code, pc)
+    pc += 1 + operands.length
+    lines.push(`${addr(start)}  ${render(op, OP_NAMES[op] ?? `OP_${op}`, operands, operand, callee)}`)
   }
   return lines
+}
+
+/** The operands of the order that starts at `pc`, as many as OPERANDS gives (for PRINT and EPRINT, the count first). */
+function operandsAt(code: Int32Array, pc: number): number[] {
+  const op = code[pc++]!
+  const count = OPERANDS[op] ?? 0
+  const operands: number[] = []
+  if (count < 0) {
+    const n = code[pc++]!
+    operands.push(n)
+    for (let k = 0; k < n; k++) operands.push(code[pc++]!)
+  } else for (let k = 0; k < count; k++) operands.push(code[pc++]!)
+  return operands
+}
+
+/**
+ * The one order of `fn` that starts at `pc`, as its line of the listing reads (`0033  PRINT 2 i32 i32`), the order
+ * read from `code` (a debugger passes the compiled code, never a copy with its marks in it). A debugger shows the order
+ * a run stands before with it.
+ */
+export function orderAt(fn: CompiledFn, code: Int32Array, pc: number, callee: (index: number) => CompiledFn | undefined): string {
+  const op = code[pc]!
+  return `${addr(pc)}  ${render(op, OP_NAMES[op] ?? `OP_${op}`, operandsAt(code, pc), (t) => ` ${tyName(fn.types[t]!)}`, callee)}`
 }
 
 function render(op: number, name: string, operands: number[], operand: (t: number) => string, callee: (index: number) => CompiledFn | undefined): string {
