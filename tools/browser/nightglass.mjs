@@ -19,8 +19,9 @@
  *   SwiftShader), able to reach nothing but 127.0.0.1 (loopbackOnly), as tools/browser/kernels.mjs runs it.
  * - Each scene prints one line as its GPU result arrives (`ok`, `FAIL`, or `deferred` for a scene
  *   nightglassCheck.ts DEFERRED names on this adapter, with its evidence, when its known fault is all that differs:
- *   the words the deferral names at the values it names, and nothing else); the corpus prints one line, or one FAIL
- *   line per message; then the times of each step and a summary line.
+ *   the words the deferral names at the values it names, and nothing else; a picture the scene draws only with a
+ *   feature the device was not opened with is left out and named: nightglassCheck.ts unopened); the corpus prints
+ *   one line, or one FAIL line per message; then the times of each step and a summary line.
  * - The exit code is 1 for a failed scene, a corpus message, any WebGPU error (an uncaptured one, or one that lost a
  *   scene's device), a page exception or console error, a refused prepare, a scene past 20 s, Chrome failing to
  *   start, or the whole run past 120 s (counted from the process's start, Chrome's start and the first navigation
@@ -443,26 +444,29 @@ export class Run {
       this.failed++
       return this.line(`nightglass: ${name} FAIL (the reference renderer: ${ref.error})`)
     }
-    const verdicts = this.mods.compare.compareOutput(ref.out, g.out, scene.tolerance)
+    // The pictures a scene draws only with a feature the device lacks are left out, and the line says so.
+    const { ref: refOut, skipped } = this.mods.check.unopened(scene, ref.out, this.info === null ? null : this.info.features)
+    const notDrawn = skipped.length === 0 ? '' : `; not drawn on this device: ${skipped.join(', ')}`
+    const verdicts = this.mods.compare.compareOutput(refOut, g.out, scene.tolerance)
     const v = verdictWords(verdicts)
     const deferral = this.info === null ? null : this.mods.check.deferralOf(name, this.info.adapter)
     // A deferral waives its known fault alone: the words it names, at the values it names. Anything more fails.
-    const beyond = deferral === null || v.ok ? null : this.mods.check.beyondDeferral(deferral, ref.out, g.out, scene.tolerance)
+    const beyond = deferral === null || v.ok ? null : this.mods.check.beyondDeferral(deferral, refOut, g.out, scene.tolerance)
     let text
     if (deferral !== null && v.ok) {
       this.deferred++
-      text = `nightglass: ${name} ok (${v.text}; ${g.ms} ms; deferred on this adapter, and it passes now: take it out of DEFERRED in nightglassCheck.ts)`
+      text = `nightglass: ${name} ok (${v.text}${notDrawn}; ${g.ms} ms; deferred on this adapter, and it passes now: take it out of DEFERRED in nightglassCheck.ts)`
     } else if (deferral !== null && beyond === null) {
       this.deferred++
-      text = `nightglass: ${name} deferred (fails on ${this.info.adapter}, by its known fault alone: ${v.text}; known fault: ${deferral.why}; ${g.ms} ms)`
+      text = `nightglass: ${name} deferred (fails on ${this.info.adapter}, by its known fault alone: ${v.text}${notDrawn}; known fault: ${deferral.why}; ${g.ms} ms)`
     } else if (v.ok) {
-      text = `nightglass: ${name} ok (${v.text}; ${g.ms} ms)`
+      text = `nightglass: ${name} ok (${v.text}${notDrawn}; ${g.ms} ms)`
     } else {
       this.failed++
       const more = beyond === null ? '' : `; beyond the known fault on ${this.info.adapter}: ${beyond}`
-      text = `nightglass: ${name} FAIL (${v.text}${more}; ${g.ms} ms; rules: ${scene.rules.join(', ')})`
+      text = `nightglass: ${name} FAIL (${v.text}${more}${notDrawn}; ${g.ms} ms; rules: ${scene.rules.join(', ')})`
     }
-    if (!v.ok && this.out !== null) this.writeShots(name, ref.out, g.out, verdicts)
+    if (!v.ok && this.out !== null) this.writeShots(name, refOut, g.out, verdicts)
     this.compareMs += performance.now() - t0
     return this.line(text)
   }
