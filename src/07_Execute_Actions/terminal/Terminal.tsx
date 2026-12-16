@@ -40,6 +40,8 @@ const MAX_HISTORY = 200
 const LIVE_MS = 250
 /** Stick to the bottom while the view is within this many pixels of it. */
 const STICK_PX = 32
+/** A scroll box's two heights, as one word to compare. */
+const boxOf = (s: HTMLElement): string => `${s.scrollHeight} ${s.clientHeight}`
 /** Longest entry: scripts can be long. */
 const MAX_CHARS = 8192
 const OFFLINE = offlineBridge(BRAND)
@@ -254,6 +256,10 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
   const histPos = useRef(0)
   const draft = useRef('')
   const stick = useRef(true)
+  /** The scroll box's two heights as last answered for (the output followed, or left where the operator scrolled). */
+  const box = useRef('')
+  /** An observer follows the box's changes of size (the effect below); without one a scroll is judged as it always was. */
+  const watched = useRef(false)
   const caretTo = useRef<number | null>(null)
   const liveFrame = useRef<readonly string[] | null>(null)
   /** How the running live view draws its next frame from the bridge (commands.ts LiveFrame), while one runs. */
@@ -462,7 +468,10 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
   // Follow the output unless the operator scrolled up; apply a caret move requested by history recall.
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
+    if (el) {
+      if (stick.current) el.scrollTop = el.scrollHeight
+      box.current = boxOf(el)
+    }
     const input = inputRef.current
     if (input && caretTo.current !== null) {
       input.setSelectionRange(caretTo.current, caretTo.current)
@@ -803,8 +812,29 @@ export function Terminal({ bridge, onOpenChange, fullscreen = false, onBoot, onM
 
   const onScroll = () => {
     const s = scrollRef.current
-    if (s) stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < STICK_PX
+    // A scroll the browser made itself because the box changed size (the box is not the one last answered for) is no
+    // operator scrolling up: read as one, it stopped the output being followed, and the effect below found nothing to do.
+    // Only where that effect watches the box: with no observer nothing would answer for the new box until the next
+    // line is printed, and the operator's own scrolling after a resize would go unread.
+    if (s && (!watched.current || boxOf(s) === box.current)) stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < STICK_PX
   }
+
+  // The box changes size with no line printed, too: the window is resized, or the text size or the screen's fit
+  // (screenFit.ts) changes and every line wraps anew. The output is followed then as well, or a console opened in a
+  // small window and then maximised stood scrolled up at an older line until the next Enter.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || typeof ResizeObserver !== 'function') return
+    const seen = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight
+      else stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX
+      box.current = boxOf(el)
+    })
+    seen.observe(el)
+    if (el.firstElementChild) seen.observe(el.firstElementChild)
+    watched.current = true
+    return () => { watched.current = false; seen.disconnect() }
+  }, [])
 
   // Click anywhere to type, unless the click finished a text selection (copying output must work).
   const onMouseUp = () => {

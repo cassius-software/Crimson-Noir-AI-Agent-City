@@ -33,6 +33,7 @@ import type { PadHand } from '../04_Connect_Hardware/gamepad.ts'
 import { KEYS_SETTINGS, type KeysSetting } from '../04_Connect_Hardware/keyboardSense.ts'
 import { BUZZ_LEVELS, BUZZ_MS, type BuzzLevel } from '../04_Connect_Hardware/keysBuzz.ts'
 import { fadeHeldBy } from './idleFade.ts'
+import { uiZoom } from './screenFit.ts'
 
 export type Contrast = 'auto' | 'high' | 'normal'
 export type Vision = 'none' | 'protan' | 'deutan' | 'tritan'
@@ -284,19 +285,20 @@ export function visionWord(v: Vision): string {
 export interface RootLike { dataset: { contrast?: string; pad?: string; keys?: string; assist?: string; buzz?: string }; style: { setProperty(name: string, value: string): void } }
 
 /**
- * Writes the settings onto the page's root: `data-contrast` (index.css keys its rules on it), `--ui-zoom`, and
+ * Writes the settings onto the page's root: `data-contrast` (index.css keys its rules on it), `--ui-zoom` (the text
+ * size times `fit`, the factor that fits the overlays to the window: screenFit.ts; 1 where none is given), and
  * `data-pad`, the hand the ways out of a stopped city read (padNav.ts), since they can stand where no prop reaches, and
  * for the on-screen keys, mounted beside the app (ScreenKeys.tsx), `data-keys` (the setting), `data-buzz` (how hard
  * they buzz) and `data-assist` (the hands they serve: "scan", "dwell", both or neither; never `data-scan`, which marks
  * the control the scan offers).
  */
-export function applyAccess(s: AccessSettings, prefersMore: boolean, root: RootLike): void {
+export function applyAccess(s: AccessSettings, prefersMore: boolean, root: RootLike, fit = 1): void {
   root.dataset.contrast = highContrast(s, prefersMore) ? 'high' : 'normal'
   root.dataset.pad = s.pad
   root.dataset.keys = s.keys
   root.dataset.buzz = s.buzz
   root.dataset.assist = [s.scan ? 'scan' : '', s.dwell ? 'dwell' : ''].filter(Boolean).join(' ')
-  root.style.setProperty('--ui-zoom', String(s.scale / 100))
+  root.style.setProperty('--ui-zoom', String(uiZoom(s.scale, fit)))
 }
 
 /** The page's glass (brand/tokens.css): the city blurred behind it, or solid ink with nothing blurred. */
