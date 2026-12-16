@@ -15,6 +15,10 @@
  *   indirect scene's indirect buffer written only by its own pass (no copy-dst use) and its draws bound where a buffer
  *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
  *   location taken gives, and a vertex buffer with no attributes before one with attributes;
+ * - what a scene's tolerance assumes of its data: the sampling scene's exactly compared cases read one texel and one
+ *   level within 1/8 of each coordinate and level (nearest filters only), its linear filters wrap no coordinate past
+ *   an f32 texel position's sub-texel precision, every case is drawn, and the lod scene's plane is one plane (no crease
+ *   between its triangles) whose level runs from magnified to past the last level;
  * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
@@ -68,7 +72,7 @@ const GALLERY: { readonly [scene: string]: string } = {
   'strips': '6a8bfb118eb3b99137da0a9e90f826f40111cabcb1e9daf688bac93dd4ebae68',
   'vertex-reach': 'f628bc465b7b7bc41dbbb2ea6b530b6a768b6fb488cb92f19d3d5f86dbcbccaa',
   'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
-  'sampling': '31747d74aeb8fcff6418e025c931854761d604383f0f584ee2fdd15266a3c91e',
+  'sampling': 'bfb7bbe4f867c16366d7b5a3c59e772587f44503a0b349f9d0c4c673b95cecd5',
   'lod': '94aa3e7fa04c3dfec25a6bf6b68e3593880328302db9b039ce2caba40d55ce0f',
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
@@ -750,6 +754,25 @@ test('sampling: where a picture is compared exactly, a nearest filter reads the 
     }
   }
   assert.ok(measured > 300 && exactByConstruction > 50, `${measured} coordinates measured, ${exactByConstruction} exact by construction`)
+})
+
+test('sampling: where a picture is compared within A7, a linear filter wraps only texel positions an f32 holds to 1/256 texel; the hold\'s 2^24 meets it under clamp alone', () => {
+  let linear = 0
+  for (const p of SAMPLE_PICTURES.filter((q) => !q.exact)) {
+    for (const g of p.groups) {
+      const s = g.sampler
+      if (s.mag !== 'linear' && s.min !== 'linear') continue
+      const wrap: readonly Wrap[] = typeof s.wrap === 'string' ? [s.wrap, s.wrap] : s.wrap === undefined ? ['clamp', 'clamp'] : [s.wrap[0], s.wrap[1]]
+      for (const [u, v] of g.cases) {
+        for (const [c, mode] of [[u, wrap[0]], [v, wrap[1]]] as const) {
+          linear++
+          // 8 texels at the first level: below 2^15 texels an f32 keeps 8 bits below the texel's unit.
+          if (mode !== 'clamp' && !Number.isNaN(c)) assert.ok(Math.abs(c * 8) < 2 ** 15, `${p.name}: a linear filter wraps the coordinate ${c} (${mode})`)
+        }
+      }
+    }
+  }
+  assert.ok(linear > 200, `${linear} coordinates`)
 })
 
 test('sampling: each picture\'s groups fit its 16 rows of cells; every case of a group is drawn, and only cells below the last group sample nothing', () => {

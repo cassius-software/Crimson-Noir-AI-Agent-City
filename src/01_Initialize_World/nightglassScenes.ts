@@ -1460,9 +1460,15 @@ const CENTRES = [0.0625, 0.3125, 0.5625, 0.9375, 1.3125, -0.6875, 2.8125, -1.187
 const SPOTS: readonly (readonly [number, number])[] = [
   [0.3, 0.71], [0.123, 0.877], [0.5, 0.5], [0, 1], [0.97, 0.03], [0.4375, 0.5625], [1.37, -0.21], [-0.66, 2.41], [3.1, -2.9], [0.25, 0.8125], [0.61, 0.39], [0.8, 0.2],
 ]
-/** NaN coordinates (read as 0), and coordinates the hold takes to +-2^24 (1e30, the infinities, the largest f32). */
+/** NaN coordinates (read as 0). */
+const NAN_COORDS: readonly (readonly [number, number])[] = [[Number.NaN, 0.3125], [0.5625, Number.NaN], [Number.NaN, Number.NaN]]
+/**
+ * NaN coordinates, and coordinates the hold takes to +-2^24 (1e30, the infinities, the largest f32). A linear filter
+ * meets the hold's 2^24 under clamp alone, where both texels it blends are the edge texel: under repeat and mirror its
+ * weights there lie past the precision of an f32 texel position (2^27 for 8 texels), which A7 leaves to the GPU.
+ */
 const ODD_COORDS: readonly (readonly [number, number])[] = [
-  [Number.NaN, 0.3125], [0.5625, Number.NaN], [Number.NaN, Number.NaN], [1e30, 0.3125], [-1e30, 0.5625], [0.3125, 1e30], [0.9375, -1e30], [Infinity, -Infinity], [-Infinity, 0.6875], [3.4e38, -3.4e38],
+  ...NAN_COORDS, [1e30, 0.3125], [-1e30, 0.5625], [0.3125, 1e30], [0.9375, -1e30], [Infinity, -Infinity], [-Infinity, 0.6875], [3.4e38, -3.4e38],
 ]
 /**
  * Explicit levels for nearest mips: magnified, between levels at least 0.2 from a half (the switch to the next level
@@ -1479,6 +1485,7 @@ const U32_LAYERS = [0, 1, 2, 3, 0xffffffff, 0x80000000, 0x7fffffff]
 const centred = (level: number, layer: number): SampleCase[] => CENTRES.map((u, i) => [u, CENTRES[(i + 5) % CENTRES.length], level, layer])
 const spots = (level: number, layer: number): SampleCase[] => SPOTS.map(([u, v]) => [u, v, level, layer])
 const odd = (level: number, layer: number): SampleCase[] => ODD_COORDS.map(([u, v]) => [u, v, level, layer])
+const nans = (level: number, layer: number): SampleCase[] => NAN_COORDS.map(([u, v]) => [u, v, level, layer])
 const atLevels = (u: number, v: number, list: readonly number[], layer: number): SampleCase[] => list.map((level) => [u, v, level, layer])
 const atLayers = (u: number, v: number, level: number, list: readonly number[]): SampleCase[] => list.map((layer) => [u, v, level, layer])
 
@@ -1508,8 +1515,8 @@ export const SAMPLE_PICTURES: readonly SamplePicture[] = [
     exact: false,
     groups: [
       { sampler: linear('clamp'), cases: [...spots(0.3, 0), ...odd(0.6, 1), ...atLevels(0.41, 0.63, LINEAR_LEVELS, 2), ...atLayers(0.27, 0.58, 1.3, I32_LAYERS)] },
-      { sampler: linear('repeat'), cases: [...spots(0.2, 1), ...odd(1.4, 2)] },
-      { sampler: linear('mirror'), cases: [...spots(1.6, 2), ...odd(0.9, 0)] },
+      { sampler: linear('repeat'), cases: [...spots(0.2, 1), ...nans(1.4, 2)] },
+      { sampler: linear('mirror'), cases: [...spots(1.6, 2), ...nans(0.9, 0)] },
       // Magnified, a linear filter; minified, nearest texels of two levels blended (so the coordinates sit on centres).
       { sampler: { mag: 'linear', min: 'nearest', mip: 'linear', wrap: 'repeat' }, cases: [...centred(-0.6, 0), ...centred(0.4, 1), ...centred(1.3, 2), ...centred(2.7, 0)] },
       // Magnified, a nearest texel; minified, a linear filter on the level a nearest mip picks.
@@ -1579,9 +1586,13 @@ function caseTable(p: SamplePicture): Uint8Array {
   return bytes
 }
 
-/** A texel of each sampled image (stored units: bytes, or the f32 of r32f): distinct bytes per position, layer and level. */
+/**
+ * A texel of each sampled image (stored units: bytes, or the f32 of r32f). In rgba8, red and green name the position,
+ * the level and the layer, so the nearest picture shows which texel was read; blue and alpha change little from a texel
+ * to the next, so that a GPU's 8-bit sub-texel weights (A7) stay well within two units wherever they meet.
+ */
 function sampledTexel(image: SampledImage, x: number, y: number, layer: number, level: number): number[] {
-  if (image === 'rgba8') return [x * 32 + level * 8 + 4, y * 32 + layer * 8 + 4, (x * 37 + y * 91 + layer * 53 + level * 29 + 17) & 255, 255 - ((x * 5 + y * 3 + layer * 7 + level * 11) & 63)]
+  if (image === 'rgba8') return [x * 32 + level * 8 + 4, y * 32 + layer * 8 + 4, 30 + x * 9 + y * 11 + layer * 20 + level * 5, 255 - x * 4 - y * 5 - layer * 9 - level * 3]
   if (image === 'rgba8-srgb') return [x * 34 + level * 3, y * 34 + level * 5, 250 - level * 60 - x * 2, 40 + y * 30]
   if (x === 7 && y === 7 && layer === 1 && level === 0) return [1e30]
   if (x === 0 && y === 0 && layer === 1 && level === 0) return [-3.5e-20]
