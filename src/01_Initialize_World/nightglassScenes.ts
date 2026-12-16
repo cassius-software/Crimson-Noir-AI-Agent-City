@@ -18,9 +18,9 @@
  * - A scene imports nothing but the folder's index.ts, nightglassCompare.ts and the two files of this folder whose
  *   modules the corpus lists (the kernels, and the back end's choice of the live location); everything it imports is
  *   a relative `.ts` path inside the Nightglass folder or this one, so the page can load it with types stripped.
- * - A scene asks nothing the WebGPU back end refuses until PR 8: no indirect draws or dispatches, no copy within one
- *   buffer or within one level of one layer of an image, and no two storage bindings of one resource that overlap with
- *   one of them writable in one draw or dispatch.
+ * - A scene asks nothing the WebGPU back end refuses: no two storage bindings of one resource that overlap with one of
+ *   them writable in one draw or dispatch (it runs indirect draws and dispatches, and copies within one buffer or
+ *   within one level of one layer of an image).
  * - A grid scene keeps every edge at least 1/8 pixel from every pixel centre (`grid` lists its shapes, in framebuffer
  *   pixels, and the test measures them), so coverage is the same under any rasteriser that meets the rules, and its
  *   pictures are compared exactly. A shape is a list of triangles drawn in one draw with the same values (a rectangle
@@ -516,8 +516,9 @@ const clears: Scene = {
 const pattern = (n: number, seed: number): number[] => Array.from({ length: n }, (_, i) => (Math.imul(seed + 1, 0x01000193) + Math.imul(i + 1, 0x9e3779b1)) >>> 0)
 
 /**
- * Design section 14.3 also lists same-buffer copies and image copies within one level and layer here. They join with
- * PR 8: until then the WebGPU back end refuses them before any work runs, so this scene leaves them out.
+ * Design section 14.3 also lists same-buffer copies and image copies within one level and layer here. The WebGPU back
+ * end runs them through scratch (nightglassEncode.ts), and nightglassGpu.test.ts holds them to the reference renderer
+ * on the fake; this scene does not list them yet.
  */
 const memory: Scene = {
   name: 'memory',

@@ -7,35 +7,45 @@
  * each of its refusals, the adapter report, every object kind and the WebGPU calls it makes (and the ones it shares or
  * never makes), uploads, copies, clears and readbacks landing the reference renderer's bytes bit for bit, draws and
  * dispatches judged by what the fake recorded (lazy binding, EMPTY groups, the zero block, dropped zero counts,
- * dynamic offsets split per set), fuzzed draws and dispatches the core accepts making no WebGPU error, one queue
- * submit and one `done` per submit in order, the hold (host bytes taken at submit, queue order kept, destroys
- * waiting), both branches of the submit contract (refused before the queue, or lost once a queue call ran), every way
- * the device is lost (device.lost, each scope filter, a rejected pop, a pipeline refused, a map refused, held work
- * that raises, the hold limit, an error behind any BackendDevice method), work taken before a loss dropped (its fence
- * never signalled, everything it used let go), a destroyed device freeing every pooled GPU object, held work encoding
- * its sets as they were at submit, and the refusals of what the next part of the slice brings and of storage bindings
- * WebGPU refuses as aliasing. Every WebGPU call made is checked to sit inside a scope trio.
+ * dynamic offsets split per set), fuzzed draws and dispatches the core accepts (indirect ones among them) making no
+ * WebGPU error, one queue submit and one `done` per submit in order, the hold (host bytes taken at submit, queue order
+ * kept, destroys waiting), both branches of the submit contract (refused before the queue, or lost once a queue call
+ * ran), every way the device is lost (device.lost, each scope filter, a rejected pop, a pipeline refused, a map
+ * refused, held work that raises, the hold limit, an error behind any BackendDevice method), work taken before a loss
+ * dropped (its fence never signalled, everything it used let go), a destroyed device freeing every pooled GPU object,
+ * held work encoding its sets as they were at submit, indirect draws and dispatches drawn and run exactly as the
+ * reference renderer draws and runs them (every reason it skips one, indexed base vertices, the device's `groups`,
+ * several batches, slot pages and windows of an indirect buffer, a strip pipeline's uint32 variant and a live
+ * location), copies within one buffer and within one level and layer of an image landing the reference's bytes
+ * through scratch (across a 4 MiB chunk and a 1024 tile, in every colour format), such a list submitted twice, and the
+ * refusal of storage bindings WebGPU refuses as aliasing. Every WebGPU call made is checked to sit inside a scope trio.
  * What breaks if it is removed? A change to the GPU back end that called WebGPU outside a scope, refused a submit
  * after work had reached the queue, called `done` early, twice or out of order, dropped a host byte, drew with a stale
- * group, or carried on after a WebGPU error would reach the browser check (or a phone) unnoticed.
+ * group, drew an indirect draw the reference skips (or skipped one it draws), or carried on after a WebGPU error would
+ * reach the browser check (or a phone) unnoticed.
  *
+ * The fake runs no shader, so the check kernels run as a stand-in the tests install on it (standIn(), which writes
+ * what indirectVerdict() says, the function nightglassKernels.test.ts holds the kernels to on the reference renderer),
+ * and an indirect draw or dispatch is judged by the numbers WebGPU was handed against what the reference renderer
+ * drew or ran (a fragment or compute lens marking a word per command).
  * The fake settles its promises only on flush(), so every test steps time itself; the hold's clock is a test clock.
  * Instances run with checks off where the ordering checker's barriers and image layouts are not what is under test;
  * the core still refuses every list a back end could not run.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FORMATS, arrayOf, createInstance, isFault, lens, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import { FORMATS, WGSL_HIDDEN, arrayOf, createInstance, isFault, lens, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type {
   Backend, BindingEntry, BindingLayout, BindingSet, Buffer, BufferUse, CommandArena, CommandList, Device, Fence, Format, Image, ImageInfo, LensModule,
-  PipelineLayout, Queue, RenderPipeline, RenderPipelineInfo, VertexBufferLayout, View,
+  Limits, PipelineLayout, Queue, RenderPipeline, RenderPipelineInfo, VertexBufferLayout, View,
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { SOFT_LIMITS } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { FakePipelineError, createFakeGpu } from './nightglassFake.node.ts'
-import type { FakeGpu, FakeGpuOptions } from './nightglassFake.node.ts'
+import type { FakeExecuted, FakeGpu, FakeGpuOptions } from './nightglassFake.node.ts'
 import { WEBGPU_LIMIT_NEEDS, adapterKind, liveLocation, prepareNightglassGpu, webgpuBackend } from './nightglassGpu.ts'
 import type { HoldClock, NightglassGpuFacts, WebgpuBackendOptions } from './nightglassGpu.ts'
-import { BUF_COPY_DST, BUF_MAP_READ, STAGING_USAGE, bufferUsage, imageUsage } from './nightglassPlan.ts'
+import { FLAG, KERNEL_GROUP, RECORD, RECORD_WORDS, indirectVerdict } from './nightglassKernels.ts'
+import { BUF_COPY_DST, BUF_MAP_READ, FORMAT_MAP, SCRATCH_IMAGE_USAGE, SLOT_PAGE_USAGE, STAGING_USAGE, bufferUsage, imageUsage } from './nightglassPlan.ts'
 
 // ---------------------------------------------------------------------------------------------------
 // The rig
@@ -96,9 +106,9 @@ class Rig {
   readonly queue: Queue
   readonly arena: CommandArena
 
-  constructor(backend: Backend, checks = false) {
+  constructor(backend: Backend, checks = false, limits: Partial<Limits> = {}) {
     const instance = createInstance({ app: 'gpu tests', backends: [backend], checks })
-    this.device = instance.open(instance.adapters()[0], { features: instance.adapters()[0].features })
+    this.device = instance.open(instance.adapters()[0], { features: instance.adapters()[0].features, limits })
     this.queue = this.device.queue(0, 0)
     this.arena = this.device.createCommandArena()
   }
@@ -188,12 +198,12 @@ interface GpuRig {
   readonly losses: string[]
 }
 
-async function gpuRig(o: { readonly fake?: FakeGpuOptions; readonly checks?: boolean; readonly options?: WebgpuBackendOptions } = {}): Promise<GpuRig> {
+async function gpuRig(o: { readonly fake?: FakeGpuOptions; readonly checks?: boolean; readonly options?: WebgpuBackendOptions; readonly limits?: Partial<Limits> } = {}): Promise<GpuRig> {
   const { fake, facts } = await prepared(o.fake)
   const clock = new TestClock()
   const losses: string[] = []
   const backend = webgpuBackend(facts, { clock, onLost: (r) => losses.push(r), ...o.options })
-  return { rig: new Rig(backend, o.checks === true), fake, facts, clock, losses }
+  return { rig: new Rig(backend, o.checks === true, o.limits), fake, facts, clock, losses }
 }
 
 /** The method names of the calls made since a mark. */
@@ -648,13 +658,19 @@ test('labels reach GPU objects and debug groups only with the labels option', as
 // Bytes, against the reference renderer
 
 /**
- * Runs a scenario on the reference renderer and on the GPU back end over the fake, and returns what each read back.
- * The scenario submits its work and returns the function that reads the results once the fences are signalled.
+ * Runs a scenario on the reference renderer and on the GPU back end over the fake (with the check kernels' stand-in,
+ * and `before` run on the GPU rig first), and returns what each read back. The scenario submits its work and returns
+ * the function that reads the results once the fences are signalled.
  */
-async function bothWays(scenario: (rig: Rig) => () => readonly Uint8Array[]): Promise<{ readonly soft: readonly Uint8Array[]; readonly gpu: readonly Uint8Array[]; readonly g: GpuRig }> {
+async function bothWays(
+  scenario: (rig: Rig) => () => readonly Uint8Array[],
+  o: { readonly before?: (g: GpuRig) => void } = {},
+): Promise<{ readonly soft: readonly Uint8Array[]; readonly gpu: readonly Uint8Array[]; readonly g: GpuRig }> {
   const soft = new Rig(softBackend())
   const readSoft = scenario(soft)
   const g = await gpuRig()
+  standIn(g)
+  o.before?.(g)
   const readGpu = scenario(g.rig)
   await g.fake.flush()
   return { soft: readSoft(), gpu: readGpu(), g }
@@ -1829,55 +1845,630 @@ test('held work encodes the sets as they were at submit: a set written meanwhile
 })
 
 // ---------------------------------------------------------------------------------------------------
-// What the next part of the slice brings, refused before any work runs
+// Indirect work, and copies within one resource, with the reference renderer as the oracle
 
-test('indirect draws and dispatches, and copies within one buffer or one level and layer of an image, are refused before any work runs', async () => {
-  const g = await gpuRig()
-  const { rig, fake } = g
-  const rt = attachment(rig)
-  const vb = rig.buffer('vb', 256, ['vertex'])
-  const ind = rig.buffer('ind', 256, ['indirect', 'storage'])
-  const pl0 = rig.device.createPipelineLayout({ sets: [] })
-  const p = rig.pipeline({ layout: pl0, vertex: vertexLens([0]), buffers: ONE_SLOT, fragment: colorLens() })
-  const L = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['compute'] }])
-  const layout = rig.device.createPipelineLayout({ sets: [L] })
-  const cp = rig.device.createComputePipeline({ layout, lens: rig.device.createLens(computeLens()) })
-  const set = rig.set(L, [{ binding: 0, buffer: rig.buffer('st', 256, ['storage']) }])
-  const buf = rig.buffer('buf', 1024, ['copy-src', 'copy-dst'])
-  const img = rig.image({ format: 'rgba8', width: 16, height: 16, use: ['copy-src', 'copy-dst'] })
-  await fake.flush()
-  const cases: [(l: CommandList) => void, RegExp][] = [
-    [(l) => {
-      l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
-      l.bindVertices(0, [{ buffer: vb }])
-      l.bindPipeline(p)
-      l.drawIndirect(ind, 0)
-      l.endPass()
-    }, /an indirect draw, whose check kernel is not encoded yet/],
-    [(l) => {
-      l.bindSets(layout, 0, [set])
-      l.bindPipeline(cp)
-      l.dispatchIndirect(ind, 0)
-    }, /an indirect dispatch, whose check kernel is not encoded yet/],
-    [(l) => l.copyBuffer(buf, buf, [{ from: 0, to: 512, size: 256 }]), /a copy within one buffer, whose scratch path is not encoded yet/],
-    [(l) => l.copyImage(img, img, [{ from: { width: 4, height: 4 }, to: { x: 8, y: 8 } }]), /a copy within one level and layer of one image, whose scratch path is not encoded yet/],
-  ]
-  for (const [record, words] of cases) {
-    const mark = fake.calls.length
-    const f = faultOf(() => rig.submit(record))
-    assert.equal(f.code, 'device')
-    assert.match(f.message, /WebGPU back end: submit: a list holds /)
-    assert.match(f.message, words)
-    assert.deepEqual(callsSince(fake, mark), [], 'no WebGPU call')
-    assert.equal(rig.device.lost(), null, 'the device goes on')
+/**
+ * Installs the fake's stand-in for the check kernels, which the fake cannot run (it runs no shader: see runDispatch in
+ * nightglassFake.node.ts). As the queue runs a dispatch of either kernel, each invocation i below `count` and below
+ * the workgroups dispatched times 64 writes what indirectVerdict() says the kernel writes for record first + i
+ * (nightglassKernels.test.ts holds both kernels to indirectVerdict() on the reference renderer). It reads `first` and
+ * `count` from the block at group 3, and the window, the records and the slot page from set 0, each as the device
+ * bound it, so a wrong window, page, offset, block or workgroup count shows. It counts the kernel dispatches it ran.
+ */
+function standIn(g: GpuRig): { dispatches: number } {
+  const ran = { dispatches: 0 }
+  const { draws, dispatches } = g.facts.kernels
+  g.fake.runDispatch = (d) => {
+    if (d.pipeline !== draws && d.pipeline !== dispatches) return
+    ran.dispatches++
+    const words = (group: number, binding: number): Uint32Array => {
+      const b = d.bytes(group, binding)
+      assert.ok(b !== null, `a kernel dispatch has binding ${binding} of group ${group} bound`)
+      return new Uint32Array(b.buffer, b.byteOffset, b.byteLength >>> 2)
+    }
+    const win = words(0, 0)
+    const rec = words(0, 1)
+    const out = words(0, 2)
+    const k = words(3, 0)
+    assert.deepEqual(d.counts.slice(1), [1, 1], 'a kernel dispatch is one row of workgroups')
+    const n = Math.min(k[1], d.counts[0] * KERNEL_GROUP)
+    for (let i = 0; i < n; i++) {
+      const at = (k[0] + i) * RECORD_WORDS
+      assert.ok(at + RECORD_WORDS <= rec.length, 'a record lies inside its work page')
+      const r = [...rec.subarray(at, at + RECORD_WORDS)]
+      // Each kernel handles a record as its own kind: the draw kernel never reads the dispatch bit, the other no flag.
+      r[RECORD.flags] = d.pipeline === dispatches ? r[RECORD.flags] | FLAG.dispatch : r[RECORD.flags] & ~FLAG.dispatch
+      const v = indirectVerdict(r, win)
+      const put = (word: number, value: number): void => {
+        assert.ok(word < out.length, 'a kernel writes inside its slot page')
+        out[word] = value
+      }
+      v.words.forEach((w, j) => put(r[RECORD.out] + j, w))
+      if (v.base !== null) put(r[RECORD.baseWord], v.base)
+    }
   }
-  // The same image at another level or layer is two subresources: it runs.
-  const two = rig.image({ format: 'rgba8', width: 16, height: 16, layers: 2, use: ['copy-src', 'copy-dst'] })
-  const ok = rig.submit((l) => l.copyImage(two, two, [{ from: { width: 4, height: 4 }, to: { layer: 1 } }]))
-  await fake.flush()
-  assert.ok(ok.signalled)
+  return ran
+}
+
+/** Records the descriptor of every bind group made from now on, by the group (to read a hidden block or a window back). */
+function groupDescriptors(fake: FakeGpu): Map<unknown, GPUBindGroupDescriptor> {
+  const seen = new Map<unknown, GPUBindGroupDescriptor>()
+  const d = fake.device as unknown as { createBindGroup: (x: GPUBindGroupDescriptor) => GPUBindGroup }
+  const real = d.createBindGroup.bind(d)
+  d.createBindGroup = (x) => {
+    const made = real(x)
+    seen.set(made, x)
+    return made
+  }
+  return seen
+}
+
+/** The buffer range of a bind group's first entry. */
+function firstRange(desc: GPUBindGroupDescriptor | undefined): { readonly buffer: GPUBuffer; readonly offset: number; readonly size: number } {
+  const r = desc === undefined ? undefined : ([...desc.entries][0]?.resource as GPUBufferBinding | undefined)
+  assert.ok(r?.buffer !== undefined, 'a bind group of one buffer')
+  return { buffer: r.buffer, offset: r.offset ?? 0, size: r.size ?? r.buffer.size - (r.offset ?? 0) }
+}
+
+/**
+ * A vertex lens that puts vertex index & 3 at a corner of a square around the picture, so that any three vertices in a
+ * row make a triangle covering pixels, and reads an f32x4 at each slot given (times 0). With `unsure` it writes its
+ * position only below vertex index 1000 (every vertex these tests draw), so it may leave it unwritten: the back end
+ * gives it a live location.
+ */
+function cornerLens(slots: readonly number[], unsure = false): LensModule {
+  const b = lens('vertex')
+  const i = b.builtin('vertex-index')
+  const k = b.and(i, b.u32(3))
+  let x = b.choose(b.lor(b.eq(k, b.u32(1)), b.eq(k, b.u32(2))), b.f32(4), b.f32(-4))
+  const y = b.choose(b.ge(k, b.u32(2)), b.f32(4), b.f32(-4))
+  for (const s of slots) x = b.add(x, b.mul(b.pick(b.input(s, 'f32x4'), 'x'), b.f32(0)))
+  const at = b.make('f32x4', x, y, b.f32(0), b.f32(1))
+  if (unsure) b.if(b.lt(i, b.u32(1000)), () => b.position(at))
+  else b.position(at)
+  return b.finish()
+}
+
+/** A fragment lens that marks word `c` (an inline constant) of a storage block: the draw drew. */
+function markFragment(): LensModule {
+  const b = lens('fragment')
+  const k = b.constants({ c: 'u32' })
+  const s = b.storage(0, 0, { w: arrayOf('u32') }, { writable: true })
+  b.write(s, ['w', b.read(k, 'c')], b.u32(1))
+  b.out(b.output(0, 'f32x4'), b.lit('f32x4', 1, 1, 1, 1))
+  return b.finish()
+}
+
+/** A compute lens of one invocation per workgroup that marks word `c` of a storage block: the dispatch ran. */
+function markCompute(): LensModule {
+  const b = lens('compute', { group: [1, 1, 1] })
+  const k = b.constants({ c: 'u32' })
+  const s = b.storage(0, 0, { w: arrayOf('u32') }, { writable: true })
+  b.write(s, ['w', b.read(k, 'c')], b.u32(1))
+  return b.finish()
+}
+
+const U32_MAX = 2 ** 32 - 1
+const MIB = 2 ** 20
+
+/**
+ * One indirect draw: its numbers (four, or five when indexed, the base vertex as u32 bits), whether the reference
+ * renderer draws it, and where its numbers lie (indirect buffer and offset; by default the first, at 32 times its index).
+ */
+interface DrawCase {
+  readonly indexed: boolean
+  readonly args: readonly number[]
+  readonly drawn: boolean
+  readonly why: string
+  readonly buffer?: number
+  readonly offset?: number
+}
+
+/** The indices every indexed case draws from: any three in a row from 0 or 3 make a triangle. */
+const DRAW_INDICES: readonly number[] = [0, 1, 2, 1, 2, 3]
+
+/** Every reason the reference renderer skips an indirect draw, over 8 vertices, 2 instances and DRAW_INDICES. */
+const DRAW_CASES: readonly DrawCase[] = [
+  { indexed: false, args: [3, 1, 0, 0], drawn: true, why: 'in range' },
+  { indexed: false, args: [6, 2, 1, 0], drawn: true, why: 'in range, both instances' },
+  { indexed: false, args: [3, 1, 5, 0], drawn: true, why: 'up to the last vertex' },
+  { indexed: false, args: [3, 1, 0, 1], drawn: false, why: 'a first instance other than 0' },
+  { indexed: false, args: [3, 1, 6, 0], drawn: false, why: 'vertices past the vertex buffer' },
+  { indexed: false, args: [3, 3, 0, 0], drawn: false, why: 'instances past the instance buffer' },
+  { indexed: false, args: [0, 1, 0, 0], drawn: false, why: 'no vertices' },
+  { indexed: false, args: [3, 0, 0, 0], drawn: false, why: 'no instances' },
+  { indexed: false, args: [U32_MAX, 1, 2, 0], drawn: false, why: 'a vertex count that overflows' },
+  { indexed: false, args: [3, 1, U32_MAX - 1, 0], drawn: false, why: 'a first vertex that overflows' },
+  { indexed: false, args: [3, U32_MAX, 0, 0], drawn: false, why: 'an instance count that overflows' },
+  { indexed: true, args: [3, 1, 0, 0, 0], drawn: true, why: 'in range' },
+  { indexed: true, args: [3, 2, 3, 4, 0], drawn: true, why: 'a base vertex' },
+  { indexed: true, args: [3, 1, 3, U32_MAX, 0], drawn: true, why: 'a negative base vertex' },
+  { indexed: true, args: [3, 1, 4, 0, 0], drawn: false, why: 'indices past the index buffer' },
+  { indexed: true, args: [3, 1, 0, 0, 2], drawn: false, why: 'a first instance other than 0' },
+  { indexed: true, args: [3, 3, 0, 0, 0], drawn: false, why: 'instances past the instance buffer' },
+  { indexed: true, args: [0, 1, 0, 2, 0], drawn: false, why: 'no indices' },
+  { indexed: true, args: [U32_MAX, 1, 1, 0, 0], drawn: false, why: 'an index count that overflows' },
+  { indexed: true, args: [2, 1, U32_MAX, 0, 0], drawn: false, why: 'a first index that overflows' },
+]
+
+interface DrawScene {
+  readonly topology?: 'triangles' | 'triangle-strip'
+  readonly unsure?: boolean
+  /** The sizes of the indirect buffers (by default one of 32 bytes per case). */
+  readonly sizes?: readonly number[]
+}
+
+/**
+ * Records and submits draw cases on a rig: the list writes each case's numbers into its indirect buffer, then one pass
+ * draws each case with its index as the inline constant (a fragment lens marking that word), over a vertex-rate buffer
+ * of 8 vertices and an instance-rate one of 2 (stride 16 each) and DRAW_INDICES as u32. Returns the marks' reader.
+ */
+function drawScene(rig: Rig, cases: readonly DrawCase[], o: DrawScene = {}): () => Uint32Array {
+  const rt = attachment(rig, 'rgba8', 4, 4)
+  const vb = rig.buffer('vb', 8 * 16, ['vertex'])
+  const inst = rig.buffer('inst', 2 * 16, ['vertex'])
+  const ib = rig.buffer('ib', 4 * DRAW_INDICES.length, ['index', 'copy-dst'])
+  const inds = (o.sizes ?? [32 * cases.length]).map((size, k) => rig.buffer(`ind${k}`, size, ['indirect', 'copy-dst']))
+  const bytes = 4 * cases.length
+  const marks = rig.buffer('marks', bytes, ['storage', 'copy-src', 'copy-dst'])
+  const rb = rig.buffer('rb', bytes, ['copy-dst'], KIND.readback)
+  const S = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['fragment'] }])
+  const layout = rig.device.createPipelineLayout({ sets: [S], constants: { size: 4, stages: ['fragment'] } })
+  const set = rig.set(S, [{ binding: 0, buffer: marks }])
+  const buffers: VertexBufferLayout[] = [
+    { stride: 16, attributes: [{ slot: 0, format: 'f32x4', offset: 0 }] },
+    { stride: 16, rate: 'instance', attributes: [{ slot: 1, format: 'f32x4', offset: 0 }] },
+  ]
+  const p = rig.pipeline({ layout, vertex: cornerLens([0, 1], o.unsure), buffers, fragment: markFragment(), topology: o.topology })
+  const where = (c: DrawCase, i: number): [Buffer, number] => [inds[c.buffer ?? 0], c.offset ?? 32 * i]
+  const fence = rig.submit((l) => {
+    l.updateBuffer(ib, 0, Uint32Array.from(DRAW_INDICES))
+    cases.forEach((c, i) => {
+      const [b, at] = where(c, i)
+      l.updateBuffer(b, at, Uint32Array.from(c.args))
+    })
+    l.zeroBuffer(marks, 0, bytes)
+    l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+    l.bindPipeline(p)
+    l.bindSets(layout, 0, [set])
+    l.bindVertices(0, [{ buffer: vb }, { buffer: inst }])
+    l.bindIndices(ib, 0, 'u32')
+    cases.forEach((c, i) => {
+      const [b, at] = where(c, i)
+      l.setConstants(layout, 0, new Uint32Array([i]))
+      if (c.indexed) l.drawIndexedIndirect(b, at)
+      else l.drawIndirect(b, at)
+    })
+    l.endPass()
+    l.copyBuffer(marks, rb, [{ from: 0, to: 0, size: bytes }])
+  })
+  return () => {
+    assert.ok(fence.signalled)
+    return new Uint32Array(rig.readback(rb).buffer)
+  }
+}
+
+/**
+ * Judges the indirect draws the fake ran (from `ran`, in order) by the reference renderer's marks: a drawn case is drawn
+ * from exactly the app's numbers; any other from numbers that draw nothing (zeros, or the app's own when they have no
+ * vertex or instance), and never from the app's buffer; an indexed draw's own hidden block holds the base vertex it
+ * is drawn with.
+ */
+function judgeDraws(fake: FakeGpu, ran: readonly FakeExecuted[], cases: readonly DrawCase[], marks: Uint32Array, made: Map<unknown, GPUBindGroupDescriptor>): void {
+  const draws = ran.filter((e) => e.op === 'drawIndirect' || e.op === 'drawIndexedIndirect')
+  assert.equal(draws.length, cases.length, 'every indirect draw reaches WebGPU')
+  cases.forEach((c, i) => {
+    const at = `draw ${i}, ${c.why}`
+    const e = draws[i]
+    assert.equal(e.op, c.indexed ? 'drawIndexedIndirect' : 'drawIndirect', at)
+    assert.equal(marks[i], c.drawn ? 1 : 0, `${at}: the reference renderer ${c.drawn ? 'draws' : 'skips'} it`)
+    const args = e.args.map((x) => x >>> 0)
+    if (c.drawn) assert.deepEqual(args, c.args, `${at}: drawn from the app's numbers`)
+    else {
+      assert.ok(args[0] === 0 || args[1] === 0, `${at}: drawn from numbers that draw nothing, not ${args.join(', ')}`)
+      assert.ok(args.every((x) => x === 0) || args.every((x, j) => x === c.args[j]), `${at}: zeros, or the app's own numbers`)
+    }
+    assert.notEqual(e.skipped, true, `${at}: WebGPU draws what it is given`)
+    if (c.indexed) {
+      const r = firstRange(made.get(e.groups?.[3]))
+      const bytes = fake.bufferBytes(r.buffer)
+      const base = new DataView(bytes.buffer, bytes.byteOffset).getUint32(r.offset + WGSL_HIDDEN.base, true)
+      assert.equal(base, args[3], `${at}: the base vertex in the draw's own hidden block`)
+    }
+  })
+}
+
+/** Runs draw cases on the reference renderer and on the back end over the fake (with the kernels' stand-in), and judges the GPU's draws. */
+async function drawBothWays(cases: readonly DrawCase[], o: DrawScene & { readonly before?: (g: GpuRig) => void } = {}): Promise<{
+  readonly g: GpuRig
+  readonly kernels: { dispatches: number }
+  readonly made: Map<unknown, GPUBindGroupDescriptor>
+  /** What the fake ran, and the calls made, for the scene. */
+  readonly ran: readonly FakeExecuted[]
+  readonly calls: readonly string[]
+}> {
+  const marks = drawScene(new Rig(softBackend()), cases, o)()
+  const g = await gpuRig()
+  const kernels = standIn(g)
+  const made = groupDescriptors(g.fake)
+  o.before?.(g)
+  const from = g.fake.executed.length
+  const mark = g.fake.calls.length
+  const read = drawScene(g.rig, cases, o)
+  await g.fake.flush()
+  read()
+  const ran = g.fake.executed.slice(from)
+  judgeDraws(g.fake, ran, cases, marks, made)
+  return { g, kernels, made, ran, calls: callsSince(g.fake, mark) }
+}
+
+/** The ops the fake ran, a kernel's dispatch named `check`. */
+function opsOf(g: GpuRig, ran: readonly FakeExecuted[] = g.fake.executed): string[] {
+  const { draws, dispatches } = g.facts.kernels
+  return ran.map((e) => (e.op === 'dispatch' && (e.pipeline === draws || e.pipeline === dispatches) ? 'check' : e.op))
+}
+
+test('indirect draws: the draw kernel keeps and skips each one as the reference renderer does, and WebGPU draws the checked numbers', async () => {
+  const { g, kernels, ran, calls } = await drawBothWays(DRAW_CASES)
+  // One batch on one slot page: one kernel dispatch, in a compute pass of its own right before the render pass.
+  assert.equal(kernels.dispatches, 1)
+  const ops = opsOf(g, ran)
+  const begin = ops.indexOf('beginRenderPass')
+  assert.deepEqual(ops.slice(begin - 1, begin + 1), ['check', 'beginRenderPass'])
+  assert.equal(count(calls, 'encoder.beginComputePass'), 1)
   clean(g)
 })
+
+test('indirect draws with a strip pipeline (its uint32 variant made by the submit) and a live location run end to end', async () => {
+  let seen: { readonly method: string; readonly arg: unknown }[] = []
+  const { g } = await drawBothWays(DRAW_CASES, { topology: 'triangle-strip', unsure: true, before: (g) => { seen = spy(g.fake, ['createRenderPipelineAsync', 'createShaderModule']) } })
+  const formats = seen.filter((s) => s.method === 'createRenderPipelineAsync').map((s) => (s.arg as GPURenderPipelineDescriptor).primitive?.stripIndexFormat)
+  assert.deepEqual(formats, ['uint16', 'uint32'], 'the uint32 variant is made when the submit needs it')
+  const codes = seen.filter((s) => s.method === 'createShaderModule').map((s) => (s.arg as GPUShaderModuleDescriptor).code)
+  assert.ok(codes.some((c) => /@location\(0\)/.test(c)) && codes.some((c) => /discard/.test(c)), 'the live value is carried and a fragment without it discarded')
+  clean(g)
+})
+
+test('check batches: two indirect buffers and more slots than one page holds, in one pass; every kernel dispatch in one compute pass right before it', async () => {
+  const cases = Array.from({ length: 300 }, (_, i): DrawCase => {
+    const indexed = i % 4 !== 0
+    const skip = i % 7 === 3
+    const args = indexed ? [3, 1 + (i % 2), 3 * (i % 2), i % 5, skip ? 1 : 0] : [3, 1 + (i % 2), i % 6, skip ? 1 : 0]
+    return { indexed, args, drawn: !skip, why: skip ? 'a first instance other than 0' : 'in range', buffer: i % 2, offset: 32 * (i >> 1) }
+  })
+  let pages = 0
+  const { g, kernels, ran, calls } = await drawBothWays(cases, {
+    sizes: [32 * 150, 32 * 150],
+    before: (g) => {
+      const d = g.fake.device as unknown as { createBuffer: (x: GPUBufferDescriptor) => GPUBuffer }
+      const real = d.createBuffer.bind(d)
+      d.createBuffer = (x) => {
+        if (x.usage === SLOT_PAGE_USAGE) pages++
+        return real(x)
+      }
+    },
+  })
+  assert.equal(pages, 2, 'the draws\' blocks and checked numbers take two slot pages')
+  assert.equal(kernels.dispatches, 4, 'one kernel dispatch per batch (one per buffer) and slot page')
+  const ops = opsOf(g, ran)
+  const begin = ops.indexOf('beginRenderPass')
+  assert.deepEqual(ops.slice(begin - 5, begin + 1), ['clearBuffer', 'check', 'check', 'check', 'check', 'beginRenderPass'])
+  assert.equal(count(calls, 'encoder.beginComputePass'), 1)
+  clean(g)
+})
+
+test('an indirect buffer past 128 MiB: each check binds a window of at most 128 MiB of it, and draws on both sides of a window\'s edge are checked', async () => {
+  const size = 128 * MIB + 65536
+  const cases: DrawCase[] = [
+    { indexed: false, args: [3, 1, 0, 0], drawn: true, why: 'the buffer\'s first numbers', offset: 0 },
+    { indexed: false, args: [3, 2, 1, 1], drawn: false, why: 'a first instance, below 128 MiB', offset: 128 * MIB - 48 },
+    { indexed: true, args: [3, 1, 0, 2, 0], drawn: true, why: 'numbers ending just below 128 MiB', offset: 128 * MIB - 32 },
+    { indexed: false, args: [6, 2, 2, 0], drawn: true, why: 'numbers across 128 MiB: a second window', offset: 128 * MIB - 12 },
+    { indexed: false, args: [3, 1, 4, 0], drawn: true, why: 'numbers past 128 MiB', offset: 128 * MIB + 4096 },
+    { indexed: true, args: [3, 1, 4, 0, 0], drawn: false, why: 'indices past the index buffer, near the end', offset: size - 52 },
+    { indexed: false, args: [3, 1, 5, 0], drawn: true, why: 'the buffer\'s last numbers', offset: size - 16 },
+  ]
+  const { g, kernels, made } = await drawBothWays(cases, { sizes: [size] })
+  const windows = [...made.values()].filter((d) => d.layout === g.facts.kernels.layout).map((d) => {
+    const r = firstRange(d)
+    return { offset: r.offset, size: r.size }
+  })
+  assert.deepEqual(windows, [{ offset: 0, size: 128 * MIB }, { offset: 128 * MIB - 256, size: size - (128 * MIB - 256) }])
+  assert.equal(kernels.dispatches, 2)
+  clean(g)
+})
+
+/** One indirect dispatch: its three counts, and whether the reference renderer runs it (on a device whose `groups` is 1000). */
+interface DispatchCase {
+  readonly args: readonly number[]
+  readonly ran: boolean
+  readonly why: string
+}
+
+const DISPATCH_GROUPS = 1000
+
+const DISPATCH_CASES: readonly DispatchCase[] = [
+  { args: [1, 1, 1], ran: true, why: 'one workgroup' },
+  { args: [DISPATCH_GROUPS, 1, 1], ran: true, why: 'the device\'s groups along x' },
+  { args: [2, 3, 4], ran: true, why: 'in range along every axis' },
+  { args: [1, DISPATCH_GROUPS, 1], ran: true, why: 'the device\'s groups along y' },
+  { args: [DISPATCH_GROUPS + 1, 1, 1], ran: false, why: 'past the device\'s groups along x (within WebGPU\'s limit)' },
+  { args: [1, DISPATCH_GROUPS + 1, 1], ran: false, why: 'past the device\'s groups along y' },
+  { args: [1, 1, DISPATCH_GROUPS + 1], ran: false, why: 'past the device\'s groups along z' },
+  { args: [0, 2, 2], ran: false, why: 'no workgroups' },
+  { args: [65536, 1, 1], ran: false, why: 'past WebGPU\'s maxComputeWorkgroupsPerDimension too' },
+  { args: [U32_MAX, U32_MAX, U32_MAX], ran: false, why: 'the largest counts' },
+]
+
+/**
+ * Records and submits dispatch cases on a rig: the list writes each case's counts, then one compute pass dispatches
+ * each with its index as the inline constant (a compute lens marking that word), and a direct dispatch after the last
+ * marks the word past them. Returns the marks' reader.
+ */
+function dispatchScene(rig: Rig, cases: readonly DispatchCase[]): () => Uint32Array {
+  const ind = rig.buffer('ind', 16 * cases.length, ['indirect', 'copy-dst'])
+  const bytes = 4 * (cases.length + 1)
+  const marks = rig.buffer('marks', bytes, ['storage', 'copy-src', 'copy-dst'])
+  const rb = rig.buffer('rb', bytes, ['copy-dst'], KIND.readback)
+  const S = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['compute'] }])
+  const layout = rig.device.createPipelineLayout({ sets: [S], constants: { size: 4, stages: ['compute'] } })
+  const set = rig.set(S, [{ binding: 0, buffer: marks }])
+  const cp = rig.device.createComputePipeline({ layout, lens: rig.device.createLens(markCompute()) })
+  const fence = rig.submit((l) => {
+    cases.forEach((c, i) => l.updateBuffer(ind, 16 * i, Uint32Array.from(c.args)))
+    l.zeroBuffer(marks, 0, bytes)
+    l.bindPipeline(cp)
+    l.bindSets(layout, 0, [set])
+    cases.forEach((_, i) => {
+      l.setConstants(layout, 0, new Uint32Array([i]))
+      l.dispatchIndirect(ind, 16 * i)
+    })
+    l.setConstants(layout, 0, new Uint32Array([cases.length]))
+    l.dispatch(1)
+    l.copyBuffer(marks, rb, [{ from: 0, to: 0, size: bytes }])
+  })
+  return () => {
+    assert.ok(fence.signalled)
+    return new Uint32Array(rig.readback(rb).buffer)
+  }
+}
+
+test('indirect dispatches: the dispatch kernel, right before each, keeps and skips it as the reference renderer does, past the device\'s groups and within', async () => {
+  const limits = { groups: DISPATCH_GROUPS }
+  const marks = dispatchScene(new Rig(softBackend(), false, limits), DISPATCH_CASES)()
+  const g = await gpuRig({ limits })
+  const kernels = standIn(g)
+  const read = dispatchScene(g.rig, DISPATCH_CASES)
+  await g.fake.flush()
+  read()
+  const ran = g.fake.executed
+  const ops = opsOf(g)
+  const at = ops.flatMap((op, k) => (op === 'dispatchIndirect' ? [k] : []))
+  assert.equal(at.length, DISPATCH_CASES.length, 'every indirect dispatch reaches WebGPU')
+  DISPATCH_CASES.forEach((c, i) => {
+    const words = `dispatch ${i}, ${c.why}`
+    const e = ran[at[i]]
+    assert.equal(marks[i], c.ran ? 1 : 0, `${words}: the reference renderer ${c.ran ? 'runs' : 'skips'} it`)
+    const args = e.args.map((x) => x >>> 0)
+    if (c.ran) assert.deepEqual(args, c.args, `${words}: run with the app's counts`)
+    else assert.ok(args.every((x) => x === 0) || (args.includes(0) && args.every((x, j) => x === c.args[j])), `${words}: run with zeros, not ${args.join(', ')}`)
+    assert.notEqual(e.skipped, true, `${words}: WebGPU runs what it is given`)
+    assert.equal(ops[at[i] - 1], 'check', `${words}: checked right before`)
+    assert.equal(ran[at[i] - 1].pipeline, g.facts.kernels.dispatches, `${words}: by the dispatch kernel`)
+  })
+  assert.equal(kernels.dispatches, DISPATCH_CASES.length, 'one kernel dispatch for each')
+  // The direct dispatch after the last check has the app's pipeline and groups set again.
+  assert.equal(marks[DISPATCH_CASES.length], 1)
+  const direct = ran.filter((_, k) => ops[k] === 'dispatch')
+  assert.equal(direct.length, 1)
+  assert.equal(direct[0].pipeline, ran[at[0]].pipeline)
+  assert.deepEqual(direct[0].groups?.slice(0, 3), ran[at[0]].groups?.slice(0, 3))
+  clean(g)
+})
+
+test('copies within one buffer run through scratch in chunks of at most 4 MiB, forwards and backwards, landing the reference renderer\'s bytes', async () => {
+  const size = 10 * MIB
+  let from = 0
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const up = rig.buffer('up', size, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(size, 21))
+    const buf = rig.buffer('buf', size, ['copy-src', 'copy-dst'])
+    const rb = rig.buffer('rb', size, ['copy-dst'], KIND.readback)
+    const fence = rig.submit((l) => {
+      l.copyBuffer(up, buf, [{ from: 0, to: 0, size }])
+      l.copyBuffer(buf, buf, [
+        // Forwards, across the 4 MiB chunk boundary: two chunks.
+        { from: 0, to: 5 * MIB, size: 4 * MIB + 4096 },
+        // Backwards, into the bytes just past the first region's source: one chunk.
+        { from: 9 * MIB + 512 * 1024, to: 4 * MIB + 8192, size: 256 * 1024 },
+      ])
+      l.copyBuffer(buf, rb, [{ from: 0, to: 0, size }])
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return [rig.readback(rb)]
+    }
+  }, { before: (g) => { from = g.fake.executed.length } })
+  sameBytes(soft, gpu)
+  const copies = g.fake.executed.slice(from).filter((e) => e.op === 'copyBufferToBuffer').map((e) => [...e.args])
+  // Each chunk into the scratch region (one offset of a work page) and back out of it, then the readback's copy.
+  const scratch = copies[0][1]
+  assert.deepEqual(copies, [
+    [0, scratch, 4 * MIB], [scratch, 5 * MIB, 4 * MIB],
+    [4 * MIB, scratch, 4096], [scratch, 9 * MIB, 4096],
+    [9 * MIB + 512 * 1024, scratch, 256 * 1024], [scratch, 4 * MIB + 8192, 256 * 1024],
+    [0, 0, size],
+  ])
+  clean(g)
+})
+
+test('copies within one level and layer of an image run tile by tile (at most 1024 on a side) through a scratch image of its format, in every colour format', async () => {
+  const W = 2070
+  const H = 1030
+  const ROW = 2304
+  const formats = (Object.keys(FORMATS) as Format[]).filter((f) => !FORMATS[f].depth)
+  let made: { readonly method: string; readonly arg: unknown }[] = []
+  let from = 0
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const big = rig.image({ format: 'r8', width: W, height: H, use: ['copy-src', 'copy-dst'] })
+    const up = rig.buffer('up', ROW * H, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(ROW * H, 31))
+    const rb = rig.buffer('rb', ROW * H, ['copy-dst'], KIND.readback)
+    const small = formats.map((format) => rig.image({ format, width: 8, height: 8, layers: 2, use: ['copy-src', 'copy-dst'] }))
+    const sup = rig.buffer('sup', 4096, ['copy-src'], KIND.upload)
+    rig.upload(sup, pattern(4096, 32))
+    const srb = rig.buffer('srb', 4096 * formats.length, ['copy-dst'], KIND.readback)
+    const fence = rig.submit((l) => {
+      l.copyBufferToImage(up, big, [{ offset: 0, rowBytes: ROW, region: { width: W, height: H } }])
+      l.copyImage(big, big, [
+        // Four tiles: 1024 and 6 columns by 1024 and 6 rows.
+        { from: { width: 1030, height: 1030 }, to: { x: 1036 } },
+        // Two tiles of 4 columns, into the columns between the first region's source and destination.
+        { from: { x: 2066, width: 4, height: 1030 }, to: { x: 1030 } },
+      ])
+      l.copyImageToBuffer(big, rb, [{ offset: 0, rowBytes: ROW, region: { width: W, height: H } }])
+      small.forEach((img, k) => {
+        l.copyBufferToImage(sup, img, [{ offset: 0, rowBytes: 256, region: { width: 8, height: 8 } }, { offset: 2048, rowBytes: 256, region: { layer: 1, width: 8, height: 8 } }])
+        l.copyImage(img, img, [
+          { from: { width: 3, height: 3 }, to: { x: 4, y: 4 } },
+          { from: { x: 5, width: 3, height: 2 }, to: { y: 5 } },
+          // Another layer of the same image is another subresource: copied straight.
+          { from: { width: 4, height: 4 }, to: { layer: 1, x: 2 } },
+        ])
+        l.copyImageToBuffer(img, srb, [{ offset: 4096 * k, rowBytes: 256, region: { width: 8, height: 8 } }, { offset: 4096 * k + 2048, rowBytes: 256, region: { layer: 1, width: 8, height: 8 } }])
+      })
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return [rig.readback(rb), rig.readback(srb)]
+    }
+  }, {
+    before: (g) => {
+      made = spy(g.fake, ['createTexture'])
+      from = g.fake.executed.length
+    },
+  })
+  sameBytes(soft, gpu)
+  const copies = g.fake.executed.slice(from).filter((e) => e.op === 'copyTextureToTexture')
+  assert.equal(copies.length, 2 * 6 + 5 * formats.length, 'two copies per tile, and one per region copied straight')
+  assert.ok(copies.every((e) => e.args[8] <= 1024 && e.args[9] <= 1024), 'no tile past 1024 on a side')
+  // The images the scenario made come first; then the scratch images the submit made.
+  const scratch = made.slice(1 + formats.length).map((s) => s.arg as GPUTextureDescriptor)
+  assert.ok(scratch.every((d) => d.usage === SCRATCH_IMAGE_USAGE))
+  assert.deepEqual(scratch.map((d) => [d.format, ...(d.size as number[])]), [['r8unorm', 1024, 1024, 1], ...formats.map((f) => [FORMAT_MAP[f], 4, 4, 1])])
+  clean(g)
+})
+
+test('a list of indirect work and copies within one resource submitted twice checks and copies again, and makes no GPU object the second time', async () => {
+  const cases = DRAW_CASES.filter((_, i) => i % 3 === 0)
+  // The second time, each case drawn has a first instance of 1, and each skipped only for its first instance has 0.
+  const flipped = cases.map((c): DrawCase => {
+    const fi = c.args.length - 1
+    if (c.drawn) return { ...c, args: c.args.map((x, j) => (j === fi ? 1 : x)), drawn: false, why: `${c.why}, then a first instance of 1` }
+    if (c.args[fi] !== 0) return { ...c, args: c.args.map((x, j) => (j === fi ? 0 : x)), drawn: true, why: `${c.why}, then a first instance of 0` }
+    return c
+  })
+  /** Steps on one rig: the list made, then submitted, its numbers changed, and submitted again; each step's readbacks. */
+  const steps = async (rig: Rig, settle: () => Promise<void>, between?: () => void): Promise<Uint8Array[][]> => {
+    const rt = attachment(rig, 'rgba8', 4, 4)
+    const vb = rig.buffer('vb', 8 * 16, ['vertex'])
+    const inst = rig.buffer('inst', 2 * 16, ['vertex'])
+    const ib = rig.buffer('ib', 4 * DRAW_INDICES.length, ['index', 'copy-dst'])
+    const ind = rig.buffer('ind', 32 * cases.length + 16, ['indirect', 'copy-dst'])
+    const marks = rig.buffer('marks', 256, ['storage', 'copy-src', 'copy-dst'])
+    const buf = rig.buffer('buf', 4096, ['copy-src', 'copy-dst'])
+    const img = rig.image({ format: 'rgba8', width: 8, height: 8, use: ['copy-src', 'copy-dst'] })
+    const up = rig.buffer('up', 4096, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(4096, 41))
+    const rb = rig.buffer('rb', 256 + 4096 + 2048, ['copy-dst'], KIND.readback)
+    const S = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['fragment', 'compute'] }])
+    const layout = rig.device.createPipelineLayout({ sets: [S], constants: { size: 4, stages: ['fragment', 'compute'] } })
+    const set = rig.set(S, [{ binding: 0, buffer: marks }])
+    const buffers: VertexBufferLayout[] = [
+      { stride: 16, attributes: [{ slot: 0, format: 'f32x4', offset: 0 }] },
+      { stride: 16, rate: 'instance', attributes: [{ slot: 1, format: 'f32x4', offset: 0 }] },
+    ]
+    const p = rig.pipeline({ layout, vertex: cornerLens([0, 1]), buffers, fragment: markFragment() })
+    const cp = rig.device.createComputePipeline({ layout, lens: rig.device.createLens(markCompute()) })
+    const write = (l: CommandList, list: readonly DrawCase[], groups: number): void => {
+      list.forEach((c, i) => l.updateBuffer(ind, 32 * i, Uint32Array.from(c.args)))
+      l.updateBuffer(ind, 32 * cases.length, Uint32Array.from([groups, 1, 1]))
+    }
+    rig.submit((l) => {
+      l.updateBuffer(ib, 0, Uint32Array.from(DRAW_INDICES))
+      l.copyBuffer(up, buf, [{ from: 0, to: 0, size: 4096 }])
+      l.copyBufferToImage(up, img, [{ offset: 0, rowBytes: 256, region: { width: 8, height: 8 } }])
+      write(l, cases, 1)
+    })
+    const list = rig.list((l) => {
+      l.zeroBuffer(marks, 0, 256)
+      l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+      l.bindPipeline(p)
+      l.bindSets(layout, 0, [set])
+      l.bindVertices(0, [{ buffer: vb }, { buffer: inst }])
+      l.bindIndices(ib, 0, 'u32')
+      cases.forEach((c, i) => {
+        l.setConstants(layout, 0, new Uint32Array([i]))
+        if (c.indexed) l.drawIndexedIndirect(ind, 32 * i)
+        else l.drawIndirect(ind, 32 * i)
+      })
+      l.endPass()
+      l.bindPipeline(cp)
+      l.bindSets(layout, 0, [set])
+      l.setConstants(layout, 0, new Uint32Array([cases.length]))
+      l.dispatchIndirect(ind, 32 * cases.length)
+      l.copyBuffer(buf, buf, [{ from: 0, to: 2048, size: 1024 }, { from: 3072, to: 1024, size: 1024 }])
+      l.copyImage(img, img, [{ from: { width: 4, height: 8 }, to: { x: 4 } }])
+      l.copyBuffer(marks, rb, [{ from: 0, to: 0, size: 256 }])
+      l.copyBuffer(buf, rb, [{ from: 0, to: 256, size: 4096 }])
+      l.copyImageToBuffer(img, rb, [{ offset: 4352, rowBytes: 256, region: { width: 8, height: 8 } }])
+    }, false)
+    const out: Uint8Array[][] = []
+    for (let k = 0; k < 2; k++) {
+      if (k === 1) {
+        rig.submit((l) => write(l, flipped, 2))
+        await settle()
+        between?.()
+      }
+      const f = rig.device.createFence()
+      rig.queue.submit([{ lists: [list] }], f)
+      await settle()
+      assert.ok(f.signalled)
+      out.push([rig.readback(rb)])
+    }
+    return out
+  }
+  const soft = await steps(new Rig(softBackend()), async () => {})
+  // The reference renderer's marks: the draws and the dispatch are checked each time with the numbers as they are then.
+  const marks = soft.map((s) => new Uint32Array(s[0].buffer, 0, cases.length + 1))
+  const g = await gpuRig()
+  const kernels = standIn(g)
+  const made = groupDescriptors(g.fake)
+  const first = g.fake.executed.length
+  let mark = 0
+  let from = 0
+  const gpu = await steps(g.rig, () => g.fake.flush(), () => {
+    // Judged before the second run overwrites the hidden blocks (the change in between writes none).
+    judgeDraws(g.fake, g.fake.executed.slice(first), cases, marks[0], made)
+    mark = g.fake.calls.length
+    from = g.fake.executed.length
+  })
+  // The copies within one buffer and one image run again on what the first run left: the bytes past the marks agree.
+  for (let k = 0; k < 2; k++) sameBytes([soft[k][0].subarray(256)], [gpu[k][0].subarray(256)])
+  judgeDraws(g.fake, g.fake.executed.slice(from), flipped, marks[1], made)
+  assert.deepEqual(flipped.map((c) => c.drawn), [false, true, false, false, false, true, false])
+  const dispatched = g.fake.executed.filter((e) => e.op === 'dispatchIndirect').map((e) => [...e.args])
+  assert.deepEqual(dispatched, [[1, 1, 1], [2, 1, 1]])
+  assert.deepEqual(marks.map((m) => m[cases.length]), [1, 1])
+  assert.equal(kernels.dispatches, 4, 'a draw batch and a dispatch check each time')
+  const calls = callsSince(g.fake, mark)
+  for (const m of ['device.createBindGroup', 'device.createBuffer', 'device.createTexture']) assert.equal(count(calls, m), 0, `no ${m} the second time`)
+  assert.equal(count(calls, 'queue.submit'), 1)
+  clean(g)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Storage bindings WebGPU refuses as aliasing
 
 /** A fragment lens writing two storage blocks of set 0 (bindings 0 and 1). */
 function twoStorageFragment(): LensModule {
@@ -2049,9 +2640,10 @@ test('a submit that raises once a queue call has run loses the device before it 
   assert.equal(faultOf(() => rig.submit((l) => l.zeroBuffer(dev, 0, 16))).code, 'device')
 })
 
-test('fuzzed draws and dispatches the core accepts make no WebGPU error: every one encoded, with lazy binding, in one queue submit', async () => {
+test('fuzzed draws and dispatches the core accepts, indirect ones among them, make no WebGPU error: every one encoded, with lazy binding, in one queue submit', async () => {
   for (const seed of [3, 4, 5, 6]) {
     const g = await gpuRig()
+    standIn(g)
     const { rig, fake } = g
     const r = xorshift(seed)
     const int = (n: number): number => Math.floor(r() * n)
@@ -2074,9 +2666,13 @@ test('fuzzed draws and dispatches the core accepts make no WebGPU error: every o
     const clayout = rig.device.createPipelineLayout({ sets: [S] })
     const cp = rig.device.createComputePipeline({ layout: clayout, lens: rig.device.createLens(computeLens()) })
     const cset = rig.set(S, [{ binding: 0, buffer: rig.buffer('st', 256, ['storage']) }])
+    // Indirect numbers: eight draws (some kept, some skipped by the kernel) and eight dispatches.
+    const ind = rig.buffer('ind', 512, ['indirect', 'copy-dst'])
+    const numbers = Uint32Array.from({ length: 128 }, (_, k) => (k < 64 ? [3, 1, 0, 0, 0, 6, 2, 1][(k + int(3)) % 8] : int(4)))
     await fake.flush()
     const before = fake.executed.length
     let draws = 0
+    let indirect = 0
     let dispatches = 0
     const why = new Map<string, number>()
     const tryIt = (f: () => void): boolean => {
@@ -2091,6 +2687,7 @@ test('fuzzed draws and dispatches the core accepts make no WebGPU error: every o
       }
     }
     const f = rig.submit((l) => {
+      l.updateBuffer(ind, 0, numbers)
       for (let pass = 0; pass < 4; pass++) {
         l.beginPass({ colors: [{ view: rt.view, load: pick(['keep', 'clear', 'any'] as const), store: 'keep', clear: [r(), r(), r(), 1] }] })
         // Binding state starts empty in every pass: bind enough for most draws to be accepted, then fuzz.
@@ -2099,7 +2696,7 @@ test('fuzzed draws and dispatches the core accepts make no WebGPU error: every o
         l.bindVertices(0, [{ buffer: pick(vbs) }, { buffer: pick(vbs) }])
         l.bindIndices(pick(ibs), 0, 'u16')
         for (let n = 0; n < 40; n++) {
-          const k = int(13)
+          const k = int(15)
           if (k === 0) tryIt(() => l.bindPipeline(pick(pipelines)))
           else if (k === 1) tryIt(() => l.bindSets(layout, int(2), [pick(sets)], [256 * int(4)]))
           else if (k === 2) tryIt(() => l.bindSets(layout, 0, [pick(sets), pick(sets)], [256 * int(4), 256 * int(4)]))
@@ -2113,6 +2710,10 @@ test('fuzzed draws and dispatches the core accepts make no WebGPU error: every o
             const v = pick([0, 3, 4, 6])
             const i = pick([0, 1, 2])
             if (tryIt(() => l.draw(v, i, int(3), int(2))) && v > 0 && i > 0) draws++
+          } else if (k === 13) {
+            if (tryIt(() => l.drawIndirect(ind, 32 * int(8)))) indirect++
+          } else if (k === 14) {
+            if (tryIt(() => l.drawIndexedIndirect(ind, 32 * int(8)))) indirect++
           } else {
             const v = pick([0, 3, 6])
             const i = pick([0, 1, 2])
@@ -2123,7 +2724,8 @@ test('fuzzed draws and dispatches the core accepts make no WebGPU error: every o
         l.bindSets(clayout, 0, [cset])
         l.bindPipeline(cp)
         for (let n = int(3); n > 0; n--) {
-          l.dispatch(int(3), 1 + int(2), 1)
+          if (int(2) === 0) l.dispatch(int(3), 1 + int(2), 1)
+          else l.dispatchIndirect(ind, 256 + 16 * int(8))
           dispatches++
         }
       }
@@ -2132,9 +2734,12 @@ test('fuzzed draws and dispatches the core accepts make no WebGPU error: every o
     await fake.flush()
     assert.ok(f.signalled, `seed ${seed}`)
     assert.ok(draws > 10, `seed ${seed}: ${draws} draws were accepted ${JSON.stringify([...why])}`)
+    assert.ok(indirect > 5, `seed ${seed}: ${indirect} indirect draws were accepted`)
     const ran = fake.executed.slice(before)
+    const ops = opsOf(g, ran)
     assert.equal(ran.filter((e) => e.op === 'draw' || e.op === 'drawIndexed').length, draws, `seed ${seed}: every accepted draw with a count is encoded`)
-    assert.equal(ran.filter((e) => e.op === 'dispatch').length, dispatches, `seed ${seed}`)
+    assert.equal(ran.filter((e) => e.op === 'drawIndirect' || e.op === 'drawIndexedIndirect').length, indirect, `seed ${seed}: every accepted indirect draw is encoded`)
+    assert.equal(ops.filter((op) => op === 'dispatch' || op === 'dispatchIndirect').length, dispatches, `seed ${seed}`)
     assert.ok(count(callsSince(fake, mark), 'queue.submit') <= 1)
     assert.equal(fake.submits, 1 + 2, `seed ${seed}: the prepare step's two and this one`)
     clean(g)
