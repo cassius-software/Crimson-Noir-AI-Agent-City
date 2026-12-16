@@ -264,6 +264,7 @@ drives a player of its own, entering, leaving and righting its own car (see Spli
 | `?dwell=1`, `?scan=1` | The dwell click, or single-switch scanning, for this visit (`0` turns a kept one off; see Accessibility) |
 | `?pad=left`, `?pad=right` | A one-handed pad layout for this visit (`both` restores the two-handed one; see Accessibility) |
 | `?announce=0` | No screen-reader lines of the district, vehicles, seats and toasts for this visit (see Accessibility) |
+| `?lang=fr` | The page's language for this visit: `en`, `fr`, `es`, `pt-BR` or `de` (`?lang=auto` follows the device over a kept choice); not kept (see Languages) |
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
 | `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
@@ -2204,6 +2205,7 @@ suspended while you type.
   `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off]`, `render [on|off]`,
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
   `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]`,
+  `lang [list|auto|<tag>]`,
   `ping [go|look|gather|wait|clear]`,
   `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
   `robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]`,
@@ -2287,6 +2289,10 @@ suspended while you type.
   frame, the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad
   layout and the screen reader's lines, kept between visits; `access reset` restores the defaults (see Accessibility
   under Onboarding and the spatial HUD).
+- `lang [list|auto|<tag>]` prints the page's language (which one, how it was chosen, the tag its numbers are written
+  in, and the languages the device asks for), lists each language with how much of it is translated, or chooses one,
+  kept between visits; `lang auto` forgets the choice and follows the device again (see Languages). The console's own
+  lines stay in English for now.
 - `haptics [on|off]` turns the controller's rumble and the phone's vibration on or off: the guardrails' feel at the
   wheel (the limiter's hum, the thump) and a check's tap (see The operator's progression). The triggers' resistance is
   force, not vibration, and stays. `haptics` alone says which; `?haptics=0` starts them off.
@@ -6085,6 +6091,31 @@ download, the page's device lost (by a wrapped `lost` promise), a realm halt and
 card and Restart focused, Enter restarting and a stand-in pad reaching the console. Not verified, and needing the
 device: the words and settings paths on a real iPhone, the home-screen app, the Windows app's WebView2, a real driver
 reset and a real pad.
+
+## Languages
+
+The page's words come from catalogs in `src/lang` (English is the source; `docs/translating.md` is the guide for
+translators). This first slice translates the touch Menu, the pad's menu and the Language item on Sloane's card;
+the HUD, the cards, the onboarding, the first walk and the console still speak English, and are next.
+
+- **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
+  else the device's own where a catalog is complete for it (its region too: numbers are written as the device's
+  region writes them, and `<html lang>` names it to a screen reader), else English. French, Spanish, Brazilian
+  Portuguese and German are **previews**: complete for what is translated so far, but never chosen for a device by
+  themselves; a player picks one. A line whose English changed after it was translated shows in English until it is
+  translated again, so a preview never shows an out-of-date sentence.
+- **Choosing.** The touch Menu's and the pad's menu's **Language** item (the globe) steps through Auto, English,
+  Français, Español, Português (Brasil) and Deutsch, the menu staying open; each is named in its own language, so a
+  player who cannot read the current one can still find theirs. Sloane's card has the same item under Help. The
+  console's `lang` does the same by tag.
+- **What is checked.** Every line of every language parses; a translation has only English's keys, the same values
+  and choices, and the plural forms its own language uses; no line carries a direction override, a hidden character,
+  markup, a web address or anything the 14A screen refuses (`src/lang/catalogs.test.ts`). A language written in a
+  script other than Latin is not offered until the 14A screen reads that script. The translations in this slice
+  were written by Claude and have not yet been read by a native speaker of each language.
+- **Not yet.** Right-to-left languages, fonts for other scripts, speech in other languages (the page's own
+  recogniser and the voices are English), Sloane's model answering in the player's language, and the installers'
+  and operating systems' own language settings.
 
 ## Constraints
 

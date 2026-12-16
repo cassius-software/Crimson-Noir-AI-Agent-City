@@ -15,6 +15,21 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
+  in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
+  dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
+  and reads word for word as before. French, Spanish, Brazilian Portuguese and German are previews: offered, never
+  chosen for a device by themselves. A visit's language is `?lang=`, else the one kept (`civic-simulation:lang:v1`),
+  else the device's own where a catalog is complete for it, else English; `<html lang dir>` follows it. The touch
+  Menu, the pad's menu and Sloane's card (Help) have a **Language** item that steps through them, each named in its
+  own language, and the console has `lang [list|auto|<tag>]`. This slice translates the two menus and that item; the
+  HUD, the cards, the onboarding, the first walk and the console's own lines stay English for now. Each translated
+  line carries a fingerprint of its English, so a line whose English changes shows in English until translated
+  again. `src/lang/catalogs.test.ts` holds every line of every language to the grammar, English's values and choices,
+  the language's own plural forms, no direction or hidden characters, no markup or web address, and the 14A screen;
+  a language in a script that screen cannot read is not offered. The translations were written by Claude and have not
+  been read by native speakers. `docs/translating.md` is the translators' guide.
+
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
   `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
   language check and compile all of it, and only then runs it, with the words after the file as its arguments:

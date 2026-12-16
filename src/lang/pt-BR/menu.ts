@@ -26,6 +26,6 @@ export const menu = {
   language: ['Idioma · {name}', '0b7jjx7'],
   keyboard: ['Teclado', '0b1qnmc'],
   label: ['Menu', '007q5wa'],
-  gestureNote: ['{item}: pressione de novo com uma tecla, um clique ou um toque. O navegador só permite isso quando a própria pessoa pressiona.', '0wgcr15'],
+  gestureNote: ['{item}: selecione de novo com uma tecla, um clique ou um toque. O navegador só permite isso a partir de uma ação direta sua.', '0wgcr15'],
   padHint: ['{choose} escolher · {close} fechar', '19v0ibs'],
 } as const satisfies Translation<typeof en>
