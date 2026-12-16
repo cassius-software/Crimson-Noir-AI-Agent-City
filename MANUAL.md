@@ -2826,7 +2826,9 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   side, the standing is a line of the header panel instead, always on screen: `Level 3 · 1,250 credits` with the XP
   toward the next level as a thin bar under it, and for those four seconds what the check paid
   (`+40 XP, +150 credits`) in the line's own place, so nothing on the screen moves; the H key or the menu's Hide HUD
-  hides it with the rest. A check the city earns makes no toast unless it found something or had a windfall: the chip and the
+  hides it with the rest. During the first walk on a phone held upright that line stands where the header's signals
+  line usually is, so the header is no taller while the walk's strip is under it; the signals line is back when the
+  walk is over. A check the city earns makes no toast unless it found something or had a windfall: the chip and the
   chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
   `?audio=0`) the chip alone shows it; `audio 0` silences the city and keeps every caption. `haptics off` or
   `?haptics=0` stills the tap and the vibration. How they feel on real controllers and phones is unverified.

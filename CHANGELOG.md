@@ -15,6 +15,22 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **During the first walk on a phone held upright, the standing takes the signals' line.** The header line that puts
+  the level and the credits on a phone (the entry after next) made the header 24 px taller, and on a phone held
+  upright the header and the first walk's strip are all the HUD's column may hold beside the minimap. On a small
+  page (360 x 552, an Android phone under its browser's bars) Sloane's chip moved down under the taller column, the
+  walk's card lost the band it stands in and rose over the header, the strip and the minimap, and a touch meant for
+  the look area opened the wardrobe from her chip. The browser's `walkphone` scenario caught it on the pull request
+  (its only failing check there, `ran to the end`), the first run of that scenario with the new line: the run on the
+  commit before was cancelled by the next push, and `walkphone` had not been run by hand. Now the line's box is a
+  little under the status line's (19.75 px to 20.5 px), and while the walk's strip stands in the column the status
+  line (the signals and the quality tier) steps aside for the standing (`index.css`, one rule on `data-hud-row`; the
+  slot is filled through a portal, so the rule reads it with `:has`), and is back when the strip is gone. The header
+  is then 73 px tall there, as before the standing, and a new player sees every payout of the walk. Shown: on that
+  360 x 552 page in the cloud container's Chrome the header measured 97 px before the change and 73 px after, and
+  `walkphone` failed there on the pushed commit and passes on this one (every check); `earn` and `phone` pass on it
+  too. Not shown: a real phone.
+
 - **Surprise bonuses and finds, with every odd printed.** The owner's decision of 16 December 2026 ("Everything,
   shown openly") overturns the first slices' refusal of variable rewards, on the condition its wording carries: nothing
   about them is hidden. A check that pays (a success or a critical success at its first roll) now draws its surprises

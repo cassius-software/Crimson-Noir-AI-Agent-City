@@ -223,6 +223,10 @@ including a hero-point reroll that climbs to one (a reroll that stayed a success
   (`WalletLine`, `data-hint="wallet"`), always on screen: `brief` ('Level 3 · 1,250 credits'), the XP as a thin bar
   under it, and for the four seconds what the check paid in the line's own place, white (amber for a critical
   success), so the header keeps its size and nothing moves. A screen reader reads the chip's full words there too.
+  The line's box is a little under the header's status line's (19.75 px to 20.5 px), and while the first walk's strip
+  stands in the column under the header (a phone held upright, `data-hud="walk-slot"`) the status line steps aside
+  for it (`index.css`, the rule on `data-hud-row`): the header and the strip are all that column may hold beside the
+  minimap, and 24 px more left the walk's card no band to stand in on a 360 x 552 page.
   A check the city earns makes no toast, unless it found something or had a windfall (`surpriseToast`): the chip and
   the chime's caption report it. Captions only describe sounds
   that play, so with the sound off (`audio off`, `?audio=0`) the chip alone shows it; `audio 0` silences the city and

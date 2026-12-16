@@ -697,6 +697,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                     </div>
                   </div>
                   {wallet}
+                  {/* While the first walk's strip stands in the slot below, this line steps aside for the standing above
+                      it (index.css): the column has no room for both beside the minimap. */}
                   {upright && (
                     <div className="mt-1 flex max-w-full items-center gap-2 text-[11px]" data-hud="status">
                       {(!c.region || c.streets) && (
@@ -1053,14 +1055,17 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
  * header's first row is the wider, so the header does not change size for a check. A screen reader reads the chip's own full words, as plain
  * text beside the symbols it hides; never a live region (ProgressChip says why). The bar's fill is square-ended inside
  * its rounded track: under high contrast every empty rounded mark is ringed as a status dot (index.css), and a ring
- * round a bar this thin would be all there was to see.
+ * round a bar this thin would be all there was to see. Its box is a little under the status line's (19.75 px to
+ * 20.5 px): on a phone held upright the header and the first walk's strip are all the column may hold beside the
+ * minimap (the comment on the header says why), so while the strip stands there the status line steps aside for this
+ * one (index.css, the rule on data-hud-row) and the header is no taller than it was without the standing.
  */
 function WalletLine({ p, muted }: { p: HudProgress; muted: string }) {
   const paid = p.cue !== null && p.delta !== ''
   return (
-    <div className="mt-1 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined} data-bonus={(paid && p.bonus) || undefined}>
+    <div className="mt-0.5 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined} data-bonus={(paid && p.bonus) || undefined}>
       <div aria-hidden className={`truncate ${paid ? (p.cue === 'critical' || p.bonus ? 'text-noir-amber' : 'text-white') : muted}`}>{paid ? (p.bonus ? `${p.bonus} ${p.delta}` : p.delta) : p.brief}</div>
-      <div aria-hidden className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">
+      <div aria-hidden className="mt-0.5 h-0.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">
         <div className="h-full bg-noir-crimson" style={{ width: `${(p.xp * 100).toFixed(1)}%` }} />
       </div>
       <span className="sr-only">{p.label}</span>

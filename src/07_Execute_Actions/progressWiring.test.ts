@@ -44,6 +44,7 @@ const ENGINE_CODE = code(ENGINE)
 const APP = read('../App.tsx')
 const APP_CODE = code(APP)
 const HUD = read('./Hud.tsx')
+const CSS = read('../index.css')
 const RECRUITMENT = read('../08_Swarm/recruitment.ts')
 const FRAME = between(ENGINE, '  frame(nowMs: number): void {', '  /** One drawn frame')
 const RECEIVED = method(ENGINE, 'private received(s: StepState, prev: StepState): void {')
@@ -233,7 +234,7 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   // the name row, in both the upright and the short layout, and nowhere else.
   assert.equal(count(HUD, /\{wallet\}/g), 1)
   const header = between(HUD, '<div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">', '{/* On a short screen the readout keeps to three lines')
-  assert.match(header, /\n {18}<\/div>\n {18}\{wallet\}\n {18}\{upright && \(/, 'the header\'s second row, not gated on upright or short')
+  assert.match(header, /\n {18}<\/div>\n {18}\{wallet\}\n(?: {18,}[^\n]*\n)*? {18}\{upright && \(\n {20}<div className="mt-1 flex max-w-full items-center gap-2 text-\[11px\]" data-hud="status">/, 'the header\'s second row, not gated on upright or short, over the status line')
   const hidden = HUD.slice(HUD.indexOf('{!visible && (recChip || rc?.listening || captionStrip) && ('))
   assert.doesNotMatch(hidden, /progressChip|ProgressChip p=|\{wallet\}|WalletLine p=/, 'game feedback: it goes with the H key')
   const line = between(HUD, 'function WalletLine(', '\n}\n')
@@ -246,6 +247,17 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   assert.match(line, /\n {6}<span className="sr-only">\{p\.label\}<\/span>\n/, 'read in the chip\'s full words')
   assert.doesNotMatch(line, /aria-live|role="status"|role="alert"|animate-|scale-|translate-|\.animate\(/, 'not a live region, and nothing moves')
   assert.doesNotMatch(between(line, 'data-wallet="xp"', '</div>\n      <span'), /<div className="[^"]*rounded-full[^"]*" style=/, 'the fill is square-ended: high contrast rings every empty rounded mark as a dot (index.css)')
+  // The line's box is no taller than the status line's (an 11 px line at 1.5 under a 4 px margin: 20.5 px): 2 px over
+  // an 11 px line at 1.25, then 2 px over the 2 px bar: 19.75 px. And while the first walk's strip stands in the
+  // column the status line steps aside for it, so the header is no taller there than it was before the standing: the
+  // header and the strip are all the column holds beside the minimap (walkphone, the browser's check of it, fails on
+  // a 360 x 552 page with 24 px more).
+  assert.match(line, /<div className="mt-0\.5 max-w-full text-\[11px\] leading-tight font-semibold tabular-nums" data-hint="wallet"/)
+  assert.match(line, /<div aria-hidden className="mt-0\.5 h-0\.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">/)
+  assert.match(CSS, /\n\[data-hud-row\]:has\(~ \[data-hud='walk-slot'\]:not\(:empty\)\) \[data-hud='status'\] \{\n {2}display: none;\n\}\n/, 'the status line steps aside while the strip is in the slot')
+  assert.match(HUD, /<div className=\{short \? 'flex max-w-full flex-wrap items-start gap-2' : 'contents'\} data-hud-row>/, 'the row the rule starts from, a sibling of the slot')
+  assert.match(HUD, /\{lifted && <div ref=\{holdWalkSlot\} className="max-w-full empty:hidden" data-hud="walk-slot" \/>\}/, 'the slot the rule reads, empty without a strip')
+  before(HUD, 'data-hud-row>', 'data-hud="walk-slot"', 'the row comes before the slot, as the rule\'s sibling combinator needs')
   const chip = between(HUD, 'function ProgressChip(', '\n}\n')
   assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way)')
   assert.doesNotMatch(chip, /role="group"|aria-label=/, 'no name on a container whose content is all hidden')
