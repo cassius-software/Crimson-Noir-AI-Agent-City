@@ -60,6 +60,13 @@ export const LESSONS_KEY = 'civic-simulation:lessons:v1'
 const TYPE_IT = 'Type the whole line, from noir to the end, and press Enter.'
 /** The shell reads a space as the end of a word, so a shell lesson asks for its spaces too. */
 const TYPE_LINE = 'Type the whole line as it is, spaces too, and press Enter.'
+/**
+ * The lines that read /bin as a whole say nothing of how many programs it holds or which names it has beyond the ones
+ * they teach, so a program added to /bin later (cns, and the tools after it) leaves every lesson as true as it was:
+ * the count is one number, and /bin/ca* is every name that starts with ca, in order, cal and cat among them.
+ */
+const PROGRAM_COUNT = /^[1-9]\d*$/
+const CA_NAMES = /^(?=(?:[^]*\n)?\/bin\/cal(?:\n|$))(?=(?:[^]*\n)?\/bin\/cat(?:\n|$))\/bin\/ca[^\n]*(?:\n\/bin\/ca[^\n]*)*$/
 
 export const LESSONS: readonly Lesson[] = Object.freeze([
   {
@@ -263,14 +270,14 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
     title: 'joining programs',
     kind: 'shell',
     ws: [
-      'The programs in /bin, 67 of them, each good at one small job.',
+      'The programs in /bin, dozens of them, each good at one small job.',
       'A pipe, the | sign: it hands what one program prints to the next one, which reads it, like children passing a note down a row.',
       'Whenever no one program does the whole job, but a few small ones can, one after another.',
       'Between two commands on one line: the one on the left prints, the one on the right reads.',
       'So small programs can click together like toy bricks, and do big jobs.',
     ],
     tries: [
-      { type: 'ls /bin | wc -l', out: ['67'], then: 'ls put the names of the programs into the pipe, one to a line, and wc -l counted the lines: 67 programs.', hint: `${TYPE_LINE} The | is the straight line that stands up, and the l after the dash is a small L.` },
+      { type: 'ls /bin | wc -l', like: PROGRAM_COUNT, then: 'ls put the names of the programs into the pipe, one to a line, and wc -l counted the lines: the number it printed is how many programs there are.', hint: `${TYPE_LINE} The | is the straight line that stands up, and the l after the dash is a small L.` },
       { type: 'echo hello | tr a-z A-Z', out: ['HELLO'], then: 'tr changed each small letter, a to z, into its capital, A to Z, as the word went through the pipe.', hint: TYPE_LINE },
       { type: 'seq 10 | grep 1', out: ['1', '10'], then: 'seq counted from 1 to 10, one number to a line, and grep let through only the lines with a 1 in them: 1 and 10.', hint: TYPE_LINE },
       { type: 'seq 10 | sort -n -r | head -n 3', out: ['10', '9', '8'], then: 'Three programs, two pipes: sort -n -r put the numbers biggest first, and head -n 3 kept the first three.', hint: `${TYPE_LINE} For sort, -n means as numbers and -r means the other way round; for head, -n 3 means the first 3 lines.` },
@@ -292,7 +299,7 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
       { type: 'echo "$pet has ${#pet} letters"', out: ['cat has 3 letters'], then: 'The variable is still there on a new line. ${#pet} counts the characters it holds, one for each letter, space or mark: c, a and t make 3.', hint: `${TYPE_LINE} It needs the line before it, which made pet.` },
       { type: "echo 'my pet is a $pet'", out: ['my pet is a $pet'], then: 'Single quotes keep everything inside just as it is, so $pet stays a $ and three letters. Double quotes fill it in.', hint: `${TYPE_LINE} The quotes are the single ones, on both sides.` },
       { type: 'echo $((6 * 7))', out: ['42'], then: '$(( )) works out a sum with whole numbers: 6 times 7 is 42. Whole numbers only, so $((7 / 2)) is 3.', hint: `${TYPE_LINE} Two round brackets open after the $, and two close at the end.` },
-      { type: 'echo "there are $(ls /bin | wc -l) programs"', out: ['there are 67 programs'], then: '$( ) runs the command inside it first, then puts what it printed into the line, so echo had the 67 to print.', hint: TYPE_LINE },
+      { type: 'echo "there are $(ls /bin | wc -l) programs"', like: /^there are [1-9]\d* programs$/, then: '$( ) runs the command inside it first, then puts what it printed into the line, so echo had the number of programs to print.', hint: TYPE_LINE },
     ],
   },
   {
@@ -310,7 +317,7 @@ export const LESSONS: readonly Lesson[] = Object.freeze([
       { type: 'if test -d /bin; then echo "/bin is a folder"; fi', out: ['/bin is a folder'], then: 'test -d asks: is there a folder at this path? The answer was yes, so the part after then ran. fi, which is if backwards, ends it.', hint: TYPE_LINE },
       { type: 'mkdir /bin/x || echo "/bin is read-only"', out: ['/bin is read-only'], err: /^mkdir: \/bin\/x: read-only file system$/, then: 'Nothing can be added to /bin, so mkdir said no, and || ran what comes after it. && is the other way round: what comes after it runs only if the first worked.', hint: `${TYPE_LINE} This one is meant to stop with an error, and then print a line.` },
       { type: 'cat /bin/nothing; echo $?', out: ['1'], err: /^cat: \/bin\/nothing: no such file or directory$/, then: 'Every command ends with a number, kept in $?: 0 means it worked, and any other number means it did not. cat found no such file, so its number was 1.', hint: `${TYPE_LINE} This one is meant to stop with an error, and then print a number.` },
-      { type: 'for f in /bin/ca*; do echo $f; done', out: ['/bin/cal', '/bin/cat'], then: '* stands for any letters, numbers or marks in a name, or none, so /bin/ca* became every name in /bin that starts with ca: cal and cat, in order.', hint: TYPE_LINE },
+      { type: 'for f in /bin/ca*; do echo $f; done', like: CA_NAMES, then: '* stands for any letters, numbers or marks in a name, or none, so /bin/ca* became every name in /bin that starts with ca, in a to z order, like cal and cat.', hint: TYPE_LINE },
     ],
   },
   {
