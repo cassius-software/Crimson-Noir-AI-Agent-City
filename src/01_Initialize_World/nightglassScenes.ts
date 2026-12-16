@@ -1665,16 +1665,48 @@ const blend: Scene = {
  * pixel by 4 units or more, and a resolve that averages sRGB bytes instead of light lands within 1 unit of one that
  * averages light, for any four samples (A26: the averaging space is not pinned). Alpha is 0.625, 0.875 or 1. Stored
  * in rgba8, any two values lie a multiple of 16 units apart, so the average of four stored samples is a whole number
- * of units; in rgba16f every value and every average is an exact binary fraction.
+ * of units; in rgba16f every value and every average is an exact binary fraction (with msaaFragment's off-centre term,
+ * 0 where each pixel is shaded at its centre).
  */
 export const MSAA_BACK: RGBA = [0.25, 0.25, 0.25, 1]
 export const MSAA_COLOURS: readonly RGBA[] = [[0.3125, 0.1875, 0.25, 0.875], [0.1875, 0.3125, 0.3125, 0.625], [0.3125, 0.3125, 0.1875, 1], [0.1875, 0.1875, 0.3125, 0.875], [0.25, 0.3125, 0.1875, 0.625]]
 
-/** Fragment: the flat colour at slot 0 written to colour slots 0 to 2. */
+/** Vertex: flatVertex's, and the vertex's framebuffer pixels at slot 1, interpolated. */
+function msaaVertex(w: number, h: number): LensModule {
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x4')
+  const c = b.input(1, 'f32x4')
+  b.out(b.output(0, 'f32x4', { flat: true }), c)
+  b.out(b.output(1, 'f32x2'), b.pick(p, 'xy'))
+  b.position(toClip(b, p, w, h))
+  return b.finish()
+}
+
+/**
+ * What msaaFragment adds to the rgba16f colour per square pixel of squared distance from the pixel's centre: shaded
+ * at the centre it adds nothing; shaded at each of the four standard sample positions, each 10/64 (squared) from the
+ * centre, every sample and so the resolve gets 10/64 x 1/4 = 0.0390625 more in red, green and blue, 160 half-float
+ * steps or more (every channel lies below 0.5).
+ */
+export const MSAA_OFF_CENTRE = 0.25
+
+/**
+ * Fragment: the flat colour at slot 0 written to colour slots 0 and 1 (rgba8, rgba8-srgb), and to slot 2 (rgba16f)
+ * with MSAA_OFF_CENTRE times the squared distance, in pixels, between where the pixel was shaded and its centre added
+ * to red, green and blue. That distance comes from the interpolated framebuffer position (slot 1), so it is 0 when
+ * the pixel is shaded once at its centre and grows where it is shaded per sample, or interpolated at a sample or a
+ * centroid of a partly covered pixel. The square keeps it flat at the centre, so A2's error in the position (at most
+ * 2^-10 pixel at 64, on each axis) adds at most 2^-21, far below a half-float step of the colours (2^-13 or more).
+ */
 function msaaFragment(): LensModule {
   const b = lens('fragment')
   const c = b.input(0, 'f32x4', { flat: true })
-  for (let s = 0; s < 3; s++) b.out(b.output(s, 'f32x4'), c)
+  const off = b.sub(b.fract(b.input(1, 'f32x2')), 0.5)
+  const dx = b.pick(off, 'x')
+  const dy = b.pick(off, 'y')
+  const far = b.mul(b.add(b.mul(dx, dx), b.mul(dy, dy)), MSAA_OFF_CENTRE)
+  for (let s = 0; s < 2; s++) b.out(b.output(s, 'f32x4'), c)
+  b.out(b.output(2, 'f32x4'), b.add(c, b.make('f32x4', far, far, far, 0)))
   return b.finish()
 }
 
@@ -1706,7 +1738,7 @@ export const MSAA_SECOND_SHAPES: readonly MsaaShape[] = [
   { tris: rect(40.25, 36.75, 60.5, 50.5), colour: MSAA_COLOURS[0], z: 0.875 },
 ]
 const MSAA_FORMATS = ['rgba8', 'rgba8-srgb', 'rgba16f'] as const
-const MSAA_VERTEX = flatVertex(64, 64)
+const MSAA_VERTEX = msaaVertex(64, 64)
 const MSAA_FRAGMENT = msaaFragment()
 const MSAA_OUTPUTS: readonly ColorOutput[] = MSAA_FORMATS.map((format) => ({ format }))
 const MSAA_FIRST = renderSpec({ name: 'msaa first pass', sets: [], vertex: MSAA_VERTEX, fragment: MSAA_FRAGMENT, buffers: FLAT_BUFFERS, outputs: MSAA_OUTPUTS, samples: 4 })
@@ -1717,8 +1749,8 @@ const MSAA_SECOND = renderSpec({
 const msaa: Scene = {
   name: 'msaa',
   rules: [
-    'four samples at the standard positions, each pixel shaded once', 'the resolve averages the four samples', 'a four-sample attachment stored with any is still resolved',
-    'samples kept from one pass to the next', 'depth tested at each sample', 'rgba8, rgba8-srgb and rgba16f', 'A5', 'A26', 'A1',
+    'four samples at the standard positions, each pixel shaded once at its centre', 'the resolve averages the four samples', 'a four-sample attachment stored with any is still resolved',
+    'samples kept from one pass to the next', 'depth tested at each sample', 'rgba8, rgba8-srgb and rgba16f', 'A5', 'A26', 'A2', 'A1',
   ],
   device: {},
   grid: [],

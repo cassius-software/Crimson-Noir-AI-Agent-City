@@ -16,9 +16,11 @@
  *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
  *   location taken gives, and a vertex buffer with no attributes before one with attributes;
  * - what PR 9's scenes must be to test what they name: depth's compares keep their draws in the right bands (depth16
- *   and depth32f), its range, planes, read-only tests and unclipped clamp land where the depths say, and an adapter
- *   without unclipped depth leaves out exactly the pictures that need it; msaa mixes one, two and three samples of a
- *   shape in more pixels than its edge budget, its edges clear of the sample positions; sampling's exact cases read
+ *   and depth32f), its range, planes, read-only tests and unclipped clamp (on depth16 and depth32f) land where the
+ *   depths say, and an adapter without unclipped depth leaves out exactly the pictures that need it; each of msaa's
+ *   resolved pictures (rgba8, rgba8-srgb, rgba16f) mixes one, two and three samples of a shape in more pixels than its
+ *   edge budget, its edges clear of the sample positions, and its rgba16f picture moves far past its class wherever a
+ *   pixel is shaded off its centre; sampling's exact cases read
  *   one texel and level within 1/8 of each coordinate and level, its linear filters stay within f32's sub-texel
  *   precision, and every case is drawn; lod's plane has no crease and runs from magnified to past the last level;
  *   discard-deriv parts quads, keeps the write before its discard and none after, and samples level 1 at texel
@@ -50,12 +52,12 @@ import * as nodeModule from 'node:module'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FORMATS, LENS_LIMITS, SOFT_LIMITS, createInstance, placeValue, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import { FORMATS, LENS_LIMITS, SOFT_LIMITS, createInstance, decodeTexel, encodeTexel, lens, placeValue, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { Backend, Block, DataType, Format, Inst, Instance, LensModule, ValueType, Wrap } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
 import {
-  DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, LOD_VERTICES, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_SECOND_SHAPES, PALETTE, SAMPLE_PICTURES, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, cellCases, corpus,
+  DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, LOD_VERTICES, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_OFF_CENTRE, MSAA_SECOND_SHAPES, PALETTE, SAMPLE_PICTURES, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, cellCases, corpus,
   derivTexel, edgeClearance, fuzzModule, lowerEntry,
 } from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
@@ -734,11 +736,21 @@ test('depth: each compare keeps its test draws exactly where it should, on depth
     assert.deepEqual(row(52, [31, 32]), [bytesOf(PALETTE[9]), bytesOf(turned(PALETTE[1]))], `${format}: read-only less`)
     assert.deepEqual(row(59, [15, 16]), [bytesOf(turned(PALETTE[2])), bytesOf(PALETTE[9])], `${format}: read-only greater-equal`)
   }
-  // Unclipped, through the depth range 0.25 to 0.75: held to its ends where the slope runs past 0 and past 1.
-  const u = out.pictures.find((x) => x.name === 'unclipped depth32f')
-  assert.ok(u !== undefined)
-  const depth = (x: number, y: number): number => new DataView(u.bytes.buffer, u.bytes.byteOffset).getFloat32((y * 64 + x) * 4, true)
-  assert.deepEqual([depth(0, 4), depth(4, 4), depth(32, 4), depth(60, 4), depth(4, 12), depth(60, 12)], [1, 0.25, Math.fround(0.25 + (32.5 - 16) / 64), 0.75, 0.75, 0.25])
+  // Unclipped, through the depth range 0.25 to 0.75: held to its ends where the slope runs past 0 and past 1, on
+  // depth16 (as the format stores each depth) and on depth32f.
+  const wanted = [1, 0.25, 0.25 + (32.5 - 16) / 64, 0.75, 0.75, 0.25]
+  for (const format of ['depth16', 'depth32f'] as const) {
+    const u = out.pictures.find((x) => x.name === `unclipped ${format}`)
+    assert.ok(u !== undefined && u.format === format, `unclipped ${format}`)
+    const size = FORMATS[format].bytes
+    const stored = (v: number): string => {
+      const b = new Uint8Array(size)
+      encodeTexel(format, [v], b, 0)
+      return Array.from(b).join(',')
+    }
+    const depth = (x: number, y: number): string => Array.from(u.bytes.subarray((y * 64 + x) * size, (y * 64 + x + 1) * size)).join(',')
+    assert.deepEqual([depth(0, 4), depth(4, 4), depth(32, 4), depth(60, 4), depth(4, 12), depth(60, 12)], wanted.map(stored), `unclipped ${format}`)
+  }
 })
 
 test('depth on an adapter without depth-unclipped: the run leaves out exactly the pictures its needs names, and draws every other one as with the feature', async () => {
@@ -758,25 +770,95 @@ test('depth on an adapter without depth-unclipped: the run leaves out exactly th
   for (const p of part.pictures) assert.equal(sha(p.bytes), sha(full.pictures.find((q) => q.name === p.name)?.bytes ?? new Uint8Array()), p.name)
 })
 
-test('msaa: the resolved pictures mix one, two and three samples of a shape, in more pixels than the edge budget, so a resolve that kept one sample fails', async () => {
+/** A texel of an msaa picture in the format's units: the stored bytes of rgba8 and rgba8-srgb, the half floats of rgba16f. */
+function msaaUnits(format: Format, bytes: Uint8Array, offset: number): number[] {
+  if (format !== 'rgba16f') return Array.from(bytes.subarray(offset, offset + 4))
+  const t: number[] = []
+  decodeTexel(format, bytes, offset, t)
+  return t
+}
+
+test('msaa: each resolved picture (rgba8, rgba8-srgb, rgba16f) mixes one, two and three samples of a shape, in more pixels than the edge budget, so a resolve that kept one sample fails', async () => {
   const scene = SCENES.find((s) => s.name === 'msaa')
   assert.ok(scene !== undefined)
   const out = await scene.run(soft())
-  const p = out.pictures.find((x) => x.name === 'msaa rgba8')
-  assert.ok(p !== undefined)
-  const pure = [MSAA_BACK, ...MSAA_COLOURS].map((c) => c.map((v) => Math.round(v * 255)))
-  const texels = Array.from({ length: 64 * 64 }, (_, i) => Array.from(p.bytes.subarray(i * 4, i * 4 + 4)))
-  const mixed = texels.filter((t) => !pure.some((c) => c.every((v, k) => v === t[k])))
-  assert.ok(mixed.length > 0.02 * 64 * 64 * 2, `${mixed.length} mixed pixels`)
-  // The first shape's colour over the background, by one, two and three samples of four.
-  for (const k of [1, 2, 3]) {
-    const want = pure[0].map((b, i) => (b * (4 - k) + pure[1][i] * k) / 4)
-    assert.ok(texels.some((t) => t.every((v, i) => v === want[i])), `${k} of 4 samples: ${want.join(',')}`)
+  for (const format of ['rgba8', 'rgba8-srgb', 'rgba16f'] as const) {
+    const p = out.pictures.find((x) => x.name === `msaa ${format}`)
+    assert.ok(p !== undefined && p.format === format, format)
+    const size = FORMATS[format].bytes
+    // The background and the shapes' colours as the format stores them, in its units and in its bytes.
+    const pureBytes = [MSAA_BACK, ...MSAA_COLOURS].map((c) => {
+      const b = new Uint8Array(size)
+      encodeTexel(format, c, b, 0)
+      return b
+    })
+    const pure = pureBytes.map((b) => msaaUnits(format, b, 0))
+    const texels = Array.from({ length: 64 * 64 }, (_, i) => msaaUnits(format, p.bytes, i * size))
+    const mixed = texels.filter((t) => !pure.some((c) => c.every((v, k) => v === t[k])))
+    assert.ok(mixed.length > 0.02 * 64 * 64 * 2, `${format}: ${mixed.length} mixed pixels`)
+    // The first shape's colour over the background, by one, two and three samples of four: exact in rgba8 (a whole
+    // number of units) and rgba16f (an exact binary fraction); in rgba8-srgb, whose resolve averages light, within
+    // the 1 unit by which that differs from averaging the stored bytes (A26).
+    const within = format === 'rgba8-srgb' ? 1 : 0
+    for (const k of [1, 2, 3]) {
+      const want = pure[0].map((b, i) => (b * (4 - k) + pure[1][i] * k) / 4)
+      assert.ok(texels.some((t) => t.every((v, i) => Math.abs(v - want[i]) <= within)), `${format}: ${k} of 4 samples: ${want.join(',')}`)
+    }
+    // Each mixed pixel replaced by the pure colour nearest it, as a resolve that kept one sample would leave it.
+    const gap = (a: readonly number[], t: readonly number[]): number => a.reduce((n, v, i) => n + Math.abs(v - t[i]), 0)
+    const near = (t: readonly number[]): Uint8Array => pureBytes[pure.reduce((a, c, i) => (gap(c, t) < gap(pure[a], t) ? i : a), 0)]
+    const one = { ...p, bytes: Uint8Array.from(texels.flatMap((t) => [...near(t)])) }
+    assert.equal(compareImage(p, one, scene.tolerance(p)).ok, false, `${format}: a resolve that kept one sample`)
   }
-  // Each mixed pixel replaced by the pure colour nearest it, as a resolve that kept one sample would leave it.
-  const near = (t: readonly number[]): readonly number[] => pure.reduce((a, c) => (c.reduce((n, v, i) => n + Math.abs(v - t[i]), 0) < a.reduce((n, v, i) => n + Math.abs(v - t[i]), 0) ? c : a))
-  const one = { ...p, bytes: Uint8Array.from(texels.flatMap((t) => [...near(t)])) }
-  assert.equal(compareImage(p, one, scene.tolerance(p)).ok, false)
+})
+
+test('msaa: shaded anywhere but at the pixel\'s centre, the rgba16f picture moves by MSAA_OFF_CENTRE x the squared distance in every pixel inside a shape, far past f16:2, and the 8-bit ones do not move', async () => {
+  const scene = SCENES.find((s) => s.name === 'msaa')
+  assert.ok(scene !== undefined)
+  // The scene's pipelines given a vertex lens that hands the fragment lens a position (0.125, 0.375) of a pixel past
+  // the one it draws at: a pixel's centre then reads the fourth standard sample's place, (0.625, 0.875) into the pixel,
+  // as a GPU that shaded each sample, or interpolated at a sample, would. Coverage stays as it is.
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x4')
+  b.out(b.output(0, 'f32x4', { flat: true }), b.input(1, 'f32x4'))
+  b.out(b.output(1, 'f32x2'), b.add(b.pick(p, 'xy'), b.make('f32x2', 0.125, 0.375)))
+  const cw = b.pick(p, 'w')
+  b.position(b.make('f32x4', b.mul(b.sub(b.mul(b.pick(p, 'x'), 2 / 64), 1), cw), b.mul(b.sub(1, b.mul(b.pick(p, 'y'), 2 / 64)), cw), b.mul(b.pick(p, 'z'), cw), cw))
+  const offVertex = b.finish()
+  type Calls = Record<string, (...a: unknown[]) => unknown>
+  const moved = soft()
+  const open = (moved as unknown as Calls).open.bind(moved)
+  ;(moved as unknown as Calls).open = (...a: unknown[]) => {
+    const device = open(...a) as Calls
+    const create = device.createRenderPipeline.bind(device)
+    device.createRenderPipeline = (info: unknown) => {
+      const i = info as { readonly label?: string; readonly vertex: object }
+      return create(i.label?.startsWith('msaa ') === true ? { ...i, vertex: { ...i.vertex, lens: device.createLens(offVertex) } } : i)
+    }
+    return device
+  }
+  const [centre, off] = [await scene.run(soft()), await scene.run(moved)]
+  const pic = (o: SceneOutput, format: Format): ScenePicture => {
+    const x = o.pictures.find((q) => q.name === `msaa ${format}`)
+    assert.ok(x !== undefined)
+    return x
+  }
+  for (const format of ['rgba8', 'rgba8-srgb'] as const) assert.equal(sha(pic(off, format).bytes), sha(pic(centre, format).bytes), `${format} does not move`)
+  const shapes = MSAA_COLOURS.map((c) => c.map((v) => Math.round(v * 255)).join(','))
+  const half = (q: ScenePicture, i: number): number[] => msaaUnits('rgba16f', q.bytes, i * 8)
+  const shift = (10 / 64) * MSAA_OFF_CENTRE
+  let inside = 0
+  for (let i = 0; i < 64 * 64; i++) {
+    const k = shapes.indexOf(Array.from(pic(centre, 'rgba8').bytes.subarray(i * 4, i * 4 + 4)).join(','))
+    if (k < 0) continue
+    inside++
+    const colour = MSAA_COLOURS[k]
+    assert.deepEqual(half(pic(centre, 'rgba16f'), i), colour, `pixel ${i}: shaded at its centre, the colour alone`)
+    assert.deepEqual(half(pic(off, 'rgba16f'), i), [...colour.slice(0, 3).map((v) => v + shift), colour[3]], `pixel ${i}: shaded off its centre`)
+  }
+  assert.ok(inside > 0.02 * 64 * 64 * 4, `${inside} pixels inside a shape`)
+  const q = pic(centre, 'rgba16f')
+  assert.equal(compareImage(q, pic(off, 'rgba16f'), scene.tolerance(q)).ok, false, 'a run shaded off the centre fails msaa\'s rgba16f comparison')
 })
 
 test('msaa: every edge keeps clear of the four sample positions, a rectangle\'s (a quarter, a half or three quarters into a pixel) by 1/8 pixel, a slanted one by 1/64', () => {
