@@ -40,6 +40,8 @@ import { exitPoint, HELD_CARS, type GlassRoom } from './carRig.ts'
 import { shops, shopsAt } from '../01_Initialize_World/storefronts.ts'
 import { checkHomeBoxes, cityHomes, homeFrames, skyFrames, type HomeFrame } from '../01_Initialize_World/properties.ts'
 import { TrackFleet } from './trackFleet.ts'
+import { CrowdTravel } from './crowdTravel.ts'
+import { isResting } from '../03_Spawn_Agents/crowdRows.ts'
 import { RagdollRealm } from './ragdollRealm.ts'
 import { JointRealm } from './jointRealm.ts'
 import { JOINT_SLOT } from './jointBridge.ts'
@@ -271,6 +273,16 @@ export class SimCore {
    * window, streets.ts crowdMapProblem), or null: the city, a surveyed region, or a window that stays where it starts.
    */
   readonly #crowdMap: StreetGrid | null
+  /** The crowd's travelling window (crowdTravel.ts): with a crowd map and a crowd whose window can move; else null. */
+  readonly #travel: CrowdTravel | null
+  /** The people in the world in the newest readback (#about), and the readback it was counted from. */
+  #aboutSeq = -1
+  #aboutCount = 0
+  /**
+   * Teleports waiting for the travelling window's move on its way to show (CrowdTravel.inFlight), by player: the
+   * newest of each, taken as a step ends once the move shows.
+   */
+  readonly #waiting = new Map<number, { x: number; z: number; y?: number }>()
   /** The rooms' frames (properties.ts homeFrames, then skyFrames for rooms 7 and 8): the city's nine, a generated region's halls, or none. */
   readonly #homeFrames: readonly (HomeFrame | null)[]
   /** Per home: the solid boxes the page last set (the 'home' command), city boxes, or null for none. */
@@ -300,6 +312,9 @@ export class SimCore {
     // with a street window (streets.ts) the rings are the window's, laid over its own car streets.
     const streets = r ? (o.streets ?? null) : null
     this.#crowdMap = streets ? (o.crowdMap ?? null) : null
+    // The window travels with the players over the crowd map, where the crowd can be moved (crowdSim.ts, crowdHost.ts
+    // recenter); the boot window is the one the crowd was built in.
+    this.#travel = this.#crowdMap && streets && crowd?.recenter ? new CrowdTravel(this.#crowdMap, rooms, streets, crowd.agentCount) : null
     // With a street window the network is the window's own (region/transit.ts windowNetwork): its car rings, then its
     // elevated loop, drone corridors, racetrack (held inside the region) and VTOL routes between the roofs of the craft
     // boxes the page sent; the page builds the same from the same four arguments for the craft view.
@@ -421,6 +436,11 @@ export class SimCore {
   /** The map the crowd's window travels over (SimInit.crowdMap), or null where it stays where it starts. */
   get crowdMap(): StreetGrid | null {
     return this.#crowdMap
+  }
+
+  /** The crowd's travelling window (crowdTravel.ts), or null where it stays where it starts. For tests and the console. */
+  get travel(): CrowdTravel | null {
+    return this.#travel
   }
 
   /** Every pedestrian's activity code in the newest crowd readout (crowdSensor.ts), or null before one (for the bridge's state words). */
@@ -574,6 +594,16 @@ export class SimCore {
         if (this.#robots.count > 0) robotsOut = this.#robotSlots.subarray(0, this.#robots.write(this.#robotSlots) * JOINT_SLOT.words)
       }
     }
+    // A teleport held for the crowd's cut lands in the step whose frame first shows the people round it; one waiting for
+    // the window's move on its way, in the step whose frame first shows that move.
+    if (this.#panic === null && this.#travel) {
+      const landing = this.#travel.land(this.#crowd, this.#simTime, this.#crowdSeq)
+      if (landing) this.#goTo(0, landing)
+      if (this.#waiting.size > 0 && !this.#travel.inFlight(this.#crowd)) {
+        for (const [k, to] of this.#waiting) this.#goTo(k, to)
+        this.#waiting.clear()
+      }
+    }
     this.#fleet.writePoses(poses)
     const ms = now() - t0
     this.#workerMs = this.#workerMs === 0 ? ms : this.#workerMs * 0.9 + ms * 0.1
@@ -598,6 +628,7 @@ export class SimCore {
         stats: { ...(this.#crowd?.readout?.stats ?? { nudges: 0, waiting: 0, crossing: 0, retreating: 0, working: 0 }) },
         ageMs: this.#crowdAgeMs,
         lagMs: (this.#crowd as { lagMs?: number } | null)?.lagMs ?? 0,
+        ...(this.#travel && { about: this.#about() }),
       },
       // A frame ships only from a realm that is still running: its flags were audited in this very step (they
       // arrive with it), so a frame whose flags halted the realm never leaves it.
@@ -888,8 +919,23 @@ export class SimCore {
         if (Number.isNaN(x) || Number.isNaN(z)) throw new Error('teleport: x and z must be finite')
         const y = cmd.y === undefined ? undefined : finite(cmd.y, NaN)
         if (Number.isNaN(y)) throw new Error('teleport: y must be finite')
-        if (this.#driving[k]) this.#interact(k, true)
-        this.#avatars[k].teleport(x, z, y)
+        // A lone player taken past where the crowd's window can follow: the people they were with stay (let go), and
+        // the teleport waits for the crowd to be set down round the destination (crowdTravel.ts, landed as the step
+        // ends). Within its reach it goes at once, unless the window's last move is still on its way: then it waits
+        // for that to show (a step or two), so nobody that move sets down comes into view after the player arrives.
+        // Players sharing a screen are never held for a cut (their window is never cut), only for a move on its way.
+        const to = { x, z, ...(y !== undefined && { y }) }
+        if (k === 0 && this.#avatars.length === 1 && this.#travel?.teleport(to, this.#simTime, this.#crowdSeq) === 'held') {
+          this.#waiting.delete(0)
+          for (const rec of [...this.#recruits]) this.#release(rec, 'the operator went elsewhere')
+          return
+        }
+        if (this.#travel?.inFlight(this.#crowd)) {
+          this.#waiting.set(k, to)
+          return
+        }
+        this.#waiting.delete(k)
+        this.#goTo(k, to)
         return
       }
       case 'shift': {
@@ -1009,6 +1055,7 @@ export class SimCore {
     const refuse = (reason: string): void => { this.#events.push({ e: 'recruit', id, ok: false, skill, reason }) }
     const r = this.#crowd?.readout ?? null
     if (r === null) return refuse('nobody can hear you: the crowd is not running')
+    if (this.#travel?.landing) return refuse('you are on your way somewhere: ask once you arrive')
     const operator = this.#driving[0] ? null : { x: this.#avatars[0].x, z: this.#avatars[0].z }
     const why = whyNot(operator)
     if (why !== null || operator === null) return refuse(why ?? 'recruiting works on foot')
@@ -1045,6 +1092,7 @@ export class SimCore {
     const r = this.#crowd?.readout ?? null
     if (r === null) return refuse('the crowd is not running')
     const operator = this.#driving[0] ? null : { x: this.#avatars[0].x, z: this.#avatars[0].z }
+    if (this.#travel?.landing) return refuse('you are on your way somewhere: rally once you arrive')
     if (operator === null) return refuse('rallying works on foot')
     const rec = this.#recruits.find((q) => q.agent === agent)
     if (!rec) return refuse('nobody by that number was asked over')
@@ -1257,6 +1305,12 @@ export class SimCore {
     const crowd = this.#crowd
     if (!crowd) return
     const a = this.#avatars[0]
+    // The travelling window's move or cut, applied before this step's binning (nobody asked over or held by physics is
+    // named); a car someone was set down near holds until a reading taken after it lands, as a recovered car does.
+    if (this.#travel) {
+      const held = this.#travel.step(crowd, this.#crowdSeq + 1, () => this.#travelAnchors(), () => this.#protected(), () => this.#fleet.crowdStates(), this.#simTime)
+      for (const i of held) this.#movedSeq[i] = this.#crowdSeq
+    }
     const seq = ++this.#crowdSeq
     // The odometers now: the reading this step returns measured the cars here. Kept as long as a reading can be used.
     this.#dispatches.push({ seq, time: this.#simTime, odo: this.#odo.slice() })
@@ -1280,6 +1334,42 @@ export class SimCore {
       summons: this.#summons,
       matrixMode: this.#matrixMode,
     })
+  }
+
+  /** Pedestrians in the world in the newest readback (crowdRows.ts isResting), counted once a readback. */
+  #about(): number {
+    const r = this.#crowd?.readout
+    if (!r) return Math.max(0, (this.#crowd?.agentCount ?? 1) - 1)
+    if (r.seq !== this.#aboutSeq) {
+      let n = 0
+      for (let i = 1, len = r.xz.length >> 1; i < len; i++) if (!isResting(r.xz[2 * i])) n++
+      this.#aboutSeq = r.seq
+      this.#aboutCount = n
+    }
+    return this.#aboutCount
+  }
+
+  /** Player `k` taken to `to`: out of the car they drive first. */
+  #goTo(k: number, to: { x: number; z: number; y?: number }): void {
+    if (this.#driving[k]) this.#interact(k, true)
+    this.#avatars[k].teleport(to.x, to.z, to.y)
+  }
+
+  /** Where each player is for the crowd's window: the car they drive, or their body. */
+  #travelAnchors(): { x: number; z: number }[] {
+    return this.#avatars.map((a, k) => {
+      const v = this.#driving[k]
+      if (!v) return { x: a.x, z: a.z }
+      const p = this.#fleet.position(v, this.#pos)
+      return { x: p.x, z: p.z }
+    })
+  }
+
+  /** Pedestrians a move may not name: everyone asked over, and anyone a ragdoll rig holds. */
+  #protected(): Set<number> {
+    const out = new Set(this.#recruits.map((r) => r.agent))
+    if (this.#realm) for (const i of this.#realm.promoted()) out.add(i)
+    return out
   }
 
   #capturePreStep(): void {

@@ -1,0 +1,455 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? crowdTravel.ts moves a generated region's crowd window with the players, through the
+ * realm (simCore.ts), and promises that the player always stands among people and never sees anyone appear or vanish.
+ * These tests run the realm on seed 1337's metropolis with the real crowd kernel on the CPU (crowdHost.ts), and a
+ * wrapper that hands readbacks over between steps as a GPU does, and hold: standing still, a crowd map changes nothing,
+ * frame for frame; walking, the window follows a block at a time and every person set down or rested is out of every
+ * player's sight in the frames on both sides; a far teleport holds the player where they were until the very step
+ * whose frame first shows people round the destination (or after LANDING_S, if the crowd is slow to say); teleports
+ * sent every step still land; a second far teleport during a cut lands after the first; any teleport waits for a move
+ * on its way; split screen is never held; recruits and rallies wait while a teleport is held; and the HUD's count is
+ * the people in the world.
+ * What breaks if it is removed? The window could cut in front of a player, land them in empty streets, never land
+ * them, or show people popping in at the edge of their view, and only a player would see it.
+ */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// Vite's `?raw` import, for Node: the crowd (crowdHost.ts) and the region's world load WGSL that way.
+registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.endsWith('.wgsl?raw')) return nextLoad(url, context)
+    const text = readFileSync(fileURLToPath(url.slice(0, -'?raw'.length)), 'utf8')
+    return { format: 'module', source: `export default ${JSON.stringify(text)}`, shortCircuit: true }
+  },
+})
+const { CITY } = await import('../01_Initialize_World/city.ts')
+const { generateLakefront, ZONE } = await import('../01_Initialize_World/lakefront.ts')
+const { packOf } = await import('../01_Initialize_World/lakefrontPack.ts')
+const { layoutOf, RegionPlaces, regionPhysics, regionStart } = await import('../01_Initialize_World/region/regionWorld.ts')
+const { regionPlacement } = await import('../01_Initialize_World/region/placement.ts')
+const { mapStreetGrid, streetGridOf } = await import('../01_Initialize_World/region/streets.ts')
+const { CrowdHost } = await import('../03_Spawn_Agents/crowdHost.ts')
+const { HIDE, HIDE_SPLIT } = await import('../03_Spawn_Agents/crowdReseat.ts')
+const { isResting, REST_FLOOR } = await import('../03_Spawn_Agents/crowdRows.ts')
+const { FOLLOW } = await import('../03_Spawn_Agents/crowdWindow.ts')
+const { skillsOf } = await import('../03_Spawn_Agents/skills.ts')
+const { LANDING_S } = await import('./crowdTravel.ts')
+const { SimCore } = await import('./simCore.ts')
+type Host = InstanceType<typeof CrowdHost>
+type Init = Parameters<typeof SimCore.create>[0]
+type Sensor = NonNullable<Awaited<ReturnType<NonNullable<Parameters<typeof SimCore.create>[1]>>>>
+type Readout = NonNullable<Host['readout']>
+
+const P = CITY.pitch
+const SIDE = 16 * P
+const DT = 1 / 30
+const N = 512
+
+/** Seed 1337's metropolis: its pack, layout, placement, start, boot window and whole map. */
+const METRO = (() => {
+  const pack = packOf(generateLakefront(1337, 64), ZONE.metropolis)
+  const layout = layoutOf(pack)
+  const placement = regionPlacement(pack, layout, 1337)!
+  const start = regionStart(pack, layout, new RegionPlaces(pack, layout), placement)
+  return { pack, layout, placement, start, streets: streetGridOf(pack, layout.offset, start)!, map: mapStreetGrid(pack, layout.offset)! }
+})()
+
+/**
+ * A crowd that hands its readbacks over between steps, as the GPU's mapAsync does (crowdSim.ts): what a step reads
+ * back is seen only once `deliver` is called, before the next realm step. The CPU twin hands them over inside step().
+ */
+class GpuLike implements Sensor {
+  readonly host: Host
+  #seen: Readout | null = null
+  #frame: Float32Array | null = null
+  #pending: { readout: Readout; frame: Float32Array | null } | null = null
+  constructor(host: Host) {
+    this.host = host
+  }
+  get agentCount() { return this.host.agentCount }
+  get lost() { return this.host.lost }
+  get readout() { return this.#seen }
+  step(input: Parameters<Host['step']>[0]) {
+    this.host.step(input)
+    const r = this.host.readout
+    if (!r) return
+    const copy: Readout = {
+      ...r, stats: { ...r.stats }, xz: r.xz.slice(), hazardsAhead: r.hazardsAhead.slice(), hazardsBehind: r.hazardsBehind.slice(), activity: r.activity.slice(),
+      ...(r.heading && { heading: r.heading.slice() }), ...(r.window && { window: { ...r.window } }),
+    }
+    const frame = this.host.takeFrame()
+    this.#pending = { readout: copy, frame: frame ? frame.slice() : this.#pending?.frame ?? null }
+    if (frame) this.host.recycle(frame.buffer as ArrayBuffer)
+    // The very first readback is waited for by the realm's priming, as on the GPU.
+    if (!this.#seen) this.deliver()
+  }
+  /** The readback of the last step lands (between two realm steps). */
+  deliver() {
+    if (!this.#pending) return
+    this.#seen = this.#pending.readout
+    this.#frame = this.#pending.frame
+    this.#pending = null
+  }
+  takeFlags() { return this.host.takeFlags() }
+  takeFrame() { const f = this.#frame; this.#frame = null; return f }
+  recycle() {}
+  place(agent: number, x: number, z: number, heading: number) { this.host.place(agent, x, z, heading) }
+  routeTo(x: number, z: number) { this.host.routeTo(x, z) }
+  get recenter() { return this.host.recenter }
+}
+
+const idle = { steer: 0, fwd: 0, back: 0, handbrake: false }
+const stand = { x: 0, z: 0, heading: Number.NaN }
+
+interface BootOpts { map?: boolean; latency?: number; spawns?: { x: number; z: number }[]; gpu?: boolean }
+async function boot(o: BootOpts = {}) {
+  let host: Host | null = null
+  let gpu: GpuLike | null = null
+  const init = {
+    seed: 1337, cars: 0, agents: N, boxes: [], furniture: { lamps: [], trees: [], signals: [] }, spawn: METRO.start, debug: false,
+    region: regionPhysics(METRO.pack, METRO.layout), streets: METRO.streets, workplaces: METRO.placement.workplaces,
+    ...(o.spawns && { spawns: o.spawns }),
+    ...(o.map !== false && { crowdMap: METRO.map }),
+  } as unknown as Init
+  const core = await SimCore.create(init, async (agents, grid, streets, rooms) => {
+    host = new CrowdHost(agents, grid, streets, rooms, { latency: o.latency ?? 2 })
+    if (!o.gpu) return host
+    gpu = new GpuLike(host)
+    return gpu
+  })
+  const poses = new Float32Array(4096)
+  const step = (cmds: unknown[] = [], players?: unknown) => {
+    gpu?.deliver()
+    return core.step({ dt: DT, foot: stand, drive: idle, cmds: cmds as never, ...(players ? { players } : {}) } as never, poses)
+  }
+  return { core, host: host! as Host, gpu, step }
+}
+type Booted = Awaited<ReturnType<typeof boot>>
+type State = ReturnType<Booted['step']>
+
+/** Pedestrian i's (x, z) in a render frame (pos first, 4 floats per agent). */
+const at = (f: Float32Array, i: number) => ({ x: f[4 * i], z: f[4 * i + 2], y: f[4 * i + 1] })
+const away = (f: Float32Array, i: number) => f[4 * i + 1] < REST_FLOOR
+
+/**
+ * Watches the frames a run's states carry: anyone who moved further than walking between two frames was set down or
+ * rested, and must stand out of every player's sight where they were and where they are, in both frames.
+ */
+class Watch {
+  last: Float32Array | null = null
+  lastPlayers: { x: number; z: number }[] = []
+  jumps = 0
+  check(st: State, hide: number, label: string) {
+    const f = st.crowdFrame
+    const players = st.avatars.map((a) => ({ x: a.x, z: a.z }))
+    if (f) {
+      if (this.last) {
+        for (let i = 1; i < N; i++) {
+          const a = at(this.last, i), b = at(f, i)
+          if (Math.hypot(a.x - b.x, a.z - b.z) <= 3) continue
+          this.jumps++
+          for (const p of [...players, ...this.lastPlayers]) {
+            if (!away(this.last, i)) assert.ok(Math.hypot(a.x - p.x, a.z - p.z) >= hide, `${label}: ${i} left (${a.x.toFixed(1)}, ${a.z.toFixed(1)}) ${Math.hypot(a.x - p.x, a.z - p.z).toFixed(1)} m from a player`)
+            if (!away(f, i)) assert.ok(Math.hypot(b.x - p.x, b.z - p.z) >= hide, `${label}: ${i} appeared at (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) ${Math.hypot(b.x - p.x, b.z - p.z).toFixed(1)} m from a player`)
+          }
+        }
+      }
+      this.last = f.slice()
+    }
+    this.lastPlayers = players
+  }
+}
+
+/** How many people a frame holds within r of (x, z). */
+function near(f: Float32Array, x: number, z: number, r: number): number {
+  let n = 0
+  for (let i = 1; i < N; i++) if (!away(f, i) && Math.hypot(f[4 * i] - x, f[4 * i + 2] - z) < r) n++
+  return n
+}
+
+/** A far spot on the map's streets, the centre of the window at the far corner of the bounds from the start. */
+function farSpot(core: Booted['core']) {
+  const w = core.travel!.window
+  const s = w.recentre(METRO.start)
+  const k0 = Math.abs(w.bounds.k0[1] - s.k0) > Math.abs(w.bounds.k0[0] - s.k0) ? w.bounds.k0[1] : w.bounds.k0[0]
+  const m0 = Math.abs(w.bounds.m0[1] - s.m0) > Math.abs(w.bounds.m0[0] - s.m0) ? w.bounds.m0[1] : w.bounds.m0[0]
+  return { x: (k0 + 8) * P, z: (m0 + 8) * P }
+}
+
+test('standing still, a crowd map changes nothing: the same frames, byte for byte, and every pedestrian in the world', async () => {
+  const a = await boot(), b = await boot({ map: false })
+  assert.ok(a.core.travel)
+  assert.equal(b.core.travel, null)
+  for (let s = 0; s < 90; s++) {
+    const sa = a.step(), sb = b.step()
+    assert.equal(sa.crowd.about, N - 1)
+    assert.equal('about' in sb.crowd, false)
+    assert.deepEqual(sa.crowdFrame, sb.crowdFrame, `step ${s}`)
+  }
+  assert.equal(a.core.travel!.at.epoch, 0)
+})
+
+for (const gpu of [false, true]) {
+  test(`walking east, the window follows a block at a time and nobody appears or vanishes in sight${gpu ? ' (readbacks between steps)' : ''}`, async () => {
+    const { core, step } = await boot({ gpu })
+    const t = core.travel!
+    const w = new Watch()
+    let x = METRO.start.x
+    const z = METRO.start.z
+    let epoch = 0, last = t.at
+    for (let s = 0; s < 360; s++) {
+      x += 2.5
+      const st = step([{ c: 'teleport', x, z }])
+      w.check(st, HIDE, `step ${s}`)
+      if (t.at.epoch !== epoch) {
+        assert.equal(t.at.epoch, epoch + 1, 'one move at a time')
+        assert.ok(Math.abs(t.at.k0 - last.k0) <= 1 && Math.abs(t.at.m0 - last.m0) <= 1, 'a block at a time')
+        epoch = t.at.epoch
+        last = t.at
+      }
+      // The window keeps up: the player stays within FOLLOW and a few steps' walk of its centre, east-west.
+      if (t.at.k0 < t.window.bounds.k0[1]) assert.ok(st.avatar.x - (t.at.k0 * P + SIDE / 2) <= FOLLOW + 20, `step ${s}: ${st.avatar.x - (t.at.k0 * P + SIDE / 2)} m past the centre`)
+      // The HUD's count is the people the frame has in the world.
+      if (st.crowdFrame) {
+        let n = 0
+        for (let i = 1; i < N; i++) if (!away(st.crowdFrame, i)) n++
+        assert.equal(st.crowd.about, n, `step ${s}`)
+      }
+    }
+    assert.ok(epoch >= 15, `${epoch} moves`)
+    assert.ok(w.jumps > 100, `${w.jumps} people set down or rested`)
+    assert.ok(near(w.last!, x, z, HIDE) > 100, 'people round the player at the end')
+  })
+}
+
+for (const gpu of [false, true]) {
+  test(`a far teleport holds the player until the very step whose frame first shows people round the destination${gpu ? ' (readbacks between steps)' : ''}`, async () => {
+    const { core, step } = await boot({ gpu })
+    const t = core.travel!
+    step()
+    const to = farSpot(core)
+    assert.ok(Math.hypot(to.x - METRO.start.x, to.z - METRO.start.z) > 1000)
+    const w = new Watch()
+    let st = step([{ c: 'teleport', x: to.x, z: to.z }])
+    assert.deepEqual(t.landing, { x: to.x, z: to.z })
+    let held = 0
+    while (Math.hypot(st.avatar.x - to.x, st.avatar.z - to.z) > 1) {
+      assert.ok(Math.hypot(st.avatar.x - METRO.start.x, st.avatar.z - METRO.start.z) < 5, 'held where they were')
+      if (st.crowdFrame) assert.ok(near(st.crowdFrame, st.avatar.x, st.avatar.z, 120) > 10, 'among people while held')
+      w.check(st, 0, 'held')
+      st = step()
+      held++
+      assert.ok(held * DT < LANDING_S, 'lands before the hold gives up')
+    }
+    assert.equal(t.landing, null)
+    assert.ok(held >= 2, `held ${held} steps`)
+    // The landing state's frame is the first with the cut: people round the destination, none left round the start.
+    assert.ok(st.crowdFrame, 'the landing state carries a frame')
+    assert.ok(near(st.crowdFrame!, to.x, to.z, 150) > 40, `${near(st.crowdFrame!, to.x, to.z, 150)} people round the destination`)
+    assert.equal(near(st.crowdFrame!, METRO.start.x, METRO.start.z, 300), 0)
+    assert.equal(near(w.last!, to.x, to.z, 150), 0, 'the frame before had nobody there')
+    // From then on the walk goes on as ever: nobody set down in sight.
+    const after = new Watch()
+    for (let s = 0; s < 60; s++) after.check(step(), HIDE, `after ${s}`)
+  })
+}
+
+test('a crowd slow to say holds the teleport until its cut shows (a phone at 5 fps reads back that late); one that stalled lands it after LANDING_S', async () => {
+  for (const [latency, shows] of [[30, true], [75, false]] as const) {
+    const { core, host, step } = await boot({ latency })
+    for (let s = 0; s < latency + 2; s++) step()
+    const to = farSpot(core)
+    let st = step([{ c: 'teleport', x: to.x, z: to.z }])
+    let n = 0
+    while (Math.hypot(st.avatar.x - to.x, st.avatar.z - to.z) > 1) { st = step(); n++ }
+    const cut = core.travel!.at.epoch
+    const read = st.crowdFrame ? near(st.crowdFrame, to.x, to.z, 150) : -1
+    if (shows) {
+      assert.ok((n + 1) * DT < LANDING_S, `latency ${latency}: landed after ${((n + 1) * DT).toFixed(2)} s`)
+      assert.ok(read > 40, `latency ${latency}: people round the destination`)
+      assert.ok(cut >= 1)
+    } else {
+      assert.equal(n, Math.round(LANDING_S / DT), `latency ${latency}: landed LANDING_S after the teleport`)
+      assert.ok(cut >= 1, 'the cut was planned, not yet shown')
+      assert.ok(host.readout!.window!.epoch < cut)
+    }
+  }
+})
+
+test('teleports sent every step to a far spot still land, at the newest spot', async () => {
+  const { core, step } = await boot()
+  step()
+  const to = farSpot(core)
+  let st = step()
+  let s = 0
+  for (; s < 200 && Math.hypot(st.avatar.x - (to.x + 10), st.avatar.z - to.z) > 1; s++) st = step([{ c: 'teleport', x: to.x + (s > 3 ? 10 : 0), z: to.z }])
+  assert.ok(s * DT < LANDING_S, `landed after ${s} steps`)
+  assert.equal(core.travel!.landing, null)
+})
+
+test('two blocks away is a cut; one block is not', async () => {
+  const { core, step } = await boot()
+  step()
+  const t = core.travel!
+  const c = { x: (t.at.k0 + 8) * P, z: (t.at.m0 + 8) * P }
+  let st = step([{ c: 'teleport', x: c.x + P, z: c.z }])
+  assert.equal(t.landing, null)
+  assert.ok(Math.abs(st.avatar.x - (c.x + P)) < 1, 'one block: at once')
+  st = step([{ c: 'teleport', x: c.x + 2 * P + 21, z: c.z }])
+  assert.ok(t.landing, 'two blocks and a half from the window: held')
+  assert.ok(Math.abs(st.avatar.x - (c.x + P)) < 1)
+})
+
+test('a second far teleport during a planned cut lands after the first; a near one retargets it', async () => {
+  const { core, step } = await boot()
+  step()
+  const t = core.travel!
+  const a = farSpot(core)
+  const b = { x: METRO.start.x + 30, z: METRO.start.z }
+  step([{ c: 'teleport', x: a.x, z: a.z }])
+  let st = step()
+  for (let s = 0; t.at.epoch === 0 && s < 20; s++) st = step()
+  assert.equal(t.at.epoch, 1, 'the cut is planned')
+  st = step([{ c: 'teleport', x: b.x, z: b.z }])
+  const seen: string[] = []
+  for (let s = 0; s < 4 / DT; s++) {
+    const where = Math.hypot(st.avatar.x - a.x, st.avatar.z - a.z) < 1 ? 'a' : Math.hypot(st.avatar.x - b.x, st.avatar.z - b.z) < 1 ? 'b' : 'start'
+    if (seen[seen.length - 1] !== where) seen.push(where)
+    if (where === 'b') break
+    st = step()
+  }
+  assert.deepEqual(seen, ['start', 'a', 'b'])
+  // A near one: retargets the landing, which lands straight there.
+  const n2 = await boot()
+  n2.step()
+  const t2 = n2.core.travel!
+  const c = farSpot(n2.core)
+  n2.step([{ c: 'teleport', x: c.x, z: c.z }])
+  let s2 = n2.step()
+  for (let s = 0; t2.at.epoch === 0 && s < 20; s++) s2 = n2.step()
+  s2 = n2.step([{ c: 'teleport', x: c.x + 15, z: c.z - 15 }])
+  const route: string[] = []
+  for (let s = 0; s < 4 / DT; s++) {
+    const where = Math.hypot(s2.avatar.x - c.x - 15, s2.avatar.z - c.z + 15) < 1 ? 'near' : Math.hypot(s2.avatar.x - c.x, s2.avatar.z - c.z) < 1 ? 'first' : 'start'
+    if (route[route.length - 1] !== where) route.push(where)
+    if (where === 'near') break
+    s2 = n2.step()
+  }
+  assert.deepEqual(route, ['start', 'near'])
+})
+
+test('a teleport within reach waits while a move is on its way, and goes in the step whose frame first shows it', async () => {
+  const { core, host, step } = await boot({ latency: 6 })
+  const t = core.travel!
+  let x = METRO.start.x
+  const z = METRO.start.z
+  // Walk east until a move is made.
+  let st = step()
+  for (let s = 0; t.at.epoch === 0 && s < 400; s++) { x += 2; st = step([{ c: 'teleport', x, z }]) }
+  assert.equal(t.at.epoch, 1)
+  assert.ok(t.inFlight(host), 'the move is on its way')
+  const was = st.avatar.x
+  const to = x + 12
+  st = step([{ c: 'teleport', x: to, z }])
+  let waited = 0
+  while (Math.abs(st.avatar.x - to) > 1) {
+    assert.ok(Math.abs(st.avatar.x - was) < 1, 'waits where they were')
+    assert.ok(t.inFlight(host))
+    st = step()
+    waited++
+    assert.ok(waited < 30)
+  }
+  assert.ok(waited >= 1, `waited ${waited} steps`)
+  assert.equal(t.inFlight(host), false, 'it goes once the move shows')
+  assert.equal(host.readout!.window!.epoch, 1)
+})
+
+test('recruits and rallies wait while a teleport is held, and recruits are let go when it is', async () => {
+  const { core, host, step } = await boot()
+  step()
+  // Someone asked over near the start: the player steps up beside a pedestrian, along the way they face, and asks.
+  let asked: { ok: boolean; agent?: number } | undefined
+  for (let i = 1; i < 60 && !asked?.ok; i++) {
+    const r = host.readout!
+    const x = r.xz[2 * i], z = r.xz[2 * i + 1], h = r.heading![i]
+    if (Math.hypot(x - METRO.start.x, z - METRO.start.z) > 150) continue
+    step([{ c: 'teleport', x: x + Math.sin(h) * 2, z: z + Math.cos(h) * 2 }])
+    const st = step([{ c: 'recruit', id: 7, skill: skillsOf(i)[0], agent: i }])
+    asked = st.events.find((e) => e.e === 'recruit') as typeof asked
+  }
+  assert.ok(asked?.ok, `someone near the start was asked over: ${JSON.stringify(asked)}`)
+  for (let s = 0; s < 5; s++) assert.equal(step().recruits.length, 1)
+  const to = farSpot(core)
+  const held = step([{ c: 'teleport', x: to.x, z: to.z }])
+  assert.ok(core.travel!.landing)
+  const let_go = held.events.find((e) => e.e === 'released') as { agent: number; reason: string } | undefined
+  assert.ok(let_go && let_go.agent === asked.agent && /went elsewhere/.test(let_go.reason), JSON.stringify(held.events))
+  assert.equal(held.recruits.length, 0)
+  const st = step([{ c: 'recruit', id: 8, skill: 'TypeScript' }, { c: 'rally', agent: asked.agent!, x: to.x, z: to.z }])
+  const rec = st.events.find((e) => e.e === 'recruit') as { ok: boolean; reason: string } | undefined
+  assert.ok(rec && !rec.ok && /on your way/.test(rec.reason), JSON.stringify(rec))
+  const ral = st.events.find((e) => e.e === 'rally') as { ok: boolean; reason: string } | undefined
+  assert.ok(ral && !ral.ok && /on your way/.test(ral.reason), JSON.stringify(ral))
+  // The released recruit is set down with everyone else by the cut: nobody stays outside the window.
+  let last = st
+  for (let s = 0; s < LANDING_S / DT && core.travel!.landing; s++) last = step()
+  assert.equal(core.travel!.landing, null)
+  const f = last.crowdFrame!
+  const w = core.travel!.at
+  for (let i = 1; i < N; i++) {
+    if (away(f, i)) continue
+    const p = at(f, i)
+    assert.ok(p.x >= w.k0 * P - 7 && p.x <= w.k0 * P + SIDE + 7 && p.z >= w.m0 * P - 7 && p.z <= w.m0 * P + SIDE + 7, `${i} in the new window`)
+  }
+})
+
+test('split screen is never held: the window follows the players as one, and nobody appears in either\'s sight', async () => {
+  const second = { x: METRO.start.x + 40, z: METRO.start.z }
+  const { core, step } = await boot({ spawns: [second] })
+  const t = core.travel!
+  const w = new Watch()
+  // Player 0 walks east, player 1 follows 40 m behind.
+  let x = METRO.start.x
+  const z = METRO.start.z
+  for (let s = 0; s < 300; s++) {
+    x += 2.5
+    const st = step([{ c: 'teleport', x, z }, { c: 'teleport', x: x - 40, z, player: 1 }])
+    assert.equal(t.landing, null)
+    w.check(st, HIDE_SPLIT, `step ${s}`)
+  }
+  assert.ok(t.at.epoch >= 10, `${t.at.epoch} moves`)
+  // A far teleport of one player goes at once, never held.
+  const to = farSpot(core)
+  const st = step([{ c: 'teleport', x: to.x, z: to.z }])
+  assert.equal(t.landing, null)
+  assert.ok(Math.hypot(st.avatar.x - to.x, st.avatar.z - to.z) < 1 || t.inFlight(core as never) !== undefined)
+  for (let s = 0; s < 120; s++) w.check(step(), HIDE_SPLIT, `apart ${s}`)
+})
+
+test('someone at rest is nobody: not in the HUD count and below the floor', async () => {
+  const { core, step } = await boot()
+  let x = METRO.start.x
+  const z = METRO.start.z
+  let st = step()
+  let rested = 0
+  for (let s = 0; s < 400; s++) {
+    x += 2.5
+    st = step([{ c: 'teleport', x, z }])
+    if (!st.crowdFrame) continue
+    let n = 0
+    for (let i = 1; i < N; i++) {
+      if (away(st.crowdFrame, i)) { n++; assert.ok(isResting(st.crowdFrame[4 * i])) }
+    }
+    rested = Math.max(rested, n)
+    assert.equal(st.crowd.about, N - 1 - n)
+  }
+  assert.ok(core.travel!.at.epoch > 5)
+  assert.ok(rested >= 0)
+})

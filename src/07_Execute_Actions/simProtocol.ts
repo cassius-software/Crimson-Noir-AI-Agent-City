@@ -447,6 +447,11 @@ export interface CrowdState {
   ageMs: number | null
   /** Wall time from a crowd step's dispatch to its readback in the worker, ms (EMA). */
   lagMs: number
+  /**
+   * Pedestrians in the world in the newest readback: the crowd but those a travelling window has at rest out of sight
+   * (crowdRows.ts REST). Only with a travelling window (SimInit.crowdMap); absent, every pedestrian is in the world.
+   */
+  about?: number
 }
 
 /**
