@@ -3843,6 +3843,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   now names no count); the README gave the action gate twelve checks (it has fifteen) and said no ambient occlusion
   is built (Ultra and Peak build it); `docs/joint-bridge-spec.md` named an engine file that does not exist. No
   product code changed.
+
+- **The console lessons no longer break when a program is added to `/bin`.** Lesson 13 said `/bin` held 67 programs
+  and expected `ls /bin | wc -l` to print 67, so when `cns` came in (68 programs) the lesson told a visitor who typed
+  the line exactly "not yet", and main's ci went red. The lessons now name no count: the line that counts `/bin`, and
+  the line that says "there are N programs", pass with whatever number the console prints, and the yes says the
+  number is how many programs there are. Lesson 15's `/bin/ca*` line passes with every name that starts with `ca`, in
+  order, `cal` and `cat` among them. The tests read the count from the console's own shell, and a new test holds the
+  three lines that read `/bin` as a whole to a bigger `/bin` (a count past a hundred, one more name that starts with
+  `ca`), so the programs the Crimson Noir Script tools add next leave every lesson true.
+
 - **Sloane's chip and her card ran off the screen at a large text size.** Under the minimap on a phone
   (`src/07_Execute_Actions/Concierge.tsx` `CHIP_AT.compact`) her chip kept 18 rem, anchored at the right, so at 150 %
   text it ran 38 px off the left edge of a 390x844 screen and 53 px off a 375x667 window, and at 200 % 143 px off a

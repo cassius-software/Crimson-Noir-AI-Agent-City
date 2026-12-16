@@ -2771,7 +2771,7 @@
         {
           "file": ".github/workflows/ci.yml",
           "job": "browser",
-          "text": "sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || '' }}"
+          "text": "sh tools/selfheal/checks.sh page-build page-browser ${{ matrix.shard == 2 && 'page-kernels' || 'page-nightglass' }}"
         },
         {
           "file": "tools/selfheal/checks.sh",

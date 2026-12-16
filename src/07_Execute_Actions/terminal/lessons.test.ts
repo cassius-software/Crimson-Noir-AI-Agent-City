@@ -74,6 +74,11 @@ function drain(s: ReplSession): Line[] {
 }
 /** Everything a line printed: its result, then the rest the layer printed for it. */
 const printedAll = (line: string, b: TerminalBridge, s: ReplSession): Line[] => [...run(line, b, [], s).lines, ...drain(s)]
+/**
+ * How many programs /bin holds today, as the console's own shell counts them, one name to a line (`ls /bin | cat`).
+ * The lessons never say the number: a program added to /bin later must leave every lesson true, so the tests read it.
+ */
+const PROGRAMS = String(outs(printedAll('ls /bin | cat', offlineBridge(BRAND), layered())).length)
 
 /** Every try of a lesson, run on the real console: what it printed meets the try, and an exact `out` is the line's own first lines. */
 function checkLesson(b: TerminalBridge, session: ReplSession, n: number, where: string): void {
@@ -492,7 +497,7 @@ test('a shell lesson runs on the console\'s shell: a yes after everything the li
   assert.deepEqual(texts(printedAll('ls /nowhere | wc -l', b, s)), ['ls: /nowhere: no such file or directory', '0', NOT_YET, '  ls /bin | wc -l'], 'ls stopped: the pointer, after what the line printed')
   assert.deepEqual(texts(printedAll('ls / > /dev/null; whoami; ls /nowhere', b, s)), ['root', 'ls: /nowhere: no such file or directory', NOT_YET, '  ls /bin | wc -l'], 'after everything, however the line printed it')
   const one = printedAll('ls /bin|wc -l', b, s)
-  assert.deepEqual(texts(one).slice(0, 1), ['67'])
+  assert.deepEqual(texts(one).slice(0, 1), [PROGRAMS])
   assert.match(said(one)[0]!, /^yes: ls put the names of the programs into the pipe/)
   assert.deepEqual(outs(one).slice(1), ['try 2 of 5, type this line:', '  echo hello | tr a-z A-Z'])
   for (const t of LESSONS[n - 1]!.tries.slice(1)) void printedAll(t.type, b, s)
@@ -517,7 +522,7 @@ test('a shell line still going after its first moment (a slow phone) is judged o
     assert.deepEqual(said(first), [], `step ${step}: still going, so nothing is said yet`)
     const whole = [...first, ...drain(s)]
     const yes = whole.findIndex(isYes)
-    assert.ok(yes > whole.findIndex((l) => l.text === '67') && whole.findIndex((l) => l.text === '67') >= 0, `step ${step}: the yes after the 67\n${texts(whole).join('\n')}`)
+    assert.ok(yes > whole.findIndex((l) => l.text === PROGRAMS) && whole.findIndex((l) => l.text === PROGRAMS) >= 0, `step ${step}: the yes after the count\n${texts(whole).join('\n')}`)
     assert.equal(whole.filter(isYes).length, 1, `step ${step}: one yes`)
     assert.deepEqual(outs(whole).slice(-2), ['try 2 of 5, type this line:', '  echo hello | tr a-z A-Z'])
   }
@@ -539,7 +544,7 @@ test('while a slow shell line runs, an empty Enter, a hint, the list or a line i
     const s = slowLine(b)
     const whole = [...run(meanwhile, b, [], s).lines, ...drain(s)]
     assert.equal(whole.filter(isYes).length, 1, `${JSON.stringify(meanwhile)}: one yes\n${texts(whole).join('\n')}`)
-    assert.ok(whole.findIndex(isYes) > whole.findIndex((l) => l.text === '67'), `${JSON.stringify(meanwhile)}: after the 67`)
+    assert.ok(whole.findIndex(isYes) > whole.findIndex((l) => l.text === PROGRAMS), `${JSON.stringify(meanwhile)}: after the count`)
   }
 })
 
@@ -556,7 +561,7 @@ test('a slow shell line is not judged once the lesson moved on, once a line was 
   {
     const s = slowLine(b, 'seq 10 | grep 1')
     const whole = [...run('ls /bin | wc -l', b, [], s).lines, ...drain(s)]
-    assert.deepEqual(outs(whole), ['1', '10', '67'])
+    assert.deepEqual(outs(whole), ['1', '10', PROGRAMS])
     assert.ok(!whole.some(lessonWords), texts(whole).join('\n'))
     assert.deepEqual(texts(run('tutorial hint', b, [], s).lines).slice(0, 2), ['try 1 of 5, type this line:', '  ls /bin | wc -l'])
     assert.equal(printedAll('ls /bin | wc -l', b, s).filter(isYes).length, 1, 'typed again at the prompt, it is judged')
@@ -588,7 +593,7 @@ test('the first line typed in a console still starting up (a slow phone, a disk 
   for (let i = 0; i < 20; i++) await Promise.resolve()
   const all = [...first, ...drain(d)]
   assert.equal(all.filter(isYes).length, 1, texts(all).join('\n'))
-  assert.ok(all.findIndex(isYes) > all.findIndex((l) => l.text === '67') && all.some((l) => l.text === '67'))
+  assert.ok(all.findIndex(isYes) > all.findIndex((l) => l.text === PROGRAMS) && all.some((l) => l.text === PROGRAMS))
 })
 
 test('a shell lesson line is judged while a job left in the background still runs', () => {
@@ -603,7 +608,7 @@ test('a shell lesson line is judged while a job left in the background still run
     for (let r = os.next(); r !== null; r = os.next()) lines.push(...r.lines)
   }
   assert.equal(lines.filter(isYes).length, 1, texts(lines).join('\n'))
-  assert.ok(lines.findIndex(isYes) > lines.findIndex((l) => l.text === '67'))
+  assert.ok(lines.findIndex(isYes) > lines.findIndex((l) => l.text === PROGRAMS))
   assert.equal(os.system.idle, false, 'the job still runs')
   void run('stop %1', b, [], s)
   void drain(s)
@@ -638,7 +643,7 @@ test('a check a shell line earned follows the lesson\'s words', () => {
   void printedAll('tutorial 13', b, s)
   const lines = printedAll('ls /bin | wc -l', b, s)
   assert.deepEqual(lines.map((l) => l.kind), ['out', 'sys', 'out', 'out', 'out'])
-  assert.deepEqual([lines[0]!.text, lines[4]!.text], ['67', 'Computers: 15 vs DC 13, success'])
+  assert.deepEqual([lines[0]!.text, lines[4]!.text], [PROGRAMS, 'Computers: 15 vs DC 13, success'])
 })
 
 test('what the shell lessons say about the console is what it does', () => {
@@ -655,10 +660,15 @@ test('what the shell lessons say about the console is what it does', () => {
   assert.deepEqual(o('rm ~/lessons/x'), [])
   assert.deepEqual(o('false && echo ran'), [])
   assert.deepEqual(o('true && echo ran'), ['ran'])
-  // Programs: 67 of them; man -k searches the pages' names and one-line summaries only (head's and grep's pages say
-  // "count" in their text, yet wc alone is found), and it lists pages that are not programs.
-  assert.deepEqual(o('ls /bin | wc -l'), [String(67)])
-  assert.deepEqual(o('man -k count'), ['wc  count the lines, words and bytes of a file'])
+  // Programs: dozens of them, each a name ls lists one to a line into a pipe, so wc -l counts the programs;
+  // man -k searches the pages' names and one-line summaries only (head's and grep's pages say "count" in their text,
+  // yet neither is found, while wc is), and it lists pages that are not programs.
+  assert.deepEqual(o('ls /bin | wc -l'), [PROGRAMS])
+  assert.ok(Number(PROGRAMS) >= 24, 'dozens of programs')
+  assert.deepEqual(o('ls /bin | cat').filter((name) => !o(`test -f /bin/${name} && echo yes`).includes('yes')), [], 'each name is a program file')
+  const counts = o('man -k count')
+  assert.ok(counts.includes('wc  count the lines, words and bytes of a file'), counts.join('\n'))
+  assert.deepEqual(counts.filter((row) => /^(?:head|grep)\s/.test(row)), [], 'pages whose text alone says count are not found')
   assert.match(o('man head').join('\n'), /count/)
   assert.ok(o('man -k file').some((row) => /^files\s/.test(row)), 'files is a page, not a program')
   // ${#name} counts characters, blanks and marks too; unset takes a variable away; * matches any characters.
@@ -695,6 +705,32 @@ test('what the shell lessons say about the console is what it does', () => {
       }
     }
   }
+})
+
+test('a program added to /bin later leaves every lesson true: the lines that read /bin as a whole hold for a bigger /bin', () => {
+  // The tries that read /bin itself (not one named program in it) are found by their lines, and each is held to what
+  // the console prints today and to what it would print with more programs in /bin: one more name that starts with ca,
+  // a count past a hundred.
+  const reads = LESSONS.flatMap((l) => l.tries).filter((t) => /(?:^|[\s|;$(])ls \/bin(?:\s|$|\))|\/bin\/\w*\*/.test(t.type))
+  assert.deepEqual(reads.map((t) => t.type), ['ls /bin | wc -l', 'echo "there are $(ls /bin | wc -l) programs"', 'for f in /bin/ca*; do echo $f; done'])
+  for (const t of reads) assert.equal(t.out, undefined, `${t.type}: no exact output, which a new program would change`)
+  const o = (...text: string[]): Line[] => text.map((x) => ({ kind: 'out', text: x }))
+  const [count, sentence, names] = reads as [Try, Try, Try]
+  assert.equal(passes(count, count.type, o('104')), true)
+  assert.equal(passes(count, count.type, o('0')), false, 'an empty /bin is no count of programs')
+  assert.equal(passes(count, count.type, o('104', '5')), false)
+  assert.equal(passes(sentence, sentence.type, o('there are 104 programs')), true)
+  assert.equal(passes(sentence, sentence.type, o('there are  programs')), false)
+  assert.equal(passes(names, names.type, o('/bin/cal', '/bin/cap', '/bin/cat')), true, 'another name that starts with ca')
+  assert.equal(passes(names, names.type, o('/bin/cal', '/bin/cat', '/bin/cns')), false, 'only names that start with ca')
+  assert.equal(passes(names, names.type, o('/bin/cal')), false, 'cal and cat, as the lesson says')
+  assert.equal(passes(names, names.type, o('/bin/ca*')), false, 'no name matched: the shell leaves the word as it is')
+  // And today, on the console: the sorted names that start with ca, cal and cat among them.
+  const b = consoleAlone()
+  const s = layered()
+  const today = outs(printedAll(names.type, b, s))
+  assert.deepEqual(today, [...today].sort(), 'in a to z order')
+  assert.ok(today.includes('/bin/cal') && today.includes('/bin/cat'), today.join('\n'))
 })
 
 test('what the lessons say about what is kept: the home folder outlives a reload, /tmp does not', async () => {
