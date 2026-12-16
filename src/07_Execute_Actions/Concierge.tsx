@@ -44,6 +44,9 @@ import { CONCIERGE_NAME } from './onboarding/script.ts'
 import { heardGoal } from './onboarding/heard.ts'
 import { insideKeys } from '../04_Connect_Hardware/keyboardSense.ts'
 import { keysView } from '../04_Connect_Hardware/keysHost.ts'
+import { languageName, tr } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
+import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
 
 /** The Concierge's name (onboarding/script.ts), for any other surface that mentions them. */
 export { CONCIERGE_NAME }
@@ -304,6 +307,9 @@ export interface ConciergeProps {
   goal?: { text: string; answers?: readonly string[] }
   /** Optional: the host opens the wardrobe (Customizer.tsx); the chip and the full list then offer it. */
   onLook?(): void
+  /** Optional: the host steps the language (src/lang/browser.ts cycleLanguage); the full list then offers it, named
+   *  in the language it switches to, so a player who cannot read the current one can still find their own. */
+  onLanguage?(): void
   /**
    * Optional: a line Sloane says unasked (the mentor's nudge, 09_Cognition/tutorial.ts): shown as the card when it is a
    * new one (its id changed) and no question or goal is open, then settled into the chip like a greeting. Its text may
@@ -362,7 +368,8 @@ export interface ConciergeProps {
   onOpen?(open: boolean): void
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+  useLang()
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
   const roomy = useSyncExternalStore(room.subscribe, room.matches, room.server)
@@ -1185,6 +1192,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 {onLook && (
                   <button type="button" onClick={onLook} className={link} data-action="look">
                     Change my look
+                  </button>
+                )}
+                {onLanguage && (
+                  <button type="button" onClick={onLanguage} className={link} data-action="language">
+                    <LanguageGlyph />{tr('menu.language', { name: languageName() })}
                   </button>
                 )}
               </div>
