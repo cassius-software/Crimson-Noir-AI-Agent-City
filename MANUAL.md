@@ -7051,10 +7051,11 @@ the production page finds no physics object in the page and has every crafted me
 
 **Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI run,
 the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh page-nightglass`). It
-draws sixteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, blend, texel-extent, storage,
-alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back end in Chrome on the
-software adapter, and with the reference renderer in Node. It compares them picture by picture and word by word
-within the spec's ledger, and compiles 256 shader entries, any compiler message counting as a failure. One scene has
+draws eighteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, blend, sampling, lod,
+texel-extent, storage, alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back
+end in Chrome on the software adapter, and with the reference renderer in Node. It compares them picture by picture
+and word by word within the spec's ledger, and compiles 260 shader entries, any compiler message counting as a
+failure. One scene has
 a known exception. On SwiftShader, `texel-extent` is deferred for two words, where SwiftShader itself reads the wrong
 mip level (a page without Nightglass shows the same); every other word of that scene is still compared. To run the
 same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository,

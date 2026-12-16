@@ -37,7 +37,7 @@ import {
 import type {
   BinaryFn, BindingEntry, BindingLayout, BindingSet, BindingWrite, Block, Buffer, ColorOutput, CommandList, ComputePipeline, DepthState, Device,
   Feature, Format, Image, ImageInfo, ImageLayout, ImageRegion, Instance, Lens, LensBuilder, LensModule, Limits, MemoryKindName, PipelineLayout,
-  Range, RenderPipeline, Scope, Stage, TernaryFn, Topology, UnaryFn, Val, ValueType, VertexBufferLayout, View, ViewInfo, WgslOptions,
+  Range, RenderPipeline, SamplerInfo, Scope, Stage, TernaryFn, Topology, UnaryFn, Val, ValueType, VertexBufferLayout, View, ViewInfo, WgslOptions,
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { f32Of, wordOf } from './nightglassCompare.ts'
 import type { AccFn, ImageTolerance, PixelClass, SceneOutput, ScenePicture, SceneWords, WordClass } from './nightglassCompare.ts'
@@ -1414,6 +1414,365 @@ const blend: Scene = {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// 11. sampling
+
+/** One sample: the coordinate (u, v), the explicit level, and the layer (an i32, or a u32 where the lens reads one). */
+export type SampleCase = readonly [u: number, v: number, level: number, layer: number]
+
+/** Samples taken through one sampler and one view: one draw, over rows of cells of its own. */
+export interface SampleGroup {
+  readonly sampler: SamplerInfo
+  /** The view's levels and layers (default: the whole image). */
+  readonly view?: { readonly levels: Range; readonly layers: Range }
+  readonly cases: readonly SampleCase[]
+}
+
+/** The images the scene samples, each 8 x 8 with four levels: rgba8 with three layers, rgba8-srgb with one, r32f with two. */
+export type SampledImage = 'rgba8' | 'rgba8-srgb' | 'r32f'
+
+/**
+ * A picture of the scene: 64 x 64 in cells of 4 x 4 pixels, 16 to a row, each cell one sample written to an attachment
+ * of the image's format. Each group starts a row of its own and fills the rest of its last row with its first case.
+ */
+export interface SamplePicture {
+  readonly name: string
+  readonly image: SampledImage
+  /**
+   * Addressing alone, compared exactly: nearest filters and nearest mips, coordinates the test holds off texel edges
+   * and levels off exact halves, so the texel read is the reference's on any GPU. Otherwise filtering, within A7.
+   */
+  readonly exact: boolean
+  readonly groups: readonly SampleGroup[]
+}
+
+const CELLS = 16
+const CELL = 64 / CELLS
+const I32_MIN = -2147483648
+const I32_MAX = 2147483647
+
+/**
+ * Coordinates on the texel centres of the 8-texel first level, inside [0, 1] and a period or more outside it. At every
+ * level of the image they lie at least 1/8 texel from an edge between two texels a wrap mode tells apart, so a nearest
+ * filter reads the reference's texel on any GPU (nightglassScenes.test.ts measures it).
+ */
+const CENTRES = [0.0625, 0.3125, 0.5625, 0.9375, 1.3125, -0.6875, 2.8125, -1.1875, 7.4375, -3.5625, 0.6875, 0.1875]
+/** Coordinates anywhere in a texel, for linear filters, inside [0, 1] and out of it. */
+const SPOTS: readonly (readonly [number, number])[] = [
+  [0.3, 0.71], [0.123, 0.877], [0.5, 0.5], [0, 1], [0.97, 0.03], [0.4375, 0.5625], [1.37, -0.21], [-0.66, 2.41], [3.1, -2.9], [0.25, 0.8125], [0.61, 0.39], [0.8, 0.2],
+]
+/** NaN coordinates (read as 0), and coordinates the hold takes to +-2^24 (1e30, the infinities, the largest f32). */
+const ODD_COORDS: readonly (readonly [number, number])[] = [
+  [Number.NaN, 0.3125], [0.5625, Number.NaN], [Number.NaN, Number.NaN], [1e30, 0.3125], [-1e30, 0.5625], [0.3125, 1e30], [0.9375, -1e30], [Infinity, -Infinity], [-Infinity, 0.6875], [3.4e38, -3.4e38],
+]
+/**
+ * Explicit levels for nearest mips: magnified, between levels at least 0.2 from a half (the switch to the next level
+ * is a rounding the GPU may make either way), past the last level, and the NaN and infinite levels the sampler's
+ * clamp takes to lodMin and its ends.
+ */
+const NEAREST_LEVELS = [-0.7, 0.3, 0.7, 1.2, 1.75, 2.3, 2.8, 3.3, 9, 1e30, -1e30, Number.NaN, Infinity, -Infinity]
+/** Explicit levels for linear mips, between levels and past the ends. */
+const LINEAR_LEVELS = [-0.6, 0.3, 0.6, 1.2, 1.75, 2.4, 3.6, 9, 1e30, -1e30, Number.NaN, Infinity, -Infinity]
+/** Layers of a three-layer view as an i32 (negative and too large clamp), and of a two-layer one as a u32. */
+const I32_LAYERS = [-1, 0, 1, 2, 3, 100, I32_MIN, I32_MAX]
+const U32_LAYERS = [0, 1, 2, 3, 0xffffffff, 0x80000000, 0x7fffffff]
+
+const centred = (level: number, layer: number): SampleCase[] => CENTRES.map((u, i) => [u, CENTRES[(i + 5) % CENTRES.length], level, layer])
+const spots = (level: number, layer: number): SampleCase[] => SPOTS.map(([u, v]) => [u, v, level, layer])
+const odd = (level: number, layer: number): SampleCase[] => ODD_COORDS.map(([u, v]) => [u, v, level, layer])
+const atLevels = (u: number, v: number, list: readonly number[], layer: number): SampleCase[] => list.map((level) => [u, v, level, layer])
+const atLayers = (u: number, v: number, level: number, list: readonly number[]): SampleCase[] => list.map((layer) => [u, v, level, layer])
+
+type Wrap3 = Exclude<SamplerInfo['wrap'], undefined>
+const nearest = (wrap: Wrap3, more: Partial<SamplerInfo> = {}): SamplerInfo => ({ mag: 'nearest', min: 'nearest', mip: 'nearest', wrap, ...more })
+const linear = (wrap: Wrap3, more: Partial<SamplerInfo> = {}): SamplerInfo => ({ mag: 'linear', min: 'linear', mip: 'linear', wrap, ...more })
+
+export const SAMPLE_PICTURES: readonly SamplePicture[] = [
+  {
+    name: 'sampling nearest',
+    image: 'rgba8',
+    exact: true,
+    groups: [
+      { sampler: nearest('clamp'), cases: [...centred(0.3, 1), ...odd(1.2, 0), ...atLevels(0.3125, 0.6875, NEAREST_LEVELS, 2), ...atLayers(0.5625, 0.1875, 0.7, I32_LAYERS)] },
+      { sampler: nearest('repeat'), cases: [...centred(0.3, 2), ...odd(0.7, 1)] },
+      { sampler: nearest('mirror'), cases: [...centred(1.2, 0), ...odd(0.3, 2)] },
+      { sampler: nearest(['repeat', 'mirror', 'clamp']), cases: [...centred(1.75, 1), ...odd(2.3, 1)] },
+      // The level clamped to [1, 2]: NaN reads 1, the infinities the ends.
+      { sampler: nearest('clamp', { lodMin: 1, lodMax: 2 }), cases: atLevels(0.3125, 0.6875, NEAREST_LEVELS, 1) },
+      // A view of levels 1 and 2 and layers 1 and 2: levels and layers counted from the view's first, held to its last.
+      { sampler: nearest('repeat'), view: { levels: { base: 1, count: 2 }, layers: { base: 1, count: 2 } }, cases: [...atLevels(0.8125, 0.4375, NEAREST_LEVELS, 0), ...atLayers(0.1875, 0.9375, 0.3, [-1, 0, 1, 2, 100])] },
+    ],
+  },
+  {
+    name: 'sampling linear',
+    image: 'rgba8',
+    exact: false,
+    groups: [
+      { sampler: linear('clamp'), cases: [...spots(0.3, 0), ...odd(0.6, 1), ...atLevels(0.41, 0.63, LINEAR_LEVELS, 2), ...atLayers(0.27, 0.58, 1.3, I32_LAYERS)] },
+      { sampler: linear('repeat'), cases: [...spots(0.2, 1), ...odd(1.4, 2)] },
+      { sampler: linear('mirror'), cases: [...spots(1.6, 2), ...odd(0.9, 0)] },
+      // Magnified, a linear filter; minified, nearest texels of two levels blended (so the coordinates sit on centres).
+      { sampler: { mag: 'linear', min: 'nearest', mip: 'linear', wrap: 'repeat' }, cases: [...centred(-0.6, 0), ...centred(0.4, 1), ...centred(1.3, 2), ...centred(2.7, 0)] },
+      // Magnified, a nearest texel; minified, a linear filter on the level a nearest mip picks.
+      { sampler: { mag: 'nearest', min: 'linear', mip: 'nearest', wrap: 'mirror' }, cases: [...centred(-0.5, 1), ...centred(0.3, 2), ...centred(0.8, 0), ...centred(2.2, 1)] },
+      // The level clamped to [0.75, 1.5], with linear mips.
+      { sampler: linear('clamp', { lodMin: 0.75, lodMax: 1.5 }), cases: atLevels(0.41, 0.63, LINEAR_LEVELS, 1) },
+    ],
+  },
+  {
+    name: 'sampling srgb',
+    image: 'rgba8-srgb',
+    exact: false,
+    groups: [
+      { sampler: nearest('clamp'), cases: [...centred(0.3, 0), ...atLevels(0.3125, 0.6875, NEAREST_LEVELS, 0)] },
+      { sampler: linear('clamp'), cases: [...spots(0.3, 0), ...atLevels(0.41, 0.63, LINEAR_LEVELS, 0)] },
+      { sampler: linear('repeat', { mip: 'nearest' }), cases: [...spots(0.7, 0), ...spots(1.7, 0)] },
+      { sampler: linear('mirror'), cases: spots(2.6, 0) },
+    ],
+  },
+  {
+    name: 'sampling r32f',
+    image: 'r32f',
+    exact: true,
+    groups: [
+      { sampler: nearest('clamp'), cases: [...centred(0.3, 1), ...odd(0.7, 0), ...atLevels(0.3125, 0.6875, NEAREST_LEVELS, 1), ...atLayers(0.5625, 0.1875, 1.2, U32_LAYERS)] },
+      { sampler: nearest('repeat'), cases: [...centred(1.2, 0), ...odd(2.3, 1)] },
+      { sampler: nearest('mirror'), cases: [...centred(0.7, 1), ...odd(0.3, 0)] },
+    ],
+  },
+]
+
+/** The first row of cells of each group of a picture, then the row past its last. */
+function groupRows(p: SamplePicture): number[] {
+  const rows = [0]
+  for (const g of p.groups) rows.push(rows[rows.length - 1] + Math.ceil(g.cases.length / CELLS))
+  return rows
+}
+
+/** The rectangle each group of a picture draws, in framebuffer pixels. */
+const groupRects = (p: SamplePicture): readonly (readonly Tri[])[] => {
+  const rows = groupRows(p)
+  return p.groups.map((_, g) => rect(0, CELL * rows[g], 64, CELL * rows[g + 1]))
+}
+
+/** The case each cell of a picture samples (cells below the last group: none). */
+export function cellCases(p: SamplePicture): readonly (SampleCase | null)[] {
+  const rows = groupRows(p)
+  if (rows[rows.length - 1] > CELLS) throw new Error(`${p.name}: its groups take ${rows[rows.length - 1]} rows of cells, more than ${CELLS}`)
+  const cells: (SampleCase | null)[] = new Array<SampleCase | null>(CELLS * CELLS).fill(null)
+  p.groups.forEach((g, k) => {
+    for (let c = 0; c < (rows[k + 1] - rows[k]) * CELLS; c++) cells[rows[k] * CELLS + c] = g.cases[c] ?? g.cases[0]
+  })
+  return cells
+}
+
+/** The table a picture's lens reads, one 16-byte element per cell: u, v and the level as f32, the layer as i32 or u32. */
+function caseTable(p: SamplePicture): Uint8Array {
+  const bytes = new Uint8Array(CELLS * CELLS * 16)
+  const view = new DataView(bytes.buffer)
+  cellCases(p).forEach((c, i) => {
+    if (c === null) return
+    view.setFloat32(i * 16, c[0], true)
+    view.setFloat32(i * 16 + 4, c[1], true)
+    view.setFloat32(i * 16 + 8, c[2], true)
+    view.setUint32(i * 16 + 12, c[3] >>> 0, true)
+  })
+  return bytes
+}
+
+/** A texel of each sampled image (stored units: bytes, or the f32 of r32f): distinct bytes per position, layer and level. */
+function sampledTexel(image: SampledImage, x: number, y: number, layer: number, level: number): number[] {
+  if (image === 'rgba8') return [x * 32 + level * 8 + 4, y * 32 + layer * 8 + 4, (x * 37 + y * 91 + layer * 53 + level * 29 + 17) & 255, 255 - ((x * 5 + y * 3 + layer * 7 + level * 11) & 63)]
+  if (image === 'rgba8-srgb') return [x * 34 + level * 3, y * 34 + level * 5, 250 - level * 60 - x * 2, 40 + y * 30]
+  if (x === 7 && y === 7 && layer === 1 && level === 0) return [1e30]
+  if (x === 0 && y === 0 && layer === 1 && level === 0) return [-3.5e-20]
+  return [(layer * 4096 + level * 512 + y * 16 + x + 0.25) * (x % 2 === 0 ? 1 : -1)]
+}
+
+const SAMPLED_LAYERS: { readonly [K in SampledImage]: number } = { 'rgba8': 3, 'rgba8-srgb': 1, 'r32f': 2 }
+
+/** Fragment: the cell's case read from the table, sampled at its explicit level (and layer), written out. */
+function samplingFragment(layer: 'i32' | 'u32' | null): LensModule {
+  const b = lens('fragment')
+  const img = b.image(0, 0, layer === null ? {} : { dims: '2d-array' })
+  const smp = b.sampler(0, 1)
+  const table = b.storage(0, 2, { c: arrayOf({ uv: 'f32x2', level: 'f32', layer: layer ?? 'i32' }, CELLS * CELLS) })
+  const cell = b.cast(b.div(b.pick(b.builtin('frag-coord'), 'xy'), CELL), 'u32x2')
+  const i = b.add(b.pick(cell, 'x'), b.mul(b.pick(cell, 'y'), CELLS))
+  const uv = b.read(table, 'c', i, 'uv')
+  const level = b.read(table, 'c', i, 'level')
+  b.out(b.output(0, 'f32x4'), layer === null ? b.sample(img, smp, uv, { level }) : b.sample(img, smp, uv, { level, layer: b.read(table, 'c', i, 'layer') }))
+  return b.finish()
+}
+
+const samplingEntries = (dims: '2d' | '2d-array', unfiltered: boolean): readonly BindingEntry[] => [
+  { binding: 0, kind: 'image', stages: ['fragment'], ...(dims === '2d' ? {} : { dims }), ...(unfiltered ? { unfiltered: true } : {}) },
+  { binding: 1, kind: 'sampler', stages: ['fragment'], ...(unfiltered ? { filtering: false } : {}) },
+  { binding: 2, kind: 'storage-read', stages: ['fragment'] },
+]
+const SAMPLING_VERTEX = plainVertex(64, 64)
+/** One pipeline per image: rgba8 (an array, an i32 layer), rgba8-srgb (2d), r32f (an array never filtered, a u32 layer, a non-filtering sampler). */
+const SAMPLING_PIPES: { readonly [K in SampledImage]: RenderSpec } = {
+  'rgba8': renderSpec({ name: 'sampling rgba8', sets: [samplingEntries('2d-array', false)], vertex: SAMPLING_VERTEX, fragment: samplingFragment('i32'), buffers: PLAIN_BUFFERS, outputs: [{ format: 'rgba8' }] }),
+  'rgba8-srgb': renderSpec({ name: 'sampling rgba8-srgb', sets: [samplingEntries('2d', false)], vertex: SAMPLING_VERTEX, fragment: samplingFragment(null), buffers: PLAIN_BUFFERS, outputs: [{ format: 'rgba8-srgb' }] }),
+  'r32f': renderSpec({ name: 'sampling r32f', sets: [samplingEntries('2d-array', true)], vertex: SAMPLING_VERTEX, fragment: samplingFragment('u32'), buffers: PLAIN_BUFFERS, outputs: [{ format: 'r32f' }] }),
+}
+
+const sampling: Scene = {
+  name: 'sampling',
+  rules: [
+    'sampler addressing: NaN coordinates read 0', 'coordinates are held to +-2^24', 'wrap modes apply', 'the layer is clamped',
+    'the level is clamped to [lodMin, lodMax] with NaN reading lodMin', 'nearest mip is ceil(lod + 0.5) - 1', 'sRGB decoded before filtering',
+    'r32f through a non-filtering sampler', 'views of some levels and layers', 'A7', 'A1 (grid)',
+  ],
+  device: {},
+  grid: SAMPLE_PICTURES.flatMap(groupRects),
+  tolerance: (p) => (SAMPLE_PICTURES.find((q) => q.name === p.name)?.exact === true ? EXACT : tol({ c: 'u8', k: 2 })),
+  run: (instance) => withRig(instance, sampling, async (rig) => {
+    // Texels: every level of every layer of each image at rows of 256 bytes.
+    const kinds: readonly SampledImage[] = ['rgba8', 'rgba8-srgb', 'r32f']
+    const regions: { image: SampledImage; offset: number; layer: number; level: number }[] = []
+    let at = 0
+    for (const image of kinds) {
+      for (let layer = 0; layer < SAMPLED_LAYERS[image]; layer++) {
+        for (let level = 0; level < 4; level++) {
+          regions.push({ image, offset: at, layer, level })
+          at += 256 * (8 >> level)
+        }
+      }
+    }
+    const texels = new Uint8Array(at)
+    const dv = new DataView(texels.buffer)
+    for (const r of regions) {
+      const s = 8 >> r.level
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const t = sampledTexel(r.image, x, y, r.layer, r.level)
+          if (r.image === 'r32f') dv.setFloat32(r.offset + y * 256 + x * 4, t[0], true)
+          else texels.set(t, r.offset + y * 256 + x * 4)
+        }
+      }
+    }
+    const up = rig.upload(texels, 'sampled texels')
+    const images = Object.fromEntries(kinds.map((image) => [image, rig.image({ format: image, width: 8, height: 8, layers: SAMPLED_LAYERS[image], levels: 4, use: ['sampled', 'copy-dst'], label: `sampled ${image}` })])) as { [K in SampledImage]: Image }
+    const tables = SAMPLE_PICTURES.map((p) => rig.buffer(CELLS * CELLS * 16, ['storage', 'copy-dst'], `${p.name} cases`))
+    const rects = SAMPLE_PICTURES.flatMap(groupRects)
+    const verts = new Float32Array(rects.flatMap((shape) => shape.flatMap((t) => t.flatMap((p) => [p[0], p[1]]))))
+    const vb = rig.buffer(verts.byteLength, ['vertex', 'copy-dst'], 'sampling cells')
+    const targets = SAMPLE_PICTURES.map((p) => rig.image({ format: p.image, width: 64, height: 64, use: ['color', 'copy-src'], label: p.name }))
+    const l = rig.list()
+    l.updateBuffer(vb, 0, verts)
+    SAMPLE_PICTURES.forEach((p, i) => l.updateBuffer(tables[i], 0, caseTable(p)))
+    for (const image of kinds) {
+      move(l, images[image], 'blank', 'copy-dst')
+      l.copyBufferToImage(up, images[image], regions.filter((r) => r.image === image).map((r) => ({ offset: r.offset, rowBytes: 256, region: { layer: r.layer, level: r.level, width: 8 >> r.level, height: 8 >> r.level } })))
+      move(l, images[image], 'copy-dst', 'shader-read')
+    }
+    full(l)
+    let first = 0
+    SAMPLE_PICTURES.forEach((p, i) => {
+      const { pipeline, layout, sets } = rig.pipe(SAMPLING_PIPES[p.image])
+      move(l, targets[i], 'blank', 'color')
+      l.beginPass({ colors: [{ view: rig.view(targets[i]), load: 'clear', store: 'keep' }] })
+      l.bindPipeline(pipeline)
+      l.bindVertices(0, [{ buffer: vb }])
+      p.groups.forEach((g, k) => {
+        const view = rig.view(images[p.image], { dims: p.image === 'rgba8-srgb' ? '2d' : '2d-array', ...(g.view ?? {}) })
+        const sampler = rig.device.createSampler({ ...g.sampler, label: `${p.name} group ${k}` })
+        l.bindSets(layout, 0, [rig.set(sets[0], [{ binding: 0, view }, { binding: 1, sampler }, { binding: 2, buffer: tables[i] }])])
+        l.draw(6, 1, first)
+        first += 6
+      })
+      l.endPass()
+      move(l, targets[i], 'color', 'copy-src')
+      rig.grabImage(l, targets[i], { width: 64, height: 64 }, p.name)
+    })
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 12. lod
+
+/** The lod image: 64 x 64 down to 1 x 1 in seven levels, each one colour, 16 units from the next in red and in green. */
+const LOD_LEVELS = 7
+const lodColour = (level: number): readonly number[] => [40 + 16 * level, 200 - 16 * level, 160, 255]
+
+/** Fragment: the image sampled at the interpolated coordinate, its level from the coordinate's fine rates of change. */
+function lodFragment(): LensModule {
+  const b = lens('fragment')
+  const img = b.image(0, 0)
+  const smp = b.sampler(0, 1)
+  b.out(b.output(0, 'f32x4'), b.sample(img, smp, b.pick(b.input(0, 'f32x4'), 'xy')))
+  return b.finish()
+}
+const LOD_PIPE = renderSpec({
+  name: 'lod', sets: [[{ binding: 0, kind: 'image', stages: ['fragment'] }, { binding: 1, kind: 'sampler', stages: ['fragment'] }]], vertex: smoothVertex(), fragment: lodFragment(), buffers: FLAT_BUFFERS, outputs: [{ format: 'rgba8' }],
+})
+
+/**
+ * A plane in perspective that fills the picture: the far edge at the top (clip w LOD_FAR), the near edge at the bottom
+ * (w 1). u runs along x as 0.5 + LOD_U X and v with depth as LOD_V (w - 1), both linear on the plane, so the two
+ * triangles meet without a crease, and the level runs from below 0 at the bottom (magnified) past the last level at
+ * the top.
+ */
+const LOD_FAR = 10
+const LOD_U = 0.25
+const LOD_V = 1
+/** The plane's corners in framebuffer pixels, as drawn: the two triangles of rect(0, 0, 64, 64). */
+const LOD_TRIS = rect(0, 0, 64, 64)
+/** The plane's six vertices, for smoothVertex: clip x, y, z and w, then u, v, 0, 0. */
+export const LOD_VERTICES: Float32Array = new Float32Array(LOD_TRIS.flatMap((t) => t.flatMap(([px, py]) => {
+  const w = py === 0 ? LOD_FAR : 1
+  const x = (px / 32 - 1) * w
+  return [x, (1 - py / 32) * w, 0.5 * w, w, 0.5 + LOD_U * x, LOD_V * (w - 1), 0, 0]
+})))
+
+const lod: Scene = {
+  name: 'lod',
+  rules: ['the implicit level of detail from fine rates of change', 'derivatives and implicit sampling sit at the top level', 'levels coloured 16 units apart', 'A8', 'A1 (grid)'],
+  device: {},
+  grid: [LOD_TRIS],
+  tolerance: () => Object.freeze({ cls: Object.freeze({ c: 'u8', k: 2 } as const), edge: 0, steps: Object.freeze({ within: 16, share: 0.01 }) }),
+  run: (instance) => withRig(instance, lod, async (rig) => {
+    const texels = new Uint8Array(256 * 127)
+    let at = 0
+    const regions: { offset: number; level: number }[] = []
+    for (let level = 0; level < LOD_LEVELS; level++) {
+      const s = 64 >> level
+      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) texels.set(lodColour(level), at + y * 256 + x * 4)
+      regions.push({ offset: at, level })
+      at += 256 * s
+    }
+    const up = rig.upload(texels, 'lod texels')
+    const img = rig.image({ format: 'rgba8', width: 64, height: 64, levels: LOD_LEVELS, use: ['sampled', 'copy-dst'], label: 'lod levels' })
+    const vb = rig.buffer(LOD_VERTICES.byteLength, ['vertex', 'copy-dst'], 'lod plane')
+    const target = rig.image({ format: 'rgba8', width: 64, height: 64, use: ['color', 'copy-src'], label: 'lod' })
+    const { pipeline, layout, sets } = rig.pipe(LOD_PIPE)
+    const sampler = rig.device.createSampler({ ...linear('repeat'), label: 'lod' })
+    const l = rig.list()
+    l.updateBuffer(vb, 0, LOD_VERTICES)
+    move(l, img, 'blank', 'copy-dst')
+    l.copyBufferToImage(up, img, regions.map((r) => ({ offset: r.offset, rowBytes: 256, region: { level: r.level, width: 64 >> r.level, height: 64 >> r.level } })))
+    move(l, img, 'copy-dst', 'shader-read')
+    full(l)
+    move(l, target, 'blank', 'color')
+    l.beginPass({ colors: [{ view: rig.view(target), load: 'clear', store: 'keep' }] })
+    l.bindPipeline(pipeline)
+    l.bindVertices(0, [{ buffer: vb }])
+    l.bindSets(layout, 0, [rig.set(sets[0], [{ binding: 0, view: rig.view(img) }, { binding: 1, sampler }])])
+    l.draw(6)
+    l.endPass()
+    move(l, target, 'color', 'copy-src')
+    rig.grabImage(l, target, { width: 64, height: 64 }, 'lod')
+    rig.hostBarrier(l)
+    l.end()
+    await rig.submit([l])
+  }),
+}
+
+// ---------------------------------------------------------------------------------------------------
 // 13. texel-extent
 
 type Probe = readonly [x: number, y: number, layer: number, level: number, kind: 'i' | 'u']
@@ -2593,7 +2952,7 @@ const fuzzInt: Scene = {
 // The scenes, in the order the check runs them
 
 export const SCENES: readonly Scene[] = Object.freeze([
-  clears, memory, quads, facing, triangles, strips, vertexReach, blend, texelExtent, storage, alu, constants, bindings, indirect, unwrittenPosition, fuzzInt,
+  clears, memory, quads, facing, triangles, strips, vertexReach, blend, sampling, lod, texelExtent, storage, alu, constants, bindings, indirect, unwrittenPosition, fuzzInt,
 ])
 
 
