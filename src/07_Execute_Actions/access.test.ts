@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   ACCESS_DEFAULTS, ACCESS_FIELDS, ACCESS_KEY, CAPTION_PX, CVD_SIM, DALTON_K, IDENTITY, SCALES, accessBridge, accessFromQuery, accessStatus,
-  applyAccess, applyGlass, glassOf, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, visionMatrix, visionWord, withAccess,
+  applyAccess, applyGlass, glassOf, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, toggleFade, visionMatrix, visionWord, withAccess,
   type AccessSettings, type KeyStore, type Mat3,
 } from './access.ts'
 
@@ -35,14 +35,16 @@ test('kept settings: the defaults without a store or a record, or with anything 
   )
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, scale: 160 }) })).scale, 100, 'a scale off the steps')
   const s = store()
-  const next: AccessSettings = { contrast: 'normal', vision: 'tritan', scale: 200, captions: 'large', dwell: true, scan: true, pad: 'left', announce: false, keys: 'on', buzz: 'strong' }
+  const next: AccessSettings = { contrast: 'normal', vision: 'tritan', scale: 200, captions: 'large', dwell: true, scan: true, pad: 'left', announce: false, keys: 'on', buzz: 'strong', fade: false }
   assert.deepEqual(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, dwell: 'yes', scan: 1, pad: 'feet', announce: false, keys: 'always', buzz: 'hard' }) })), { ...ACCESS_DEFAULTS, announce: false }, 'the hands\' fields: booleans, a hand, a keys word and a buzz word, or the defaults')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, keys: 'off' }) })).keys, 'off')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, buzz: 'off' }) })).buzz, 'off')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, keys: 'on' }) })).buzz, 'medium', 'a record kept before the buzz was a setting reads as the default')
-  // The longest record the settings can make is well inside the length a record is trusted at.
-  saveAccess({ contrast: 'normal', vision: 'protan', scale: 200, captions: 'normal', dwell: false, scan: false, pad: 'right', announce: false, keys: 'auto', buzz: 'medium' }, s)
-  assert.ok(s.map.get(ACCESS_KEY)!.length < 200, `${s.map.get(ACCESS_KEY)!.length} characters`)
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, fade: false }) })).fade, false, 'the quiet screen switched off is kept')
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, fade: 'never' }) })).fade, true, 'a fade that is no boolean reads as the default: on')
+  // The longest record the settings can make is well inside the length a record is trusted at (256).
+  saveAccess({ contrast: 'normal', vision: 'protan', scale: 200, captions: 'normal', dwell: false, scan: false, pad: 'right', announce: false, keys: 'auto', buzz: 'medium', fade: false }, s)
+  assert.ok(s.map.get(ACCESS_KEY)!.length < 216, `${s.map.get(ACCESS_KEY)!.length} characters`)
   saveAccess(next, s)
   assert.deepEqual(loadAccess(s), next)
   assert.ok(Object.isFrozen(loadAccess(s)))
@@ -65,6 +67,9 @@ test('the URL for one visit: each option over the kept settings, ?ui rounded to 
   assert.deepEqual(accessFromQuery(q('buzz=strong')), { ...ACCESS_DEFAULTS, buzz: 'strong' })
   assert.deepEqual(accessFromQuery(q('buzz=off'), { ...ACCESS_DEFAULTS, buzz: 'light' }), { ...ACCESS_DEFAULTS, buzz: 'off' })
   assert.equal(accessFromQuery(q('buzz=1'), ACCESS_DEFAULTS), ACCESS_DEFAULTS, 'a buzz word that is not one changes nothing')
+  assert.deepEqual(accessFromQuery(q('fade=0')), { ...ACCESS_DEFAULTS, fade: false }, 'the quiet screen off for one visit')
+  assert.deepEqual(accessFromQuery(q('fade=on'), { ...ACCESS_DEFAULTS, fade: false }), ACCESS_DEFAULTS, 'and on over a kept off')
+  assert.equal(accessFromQuery(q('fade=slowly'), ACCESS_DEFAULTS), ACCESS_DEFAULTS, 'a fade word that is neither changes nothing')
   assert.deepEqual(accessFromQuery(q('dwell=0&scan=false'), { ...ACCESS_DEFAULTS, dwell: true, scan: true }), ACCESS_DEFAULTS, 'off over a kept on')
   assert.ok(Object.isFrozen(accessFromQuery(q('ui=125'))))
   assert.equal(accessFromQuery(q('ui=140')).scale, 150)
@@ -115,11 +120,16 @@ test("withAccess: each field from the console's words, case, blanks and a traili
   assert.equal(withAccess(ACCESS_DEFAULTS, 'text', '160'), 'access: text is one of 100, 125, 150, 175, 200 (percent)')
   assert.equal(withAccess(ACCESS_DEFAULTS, 'text', ''), 'access: text is one of 100, 125, 150, 175, 200 (percent)', 'an empty number is not 0')
   assert.equal(withAccess(ACCESS_DEFAULTS, 'captions', 'big'), 'access: captions is one of normal, large, huge')
-  assert.equal(withAccess(ACCESS_DEFAULTS, 'font', '12'), "access: nothing to set called 'font': contrast, vision, text, captions, dwell, scan, pad, announce, keys, buzz")
-  assert.deepEqual([...ACCESS_FIELDS], ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'buzz'])
+  assert.equal(withAccess(ACCESS_DEFAULTS, 'font', '12'), "access: nothing to set called 'font': contrast, vision, text, captions, dwell, scan, pad, announce, keys, buzz, fade")
+  assert.deepEqual([...ACCESS_FIELDS], ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'buzz', 'fade'])
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'buzz', ' Strong '), { ...ACCESS_DEFAULTS, buzz: 'strong' })
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'buzz', 'off'), { ...ACCESS_DEFAULTS, buzz: 'off' })
   assert.equal(withAccess(ACCESS_DEFAULTS, 'buzz', 'on'), 'access: buzz is one of off, light, medium, strong')
+  assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'fade', 'OFF'), { ...ACCESS_DEFAULTS, fade: false })
+  assert.equal(withAccess(ACCESS_DEFAULTS, 'fade', 'slow'), 'access: fade is on or off')
+  assert.deepEqual(toggleFade(ACCESS_DEFAULTS), { ...ACCESS_DEFAULTS, fade: false })
+  assert.deepEqual(toggleFade(toggleFade(ACCESS_DEFAULTS)), ACCESS_DEFAULTS)
+  assert.ok(Object.isFrozen(toggleFade(ACCESS_DEFAULTS)))
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'keys', 'ON'), { ...ACCESS_DEFAULTS, keys: 'on' })
   assert.equal(withAccess(ACCESS_DEFAULTS, 'keys', 'always'), 'access: keys is one of auto, on, off')
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'dwell', 'ON'), { ...ACCESS_DEFAULTS, dwell: true })
@@ -191,7 +201,7 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.equal((root.dataset as Record<string, string>).scan, undefined, 'never data-scan, which marks the control the scan offers')
 
   const lines = accessStatus({ ...ACCESS_DEFAULTS, vision: 'deutan', scale: 175, captions: 'huge', pad: 'left' }, true)
-  assert.equal(lines.length, 11)
+  assert.equal(lines.length, 12)
   assert.match(lines[0], /^contrast {2}auto \(the system asks for more: high\) {2}\(access contrast auto\|high\|normal\)$/)
   assert.match(lines[1], /^vision {4}deutan \(green weak or blind\)/)
   assert.match(lines[2], /^text {6}175 % {2}\(access text 100\|125\|150\|175\|200\)$/)
@@ -206,7 +216,15 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.match(lines[9], /^buzz {6}medium: the phone buzzes 18 ms under a finger on an on-screen key, where its browser lets a page {2}\(access buzz off\|light\|medium\|strong\)$/)
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, buzz: 'strong' }, false)[9], /^buzz {6}strong: the phone buzzes 30 ms /)
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, buzz: 'off' }, false)[9], /^buzz {6}off: a finger on an on-screen key is not answered on the hand {2}/)
-  assert.ok(lines[10].includes(ACCESS_KEY) && lines[10].includes('?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?buzz='))
+  // The quiet screen: its switch, and what holds it off while it is on (lines[10] is under a system asking for more contrast).
+  assert.match(lines[10], /^fade {6}on: the interface rests, faded, while nothing needs it \(held off now by high contrast\) {2}\(access fade on\|off\)$/)
+  assert.match(accessStatus(ACCESS_DEFAULTS, false)[10], /^fade {6}on: the interface rests, faded, while nothing needs it {2}\(access fade on\|off\)$/)
+  assert.match(accessStatus({ ...ACCESS_DEFAULTS, scan: true, dwell: true }, false)[10], /^fade {6}on: [^(]*\(held off now by scan, dwell\) {2}/)
+  assert.match(accessStatus({ ...ACCESS_DEFAULTS, fade: false, scan: true }, true)[10], /^fade {6}off: every panel and control stays at full strength {2}\(access fade on\|off\)$/, 'switched off, nothing is said to hold it')
+  assert.ok(lines[11].includes(ACCESS_KEY) && lines[11].includes('?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?buzz= ?fade='))
+  // One line a field, in the fields' order: the bridge answers a change with the line at the field's place.
+  assert.equal(lines.length, ACCESS_FIELDS.length + 1)
+  ACCESS_FIELDS.forEach((f, i) => assert.ok(lines[i].startsWith(`${f} `), `line ${i} is ${f}'s`))
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, dwell: true, scan: true, pad: 'right', announce: false }, false).slice(4, 8).join('\n'), /^dwell {5}on: a pointer resting[^\n]*\nscan {6}on: the controls are offered[^\n]*\npad {7}right hand: its stick moves, with R1 held[^\n]*\nannounce {2}off/)
   assert.match(accessStatus(ACCESS_DEFAULTS, false)[0], /^contrast {2}auto \(the system asks for no more: normal\)/)
   assert.doesNotMatch(accessStatus({ ...ACCESS_DEFAULTS, contrast: 'high' }, false)[0], /the system/, 'a set contrast says nothing of the system')
@@ -231,13 +249,15 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.equal(held.keys, 'off')
   assert.deepEqual(b.set('buzz', 'light'), { line: accessStatus({ ...ACCESS_DEFAULTS, vision: 'protan', scale: 125, pad: 'right', keys: 'off', buzz: 'light' }, false)[9] }, 'and the buzz its own')
   assert.equal(held.buzz, 'light')
+  assert.deepEqual(b.set('fade', 'off'), { line: accessStatus({ ...ACCESS_DEFAULTS, vision: 'protan', scale: 125, pad: 'right', keys: 'off', buzz: 'light', fade: false }, false)[10] }, 'and the quiet screen its own')
+  assert.equal(held.fade, false)
   note = 'needs the post-processing chain, which ?post=0 turned off'
   assert.match(b.status()[1], /^vision {4}protan[^\n]*, but not drawn now: it needs the post-processing chain, which \?post=0 turned off {2}\(access vision/, 'a filter the chain cannot draw says so')
   assert.match(b.reset(), /^access: the defaults/)
   assert.equal(held, ACCESS_DEFAULTS)
-  assert.match(b.reset(), /a medium buzz\)$/)
-  assert.equal(writes.length, 7)
-  assert.deepEqual(wholes, [false, false, false, false, false, true, true], 'a reset is kept whole; a change only by its field')
+  assert.match(b.reset(), /a medium buzz, auto-fade on\)$/)
+  assert.equal(writes.length, 8)
+  assert.deepEqual(wholes, [false, false, false, false, false, false, true, true], 'a reset is kept whole; a change only by its field')
   assert.doesNotMatch(b.status()[1], /not drawn/, 'no filter, nothing to say')
 })
 

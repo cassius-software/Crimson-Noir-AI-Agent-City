@@ -64,8 +64,8 @@ test('the shell: the filter reaches the engine as it changes, the bridge reads t
   assert.match(ENGINE, /if \(\(this\.ghost\.on \|\| this\.visionMode !== 'none'\) && this\.options\.post\) k\.post = true/, 'a chosen filter keeps the post chain on at every tier, as ghost view does')
   for (const why of ['off under a headset', 'off while the screen is split', 'the lite profile turned off', '?post=0 turned off']) assert.ok(ENGINE.slice(ENGINE.indexOf('visionBlocked(): string | null {')).split('\n  }')[0].includes(why), `the filter says why it cannot be drawn: ${why}`)
   assert.match(BRIDGE, /set\(field: string, value: string\): \{ line: string \} \| \{ error: string \}/)
-  assert.match(COMMANDS, /\{ name: 'access', usage: 'access \[contrast auto\|high\|normal\|vision none\|protan\|deutan\|tritan\|text 100\|125\|150\|175\|200\|captions normal\|large\|huge\|dwell on\|off\|scan on\|off\|pad both\|left\|right\|announce on\|off\|keys auto\|on\|off\|buzz off\|light\|medium\|strong\|reset\]'/)
-  assert.match(COMMANDS, /access: \['announce', 'buzz', 'captions', 'contrast', 'dwell', 'keys', 'pad', 'reset', 'scan', 'text', 'vision'\],\n  'access keys': \['auto', 'off', 'on'\],\n  'access buzz': \['light', 'medium', 'off', 'strong'\],/, 'Tab completes every field and its words')
+  assert.match(COMMANDS, /\{ name: 'access', usage: 'access \[contrast auto\|high\|normal\|vision none\|protan\|deutan\|tritan\|text 100\|125\|150\|175\|200\|captions normal\|large\|huge\|dwell on\|off\|scan on\|off\|pad both\|left\|right\|announce on\|off\|keys auto\|on\|off\|buzz off\|light\|medium\|strong\|fade on\|off\|reset\]'/)
+  assert.match(COMMANDS, /access: \['announce', 'buzz', 'captions', 'contrast', 'dwell', 'fade', 'keys', 'pad', 'reset', 'scan', 'text', 'vision'\],\n  'access keys': \['auto', 'off', 'on'\],\n  'access buzz': \['light', 'medium', 'off', 'strong'\],/, 'Tab completes every field and its words')
   assert.match(COMMANDS, /'access vision': \['deutan', 'none', 'protan', 'tritan'\]/)
 })
 
