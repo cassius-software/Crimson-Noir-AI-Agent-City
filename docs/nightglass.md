@@ -38,6 +38,8 @@ were used. The product claims no conformance to, or compatibility with, any othe
 | `order.ts` | The ordering checker (see Ordering). |
 | `lens.ts`, `builder.ts`, `verify.ts`, `binary.ts`, `disasm.ts` | Lens: the form and the byte layout of blocks, the builder, the checker, the binary form, the listing. |
 | `soft.ts`, `interp.ts`, `raster.ts`, `texture.ts`, `blend.ts` | The reference renderer: the back end, the shader interpreter, the rasteriser, the texture unit, and depth, blending and resolve. |
+| `wgsl.ts` | The lowering of Lens to WGSL for the GPU back end: exact where this text pins a result, within a named tolerance where a GPU can only come close. |
+| `fuzz.ts` | A seeded generator and the integer programs made from it, which `lowered.test.ts` runs on the interpreter and, lowered, on its WGSL evaluator, and the browser check's `fuzz-int` scene on the reference renderer and on a GPU. |
 | `*.test.ts` | The tests; `harness.test.ts` is a fake back end the core's tests drive, and `scene.test.ts` draws whole scenes through `index.ts` as an app would. |
 
 ## Objects (`api.ts`)
@@ -307,7 +309,10 @@ rasterisation rules (**pinned**; the GPU back end's results are to be compared a
 - An indexed strip restarts, as WebGPU's always do, at index 0xFFFF (`u16` indices) or 0xFFFFFFFF (`u32`), compared
   before the base vertex is added: no triangle uses that position, and the strip begins again at the next one, its
   triangles counted from 0 there. A list, or a strip that is not indexed, never restarts.
-- A vertex attribute whose bytes lie outside its buffer (an indexed draw can reach there) reads zero.
+- A vertex-rate attribute reads element first vertex + i, or index + base vertex for an indexed draw, not wrapped; an
+  instance-rate attribute reads element first instance + instance. An attribute whose bytes lie outside its buffer,
+  or whose element is negative, reads zero (an indexed draw can reach both): a stride-0 attribute with a negative
+  element reads zero too, though its bytes lie inside the buffer.
 - Attributes are interpolated with perspective correction; depth linearly in screen space. Fragments are shaded in
   2 x 2 quads so `deriv` and implicit-level `sample` can take differences across them (fine differences: within the
   row for x, within the column for y).

@@ -32,6 +32,9 @@ import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
 import { HUSHED_DETAIL, isOpen as micIsOpen, Microphone, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
+import { toggleFade } from './07_Execute_Actions/access.ts'
+import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
+import { mountIdleFade, type IdleFadeHost } from './07_Execute_Actions/idleFadeHost.ts'
 import { browserDwellEnv, DwellClicker } from './04_Connect_Hardware/dwell.ts'
 import { browserScanEnv, Scanner } from './04_Connect_Hardware/scanning.ts'
 import { Announcer } from './07_Execute_Actions/announcer.ts'
@@ -1203,6 +1206,22 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const walking = walk && !fw.passed
   // Sloane's card (not her chip) on screen: in a wide window too narrow for both, the walk's card steps aside for it.
   const [sloaneOpen, setSloaneOpen] = useState(false)
+  // The quiet screen (idleFade.ts): the HUD, the thumb controls and Sloane's chip rest, faded, while nothing needs them,
+  // and come back for their own news, a press on them or a tap on the city. In force by the player's switch (access
+  // fade) unless high contrast, scanning or the dwell click need every control at full strength; its host is on the
+  // page only while it is and once the boot veil is gone (idleFadeHost.ts; under the veil nothing rests, or the panels
+  // would stand faded as it lifts), and is told the city's facts with every snapshot.
+  const quiet = fadeInForce(access, high)
+  const fadeRef = useRef<IdleFadeHost | null>(null)
+  useEffect(() => {
+    if (!quiet || !veilDone) return
+    const host = mountIdleFade(window)
+    fadeRef.current = host
+    return () => { fadeRef.current = null; host.dispose() }
+  }, [quiet, veilDone])
+  useEffect(() => {
+    if (hud) fadeRef.current?.facts(fadeFacts(hud, { shown: veilDone && hudVisible, menu: padMenu, guideOpen: sloaneOpen }))
+  }, [hud, quiet, veilDone, hudVisible, padMenu, sloaneOpen])
   // The person near the player (talk.ts TalkController, made with the engine; null without one) and whether a
   // conversation with them is open: the walk's card steps aside for its panel as for Sloane's card.
   const [talkCtl, setTalkCtl] = useState<TalkController | null>(null)
@@ -2600,6 +2619,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onSolidGlass: glassTurns(access, prefersMore, glassMachine) ? () => onAccess(toggleGlass(access, prefersMore, glassMachine)) : undefined,
     textScale: access.scale,
     onTextScale: () => onAccess(cycleScale(access)),
+    // The quiet screen's switch (access fade). Left out while high contrast, scanning or the dwell click holds the
+    // quiet screen off: there it would change nothing on screen (the console's `access` says what holds it).
+    fade: access.fade,
+    onFade: fadeHeldBy(access, high) === '' ? () => onAccess(toggleFade(access)) : undefined,
   } : null
   // A card that must be answered first (the action card, the way-out card, the halted city's lock screen) has the pad
   // and the screen, and a headset shows no page at all: the pad's menu closes and the on-screen keys fold to their chip

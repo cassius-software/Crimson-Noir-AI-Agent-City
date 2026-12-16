@@ -3,10 +3,12 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 // Why does this file exist? It is the whole pedestrian population's brain and body: GPU spawn,
 // spatial-hash flocking, sidewalk navigation with signal-controlled crosswalks and a Perception check
-// to notice the walk signal, the Reflex save to get out of a vehicle's path, the 14A safety nudge (a
-// car that touches someone only pushes them aside; the car a person is seated in touches nobody and is given
-// neither), First-Law hazard sensing for every car (nearest
-// person in its corridor ahead and behind), spring-damper staggers, the Ring-0 flag for a non-finite
+// to notice the walk signal, the wait for a car under way (nobody steps into the path of a car that could not stop
+// for them), the Reflex save to get out of a vehicle's path, the 14A safety nudge (a car whose body reaches someone
+// only pushes them aside, with one stagger; someone who walks into a car is set back at its side as at a wall; the
+// car a person is seated in touches nobody and is given neither), First-Law hazard sensing for every car (the nearest
+// person in its corridor ahead and behind, where they stand and where their walk will have them, and round the
+// corner its route turns next), spring-damper staggers, the Ring-0 flag for a non-finite
 // pedestrian state, the operator's summons (a person asked over walks to the operator along the sidewalk
 // and stops to talk, the safety reflexes still first), the workday (one person in WORK_ONE_IN has a station in
 // one of the indoor workplaces, 01_Initialize_World/interiors.ts, the city's or a generated region's: on shift they
@@ -32,7 +34,35 @@ const K_TILT: f32 = 120.0;
 const C_TILT: f32 = 15.0;
 const SEP_R2: f32 = 0.64;   // 0.8 m personal space
 const NEIGH_R2: f32 = 6.25; // 2.5 m flocking radius
-const BODY_PAD: f32 = 0.35; // a person's reach beyond their centre: contact margin around a car
+// A person's reach beyond their centre: they touch a car where they are nearer than this to its body. So the contact
+// margin is the body's box with its corners rounded, and all of it lies inside the path the car senses (the footprint
+// KERNEL_CORRIDOR wider on each side) at every lock it can hold; a square margin's front corner swings outside it.
+const BODY_PAD: f32 = 0.35;
+// A touch is the car's doing when its body closes on the person faster than this (m/s): the safety nudge. Slower,
+// standing, drawing away or sliding past, it is the person who walked into the car: they are set back at its side as
+// at a wall, with no stagger and nothing counted.
+const CAR_CLOSING: f32 = 0.05;
+// Sensing ahead of a walk. A car is also told of someone walking faster than SENSE_WALK m/s where their walk will
+// have them SENSE_T1 and SENSE_T2 seconds on, so it brakes for the one about to step into its path and not only for
+// the one already in it (the two samples are closer together than a corridor is wide at the 3 m/s cap).
+const SENSE_WALK: f32 = 0.2;
+const SENSE_T1: f32 = 0.6;
+const SENSE_T2: f32 = 1.2;
+// Sensing into a turn. Before a corner the wheels are straight, and the lock only shows the crosswalk round it once
+// the car is turning, too late to stop for. A car whose route is known (Car.c) is told of anyone on the turn itself:
+// measured from where the turn starts, on its mean curvature, for its length and SENSE_OVER m beyond.
+const SENSE_OVER: f32 = 1.0;
+// Waiting for a car under way (one faster than CAR_UNDER_WAY m/s). Nobody takes a step whose next HOLD_LOOK m lead
+// into its path nearer than the car could stop from its speed: HOLD_REACT s before its brakes bite (the readings' way
+// back from the GPU and the kernel's own latency), the kernel's emergency braking, and HOLD_MARGIN m to spare.
+// Someone already on its path may still walk across it or away, and not towards the car: a step that would leave
+// the car less than HOLD_TOWARDS of the way it has to them where they stand.
+const CAR_UNDER_WAY: f32 = 0.3;
+const HOLD_LOOK: f32 = 1.0;
+const HOLD_REACT: f32 = 0.4;
+const HOLD_MARGIN: f32 = 1.0;
+const HOLD_TOWARDS: f32 = 0.5;
+const HOLD_FREE: f32 = 1e9;
 // A car this slow (m/s) is standing: someone whose way runs through its contact footprint walks round it (the yield
 // save steps clear of a faster one). The way round is planned DETOUR_LOOK m ahead, by a corner DETOUR_CLEAR m off
 // the footprint.
@@ -75,6 +105,9 @@ struct Car {
   // half width, half length, path curvature (1/m, + = turning left), corridor reach (m; read squared, so its sign is
   // free: negative marks a car that passes through people, one with a person seated at its wheel)
   b: vec4f,
+  // The turn its route takes next (a ring follower's corner, vehicles.ts crowdStates): metres of straight before it
+  // starts (0 inside it), its mean curvature (1/m, + = to the left), metres of it left (0 = no turn known); one spare.
+  c: vec4f,
 }
 
 // One person the operator asked over (skills.ts, simCore.ts): walk to `at` and stop there. agent 0 (the player's
@@ -891,47 +924,78 @@ fn simulate(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
 
-  // Vehicles: First-Law sensing for the car, a Reflex save to get out of the way, and a hard safety
-  // nudge if one touches anyone.
+  // Vehicles: First-Law sensing for the car, a Reflex save to get out of the way, and the safety nudge where one's
+  // body closes on anyone.
   let road = onRoad(me);
   for (var j = 0u; j < P.carCount; j++) {
     let car = P.cars[j];
     let f = vec2f(sin(car.a.z), cos(car.a.z));
     let r = vec2f(-f.y, f.x); // the car's right
     let rel = me - car.a.xy;
-    var lz = dot(rel, f);
-    var lx = dot(rel, r);
+    let lz = dot(rel, f);
+    let lx = dot(rel, r);
     // Nobody farther than the corridor reach (corridorReach, crowdCompute.ts) is in this car's path
     // either way. In the direction of travel the rear axle is CAR_AXLE behind the centre driving on,
     // ahead of it reversing; the chassis' left is -lx either way. u32() floors to whole centimetres, so
     // a reported gap never exceeds the true one.
     if (dot(rel, rel) <= car.b.w * car.b.w) {
-      let ahead = corridorGap(lz, -lx, car.b.x, car.b.y, car.b.z, -CAR_AXLE);
-      if (ahead >= 0.0) { atomicMin(&hazards[j], u32(ahead * 100.0)); }
-      let behind = corridorGap(-lz, -lx, car.b.x, car.b.y, car.b.z, CAR_AXLE);
-      if (behind >= 0.0) { atomicMin(&hazards[MAX_CARS + j], u32(behind * 100.0)); }
+      // Seven measures, one call. 0 and 1 are where this person stands, on the lock the wheels hold, driving on and
+      // reversing: the reading as it always was. The rest are in the way the car is going. 2 and 3: where their walk
+      // will have them shortly (SENSE_T1, SENSE_T2). 4, 5 and 6: on the turn its route takes next, where they stand
+      // and where their walk will have them, the metres to the turn added. Only standing in the widened footprint
+      // itself reads 0 m: a walk that leads into the body is the wait's (below) and no hold on a car.
+      let way = select(-1.0, 1.0, car.a.w >= 0.0);
+      let walks = dot(v.xy, v.xy) > SENSE_WALK * SENSE_WALK;
+      let routed = car.c.z > 0.0 && car.a.w >= 0.0;
+      for (var s = 0u; s < 7u; s++) {
+        let onRoute = s >= 4u;
+        let later = select(0.0, select(SENSE_T1, SENSE_T2, s == 3u || s == 6u), s == 2u || s == 3u || s == 5u || s == 6u);
+        if ((later > 0.0 && !walks) || (onRoute && !routed)) { continue; }
+        let e = select(way, select(1.0, -1.0, s == 1u), s < 2u || onRoute);
+        let q = select(rel, rel + v.xy * later, later > 0.0);
+        let lead = select(0.0, car.c.x, onRoute);
+        let gap = corridorGap(e * dot(q, f) - lead, -dot(q, r), car.b.x, car.b.y, select(car.b.z, car.c.y, onRoute), -e * CAR_AXLE);
+        if (gap < 0.0 || (s >= 2u && gap == 0.0) || (onRoute && gap > car.c.z + SENSE_OVER)) { continue; }
+        atomicMin(&hazards[select(j, MAX_CARS + j, e < 0.0)], u32((gap + lead) * 100.0));
+      }
     }
     // A car that passes through people is sensed above like any other and is nothing else to anyone: no push, no
     // stagger, no step back. Standing, it is still walked round (the detour below), and anyone in it walks out.
     if (car.b.w < 0.0) { continue; }
     // The contact and the save are the vehicle layer's: off the mask, a car passes through this person (and the
     // person through the car) with no push, no stagger, no step back; the sensing above still counted them.
-    let hw = (car.b.x + BODY_PAD) * vehicles;
-    let hl = (car.b.y + BODY_PAD) * vehicles;
-    if (abs(lx) < hw && abs(lz) < hl) {
-      if (hw - abs(lx) < hl - abs(lz)) { lx = select(-hw, hw, lx >= 0.0); } else { lz = select(-hl, hl, lz >= 0.0); }
-      let pushed = car.a.xy + r * lx + f * lz;
-      let push = pushed - me;
-      me = pushed;
-      ps.z = atan2(push.x, push.y);
+    // How far inside the car's reach they are: BODY_PAD less their distance from the body's box (from inside the box,
+    // plus the way to its nearer face).
+    let over = abs(vec2f(lx, lz)) - car.b.xy;
+    let past = max(over, vec2f(0.0));
+    let depth = BODY_PAD - length(past) - min(max(over.x, over.y), 0.0);
+    if (vehicles > 0.5 && depth > 0.0) {
+      // The way out, in the car's frame (x to its right, y ahead): straight off the box from outside it, through the
+      // nearer face from inside.
+      let face = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), over.x > over.y);
+      let off = select(face, past / max(length(past), 1e-6), max(over.x, over.y) > 0.0) * vec2f(select(-1.0, 1.0, lx >= 0.0), select(-1.0, 1.0, lz >= 0.0));
+      // Whose doing is the touch? The body moves there as the chassis turns about its rear axle's turn centre
+      // (corridorGap's bicycle model): across the car at -speed·k·(lz + CAR_AXLE), along it at speed·(1 + k·lx).
+      // `closing` is that motion along the way out: positive when the car comes at them, zero or less when it
+      // stands, draws away or slides past.
+      let closing = car.a.w * dot(vec2f(-car.b.z * (lz + CAR_AXLE), 1.0 + car.b.z * lx), off);
+      let n = r * off.x + f * off.y;
+      me += n * depth;
       // The part of the walk pressing into the car comes out of the velocity (as a wall's does below), so the step
       // slides along the body instead of pressing on it, and being set back, every tick.
-      let n = normalize(push);
       let into = dot(v.xy, n);
       if (into < 0.0) { v = vec4f(v.xy - n * into, v.zw); }
-      b.b.x += 1.2;
-      b.b.y += 4.0;
-      atomicAdd(&stats[0], 1u);
+      if (closing > CAR_CLOSING) {
+        // The safety nudge: the car reached them. They turn with the push and stagger: the impulse is given to a
+        // body standing upright and calm and never added to one already swaying, so a touch that lasts staggers
+        // them again only once they have steadied, and not on every tick of it.
+        ps.z = atan2(n.x, n.y);
+        if (abs(ps.x) < 0.05 && abs(ps.y) < 0.05) {
+          b.b.x = 1.2;
+          b.b.y = 4.0;
+        }
+        atomicAdd(&stats[0], 1u);
+      }
     } else if (road && vehicles > 0.5 && b.c.z <= 0.0 && abs(car.a.w) > 1.0 && lz > 0.0 && lz < YIELD_LOOKAHEAD && abs(lx) < 2.6) {
       let dc = YIELD_DC + i32(round(YIELD_DC_BONUS * clamp(abs(car.a.w) / 12.0, 0.0, 1.0)));
       let nat = d20(i, hash2(j, u32(P.time * 2.0)));
@@ -1237,6 +1301,63 @@ fn simulate(@builtin(global_invocation_id) gid: vec3u) {
   if (asked && !road) {
     if (onRoad(me + vec2f(nv.x * dt, 0.0))) { nv.x = 0.0; }
     if (onRoad(me + vec2f(0.0, nv.y * dt))) { nv.y = 0.0; }
+  }
+  // Wait for a car under way. A step whose next HOLD_LOOK m lead into the path of a moving car, nearer ahead of it
+  // than the car could stop, or into its side as it passes, is not taken: they stand where they are until it has
+  // gone by or has slowed enough to stop for them. A car that can stop is told of them instead (the sensing above),
+  // and it is the car that waits. Its path is the one its lock holds and the turn its route takes next, as the
+  // sensing measures them. Whatever moves them is held alike (their own walk, the crowd's jostle, a step back to
+  // the kerb). Someone already on its path has been told to the car, and standing still would keep them in its way:
+  // they may cross it or leave it, and are held only from a step towards the car (HOLD_TOWARDS). Nobody is held for
+  // a car that passes through people, or with the vehicle layer off.
+  let stride = length(nv);
+  if (vehicles > 0.5 && stride > 1e-3) {
+    let to = me + nv / stride * HOLD_LOOK;
+    var wait = false;
+    for (var j = 0u; j < P.carCount; j++) {
+      let car = P.cars[j];
+      let pace = abs(car.a.w);
+      if (car.b.w < 0.0 || pace < CAR_UNDER_WAY) { continue; }
+      let room = pace * HOLD_REACT + pace * pace / (2.0 * KERNEL_EMERGENCY_DECEL) + HOLD_MARGIN;
+      // The widened footprint reaches nobody within `room` of travel who is farther than this from the car now,
+      // whatever its lock, and the step looks HOLD_LOOK on.
+      let far = room + length(vec2f(car.b.y, car.b.x + KERNEL_CORRIDOR)) + HOLD_LOOK;
+      let rel = me - car.a.xy;
+      if (dot(rel, rel) > far * far) { continue; }
+      let f = vec2f(sin(car.a.z), cos(car.a.z));
+      let r = vec2f(-f.y, f.x);
+      // The way the car is going: driving on or reversing, as the sensing above measures each.
+      let way = select(-1.0, 1.0, car.a.w >= 0.0);
+      let routed = car.c.z > 0.0 && car.a.w >= 0.0;
+      // Four measures, one call: the metres the car has before its footprint reaches the step's end, on the lock's
+      // path and on the route's turn, then, only where that is less than its room to stop, the metres it has before
+      // it reaches them where they stand (HOLD_FREE: on neither path).
+      var ends = HOLD_FREE;
+      var stands = HOLD_FREE;
+      for (var s = 0u; s < 4u; s++) {
+        if (s == 2u && ends >= room) { break; }
+        let onRoute = (s & 1u) == 1u;
+        if (onRoute && !routed) { continue; }
+        let q = select(to, me, s >= 2u) - car.a.xy;
+        let e = select(way, 1.0, onRoute);
+        let lead = select(0.0, car.c.x, onRoute);
+        let gap = corridorGap(e * dot(q, f) - lead, -dot(q, r), car.b.x, car.b.y, select(car.b.z, car.c.y, onRoute), -e * CAR_AXLE);
+        if (gap < 0.0 || (onRoute && (gap == 0.0 || gap > car.c.z + SENSE_OVER))) { continue; }
+        if (s >= 2u) {
+          stands = min(stands, gap + lead);
+        } else {
+          ends = min(ends, gap + lead);
+        }
+      }
+      if (ends < room && ends < stands * HOLD_TOWARDS) {
+        wait = true;
+        break;
+      }
+    }
+    if (wait) {
+      nv = vec2f(0.0);
+      activity = ACT_WAITING;
+    }
   }
   // The new position before containment: clampCity would launder an infinity or a NaN into a corner.
   let next = me + nv * dt;

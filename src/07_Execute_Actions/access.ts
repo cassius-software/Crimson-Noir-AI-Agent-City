@@ -12,10 +12,12 @@
  * (`prefers-contrast: more`). Four more are for the hands and the ears: the dwell click (04_Connect_Hardware/dwell.ts),
  * single-switch scanning (scanning.ts), a one-handed pad layout (gamepad.ts PadHand) and the screen reader's lines
  * (07_Execute_Actions/announcer.ts), and one for typing: whether the on-screen keys (04_Connect_Hardware/ScreenKeys.tsx)
- * follow the device in use, always serve a field, or never do (`keys`), and one for the eyes and the battery: whether
- * the glass blurs the city behind every panel or is solid ink (`glass`; Safari passes on no reduced-transparency switch,
- * so on an iPhone this is the way to ask for solid glass short of high contrast). The console's `access` command reads and writes them (accessBridge); the touch Menu
- * holds the three most wanted (contrast, solid glass, text size). Pure: every function here runs in a Node test; `applyAccess`
+ * follow the device in use, always serve a field, or never do (`keys`). One is for the picture: whether the interface
+ * rests, faded, while nothing needs it (`fade`; the quiet screen, idleFade.ts), which high contrast, scanning and the
+ * dwell click hold off whatever it says. And one for the eyes and the battery: whether the glass blurs the city behind
+ * every panel or is solid ink (`glass`; Safari passes on no reduced-transparency switch, so on an iPhone this is the way
+ * to ask for solid glass short of high contrast). The console's `access` command reads and writes them (accessBridge);
+ * the touch Menu holds the four most wanted (contrast, solid glass, text size, auto-fade). Pure: every function here runs in a Node test; `applyAccess`
  * takes the document's root element as an argument.
  *
  * The colour-vision filter is a daltonisation: the frame is simulated as the viewer would see it (Machado, Oliveira
@@ -30,6 +32,7 @@
 import type { AccessBridge } from './terminal/bridge.ts'
 import type { PadHand } from '../04_Connect_Hardware/gamepad.ts'
 import { KEYS_SETTINGS, type KeysSetting } from '../04_Connect_Hardware/keyboardSense.ts'
+import { fadeHeldBy } from './idleFade.ts'
 
 export type Contrast = 'auto' | 'high' | 'normal'
 export type Vision = 'none' | 'protan' | 'deutan' | 'tritan'
@@ -58,6 +61,8 @@ export interface AccessSettings {
   readonly announce: boolean
   /** The on-screen keys: by the device in use ('auto', keyboardSense.ts), for every field ('on'), or never ('off'). */
   readonly keys: KeysSetting
+  /** The quiet screen (idleFade.ts): the HUD, the thumb controls and Sloane's chip rest, faded, while nothing needs them. */
+  readonly fade: boolean
   /**
    * The glass (brand/tokens.css): 'auto' blurs the city behind every panel except on the lite profile and where the
    * system asks for less transparency, 'on' blurs it whatever the profile or the system asks, 'off' is solid ink.
@@ -65,7 +70,7 @@ export interface AccessSettings {
   readonly glass: GlassSetting
 }
 
-export const ACCESS_DEFAULTS: AccessSettings = Object.freeze({ contrast: 'auto', vision: 'none', scale: 100, captions: 'normal', dwell: false, scan: false, pad: 'both', announce: true, keys: 'auto', glass: 'auto' })
+export const ACCESS_DEFAULTS: AccessSettings = Object.freeze({ contrast: 'auto', vision: 'none', scale: 100, captions: 'normal', dwell: false, scan: false, pad: 'both', announce: true, keys: 'auto', fade: true, glass: 'auto' })
 
 /** Where the settings are kept between visits. */
 export const ACCESS_KEY = 'civic-simulation:access:v1'
@@ -76,7 +81,7 @@ export const CAPTION_SIZES: readonly CaptionSize[] = ['normal', 'large', 'huge']
 export const PAD_HANDS: readonly PadHand[] = ['both', 'left', 'right']
 export const GLASS_SETTINGS: readonly GlassSetting[] = ['auto', 'on', 'off']
 /** The console's field words, in the order accessStatus prints their lines. */
-export const ACCESS_FIELDS = ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'glass'] as const
+export const ACCESS_FIELDS = ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'fade', 'glass'] as const
 /** The caption strip's font size per setting, CSS px before the text scale. */
 export const CAPTION_PX: Readonly<Record<CaptionSize, number>> = Object.freeze({ normal: 13, large: 18, huge: 24 })
 
@@ -111,7 +116,7 @@ export function loadAccess(store: KeyStore | null = browserStore()): AccessSetti
   try {
     const raw = store.getItem(ACCESS_KEY)
     if (typeof raw !== 'string' || !raw || raw.length > 256) return ACCESS_DEFAULTS
-    const d = JSON.parse(raw) as { v?: unknown; contrast?: unknown; vision?: unknown; scale?: unknown; captions?: unknown; dwell?: unknown; scan?: unknown; pad?: unknown; announce?: unknown; keys?: unknown; glass?: unknown }
+    const d = JSON.parse(raw) as { v?: unknown; contrast?: unknown; vision?: unknown; scale?: unknown; captions?: unknown; dwell?: unknown; scan?: unknown; pad?: unknown; announce?: unknown; keys?: unknown; fade?: unknown; glass?: unknown }
     if (!d || typeof d !== 'object' || d.v !== 1) return ACCESS_DEFAULTS
     return Object.freeze({
       contrast: isContrast(d.contrast) ? d.contrast : ACCESS_DEFAULTS.contrast,
@@ -123,6 +128,7 @@ export function loadAccess(store: KeyStore | null = browserStore()): AccessSetti
       pad: isHand(d.pad) ? d.pad : ACCESS_DEFAULTS.pad,
       announce: typeof d.announce === 'boolean' ? d.announce : ACCESS_DEFAULTS.announce,
       keys: isKeys(d.keys) ? d.keys : ACCESS_DEFAULTS.keys,
+      fade: typeof d.fade === 'boolean' ? d.fade : ACCESS_DEFAULTS.fade,
       glass: isGlass(d.glass) ? d.glass : ACCESS_DEFAULTS.glass,
     })
   } catch { return ACCESS_DEFAULTS }
@@ -130,15 +136,15 @@ export function loadAccess(store: KeyStore | null = browserStore()): AccessSetti
 
 export function saveAccess(s: AccessSettings, store: KeyStore | null = browserStore()): void {
   if (!store) return
-  try { store.setItem(ACCESS_KEY, JSON.stringify({ v: 1, contrast: s.contrast, vision: s.vision, scale: s.scale, captions: s.captions, dwell: s.dwell, scan: s.scan, pad: s.pad, announce: s.announce, keys: s.keys, glass: s.glass })) } catch { /* storage unavailable */ }
+  try { store.setItem(ACCESS_KEY, JSON.stringify({ v: 1, contrast: s.contrast, vision: s.vision, scale: s.scale, captions: s.captions, dwell: s.dwell, scan: s.scan, pad: s.pad, announce: s.announce, keys: s.keys, fade: s.fade, glass: s.glass })) } catch { /* storage unavailable */ }
 }
 
 /**
  * The settings for this visit from the URL over `base`: `?contrast=high|normal|auto`, `?vision=protan|deutan|tritan|none`,
  * `?ui=100|125|150|175|200` (any number is rounded to the nearest step), `?captions=large|huge|normal`
  * (`?captions=0`, the strip's off switch, is another option's and ignored here), `?dwell=1|0`, `?scan=1|0`,
- * `?pad=both|left|right`, `?announce=1|0`, `?keys=auto|on|off` and `?glass=auto|on|off` (`1` and `0` too). Anything else
- * leaves `base` as it is.
+ * `?pad=both|left|right`, `?announce=1|0`, `?keys=auto|on|off`, `?fade=1|0` and `?glass=auto|on|off` (`1` and `0` too).
+ * Anything else leaves `base` as it is.
  */
 export function accessFromQuery(q: { get(name: string): string | null }, base: AccessSettings = ACCESS_DEFAULTS): AccessSettings {
   const contrast = q.get('contrast'), vision = q.get('vision'), ui = q.get('ui'), captions = q.get('captions'), pad = q.get('pad'), keys = q.get('keys'), glass = glassWord(q.get('glass'))
@@ -156,6 +162,7 @@ export function accessFromQuery(q: { get(name: string): string | null }, base: A
     pad: isHand(pad) ? pad : base.pad,
     announce: flag('announce', base.announce),
     keys: isKeys(keys) ? keys : base.keys,
+    fade: flag('fade', base.fade),
     glass: glass ?? base.glass,
   }
   return (Object.keys(next) as (keyof AccessSettings)[]).every((k) => next[k] === base[k]) ? base : Object.freeze(next)
@@ -169,8 +176,8 @@ export function highContrast(s: AccessSettings, prefersMore: boolean): boolean {
 /**
  * One field set from the console's words: `contrast auto|high|normal`, `vision none|protan|deutan|tritan`,
  * `text 100|125|150|175|200` (`text 100%` too), `captions normal|large|huge`, `dwell on|off`, `scan on|off`,
- * `pad both|left|right`, `announce on|off`, `keys auto|on|off`, `glass auto|on|off`. Returns the next settings, or the error for
- * the console (a string).
+ * `pad both|left|right`, `announce on|off`, `keys auto|on|off`, `fade on|off`, `glass auto|on|off`. Returns the next settings,
+ * or the error for the console (a string).
  */
 export function withAccess(s: AccessSettings, field: string, value: string): AccessSettings | string {
   const f = field.trim().toLowerCase(), v = value.trim().toLowerCase()
@@ -187,6 +194,7 @@ export function withAccess(s: AccessSettings, field: string, value: string): Acc
       return isCaptionSize(v) ? Object.freeze({ ...s, captions: v }) : `access: captions is one of ${CAPTION_SIZES.join(', ')}`
     case 'dwell':
     case 'scan':
+    case 'fade':
     case 'announce': {
       const on = onOff(v)
       return on === null ? `access: ${f} is on or off` : Object.freeze({ ...s, [f]: on })
@@ -210,6 +218,18 @@ export function nextScale(scale: Scale): Scale {
 /** The settings with the next text scale (the touch Menu's Text size item). */
 export function cycleScale(s: AccessSettings): AccessSettings {
   return Object.freeze({ ...s, scale: nextScale(s.scale) })
+}
+
+/** The settings with the quiet screen switched (the touch Menu's Auto-fade item). */
+export function toggleFade(s: AccessSettings): AccessSettings {
+  return Object.freeze({ ...s, fade: !s.fade })
+}
+
+/** The console's fade line, after its field word: the switch, and what holds the quiet screen off while it is on. */
+function fadeLine(s: AccessSettings, prefersMore: boolean): string {
+  if (!s.fade) return 'off: every panel and control stays at full strength'
+  const held = fadeHeldBy(s, highContrast(s, prefersMore))
+  return `on: the interface rests, faded, while nothing needs it${held ? ` (held off now by ${held})` : ''}`
 }
 
 /** The settings with high contrast switched: off when it is on now (by the setting or the system), else on (the touch Menu's item). */
@@ -405,8 +425,9 @@ export function accessStatus(s: AccessSettings, prefersMore: boolean, visionNote
     `pad       ${s.pad === 'both' ? 'both hands' : `${s.pad} hand: its stick moves, with ${s.pad === 'left' ? 'L1' : 'R1'} held it looks; select runs, start pings`}  (access pad both|left|right)`,
     `announce  ${s.announce ? 'on: the district, a vehicle beside you, a seat and the toasts are read' : 'off'}  (access announce on|off)`,
     `keys      ${s.keys === 'auto' ? 'auto: on screen for a pad, a switch, a resting pointer, and a phone at the prompt' : s.keys === 'on' ? 'on: on screen for every field' : 'off: never on screen'}  (access keys auto|on|off)`,
+    `fade      ${fadeLine(s, prefersMore)}  (access fade on|off)`,
     `glass     ${glassLine(s, prefersMore, machine)}  (access glass auto|on|off)`,
-    `kept      ${ACCESS_KEY}; for one visit: ?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?glass=`,
+    `kept      ${ACCESS_KEY}; for one visit: ?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade= ?glass=`,
   ]
 }
 
@@ -432,7 +453,7 @@ export function accessBridge(
     },
     reset: (): string => {
       write(ACCESS_DEFAULTS, true)
-      return 'access: the defaults (auto contrast, no colour filter, text 100 %, normal captions, no dwell, no scan, both hands, announcing, keys by the device in use, glass by the machine)'
+      return 'access: the defaults (auto contrast, no colour filter, text 100 %, normal captions, no dwell, no scan, both hands, announcing, keys by the device in use, auto-fade on, glass by the machine)'
     },
   })
 }

@@ -113,6 +113,15 @@
   --noir-divider: rgb(255 255 255 / 0.12);
   --noir-focus: #ffd0d6;
   --noir-hit: 36px;
+  /* The quiet screen (07_Execute_Actions/idleFade.ts): the opacity a piece of the interface rests at while nothing
+     needs it, by its group, and how fast it comes back and how slowly it goes. index.css applies them. */
+  --noir-rest-status: 0.3;
+  --noir-rest-map: 0.5;
+  --noir-rest-speed: 0.55;
+  --noir-rest-controls: 0.42;
+  --noir-rest-guide: 0.42;
+  --noir-rest-in: 150ms;
+  --noir-rest-out: 900ms;
 }
 @media (pointer: coarse) {
   :root {

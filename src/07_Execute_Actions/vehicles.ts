@@ -55,6 +55,11 @@ const HOLD_CLEAR = KERNEL.standoff + 0.5
  */
 export const PASSAGE_CLEAR = 0.6
 /**
+ * Metres ahead a ring follower's next corner is told to the crowd (crowdStates): the corner and the straight before
+ * it then lie within the reach the crowd's sensing looks out to (crowdCompute.ts corridorReach, the kernel's range).
+ */
+export const ROUTE_AHEAD = 20
+/**
  * Seconds a car must have stood left (parked, nobody seated, its wheels straightened by think() on the first frame)
  * before its passage may end. Longer than a crowd reading is ever used for (simCore.ts CROWD_STALE_S, 1 s: an older one
  * vouches for nobody and feeds 0, which keeps the passage), with a quarter second to spare for the reading's stamp and
@@ -330,7 +335,7 @@ export class Fleet {
       paint.push(plan.cars[i].paint)
       this.vehicles.push(vehicle)
       this.#commands.push({ throttle: 0, brake: 0, steer: 0 })
-      this.#states.push({ x: pose.x, z: pose.z, heading: pose.heading, speed: 0, halfWidth: CAR.halfWidth, halfLength: CAR.halfLength, curvature: 0, passage: false })
+      this.#states.push({ x: pose.x, z: pose.z, heading: pose.heading, speed: 0, halfWidth: CAR.halfWidth, halfLength: CAR.halfLength, curvature: 0, passage: false, route: { lead: 0, curvature: 0, length: 0 } })
       this.#prints.push({ id: i, x: pose.x, z: pose.z, vx: 0, vz: 0, wy: 0, active: true, halfLength: CAR.halfLength, halfWidth: CAR.halfWidth, speed: 0, heading: pose.heading, passage: false })
     }
     this.paint = Object.freeze(paint)
@@ -743,6 +748,10 @@ export class Fleet {
       const s = this.#states[i]
       s.x = t.x; s.z = t.z; s.heading = this.heading(v); s.speed = this.speed(v); s.curvature = this.curvature(v)
       s.passage = this.#passage[i] === 1
+      // A car an AI drives round its ring: the crowd also senses the corner ahead, which the wheels do not show yet.
+      const route = s.route!
+      if (v.mode === 'ai' && v.driver instanceof TrackDriver) v.driver.turn(ROUTE_AHEAD, route)
+      else { route.lead = 0; route.curvature = 0; route.length = 0 }
     }
     return this.#states
   }

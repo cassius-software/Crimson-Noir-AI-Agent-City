@@ -876,7 +876,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     const at = layout === 'wide' ? CHIP_AT.wide : chipTop ? CHIP_AT.compact : CHIP_AT.shortTouch
     // The pill (data-concierge-pill) is tucked away, still mounted and still taking heard lines, while a conversation's
     // panel stands where no band is clear of it (TalkLayer.tsx sets data-chip-tucked on <html>; index.css hides it).
-    const pill = `noir-glass pointer-events-auto absolute ${at} flex items-center rounded-full text-[12px] ${enter}`
+    // The pill rests with the quiet screen (data-fade, index.css; idleFade.ts group `guide`): its slide in keeps its
+    // quarter second (--fade-move), its opacity is the quiet screen's to ease.
+    const pill = `noir-glass pointer-events-auto absolute ${at} flex items-center rounded-full text-[12px] [--fade-move:250ms] ${enter}`
     // shortTouch's other measures read --chip-top, so the walk's top replaces that, not `top`.
     const style: CSSProperties | undefined = chipTop ? { top: chipTop } : walkTop ? ({ '--chip-top': walkTop } as CSSProperties) : undefined
     // While the site's model is got the chip carries a hairline of its progress along its foot, drawn over the pill so
@@ -921,12 +923,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     return (
       <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text antialiased select-none">
         {pending ? (
-          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-concierge-pill>
+          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-fade="guide" data-concierge-pill>
             {ask}
             {bar}
           </button>
         ) : (
-          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`} data-concierge-pill>
+          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`} data-fade="guide" data-concierge-pill>
             {buttons}
             {bar}
           </div>

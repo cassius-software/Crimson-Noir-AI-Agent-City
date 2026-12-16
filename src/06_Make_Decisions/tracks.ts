@@ -747,6 +747,42 @@ export function cornerAhead(track: Track, s: number): number {
   return best
 }
 
+/** A turn ahead on a track: `lead` m of straight before it starts (0 inside it), `length` m of it left, and the heading's mean turn over that length, rad/m, positive to the left (as a steer is signed). */
+export interface TurnAhead { lead: number; curvature: number; length: number }
+
+/**
+ * The curved piece at `s`, or the next one starting within `horizon` m of it, written into `out`: how far off it
+ * starts, how much of it is left, and its mean curvature over what is left (the heading at its end less the heading
+ * where it is taken up, over the length between). False, and a turn of no length, when there is none that near.
+ */
+export function turnAhead(track: Track, s: number, horizon: number, out: TurnAhead): boolean {
+  out.lead = 0; out.curvature = 0; out.length = 0
+  const w = wrap(track, s)
+  let piece = pieceAt(track, w)
+  let lead = 0
+  if (piece.kind === 'line') {
+    let next: Piece | null = null
+    lead = Infinity
+    for (const p of track.pieces) {
+      if (p.kind === 'line') continue
+      const d = wrap(track, p.s0 - w)
+      if (d < lead) { lead = d; next = p }
+    }
+    if (next === null || !(lead <= horizon)) return false
+    piece = next
+  }
+  const from = lead > 0 ? piece.s0 : w
+  const end = piece.s0 + piece.length
+  const length = lead > 0 ? piece.length : end - w
+  if (!(length > 1e-3)) return false
+  const a = tangentAt(track, from), b = tangentAt(track, end)
+  const turn = Math.atan2(b[0], b[1]) - Math.atan2(a[0], a[1])
+  out.lead = lead
+  out.length = length
+  out.curvature = (turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI))) / length
+  return true
+}
+
 /**
  * The speed a track vehicle may hold at `s`: cornerSpeed inside a curve, and before one the anticipation
  * v ≤ sqrt(cornerSpeed² + 2 · comfortableDecel · distance) that traffic.ts:181 applies, capped at the limit.
