@@ -28,7 +28,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   finger is lit alone; a latch that is on stays lit. Cards, prompts that apply now, toasts, captions, the recording's
   chip and an open microphone never rest. It is off under high contrast, switch scanning, the dwell click, reduced
   transparency and forced colours, and by the player's own switch: `access fade off`, the Menu's Auto-fade item,
-  `?fade=0`. The rules are one pure file (`src/07_Execute_Actions/idleFade.ts`, 11 tests beside it, which also hold
+  `?fade=0`. The rules are one pure file (`src/07_Execute_Actions/idleFade.ts`, 12 tests beside it, which also hold
   each resting piece to a glass element and the styles to the token file); `idleFadeHost.ts` reads presses passively
   and writes `data-rest` on `<html>`, and `src/index.css` does the fading. The browser job has a new scenario,
   `quiet` (22 checks): as a phone held upright at 360 by 552 it reads every piece's opacity and box at rest and lit,
