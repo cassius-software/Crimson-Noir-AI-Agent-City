@@ -111,7 +111,8 @@ function tail(check, text) {
 
 /**
  * The Nightglass browser check (tools/browser/nightglass.mjs): each `nightglass: <scene> FAIL (...)` line is a failure
- * of that scene, pointed at src/01_Initialize_World/nightglassScenes.ts; each `nightglass: corpus FAIL <entry>:
+ * of that scene, pointed at src/01_Initialize_World/nightglassScenes.ts (or at the page, nightglassCheck.ts, when it
+ * says the page did not open the device with a feature the adapter offers); each `nightglass: corpus FAIL <entry>:
  * <message>` line (the entry's own name may hold colons; the message starts with the compiler's severity or the
  * check's word for what refused it) one of the corpus, pointed at the lowering, wgsl.ts; each `nightglass: error`
  * line (a WebGPU error, a page exception, a refused prepare, the run's time limit) one of the check's page,
@@ -123,7 +124,12 @@ export function parseNightglass(text) {
     const corpus = /^nightglass: corpus FAIL (.+?): ((?:error|warning|info|refused|lowering|WebGPU)\b.*)$/.exec(line)
     if (corpus) { out.push(failure('page-nightglass', `corpus ${corpus[1]}`, corpus[2], 'src/07_Execute_Actions/terminal/nightglass/wgsl.ts')); continue }
     const scene = /^nightglass: (\S+) FAIL \((.*)\)$/.exec(line)
-    if (scene && scene[1] !== 'corpus') { out.push(failure('page-nightglass', scene[1], scene[2], 'src/01_Initialize_World/nightglassScenes.ts')); continue }
+    if (scene && scene[1] !== 'corpus') {
+      // A feature the adapter offers that the page did not open the device with is the page's fault, not the scene's.
+      const where = /the page did not open the device with it/.test(scene[2]) ? 'src/01_Initialize_World/nightglassCheck.ts' : 'src/01_Initialize_World/nightglassScenes.ts'
+      out.push(failure('page-nightglass', scene[1], scene[2], where))
+      continue
+    }
     const error = /^nightglass: error (.*)$/.exec(line)
     if (error) out.push(failure('page-nightglass', 'page', error[1], 'src/01_Initialize_World/nightglassCheck.ts'))
   }

@@ -180,9 +180,10 @@ test('runOnGpu posts what went wrong and then done, whatever happens before it, 
 
 /**
  * A GPU whose one adapter offers `offered` (WebGPU feature names) and whose devices are the strict fake, opened with
- * the features the page asks for; `asked` collects each requestDevice's requiredFeatures.
+ * the features the page asks for, less any in `drop` (a device that comes back with fewer features than were asked);
+ * `asked` collects each requestDevice's requiredFeatures.
  */
-function fakeGpu(offered: readonly string[]): { readonly gpu: GPU; readonly asked: string[][]; fake(): FakeGpu | null } {
+function fakeGpu(offered: readonly string[], drop: readonly string[] = []): { readonly gpu: GPU; readonly asked: string[][]; fake(): FakeGpu | null } {
   const asked: string[][] = []
   let made: FakeGpu | null = null
   const adapter = {
@@ -191,7 +192,7 @@ function fakeGpu(offered: readonly string[]): { readonly gpu: GPU; readonly aske
     requestDevice: async (d?: GPUDeviceDescriptor) => {
       const features = [...(d?.requiredFeatures ?? [])].map(String)
       asked.push(features)
-      made = createFakeGpu({ features })
+      made = createFakeGpu({ features: features.filter((f) => !drop.includes(f)) })
       return made.device
     },
   }
@@ -201,13 +202,17 @@ function fakeGpu(offered: readonly string[]): { readonly gpu: GPU; readonly aske
 test('runOnGpu opens the device with every feature the adapter offers among Nightglass\'s, and posts what the device has and what the adapter offers', async () => {
   const restore = installFakeGlobals()
   try {
+    // [adapter offers, device leaves out, page asks for, device has (Nightglass's names), adapter offers (Nightglass's names)]
     const cases = [
-      [['float32-filterable', 'depth-clip-control', 'timestamp-query'], ['float32-filterable', 'depth-clip-control'], ['float32-filter', 'depth-unclipped']],
-      [['depth-clip-control'], ['depth-clip-control'], ['depth-unclipped']],
-      [['timestamp-query'], [], []],
+      [['float32-filterable', 'depth-clip-control', 'timestamp-query'], [], ['float32-filterable', 'depth-clip-control'], ['float32-filter', 'depth-unclipped'], ['float32-filter', 'depth-unclipped']],
+      [['depth-clip-control'], [], ['depth-clip-control'], ['depth-unclipped'], ['depth-unclipped']],
+      [['timestamp-query'], [], [], [], []],
+      // A device that comes back without a feature the page asked for: `offered` is still the adapter's, so the check
+      // keeps the pictures that need it and fails them rather than skipping them.
+      [['float32-filterable', 'depth-clip-control'], ['depth-clip-control'], ['float32-filterable', 'depth-clip-control'], ['float32-filter'], ['float32-filter', 'depth-unclipped']],
     ] as const
-    for (const [offered, asked, nightglass] of cases) {
-      const g = fakeGpu(offered)
+    for (const [offered, drop, asked, has, nightglass] of cases) {
+      const g = fakeGpu(offered, drop)
       const posts: [string, string][] = []
       let finished = false
       const run = runOnGpu({ only: 'quads', noCorpus: true, gpu: g.gpu, post: async (path, body) => { posts.push([path, typeof body === 'string' ? body : '']) } }).then(() => { finished = true })
@@ -217,8 +222,8 @@ test('runOnGpu opens the device with every feature the adapter offers among Nigh
       const info = posts.find(([p]) => p === CHECK_PATHS.info)
       assert.ok(info !== undefined, posts.map(([p, b]) => `${p} ${b.slice(0, 200)}`).join('\n'))
       const parsed = JSON.parse(info[1]) as { features: string[]; offered: string[] }
-      assert.deepEqual(parsed.features, nightglass, 'the device has them')
-      assert.deepEqual(parsed.offered, nightglass, 'the adapter offers them')
+      assert.deepEqual(parsed.features, has, 'what the device has')
+      assert.deepEqual(parsed.offered, nightglass, 'what the adapter offers, whatever the device came back with')
       assert.equal(posts[posts.length - 1][0], CHECK_PATHS.done)
     }
   } finally {
