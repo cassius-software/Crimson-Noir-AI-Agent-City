@@ -276,6 +276,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   none of the official repositories is gated, which the tool does not check; every number in the rule on real
   hardware; that the runtimes the builds carry load these files (their llama.cpp has the `qwen35` architecture, but
   none of these files was run); the working-memory and fixed-state estimates.
+- **Nightglass slice 2: indirect draws and dispatches, and copies within one buffer or one image, on the GPU.** The
+  WebGPU back end no longer refuses these with code `device`. Before a render pass with indirect draws, a compute pass
+  runs the draw check kernel (`nightglassKernels.ts`) over the app's numbers and writes checked ones into a page of
+  slots, and each draw is made from its own slot, never from the app's buffer. So a draw the reference renderer skips
+  (out of range, or bound where a buffer holds nothing) draws nothing on the GPU either. An indirect dispatch is
+  checked the same way by the dispatch kernel, in the same compute pass just before it, and a count past the workgroup
+  limit is skipped as WebGPU skips it. A copy within one buffer, which WebGPU refuses, runs through the submit's
+  scratch region in chunks of at most 4 MiB. A copy within one level and layer of an image runs through a scratch
+  image of its own format, in tiles of at most 1024 texels on a side. Two storage bindings of one resource that
+  overlap, with one of them writable, are still refused (`device`, not yet). The strict fake of WebGPU gains the rule
+  that a copy's aspect must exist in the image's format, and it records an indirect dispatch past the limit as
+  skipped. The browser check (`page-nightglass`) now runs sixteen scenes, five of them new: `strips` (restarts in u16
+  and u32 lists, base vertices), `vertex-reach` (an attribute whose bytes lie outside its buffer reads zero, a stride
+  of 0, a buffer with no attributes), `indirect` (draws and dispatches the kernels keep and skip, 1000 workgroups
+  along each axis, arguments written by the scene's own compute pass), `unwritten-position` (a triangle with a vertex
+  that wrote no position draws nothing) and `fuzz-int` (32 seeded integer programs). The `memory` scene adds copies
+  within one buffer and within one image. The corpus grows from 218 to 256 entries. The integer program generator
+  moves into the Nightglass folder as `fuzz.ts`, and `lowered.test.ts` runs its 32 programs through the WGSL evaluator
+  against the reference renderer. Locally, an independent review confirmed 6 findings, all fixed. A mutation pass then
+  planted 137 faults in the back end, the fake, the planner, the scenes and the generator, and the tests missed 22
+  groups of them, each confirmed by a second check. Each now has a test that fails under it, except one part: a draw
+  check kernel that keeps a draw bound past the end of its index buffer, which Chrome's WebGPU refuses on its own
+  before the GPU runs it. 985 tests across the folder and the Nightglass test files. Not verified on a real GPU, and
+  nothing in the page uses Nightglass yet.
+
 - **Nightglass slice 2: the browser check compares the WebGPU back end with the reference renderer.** In CI's
   browser job (first shard, `page-nightglass`), `tools/browser/nightglass.mjs` serves Nightglass's TypeScript to
   Chrome on its software WebGPU adapter (with the types stripped by Node, and only from the two Nightglass folders) and
