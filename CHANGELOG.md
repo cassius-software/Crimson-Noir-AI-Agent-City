@@ -34,7 +34,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   completion now name `keys` and `glass`. Pinned by `access.test.ts`, `accessWiring.test.ts`, `brand.test.ts` and
   `commands.test.ts`; the browser smoke's lite scenario turns it on over the lite profile and off over `?lite=0` from
   the console, turns high contrast on over it, and reads the computed backdrop filter of every panel.
-  `dist/index.html` grows by 2,662 bytes, from 12,932,010 to 12,934,672; the limit in `tools/verify/page_dist.mjs` is
+  `dist/index.html` grows by 2,662 bytes, from 12,932,198 to 12,934,860; the limit in `tools/verify/page_dist.mjs` is
   unchanged. Not verified: the blur's cost on a real lite phone with `access glass on`, and forced colours in a real
   Windows contrast theme.
 
