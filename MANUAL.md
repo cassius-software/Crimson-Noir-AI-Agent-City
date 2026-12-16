@@ -120,7 +120,11 @@ and moved with no button held, and as a drag with the mouse free.
   below), and shows a Close button on a touch screen. Every text field reads at 16 px on a touch screen, so Safari does not zoom the page when one
   takes focus. Held upright while driving, Ping, Reset and Exit car stand in a column, clear of the stick (on a phone
   under 376 px across, Reset and Exit car share a row above the brakes, which stand one over the other). On a short
-  screen (under 500 px tall) the Brake and Handbrake buttons are a size smaller. Sloane's card stands clear of the
+  screen (under 500 px tall) the Brake and Handbrake buttons are a size smaller. The Nitrous button stands left of
+  the Handbrake, the same size; on a short screen under 640 px across, where the speedometer stands between the
+  thumbs, it is the 48 px a finger needs, and under 600 px the Handbrake is too. On a phone held upright (under
+  480 px across), where a third brake would reach over the stick, it is a 48 px button beside Exit car, over the
+  Brake, and under 376 px across beside Ping. Sloane's card stands clear of the
   buttons: on foot in the band between the stick and the buttons (on a phone under 600 px across it gives up the
   stick's inner edge rather than grow too narrow), at the wheel over the buttons, and it scrolls inside itself when a
   short screen cannot hold it. Her chip stands under the minimap and the HUD's panels, above the buttons; held

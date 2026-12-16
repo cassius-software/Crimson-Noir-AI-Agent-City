@@ -33,11 +33,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     in the cabin, and the captions name it. Sloane says "Nitrous system online." as a burn lights, at most once in
     twenty seconds and never over another line.
   - **Felt:** the grips shake and a DualSense's lightbar turns blue, wherever the limiter's hum and the thump leave them.
+  - **On touch:** the Nitrous button stands left of the Handbrake, the same size. Where that row would not fit it is
+    the 48 px a finger needs: on a short screen under 640 px across (the speedometer stands between the thumbs there;
+    under 600 px the Handbrake is 48 px too), and on a phone held upright, where it rides beside Exit car, or beside
+    Ping under 376 px across, so the buttons stand no taller than before and Sloane's chip keeps its place.
   - **Checked:** the rule in the rig and through the kernel with its limiter and in a room (`vehicles.test.ts`,
     `simCore.test.ts`), the camera's numbers and their wiring (`rush.test.ts`), the flames' placement and the lamp
     (`burnView.test.ts`), that both new materials build (`shadowShaders.test.ts`), the sound graph and its renderers
-    (`audio.test.ts`), the spoken line's rule (`nitrousVoice.test.ts`), and the browser job's `controls` scenario, which
-    now presses sixteen actions and holds the nitrous by keys, pad and both touch layouts.
+    (`audio.test.ts`), the spoken line's rule (`nitrousVoice.test.ts`), the browser job's `controls` scenario, which
+    now presses sixteen actions and holds the nitrous by keys, pad and both touch layouts, and the button's place: the
+    browser job's `phone` scenario judges it at 14 phone and tablet sizes (it caught the first layout, a row of three
+    brakes, over the stick and the speedometer at four of them), and `touchLayout.test.ts` now draws it at 29 sizes
+    and keeps it 8 px from the stick's zone and the speedometer.
   - **Not checked:** nobody has heard the sound or seen the picture on a real GPU; the pictures looked at were the
     software adapter's at its Minimal and High tiers. No real pad, phone or headset. A headset's controller has no
     nitrous control yet, and a network room does not carry a burn.

@@ -128,7 +128,8 @@ test('every overlay root carries the zoom class, every card the blur utility the
   }
   assert.ok(all.filter((o) => o.zoom).length >= 10, `the sweep reads the zoomed roots: ${all.filter((o) => o.zoom).length}`)
   assert.match(TOUCH, /const unzoom = \(px: number\): string => `calc\(\$\{px\}px \/ var\(--ui-zoom, 1\)\)`/)
-  assert.equal(TOUCH.match(/(?:right|bottom): unzoom\(Math\.max\(8, window\.inner(?:Width|Height) - at\.\w+(?: \+ 12)?\)\)/g)?.length, 4, 'the Menu sheet\'s place, in the window\'s pixels, divided by the zoom')
+  assert.equal(TOUCH.match(/(?:right|bottom): unzoom\(Math\.max\(8, window\.inner(?:Width|Height) - at\.\w+(?: \+ 12)?\)\)/g)?.length, 3, 'the Menu sheet\'s place, in the window\'s pixels, divided by the zoom')
+  assert.match(TOUCH, /right: unzoom\(Math\.max\(8, Math\.min\(window\.innerWidth - at\.right, window\.innerWidth - 8 - SHEET_W \* zoom\)\)\),/, 'above a button that stands far to the left, the sheet keeps inside the left edge, at the zoom\'s width')
   assert.equal(TOUCH.match(/maxHeight: `calc\(\(\$\{Math\.round\(at\.(?:bottom|top - 12)\)\}px - max\(12px, env\(safe-area-inset-top, 0px\)\)\) \/ var\(--ui-zoom, 1\)\)`/g)?.length, 2, 'and its height')
   assert.match(TOUCH, /const beside = at\.left - 12 - SHEET_W \* zoom >= 8/, 'and it is that much wider')
   for (const [name, src] of [['Hud', HUD], ['Concierge', CONCIERGE], ['ActCard', ACT], ['Customizer', WARDROBE], ['RecoveryCard', RECOVERY], ['StoreCard', STORE], ['HomeCard', HOME], ['the touch controls', TOUCH]] as const) {
