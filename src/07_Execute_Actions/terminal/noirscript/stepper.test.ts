@@ -22,7 +22,9 @@
  * answers `NAME: internal error: MESSAGE` instead of throwing. After the third review: a fn's mark stops once a call,
  * never on a pass of a loop that opens the fn's body; a query whose `where` holds an if over lines comes to its line
  * once; a value thousands of arrays deep costs what is shown of it; show takes an index into an element; and lines
- * names at most SHOWN_NAMES marks on a line.
+ * names at most SHOWN_NAMES marks on a line. After the fourth review: the rest of a line after an if's block that ends
+ * part way through it (a then block with no else, an else block after a then block on the if's line) is come to, by
+ * step and by a mark, on the path that jumps past the block, and a second time on the path through it.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
@@ -761,6 +763,60 @@ test('where the run comes to a line, read again: a query\'s line once each time,
       assert.equal(at.length > 0, code.nextWithCode(line - 1) === line, `${src}: line ${line}`)
       for (const a of at) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
     }
+  }
+})
+
+test('where the run comes to the rest of a line after an if\'s block that ends part way through it: the jump past the block lands there, so step and a mark on the line stop there on the path that jumps past the block, and on the path through it, already on the line, a second time; a then block with no else, an else block after a then block on the if\'s line, a fn\'s tail after a return and a break after a continue', () => {
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  const one = { args: ['1'] }
+  // A then block with no else that ends part way through a line: with no argument the if jumps to the rest of line 3.
+  const THEN = 'let x = arg_count();\nif x > 0 {\n  print(1); } print(2);\nprint(3);\n'
+  const then = 'part way through line 3 of <main>: print(1); } print(2);'
+  assert.deepEqual(said(stepper(THEN), ['step', 'step', 'step', 'step']), [['line 2 of <main>: if x > 0 {'], [then], ['2', 'line 4 of <main>: print(3);'], ['3', 'the run ended with status 0 after 11 steps']])
+  assert.deepEqual(said(stepper(THEN, 'test.cns', one), ['step', 'step', 'step', 'step', 'step']), [['line 2 of <main>: if x > 0 {'], ['line 3 of <main>: print(1); } print(2);'], ['1', then], ['2', 'line 4 of <main>: print(3);'], ['3', 'the run ended with status 0 after 13 steps']])
+  assert.deepEqual(said(stepper(THEN), ['mark 3', 'go', 'go']), [['mark 1 on line 3: print(1); } print(2);'], [`mark 1: ${then}`], ['2', '3', 'the run ended with status 0 after 11 steps']])
+  assert.deepEqual(said(stepper(THEN, 'test.cns', one), ['mark 3', 'go', 'go', 'go']).slice(1), [['mark 1: line 3 of <main>: print(1); } print(2);'], ['1', `mark 1: ${then}`], ['2', '3', 'the run ended with status 0 after 13 steps']])
+  // A then block on the if's line and an else block that ends part way through a line: the then path's jump past the
+  // else, from line 2, lands part way through line 3.
+  const ELSE = 'let x = arg_count();\nif x == 0 { print(0); } else {\n  print(1); } print(2);\nprint(3);\n'
+  const past = 'part way through line 3 of <main>: print(1); } print(2);'
+  assert.deepEqual(said(stepper(ELSE), ['step', 'step', 'step', 'step']), [['line 2 of <main>: if x == 0 { print(0); } else {'], ['0', past], ['2', 'line 4 of <main>: print(3);'], ['3', 'the run ended with status 0 after 14 steps']])
+  assert.deepEqual(said(stepper(ELSE, 'test.cns', one), ['step', 'step', 'step', 'step', 'step']), [['line 2 of <main>: if x == 0 { print(0); } else {'], ['line 3 of <main>: print(1); } print(2);'], ['1', past], ['2', 'line 4 of <main>: print(3);'], ['3', 'the run ended with status 0 after 13 steps']])
+  assert.deepEqual(said(stepper(ELSE), ['mark 3', 'go', 'go']).slice(1), [['0', `mark 1: ${past}`], ['2', '3', 'the run ended with status 0 after 14 steps']])
+  assert.deepEqual(said(stepper(ELSE, 'test.cns', one), ['mark 3', 'go', 'go', 'go']).slice(1), [['mark 1: line 3 of <main>: print(1); } print(2);'], ['1', `mark 1: ${past}`], ['2', '3', 'the run ended with status 0 after 13 steps']])
+  // A fn's tail after a then block that returns: fib(3) and fib(2) run the tail on line 3, the base cases the return.
+  const FIB = 'fn fib(n: i32) -> i32 {\n  if n < 2 {\n    return n; } fib(n - 1) + fib(n - 2)\n}\nprint(fib(3));\n'
+  const tail = 'mark 1: part way through line 3 of fn fib: return n; } fib(n - 1) + fib(n - 2)'
+  const base = 'mark 1: line 3 of fn fib: return n; } fib(n - 1) + fib(n - 2)'
+  assert.deepEqual(said(stepper(FIB), ['mark 3', 'go', 'go', 'go', 'go', 'go', 'go']).slice(1), [[tail], [tail], [base], [base], [base], ['2', 'the run ended with status 0 after 50 steps']])
+  assert.deepEqual(said(stepper(FIB), ['step', 'step', 'over', 'over']), [['line 2 of fn fib: if n < 2 {'], [tail.slice('mark 1: '.length)], ['line 4 of fn fib: }'], ['2', 'the run ended with status 0 after 50 steps']])
+  // A break after a then block that continues: the pass that breaks comes to line 5 where the if's jump lands.
+  const LOOP = 'let mut n = 0;\nloop {\n  n += 1;\n  if n < 3 {\n    continue; } break;\n}\nprint(n);\n'
+  const went = 'mark 1: line 5 of <main>: continue; } break;'
+  assert.deepEqual(said(stepper(LOOP), ['mark 5', 'go', 'go', 'go', 'go']).slice(1), [[went], [went], ['mark 1: part way through line 5 of <main>: continue; } break;'], ['3', 'the run ended with status 0 after 32 steps']])
+  // Each place a mark by line is written is where the run comes to that line, and every line with code has one.
+  for (const src of [THEN, ELSE, FIB, LOOP]) {
+    const code = debugRun(src).code
+    for (let line = 1; line <= code.lines.length; line++) {
+      const at = code.placesOf(line)
+      assert.equal(at.length > 0, code.nextWithCode(line - 1) === line, `${src}: line ${line}`)
+      for (const a of at) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
+    }
+  }
+  // A mark there changes no step: with every line marked, go after go ends with a plain run's output and steps.
+  for (const [src, args] of [[THEN, []], [THEN, ['1']], [ELSE, []], [ELSE, ['1']], [FIB, []], [LOOP, []]] as const) {
+    const t = stepper(src, 'test.cns', { args })
+    const code = debugRun(src).code
+    for (let line = 1; line <= code.lines.length; line++) if (code.placesOf(line).length > 0) t.say(`mark ${line}`)
+    const out: string[] = []
+    for (let k = 0; k < 100; k++) {
+      const got = t.say('go')
+      out.push(...got.filter((l) => !l.startsWith('mark ')))
+      if (got.at(-1)!.startsWith('the run ')) break
+    }
+    const p = plain(src, args, '')
+    assert.deepEqual(out, [...p.out.map((o) => ('text' in o ? o.text : '')), `the run ended with status 0 after ${p.steps} steps`], src)
   }
 })
 

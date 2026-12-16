@@ -24,12 +24,12 @@
  * language's stepper (noirscript/stepper.ts) and writes the answer: one word a turn, and a word that runs the program
  * one turn after another (go QUANTUM steps a turn, the others an eighth of that), with a breath between. At the
  * terminal the console shows DEBUG_PROMPT while it reads a line; anywhere else it reads a byte at a time, as the
- * shell's `read` does, writes each line after the prompt (the blanks at its end dropped) before its answer, and ends
- * with 2 at a line with no line end in its first WORD_LINE_READ bytes. Its status is the program's once the run ended,
- * 1 once it failed (or the city's tables could not be read for it), 0 before, 2 when nothing ran, at such a line, or
- * after an internal error, and the kernel's 1 when a write failed or the words could not be read. The manual pages
- * `cns`, `cnslist`, `cnsdebug` and `noir` are kept here, beside the programs they describe. commands.ts builds the
- * console object beside cityFiles and adds the programs and the pages to the system.
+ * shell's `read` does, writes each line after the prompt (the blanks at its end, space, tab and CR, dropped) before its
+ * answer, and ends with 2 at a line with no line end in its first WORD_LINE_READ bytes. Its status is the program's
+ * once the run ended, 1 once it failed (or the city's tables could not be read for it), 0 before, 2 when nothing ran,
+ * at such a line, or after an internal error, and the kernel's 1 when a write failed or the words could not be read.
+ * The manual pages `cns`, `cnslist`, `cnsdebug` and `noir` are kept here, beside the programs they describe.
+ * commands.ts builds the console object beside cityFiles and adds the programs and the pages to the system.
  * What breaks if it is removed? /bin/cns, /bin/cnslist, /bin/cnsdebug and their pages are gone: a program in a file
  * has nothing to run it, list its orders or step through it, and a script whose first line is #!/bin/cns no longer
  * runs.
@@ -503,6 +503,16 @@ function whole(bytes: readonly number[]): readonly number[] {
 }
 
 /**
+ * `text` without the blanks at its end: only the space, tab and carriage return the stepper splits words on
+ * (stepper.ts word), so the echo of a line shows every character of the words it answers.
+ */
+function blanksDropped(text: string): string {
+  let end = text.length
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t' || text[end - 1] === '\r')) end--
+  return text.slice(0, end)
+}
+
+/**
  * Whether the ordinary and the error output reach one place, where a line on the error output also ends a line left
  * part written on the ordinary one: both the terminal, one file (the same device and node), or one pipe (the same
  * `pipe:[N]` among the task's descriptors, as /proc shows them); and only when the error output takes writes, which the
@@ -594,8 +604,8 @@ function* cnsdebug(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<n
       yield* sys.eprint(`cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes\n`)
       return 2
     }
-    // The line after the prompt, as the terminal would show it, without blanks at its end.
-    if (!tty) yield* sys.print(`${`${DEBUG_PROMPT}${line.text}`.trimEnd()}\n`)
+    // The line after the prompt, as the terminal would show it, without the blanks (space, tab, CR) at its end.
+    if (!tty) yield* sys.print(`${blanksDropped(`${DEBUG_PROMPT}${line.text}`)}\n`)
     turn = line.long ? TOO_LONG : stepper.word(line.text)
   }
   return stepper.status

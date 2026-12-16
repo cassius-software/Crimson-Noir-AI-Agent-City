@@ -11,15 +11,15 @@
  * noir lines; a noir line typed alone that gives exactly what it gave before cns existed; cnslist's listing of a file
  * (plain, exactly what noir asm prints for the same source), each refusal it shares with cns, its own wrong calls, a
  * write that fails, its pieces and its turns, and its ends by Ctrl+C, stop and a closed pipe; cnsdebug's prompt at the
- * terminal, its echo away from it (CR LF line ends read as LF, and a line with no end in WORD_LINE_READ bytes ending
- * it), words from a file as from a pipe, read a byte at a time so that nothing past the line of its last word is taken,
- * a line of WORD_LINE bytes taken and a longer one refused, its refusals (cns's, its own and -i's), its input, its
- * statuses (a write that fails and words that cannot be read among them), a part-written line ended where its two
- * outputs reach one place (the terminal, one file, one pipe) and elsewhere, its turns, its ends by Ctrl+C, stop and a
- * closed pipe, its one snapshot of the city kept for every restart, and a console command typed alone after it that is
- * still the console's own; and every example of "Programs in files" in docs/crimson-noir-script.md, typed in order into
- * one console, showing what that section says it shows. The helpers city(), host() and osOf() are copied from
- * oslayer.test.ts (city() counts its table reads here).
+ * terminal, its echo away from it (CR LF line ends read as LF, only a space, tab or CR dropped from a line's end, and a
+ * line with no end in WORD_LINE_READ bytes ending it), words from a file as from a pipe, read a byte at a time so that
+ * nothing past the line of its last word is taken, a line of WORD_LINE bytes taken and a longer one refused, its
+ * refusals (cns's, its own and -i's), its input, its statuses (a write that fails and words that cannot be read among
+ * them), a part-written line ended where its two outputs reach one place (the terminal, one file, one pipe) and
+ * elsewhere, its turns, its ends by Ctrl+C, stop and a closed pipe, its one snapshot of the city kept for every
+ * restart, and a console command typed alone after it that is still the console's own; and every example of "Programs
+ * in files" in docs/crimson-noir-script.md, typed in order into one console, showing what that section says it shows.
+ * The helpers city(), host() and osOf() are copied from oslayer.test.ts (city() counts its table reads here).
  * What breaks if it is removed? A message, a status, the pacing of the city or the console's own noir lines could
  * change without a test noticing, cnslist could drift from noir asm or hold the page with a long listing, cnsdebug
  * could answer something else or hold the page with a long run, and the language's own page could show output that cns,
@@ -779,6 +779,15 @@ test('cnsdebug: at the terminal the console shows cnsdebug> while it reads and a
   assert.deepEqual(all("printf 'go' | cnsdebug squares.cns | tail -n 2", b, s), ['14', 'the run ended with status 0 after 91 steps'])
   // A words file with CR LF line ends reads as one with LF: the echo drops the CR with the blanks at its end.
   assert.deepEqual(all("printf 'mark 7\\r\\ngo\\r\\nquit\\r\\n' | cnsdebug squares.cns | tail -n 5; echo $?", b, s), ['mark 1 on line 7: total += square(i);', 'cnsdebug> go', '1 1', 'mark 1: line 7 of <main>: total += square(i);', 'cnsdebug> quit', '0'])
+  // The echo drops only the blanks the words are split on (space, tab, CR): a word that ends in another white space
+  // character (a no-break space, an ideographic space, a form feed) is echoed with it, as its answer names it.
+  assert.deepEqual(all("printf 'here \\t\\r\\nhere\\302\\240\\nquit\\343\\200\\200\\nquit\\n' | cnsdebug squares.cns | tail -n 9", b, s), [
+    'cnsdebug> here', 'line 4 of <main>: let mut total = 0;', 'next order: 0000  PUSH 0', 'steps so far: 0',
+    'cnsdebug> here\u00a0', "no word 'here\u00a0': words lists them",
+    'cnsdebug> quit\u3000', "no word 'quit\u3000': words lists them",
+    'cnsdebug> quit',
+  ])
+  assert.deepEqual(all("printf 'here\\f\\nquit\\n' | cnsdebug squares.cns | head -n 3 | tail -n 1 | wc -c", b, s), ['16'], 'cnsdebug> here, the form feed and the line end')
   // A line with no line end in its first WORD_LINE_READ bytes ends cnsdebug: the words never come.
   assert.deepEqual(all('cnsdebug squares.cns < /dev/zero; echo $?', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;', `!cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes`, '2'])
 })

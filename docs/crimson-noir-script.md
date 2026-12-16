@@ -763,9 +763,11 @@ even where its `where` holds an `if` over several lines (each row comes to the l
 loop written inside the `where` comes to its own line again, on each pass, as any loop does.
 So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its
 compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of
-its own. Where an `if`'s `else` block ends part way through a line (`print(2); } print(3);`), the rest of that line is
-where the jump past the `else` lands: the run comes to it there from the `then` block, and after the `else` block,
-already on that line, it comes to it a second time.
+its own. Where a block of an `if` ends part way through a later line than the `if`'s own (`print(2); } print(3);`), the
+rest of that line is where the jump past the block lands: the run comes to the line there on the path that jumps past
+the block (when the condition skips a `then` block with no `else`, or after the `then` block, past an `else` block), and
+on the path through the block, already on that line, it comes to it a second time when the block runs to its end (not
+after a `return;`, `break;` or `continue;` in it).
 
 ```cns passes.cns
 let mut total = 0;

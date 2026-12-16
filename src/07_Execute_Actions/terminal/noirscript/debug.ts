@@ -10,20 +10,21 @@
  * the same without stopping inside a call it runs into (`over`, even once the fn it began in has returned), until the
  * running fn returns (`out`), or one order (`order`). Where the run comes to a line (stopsOf) is read from the line
  * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump or a
- * return, and <main>'s own return; and where a loop's jump back lands inside its own stretch, so a loop written on one
+ * return, and <main>'s own return; where a loop's jump back lands inside its own stretch, so a loop written on one
  * line is come to on each pass, as one over more lines is (a query's loop over its rows is no such loop, and the code
  * after a block in its `where`, under its line again, is no place the run comes to the line: a query's line is come to
- * once, unless a loop is written inside the `where`). go goes in turns of at most `quantum` steps (made sane: a whole
- * number from 1 to QUANTUM_MAX), the others, which run one order a resume, in turns of an eighth of that, and each turn
- * queues at most twice TURN_OUT characters of output, its bytes joined into one piece; step, over and out give up after
- * STEP_MAX steps, so no word ever holds the page. A mark the run stands on is written back for the one order it covers
- * and then written again, so a run stopped at marks takes exactly the steps of a run without them. It reads the run as
- * it stands, after a failure too: the line and the order it stands before (cut at SHOWN_TEXT characters), the open
- * calls, a frame's locals by the function's locals table (compiler.ts; after a failure, those that held a value at the
- * failing order), the globals, and a value as print shows it (format.ts), cut at SHOWN_VALUE characters, and its
- * type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value thousands of arrays deep costs what
- * is shown of it; the open calls only as many as are shown, so a recursion 1,024 calls deep costs no more to read than
- * one of 64. The program's own code, and every other run's, is never written.
+ * once, unless a loop is written inside the `where`); and where a jump from another line lands part way through a
+ * stretch (the rest of a line after an if's block that ends part way through it). go goes in turns of at most `quantum`
+ * steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one order a resume, in turns of an
+ * eighth of that, and each turn queues at most twice TURN_OUT characters of output, its bytes joined into one piece;
+ * step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark the run stands on is written
+ * back for the one order it covers and then written again, so a run stopped at marks takes exactly the steps of a run
+ * without them. It reads the run as it stands, after a failure too: the line and the order it stands before (cut at
+ * SHOWN_TEXT characters), the open calls, a frame's locals by the function's locals table (compiler.ts; after a
+ * failure, those that held a value at the failing order), the globals, and a value as print shows it (format.ts), cut
+ * at SHOWN_VALUE characters, and its type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value
+ * thousands of arrays deep costs what is shown of it; the open calls only as many as are shown, so a recursion 1,024
+ * calls deep costs no more to read than one of 64. The program's own code, and every other run's, is never written.
  * What breaks if it is removed? cnsdebug has nothing to run a program with and nothing to show of it.
  */
 import type { NoirFault, Ty } from './ast.ts'
@@ -131,8 +132,12 @@ export interface Named { readonly name: string; readonly ty: Ty; readonly cell: 
  * lands inside the jump's own stretch (a loop written on one line), the run comes to the line again each pass: one
  * too; a query's jump back to its next row (QNEXT) is not a loop written in the source, and adds none. Nor is a
  * stretch inside a query's row loop on the query's own line one: it is the code the compiler adds after a block in the
- * query's `where` (the rest of the expression, the row's count and the jump back), run once a row. <main>'s own
- * return, its last order, is never one: after it the run has ended.
+ * query's `where` (the rest of the expression, the row's count and the jump back), run once a row. And where a jump
+ * from another line lands part way through a stretch, the run comes to that stretch's line there: one too. That is the
+ * rest of a line after an if's block that ends part way through it (compiler.ts at drops the empty note after the
+ * block, then the next statement's note of the same line), where the jump past the block lands; the path through the
+ * block, already on the line, comes to it there a second time when the block runs to its end. <main>'s own return,
+ * its last order, is never one: after it the run has ended.
  */
 function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; readonly pairs: Int32Array } {
   const code = fn.code
@@ -174,6 +179,10 @@ function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; read
     if (op === Op.JMP || op === Op.JMP_IF || op === Op.JMP_IF_NOT) {
       const to = code[pc + 1]!
       if (to <= pc && start[to] === start[pc] && code[to] !== Op.QNEXT) at[to] = 1
+      // A jump forward from another line that lands part way through a stretch: the rest of a line after an if's block
+      // that ends part way through it (compiler.ts at drops the empty note after the block, then the next statement's
+      // note of the same line), where the run comes to that line when it jumps past the block.
+      else if (to > pc && to < code.length && start[to] !== to && lineOf[to] !== lineOf[pc]) at[to] = 1
     }
     if (op === Op.QNEXT) queries.push(pc)
     const n = OPERANDS[op] ?? 0
