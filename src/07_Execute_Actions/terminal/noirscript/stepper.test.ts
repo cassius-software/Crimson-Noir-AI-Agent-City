@@ -7,16 +7,19 @@
  * nothing (a mark on every line with code, and go after go, give the output, the steps and the outcome of a plain run,
  * over a corpus of programs); that order, step and over repeated, and out begun inside a call, stop where a plain run
  * stands after as many steps, step only where the run comes to a line, over never deeper than it began and out only
- * shallower; a loop's line come to on each pass and an if's line not again after its branch, over running a call
- * through after the fn it began in returned, and a for's bound reading the name outside the loop; that no BREAK is left
- * where no mark is, after unmark, unmark all and restart, the marks kept across a restart stop the new run, and the
- * program's own code is never written; the bounds of a turn (QUANTUM steps for go and an eighth of that for the others,
- * TURN_OUT characters, bytes in one piece, STEP_MAX for step, over and out, a quantum made sane); a run read after its
- * failure (walls.cns: `i: i32 = 3`; a block's own variables when its last order failed; nothing after a setup that
- * failed); the input, a part-written line ended before the stepper's own, the statuses, the locals table's scopes,
- * values cut at SHOWN_VALUE, long lists (calls too) and long echoes cut, a character never split, long names, types and
- * orders cut at SHOWN_TEXT, an empty <main>, and an internal error that answers `NAME: internal error: MESSAGE` instead
- * of throwing.
+ * shallower; a loop's line come to on each pass and an if's line not again after its branch, a query's line once each
+ * time (never once a row), a return, break or continue that starts a later stretch of a line come to there, no stop at
+ * <main>'s return after a bare block, an else block that ends part way through a line coming to the rest of it a second
+ * time, over running a call through after the fn it began in returned, and a for's bound reading the name outside the
+ * loop; that no BREAK is left where no mark is, after unmark, unmark all and restart, the marks kept across a restart
+ * stop the new run, and the program's own code is never written; the bounds of a turn (QUANTUM steps for go and an
+ * eighth of that for the others, TURN_OUT characters, bytes in one piece, STEP_MAX for step, over and out, a quantum
+ * made sane); a run read after its failure (walls.cns: `i: i32 = 3`; a block's own variables when its last order
+ * failed; nothing after a setup that failed); the input, a part-written line ended before the stepper's own, the
+ * statuses, the locals table's scopes, values cut at SHOWN_VALUE, long lists (calls too, read only as far as they are
+ * shown) and long echoes cut, a source line made once, a line's place found by halves as lineBefore finds it, a
+ * character never split, long names, types and orders cut at SHOWN_TEXT, an empty <main>, and an internal error that
+ * answers `NAME: internal error: MESSAGE` instead of throwing.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
@@ -28,7 +31,7 @@ import { Code, DebugRun, QUANTUM_MAX, SHOWN_NAMES, SHOWN_TEXT, SHOWN_VALUE, STEP
 import type { NoirOut, NoirProgram, NoirStop, NoirTables } from './index.ts'
 import { compileProgram, startStepper } from './index.ts'
 import type { NoirDebugStart, NoirStepper } from './stepper.ts'
-import { programParts, runInput } from './program.ts'
+import { lineBefore, programParts, runInput } from './program.ts'
 import { BREAK, TURN_OUT, begin, resume } from './vm.ts'
 
 const QUANTUM = 16_384
@@ -701,6 +704,61 @@ test('where the run comes to a line: a mark on a loop\'s line stops before a for
   }
 })
 
+test('where the run comes to a line, read again: a query\'s line once each time, never once a row; a return, break or continue that starts a later stretch of a line is that line\'s code; <main>\'s return after a bare block is no line; and an if whose else block ends part way through a line comes to the rest of it on either path, after that block a second time', () => {
+  const rows = 6
+  const city: NoirTables = {
+    crowd: { n: rows, x: Float32Array.from({ length: rows }, (_, k) => k), z: new Float32Array(rows) },
+    cars: { n: 0, x: new Float32Array(0), z: new Float32Array(0), heading: new Float32Array(0), speed: new Float32Array(0), mode: new Int32Array(0) },
+    kernel: { law1: 0, law2: 0, law3: 0, flips: 0, shielded: false },
+    frame: { fps: 60, ms: 16, p95: 18 },
+  }
+  /** The answers of `words` typed one after another. */
+  const said = (t: { say: (word: string) => string[] }, words: readonly string[]): string[][] => words.map((w) => t.say(w))
+  // A query loops over its table's rows on one line, but no loop is written there: step and over leave the line at once.
+  const Q = 'let n = query crowd where x > 2.0;\nprint(n);\n'
+  for (const way of ['step', 'over']) assert.deepEqual(said(stepper(Q, 'query.cns', { tables: city }), [way, way]), [['line 2 of <main>: print(n);'], ['3', 'the run ended with status 0 after 46 steps']], way)
+  assert.deepEqual(new Code(programParts(program(Q))!).placesOf(1), [{ fn: 0, pc: 0 }])
+  // A mark on a query's line in a loop's body stops once a pass, and a fn's query is one stop of its line.
+  const pass = 'mark 1: line 2 of <main>: let n = query crowd where x > 2.0;'
+  assert.deepEqual(said(stepper('for i in 0..2 {\n  let n = query crowd where x > 2.0;\n  print(i, n);\n}\n', 'query.cns', { tables: city }), ['mark 2', 'go', 'go', 'go']), [['mark 1 on line 2: let n = query crowd where x > 2.0;'], [pass], ['0 3', pass], ['1 3', 'the run ended with status 0 after 119 steps']])
+  assert.deepEqual(said(stepper('fn f() -> i32 {\n  query crowd where x > 2.0\n}\nprint(f());\n', 'query.cns', { tables: city }), ['step', 'step', 'step']), [['line 2 of fn f: query crowd where x > 2.0'], ['line 3 of fn f: }'], ['3', 'the run ended with status 0 after 46 steps']])
+  // A loop written on one line whose compare is a query is still come to each time its compare runs.
+  const compare = 'mark 1: line 2 of <main>: while k < (query crowd where x > 2.0) { k += 1; }'
+  assert.deepEqual(said(stepper('let mut k = 0;\nwhile k < (query crowd where x > 2.0) { k += 1; }\nprint(k);\n', 'query.cns', { tables: city }), ['mark 2', 'go', 'go', 'go', 'go', 'go']).slice(1), [[compare], [compare], [compare], [compare], ['3', 'the run ended with status 0 after 200 steps']])
+  // A return, a break and a continue after an if's then block, on its last line: a mark there stops at them, and step
+  // comes to the line on the path that runs them.
+  const RET = 'fn f(n: i32) {\n  if n > 0 {\n    print(n); } else { return; }\n  print(0);\n}\nf(0);\nprint(9);\n'
+  const ret = 'line 3 of fn f: print(n); } else { return; }'
+  assert.deepEqual(said(stepper(RET), ['mark 3', 'go', 'go']), [[`mark 1 on line 3: print(n); } else { return; }`], [`mark 1: ${ret}`], ['9', 'the run ended with status 0 after 10 steps']])
+  assert.deepEqual(said(stepper(RET), ['step', 'step', 'step']), [['line 2 of fn f: if n > 0 {'], [ret], ['line 7 of <main>: print(9);']])
+  const BREAK5 = 'let mut i = 0;\nloop {\n  i += 1;\n  if i < 2 {\n    print(i); } else { break; }\n}\nprint(9);\n'
+  const broke = 'mark 1: line 5 of <main>: print(i); } else { break; }'
+  assert.deepEqual(said(stepper(BREAK5), ['mark 5', 'go', 'go', 'go']).slice(1), [[broke], ['1', broke], ['9', 'the run ended with status 0 after 26 steps']])
+  const CONTINUE5 = 'let mut i = 0;\nwhile i < 3 {\n  i += 1;\n  if i != 2 {\n    print(i); } else { continue; }\n}\nprint(9);\n'
+  const went = 'mark 1: line 5 of <main>: print(i); } else { continue; }'
+  assert.deepEqual(said(stepper(CONTINUE5), ['mark 5', 'go', 'go', 'go', 'go']).slice(1), [[went], ['1', went], [went], ['3', '9', 'the run ended with status 0 after 54 steps']])
+  // A bare block that ends <main>: after its last line the run ends, and its `{` line holds no place to mark.
+  const BLOCK = 'let a = 1;\n{\n  let b = a + 1;\n  print(b);\n}\n'
+  assert.deepEqual(said(stepper(BLOCK), ['step', 'step', 'step']), [['line 3 of <main>: let b = a + 1;'], ['line 4 of <main>: print(b);'], ['2', 'the run ended with status 0 after 9 steps']])
+  assert.deepEqual(stepper(BLOCK).say('mark 2'), ['no code on line 2; the next line with code is 3'])
+  // An if whose else block ends part way through a line: the rest of the line is where the jump past the else lands,
+  // so the then path comes to it once, and the else path, already on the line, comes to it a second time.
+  const LANDS = 'let c = arg_count() > 0;\nif c {\n  print(1);\n} else {\n  print(2); } print(3);\nprint(4);\n'
+  const rest = 'part way through line 5 of <main>: print(2); } print(3);'
+  assert.deepEqual(said(stepper(LANDS), ['step', 'step', 'step', 'step']), [['line 2 of <main>: if c {'], ['line 5 of <main>: print(2); } print(3);'], ['2', rest], ['3', 'line 6 of <main>: print(4);']])
+  assert.deepEqual(said(stepper(LANDS, 'test.cns', { args: ['1'] }), ['step', 'step', 'step', 'step']), [['line 2 of <main>: if c {'], ['line 3 of <main>: print(1);'], ['1', rest], ['3', 'line 6 of <main>: print(4);']])
+  assert.deepEqual(said(stepper(LANDS), ['mark 5', 'go', 'go', 'go']).slice(1), [['mark 1: line 5 of <main>: print(2); } print(3);'], ['2', `mark 1: ${rest}`], ['3', '4', 'the run ended with status 0 after 13 steps']])
+  // Each place a mark by line is written is where the run comes to that line, and every line with code has one.
+  for (const src of [Q, RET, BREAK5, CONTINUE5, BLOCK, LANDS]) {
+    const code = debugRun(src).code
+    for (let line = 1; line <= code.lines.length; line++) {
+      const at = code.placesOf(line)
+      assert.equal(at.length > 0, code.nextWithCode(line - 1) === line, `${src}: line ${line}`)
+      for (const a of at) assert.ok(code.stopsAt(a.fn, a.pc) && code.lineAt(code.fns[a.fn]!, a.pc) === line, `${src}: line ${line}`)
+    }
+  }
+})
+
 test('over runs every call through: begun on a fn\'s closing brace, it stands next where that fn returned to, never inside a call its caller makes after (a mark still stops it there)', () => {
   const fib = stepper('fn fib(n: i32) -> i32 {\n  if n < 2 { n } else { fib(n - 1) + fib(n - 2) }\n}\nprint(fib(3));\n', 'fib.cns')
   for (const word of ['step', 'step', 'step']) fib.say(word)
@@ -804,6 +862,32 @@ test('here before a print of thousands of values of a deep type answers one shor
   const m = /^next order: (\d+)  PRINT (\d+) (\[+)\.\.\.$/.exec(here[1]!)
   assert.ok(m !== null && Number(m[2]) === n && here[1]!.length === 'next order: '.length + SHOWN_TEXT + 3, here[1]!.slice(0, 200))
   assert.equal(here[2], `steps so far: ${n + 2}`)
+})
+
+test('reading a deep recursion costs what showing it does: calls reads only the calls it shows and counts the rest by the depth, a line\'s place is found by halves (as lineBefore finds it), and a source line is made once however many answers show it', () => {
+  // A stack overflow leaves 1,025 calls open: the run gives as many as are asked for, and its depth counts them all.
+  const run = debugRun('fn f(n: i32) -> i32 {\n  f(n + 1)\n}\nprint(f(0));\n')
+  assert.equal(drained(run, 'go').kind, 'failed')
+  assert.deepEqual([run.calls(SHOWN_NAMES).length, run.calls(1).length, run.depth + 1], [SHOWN_NAMES, 1, 1_025])
+  // Through a fn of thousands of lines, calls and here after the failure answer as for a short one.
+  const body = Array.from({ length: 3_000 }, () => 'x = 1;').join('\n')
+  const deep = stepper(`fn r(n: i32) -> i32 {\nlet mut x = 0;\n${body}\nr(n + 1)\n}\nprint(r(0));\n`, 'deep.cns')
+  assert.match(deep.say('go')[0]!, /^!deep\.cns:3003: stack overflow/)
+  const calls = deep.say('calls')
+  assert.deepEqual([calls.length, calls[1], calls[SHOWN_NAMES]], [SHOWN_NAMES + 1, '  called from line 3003 of fn r: r(n + 1)', `  ... and ${1_025 - SHOWN_NAMES} more`])
+  assert.deepEqual(deep.say('here')[0], 'line 3003 of fn r: r(n + 1)')
+  // The line of every pc of every function, found by halves, is the line lineBefore walks the table to.
+  for (const [src] of CORPUS) {
+    const code = debugRun(src).code
+    for (const fn of code.fns) for (let pc = 0; pc <= fn.code.length; pc++) assert.equal(code.lineAt(fn, pc), lineBefore(fn, pc + 1), `${fn.name}@${pc}`)
+  }
+  // Sixty-four answers that show one line of thousands of blanks read that line once.
+  const code = new Code(programParts(program(`${'\t'.repeat(30_000)}print(1);\n`))!)
+  let reads = 0
+  const lines = code.lines
+  Object.defineProperty(code, 'lines', { value: new Proxy(lines, { get: (to, key, by) => { if (key === '0') reads++; return Reflect.get(to, key, by) } }) })
+  for (let k = 0; k < SHOWN_NAMES; k++) assert.equal(code.text(1, true), 'print(1);')
+  assert.equal(reads, 1)
 })
 
 test('never throws: a program whose code was broken answers NAME: internal error: MESSAGE on fd 2 and the session is over with status 2; so do an object compileProgram did not make, a revoked proxy, options that throw, and a throw whose words cannot be read', () => {

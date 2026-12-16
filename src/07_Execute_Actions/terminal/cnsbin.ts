@@ -26,7 +26,8 @@
  * terminal the console shows DEBUG_PROMPT while it reads a line; anywhere else it reads a byte at a time, as the
  * shell's `read` does, writes each line after the prompt (the blanks at its end dropped) before its answer, and ends
  * with 2 at a line with no line end in its first WORD_LINE_READ bytes. Its status is the program's once the run ended,
- * 1 once it failed, 0 before, and 2 when nothing ran, at such a line, or after an internal error. The manual pages
+ * 1 once it failed (or the city's tables could not be read for it), 0 before, 2 when nothing ran, at such a line, or
+ * after an internal error, and the kernel's 1 when a write failed or the words could not be read. The manual pages
  * `cns`, `cnslist`, `cnsdebug` and `noir` are kept here, beside the programs they describe. commands.ts builds the
  * console object beside cityFiles and adds the programs and the pages to the system.
  * What breaks if it is removed? /bin/cns, /bin/cnslist, /bin/cnsdebug and their pages are gone: a program in a file
@@ -496,17 +497,33 @@ function whole(bytes: readonly number[]): readonly number[] {
 }
 
 /**
- * Whether the ordinary and the error output reach one place, the terminal or one file, where a line on the error output
- * also ends a line left part written on the ordinary one. Two pipes cannot be told apart, so a pipe is taken as a place
- * of its own.
+ * Whether the ordinary and the error output reach one place, where a line on the error output also ends a line left
+ * part written on the ordinary one: both the terminal, one file (the same device and node), or one pipe (the same
+ * `pipe:[N]` among the task's descriptors, as /proc shows them); and only when the error output takes writes, which the
+ * terminal's keyboard end (`2<&0`) and a file opened to read refuse, so that what the program writes there is not
+ * lost while its line is taken as ended. One file opened twice (`> f 2>> f`) has two positions, and the layer gives a
+ * program no way to tell it from one opened once (`> f 2>&1`): it is taken as one place, and each output writes over
+ * the other there whatever cnsdebug does.
  */
 function* joined(sys: Sys): Task<boolean> {
-  if (sys.isatty(1) && sys.isatty(2)) return true
   if (!sys.isOpen(1) || !sys.isOpen(2)) return false
   try {
-    const out = yield* sys.fstat(1)
-    const err = yield* sys.fstat(2)
-    return out !== null && err !== null && out.dev === err.dev && out.ino === err.ino
+    let one = sys.isatty(1) && sys.isatty(2)
+    if (!one && !sys.isatty(1) && !sys.isatty(2)) {
+      const out = yield* sys.fstat(1)
+      const err = yield* sys.fstat(2)
+      if (out !== null && err !== null) one = out.dev === err.dev && out.ino === err.ino
+      else if (out === null && err === null) {
+        // Neither is a file or the terminal, so each is a pipe end: one pipe when both name the same.
+        const fds = sys.ps().find((p) => p.pid === sys.pid)?.fds
+        const label = fds?.[1]
+        one = typeof label === 'string' && label.startsWith('pipe:[') && label === fds?.[2]
+      }
+    }
+    if (!one) return false
+    // A write of nothing changes nothing, and is refused where the error output cannot be written.
+    yield* sys.write(2, new Uint8Array(0))
+    return true
   } catch (e) {
     if (!(e instanceof OsError)) throw e
     return false
@@ -753,16 +770,21 @@ NOTES
     A value longer than 1024 characters is not shown: show NAME[i] shows
     one element. locals, globals, calls and marks show at most 64. When
     the program has written part of a line, cnsdebug ends that line
-    before it says anything.
+    before it says anything; a line the program ends on its error output
+    ends it too where both outputs reach one place (the terminal, one
+    file, one pipe). One file opened twice for them (> f 2>> f) counts
+    as one place, and each output writes over the other there.
 
 STATUS
     The program's own status once it ended, 1 once it failed, and 0 when
     the words ended (quit, or the end of the input) before the run did.
-    1 when the city's tables could not be read for it. 2 when nothing
-    ran: a wrong call, a file or an input that could not be read, or a
-    file that did not compile; 2 at a line of words with no line end in
-    its first 65536 bytes, and after an internal error. 130 after
-    Ctrl+C, 143 after stop, 141 when what it writes to has gone.
+    1 when the city's tables could not be read for it, and 1, with the
+    system's message, when what it writes could not be written or its
+    words could not be read (a full disk, a closed descriptor). 2 when
+    nothing ran: a wrong call, a file or an input that could not be
+    read, or a file that did not compile; 2 at a line of words with no
+    line end in its first 65536 bytes, and after an internal error. 130
+    after Ctrl+C, 143 after stop, 141 when what it writes to has gone.
 
 EXAMPLE
     printf 'let x = 6;\\nprint(x * 7);\\n' > six.cns

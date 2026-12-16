@@ -8,16 +8,18 @@
  * an optional count of steps), to where the run next comes to a source line (`step`), the same without stopping inside
  * a call it runs into (`over`, even once the fn it began in has returned), until the running fn returns (`out`), or one
  * order (`order`). Where the run comes to a line (stopsOf) is read from the line table: each stretch's start, except a
- * stretch that only leaves a line it has a stretch of already, by a jump or a return, and where a loop's jump back
- * lands inside its own stretch, so a loop written on one line is come to on each pass, as one over more lines is. go
- * goes in turns of at most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one
- * order a resume, in turns of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its
- * bytes joined into one piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark
- * the run stands on is written back for the one order it covers and then written again, so a run stopped at marks takes
- * exactly the steps of a run without them. It reads the run as it stands, after a failure too: the line and the order
- * it stands before (cut at SHOWN_TEXT characters), the open calls, a frame's locals by the function's locals table
- * (compiler.ts; after a failure, those that held a value at the failing order), the globals, and a value as print shows
- * it (format.ts), cut at SHOWN_VALUE characters. The program's own code, and every other run's, is never written.
+ * stretch that only leaves a line it has a stretch of already, by a jump or a return, and <main>'s own return; and
+ * where a loop's jump back lands inside its own stretch, so a loop written on one line is come to on each pass, as one
+ * over more lines is (a query's loop over its rows is no such loop: its line is come to once). go goes in turns of at
+ * most `quantum` steps (made sane: a whole number from 1 to QUANTUM_MAX), the others, which run one order a resume, in
+ * turns of an eighth of that, and each turn queues at most twice TURN_OUT characters of output, its bytes joined into
+ * one piece; step, over and out give up after STEP_MAX steps, so no word ever holds the page. A mark the run stands on
+ * is written back for the one order it covers and then written again, so a run stopped at marks takes exactly the steps
+ * of a run without them. It reads the run as it stands, after a failure too: the line and the order it stands before
+ * (cut at SHOWN_TEXT characters), the open calls, a frame's locals by the function's locals table (compiler.ts; after a
+ * failure, those that held a value at the failing order), the globals, and a value as print shows it (format.ts), cut
+ * at SHOWN_VALUE characters; the open calls only as many as are shown, so a recursion 1,024 calls deep costs no more to
+ * read than one of 64. The program's own code, and every other run's, is never written.
  * What breaks if it is removed? cnsdebug has nothing to run a program with and nothing to show of it.
  */
 import type { NoirFault, Ty } from './ast.ts'
@@ -25,7 +27,7 @@ import { laneTy, tyName, tyWidth } from './ast.ts'
 import { orderAt } from './disasm.ts'
 import { formatLine } from './format.ts'
 import type { NoirOut, NoirStart, NoirStop, ProgramParts } from './program.ts'
-import { failedStop, lineBefore, runInput, takeWritten } from './program.ts'
+import { failedStop, runInput, takeWritten } from './program.ts'
 import type { CompiledFn, FileSurface, LocalEntry, NoirTables, RunInput, RunState } from './vm.ts'
 import { BREAK, OPERANDS, Op, TURN_OUT, begin, column, openCall, resume } from './vm.ts'
 
@@ -107,10 +109,15 @@ export interface Named { readonly name: string; readonly ty: Ty; readonly cell: 
  * Where the run comes to a line in `fn`, from its line table: 1 at each such pc, and the (pc, line) pairs of those
  * places in order. Each stretch start is one, except a stretch that only leaves a line which has a stretch before it
  * already, by a jump (a while's jump back, an if's jump past its else) or a return (<main>'s, after its last
- * statement): there the run comes to the line where it lands instead, which is one. And where a loop's jump back lands
- * inside the jump's own stretch (a loop written on one line), the run comes to the line again each pass: one too.
+ * statement): there the run comes to the line where it lands instead, which is one. Such a stretch is the code the
+ * compiler adds after a block nested in a statement, under the statement's line again (compiler.ts block), so its line
+ * is below the highest line of the stretches before it; a `break;`, `continue;` or `return;` that starts a later
+ * stretch of a line is a statement of its own, on the highest line so far, and is one. And where a loop's jump back
+ * lands inside the jump's own stretch (a loop written on one line), the run comes to the line again each pass: one
+ * too; a query's jump back to its next row (QNEXT) is not a loop written in the source, and adds none. <main>'s own
+ * return, its last order, is never one: after it the run has ended.
  */
-function stopsOf(fn: CompiledFn): { readonly at: Uint8Array; readonly pairs: Int32Array } {
+function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; readonly pairs: Int32Array } {
   const code = fn.code
   const at = new Uint8Array(code.length + 1)
   const t = fn.lines
@@ -126,14 +133,17 @@ function stopsOf(fn: CompiledFn): { readonly at: Uint8Array; readonly pairs: Int
     }
   }
   const seen = new Set<number>()
+  let highest = 0
   /** The stretches that only leave their line, by their start: where the jump lands, or -1 for a return. */
   const leaves = new Map<number, number>()
   for (let k = 0; k < t.length; k += 2) {
     const pc = t[k]!
+    const line = t[k + 1]!
     const op = code[pc]
-    if (seen.has(t[k + 1]!) && (op === Op.JMP || op === Op.RET)) leaves.set(pc, op === Op.JMP ? code[pc + 1]! : -1)
+    if (seen.has(line) && line < highest && (op === Op.JMP || op === Op.RET)) leaves.set(pc, op === Op.JMP ? code[pc + 1]! : -1)
     else at[pc] = 1
-    seen.add(t[k + 1]!)
+    seen.add(line)
+    if (line > highest) highest = line
   }
   for (const to of leaves.values()) {
     // On through any stretch that only jumps on, to where the run comes to a line.
@@ -145,14 +155,35 @@ function stopsOf(fn: CompiledFn): { readonly at: Uint8Array; readonly pairs: Int
     const op = code[pc]!
     if (op === Op.JMP || op === Op.JMP_IF || op === Op.JMP_IF_NOT) {
       const to = code[pc + 1]!
-      if (to <= pc && start[to] === start[pc]) at[to] = 1
+      if (to <= pc && start[to] === start[pc] && code[to] !== Op.QNEXT) at[to] = 1
     }
     const n = OPERANDS[op] ?? 0
     pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
   }
+  // <main>'s return is its last order (compiler.ts compileMain); a bare block that ends <main> leaves it starting a
+  // stretch of the block's first line.
+  if (main && code.length >= 2 && code[code.length - 2] === Op.RET) at[code.length - 2] = 0
   const pairs: number[] = []
   for (let pc = 0; pc < code.length; pc++) if (at[pc] === 1) pairs.push(pc, lineOf[pc]!)
   return { at, pairs: Int32Array.from(pairs) }
+}
+
+/**
+ * The line of the last line-table pair of `fn` before `pc` (0 when it has none): program.ts lineBefore, found by
+ * halves, so that reading where each of many open calls stands costs a few looks each, not a walk of the table.
+ */
+function lineUpTo(fn: CompiledFn, pc: number): number {
+  const t = fn.lines
+  if (t === undefined) return 0
+  let lo = 0
+  let hi = t.length >> 1
+  // The pairs' pcs rise (compiler.ts at): the first pair at or past pc is found between lo and hi.
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (t[mid * 2]! < pc) lo = mid + 1
+    else hi = mid
+  }
+  return lo === 0 ? 0 : t[lo * 2 - 1]!
 }
 
 /** The source's lines, each function's stretch starts and where the run comes to a line, read once a program. */
@@ -165,6 +196,8 @@ export class Code {
   private readonly starts: Uint8Array[]
   /** For each function, where the run comes to a line (stopsOf). */
   private readonly stops: { readonly at: Uint8Array; readonly pairs: Int32Array }[]
+  /** Each source line as `text` shows it, by line and whether trimmed, kept once made: a line never changes. */
+  private readonly shown = new Map<number, string>()
 
   constructor(parts: ProgramParts) {
     this.parts = parts
@@ -179,7 +212,7 @@ export class Code {
       if (t !== undefined) for (let k = 0; k < t.length; k += 2) s[t[k]!] = 1
       return s
     })
-    this.stops = this.fns.map(stopsOf)
+    this.stops = this.fns.map((f, i) => stopsOf(f, i === this.fns.length - 1))
   }
 
   /** Whether `pc` of function `fn` starts a stretch of its line table. */
@@ -199,13 +232,10 @@ export class Code {
     return at
   }
 
-  /** The first line after `line` that has a stretch, or 0. */
+  /** The first line after `line` where the run comes to a line (a mark can be written there), or 0. */
   nextWithCode(line: number): number {
     let best = 0
-    for (const fn of this.fns) {
-      const t = fn.lines
-      if (t !== undefined) for (let k = 1; k < t.length; k += 2) if (t[k]! > line && (best === 0 || t[k]! < best)) best = t[k]!
-    }
+    for (const s of this.stops) for (let k = 1; k < s.pairs.length; k += 2) if (s.pairs[k]! > line && (best === 0 || s.pairs[k]! < best)) best = s.pairs[k]!
     return best
   }
 
@@ -218,14 +248,25 @@ export class Code {
 
   /** The line of the stretch that holds `pc` of function `fn` (0 when it has none). */
   lineAt(fn: CompiledFn, pc: number): number {
-    return lineBefore(fn, pc + 1)
+    return lineUpTo(fn, pc + 1)
   }
 
   /**
    * Source line `line` as a debugger shows it: control characters as spaces, the blanks at its end dropped, cut after
-   * SHOWN_TEXT code points with '...'; `trim` drops the blanks at its start as well.
+   * SHOWN_TEXT code points with '...'; `trim` drops the blanks at its start as well. Made once a line and kept, so a
+   * word that names one line of thousands of blanks many times (every frame of a recursion) reads it once.
    */
   text(line: number, trim: boolean): string {
+    const key = line * 2 + (trim ? 1 : 0)
+    let shown = this.shown.get(key)
+    if (shown === undefined) {
+      shown = this.made(line, trim)
+      this.shown.set(key, shown)
+    }
+    return shown
+  }
+
+  private made(line: number, trim: boolean): string {
     let text = this.lines[line - 1] ?? ''
     let to = text.length
     while (to > 0 && blank(text.charCodeAt(to - 1))) to--
@@ -472,14 +513,18 @@ export class DebugRun {
     return f.kind === 'ended' ? { kind: 'ended', status: f.status } : f.kind === 'failed' ? { kind: 'failed', shown: f.shown } : { kind: 'going' }
   }
 
-  /** The open calls, innermost first: the function and the line of each (for the innermost, the line it stands on). */
-  calls(): { readonly fn: CompiledFn; readonly line: number }[] {
+  /**
+   * The first `most` (at least 1) of the open calls, innermost first: the function and the line of each (for the
+   * innermost, the line it stands on). `depth + 1` calls are open in all; only those asked for are read, so a word that
+   * shows a few of a deep recursion's calls never reads the rest.
+   */
+  calls(most: number): { readonly fn: CompiledFn; readonly line: number }[] {
     const st = this.state
     const f = this.place(st.fn)
     const calls = [{ fn: this.code.fns[f]!, line: this.final?.kind === 'failed' ? this.final.line : this.code.lineAt(st.fn, st.pc) }]
-    for (let k = 0; k < st.depth; k++) {
+    for (let k = 0; k < st.depth && calls.length < most; k++) {
       const c = openCall(st, k)
-      calls.push({ fn: this.code.fns[this.place(c.caller)]!, line: lineBefore(c.caller, c.pc) })
+      calls.push({ fn: this.code.fns[this.place(c.caller)]!, line: lineUpTo(c.caller, c.pc) })
     }
     return calls
   }

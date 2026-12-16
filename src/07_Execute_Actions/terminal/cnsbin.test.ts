@@ -12,12 +12,14 @@
  * (plain, exactly what noir asm prints for the same source), each refusal it shares with cns, its own wrong calls, a
  * write that fails, its pieces and its turns, and its ends by Ctrl+C, stop and a closed pipe; cnsdebug's prompt at the
  * terminal, its echo away from it (CR LF line ends read as LF, and a line with no end in WORD_LINE_READ bytes ending
- * it), words from a file as from a pipe, read a byte at a time so that nothing past the line of its last word is
- * taken, a line of WORD_LINE bytes taken and a longer one refused, its refusals (cns's, its own and -i's), its input,
- * its statuses, its turns, its ends by Ctrl+C, stop and a closed pipe, its one snapshot of the city kept for every
- * restart, and a console command typed alone after it that is still the console's own; and every example of
- * "Programs in files" in docs/crimson-noir-script.md, typed in order into one console, showing what that section says
- * it shows. The helpers city(), host() and osOf() are copied from oslayer.test.ts (city() counts its table reads here).
+ * it), words from a file as from a pipe, read a byte at a time so that nothing past the line of its last word is taken,
+ * a line of WORD_LINE bytes taken and a longer one refused, its refusals (cns's, its own and -i's), its input, its
+ * statuses (a write that fails and words that cannot be read among them), a part-written line ended where its two
+ * outputs reach one place (the terminal, one file, one pipe) and elsewhere, its turns, its ends by Ctrl+C, stop and a
+ * closed pipe, its one snapshot of the city kept for every restart, and a console command typed alone after it that is
+ * still the console's own; and every example of "Programs in files" in docs/crimson-noir-script.md, typed in order into
+ * one console, showing what that section says it shows. The helpers city(), host() and osOf() are copied from
+ * oslayer.test.ts (city() counts its table reads here).
  * What breaks if it is removed? A message, a status, the pacing of the city or the console's own noir lines could
  * change without a test noticing, cnslist could drift from noir asm or hold the page with a long listing, cnsdebug
  * could answer something else or hold the page with a long run, and the language's own page could show output that cns,
@@ -924,6 +926,27 @@ test('cnsdebug: a line the program left part written ends before cnsdebug\'s own
   assert.deepEqual(all(`printf '%s\\303\\251bc\\nquit\\n' ${a} | cnsdebug squares.cns | tail -n 3`, b, s), [`cnsdebug> ${a}`, `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> quit'])
   assert.deepEqual(all(`printf '%s\\303\\251\\nquit\\n' ${'a'.repeat(WORD_LINE - 2)} | cnsdebug squares.cns | tail -n 3`, b, s), [`cnsdebug> ${'a'.repeat(WORD_LINE - 2)}é`, "no word '" + 'a'.repeat(40) + "...': words lists them", 'cnsdebug> quit'])
   assert.deepEqual(all("printf 'mark 6\\ngo\\nrestart\\ngo\\n' | cnsdebug squares.cns | tail -n 4", b, s), ['the run starts again', 'line 4 of <main>: let mut total = 0;', 'cnsdebug> go', 'mark 1: line 6 of <main>: print(i, square(i));'])
+})
+
+test('cnsdebug: through one pipe (2>&1 | cat) a part-written line ends at the program\'s error line, as at the terminal, and through two pipes it does not; an error output that takes no writes (2<&0 at the terminal) ends no line, so cnsdebug ends it; and a write that fails or words that cannot be read end it with the system\'s message and 1, as its page says', () => {
+  const b = city()
+  const s = replSession(host())
+  put('mixed.cns', 'put_byte(65); eprintln(2);\nprint(3);\n', b, s)
+  const begun = ['mixed.cns: stopped before its first order (words lists what you can type)', 'line 1 of <main>: put_byte(65); eprintln(2);', 'cnsdebug> step']
+  const words = "printf 'step\\nquit\\n' | "
+  assert.deepEqual(all(`${words}cnsdebug mixed.cns 2>&1 | cat`, b, s), [...begun, 'A2', 'line 2 of <main>: print(3);', 'cnsdebug> quit'])
+  assert.deepEqual(all(`${words}cnsdebug mixed.cns 2>&1 | tee both.txt > /dev/null; cat both.txt`, b, s), [...begun, 'A2', 'line 2 of <main>: print(3);', 'cnsdebug> quit'])
+  // The error output into a pipe of its own, or a file, is a place of its own.
+  assert.deepEqual(all(`{ ${words}cnsdebug mixed.cns 2>&1 >&3 | cat > err.txt; } 3>&1 | cat; cat err.txt`, b, s), [...begun, 'A', 'line 2 of <main>: print(3);', 'cnsdebug> quit', '2'])
+  assert.deepEqual(all(`${words}cnsdebug mixed.cns 2> err.txt | cat; cat err.txt`, b, s), [...begun, 'A', 'line 2 of <main>: print(3);', 'cnsdebug> quit', '2'])
+  // The keyboard's end takes no writes: the program's error line is lost, and the line it left part written is ended.
+  assert.deepEqual(all('cnsdebug mixed.cns 2<&0', b, s), begun.slice(0, 2))
+  assert.deepEqual(all('step', b, s), ['A', 'line 2 of <main>: print(3);'])
+  assert.deepEqual(all('quit', b, s), [])
+  // A write that fails, or words that cannot be read, end it as the kernel ends any program.
+  assert.deepEqual(all("printf 'quit\\n' | cnsdebug mixed.cns > /dev/full; echo $?", b, s), ['!cnsdebug: no space left on device', '1'])
+  assert.deepEqual(all('cnsdebug mixed.cns <&-; echo $?', b, s), [...begun.slice(0, 2), '!cnsdebug: bad file descriptor', '1'])
+  assert.ok(CNS_MANUAL.cnsdebug.replace(/\s+/g, ' ').includes("1, with the system's message, when what it writes could not be written or its words could not be read (a full disk, a closed descriptor)."))
 })
 
 test('cnsdebug: its page and the language\'s page say what it does: which words say where the run stands, what an answer repeats, how the run comes to a loop\'s line, and when a line of words gives status 2', () => {

@@ -628,11 +628,14 @@ of `cnsdebug` holds the words, so neither the program nor its input can be `-`. 
 the run stands: `line 5 of <main>: TEXT` before the first order of a stretch of the line table, `part way through line 6
 of <main>: TEXT` anywhere else in one, `the end of <main>` where no line is (an empty file), a fn by `fn NAME`, and each
 source line as `cnslist` notes it. What the program writes comes out as it runs, among the lines of `cnsdebug`; when the
-program has written part of a line, `cnsdebug` ends that line before it says anything. Away from the terminal each line
-of words is shown after the prompt, before its answer, so a transcript reads as it would at the terminal; a carriage
-return before a line end is a blank, so a words file with CR LF line ends reads as one with LF. A line of words holds at
-most 1,024 bytes (a longer one is refused), and away from the terminal a line with no line end in its first 65,536 bytes
-ends `cnsdebug` with status 2.
+program has written part of a line, `cnsdebug` ends that line before it says anything; where the two outputs reach one
+place (the terminal, one file, or one pipe, as in `2>&1 | tee log.txt`), a line the program ends on its error output
+ends it too. One file opened twice for them (`> out.txt 2>> out.txt`) is taken as one place as well, and there each
+output writes over the other whatever `cnsdebug` does. Away from the terminal each line of words is shown after the
+prompt, before its answer, so a transcript reads as it would at the terminal; a carriage return before a line end is a
+blank, so a words file with CR LF line ends reads as one with LF. A line of words holds at most 1,024 bytes (a longer
+one is refused), and away from the terminal a line with no line end in its first 65,536 bytes ends `cnsdebug` with
+status 2.
 
 | word | what it does |
 |---|---|
@@ -747,12 +750,18 @@ cnsdebug: -i must name a file: the input holds the words
 ```
 
 The run comes to a line, for a mark on it, `step` and `over`, where the line table starts a stretch of the line's code,
-except at a stretch that only leaves a line it has a stretch of already: a `while`'s jump back after its body, an `if`'s
-jump past its `else`, and `<main>`'s return after its last statement. There it comes to the line the jump lands on, or
-leaves the fn. And where a loop's jump back lands inside the stretch it jumps from (a loop written on one line), it
-comes to the line there on each pass. So a mark on a loop's line stops at a `while`'s compare each time it runs; and
-before a `for` starts, then at its compare each time it runs when it is written on one line, or at its step after each
-pass when its body has lines of its own.
+except at a stretch that only leaves a line it has a stretch of already: a `while`'s jump back after its body and an
+`if`'s jump past its `else`, which the compiler puts under the statement's line again after a block on later lines.
+There it comes to the line the jump lands on, or leaves the fn. A `return;`, `break;` or `continue;` that starts a later
+stretch of a line (`print(n); } else { return; }`) is that line's own code, and the run comes to the line there.
+`<main>`'s return after its last statement is never where the run comes to a line: after it the run has ended. And
+where a loop's jump back lands inside the stretch it jumps from (a loop written on one line), it comes to the line there
+on each pass; a `query` loops over its table's rows as well, but it is one expression, and its line is come to once.
+So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its
+compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of
+its own. Where an `if`'s `else` block ends part way through a line (`print(2); } print(3);`), the rest of that line is
+where the jump past the `else` lands: the run comes to it there from the `then` block, and after the `else` block,
+already on that line, it comes to it a second time.
 
 ```cns passes.cns
 let mut total = 0;
@@ -800,7 +809,9 @@ starts, kept for every `restart`. The status is the program's own once it ended,
 ended before the run did; 2 when nothing ran (a wrong call, a file or an input that could not be read, a file that did
 not compile), at a line of words with no line end in its first 65,536 bytes, and after an internal error, which
 `cnsdebug` answers as
-`NAME: internal error: MESSAGE` instead of throwing.
+`NAME: internal error: MESSAGE` instead of throwing. It is 1 as well when the city's tables could not be read for the
+program, and, with the system's message, when what `cnsdebug` writes cannot be written (a disk that fills, or
+`/dev/full`) or its words cannot be read (a closed input), as for `cns`.
 
 ### Limits
 - `FILE_LIMITS`: 100,000,000 steps unless `-s` gives another budget (from 1 to 1,000,000,000); 262,144 cells (1 MiB,

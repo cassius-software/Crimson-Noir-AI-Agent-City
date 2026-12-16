@@ -30,9 +30,10 @@ import type { CompiledFn } from './vm.ts'
  */
 export interface NoirDebugStart extends DebugStart {
   /**
-   * True when the ordinary and the error output reach one place (both the terminal, or one file), where a line on the
-   * error output also ends a line the program left part written on the ordinary one. Absent or false, they are taken
-   * to go to two places, and only a line end on the ordinary output ends it.
+   * True when the ordinary and the error output reach one place (both the terminal, one file or one pipe, the error
+   * output taking writes), where a line on the error output also ends a line the program left part written on the
+   * ordinary one. Absent or false, they are taken to go to two places, and only a line end on the ordinary output ends
+   * it.
    */
   readonly joined?: boolean
 }
@@ -396,8 +397,7 @@ class Stepper implements NoirStepper {
     if (f !== null && f.kind === 'ended') return this.stood()
     if (f !== null && f.kind === 'failed') {
       if (this.run.failedAtSetup) return this.say(`the run failed before its first order: ${f.error}`)
-      const fn = this.run.calls()[0]!
-      this.say(`line ${f.line} of ${fnText(fn.fn)}: ${this.code.text(f.line, true)}`)
+      this.say(`line ${f.line} of ${fnText(this.run.where().fn)}: ${this.code.text(f.line, true)}`)
       return this.say(`the run failed here after ${this.run.steps} steps: ${f.error}`)
     }
     this.say(this.place())
@@ -460,13 +460,14 @@ class Stepper implements NoirStepper {
     const f = this.run.final
     if (f?.kind === 'ended') return this.say('the run has ended: no calls are open')
     if (this.run.failedAtSetup) return this.say('the run failed before its first order: no calls are open')
-    const calls = this.run.calls()
-    for (const [k, c] of calls.slice(0, SHOWN_NAMES).entries()) {
+    // Only the calls shown are read: a recursion as deep as a run may go costs no more than one of SHOWN_NAMES calls.
+    for (const [k, c] of this.run.calls(SHOWN_NAMES).entries()) {
       // A pc with no line (an empty <main>) is the end of its fn, as where the run stands says.
       const at = c.line === 0 ? `the end of ${fnText(c.fn)}` : `line ${c.line} of ${fnText(c.fn)}: ${this.code.text(c.line, true)}`
       this.say(k === 0 ? at : `  called from ${at}`)
     }
-    if (calls.length > SHOWN_NAMES) this.say(`  ... and ${calls.length - SHOWN_NAMES} more`)
+    const open = this.run.depth + 1
+    if (open > SHOWN_NAMES) this.say(`  ... and ${open - SHOWN_NAMES} more`)
   }
 
   private restart(): void {
