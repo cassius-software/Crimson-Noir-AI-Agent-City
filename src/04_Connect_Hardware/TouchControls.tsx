@@ -106,6 +106,8 @@ export interface TouchMenuHost {
   /** The text size of every card, percent, and the step to the next size; without the step there is no item. */
   textScale?: number
   onTextScale?: () => void
+  /** The overlays' zoom (the text size times the screen's fit, 07_Execute_Actions/screenFit.ts), which the Menu's sheet is drawn at. */
+  zoom?: number
 }
 
 interface Props { input: Input; driving: boolean; nearVehicle: boolean; menu?: TouchMenuHost }
@@ -420,8 +422,9 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
   }
   const items = menuItems(host, input)
   // The sheet takes the text size like every card (its layer is in .ui-zoom: a list of words, unlike the thumb-sized
-  // buttons), so the window's pixels it is placed by are divided by the zoom, and it is that much wider.
-  const zoom = Math.max(1, (host.textScale ?? 100) / 100)
+  // buttons), so the window's pixels it is placed by are divided by the zoom, and it is that much wider. The zoom is
+  // the page's own (on a screen larger than 1920 by 1080 more than the text size alone).
+  const zoom = Math.max(1, host.zoom ?? (host.textScale ?? 100) / 100)
   const beside = at.left - 12 - SHEET_W * zoom >= 8
   const unzoom = (px: number): string => `calc(${px}px / var(--ui-zoom, 1))`
   const sheet: CSSProperties = beside

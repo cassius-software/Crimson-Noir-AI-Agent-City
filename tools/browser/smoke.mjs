@@ -32,6 +32,13 @@
  *   from each input family, and what the press did read back from the city: the keyboard and mouse (the look both with
  *   the mouse captured by a click on the city and as a drag), a gamepad, touch on an iPhone lying down and touch on an
  *   Android phone held upright; a family that leaves one action without its effect fails by that action's name;
+ * - bigscreen: a window larger than 1920 by 1080 (07_Execute_Actions/screenFit.ts), where the interface is laid out as
+ *   at 1920 by 1080 and enlarged: one desktop page resized through eight sizes (a laptop's 1366 by 768 to 5120 by
+ *   2880, an ultrawide, a screen stood on end), the fit the page set at each, every box of the HUD, Sloane's card,
+ *   the first walk's card and a conversation at 3840 by 2160 against its own box at 1920 by 1080 (a line set in
+ *   tabular figures by top and height), the named parts' widths there and at the other sizes above the base, every
+ *   named part on screen, the console's place, height and text, and the text size on top; then a desktop's touch
+ *   screen that large, whose touch buttons keep their size and whose stick walks;
  * - split: two players (?players=2) on two pads, one of them without the standard mapping: that pad moves nobody until
  *   a face button wakes it, then walks player 1, and player 2's own pad enters and leaves a car of their own; then
  *   ?msaa=1 split in two, both views drawn 4 samples a pixel on the renderer's own frame (the post chain is off, and
@@ -197,7 +204,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -1682,6 +1689,102 @@ function touchFamily(p, who) {
   }
 }
 
+/**
+ * A page expression for the bigscreen scenario: the page's zoom (--ui-zoom, which carries the screen's fit), every
+ * box of the interface under <main> (the canvas, the screen reader's own lines and the console left out; an element
+ * set in tabular figures and every box inside it marked `num`, to be held by top and height alone), the named parts a
+ * person looks for, and the console's own measures while it is open. `sig` is the view without its sizes (its
+ * elements, their data attributes and their words without figures; inside a `num` element the elements alone), so two
+ * readings of one view can be told from a view that changed in between; `geo` is its sizes.
+ */
+const FIT_BOXES = `(() => { const boxes = [], said = []
+  const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return (h >>> 0).toString(36) }
+  const walk = (el, key, inNum) => {
+    if (['CANVAS', 'SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)) return
+    const cls = el.getAttribute('class') ?? ''
+    if (/(^| )(r0-root|sr-only)( |$)/.test(cls)) return
+    const cs = getComputedStyle(el)
+    if (cs.display === 'none' || cs.visibility === 'hidden') return
+    const r = el.getBoundingClientRect()
+    // An element set in tabular figures (a clock, a countdown, the progress line, the microphone's pill) and every
+    // box inside it: held by top and height alone, since their widths, places across and words change by themselves.
+    const num = inNum || /(^| )tabular-nums( |$)/.test(cls)
+    if (r.width > 0 && r.height > 0) {
+      boxes.push({ key, l: r.left, t: r.top, w: r.width, h: r.height, num })
+      const words = !num && el.children.length === 0 ? el.textContent.trim() : ''
+      said.push(inNum ? key : key + '|' + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => a.name + '=' + a.value).join(',') + '|' + (/[0-9]/.test(words) ? '' : words))
+    }
+    let i = 0
+    for (const c of el.children) walk(c, key + '/' + c.tagName.toLowerCase() + i++, num)
+  }
+  walk(document.querySelector('main') ?? document.body, 'main', false)
+  const part = (name, q) => [...document.querySelectorAll(q)].map((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { name, l: r.left, t: r.top, r: r.right, b: r.bottom } : null }).filter(Boolean)
+  const parts = [...part("the microphone's pill", '[data-hint="voice"]'), ...part('the progress line', '[data-hint="progress"]'), ...part('the capture line', '[data-hint="capture"]'),
+    ...part('the minimap', 'canvas[width="208"][height="208"]'), ...part("Sloane's card", 'aside[data-concierge]'), ...part("Sloane's chip", '[data-concierge="chip"]'),
+    ...part("the first walk's card", 'section[data-walk]'), ...part('the conversation', '[data-talk="panel"]')]
+  const root = document.querySelector('.r0-root[data-open]'), sc = root?.querySelector('.r0-scroll')
+  return { zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight, boxes, parts,
+    sig: hash(said.join('\\n')), geo: hash(boxes.map((b) => (b.num ? [b.key, Math.round(b.t), Math.round(b.h)] : [b.key, Math.round(b.l), Math.round(b.t), Math.round(b.w), Math.round(b.h)]).join(' ')).join('\\n')),
+    console: root && sc ? { fromFoot: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight), height: Math.round(root.getBoundingClientRect().height), line: Math.round(parseFloat(getComputedStyle(root).fontSize) * 100) / 100 } : null } })()`
+
+/**
+ * Two FIT_BOXES readings of one view, `b` in a window `f` times `a`'s: how many boxes of `a` stand in `b` at `f` times
+ * their place and size (a box marked `num` at `f` times its top and height), and which do not: gone, new, or off by
+ * more than the rounding a zoom brings. At a whole factor
+ * that is one pixel of the smaller window (a line of text is fitted to whole pixels at each size, and its box came out
+ * 2 px off at 3840x2160) and half a pixel more. A fraction is not for this: at 5120x2880 one paragraph of the first
+ * walk's card wrapped a line shorter than at 1920x1080, which is text fitting and no fault (fitWidths is for those).
+ */
+function fitDiffers(a, b, f) {
+  const B = new Map(b.boxes.map((x) => [x.key, x])), A = new Set(a.boxes.map((x) => x.key))
+  const tol = f + 0.5
+  const bad = []
+  let same = 0
+  for (const x of a.boxes) {
+    const y = B.get(x.key)
+    if (!y) { bad.push(`${x.key.slice(-48)} is gone`); continue }
+    const d = [y.l - f * x.l, y.t - f * x.t, y.w - f * x.w, y.h - f * x.h]
+    // A box in tabular figures is as wide as its digits just then: its top and height are what the factor must give.
+    if ((x.num ? [d[1], d[3]] : d).some((v) => Math.abs(v) > tol)) bad.push(`${x.key.slice(-48)} is off by ${d.map((v) => v.toFixed(1)).join(', ')} px (left, top, width, height)`)
+    else same++
+  }
+  for (const y of b.boxes) if (!A.has(y.key)) bad.push(`${y.key.slice(-48)} is new`)
+  return { same, bad }
+}
+
+/**
+ * Two FIT_BOXES readings, `b` in a window whose fit is `f` times `a`'s: the named parts that stand in both, each once,
+ * and which of them is not `f` times as wide in `b` (to 2 px of the smaller window and 2 more: text is fitted to whole
+ * pixels). Widths, not heights or places: a paragraph may wrap a line shorter, and a wider window has more room across.
+ */
+function fitWidths(a, b, f) {
+  const once = (t) => new Map(t.parts.filter((x) => t.parts.filter((y) => y.name === x.name).length === 1).map((x) => [x.name, x.r - x.l]))
+  const A = once(a), B = once(b), bad = [], same = []
+  for (const [name, w] of A) {
+    if (!B.has(name)) continue
+    if (Math.abs(B.get(name) - f * w) > 2 * f + 2) bad.push(`${name} is ${Math.round(B.get(name))} px wide, not ${Math.round(f * w)}`)
+    else same.push(name)
+  }
+  return { same, bad }
+}
+
+/**
+ * The named parts the first view shows in a window of 1920 by 1080 or more, and the HUD's own among them, which a
+ * smaller window shows too (there Sloane's card may fold to her chip, and the first walk's card step aside for hers).
+ */
+const FIT_NAMED = ["the microphone's pill", 'the progress line', 'the capture line', 'the minimap', "Sloane's card", "the first walk's card"]
+const FIT_HUD = FIT_NAMED.slice(0, 4)
+
+/** Which of `names` a FIT_BOXES reading does not hold exactly once. */
+function fitMissing(t, names = FIT_NAMED) {
+  return names.filter((n) => t.parts.filter((x) => x.name === n).length !== 1)
+}
+
+/** The named parts of a FIT_BOXES reading that do not stand wholly in its window. */
+function fitOff(t) {
+  return t.parts.filter((x) => x.l < -1 || x.t < -1 || x.r > t.w + 1 || x.b > t.h + 1).map((x) => `${x.name} at ${Math.round(x.l)},${Math.round(x.t)} to ${Math.round(x.r)},${Math.round(x.b)} in ${t.w}x${t.h}`)
+}
+
 const SCENARIOS = {
   async desktop(chrome, origin) {
     const p = await open(chrome)
@@ -2556,6 +2659,208 @@ const SCENARIOS = {
       await pressEveryControl(p, 'Android touch', touchFamily(p, 'Android'))
       await p.shot('controls-android')
       p.health('controls, an Android phone')
+    } finally { await p.b.close() }
+  },
+
+  /**
+   * A window larger than 1920 by 1080 (07_Execute_Actions/screenFit.ts): the interface is laid out as on 1920 by 1080
+   * and enlarged by the screen's fit, so on a 1440p, ultrawide, 4K or 5K screen it keeps the share of the picture it
+   * has at 1080p instead of shrinking into a corner. One desktop page is resized in place with the first walk's card,
+   * Sloane's card and the HUD up: the fit the page set at each of eight sizes; at twice the base every box against
+   * its own box at 1920 by 1080 (a line set in tabular figures and each box inside it by top and height alone; the
+   * minimap, a canvas, by its width among the named parts); there and at the other sizes above the base the six
+   * named parts' widths; the named parts there and on screen at all of them; a conversation at 4K; then the console,
+   * which is no zoomed overlay: its place in its output, its height and its text; and the text size on top. A second
+   * page is a desktop with a touch screen that large (a Windows user agent, so the page profiles it as no phone): the
+   * touch controls keep their size in CSS pixels (they are not enlarged: the page cannot tell a larger screen from a
+   * denser one, and on a larger one a finger is no larger), the page's own judge passes their layout, and the stick
+   * walks.
+   * What it is not: a window's size set through the browser's device emulation in one Chrome on Linux, the city drawn
+   * at a quarter of its resolution each way (a sixteenth of its pixels) so a software GPU manages 4K; no real
+   * monitor, no display scaling by a system, no zoom of the browser's own, no furnishing card or other card than
+   * those named, and no television (a TV is not told from a monitor of its size).
+   */
+  async bigscreen(chrome, origin) {
+    const url = `${origin}/?debug&onboarding=0&crowd=512&cars=8&scale=0.25&cinema=0&audio=0`
+    // [width, height, the fit screenFit.ts gives it]: twice the base, where every box is the base's doubled; the
+    // other sizes above the base, where each named part is the fit times as wide; and three the fit leaves alone.
+    const WHOLE = [3840, 2160, 2]
+    const SCALED = [[2560, 1440, 1.333], [5120, 2880, 2.666], [3440, 1440, 1.333]]
+    const PLAIN = [[1440, 2560, 1], [2560, 1080, 1], [1366, 768, 1]]
+    const named = (w, h) => `${w}x${h}`
+    let p = await open(chrome, { width: 1920, height: 1080 })
+    try {
+      const size = (width, height) => p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      /** The window set to `width` by `height` and read once the page's fit has followed it and two readings agree. */
+      const take = async (width, height, fit, zoom = fit) => {
+        await size(width, height)
+        await p.waitFor(`innerWidth === ${width} && innerHeight === ${height} && getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim() === '${zoom}'`, 15_000).catch(() => {})
+        let last = null
+        for (let i = 0; i < 8; i++) {
+          await p.frames(3)
+          const now = await p.eval(FIT_BOXES)
+          if (last && last.sig === now.sig && last.geo === now.geo) return now
+          last = now
+        }
+        return last
+      }
+      await p.goto(`${url}&tutorial=1`)
+      await p.booted()
+      const walkCard = await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).then(() => true, () => false)
+      let base = await take(1920, 1080, 1)
+      const lacking = fitMissing(base)
+      check(walkCard && lacking.length === 0, `bigscreen: the first walk's card, Sloane's card and the HUD are up at 1920x1080`,
+        lacking.length ? `not there, or there twice: ${lacking.join(', ')}` : `first walk ${walkCard}, stage ${await p.eval('window.__SIM__.walk()')}, ${base.parts.map((x) => x.name).join(', ')}`)
+
+      // The fit at each size; at twice the base every box against the base's; at the other sizes the named parts.
+      // A window of the base's size or more holds all six named parts; a smaller one the HUD's four at the least.
+      const fits = [], held = [], off = [], wrongFit = []
+      const seen = (w, h, fit, at) => {
+        fits.push(`${named(w, h)} ${at.zoom}`)
+        held.push(`${named(w, h)}: ${at.parts.length}`)
+        if (at.zoom !== String(fit)) wrongFit.push(`${named(w, h)} has ${at.zoom}, not ${fit}`)
+        off.push(...fitOff(at).map((x) => `${named(w, h)}: ${x}`))
+        const none = fitMissing(at, w >= 1920 && h >= 1080 ? FIT_NAMED : FIT_HUD)
+        if (none.length) off.push(`${named(w, h)}: not there, or there twice: ${none.join(', ')} (found ${at.parts.map((x) => x.name).join(', ')})`)
+      }
+      seen(1920, 1080, 1, base)
+      let big = await take(...WHOLE)
+      // The same view both times (its elements, their marks and words), or the base is read again: a card that
+      // changed in between (the first walk lends a hand to a visitor who stands still) is no difference of size.
+      for (let i = 0; i < 3 && big.sig !== base.sig; i++) { base = await take(1920, 1080, 1); big = await take(...WHOLE) }
+      seen(...WHOLE, big)
+      const d = fitDiffers(base, big, WHOLE[2]), dw = fitWidths(base, big, WHOLE[2])
+      check(big.sig === base.sig && d.bad.length === 0 && d.same >= 60 && dw.bad.length === 0 && dw.same.length === FIT_NAMED.length,
+        `bigscreen: at 3840x2160 every box of the HUD, Sloane's card and the first walk's card is its box at 1920x1080, doubled (a line set in tabular figures and each box inside it by top and height alone), and each named part twice as wide`,
+        (big.sig !== base.sig ? ['the view changed between the two readings'] : d.bad.length || dw.bad.length ? [...d.bad.slice(0, 6), ...dw.bad] : [`${d.same} boxes, ${dw.same.length} named parts`]).join('; ').slice(0, 900))
+      await p.shot('bigscreen')
+      const wide = [], wideAt = []
+      for (const [w, h, fit] of SCALED) {
+        const at = await take(w, h, fit)
+        seen(w, h, fit, at)
+        const m = fitWidths(base, at, fit)
+        wideAt.push(`${named(w, h)}: ${m.same.length} parts`)
+        if (m.same.length + m.bad.length !== FIT_NAMED.length) wide.push(`${named(w, h)}: ${m.same.length + m.bad.length} named parts to compare, not ${FIT_NAMED.length}`)
+        wide.push(...m.bad.map((x) => `${named(w, h)}: ${x}`))
+      }
+      check(wide.length === 0, `bigscreen: at 2560x1440, 5120x2880 and an ultrawide 3440x1440 each named part (the microphone's pill, the progress and capture lines, the minimap, Sloane's card, the first walk's card) is as wide as at 1920x1080 times the screen's fit`,
+        (wide.length ? wide : wideAt).join('; ').slice(0, 900))
+      for (const [w, h, fit] of PLAIN) seen(w, h, fit, await take(w, h, fit))
+      check(wrongFit.length === 0, 'bigscreen: the fit is 1 at 1366x768, 1920x1080, 2560x1080 and an upright 1440x2560, 1.333 at 2560x1440 and 3440x1440, 2 at 3840x2160, 2.666 at 5120x2880',
+        (wrongFit.length ? wrongFit : fits).join('; '))
+      check(off.length === 0, `bigscreen: at every size tried, 1366x768 to 5120x2880, ultrawide and upright, the HUD's four named parts are there, both cards too from 1920x1080 up, and every named part stands wholly on screen`,
+        (off.length ? off : held).join('; ').slice(0, 900))
+
+      // A conversation, the most layered view: at 4K its panel and transcript are the base's doubled.
+      await size(1920, 1080)
+      await p.eval(`window.__SIM__.talk('open')`)
+      const talking = await p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 15_000).then(() => true, () => false)
+      let tBase = await take(1920, 1080, 1), tBig = await take(3840, 2160, 2)
+      for (let i = 0; i < 3 && tBig.sig !== tBase.sig; i++) { tBase = await take(1920, 1080, 1); tBig = await take(3840, 2160, 2) }
+      const td = fitDiffers(tBase, tBig, 2), tOff = fitOff(tBig)
+      check(talking && tBig.sig === tBase.sig && td.bad.length === 0 && td.same >= 60 && tOff.length === 0 && tBig.parts.some((x) => x.name === 'the conversation'),
+        'bigscreen: with a conversation open, at 3840x2160 its panel and every other box are those of 1920x1080 doubled (lines in tabular figures as above), and the panel stands on screen',
+        (td.bad.length || tOff.length ? [...td.bad.slice(0, 4), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
+      await p.eval(`window.__SIM__.talk(null)`)
+      await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
+
+      // The console is no zoomed overlay: its text follows the fit, its box is 45 % of the window, and it stays at the
+      // foot of its output through every change of size (Terminal.tsx: the box's observer).
+      await size(1920, 1080)
+      const cons = [], consAt = []
+      if (await p.openConsole()) {
+        await p.enter('help')
+        await p.waitFor(`(() => { const s = document.querySelector('.r0-scroll'); return !!s && s.scrollHeight > s.clientHeight + 200 })()`, 15_000).catch(() => cons.push('help printed too little to scroll'))
+        let line0 = 0
+        for (const [w, h, fit] of [[1920, 1080, 1], [3840, 2160, 2], [2560, 1440, 1.333], [3440, 1440, 1.333], [1366, 768, 1], [3840, 2160, 2], [1920, 1080, 1]]) {
+          const at = await take(w, h, fit)
+          const c = at.console
+          if (!c) { cons.push(`${named(w, h)}: no console`); continue }
+          if (fit === 1 && w === 1920) line0 = c.line
+          consAt.push(`${named(w, h)}: ${c.fromFoot} px from the foot, ${c.height} px tall, a line ${c.line} px`)
+          if (Math.abs(c.fromFoot) > 2) cons.push(`${named(w, h)}: ${c.fromFoot} px from the foot of its output`)
+          if (Math.abs(c.height - 0.45 * h) > 3) cons.push(`${named(w, h)}: ${c.height} px tall, not 45 % of ${h}`)
+          if (line0 > 0 && Math.abs(c.line - line0 * fit) > 0.75) cons.push(`${named(w, h)}: a line ${c.line} px tall, not ${(line0 * fit).toFixed(1)}`)
+          if (at.zoom !== String(fit)) cons.push(`${named(w, h)}: the fit is ${at.zoom}, not ${fit}`)
+        }
+        // The text size on top of the fit: 150 % at 4K is three times the base, and the named parts still stand on
+        // screen (the layout is then a 1280x720 window's).
+        await size(3840, 2160)
+        const said = await p.command('access text 150', /text\s+150 %/)
+        await p.tap('Escape', 'Escape', 27)
+        await p.waitFor(`!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).catch(() => {})
+        const zoomed = await take(3840, 2160, 2, 3)
+        const zOff = fitOff(zoomed), zNone = fitMissing(zoomed, FIT_HUD)
+        check(!!said && zoomed.zoom === '3' && zOff.length === 0 && zNone.length === 0, `bigscreen: the text size multiplies the fit: access text 150 at 3840x2160 makes the zoom 3, the HUD's named parts there and every named part on screen`,
+          `said ${!!said}, zoom ${zoomed.zoom}, ${zoomed.parts.map((x) => x.name).join(', ')}${zOff.length ? `; ${zOff.join('; ')}` : ''}${zNone.length ? `; not there: ${zNone.join(', ')}` : ''}`.slice(0, 700))
+        if (await p.openConsole()) { await p.command('access text 100', /text\s+100 %/); await p.tap('Escape', 'Escape', 27) }
+      } else cons.push('the tilde key did not open the console')
+      check(cons.length === 0, 'bigscreen: the console stays at the foot of its output through every change of size, 45 % of the window tall, a line of its text enlarged by the fit', (cons.length ? cons : consAt).join('; ').slice(0, 900))
+      await size(1920, 1080)
+      await p.frames(3)
+      const e = await p.snap()
+      check(e.errors.length === 0, 'bigscreen: the engine recorded no error', e.errors.join(' | ').slice(0, 300))
+      p.health('bigscreen, a desktop')
+    } finally { await p.b.close() }
+
+    // A touch screen that large on a desktop system (a touch monitor, a wall display): Chrome on Windows by its user
+    // agent and client hints, with touch points. Left as Linux, a coarse pointer with touch profiles as a mobile device
+    // (05_Observe_Environment/governor.ts profileDevice); as Windows it is a desktop that happens to be touched.
+    p = await open(chrome, { width: 1920, height: 1080 })
+    try {
+      await p.b.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',
+        platform: 'Win32', userAgentMetadata: { platform: 'Windows', platformVersion: '15.0.0', architecture: 'x86', model: '', mobile: false } })
+      await p.b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+      const size = (width, height) => p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await p.goto(url)
+      await p.booted()
+      const city = await p.eval(BARE_CITY) ?? [960, 300]
+      await p.touch('touchStart', [[city[0], city[1], 9]])
+      await p.touch('touchEnd', [])
+      const touched = await p.waitFor(`window.__SIM__.snapshot().supplier.touch === true && !!document.querySelector('[data-touch-layout]')`, 15_000).then(() => true, () => false)
+      // No phone: the page's own profile of this device is a desktop's.
+      const profile = await p.eval('window.__SIM__.engine.profile')
+      const desk = profile?.mobile === false
+      const TOUCH = `(() => { const layer = document.querySelector('[data-touch-layout]'); if (!layer) return null
+        const of = (e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('data-touch'), l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } }
+        return { verdict: layer.getAttribute('data-touch-layout'), zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight,
+          controls: [...layer.querySelectorAll('[data-touch]')].map(of).filter((c) => c.w > 0 && c.h > 0) } })()`
+      const touchAt = async (w, h, fit) => {
+        await size(w, h)
+        await p.waitFor(`innerWidth === ${w} && getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim() === '${fit}'`, 15_000).catch(() => {})
+        await p.frames(4)
+        return p.waitFor(`(() => { const t = ${TOUCH}; return t && t.verdict === 'valid' && t })()`, 10_000).catch(() => p.eval(TOUCH))
+      }
+      const t0 = await touchAt(1920, 1080, 1)
+      const sizes = (t) => (t?.controls ?? []).filter((c) => c.name !== 'look' && c.name !== 'stick').map((c) => `${c.name} ${c.w}x${c.h}`).sort().join(', ')
+      const wrong = []
+      const walked = []
+      for (const [w, h, fit] of [[2560, 1440, 1.333], [3840, 2160, 2]]) {
+        const t = await touchAt(w, h, fit)
+        if (!t) { wrong.push(`${named(w, h)}: no touch controls`); continue }
+        if (t.verdict !== 'valid') wrong.push(`${named(w, h)}: the page judges its touch layout ${t.verdict}`)
+        if (t.zoom !== String(fit)) wrong.push(`${named(w, h)}: the fit is ${t.zoom}, not ${fit}`)
+        if (sizes(t) !== sizes(t0) || sizes(t) === '') wrong.push(`${named(w, h)}: the buttons are ${sizes(t)}; at 1920x1080 ${sizes(t0)}`)
+        const offScreen = t.controls.filter((c) => c.l < -1 || c.t < -1 || c.l + c.w > w + 1 || c.t + c.h > h + 1)
+        if (offScreen.length) wrong.push(`${named(w, h)}: off screen ${JSON.stringify(offScreen)}`)
+        // The stick: a thumb down in its zone (bottom left), pushed up, held until the avatar has gone half a metre.
+        const zone = t.controls.find((c) => c.name === 'stick')
+        if (!zone) { wrong.push(`${named(w, h)}: no stick zone`); continue }
+        const x = zone.l + zone.w / 2, y = zone.t + zone.h / 2
+        const w0 = await p.snap()
+        await p.touch('touchStart', [[x, y, 1]])
+        for (let i = 1; i <= 5; i++) await p.touch('touchMove', [[x, y - i * 12, 1]])
+        const went = await p.waitFor(`(() => { const a = window.__SIM__.engine.sim.state.avatar; return Math.hypot(a.x - ${w0.x}, a.z - ${w0.z}) > 0.5 })()`, 20_000).then(() => true, () => false)
+        await p.touch('touchEnd', [])
+        await p.frames(2)
+        walked.push(`${named(w, h)}: ${dist(w0, await p.snap()).toFixed(2)} m`)
+        if (!went) wrong.push(`${named(w, h)}: the stick walked ${walked[walked.length - 1]}`)
+      }
+      check(touched && desk && !!t0 && t0.verdict === 'valid' && wrong.length === 0,
+        'bigscreen: on a desktop with a touch screen of 2560x1440 and of 3840x2160 the touch buttons keep the size they have at 1920x1080, the page judges their layout valid, and the stick walks the avatar',
+        (wrong.length ? wrong : [`touch ${touched}, profiled ${JSON.stringify(profile)}`, sizes(t0), ...walked]).join('; ').slice(0, 900))
+      await p.shot('bigscreen-touch')
+      p.health('bigscreen, a touch screen')
     } finally { await p.b.close() }
   },
 
