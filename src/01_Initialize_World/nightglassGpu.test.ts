@@ -15,14 +15,18 @@
  * dropped (its fence never signalled, everything it used let go), a destroyed device freeing every pooled GPU object,
  * held work encoding its sets as they were at submit, indirect draws and dispatches drawn and run exactly as the
  * reference renderer draws and runs them (every reason it skips one, indexed base vertices, the device's `groups`,
- * several batches, slot pages and windows of an indirect buffer, a strip pipeline's uint32 variant and a live
- * location), copies within one buffer and within one level and layer of an image landing the reference's bytes
- * through scratch (across a 4 MiB chunk and a 1024 tile, in every colour format), such a list submitted twice, and the
- * refusal of storage bindings WebGPU refuses as aliasing. Every WebGPU call made is checked to sit inside a scope trio.
+ * several batches, slot pages and windows of an indirect buffer, checked counts on a second slot page, a check's
+ * records and block on whichever work pages they lie on: across a page's end, on a page a larger staged page
+ * renumbers, on pages the pool made again; a strip pipeline's uint32 variant and a live location), copies within one
+ * buffer and within one level and layer of an image landing the reference's bytes through scratch (across a 4 MiB
+ * chunk and a 1024 tile, in every colour format, one texel wide or one row tall, a later region larger than the first,
+ * the scratch on a page after the submit's staged bytes), such a list submitted twice, and the refusal of storage
+ * bindings WebGPU refuses as aliasing. Every WebGPU call made is checked to sit inside a scope trio.
  * What breaks if it is removed? A change to the GPU back end that called WebGPU outside a scope, refused a submit
  * after work had reached the queue, called `done` early, twice or out of order, dropped a host byte, drew with a stale
- * group, drew an indirect draw the reference skips (or skipped one it draws), or carried on after a WebGPU error would
- * reach the browser check (or a phone) unnoticed.
+ * group (a check's set or block cached for another work page), drew an indirect draw the reference skips (or skipped
+ * one it draws), copied a chunk or a tile into the wrong place, or carried on after a WebGPU error would reach the
+ * browser check (or a phone) unnoticed.
  *
  * The fake runs no shader, so the check kernels run as a stand-in the tests install on it (standIn(), which writes
  * what indirectVerdict() says, the function nightglassKernels.test.ts holds the kernels to on the reference renderer),
@@ -44,8 +48,8 @@ import { FakePipelineError, createFakeGpu } from './nightglassFake.node.ts'
 import type { FakeExecuted, FakeGpu, FakeGpuOptions } from './nightglassFake.node.ts'
 import { WEBGPU_LIMIT_NEEDS, adapterKind, liveLocation, prepareNightglassGpu, webgpuBackend } from './nightglassGpu.ts'
 import type { HoldClock, NightglassGpuFacts, WebgpuBackendOptions } from './nightglassGpu.ts'
-import { FLAG, KERNEL_GROUP, RECORD, RECORD_WORDS, indirectVerdict } from './nightglassKernels.ts'
-import { BUF_COPY_DST, BUF_MAP_READ, FORMAT_MAP, SCRATCH_IMAGE_USAGE, SLOT_PAGE_USAGE, STAGING_USAGE, bufferUsage, imageUsage } from './nightglassPlan.ts'
+import { FLAG, KERNEL_GROUP, RECORD, RECORD_BYTES, RECORD_WORDS, indirectVerdict } from './nightglassKernels.ts'
+import { BUF_COPY_DST, BUF_MAP_READ, FORMAT_MAP, SCRATCH_IMAGE_USAGE, SLOT_PAGE_USAGE, STAGING_USAGE, WORK_PAGE_USAGE, bufferUsage, imageUsage } from './nightglassPlan.ts'
 
 // ---------------------------------------------------------------------------------------------------
 // The rig
@@ -2266,6 +2270,69 @@ test('indirect dispatches: the dispatch kernel, right before each, keeps and ski
   clean(g)
 })
 
+test('indirect dispatches past the first slot page: each runs with the counts its own check wrote on slot page 1, its records on the work page they lie on', async () => {
+  // 300 dispatches, each with an inline constant of its own: their 300 hidden blocks take the rest of slot page 0, so
+  // every checked count lies on slot page 1. Each check's record and block take 512 bytes of work pages after the
+  // staged counts, so the records of the one window of the app's buffer lie on several work pages.
+  const limits = { groups: DISPATCH_GROUPS }
+  const cases = Array.from({ length: 300 }, (_, i) => DISPATCH_CASES[i % DISPATCH_CASES.length])
+  const marks = dispatchScene(new Rig(softBackend(), false, limits), cases)()
+  const g = await gpuRig({ limits })
+  const kernels = standIn(g)
+  const made = groupDescriptors(g.fake)
+  const slotPages: GPUBuffer[] = []
+  const workPages: GPUBuffer[] = []
+  // The buffer each dispatchWorkgroupsIndirect reads its counts from.
+  const from: GPUBuffer[] = []
+  const d = g.fake.device as unknown as { createBuffer: (x: GPUBufferDescriptor) => GPUBuffer; createCommandEncoder: () => GPUCommandEncoder }
+  const real = d.createBuffer.bind(d)
+  d.createBuffer = (x) => {
+    const b = real(x)
+    if (x.usage === SLOT_PAGE_USAGE) slotPages.push(b)
+    if (x.usage === WORK_PAGE_USAGE) workPages.push(b)
+    return b
+  }
+  const encoder = d.createCommandEncoder.bind(d)
+  d.createCommandEncoder = () => {
+    const e = encoder()
+    const begin = e.beginComputePass.bind(e)
+    e.beginComputePass = (...a) => {
+      const pass = begin(...a)
+      const indirect = pass.dispatchWorkgroupsIndirect.bind(pass)
+      pass.dispatchWorkgroupsIndirect = (buffer, offset) => {
+        from.push(buffer)
+        indirect(buffer, offset)
+      }
+      return pass
+    }
+    return e
+  }
+  const read = dispatchScene(g.rig, cases)
+  await g.fake.flush()
+  read()
+  assert.equal(slotPages.length, 2, 'two slot pages')
+  assert.ok(from.length === cases.length && from.every((b) => b === slotPages[1]), 'every dispatch reads its checked counts from slot page 1')
+  const ran = g.fake.executed
+  const at = ran.flatMap((e, k) => (e.op === 'dispatchIndirect' ? [k] : []))
+  assert.equal(at.length, cases.length, 'every indirect dispatch reaches WebGPU')
+  const recordPages = new Set<GPUBuffer>()
+  cases.forEach((c, i) => {
+    const words = `dispatch ${i}, ${c.why}`
+    const e = ran[at[i]]
+    assert.equal(marks[i], c.ran ? 1 : 0, `${words}: the reference renderer ${c.ran ? 'runs' : 'skips'} it`)
+    const args = e.args.map((x) => x >>> 0)
+    if (c.ran) assert.deepEqual(args, c.args, `${words}: run with the app's counts`)
+    else assert.ok(args.every((x) => x === 0) || (args.includes(0) && args.every((x, j) => x === c.args[j])), `${words}: run with zeros, not ${args.join(', ')}`)
+    const set0 = made.get(ran[at[i] - 1].groups?.[0])
+    const records = ([...(set0?.entries ?? [])][1]?.resource as GPUBufferBinding | undefined)?.buffer
+    assert.ok(records !== undefined, `${words}: its check binds its records`)
+    recordPages.add(records)
+  })
+  assert.ok(recordPages.size > 1 && [...recordPages].every((b) => workPages.includes(b)), 'the checks bind the records on more than one work page')
+  assert.equal(kernels.dispatches, cases.length)
+  clean(g)
+})
+
 test('copies within one buffer run through scratch in chunks of at most 4 MiB, forwards and backwards, landing the reference renderer\'s bytes', async () => {
   const size = 10 * MIB
   let from = 0
@@ -2299,6 +2366,58 @@ test('copies within one buffer run through scratch in chunks of at most 4 MiB, f
     [9 * MIB + 512 * 1024, scratch, 256 * 1024], [scratch, 4 * MIB + 8192, 256 * 1024],
     [0, 0, size],
   ])
+  clean(g)
+})
+
+test('a copy within one buffer runs through the scratch region on its own work page, after the staged bytes of the submit (on a page of 1 MiB, and of 64 KiB)', async () => {
+  // The staged upload into `a` (touched first in the submit) takes work page 0; the scratch, taken last, page 1. A
+  // chunk copied into page 0 instead would overwrite the staged bytes the later upload copies (or, on a 64 KiB page,
+  // run past it).
+  for (const staged of [MIB, 4096]) {
+    const { soft, gpu, g } = await bothWays((rig) => {
+      const upA = rig.buffer('upA', staged, ['copy-src'], KIND.upload)
+      rig.upload(upA, pattern(staged, 51))
+      const upB = rig.buffer('upB', 2 * MIB, ['copy-src'], KIND.upload)
+      rig.upload(upB, pattern(2 * MIB, 52))
+      const a = rig.buffer('a', staged, ['copy-src', 'copy-dst'])
+      const buf = rig.buffer('buf', 2 * MIB, ['copy-src', 'copy-dst'])
+      const rb = rig.buffer('rb', 2 * MIB + staged, ['copy-dst'], KIND.readback)
+      const fence = rig.submit((l) => {
+        l.zeroBuffer(a, 0, 256)
+        l.copyBuffer(upB, buf, [{ from: 0, to: 0, size: 2 * MIB }])
+        l.copyBuffer(buf, buf, [{ from: 0, to: MIB, size: MIB }])
+        l.copyBuffer(upA, a, [{ from: 0, to: 0, size: staged }])
+        l.copyBuffer(buf, rb, [{ from: 0, to: 0, size: 2 * MIB }])
+        l.copyBuffer(a, rb, [{ from: 0, to: 2 * MIB, size: staged }])
+      })
+      return () => {
+        assert.ok(fence.signalled, `staged ${staged} bytes: the fence is signalled`)
+        return [rig.readback(rb)]
+      }
+    })
+    sameBytes(soft, gpu)
+    clean(g)
+  }
+})
+
+test('a copy within one buffer whose later region is larger than its first gets a scratch region of the largest', async () => {
+  const size = 2 * MIB
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const up = rig.buffer('up', size, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(size, 71))
+    const buf = rig.buffer('buf', size, ['copy-src', 'copy-dst'])
+    const rb = rig.buffer('rb', size, ['copy-dst'], KIND.readback)
+    const fence = rig.submit((l) => {
+      l.copyBuffer(up, buf, [{ from: 0, to: 0, size }])
+      l.copyBuffer(buf, buf, [{ from: 0, to: 4096, size: 1024 }, { from: 8192, to: MIB, size: 512 * 1024 }])
+      l.copyBuffer(buf, rb, [{ from: 0, to: 0, size }])
+    })
+    return () => {
+      assert.ok(fence.signalled, 'the fence is signalled')
+      return [rig.readback(rb)]
+    }
+  })
+  sameBytes(soft, gpu)
   clean(g)
 })
 
@@ -2356,6 +2475,37 @@ test('copies within one level and layer of an image run tile by tile (at most 10
   const scratch = made.slice(1 + formats.length).map((s) => s.arg as GPUTextureDescriptor)
   assert.ok(scratch.every((d) => d.usage === SCRATCH_IMAGE_USAGE))
   assert.deepEqual(scratch.map((d) => [d.format, ...(d.size as number[])]), [['r8unorm', 1024, 1024, 1], ...formats.map((f) => [FORMAT_MAP[f], 4, 4, 1])])
+  clean(g)
+})
+
+test('copies within one level and layer of an image one texel wide, one row tall, and one column past a tile wide copy every texel', async () => {
+  const W = 2100
+  const H = 8
+  const ROW = 2304
+  let from = 0
+  const { soft, gpu, g } = await bothWays((rig) => {
+    const img = rig.image({ format: 'r8', width: W, height: H, use: ['copy-src', 'copy-dst'] })
+    const up = rig.buffer('up', ROW * H, ['copy-src'], KIND.upload)
+    rig.upload(up, pattern(ROW * H, 61))
+    const rb = rig.buffer('rb', ROW * H, ['copy-dst'], KIND.readback)
+    const fence = rig.submit((l) => {
+      l.copyBufferToImage(up, img, [{ offset: 0, rowBytes: ROW, region: { width: W, height: H } }])
+      l.copyImage(img, img, [
+        { from: { width: 1, height: 4 }, to: { x: 10 } },
+        { from: { x: 20, width: 4, height: 1 }, to: { x: 30, y: 7 } },
+        // 1025 columns: a tile of 1024 and one of 1.
+        { from: { x: 40, y: 2, width: 1025, height: 2 }, to: { x: 1070, y: 5 } },
+      ])
+      l.copyImageToBuffer(img, rb, [{ offset: 0, rowBytes: ROW, region: { width: W, height: H } }])
+    })
+    return () => {
+      assert.ok(fence.signalled)
+      return [rig.readback(rb)]
+    }
+  }, { before: (g) => { from = g.fake.executed.length } })
+  sameBytes(soft, gpu)
+  const tiles = g.fake.executed.slice(from).filter((e) => e.op === 'copyTextureToTexture').map((e) => [e.args[8], e.args[9]])
+  assert.deepEqual(tiles, [[1, 4], [1, 4], [4, 1], [4, 1], [1024, 2], [1024, 2], [1, 2], [1, 2]], 'each tile into the scratch image and back out')
   clean(g)
 })
 
@@ -2464,6 +2614,142 @@ test('a list of indirect work and copies within one resource submitted twice che
   const calls = callsSince(g.fake, mark)
   for (const m of ['device.createBindGroup', 'device.createBuffer', 'device.createTexture']) assert.equal(count(calls, m), 0, `no ${m} the second time`)
   assert.equal(count(calls, 'queue.submit'), 1)
+  clean(g)
+})
+
+/** Lists a test submits on one rig (see pagedDraws). */
+interface PagedDraws {
+  /** Draws DRAW_CASES from the numbers the setup submit wrote: one batch, its records and kernel block in work pages. */
+  readonly draws: (l: CommandList) => void
+  /** Stages n bytes in a work page: an upload into a buffer the list touched first. */
+  readonly staged: (n: number) => (l: CommandList) => void
+  /** Stages nothing and uses no work page. */
+  readonly idle: (l: CommandList) => void
+  /** Submits lists together and returns the reader of the draws' marks. */
+  readonly run: (lists: readonly ((l: CommandList) => void)[]) => () => Uint32Array
+}
+
+/** A draw scene whose lists a test submits in any order, so that a submit's staged bytes move its check's records and block. */
+function pagedDraws(rig: Rig): PagedDraws {
+  const cases = DRAW_CASES
+  const rt = attachment(rig, 'rgba8', 4, 4)
+  const vb = rig.buffer('vb', 8 * 16, ['vertex'])
+  const inst = rig.buffer('inst', 2 * 16, ['vertex'])
+  const ib = rig.buffer('ib', 4 * DRAW_INDICES.length, ['index', 'copy-dst'])
+  const ind = rig.buffer('ind', 32 * cases.length, ['indirect', 'copy-dst'])
+  const bytes = 4 * cases.length
+  const marks = rig.buffer('marks', bytes, ['storage', 'copy-src', 'copy-dst'])
+  const rb = rig.buffer('rb', bytes, ['copy-dst'], KIND.readback)
+  const S = rig.layoutOf([{ binding: 0, kind: 'storage', stages: ['fragment'] }])
+  const layout = rig.device.createPipelineLayout({ sets: [S], constants: { size: 4, stages: ['fragment'] } })
+  const set = rig.set(S, [{ binding: 0, buffer: marks }])
+  const buffers: VertexBufferLayout[] = [
+    { stride: 16, attributes: [{ slot: 0, format: 'f32x4', offset: 0 }] },
+    { stride: 16, rate: 'instance', attributes: [{ slot: 1, format: 'f32x4', offset: 0 }] },
+  ]
+  const p = rig.pipeline({ layout, vertex: cornerLens([0, 1]), buffers, fragment: markFragment() })
+  const most = 2 * 65536
+  const up = rig.buffer('up', most, ['copy-src'], KIND.upload)
+  rig.upload(up, pattern(most, 77))
+  const dst = rig.buffer('dst', most, ['copy-src', 'copy-dst'])
+  const argUp = rig.buffer('argUp', 32 * cases.length, ['copy-src'], KIND.upload)
+  const args = new Uint8Array(32 * cases.length)
+  cases.forEach((c, i) => new Uint32Array(args.buffer, 32 * i, c.args.length).set(c.args))
+  rig.upload(argUp, args)
+  rig.submit((l) => {
+    l.updateBuffer(ib, 0, Uint32Array.from(DRAW_INDICES))
+    l.copyBuffer(argUp, ind, [{ from: 0, to: 0, size: 32 * cases.length }])
+  })
+  return {
+    draws: (l) => {
+      l.zeroBuffer(marks, 0, bytes)
+      l.beginPass({ colors: [{ view: rt.view, load: 'clear', store: 'keep' }] })
+      l.bindPipeline(p)
+      l.bindSets(layout, 0, [set])
+      l.bindVertices(0, [{ buffer: vb }, { buffer: inst }])
+      l.bindIndices(ib, 0, 'u32')
+      cases.forEach((c, i) => {
+        l.setConstants(layout, 0, new Uint32Array([i]))
+        if (c.indexed) l.drawIndexedIndirect(ind, 32 * i)
+        else l.drawIndirect(ind, 32 * i)
+      })
+      l.endPass()
+      l.copyBuffer(marks, rb, [{ from: 0, to: 0, size: bytes }])
+    },
+    staged: (n) => (l) => {
+      l.zeroBuffer(dst, 0, 256)
+      l.copyBuffer(up, dst, [{ from: 0, to: 0, size: n }])
+    },
+    idle: (l) => l.zeroBuffer(dst, 0, 256),
+    run: (lists) => {
+      const fence = rig.submit(...lists)
+      return () => {
+        assert.ok(fence.signalled, 'the fence is signalled')
+        return new Uint32Array(rig.readback(rb).buffer)
+      }
+    },
+  }
+}
+
+test('check dispatches bind the work pages their records and blocks lie on: records ending a page and the block on the next, records on a later page, pages a larger staged page renumbers, and pages the pool made again', async () => {
+  // Each step's lists, and where its check's records and block lie: [work page, offset], the page counted among the
+  // work pages the back end makes, in the order it makes them. The 20 records take 768 bytes, the block 256.
+  interface Step {
+    readonly lists: (s: PagedDraws) => readonly ((l: CommandList) => void)[]
+    readonly records?: readonly [number, number]
+    readonly block?: readonly [number, number]
+  }
+  const steps: Step[] = [
+    { lists: (s) => [s.draws], records: [0, 0], block: [0, 768] },
+    // The records end the first page exactly; the block opens a second.
+    { lists: (s) => [s.staged(65536 - 768), s.draws], records: [0, 64768], block: [1, 0] },
+    // Records and block on the second page, where the first holds staged bytes at the same offsets.
+    { lists: (s) => [s.staged(65536 - 512), s.draws], records: [1, 0], block: [1, 768] },
+    // A staged page of 128 KiB is the submit's page 0, so its page 1 is the first 64 KiB page, and page 2, the second
+    // one, holds staged bytes where the records lay last time.
+    { lists: (s) => [s.staged(2 * 65536), s.draws, s.staged(65536 - 512)], records: [0, 0], block: [0, 768] },
+  ]
+  // Submits that use no work page, until the pool has destroyed every one; then the draws on pages made again.
+  for (let k = 0; k < 121; k++) steps.push({ lists: (s) => [s.idle] })
+  steps.push({ lists: (s) => [s.draws], records: [3, 0], block: [3, 768] })
+
+  const soft = pagedDraws(new Rig(softBackend()))
+  const marks = steps.map((step) => soft.run(step.lists(soft))())
+  const g = await gpuRig()
+  standIn(g)
+  const made = groupDescriptors(g.fake)
+  const pages: GPUBuffer[] = []
+  const d = g.fake.device as unknown as { createBuffer: (x: GPUBufferDescriptor) => GPUBuffer }
+  const real = d.createBuffer.bind(d)
+  d.createBuffer = (x) => {
+    const b = real(x)
+    if (x.usage === WORK_PAGE_USAGE) pages.push(b)
+    return b
+  }
+  const s = pagedDraws(g.rig)
+  await g.fake.flush()
+  for (const [k, step] of steps.entries()) {
+    const from = g.fake.executed.length
+    const read = s.run(step.lists(s))
+    await g.fake.flush()
+    assert.deepEqual(g.losses, [], `step ${k}: no loss`)
+    assert.deepEqual(g.fake.errors, [], `step ${k}: no WebGPU error`)
+    read()
+    if (step.records === undefined || step.block === undefined) continue
+    const ran = g.fake.executed.slice(from)
+    const checks = ran.filter((e) => e.op === 'dispatch' && e.pipeline === g.facts.kernels.draws)
+    assert.equal(checks.length, 1, `step ${k}: one check`)
+    const set0 = made.get(checks[0].groups?.[0])
+    const records = [...(set0?.entries ?? [])][1]?.resource as GPUBufferBinding | undefined
+    const block = firstRange(made.get(checks[0].groups?.[3]))
+    assert.ok(records !== undefined)
+    assert.deepEqual([pages.indexOf(records.buffer), pages.indexOf(block.buffer), block.offset], [step.records[0], step.block[0], step.block[1]], `step ${k}: the records' page, and the block's page and offset`)
+    // The block holds the first record and the count, as the kernel reads them.
+    const words = new Uint32Array(g.fake.bufferBytes(block.buffer).slice(block.offset, block.offset + 8).buffer)
+    assert.deepEqual([...words], [step.records[1] / RECORD_BYTES, DRAW_CASES.length], `step ${k}: first and count`)
+    judgeDraws(g.fake, ran, DRAW_CASES, marks[k], made)
+  }
+  assert.equal(pages.length, 4, 'the pool made the work pages again after it destroyed them')
   clean(g)
 })
 

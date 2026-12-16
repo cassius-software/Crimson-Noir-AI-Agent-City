@@ -1096,7 +1096,7 @@ const strips: Scene = {
 /**
  * Vertex: a probe's corner from the low two bits of the vertex index (0 top left, 1 top right, 2 bottom left, 3
  * bottom right) of the 8 x 4 box at (4, 2) in the 16 x 8 cell at the constants' origin, moved by slot 1 (instance
- * rate); slot 0 (f32x4), slot 2 (unorm8x4), slot 3 (u32, a stride-0 buffer) and the vertex index passed on flat.
+ * rate); slot 0 (f32x4), slot 2 (unorm8x4), slot 3 (u32, from the stride-0 buffer) and the vertex index passed on flat.
  */
 function reachVertex(): LensModule {
   const b = lens('vertex')
@@ -1126,12 +1126,16 @@ function reachFragment(): LensModule {
   return b.finish()
 }
 
-/** Buffer 0: colour and unorm8x4 per vertex; 1: a shift per instance; 2: one u32 at stride 0; 3: no attributes. */
+/**
+ * Buffer 0: colour and unorm8x4 per vertex; 1: a shift per instance; 2: no attributes; 3: one u32 at stride 0. The
+ * buffer with no attributes comes before one with attributes, and is bound with other words: a back end that dropped
+ * its layout and numbered the buffers after it anew would read the stride-0 word from it.
+ */
 const REACH_BUFFERS: readonly VertexBufferLayout[] = Object.freeze([
   Object.freeze({ stride: 20, attributes: Object.freeze([Object.freeze({ slot: 0, format: 'f32x4', offset: 0 } as const), Object.freeze({ slot: 2, format: 'unorm8x4', offset: 16 } as const)]) }),
   Object.freeze({ stride: 8, rate: 'instance', attributes: Object.freeze([Object.freeze({ slot: 1, format: 'f32x2', offset: 0 } as const)]) }),
-  Object.freeze({ stride: 0, attributes: Object.freeze([Object.freeze({ slot: 3, format: 'u32', offset: 0 } as const)]) }),
   Object.freeze({ stride: 16, attributes: Object.freeze([]) }),
+  Object.freeze({ stride: 0, attributes: Object.freeze([Object.freeze({ slot: 3, format: 'u32', offset: 0 } as const)]) }),
 ])
 const REACH_OUTPUTS = ['rgba8', 'rgba32f', 'r32u', 'r32u'] as const
 const REACH_NAMES = ['colour', 'unorm8x4', 'stride 0', 'vertex index'] as const
@@ -1274,7 +1278,7 @@ const vertexReach: Scene = {
     full(l)
     reachPass(rig, l, images)
     l.bindPipeline(pipeline)
-    l.bindVertices(0, [{ buffer: vb }, { buffer: shifts }, { buffer: same }, { buffer: none }])
+    l.bindVertices(0, [{ buffer: vb }, { buffer: shifts }, { buffer: none }, { buffer: same }])
     const at = { u16: 0, u32: 0 }
     for (const p of REACH_PROBES) {
       l.setConstants(layout, 0, new Float32Array([16 * p.cell[0], 8 * p.cell[1]]))
@@ -2230,14 +2234,20 @@ const bindings: Scene = {
 // ---------------------------------------------------------------------------------------------------
 // 19. indirect
 
-/** Compute, 64 invocations a group: words 0 to n - 1 of the source copied into the destination (an indirect buffer). */
+/** The mask the argument words are held under: only the pass that writes the indirect buffer takes it off. */
+const INDIRECT_MASK = 0x5a5a5a5a
+
+/**
+ * Compute, 64 invocations a group: words 0 to n - 1 of the source, each XOR INDIRECT_MASK, into the destination (an
+ * indirect buffer).
+ */
 function copyWordsModule(): LensModule {
   const b = lens('compute', { group: [64, 1, 1] })
   const k = b.constants({ n: 'u32' })
   const src = b.storage(0, 0, { w: arrayOf('u32') })
   const dst = b.storage(0, 1, { w: arrayOf('u32') }, { writable: true })
   const i = b.pick(b.builtin('global-id'), 'x')
-  b.if(b.lt(i, b.read(k, 'n')), () => b.write(dst, ['w', i], b.read(src, 'w', i)))
+  b.if(b.lt(i, b.read(k, 'n')), () => b.write(dst, ['w', i], b.xor(b.read(src, 'w', i), b.u32(INDIRECT_MASK))))
   return b.finish()
 }
 
@@ -2275,10 +2285,23 @@ const GROUPS_PIPE = computeSpec({ name: 'indirect groups', sets: [[{ binding: 0,
  * past the index buffer, and counts whose sums pass 2^32. So is a first instance other than 0, which a direct draw
  * keeps and only an indirect one skips. No vertex count, no instance: nothing. The indexed ones also draw with base
  * vertices that take every element below 0 or past the buffer (every input but the vertex index reads zero; the
- * stride-0 word too, below 0), and u32 indices at 2^32 - 4 with a base vertex of 8. The rgba32f picture holds the
+ * stride-0 word too, below 0), and u32 indices at 2^32 - 4 with a base vertex of 8. The last five are drawn with a
+ * buffer bound from a byte past its start (`at`): buffer 0 from byte 148, where neither of its attributes has a whole
+ * element (12 bytes; no other attribute of the draw limits it); the instance buffer from byte 28, where it holds none;
+ * the index buffer at its end, where it holds no index: each skipped, though its numbers lie in range. Then every
+ * instance element the instance buffer holds from where it is bound: two from byte 16 and one from byte 24 (shifts 2
+ * and 3, so those draws paint two and three cells to the right of their cells). The rgba32f picture holds the
  * unorm8x4 attribute, as vertex-reach's does, so it is compared within 1 ULP of k/255 (A15); the others exactly.
  */
-const INDIRECT_DRAWS: readonly { readonly cell: readonly [number, number]; readonly kind: 'draw' | 'u16' | 'u32'; readonly args: readonly number[]; readonly drawn: boolean }[] = [
+export interface IndirectDraw {
+  readonly cell: readonly [number, number]
+  readonly kind: 'draw' | 'u16' | 'u32'
+  readonly args: readonly number[]
+  readonly drawn: boolean
+  /** The bytes from which buffer 0, the instance buffer and the index buffer are bound (0 where not given). */
+  readonly at?: { readonly vertex?: number; readonly instance?: number; readonly index?: number }
+}
+export const INDIRECT_DRAWS: readonly IndirectDraw[] = [
   { cell: [0, 0], kind: 'draw', args: [3, 1, 0, 0], drawn: true },
   { cell: [1, 0], kind: 'draw', args: [3, 1, 0, 1], drawn: false },
   { cell: [2, 0], kind: 'draw', args: [3, 1, 6, 0], drawn: false },
@@ -2303,33 +2326,45 @@ const INDIRECT_DRAWS: readonly { readonly cell: readonly [number, number]; reado
   { cell: [3, 5], kind: 'u16', args: [3, 1, 9, 2, 0], drawn: true },
   { cell: [0, 6], kind: 'u32', args: [3, 1, 0, 8, 0], drawn: true },
   { cell: [1, 6], kind: 'u32', args: [3, 1, 3, -1, 0], drawn: true },
+  { cell: [0, 7], kind: 'draw', args: [3, 1, 0, 0], drawn: false, at: { vertex: 148 } },
+  { cell: [1, 7], kind: 'draw', args: [3, 1, 0, 0], drawn: false, at: { instance: 28 } },
+  { cell: [2, 7], kind: 'u16', args: [3, 1, 0, 0, 0], drawn: false, at: { index: 24 } },
+  { cell: [0, 6], kind: 'draw', args: [3, 2, 0, 0], drawn: true, at: { instance: 16 } },
+  { cell: [0, 7], kind: 'u16', args: [3, 1, 0, 0, 0], drawn: true, at: { instance: 24 } },
 ]
 const INDIRECT_U16 = [0, 1, 2, 4, 5, 6, 3, 0, 1, 1, 2, 3]
 const INDIRECT_U32 = [0xfffffffc, 0xfffffffd, 0xfffffffe, 1, 2, 3]
+/** The bytes of buffer 0 (eight whole elements), the instance buffer (four) and the u16 index buffer (twelve indices). */
+export const INDIRECT_BYTES = Object.freeze({ vertex: 8 * 20, instance: 4 * 8, u16: INDIRECT_U16.length * 2 })
 /**
  * The indirect dispatches (x, y, z) and the word each writes from. The device opens with a `groups` limit of 1000:
- * (1000, 1, 1) runs a thousand groups, (2, 3, 4) twenty-four, (0, 5, 1) none, and each one past 1000 along an axis is
- * skipped, so the words from 1088, where they would write, keep the sentinel the buffer starts with.
+ * (1000, 1, 1), (1, 1000, 1) and (1, 1, 1000) run a thousand groups each, (2, 3, 4) twenty-four, (0, 5, 1) none, and
+ * each one past 1000 along an axis is skipped, so the words from 3104, where they would write, keep the sentinel the
+ * buffer starts with.
  */
 const INDIRECT_DISPATCHES: readonly { readonly groups: readonly [number, number, number]; readonly at: number }[] = [
   { groups: [1000, 1, 1], at: 0 },
   { groups: [2, 3, 4], at: 1008 },
   { groups: [0, 5, 1], at: 1040 },
-  { groups: [1001, 1, 1], at: 1088 },
-  { groups: [1, 1001, 1], at: 1088 },
-  { groups: [1, 1, 1001], at: 1088 },
-  { groups: [65536, 1, 1], at: 1088 },
-  { groups: [0xffffffff, 0xffffffff, 1], at: 1088 },
+  { groups: [1, 1000, 1], at: 1088 },
+  { groups: [1, 1, 1000], at: 2096 },
+  { groups: [1001, 1, 1], at: 3104 },
+  { groups: [1, 1001, 1], at: 3104 },
+  { groups: [1, 1, 1001], at: 3104 },
+  { groups: [65536, 1, 1], at: 3104 },
+  { groups: [0xffffffff, 0xffffffff, 1], at: 3104 },
 ]
 /** The words of the groups buffer: a direct dispatch of three groups after the indirect ones writes from word 1072. */
-const GROUP_WORDS = 1088 + 1040
+const GROUP_WORDS = 3104 + 1040
 
-/** The probe a drawn indirect draw makes, for its grid shapes. */
-function indirectProbe(d: (typeof INDIRECT_DRAWS)[number]): Reach {
+/** The probe a drawn indirect draw makes, for its grid shapes: its instance elements from where the instance buffer is bound. */
+function indirectProbe(d: IndirectDraw): Reach {
   const [count, instances, first] = d.args
-  if (d.kind === 'draw') return { cell: d.cell, kind: 'draw', count, first, instances }
+  const firstInstance = (d.at?.instance ?? 0) / 8
+  if (d.kind === 'draw') return { cell: d.cell, kind: 'draw', count, first, instances, firstInstance }
   const list = d.kind === 'u16' ? INDIRECT_U16 : INDIRECT_U32
-  return { cell: d.cell, kind: d.kind, count, indices: list.slice(first, first + count), base: d.args[3], instances }
+  const from = first + (d.at?.index ?? 0) / 2
+  return { cell: d.cell, kind: d.kind, count, indices: list.slice(from, from + count), base: d.args[3], instances, firstInstance }
 }
 
 const indirect: Scene = {
@@ -2343,7 +2378,8 @@ const indirect: Scene = {
   tolerance: (p) => (p.format === 'rgba32f' ? tol({ c: 'f32', rel: 2 ** -23, abs: 0 }) : EXACT),
   run: (instance) => withRig(instance, indirect, async (rig) => {
     // The arguments: draws first (four or five words each), then dispatches (three each), written into the indirect
-    // buffer by a compute pass at the start of the submit.
+    // buffer by a compute pass at the start of the submit, from words held under INDIRECT_MASK: a copy of the host's
+    // words into the indirect buffer cannot stand in for the pass.
     const words: number[] = []
     const drawAt = INDIRECT_DRAWS.map((d) => {
       const at = words.length * 4
@@ -2357,11 +2393,11 @@ const indirect: Scene = {
     })
     const source = rig.buffer(words.length * 4, ['storage', 'copy-dst'], 'argument words')
     const args = rig.buffer(words.length * 4, ['storage', 'indirect', 'copy-src'], 'indirect arguments')
-    const vb = rig.buffer(160, ['vertex', 'copy-dst'], 'colour and unorm8x4')
-    const shifts = rig.buffer(32, ['vertex', 'copy-dst'], 'instance shifts')
+    const vb = rig.buffer(INDIRECT_BYTES.vertex, ['vertex', 'copy-dst'], 'colour and unorm8x4')
+    const shifts = rig.buffer(INDIRECT_BYTES.instance, ['vertex', 'copy-dst'], 'instance shifts')
     const same = rig.buffer(4, ['vertex', 'copy-dst'], 'stride 0')
     const none = rig.buffer(16, ['vertex', 'copy-dst'], 'no attributes')
-    const ib16 = rig.buffer(INDIRECT_U16.length * 2, ['index', 'copy-dst'], 'u16 indices')
+    const ib16 = rig.buffer(INDIRECT_BYTES.u16, ['index', 'copy-dst'], 'u16 indices')
     const ib32 = rig.buffer(INDIRECT_U32.length * 4, ['index', 'copy-dst'], 'u32 indices')
     const groups = rig.buffer(GROUP_WORDS * 4, ['storage', 'copy-src', 'copy-dst'], 'groups')
     const images = reachTargets(rig, 'indirect')
@@ -2371,7 +2407,7 @@ const indirect: Scene = {
     const count = rig.pipe(GROUPS_PIPE)
     const countSet = rig.set(count.sets[0], [{ binding: 0, buffer: groups }])
     const l = rig.list()
-    l.copyBuffer(rig.upload(new Uint32Array(words), 'argument words'), source, [{ from: 0, to: 0, size: words.length * 4 }])
+    l.copyBuffer(rig.upload(new Uint32Array(words.map((w) => (w ^ INDIRECT_MASK) >>> 0)), 'argument words'), source, [{ from: 0, to: 0, size: words.length * 4 }])
     l.copyBuffer(rig.upload(new Uint32Array(GROUP_WORDS).fill(SENTINEL), 'sentinels'), groups, [{ from: 0, to: 0, size: GROUP_WORDS * 4 }])
     l.updateBuffer(vb, 0, reachVertexBytes(8, false))
     l.updateBuffer(shifts, 0, new Float32Array(REACH_SHIFTS))
@@ -2387,14 +2423,18 @@ const indirect: Scene = {
     full(l)
     reachPass(rig, l, images)
     l.bindPipeline(draw.pipeline)
-    l.bindVertices(0, [{ buffer: vb }, { buffer: shifts }, { buffer: same }, { buffer: none }])
+    l.bindVertices(0, [{ buffer: vb }, { buffer: shifts }, { buffer: none }, { buffer: same }])
+    let bound = [0, 0]
     INDIRECT_DRAWS.forEach((d, i) => {
+      const from = [d.at?.vertex ?? 0, d.at?.instance ?? 0]
+      if (from[0] !== bound[0] || from[1] !== bound[1]) l.bindVertices(0, [{ buffer: vb, offset: from[0] }, { buffer: shifts, offset: from[1] }])
+      bound = from
       l.setConstants(draw.layout, 0, new Float32Array([16 * d.cell[0], 8 * d.cell[1]]))
       if (d.kind === 'draw') {
         l.drawIndirect(args, drawAt[i])
         return
       }
-      l.bindIndices(d.kind === 'u16' ? ib16 : ib32, 0, d.kind)
+      l.bindIndices(d.kind === 'u16' ? ib16 : ib32, d.at?.index ?? 0, d.kind)
       l.drawIndexedIndirect(args, drawAt[i])
     })
     l.endPass()
@@ -2422,15 +2462,16 @@ const indirect: Scene = {
 
 /**
  * Vertex: slot 0 f32x2 framebuffer pixels, slot 1 u32 a flag, slot 2 f32x4 the colour, passed on flat at slot 0; with
- * `taken`, slots 1 to 15 carry values too, so all 16 locations are taken. A vertex whose flag is not 0 returns before
- * it writes its position.
+ * `taken`, the colour turned over (1 - c in each colour channel, so a cell this pipeline draws shows a colour the other
+ * never gives) and slots 1 to 15 carrying values too, so all 16 locations are taken. A vertex whose flag is not 0
+ * returns before it writes its position.
  */
 function unwrittenVertex(taken: boolean): LensModule {
   const b = lens('vertex')
   const p = b.input(0, 'f32x2')
   const flag = b.input(1, 'u32')
   const c = b.input(2, 'f32x4')
-  b.out(b.output(0, 'f32x4', { flat: true }), c)
+  b.out(b.output(0, 'f32x4', { flat: true }), taken ? b.make('f32x4', b.sub(1, b.pick(c, 'xyz')), b.pick(c, 'w')) : c)
   if (taken) for (let s = 1; s < LENS_LIMITS.ports; s++) b.out(b.output(s, 'f32x4', { flat: true }), b.mul(c, s))
   b.if(b.ne(flag, 0), () => b.return())
   b.position(toClip(b, b.make('f32x4', p, 0, 1), 64, 64))
@@ -2449,10 +2490,11 @@ const UNWRITTEN_TAKEN = renderSpec({ name: 'unwritten position, all locations ta
 /**
  * Cell c (16 x 16, four to a row) holds a 12 x 6 rectangle split along its diagonal from top right to bottom left
  * (grid-safe: (2, -1)) into triangle A (top left) and triangle B (bottom right). `a` and `b` list the vertices of each
- * that write no position (0, 1, 2 in drawing order; B's vertex 1 is the corner opposite the diagonal). Cells 0 to 7 are
- * drawn by the pipeline with a free location, 8 to 15 by the one with all 16 taken.
+ * that write no position (0, 1, 2 in drawing order; B's vertex 1 is the corner opposite the diagonal): B with each one
+ * alone, two, and all three; A with its first and its last; and both whole. Cells 0 to 7 are drawn by the pipeline
+ * with a free location, 8 to 15 (the same eight again) by the one with all 16 taken.
  */
-const UNWRITTEN_CELLS: readonly { readonly a: readonly number[]; readonly b: readonly number[] }[] = [
+export const UNWRITTEN_CELLS: readonly { readonly a: readonly number[]; readonly b: readonly number[] }[] = [
   { a: [], b: [0] }, { a: [], b: [1] }, { a: [], b: [2] }, { a: [], b: [0, 1, 2] }, { a: [], b: [1, 2] }, { a: [], b: [] }, { a: [0], b: [] }, { a: [2], b: [1] },
 ]
 function unwrittenTris(c: number): readonly [Tri, Tri] {

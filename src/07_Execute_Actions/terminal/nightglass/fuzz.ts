@@ -23,7 +23,8 @@
  * - Invocation i reads the FUZZ_INPUTS words from i * FUZZ_INPUTS (and words at value-held indices anywhere in the
  *   bound array, clamped), and writes every word of its own record of FUZZ_RESULTS words and nothing else: the record
  *   is the one its global id names, and a value-held word index clamps inside the record's fixed array.
- * - Across the 32 seeds the scene runs, every family of operations above appears.
+ * - `families` counts the module's own operations of each family. Across the 32 seeds the scene runs, every family
+ *   appears, abs of an i32 and casts of the smallest and largest subnormal f32 of each sign among them.
  */
 import { arrayOf, lens } from './builder.ts'
 import type { LensBuilder, Val } from './builder.ts'

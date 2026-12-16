@@ -7,7 +7,14 @@
  * - the gallery: every scene of nightglassScenes.ts run on softBackend(), its output pinned by SHA-256, run twice to
  *   the same bytes, and checked for sense (no one-colour picture, a class for every word, every picture equal to
  *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so,
- *   and every picture compared under an approximation's allowance only in a scene whose rules name it);
+ *   every picture compared under an approximation's allowance only in a scene whose rules name it, and an edge budget
+ *   ImageTolerance documents);
+ * - what a scene sends the GPU where its output alone cannot show it: the strips' lists (two restarts in a row in a
+ *   u16 and a u32 strip, one opening a strip, the pieces, a restart beside a base vertex), the memory scene's copies
+ *   within one resource (in one call each: regions that touch end to end, and two in one level and layer), the
+ *   indirect scene's indirect buffer written only by its own pass (no copy-dst use) and its draws bound where a buffer
+ *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
+ *   location taken gives, and a vertex buffer with no attributes before one with attributes;
  * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
@@ -21,9 +28,10 @@
  *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way); and the files
  *   nightglassScenes.ts itself imports.
  * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
- * compare the GPU with a reference nobody reviewed; a comparison could quietly accept everything, or refuse what the
- * design allows; the page could fail to load a file the stripper refuses or a bare import it cannot resolve; and the
- * manual could describe a check that no longer runs.
+ * compare the GPU with a reference nobody reviewed; a scene could stop sending the GPU a case its pictures cannot show
+ * (a second restart, a pipeline, a binding) and the check would still say ok; a comparison could quietly accept
+ * everything, or refuse what the design allows; the page could fail to load a file the stripper refuses or a bare
+ * import it cannot resolve; and the manual could describe a check that no longer runs.
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -33,10 +41,10 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type { Format, Instance } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
-import { SCENES, SCENE_PIPELINES, STRIP_DRAWS, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
+import { INDIRECT_BYTES, INDIRECT_DRAWS, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
 
 const soft = () => createInstance({ backends: [softBackend()] })
@@ -65,8 +73,8 @@ const GALLERY: { readonly [scene: string]: string } = {
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
   'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
-  'indirect': 'dda1712318dd919c4ebb1225e38480886a9b69b8117dab821e7f098ec704e245',
-  'unwritten-position': '5428304b467565a6f9b94b5cded7807a907a6652e4631a5351821f30480681a4',
+  'indirect': 'c8bbec266ad671c19da0bf5ab5c226b24160bd4268b63063970ae3f514570ebb',
+  'unwritten-position': 'df7d3f468b5fa0595e1e27a6751b4a4dd49eda1a3c2d3d065ed921d09903e8c3',
   'fuzz-int': 'ba7a0864978e5e201d0d557202990af2265bd66492df569a7b8199d156852544',
 }
 
@@ -167,6 +175,8 @@ for (const scene of SCENES) {
       assert.ok(by !== undefined, `${p.name}: the class ${classKey(t.cls)} is in ALLOWED_BY`)
       if (by.length > 0) assert.ok(by.some((a) => named.has(a)), `${p.name}: compared under ${classKey(t.cls)}, which ${by.join(' or ')} allows, and the rules name none of them`)
       if (t.edge > 0) assert.ok(named.has('A1') || named.has('A17'), `${p.name}: edge outliers, which A1 or A17 allows, and the rules name neither`)
+      // The edge budget is one ImageTolerance documents: 0, 1 % of the pixels, or 2 % with four samples (A5's resolve).
+      assert.ok(t.edge === 0 || t.edge === 0.01 || (t.edge === 0.02 && named.has('A5')), `${p.name}: an edge budget of ${t.edge}`)
       if (t.steps !== undefined) assert.ok(named.has('A8'), `${p.name}: level steps, which A8 allows, and the rules do not name it`)
     }
     for (const w of out.words) {
@@ -511,6 +521,152 @@ test('strips: a strip assembler that counts on across a restart, or from the dra
       assert.ok(caught.length > 0, `${kind}: some strip tells the ${rule} count from the count that begins again at each restart`)
     }
   }
+})
+
+test('strips: the lists hold what STRIP_DRAWS names: two restarts in a row (u16 and u32), a strip opening with one, the pieces, and a restart beside each base vertex', () => {
+  /** The vertex counts of a list's pieces, between restarts. */
+  const pieces = (list: readonly number[]): number[] => {
+    const out: number[] = []
+    let n = 0
+    for (const l of [...list, -1]) {
+      if (l >= 0) n++
+      else if (n > 0) {
+        out.push(n)
+        n = 0
+      }
+    }
+    return out
+  }
+  const twice = (list: readonly number[]): boolean => list.some((l, i) => l < 0 && list[i + 1] < 0)
+  const of = (kind: 'u16' | 'u32') => STRIP_DRAWS.filter((d) => d.kind === kind)
+  for (const kind of ['u16', 'u32'] as const) assert.ok(of(kind).some((d) => twice(d.list)), `${kind}: two restarts in a row`)
+  assert.ok(STRIP_DRAWS.some((d) => d.kind !== 'draw' && d.list[0] < 0), 'an indexed strip opens with a restart')
+  const u16 = of('u16').flatMap((d) => pieces(d.list))
+  assert.ok(u16.every((n) => n >= 2 && n <= 8) && u16.includes(2) && u16.includes(5), `u16 pieces of 2 to 8 vertices, one of two and one of five: ${u16.join(', ')}`)
+  const u32 = of('u32').flatMap((d) => pieces(d.list))
+  assert.ok(u32.every((n) => n >= 3 && n <= 12), `u32 pieces of 3 to 12 vertices: ${u32.join(', ')}`)
+  // A restart compares the index, before the base vertex: a u16 strip with a base vertex other than 0 restarts, and
+  // one whose index 0xFFFD plus a base of 2 is element 0xFFFF draws on.
+  assert.ok(of('u16').some((d) => d.base !== 0 && d.list.includes(-1)), 'a u16 strip with a base vertex other than 0 restarts')
+  assert.ok(of('u16').some((d) => d.base === 2 && d.list.some((l) => l >= 0 && d.piece.first + l - d.base === 0xfffd)), 'a u16 index 0xFFFD with a base vertex of 2')
+  assert.deepEqual(of('u32').filter((d) => d.list.includes(-1)).map((d) => d.base), [10, -10], 'u32 strips that restart, with base vertices 10 and -10')
+})
+
+/**
+ * A soft instance whose command lists record each call of the methods named, with its arguments, in order; its device
+ * records each createBuffer too (method `createBuffer`, the info and the buffer made).
+ */
+function traced(methods: readonly string[]): { readonly instance: Instance; readonly calls: { readonly method: string; readonly args: readonly unknown[]; readonly made?: unknown }[] } {
+  type Methods = Record<string, (...a: unknown[]) => unknown>
+  const calls: { method: string; args: readonly unknown[]; made?: unknown }[] = []
+  const wrap = <T>(o: T, method: string, then: (made: unknown) => void): T => {
+    const m = o as unknown as Methods
+    const real = m[method].bind(o)
+    m[method] = (...a: unknown[]) => {
+      const made = real(...a)
+      then(made)
+      return made
+    }
+    return o
+  }
+  /** Records each call of a method of an object, and what it made. */
+  const record = (o: unknown, method: string): void => {
+    const m = o as Methods
+    const real = m[method].bind(o)
+    m[method] = (...args: unknown[]) => {
+      const made = real(...args)
+      calls.push({ method, args, made })
+      return made
+    }
+  }
+  const instance = wrap(soft(), 'open', (device) => {
+    record(device, 'createBuffer')
+    wrap(device, 'createCommandArena', (arena) => wrap(arena, 'allocate', (list) => methods.forEach((m) => record(list, m))))
+  })
+  return { instance, calls }
+}
+
+test('memory: one copy within a buffer has regions that touch end to end, and one copy within an image has two regions in one level and layer beside one into another layer', async () => {
+  const scene = SCENES.find((s) => s.name === 'memory')
+  assert.ok(scene !== undefined)
+  const { instance, calls } = traced(['copyBuffer', 'copyImage'])
+  await scene.run(instance)
+  const within = (method: string) => calls.filter((c) => c.method === method && c.args[0] === c.args[1]).map((c) => c.args[2])
+  // A region whose destination ends where another's source begins, or begins where it ends.
+  type BufferRegion = { readonly from: number; readonly to: number; readonly size: number }
+  const touch = (a: BufferRegion, b: BufferRegion): boolean => a.to + a.size === b.from || b.from + b.size === a.to
+  const buffers = within('copyBuffer') as (readonly BufferRegion[])[]
+  assert.ok(buffers.some((rs) => rs.some((a, i) => rs.some((b, j) => i !== j && touch(a, b)))), 'a copy within one buffer whose regions touch end to end')
+  type ImageRegion = { readonly from: { readonly level?: number; readonly layer?: number }; readonly to: { readonly level?: number; readonly layer?: number } }
+  const inPlace = (r: ImageRegion): boolean => (r.from.level ?? 0) === (r.to.level ?? 0) && (r.from.layer ?? 0) === (r.to.layer ?? 0)
+  const images = within('copyImage') as (readonly ImageRegion[])[]
+  assert.ok(images.some((rs) => rs.filter(inPlace).length >= 2 && rs.some((r) => !inPlace(r))), 'a copy within one image with two regions in one level and layer, and one into another layer')
+})
+
+test('indirect: only the pass of the scene\'s own compute pipeline writes the indirect buffer (it has no copy-dst use), before the first indirect draw', async () => {
+  const scene = SCENES.find((s) => s.name === 'indirect')
+  assert.ok(scene !== undefined)
+  const { instance, calls } = traced(['copyBuffer', 'updateBuffer', 'zeroBuffer', 'dispatch', 'drawIndirect', 'drawIndexedIndirect'])
+  await scene.run(instance)
+  const first = calls.findIndex((c) => c.method === 'drawIndirect' || c.method === 'drawIndexedIndirect')
+  assert.ok(first >= 0)
+  const args = calls[first].args[0]
+  const made = calls.find((c) => c.method === 'createBuffer' && c.made === args)
+  const use = (made?.args[0] as { readonly use?: readonly string[] } | undefined)?.use
+  assert.ok(use !== undefined && use.includes('storage') && !use.includes('copy-dst'), `the indirect buffer's uses: ${use?.join(', ')}`)
+  const into = (c: (typeof calls)[number]): unknown => (c.method === 'copyBuffer' ? c.args[1] : c.method === 'updateBuffer' || c.method === 'zeroBuffer' ? c.args[0] : undefined)
+  assert.deepEqual(calls.filter((c) => into(c) === args).map((c) => c.method), [], 'no transfer command writes it')
+  assert.ok(calls.slice(0, first).some((c) => c.method === 'dispatch'), 'a dispatch runs before the first indirect draw')
+})
+
+test('indirect: draws bound where a buffer holds nothing are skipped, and draws reach every instance element the instance buffer holds from where it is bound', () => {
+  const reach = SCENE_PIPELINES.find((p) => p.name === 'vertex reach')
+  assert.ok(reach !== undefined && reach.kind === 'render')
+  const [vertex, instance] = reach.buffers
+  const end = (a: { readonly offset: number; readonly format: string }): number => a.offset + (a.format === 'f32x4' ? 16 : a.format === 'f32x2' ? 8 : 4)
+  const at = (k: 'vertex' | 'instance' | 'index') => INDIRECT_DRAWS.filter((d) => d.at?.[k] !== undefined)
+  // Buffer 0 bound where none of its attributes has a whole element (vNone, and no attribute of it limits the draw).
+  assert.ok(at('vertex').some((d) => d.kind === 'draw' && !d.drawn && d.args[0] > 0 && vertex.attributes.every((a) => INDIRECT_BYTES.vertex - (d.at?.vertex ?? 0) < end(a))), 'buffer 0 holding no element')
+  // The instance buffer bound where it holds none (iNone).
+  assert.ok(at('instance').some((d) => !d.drawn && d.args[1] > 0 && instance.attributes.every((a) => INDIRECT_BYTES.instance - (d.at?.instance ?? 0) < end(a))), 'the instance buffer holding no element')
+  // The index buffer bound at its end (no index), an indexed draw with indices.
+  assert.ok(at('index').some((d) => d.kind === 'u16' && !d.drawn && d.args[0] > 0 && d.at?.index === INDIRECT_BYTES.u16), 'the index buffer bound at its end')
+  // Drawn, plain and indexed, with as many instances as the instance buffer holds from where it is bound.
+  for (const kind of ['draw', 'u16'] as const) {
+    assert.ok(at('instance').some((d) => d.kind === kind && d.drawn && d.args[1] === (INDIRECT_BYTES.instance - (d.at?.instance ?? 0)) / instance.stride), `${kind}: every instance element`)
+  }
+})
+
+test('unwritten-position: the cells cover each vertex of B unwritten, two, all three, A\'s first and last, and none; the pipeline with every location taken draws in colours the other never gives', async () => {
+  const is = (vs: readonly number[], want: readonly number[]): boolean => vs.length === want.length && want.every((v) => vs.includes(v))
+  for (const b of [[0], [1], [2], [1, 2], [0, 1, 2]]) assert.ok(UNWRITTEN_CELLS.some((c) => is(c.b, b)), `B with ${b.join(', ')} unwritten`)
+  for (const a of [[0], [2]]) assert.ok(UNWRITTEN_CELLS.some((c) => is(c.a, a)), `A with ${a.join(', ')} unwritten`)
+  assert.ok(UNWRITTEN_CELLS.some((c) => c.a.length === 0 && c.b.length === 0), 'a cell with every position written')
+  const scene = SCENES.find((s) => s.name === 'unwritten-position')
+  assert.ok(scene !== undefined)
+  const p = (await scene.run(soft())).pictures[0]
+  assert.equal(p.format, 'rgba8')
+  // Cells 0 to 7 (a free location) lie above y = 32, cells 8 to 15 (all 16 taken) below; the clear colour is in both.
+  const clear = '32,64,96,255'
+  const colours = (rows: readonly [number, number]): Set<string> => {
+    const out = new Set<string>()
+    for (let y = rows[0]; y < rows[1]; y++) {
+      for (let x = 0; x < p.width; x++) {
+        const texel = Array.from(p.bytes.subarray((y * p.width + x) * 4, (y * p.width + x + 1) * 4)).join(',')
+        if (texel !== clear) out.add(texel)
+      }
+    }
+    return out
+  }
+  const free = colours([0, 32])
+  const taken = colours([32, 64])
+  assert.ok(free.size > 0 && taken.size > 0, 'both pipelines draw')
+  assert.deepEqual([...taken].filter((c) => free.has(c)), [], 'cells 8 to 15 show only colours cells 0 to 7 never show')
+})
+
+test('a scene pipeline has a vertex buffer with no attributes before one with attributes', () => {
+  const hits = SCENE_PIPELINES.filter((s) => s.kind === 'render' && s.buffers.some((b, i) => b.attributes.length === 0 && s.buffers.slice(i + 1).some((c) => c.attributes.length > 0)))
+  assert.ok(hits.length > 0, 'a back end that dropped such a layout and numbered the buffers after it anew would read the wrong buffer')
 })
 
 test('constants: every draw the scene lists shows in its picture, and nothing it does not list paints there', async () => {

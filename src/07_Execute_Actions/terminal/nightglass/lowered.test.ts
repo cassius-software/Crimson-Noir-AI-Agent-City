@@ -78,7 +78,7 @@ import type { BlockRes, LensBuilder, PathStep, Val as LensVal, Var as LensVar } 
 import { sampleKind } from './formats.ts'
 import type { Format } from './formats.ts'
 import { FUZZ_FAMILIES, FUZZ_INPUTS, FUZZ_INVOCATIONS, FUZZ_RESULTS, intProgram, xorshift32 } from './fuzz.ts'
-import type { IntProgram } from './fuzz.ts'
+import type { FuzzFamily, IntProgram } from './fuzz.ts'
 import { LANES, compile as compileLens, dispatch as dispatchLens } from './interp.ts'
 import type { Bindings as LensBindings, Program as LensProgram } from './interp.ts'
 import { columnOf, isGrid, layoutBlock, strideOf as lensStrideOf, widthOf as lensWidthOf } from './lens.ts'
@@ -6460,6 +6460,11 @@ test('the integer programs: the seed\'s own module and inputs, f32 only cast to 
   assert.deepEqual(a.inputs, again.inputs)
   assert.notEqual(code(a), code(other))
   assert.notDeepEqual(a.inputs, other.inputs)
+  // Every bit of the seed counts: seeds that agree in their low 8 or 16 bits give other modules and inputs too.
+  for (const [s, t] of [[1, 257], [5, 65541], [6, 6 + 2 ** 24]]) {
+    assert.notEqual(code(intProgram(s)), code(intProgram(t)), `seeds ${s} and ${t}: their modules`)
+    assert.notDeepEqual(intProgram(s).inputs, intProgram(t).inputs, `seeds ${s} and ${t}: their inputs`)
+  }
   for (let seed = 1; seed <= 32; seed++) {
     const p = intProgram(seed)
     assert.equal(p.inputs.length, FUZZ_INVOCATIONS * FUZZ_INPUTS)
@@ -6481,6 +6486,111 @@ test('the integer programs: the seed\'s own module and inputs, f32 only cast to 
       if (i.op === 'write') assert.deepEqual(i.path.slice(0, 3), [0, { at: own.id }, 0], `seed ${seed}: a write's record`)
     }
   }
+})
+
+const FUZZ_ARITHMETIC = ['add', 'sub', 'mul', 'div', 'rem', 'min', 'max']
+const FUZZ_COMPARE = ['eq', 'ne', 'lt', 'le', 'gt', 'ge']
+
+/**
+ * The operations of each family an integer program's own instructions hold, read from the module: exact for every
+ * family whose instructions no other part of the program makes, and for `cast`, `bits`, `build` and `literal` (whose
+ * instructions also turn values into record words, or address the inputs) the most there can be.
+ */
+function familiesIn(p: IntProgram): { readonly exact: ReadonlyMap<FuzzFamily, number>; readonly most: ReadonlyMap<FuzzFamily, number> } {
+  const top = p.module.body
+  const insts = allInsts(top)
+  const byId = new Map<number, Inst>()
+  for (const i of insts) if ('id' in i) byId.set(i.id, i)
+  const typeOf = (id: number): ValueType => {
+    const i = byId.get(id)
+    return i !== undefined && 't' in i ? i.t : 'u32'
+  }
+  const scalar = (id: number): string => typeOf(id).replace(/x\d$/, '')
+  // The input words' addresses: the invocation's id times FUZZ_INPUTS, plus the word's index.
+  const gid = insts.find((i) => i.op === 'builtin' && i.name === 'global-id')
+  const own = insts.find((i) => i.op === 'pick' && gid !== undefined && 'id' in gid && i.a === gid.id)
+  const base = top.find((i) => i.op === 'binary' && i.fn === 'mul' && own !== undefined && 'id' in own && i.a === own.id)
+  assert.ok(own !== undefined && base !== undefined && 'id' in own && 'id' in base, `seed ${p.seed}: the inputs' base`)
+  const addresses = new Set(top.flatMap((i) => (i.op === 'binary' && i.fn === 'add' && i.a === base.id ? [i.id] : [])))
+  const addressLits = new Set(top.flatMap((i) => (i.op === 'binary' && (i.id === base.id || addresses.has(i.id)) ? [i.b] : [])))
+  const exact = new Map<FuzzFamily, number>()
+  const most = new Map<FuzzFamily, number>()
+  const add = (to: Map<FuzzFamily, number>, f: FuzzFamily): void => {
+    to.set(f, (to.get(f) ?? 0) + 1)
+  }
+  for (const i of top) {
+    if (i.op === 'binary') {
+      if (i.id === base.id || addresses.has(i.id)) continue
+      if (FUZZ_ARITHMETIC.includes(i.fn)) add(exact, typeOf(i.a) === typeOf(i.b) ? 'arithmetic' : 'vector-scalar')
+      else if (i.fn === 'and' || i.fn === 'or' || i.fn === 'xor') add(exact, 'bitwise')
+      else if (i.fn === 'shl' || i.fn === 'shr') add(exact, 'shift')
+      else if (i.fn === 'dot') add(exact, 'dot')
+      else if (i.fn === 'land' || i.fn === 'lor') add(exact, 'logic')
+      else if (FUZZ_COMPARE.includes(i.fn)) add(exact, scalar(i.a) === 'bool' ? 'logic' : 'compare')
+    } else if (i.op === 'unary') add(exact, i.fn === 'not' || i.fn === 'any' || i.fn === 'all' ? 'logic' : 'unary')
+    else if (i.op === 'ternary') add(exact, i.fn === 'clamp' ? 'clamp' : 'choose')
+    else if (i.op === 'cast') add(scalar(i.a) === 'f32' ? exact : most, scalar(i.a) === 'f32' ? 'float-cast' : 'cast')
+    else if (i.op === 'lane') add(exact, 'lane')
+    else if (i.op === 'if') add(exact, 'branch')
+    else if (i.op === 'read' && i.res === 0) {
+      const at = i.path[1]
+      if (typeof at === 'object' && !addresses.has(at.at)) add(exact, 'clamped-read')
+    } else if (i.op === 'write' && typeof i.path[i.path.length - 1] === 'object') add(exact, 'clamped-write')
+    else if (i.op === 'bits' && byId.get(i.a)?.op !== 'read') add(most, 'bits')
+    else if ((i.op === 'make' && scalar(i.id) !== 'f32') || (i.op === 'pick' && i.id !== own.id)) add(most, 'build')
+    else if (i.op === 'lit' && !addressLits.has(i.id) && !typeOf(i.id).includes('x')) add(most, 'literal')
+  }
+  return { exact, most }
+}
+
+/** The input words (0 to FUZZ_INPUTS - 1) an integer program casts from f32 to an integer, alone or as a lane. */
+function castWords(p: IntProgram): Set<number> {
+  const insts = allInsts(p.module.body)
+  const byId = new Map<number, Inst>()
+  for (const i of insts) if ('id' in i) byId.set(i.id, i)
+  /** The input word an f32 value is the bits of, read at the invocation's base plus a literal. */
+  const word = (id: number): number | null => {
+    const bits = byId.get(id)
+    const read = bits?.op === 'bits' ? byId.get(bits.a) : undefined
+    const at = read?.op === 'read' ? read.path[1] : undefined
+    const add = typeof at === 'object' ? byId.get(at.at) : undefined
+    const lit = add?.op === 'binary' ? byId.get(add.b) : undefined
+    return lit?.op === 'lit' ? lit.v[0] : null
+  }
+  const out = new Set<number>()
+  for (const i of insts) {
+    const from = i.op === 'cast' ? byId.get(i.a) : undefined
+    if (from === undefined || !('t' in from) || !from.t.startsWith('f32')) continue
+    for (const id of from.op === 'make' ? from.args : [from.id]) {
+      const w = word(id)
+      if (w !== null) out.add(w)
+    }
+  }
+  return out
+}
+
+test('the integer programs: `families` is the module\'s own count of each family, and the 32 seeds hold abs of an i32 and casts of the subnormal f32 edges', () => {
+  let abs = 0
+  const subnormal = new Set<number>()
+  for (let seed = 1; seed <= 32; seed++) {
+    const p = intProgram(seed)
+    const { exact, most } = familiesIn(p)
+    for (const [f, n] of exact) assert.equal(p.families[f], n, `seed ${seed}: ${f}`)
+    for (const f of FUZZ_FAMILIES) if (!most.has(f) && !exact.has(f)) assert.equal(p.families[f], 0, `seed ${seed}: ${f}, which the module does not hold`)
+    for (const [f, n] of most) assert.ok(p.families[f] <= n, `seed ${seed}: ${f}: ${p.families[f]}, past the ${n} the module could hold`)
+    abs += allInsts(p.module.body).filter((i) => i.op === 'unary' && i.fn === 'abs' && i.t.startsWith('i32')).length
+    // A subnormal: exponent bits 0, mantissa not.
+    const sub = (w: number): boolean => (w & 0x7f800000) === 0 && (w & 0x7fffff) !== 0
+    for (const j of castWords(p)) {
+      for (let inv = 0; inv < FUZZ_INVOCATIONS; inv++) {
+        const w = p.inputs[inv * FUZZ_INPUTS + j]
+        if (sub(w)) subnormal.add(w)
+      }
+    }
+  }
+  assert.ok(abs > 0, 'abs of an i32 (abs(MIN) = MIN)')
+  // The smallest and the largest subnormal of each sign, each cast to an integer (A13).
+  for (const w of [0x00000001, 0x80000001, 0x007fffff, 0x807fffff]) assert.ok(subnormal.has(w), `the f32 input word 0x${w.toString(16)}, cast to an integer`)
 })
 
 // ---------------------------------------------------------------------------------------------------
