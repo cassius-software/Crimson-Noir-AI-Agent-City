@@ -407,13 +407,17 @@ test('intentOf: a question about going asked of a person (I, you, we, everyone, 
     assert.notEqual(intentOf(text), 'bye', JSON.stringify(text))
     for (const said of heard(text)) assert.equal(intentOf(said), 'bye', `heard: ${JSON.stringify(said)}`)
   }
-  // A clause typed with its mark holds the line open even when a farewell alone follows, unless it is small words alone
-  // ('Really? Bye'); the page's recogniser writes a full stop for the mark, and that closes.
-  for (const text of ['I have to go? Bye', 'may we meet again? Bye', 'Have all the fun? See you', 'Kids have all gone home? Bye', 'You too? Bye']) {
+  // A clause typed with its mark is read with its 'may' as it is, not as a wish, and with 'have all' or 'had all' at its
+  // head asking, so it holds the line open even when a farewell alone follows; the page's recogniser writes a full stop
+  // for the mark, and that closes. Any other clause before a farewell alone closes with its mark, as it did before.
+  const markedAsks = ['may we meet again? Bye', 'May you have a great day? See you', 'Have all the fun? See you', 'had all my bags packed? See you', 'Had all I needed? Bye']
+  for (const text of markedAsks) {
     assert.notEqual(intentOf(text), 'bye', JSON.stringify(text))
     for (const said of heard(text)) assert.equal(intentOf(said), 'bye', `heard: ${JSON.stringify(said)}`)
   }
-  for (const text of ['Really? Bye', 'OK? Bye', 'So? See you', 'Right? Take care']) everyForm(text, closes, 'small words before the mark')
+  for (const text of ['Really? Bye', 'OK? Bye', 'So? See you', 'Right? Take care', 'You too? Bye', 'I have to go? Bye', 'Kids have all gone home? Bye', 'Got it? Bye', 'Me? Bye']) {
+    everyForm(text, closes, 'a clause with its mark that does not open before a farewell alone')
+  }
   assert.deepEqual(heard('See you later?'), ['See you later.', 'See you later.'], 'as the page\'s recogniser wrote it')
   assert.equal(intentOf('excuse me do I need to go'), 'greet', 'it goes on to its own intent')
   // A name as the subject is not told from a word a statement with no subject puts there ('was great, gotta go'): typed

@@ -364,6 +364,8 @@ const ASKED_FOR = / (?:tell|show|teach|remind|explain|wonder|wondering)(?: me| u
 const OTHERS_GOING = `(?:${glued('do|does|did|have|has|had|don t|doesn t|didn t|haven t|hasn t|hadn t')}) (?:${OTHERS}) (?:have to|need to|got to|gotta)`
 /** OTHERS_GOING in a clause, which holds the line open even when its last clause is a farewell alone. */
 const GOING_ASKED = new RegExp(` ${OTHERS_GOING} `)
+/** 'have all' or 'had all' at the head of a clause before anything, as a clause typed with a question mark reads it. */
+const HAVE_ALL_ASKED = new RegExp(`^(?: (?:${HEAD_WORDS}|${LEAD_INS}))* (?:have|had) all `)
 /**
  * Anything in a clause that might make the line a question, or hold more to say, when no clause is a farewell alone: a
  * question word, 'if' or 'whether', a verb before a person (but 'may' before a wish) or one that asks before 'it', a
@@ -378,8 +380,6 @@ const MAY_ASK = new RegExp(` (?:${WH}|if|whether|${AUX_PEOPLE}|(?:${ASK_IT}) (?:
 const CLAUSE = /[.,;:!?…。！？，；：]+|\s[-–—]+\s|[–—]/
 /** What may trail a line after its last word (spaces, quotes, emoji): anything but a letter, a digit or a question mark. */
 const TRAILING = /[^\p{L}\p{N}?？]+$/u
-/** A clause of small words alone ('really', 'ok', 'so'), which a question mark after it does not make a question. */
-const SMALL = new RegExp(`^(?: (?:${HEAD_WORDS}))* $`)
 /** A clause that is a farewell and nothing more but its small words. */
 const BARE = new RegExp(`^${BYE_LEAD} (?:${FAREWELL})${BYE_TAIL} $`)
 /** A line that is only 'later' or 'so long' (with an 'ok' or a 'thanks' before), which mean goodbye only alone. */
@@ -441,8 +441,9 @@ function closes(c: string): boolean {
  * heard, split into clauses at its punctuation; `t` is its padded normal form. Chrome's recogniser writes no
  * punctuation, so a line it heard is one clause; the page's own writes capitals and sentence punctuation, so its line
  * reads as typed, but with a full stop where a rising voice asked ('See you later.', 'Bye.'), which closes. Never a
- * goodbye when the line ends with a question mark, a clause typed with its question mark holds more than small words
- * ('may we meet again? Bye', 'I have to go? Bye'; 'Really? Bye' closes), a clause opens as a question (OPENS), a
+ * goodbye when the line ends with a question mark, a clause opens as a question (OPENS) or, typed with its question
+ * mark, does so with its 'may' read as it is, not as a wish, or has 'have all' or 'had all' at its head before anything
+ * (HAVE_ALL_ASKED: 'may we meet again? Bye', 'Have all the fun? See you'; but 'may we meet again, bye' closes), a
  * clause asks about everyone going (OTHERS_GOING: 'oh my god do the others need to go, bye'), a question word turns a
  * verb and its subject round, or it asks to be told something.
  * - Then for sure: the line is only 'later' or 'so long', or its last clause is a farewell alone (with small words, a
@@ -461,10 +462,10 @@ function closes(c: string): boolean {
 function farewell(raw: string, t: string): boolean {
   const end = raw.replace(TRAILING, '')
   if (end.endsWith('?') || end.endsWith('？')) return false
-  const marked = raw.split(/[?？]/).slice(0, -1).map((part) => normalise(part.split(CLAUSE).pop() ?? ''))
-  if (marked.some((c) => c !== '' && !SMALL.test(` ${c} `))) return false
+  const marked = raw.split(/[?？]/).slice(0, -1).map((part) => ` ${normalise(part.split(CLAUSE).pop() ?? '')} `)
   const clauses = raw.split(CLAUSE).map((part) => ` ${normalise(part)} `).filter((c) => c !== '  ')
-  if (clauses.length === 0 || ASKED_FOR.test(t) || WH_TURNED.test(t) || clauses.some((c) => OPENS.test(unwished(c)) || GOING_ASKED.test(c))) return false
+  if (clauses.length === 0 || ASKED_FOR.test(t) || WH_TURNED.test(t) || marked.some((c) => OPENS.test(c) || HAVE_ALL_ASKED.test(c))) return false
+  if (clauses.some((c) => OPENS.test(unwished(c)) || GOING_ASKED.test(c))) return false
   if (BYE_ALONE.test(t) || bare(clauses[clauses.length - 1])) return true
   const mayAsk = (some: readonly string[]): boolean => /[?？]/.test(raw) || some.some((c) => MAY_ASK.test(unwished(c)))
   if (bare(clauses[0])) return !mayAsk(clauses.slice(1))
