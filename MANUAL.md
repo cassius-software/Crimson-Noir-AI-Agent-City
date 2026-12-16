@@ -2466,8 +2466,8 @@ cinema camera, the HUD. Track B is this console on its own.
 
 ### Files, programs and the shell
 
-The prompt is also a small operating system of its own: a tree of directories, 68 programs in `/bin` and a shell
-that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
+The prompt is also a small operating system of its own: a tree of directories, dozens of programs in `/bin` and a
+shell that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
 console hands it. The design, every limit and what is not there yet are in `docs/console-operating-layer.md`.
 
 - **Two kinds of line, one prompt.** A console command typed alone (`stats`, `time 18:30`, `rain on`) runs exactly as
@@ -2536,7 +2536,7 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The console commands inside a shell line (`rain on | wc -l`, `time 10:00` in a loop), and reading or
   writing a file under `/proc/city` or `/sys/city`, earn none of the console commands' own checks.
 - **The full list.** `ls /bin` shows every program (files, text, system, `diff`, `cmp`, `comm`, `grep`, `sed`, `sh`),
-  `man` alone lists all 72 pages, `man -k <word>` searches their names and summaries, and `man <name>` says what one
+  `man` alone lists every page, `man -k <word>` searches their names and summaries, and `man <name>` says what one
   does and, where its page has NOTES, what it does not.
 
 ### The operator tier
