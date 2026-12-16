@@ -13,7 +13,7 @@
  *   depth16 and depth32f), the depth range, the near and far planes, the read-only tests and the unclipped clamp land
  *   where the depths say, an adapter without unclipped depth leaves out exactly the pictures that need it, and the
  *   resolved pictures mix one, two and three samples of a shape in more pixels than the edge budget (so a resolve
- *   that kept one sample fails);
+ *   that kept one sample fails), with every msaa edge clear of the sample positions;
  * - what a scene sends the GPU where its output alone cannot show it: the strips' lists (two restarts in a row in a
  *   u16 and a u32 strip, one opening a strip, the pieces, a restart beside a base vertex), the memory scene's copies
  *   within one resource (in one call each: regions that touch end to end, and two in one level and layer), the
@@ -50,7 +50,7 @@ import type { Backend, Format, Instance } from '../07_Execute_Actions/terminal/n
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
 import {
-  DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, MSAA_BACK, MSAA_COLOURS, PALETTE, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry,
+  DEPTH_COMPARES, INDIRECT_BYTES, INDIRECT_DRAWS, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_SECOND_SHAPES, PALETTE, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry,
 } from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
 
@@ -765,6 +765,37 @@ test('msaa: the resolved pictures mix one, two and three samples of a shape, in 
   const near = (t: readonly number[]): readonly number[] => pure.reduce((a, c) => (c.reduce((n, v, i) => n + Math.abs(v - t[i]), 0) < a.reduce((n, v, i) => n + Math.abs(v - t[i]), 0) ? c : a))
   const one = { ...p, bytes: Uint8Array.from(texels.flatMap((t) => [...near(t)])) }
   assert.equal(compareImage(p, one, scene.tolerance(p)).ok, false)
+})
+
+test('msaa: every edge keeps clear of the four sample positions, a rectangle\'s (a quarter, a half or three quarters into a pixel) by 1/8 pixel, a slanted one by 1/64', () => {
+  const samples: readonly Point[] = [[0.375, 0.125], [0.875, 0.375], [0.125, 0.625], [0.625, 0.875]]
+  const key = (a: Point, b: Point): string => `${a[0]},${a[1]} ${b[0]},${b[1]}`
+  for (const shape of [...MSAA_FIRST_SHAPES, ...MSAA_SECOND_SHAPES]) {
+    const edges = new Set(shape.tris.flatMap((t) => [0, 1, 2].map((e) => key(t[e], t[(e + 1) % 3]))))
+    for (const t of shape.tris) {
+      for (let e = 0; e < 3; e++) {
+        const a = t[e]
+        const b = t[(e + 1) % 3]
+        if (edges.has(key(b, a))) continue
+        const dx = b[0] - a[0]
+        const dy = b[1] - a[1]
+        let least = Infinity
+        for (let y = Math.floor(Math.min(a[1], b[1])) - 1; y <= Math.ceil(Math.max(a[1], b[1])); y++) {
+          for (let x = Math.floor(Math.min(a[0], b[0])) - 1; x <= Math.ceil(Math.max(a[0], b[0])); x++) {
+            for (const [sx, sy] of samples) {
+              const px = x + sx
+              const py = y + sy
+              const k = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy)))
+              least = Math.min(least, Math.hypot(px - (a[0] + k * dx), py - (a[1] + k * dy)))
+            }
+          }
+        }
+        const slanted = dx !== 0 && dy !== 0
+        assert.ok(least >= (slanted ? 1 / 64 : 1 / 8), `${key(a, b)}: ${least} px from a sample`)
+        for (const v of [a, b]) assert.ok(Number.isInteger(v[0] * 16) && Number.isInteger(v[1] * 16), `${key(a, b)}: on the 1/16 pixel grid`)
+      }
+    }
+  }
 })
 
 test('a scene pipeline has a vertex buffer with no attributes before one with attributes', () => {

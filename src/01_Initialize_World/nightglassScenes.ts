@@ -1681,13 +1681,13 @@ function msaaFragment(): LensModule {
  * three quarters into a pixel, so they cover one, two or three of its four samples, each at least 1/8 pixel from
  * every sample; the triangles' edges are slanted, on a 1/16 pixel grid, at least 1/64 pixel from every sample.
  */
-interface MsaaShape {
+export interface MsaaShape {
   readonly tris: readonly Tri[]
   readonly colour: RGBA
   readonly z: number
 }
 /** Drawn in the first pass, which keeps its four samples (store `keep`, no resolve). */
-const MSAA_FIRST_SHAPES: readonly MsaaShape[] = [
+export const MSAA_FIRST_SHAPES: readonly MsaaShape[] = [
   { tris: rect(2.25, 2.5, 12.75, 11.75), colour: MSAA_COLOURS[0], z: 0 },
   { tris: [[[15.75, 2.75], [29.75, 6.25], [19.25, 13.3125]]], colour: MSAA_COLOURS[1], z: 0 },
 ]
@@ -1696,7 +1696,7 @@ const MSAA_FIRST_SHAPES: readonly MsaaShape[] = [
  * a rectangle over parts of both first shapes; a near rectangle, then a farther one behind it, which shows only in the
  * samples the near one left; a slanted triangle, then a farther rectangle behind its edge.
  */
-const MSAA_SECOND_SHAPES: readonly MsaaShape[] = [
+export const MSAA_SECOND_SHAPES: readonly MsaaShape[] = [
   { tris: rect(7.5, 8.25, 17.25, 18), colour: MSAA_COLOURS[4], z: 0.5 },
   { tris: rect(34.5, 2.75, 44.25, 10.5), colour: MSAA_COLOURS[2], z: 0.25 },
   { tris: rect(38, 5, 52, 16), colour: MSAA_COLOURS[3], z: 0.75 },
