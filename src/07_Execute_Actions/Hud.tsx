@@ -23,6 +23,10 @@
  * the first walk's strip under it, and the captions and the shop's or a home's chip above the stick, left of the
  * buttons, where no thumb covers them. The layer stands over the touch layer, so its few buttons (those chips, the
  * microphone's badge) take their taps; its panels take none and let every touch through to the stick and the look.
+ * What is read at a glance and not needed all the time rests with the quiet screen (idleFade.ts): each such panel
+ * carries data-fade with its group on its own glass (status, map or speed), never on a wrapper, and index.css fades
+ * it. What applies now carries none and never rests: a prompt, a chip that is pressed, a toast, the captions, REC, an
+ * open microphone's light, a fresh progress cue.
  * What breaks if it is removed? The player loses location, time, speed, signals and control hints.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -358,7 +362,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const captureHint = family === 'keyboard' && !touch && !s.supplier.pointerLocked && !terminalOpen && moved < HINT_UNTIL_METRES
   const chipKeys = controlHints(family, driving, 'all').filter((h) => (driving ? CHIP_DRIVE : CHIP_FOOT).has(h.action))
   const captureChip = (withKeys: boolean) => (
-    <div className={`max-w-full px-4 py-2.5 ${panel}`} data-hint="capture">
+    <div className={`max-w-full px-4 py-2.5 ${panel}`} data-hint="capture" data-fade="status">
       <div className="flex items-center justify-center gap-2 text-[13px] font-medium">
         <MouseIcon />
         <span>Click to capture the mouse, or drag to look</span>
@@ -544,7 +548,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
     </div>
   ))
   const speedChip = (
-    <div className={`flex items-center gap-2.5 py-2 pr-2.5 pl-3.5 ${panel}`} data-hud="speed">
+    <div className={`flex items-center gap-2.5 py-2 pr-2.5 pl-3.5 ${panel}`} data-hud="speed" data-fade="speed">
       <div className="text-right">
         <div className="text-2xl leading-none font-semibold tabular-nums tracking-tight">{c.speedKmh.toFixed(0)}</div>
         <div className={`mt-0.5 text-[10px] ${muted}`}>km/h · {c.gear}</div>
@@ -571,7 +575,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       {visible && !compact && (
         <div className={FRAME_WIDE}>
           <div className="absolute top-0 left-0 flex flex-col items-start gap-2">
-            <div className={`flex items-center gap-4 py-3 pr-5 pl-3.5 ${panel}`}>
+            <div className={`flex items-center gap-4 py-3 pr-5 pl-3.5 ${panel}`} data-fade="status">
               <MonolithLogo size={36} title="" />
               <div className="min-w-0">
                 <div className="flex items-center text-[15px] font-semibold tracking-tight">{BRAND.name}{nameTag}</div>
@@ -591,7 +595,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             {progressChip}
           </div>
 
-          <div className={`absolute top-0 right-0 w-72 px-5 py-4 ${panel}`}>
+          <div className={`absolute top-0 right-0 w-72 px-5 py-4 ${panel}`} data-fade="status">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3">
               <Kpi label="Population" value={s.process.pedestrians.toLocaleString()} muted={muted} />
               <Kpi label="Vehicles" value={s.process.vehicles} muted={muted} />
@@ -648,7 +652,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
 
           <Minimap s={s} dark={dark} ui={1} layer={mapLayer} homes={homes} className={`absolute bottom-0 left-0 h-52 w-52 overflow-hidden rounded-full border-4 ${mapRing}`} />
 
-          <div className={`absolute right-0 bottom-0 flex items-end gap-4 px-5 py-4 ${panel}`}>
+          <div className={`absolute right-0 bottom-0 flex items-end gap-4 px-5 py-4 ${panel}`} data-fade={driving ? 'speed' : 'status'}>
             {driving ? (
               <>
                 <div className="text-right">
@@ -694,7 +698,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                     First Law's count, the sensor flips, the input rate beside the camera's, the Auto mark) are the
                     console's there: with the minimap 7 rem tall beside it, the header and the first walk's strip are
                     all that column holds before Sloane's chip must start lower. */}
-                <div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">
+                <div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel" data-fade="status">
                   <div className="flex max-w-full items-center gap-2.5">
                     <MonolithLogo size={28} title="" />
                     <div className="min-w-0">
@@ -724,7 +728,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                 {/* On a short screen the readout keeps to three lines and 12 rem, so it stays beside the header and
                     above Sloane's chip: a device line (a paired pad) takes the First Law line's place. */}
                 {tight && (toasts.length > 0 ? <div className="flex w-48 max-w-full flex-col gap-2">{toasts}</div> : (
-                  <div className={`max-w-[min(100%,12rem)] px-3 py-2 text-[11px] ${panel}`} data-hud="panel">
+                  <div className={`max-w-[min(100%,12rem)] px-3 py-2 text-[11px] ${panel}`} data-hud="panel" data-fade="status">
                     {(!c.region || c.streets) && (
                       <div className="flex items-center gap-2">
                         <Signal label="E–W" light={c.signalEW} />
@@ -871,6 +875,7 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
       aria-pressed={open}
       title={[voice.detail, voice.speech].filter(Boolean).join(' · ') || undefined}
       className={`pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
+      data-fade={open ? undefined : 'status'}
       data-hint="voice"
       data-mic={voice.phase}
       data-mic-pill
@@ -921,6 +926,7 @@ function MicBadge({ voice, onMic, panel, slotOnly = false }: {
       className={`pointer-events-auto relative flex h-7 w-7 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
       data-hint="voice"
       data-mic={voice.phase}
+      data-fade={open || slot ? undefined : 'map'}
     >
       <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden="true">
         <rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" />
@@ -1042,7 +1048,7 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cueAt])
   return (
-    <div className={`relative flex max-w-full flex-col items-start px-3 py-1.5 text-[11px] font-semibold tabular-nums ${panel}`} data-hint="progress">
+    <div className={`relative flex max-w-full flex-col items-start px-3 py-1.5 text-[11px] font-semibold tabular-nums ${panel}`} data-hint="progress" data-fade={p.cue ? undefined : 'status'}>
       <span ref={ring} aria-hidden className={`pointer-events-none absolute -inset-px rounded-noir-panel opacity-0 ring-2 ${p.cue === 'critical' ? 'ring-noir-amber/80' : 'ring-noir-titanium-100/70'}`} />
       <span aria-hidden className="flex max-w-full items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-noir-crimson" />
@@ -1271,5 +1277,5 @@ function Minimap({ s, dark, ui, className, layer = null, homes = null }: { s: Si
     ctx.fillText('N', 0, -size / 2 + 18 * ui)
     ctx.restore()
   }, [s, dark, ui, layer, homes])
-  return <canvas ref={ref} width={208} height={208} className={className} />
+  return <canvas ref={ref} width={208} height={208} className={className} data-fade="map" />
 }
