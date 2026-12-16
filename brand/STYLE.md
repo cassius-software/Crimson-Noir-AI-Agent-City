@@ -93,6 +93,16 @@ top edge, the crimson light (`crimson` at 0.10 at the top edge, gone by 46% of t
   for the crimson edge of a chosen control.
 - **Under a pointer** a control's wash lifts and a pressed glass surface's edge lights (white at 0.28); a finger
   gets neither, since it cannot hover and would leave the last control tapped lit.
+- **At rest** (the quiet screen, `glass.rest`). What is glanced at and not needed all the time fades while nothing
+  needs it, so the city is the picture: the header and the readouts to 0.30, the minimap to 0.50, the speedometer to
+  0.55, the thumb controls and Sloane's chip to 0.42. Only the opacity changes, on the glass itself and never on a
+  wrapper round it (an ancestor under 1 cuts the glass off from the city it blurs); the piece keeps its place, its
+  size and its press. It is back in 150 ms and fades over 900 ms. A piece at rest is under the contrast the glass
+  promises: it is there to be found, not read. So nothing that is read or applies now ever rests (a card, a prompt, a
+  toast, the captions, a recording's chip, an open microphone), a press, a tap on the city, a moving mouse, the pad's
+  menu, the keyboard's focus and the piece's own news bring it back, and high contrast, reduced transparency, forced
+  colours, switch scanning, the dwell click and the player's own switch turn the whole thing off. A new piece of HUD
+  takes `data-fade` with a group only if a player can do without reading it for minutes at a time.
 
 ## Typography
 
@@ -127,7 +137,8 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
 
 ## Motion
 
-- `fast` 250ms for state (hover, press, a toggle); `reveal` 1200ms for an entrance (the boot veil).
+- `fast` 250ms for state (hover, press, a toggle); `reveal` 1200ms for an entrance (the boot veil); the quiet
+  screen's own pair, 150ms back and 900ms to rest (`glass.rest`).
 - One curve: `cubic-bezier(0.4, 0, 0.2, 1)`. `prefers-reduced-motion` collapses every reveal to `fast` and stills
   every pulse and transition.
 

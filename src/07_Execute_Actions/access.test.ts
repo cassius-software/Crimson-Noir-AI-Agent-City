@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   ACCESS_DEFAULTS, ACCESS_FIELDS, ACCESS_KEY, CAPTION_PX, CVD_SIM, DALTON_K, IDENTITY, SCALES, accessBridge, accessFromQuery, accessStatus,
-  applyAccess, applyGlass, glassOf, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, visionMatrix, visionWord, withAccess,
+  applyAccess, applyGlass, glassOf, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, toggleFade, visionMatrix, visionWord, withAccess,
   type AccessSettings, type KeyStore, type Mat3,
 } from './access.ts'
 
@@ -35,9 +35,11 @@ test('kept settings: the defaults without a store or a record, or with anything 
   )
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, scale: 160 }) })).scale, 100, 'a scale off the steps')
   const s = store()
-  const next: AccessSettings = { contrast: 'normal', vision: 'tritan', scale: 200, captions: 'large', dwell: true, scan: true, pad: 'left', announce: false, keys: 'on' }
+  const next: AccessSettings = { contrast: 'normal', vision: 'tritan', scale: 200, captions: 'large', dwell: true, scan: true, pad: 'left', announce: false, keys: 'on', fade: false }
   assert.deepEqual(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, dwell: 'yes', scan: 1, pad: 'feet', announce: false, keys: 'always' }) })), { ...ACCESS_DEFAULTS, announce: false }, 'the hands\' fields: booleans, a hand and a keys word, or the defaults')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, keys: 'off' }) })).keys, 'off')
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, fade: false }) })).fade, false, 'the quiet screen switched off is kept')
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, fade: 'never' }) })).fade, true, 'a fade that is no boolean reads as the default: on')
   saveAccess(next, s)
   assert.deepEqual(loadAccess(s), next)
   assert.ok(Object.isFrozen(loadAccess(s)))
@@ -57,6 +59,9 @@ test('the URL for one visit: each option over the kept settings, ?ui rounded to 
   assert.deepEqual(accessFromQuery(q('dwell=maybe&pad=feet&announce=&keys=always'), ACCESS_DEFAULTS), ACCESS_DEFAULTS, 'words that are neither on nor off, a hand that is not one and a keys word that is not one change nothing')
   assert.deepEqual(accessFromQuery(q('keys=on')), { ...ACCESS_DEFAULTS, keys: 'on' })
   assert.deepEqual(accessFromQuery(q('keys=off'), { ...ACCESS_DEFAULTS, keys: 'on' }), { ...ACCESS_DEFAULTS, keys: 'off' })
+  assert.deepEqual(accessFromQuery(q('fade=0')), { ...ACCESS_DEFAULTS, fade: false }, 'the quiet screen off for one visit')
+  assert.deepEqual(accessFromQuery(q('fade=on'), { ...ACCESS_DEFAULTS, fade: false }), ACCESS_DEFAULTS, 'and on over a kept off')
+  assert.equal(accessFromQuery(q('fade=slowly'), ACCESS_DEFAULTS), ACCESS_DEFAULTS, 'a fade word that is neither changes nothing')
   assert.deepEqual(accessFromQuery(q('dwell=0&scan=false'), { ...ACCESS_DEFAULTS, dwell: true, scan: true }), ACCESS_DEFAULTS, 'off over a kept on')
   assert.ok(Object.isFrozen(accessFromQuery(q('ui=125'))))
   assert.equal(accessFromQuery(q('ui=140')).scale, 150)
@@ -107,8 +112,13 @@ test("withAccess: each field from the console's words, case, blanks and a traili
   assert.equal(withAccess(ACCESS_DEFAULTS, 'text', '160'), 'access: text is one of 100, 125, 150, 175, 200 (percent)')
   assert.equal(withAccess(ACCESS_DEFAULTS, 'text', ''), 'access: text is one of 100, 125, 150, 175, 200 (percent)', 'an empty number is not 0')
   assert.equal(withAccess(ACCESS_DEFAULTS, 'captions', 'big'), 'access: captions is one of normal, large, huge')
-  assert.equal(withAccess(ACCESS_DEFAULTS, 'font', '12'), "access: nothing to set called 'font': contrast, vision, text, captions, dwell, scan, pad, announce, keys")
-  assert.deepEqual([...ACCESS_FIELDS], ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys'])
+  assert.equal(withAccess(ACCESS_DEFAULTS, 'font', '12'), "access: nothing to set called 'font': contrast, vision, text, captions, dwell, scan, pad, announce, keys, fade")
+  assert.deepEqual([...ACCESS_FIELDS], ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'fade'])
+  assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'fade', 'OFF'), { ...ACCESS_DEFAULTS, fade: false })
+  assert.equal(withAccess(ACCESS_DEFAULTS, 'fade', 'slow'), 'access: fade is on or off')
+  assert.deepEqual(toggleFade(ACCESS_DEFAULTS), { ...ACCESS_DEFAULTS, fade: false })
+  assert.deepEqual(toggleFade(toggleFade(ACCESS_DEFAULTS)), ACCESS_DEFAULTS)
+  assert.ok(Object.isFrozen(toggleFade(ACCESS_DEFAULTS)))
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'keys', 'ON'), { ...ACCESS_DEFAULTS, keys: 'on' })
   assert.equal(withAccess(ACCESS_DEFAULTS, 'keys', 'always'), 'access: keys is one of auto, on, off')
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'dwell', 'ON'), { ...ACCESS_DEFAULTS, dwell: true })
@@ -178,7 +188,7 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.equal((root.dataset as Record<string, string>).scan, undefined, 'never data-scan, which marks the control the scan offers')
 
   const lines = accessStatus({ ...ACCESS_DEFAULTS, vision: 'deutan', scale: 175, captions: 'huge', pad: 'left' }, true)
-  assert.equal(lines.length, 10)
+  assert.equal(lines.length, 11)
   assert.match(lines[0], /^contrast {2}auto \(the system asks for more: high\) {2}\(access contrast auto\|high\|normal\)$/)
   assert.match(lines[1], /^vision {4}deutan \(green weak or blind\)/)
   assert.match(lines[2], /^text {6}175 % {2}\(access text 100\|125\|150\|175\|200\)$/)
@@ -190,7 +200,12 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.match(lines[8], /^keys {6}auto: on screen for a pad, a switch, a resting pointer, and a phone at the prompt {2}\(access keys auto\|on\|off\)$/)
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, keys: 'on' }, false)[8], /^keys {6}on: on screen for every field {2}/)
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, keys: 'off' }, false)[8], /^keys {6}off: never on screen {2}/)
-  assert.ok(lines[9].includes(ACCESS_KEY) && lines[9].includes('?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys='))
+  // The quiet screen: its switch, and what holds it off while it is on (lines[9] is under a system asking for more contrast).
+  assert.match(lines[9], /^fade {6}on: the interface rests, faded, while nothing needs it \(held off now by high contrast\) {2}\(access fade on\|off\)$/)
+  assert.match(accessStatus(ACCESS_DEFAULTS, false)[9], /^fade {6}on: the interface rests, faded, while nothing needs it {2}\(access fade on\|off\)$/)
+  assert.match(accessStatus({ ...ACCESS_DEFAULTS, scan: true, dwell: true }, false)[9], /^fade {6}on: [^(]*\(held off now by scan, dwell\) {2}/)
+  assert.match(accessStatus({ ...ACCESS_DEFAULTS, fade: false, scan: true }, true)[9], /^fade {6}off: every panel and control stays at full strength {2}\(access fade on\|off\)$/, 'switched off, nothing is said to hold it')
+  assert.ok(lines[10].includes(ACCESS_KEY) && lines[10].includes('?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade='))
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, dwell: true, scan: true, pad: 'right', announce: false }, false).slice(4, 8).join('\n'), /^dwell {5}on: a pointer resting[^\n]*\nscan {6}on: the controls are offered[^\n]*\npad {7}right hand: its stick moves, with R1 held[^\n]*\nannounce {2}off/)
   assert.match(accessStatus(ACCESS_DEFAULTS, false)[0], /^contrast {2}auto \(the system asks for no more: normal\)/)
   assert.doesNotMatch(accessStatus({ ...ACCESS_DEFAULTS, contrast: 'high' }, false)[0], /the system/, 'a set contrast says nothing of the system')
@@ -213,12 +228,14 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.equal(held.pad, 'right')
   assert.deepEqual(b.set('keys', 'off'), { line: accessStatus({ ...ACCESS_DEFAULTS, vision: 'protan', scale: 125, pad: 'right', keys: 'off' }, false)[8] }, 'and the keys theirs')
   assert.equal(held.keys, 'off')
+  assert.deepEqual(b.set('fade', 'off'), { line: accessStatus({ ...ACCESS_DEFAULTS, vision: 'protan', scale: 125, pad: 'right', keys: 'off', fade: false }, false)[9] }, 'and the quiet screen its own')
+  assert.equal(held.fade, false)
   note = 'needs the post-processing chain, which ?post=0 turned off'
   assert.match(b.status()[1], /^vision {4}protan[^\n]*, but not drawn now: it needs the post-processing chain, which \?post=0 turned off {2}\(access vision/, 'a filter the chain cannot draw says so')
   assert.match(b.reset(), /^access: the defaults/)
   assert.equal(held, ACCESS_DEFAULTS)
-  assert.equal(writes.length, 5)
-  assert.deepEqual(wholes, [false, false, false, false, true], 'a reset is kept whole; a change only by its field')
+  assert.equal(writes.length, 6)
+  assert.deepEqual(wholes, [false, false, false, false, false, true], 'a reset is kept whole; a change only by its field')
   assert.doesNotMatch(b.status()[1], /not drawn/, 'no filter, nothing to say')
 })
 

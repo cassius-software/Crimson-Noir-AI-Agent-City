@@ -15,6 +15,36 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
+  across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
+  all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the
+  minimap to 0.50, the speedometer to 0.55, the stick, the thumb buttons and Sloane's chip to 0.42
+  (`brand/tokens.json` `glass.rest`). Only the opacity changes: every piece keeps its place, its size and its press, so
+  a button is pressed at rest exactly as before. Everything is up for 8 s when the city shows and 4 s after a wake. A
+  group comes back for its own news (another district, into or out of a car, a car in reach, a ping, the clock set, a
+  different controller picked up, Sloane's card closing), for a press on its box, for a tap on the bare city
+  (everything), and for a mouse that moves while it is not captured (what the cursor rests on stays up). The
+  speedometer stays up over the posted limit and everything stays up while the pad's menu is open. A control under a
+  finger is lit alone; a latch that is on stays lit. Cards, prompts that apply now, toasts, captions, the recording's
+  chip and an open microphone never rest. It is off under high contrast, switch scanning, the dwell click, reduced
+  transparency and forced colours, and by the player's own switch: `access fade off`, the Menu's Auto-fade item,
+  `?fade=0`. The rules are one pure file (`src/07_Execute_Actions/idleFade.ts`, 12 tests beside it, which also hold
+  each resting piece to a glass element and the styles to the token file); `idleFadeHost.ts` reads presses passively
+  and writes `data-rest` on `<html>`, and `src/index.css` does the fading. The browser job has a new scenario,
+  `quiet` (22 checks): as a phone held upright at 360 by 552 it reads every piece's opacity and box at rest and lit,
+  taps the city, presses the header, holds a button, latches Run, walks with the stick, comes into reach of a car,
+  takes the wheel and switches Auto-fade off and on in the Menu; on a desktop it moves the mouse, rests it on a panel,
+  captures it, walks, clicks with it captured, types `access fade off`, `on` and `access contrast high`, and opens a script pad's menu. What it
+  is not: one Chrome on Linux on a software GPU with injected events; the phone is a user agent, a screen size and
+  touch emulation, the pad a script. The speedometer held up over the limit is tested in the rule book only (no car
+  gets to speed in time at a few frames a second). The levels were chosen on screenshots of that software render; how
+  they read over the real city on a real display, and on a phone outdoors, is unverified. A piece at rest is below the
+  contrast the glass promises, by design: it is there to be found, not read. One thing the harness learnt: an injected
+  touch's end is sent once the page has answered its start, so the page saw a plain injected tap down for 108 to 298 ms
+  at 5 frames a second and for about 448 ms with its main thread held up further, which is a hold and wakes nothing
+  (0 of 8 such taps counted; on a slower machine the check failed one run in three). The scenario's tap now carries its
+  own stamps, 60 ms apart (8 of 8 on the same held-up page), and its row says how long the page saw the press down. A
+  real phone stamps a touch when the glass feels it, so the city's rule, which reads those stamps, is unchanged.
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
