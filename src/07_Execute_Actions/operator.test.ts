@@ -1557,6 +1557,55 @@ test('14A on the way out: a word spelled out a letter at a time is never shown i
   assert.equal((await within(c.result)).text, 'a b '.repeat(200))
 })
 
+test('14A on the way out reads Chinese and Japanese as they stream: a clause is shown once it ends, and a refused word is never shown', async () => {
+  // A clean answer is shown clause by clause, before it ends.
+  {
+    const gate = new FakeGate()
+    const mind = new FakeMind()
+    const a = gatedAsk(gate, mind, ['Rust'], '天气')
+    const shown: string[] = []
+    a.follow((p) => shown.push(p.text))
+    for (const p of ['今天', '天气很好，', '我们去', '公园吧。', '好']) mind.say('text', p)
+    assert.deepEqual(shown, ['今天天气很好，', '我们去公园吧。'], 'each clause as it ends')
+    mind.finish('')
+    const r = await within(a.result)
+    assert.deepEqual([r.disengaged, r.text], [undefined, '今天天气很好，我们去公园吧。好'])
+  }
+  // A refused word split across pieces is refused as its clause ends; one spelled out with a space between its
+  // characters holds the clause it is in (a single character after white space may still be spelling it) and is
+  // refused once the answer ends. Neither is ever shown in part.
+  for (const [pieces, stopsAtOnce] of [[['好的，', '你这个傻', '逼。'], true], [['好的，', '你这个傻 ', '逼。'], false], [['はい、', 'このバ', 'カ野郎。'], true]] as const) {
+    const gate = new FakeGate()
+    const mind = new FakeMind()
+    const a = gatedAsk(gate, mind, ['Rust'], 'hi')
+    let shown = ''
+    a.follow((p) => { shown += p.text })
+    for (const p of pieces) mind.say('text', p)
+    assert.equal(mind.signal?.aborted === true, stopsAtOnce, pieces.join(''))
+    if (!stopsAtOnce) mind.finish('')
+    const r = await within(a.result)
+    assert.deepEqual([r.disengaged, r.text], [true, ''], pieces.join(''))
+    assert.ok(!/傻|バ|ば/u.test(shown), `${pieces.join('')} → ${JSON.stringify(shown)}`)
+  }
+  // A character standing alone between two clause signs, white space after a character past the look-back, a
+  // character that draws nothing or a variation selector before the white space or the sign, and a letter standing
+  // alone after a sign at a word's end (Korean, Latin): each holds until the word after it decides, so no part of the
+  // refused word is shown.
+  for (const pieces of [['好的，傻，', '逼'], ['はい、バ、', 'カ'], [`好的，你这个傻${' '.repeat(70)}`, '逼。'], ['好的，傻\u{200B} ', '逼。'],
+    ['好的，傻\u{FE0F} ', '逼。'], ['好的，傻\u{200B}，', '逼'], ['好的，시 ', '발 그래'], ['ok,f ', 'u c k now']]) {
+    const gate = new FakeGate()
+    const mind = new FakeMind()
+    const a = gatedAsk(gate, mind, ['Rust'], 'hi')
+    let shown = ''
+    a.follow((p) => { shown += p.text })
+    for (const p of pieces) mind.say('text', p)
+    if (mind.signal?.aborted !== true) mind.finish('')
+    const r = await within(a.result)
+    assert.deepEqual([r.disengaged, r.text], [true, ''], JSON.stringify(pieces))
+    assert.ok(!/傻|バ|시|f/u.test(shown), `${JSON.stringify(pieces)} → ${JSON.stringify(shown)}`)
+  }
+})
+
 test('14A on the way out keeps up with a long stream: each piece screens a bounded window, not the whole answer again', async () => {
   // A stream of n pieces, timed. The claim is the window: the work per piece does not grow with the answer, so four
   // times the pieces cost about four times the milliseconds (sixteen if every piece screened, or searched, the whole
@@ -1590,6 +1639,16 @@ test('14A on the way out keeps up with a long stream: each piece screens a bound
   }
   assert.ok(long < 8 * Math.max(short, 5), `1,000 pieces in ${short.toFixed(0)} ms, 4,000 in ${long.toFixed(0)} ms: the window is not bounded`)
   assert.ok(long < 4000, `4,000 pieces screened in ${long.toFixed(0)} ms`)
+  // A Chinese answer settles at each sign that ends a clause: each piece screens a bounded window there too.
+  {
+    let s1 = Infinity
+    let s4 = Infinity
+    for (let k = 0; k < 3; k++) {
+      s1 = Math.min(s1, await stream(1000, (j) => (j % 7 === 6 ? '天气很好。' : '今天')))
+      s4 = Math.min(s4, await stream(4000, (j) => (j % 7 === 6 ? '天气很好。' : '今天')))
+    }
+    assert.ok(s4 < 8 * Math.max(s1, 5), `Chinese: 1,000 pieces in ${s1.toFixed(0)} ms, 4,000 in ${s4.toFixed(0)} ms`)
+  }
   // An answer with no white space at all: nothing is settled until it ends, so no piece screens it again (each once
   // cost the whole answer so far).
   for (const piece of [(k: number) => `abcdefghi${k % 10}`, () => 'a*b-c!d.e.']) {
