@@ -1661,9 +1661,9 @@ const blend: Scene = {
 /**
  * The background and the shapes' colours. Every colour channel is 0.1875, 0.25 or 0.3125: one sample of four moves a
  * pixel by 4 units or more, and a resolve that averages sRGB bytes instead of light lands within 1 unit of one that
- * averages light, for any four samples (A26: the averaging space is not pinned). Alpha is 0.625, 0.875 or 1. Every
- * value is a whole number of rgba8 units apart from every other, a multiple of 4, so the resolve's averages are
- * whole numbers there, and exact binary fractions in rgba16f.
+ * averages light, for any four samples (A26: the averaging space is not pinned). Alpha is 0.625, 0.875 or 1. Stored
+ * in rgba8, any two values lie a multiple of 16 units apart, so the average of four stored samples is a whole number
+ * of units; in rgba16f every value and every average is an exact binary fraction.
  */
 export const MSAA_BACK: RGBA = [0.25, 0.25, 0.25, 1]
 export const MSAA_COLOURS: readonly RGBA[] = [[0.3125, 0.1875, 0.25, 0.875], [0.1875, 0.3125, 0.3125, 0.625], [0.3125, 0.3125, 0.1875, 1], [0.1875, 0.1875, 0.3125, 0.875], [0.25, 0.3125, 0.1875, 0.625]]
