@@ -273,7 +273,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
 | `?contrast=high`, `?contrast=normal` | High contrast for every card for this visit, or none even where the system asks for more (default `auto`: the operating system's own switch; see Accessibility under Onboarding and the spatial HUD) |
 | `?vision=protan`, `deutan`, `tritan` | A colour-vision filter over the finished frame for this visit (`none` turns a kept one off) |
-| `?ui=150` | The text size of every card for this visit: 100, 125, 150, 175 or 200 percent (another number goes to the nearest step) |
+| `?ui=150` | The text size of every card for this visit: 100, 125, 150, 175 or 200 percent (another number goes to the nearest step); in a window larger than 1,920 by 1,080 px it multiplies the screen's fit (see Accessibility) |
 | `?captions=large`, `?captions=huge` | The caption strip's size for this visit |
 | `?dwell=1`, `?scan=1` | The dwell click, or single-switch scanning, for this visit (`0` turns a kept one off; see Accessibility) |
 | `?pad=left`, `?pad=right` | A one-handed pad layout for this visit (`both` restores the two-handed one; see Accessibility) |
@@ -1293,7 +1293,43 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   runs at every tier; where the page turned the chain off (the lite profile, a split screen, `?post=0`, a headset)
   the filter is not drawn, and `access` says so and why. The **text size** (`access text
   125|150|175|200`, the Menu's Text size item, `?ui=150`) enlarges every card (the first walk's too), the touch
-  Menu's list and the console's text, never the canvas or the touch buttons, which are sized for thumbs. With a larger text size the first
+  Menu's list and the console's text, never the canvas or the touch buttons, which are sized for thumbs. The **screen's
+  fit** needs no setting and comes first (`07_Execute_Actions/screenFit.ts`): in a window larger than 1,920 by 1,080 px
+  (a 1440p, ultrawide, 4K or 5K monitor the system does not scale, a wall display) everything the text size enlarges is
+  laid out as in a 1,920 by 1,080 window and enlarged by the smaller of the window's width over 1,920 and its height
+  over 1,080: 1.333 at 2,560 by 1,440 and at 3,440 by 1,440, 2 at 3,840 by 2,160, 2.666 at 5,120 by 2,880, never more
+  than 4. So the HUD and the cards keep the share of the picture they have at 1080p instead of shrinking into its
+  corners, and the text size multiplies it: 150 % at 3,840 by 2,160 is three times. A window no wider than 1,920 or no
+  taller than 1,080 px is left as it was (a laptop, a tablet, a phone, a 1080p ultrawide, a 1080p or 1440p monitor
+  stood on end; a 4K monitor on end counts 2,160 px across and is enlarged by 1.125). The fit reads the window alone,
+  in CSS pixels: a television is not told from a monitor of its size, because a browser says nothing of how far away
+  the viewer sits. No setting turns the fit off, and above that size the browser's own zoom no longer changes the size
+  of what the fit enlarges until it passes the fit: zoomed out, the window counts more CSS pixels and the fit grows by
+  as much, up to its most; zoomed in, it counts fewer and the fit falls by as much. In a 3,840 by 2,160 window the HUD,
+  the cards and the console's text are the same size from 50 % to 200 % of browser zoom, in a 2,560 by 1,440 window up
+  to 133 %; past that the browser's zoom enlarges them as it always did, and the text size (125 to 200 %) is the
+  setting that enlarges them at once. That is the rule's arithmetic: no check zooms the browser. The touch buttons and
+  the on-screen keyboard's own keys are not enlarged (by the stylesheet its folded chip is, and the legend it shows a
+  pad by up to 1.25): the page cannot tell a larger screen from a denser one, so on a dense touch monitor that the
+  system does not scale, or on a 4K television at 100 % with a pad, they are as small against the screen as they were
+  before. On every change the browser job's `bigscreen` scenario (`tools/browser/smoke.mjs`) resizes one page through
+  eight window sizes, from a laptop's 1,366 by 768 to 5,120 by 2,880 with an ultrawide and a screen stood on end among
+  them, and reads the fit the page set at each; at 3,840 by 2,160 every box of the HUD, Sloane's card, the first
+  walk's card and an open conversation against its own box at 1,920 by 1,080, doubled (a line set in tabular figures,
+  such as the microphone's pill and the progress line, and each box inside it by its top and height alone); there and
+  at 2,560 by 1,440, 3,440 by 1,440 and 5,120 by 2,880 the widths of six named parts, those two lines and the minimap
+  among them, against the fit; the HUD's four named parts there at all eight sizes, both cards too
+  from 1,920 by 1,080 up, and every named part wholly on screen; the console at the foot of its output, 45 % of the
+  window tall, its text enlarged; the text size 150 % at 3,840 by 2,160 making the zoom 3; then a second page, posing
+  as Chrome on Windows with touch points, at 2,560 by 1,440 and 3,840 by 2,160, where the page judges the touch layout
+  valid and the stick walks. Those are window sizes set by the browser's device emulation in one Chrome on Linux in
+  the one font the runner has for the page (DejaVu Sans, by its figures), with the city drawn at a quarter of its
+  resolution each way (a sixteenth of its pixels): no real monitor, no display scaling by a system, no zoom of the
+  browser's own, no television, and above 1080p no view but those named. Which text stands at the edge of its box
+  changes with the font: in DejaVu Sans the HUD's label "Sensor flips" broke in two at 3,840 by 2,160, and the
+  quality's name "Minimal" was cut short at any size, until their columns were made as wide as what stands in them at
+  the least; no system font of Windows or of an Apple device was measured. With a
+  larger text size the first
   walk's card stands beside Sloane's open card only in a window that wide at that size (1,920 px at 200 %; it steps
   aside while hers is open below that), and where the window is small at that size (under about 1,000 px tall at
   200 %) it stands at the foot of the screen instead of under the HUD's readout. Sloane's chip stays on a phone's
@@ -2257,7 +2293,9 @@ the line holds text, it types its character like any other key, and so does `~` 
 that key types anything else (Hungarian `0`, Russian `ё`, Italian `\`), and on a keyboard without it (a Mac's Japanese
 board), it always types and Esc closes the console. It is a drop-down TTY: black at 85 % opacity, monospace, an
 ash-style prompt, a React overlay at `z-index: 9999`. The simulation keeps running underneath, and game input is
-suspended while you type.
+suspended while you type. It follows its output unless you scroll up, and keeps following when its box changes size
+with nothing printed (the window resized, the text size changed): before, a console opened in a small window and then
+maximised stood scrolled up at an older line until the next Enter.
 
 - `stats` is live: Rapier step latency, physics phase, substeps, bodies, colliders and CCD bodies;
   drawn agents (near, far, total); fps, frame time, p95, p99, CPU and GPU time; quality tier; kernel
@@ -6476,13 +6514,15 @@ plain yes.
 - Keys and mouse: yes. Every change. In Linux Chrome injected keys and the mouse press each of the 15 control
   actions, each effect read back; the look both captured and as a drag. Still to show: A, S, D and the arrow keys on
   foot, the [ key and steering at the wheel; then a real keyboard and mouse.
-- Touch: in part. No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone
-  profile; the touch laptop rule is a Node test on fake events. Still to show: A desktop-profile scenario with touch
-  points beside a mouse (a touch laptop), or a real two-in-one. Shown by: `tools/browser/smoke.mjs`, `phone: the
-  virtual stick walks the avatar` (run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a
-  file, Ultra and Peak, lite, the console alone`); `src/04_Connect_Hardware/input.test.ts`, `a touch laptop: a finger
-  brings the touch overlay, the mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test
-  suite, the build, the smoke test, the agent`).
+- Touch: in part. Every change: this Chrome as Windows with touch points. A touch brings the buttons at 1080p, judged
+  valid there and at 1440p and 4K, where the stick walks. Still to show: Each touch button pressed on a desktop page
+  (only the stick is); touch beside a moving mouse in a browser; a real two-in-one or touch monitor. Shown by:
+  `tools/browser/smoke.mjs`, `bigscreen: on a desktop with a touch screen of 2560x1440 and of 3840x2160 the touch
+  buttons keep the size they have at 1920x1080, the page judges their layout valid, and the stick walks the avatar`
+  (run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
+  console alone`); `src/04_Connect_Hardware/input.test.ts`, `a touch laptop: a finger brings the touch overlay, the
+  mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke
+  test, the agent`).
 - Gamepad: in part. A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it
   each of the 15 control actions is pressed and its effect read. Still to show: A virtual pad device under a headed
   Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised. Shown by:
@@ -6490,10 +6530,10 @@ plain yes.
   HUD, and Show HUD shows it again`, `split: a pad without the standard mapping walks player 1 (read by position)`,
   `tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed` (all run by `ci.yml`, job
   `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
-- Auto-scaling: yes. Every change, headless Chromium, a software adapter: class, tier range, a faked big card
-  starting on Ultra, layouts to 1366 px wide, three views at 200 % text. Still to show: A real GPU to see a tier
-  held; layouts at 1080p and 4K. At 200 % text only Sloane's chip, her goal view and a debug partner's conversation
-  are measured.
+- Auto-scaling: yes. Every change, headless Chromium, a software adapter: tier range, a faked big card starting on
+  Ultra, the interface doubled at 3840x2160, on screen at 8 sizes. Still to show: A real GPU to see a tier held; a
+  real 4K screen or TV: these sizes are set by emulation. Above 1080p only the first view, a talk and the console are
+  read.
 - Default model: in part. On each publish the real model is checked against its pin. In Chrome only a 153 KB stand-in
   is fetched, kept and answers; the real one answers in no browser. Still to show: A browser run that loads the real
   pinned model and gets an answer; a check that fails when the published address does not serve it. Shown by:
@@ -7108,8 +7148,10 @@ To read with the table:
   the serial log alone. No picture is taken, so a black or badly scaled screen would pass.
 - The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS
   virtual machine in CI enables only the model server option.
-- Text size is never chosen for a device (100 % unless set by hand), and there is no device class for a TV, a
-  handheld or a headset.
+- Text size is never chosen for a device (100 % unless set by hand). Above a 1920x1080 window the interface is
+  enlarged by the window's size alone, on the page only: a TV is not told from a monitor, and there is no device
+  class for a TV, a handheld or a headset. The touch buttons and the on-screen keyboard's own keys are not enlarged,
+  and the browser's zoom is cancelled up to the fit.
 - The governor's rules on frame times, the text size steps and the tutorial wording for each kind of input are Node
   tests of the page: they hold for every row that runs the page, not for Crimson Noir OS, and are not listed in each
   cell.

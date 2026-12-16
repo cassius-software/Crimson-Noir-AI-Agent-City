@@ -234,9 +234,16 @@ export function besideRoomQuery(zoom: number): string {
   return `(min-width: ${Math.round(BESIDE_ROOM_PX * Math.max(1, zoom))}px)`
 }
 const ROOM_STORES = new Map<string, ReturnType<typeof mediaStore>>()
+/** How many queries' stores are kept at once: a zoom asks three (room beside, across and tall), so some twenty zooms' worth. */
+const ROOMS_KEPT = 64
 function roomStore(query: string): ReturnType<typeof mediaStore> {
   let store = ROOM_STORES.get(query)
-  if (!store) ROOM_STORES.set(query, (store = mediaStore(query)))
+  if (!store) {
+    ROOM_STORES.set(query, (store = mediaStore(query)))
+    // The zoom carries the screen's fit (screenFit.ts), which takes a new value for every thousandth while a window
+    // larger than 1920 by 1080 is dragged: the newest are kept (one dropped while in use is only made again).
+    if (ROOM_STORES.size > ROOMS_KEPT) for (const oldest of ROOM_STORES.keys()) { ROOM_STORES.delete(oldest); break }
+  }
   return store
 }
 export function besideRoom(zoom: number): ReturnType<typeof mediaStore> {
