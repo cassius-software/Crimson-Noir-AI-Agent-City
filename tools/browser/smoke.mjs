@@ -1602,6 +1602,8 @@ const SCENARIOS = {
             const seen = await p.eval(PILL_SEEN)
             if (!watched) mics.push(`${at}: no pill to watch`)
             else if (seen.length) mics.push(`${at}: a frame painted with the widened pill under the panel ${JSON.stringify(seen)}`)
+            // Its own word back, so the next window starts with the pill as it rests and widens it afresh.
+            await p.eval(PILL_WORD_BACK)
             micAt.push(`${at} ${mic.at}, widened ${grown.at}`)
             const m = await p.eval(TALK_CAPTIONS)
             if (!m) { heard.push(`${at}: the conversation went`); continue }
