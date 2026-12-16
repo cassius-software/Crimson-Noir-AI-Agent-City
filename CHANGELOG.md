@@ -116,56 +116,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   first two against the Safari check's own reading of a card. Not verified: a real iPhone, and any Safari older
   than the one the older leg opens, which this workflow does not open.
 
-- **Talk to the person near you.** Walk up to a passer-by, someone you asked over or one of your hired agents, and
-  the nearest within 4 m on your floor, on screen and with no wall between (a generated region's buildings count as
-  walls, as the city's do) is offered: a label over their head with their name, their line and the key, and a
-  **Talk to …** chip on the HUD. `T`, the pad's west face button (the d-pad's up held left-handed, which the label
-  and the spoken hint then name), a tap on the chip or a spoken greeting ("hi", "excuse me") opens a small
-  conversation panel beside Sloane's chip, never over it, with the transcript and an ordinary text field; you speak
-  through the microphone or type (`src/08_Swarm/talkLink.ts`, `talkLines.ts`; `src/07_Execute_Actions/talk.ts`,
-  `talkField.ts`, `TalkLayer.tsx`; the engine's side in `engine.ts`). The person turns their head to you as the
-  conversation opens and back as it closes (`App.tsx` names them to `engine.ts` `setTalkingTo`, its one caller).
-  Where no place is clear of her chip (a phone held sideways, a large text size on a small phone, a narrow window)
-  her chip is tucked away while the conversation is open, still mounted, and comes back when it closes. On a small
-  phone at a large text size the panel then stands under the minimap, and takes the whole height only where even that
-  band is short. Wherever the panel lies over the minimap or the HUD's microphone pill, on any layout, the
-  microphone's switch moves into the panel's head, a tap away, and back to its corner as the panel goes; this is
-  asked again as the pill widens with a sentence heard. Where 11 rem is not left above the HUD's captions the panel
-  stands over them, so its field stays in view, and the captions are out of sight until it closes or rises above
-  them; on a wide screen they keep their place all the while, at least 16 rem wide when their words need it (or the
-  frame). They chat and do no work: a change to the city stays Sloane's, a spoken request for a skill still reaches
-  the recruiter first, and a typed line never recruits. A reply comes from a model only when it is ready and cheap to
-  ask (a model server on this machine, or the model in this page or the app once loaded on a desktop with a discrete
-  GPU), never from the `claude` provider, and otherwise, or after 5 s, from original scripted lines for their role.
-  The cognition router itself keeps a passer-by's reply off the gateway (`router.ts` `RouterRequest` with
-  `cloud: false`, set by `onboarding/voice.ts` `personChat`): before any look, once auto has found the gateway, after
-  the server it found stops answering, and with `claude` chosen, the script answers and no request reaches the
-  gateway. A hired agent with a provider voice is heard at their head; everyone else speaks in an offline browser
-  voice of their own, quieter with distance, with a caption saying where that lasts until they stop and follows them
-  as they walk. A voice that never finishes gives the turn back after 10 s plus 0.15 s a character. The conversation
-  ends on Done, Esc (from the field, the Done button or the page, never from another text field; with text in the
-  field the first Esc clears it), the pad's button again, a goodbye, a line to Sloane (which goes on to her), walking
-  away (past 6 m while nothing is in progress, past 6.5 m whatever is, or onto another floor, their feet more than
-  1.2 m above or below yours), a wall, a car, a card, the console, the pad's menu, a hidden HUD or tab, or a minute
-  of nothing. 6.5 m is 2 m inside the 8.5 m reach of the head's gaze, where it is still fully turned, and 1.2 m is
-  half a metre and more inside the floor the gaze keeps to, so a conversation always closes before the partner's head
-  stops turning. A goodbye leans one way on purpose, since a missed one costs a press of Done and a wrong one cuts
-  the player off: a line closes for sure when its last clause is a farewell alone ("ok bye", "bye Mira", "see you
-  when I see you", the whole line "later", or typed "thanks, that's what I needed, bye"), and any other line only
-  when nothing in it might ask (no question word, no verb before a person, no "tell me", "wait" or "one more thing",
-  no "?"), so "I have to go now" and "gotta go, see you" close. A spoken line has no punctuation and is one clause,
-  so a spoken "ok I know where to go now bye" stays open for Done. "Where do I need to go?", "so do I have to go",
-  "bye, what do you do", "see you later?" and "nice to see you" never close, typed or spoken. Done, Esc, the pad's
-  button, a line to Sloane, a car, a card, the console, the pad's menu and a hidden HUD or tab cut the person off;
-  walking away, a wall and their leaving let a line already being heard finish, and drop a hired agent's line still
-  being prepared. The screen reader's opening line ends with how to finish, by how the conversation was opened:
-  Escape after `T`, the same button again after the pad's, Done after a tap on the chip, a goodbye after a spoken
-  greeting. MANUAL.md, Talking to people, has the details.
-  - **What the tests check.** Who is offered and when the offer moves (`talkLink.test.ts`, with a 20,000-step fuzz:
-    a conversation never changes person and closes only with a reason); the reaches nested inside the gaze's reach and
-    floor, a conversation closed past 6.5 m whatever is in progress and past 1.2 m off the floor, and a frame-by-frame
-    race, walking and running away and back at every phase of the scan and of the crowd copy, in which it always
-    closes before the engine stops the partner's head turning (`talkLink.test.ts`); every scripted line for every
 - **Six console lessons on files and the shell, and `^` and `~` in the bits lesson.** After the ten lessons in Crimson
   Noir Script, `tutorial` now lists six more under their own heading, "on files and the shell": 11 where you are (`ls`,
   `cd`, `pwd`, `..`, `~`), 12 files that stay (`mkdir -p`, `>`, `>>`, `cat`, `rm`, and what is kept between visits),
@@ -287,132 +237,173 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   panel then stands under the minimap, and takes the whole height only where even that band is short. Wherever the panel
   lies over the minimap or the HUD's microphone pill, on any layout, the microphone's switch moves into the panel's
   head, a tap away, and back to its corner as the panel goes; this is asked again as the pill widens with a sentence
-  heard, and once in the head the switch stays there until the panel goes, so it does not hop in and out with each
-  sentence. Where 11 rem is not left above the HUD's captions the panel stands over them, so its field stays in view,
-  and the captions are out of sight until it closes or rises above them; on a wide screen they keep their place all the
-  while, at least 16 rem wide when their words need it (or the frame), and the panel stays clear of the highest they
-  have stood at this window size and text size, so it does not drop as a caption goes, and starts afresh when either
-  changes. They chat and do no work: a change to the city stays Sloane's, a spoken request for a skill still reaches the
-  recruiter first, and a typed line never recruits. A reply comes from a model only when it is ready and cheap to ask (a
-  model server on this machine, or the model in this page or the app once loaded on a desktop with a discrete GPU),
-  never from the `claude` provider, and otherwise, or after 5 s, from original scripted lines for their role. The
-  cognition router itself keeps a passer-by's reply off the gateway (`router.ts` `RouterRequest` with `cloud: false`,
-  set by `onboarding/voice.ts` `personChat`): before any look, once auto has found the gateway, after the server it
-  found stops answering, and with `claude` chosen, the script answers and no request reaches the gateway. A hired agent
-  with a provider voice is heard at their head; everyone else speaks in an offline browser voice of their own, quieter
-  with distance, with a caption saying where that lasts until they stop and follows them as they walk. A voice that
-  never finishes gives the turn back after 10 s plus 0.15 s a character. The conversation ends on Done, Esc (from the
-  field, the Done button or the page, never from another text field; with text in the field the first Esc clears it),
-  the pad's button again, a goodbye, a line to Sloane (which goes on to her), walking away (past 6 m while nothing is in
-  progress, past 6.1 m whatever is, or onto another floor, their feet more than 1.2 m above or below yours), a wall, a
-  car, a card, the console, the pad's menu, a hidden HUD or tab, or a minute of nothing. 6.1 m is 2.4 m inside the 8.5 m
-  reach of the head's gaze, where it is still fully turned (`TALK_GAZE_MARGIN`: 2.32 m rounded up, the most a running
-  player and a partner walking the other way at a pedestrian's top speed can draw apart between two scans at 30 frames a
-  second), and 1.2 m is half a metre and more inside the floor the gaze keeps to, so as you walk or run away, at 30
-  frames a second and more, a conversation always closes before the partner's head stops turning. A goodbye leans one
-  way on purpose, since a missed one costs a press of Done and a wrong one cuts the player off. A line is never a
-  goodbye when it ends with "?", when a question word turns a verb round ("which way is it, bye"), when it asks to be
-  told something ("tell me where I need to go, bye") or when a clause opens as a question: with a question word, or with
-  a verb that asks before a person (I, you, we, they, he or she, everyone, the others and the like, and at the head of a
-  clause my, your or the and a noun; MANUAL.md has the exact rule), as in "so do I have to go", "does everyone have to
-  go" and "do the others need to go". Otherwise it closes when its last clause is a farewell alone ("ok bye", "bye
-  Mira", "see you when I see you", the whole line "later", or typed "thanks, that's what I needed, bye"; a word that
-  takes it back is never the name after it, so "bye wait" stays open), and any other line only when nothing in it might
-  ask (no question word, no verb that asks before I, you or the like, no "tell me", "wait" or "one more thing", no "?")
-  and its farewell is the player's own, so "I have to go now" and "gotta go, see you" close and "I don't have to go"
-  does not. A name as the subject is not told apart: "does Mira have to go" closes without a "?" at its end. Desktop
-  Chrome's own recogniser, which reads where the page's own is not ready or not to be had, writes no punctuation, so a
-  line heard there is one clause and a spoken "ok I know where to go now bye" stays open for Done. The page's own
-  recogniser writes capitals and sentence punctuation, so a line it heard reads as typed, but where a rising voice asked
-  it may write a full stop: a clip of "See you later?" came back "See you later." and closes, while typed "see you
-  later?" stays open. "Where do I need to go?", "so do I have to go", "does everyone have to go", "bye, what do you do"
-  and "nice to see you" never close, typed or spoken. Done, Esc, the pad's button, a line to Sloane, a car, a card, the
-  console, the pad's menu and a hidden HUD or tab cut the person off; walking away, a wall and their leaving let a line
-  already being heard finish, and drop a hired agent's line still being prepared. The screen reader's opening line ends
-  with how to finish, by how the conversation was opened: Escape after `T`, the same button again after the pad's, Done
-  after a tap on the chip, a goodbye after a spoken greeting. MANUAL.md, Talking to people, has the details.
+  heard, and once the panel has come to rest over it (two frames on, its entrance over) the switch stays in the head
+  until the panel goes, moves to another place or the window changes size, so it does not hop in and out with each
+  sentence. What the panel lies over before it comes to rest is followed, never held, so a panel that rests clear of the
+  minimap leaves the switch in its corner, also in the next conversation after one at 200 % text and on a phone or
+  tablet turned while you talk. Where 11 rem is not left above the HUD's captions the panel stands over them, so its
+  field stays in view, and the captions are out of sight until it closes or rises above them; on a wide screen they keep
+  their place all the while, at least 16 rem wide when their words need it (or the frame), and the panel stays clear of
+  the highest they have stood at this window size, text size and caption size, so it does not drop as a caption goes,
+  and starts afresh when any of the three changes. They chat and do no work: a change to the city stays Sloane's, a
+  spoken request for a skill still reaches the recruiter first, and a typed line never recruits. A reply comes from a
+  model only when it is ready and cheap to ask (a model server on this machine, or the model in this page or the app
+  once loaded on a desktop with a discrete GPU), never from the `claude` provider, and otherwise, or after 5 s, from
+  original scripted lines for their role. The cognition router itself keeps a passer-by's reply off the gateway
+  (`router.ts` `RouterRequest` with `cloud: false`, set by `onboarding/voice.ts` `personChat`): before any look, once
+  auto has found the gateway, after the server it found stops answering, and with `claude` chosen, the script answers
+  and no request reaches the gateway. A hired agent with a provider voice is heard at their head; everyone else speaks
+  in an offline browser voice of their own, quieter with distance, with a caption saying where that lasts until they
+  stop and follows them as they walk. A voice that never finishes gives the turn back after 10 s plus 0.15 s a
+  character. The conversation ends on Done, Esc (from the field, the Done button or the page, never from another text
+  field; with text in the field the first Esc clears it), the pad's button again, a goodbye, a line to Sloane (which
+  goes on to her), walking away (past 6 m while nothing is in progress, past 6.1 m whatever is, or onto another floor,
+  their feet more than 1.2 m above or below yours), a wall, a car, a card, the console, the pad's menu, a hidden HUD or
+  tab, or a minute of nothing. 6.1 m is 2.4 m inside the 8.5 m reach of the head's gaze, where it is still fully turned
+  (`TALK_GAZE_MARGIN`: 2.32 m rounded up, the most a running player and a partner walking the other way at a
+  pedestrian's top speed can draw apart between two scans at 30 frames a second), and 1.2 m is half a metre and more
+  inside the floor the gaze keeps to, so as you walk or run away, with a fresh physics state each frame at 30 frames a
+  second and more, a conversation closes before the partner's head stops turning (the model the race test runs; a
+  physics state that arrives late is not covered by it). A goodbye leans one way on purpose, since a missed one costs a
+  press of Done and a wrong one cuts the player off. A line is never a goodbye when it ends with "?", when a question
+  word turns a verb round ("which way is it, bye"), when it asks to be told something ("tell me where I need to go,
+  bye") or when a clause opens as a question: with a question word, or with a verb that asks before a person (I, you,
+  we, they, he or she, everyone, the others and the like, and at the head of a clause my, your or the and a noun;
+  MANUAL.md has the exact rule), as in "so do I have to go", "does everyone have to go" and "do the others need to go".
+  A clause that only looks like a question does not hold a goodbye open: a wish ("may it go well, bye", "may you have a
+  great day, bye", "may we always be friends, bye"), a request or a statement ("have everyone over, bye", "do everyone a
+  favour, bye", "Mira is everyone's favourite, bye", "have all the fun, bye"); "may" before anything but a wish asks
+  ("may I go now, bye", "may he come too, bye", "may my friend come too, bye"), and so do "have all" and "had all" first
+  in a clause before people or a going ("have all the kids gone, bye"). Otherwise a line closes when its last clause is
+  a farewell alone ("ok bye", "bye Mira", "see you when I see you", the whole line "later", or typed "thanks, that's
+  what I needed, bye"; only a word that takes it back, tags it or may lead into a question, such as "wait", "um", "er",
+  "ok" or "so", is never the name after it, so "bye wait" stays open and "see you anyway" closes), and any other line
+  only when nothing in it might ask (no question word, no verb that asks before I, you or the like, no question whether
+  everyone or the others have to go, however it is led into, no "tell me", "wait" or "one more thing", no "?") and its
+  farewell is the player's own, so "I have to go now" and "gotta go, see you" close and "I don't have to go" and "I mean
+  does everyone have to go" do not. A name as the subject is not told apart: "does Mira have to go" closes without a "?"
+  at its end. Desktop Chrome's own recogniser, which reads where the page's own is not ready or not to be had, writes no
+  punctuation, so a line heard there is one clause and a spoken "ok I know where to go now bye" stays open for Done. The
+  page's own recogniser writes capitals and sentence punctuation, so a line it heard reads as typed, but where a rising
+  voice asked it may write a full stop: a clip of "See you later?" came back "See you later." and closes, while typed
+  "see you later?" stays open. "Where do I need to go?", "so do I have to go", "does everyone have to go", "bye, what do
+  you do" and "nice to see you" never close, typed or spoken. Done, Esc, the pad's button, a line to Sloane, a car, a
+  card, the console, the pad's menu and a hidden HUD or tab cut the person off; walking away, a wall and their leaving
+  let a line already being heard finish, and drop a hired agent's line still being prepared. The screen reader's opening
+  line ends with how to finish, by how the conversation was opened: Escape after `T`, the same button again after the
+  pad's, Done after a tap on the chip, a goodbye after a spoken greeting. MANUAL.md, Talking to people, has the details.
   - **What the tests check.** Who is offered and when the offer moves (`talkLink.test.ts`, with a 20,000-step fuzz: a
     conversation never changes person and closes only with a reason); the reaches nested inside the gaze's reach and
     floor, the 2.4 m margin worked out again from the same speeds and times and the engine's own crowd copy interval, a
-    conversation closed past 6.1 m whatever is in progress and past 1.2 m off the floor, and a frame-by-frame race at
-    30, 60, 120, 144, 165 and 240 frames a second, with and without half a millisecond of jitter, walking and running
-    away and back at every phase of the scan and of the crowd copy, in which the engine never stops the partner's head
-    turning in a frame before the one that closes the conversation (`talkLink.test.ts`); every scripted line for every
-    role, skill and time of day passes the 14A screen, never reads as a recruitment request and keeps to three short
-    sentences, which lines close as a goodbye and which do not, typed, as Chrome's recogniser gives them and as the
-    page's own writes them (a farewell alone in the last clause closes unless another clause opens as a question, a
-    question word turns a verb round or the line asks to be told something; any other line closes only when nothing in
-    it might ask, so a question about going asked of a person, a pronoun, everyone or the others, or my, your or the and
-    a noun, never closes, with its mark or without, nor does a going denied, "I don't have to go", or a farewell taken
-    back, "bye wait"; a name as the subject is not told apart, and a line that only its "?" makes a question closes as
-    the page's recogniser writes it), 3000 random lines and the worst shapes read quickly with no pattern backtracking
-    without bound, a thanks that asks something answered as its question, and a roster name with a `$` in it said as
-    written (`talkLines.test.ts`); the controller's openings, endings, timers, the model's patience, a request queued
-    behind Sloane's answer given up at once, a reply that reads as a recruitment request replaced, a greeting or a
-    question that only sounds like a farewell answered with the conversation left open, a voice that never ends handing
-    the turn back, a hired agent's line still being prepared dropped at a walk, the screen reader's opening line after
-    `T`, the pad, a tap and a greeting, the staring setter told once on opening and once on every ending, a busy
-    conversation held to 6.1 m, the idle close and the 6 m walk-away after an Esc from the page clears a draft, and the
-    label written only when it moves and kept inside the screen by its width and height (`talk.test.ts`); the field's
-    draft after a sent line, Esc from the page, `T` from a focused button, a held key's repeats and the panel's places
-    beside Sloane's chip, with the microphone's badge never under it, its field in view over the captions at any text
-    size, the stick and the minimap kept clear where 10 rem is left, her column and her card kept on screen, and her
-    chip never wider than the frame; on a wide screen at a large text size, her card a column whose Close, field and
-    buttons never scroll away, its ORC Notice in the Controls list where the window is short at the text size, her chip
-    under the frame's top, the captions keeping their place, the height the panel keeps clear for them let go as the
-    window changes size or the text size changes, and the microphone's switch standing in the panel's head wherever the
-    panel lies over its pill, asked again as the pill grows and kept there through three sentences heard until the panel
-    goes, these two by running `Hud.tsx`'s and `TalkLayer.tsx`'s own code in a stand-in page (`talkLayer.test.ts`); how
-    a talk press was made, kept as it is queued (`input.test.ts`); a passer-by's reply never sending any request to the
-    Claude gateway (`router.auto.test.ts`, `chat.test.ts`); the person's voice tiers in Sloane's speaker, the line that
-    names Sloane, the T key, the pad's buttons for both hands and each hand, the glyphs and the screen reader's line for
-    each hand, and the HUD's snapshot field; and the wiring in `App.tsx` and `engine.ts`, read as source (the one
-    adapter that names the partner to the engine's gaze, the partner's feet measured against the player's), with the
-    caption kept alive driven through the real caption track (`talkLayerWiring.test.ts`). The browser smoke test's
-    desktop scenario opens a conversation with a stand-in partner (`window.__SIM__.talk`) by `T` while a button holds
-    the focus, checks that the field takes the keyboard, that `T` held on types nothing into it and that the panel
-    stands clear of Sloane's chip at 960x540, sends "hi" and waits for the scripted reply, checks that the field lets go
-    and that Esc closes the conversation, then opens it again and closes it with Done. At 200 % text it then checks
-    Sloane's chip on screen with each of its buttons a click away at 700x500 and 960x540, and her goal view at 1280x720
-    with the field, Continue and Close inside her card and her line and the first goal to try in view; and conversations
-    of eight lines with three caption lines at 200 % (1280x720, 1024x640, 900x600) and 150 % (1100x600, 1280x720): the
-    microphone's switch a click away (the pill or its stand-in) and no pill under the panel, even widened by a long
-    sentence, every caption line on screen and clear of the panel or out of sight while it stands, and the field and
-    Send in the panel. Its phone scenario checks the chip and the panel on foot at fourteen phone and tablet views, the
-    panel judged by the rules of Sloane's card and never over her chip (clear of it, or her chip tucked away and back
-    once it closes), the microphone's badge on screen and a tap away while the panel stands (in its corner or in the
-    panel's head) and back in its corner after, and the stick wherever the band between the thumbs holds 10 rem; and at
-    200 % text at six phone views and 150 % at five, upright and sideways, Sloane's chip on screen and, with no, two and
-    three caption lines at the foot, the field and Send in view. Both scenarios passed in a local Chromium on the
-    software adapter; CI's browser jobs run them too.
+    conversation closed past 6.1 m whatever is in progress and past 1.2 m off the floor, and a frame-by-frame race with
+    a fresh physics state each frame at 30, 60, 120, 144, 165 and 240 frames a second, with and without half a
+    millisecond of jitter, walking and running away and back at every phase of the scan and of the crowd copy, in which
+    the engine never stops the partner's head turning in a frame before the one that closes the conversation
+    (`talkLink.test.ts`; a state that arrives late is not in that model); every scripted line for every role, skill and
+    time of day passes the 14A screen, never reads as a recruitment request and keeps to three short sentences, which
+    lines close as a goodbye and which do not, typed, as Chrome's recogniser gives them and as the page's own writes
+    them (a farewell alone in the last clause closes unless another clause opens as a question, a question word turns a
+    verb round or the line asks to be told something; any other line closes only when nothing in it might ask; a
+    question about going asked of a pronoun, everyone or the others after small words or a name, or of my, your or the
+    and a noun after small words alone ("so do I have to go", "boss does everyone have to go", "do my agents have to
+    go"), stays open with its mark or without, and so does a question whether everyone or the others have to go after a
+    lead-in with no farewell after it ("I mean does everyone have to go"), a going denied ("I don't have to go") and a
+    farewell taken back or left hanging ("bye wait", "see you er"); a wish with "may", a request or a statement with
+    "do" or "have" before everyone or the others, a possessive after a name that ends its clause, and "have all" or "had
+    all" before anything but people, a going or a past participle close, while the questions worded like them stay open;
+    the prices under Known are pinned, and a line that only its "?" makes a question closes as the page's recogniser
+    writes it), 3000 random lines and the worst shapes read quickly with no pattern backtracking without bound, a thanks
+    that asks something answered as its question, and a roster name with a `$` in it said as written
+    (`talkLines.test.ts`); the controller's openings, endings, timers, the model's patience, a request queued behind
+    Sloane's answer given up at once, a reply that reads as a recruitment request replaced, a greeting or a question
+    that only sounds like a farewell answered with the conversation left open, a voice that never ends handing the turn
+    back, a hired agent's line still being prepared dropped at a walk, the screen reader's opening line after `T`, the
+    pad, a tap and a greeting, the staring setter told once on opening and once on every ending, a busy conversation
+    held to 6.1 m, the idle close and the 6 m walk-away after an Esc from the page clears a draft, and the label written
+    only when it moves and kept inside the screen by its width and height (`talk.test.ts`); the field's draft after a
+    sent line, Esc from the page, `T` from a focused button, a held key's repeats and the panel's places beside Sloane's
+    chip, with the microphone's badge never under it, its field in view over the captions at any text size, the stick
+    and the minimap kept clear where 10 rem is left, her column and her card kept on screen, and her chip never wider
+    than the frame; on a wide screen at a large text size, her card a column whose Close, field and buttons never scroll
+    away, its ORC Notice in the Controls list where the window is short at the text size, her chip under the frame's
+    top, the captions keeping their place, the height the panel keeps clear for them let go as the window changes size,
+    the text size changes or the captions change size, and the microphone's switch standing in the panel's head wherever
+    the panel lies over the minimap or its pill, asked again as the pill grows, kept there through three sentences heard
+    until the panel goes, held only for an overlap still there once the panel has come to rest (never for a box read
+    before it rests: a phone's next conversation after one at 200 % text, a tablet turned) and asked afresh as the
+    window changes size, these by running `Hud.tsx`'s and `TalkLayer.tsx`'s own code in a stand-in page; and, read as
+    source, the band under her chip measured with no conversation open and each new place of the panel asking afresh
+    (`talkLayer.test.ts`); how a talk press was made, kept as it is queued (`input.test.ts`); a passer-by's reply never
+    sending any request to the Claude gateway (`router.auto.test.ts`, `chat.test.ts`); the person's voice tiers in
+    Sloane's speaker, the line that names Sloane, the T key, the pad's buttons for both hands and each hand, the glyphs
+    and the screen reader's line for each hand, and the HUD's snapshot field; and the wiring in `App.tsx` and
+    `engine.ts`, read as source (the one adapter that names the partner to the engine's gaze, the partner's feet
+    measured against the player's), with the caption kept alive driven through the real caption track
+    (`talkLayerWiring.test.ts`). The browser smoke test's desktop scenario opens a conversation with a stand-in partner
+    (`window.__SIM__.talk`) by `T` while a button holds the focus, checks that the field takes the keyboard, that `T`
+    held on types nothing into it and that the panel stands clear of Sloane's chip at 960x540, sends "hi" and waits for
+    the scripted reply, checks that the field lets go and that Esc closes the conversation, then opens it again and
+    closes it with Done. At 200 % text it then checks Sloane's chip on screen with each of its buttons a click away at
+    700x500 and 960x540, and her goal view at 1280x720 with the field, Continue and Close inside her card and her line
+    and the first goal to try in view; and conversations of eight lines with three caption lines at 200 % (1280x720,
+    1024x640, 900x600) and 150 % (1100x600, 1280x720): the microphone's switch a click away (the pill or its stand-in)
+    and no pill under the panel, even widened by a long sentence, every caption line on screen and clear of the panel or
+    out of sight while it stands, and the field and Send in the panel. Its phone scenario checks the chip and the panel
+    on foot at fourteen phone and tablet views, the panel judged by the rules of Sloane's card and never over her chip
+    (clear of it, or her chip tucked away and back once it closes), the microphone's badge on screen and a tap away
+    while the panel stands (in its corner, or in the panel's head only while the panel lies over the minimap) and back
+    in its corner after, and the stick wherever the band between the thumbs holds 10 rem; and at 200 % text at six phone
+    views and 150 % at five, upright and sideways, Sloane's chip on screen, the microphone's badge as above and, with
+    no, two and three caption lines at the foot, the field and Send in view. Both scenarios passed in a local Chromium
+    on the software adapter; CI's browser jobs run them too.
   - **Not verified.** Real browser voices and their timing, an iPhone's Safari, Firefox, Android and any phone; what
     desktop Chrome's own recogniser writes (the tests take its lines as lower case with no punctuation), and what the
     page's own writes for a person's voice rather than a synthesized clip; the voice placed at a hired agent's head by
     ear; echo and barge-in on laptop speakers; screen readers; soft keyboards over the panel; a small model keeping to
     the person it plays; a partner's head turning, seen in a running city (the smoke's stand-in partner is no one in the
-    crowd, so no head turns). Not in a headset or for players 2 to 4 of a split screen.
+    crowd, so no head turns); and the race between a conversation's close and the head letting go when a physics state
+    arrives late, leaving the crowd copy older than the race test's model (`COPY_AGE_MS` in `talkLink.ts`). Not in a
+    headset or for players 2 to 4 of a split screen.
   - **Known.** Held sideways at a large text size where less than 10 rem is left between the stick's zone and the
     buttons (568x320 at 150 %; 568x320, 640x360 and 667x375 at 200 %), the panel lies over the inner edge of the stick's
     zone, and so does Sloane's chip on foot (and by 2 px at 640x360 at 150 %): the band above the stick is shorter than
     the panel's head and field there. Everywhere else held sideways the panel narrows down to 10 rem to stay clear of
-    the stick, and the smoke test judges the stick wherever that band holds 10 rem. A wide window up to about 600 px
-    tall at 200 % text, at any width, or up to about 520 px tall at 150 % does not hold the wide HUD: it overlaps
-    itself, its microphone pill over the minimap (1024x576, 1100x600 and 1280x600 at 200 %; 700x500 and 760 to 900 x 520
-    at 150 %), and at 200 % in wide windows under about 560 px tall (700x500, 853x533 and 960x540 among them) Sloane's
-    chip lies over the top of the minimap. In wide windows about 21.5 to 25 rem tall at the text size (640 to 900 x 520,
-    853x533 and 960x540 at 150 %, and 1100x600 by 2 px; 1280x720 and 1366x768 at 200 %) her chip lies over the
-    microphone's pill, and where her column is centred at 200 % (1024x640 and smaller) her open card covers it, the
-    switch out of reach at 900 px across and less and only the pill's right end covered from 960 to 1024 px; `V` still
-    switches it. The conversation's panel never does: where it meets the pill, the switch stands in its head, and stays
-    there until the panel goes, even if the window changes meanwhile and the panel no longer covers the pill (the pill
-    stays hidden all that while; a switch between the wide and compact layouts asks afresh). While the panel stands over
-    the captions (most wide windows at 200 %) they are out of sight, and the person's words are in the panel. In the
+    the stick, and the smoke test judges the stick wherever that band holds 10 rem. A short wide window does not hold
+    the wide HUD, which overlaps itself; measured in Chromium on this build, in windows 640 to 1920 px across at every 5
+    px of height from 900 px (200 % text) or 700 px (150 %) down to 500 px: at 200 % its microphone pill lies over the
+    minimap's disc in windows up to 705 px tall 853 px across and wider (every width to 1920 the same), up to 725 px at
+    768 and 800 px across and up to 770 px at 640 and 700 px across, and the disc lies over the progress chip up to 790
+    px tall at those widths (1366x768 among them), 810 px at 768 and 800 px across and 855 px at 640 and 700 px across;
+    at 150 % the pill lies over the disc up to 525 px tall and the disc over the progress chip up to 590 px, at every
+    width. At 200 % in wide windows under about 560 px tall (700x500, 853x533 and 960x540 among them) Sloane's chip lies
+    over the top of the minimap. Her chip lies over the microphone's pill at 200 % from 680 to 805 px tall in windows
+    853 px across and wider, 700 to 825 px at 768 and 800 px across and 745 to 870 px at 640 and 700 px across, and at
+    150 % from 510 to 600 px tall at every width (1024x576 among them). At 200 % her open card, centred (her goal view
+    and her Controls list alike), covers the pill in every window under 1100 px across at any height from 540 to 1080
+    px: the whole pill at 760 px across and less, its switch out of reach; from 790 to 940 px all but its left end, its
+    centre taking no click; from 950 to 1090 px only its right part, its centre still a click away. `V` still switches
+    the microphone. The conversation's panel never covers the pill: where it rests over it, the switch stands in its
+    head and stays there until the panel goes or moves to another place, even if the pill narrows again meanwhile (the
+    pill stays hidden all that while), and a window that changes size asks afresh. While the panel stands over the
+    captions (most wide windows at 200 %) they are out of sight, and the person's words are in the panel. In the
     smallest wide windows at 200 % her lines hold about three lines and scroll (61 of 205 px at 700x500). The captions'
-    own place is not capped at the frame's top: large captions at 200 % in a window under about 540 px tall can pass it.
-    The goodbye rule does not tell a name as the subject from a statement's first word: without a "?" at its end, which
-    Chrome's recogniser never writes and the page's often writes as a full stop, "does Mira have to go" closes, and so
-    does "I mean does everyone have to go". Below 30 frames a second, as you walk or run away, the partner's head may
-    stop turning just before the conversation closes.
+    own place is not capped at the frame's top: with three caption lines at 200 % text, at every width from 640 to 1920
+    px, large captions (18 px) pass the frame's top in windows under 550 px tall and the window's top under 510 px, and
+    huge ones (24 px) the frame's top under 604 px and the window's top under 564 px. The goodbye rule's prices, pinned
+    in `talkLines.test.ts`: without a "?" at its end, which Chrome's recogniser never writes and the page's often writes
+    as a full stop, a question whose subject is a name, a noun or "these" closes ("does Mira have to go", "I mean does
+    your boss have to go", "hey boss do my agents have to go", "do these guys have to go"); "may we meet again, bye"
+    closes even when it asks, and so does "had all the tickets sold, bye", worded as "Had all my questions answered,
+    thanks, bye" is; "bye actually" and "bye sorry" close. These goodbyes stay open for Done: "Mira is someone special,
+    bye", "Sam has everyone covered, bye", "Mira was someone I trusted, bye", "Today was everyone's day off, bye", "do
+    your best, bye", "Did my best, bye", "Was my pleasure, bye", "Is all good, see you", "tell Will the plan, see you"
+    ("Will" read as the modal), "may you be blessed, bye", "may your days be blessed, bye", "see you er" and, spoken,
+    "mira have all your things gotta go" and "mira as do the others gotta go". Found by running the rule, not pinned by
+    a test: "have all my bags packed, gotta go" stays open, and a question led into by words that are neither small
+    words nor a name closes when a farewell alone follows in a clause of its own, typed or as the page's recogniser
+    writes it ("I mean does everyone have to go, bye", "I mean do I have to go, bye"; spoken, as one clause, it stays
+    open). Below 30 frames a second, as you walk or run away, the partner's head may stop turning just before the
+    conversation closes.
 
 - **The web copy is opened in a real Safari on every change** (`.github/workflows/iphone.yml`,
   `tools/browser/safari.mjs`). ci's browser job fakes an iPhone inside Chrome, which shows the page's layout and
@@ -3315,7 +3306,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   storage buffers are unchanged (the crowd's shaders bind 4 uniform and 7 storage buffers per stage, as before) and
   every tier, Lite included, runs the same code. A conversation holds your eye out to 6.5 m and lets it go by 8.5 m,
   where the engine also stops naming the person by itself, as it does when you are on another floor (the conversation
-  closes first, past 6.1 m or 1.2 m off your floor); from a car nobody looks. Their heads follow your eye exactly
+  closes past 6.1 m or 1.2 m off your floor, and with a fresh physics state each frame at 30 frames a second and more
+  it closes first, as the race test in `talkLink.test.ts` shows; a physics state that arrives late is not covered by
+  that test); from a car nobody looks. Their heads follow your eye exactly
   while you move as a body moves, and through a move under 1.2 m in one frame (a short correction from the room);
   when you get into a car, or your eye jumps farther (a ride to another floor, a teleport across the street) while
   anyone is turned to you, that is a cut: heads turn back from where you stood, and whoever you are still talking to
@@ -3819,6 +3812,20 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   chip on screen at 200 % and 150 % text at eleven views, and its desktop scenario, at 200 % text, her chip on screen
   with each of its buttons a click away at 700x500 and 960x540 and her goal view at 1280x720 with the field, Continue
   and Close inside her card and her line and the first goal to try in view.
+
+- **The microphone's switch stayed in a phone's conversation panel clear of the minimap, and huge captions held the next
+  panel high.** On a phone (375x812, touch), after a conversation at 200 % text and the text size then at 100 %, the
+  next conversation's panel stood clear of the minimap with the microphone's switch in its head throughout, and so could
+  a phone turned while you talked (a regression of pull request 184): the probes that find the panel's place ran only
+  while a conversation was open, so the next one was drawn once in the last one's place, and an overlap read there, or
+  read at a turn before the new place was drawn, was held for the whole conversation. The probes now run with no
+  conversation open too, an overlap is held only once the panel has come to rest (two frames on, its entrance over), and
+  a new place or a window that changes size asks afresh (`TalkLayer.tsx`). On a wide screen the height the panel keeps
+  clear above the captions now lets go as the caption size changes too, not only the window size or the text size: huge
+  captions measured once kept later conversations' panels about 200 px too high at normal captions (1920x1080 at 150 %:
+  403..646 px instead of 603..846; `Hud.tsx`). Pinned in `talkLayer.test.ts` through the components' own code; the
+  browser smoke's phone scenario checks that the switch leaves the head wherever the panel is clear of the minimap, and
+  passed in a local Chromium on the software adapter.
 
 - **No recovery card sends an iPhone or iPad to Chrome.** A visitor on an iPhone without WebGPU got a card whose last
   line opened with "a current Chrome, Edge or Brave", and another browser there was told to open Safari. Every browser
