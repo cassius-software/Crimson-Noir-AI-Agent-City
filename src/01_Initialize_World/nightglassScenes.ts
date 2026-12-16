@@ -4,13 +4,14 @@
 /**
  * Why does this file exist? It holds the scenes of the browser check (design section 14.3): small pieces of work that
  * exercise the pinned rules of Nightglass, each run once on the reference renderer in Node and once on the WebGPU back
- * end in a page, so the two can be compared picture by picture and word by word (nightglassCompare.ts). A scene uses
- * only the public interface (the folder's index.ts): it opens a device on the instance it is handed, records and
- * submits, waits for its fences (the core's onSignal wrapped in a promise, here, outside the folder), takes its
- * readback memory with invalidate, and hands back pictures (with their format and size) and words (with a class for
- * each word). The same code therefore runs on softBackend() and on webgpuBackend(). The file also holds the corpus of
- * section 14.3: every Lens module the check lowers to WGSL and hands the browser's compiler, with the options it is
- * lowered with.
+ * end in a page, so the two can be compared picture by picture and word by word (nightglassCompare.ts). A scene drives
+ * the device through the folder's public interface (index.ts) alone; the one other file of the folder the scenes take
+ * from is fuzz.ts, whose integer programs `fuzz-int` runs. A scene opens a device on the instance it is handed,
+ * records and submits, waits for its fences (the core's onSignal wrapped in a promise, here, outside the folder),
+ * takes its readback memory with invalidate, and hands back pictures (with their format and size) and words (with a
+ * class for each word). The same code therefore runs on softBackend() and on webgpuBackend(). The file also holds the
+ * corpus of section 14.3: every Lens module the check lowers to WGSL and hands the browser's compiler, with the
+ * options it is lowered with.
  * What breaks if it is removed? The browser check would have nothing to run, and nothing would show that the GPU back
  * end draws what the reference renderer draws; the corpus would not be compiled by a real WGSL compiler.
  *
@@ -986,20 +987,23 @@ const STRIP_PIECES: Readonly<Record<'plain' | 'away' | 'u16' | 'base' | 'high' |
 const stripList = (p: StripPiece, ls: readonly number[], restart: number, shift: number): number[] => ls.map((l) => (l < 0 ? restart : p.first + l + shift))
 const cols = (from: number, to: number): number[] => Array.from({ length: 2 * (to - from + 1) }, (_, k) => 2 * from + k)
 /**
- * The draws: a strip that is not indexed (and one facing away, all culled); u16 strips with restarts (pieces of 3 to 6
- * vertices, one of two, two restarts in a row), one with a base vertex of 2 (a restart compares the index, before the
- * base vertex), one whose index 0xFFFD plus base 2 is element 0xFFFF (no restart), one opening with a restart; u32
- * strips with restarts and base vertices 10 and -10; and a strip that is not indexed from an odd first vertex. A piece
- * that begins after a restart at an odd draw position checks that the triangles are counted again from 0 there.
+ * The draws: a strip that is not indexed (and one facing away, all culled); u16 strips with restarts (pieces of 2 to 8
+ * vertices: one of two, which makes no triangle, one of five, and two restarts in a row), one with a base vertex of 2
+ * (a restart compares the index, before the base vertex), one whose index 0xFFFD plus base 2 is element 0xFFFF (no
+ * restart), one opening with a restart; u32 strips with restarts (pieces of 3 to 12 vertices) and base vertices 10 and
+ * -10; and a strip that is not indexed from an odd first vertex. After each restart the triangles are counted from 0
+ * again. A piece that begins at an odd draw position shows they are not counted from the draw position; a piece that
+ * follows one of an odd number of vertices, and so of an odd number of triangles (in a u16 and in a u32 strip), shows
+ * the count does not run on across the restart. Either mistake turns the piece's triangles around, and they are culled.
  */
-const STRIP_DRAWS: readonly { readonly piece: StripPiece; readonly kind: 'draw' | 'u16' | 'u32'; readonly list: readonly number[]; readonly base: number }[] = [
+export const STRIP_DRAWS: readonly { readonly piece: StripPiece; readonly kind: 'draw' | 'u16' | 'u32'; readonly list: readonly number[]; readonly base: number }[] = [
   { piece: STRIP_PIECES.plain, kind: 'draw', list: cols(0, 7), base: 0 },
   { piece: STRIP_PIECES.away, kind: 'draw', list: cols(0, 6), base: 0 },
-  { piece: STRIP_PIECES.u16, kind: 'u16', list: [...cols(0, 2), -1, ...cols(4, 6), -1, ...cols(8, 8), -1, ...cols(10, 11), -1, -1, ...cols(13, 14)], base: 0 },
+  { piece: STRIP_PIECES.u16, kind: 'u16', list: [...cols(0, 2), -1, ...cols(4, 6), -1, ...cols(8, 8), -1, ...cols(10, 11), 24, -1, -1, ...cols(13, 14)], base: 0 },
   { piece: STRIP_PIECES.base, kind: 'u16', list: [...cols(0, 3), -1, ...cols(5, 7), -1, ...cols(9, 12)], base: 2 },
   { piece: STRIP_PIECES.high, kind: 'u16', list: cols(0, 2), base: 2 },
   { piece: STRIP_PIECES.leading, kind: 'u16', list: [-1, ...cols(0, 2), -1, ...cols(4, 5)], base: 0 },
-  { piece: STRIP_PIECES.u32, kind: 'u32', list: [...cols(0, 2), -1, ...cols(4, 7), -1, -1, ...cols(9, 10), -1, ...cols(12, 13)], base: 10 },
+  { piece: STRIP_PIECES.u32, kind: 'u32', list: [...cols(0, 2), -1, ...cols(4, 7), -1, -1, ...cols(9, 9), 20, -1, ...cols(12, 13)], base: 10 },
   { piece: STRIP_PIECES.under, kind: 'u32', list: [...cols(0, 3), -1, ...cols(5, 6), -1, ...cols(8, 13)], base: -10 },
   { piece: STRIP_PIECES.odd, kind: 'draw', list: cols(0, 8), base: 0 },
 ]
@@ -2267,11 +2271,12 @@ const GROUPS_PIPE = computeSpec({ name: 'indirect groups', sets: [[{ binding: 0,
  * The indirect draws, through the vertex reach pipeline, each at its cell (column, row): `draw` takes vertices,
  * instances, first vertex, first instance; `u16` and `u32` take indices, instances, first index, base vertex, first
  * instance. Buffer 0 holds eight whole elements, the instance buffer four, the u16 index buffer twelve indices. Valid
- * numbers draw; each case the direct draw would refuse is skipped: a first instance other than 0, vertices or
- * instances past their buffers, indices past the index buffer, and counts whose sums pass 2^32. No vertex count, no
- * instance: nothing. The indexed ones also draw with base vertices that take every element below 0 or past the buffer
- * (every input but the vertex index reads zero; the stride-0 word too, below 0), and u32 indices at 2^32 - 4 with a
- * base vertex of 8.
+ * numbers draw; each case the direct draw would refuse is skipped: vertices or instances past their buffers, indices
+ * past the index buffer, and counts whose sums pass 2^32. So is a first instance other than 0, which a direct draw
+ * keeps and only an indirect one skips. No vertex count, no instance: nothing. The indexed ones also draw with base
+ * vertices that take every element below 0 or past the buffer (every input but the vertex index reads zero; the
+ * stride-0 word too, below 0), and u32 indices at 2^32 - 4 with a base vertex of 8. The rgba32f picture holds the
+ * unorm8x4 attribute, as vertex-reach's does, so it is compared within 1 ULP of k/255 (A15); the others exactly.
  */
 const INDIRECT_DRAWS: readonly { readonly cell: readonly [number, number]; readonly kind: 'draw' | 'u16' | 'u32'; readonly args: readonly number[]; readonly drawn: boolean }[] = [
   { cell: [0, 0], kind: 'draw', args: [3, 1, 0, 0], drawn: true },
@@ -2331,7 +2336,7 @@ const indirect: Scene = {
   name: 'indirect',
   rules: [
     'indirect numbers are read from the buffer when the command runs', 'an indirect draw or dispatch the direct one would refuse is skipped', 'an indirect draw whose first instance is not 0 draws nothing',
-    'an attribute whose bytes lie outside its buffer, or whose element is negative, reads zero', 'the groups limit the device opens with', 'A1 (grid)',
+    'an attribute whose bytes lie outside its buffer, or whose element is negative, reads zero', 'the groups limit the device opens with', 'A15', 'A1 (grid)',
   ],
   device: { limits: { groups: 1000 } },
   grid: INDIRECT_DRAWS.filter((d) => d.drawn).flatMap((d) => reachTris(indirectProbe(d)).map((t) => [t])),

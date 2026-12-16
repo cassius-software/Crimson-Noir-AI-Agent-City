@@ -6,20 +6,24 @@
  * section 15.4), so that what the page later compares is itself known good:
  * - the gallery: every scene of nightglassScenes.ts run on softBackend(), its output pinned by SHA-256, run twice to
  *   the same bytes, and checked for sense (no one-colour picture, a class for every word, every picture equal to
- *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so);
+ *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so,
+ *   and every picture compared under an approximation's allowance only in a scene whose rules name it);
+ * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
  *   budgets bite, and `exact` tells -0 from +0;
  * - the grid scenes' geometry (every edge at least 1/8 pixel from every pixel centre, and the colour pictures of
- *   strips, vertex-reach and indirect painted exactly where their shapes lie), WGSL_ACCURACY at spot inputs, the
- *   corpus lowering without a throw, and the byte form the page posts;
+ *   strips, vertex-reach and indirect painted exactly where their shapes lie), the strips' restarts (a strip assembler
+ *   that counts its triangles on across a restart, or from the draw position, turns some around in a u16 and in a u32
+ *   strip), WGSL_ACCURACY at spot inputs, the corpus lowering without a throw, and the byte form the page posts;
  * - the import closure, walked from nightglassCheck.ts (the module the check's stub page imports): every file the
  *   page loads is a relative `.ts` path inside the Nightglass folder or this one, with no bare specifier and no
  *   `?raw`, and Node's type stripper accepts it (section 14.1 serves the files to the page that way); and the files
  *   nightglassScenes.ts itself imports.
  * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
  * compare the GPU with a reference nobody reviewed; a comparison could quietly accept everything, or refuse what the
- * design allows; and the page could fail to load a file the stripper refuses or a bare import it cannot resolve.
+ * design allows; the page could fail to load a file the stripper refuses or a bare import it cannot resolve; and the
+ * manual could describe a check that no longer runs.
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -32,7 +36,7 @@ import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/term
 import type { Format } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
-import { SCENES, SCENE_PIPELINES, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
+import { SCENES, SCENE_PIPELINES, STRIP_DRAWS, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
 
 const soft = () => createInstance({ backends: [softBackend()] })
@@ -53,7 +57,7 @@ const GALLERY: { readonly [scene: string]: string } = {
   'quads': '9c65a7edff0ac0dae635089247596cb577c64c7d4111306a5b2e47fc6fa011b2',
   'facing': 'fa76498d5fb47e1fdc64b9954c0306c0772f8887c3fb725bae5be631c7aff7c5',
   'triangles': '59b85f07094aaebe0a0a6c081d75c581d92a6764fed67aa609c59fe1715798ea',
-  'strips': '260c0951dba153a3fb46fecefea03a020a99dff2c75470d34e5aa2783c720a7a',
+  'strips': '6a8bfb118eb3b99137da0a9e90f826f40111cabcb1e9daf688bac93dd4ebae68',
   'vertex-reach': 'f628bc465b7b7bc41dbbb2ea6b530b6a768b6fb488cb92f19d3d5f86dbcbccaa',
   'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
@@ -81,6 +85,32 @@ function itemHashes(out: SceneOutput): string {
   ].join('\n  ')
 }
 
+/** A tolerance class, as the key of ALLOWED_BY. */
+function classKey(c: PixelClass): string {
+  if (c.c === 'exact') return 'exact'
+  if (c.c === 'f32') return `f32 rel ${c.rel} abs ${c.abs}`
+  if (c.c === 'depth32') return `depth32 abs ${c.abs}`
+  return `${c.c} ${c.k}`
+}
+
+/**
+ * The ledger entries (design section 12.2) that allow each class the scenes compare a picture under: unorm8 within 1
+ * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 and f16 within 2 (A4's blending), f32 within
+ * A2's interpolation bound, and f32 within 1 ULP (A15's unorm8x4 attribute). A class that needs no entry is exact. A
+ * picture whose edge budget is not 0 leans on A1 (rasterisation) or A17 (the unwritten position) as well, and one with
+ * level steps on A8.
+ */
+const ALLOWED_BY: { readonly [cls: string]: readonly string[] } = {
+  'exact': [],
+  'u8 0': [],
+  'u8 1': ['A2', 'A6'],
+  'f16 1': ['A6'],
+  'u8 2': ['A4'],
+  'f16 2': ['A4'],
+  [`f32 rel ${2 ** -16} abs ${2 ** -20}`]: ['A2'],
+  [`f32 rel ${2 ** -23} abs 0`]: ['A15'],
+}
+
 /** How many different texels a picture holds. */
 function distinctTexels(p: ScenePicture): number {
   const size = FORMATS[p.format].bytes
@@ -101,6 +131,22 @@ test('gallery: the scenes are the sixteen of PRs 7 and 8, in the design\'s order
   }
 })
 
+/** A count below 30 in words, as the manual writes the number of scenes. */
+const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+const inWords = (n: number): string => (n < 20 ? SMALL[n] : n === 20 ? 'twenty' : n < 30 ? `twenty-${SMALL[n - 20]}` : String(n))
+
+test('the manual names the scenes the check draws, in order, and the number of corpus entries it compiles', () => {
+  assert.deepEqual([11, 16, 20, 22].map(inWords), ['eleven', 'sixteen', 'twenty', 'twenty-two'])
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  const drawn = [...manual.matchAll(/It draws ([a-z-]+) scenes \(([^)]*)\)/g)]
+  assert.equal(drawn.length, 1, 'the manual says once which scenes the check draws')
+  assert.equal(drawn[0][1], inWords(SCENES.length), 'the number of scenes')
+  assert.deepEqual(drawn[0][2].split(', '), SCENES.map((s) => s.name), 'the scenes, in the order the check draws them')
+  const compiled = [...manual.matchAll(/compiles (\d+) shader entries/g)]
+  assert.equal(compiled.length, 1, 'the manual says once how many shader entries the check compiles')
+  assert.equal(Number(compiled[0][1]), corpus().length, 'the corpus entries')
+})
+
 for (const scene of SCENES) {
   test(`gallery: ${scene.name} on the reference renderer`, async () => {
     const out = await scene.run(soft())
@@ -109,11 +155,19 @@ for (const scene of SCENES) {
     assert.ok(out.pictures.length + out.words.length > 0, 'it hands back something')
     const names = [...out.pictures.map((p) => p.name), ...out.words.map((w) => w.name)]
     assert.equal(new Set(names).size, names.length, 'names are unique')
+    const named = new Set(scene.rules.flatMap((r) => /^A\d+/.exec(r)?.[0] ?? []))
     for (const p of out.pictures) {
       assert.equal(p.bytes.length, p.width * p.height * FORMATS[p.format].bytes, `${p.name}: tight rows`)
       assert.ok(p.width <= 64 && p.height <= 64, `${p.name}: at most 64 x 64`)
       assert.ok(distinctTexels(p) >= 2, `${p.name}: not one colour (a GPU that drew nothing could match a one-colour picture)`)
       if (scene.grid.length > 0) assert.equal(scene.tolerance(p).edge, 0, `${p.name}: a grid scene's coverage is exact`)
+      // A picture compared under a ledger entry's allowance is compared so only in a scene whose rules name that entry.
+      const t = scene.tolerance(p)
+      const by = ALLOWED_BY[classKey(t.cls)]
+      assert.ok(by !== undefined, `${p.name}: the class ${classKey(t.cls)} is in ALLOWED_BY`)
+      if (by.length > 0) assert.ok(by.some((a) => named.has(a)), `${p.name}: compared under ${classKey(t.cls)}, which ${by.join(' or ')} allows, and the rules name none of them`)
+      if (t.edge > 0) assert.ok(named.has('A1') || named.has('A17'), `${p.name}: edge outliers, which A1 or A17 allows, and the rules name neither`)
+      if (t.steps !== undefined) assert.ok(named.has('A8'), `${p.name}: level steps, which A8 allows, and the rules do not name it`)
     }
     for (const w of out.words) {
       assert.equal(w.classes.length, w.words.length, `${w.name}: a class for every word`)
@@ -416,6 +470,46 @@ test('strips, vertex-reach and indirect: the colour picture is painted exactly w
     }
     // Every shape is half of a 4 x 8 or 8 x 4 box, cut along a diagonal no pixel centre lies on, and none overlap: 16 pixels each.
     assert.equal(painted, 16 * tris.length, `${name}: pixels painted`)
+  }
+})
+
+/**
+ * The triangles a strip's list gives (-1 a restart), each as its draw positions in winding order, by a rule for
+ * which triangles are odd: `reset` counts them from 0 again after each restart (the rule the spec pins), `running`
+ * counts them on across restarts, and `position` takes the parity of the triangle's first draw position.
+ */
+function stripOrder(list: readonly number[], rule: 'reset' | 'running' | 'position'): string[] {
+  const out: string[] = []
+  let run = 0
+  let count = 0
+  list.forEach((l, i) => {
+    if (l < 0) {
+      run = 0
+      return
+    }
+    run++
+    if (run < 3) return
+    const j = i - 2
+    const odd = rule === 'reset' ? (run - 3) % 2 === 1 : rule === 'running' ? count % 2 === 1 : j % 2 === 1
+    count++
+    out.push(odd ? `${j + 1} ${j} ${j + 2}` : `${j} ${j + 1} ${j + 2}`)
+  })
+  return out
+}
+
+test('strips: a strip assembler that counts on across a restart, or from the draw position, turns a triangle of a u16 and of a u32 strip around', () => {
+  assert.deepEqual(stripOrder([0, 1, 2, 3, -1, 4, 5, 6], 'reset'), ['0 1 2', '2 1 3', '5 6 7'])
+  assert.deepEqual(stripOrder([0, 1, 2, -1, 3, 4, 5], 'running'), ['0 1 2', '5 4 6'])
+  assert.deepEqual(stripOrder([0, 1, 2, -1, 3, 4, 5], 'position'), ['0 1 2', '4 5 6'])
+  for (const kind of ['u16', 'u32'] as const) {
+    const draws = STRIP_DRAWS.filter((d) => d.kind === kind)
+    // Every indexed strip faces the viewer, so a triangle turned around is culled, and its 16 pixels show the clear
+    // colour (the test above holds the picture to the shapes).
+    assert.ok(draws.every((d) => d.piece.away !== true), `${kind}: every strip faces the viewer`)
+    for (const rule of ['running', 'position'] as const) {
+      const caught = draws.filter((d) => stripOrder(d.list, rule).some((t, k) => t !== stripOrder(d.list, 'reset')[k]))
+      assert.ok(caught.length > 0, `${kind}: some strip tells the ${rule} count from the count that begins again at each restart`)
+    }
   }
 })
 
