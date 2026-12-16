@@ -7,7 +7,8 @@
 //! three layers of four), its turn and think markers read as one token each, its template rendered as ChatML with its
 //! thinking block closed exactly as the GGUF's own template source writes it (and left open when asked), its
 //! quantized kernels answering and ending their turn by themselves with no thinking and no think tag in the text, an
-//! answer asked to think showing no think tag and no turn marker and ending at the cap or by itself with a short text
+//! answer asked to think showing no think tag and no turn marker and coming to its words (its thinking closed by the
+//! runner at half the cap when the model does not close it) and ending at the cap or by itself with a short text
 //! (a loose bound on its length), and the context kept from the last answer exactly up to the snapshot of its running
 //! state taken as the assistant's turn opened (counted as the runner counts tokens; llama.cpp cannot cut that state
 //! where two prompts part), giving the same greedy text as reading everything again. They are ignored by a plain
@@ -152,7 +153,7 @@ fn real_model_answers_and_ends_its_turn_by_itself() {
 
 #[test]
 #[ignore = "needs REAL_GGUF: the site's Qwen3.5 0.8B, 0.58 GB"]
-fn real_model_asked_to_think_shows_no_think_tag_or_turn_marker_and_ends_by_itself_or_at_the_cap() {
+fn real_model_asked_to_think_shows_no_think_tag_or_turn_marker_and_comes_to_its_words_within_the_cap() {
     let path = real();
     let engine = Engine::start(pin_of(&path), Source::Path(path), phone_plan(), scratch("think"));
     let messages = vec![
@@ -165,14 +166,12 @@ fn real_model_asked_to_think_shows_no_think_tag_or_turn_marker_and_ends_by_itsel
     println!("real model, asked to think: {text:?} after {} tokens in all ({} of prompt), {:?}", done.tokens, done.prompt_tokens, done.reason);
     assert!(no_think_tag(&text), "no thinking or think tag reaches the page: {text:?}");
     assert!(!text.contains("<|im"), "no turn marker reaches the page: {text:?}");
-    // The thinking counts toward the cap, so a long one may leave no answer; an end of turn comes after one. Its
-    // length has a loose bound, 300 bytes for an answer asked to be one word: thinking that reached the page fails it
-    // only past that length.
+    // The thinking counts toward the cap, and the runner closes a block that reaches half of it (gen.rs
+    // think_budget), so words come either way. An end of turn bounds them loosely, 300 bytes for an answer asked to
+    // be one word: thinking that reached the page fails it only past that length.
+    assert!(!text.trim().is_empty(), "words after the thinking, the block closed by the model or at its budget: {done:?}");
     match done.reason {
-        Reason::Eog => {
-            assert!(!text.trim().is_empty(), "the turn ended with an answer after the thinking: {done:?}");
-            assert!(text.len() < 300, "a short answer, {} bytes (a loose bound): {text:?}", text.len());
-        }
+        Reason::Eog => assert!(text.len() < 300, "a short answer, {} bytes (a loose bound): {text:?}", text.len()),
         Reason::MaxTokens => assert_eq!(done.tokens, 256, "{done:?}"),
         other => panic!("it ends by itself or at the cap, not {other:?}: {done:?}"),
     }

@@ -11,11 +11,15 @@
 //! one its prompt still shares; without one, or on any failure, the whole prompt is read again. Then one token at a
 //! time: sampled, ended at the model's end-of-turn (or any control token, which starts another turn, but a think tag,
 //! which is the model's own text), passed through the text filters (`text`: no thinking and no think tag reach the
-//! page) and streamed, decoded, and the stop flag read again. Thinking tokens count toward the caps like any other.
+//! page) and streamed, decoded, and the stop flag read again. Thinking tokens count toward the caps like any other,
+//! and a thinking block that reaches half the cap (`think_budget`) is closed by the runner: it writes
+//! `THINK_BUDGET_MESSAGE` and the close tag into the answer as if the model had, so an answer asked to think always
+//! comes to its words (Qwen3.5 0.8B thought through all 2,048 tokens of the page's cap in CI without an answer).
 //! Once the stop flag is set nothing more is sent, not even the text the filters still hold. The context never holds
 //! a token it was not given, so the next answer can trust what it keeps; a failed decode clears it.
 //! What breaks if it is removed? The runner has no way to make an answer.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -45,6 +49,16 @@ pub(crate) struct State<'m> {
     chatml: Option<(LlamaToken, Vec<LlamaToken>)>,
     /// At most two snapshots of that model's running state, each at a mark of the last prompt read.
     snaps: Vec<Snap>,
+}
+
+/// What the runner writes into a thinking block that reached its budget, before the close tag: the page's runtime
+/// writes the same words (src/09_Cognition/inPagePlan.ts THINK_BUDGET_MESSAGE; a test holds the two equal).
+pub const THINK_BUDGET_MESSAGE: &str = "\n\nThat is enough thinking: time to answer.\n";
+
+/// How many tokens one thinking block may take of an answer capped at `cap`: half, the rest left for the words (the
+/// page's runtime has the same rule, src/09_Cognition/inPagePlan.ts thinkBudget).
+pub fn think_budget(cap: u32) -> u32 {
+    cap / 2
 }
 
 /// A recurrent or hybrid model's running state (its recurrent part alone: the attention cache stays in the context)
@@ -245,6 +259,8 @@ impl<'m> State<'m> {
         let (mut text, mut batcher) = (AnswerText::new(template::opens_thinking(&prompt)), Batcher::default());
         let mut one = LlamaBatch::new(1, 1);
         let mut made = 0u32;
+        // The tokens of the current thinking block, and the close the runner is writing once it reached its budget.
+        let (budget, mut thought, mut forced) = (think_budget(cap), 0u32, VecDeque::<LlamaToken>::new());
         let mut send = |piece: String, alive: &mut bool| {
             if !piece.is_empty() && *alive && !stop.load(Ordering::Relaxed) {
                 *alive = sink(RunEvent::Text { text: piece });
@@ -260,8 +276,15 @@ impl<'m> State<'m> {
             if self.cached.len() >= n_ctx {
                 break Reason::Context;
             }
-            // The last decode asked for logits on its last token only; -1 is that one.
-            let token = sampler.sample(&self.ctx, -1);
+            // The last decode asked for logits on its last token only; -1 is that one. A close being written comes
+            // first, told to the sampler as a token it took.
+            let token = match forced.pop_front() {
+                Some(token) => {
+                    sampler.accept(token);
+                    token
+                }
+                None => sampler.sample(&self.ctx, -1),
+            };
             // A think tag is the model's own text even where its vocabulary marks it a control token: it is spelled out
             // for the filters, which drop it, and never ends the turn.
             let tag = self.tags.contains(&token);
@@ -275,6 +298,11 @@ impl<'m> State<'m> {
             made += 1;
             if marker {
                 break Reason::Eog;
+            }
+            thought = if text.thinking() { thought + 1 } else { 0 };
+            if text.thinking() && thought >= budget && forced.is_empty() {
+                let close = format!("{THINK_BUDGET_MESSAGE}{}\n\n", THINK_TAGS[1]);
+                forced.extend(vocab.tokenize(close.as_bytes(), false, true));
             }
             one.clear();
             if let Err(e) = one.add(token, self.cached.len() as i32, &[0], true) {

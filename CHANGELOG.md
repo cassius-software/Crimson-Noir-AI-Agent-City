@@ -3283,17 +3283,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   model in the real one's place: every check passed but the thinking one, which a model with no thinking mode cannot
   pass. Documented in MANUAL.md, NOTICE.md, docs/ip-audit.md, docs/zero-trust-audit.md,
   docs/agent-city-v1-beta-blueprint.md, README.md and LICENSE. The pins (revision, size, SHA-256, licence blob) are
-  the ladder's, which the `model-ladder` workflow matched against Hugging Face on 28 November 2026. Not verified:
-  anything else with the real files, none of which ran in that container: that llama.cpp in the apps and in the page
-  loads and runs these files; whether their think tags are control or plain tokens; that their template writes exactly
-  the runner's two thinking forms; that the 0.8B ends its turn within the real-model test's limits; the snapshots on
-  the real models and their speed; CI's new checks themselves and their time limits, until CI runs them; real phones
-  (memory, speed, the 120 s stall limit with a slower model, a tab the system ends for memory); real GPUs (WebGPU and
-  Metal on `qwen35`); the bigger packages' disk and time on CI's runners; a former model forgotten in a real browser,
-  the in-use locks across real tabs, the card's offer under a reply, and the page's own keep letting an answer in
-  flight end (only the Node tests run them, the card's offer by its rule and its source; a tab of the version before
-  holds no in-use lock, so one that still chooses the former model says at its next answer, once a newer tab has
-  forgotten the former copy, that the file has gone, until it is reloaded); and how well either model converses.
+  the ladder's, which the `model-ladder` workflow matched against Hugging Face on 28 November 2026. CI's first runs of
+  the real files, on 16 December 2026: `native-llm.yml`'s real-model tests passed on x86-64 Linux, arm64 Linux and
+  Apple silicon (the 0.8B is `qwen35`, hybrid, trained on 262,144 tokens of context, its markers one token each, its
+  template writing the runner's two thinking forms; it answered and ended its turn; the kept context gave the same
+  greedy text), and the 2B answered with each desktop's plan on x86-64 Linux (on the processor, 22 tokens a second)
+  and Apple silicon (its weights on the hosted Mac's Metal GPU, 1.1 a second). Asked to think, the 0.8B ended its turn
+  after about 155 tokens on two runners and used all 256 of the test's cap with no word on x86-64 Linux, which that
+  test then allowed. `site-model.yml`'s browser check ran each file in the page (MANUAL.md has what it showed) and
+  failed one check for each: asked to think, each thought through all 2,048 tokens of a desktop's cap and wrote no
+  word (597 s and 1,155 s on the runner's processor). So a thinking block now has a budget of half the answer's cap
+  (`inPagePlan.ts` `thinkBudget`: 1,024 tokens on a desktop, 256 on a phone). The page loads its runtime with
+  llama.cpp's reasoning budget set to it (`reasoning_budget_tokens`, and `reasoning_budget_message`, a line of the
+  page's own written before the close tag), and the apps' runner closes the block the same way (`gen.rs`
+  `think_budget` and `THINK_BUDGET_MESSAGE`, held equal to the page's by `inPagePlan.test.ts`; the page never asks
+  the apps' runner to think today, `nativeMind.ts`). `tests/hybrid.rs`'s new test, on a tiny model that never closes
+  the block itself, fails without it, and `real.rs`'s answer asked to think must now bring words. The Linux, Windows
+  and macOS packages carrying the 2B built in CI. Not verified: whether the budget brings the real models' words,
+  until CI runs them with it; whether their think tags are control or plain tokens; the snapshots' speed; real phones
+  (memory, speed, the 120 s stall limit with a slower model, a tab the system ends for memory); real GPUs (WebGPU on
+  `qwen35`, and Metal beyond a few tokens on a hosted Mac); a former model forgotten in a real browser, the in-use
+  locks across real tabs, the card's offer under a reply, and the page's own keep letting an answer in flight end
+  (only the Node tests run them, the card's offer by its rule and its source; a tab of the version before holds no
+  in-use lock, so one that still chooses the former model says at its next answer, once a newer tab has forgotten
+  the former copy, that the file has gone, until it is reloaded); and how well either model converses (CI's answers
+  show them weak: the 2B gave its first answer again, word for word, to the second question, and on the phone
+  profile both wrote parts of the system prompt's list of city actions into their answers).
 
 - **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
   `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated

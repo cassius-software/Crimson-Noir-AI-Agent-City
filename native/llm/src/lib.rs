@@ -35,5 +35,6 @@ pub mod wire;
 
 pub use backend::backend;
 pub use engine::{half_the_threads, Answer, Engine, Gpu, Opener, Plan, Sampling, Sink, Source};
+pub use gen::{think_budget, THINK_BUDGET_MESSAGE};
 pub use verify::Pin;
 pub use wire::{ErrorCode, GenDone, GenRequest, Message, NativeModel, Reason, Role, RunError, RunEvent, Status};

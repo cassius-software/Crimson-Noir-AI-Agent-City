@@ -4182,9 +4182,13 @@ macOS app's model, below).
   `this visit only:` and why), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
   the model's thinking on or off for each answer (off unless you turn it on; a model whose template has no switch for
   it ignores it, as Qwen2.5 did; Qwen3.5, the site's and the apps' model, has one, so on asks it to think first; the
-  page shows what the runtime hands back as thinking apart from the answer's words, and that the real model's
-  thinking comes back so is checked only by CI's browser check, below, which had not run when this was written).
-  `ask connect inpage` takes no address and no key.
+  page shows what the runtime hands back as thinking apart from the answer's words). A thinking block may take half
+  the answer's cap (1,024 tokens on a desktop, 256 on a phone: `inPagePlan.ts` `thinkBudget`); the runtime then
+  closes it itself, with a line of the page's own and the close tag (llama.cpp's reasoning budget), so the answer
+  comes to its words. CI's browser check showed why on its first run, on 16 December 2026: asked to think, before the
+  budget, Qwen3.5 0.8B and 2B each thought through all 2,048 tokens of a desktop's cap and wrote no word (597 s and
+  1,155 s on the runner's processor). Whether the budget brings their words is that check's to show; it had not run
+  with the budget when this was written. `ask connect inpage` takes no address and no key.
 - **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has
   shader-f16, and on the processor everywhere else, phones included, so the model never takes the GPU a phone draws
   the city with. `on` asks for the GPU on any device and `off` keeps it on the processor; the choice holds from the
@@ -4351,12 +4355,14 @@ defaults above unless given):
 - That none of Qwen's repositories is gated, as the ladder above says: `tools/web/modelLadder.mjs check` does not
   test it.
 - Every number in the rule against real hardware.
-- That the runtimes the builds carry load these models. The architecture (`qwen35`) is in the llama.cpp that both
-  carry, but none of these files has been run by them yet: CI's real-model checks of the two the builds use
-  (`native-llm.yml` through the apps' runner, `site-model.yml` through the in-page runtime) had not run when this was
-  written.
-- The working-memory and fixed-state figures. They are estimates from each model's configuration, to check against
-  what llama.cpp prints when it loads one.
+- That the runtimes the builds carry load the other six rungs. The two the builds use were run by CI on 16 December
+  2026: the apps' runner (`native-llm.yml`) loaded the 0.8B on x86-64 Linux, arm64 Linux and Apple silicon and the 2B
+  on x86-64 Linux and Apple silicon (its weights on the Metal GPU there), and the page's runtime (`site-model.yml`)
+  loaded both in Chrome on the runner's processor, each answering in words.
+- The working-memory and fixed-state figures, but for the two smallest rungs on the processor. When the page's
+  runtime loaded them with 8,192 tokens of context, llama.cpp sized the cache at 96.00 MiB, as `kvBytes` gives, the
+  fixed state at 19.27 MiB against the 19 MiB estimated, and its working memory at 25 to 28 MiB, far under the 512 MiB
+  the rule sets aside (on a GPU it differs).
 
 ### The swarm orchestrator (`swarm`)
 
@@ -7281,9 +7287,17 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
 - **Known:** a page opened from a file cannot run the model. wllama always starts its worker as a module worker from
   a `blob:` URL, and Chromium refuses that on a page whose origin is opaque, so the page refuses first and says to
   open the city from a server (`npm run preview`, the launcher, the Windows app or the web copy).
-- **Not verified, and needing the device:** a real model's template and thinking in the page, until CI's check above
-  has run; a real model on a real device (its speed and answers; CI's check above runs on a runner's processor, and
-  had not run when this was written), Android Chrome
+- **What CI's check above showed on its first run** (16 December 2026, the 0.8B and the 2B): each kept, loaded on the
+  processor with two threads and 8,192 tokens of context (4.5 s and 6.3 s), its architecture and trained context read
+  from the runtime's log, no allocation failed; both short questions answered in words with no thinking and no
+  template tag (the first after 55 s and 142 s, most of it reading the city's system prompt); the lite phone profile
+  loading it with 4,096 tokens and answering once (the longest gap between the prompt's steps 8 s and 19 s, against
+  the 120 s limit); and both browsers audited clean. Asked to think, before the budget, each thought to the token
+  limit and wrote no word, which failed the check (see `ask think` above). The answers also showed how far these
+  small models are from good talk: the 2B gave its first answer again, word for word, to the second question, and on
+  the phone profile both models wrote parts of the system prompt's list of city actions into their answers.
+- **Not verified, and needing the device:** a real model on a real device (its speed and answers; CI's check above
+  runs on a runner's processor), Android Chrome
   (the Lite tier on a Mali-G52 phone, keeping a 1 GB file, the unloading in the background, the crash guard after a
   real kill, the picker and the Menu tap), a real GPU (WebGPU's speed, the frame rate under the hold, a device
   reset), the Windows app's WebView2, the NixOS launcher, a file over 2 GB, and what an iPhone's runtime row says.

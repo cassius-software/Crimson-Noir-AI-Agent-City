@@ -40,12 +40,20 @@
 import type { Answer, AnswerRequest, Mind, Piece } from '../07_Execute_Actions/operator.ts'
 import { blobReader, readGgufHeader } from './gguf.ts'
 import { capsLine, runtimeMode, type Caps } from './inPageCaps.ts'
-import { fits, HIDDEN_UNLOAD_MS, IDLE_UNLOAD_MS, LOAD_MS, placement, START_MS, type GpuMode, type PlanEnv, type Placement } from './inPagePlan.ts'
+import {
+  fits, HIDDEN_UNLOAD_MS, IDLE_UNLOAD_MS, LOAD_MS, placement, START_MS, thinkBudget, type GpuMode, type PlanEnv, type Placement,
+} from './inPagePlan.ts'
 import { CognitionError, FIRST_PIECE_MS, promptHash, sentence, STALL_MS, systemFor, type SettingsStore } from './localCompute.ts'
 import { GONE, type KeptModel, type ModelStore } from './modelStore.ts'
 
-/** What a load asks of the runtime (inPagePlan.ts Placement), its signal and its two watchdogs (the runtime enforces them). */
-export interface LoadOptions { ctx: number; threads: number; gpu: boolean; batch?: number; ubatch?: number; warmup: boolean; signal: AbortSignal; startMs: number; loadMs: number }
+/**
+ * What a load asks of the runtime (inPagePlan.ts Placement, with the thinking budget its answer cap gives,
+ * thinkBudget), its signal and its two watchdogs (the runtime enforces them).
+ */
+export interface LoadOptions {
+  ctx: number; threads: number; gpu: boolean; batch?: number; ubatch?: number; warmup: boolean; thinkBudget: number
+  signal: AbortSignal; startMs: number; loadMs: number
+}
 /** One message of a chat, as the runtime takes it. */
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 /** One piece of a streamed chat: text of the answer, thinking, or how far the prompt has been read. */
@@ -707,7 +715,7 @@ export function createInPageMind(d: InPageDeps): InPageMind {
       return await race(rt().load(files, {
         ctx: place.ctx, threads: place.threads, gpu: place.gpu,
         ...(place.batch !== undefined && { batch: place.batch }), ...(place.ubatch !== undefined && { ubatch: place.ubatch }),
-        warmup: place.warmup, signal, startMs, loadMs,
+        warmup: place.warmup, thinkBudget: thinkBudget(place.maxTokens), signal, startMs, loadMs,
       }), signal)
     } finally {
       clearGuard()

@@ -35,6 +35,7 @@
 import { hex, sha256 } from '../02_Define_The_Rules/integrity.ts'
 import type { ChatChunk, ChatMessage, ChatOptions, ChatResult, InPageRuntime, LoadOptions } from './inPage.ts'
 import { probe, type Caps } from './inPageCaps.ts'
+import { THINK_BUDGET_MESSAGE } from './inPagePlan.ts'
 import { CognitionError } from './localCompute.ts'
 
 /** One of wllama's log functions: it hands over strings, Errors, the worker's ErrorEvent and plain objects. */
@@ -64,6 +65,8 @@ export interface WllamaLoadParams {
   jinja: boolean
   warmup: boolean
   log_level: number
+  reasoning_budget_tokens: number
+  reasoning_budget_message: string
 }
 
 /** What an answer hands wllama's createChatCompletion: a stream with onData, which resolves once the stream ends. */
@@ -540,6 +543,10 @@ export function createWllamaRuntime(o: WllamaRuntimeOptions = {}): InPageRuntime
       jinja: true,
       warmup: lo.warmup,
       log_level: LOG_INFO,
+      // A thinking block that reaches this many tokens is closed by llama.cpp's reasoning budget, which writes the
+      // message and the close tag, so the answer comes to its words (inPagePlan.ts thinkBudget).
+      reasoning_budget_tokens: lo.thinkBudget,
+      reasoning_budget_message: THINK_BUDGET_MESSAGE,
     }
     // The module must say it started within startMs (a damaged one hangs without a word), and the whole load must
     // end within loadMs.

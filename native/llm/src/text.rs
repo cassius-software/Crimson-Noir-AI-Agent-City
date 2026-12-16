@@ -226,6 +226,11 @@ impl AnswerText {
         (shown, marker)
     }
 
+    /// Whether the answer is inside a thinking block now (the prompt's, or one the model opened).
+    pub fn thinking(&self) -> bool {
+        !self.ended && self.think.inside
+    }
+
     /// What is left at the end of the answer.
     pub fn finish(&mut self) -> String {
         if self.ended {

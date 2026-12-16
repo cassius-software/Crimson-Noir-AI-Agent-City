@@ -22,7 +22,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::*;
-use crimson_noir_llm::{backend, template, Engine, Gpu, Plan, Reason, Role, Sampling, Source};
+use crimson_noir_llm::{backend, template, think_budget, Engine, Gpu, Plan, Reason, Role, Sampling, Source, THINK_BUDGET_MESSAGE};
 use llama_cpp_2::model::params::{LlamaModelParams, LlamaSplitMode};
 use llama_cpp_2::model::LlamaModel;
 
@@ -327,4 +327,24 @@ fn a_think_tag_that_is_a_control_token_never_ends_the_answer_and_never_reaches_t
         assert_eq!((done.reason, done.tokens), (Reason::MaxTokens, 8), "think {think}: {done:?}");
         assert_eq!(text_of(&events), "", "think {think}");
     }
+}
+
+#[test]
+fn an_answer_asked_to_think_has_its_block_closed_at_half_its_cap_and_comes_to_its_words() {
+    // This model never writes the close tag itself (it writes byte tokens alone), so without the budget everything it
+    // writes after the prompt's open block is thinking, and nothing reaches the page.
+    let path = write("qwen35-budget", false);
+    let plan = Plan { max_tokens: 256, ..one_by_one() };
+    let engine = Engine::start(pin_of(&path), Source::Path(path), plan, scratch("qwen35-budget-engine"));
+    assert_eq!((think_budget(256), think_budget(512), think_budget(1)), (128, 256, 0));
+    let (events, done) = ask(&engine, req_thinking(1, chat(), 256));
+    let done = done.unwrap();
+    let text = text_of(&events);
+    assert!(!text.is_empty(), "words after the block the runner closed: {done:?}");
+    assert!(!text.contains("think>") && !text.contains(THINK_BUDGET_MESSAGE.trim()), "neither the close nor the runner's words show: {text:?}");
+    assert!(done.tokens <= 256, "{done:?}");
+    // Asked not to think, the same model shows its words from the first token, and the budget changes nothing.
+    let (events, done) = ask(&engine, req(2, chat(), 16));
+    assert_eq!(done.unwrap().tokens, 16);
+    assert!(!text_of(&events).is_empty());
 }

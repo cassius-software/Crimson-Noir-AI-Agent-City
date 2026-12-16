@@ -213,7 +213,11 @@ test('the runner closes Qwen3.5\'s thinking block as its own template does, and 
   for (const t of asks) assert.match(t, /assert!\(no_think_tag\(&/, t.slice(0, 200))
   assert.ok(real.includes('req_thinking(1, messages, 256)'), 'one answer asked to think')
   const thinking = asks.find((t) => t.includes('req_thinking(')) ?? ''
-  assert.match(thinking, /Reason::Eog => \{\n[^\n]*\n {12}assert!\(text\.len\(\) < 300, /, 'a loose bound on its end')
+  assert.match(thinking, /\n {4}assert!\(!text\.trim\(\)\.is_empty\(\), /, 'words after the thinking, ended by itself or at the cap')
+  assert.match(thinking, /Reason::Eog => assert!\(text\.len\(\) < 300, /, 'a loose bound on its end')
+  // A thinking block that reaches half the cap is closed by the runner: an answer asked to think comes to its words.
+  assert.ok(gen.includes('if text.thinking() && thought >= budget && forced.is_empty() {'), 'the block closed at its budget')
+  assert.ok(gen.includes('let close = format!("{THINK_BUDGET_MESSAGE}{}\\n\\n", THINK_TAGS[1]);'), 'with the runner\'s words and the close tag')
   // The kept context goes back exactly to the snapshot after the assistant's opening, counted as gen.rs counts.
   assert.ok(gen.includes('let tokens = vocab.tokenize(prompt.as_bytes(), true, true);'))
   assert.ok(real.includes('model.vocab().tokenize(text.as_bytes(), true, true).len() as u32'), 'as gen.rs counts')
@@ -225,7 +229,11 @@ test('the runner closes Qwen3.5\'s thinking block as its own template does, and 
   const hybrid = read(CRATE, 'tests', 'hybrid.rs')
   assert.ok(hybrid.includes('("general.architecture", Kv::Str("qwen35"))'))
   assert.doesNotMatch(hybrid, /#\[ignore/, 'run by the workflow\'s plain cargo test')
-  for (const name of ['a_hybrid_models_kept_context_comes_back_through_a_snapshot_and_changes_nothing', 'a_think_tag_that_is_a_control_token_never_ends_the_answer_and_never_reaches_the_page']) {
+  for (const name of [
+    'a_hybrid_models_kept_context_comes_back_through_a_snapshot_and_changes_nothing',
+    'a_think_tag_that_is_a_control_token_never_ends_the_answer_and_never_reaches_the_page',
+    'an_answer_asked_to_think_has_its_block_closed_at_half_its_cap_and_comes_to_its_words',
+  ]) {
     assert.ok(hybrid.includes(`#[test]\nfn ${name}()`), name)
   }
 })
