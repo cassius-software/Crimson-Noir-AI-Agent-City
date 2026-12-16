@@ -8,7 +8,9 @@
  * commands earn a check (doing something does, reading does not) and that a command with an error earns nothing; the
  * round clock run without a check; what the recruiter's events earn (an arrival, an understood spoken request); the
  * HUD chip's finished strings; the `progress` command's every form; a rest at home through the keeper (saved, told,
- * kept across a reload, said on every check, in `progress` and on the chip) and the home card's words for it; and the
+ * kept across a reload, said on every check, in `progress` and on the chip) and the home card's words for it; the
+ * progress card's every line (cardOf: the standing, the skills and their rests, the Train and Reroll buttons' words and
+ * when there are none, the last check, the surprises, what pays); and the
  * text's rules (no upstream names, no scrubbed words, nothing about conditioning, no slash in the HUD's words, no
  * urgency in a rest's).
  * What breaks if it is removed? Reading `help` could earn credits, a failed command could pay, one recruit could pay
@@ -26,7 +28,7 @@ import {
 import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  HUD_CUE_MS, checkLines, commandSkill, createProgress, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress, pips, progressBridge, restOffer,
+  HUD_CUE_MS, cardOf, checkLines, commandSkill, createProgress, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress, pips, progressBridge, restOffer,
   restTake, statusLines, surpriseToast, tableLines, worthCue, type Progress, type ProgressCue,
 } from './progress.ts'
 import { run, type CommandResult } from './terminal/commands.ts'
@@ -721,4 +723,136 @@ test('MANUAL says what the Rest tab shows and what a rest gives, the Micro-Loft 
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(manual, /or why not now, and, in a home whose deed can add to checks, how many kinds of furniture stand there\./)
   assert.match(manual, /an item bonus of up to \+3 on every check \(none from the Micro-Loft or a home with no furniture standing\)/)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The progress card's words (cardOf): ProgressCard.tsx is a view of these
+
+test('the card for a new operator: the standing, eight skills ready, no check yet, every odd, and what pays', () => {
+  const { p } = standing()
+  const v = cardOf(p)
+  assert.deepEqual([v.level, v.toNext, v.xp, v.credits], ['Level 3', '420 of 1,000 XP to level 4', 0.42, '1,250 credits'])
+  assert.equal(v.round, `Hero points 2 of ${HERO_MAX} · resolve ${p.record[AT.resolve]} of ${p.record[AT.resolve]} · actions ◆◆◆ ↺`)
+  assert.equal(v.roundSaid, `Hero points 2 of ${HERO_MAX}, resolve ${p.record[AT.resolve]} of ${p.record[AT.resolve]}, 3 of 3 actions left this round, reaction ready`)
+  assert.deepEqual([v.prepared, v.increases], ['', ''])
+  assert.deepEqual(v.skills.map((k) => k.name), [...OPERATOR_SKILLS])
+  assert.deepEqual(v.skills.map((k) => k.title), ['Computers', 'Piloting', 'Robotics', 'Cyber security', 'Swarm command', 'Acoustics and voice', 'Optics and cinema', 'Architecture and commerce'])
+  for (const k of v.skills) {
+    assert.match(k.rank, /^trained · \+\d+ · (INT|DEX|STR|WIS|CHA)$/, k.name)
+    assert.ok(k.does.length > 10, k.name)
+    assert.equal(k.state, 'Ready', k.name)
+    assert.equal(k.train, null, `${k.name}: no increase to spend, so no button`)
+  }
+  assert.deepEqual(v.last, ['No check yet this visit. Do something in the city and it shows here.'])
+  assert.deepEqual([v.reroll, v.rerollWhy], [null, ''], 'nothing to reroll, and no reason given for a check that is not there')
+  assert.deepEqual(v.surprises, [
+    'On a check that pays: a bonus (×2 credits) 1 in 8, a windfall (×5) 1 in 64, a find from the shops 1 in 16.',
+    `A bonus is certain within ${BONUS_SURE_AFTER + 1} paying checks.`,
+    '0 bonuses and 0 finds so far.',
+  ])
+  assert.equal(v.ways.length, 6)
+  assert.match(v.ways[0], /^Every 250 m you drive, and boarding a parked car \(Piloting\)$/)
+  assert.match(v.ways[1], /^Every 120 m you walk or run, /)
+  // Each skill the city pays in without the console is named among the ways, and the console's three in its line.
+  for (const title of ['Piloting', 'Architecture and commerce', 'Acoustics and voice', 'Optics and cinema', 'Swarm command', 'Computers', 'Robotics', 'Cyber security']) assert.ok(v.ways.some((w) => w.includes(title)), title)
+  assert.ok(Object.isFrozen(v) && Object.isFrozen(v.skills) && Object.isFrozen(v.skills[0]) && Object.isFrozen(v.last) && Object.isFrozen(v.surprises) && Object.isFrozen(v.ways))
+  // The top level has no XP to go, and its bar is full; one of each reads in the singular.
+  p.record[AT.level] = MAX_LEVEL
+  p.record[AT.credits] = 1
+  p.record[AT.bonuses] = 1
+  p.record[AT.finds] = 1
+  p.record[AT.dry] = BONUS_SURE_AFTER
+  seal(p.record)
+  const top = cardOf(p)
+  assert.deepEqual([top.level, top.toNext, top.xp, top.credits], [`Level ${MAX_LEVEL}`, 'The top level', 1, '1 credit'])
+  assert.equal(top.surprises[1], 'A bonus is certain on the next paying check.')
+  assert.equal(top.surprises[2], '1 bonus and 1 find so far.')
+})
+
+test('the card after a check: the check as the console printed it without the console\'s hints, the skill\'s rest counting down, the round\'s pips, and the reroll\'s words or why not', () => {
+  const { p, t } = keeper()
+  const c = p.earn('optics')!
+  const v = cardOf(p)
+  assert.deepEqual(v.last, checkLines(c, 0).map((l) => l.trim().replace(/\bx(?=\d)/g, '×')))
+  assert.doesNotMatch(v.last.join('\n'), /progress (reroll|train)/, 'the card has buttons for those: no console word on it')
+  assert.equal(v.skills[6].state, `Rests ${SKILL_REST_MS / 1000} s`)
+  assert.ok(v.skills.every((k, s) => s === 6 || k.state === 'Ready'))
+  assert.match(v.round, / · actions ◆◆◇ ↺$/)
+  t.now += SKILL_REST_MS - 17_500
+  assert.equal(cardOf(p).skills[6].state, 'Rests 18 s', 'a part of a second reads as the whole one still to wait')
+  t.now += 17_500
+  assert.equal(cardOf(p).skills[6].state, 'Ready')
+  assert.match(cardOf(p).round, / · actions ◆◆◆ ↺$/, 'the round refilled by the clock alone, as on the chip')
+  // The reroll: offered for a check below a critical success while a hero point is left, in the button's own words.
+  if (c.degree < CRIT_SUCCESS) {
+    assert.deepEqual([v.reroll, v.rerollWhy], ['Reroll it · 1 hero point', ''])
+    const lines = progressBridge(p).reroll()
+    const after = cardOf(p)
+    assert.equal(after.last[0], lines[0].trim().replace(/\bx(?=\d)/g, '×'), 'the reroll is the last check now')
+    assert.match(after.last[0], /\(hero point reroll\)/)
+    assert.deepEqual([after.reroll, after.rerollWhy], [null, 'No reroll: that check was already rerolled'])
+  } else assert.deepEqual([v.reroll, v.rerollWhy], [null, 'No reroll: that check was a critical success already'])
+  // With no hero point the button is gone and the card says why.
+  const q = keeper().p
+  q.record[AT.hero] = 0
+  seal(q.record)
+  const d = q.earn('piloting')!
+  if (d.degree < CRIT_SUCCESS && d.hero === 0) assert.deepEqual([cardOf(q).reroll, cardOf(q).rerollWhy], [null, 'No reroll: no hero point left'])
+})
+
+test('the card with a skill increase: it says how many, each skill that can rise has its Train button, and training through the bridge takes them away', () => {
+  const { p } = keeper()
+  p.record[AT.level] = 2
+  p.record[AT.increases] = 2
+  seal(p.record)
+  let v = cardOf(p)
+  assert.equal(v.increases, '2 skill increases to spend')
+  assert.deepEqual(v.skills.map((k) => k.train), OPERATOR_SKILLS.map(() => 'Train to expert'))
+  assert.equal(progressBridge(p).train(v.skills[1].name), 'Piloting is expert now (+7)', 'the button\'s press: the console\'s own word, said on the card')
+  v = cardOf(p)
+  assert.equal(v.increases, '1 skill increase to spend')
+  assert.equal(v.skills[1].rank, 'expert · +7 · DEX')
+  assert.equal(v.skills[1].train, null, 'master needs a higher level: no button on a skill that cannot rise')
+  assert.equal(v.skills[0].train, 'Train to expert')
+  for (const k of v.skills) {
+    if (!k.train) continue
+    progressBridge(p).train(k.name)
+    p.record[AT.increases] = 1
+    seal(p.record)
+  }
+  v = cardOf(p)
+  assert.ok(v.skills.every((k) => k.train === null))
+  assert.equal(v.increases, '1 skill increase to spend: none can rise until a higher level', 'an increase held with nowhere to spend it says so')
+  p.record[AT.increases] = 0
+  seal(p.record)
+  assert.equal(cardOf(p).increases, '')
+})
+
+test('the card while prepared, with a surprise on the last check, and its text\'s rules', () => {
+  const { p } = keeper()
+  assert.equal(cardOf(p).prepared, '')
+  p.restAtHome(2)
+  assert.equal(cardOf(p).prepared, `+2 to every check for ${REST_CHECKS} more checks (a rest at home)`)
+  p.earn('computers')
+  assert.equal(cardOf(p).prepared, `+2 to every check for ${REST_CHECKS - 1} more checks (a rest at home)`)
+  assert.match(cardOf(p).last[0], / \+2 prepared = /, 'and the last check shows it was added')
+  // Every line the card can show, a surprise's among them, by the product's own rules for this text.
+  const lines: string[] = []
+  const take = (v: ReturnType<typeof cardOf>) => lines.push(v.level, v.toNext, v.credits, v.round, v.roundSaid, v.prepared, v.increases, ...v.last, v.reroll ?? '', v.rerollWhy, ...v.surprises, ...v.ways, ...v.skills.flatMap((k) => [k.title, k.rank, k.does, k.state, k.train ?? '']))
+  take(cardOf(p))
+  const k = createProgress({ store: null, seed: () => 6448, now: () => 0, finds: [SCARF] })
+  for (const skill of ['optics', 'piloting', 'swarm'] as const) { k.earn(skill); take(cardOf(k)) }
+  k.record[AT.increases] = 1
+  seal(k.record)
+  take(cardOf(k))
+  const text = lines.join('\n')
+  assert.match(text, /Bonus ×2 on the payout \(1 in 8 for a paying check\)/, 'a bonus on the last check is on the card, with its odds')
+  assert.match(text, /found: Burgundy scarf \(Verrin & Vale Tailors, 240 credits there\)\. It is yours, with nothing to pay \(1 in 16 for a paying check\)/, 'and a find')
+  assert.match(text, /\(3 skills this cycle, ×1\.5\)/, 'a multiple is written as the HUD writes it')
+  assert.doesNotMatch(text, /\bx\d/, 'never the console\'s x')
+  assert.doesNotMatch(text, /matrix|pathfinder|pf2e|paizo|golarion|pavlov|dopamine|addict|condition|jackpot|loot|gacha|slot machine|drop token/i)
+  assert.doesNotMatch(text, /!/, 'nothing exclaimed')
+  assert.doesNotMatch(text, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss)\b/i, 'no urgency, nothing to come back for')
+  assert.doesNotMatch(text, /\bprogress (train|reroll|table|reset)\b|<skill>/, 'no console word: the card needs no console')
+  assert.doesNotMatch(text, /undefined|NaN|\[object/)
 })

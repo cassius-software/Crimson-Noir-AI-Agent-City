@@ -11,7 +11,10 @@
  * success but not a reroll that stayed one, taken back on a halt and with the city; the wardrobe's check once per
  * visit from the card; the HUD's chip from the snapshot alone, read as text, its glow once, never cut, and still under
  * reduced motion, and on a phone the standing as a line of the header itself, always there, so no check moves the
- * screen; the keeper never built at module scope or by the engine or the recruiter; and a rest at home only
+ * screen, and no taller during the first walk than the header was without it; the progress card's ways in (the chip,
+ * a phone's header, the Menu), one card at a time, the city's keys and mouse held under it by its own effect after
+ * the other cards', its pad borrowed from the game while it reads it, and its every line the keeper's; the keeper
+ * never built at module scope or by the engine or the recruiter; and a rest at home only
  * through the furnishing hooks, where the engine allows furnishing.
  * What breaks if it is removed? A shared setter could start earning (the console's own check would then be lost to the
  * skill's rest), a check's tap could drown out or stand in for the limiter's hum, the chime could play in every seat,
@@ -45,6 +48,9 @@ const APP = read('../App.tsx')
 const APP_CODE = code(APP)
 const HUD = read('./Hud.tsx')
 const CSS = read('../index.css')
+const CARD = read('./ProgressCard.tsx')
+const MENU_ITEMS = read('../04_Connect_Hardware/menuItems.ts')
+const TOUCH = read('../04_Connect_Hardware/TouchControls.tsx')
 const RECRUITMENT = read('../08_Swarm/recruitment.ts')
 const FRAME = between(ENGINE, '  frame(nowMs: number): void {', '  /** One drawn frame')
 const RECEIVED = method(ENGINE, 'private received(s: StepState, prev: StepState): void {')
@@ -233,7 +239,7 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   // The phone's line: inside the header panel (so the panels' measure and Sloane's chip under them take it in), under
   // the name row, in both the upright and the short layout, and nowhere else.
   assert.equal(count(HUD, /\{wallet\}/g), 1)
-  const header = between(HUD, '<div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">', '{/* On a short screen the readout keeps to three lines')
+  const header = between(HUD, '<div className={`relative max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">', '{/* On a short screen the readout keeps to three lines')
   assert.match(header, /\n {18}<\/div>\n {18}\{wallet\}\n(?: {18,}[^\n]*\n)*? {18}\{upright && \(\n {20}<div className="mt-1 flex max-w-full items-center gap-2 text-\[11px\]" data-hud="status">/, 'the header\'s second row, not gated on upright or short, over the status line')
   const hidden = HUD.slice(HUD.indexOf('{!visible && (recChip || rc?.listening || captionStrip) && ('))
   assert.doesNotMatch(hidden, /progressChip|ProgressChip p=|\{wallet\}|WalletLine p=/, 'game feedback: it goes with the H key')
@@ -259,7 +265,7 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   assert.match(HUD, /\{lifted && <div ref=\{holdWalkSlot\} className="max-w-full empty:hidden" data-hud="walk-slot" \/>\}/, 'the slot the rule reads, empty without a strip')
   before(HUD, 'data-hud-row>', 'data-hud="walk-slot"', 'the row comes before the slot, as the rule\'s sibling combinator needs')
   const chip = between(HUD, 'function ProgressChip(', '\n}\n')
-  assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way)')
+  assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}\{onOpen \? '\. Open your progress' : ''\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way), and what a press does')
   assert.doesNotMatch(chip, /role="group"|aria-label=/, 'no name on a container whose content is all hidden')
   assert.match(chip, /\{p\.delta \? `\$\{p\.cueText\} · \$\{p\.delta\}` : p\.cueText\}/, 'no separator left hanging when the check paid nothing')
   assert.match(chip, /\$\{p\.bonus \? 'text-noir-amber' : muted\}`\} data-bonus=\{p\.bonus \|\| undefined\}/, 'a bonus turns the check\'s line amber; its words name it (progress.ts hudProgress)')
@@ -272,4 +278,89 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   assert.match(chip, /\}, \[cueAt\]\)/, 'keyed on the check, so a later snapshot never replays it')
   assert.match(HUD, /^const GLOW_MS = 600$/m)
   assert.match(HUD, /^const GLOW_GAP_MS = 1000$/m)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The progress card: its ways in, one card at a time, the city's input held under it, and the pad
+
+test('the progress card opens from the chip, a phone\'s header and the Menu, and only where the host gives the way', () => {
+  // The HUD: the wide chip is a button when there is a card to open, and a phone's whole header is (a clear button
+  // over the panel, which is its positioned box); with no host both are as they were.
+  assert.match(HUD, /^ {2}onProgress\?: \(\) => void$/m)
+  assert.match(HUD, /const progressChip = pr && !compact && <ProgressChip p=\{pr\} panel=\{panel\} muted=\{muted\} onOpen=\{onProgress\} \/>/)
+  assert.match(HUD, /const wallet = pr && compact && <WalletLine p=\{pr\} muted=\{muted\} \/>/)
+  const chip = between(HUD, 'function ProgressChip(', '\n}\n')
+  assert.match(chip, /const Chip = onOpen \? 'button' : 'div'/)
+  assert.match(chip, /<Chip \{\.\.\.\(onOpen \? \{ type: 'button' as const, onClick: onOpen \} : \{\}\)\}/)
+  assert.match(chip, /\$\{onOpen \? 'pointer-events-auto focus-visible:outline-2 [^']*' : ''\}/, 'the HUD\'s layer takes no pointer: the button does')
+  // The header's own button, in the HUD's zoomed root (accessWiring's sweep reads it there), last in the panel so it lies over every line.
+  assert.match(HUD, /\n {18}\{pr && onProgress && <button type="button" onClick=\{onProgress\} aria-label="Open your progress" className="pointer-events-auto absolute inset-0 [^"]*" data-action="progress" \/>\}\n {16}<\/div>\n/)
+  assert.equal(count(HUD, /data-action="progress"/g), 1)
+  assert.match(HUD, /<div className=\{`relative max-w-full py-2 pr-3\.5 pl-2\.5 \$\{panel\}`\} data-hud="panel">\n {18}<div className="flex max-w-full items-center gap-2\.5">\n {20}<MonolithLogo/, 'the compact header is the overlay\'s positioned box')
+  assert.match(APP, /<Hud [^\n]* onMic=\{onMic\} onProgress=\{openProgress\} onBrowse=\{openStore\} [^\n]* onHome=\{openHome\} onTalkChip=\{onTalkChip\} \/>/)
+  // The Menu (a phone's sheet and a pad's menu read the same list): after Console, and absent without a host.
+  assert.match(MENU_ITEMS, /\{ label: 'Console', run: host\.onConsole \},\n(?:\s*\/\/[^\n]*\n)*\s*\.\.\.\(host\.onProgress \? \[\{ label: 'Progress', run: host\.onProgress \}\] : \[\]\),/)
+  assert.match(TOUCH, /^ {2}onProgress\?: \(\) => void$/m)
+  assert.match(APP, /^ {4}onProgress: termOpen \? undefined : openProgress,$/m, 'no item under the console, where the card never shows')
+})
+
+test('App: one card at a time, the city\'s keys and mouse held under the progress card, and its pad is player 1\'s', () => {
+  const open = between(APP, 'const openProgress = useCallback(() => {', '}, [])')
+  assert.match(open, /if \(termOpenRef\.current\) return\n\s*setLookOpen\(false\); setStoreOpen\(null\); setTrying\(null\); setHomeOpen\(null\); setProgressOpen\(true\)/, 'never under the console; the other cards are put away')
+  assert.match(APP, /const closeProgress = useCallback\(\(\) => setProgressOpen\(false\), \[\]\)/)
+  assert.match(APP, /useEffect\(\(\) => \{\n\s*if \(termOpen \|\| lookOpen \|\| storeOpen !== null \|\| homeOpen !== null \|\| locked !== null\) setProgressOpen\(false\)\n\s*\}, \[termOpen, lookOpen, storeOpen, homeOpen, locked\]\)/, 'the console, another card or a halt puts it away')
+  // The hold: its own effect, giving every reason the two sites before it give and its own, and after them in the
+  // source, so in a commit where both run it has the last word (a shop\'s card closing as this one opens).
+  const hold = /useEffect\(\(\) => \{\n\s*engine\?\.input\.suspend\(progressOpen \|\| lookOpen \|\| storeOpen !== null \|\| homeOpen !== null \|\| termOpen\)\n\s*\}, \[engine, progressOpen, lookOpen, storeOpen, homeOpen, termOpen\]\)/
+  assert.match(APP, hold)
+  before(APP, 'engineRef.current?.input.suspend(lookOpen || storeOpen !== null || homeOpen !== null || termOpenRef.current)', 'engine?.input.suspend(progressOpen ||', 'after the cards\' own effect')
+  before(APP, 'engineRef.current?.input.suspend(open || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null)', 'engine?.input.suspend(progressOpen ||', 'and after the console\'s')
+  assert.equal(count(APP_CODE, /input\.suspend\(/g), 4, 'the three sites the other cards pin, and this one')
+  // Drawn only while open (each opening starts quiet), never over the veil, the console or a halted city, whatever
+  // the H key says; the pad is the action card\'s while a proposal waits, and player 1\'s in split screen.
+  assert.match(APP, /\{hud && progressOpen && <ProgressCard visible=\{veilDone && !termOpen && locked === null\} keeper=\{pageProgress\(\)\} pad=\{act === null \|\| !bridge\} padFrom=\{playerOnePad\} onClose=\{closeProgress\} \/>\}/)
+  before(APP, '<HomeCard', '<ProgressCard', 'after the other cards')
+  before(APP, '<ProgressCard', '<PadMenu open={padMenu && !blocked}', 'under the pad\'s menu, which may open over it')
+})
+
+test('ProgressCard: a view of the keeper\'s words, with the pad borrowed from the game while it reads it', () => {
+  assert.match(CARD, /^import \{ cardOf, progressBridge, type CardSkill, type Progress \} from '\.\/progress\.ts'$/m)
+  assert.match(CARD, /const v = cardOf\(keeper\)\n\s*const words = progressBridge\(keeper\)/, 'every line is the keeper\'s; the buttons speak the console\'s own words')
+  assert.match(CARD, /try \{ done\(words\.train\(k\.name\), e\) \} catch \(err\) \{ done\(err instanceof Error \? err\.message : String\(err\), e\) \}/, 'a refusal is said, never thrown into the page')
+  assert.match(CARD, /try \{ words\.reroll\(\); done\(cardOf\(keeper\)\.last\[0\], e\) \} catch \(err\) \{ done\(err instanceof Error \? err\.message : String\(err\), e\) \}/, 'the reroll said as the card shows it')
+  // The focus after a press: a pointer's goes back to the card; a key's or a pad's stays on the button, or moves to
+  // the next of the SAME kind when the button is gone (never on to Reroll or Done), or to the card.
+  assert.match(CARD, /if \(e\.detail > 0\) \{ cardRef\.current\?\.focus\(\{ preventScroll: true \}\); return \}\n\s*const action = e\.currentTarget\.dataset\.action \?\? ''\n\s*kept\.current = \{ action, at: /)
+  assert.match(CARD, /if \(!k \|\| !card \|\| card\.contains\(document\.activeElement\)\) return\n\s*const same = \[\.\.\.card\.querySelectorAll<HTMLButtonElement>\(`button\[data-action="\$\{k\.action\}"\]`\)\]\n\s*;\(same\[Math\.min\(k\.at, same\.length - 1\)\] \?\? card\)\.focus\(\{ preventScroll: true \}\)/)
+  assert.match(CARD, /if \(e\.key === 'Enter' && e\.repeat && e\.target instanceof HTMLButtonElement && cardRef\.current\?\.contains\(e\.target\)\) \{ e\.preventDefault\(\); return \}/, 'Enter held presses once: a repeat must not spend a second increase')
+  assert.match(CARD, /useEffect\(\(\) => keeper\.subscribe\(\(\) => setVersion\(\(n\) => n \+ 1\)\), \[keeper\]\)|useEffect\(\(\) => keeper\.subscribe\(\(\) => setVersion\(\(v\) => v \+ 1\)\), \[keeper\]\)/, 'redrawn on every change of the keeper\'s')
+  assert.match(CARD, /const id = setInterval\(\(\) => setVersion\(\(v\) => v \+ 1\), 1000\)\n\s*return \(\) => clearInterval\(id\)/, 'and each second, for the rests, while it is up')
+  // A dialog that is not modal (the city runs under it), named, focused when it opens, with one polite live line.
+  assert.match(CARD, /role="dialog"\n\s*aria-modal="false"\n\s*aria-label="Your progress"\n\s*data-progress-card/)
+  assert.equal(count(CARD, /role="status" aria-live="polite"/g), 1)
+  assert.match(CARD, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); onClose\(\); return \}/)
+  assert.match(CARD, /window\.addEventListener\('keydown', onKey, true\)\n\s*cardRef\.current\?\.focus\(\{ preventScroll: true \}\)\n\s*return \(\) => window\.removeEventListener\('keydown', onKey, true\)/)
+  assert.match(CARD, /if \(by === undefined \|\| e\.altKey \|\| e\.ctrlKey \|\| e\.metaKey \|\| isEditableTarget\(e\.target\)\) return/, 'the arrows scroll it, but in a field they are the caret\'s')
+  // The pad: south and the d-pad through usePadNav; east or (with both hands) the menu button closes; lent by the
+  // game for exactly as long as the card reads it, and again to a city made anew.
+  assert.match(CARD, /usePadNav\(cardRef, visible && pad, padFrom\)/)
+  const pad = between(CARD, 'usePadNav(cardRef, visible && pad, padFrom)', '}, [visible, pad, padFrom, onClose])')
+  assert.match(pad, /if \(!visible \|\| !pad\) return\n\s*let lentTo = keysHost\.get\(\)\n\s*lentTo\?\.lend\('progress', true\)/)
+  assert.match(pad, /if \(host !== lentTo\) \{ lentTo\?\.lend\('progress', false\); lentTo = host; lentTo\?\.lend\('progress', true\) \}/)
+  assert.match(pad, /return \(\) => \{\n\s*cancelAnimationFrame\(raf\)\n\s*lentTo\?\.lend\('progress', false\)\n\s*\}/, 'given back when it closes')
+  assert.equal(count(CARD, /lend\('progress', true\)/g), 2)
+  assert.equal(count(CARD, /lend\('progress', false\)/g), 2)
+  assert.match(pad, /const pads = padsFor\(readPads\(\), padFrom\)\n\s*const \{ held, down \} = padEdges\(prev, pads, PAD_CLOSE\)/, 'through readPads: none while the pad\'s menu or the on-screen keys have them')
+  assert.match(pad, /if \(down\.has\(PAD_EAST\) \|\| \(down\.has\(PAD_MENU\) && pageHand\(\) === 'both'\)\) \{ onClose\(\); return \}/, 'with one hand the menu button is that hand\'s press or next')
+  assert.match(CARD, /^const PAD_EAST = 1\nconst PAD_MENU = 9$/m)
+  // Its buttons: named for the browser\'s check, each ringed when in focus (a d-pad sends no key for focus-visible).
+  for (const action of ['train', 'reroll', 'done']) assert.match(CARD, new RegExp(`data-action="${action}"`), action)
+  assert.match(CARD, /aria-label="Close"/)
+  assert.match(CARD, /^const RING = 'focus:outline-2 focus:outline-offset-2 focus:outline-noir-crimson-tint'$/m)
+  assert.equal(count(CARD, /\$\{RING\}/g), 3, 'the pill, the action and the primary button')
+  assert.equal(count(CARD, /<button /g), 4, 'Close, Train, Reroll, Done: each takes one of the three')
+  assert.equal(count(CARD, /<button type="button" /g), 4, 'none submits anything')
+  assert.deepEqual([count(CARD, /\$\{T\.pill\}/g), count(CARD, /\$\{T\.act\}/g), count(CARD, /\$\{T\.primary\}/g)], [1, 2, 1], 'Close; Train and Reroll; Done')
+  assert.doesNotMatch(CARD, /\b(?:bg|text|border|ring|outline)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d|backdrop-/, 'the palette\'s own colours and the glass\'s classes only')
+  assert.doesNotMatch(code(CARD), /localStorage|pageProgress\(|\.earn\(|\.spend\(/, 'it keeps nothing and earns nothing: the host hands it the keeper')
 })

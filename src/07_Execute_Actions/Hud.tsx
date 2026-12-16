@@ -256,7 +256,7 @@ function useFresh(news: number, ms: number): boolean {
   return news !== 0 && news !== over
 }
 
-export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip }: {
+export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip, onProgress }: {
   s: SipocSnapshot | null
   adapter: string
   visible: boolean
@@ -281,6 +281,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   /** Talk to the person the Talk chip names, by the serial of the proposal it showed (talk.ts press('tap', serial), so a
    *  chip drawn for one person never opens another; T and the pad's button go through the engine). */
   onTalkChip?: (serial: number) => void
+  /** Open the progress card (ProgressCard.tsx): the chip's click on a wide screen, a tap on a phone's header. */
+  onProgress?: () => void
 }) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
@@ -506,7 +508,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // the level and the credits, the XP as a bar under them, and for those few seconds what the check paid in the
   // line's own place, so nothing on the screen moves when a check lands.
   const pr = s.supplier.progress
-  const progressChip = pr && !compact && <ProgressChip p={pr} panel={panel} muted={muted} />
+  const progressChip = pr && !compact && <ProgressChip p={pr} panel={panel} muted={muted} onOpen={onProgress} />
   const wallet = pr && compact && <WalletLine p={pr} muted={muted} />
 
   // Render off (the console's render knob): the black canvas says why, and how to draw again. It outlives the
@@ -683,7 +685,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                     First Law's count, the sensor flips, the input rate beside the camera's, the Auto mark) are the
                     console's there: with the minimap 7 rem tall beside it, the header and the first walk's strip are
                     all that column holds before Sloane's chip must start lower. */}
-                <div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">
+                <div className={`relative max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">
                   <div className="flex max-w-full items-center gap-2.5">
                     <MonolithLogo size={28} title="" />
                     <div className="min-w-0">
@@ -712,6 +714,9 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                     </div>
                   )}
                   {upright && s.supplier.hal && <div className={`truncate text-[11px] ${muted}`}>{s.supplier.hal}</div>}
+                  {/* The whole header is the way in to the progress card on a phone: a clear button over the panel
+                      (the header is its positioned box), so the target is the panel's size and not one thin line. */}
+                  {pr && onProgress && <button type="button" onClick={onProgress} aria-label="Open your progress" className="pointer-events-auto absolute inset-0 rounded-noir-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-action="progress" />}
                 </div>
                 {/* On a short screen the readout keeps to three lines and 12 rem, so it stays beside the header and
                     above Sloane's chip: a device line (a paired pad) takes the First Law line's place. */}
@@ -1017,7 +1022,7 @@ let glowedAt = -Infinity
  * A bonus or a windfall on the payout turns the second line amber and is named in it ('Bonus ×2'); a find adds a
  * third line naming what was found, for as long as the check is fresh.
  */
-function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; muted: string }) {
+function ProgressChip({ p, panel, muted, onOpen }: { p: HudProgress; panel: string; muted: string; onOpen?: () => void }) {
   const ring = useRef<HTMLSpanElement>(null)
   const cueAt = p.cueAt
   const young = p.cueAge <= GLOW_FRESH_MS
@@ -1033,8 +1038,10 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
     // Keyed on the check alone: the age only gates the first render that sees it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cueAt])
+  // With a host to open it the chip is a button, and a click (the pointer free) opens the progress card.
+  const Chip = onOpen ? 'button' : 'div'
   return (
-    <div className={`relative flex max-w-full flex-col items-start px-3 py-1.5 text-[11px] font-semibold tabular-nums ${panel}`} data-hint="progress">
+    <Chip {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`relative flex max-w-full flex-col items-start px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums ${onOpen ? 'pointer-events-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint' : ''} ${panel}`} data-hint="progress">
       <span ref={ring} aria-hidden className={`pointer-events-none absolute -inset-px rounded-noir-panel opacity-0 ring-2 ${p.cue === 'critical' ? 'ring-noir-amber/80' : 'ring-noir-titanium-100/70'}`} />
       <span aria-hidden className="flex max-w-full items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-noir-crimson" />
@@ -1042,8 +1049,8 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
       </span>
       {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${p.bonus ? 'text-noir-amber' : muted}`} data-bonus={p.bonus || undefined}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
       {p.cue && p.found && <span aria-hidden className="max-w-full truncate pl-4 font-medium text-white" data-found>Found: {p.found}</span>}
-      <span className="sr-only">{p.label}</span>
-    </div>
+      <span className="sr-only">{p.label}{onOpen ? '. Open your progress' : ''}</span>
+    </Chip>
   )
 }
 
@@ -1058,7 +1065,8 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
  * round a bar this thin would be all there was to see. Its box is a little under the status line's (19.75 px to
  * 20.5 px): on a phone held upright the header and the first walk's strip are all the column may hold beside the
  * minimap (the comment on the header says why), so while the strip stands there the status line steps aside for this
- * one (index.css, the rule on data-hud-row) and the header is no taller than it was without the standing.
+ * one (index.css, the rule on data-hud-row) and the header is no taller than it was without the standing. (A tap on
+ * the header it stands in opens the progress card: the header's own button, in Hud.)
  */
 function WalletLine({ p, muted }: { p: HudProgress; muted: string }) {
   const paid = p.cue !== null && p.delta !== ''

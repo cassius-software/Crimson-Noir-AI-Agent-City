@@ -15,6 +15,43 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **A progress card that needs no console.** Until now the only way to spend a skill increase or a hero point, or to
+  read the skills, the rests and the odds, was the console's `progress`, which a phone or a pad player rarely opens.
+  `07_Execute_Actions/ProgressCard.tsx` shows the same things as a card: the level and the XP to the next, the
+  credits, the hero points, the resolve and the round's actions; the eight skills, each with its rank, what earns it
+  and `Ready` or the seconds it still rests, with a **Train** button on each that can rise while a skill increase is
+  unspent; the last check as the console prints it, with a **Reroll** button while a hero point may reroll it, or why
+  not; the surprises' odds, the count to the sure bonus and the bonuses and finds so far; and what pays in the city.
+  Every line is the keeper's (`progress.ts` `cardOf`), and the buttons are the console's own `train` and `reroll`.
+  - **Ways in:** a click on the HUD's chip (a button now), a tap on a phone's header panel (the whole panel is the
+    target), and a Progress item after Console in the Menu, which the touch Menu and a pad's menu both read.
+  - **One card at a time:** opening it puts the wardrobe, a shop's card or a home's doorstep card away; the console,
+    any of those opening, or a halt puts it away. Under the console the Menu offers no Progress item.
+  - **Input:** the city's keys and mouse are held under it as under the other cards, by an effect of its own in
+    `App.tsx` (the three older `input.suspend` sites are untouched). Player 1's pads are borrowed from the game while
+    the card reads them, as the pad's menu borrows them: the d-pad moves between its buttons, the south button
+    presses the one in focus, a stick scrolls, east or the menu button closes. The arrows and the page keys scroll
+    it, and Esc, the × or Done puts it away.
+  - **Focus after a press:** a pointer's press gives the focus back to the card; a key's or a pad's keeps it on the
+    button, or moves it to the next skill's Train when the button is gone (never on to a button that does something
+    else), so several increases are spent one press each. Enter held down presses once.
+
+  What was shown: `progress.test.ts` (4 new tests read the card whole: a new operator, after a check and a reroll,
+  with an increase to spend, while prepared and with a surprise on the last check, under the text's rules) and
+  `progressWiring.test.ts` (3 new tests pin the ways in, the one-card rule, the hold, the pad and the focus rule); and
+  a new browser scenario, `card` (`tools/browser/smoke.mjs`, 26 checks, run in the cloud container's Chrome
+  on a software GPU before the push), with an operator who has two skill increases to spend. On a desktop the chip's
+  click opens the card with the standing, the skills, the last check and the odds; the clock key moves no clock while
+  it is up and adds its hour again after Esc. From a scripted pad the menu's Progress item opens it, a stick scrolls
+  it and moves nobody, the d-pad reaches a Train button and the south button trains the skill without boarding the
+  parked car in reach, the focus moves on to the next skill's Train, a second press trains that one and leaves the
+  focus on the card, and the east button closes it and the stick walks again. Reroll, by the mouse, spends the hero
+  point. As an iPhone a tap on the header opens it whole on the screen on its side and upright, a tap trains a skill
+  and gives the focus back to the card, Done closes it and the Menu's Progress item opens it again. The chip's spoken
+  label now ends with "Open your progress", and the `luck` scenario's check of that label reads it so. What was not
+  shown: a real phone, pad or headset; a screen reader on the card; Enter held on a button; the card open together
+  with the first walk's card or Sloane's open card (no scenario opens them together).
+
 - **During the first walk on a phone held upright, the standing takes the signals' line.** The header line that puts
   the level and the credits on a phone (the entry after next) made the header 24 px taller, and on a phone held
   upright the header and the first walk's strip are all the HUD's column may hold beside the minimap. On a small

@@ -195,8 +195,8 @@ and moved with no button held, and as a drag with the mouse free.
   wakes, or a pair of triggers on a four-axis pad, is read as a stick and can turn or spin the view.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
-  holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Text size, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  holds the touch Menu's items (Console, Progress, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High
+  contrast, Text size, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -2802,6 +2802,21 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   (`Found: Overcoat in slate`), and a find or a windfall also makes a toast that says what, from whom and that
   nothing was paid. The console's check line says each with its odds. Nothing about them is hidden, nothing is sold
   for money, and no odds change with how long you have played or been away.
+- **The progress card** needs no console. Click the HUD's chip (free the mouse with Esc first), tap a phone's header
+  panel, or choose Progress in the Menu (the touch Menu, or a pad's menu). It shows the level and the XP to the next,
+  the credits, the hero points, the resolve and the round's actions; the eight skills, each with its rank, what
+  earns it and `Ready` or how many seconds it still rests; the last check as the console prints it; the surprises'
+  odds, how many paying checks are left until a bonus is certain and how many bonuses and finds there have been; and
+  what pays in the city. While a skill increase is unspent, each skill that can rise has a **Train** button, and
+  while a hero point may reroll the last check there is a **Reroll** button; the card says what each press did, or
+  why there is no reroll. The city keeps running under the card, and while it is up the keys, the mouse and the pad
+  are the card's, as under the wardrobe: the arrows and Page Up and Page Down scroll it, a pad's d-pad moves between
+  its buttons, the south button presses the one in focus (the first press of the d-pad lands on Close), a stick
+  scrolls, and east or the menu button closes it (with a one-handed layout, east or the Close button). After a
+  press by a key or a pad the focus stays on that button, or moves to the next skill's Train when the button is
+  gone, so several increases are spent one press each; Enter held down presses once. Esc, the × or Done puts it
+  away. One card at a time: opening it puts the wardrobe, a shop's card or a home's doorstep card
+  away, and the console or any of those opening puts it away. Under the console the Menu offers no Progress item.
 - **What earns.** At the console: `noir`, `r0` and `run` for computers, the robots' commands for robotics,
   `harness run` and the verifications for security, `recruit rally`, asking, `swarm run`, `act ok` and pings for swarm
   command, `say` and `sloane say` for voice, `rain`, `ghost`, `time`, `xr` and `record start` for optics, `look` for

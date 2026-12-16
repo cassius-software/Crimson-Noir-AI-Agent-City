@@ -198,6 +198,16 @@
  *   `progress` counts the bonus and the find and says when a bonus is certain, and `progress table` prints the odds;
  *   then as a phone the Menu's Clock +1 h is the plain success and the Enter car button the bonus, whose multiple
  *   leads the header's line, in amber;
+ * - card: the progress card, which needs no console, on an operator with two skill increases to spend
+ *   (CARD_OPERATOR): on a desktop a click on the HUD's chip opens it with the standing, the eight skills (the one
+ *   just used resting), the last check, the surprises' odds and what pays; the clock key moves no clock while it is
+ *   up and Esc gives the keys back; from a pad the menu's Progress item opens it, a stick scrolls it and moves
+ *   nobody, the d-pad reaches a Train button and the south button presses it without boarding the car in reach, the
+ *   focus moves on to the next skill's Train, a second press trains that one and leaves the focus on the card, and
+ *   the east button closes it and hands the pad back; Reroll spends the hero point and the card says why there is no
+ *   second; then as a phone a tap on the header opens it whole on the screen, a tap trains a skill and gives the
+ *   focus back to the card, Done closes it, the Menu's Progress item opens it again, and turned upright it is still
+ *   whole with Done in reach;
  * - fail: the ways out when the city cannot start or stops, each in its own browser: navigator.gpu taken away (the
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
@@ -216,7 +226,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,earn,luck,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,earn,luck,card,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -449,17 +459,18 @@ const aaLine = (a) => `scene ${a.scene}x, renderer ${a.renderer}, ${a.pipelines 
 /**
  * A page script that puts an operator in this browser before the page's own scripts run: a new operator's record as
  * progression.ts newRecord makes it (every attribute +1, every skill trained, level 1, 150 credits, a hero point,
- * resolve 6, a full round, layout 1), with the dice's seed set to `seed`, and sealed as progression.ts sealOf does
+ * resolve 6, a full round, layout 1), with the dice's seed set to `seed` and `increases` skill increases unspent (none
+ * unless given), and sealed as progression.ts sealOf does
  * (FNV-1a over every word but the seal's). Left alone when a record is already there, so a reload keeps what the
  * scenario earned. A seed is chosen for what its first checks come to; the scenario reads what they paid, so a rule
  * change that made the record invalid, or moved its checks, shows there.
  */
-const newOperator = (seed) => `(() => { try {
+const newOperator = (seed, increases = 0) => `(() => { try {
   const key = 'civic-simulation:progress:v1'
   if (localStorage.getItem(key)) return
   const w = new Array(128).fill(0)
   for (let i = 0; i < 14; i++) w[i] = 1
-  w[14] = 1; w[16] = 150; w[17] = 1; w[18] = 6; w[19] = 7; w[25] = ${seed | 0}; w[39] = 1
+  w[14] = 1; w[16] = 150; w[17] = 1; w[18] = 6; w[19] = 7; w[23] = ${increases | 0}; w[25] = ${seed | 0}; w[39] = 1
   let h = 0x811c9dc5
   for (let i = 0; i < w.length; i++) {
     if (i === 63) continue
@@ -479,6 +490,8 @@ const NEW_OPERATOR = newOperator(365)
  * bonus on its payout, the third (Swarm command) a success that finds a line of the tailor's, an overcoat in slate.
  */
 const LUCKY_OPERATOR = newOperator(6448)
+/** The card scenario's operator: the luck scenario's dice (the first check a plain success), with two skill increases to spend. */
+const CARD_OPERATOR = newOperator(6448, 2)
 
 /**
  * Sloane's card put away to her chip, as a visitor who wants the city does: Skip, then the card's Close. Her name card
@@ -5082,7 +5095,7 @@ const SCENARIOS = {
       const named = await p.waitFor(`(() => { const c = document.querySelector('[data-hint="progress"] [data-bonus]'); return c && { bonus: c.getAttribute('data-bonus'), text: c.textContent, amber: c.className.includes('text-noir-amber'), label: document.querySelector('[data-hint="progress"] .sr-only')?.textContent ?? '' } })()`, 10_000).catch(() => null)
       const rows = await seen(p)
       check(rows.some((r) => r.includes('Success in Piloting · Bonus ×2 · +50 XP, +374 credits')), `luck: the chip names the bonus and what the check paid with it`, rows.join(' | ').slice(0, 500))
-      check(!named || (named.bonus === '×2' && named.amber && / Success in Piloting, bonus, 2 times the payout: 50 experience points, 374 credits$/.test(named.label)),
+      check(!named || (named.bonus === '×2' && named.amber && / Success in Piloting, bonus, 2 times the payout: 50 experience points, 374 credits\. Open your progress$/.test(named.label)),
         `luck: while it is fresh the chip's line is amber and a screen reader hears the bonus in words`, named ? JSON.stringify(named) : 'the four seconds had passed when the page was asked (the line above saw it)')
       await p.shot('luck-bonus')
 
@@ -5141,6 +5154,221 @@ const SCENARIOS = {
       const errs = (await q.snap()).errors
       check(errs.length === 0, 'luck: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
       q.health('luck phone')
+    } finally { await q.b.close() }
+  },
+
+  /**
+   * The progress card (src/07_Execute_Actions/ProgressCard.tsx), which needs no console, with an operator who has two
+   * skill increases to spend (CARD_OPERATOR). On a desktop: a click on the HUD's chip opens it with the standing, the
+   * eight skills, the last check, the surprises and what pays; the city's keys are held under it and Esc gives them
+   * back; from a pad, the menu's Progress item opens it, a stick scrolls it and moves nobody, the d-pad reaches a
+   * Train button and the south button presses it without boarding the car in reach, the focus moves on to the next
+   * skill's Train (never to a button that does something else), a second press trains that one and leaves the focus
+   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point. As a phone: a
+   * tap on the header opens it whole on the screen on its side and upright, a tap trains a skill and gives the focus
+   * back to the card, Done closes it and the Menu's Progress item opens it again.
+   */
+  async card(chrome, origin) {
+    const KEY = 'civic-simulation:progress:v1'
+    // XP (15), credits (16), hero points (17), skill increases (23), checks (27), the eight skills' ranks (6 to 13).
+    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return { xp: w[15], credits: w[16], hero: w[17], increases: w[23], checks: w[27], ranks: w.slice(6, 14) } } catch { return null } })()`)
+    const checksAre = (p, n, ms = 15_000) => p.waitFor(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words[27] === ${n} } catch { return false } })()`, ms).then(() => true, () => false)
+    const CARD = `(() => { const c = document.querySelector('[data-progress-card]'); if (!c) return null
+      const t = (s) => c.querySelector(s)?.textContent.trim() ?? null
+      const r = c.getBoundingClientRect()
+      return { level: t('[data-level]'), toNext: t('[data-to-next]'), round: t('[data-round]'), increases: t('[data-increases]'),
+        skills: [...c.querySelectorAll('[data-skill]')].map((li) => ({ name: li.getAttribute('data-skill'), state: li.querySelector('[data-state]')?.textContent ?? null, train: li.querySelector('[data-action="train"]')?.textContent ?? null })),
+        last: [...c.querySelectorAll('[data-last]')].map((e) => e.textContent), reroll: t('[data-action="reroll"]'), why: t('[data-reroll-why]'),
+        surprises: [...c.querySelectorAll('[data-surprise]')].map((e) => e.textContent), ways: c.querySelectorAll('[data-group="ways"] li').length, said: t('[data-said]'),
+        box: [r.left, r.top, r.right, r.bottom].map(Math.round), w: innerWidth, h: innerHeight, focus: c.contains(document.activeElement),
+        // Where the focus is: on the card itself, or on a button (its action, and its skill's row).
+        onCard: document.activeElement === c, action: document.activeElement?.getAttribute?.('data-action') ?? null, row: document.activeElement?.closest?.('[data-skill]')?.getAttribute('data-skill') ?? null } })()`
+    const card = (p) => p.eval(CARD)
+    const isUp = (p, ms = 15_000) => p.waitFor(`!!document.querySelector('[data-progress-card]')`, ms).then(() => true, () => false)
+    const isAway = (p, ms = 15_000) => p.waitFor(`!document.querySelector('[data-progress-card]')`, ms).then(() => true, () => false)
+    const held = (p) => p.eval('window.__SIM__.engine.input.suspended === true')
+    const SAID = `(document.querySelector('[data-progress-card] [data-said]')?.textContent ?? '')`
+    const brief = (c) => JSON.stringify(c && { level: c.level, toNext: c.toNext, round: c.round, increases: c.increases, last: c.last, reroll: c.reroll, why: c.why, said: c.said, box: c.box, focus: c.onCard ? 'the card' : c.action ? `${c.action} ${c.row ?? ''}`.trim() : c.focus ? 'in the card' : 'elsewhere' })
+    /** Beside the nearest car, parked, with its door in reach; false when no car could be reached. */
+    const besideCar = async (p) => {
+      const car = await p.eval(nearestCarParked(0))
+      if (car < 0) return false
+      await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+      for (const [ox, oz] of SIDES) {
+        await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+        if (await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)) return true
+      }
+      return false
+    }
+    /**
+     * A pad on the page (PAD_SHIM): a button held until the page shows what it did (a press held in the pad's menu
+     * repeats after 380 ms), a stick, and the pad menu's item picked by its words (Start opens the menu, the d-pad
+     * steps the highlight the shorter way round, the south button presses; the east button closes a menu that does
+     * not hold the item).
+     */
+    const padOf = (p) => {
+      const state = { axes: [0, 0, 0, 0], pressed: new Set() }
+      const apply = () => p.eval(`window.__smokePad.set(${JSON.stringify(state.axes)}, ${JSON.stringify([...state.pressed])})`)
+      const axis = (i, v) => { state.axes[i] = v; return apply() }
+      const pressUntil = async (b, seen, ms = 10_000) => {
+        state.pressed.add(b)
+        await apply()
+        const ok = await p.waitFor(seen, ms).then(() => true, () => false)
+        state.pressed.delete(b)
+        await apply()
+        await p.frames(2)
+        return ok
+      }
+      const MENU = `(() => { const m = document.querySelector('[data-pad-menu]'); if (!m) return null
+        const b = [...m.querySelectorAll('button')]
+        return { at: b.findIndex((x) => x.hasAttribute('data-at')), words: b.map((x) => x.textContent.trim()) } })()`
+      const MENU_SHUT = `!document.querySelector('[data-pad-menu]')`
+      const menu = async (words) => {
+        if (!await pressUntil(9, `!!document.querySelector('[data-pad-menu] [data-at]')`)) return false
+        for (let i = 0; i < 24; i++) {
+          const m = await p.eval(MENU)
+          if (!m) return false
+          const n = m.words.length, want = m.words.findIndex((w) => words.test(w))
+          if (want < 0 || m.at < 0) break
+          if (want === m.at) return pressUntil(0, MENU_SHUT)
+          const down = (want - m.at + n) % n
+          await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)
+        }
+        await pressUntil(1, MENU_SHUT)
+        return false
+      }
+      return { axis, pressUntil, menu }
+    }
+
+    const p = await open(chrome)
+    try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: CARD_OPERATOR })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await toChip(p)
+      await p.waitFor(`!!document.querySelector('button[data-hint="progress"]')`, 15_000).catch(() => {})
+      // One check first (the clock key: a plain success), so the card has a last check and a resting skill to show.
+      await p.tap('BracketRight', ']', 221)
+      const first = await checksAre(p, 1)
+
+      // By the mouse: the HUD's chip is a button.
+      const clicked = await clickOn(p, 'button[data-hint="progress"]', 15_000)
+      const up = !!clicked && await isUp(p)
+      const c1 = await card(p)
+      check(first && up && c1?.level === 'Level 1 · 300 credits' && c1.toNext === '40 of 1,000 XP to level 2' && c1.focus,
+        `card: a click on the HUD's chip opens the progress card, with the standing after the clock key's check, and the card has the focus`, brief(c1))
+      check(c1?.skills.length === 8 && c1.skills.every((k) => k.train === 'Train to expert') && /^Rests \d+ s$/.test(c1.skills[6].state ?? '') && c1.skills.filter((k) => k.state === 'Ready').length === 7 && c1.increases === '2 skill increases to spend',
+        `card: eight skills, the one just used resting and the others ready, and a Train button on each while a skill increase is unspent`, JSON.stringify(c1?.skills.map((k) => `${k.name} ${k.state} ${k.train}`)))
+      check(c1?.last[0] === 'Optics and cinema: 11 +4 = 15 vs DC 13, success · +40 XP, +150 credits' && c1.reroll === 'Reroll it · 1 hero point',
+        `card: the last check as the console prints it, and the reroll's button while a hero point is left`, brief(c1))
+      check(c1?.surprises.length === 3 && /a bonus \(×2 credits\) 1 in 8, a windfall \(×5\) 1 in 64, a find from the shops 1 in 16/.test(c1.surprises[0]) && c1.surprises[1] === 'A bonus is certain within 11 paying checks.' && c1.surprises[2] === '0 bonuses and 0 finds so far.' && c1.ways === 6,
+        `card: the surprises' odds, the count to the sure bonus, the count so far and what pays are on it`, JSON.stringify(c1 && { surprises: c1.surprises, ways: c1.ways }))
+      // The city's keys are the card's while it is up: the clock key moves no clock.
+      // (The city's clock runs by itself, a few thousandths of an hour between two looks; the key adds a whole hour.)
+      const ahead = (from, to) => ((to - from) % 24 + 24) % 24
+      const h0 = await p.eval(CTL.hours)
+      await p.tap('BracketRight', ']', 221)
+      await p.frames(2)
+      const h1 = await p.eval(CTL.hours)
+      const wasHeld = await held(p)
+      check(up && wasHeld && ahead(h0, h1) < 0.5, `card: while the card is up the city's keys are held, and the clock key moves no clock`, `held ${wasHeld}, hours ${h0.toFixed(3)} -> ${h1.toFixed(3)}`)
+      await p.shot('card-desktop')
+      await p.tap('Escape', 'Escape', 27)
+      const away = await isAway(p)
+      await p.tap('BracketRight', ']', 221)
+      const moved = await p.waitFor(`(((${CTL.hours} - ${h1}) % 24) + 24) % 24 > 0.5`, 10_000).then(() => true, () => false)
+      const h2 = await p.eval(CTL.hours)
+      const stillHeld = await held(p)
+      check(up && away && moved && !stillHeld, `card: Esc puts the card away and the keys are the city's again: the clock key adds its hour`, `away ${away}, hours ${h1.toFixed(3)} -> ${h2.toFixed(3)}, held ${stillHeld}`)
+
+      // A pad, beside a parked car, so a south press that reached the city would board it.
+      const near = await besideCar(p)
+      await p.eval('window.__smokePad.connect()')
+      await p.frames(3)
+      const pad = padOf(p)
+      const picked = await pad.menu(/^Progress$/)
+      const padUp = picked && await isUp(p, 10_000)
+      const at0 = await p.eval(CTL.at)
+      await pad.axis(1, 1)
+      const scrolled = await p.waitFor(`(document.querySelector('[data-progress-card] [data-body]')?.scrollTop ?? 0) > 20`, 10_000).then(() => true, () => false)
+      await pad.axis(1, 0)
+      await p.frames(2)
+      const at1 = await p.eval(CTL.at)
+      check(padUp && scrolled && dist(at0, at1) < 0.05, `card: the pad menu's Progress item opens the card, and a stick pushed scrolls it and moves nobody`, `picked ${picked}, up ${padUp}, scrolled ${scrolled}, moved ${dist(at0, at1).toFixed(3)} m`)
+      const before = await record(p)
+      const onClose = padUp && await pad.pressUntil(13, `document.activeElement?.getAttribute('aria-label') === 'Close' && !!document.activeElement.closest('[data-progress-card]')`)
+      const onTrain = onClose && await pad.pressUntil(13, `document.activeElement?.getAttribute('data-action') === 'train'`)
+      const trained = onTrain && await pad.pressUntil(0, `${SAID} !== ''`)
+      const r2 = await record(p), c2 = await card(p)
+      // That skill cannot rise again at this level, so its button is gone: the focus is on the next skill's.
+      check(trained && c2?.said === 'Computers is expert now (+6)' && r2?.ranks[0] === 2 && r2.increases === 1 && c2.skills[0].train === null && c2.skills.slice(1).every((k) => k.train === 'Train to expert') && c2.action === 'train' && c2.row === 'piloting',
+        `card: the d-pad moves to Close and then to a Train button, the south button presses it, the skill is trained and saved, and the focus moves on to the next skill's Train`, `on Close ${onClose}, on Train ${onTrain}; ${brief(c2)}; ${JSON.stringify(r2)}`)
+      const second = trained && await pad.pressUntil(0, `${SAID} === 'Piloting is expert now (+6)'`)
+      const r2b = await record(p), c2b = await card(p), at2 = await p.eval(CTL.at)
+      check(second && r2b?.ranks[1] === 2 && r2b.increases === 0 && c2b.skills.every((k) => k.train === null) && c2b.onCard,
+        `card: a second press trains that skill, and with no increase left the focus is on the card itself, not on another button`, `${brief(c2b)}; ${JSON.stringify(r2b)}`)
+      check(near && second && at2.driving === -1 && r2b?.checks === before?.checks, `card: with a parked car's door in reach those south presses board no car and earn no check`, near ? `driving ${at2.driving}, checks ${before?.checks} -> ${r2b?.checks}` : 'no car in reach')
+      const east = padUp && await pad.pressUntil(1, `!document.querySelector('[data-progress-card]')`)
+      // Handed back: with every button let go, the left stick walks again.
+      const b0 = await p.eval(CTL.at)
+      await pad.axis(1, -1)
+      const walked = await p.waitFor(`(() => { const a = ${CTL.at}; return Math.hypot(a.x - ${b0.x}, a.z - ${b0.z}) > 0.3 })()`, 30_000).then(() => true, () => false)
+      await pad.axis(1, 0)
+      check(east && walked, `card: the east button puts the card away and the pad is the city's again: the left stick walks`, `closed ${east}, walked ${walked}`)
+
+      // The reroll, by the mouse.
+      const again = !!(await clickOn(p, 'button[data-hint="progress"]', 15_000)) && await isUp(p)
+      await p.eval(`document.querySelector('[data-progress-card] [data-action="reroll"]')?.scrollIntoView({ block: 'center' })`)
+      const rolled = again && !!(await clickOn(p, '[data-progress-card] [data-action="reroll"]', 10_000))
+      await p.waitFor(`/hero point reroll/.test(${SAID})`, 10_000).catch(() => {})
+      const r3 = await record(p), c3 = await card(p)
+      check(rolled && /^Optics and cinema \(hero point reroll\): /.test(c3?.said ?? '') && c3.last[0] === c3.said && r3?.hero === 0 && c3.reroll === null && c3.why === 'No reroll: that check was already rerolled',
+        `card: Reroll spends the hero point, the new roll is the last check, and the card says why there is no second reroll`, `${brief(c3)}; ${JSON.stringify(r3)}`)
+      const errs = (await p.snap()).errors
+      check(errs.length === 0, 'card: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      p.health('card')
+    } finally { await p.b.close() }
+
+    // A phone: the header is the way in, and the Menu.
+    const q = await open(chrome, { mobile: true })
+    try {
+      await q.b.send('Page.addScriptToEvaluateOnNewDocument', { source: CARD_OPERATOR })
+      await q.goto(`${origin}/?${LIGHT}`)
+      await q.booted()
+      await toChip(q)
+      await q.waitFor(`!!document.querySelector('[data-hud="panel"] [data-action="progress"]')`, 15_000).catch(() => {})
+      // The centre of `sel`, scrolled to, once a tap there lands on it.
+      const centre = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+        const top = document.elementFromPoint(x, y); return r.width > 0 && top && e.contains(top) ? [x, y] : null })()`
+      const tapOn = async (sel, id) => { const at = await q.waitFor(centre(sel), 10_000).catch(() => null); if (!at) return false; await tapAt(q, at, id); return true }
+      const whole = (c) => !!c && c.box[0] >= 0 && c.box[1] >= 0 && c.box[2] <= c.w && c.box[3] <= c.h && c.box[2] - c.box[0] > 200 && c.box[3] - c.box[1] > 200
+      const header = await tapOn('[data-hud="panel"] [data-action="progress"]', 51)
+      const up = header && await isUp(q)
+      const c1 = await card(q)
+      check(up && whole(c1) && c1.level === 'Level 1 · 150 credits' && c1.skills.length === 8, `card: on a phone on its side a tap on the header opens the card, whole on the screen`, brief(c1))
+      const tapped = up && await tapOn('[data-progress-card] [data-skill="piloting"] [data-action="train"]', 52)
+      await q.waitFor(`${SAID} !== ''`, 10_000).catch(() => {})
+      const r1 = await record(q), c2 = await card(q)
+      check(tapped && c2?.said === 'Piloting is expert now (+6)' && r1?.ranks[1] === 2 && r1.increases === 1 && c2.increases === '1 skill increase to spend' && c2.skills[1].train === null && c2.skills.filter((k) => k.train === 'Train to expert').length === 7 && c2.onCard,
+        `card: a tap on a skill's Train button trains it and saves it, the other skills can still rise, and the focus goes back to the card`, `${brief(c2)}; ${JSON.stringify(r1)}`)
+      await q.shot('card-phone')
+      const done = up && await tapOn('[data-progress-card] [data-action="done"]', 53)
+      const away = done && await isAway(q)
+      const viaMenu = away && await menuTap(q, 'Progress')
+      const again = viaMenu && await isUp(q)
+      check(away && again, `card: Done puts it away, and the Menu's Progress item opens it again`, `done ${done}, away ${away}, the Menu's item ${viaMenu}, up ${again}`)
+      // Held upright: still open, whole on the screen, its Done within reach.
+      await q.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.height, height: IPHONE.width, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await q.frames(3)
+      await new Promise((r) => setTimeout(r, 400))
+      const c3 = await card(q)
+      const reach = await q.eval(`${centre('[data-progress-card] [data-action="done"]')} !== null`)
+      await q.shot('card-phone-upright')
+      const closed = await tapOn('[data-progress-card] button[aria-label="Close"]', 54) && await isAway(q)
+      check(whole(c3) && reach && closed, `card: turned upright the card is whole on the screen with Done in reach, and its Close button puts it away`, `${brief(c3)}; Done in reach ${reach}; closed ${closed}`)
+      const errs = (await q.snap()).errors
+      check(errs.length === 0, 'card: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      q.health('card phone')
     } finally { await q.b.close() }
   },
 

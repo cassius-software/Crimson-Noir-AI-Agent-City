@@ -81,6 +81,7 @@ import { TalkController } from './07_Execute_Actions/talk.ts'
 import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
 import { Customizer } from './07_Execute_Actions/Customizer.tsx'
+import { ProgressCard } from './07_Execute_Actions/ProgressCard.tsx'
 import { StoreCard } from './07_Execute_Actions/StoreCard.tsx'
 import { HomeCard, type FurnishHooks } from './07_Execute_Actions/HomeCard.tsx'
 import { createShopkeeper, progressionPurse, type Shopkeeper } from './07_Execute_Actions/shopkeeper.ts'
@@ -1270,6 +1271,19 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(home)
   }, [])
   const closeHome = useCallback(() => setHomeOpen(null), [])
+  // The progress card (ProgressCard.tsx): opened from the HUD's chip, a phone's header or the Menu, one card at a time:
+  // opening it puts the wardrobe, a shop's card and a home's doorstep card away, and the console, any of those three
+  // opening or the city halting puts it away. Never under the console (the Menu offers no Progress item there): it
+  // would wait hidden and show itself when the console closed.
+  const [progressOpen, setProgressOpen] = useState(false)
+  const openProgress = useCallback(() => {
+    if (termOpenRef.current) return
+    setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setProgressOpen(true)
+  }, [])
+  const closeProgress = useCallback(() => setProgressOpen(false), [])
+  useEffect(() => {
+    if (termOpen || lookOpen || storeOpen !== null || homeOpen !== null || locked !== null) setProgressOpen(false)
+  }, [termOpen, lookOpen, storeOpen, homeOpen, locked])
   // The doorstep card is player 1's: in split screen only seat 0's pads press or move through it (input.ts).
   const playerOnePad = useCallback((padIndex: number) => engineRef.current?.input.playerOnePad(padIndex) ?? true, [])
   // Which homes the player owns, for the HUD's chip and the minimaps: the shopkeeper's every change (a purchase here or
@@ -1468,6 +1482,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     if (homeWas.current && homeOpen === null) walkRef.current.note('home')
     homeWas.current = homeOpen !== null
   }, [lookOpen, storeOpen, homeOpen])
+  // The progress card holds the city's keys and mouse as those cards do. Its own effect, after the one above, so in a
+  // commit where both run (the card opened over a shop's, which closes) this one has the last word; it gives every
+  // reason the two sites above give and its own, and a city made anew while the card is up starts held.
+  useEffect(() => {
+    engine?.input.suspend(progressOpen || lookOpen || storeOpen !== null || homeOpen !== null || termOpen)
+  }, [engine, progressOpen, lookOpen, storeOpen, homeOpen, termOpen])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2568,6 +2588,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onContrast: () => onAccess(toggleContrast(access, prefersMore)),
     textScale: access.scale,
     onTextScale: () => onAccess(cycleScale(access)),
+    // The progress card. No item under the console (a pad's menu opens there too): the card never shows there.
+    onProgress: termOpen ? undefined : openProgress,
   } : null
   // A card that must be answered first (the action card, the way-out card, the halted city's lock screen) has the pad
   // and the screen, and a headset shows no page at all: the pad's menu closes and the on-screen keys fold to their chip
@@ -2626,7 +2648,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
-      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onProgress={openProgress} onBrowse={openStore} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
       {/* No touch controls under a home's doorstep card: the avatar is held still there, and the card takes the taps. */}
       {engine && hud && !termOpen && homeOpen === null && (
         <TouchControls
@@ -2748,6 +2770,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           dark={hud.customer.daylight < 0.35}
         />
       )}
+      {/* The progress card: mounted when it is opened (so each opening starts quiet), never over the veil, the console or
+          a halted city. Its pad is player 1's, and the action card's while a proposal waits (as the doorstep card's). */}
+      {hud && progressOpen && <ProgressCard visible={veilDone && !termOpen && locked === null} keeper={pageProgress()} pad={act === null || !bridge} padFrom={playerOnePad} onClose={closeProgress} />}
       {/* The pad's own menu: over the console (a pad player may open it there), under a card that must be answered first,
           which closes it. */}
       <PadMenu open={padMenu && !blocked} items={padItems} onClose={closePadMenu} />

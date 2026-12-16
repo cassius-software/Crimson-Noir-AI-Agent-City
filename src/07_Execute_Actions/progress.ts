@@ -12,7 +12,8 @@
  * HUD imports nothing of the keeper. The wardrobe and the properties buy through `buy`, which debits the credits and
  * sets the unlock in the same record and the same save. It keeps a rest at home (the home card's Rest), and its words.
  * It hands each check the lines a find can turn up (what the shops sell, finds.ts) and writes a surprise's words: the
- * bonus on the chip, the toast for a windfall or a find, the odds in `progress table`.
+ * bonus on the chip, the toast for a windfall or a find, the odds in `progress table`. And it writes the progress
+ * card's every line (cardOf), so the card needs no console and a test can read it whole.
  * What breaks if it is removed? Nothing earns XP or credits, `progress` and the HUD have nothing to show, and nothing
  * can be bought.
  */
@@ -23,9 +24,11 @@ import {
   OPERATOR_SKILLS, PURCHASE, REST_CHECKS, REWARD, ROUND_MS, SKILL_ATTRIBUTE, SKILL_COUNT, SKILL_DOES, SKILL_REST_MS, SKILL_TITLE, TASK_PAYOUT,
   WINDFALL_CHANCE, XP_PER_LEVEL, actionsLeft, attempt, buy as buyIn, canBuy as canBuyIn, dcOf, homeRest as homeRestIn, itemBonusOf, modifierOf,
   newRecord, newRound, owns as ownsIn, popcount, preparedLeft, reactionLeft, reroll as rerollIn, resolveCap, restBonus, skillIndex,
-  spend as spendIn, spendAction, spendResolve as spendResolveIn, startSession, sureBonusIn, train as trainIn, whyNoIncrease, whyNoRest, wordsOf,
+  spend as spendIn, spendAction, spendResolve as spendResolveIn, startSession, sureBonusIn, train as trainIn, whyNoIncrease, whyNoReroll as whyNoRerollIn,
+  whyNoRest, wordsOf,
   type Check, type FindLine, type Found, type OperatorSkill, type ProgressRecord, type PurchaseResult, type UnlockSpace,
 } from '../02_Define_The_Rules/progression.ts'
+import { DEED, DEED_METRES } from '../02_Define_The_Rules/cityDeeds.ts'
 import { loadProgress, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import type { HudProgress } from '../05_Observe_Environment/telemetry.ts'
@@ -581,6 +584,110 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number): 
   })
   memos.set(p, { words: Int32Array.from(SHOWN, (at) => rec[at]), cue, fresh, out })
   return out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The progress card (ProgressCard.tsx): the standing, the skills, the last check and the surprises, with no console
+
+/** One skill's row on the card. */
+export interface CardSkill {
+  readonly name: OperatorSkill
+  readonly title: string
+  /** 'expert · +7 · INT'. */
+  readonly rank: string
+  /** What earns a check in it (progression.ts SKILL_DOES). */
+  readonly does: string
+  /** 'Ready', or 'Rests 42 s' while it earns nothing. */
+  readonly state: string
+  /** The Train button's words ('Train to expert') when an increase can be spent on it now, else null. */
+  readonly train: string | null
+}
+
+/** The progress card as finished words: every line it shows, so the card is a view and a test can read it all. */
+export interface CardView {
+  /** 'Level 3', and '420 of 1,000 XP to level 4' (or 'The top level'), with the XP as a share for the bar. */
+  readonly level: string
+  readonly toNext: string
+  readonly xp: number
+  /** '1,250 credits'. */
+  readonly credits: string
+  /** 'Hero points 2 of 3 · resolve 6 of 6 · actions ◆◆◇ ↺', and the same in words for a screen reader. */
+  readonly round: string
+  readonly roundSaid: string
+  /** '' with none; '+2 to every check for 12 more checks (a rest at home)' while prepared. */
+  readonly prepared: string
+  /** '' with none; '1 skill increase to spend' (and why none can rise, when none can). */
+  readonly increases: string
+  readonly skills: readonly CardSkill[]
+  /** The last check's lines as the console prints them (less its hints, a multiple as '×2'), or one line saying there is none yet. */
+  readonly last: readonly string[]
+  /** The Reroll button's words when a hero point may reroll the last check now, else null, and then why not ('' with no check). */
+  readonly reroll: string | null
+  readonly rerollWhy: string
+  /** The surprises: the odds, the count to the sure bonus, the bonuses and finds so far. */
+  readonly surprises: readonly string[]
+  /** What pays, a line each. */
+  readonly ways: readonly string[]
+}
+
+/** What pays in the city, as the card lists it (the distances are cityDeeds.ts's own). */
+const WAYS: readonly string[] = Object.freeze([
+  `Every ${grouped(DEED_METRES[DEED.drive])} m you drive, and boarding a parked car (Piloting)`,
+  `Every ${grouped(DEED_METRES[DEED.walk])} m you walk or run, and the first change to your look on a visit to the wardrobe (Architecture and commerce)`,
+  'A conversation opened with someone near you, and a spoken request understood (Acoustics and voice)',
+  'Moving the clock, switching rain mode or ghost view, entering a headset (Optics and cinema)',
+  'Someone you asked over arriving (Swarm command)',
+  'At the console, a command that does something (Computers, Robotics, Cyber security, and the skills above)',
+])
+
+/**
+ * The progress card's words for keeper `p` now: the round's clock run first (as the HUD's chip does), each skill's
+ * rest read off the keeper, and the last check as the keeper holds it (null on a new visit: it is not saved).
+ */
+export function cardOf(p: Progress): CardView {
+  p.round()
+  const rec = p.record
+  const level = rec[AT.level]
+  const top = level >= MAX_LEVEL
+  const increases = rec[AT.increases]
+  const skills = OPERATOR_SKILLS.map((name, s): CardSkill => {
+    const rest = p.restFor(s)
+    const next = rec[AT.ranks + s] + 1
+    return Object.freeze({
+      name,
+      title: SKILL_TITLE[s],
+      rank: `${RANKS[rec[AT.ranks + s]]} · ${signed(modifierOf(rec, s))} · ${ATTRIBUTE_SHORT[SKILL_ATTRIBUTE[s]]}`,
+      does: SKILL_DOES[s],
+      state: rest > 0 ? `Rests ${Math.ceil(rest / 1000)} s` : 'Ready',
+      train: whyNoIncrease(rec, s) === null ? `Train to ${RANKS[next]}` : null,
+    })
+  })
+  const last = p.last()
+  const why = whyNoRerollIn(rec, last)
+  const left = preparedLeft(rec), prep = itemBonusOf(rec)
+  const sure = sureBonusIn(rec)
+  const hero = rec[AT.hero], resolve = rec[AT.resolve], cap = resolveCap(rec), acts = actionsLeft(rec)
+  return Object.freeze({
+    level: `Level ${level}`,
+    toNext: top ? 'The top level' : `${grouped(rec[AT.xp])} of ${grouped(XP_PER_LEVEL)} XP to level ${level + 1}`,
+    xp: top ? 1 : Math.min(1, Math.max(0, rec[AT.xp] / XP_PER_LEVEL)),
+    credits: counted(rec[AT.credits], 'credit'),
+    round: `Hero points ${hero} of ${HERO_MAX} · resolve ${resolve} of ${cap} · actions ${pips(rec)}`,
+    roundSaid: `Hero points ${hero} of ${HERO_MAX}, resolve ${resolve} of ${cap}, ${acts} of ${ACTIONS_PER_ROUND} actions left this round, reaction ${reactionLeft(rec) ? 'ready' : 'spent'}`,
+    prepared: left > 0 && prep > 0 ? `+${prep} to every check for ${left} more check${left === 1 ? '' : 's'} (a rest at home)` : '',
+    increases: increases > 0 ? `${counted(increases, 'skill increase')} to spend${skills.some((k) => k.train !== null) ? '' : ': none can rise until a higher level'}` : '',
+    skills: Object.freeze(skills),
+    // The console's lines without its own hints (the card has the buttons), a multiple written as the HUD writes it.
+    last: Object.freeze(last ? checkLines(last, 0).map((l) => l.trim().replace(' (progress train <skill>)', '').replace(/\bx(?=\d)/g, '×')) : ['No check yet this visit. Do something in the city and it shows here.']),
+    reroll: why === null ? 'Reroll it · 1 hero point' : null,
+    rerollWhy: last && why !== null ? `No reroll: ${why}` : '',
+    surprises: Object.freeze([
+      `On a check that pays: a bonus (×${BONUS_TIMES[BONUS.bonus]} credits) ${oneIn(BONUS_CHANCE)}, a windfall (×${BONUS_TIMES[BONUS.windfall]}) ${oneIn(WINDFALL_CHANCE)}, a find from the shops ${oneIn(FIND_CHANCE)}.`,
+      `A bonus is certain ${sure === 1 ? 'on the next paying check' : `within ${sure} paying checks`}.`,
+      `${counted(rec[AT.bonuses], 'bonus', 'bonuses')} and ${counted(rec[AT.finds], 'find')} so far.`,
+    ]),
+    ways: WAYS,
+  })
 }
 
 /** The console's `progress` surface (terminal/bridge.ts ProgressBridge) over a keeper. */

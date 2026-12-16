@@ -286,6 +286,41 @@ lines, when an action is left and the skill is rested; status lines and lists ea
 round's pips on the same six-second clock the HUD chip reads, so the two agree. `haptics [on|off]` switches the
 controller's rumble and the phone's vibration. The terminal app (`tty`) has no city and says so.
 
+## The progress card
+
+`07_Execute_Actions/ProgressCard.tsx` is the same information with no console, for a phone and a pad: the standing
+(level, XP to the next, credits, hero points, resolve, the round's pips), the eight skills (rank, what earns each,
+`Ready` or the seconds it still rests, a Train button on each that can rise while an increase is unspent), the last
+check (the console's lines, less its own hints, a multiple written `×2` as the HUD writes it; a Reroll button while a
+hero point may reroll it, else why not), the surprises (the odds, the count to the sure bonus, the bonuses and finds
+so far) and what pays. Every line is the keeper's: `progress.ts` `cardOf` returns the card as finished words, so the
+component is a view and `progress.test.ts` reads the card whole; the buttons go through `progressBridge`, the
+console's own `train` and `reroll`, and a refusal is said on the card's one polite live line, never thrown.
+
+- **Ways in.** The HUD's chip is a button on a wide screen, a phone's whole header panel is one (a clear button over
+  the panel, so the target is the panel and not a thin line), and the Menu has a Progress item after Console
+  (`04_Connect_Hardware/menuItems.ts`, the one list the touch Menu and the pad's menu both read). The Menu offers
+  none under the console, where the card never shows.
+- **One card at a time.** Opening it puts the wardrobe, a shop's card and a home's doorstep card away; the console,
+  any of those three opening, or the city halting puts it away. It is drawn only while open (each opening starts
+  quiet), never over the veil, the console or a halted city, and it does not go with the H key.
+- **Input.** The city's keys and mouse are held under it as under the other cards (`input.suspend`), by an effect
+  of its own in `App.tsx` declared after the cards' effect, so in a commit where both run it has the last word; it
+  gives every reason the two older sites give and its own. Player 1's pads are borrowed from the game for as long as
+  the card reads them (`keysHost.ts` `lend('progress', ...)`, the way the pad's menu borrows them: stillness, and no
+  press but the microphone's mute), so the south button presses the card's button and never a car's door. South and
+  the d-pad are `padNav.ts` `usePadNav`; east closes, and the menu button too unless one hand is chosen (there it is
+  that hand's press or next); a stick scrolls the card. While a proposal's action card waits, the pad is that
+  card's. The touch controls stay, as under a shop's card.
+- **Focus after a press.** A Train or Reroll button is often gone once it has done its work, and a focus left on
+  nothing sends a pad's next south press to the first button (Close). So: a pointer's press (a click with
+  `detail` 1 or more) gives the focus back to the card itself; a key's or a pad's press (`detail` 0) keeps it on
+  the button while it stands, else moves it to the button now in that place among the same kind (the next skill's
+  Train), else to the card. It never moves on to a button that does something else, so a second press can spend a
+  second increase but never a hero point. Enter's key repeat is refused on the card's buttons (Space presses on
+  release, so it has none).
+- **Not shown:** a real pad or phone; a screen reader on the card.
+
 ## Not built
 
 - **Anything hidden about a reward.** The first two slices declined the plan's surprise multiplier, its pity counter
@@ -315,4 +350,5 @@ controller's rumble and the phone's vibration. The terminal app (`tty`) has no c
   standing always on a phone's screen, and the deeds by distance and the conversation's, so playing the city pays on
   every device.
   The same slice added the surprises (a bonus, a windfall, a find), on the owner's decision.
-- Left: an action card's cost in pips; a card for the standing, the skills and `train` that needs no console.
+  And it added the progress card (above): the standing, the skills, Train and Reroll with no console.
+- Left: an action card's cost in pips.
