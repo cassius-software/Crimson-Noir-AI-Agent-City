@@ -2,26 +2,30 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It checks /bin/cns (cnsbin.ts) end to end, through the console with its operating layer
- * on: the name and its two manual pages; a program run from a file, from the input, and by name as a #!/bin/cns
- * script; every status and every message it gives, to the letter; bytes, the order of its two outputs, and turns of
- * QUANTUM steps that leave the rest of the system running; Ctrl+C, stop and a closed pipe; one snapshot of the
- * city per run within the console's share of the city per turn, and no write to the city or the first walk's exam from
- * a file even with the elite tier open; a run that never shares anything with the console's noir lines; a noir line
- * typed alone that gives exactly what it gave before cns existed; and every example of "Programs in files" in
+ * Why does this file exist? It checks /bin/cns and /bin/cnslist (cnsbin.ts) end to end, through the console with its
+ * operating layer on: the names and their three manual pages; a program run from a file, from the input, and by name as
+ * a #!/bin/cns script; every status and every message cns gives, to the letter; bytes, the order of its two outputs,
+ * and turns of QUANTUM steps that leave the rest of the system running; Ctrl+C, stop and a closed pipe; one snapshot of
+ * the city per run within the console's share of the city per turn, and no write to the city or the first walk's exam
+ * from a file even with the elite tier open; a run that never shares anything with the console's noir lines; a noir
+ * line typed alone that gives exactly what it gave before cns existed; cnslist's listing of a file (plain, exactly what
+ * noir asm prints for the same source), each refusal it shares with cns, its own wrong calls, a write that fails, its
+ * pieces and its turns, and its ends by Ctrl+C, stop and a closed pipe; and every example of "Programs in files" in
  * docs/crimson-noir-script.md, typed in order into one console, showing what that section says it shows. The helpers
  * city(), host() and osOf() are copied from oslayer.test.ts (city() counts its table reads here).
  * What breaks if it is removed? A message, a status, the pacing of the city or the console's own noir lines could
- * change without a test noticing, and the language's own page could show output that cns no longer gives.
+ * change without a test noticing, cnslist could drift from noir asm or hold the page with a long listing, and the
+ * language's own page could show output that cns and cnslist no longer give.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { offlineBridge, type TerminalBridge } from './bridge.ts'
-import { CNS_MANUAL, QUANTUM, cnsPrograms } from './cnsbin.ts'
-import { CITY_TURN_MAX, LINE_MS, complete, replSession, run, type CommandResult, type OsHost, type OsSession, type ReplSession } from './commands.ts'
-import { EMPTY_TABLES } from './noirscript/index.ts'
-import { BUILTIN_NAMES, PROGRAMS } from './os/index.ts'
+import { CNS_MANUAL, LIST_CHARS, LIST_LINES, QUANTUM, cnsPrograms, listPieces } from './cnsbin.ts'
+import { CITY_TURN_MAX, LINE_MS, complete, completeLine, replSession, run, type CommandResult, type OsHost, type OsSession, type ReplSession } from './commands.ts'
+import { CITY_MANUAL } from './cityfs.ts'
+import { EMPTY_TABLES, compileProgram } from './noirscript/index.ts'
+import { BUILTIN_NAMES, MANUAL, PROGRAMS, sha256 } from './os/index.ts'
 
 const BRAND = { name: 'TESTBRAND', version: '9.8.7', host: 'testhost' }
 
@@ -143,7 +147,7 @@ test('names: /bin/cns runs the native cns, which and type find it there, and no 
   assert.deepEqual(all('which cns', b, s), ['/bin/cns'])
   assert.deepEqual(all('type cns', b, s), ['cns is /bin/cns'])
   const names = Object.keys(cnsPrograms({ tables: () => EMPTY_TABLES, paced: (job) => job() }))
-  assert.deepEqual(names, ['cns'])
+  assert.deepEqual(names, ['cns', 'cnslist'])
   const own = complete('').map((n) => n.trim())
   assert.ok(own.includes('noir') && own.includes('stats'), 'the console lists its names')
   for (const name of names) {
@@ -160,7 +164,9 @@ test('pages: man finds cns and noir by their summary lines, both have the shape 
   const s = replSession(host())
   assert.deepEqual(all('man cns | head -n 2', b, s), ['NAME', '    cns - run a program written in Crimson Noir Script'])
   assert.deepEqual(all('man noir | head -n 2', b, s), ['NAME', '    noir - Crimson Noir Script, typed at the prompt or kept in a file'])
-  assert.deepEqual(Object.keys(CNS_MANUAL).sort(), ['cns', 'noir'])
+  assert.deepEqual(Object.keys(CNS_MANUAL).sort(), ['cns', 'cnslist', 'noir'])
+  // commands.ts spreads these pages after the layer's and the city's, so a name one of those had would hide its page.
+  for (const name of Object.keys(CNS_MANUAL)) assert.ok(!Object.hasOwn(MANUAL, name) && !Object.hasOwn(CITY_MANUAL, name), `${name} is already a page`)
   // The shape rules of os/programs.test.ts.
   for (const [name, page] of Object.entries(CNS_MANUAL)) {
     const lines = page.split('\n')
@@ -482,6 +488,207 @@ test('unchanged: a noir line typed alone gives what it gave before cns, type noi
   assert.equal(osOf(s).next(), null, 'each was the console\'s own: nothing went to the shell')
   assert.deepEqual(all('type noir', b, s), ['noir is a city command'])
   assert.deepEqual(texts(run('cns x', b, [], replSession())), ['!ash: cns: not found'])
+})
+
+/** The listing of `src` as compileProgram and listing give it (the test fails when it does not compile or list). */
+function listingOf(src: string, plain: boolean, name = 'p.cns'): readonly string[] {
+  const c = compileProgram(src, name)
+  assert.ok(c.ok, name)
+  const l = c.program.listing(plain)
+  assert.ok(l.ok, name)
+  return l.lines
+}
+/** A file as large as cns takes (32,767 bytes), of short lines that each compile to a few orders; and the program that writes it. */
+const BIG = `let mut x = 0;\n${'x += 1;\n'.repeat(4094)}`
+const MAKE_BIG = 'print("let mut x = 0;");\nfor i in 0..4094 { print("x += 1;"); }\n'
+/** A file whose plain listing has a line of 392,754 characters (one print of 16,371 values), and the program that writes it. */
+const WIDE = `let a = [[[[1; 1]; 1]; 1]; 1];\nprint(a${',a'.repeat(16_363)});\n`
+const MAKE_WIDE = 'print("let a = [[[[1; 1]; 1]; 1]; 1];");\nput_byte(112); put_byte(114); put_byte(105); put_byte(110); put_byte(116); put_byte(40); put_byte(97);\nfor i in 0..16363 { put_byte(44); put_byte(97); }\nput_byte(41); put_byte(59); put_byte(10);\n'
+/**
+ * A file whose plain listing is about as long as a file's can be: one print of a 250-deep array 15,749 times, a line
+ * of 19,749,264 characters (the checker refuses nesting past 256 levels); and the program that writes it.
+ */
+const DEEP = `let a = ${'['.repeat(250)}1${'; 1]'.repeat(250)};\nprint(a${',a'.repeat(15_748)});\n`
+const MAKE_DEEP = 'put_byte(108); put_byte(101); put_byte(116); put_byte(32); put_byte(97); put_byte(32); put_byte(61); put_byte(32);\nfor i in 0..250 { put_byte(91); }\nput_byte(49);\nfor i in 0..250 { put_byte(59); put_byte(32); put_byte(49); put_byte(93); }\nput_byte(59); put_byte(10);\nput_byte(112); put_byte(114); put_byte(105); put_byte(110); put_byte(116); put_byte(40); put_byte(97);\nfor i in 0..15748 { put_byte(44); put_byte(97); }\nput_byte(41); put_byte(59); put_byte(10);\n'
+/** Writes big.cns (BIG) through the console, by a program, since the shell takes a heredoc of at most 256 lines. */
+function putBig(b: TerminalBridge, s: ReplSession): void {
+  put('mkbig.cns', MAKE_BIG, b, s)
+  assert.deepEqual(all('cns mkbig.cns > big.cns; wc -c big.cns', b, s), [`${BIG.length} big.cns`])
+}
+const LIST_USAGE = '!usage: cnslist [-p] file'
+
+test('cnslist: /bin/cnslist runs the native cnslist, which, type and Tab find it there, man finds its page, its example prints what the page says, and without the layer it is not found', () => {
+  const b = city()
+  const s = replSession(host())
+  assert.deepEqual(all('cat /bin/cnslist', b, s), ['#!native cnslist'])
+  assert.deepEqual(all('which cnslist', b, s), ['/bin/cnslist'])
+  assert.deepEqual(all('type cnslist', b, s), ['cnslist is /bin/cnslist'])
+  assert.deepEqual(all('man cnslist | head -n 2', b, s), ['NAME', '    cnslist - list the orders a Crimson Noir Script file compiles to'])
+  assert.deepEqual(all('man -k orders', b, s), ['cnslist  list the orders a Crimson Noir Script file compiles to'])
+  // Tab after cns now offers both names (the cns* names share a start); after cnsl it completes cnslist.
+  assert.deepEqual(completeLine('cns', s), ['cns', 'cnslist'])
+  assert.deepEqual(completeLine('cnsl', s), ['cnslist'])
+  const page = CNS_MANUAL.cnslist.split('\n')
+  assert.deepEqual(all(page[page.indexOf('EXAMPLE') + 1].trim(), b, s), ['fn <main>() -> void  frame 0 stack 2', '; 1  print(1 + 2);', '0000  PUSH 1', '0002  PUSH 2', '0004  ADD_I32', '0006  PRINT 1 i32', '0009  RET 0'])
+  const seeAlso = (name: string): string => { const l = CNS_MANUAL[name].split('\n'); return l[l.indexOf('SEE ALSO') + 1] }
+  assert.deepEqual(['cns', 'cnslist', 'noir'].map(seeAlso), ['    cnslist, noir, sh', '    cns, noir, sh', '    cns, cnslist, sh'])
+  assert.deepEqual(texts(run('cnslist x', b, [], replSession())), ['!ash: cnslist: not found'])
+})
+
+test('cnslist: a file listed with its lines, -p as noir asm lists the same source, a #!/bin/cns file, and a file read from the input', () => {
+  const b = city()
+  const s = replSession(host())
+  put('squares.cns', SQUARES, b, s)
+  put('sum.cns', SUM, b, s)
+  assert.deepEqual(all('cnslist squares.cns; echo $?', b, s), [...listingOf(SQUARES, false), '0'])
+  assert.deepEqual(all('cnslist squares.cns | head -n 3', b, s), ['fn square(i32) -> i32  frame 1 stack 2', '; 2  n * n', '0000  LOAD_LOCAL 0 1'])
+  // -p: exactly what noir asm prints for the same source typed at the prompt of a fresh console; and that noir asm line,
+  // typed at this console, is the console's own and gives exactly what it gives without the layer.
+  const asm = `noir asm ${SQUARES.replaceAll('\n', ' ')}`
+  assert.deepEqual(all('cnslist -p squares.cns', b, s), texts(run(asm, b, [], replSession())))
+  assert.deepEqual(run(asm, b, [], s), run(asm, b, [], replSession()))
+  assert.equal(osOf(s).next(), null, 'nothing went to the shell')
+  assert.deepEqual(all('cnslist -p squares.cns', b, s), listingOf(SQUARES, true))
+  // A #!/bin/cns file: its first line is read as empty, so its notes keep the file's line numbers.
+  assert.deepEqual(all('cnslist sum.cns | head -n 2', b, s), ['fn <main>() -> void  frame 2 stack 2', '; 3  let mut total = 0;'])
+  // From the input, named as cns names it.
+  assert.deepEqual(all("echo 'print(1 + 2);' | cnslist -p -", b, s), ['fn <main>() -> void  frame 0 stack 2', '0000  PUSH 1', '0002  PUSH 2', '0004  ADD_I32', '0006  PRINT 1 i32', '0009  RET 0'])
+  assert.deepEqual(all("echo 'print(nope);' | cnslist -; echo $?", b, s), ["!(standard input):1:7: unknown name 'nope'", '!    print(nope);', '!          ^', '2'])
+})
+
+test('cnslist: each refusal cns gives for the same file, with cnslist\'s name, and its status; its own wrong calls; one file only; a listing that cannot be written, as cns', () => {
+  const b = city()
+  const s = replSession(host())
+  put('bad.cns', BAD, b, s)
+  put('w.cns', 'tune("physics.gravity", 2.0);\n', b, s)
+  put('fill.cns', 'for i in 0..arg_i32(0) { put_byte(32); }\n', b, s)
+  assert.deepEqual(all('cns fill.cns 32769 > big.cns; cns fill.cns 32768 > edge.cns; printf \'print(1);\\377\\n\' > ff.cns', b, s), [])
+  for (const file of ['nope.cns', '/tmp', '/dev/zero', '/dev/null', '- < /dev/zero', 'big.cns', '- < big.cns', 'ff.cns', 'bad.cns', 'w.cns']) {
+    const said = all(`cns ${file}; echo $?`, b, s)
+    assert.equal(said[said.length - 1], '2', file)
+    assert.deepEqual(all(`cnslist ${file}; echo $?`, b, s), said.map((l) => l.replace(/^!cns: /, '!cnslist: ')), file)
+  }
+  // Pinned as written, not only as cns has them.
+  assert.deepEqual(all('cnslist big.cns; echo $?', b, s), ['!cnslist: big.cns: source too large (32769 bytes; the most is 32768)', '2'])
+  assert.deepEqual(all('cnslist ff.cns; echo $?', b, s), ['!cnslist: ff.cns: not UTF-8 text', '2'])
+  assert.deepEqual(all('cnslist /dev/zero; echo $?', b, s), ['!cnslist: /dev/zero: a device, not a file', '2'])
+  assert.deepEqual(all('cnslist edge.cns; echo $?', b, s), ['fn <main>() -> void  frame 0 stack 0', '0000  RET 0', '0'])
+  // Its own options.
+  assert.deepEqual(all('cnslist; echo $?', b, s), [LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist -x bad.cns; echo $?', b, s), ["!cnslist: unknown option '-x'", LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist -t bad.cns; echo $?', b, s), ["!cnslist: unknown option '-t'", LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist --plain bad.cns; echo $?', b, s), ["!cnslist: unknown option '--plain'", LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist -p; echo $?', b, s), [LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist edge.cns bad.cns; echo $?', b, s), ['!cnslist: only one file can be named', LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist edge.cns -p; echo $?', b, s), ['!cnslist: only one file can be named', LIST_USAGE, '2'])
+  assert.deepEqual(all('cnslist -pp -- edge.cns; echo $?', b, s), ['fn <main>() -> void  frame 0 stack 0', '0000  RET 0', '0'])
+  // A listing that cannot be written: the kernel's message and 1, as cns gives for its output.
+  put('squares.cns', SQUARES, b, s)
+  assert.deepEqual(all('cns squares.cns > /dev/full; echo $?', b, s), ['!cns: no space left on device', '1'])
+  assert.deepEqual(all('cnslist squares.cns > /dev/full; echo $?', b, s), ['!cnslist: no space left on device', '1'])
+  assert.deepEqual(all('cnslist -p squares.cns > /dev/full; echo $?', b, s), ['!cnslist: no space left on device', '1'])
+})
+
+test('cnslist: nothing runs, the city is never read, and a file that would end or fail at once lists all the same', () => {
+  const b = city()
+  const s = replSession(host())
+  put('city.cns', CITY, b, s)
+  put('walls.cns', WALLS, b, s)
+  put('stop.cns', 'print(1);\nexit(3);\nloop { }\n', b, s)
+  b.tabled = 0
+  assert.deepEqual(all('cnslist city.cns; echo $?', b, s), [...listingOf(CITY, false), '0'])
+  assert.equal(b.tabled, 0, 'the city was not read')
+  assert.deepEqual(all('cnslist stop.cns; echo $?', b, s), [...listingOf('print(1);\nexit(3);\nloop { }\n', false), '0'])
+  assert.deepEqual(all('cnslist walls.cns; echo $?', b, s), [...listingOf(WALLS, false), '0'])
+})
+
+test('cnslist: a listing is written in pieces of whole lines, at most LIST_LINES lines and LIST_CHARS characters, a longer line in parts, never half a character', () => {
+  assert.deepEqual([LIST_LINES, LIST_CHARS], [1024, 65536])
+  const text = (lines: readonly string[]): string => lines.map((l) => `${l}\n`).join('')
+  for (const [src, count] of [[BIG, 20], [WIDE, 22], [DEEP, 318], [SQUARES, 1]] as const) {
+    const lines = listingOf(src, src === WIDE || src === DEEP)
+    const parts = [...listPieces(lines)]
+    assert.equal(parts.length, count, src.slice(0, 20))
+    assert.equal(parts.join(''), text(lines))
+    for (const part of parts) {
+      assert.ok(part.length <= LIST_CHARS && part.split('\n').length - 1 <= LIST_LINES)
+      assert.ok(part.endsWith('\n') || part.length === LIST_CHARS, 'only a part of a longer line ends inside it')
+    }
+  }
+  // A character outside the BMP that a cut would part goes whole to the next part.
+  const moon = '\u{1F319}'
+  const parts = [...listPieces([`${'a'.repeat(LIST_CHARS - 1)}${moon}b`])]
+  assert.deepEqual(parts.map((p) => p.length), [LIST_CHARS - 1, 4])
+  assert.equal(parts[1], `${moon}b\n`)
+  assert.deepEqual([...listPieces([])], [])
+})
+
+test('cnslist: one piece a turn, the rest of the system running between, the whole listing reaches a file, and the longest a pipe', () => {
+  const b = city()
+  const h = host()
+  moving(h)
+  const s = replSession(h)
+  const os = osOf(s)
+  putBig(b, s)
+  const want = listingOf(BIG, false)
+  const hex = (bytes: Uint8Array): string => Array.from(bytes, (x) => x.toString(16).padStart(2, '0')).join('')
+  const text = (lines: readonly string[]): string => lines.map((l) => `${l}\n`).join('')
+  // A clock that runs ten times as fast ends the first turn early; then, with the clock standing still and one call into
+  // the kernel each time, each call is one turn of cnslist: one write (a piece) and one breath, never more.
+  let reads = 0
+  h.clock = () => h.t + 10 * ++reads
+  assert.deepEqual(all('cnslist big.cns > l.txt', b, s), [])
+  const own = (): { steps: number } | undefined => os.system.kernel.ps().find((p) => p.name === 'cnslist')
+  assert.ok(own(), 'cnslist still lists')
+  h.clock = () => h.t
+  let turns = 0
+  for (let before = own()!.steps; own() !== undefined && turns < 100; turns++) {
+    os.system.run(1, Number.POSITIVE_INFINITY)
+    const now = own()
+    if (now === undefined) break
+    assert.ok(now.steps - before <= 2, `${now.steps - before} calls in a turn`)
+    before = now.steps
+  }
+  assert.ok(turns > 5 && turns < 100, `${turns} turns`)
+  // A still clock again: each line below runs to its end in one pump.
+  os.pump(LINE_MS)
+  drained(os)
+  assert.deepEqual(all('wc -l l.txt; sha256sum l.txt', b, s), [`${want.length} l.txt`, `${hex(sha256(new TextEncoder().encode(text(want))))}  l.txt`])
+  // A line of 392,754 characters reaches the file whole, in parts the file joins.
+  put('mkwide.cns', MAKE_WIDE, b, s)
+  assert.deepEqual(all('cns mkwide.cns > wide.cns; wc -c wide.cns', b, s), [`${WIDE.length} wide.cns`])
+  const wide = text(listingOf(WIDE, true))
+  assert.deepEqual(all('cnslist -p wide.cns > w.txt; wc -c w.txt; sha256sum w.txt', b, s), [`${wide.length} w.txt`, `${hex(sha256(new TextEncoder().encode(wide)))}  w.txt`])
+  // About the longest listing a file can give, 20,108,250 characters, goes through a pipe whole (no disk holds it).
+  put('mkdeep.cns', MAKE_DEEP, b, s)
+  assert.deepEqual(all('cns mkdeep.cns > deep.cns; wc -c deep.cns; cnslist -p deep.cns | wc -c', b, s), [`${DEEP.length} deep.cns`, '20108250'])
+  // In the background, held by a reader that never reads, the prompt answers while it lists.
+  moving(h)
+  assert.match(all('cnslist big.cns | sleep 1000 &', b, s).join('\n'), /^\[1\] \d+$/)
+  assert.deepEqual(all('echo hi', b, s), ['hi'])
+  assert.deepEqual(all('stop %1; wait %1', b, s), [])
+})
+
+test('cnslist: Ctrl+C, stop and a closed pipe end it with 130, 143 and 141, from the kernel', () => {
+  const b = city()
+  const h = host()
+  moving(h)
+  const s = replSession(h)
+  const os = osOf(s)
+  putBig(b, s)
+  all('cnslist big.cns', b, s)
+  assert.equal(os.prompt, '', 'cnslist still lists')
+  os.system.interrupt()
+  os.pump(LINE_MS)
+  drained(os)
+  assert.equal(os.prompt, 'testhost:~# ')
+  assert.deepEqual(all('echo $?', b, s), ['130'])
+  // Stopped part way: a reader that never reads holds it at a full pipe, and stop ends the job there.
+  assert.match(all('cnslist big.cns | sleep 1000 &', b, s).join('\n'), /^\[1\] \d+$/)
+  assert.ok(os.system.kernel.ps().some((p) => p.name === 'cnslist' && p.why === 'pipe'), 'cnslist waits on the pipe')
+  assert.deepEqual(all('stop %1; wait %1; echo $?', b, s), ['143'])
+  assert.ok(!os.system.kernel.ps().some((p) => p.name === 'cnslist'), 'cnslist ended')
+  assert.deepEqual(all("sh -c 'cnslist big.cns; echo $? >&2' | head -n 1", b, s), [listingOf(BIG, false)[0], '!141'])
 })
 
 /** The language's page, whose section "Programs in files" the last test runs. */

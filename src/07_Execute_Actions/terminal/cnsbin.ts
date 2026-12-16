@@ -3,8 +3,9 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is /bin/cns, the program that runs a program written in Crimson Noir Script and kept in
- * a file, and it is the one place where the language (noirscript/) and the console's operating layer (os/) meet:
- * neither folder imports the other, and the types of the layer's programs are derived here from what it exports.
+ * a file, and /bin/cnslist, which lists the orders such a file compiles to; and it is the one place where the language
+ * (noirscript/) and the console's operating layer (os/) meet: neither folder imports the other, and the types of the
+ * layer's programs are derived here from what it exports.
  * `cns` reads the file (refused by its size before it is read, a device refused unread, then decoded as UTF-8 text),
  * has the language check and compile all of it, and only then runs it, in turns of QUANTUM steps with a breath between
  * them (one quantum lasting across its stops for input), so a long program never holds the page and Ctrl+C or `stop`
@@ -13,11 +14,15 @@
  * of the tables, taken when it starts and counted against the console's share of the city per turn
  * (ProgramConsole.paced). Its status is the program's: 0 at its end, n & 255 for exit(n),
  * 1 when it failed while running (or the city's tables could not be read for it), 2 when nothing ran (a wrong call, or
- * a file that could not be read or did not compile). The manual pages `cns` and `noir` are kept here, beside the
- * program they describe. commands.ts builds the console object beside cityFiles and adds the programs and the pages to
- * the system.
- * What breaks if it is removed? /bin/cns and its pages are gone: a program in a file has nothing to run it, and a
- * script whose first line is #!/bin/cns no longer runs.
+ * a file that could not be read or did not compile). `cnslist` reads and compiles the file as `cns` does, with the same
+ * messages, then writes the program's listing (program.ts `listing`; with -p, `noir asm`'s listing of the same source)
+ * in pieces of at most LIST_LINES lines and LIST_CHARS characters, with a breath before each. It never runs the
+ * program and never reads the city. Its status is 0 when the file was listed, 2 when nothing was (a wrong call, a file
+ * that could not be read or did not compile, or an internal error), and the kernel's 1 when a write failed. The manual
+ * pages `cns`, `cnslist` and `noir` are kept here, beside the programs they describe. commands.ts builds the console
+ * object beside cityFiles and adds the programs and the pages to the system.
+ * What breaks if it is removed? /bin/cns, /bin/cnslist and their pages are gone: a program in a file has nothing to
+ * run it or list its orders, and a script whose first line is #!/bin/cns no longer runs.
  */
 import { Later, OsError } from './os/index.ts'
 import type { SystemOptions } from './os/index.ts'
@@ -45,6 +50,10 @@ const STEPS_MAX = 1_000_000_000
 /** The most bytes one read of the input asks for, for the program's source (`cns -`) or for its input. */
 const PIECE = 8_192
 const USAGE = 'usage: cns [-n] [-t] [-s steps] file [argument ...]'
+const LIST_USAGE = 'usage: cnslist [-p] file'
+/** The most lines, and the most characters, one write of a listing holds: cnslist breathes between two writes. */
+export const LIST_LINES = 1_024
+export const LIST_CHARS = 65_536
 
 /** A call of cns as its options read: check only, count the steps, the step budget, the file and the program's arguments. */
 interface Call {
@@ -155,16 +164,23 @@ function* write(sys: Sys, outs: readonly NoirOut[]): Task<void> {
   }
 }
 
-/** The body of cns. */
-function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number> {
-  const call = parse(argv)
-  if (!('file' in call)) {
-    yield* sys.eprint(text(call))
-    return 2
-  }
-  const fromInput = call.file === '-'
-  const name = fromInput ? '(standard input)' : call.file
-  const tooLarge = (size: string): string => `cns: ${name}: source too large (${size} bytes; the most is ${MAX_SOURCE})\n`
+/** A program's source as one of these tools read it: the name its messages give, its text, and whether it was the input. */
+interface Source {
+  readonly name: string
+  readonly source: string
+  readonly fromInput: boolean
+}
+
+/**
+ * Reads the program `file` names for `tool` (cns or cnslist): `-` is the input, read in pieces and refused past
+ * MAX_SOURCE bytes; a file is refused by its size before a byte is read (a device unread), and again by what was read,
+ * for a file that grew in between; then the bytes must be UTF-8 text. A refusal is written to the error output as
+ * `tool: NAME: why`, and its status, 2, is answered instead of the source.
+ */
+function* readProgram(sys: Sys, tool: string, file: string): Task<Source | number> {
+  const fromInput = file === '-'
+  const name = fromInput ? '(standard input)' : file
+  const tooLarge = (size: string): string => `${tool}: ${name}: source too large (${size} bytes; the most is ${MAX_SOURCE})\n`
   let bytes: Uint8Array | null
   try {
     if (fromInput) {
@@ -176,16 +192,16 @@ function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number
     } else {
       // Refused by its size before a byte is read; and again by what was read, for a file that grew in between. A
       // device has no size and may never end (/dev/zero), so it is refused before it is read at all.
-      const st = yield* sys.stat(call.file)
+      const st = yield* sys.stat(file)
       if (st.kind === 'stream') {
-        yield* sys.eprint(`cns: ${name}: a device, not a file\n`)
+        yield* sys.eprint(`${tool}: ${name}: a device, not a file\n`)
         return 2
       }
       if (st.size > MAX_SOURCE) {
         yield* sys.eprint(tooLarge(String(st.size)))
         return 2
       }
-      bytes = yield* sys.readFile(call.file)
+      bytes = yield* sys.readFile(file)
       if (bytes.length > MAX_SOURCE) {
         yield* sys.eprint(tooLarge(String(bytes.length)))
         return 2
@@ -193,16 +209,29 @@ function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number
     }
   } catch (e) {
     if (!(e instanceof OsError)) throw e
-    yield* sys.eprint(`cns: ${name}: ${e.message}\n`)
+    yield* sys.eprint(`${tool}: ${name}: ${e.message}\n`)
     return 2
   }
   let source: string
   try {
     source = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    yield* sys.eprint(`cns: ${name}: not UTF-8 text\n`)
+    yield* sys.eprint(`${tool}: ${name}: not UTF-8 text\n`)
     return 2
   }
+  return { name, source, fromInput }
+}
+
+/** The body of cns. */
+function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number> {
+  const call = parse(argv)
+  if (!('file' in call)) {
+    yield* sys.eprint(text(call))
+    return 2
+  }
+  const read = yield* readProgram(sys, 'cns', call.file)
+  if (typeof read === 'number') return read
+  const { name, source, fromInput } = read
   const compiled = compileProgram(source, name)
   if (!compiled.ok) {
     yield* sys.eprint(text(compiled.shown))
@@ -244,12 +273,96 @@ function* cns(c: ProgramConsole, sys: Sys, argv: readonly string[]): Task<number
   }
 }
 
-/** The programs written in Crimson Noir Script, by the name each runs by under /bin: `cns`. */
-export function cnsPrograms(c: ProgramConsole): Readonly<Record<string, Program>> {
-  return Object.freeze({ cns: (sys: Sys, argv: readonly string[]) => cns(c, sys, argv) })
+/** A call of cnslist as its options read: plain (noir asm's listing) or with the source's lines, and the one file. */
+interface ListCall {
+  readonly plain: boolean
+  readonly file: string
 }
 
-/** Their manual pages: `cns`, and `noir`, the language's own page, which the console's noir lines share. */
+/**
+ * cnslist's options, by cns's rules: letters may be joined, `--` ends them, a lone `-` is the file, and they stop at
+ * the file. One file only: a word after it is refused, since a listing has no arguments to give. A wrong call is the
+ * lines to say instead.
+ */
+function parseList(argv: readonly string[]): ListCall | readonly string[] {
+  let plain = false
+  let i = 1
+  for (; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--') { i++; break }
+    if (a.length < 2 || a[0] !== '-') break
+    if (a.startsWith('--')) return [`cnslist: unknown option '${a}'`, LIST_USAGE]
+    for (let j = 1; j < a.length; j++) {
+      if (a[j] === 'p') plain = true
+      else return [`cnslist: unknown option '-${a[j]}'`, LIST_USAGE]
+    }
+  }
+  if (i >= argv.length) return [LIST_USAGE]
+  if (i + 1 < argv.length) return ['cnslist: only one file can be named', LIST_USAGE]
+  return { plain, file: argv[i] }
+}
+
+/**
+ * Lines as the texts of the writes that carry them, each line ended: a write holds whole lines, at most LIST_LINES of
+ * them and LIST_CHARS characters, and a line longer than that alone comes in parts of LIST_CHARS characters (the
+ * terminal joins them; only the last ends the line), never parting the two halves of a character outside the BMP.
+ */
+export function* listPieces(lines: readonly string[]): Generator<string, void, void> {
+  let piece = ''
+  let count = 0
+  for (const line of lines) {
+    let ended = `${line}\n`
+    if (count === LIST_LINES || piece.length + ended.length > LIST_CHARS) {
+      if (piece !== '') yield piece
+      piece = ''
+      count = 0
+    }
+    while (ended.length > LIST_CHARS) {
+      const high = ended.charCodeAt(LIST_CHARS - 1)
+      const cut = high >= 0xd800 && high <= 0xdbff ? LIST_CHARS - 1 : LIST_CHARS
+      yield ended.slice(0, cut)
+      ended = ended.slice(cut)
+    }
+    piece += ended
+    count++
+  }
+  if (piece !== '') yield piece
+}
+
+/** The body of cnslist: the file read and compiled as cns reads and compiles it, then its listing, a piece a turn. */
+function* cnslist(sys: Sys, argv: readonly string[]): Task<number> {
+  const call = parseList(argv)
+  if (!('file' in call)) {
+    yield* sys.eprint(text(call))
+    return 2
+  }
+  const read = yield* readProgram(sys, 'cnslist', call.file)
+  if (typeof read === 'number') return read
+  const compiled = compileProgram(read.source, read.name)
+  // The compile and the listing are bounded by the file's size and take a turn each. A compile error and an internal
+  // error of the listing are written by the one branch below, which every file that does not compile runs.
+  if (compiled.ok) yield* sys.breathe()
+  const listed = compiled.ok ? compiled.program.listing(call.plain) : compiled
+  if (!listed.ok) {
+    yield* sys.eprint(text(listed.shown))
+    return 2
+  }
+  for (const piece of listPieces(listed.lines)) {
+    yield* sys.breathe()
+    yield* sys.print(piece)
+  }
+  return 0
+}
+
+/** The programs written in Crimson Noir Script, by the name each runs by under /bin: `cns` and `cnslist`. */
+export function cnsPrograms(c: ProgramConsole): Readonly<Record<string, Program>> {
+  return Object.freeze({
+    cns: (sys: Sys, argv: readonly string[]) => cns(c, sys, argv),
+    cnslist: (sys: Sys, argv: readonly string[]) => cnslist(sys, argv),
+  })
+}
+
+/** Their manual pages: `cns`, `cnslist`, and `noir`, the language's own page, which the console's noir lines share. */
 export const CNS_MANUAL: Readonly<Record<string, string>> = Object.freeze({
   cns: `NAME
     cns - run a program written in Crimson Noir Script
@@ -302,7 +415,55 @@ EXAMPLE
     echo 'print(arg_i32(0) * 2);' > double.cns; cns double.cns 21
 
 SEE ALSO
-    noir, sh
+    cnslist, noir, sh
+`,
+  cnslist: `NAME
+    cnslist - list the orders a Crimson Noir Script file compiles to
+
+USAGE
+    cnslist [-p] file
+    cnslist [-p] -
+
+WHAT IT DOES
+    Reads the file and checks and compiles all of it, as cns does, then
+    prints the orders it compiled to instead of running them. Each
+    function comes under a line that names it and gives its frame and
+    its stack, the functions in the order the file has them and then
+    the file's top level, <main>, an empty line between two. An order is
+    one line: where it starts, its name and its operands. Before the
+    orders of a statement comes a line that starts with ; and gives the
+    number and the text of the line the statement starts on (statements
+    that share a line share it), so the orders can be read against the
+    source. With - the program is read from the input.
+
+OPTIONS
+    -p     plain: only the headers and the orders, as noir asm lists the
+           same source typed at the prompt before anything was defined
+
+NOTES
+    Options go before the file, and only one file can be named. A line
+    of the file is shown without the blanks at its ends, each tab as a
+    space, and cut after 120 characters, with ... added. A statement
+    that goes on over more lines is listed under the line it starts on.
+    The orders of one line can come in more than one stretch: the step
+    and the jump back of a loop follow its body, under the loop's line
+    again, and the end of a function comes under its closing brace.
+    Nothing runs, so the city is never read. A long listing is written
+    a piece at a time, and the rest of the system runs between two
+    pieces.
+
+STATUS
+    0 when the file was listed. 1 when the listing could not be written
+    (a full disk, say), with the system's message. 2 when nothing was
+    listed: a wrong call, a file that could not be read or did not
+    compile, or an internal error. 130 after Ctrl+C, 143 after stop, 141
+    when what it writes to has gone.
+
+EXAMPLE
+    echo 'print(1 + 2);' > three.cns; cnslist three.cns
+
+SEE ALSO
+    cns, noir, sh
 `,
   noir: `NAME
     noir - Crimson Noir Script, typed at the prompt or kept in a file
@@ -316,8 +477,8 @@ WHAT IT DOES
     noir line typed at the prompt is checked, compiled and run at once,
     and what it defines lasts for the console session; noir asm shows
     the orders a line turns into. The tutorial teaches it.
-    A program kept in a file is run by cns. It is the same language,
-    with words only a file has:
+    A program kept in a file is run by cns, and cnslist lists the orders
+    it turns into. It is the same language, with words only a file has:
       arg_count()            how many arguments it was given
       arg_i32(i), arg_f32(i) argument i (from 0) as a number
       read_byte()            the next byte of the input, -1 at its end
@@ -336,6 +497,6 @@ NOTES
     same steps on every machine.
 
 SEE ALSO
-    cns, sh
+    cns, cnslist, sh
 `,
 })
