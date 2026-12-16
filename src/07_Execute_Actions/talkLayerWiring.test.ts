@@ -294,7 +294,7 @@ test('App: the label under the HUD and the panel after Sloane\'s card at the cit
   before(view, '<Concierge\n', '<TalkPanel\n', 'after Sloane\'s card')
   before(view, '<TalkPanel\n', '<FirstWalkCard\n', 'and before the walk\'s, which steps aside for it')
   const panel = between(view, '<TalkPanel\n', '/>')
-  for (const prop of ['talk={talkCtl}', 'family={hud.supplier.glyphs}', 'overlay={hud.supplier.touch}', 'dark={hud.customer.daylight < 0.35}', 'beside={walking && fw.card !== null}', 'zoom={access.scale / 100}', 'voice={hud.supplier.voice ?? null}']) {
+  for (const prop of ['talk={talkCtl}', 'family={hud.supplier.glyphs}', 'overlay={hud.supplier.touch}', 'dark={hud.customer.daylight < 0.35}', 'beside={walking && fw.card !== null}', 'zoom={zoom}', 'voice={hud.supplier.voice ?? null}']) {
     assert.ok(panel.includes(prop), `the panel is handed ${prop}, as Sloane's card is`)
   }
   assert.equal(count(view, /<TalkLabel /g), 1)
