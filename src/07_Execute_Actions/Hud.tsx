@@ -38,6 +38,7 @@ import { BRAND } from '../brand.ts'
 import { MonolithLogo } from '../MonolithLogo.tsx'
 import { controlHints, glyph, glyphKind, spokenGlyph, type ControlAction, type GlyphKind } from './glyphs.ts'
 import { nextFootPeak, type FootPeak } from './footPeak.ts'
+import { noTalkMicSlot, talkMicSlot, talkMicSubscribe } from './talkMicSlot.ts'
 import { pageHand } from './padNav.ts'
 import { credits, itemById } from './storeCatalog.ts'
 import { holdWalkSlot } from './walkSlot.ts'
@@ -895,8 +896,9 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
  * it listens, crimson when it could not open or sends nothing); no meter. A device that is open and sends nothing has a
  * dashed stroke the other way. A tap does what the pill's does, and its accessible name is the pill's. The words the
  * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation is open a
- * second one stands in its panel's head (the slot TalkLayer.tsx hands over by talkMicSlotRef), out of the layout until
- * the panel lies over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>);
+ * second one stands in its panel's head (the slot TalkLayer.tsx hands over by talkMicSlotRef, talkMicSlot.ts), out of
+ * the layout until the panel lies over the minimap (a small phone at a large text size: TalkLayer.tsx sets
+ * data-talk-mic on <html>);
  * then the one in the head shows and the corner's is hidden, keeping its place, so its switch and light are never under
  * the panel, and back as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the HUD hidden),
  * only the one in the head, shown the same way while the panel lies over the pill (a window too narrow for the panel
@@ -936,26 +938,6 @@ function MicBadge({ voice, onMic, panel, slotOnly = false }: {
     </button>
   )
   return <>{!slotOnly && badge(false)}{slot && createPortal(badge(true), slot)}</>
-}
-
-/** The conversation panel's slot for the badge (TalkLayer.tsx: the span in its head, while a conversation is open), or
- *  null: an external store its ref fills. It changes only as a panel comes or goes, inside React's commit, so the
- *  badges render then, never as the answer flips. */
-let talkMicHead: HTMLElement | null = null
-const talkMicHeard = new Set<() => void>()
-export function talkMicSlotRef(el: HTMLElement | null): void {
-  talkMicHead = el
-  for (const fn of talkMicHeard) fn()
-}
-function talkMicSubscribe(onChange: () => void): () => void {
-  talkMicHeard.add(onChange)
-  return () => { talkMicHeard.delete(onChange) }
-}
-function talkMicSlot(): HTMLElement | null {
-  return talkMicHead
-}
-function noTalkMicSlot(): HTMLElement | null {
-  return null
 }
 
 /**

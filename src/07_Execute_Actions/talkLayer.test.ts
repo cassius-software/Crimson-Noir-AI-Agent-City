@@ -45,6 +45,7 @@ const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url)
 const LAYER = read('./TalkLayer.tsx')
 const CONCIERGE = read('./Concierge.tsx')
 const HUD = read('./Hud.tsx')
+const SLOT = read('./talkMicSlot.ts')
 const CSS = read('../index.css')
 const between = (src: string, from: string, to: string): string => {
   const a = src.indexOf(from), b = src.indexOf(to, a + from.length)
@@ -271,19 +272,21 @@ test('the microphone\'s badge is never under the panel: upright her chip tucked,
   assert.match(conv, /const mics = document\.querySelectorAll\('\[data-hud="minimap"\], \[data-mic-pill\]'\)\n[^]*?const over = Array\.from\(mics, \(e\) => e\.getBoundingClientRect\(\)\)\.some\(\(m\) => meets\(a, m\)\)\n[^]*?root\.toggleAttribute\('data-talk-mic', held \|\| over\)\n/)
   assert.match(conv, /return \(\) => \{\n\s+ask\.current = null\n[^]*?root\.removeAttribute\('data-talk-mic'\)\n\s+root\.removeAttribute\('data-talk-captions'\)\n\s+\}\n\s+\}, \[spot\]\)/, 'let go as the panel goes')
   assert.match(conv, /<div className="flex shrink-0 items-start gap-2 leading-tight">[^]*?<span ref=\{talkMicSlotRef\} className="contents" data-talk="mic-slot" \/>\n\s+<button type="button" onClick=\{\(\) => talk\.end\('done'\)\}/, 'in the head, beside Done')
-  assert.match(LAYER, /\nimport \{ GlyphKey, talkMicSlotRef \} from '\.\/Hud\.tsx'\n/)
+  assert.match(LAYER, /\nimport \{ GlyphKey \} from '\.\/Hud\.tsx'\nimport \{ talkMicSlotRef \} from '\.\/talkMicSlot\.ts'\n/)
+  assert.match(HUD, /\nimport \{ noTalkMicSlot, talkMicSlot, talkMicSubscribe \} from '\.\/talkMicSlot\.ts'\n/)
   assert.match(HUD, /import \{ createPortal \} from 'react-dom'/)
   // The corner's badge, and while a conversation is open a second one in its head: <html>'s attribute alone shows the
   // one and hides the other, so the swap needs no render (TalkLayer.tsx writes it wherever it asks, an observer among them).
-  const badge = between(HUD, 'function MicBadge(', '\n/** The conversation panel\'s slot for the badge')
+  const badge = between(HUD, 'function MicBadge(', '\n}\n') + '\n}'
   assert.match(badge, /const slot = useSyncExternalStore\(talkMicSubscribe, talkMicSlot, noTalkMicSlot\)/)
   assert.match(badge, /const badge = \(head: boolean\) => \(\n\s+<button\n/)
   assert.match(badge, /className=\{`pointer-events-auto relative flex h-7 w-7 \$\{head \? 'shrink-0 \[html:not\(\[data-talk-mic\]\)_&\]:hidden' : '\[html\[data-talk-mic\]_&\]:invisible'\} /, 'out of the head\'s layout until the panel lies over it; the corner\'s hidden, keeping its place, meanwhile')
   assert.match(badge, /return <>\{!slotOnly && badge\(false\)\}\{slot && createPortal\(badge\(true\), slot\)\}<\/>\n\}/, 'the corner\'s, and one in the slot while there is one')
   // The slot comes from the head's ref, as a panel comes or goes (inside React's commit): never from the attribute.
-  const store = between(HUD, '\n/** The conversation panel\'s slot for the badge', '\nfunction noTalkMicSlot(')
+  const store = between(SLOT, '\nlet talkMicHead', '\nexport function noTalkMicSlot(')
   assert.match(store, /\nexport function talkMicSlotRef\(el: HTMLElement \| null\): void \{\n\s+talkMicHead = el\n\s+for \(const fn of talkMicHeard\) fn\(\)\n\}\n/)
-  assert.match(store, /function talkMicSlot\(\): HTMLElement \| null \{\n\s+return talkMicHead\n\}$/)
+  assert.match(store, /\nexport function talkMicSlot\(\): HTMLElement \| null \{\n\s+return talkMicHead\n\}$/)
+  assert.match(SLOT, /\nexport function noTalkMicSlot\(\): HTMLElement \| null \{\n\s+return null\n\}\n$/)
   assert.doesNotMatch(store, /MutationObserver|hasAttribute|querySelector/)
   assert.match(CSS, /html\[data-talk-mic\] \[data-mic-chip\],\nhtml\[data-talk-mic\] \[data-mic-pill\] \{\n\s+visibility: hidden;\n\}/, 'no words beside an empty corner')
 })
@@ -598,7 +601,7 @@ test('on a wide screen the microphone\'s pill is never under the panel: where th
   assert.match(HUD, /data-hint="voice"\n\s+data-mic=\{voice\.phase\}\n\s+data-mic-pill\n\s+>/, 'the pill is marked as itself (the badge shares data-hint)')
   assert.match(HUD, /const micStandIn = micShown && !\(visible && compact\) && <MicBadge voice=\{voice\} onMic=\{onMic\} panel=\{panel\} slotOnly \/>/, 'wherever the pill is what shows')
   assert.match(HUD, /data-mic-heard>[^\n]*<\/span>\n\s+\{micStandIn\}\n/)
-  const badge = between(HUD, 'function MicBadge(', '\n/** The conversation panel\'s slot for the badge')
+  const badge = between(HUD, 'function MicBadge(', '\n}\n') + '\n}'
   assert.match(badge, /slotOnly = false \}: \{/)
   assert.match(badge, /return <>\{!slotOnly && badge\(false\)\}\{slot && createPortal\(badge\(true\), slot\)\}<\/>\n\}/, 'none in the corner: only the one in the head, out of its layout while the panel is not over the pill')
   // The panel asks of the pill as of the minimap, on every layout, and the pill is hidden (its place kept) meanwhile.
