@@ -28,7 +28,7 @@ wardrobe.
 npm install
 npm run dev      # local dev server
 npm run build    # typecheck (app + tests), then emit dist/index.html: one file, every asset inlined
-npm test         # 1,316 tests (node --test), including real Rapier physics and a real WebSocket host in Node
+npm test         # the whole suite (node --test), including real Rapier physics and a real WebSocket host in Node
 npm run lint     # oxlint
 npm run verify   # the formal verification step (tools/verify/fvps.sh for cmd and PowerShell too): see FVPS below
 npm run serve:net  # the optional network host (Node only, never bundled): see Networking
@@ -95,6 +95,20 @@ at all, where Sloane still answers through a model on this machine or in the app
 A ping pressed again within a second asks the next kind: go, look, gather, wait (see Pings and the rally under
 Recruitment). With `?players=2`…`4` the keyboard, the mouse and touch stay player 1's, and each further gamepad
 drives a player of its own, entering, leaving and righting its own car (see Split screen).
+
+**What a check presses.** On every change the browser job's `controls` scenario (`tools/browser/smoke.mjs`) presses each
+of the fifteen control actions the glyph tables name (walk, look, run, the car's door, handbrake, reset, throttle,
+brake, the clock, the console, the HUD, ghost view, a ping, the microphone, talk) four times over, and after each press
+reads from the city what it did: with the keyboard and the mouse, with a gamepad, by touch as an iPhone lying down,
+and by touch as an Android phone held upright. The walk must cover ground and the run outpace it, the clock must move an
+hour, the handbrake must hold the car through a second of full throttle, the reset must lift the car, and so on for
+each; `src/controlsSmoke.test.ts` fails when a control action is added to the city and not to the scenario's list.
+All four are one Chrome on Linux with injected events: the gamepad is a script in place of the browser's gamepad list,
+each phone is a user agent, a screen size and touch emulation, and the person the Talk control speaks to is a stand-in
+that a debug hook offers. So it shows the page answering each control, not a real pad, Safari or an Android system (see
+*What is proven on which platform*). It presses each action one way: W but not A, S, D or the arrow keys on foot, `]`
+but not `[`, and no steering at the wheel. The mouse's look alone is pressed two ways: captured by a click on the city
+and moved with no button held, and as a drag with the mouse free.
 
 - **Touch.** The round Menu button (three lines) rides with the action buttons at the bottom right: on foot above
   Ping and Run (beside Enter car near one), at the wheel just before Ping (the row above the brakes, in landscape).
@@ -1964,7 +1978,11 @@ anywhere in the product.
 
   The ranking follows Isaac Asimov's Three Laws of Robotics (1942). The wording is original.
 - **Sensing** (`crowd.wgsl`, `crowdSim.ts`). Every step the GPU measures, for each car, the distance to the
-  nearest pedestrian inside its steering-bent corridor ahead and behind. It does this in the physics worker, on
+  nearest pedestrian inside its steering-bent corridor ahead and behind. It measures each person where they stand
+  and, in the way the car is going, where their walk will have them 0.6 and 1.2 s on, so a car brakes for the
+  person about to step into its path. A car an AI drives round its ring is also measured along the corner the ring
+  turns next, from up to 20 m before it (`tracks.ts` `turnAhead`): straight wheels do not show the crosswalk round
+  a corner until the car is turning into it. It does this in the physics worker, on
   a GPU device of the worker's own, over pedestrians that only the worker simulates. The CPU measures the avatar
   exactly. Before the Bouncer uses a reading, the worker makes it safe for its age:
   - It takes off how far the car has actually driven since (its odometer on the realm clock, beyond the sensing
@@ -1988,8 +2006,14 @@ anywhere in the product.
     after a car pulling away. A car pulling away never nudges anyone: it clears them by itself.
   - The collider becomes solid again once every car is clear.
   - Wheel ray casts ignore sensors, so a car never rides over anyone.
-  - The GPU pedestrians are never Rapier bodies, so they carry no kinetic impact to begin with. A car
-    that touches one only pushes them aside into a spring-damper stagger (a "safety nudge"). The car you sit in
+  - The GPU pedestrians are never Rapier bodies, so they carry no kinetic impact to begin with, and they keep out
+    of a car's way themselves. Nobody takes a step into the path of a car under way that could not stop for them
+    (its speed for 0.4 s, its emergency braking, and a metre to spare): they wait at its edge until it has gone by
+    or slowed. Someone already in its path may cross it or leave it, and is held only from walking towards the car.
+    A person who walks into a standing or passing car is set back at its side, 0.35 m from its body, as at a wall.
+    Only where a car's body closes on a person does it push them aside into a spring-damper stagger (a "safety
+    nudge"), once and not on every step of the touch. With 48 cars on their rings and 500 people,
+    `crowdSoak.test.ts` fails if a single one is counted, by the shader or by its own geometry. The car you sit in
     does not even do that.
 - **The car you sit in** (`07_Execute_Actions/vehicles.ts`, `simCore.ts`). While a person sits at its wheel (a
   player's car on that player's own controls, with the Sanctuary on), the Bouncer rules it on the Second Law alone, so
@@ -2457,15 +2481,19 @@ cinema camera, the HUD. Track B is this console on its own.
     ran; a message names the file and the line, with the source line under it (`walls.cns:3: index 3 out of bounds (len
     3)`). A program runs in turns of 16,384 steps, so it never holds the page and Ctrl+C ends it; each run starts
     afresh, never sees what noir lines defined, reads the city's tables as they were when it started, and cannot change
-    the city or reach the first walk's exam, even with the elite tier open. `man cns` and `man noir` are the pages;
-    `docs/crimson-noir-script.md`, "Programs in files", has the rules and the examples `cnsbin.test.ts` runs.
+    the city or reach the first walk's exam, even with the elite tier open. `cnslist file` prints the orders a file
+    compiles to instead of running it: each function under its header, and before the orders of each statement the
+    number and text of the line it starts on (`; 5  for i in 1..4 {`); `cnslist -p` leaves those lines out and prints
+    exactly what `noir asm` prints for the same source typed at the prompt before anything was defined. `man cns`,
+    `man cnslist` and `man noir` are the pages; `docs/crimson-noir-script.md`, "Programs in files", has the rules and
+    the examples `cnsbin.test.ts` runs.
 - **Not a headless engine.** Track B is "no engine" plus `render off`; a page-side simulation without a renderer
   is not attempted.
 
 ### Files, programs and the shell
 
-The prompt is also a small operating system of its own: a tree of directories, 68 programs in `/bin` and a shell
-that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
+The prompt is also a small operating system of its own: a tree of directories, dozens of programs in `/bin` and a
+shell that joins them. Nothing in it reaches your computer's own files or the network: a program sees only what the
 console hands it. The design, every limit and what is not there yet are in `docs/console-operating-layer.md`.
 
 - **Two kinds of line, one prompt.** A console command typed alone (`stats`, `time 18:30`, `rain on`) runs exactly as
@@ -2534,7 +2562,7 @@ console hands it. The design, every limit and what is not there yet are in `docs
   nothing. The console commands inside a shell line (`rain on | wc -l`, `time 10:00` in a loop), and reading or
   writing a file under `/proc/city` or `/sys/city`, earn none of the console commands' own checks.
 - **The full list.** `ls /bin` shows every program (files, text, system, `diff`, `cmp`, `comm`, `grep`, `sed`, `sh`),
-  `man` alone lists all 72 pages, `man -k <word>` searches their names and summaries, and `man <name>` says what one
+  `man` alone lists every page, `man -k <word>` searches their names and summaries, and `man <name>` says what one
   does and, where its page has NOTES, what it does not.
 
 ### The operator tier
@@ -6209,8 +6237,10 @@ any of the six lockfiles, that the committed list (`tools/license/crates.json`) 
 licence the policy does not allow (the permissive family, and MPL-2.0 for five crates by name); a name from the
 policy's list of other owners' names in any text file; a picture, icon or packed data file with no entry saying
 where it came from and whose it is; and a directory under `third_party/` without its licence text and notices. It
-also prints what the policy marks as open, a question only the owner can answer; today that is where the cover
-picture came from. CI's Rust job adds `crate-licences` (`node tools/license/gate.mjs crates --check`), which reads
+also prints what the policy marks as open, a question only the owner can answer; today that is the cover picture:
+the owner generated it with Gemini and means to replace it, and until he does the plan it was made under and its
+terms for commercial use are unread. CI's Rust job adds `crate-licences`
+(`node tools/license/gate.mjs crates --check`), which reads
 every crate's licence from the registry with `cargo metadata` and fails when the committed list differs. After a
 lockfile changes, `node tools/license/gate.mjs crates --write` rewrites the list, and its diff shows what the change
 brought in. The gate is not legal advice: it proves the files match the policy, not that the policy is enough.
@@ -6291,8 +6321,9 @@ link two crates, which `NOTICE.txt` covers. Like the gate, this is a machine che
 
 ## What is proven on which platform
 
-The product is meant to run everywhere: the web copy in every browser, an app for five systems, a launcher for
-NixOS, and Crimson Noir OS booting under UEFI on three kinds of processor. The checks that run on every change
+The product is meant to run widely: the web copy in every browser that has WebGPU, an app built for five systems
+(the iPhone one unsigned, for a developer to sign, not to install), a launcher for NixOS, and Crimson Noir OS
+booting under UEFI on three kinds of processor. The checks that run on every change
 cannot hold most of those machines in their hands, so this section does not say "it works on X". It says, platform
 by platform, what a check shows, what a recorded run on a real device shows, and what nothing shows yet.
 
@@ -6320,6 +6351,8 @@ It is written by a tool and held to the repository. The data is `tools/verify/su
   anything but the sentence of a document that records it (the lines below quote those sentences, and do not
   count), or a document is given as the proof of a check;
 - a target the build matrix builds has no row;
+- a workflow is added, removed or renamed, or one changes whether it runs for pull requests or on main: the test
+  holds the list of workflows as it was read by hand, and a new one fails it until it has been read and added;
 - the data holds a field the tool does not read, or a key written twice, so that something it says would be lost,
   or a name, a note or a remark that Markdown would read as markup;
 - the lines below are not what the data gives.
@@ -6329,12 +6362,17 @@ whether that check still runs as it did when the row was written, and whether it
 it says. A condition other than a plain false can switch a step or a job off under its name; a test can be skipped
 from another line; a path filter can stop matching; a step can run only a part of the file it is said to run (one
 scenario of many, one of two modes), and a proof is held to the file, not to the part. That reading is not the
-tool's. It was made by the AI assistant that wrote the rows, and gone over twice by assistants of the same kind. In
-the first review the readers of the rows raised 22 points (two of them faults of the tool), each of which a second
-run tried to refute, and the reader of the tool, its tests and these words raised 19, which had no second reading.
-A second check of the answers raised 28 more: 8 on the rows and the list of steps, 16 on the tool and its tests, 4
-on wording; no second reader tried those, and the author went through each against the code. All are answered. No
-person has signed any of it off, and the reading has to be made again whenever a check changes. Nor is a "yes" a
+tool's. It was made by the AI assistant that wrote the rows, and gone over four times by assistants of the same
+kind. In the first review the readers of the rows raised 22 points (two of them faults of the tool), each of which a
+second run tried to refute, and the reader of the tool, its tests and these words raised 19, which had no second
+reading. A second check of the answers raised 28 more: 8 on the rows and the list of steps, 16 on the tool and its
+tests, 4 on wording; no second reader tried those, and the author went through each against the code. The Safari and
+iPhone rows were then rewritten for the Safari check, and a reader of them raised 20 points: a second run tried 12
+and upheld 9, and the author tried the other 8 against the code. And once thirteen pull requests had merged since
+the rows were last held to the code, three readers held every row and every remark against the repository as it
+then stood, each followed by a run that tried to refute what it raised: 16 points, of which 15 were upheld. All are
+answered. No person has signed any of it off, and the reading has to be made again whenever a check changes: the
+test tells when a line a row names has gone, not when the row has gone stale beside it. Nor is a "yes" a
 promise for hardware no check has: where the last column says "no", no sentence in this repository records the
 platform running on a real device, and only such a record can change it. "By hand" means such a sentence exists; it
 does not always name who ran it.
@@ -6382,7 +6420,7 @@ The words:
 - **no**: nothing shows it; the note says what would.
 - **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (283 proofs for 17 platforms; 7 more are
+Every "yes" and "in part" names its check in `tools/verify/support.json` (284 proofs for 17 platforms; 7 more are
 sentences that record a run on a real device), and a test fails when a named line is renamed or removed, or is
 commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each
 check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a
@@ -6397,9 +6435,9 @@ plain yes.
 - Started: yes. Every change. Linux Chrome only, headless, on a software adapter with a light load (512 people, no
   onboarding, no sound). Never Edge, Brave, Windows or macOS. Still to show: The desktop scenario on Windows and
   macOS runners and in Edge and Brave; one run with the default load; one run of the published address.
-- Keys and mouse: yes. Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, B, Y, Q, Z, 4, 5, Esc,
-  Enter, tilde, arrows in a home, a drag, clicks. Mouse capture untried. Still to show: A, S, D, the arrows on foot,
-  Shift, Space, R, V, H, Q as a ping, the bracket keys and a captured-mouse look added to the desktop scenario.
+- Keys and mouse: yes. Every change. In Linux Chrome injected keys and the mouse press each of the 15 control
+  actions, each effect read back; the look both captured and as a drag. Still to show: A, S, D and the arrow keys on
+  foot, the [ key and steering at the wheel; then a real keyboard and mouse.
 - Touch: in part. No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone
   profile; the touch laptop rule is a Node test on fake events. Still to show: A desktop-profile scenario with touch
   points beside a mouse (a touch laptop), or a real two-in-one. Shown by: `tools/browser/smoke.mjs`, `phone: the
@@ -6407,16 +6445,17 @@ plain yes.
   file, Ultra and Peak, lite, the console alone`); `src/04_Connect_Hardware/input.test.ts`, `a touch laptop: a finger
   brings the touch overlay, the mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test
   suite, the build, the smoke test, the agent`).
-- Gamepad: in part. A script replaces the browser's gamepad list on every page: no real pad, no browser mapping.
-  Sticks, the south button, the d-pad and the console keys only. Still to show: A virtual pad device under a headed
-  Chrome, or a real pad; triggers, shoulders and the pad's menu pressed in the city. Shown by:
-  `tools/browser/smoke.mjs`, `left stick walks the avatar`, `split: a pad without the standard mapping walks player 1
-  (read by position)`, `tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed`, `A
-  on Open the console opens the console shell (?boot=tty)` (all run by `ci.yml`, job `browser`, `scenarios in Chrome
-  (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
-- Auto-scaling: yes. On every change, headless Chromium on a software adapter: class, tier range, a faked big card
-  starting on Ultra, card layout up to 1366 px wide. No real GPU. Still to show: A real GPU to see a tier held;
-  layouts at 1080p, 4K and 200 % text are not measured in a browser.
+- Gamepad: in part. A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it
+  each of the 15 control actions is pressed and its effect read. Still to show: A virtual pad device under a headed
+  Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised. Shown by:
+  `tools/browser/smoke.mjs`, `every control action was pressed`, `controls: pad: Hide HUD in the pad menu hides the
+  HUD, and Show HUD shows it again`, `split: a pad without the standard mapping walks player 1 (read by position)`,
+  `tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed` (all run by `ci.yml`, job
+  `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
+- Auto-scaling: yes. Every change, headless Chromium, a software adapter: class, tier range, a faked big card
+  starting on Ultra, layouts to 1366 px wide, three views at 200 % text. Still to show: A real GPU to see a tier
+  held; layouts at 1080p and 4K. At 200 % text only Sloane's chip, her goal view and a debug partner's conversation
+  are measured.
 - Default model: in part. On each publish the real model is checked against its pin. In Chrome only a 153 KB stand-in
   is fetched, kept and answers; the real one answers in no browser. Still to show: A browser run that loads the real
   pinned model and gets an answer; a check that fails when the published address does not serve it. Shown by:
@@ -6438,8 +6477,9 @@ plain yes.
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
 - Started: no. No Firefox engine loads the page in any workflow. Only the recovery card's words for a Firefox user
-  agent are tested, in Node and in Chrome posing as Firefox. What would show it: A real Firefox started by the
-  harness, which speaks only Chrome's protocol today, on a runner whose Firefox gives WebGPU.
+  agent are tested, in Node and in Chrome posing as Firefox. What would show it: A real Firefox driven over
+  WebDriver, as safari.mjs drives Safari (smoke.mjs speaks only Chrome's protocol), on a runner whose Firefox gives
+  WebGPU.
 - Keys and mouse: no. No Firefox run, so no key or mouse event ever reaches the page in that engine. What would show
   it: The desktop scenario's keys and mouse sent to a real Firefox.
 - Touch: no. No Firefox run. Touch is driven only in Chrome under a phone profile. What would show it: A Firefox run
@@ -6469,18 +6509,18 @@ plain yes.
 - Package checked: yes. On main only: after each publish and hourly, a sync check compares the published copy's
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
-- Started: in part. Every change, on hosted Macs: Safari must draw the probe's pieces on macOS 26 and get the
-  no-WebGPU card on macOS 15. The city's start there is not judged. Still to show: A Mac with a real GPU: the hosted
-  one is virtual, and the manual says it hung at every start of the city, which the check then marks not judged.
-  Shown by: `tools/browser/safari.mjs`, `this browser has a GPU for WebGPU, as this runner is expected to give it`,
-  `Safari draws each kind of work the city's renderer asks of a GPU`, `a Mac with no WebGPU in Safari is told macOS
-  26 brings it`, `the city runs (${want.why})` (all run by `iphone.yml`, job `mac`, `The web copy in Safari on this
-  Mac`).
+- Started: in part. Every change, on hosted Macs. macOS 26: Safari must draw the probe's pieces and start the city,
+  each not judged if its GPU hangs. macOS 15: the no-WebGPU card. Still to show: A Mac with a real GPU: the hosted
+  one is virtual, and the manual says it hung at every start of the city, which the check marks not judged in a green
+  run. Shown by: `tools/browser/safari.mjs`, `this browser has a GPU for WebGPU, as this runner is expected to give
+  it`, `Safari draws each kind of work the city's renderer asks of a GPU`, `a Mac with no WebGPU in Safari is told
+  macOS 26 brings it`, `the city runs (${want.why})` (all run by `iphone.yml`, job `mac`, `The web copy in Safari on
+  this Mac`).
 - Keys and mouse: no. The Safari runs open the page and read what it shows; they send it no key and no mouse event.
   What would show it: The desktop scenario's keys and mouse sent to Safari on macOS.
 - Touch: n/a. A Mac has no touch screen.
-- Gamepad: no. The Safari runs read no gamepad: the browser's own gamepad list is never read there. What would show
-  it: A real pad read through Safari on a Mac.
+- Gamepad: no. The Safari runs connect no pad and judge none. Where the page shows its card, the card polls Safari's
+  own gamepad list; no check reads what that returns. What would show it: A real pad read through Safari on a Mac.
 - Auto-scaling: in part. Node tests only: a Safari on Mac user agent with an empty adapter line starts on Medium and,
   without touch, is no tablet. The Safari runs judge no tier. Still to show: The Safari run on macOS 26 judging the
   tier and the layout Safari is given; a real Mac for frame rate. Shown by:
@@ -6493,7 +6533,8 @@ plain yes.
   there. The Safari runs ask for no answer, so show neither. What would show it: Safari gaining the pieces the
   runtime asks for; until then the Safari run showing that the script answers and the reason is named.
 - Real device: no. No sentence in the repository records the web copy seen in Safari on a real Mac. What would show
-  it: A person opening the published copy in Safari 26 on a Mac and a sentence recording what it showed.
+  it: A person opening the published copy in Safari on a Mac with macOS 26 or newer, and a sentence recording what it
+  showed.
 
 **Web copy: a browser on an Android phone** (`web-android`)
 - Built: yes. One build serves every browser. Each pull request and push to main builds the page and holds it to a
@@ -6509,30 +6550,30 @@ plain yes.
   alone`); `tools/browser/kernels.mjs`, `kernels.mjs: every pass of every kernel compiled` (run by `ci.yml`, job
   `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Keys and mouse: in part. Under the Android profile only console text is typed, as injected key events. The page's
-  on-screen keys are shown there but never tapped. Still to show: Taps on the on-screen keys under the Android
-  profile; a real phone's own keyboard needs the device. Shown by: `tools/browser/smoke.mjs`, `lite: hardware names
-  the phone class, the lite profile and its 2,500 lanes`, `prompt is served by the on-screen keys, the phone` (all
-  run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
+  on-screen keys are shown or offered there but never tapped. Still to show: Taps on the on-screen keys under the
+  Android profile; a real phone's own keyboard needs the device. Shown by: `tools/browser/smoke.mjs`, `lite: hardware
+  names the phone class, the lite profile and its 2,500 lanes`, `prompt is served by the on-screen keys, the phone`
+  (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
   console alone`).
-- Touch: in part. Under the Android profile only Menu taps are driven. Stick, look and Enter car are driven in the
-  same engine under the iPhone profile. No Android system. Still to show: Stick, look, Run, Ping and the car buttons
-  tapped under the Android profile; then an emulator or a real phone. Shown by: `tools/browser/smoke.mjs`, `lite: the
-  Menu opens the console`, `phone: the virtual stick walks the avatar`, `phone: a drag on the right half turns the
-  head` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak,
-  lite, the console alone`).
+- Touch: in part. Under the Android profile, held upright, injected touches tap, hold or drag each of the 15 control
+  actions and each effect is read back. No Android system. Still to show: An Android emulator or a real phone: Chrome
+  on Linux with an Android user agent is not Android's own touch handling. Shown by: `tools/browser/smoke.mjs`,
+  `every control action was pressed`, `touch: the Run button runs, faster than the walk`, `touch: the Reset button
+  sets the car down again where it stands`, `lite: the Menu opens the console` (all run by `ci.yml`, job `browser`,
+  `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Gamepad: in part. No pad under the Android profile. In the same engine a script pad shows its glyphs beside the
   touch buttons (iPhone profile) and walks (desktop profile). Still to show: A pad paired with a real Android phone;
   no emulation reaches Android's own gamepad list. Shown by: `tools/browser/smoke.mjs`, `phone: a paired pad shows
   its glyphs and the touch buttons stay`, `left stick walks the avatar` (all run by `ci.yml`, job `browser`,
   `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
-- Auto-scaling: in part. Headless Chromium posing as an Android phone (user agent, touch, a faked entry-level GPU)
-  boots on Lite; Node rows for other phone GPUs. No Android device. Still to show: An Android emulator or phone
+- Auto-scaling: in part. Headless Chromium as an Android phone (user agent, touch, faked entry-level GPU) boots on
+  Lite, glass solid; Node rows for other phone GPUs. No Android device. Still to show: An Android emulator or phone
   running its own browser with WebGPU, to read the real adapter line, tier and touch layout. Shown by:
   `tools/browser/smoke.mjs`, `lite: the governor starts it at tier -1, labelled Lite, in auto with the lite profile`,
-  `lite: the hardware class is phone (a lite profile sizes as a phone)`, `prompt is served by the on-screen keys, the
-  phone` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak,
-  lite, the console alone`); `src/05_Observe_Environment/governor.test.ts`, `profile: phones and tablets` (run by
-  `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`).
+  `lite: the glass is solid: the root says so and no panel or card blurs what is behind it`, `prompt is served by the
+  on-screen keys, the phone` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file,
+  Ultra and Peak, lite, the console alone`); `src/05_Observe_Environment/governor.test.ts`, `profile: phones and
+  tablets` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke test, the agent`).
 - Default model: in part. A 153 KB stand-in is picked by a touch tap and loads under the Android profile, and answers
   under the iPhone profile. The real model is pin-checked on publish. Still to show: Chrome on a real Android phone
   fetching the site's model and answering; the manual says neither was tried on a real phone. Shown by:
@@ -6552,13 +6593,13 @@ plain yes.
 - Package checked: yes. On main only: after each publish and hourly, a sync check compares the published copy's
   commit stamp with the newest green commit. Page bytes are not compared. Still to show: A check that fetches the
   published page and compares it with a build of the commit it names.
-- Started: in part. Safari in the iOS Simulator, which has no GPU, must load the page and get the no-adapter card.
-  The city itself boots only in Chrome posing as an iPhone. Still to show: Safari on a real iPhone or iPad: no check
-  runs the city in Safari on iOS, since the Simulator gives the page no GPU. Shown by: `tools/browser/safari.mjs`,
-  `the page’s script ran to its end`, `the card sends an iPhone to no other browser, and says what brings WebGPU`
+- Started: in part. Safari in the iOS Simulator must load the page and get its card: no adapter, or before iOS 26
+  that it needs iOS 26. The city boots only in Chrome as an iPhone. Still to show: Safari on a real iPhone or iPad:
+  no check runs the city in Safari on iOS, since the Simulator gives the page no GPU. Shown by:
+  `tools/browser/safari.mjs`, `the page’s script ran to its end`, `the card sends an iPhone to no other browser, and
+  says what brings WebGPU`, `an iPhone before iOS 26 is told first that it needs iOS 26, then where the update is`
   (all run by `iphone.yml`, job `iphone`, `The web copy in Safari on an iPhone, in the iOS Simulator`);
-  `tools/browser/smoke.mjs`, `phone: an iPhone is treated as a touch device`, `pwa: with the host gone the city
-  starts from the offline copy of the new build, isolated, touch controls up` (all run by `ci.yml`, job `browser`,
+  `tools/browser/smoke.mjs`, `phone: an iPhone is treated as a touch device` (run by `ci.yml`, job `browser`,
   `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Keys and mouse: in part. Stand-in: Chrome posing as an iPhone. Console text is typed as injected keys and a mouse
   move leaves the touch controls up. An iPad's keyboard is untried. Still to show: An iPad with a keyboard and
@@ -6566,13 +6607,12 @@ plain yes.
   moving over a touch-first screen keeps the touch controls`, `walkphone: the exit program typed in the console ends
   the walk from stage` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra
   and Peak, lite, the console alone`).
-- Touch: in part. Stand-in: Chrome as an iPhone with injected touches. Stick, look, Menu items and Enter car are
-  driven; Run, Ping, Brake, Handbrake and Reset are never tapped. Still to show: The untapped buttons added to the
-  scenario; Safari's own touch handling needs a real iPhone, since no city runs in the Simulator. Shown by:
-  `tools/browser/smoke.mjs`, `phone: the virtual stick walks the avatar`, `phone: a drag on the right half turns the
-  head`, `phone: Clock +1 h moves the clock an hour on`, `'phone: the Enter car button enters the nearest car'` (all
-  run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
-  console alone`).
+- Touch: in part. Stand-in: Chrome as an iPhone, injected touches. Each of the 15 control actions is tapped, held or
+  dragged and its effect read. Not Safari's touch handling. Still to show: Safari's own touch handling on a real
+  iPhone: no city runs in the Simulator, so no check can touch it there. Shown by: `tools/browser/smoke.mjs`, `every
+  control action was pressed`, `touch: the Handbrake button holds the car against a full throttle`, `touch: the Talk
+  chip opens a conversation with the person near`, `phone: the virtual stick walks the avatar` (all run by `ci.yml`,
+  job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Gamepad: in part. Stand-in twice over: Chrome as an iPhone, and a script in place of the pad. It shows the pad's
   glyphs beside the touch buttons; the pad never walks there. Still to show: A pad paired with a real iPhone or iPad
   in Safari. Shown by: `tools/browser/smoke.mjs`, `phone: a paired pad shows its glyphs and the touch buttons stay`
@@ -6591,8 +6631,8 @@ plain yes.
   can, so its model checks show nothing about an iPhone. What would show it: Safari gaining the WebAssembly pieces
   the runtime asks for, then a real iPhone; until then a check of what its runtime row says.
 - Real device: no. No sentence records the web copy on a real iPhone or iPad; the manual lists the iPhone paths as
-  not verified. What would show it: A person with an iPhone on Safari 26 and a sentence recording the city, the touch
-  controls and Add to Home Screen.
+  not verified. What would show it: A person with an iPhone on iOS 26 or newer, in Safari, and a sentence recording
+  the city, the touch controls and Add to Home Screen.
 
 **Web copy: a headset's browser (WebXR)** (`web-headset`)
 - Built: yes. One build serves every browser. Each pull request and push to main builds the page and holds it to a
@@ -6709,9 +6749,9 @@ plain yes.
   smoke test, the agent`); `src/05_Observe_Environment/governorDesktop.test.ts`, `profile: the same machine in the
   native Tauri v2 shell is recognised (process.host) and profiles as the desktop it is` (run by `ci.yml`, job `page`,
   `tsc, oxlint, the test suite, the build, the smoke test, the agent`).
-- Default model: no. This package carries no model and no model runner (the manual says not yet), and nothing runs a
-  model in this app. What would show it: A model carried or fetched in this app, then one answer on a Windows on Arm
-  machine.
+- Default model: no. This package carries no model (the manual says not yet). No Windows app has a model runner: the
+  page is to run the model. No check runs a model in this app. What would show it: A model carried or fetched in this
+  app, then one answer on a Windows on Arm machine.
 - Real device: no. No record of a run on a real machine. What would show it: A Windows on Arm machine; the manual
   says built by the workflow, not run on one.
 
@@ -6729,7 +6769,7 @@ plain yes.
   `build`, `The .deb installed on this runner, and the installed app asked for one short answer in WebKitGTK`);
   `native-e2e.yml`, job `e2e`, `The end-to-end run inside the app`.
 - Keys and mouse: in part. After ci passes on main, and when the shell changes: a driver types console commands and
-  reads the answers. No city control; one click, on the recovery card. Still to show: The city drawn in the app on
+  reads answers. No city control; one click, if the recovery card shows. Still to show: The city drawn in the app on
   the runner, then walk, look and drive keys and the mouse driven there. Shown by: `tools/browser/nativeE2e.mjs`,
   `operator unlock, typed into the console, grants the ask of Sloane`, `ask hello, typed into the console, is put to
   Sloane` (all run by `build-matrix.yml`, job `build`, `The .deb installed on this runner, and the installed app
@@ -6786,8 +6826,8 @@ plain yes.
 - Package checked: yes. On main after ci passes: .app, .dmg and zip checked for the model, licence files and notices;
   then both slices, their libraries, lowest macOS and symbols.
 - Started: no. The workflow's own header says nothing starts the built macOS app: no window, no page load, the
-  first-open refusal untried. What would show it: A step on the macOS runner that opens the built .app and checks its
-  window and page, or a person on a Mac.
+  first-open refusal untried. What would show it: A person on a Mac with macOS 26 or newer. A step on the build's
+  macOS 15 runner could open the .app, but WebKit there has no WebGPU: a card, not the city.
 - Keys and mouse: no. Never started, so no key or mouse input reaches it. What would show it: A way to drive the page
   inside the started macOS app (no workflow has one), or a person on a Mac.
 - Touch: n/a. A Mac has no touch screen, so the touch controls do not apply to this app.
@@ -6804,8 +6844,8 @@ plain yes.
   few tokens of its greedy answer, and where its weights went`; `native/llm/tests/desktop.rs`, `fn
   desktop_model_answers_a_few_greedy_tokens_with_the_desktop_plan` (run by `native-llm.yml`, job `test`, `a few
   tokens of its greedy answer, and where its weights went`).
-- Real device: no. No record of a run on a Mac. What would show it: A Mac of each kind (Apple silicon, x86-64); the
-  manual says not opened on a Mac, and the first-open workarounds are untried.
+- Real device: no. No record of a run on a Mac. What would show it: A Mac of each kind (Apple silicon, x86-64) on
+  macOS 26 or newer, where WebKit has WebGPU. The manual says not opened on a Mac; first-open workarounds untried.
 
 **Android app (.apk)** (`android-apk`)
 - Built: yes. On main after ci passes, and on pull requests that touch the shell or build tools: an arm64 .apk,
@@ -6819,8 +6859,8 @@ plain yes.
   asset`; `src/licenceNotices.test.ts`, `a built file holds the notices when they are inside it whole: a text file, a
   binary, or an entry of a zip archive` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the
   smoke test, the agent`).
-- Started: no. The .apk is never installed or started; no workflow has an emulator. What would show it: An emulator
-  job with an x86-64 build of the same app (the shipped .apk is arm64 only), or an Android phone.
+- Started: no. The .apk is never installed or started; no workflow has an Android emulator. What would show it: An
+  emulator job with an x86-64 build of the same app (the shipped .apk is arm64 only), or an Android phone.
 - Keys and mouse: no. Never started, so no key or mouse input reaches it. What would show it: An emulator or a device
   with a keyboard attached, and the app started there.
 - Touch: no. Touch is this app's main control, and no check ever sends a touch to it. What would show it: An emulator
@@ -6851,13 +6891,14 @@ plain yes.
   asset`; `src/licenceNotices.test.ts`, `a built file holds the notices when they are inside it whole: a text file, a
   binary, or an entry of a zip archive` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the
   smoke test, the agent`).
-- Started: no. The .ipa is never run: it is unsigned, and the one iOS Simulator in CI opens the web copy in Safari,
-  never this app. What would show it: A simulator build of the same app run on the macOS runner, or the .ipa
-  re-signed and installed on an iPhone.
-- Keys and mouse: no. Never started, so no key input reaches it. What would show it: A simulator or an iPad with a
-  keyboard, and the app started there.
-- Touch: no. Touch is this app's main control, and no check ever sends a touch to it. What would show it: A simulator
-  run with a test that taps and drags, or an iPhone.
+- Started: no. The .ipa is never run: it is unsigned, and both iOS Simulator legs in CI open the web copy in Safari,
+  never this app. What would show it: The .ipa signed and installed on an iPhone with iOS 26 or newer. A simulator
+  build would start only as far as a card: WebKit gives the Simulator no GPU adapter.
+- Keys and mouse: no. Never started, so no key input reaches it. What would show it: An iPad with a keyboard and the
+  app signed. With no GPU adapter in the Simulator, keys there would reach the card and the console, not the city.
+- Touch: no. Touch is this app's main control, and no check ever sends a touch to it. What would show it: An iPhone
+  with the app signed. With no GPU adapter in the Simulator, a run there could tap the card and the console, never
+  the city's touch controls.
 - Gamepad: no. Never started, so no gamepad is driven in it. What would show it: An iPhone or iPad with a controller
   paired.
 - Auto-scaling: no. Built only, unsigned and best effort. No check starts it and no test has its web view hints; the
@@ -6866,8 +6907,8 @@ plain yes.
 - Default model: no. The .ipa carries no model and no model runner (the manual says not yet), and nothing runs a
   model in this app. What would show it: A model carried or fetched in the app, then one answer on an iPhone or in a
   simulator.
-- Real device: no. No record of a run on an iPhone. What would show it: An iPhone and a signing identity to re-sign
-  the .ipa; the manual says not run on a device, and not installable as it is.
+- Real device: no. No record of a run on an iPhone. What would show it: An iPhone on iOS 26 or newer and a signing
+  identity to re-sign the .ipa; the manual says not run on a device, and not installable as it is.
 
 **NixOS launcher (the flake)** (`nixos`)
 - Built: yes. On every pull request and push to main, for x86_64-linux: the page built from source in the sandbox and
@@ -6925,11 +6966,11 @@ plain yes.
   their effects are read back. Ten keys only; no USB keyboard.
 - Touch: n/a. The OS has no touch input by design: a keyboard is its only control.
 - Gamepad: n/a. The OS has no gamepad or pointer input by design: a keyboard is its only control.
-- Auto-scaling: in part. The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size,
-  unasserted. Host tests cover the shared renderer, not the screen. Still to show: Boots at several screen sizes that
-  assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.
-  Shown by: `build-matrix.yml`, job `build`, `Boot the disk image in QEMU (self-test, tutorial, terminal, power-off)
-  and the ISO (self-test)`; `crimson_noir_os/crates/noir_core/src/term.rs`, `fn
+- Auto-scaling: in part. Screen mode choice and whole-factor scaling run when QEMU boots the disk image, on one
+  screen size, unasserted. Host tests cover the renderer, not the screen. Still to show: Boots at several screen
+  sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a
+  unit test. Shown by: `build-matrix.yml`, job `build`, `Boot the disk image in QEMU (self-test, tutorial, terminal,
+  power-off) and the ISO (self-test)`; `crimson_noir_os/crates/noir_core/src/term.rs`, `fn
   a_large_floor_on_a_small_screen_draws_its_map_inside_the_screen` (run by `ci.yml`, job `rust`, `read from the
   registry and held to the policy; then the OS workspace`); `crimson_noir_os/crates/noir_core/src/scene.rs`, `fn
   the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows` (run by `ci.yml`, job `rust`, `read from
@@ -6956,11 +6997,11 @@ plain yes.
   keyboard here. Ten keys only; no escape sequences are sent.
 - Touch: n/a. The OS has no touch input by design: a keyboard is its only control.
 - Gamepad: n/a. The OS has no gamepad or pointer input by design: a keyboard is its only control.
-- Auto-scaling: in part. The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size,
-  unasserted. Host tests cover the shared renderer, not the screen. Still to show: Boots at several screen sizes that
-  assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.
-  Shown by: `build-matrix.yml`, job `build`, `Boot the disk image in QEMU (self-test, tutorial, terminal, power-off)
-  and the ISO (self-test)`; `crimson_noir_os/crates/noir_core/src/term.rs`, `fn
+- Auto-scaling: in part. Screen mode choice and whole-factor scaling run when QEMU boots the disk image, on one
+  screen size, unasserted. Host tests cover the renderer, not the screen. Still to show: Boots at several screen
+  sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a
+  unit test. Shown by: `build-matrix.yml`, job `build`, `Boot the disk image in QEMU (self-test, tutorial, terminal,
+  power-off) and the ISO (self-test)`; `crimson_noir_os/crates/noir_core/src/term.rs`, `fn
   a_large_floor_on_a_small_screen_draws_its_map_inside_the_screen` (run by `ci.yml`, job `rust`, `read from the
   registry and held to the policy; then the OS workspace`); `crimson_noir_os/crates/noir_core/src/scene.rs`, `fn
   the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows` (run by `ci.yml`, job `rust`, `read from
@@ -6987,11 +7028,11 @@ plain yes.
   keyboard here. Ten keys only; no escape sequences are sent.
 - Touch: n/a. The OS has no touch input by design: a keyboard is its only control.
 - Gamepad: n/a. The OS has no gamepad or pointer input by design: a keyboard is its only control.
-- Auto-scaling: in part. The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size,
-  unasserted. Host tests cover the shared renderer, not the screen. Still to show: Boots at several screen sizes that
-  assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.
-  Shown by: `build-matrix.yml`, job `build`, `Boot the disk image in QEMU (self-test, tutorial, terminal, power-off)
-  and the ISO (self-test)`; `crimson_noir_os/crates/noir_core/src/term.rs`, `fn
+- Auto-scaling: in part. Screen mode choice and whole-factor scaling run when QEMU boots the disk image, on one
+  screen size, unasserted. Host tests cover the renderer, not the screen. Still to show: Boots at several screen
+  sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a
+  unit test. Shown by: `build-matrix.yml`, job `build`, `Boot the disk image in QEMU (self-test, tutorial, terminal,
+  power-off) and the ISO (self-test)`; `crimson_noir_os/crates/noir_core/src/term.rs`, `fn
   a_large_floor_on_a_small_screen_draws_its_map_inside_the_screen` (run by `ci.yml`, job `rust`, `read from the
   registry and held to the policy; then the OS workspace`); `crimson_noir_os/crates/noir_core/src/scene.rs`, `fn
   the_room_fits_the_declared_triangles_on_every_floor_the_validator_allows` (run by `ci.yml`, job `rust`, `read from
@@ -7009,9 +7050,10 @@ To read with the table:
 - Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome given a user agent, a screen
   size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in
   place of the browser's gamepad list.
-- The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed, a drawing probe and the
-  city's start on macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU ended in a hang,
-  which the check marks not judged, so no check has seen the city run in Safari.
+- The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed (before iOS 26, that the
+  iPhone needs it), the watchdog's card for a page whose script is cut short, a drawing probe and the city's start on
+  macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU hung, which the check marks not
+  judged: no check has seen the city run in Safari.
 - No workflow opens the published address in a browser. The sync check reads the published copy's commit stamp, not
   its bytes.
 - Only the Windows x64 app is built on every pull request. The other six apps are built after each green ci run on
@@ -7022,8 +7064,8 @@ To read with the table:
 - The Linux x64 app is the only app any check starts, under a virtual display with software drawing. No check has
   seen the 3D city, a city control, a touch or a gamepad inside any app.
 - The UEFI images are built, baked a second time and booted in QEMU before a merge only for pull requests that touch
-  a path build-matrix.yml or current.yml lists (the OS, the app shell, the model runner and pin, the package files,
-  the build tools and a few more); any other change gets them only after ci passes on main.
+  a path build-matrix.yml or current.yml lists (the OS, the app shell, the model runner and the carried model's pin,
+  the package files, the build tools and a few more); any other change gets them only after ci passes on main.
 - Every boot of Crimson Noir OS in CI is QEMU with a software processor, 512 MiB of memory and one core, read from
   the serial log alone. No picture is taken, so a black or badly scaled screen would pass.
 - The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS

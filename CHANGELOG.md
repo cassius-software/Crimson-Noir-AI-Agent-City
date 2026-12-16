@@ -15,6 +15,62 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
+  has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
+  actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
+  upright it taps, holds or drags each by touch. After every press it reads from the city what the press did: the avatar
+  walked more than half a metre; the run was faster than 3.4 m/s and more than 1.4 times the walk; the head turned; the
+  clock moved an hour; ghost view went on and off again; the HUD went and came back; one more ping stood than before;
+  the microphone settled at the other of open and muted; the console opened and shut; a conversation opened with a
+  stand-in partner and closed; the car's door opened; the handbrake held the car within 0.25 m through a second of full
+  throttle on the city's own clock and let it go; the throttle drove it; the brake slowed it; the reset lifted it more
+  than 0.15 m. That is 65 checks: 15 for each of the four families, one in each that counts those that passed, and one
+  for the mouse, which a click on the city must capture and which must then turn the head with no button held (the drag,
+  read with the mouse free, is the keys' own look). `src/controlsSmoke.test.ts` (4 tests) holds the scenario's list to
+  the city's own `ControlAction`, each family's table to that list and the routine to a check for each action, so a
+  control added to the city fails the test until the scenario presses it. What it is not: it is one Chrome on Linux on a
+  software GPU with injected events; the gamepad is a script in place of the browser's gamepad list; each phone is a
+  user agent, a screen size and touch emulation; the person Talk speaks to is a stand-in a debug hook offers. No real
+  pad, no Safari, no Android system. It presses each action one way (W but not A, S, D or the arrows on foot, `]` but
+  not `[`, no steering). *What is proven on which platform* now rests four cells on it (keys and mouse and the gamepad
+  on a desktop, touch under the two phone profiles), which had said that touch left Run, Ping, Brake, Handbrake and
+  Reset untapped and that a pad's triggers, shoulders and menu were never pressed in the city; no cell changes its word,
+  since a stand-in stays "in part", and the table holds 291 proofs. Three things the harness learnt: a finger is lifted
+  alone by a touch end that lists it (a touch move without it lifts nothing); a button in the pad's menu is let go when
+  the page shows what it did, because a held one acts again after 380 ms and three of the city's frames under the menu's
+  glass took up to 1.5 s on the software GPU; and a press at a fixed place does not always land on the city, because
+  Sloane's card stands in the middle of a desktop window until she is answered, so the mouse now presses where the page
+  says the canvas shows. That last one reaches the older `desktop` scenario too: its drag now begins on bare city with
+  the mouse let go, and its note that a headless browser cannot capture the mouse is gone, since this one does. A second
+  read of the scenario and of these words by Claude (two readers, each followed by one that tried to refute it) raised
+  11 points, and 10 held: the handbrake's hold had been a count of frames, short enough on a fast machine for a car with
+  nothing holding it to pass; the microphone passed at its first change, "opening" included; the line that counts the
+  actions counted those failed without a press; the keys' look was never told apart from a captured mouse, and the click
+  before it had landed on Sloane's card; the test took a call inside a comment for a call; a comment gave the list's
+  order wrongly; and four more points were sentences here, in the manual or in the table that said more than a check
+  read. Each is answered in the scenario, its test and the wording. Run here before CI: `desktop` and `controls` in the
+  local Chrome on this change as it stands on main, every check passing (150 s and 462 s); an earlier run failed two
+  gamepad checks on the menu fault named above, which is how that was found.
+- **`cnslist` lists the orders a Crimson Noir Script file compiles to.** With the console's operating layer,
+  `/bin/cnslist` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads and compiles a file as `cns` does, with `cns`'s
+  messages under its own name and `cns`'s statuses for a file it cannot read or compile, and prints the orders instead
+  of running them: each function under its header, and before the orders of each statement the number and text of the
+  line it starts on (`; 5  for i in 1..4 {`, each control character in it shown as a space, so a carriage return or a
+  backspace in the file never writes over the number on the screen). `cnslist -p` leaves those lines out and prints
+  exactly what `noir asm` prints for the same source typed at the prompt before anything was defined: a test holds that
+  for every source of the fuzz corpora, the probes and the lessons' lines that compiles both as a noir line and as a
+  file, and another that every note of their listings sits at its line-table pair and shows that line. `cnslist -`
+  reads the program from the input, and a second file is refused. The status is 0 when the file was listed, 2 when
+  nothing was, and 1, with the system's message, when the listing could not be written. Nothing runs and the city is
+  never read. The listing is written in pieces of at most 1,024 lines and 65,536 characters with a breath before each,
+  so the rest of the system runs while a long one is written, and Ctrl+C (130), `stop` (143) and a closed pipe (141)
+  end it as they end any program. Tab after `cns` now offers `cns` and `cnslist`. A print's types are named once a
+  function rather than once a value, in code `noir asm` shares. The 12 tests of what `cns` does pass unchanged (its
+  tests of its name, its page and the docs are only extended), and so does the golden digest of what every noir line of
+  the fuzz corpora, the adversarial shapes, the lessons and the probes gives, `noir asm` listings included. The new page
+  `man cnslist` is held to the manual's shape, and `man cns` and `man noir` name it. `docs/crimson-noir-script.md` has
+  a new part, "Listing one: `cnslist`", whose examples `cnsbin.test.ts` runs as written. Tests: 11 in
+  `noirscript/listing.test.ts`, 2 in `fuzz.test.ts` and 8 in `cnsbin.test.ts`.
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
   `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
   language check and compile all of it, and only then runs it, with the words after the file as its arguments:
@@ -3241,12 +3297,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
-- **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
-  `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated
-  `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file stays open until
-  he does, because the plan it was made under and its terms for commercial use are still unread and it shows the
-  earlier title. And he asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the
-  terminal's first name; only the owner's account can delete a release, and it was still published that day.
+- **The support table, read twice more and corrected.** *What is proven on which platform* (`MANUAL.md`, written from
+  `tools/verify/support.json`) has two more readings by AI assistants answered in it. The first went over the Safari and
+  iPhone rows as they were rewritten for the Safari check: 20 points, of which a second run tried 12 and upheld 9, and
+  the author tried the other 8 against the code. The second held every row and every remark against the repository after
+  thirteen pull requests had merged since the rows were last held to it, three readers each followed by a run that tried
+  to refute what it raised: 16 points, 15 upheld. No cell changed its word and the counts stand (153 cells, 290 proofs,
+  13 remarks). What the rows say now that they did not: Safari on a hosted Mac with macOS 26 does try the city's start,
+  and a start whose GPU hangs is marked not judged in a green run (the row had said the start was not judged at all); an
+  iPhone before iOS 26 is shown, in a real older Safari in the Simulator, to get the card that says it needs iOS 26, and
+  six sentences that ask for a real Mac or iPhone (the real-device cell of the Safari, iPhone, .ipa and macOS app rows,
+  and the start cell of those two apps) now name macOS 26 or iOS 26 as the floor; the desktop row names T among the keys
+  it presses, and says Sloane's chip, her goal view and a stand-in partner's conversation are measured at 200 % text (it
+  had said 200 % text was not measured); the phone stand-ins say the Talk chip is tapped under the iPhone profile, that
+  the lite profile's glass is solid under the Android one, and that the on-screen keys are shown or offered there; the
+  three UEFI rows credit the screen scaling to the disk image's boot alone, since the ISO's boot ends at its self-test;
+  the Linux app's one click is said to happen only if the recovery card shows; and the Windows on Arm row says no
+  Windows app has a model runner, by design, where it had read as a gap to be filled. The manual's list of what fails
+  the test had left out one case, now named: a workflow added, removed or renamed, or one that changes whether it runs
+  for pull requests or on main. The licence record says of the cover picture what the gate does: it reads the policy's
+  entry, not the picture, so its question stays open until the entry is rewritten. No check was added or changed by
+  this, and no person has signed the table off.
+- **The licence record: where the cover picture came from, and the old release.** `docs/ip-audit.md` (§8, points 1
+  and 5) now records two things the owner said on 28 November 2026, and `tools/license/policy.json` the first of
+  them. He generated `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file
+  stays open for as long as the policy's entry carries it (the gate reads the entry, not the picture), because the
+  plan it was made under and its terms for commercial use are still unread and it shows the earlier title. And he
+  asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the terminal's first name;
+  only the owner's account can delete a release, and it was still published that day.
   Nothing a build ships changes.
 - **Every overlay is one black glass with a crimson light.** The HUD, Sloane's chip and card, a conversation's panel, the
   onboarding, the first walk, the action card, the ways out, the shops' card, a home's card, the wardrobe, the thumb
@@ -3852,6 +3930,54 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
+  6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
+  right into people crossing with the walk signal, its nose closing on them at up to 2.7 m/s), and every step of a
+  touch added another stagger to the one before. Four things change in the crowd's shader
+  (`src/03_Spawn_Agents/crowd.wgsl`) and in what feeds it:
+  - **People wait for a car that could not stop.** Nobody takes a step into the path of a car under way where it is
+    nearer than the car could stop (its speed for 0.4 s, the kernel's emergency braking, a metre to spare): they
+    stand at its edge until it has gone by or slowed. Someone already in its path may cross it or leave it, and is
+    held only from walking towards the car. A car that can stop is told of them instead, and it is the car that
+    waits. Nobody waits for a car a person is driving, which passes through people as before.
+  - **Cars are told sooner.** Each car's reading counts a person where their walk will have them 0.6 and 1.2 s on,
+    as well as where they stand. A car an AI drives round its ring is also told of anyone on the corner the ring
+    turns next, from up to 20 m before it (`tracks.ts` `turnAhead`, `TrackDriver.turn`, `Fleet.crowdStates`, a
+    third vector in the car's record in the shader's uniform): straight wheels did not show the crosswalk round a
+    corner until the car was turning into it.
+  - **A touch is the car's doing only where its body closes on the person.** Then they are pushed aside with one
+    stagger, given to a body standing calm and never added to one already swaying. Someone who walks into a standing
+    or passing car is set back at its side as at a wall, with no stagger and nothing counted.
+  - **A person's reach is round.** The contact margin is the body's box with its corners rounded by 0.35 m, where
+    it was a larger box: the square corner swung outside the path the car senses at full lock, so a car could touch
+    someone its reading never saw. `wgslHost.test.ts` now drives the body past 12,000 random points, at locks up to
+    full lock, driving on and reversing: whatever the margin will touch, the reading has seen first.
+  Sixteen runs of 6,000 steps (twelve seeds, readings 0, 1 and 3 steps old) count no step in which a car's body closes
+  on a person inside their reach, no nudge and no stagger, with the distance walked and driven unchanged (54.7 km
+  and 15.1 km on the seed measured before). `crowdSoak.test.ts` is the stress test that stays: 48 cars and 500
+  people for 1,800 steps on every change (10,000 nightly), every pedestrian against every body by the test's own
+  geometry, and a third run in which a person drives a car through a busy sidewalk, leaves it rolling, and it
+  becomes an ordinary car again; the same file run against the code before this change fails with 13 steps of a
+  car pushing someone and a stagger more than three times the size of one. The crowd's kernels are new text to every GPU, so
+  each device compiles them afresh once. The full kernel's source reachable from its main pass grew 7.5%; every
+  rung compiles in a headless browser's software WebGPU in the time it took before (6.6 s against 6.7 s for the
+  full kernel here). Not verified on a phone's GPU or any real one.
+
+- **The documents are checked against the repository, and four stale claims are corrected.**
+  `tools/verify/manual_refs.mjs`, run with the suite by `src/manualRefs.test.ts`, reads `MANUAL.md`, `README.md` and
+  eleven pages under `docs/` and fails when one names a file that is not in the repository or an `npm run` script
+  `package.json` does not have, when an address option of the manual's "URL options" is read by no source file, or
+  when a console command of `terminal/commands.ts` is not written up in the manual. Six names that a build makes and
+  nobody commits are allowed, each with its reason. It checks that names lead somewhere, not that sentences are true.
+  `docs/MANUAL_AUDIT.md` records the audit it came from (main `876ad03`, 2026-12-16): the commands that were run and
+  what each printed, three sections read sentence by sentence against the code and the tests that pin them
+  (Ghost-mode collision, The ethical kernel, Vehicles), a table of the manual's 39 sections with the tests beside
+  them, what a plan pasted into the project named that the repository does not have, and what the audit does not
+  show. Corrected: the manual's quick start said `npm test` runs 1,316 tests (the suite declares 5,813, and the line
+  now names no count); the README gave the action gate twelve checks (it has fifteen) and said no ambient occlusion
+  is built (Ultra and Peak build it); `docs/joint-bridge-spec.md` named an engine file that does not exist. No
+  product code changed.
 
 - **The console lessons no longer break when a program is added to `/bin`.** Lesson 13 said `/bin` held 67 programs
   and expected `ls /bin | wc -l` to print 67, so when `cns` came in (68 programs) the lesson told a visitor who typed
