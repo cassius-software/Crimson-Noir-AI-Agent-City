@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GROUND_COLLIDERS, Physics, RAPIER } from './physics.ts'
-import { ackermann, CAR, corridorDistance, Fleet, NITROUS, PASSAGE_SETTLE, type Vehicle, CAR_TUNE_RANGE } from './vehicles.ts'
+import { ackermann, CAR, corridorDistance, Fleet, NITROUS, PASSAGE_SETTLE, ROUTE_AHEAD, type Vehicle, CAR_TUNE_RANGE } from './vehicles.ts'
 import { nitrousStep, type CarRig } from './carRig.ts'
 import { nitrousReading } from './car.ts'
 import { RING0 } from '../02_Define_The_Rules/ring0.ts'
@@ -999,6 +999,42 @@ test('a fleet on tracks: the rays of a car on a ring skip the cars on rings, sti
     assert.equal(random.paint[v.index], again.paint[v.index])
   }
   assert.equal(poseAt(network.tracks[0], 0).y, 0)
+})
+
+test('a fleet on tracks tells the crowd the corner each car takes next, and none for a car far from one, off its ring, or not an AI\'s', async () => {
+  const physics = await Physics.create([], NO_FURNITURE)
+  const network = buildTrackNetwork(SEED)
+  const fleet = new Fleet(physics, 2, SEED, { exposeRig: true, network })
+  const [a, b] = fleet.vehicles
+  const track = network.tracks[0]
+  const corner = track.pieces.find((p) => p.kind === 'corner')!
+  // a stands 12 m before ring 0's first corner; b 5 m into the straight after it, farther than ROUTE_AHEAD from the next.
+  const sA = corner.s0 - 12, sB = corner.s0 + corner.length + 5
+  const pA = poseAt(track, sA), pB = poseAt(track, sB)
+  a.driver = new TrackDriver(track, sA, createRng(1))
+  b.driver = new TrackDriver(track, sB, createRng(2))
+  fleet.recover(a, pA.x, pA.z, pA.heading)
+  fleet.recover(b, pB.x, pB.z, pB.heading)
+  const none = { lead: 0, curvature: 0, length: 0 }
+  const told = fleet.crowdStates()[a.index].route!
+  assert.ok(Math.abs(told.lead - 12) < 1e-6 && Math.abs(told.length - corner.length) < 1e-6, `a: ${JSON.stringify(told)}`)
+  assert.ok(Math.abs(told.curvature * told.length + Math.PI / 2) < 1e-6, 'a quarter turn to the right, signed as the lock is')
+  assert.ok(told.lead + told.length < ROUTE_AHEAD + corner.length && ROUTE_AHEAD <= KERNEL.range, 'within the reach the crowd senses to')
+  assert.deepEqual(fleet.crowdStates()[b.index].route, none, 'b: no corner within ROUTE_AHEAD')
+  assert.equal(fleet.crowdStates()[a.index].route, told, 'the record is reused')
+  // Parked, or driven by a person, a car's way on is not its ring's.
+  a.mode = 'parked'
+  assert.deepEqual(fleet.crowdStates()[a.index].route, none)
+  a.mode = 'player'
+  assert.deepEqual(fleet.crowdStates()[a.index].route, none)
+  a.mode = 'ai'
+  assert.ok(Math.abs(fleet.crowdStates()[a.index].route!.lead - 12) < 1e-6)
+  // Set down 40 m off its lane, it steers back to the ring: no corner told until it is on it again.
+  fleet.recover(a, pA.x - pA.tangentZ * 40, pA.z + pA.tangentX * 40, pA.heading)
+  for (let k = 0; k < 60; k++) physics.step(H, (h) => fleet.updateControllers(h))
+  fleet.think(H, 1)
+  assert.equal((a.driver as TrackDriver).rejoining, true)
+  assert.deepEqual(fleet.crowdStates()[a.index].route, none)
 })
 
 test('a fleet on tracks: a car set down off its ring leaves the ring\'s order while it steers back, so nobody queues behind its projection', async () => {

@@ -179,6 +179,15 @@
  *   and an agent named by hand, 5 opens the Staff tab, the workstation's row in its list puts the cursor on the
  *   workstation and Enter posts the agent there (saved, listed by engine.homeSeats, drawn; the row and the agent's
  *   button say so), every staff button at least 48 px tall, and after a reload the agent still stands there;
+ * - quiet: the quiet screen (07_Execute_Actions/idleFade.ts): on a phone held upright at 360 by 552, left alone, the
+ *   header, the minimap, the stick, the buttons and Sloane's chip fade to their groups' levels (brand/tokens.json
+ *   glass.rest) and keep their boxes; a tap on the city brings all of it back, a press on the header's box the header
+ *   alone; a held button is lit alone, Run still latches from rest and stays lit while on, the stick walks; a car in
+ *   reach brings the buttons back and the wheel everything, and there the speedometer rests too; Auto-fade in the Menu
+ *   turns it off (kept) and on. On a desktop: the panels rest, a moving mouse brings them back and holds the one it
+ *   rests on, the captured mouse and the keys are not news while a click with the mouse captured brings everything
+ *   back, `access fade off|on` and high contrast switch it, and a script pad's menu holds everything up while it is
+ *   open;
  * - fail: the ways out when the city cannot start or stops, each in its own browser: navigator.gpu taken away (the
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
@@ -197,7 +206,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -223,6 +232,8 @@ import { MODELS_DIR } from '../../src/09_Cognition/modelStore.ts'
 import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
 import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
+import { ACCESS_KEY } from '../../src/07_Execute_Actions/access.ts'
+import { FADE, FADE_GROUPS } from '../../src/07_Execute_Actions/idleFade.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DIST = join(ROOT, 'dist', 'index.html')
@@ -1701,6 +1712,32 @@ function touchFamily(p, who) {
     reset: { label: `controls: ${who} touch: the Reset button sets the car down again where it stands`, tap: () => tapOn(worded('Reset'), 3) },
   }
 }
+
+/** The quiet screen (07_Execute_Actions/idleFade.ts): every group's name as `data-rest` lists them, and each group's level at rest (brand/tokens.json glass.rest). */
+const QUIET_ALL = FADE_GROUPS.join(' ')
+const QUIET_LEVEL = JSON.parse(readFileSync(join(ROOT, 'brand', 'tokens.json'), 'utf8')).glass.rest
+/** A page expression: `data-rest` on <html>, the groups at rest now ('' for none); null while the quiet screen is not in force. */
+const QUIET_REST = `document.documentElement.getAttribute('data-rest')`
+/** A page expression: every piece that can rest and is drawn now: its group, its words, whether it is the stick's, its opacity and its box. */
+const QUIET_PIECES = `[...document.querySelectorAll('[data-fade]')].map((e) => ({ e, r: e.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.height > 0).map(({ e, r }) => ({
+  group: e.dataset.fade, name: (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24) || e.tagName.toLowerCase(), stick: !!e.closest('[data-touch="stick"]'),
+  opacity: Number(getComputedStyle(e).opacity), box: [r.x, r.y, r.width, r.height].map((v) => Math.round(v)).join(' ') }))`
+/** How long the quiet scenario's tap on the city keeps its finger down, ms, by the two events' own stamps (well inside FADE.tapMs). */
+const QUIET_TAP_MS = 60
+/**
+ * A page script: keeps how long the last press was down by its two events' own stamps, which is what the rule book
+ * times a tap by (idleFade.ts press, lift); null before any. A check that rests on a tap says it in its row.
+ */
+const QUIET_HELD = `(() => { const down = new Map(); window.__smokeHeld = null
+  addEventListener('pointerdown', (e) => down.set(e.pointerId, e.timeStamp), { capture: true, passive: true })
+  addEventListener('pointerup', (e) => { if (down.has(e.pointerId)) window.__smokeHeld = Math.round(e.timeStamp - down.get(e.pointerId)); down.delete(e.pointerId) }, { capture: true, passive: true })
+  return true })()`
+/** A page expression: a place where a finger lands on the bare city (the canvas or the look area) with no resting piece's box under it, or null. */
+const QUIET_BARE = `(() => { const boxes = [...document.querySelectorAll('[data-fade]')].map((e) => e.getBoundingClientRect())
+  for (let y = Math.round(innerHeight * 0.3); y < innerHeight * 0.7; y += 12) for (let x = Math.round(innerWidth * 0.55); x < innerWidth - 20; x += 12) {
+    if (!document.elementFromPoint(x, y)?.matches('canvas, [data-touch="look"]')) continue
+    if (!boxes.some((r) => x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6)) return [x, y] }
+  return null })()`
 
 const SCENARIOS = {
   async desktop(chrome, origin) {
@@ -4792,6 +4829,263 @@ const SCENARIOS = {
    * browser so one cannot leave the next a broken profile. The exception check stays; the GPU-error check is left out
    * where a lost or missing GPU is the point.
    */
+  /**
+   * The quiet screen (07_Execute_Actions/idleFade.ts, idleFadeHost.ts, index.css): left alone, the interface fades to
+   * its groups' levels and keeps its places and its presses; what brings it back does, and no more than it should.
+   * Read from the page each time: `data-rest` on <html> and the computed opacity and box of every piece that carries
+   * data-fade. A phone held upright at 360 by 552 (the smallest the layouts are fitted to), by touch: the arrival and
+   * the rest, a tap on the city, a press on the header's box, a held button and the latch it sets, the stick, a car in
+   * reach, the wheel, and the Menu's switch. A desktop: the rest, a mouse that moves and one that stays on a panel,
+   * the captured mouse and the keys (not news), the console's `access fade` and high contrast, and a script pad whose
+   * menu holds everything up. What needs a real car at speed (the speedometer held up over the limit) is the rule
+   * book's own test (src/07_Execute_Actions/idleFade.test.ts): at a few frames a second no car gets there in time.
+   */
+  async quiet(chrome, origin) {
+    const patience = FADE.lingerMs + 8_000
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    const without = (...groups) => FADE_GROUPS.filter((g) => !groups.includes(g)).join(' ')
+    const centreOf = (find) => `(() => { const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] : null })()`
+    const worded = (words) => `[...document.querySelectorAll('button[data-fade]')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && b.getBoundingClientRect().width > 0)`
+    const boxes = (pieces) => pieces.map((x) => `${x.group} ${x.name}: ${x.box}`)
+    /**
+     * A tap as a finger makes it: down and up QUIET_TAP_MS apart by the events' own clock. The plain tapAt sends the
+     * touch's end once the page has answered its start, most of a frame later on a software GPU: measured on this
+     * phone at 5 frames a second, the page saw that finger down for 108 to 298 ms over 30 taps (median 184), and one
+     * slow frame more makes it a hold, which is no tap and wakes nothing (on a slower machine the check failed one run
+     * in three). A real phone stamps a touch when the glass feels it, whatever the page is doing, and those stamps are
+     * what the rule book reads; so this tap carries its own, and the page sees 60 ms every time. (A mouse's press and
+     * release are not held up so: 1 to 16 ms apart over 30 clicks at 1.4 frames a second.)
+     */
+    const stampedTap = async (p, [x, y], id) => {
+      const t = Date.now() / 1000
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: t, touchPoints: [{ x, y, id, radiusX: 4, radiusY: 4, force: 1 }] })
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: t + QUIET_TAP_MS / 1000, touchPoints: [] })
+    }
+    const held = async (p) => { const ms = await p.eval('window.__smokeHeld'); return `the page saw the press down ${ms === null ? 'not at all' : `${ms} ms`} by its events' stamps (a tap is at most ${FADE.tapMs})` }
+
+    const run = async (p, who) => {
+      const restIs = (want, ms = patience) => p.waitFor(`${QUIET_REST} === ${JSON.stringify(want)}`, ms).then(() => true, () => false)
+      const rest = () => p.eval(QUIET_REST)
+      /**
+       * Waits until every piece drawn stands at `level` (a page expression over a piece `x` and the levels `want`; null
+       * leaves a piece out), a fade taking most of a second, and names the pieces that do not.
+       */
+      const off = async (level, ms = 8_000) => {
+        const wrong = `(() => { const want = ${JSON.stringify(QUIET_LEVEL)}; return ${QUIET_PIECES}.filter((x) => { const l = ${level}; return l !== null && Math.abs(x.opacity - l) > 0.011 }).map((x) => x.group + ' ' + x.name + ' at ' + x.opacity.toFixed(2)) })()`
+        await p.waitFor(`${wrong}.length === 0`, ms).catch(() => {})
+        return p.eval(wrong)
+      }
+      const AT_REST = 'want[x.group]'
+      return { restIs, rest, off, AT_REST, label: (what) => `quiet: ${who}: ${what}` }
+    }
+
+    // ---------------------------------------------------------------- a phone, by touch
+    let p = await androidPhone(chrome)
+    try {
+      await p.b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 552, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await p.eval(QUIET_HELD)
+      const q = await run(p, 'phone')
+      const arrived = await q.restIs('', 10_000)
+      check(arrived, q.label('when the city shows, the quiet screen is in force with everything up to be read once'), `data-rest ${JSON.stringify(await q.rest())}`)
+      // Sloane greets a first visit with a card, which never rests; skipped, it settles into her chip, which does.
+      await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
+      await p.waitFor(`!!document.querySelector('[data-concierge-pill]')`, 30_000).catch(() => {})
+      const rested = await q.restIs(QUIET_ALL, FADE.arriveMs + 20_000)
+      let wrong = await q.off(q.AT_REST)
+      const atRest = await p.eval(QUIET_PIECES)
+      const groups = [...new Set(atRest.map((x) => x.group))]
+      check(rested && wrong.length === 0 && ['status', 'map', 'controls', 'guide'].every((g) => groups.includes(g)),
+        q.label(`left alone, the header, the minimap, the stick, the buttons and Sloane's chip each fade to their group's level`),
+        `data-rest ${JSON.stringify(await q.rest())}; ${atRest.length} pieces in ${groups.join(', ')}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-phone-rest')
+
+      // A tap on the city: everything, the way a video's controls come back.
+      const bare = await p.eval(QUIET_BARE)
+      if (bare) await stampedTap(p, bare, 50)
+      const woke = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      const lit = await p.eval(QUIET_PIECES)
+      check(bare !== null && woke && wrong.length === 0, q.label('a tap on the city brings everything back at full strength'), `tapped ${bare}; ${await held(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      const moved = boxes(lit).filter((b, i) => b !== boxes(atRest)[i])
+      check(lit.length === atRest.length && moved.length === 0, q.label('at rest every piece keeps its place and its size'), moved.slice(0, 4).join(' | '))
+      await p.shot('quiet-phone-lit')
+
+      // A press on the header's box, held past a tap: the header alone. The panel takes no pointer; its box is what counts.
+      await q.restIs(QUIET_ALL)
+      const head = await p.eval(centreOf(`document.querySelector('[data-fade="status"]')`))
+      if (head) await p.touch('touchStart', [[head[0], head[1], 51]])
+      const alone = await q.restIs(without('status'), 5_000)
+      await sleep(FADE.tapMs + 250)
+      await p.touch('touchEnd', [])
+      await p.frames(2)
+      const after = await q.rest()
+      check(head !== null && alone && after === without('status'), q.label('a press on the resting header brings the header back, alone'), `pressed ${head}; data-rest ${JSON.stringify(after)}`)
+
+      // A held button is lit under the thumb, alone; the press works from rest (Run latches), a latch that is on stays lit.
+      await q.restIs(QUIET_ALL)
+      await q.off(q.AT_REST)
+      const runAt = await p.eval(centreOf(worded('Run')))
+      if (runAt) await p.touch('touchStart', [[runAt[0], runAt[1], 52]])
+      const RUN_LIT = `x.name === 'Run' ? 1 : want[x.group]`
+      wrong = await q.off(RUN_LIT, 5_000)
+      const heldRest = await q.rest()
+      check(runAt !== null && wrong.length === 0 && heldRest === QUIET_ALL, q.label('a held button is lit under the thumb, and the other buttons stay at rest'), `data-rest ${JSON.stringify(heldRest)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.touch('touchEnd', [])
+      const latched = await p.waitFor(`${worded('Run')}?.getAttribute('aria-pressed') === 'true'`, 10_000).then(() => true, () => false)
+      await sleep(FADE.touchLingerMs + 500)
+      wrong = await q.off(RUN_LIT, 3_000)
+      if (runAt) await tapAt(p, runAt, 53)
+      const unlatched = await p.waitFor(`${worded('Run')}?.getAttribute('aria-pressed') !== 'true'`, 10_000).then(() => true, () => false)
+      const back = await q.off(q.AT_REST, FADE.touchLingerMs + 8_000)
+      check(latched && wrong.length === 0 && unlatched && back.length === 0, q.label('Run latches when pressed at rest, stays lit while it is on, and rests again once it is off'),
+        `latched ${latched}, unlatched ${unlatched}${wrong.length ? `; while on: ${wrong.join(', ')}` : ''}${back.length ? `; after: ${back.join(', ')}` : ''}`)
+
+      // The stick walks from rest, lit under the thumb; walking is not news, so the buttons stay at rest.
+      const stick = await p.eval(centreOf(`document.querySelector('[data-touch="stick"]')`))
+      const a0 = await p.eval(CTL.at)
+      if (stick) {
+        await p.touch('touchStart', [[stick[0], stick[1], 54]])
+        for (let i = 1; i <= 5; i++) await p.touch('touchMove', [[stick[0], stick[1] - i * 12, 54]])
+      }
+      const walked = await p.waitFor(`(() => { const a = ${CTL.at}; return Math.hypot(a.x - ${a0.x}, a.z - ${a0.z}) > 0.4 })()`, 60_000).then(() => true, () => false)
+      wrong = await q.off(`x.group !== 'controls' ? null : x.stick ? 1 : want.controls`, 3_000)
+      const walkRest = await q.rest()
+      await p.touch('touchEnd', [])
+      check(stick !== null && walked && wrong.length === 0 && (walkRest ?? '').split(' ').includes('controls'), q.label('the stick walks the avatar from rest, lit under the thumb while the buttons stay at rest'),
+        `walked ${walked}; data-rest ${JSON.stringify(walkRest)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+
+      // A car in reach is news for the buttons (Enter car has appeared); taking the wheel is news for everything.
+      await q.restIs(QUIET_ALL)
+      const car = await p.eval(nearestCarParked(0))
+      let near = false
+      if (car >= 0) {
+        await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+        for (const [ox, oz] of SIDES) {
+          await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+          near = await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)
+          if (near) break
+        }
+      }
+      const upForCar = await p.waitFor(`(() => { const r = ${QUIET_REST}; return r !== null && !r.split(' ').includes('controls') })()`, 10_000).then(() => true, () => false)
+      const enter = await p.waitFor(centreOf(worded('Enter car')), 10_000).catch(() => null)
+      check(near && upForCar && enter !== null, q.label('a car in reach brings the buttons back, Enter car among them'), `car ${car}, in reach ${near}; data-rest ${JSON.stringify(await q.rest())}`)
+      if (enter) await tapAt(p, enter, 55)
+      const inCar = await p.waitFor(`window.__SIM__.snapshot().input.mode === 'vehicle'`, 20_000).then(() => true, () => false)
+      const allUp = await q.restIs('', 10_000)
+      check(inCar && allUp, q.label('taking the wheel brings everything back: the buttons are other buttons now'), `at the wheel ${inCar}; data-rest ${JSON.stringify(await q.rest())}`)
+      const wheelRest = await q.restIs(QUIET_ALL)
+      wrong = await q.off(q.AT_REST)
+      const wheel = await p.eval(QUIET_PIECES)
+      check(wheelRest && wrong.length === 0 && wheel.some((x) => x.group === 'speed') && wheel.some((x) => x.name === 'Brake'), q.label('at the wheel the speedometer and the driving buttons rest too'),
+        `data-rest ${JSON.stringify(await q.rest())}; ${wheel.map((x) => x.name).join(', ').slice(0, 200)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-phone-wheel')
+
+      // The player's own switch, in the Menu: off, nothing rests and the choice is kept; on, it is back.
+      const kept = `(() => { try { return JSON.parse(localStorage.getItem(${JSON.stringify(ACCESS_KEY)}) ?? '{}').fade } catch { return 'unreadable' } })()`
+      const tappedOff = await menuTap(p, 'Auto-fade · On')
+      const gone = await p.waitFor(`${QUIET_REST} === null`, 10_000).then(() => true, () => false)
+      wrong = await q.off('1', 5_000)
+      const keptOff = await p.eval(kept)
+      check(tappedOff && gone && wrong.length === 0 && keptOff === false, q.label('Auto-fade in the Menu turns the quiet screen off: nothing rests, and the choice is kept'),
+        `tapped ${tappedOff}; data-rest ${JSON.stringify(await q.rest())}; kept ${JSON.stringify(keptOff)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      const tappedOn = await menuTap(p, 'Auto-fade · Off')
+      const again = await p.waitFor(`${QUIET_REST} !== null`, 10_000).then(() => true, () => false)
+      const keptOn = await p.eval(kept)
+      check(tappedOn && again && keptOn === true && await q.restIs(QUIET_ALL, FADE.arriveMs + 10_000), q.label('and on again: the screen comes to rest as before'), `tapped ${tappedOn}; data-rest ${JSON.stringify(await q.rest())}; kept ${JSON.stringify(keptOn)}`)
+      p.health('quiet, a phone')
+    } finally { await p.b.close() }
+
+    // ---------------------------------------------------------------- a desktop: mouse, keys, console, pad
+    p = await open(chrome)
+    try {
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await p.eval(QUIET_HELD)
+      const q = await run(p, 'desktop')
+      // Sloane's name question takes the keyboard once the veil has gone: answered with Escape, it settles into her chip.
+      if (await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) await p.tap('Escape', 'Escape', 27)
+      const rested = await q.restIs(QUIET_ALL, FADE.arriveMs + 20_000)
+      let wrong = await q.off(q.AT_REST)
+      const atRest = await p.eval(QUIET_PIECES)
+      const groups = [...new Set(atRest.map((x) => x.group))]
+      check(rested && wrong.length === 0 && ['status', 'map', 'guide'].every((g) => groups.includes(g)), q.label(`with no mouse moving, the panels, the minimap and Sloane's chip fade to their group's level`),
+        `data-rest ${JSON.stringify(await q.rest())}; ${atRest.length} pieces in ${groups.join(', ')}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-desktop-rest')
+
+      // A mouse that moves while it is not captured: everything. Resting on a panel, it holds that panel's group up.
+      const city = await p.eval(BARE_CITY) ?? [480, 150]
+      await p.mouse('mouseMoved', city[0], city[1])
+      await p.mouse('mouseMoved', city[0] + 8, city[1] + 4)
+      const woke = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      check(woke && wrong.length === 0, q.label('a mouse that moves brings everything back at full strength'), `data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      const head = await p.eval(centreOf(`[...document.querySelectorAll('[data-fade="status"]')].find((e) => e.getBoundingClientRect().width > 0)`))
+      if (head) { await p.mouse('mouseMoved', head[0] - 4, head[1]); await p.mouse('mouseMoved', head[0], head[1]) }
+      const held = await q.restIs(without('status'))
+      await sleep(1_500)
+      const stillHeld = await q.rest()
+      check(head !== null && held && stillHeld === without('status'), q.label('the cursor resting on a panel keeps that panel up while the others rest'), `cursor at ${head}; data-rest ${JSON.stringify(stillHeld)}`)
+
+      // A click on the city captures the mouse: from then on it turns the head, and neither it nor the keys are news.
+      await p.mouse('mouseMoved', city[0], city[1])
+      await p.mouse('mousePressed', city[0], city[1], 1)
+      await p.mouse('mouseReleased', city[0], city[1])
+      const captured = await p.waitFor(`document.pointerLockElement?.tagName === 'CANVAS' && window.__SIM__.engine.input.locked === true`, 10_000).then(() => true, () => false)
+      const lockRest = await q.restIs(QUIET_ALL)
+      for (let i = 1; i <= 6; i++) await p.mouse('mouseMoved', city[0] + i * 20, city[1])
+      await p.key('keyDown', 'KeyW', 'w', 87)
+      await p.frames(3)
+      await p.key('keyUp', 'KeyW', 'w', 87)
+      const playing = (await q.rest() ?? '').split(' ')
+      check(captured && lockRest && ['status', 'map', 'guide'].every((g) => playing.includes(g)), q.label('with the mouse captured, looking and walking leave the screen at rest'), `captured ${captured}; data-rest ${JSON.stringify(playing.join(' '))}`)
+      // Under the lock a press starts no drag and does nothing in the city, so a click there is the captured mouse's
+      // way to glance at everything (the tap on the city, by mouse).
+      await p.mouse('mousePressed', city[0], city[1], 1)
+      await p.mouse('mouseReleased', city[0], city[1])
+      const glanced = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `${await held(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+
+      // The console's words: off and on, and high contrast, which holds the quiet screen off and says so.
+      const opened = await p.openConsole()
+      const offLine = lastLine(await p.command('access fade off', /fade\s+off: /, 15_000))
+      const gone = await p.waitFor(`${QUIET_REST} === null`, 10_000).then(() => true, () => false)
+      wrong = await q.off('1', 5_000)
+      check(opened && gone && wrong.length === 0, q.label('access fade off turns the quiet screen off: nothing rests'), `${offLine}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.command('access fade on', /fade\s+on: /, 15_000)
+      const on = await p.waitFor(`${QUIET_REST} !== null`, 10_000).then(() => true, () => false)
+      await p.command('access contrast high', /contrast\s+high/, 15_000)
+      const highOff = await p.waitFor(`${QUIET_REST} === null`, 10_000).then(() => true, () => false)
+      const told = (await p.command('access', /kept\s/, 15_000) ?? '').split('\n').find((l) => /^\s*fade\s/.test(l))?.trim() ?? ''
+      await p.command('access contrast auto', /contrast\s+auto/, 15_000)
+      const onAgain = await p.waitFor(`${QUIET_REST} !== null`, 10_000).then(() => true, () => false)
+      check(on && highOff && /held off now by high contrast/.test(told) && onAgain, q.label('access fade on brings it back; high contrast holds it off, the console says so, and it is back after'), `on ${on}, off under high contrast ${highOff}, back ${onAgain}; ${told.slice(0, 160)}`)
+      p.saveTranscript('quiet')
+      await p.tap('Backquote', '`', 192)
+      await p.waitFor(`!${CTL.console}`, 10_000).catch(() => {})
+
+      // A pad cannot press a panel: its menu button is its way to see them all, for as long as the menu is open.
+      await q.restIs(QUIET_ALL, FADE.arriveMs + 10_000)
+      await p.eval('window.__smokePad.connect()')
+      await p.frames(2)
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [9])')
+      const menu = await p.waitFor(`!!document.querySelector('[data-pad-menu] [data-at]')`, 10_000).then(() => true, () => false)
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
+      await sleep(FADE.lingerMs + 1_500)
+      const menuRest = await q.rest()
+      wrong = await q.off('1', 3_000)
+      check(menu && menuRest === '' && wrong.length === 0, q.label(`the pad's menu holds everything up for as long as it is open`), `menu ${menu}; data-rest ${JSON.stringify(menuRest)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-desktop-pad-menu')
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [1])')
+      const shut = await p.waitFor(`!document.querySelector('[data-pad-menu]')`, 10_000).then(() => true, () => false)
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
+      check(shut && await q.restIs(QUIET_ALL), q.label('the menu closed, the screen comes to rest again'), `closed ${shut}; data-rest ${JSON.stringify(await q.rest())}`)
+      p.health('quiet, a desktop')
+    } finally { await p.b.close() }
+  },
+
   async fail(chrome, origin, port) {
     const cases = [
       ['no WebGPU, before the onboarding', () => noGpu(chrome, origin, false)],
