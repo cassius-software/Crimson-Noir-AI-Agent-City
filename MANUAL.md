@@ -1962,7 +1962,11 @@ anywhere in the product.
 
   The ranking follows Isaac Asimov's Three Laws of Robotics (1942). The wording is original.
 - **Sensing** (`crowd.wgsl`, `crowdSim.ts`). Every step the GPU measures, for each car, the distance to the
-  nearest pedestrian inside its steering-bent corridor ahead and behind. It does this in the physics worker, on
+  nearest pedestrian inside its steering-bent corridor ahead and behind. It measures each person where they stand
+  and, in the way the car is going, where their walk will have them 0.6 and 1.2 s on, so a car brakes for the
+  person about to step into its path. A car an AI drives round its ring is also measured along the corner the ring
+  turns next, from up to 20 m before it (`tracks.ts` `turnAhead`): straight wheels do not show the crosswalk round
+  a corner until the car is turning into it. It does this in the physics worker, on
   a GPU device of the worker's own, over pedestrians that only the worker simulates. The CPU measures the avatar
   exactly. Before the Bouncer uses a reading, the worker makes it safe for its age:
   - It takes off how far the car has actually driven since (its odometer on the realm clock, beyond the sensing
@@ -1986,8 +1990,14 @@ anywhere in the product.
     after a car pulling away. A car pulling away never nudges anyone: it clears them by itself.
   - The collider becomes solid again once every car is clear.
   - Wheel ray casts ignore sensors, so a car never rides over anyone.
-  - The GPU pedestrians are never Rapier bodies, so they carry no kinetic impact to begin with. A car
-    that touches one only pushes them aside into a spring-damper stagger (a "safety nudge"). The car you sit in
+  - The GPU pedestrians are never Rapier bodies, so they carry no kinetic impact to begin with, and they keep out
+    of a car's way themselves. Nobody takes a step into the path of a car under way that could not stop for them
+    (its speed for 0.4 s, its emergency braking, and a metre to spare): they wait at its edge until it has gone by
+    or slowed. Someone already in its path may cross it or leave it, and is held only from walking towards the car.
+    A person who walks into a standing or passing car is set back at its side, 0.35 m from its body, as at a wall.
+    Only where a car's body closes on a person does it push them aside into a spring-damper stagger (a "safety
+    nudge"), once and not on every step of the touch. With 48 cars on their rings and 500 people,
+    `crowdSoak.test.ts` fails if a single one is counted, by the shader or by its own geometry. The car you sit in
     does not even do that.
 - **The car you sit in** (`07_Execute_Actions/vehicles.ts`, `simCore.ts`). While a person sits at its wheel (a
   player's car on that player's own controls, with the Sanctuary on), the Bouncer rules it on the Second Law alone, so

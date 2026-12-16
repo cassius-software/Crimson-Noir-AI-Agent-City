@@ -198,12 +198,12 @@ GPU.
 |---|---|---|
 | The envelope is `v·latency + v²/2a` plus a 1.5 m standoff | `laws.ts`, `civic.ts` `KERNEL` (standoff 1.5, sensing latency 0.1, emergency deceleration 7.5) | `laws.test.ts` "stopping distance: sensing latency plus v²/2d, never negative", "First Law, forward" |
 | The car a person sits in passes through people; every scripted, AI-driven or empty car still stops | `laws.ts` (the seated source), `vehicles.ts` | `laws.test.ts` "the car a person is seated in is not held for people", `vehicles.test.ts`, `simCore.test.ts` "the crowd's reading stops a scripted car beside it and not theirs" |
-| The GPU measures, for each car, the nearest pedestrian in its steering-bent corridor ahead and behind | `crowd.wgsl` `corridorGap`, `vehicles.ts` `corridorDistance` | `crowdCompute.test.ts` "corridorGap matches a brute-force drive of the bicycle model", "the GPU corridor is the avatar corridor Fleet measures on the CPU" |
+| The GPU measures, for each car, the nearest pedestrian in its steering-bent corridor ahead and behind, where they stand, where their walk will have them, and round the corner an AI car's ring turns next | `crowd.wgsl` `corridorGap`, `vehicles.ts` `corridorDistance`, `tracks.ts` `turnAhead` | `crowdCompute.test.ts` "corridorGap matches a brute-force drive of the bicycle model", "the GPU corridor is the avatar corridor Fleet measures on the CPU", `wgslHost.test.ts` "a car is told of the person about to walk into its path", "a car whose route is known is told of the person standing round the corner it turns next" |
 | A stale reading only brings a person nearer: the car's odometer, a 3 m/s walk and the 30 m range | `simCore.ts` | `simCore.test.ts` "a stale reading is aged on the realm clock", "aging, the walk term", "aging credits the distance a car actually drove" |
 | A sensor silent for over a second vouches for nobody; a lost sensor halts the realm; a car moved by `recover` holds | `simCore.ts` `CROWD_STALE_S = 1.0` | `simCore.test.ts` "a sensor silent for over a second vouches for nobody", "a lost sensor halts the realm", "a car moved by recover vouches for nobody" |
 | The Sanctuary flips a person Solid to Sensor, nudges aside and never through a wall; a car pulling away never nudges | `sanctuary.ts` | `sanctuary.test.ts`, 23 tests |
 | Wheel rays ignore sensors, so a car never rides over anyone | `vehicles.ts` | `sanctuary.test.ts` "the wheels of a sedan must not roll over a shielded person" |
-| A car that touches a GPU pedestrian only pushes them aside into a stagger; the car you sit in does not even do that | `crowd.wgsl` (the contact block of `simulate`) | `wgslHost.test.ts` "a car that passes through people ... pushes, staggers and turns back nobody", `crowdSoak.test.ts` |
+| Nobody steps into the path of a car that could not stop for them; a person who walks into a car is set back at its side; only a body closing on a person pushes them into a stagger, once; the car you sit in does not even do that | `crowd.wgsl` (the wait and the contact block of `simulate`) | `wgslHost.test.ts` "nobody steps into the path of a car that could not stop for them", "a touch is the car's doing only where its body closes on the person", "a car that passes through people ... pushes, staggers and turns back nobody", `crowdSoak.test.ts` "traffic: 48 cars on their rings and 500 people" |
 | The pass outlives the seat until the car has stood 1.25 s with nobody within 0.6 m | `vehicles.ts` `PASSAGE_SETTLE`, `PASSAGE_CLEAR` | `vehicles.test.ts` "a car left parked goes on passing through people" |
 | The audit: thirteen shapes a rig, ids from 1000, a panic over 100 m/s, a clamp over 50, a 1.85 m watched perimeter | `ring0.ts` `RING0`, `ragdollRealm.ts` `PERSON_ID_BASE` | `ring0.test.ts`, 30 tests |
 | The action gate's fifteen checks under four laws | `ring0Gate.ts` `CHECKS` | `ring0Gate.test.ts` |
@@ -211,12 +211,17 @@ GPU.
 
 All twelve hold as written. Two notes:
 
-- **The safety nudge is real, and measured.** With 48 cars on their rings and 500 people (seed 11, one step of
-  readback latency), 6,000 ticks hold 63 ticks in which a car's contact box pushed a pedestrian, in four episodes: a
-  car turning right into a street someone was already crossing, a car creeping round a corner, a pedestrian walking
-  into the flank of a passing car, and one brushing a standing car. In no tick was anyone's centre inside a chassis,
-  and no Rapier body of a person can pair with a chassis at all. The sentence is true; the pushes are what the
-  collision work that follows this audit removes, and that change rewrites the sentence.
+- **The safety nudge was real, and measured; the collision work that followed this audit removed it from the
+  street.** Before that work, with 48 cars on their rings and 500 people (seed 11, one step of readback latency),
+  6,000 ticks held 63 ticks in which a car's contact box pushed a pedestrian, in four episodes: a car turning right
+  into a street someone was already crossing, a car creeping round a corner, a pedestrian walking into the flank of
+  a passing car, and one brushing a standing car. In no tick was anyone's centre inside a chassis, and no Rapier body
+  of a person can pair with a chassis at all. After it, sixteen runs of 6,000 ticks (twelve seeds; readings 0, 1 and 3
+  steps old) hold no tick in which a car's body closes on a person inside their reach, no nudge counted by the
+  shader and no stagger, with the distance walked and driven unchanged (54.7 km and 15.1 km on seed 11, before and
+  after). The manual's sentences on sensing and on the nudge were rewritten with the change, the two rows above
+  read them as they now stand, and `crowdSoak.test.ts` fails on a single push: run against the code before the
+  change it counts 13 ticks of a car pushing someone in its first 1,800.
 - "Verified First-Law stops land 1.71–1.97 m from the bumper" and "1.52 m from a car's centreline" are quoted in
   `ring0.test.ts` as measured values. They were not measured again here.
 

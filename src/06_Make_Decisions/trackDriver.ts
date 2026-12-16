@@ -17,7 +17,7 @@
  */
 import { TRAFFIC, signalFor } from '../02_Define_The_Rules/civic.ts'
 import type { CheckResult } from '../02_Define_The_Rules/degrees.ts'
-import { cornerAhead, nextStop, poseAt, projectOnto, roomToClear, speedLimitAt, type Track } from './tracks.ts'
+import { cornerAhead, nextStop, poseAt, projectOnto, roomToClear, speedLimitAt, turnAhead, type Track, type TurnAhead } from './tracks.ts'
 import { HazardEpisode, followSpeed, type DriverCommand, type DriverLike, type DriverPose } from './traffic.ts'
 
 /** The bicycle-model wheelbase of pure pursuit: traffic.ts:24. */
@@ -75,6 +75,16 @@ export class TrackDriver implements DriverLike {
 
   get reacted(): boolean {
     return this.#episode.reacted
+  }
+
+  /**
+   * The turn of its ring at or within `horizon` m ahead of where the car was last projected, into `out` (tracks.ts
+   * turnAhead): what the crowd senses along, beside the path the wheels hold. None while the car is off its ring
+   * and steering back to it: then the ring's turn is not the way it is going.
+   */
+  turn(horizon: number, out: TurnAhead): boolean {
+    if (this.#rejoining) { out.lead = 0; out.curvature = 0; out.length = 0; return false }
+    return turnAhead(this.#track, this.#s, horizon, out)
   }
 
   /**

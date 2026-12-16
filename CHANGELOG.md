@@ -3796,6 +3796,39 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
+  6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
+  right into people crossing with the walk signal, its nose closing on them at up to 2.7 m/s), and every step of a
+  touch added another stagger to the one before. Four things change in the crowd's shader
+  (`src/03_Spawn_Agents/crowd.wgsl`) and in what feeds it:
+  - **People wait for a car that could not stop.** Nobody takes a step into the path of a car under way where it is
+    nearer than the car could stop (its speed for 0.4 s, the kernel's emergency braking, a metre to spare): they
+    stand at its edge until it has gone by or slowed. Someone already in its path may cross it or leave it, and is
+    held only from walking towards the car. A car that can stop is told of them instead, and it is the car that
+    waits. Nobody waits for a car a person is driving, which passes through people as before.
+  - **Cars are told sooner.** Each car's reading counts a person where their walk will have them 0.6 and 1.2 s on,
+    as well as where they stand. A car an AI drives round its ring is also told of anyone on the corner the ring
+    turns next, from up to 20 m before it (`tracks.ts` `turnAhead`, `TrackDriver.turn`, `Fleet.crowdStates`, a
+    third vector in the car's record in the shader's uniform): straight wheels did not show the crosswalk round a
+    corner until the car was turning into it.
+  - **A touch is the car's doing only where its body closes on the person.** Then they are pushed aside with one
+    stagger, given to a body standing calm and never added to one already swaying. Someone who walks into a standing
+    or passing car is set back at its side as at a wall, with no stagger and nothing counted.
+  - **A person's reach is round.** The contact margin is the body's box with its corners rounded by 0.35 m, where
+    it was a larger box: the square corner swung outside the path the car senses at full lock, so a car could touch
+    someone its reading never saw. `wgslHost.test.ts` now drives the body past 12,000 random points, at locks up to
+    full lock, driving on and reversing: whatever the margin will touch, the reading has seen first.
+  Sixteen runs of 6,000 steps (twelve seeds, readings 0, 1 and 3 steps old) count no step in which a car's body closes
+  on a person inside their reach, no nudge and no stagger, with the distance walked and driven unchanged (54.7 km
+  and 15.1 km on the seed measured before). `crowdSoak.test.ts` is the stress test that stays: 48 cars and 500
+  people for 1,800 steps on every change (10,000 nightly), every pedestrian against every body by the test's own
+  geometry, and a third run in which a person drives a car through a busy sidewalk, leaves it rolling, and it
+  becomes an ordinary car again; the same file run against the code before this change fails with 13 steps of a
+  car pushing someone and a stagger more than three times the size of one. The crowd's kernels are new text to every GPU, so
+  each device compiles them afresh once. The full kernel's source reachable from its main pass grew 7.5%; every
+  rung compiles in a headless browser's software WebGPU in the time it took before (6.6 s against 6.7 s for the
+  full kernel here). Not verified on a phone's GPU or any real one.
+
 - **The documents are checked against the repository, and four stale claims are corrected.**
   `tools/verify/manual_refs.mjs`, run with the suite by `src/manualRefs.test.ts`, reads `MANUAL.md`, `README.md` and
   eleven pages under `docs/` and fails when one names a file that is not in the repository or an `npm run` script
