@@ -301,6 +301,15 @@ console's own `train` and `reroll`, and a refusal is said on the card's one poli
   the panel, so the target is the panel and not a thin line), and the Menu has a Progress item after Console
   (`04_Connect_Hardware/menuItems.ts`, the one list the touch Menu and the pad's menu both read). The Menu offers
   none under the console, where the card never shows.
+- **With the quiet screen** (`idleFade.ts`). The standing rests with the `status` group, on the wide chip and in a
+  phone's header alike, and a fresh check holds the glass that shows it out of the rest (`data-fade` is left off
+  while `cue` is set), so a payout is never read at 0.3. A phone's header stays a panel first: at rest its button
+  takes no pointer (`index.css`, on the fade's own condition), so a press there wakes the header and the look area
+  under it takes the touch, exactly as before the button; lit, a tap opens the card. The waking press lights the
+  header as the finger goes down, so a browser may hand that tap's click to the button after all:
+  `headerPress.ts` counts a click only when a pointer went down on the button itself (or the click has no pointer
+  behind it: a key, a switch, a screen reader). The wide chip is a control like the microphone's pill and is pressed
+  at rest as at any other time.
 - **One card at a time.** Opening it puts the wardrobe, a shop's card and a home's doorstep card away; the console,
   any of those three opening, or the city halting puts it away. It is drawn only while open (each opening starts
   quiet), never over the veil, the console or a halted city, and it does not go with the H key.

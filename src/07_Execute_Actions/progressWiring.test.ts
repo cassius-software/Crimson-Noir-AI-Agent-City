@@ -239,7 +239,7 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   // The phone's line: inside the header panel (so the panels' measure and Sloane's chip under them take it in), under
   // the name row, in both the upright and the short layout, and nowhere else.
   assert.equal(count(HUD, /\{wallet\}/g), 1)
-  const header = between(HUD, '<div className={`relative max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel">', '{/* On a short screen the readout keeps to three lines')
+  const header = between(HUD, '<div className={`relative max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel" data-fade={pr?.cue ? undefined : \'status\'}>', '{/* On a short screen the readout keeps to three lines')
   assert.match(header, /\n {18}<\/div>\n {18}\{wallet\}\n(?: {18,}[^\n]*\n)*? {18}\{upright && \(\n {20}<div className="mt-1 flex max-w-full items-center gap-2 text-\[11px\]" data-hud="status">/, 'the header\'s second row, not gated on upright or short, over the status line')
   const hidden = HUD.slice(HUD.indexOf('{!visible && (recChip || rc?.listening || captionStrip) && ('))
   assert.doesNotMatch(hidden, /progressChip|ProgressChip p=|\{wallet\}|WalletLine p=/, 'game feedback: it goes with the H key')
@@ -294,9 +294,21 @@ test('the progress card opens from the chip, a phone\'s header and the Menu, and
   assert.match(chip, /<Chip \{\.\.\.\(onOpen \? \{ type: 'button' as const, onClick: onOpen \} : \{\}\)\}/)
   assert.match(chip, /\$\{onOpen \? 'pointer-events-auto focus-visible:outline-2 [^']*' : ''\}/, 'the HUD\'s layer takes no pointer: the button does')
   // The header's own button, in the HUD's zoomed root (accessWiring's sweep reads it there), last in the panel so it lies over every line.
-  assert.match(HUD, /\n {18}\{pr && onProgress && <button type="button" onClick=\{onProgress\} aria-label="Open your progress" className="pointer-events-auto absolute inset-0 [^"]*" data-action="progress" \/>\}\n {16}<\/div>\n/)
+  const button = between(HUD, '{pr && onProgress && (\n', '\n                  )}\n                </div>\n')
+  assert.match(button, /^\{pr && onProgress && \(\n {20}<button\n {22}type="button"\n {22}aria-label="Open your progress"\n/)
+  assert.match(button, /\n {22}className="pointer-events-auto absolute inset-0 [^"]*"\n {22}data-action="progress"\n {20}\/>$/)
   assert.equal(count(HUD, /data-action="progress"/g), 1)
-  assert.match(HUD, /<div className=\{`relative max-w-full py-2 pr-3\.5 pl-2\.5 \$\{panel\}`\} data-hud="panel">\n {18}<div className="flex max-w-full items-center gap-2\.5">\n {20}<MonolithLogo/, 'the compact header is the overlay\'s positioned box')
+  assert.match(HUD, /<div className=\{`relative max-w-full py-2 pr-3\.5 pl-2\.5 \$\{panel\}`\} data-hud="panel" data-fade=\{pr\?\.cue \? undefined : 'status'\}>\n {18}<div className="flex max-w-full items-center gap-2\.5">\n {20}<MonolithLogo/, 'the compact header is the overlay\'s positioned box')
+  // With the quiet screen (idleFade.ts): a payout lights the header that shows it, as a fresh check lights the wide
+  // chip; and the header's button is pressed only while the header is lit. At rest it takes no pointer (the rule's
+  // condition is the fade's own, word for word), and the click a waking tap may still bring is not its own.
+  assert.match(chip, / data-hint="progress" data-fade=\{p\.cue \? undefined : 'status'\}>/)
+  assert.match(button, /onPointerDown=\{\(e\) => \{ headerPress\.current\.downAt = e\.timeStamp \}\}\n {22}onPointerUp=\{endHeaderPress\}\n {22}onPointerLeave=\{endHeaderPress\}\n {22}onPointerCancel=\{endHeaderPress\}/)
+  assert.match(button, /onClick=\{\(e\) => \{\n {24}if \(!ownHeaderClick\(headerPress\.current, e\.timeStamp, e\.detail\)\) return\n {24}headerPress\.current = noHeaderPress\(\)\n {24}onProgress\(\)\n {22}\}\}/)
+  assert.match(HUD, /const headerPress = useRef\(noHeaderPress\(\)\)\n {2}const endHeaderPress = \(e: \{ timeStamp: number \}\) => \{ headerPress\.current\.endAt = e\.timeStamp \}/)
+  const lit = ":not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true'])"
+  assert.ok(CSS.includes(`html[data-rest~='status'] [data-fade='status']${lit} > [data-action='progress'] {\n  pointer-events: none;\n}`), 'at rest the header\'s button takes no pointer')
+  assert.ok(CSS.includes(`html[data-rest~='status'] [data-fade='status']${lit} {\n  --noir-rest-ms: var(--noir-rest-out);`), 'the same condition as the fade\'s own rule')
   assert.match(APP, /<Hud [^\n]* onMic=\{onMic\} onProgress=\{openProgress\} onBrowse=\{openStore\} [^\n]* onHome=\{openHome\} onTalkChip=\{onTalkChip\} \/>/)
   // The Menu (a phone's sheet and a pad's menu read the same list): after Console, and absent without a host.
   assert.match(MENU_ITEMS, /\{ label: 'Console', run: host\.onConsole \},\n(?:\s*\/\/[^\n]*\n)*\s*\.\.\.\(host\.onProgress \? \[\{ label: 'Progress', run: host\.onProgress \}\] : \[\]\),/)

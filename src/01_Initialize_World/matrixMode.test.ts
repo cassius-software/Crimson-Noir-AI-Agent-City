@@ -112,17 +112,19 @@ test('both pipelines read the one word the same way: y is the mode in the surfac
   assert.ok(crowd.includes('if (global_state.y > 0.5) { physics_mask = 0x00000001u; } else { physics_mask = 0xFFFFFFFFu; }'))
   assert.ok(crowd.includes('let physicsMask = physicsMaskFor(P.global);'))
   assert.ok(uncomment(SOURCE).includes('if (global_state.y < 0.5) { return vec4<f32>(base_color, 0.0); }'))
-  // The mask gates the contacts: the neighbours (body layer) and the cars' push and save (vehicle layer).
+  // The mask gates the contacts: the neighbours (body layer) and the cars' push, save and wait (vehicle layer).
   assert.ok(crowd.includes('let bodies = layerOn(physicsMask, PHYSICS_BODY);'))
   assert.ok(crowd.includes('let vehicles = layerOn(physicsMask, PHYSICS_VEHICLE);'))
   assert.ok(crowd.includes('if (d2 < SEP_R2) { sep += d / d2 * bodies; }'))
-  assert.ok(crowd.includes('let hw = (car.b.x + BODY_PAD) * vehicles;'))
+  assert.ok(crowd.includes('if (vehicles > 0.5 && depth > 0.0) {'))
+  assert.ok(crowd.includes('if (vehicles > 0.5 && stride > 1e-3) {'))
   assert.ok(crowd.includes('} else if (road && vehicles > 0.5 &&'))
   // Grounded in every mode: the written position's y is 0, and the lot and city containment take no mask.
   assert.ok(crowd.includes('pos[i] = vec4f(me.x, 0.0, me.y, p.w);'))
   assert.ok(crowd.includes('let held = contain(me, next, 0.35, mayEnter || asked);') && crowd.includes('me = clampCity(held);'))
   // The First-Law sensing is not gated: a car still sees whoever is in its path.
-  assert.ok(crowd.includes('if (ahead >= 0.0) { atomicMin(&hazards[j], u32(ahead * 100.0)); }'))
+  const sensed = crowd.indexOf('atomicMin(&hazards[select(j, MAX_CARS + j, e < 0.0)], u32((gap + lead) * 100.0));')
+  assert.ok(sensed >= 0 && sensed < crowd.indexOf('if (vehicles > 0.5 && depth > 0.0) {') && !crowd.slice(crowd.indexOf('let road = onRoad(me);'), sensed).includes('vehicles'))
 })
 
 // ---------------------------------------------------------------- the material graph

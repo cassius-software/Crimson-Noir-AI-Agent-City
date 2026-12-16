@@ -12,13 +12,16 @@
  * input first), ended (with a status) or failed: the error after the file's name and the line the failing order's
  * statement starts on (or its block tail's, or its `else if`'s: the line table's line), that source line, and the
  * calls that led there, innermost first. The host writes out what `take` gives and passes what it reads to `give`.
- * Neither `compileProgram` nor `resume` throws.
- * What breaks if it is removed? A program kept in a file has nothing to compile it or run it.
+ * A program also gives its listing (`listing`, which cnslist prints): the orders it compiled to, each function under
+ * its header, either plain, as `noir asm` lists the same source, or with a note `; L  source` before each stretch of
+ * code its line table gives a line. Neither `compileProgram`, `resume` nor `listing` throws.
+ * What breaks if it is removed? A program kept in a file has nothing to compile it, run it or list it.
  */
 import type { NoirFault } from './ast.ts'
 import { NoirError } from './ast.ts'
 import type { CompiledLine } from './compiler.ts'
 import { compile } from './compiler.ts'
+import { annotate, disassemble } from './disasm.ts'
 import { InputBuffer } from './input.ts'
 import { parse } from './parser.ts'
 import { check } from './types.ts'
@@ -34,6 +37,8 @@ export const FILE_LIMITS: NoirLimits = Object.freeze({ steps: 100_000_000, out: 
 const SHOWN_LINE = 120
 /** The calls a failure names before it counts the rest. */
 const SHOWN_CALLS = 8
+/** The most characters (code points) of a source line a listing's note shows before it cuts the line and adds '...'. */
+const NOTED_LINE = 120
 
 export type NoirCompiled =
   | { readonly ok: true; readonly program: NoirProgram }
@@ -49,7 +54,26 @@ export interface NoirProgram {
   readonly usesTables: boolean
   /** A fresh run with an arena of its own: never a session's, never another run's. */
   start(opts: NoirStart): NoirRun
+  /**
+   * The orders it compiled to, as text: each function under its header line (the file's fns in the order written, then
+   * its top level, <main>), one order a line, as `noir asm` lists them. Unless `plain`, a note `; L  source` comes before
+   * the first order of each stretch of code the line table gives line L, and an empty line parts two functions; plain,
+   * it is the listing `noir asm` gives for the same source in a session where nothing is defined. Never throws.
+   */
+  listing(plain: boolean): NoirListing
 }
+
+/**
+ * A listing, or why there is none: `shown` is 'NAME: internal error: MESSAGE' when something thrown inside stopped it
+ * (no line of it is given then). A note's source is the line without the blanks at either end (spaces, tabs and
+ * carriage returns, as the lexer counts blanks), each control character left inside it (U+0000 to U+001F, U+007F to
+ * U+009F: a tab, a carriage return, a backspace, an escape) a space, cut after 120 code points with '...' added. So a
+ * note holds no control character for the console's screen to act on, and there it starts with its `; L` whatever
+ * its line holds.
+ */
+export type NoirListing =
+  | { readonly ok: true; readonly lines: readonly string[] }
+  | { readonly ok: false; readonly shown: readonly string[] }
 
 export interface NoirStart {
   readonly args: readonly string[]
@@ -95,6 +119,31 @@ function shownLine(source: string, line: number): string[] {
   if (text.endsWith('\r')) text = text.slice(0, -1)
   text = text.replaceAll('\t', ' ')
   return Array.from(text).length > SHOWN_LINE ? [] : [`    ${text}`]
+}
+
+/** Whether a UTF-16 unit is a blank of the lexer's: a space, a tab or a carriage return. */
+const blank = (unit: number): boolean => unit === 0x20 || unit === 0x09 || unit === 0x0d
+/** Whether a UTF-16 unit is a control character: below 0x20 (a tab among them), DEL, or the second set (0x80 to 0x9f). */
+const control = (unit: number): boolean => unit < 0x20 || (unit >= 0x7f && unit <= 0x9f)
+
+/**
+ * Source line `text` as a listing's note shows it (see NoirListing): its blanks at either end dropped, each control
+ * character left a space, cut after NOTED_LINE code points with '...' added. It reads no more of the line than the note
+ * shows, past the blanks at its ends.
+ */
+function noted(text: string): string {
+  let from = 0
+  let to = text.length
+  while (from < to && blank(text.charCodeAt(from))) from++
+  while (to > from && blank(text.charCodeAt(to - 1))) to--
+  let shown = ''
+  let count = 0
+  for (const ch of text.slice(from, to)) {
+    if (count === NOTED_LINE) return `${shown}...`
+    shown += control(ch.charCodeAt(0)) ? ' ' : ch
+    count++
+  }
+  return shown
 }
 
 /** The line of the order before `pc` in `fn`: the line table's last pair whose pc is below it (0 when none is). */
@@ -177,6 +226,30 @@ class FileProgram implements NoirProgram {
 
   start(opts: NoirStart): NoirRun {
     return new FileRun(this.compiled, this.name, this.source, opts)
+  }
+
+  listing(plain: boolean): NoirListing {
+    try {
+      const { fns, main } = this.compiled
+      const callee = (index: number): CompiledFn | undefined => fns[index]
+      const source = plain ? [] : this.source.split('\n')
+      // Each line's note is worked out once: many functions on one long line each start with a note for it.
+      const notes = new Map<number, string>()
+      const note = (line: number): string => {
+        let text = notes.get(line)
+        if (text === undefined) notes.set(line, (text = `; ${line}  ${noted(source[line - 1] ?? '')}`))
+        return text
+      }
+      const lines: string[] = []
+      for (const fn of [...fns, main]) {
+        if (!plain && lines.length > 0) lines.push('')
+        // One line at a time: a 32 KiB file lists up to about 32,000 lines, more than some engines take as arguments.
+        for (const line of plain ? disassemble(fn, callee) : annotate(fn, callee, note)) lines.push(line)
+      }
+      return Object.freeze({ ok: true, lines: Object.freeze(lines) })
+    } catch (e) {
+      return Object.freeze({ ok: false, shown: Object.freeze([`${this.name}: internal error: ${e instanceof Error ? e.message : String(e)}`]) })
+    }
   }
 }
 

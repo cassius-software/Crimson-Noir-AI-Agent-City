@@ -9,7 +9,10 @@
  * button beside them opens what a keyboard reaches with one key and a phone has no key for: the Ring-0 console (and
  * through it `ask`, the agents and every setting), the model file kept in this page (the browser's file picker), the
  * clock an hour back or on, ghost view, rain mode, the microphone, and hiding the HUD. Only its own controls take pointer events, so
- * the rest of the HUD stays click-through. After every layout it measures what it drew and judges it by the rule book
+ * the rest of the HUD stays click-through. The stick and the buttons rest with the quiet screen (its `controls` group;
+ * 07_Execute_Actions/idleFade.ts, index.css): faded while no finger is on them, each lit while it is pressed and a
+ * moment after, all of them when the buttons change (into or out of a car, a car in reach) or the city is tapped, and
+ * pressed at rest exactly as when lit. After every layout it measures what it drew and judges it by the rule book
  * (touchLayout.ts: finger-sized, on the size ladder, clear of each other and of the system's swipe bands), and says
  * so in its `data-touch-layout` attribute, which the browser smoke test reads at every phone size.
  * What breaks if it is removed? Touch devices can neither move, look nor drive.
@@ -108,6 +111,9 @@ export interface TouchMenuHost {
   /** The text size of every card, percent, and the step to the next size; without the step there is no item. */
   textScale?: number
   onTextScale?: () => void
+  /** The quiet screen's switch as it is set (07_Execute_Actions/access.ts `fade`), and the switch; without it there is no item. */
+  fade?: boolean
+  onFade?: () => void
 }
 
 interface Props { input: Input; driving: boolean; nearVehicle: boolean; menu?: TouchMenuHost }
@@ -349,13 +355,17 @@ function Stick({ input }: { input: Input }) {
       onLostPointerCapture={end}
       onContextMenu={noMenu}
     >
+      {/* The base and the knob rest each on its own (data-fade, index.css): the zone round them is no glass, and an
+          opacity on it would cut the base off from the city it blurs. */}
       <div
         ref={base}
+        data-fade="controls"
         className={`absolute rounded-full ${GLASS}`}
         style={{ left: half - r, top: half - r, width: STICK.base, height: STICK.base }}
       />
       <div
         ref={knob}
+        data-fade="controls"
         className="absolute rounded-full border border-noir-titanium-600 bg-noir-titanium-100"
         style={{ left: half - STICK.knob / 2, top: half - STICK.knob / 2, width: STICK.knob, height: STICK.knob }}
       />
@@ -378,6 +388,7 @@ function MenuButton({ open, onToggle }: { open: boolean; onToggle: (at: DOMRect)
       aria-expanded={open}
       aria-haspopup="menu"
       data-touch="menu"
+      data-fade="controls"
       onPointerDown={(e) => {
         stamp(e)
         if (e.pointerType !== 'mouse' || e.button === 0) onToggle(e.currentTarget.getBoundingClientRect())
@@ -478,7 +489,7 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
   const pointerAt = useRef(-1e9)
   const stamp = (e: PointerEvent<HTMLButtonElement>) => { pointerAt.current = e.timeStamp }
   const shape = round
-    ? 'flex h-[76px] w-[76px] items-center justify-center transition-colors duration-[250ms] ease-noir motion-reduce:transition-none'
+    ? 'flex h-[76px] w-[76px] items-center justify-center [--fade-tint:250ms]'
     : 'h-12 min-w-[88px] px-5 motion-safe:active:scale-95'
   return (
     <button
@@ -486,6 +497,7 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
       aria-pressed={pressed}
       data-touch="tap"
       data-touch-tap={tap}
+      data-fade="controls"
       onPointerDown={(e) => {
         stamp(e)
         if (e.pointerType !== 'mouse' || e.button === 0) onTap()
@@ -530,6 +542,7 @@ function HoldButton({ label, size, button, input }: { label: string; size: strin
       type="button"
       aria-pressed={down}
       data-touch="hold"
+      data-fade="controls"
       onPointerDown={(e) => {
         const o = own()
         // A finger whose capture was never taken or silently lost would hold the button for good: it is taken over.

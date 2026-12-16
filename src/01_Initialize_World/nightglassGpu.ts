@@ -27,11 +27,16 @@
  *   is a bug of this back end, and a loud loss is better than a wrong picture. The back end never destroys the
  *   GPUDevice: a loss is Nightglass's alone.
  * - A submit either refuses before any of its work reaches the queue (a Fault of code `device`, the device going on)
- *   or, once a queue call has run, loses the device before it raises. What this part of the slice does not encode yet
- *   (indirect draws and dispatches, copies within one buffer or one level and layer of an image) is refused before any
- *   work runs, saying so; so is a draw or dispatch whose storage bindings WebGPU refuses as aliasing and the core
- *   allows (overlapping ranges of one buffer with one of them writable, or one level and layer of an image bound as a
- *   storage image twice), which the back end does not emulate yet.
+ *   or, once a queue call has run, loses the device before it raises. A draw or dispatch whose storage bindings WebGPU
+ *   refuses as aliasing and the core allows (overlapping ranges of one buffer with one of them writable, or one level
+ *   and layer of an image bound as a storage image twice), which the back end does not emulate yet, is refused before
+ *   any work runs, saying so.
+ * - Indirect draws and dispatches run through the check kernels the prepare step compiled (P4, shared by every device
+ *   on the GPUDevice, so a submit never waits for them and their refusal refuses the GPUDevice, not a submit). A
+ *   kernel's set 0 is made once per (app buffer, window start, work page, slot page) and its block's group once per
+ *   (work page, offset), both kept while those buffers live; copies within one buffer go through the submit's scratch
+ *   region of a work page, and copies within one level and layer of an image through a pooled scratch image of the
+ *   image's format (nightglassEncode.ts says how).
  * - `done` is called once per submit, in submission order, from a promise callback (outside any Nightglass call),
  *   after readback bytes have landed; never after a loss. A loss drops every submit taken and not done (held, or on
  *   the queue), oldest first, through the core's `dropped`, so the core lets go of what they held and the app can
@@ -43,12 +48,13 @@
  *   releases held work and drops what is not done; the GPUDevice's lost promise holds the device only weakly, and a
  *   closed device hears of no loss, so opening and destroying devices on one GPUDevice leaves nothing behind.
  * - Plans are cached per frozen commands array (a WeakMap), with what in them is refused; pass descriptors per planned
- *   pass, bind groups of slots per page, shader modules by their whole text (a Map keyed by the text does the hash and
- *   the full comparison at once), pipeline layouts by their group layouts, bind group layouts by the core's
- *   compatibility key: a list submitted again plans nothing and allocates nothing per draw.
+ *   pass, bind groups of slots per page, the kernels' bind groups as above, shader modules by their whole text (a Map
+ *   keyed by the text does the hash and the full comparison at once), pipeline layouts by their group layouts, bind
+ *   group layouts by the core's compatibility key: a list submitted again plans nothing and allocates nothing per
+ *   draw.
  * - A draw or dispatch with no constants and no vertex checks binds one zero block every device on the GPUDevice shares
- *   (made at prepare, never written); slot pages are made only when a block needs a slot, so a submit with no such
- *   draw makes and writes none.
+ *   (made at prepare, never written); slot pages are made only when a block or an indirect command's checked numbers
+ *   need a slot, so a submit with neither makes and writes none.
  * - Upload and readback memory are host arrays only; the readback staging still waiting on its map when the device is
  *   lost is destroyed with the pooled staging.
  * - A render pipeline with no attachment is valid in the core but can never draw there (a pass has an attachment and
@@ -62,7 +68,7 @@ import type {
 } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { adapterLine } from './gpuDevice.ts'
 import { compilationLines, refusalReason } from './gpuPipelines.ts'
-import { aliased, encodeSubmit, passDescriptor, unsupported } from './nightglassEncode.ts'
+import { aliased, encodeSubmit, passDescriptor } from './nightglassEncode.ts'
 import type { EncodeEnv, StorageBinding } from './nightglassEncode.ts'
 import { KERNEL_LAYOUT, KERNEL_WGSL, checkDispatches, checkDraws } from './nightglassKernels.ts'
 import {
@@ -70,7 +76,9 @@ import {
   SHADER_VERTEX, SLOT_PAGE_USAGE, STAGING_USAGE, TEX_RENDER_ATTACHMENT, TEX_TEXTURE_BINDING, WORK_PAGE_USAGE, applyMerges, bufferUsage, computeFacts,
   hoistedWrites, imageUsage, planList, planSubmit, renderFacts, takeBytes,
 } from './nightglassPlan.ts'
-import type { BufferFacts, ComputeFacts, HostWrite, ImageFacts, ListPlan, PassDesc, PipelineVariant, PlanEnv, RenderFacts, SetFacts, SubmitPlan, ViewFacts } from './nightglassPlan.ts'
+import type {
+  BufferFacts, CheckDispatch, ComputeFacts, HostWrite, ImageFacts, ListPlan, PassDesc, PipelineVariant, PlanEnv, RenderFacts, SetFacts, SubmitPlan, ViewFacts,
+} from './nightglassPlan.ts'
 
 // ---------------------------------------------------------------------------------------------------
 // What the prepare step finds and makes
@@ -881,7 +889,7 @@ interface SlotPage extends Pooled<GPUBuffer> {
   readonly groups: (GPUBindGroup | undefined)[]
 }
 
-/** A list's plan, and what in it this back end does not encode yet. */
+/** A list's plan, and the words of its refusal when WebGPU would refuse its bindings as aliasing (aliased()). */
 interface Cached {
   readonly plan: ListPlan
   readonly refusal: string | null
@@ -928,11 +936,17 @@ class GpuDevice implements BackendDevice {
   /** Staging buffers a submitted readback has not merged yet. */
   private readonly stagingOut = new Set<GPUBuffer>()
   private readonly scratchPool = new Map<string, Pooled<GPUTexture>>()
+  private readonly kernels: KernelPipelines
+  /** The kernels' set 0, per app buffer, then work page, then slot page (their GPUBuffers), then window start. */
+  private readonly checkSets = new WeakMap<GPUBuffer, WeakMap<GPUBuffer, WeakMap<GPUBuffer, Map<number, GPUBindGroup>>>>()
+  /** The group 3 of the kernels' blocks, per work page (its GPUBuffer), then offset. */
+  private readonly checkBlocks = new WeakMap<GPUBuffer, Map<number, GPUBindGroup>>()
 
   constructor(facts: NightglassGpuFacts, options: Options, limits: Limits) {
     this.device = facts.device
     this.queue = facts.device.queue
     this.shared = facts.shared
+    this.kernels = facts.kernels
     this.options = options
     this.limit = options.holdLimitMs
     // The GPUDevice outlives this device; its lost promise must not keep this device (and its pools) alive.
@@ -952,6 +966,7 @@ class GpuDevice implements BackendDevice {
       compute: (h: Handle): ComputeFacts => the(h, GpuCompute, 'the compute pipeline').facts,
     })
     this.encodeEnv = Object.freeze({
+      kernels: facts.kernels,
       buffer: (h: Handle): GPUBuffer => {
         const b = the(h, GpuBuffer, 'the buffer').gpu
         if (b === null) throw new Error('a buffer in host memory reached the encoder')
@@ -1354,7 +1369,7 @@ class GpuDevice implements BackendDevice {
     let c = this.plans.get(commands)
     if (c === undefined) {
       const plan = planList(commands, this.env)
-      c = { plan, refusal: unsupported(plan) ?? aliased(plan, (h) => the(h, GpuSet, 'the binding set').storage) }
+      c = { plan, refusal: aliased(plan, (h) => the(h, GpuSet, 'the binding set').storage) }
       this.plans.set(commands, c)
     }
     return c
@@ -1484,6 +1499,36 @@ class GpuDevice implements BackendDevice {
     return g
   }
 
+  /** A kernel dispatch's set 0 (see the head of the file); made inside the submit's scope. */
+  private checkSet(d: CheckDispatch, records: GPUBuffer, slots: GPUBuffer): GPUBindGroup {
+    const app = this.encodeEnv.buffer(d.buffer)
+    const byWindow = cached(cached(cached(this.checkSets, app, () => new WeakMap()), records, () => new WeakMap()), slots, () => new Map<number, GPUBindGroup>())
+    let g = byWindow.get(d.window)
+    if (g === undefined) {
+      g = this.device.createBindGroup({
+        layout: this.kernels.layout,
+        entries: [
+          { binding: 0, resource: { buffer: app, offset: d.window, size: d.size } },
+          { binding: 1, resource: { buffer: records, offset: 0, size: records.size } },
+          { binding: 2, resource: { buffer: slots, offset: 0, size: slots.size } },
+        ],
+      })
+      byWindow.set(d.window, g)
+    }
+    return g
+  }
+
+  /** A kernel dispatch's block as group 3: 208 bytes of a work page; made inside the submit's scope. */
+  private checkBlock(page: GPUBuffer, offset: number): GPUBindGroup {
+    const byOffset = cached(this.checkBlocks, page, () => new Map<number, GPUBindGroup>())
+    let g = byOffset.get(offset)
+    if (g === undefined) {
+      g = this.device.createBindGroup({ layout: this.shared.hidden, entries: [{ binding: 0, resource: { buffer: page, offset, size: ARENA.hidden } }] })
+      byOffset.set(offset, g)
+    }
+    return g
+  }
+
   private workPage(size: number, k: number): GPUBuffer {
     let list = this.workPool.get(size)
     if (list === undefined) {
@@ -1550,7 +1595,7 @@ class GpuDevice implements BackendDevice {
     let staging: GPUBuffer[] = []
     let finished: Promise<unknown>
     try {
-      // A slot page with nothing past the zero slot (no draw or dispatch had a block of its own) is not needed.
+      // A slot page with nothing past the zero slot (no block of a draw or dispatch, no checked numbers) is not needed.
       const slots = work.slotPages.map((p, i) => (p.bytes.length > p.from ? this.slotPage(i) : null))
       const sizes = new Map<number, number>()
       const pages = work.workPages.map((p) => {
@@ -1560,16 +1605,27 @@ class GpuDevice implements BackendDevice {
       })
       staging = work.staging.map((size) => this.takeStaging(size))
       for (const b of staging) this.stagingOut.add(b)
-      const hidden = (list: number, block: number): GPUBindGroup => {
-        const s = work.lists[list].slots[block]
-        const page = slots[s.page]
-        if (page === null) throw new Error('a hidden block on a slot page that was not made')
-        return this.slotGroup(page, s.slot)
+      const slotPage = (i: number): SlotPage => {
+        const page = slots[i]
+        if (page === null || page === undefined) throw new Error('a slot page that was not made reached the encoder')
+        return page
       }
       const encoder = d.createCommandEncoder()
       this.heldGroups = h?.groups ?? null
       try {
-        encodeSubmit({ plan: work, workPages: pages, staging, hidden, zero: this.shared.zeroGroup }, encoder, this.encodeEnv)
+        encodeSubmit({
+          plan: work,
+          workPages: pages,
+          staging,
+          slotPage: (i) => slotPage(i).object,
+          hidden: (list, block) => {
+            const s = work.lists[list].slots[block]
+            return this.slotGroup(slotPage(s.page), s.slot)
+          },
+          zero: this.shared.zeroGroup,
+          checkSet: (c) => this.checkSet(c, pages[c.records.page], slotPage(c.slotPage).object),
+          checkBlock: (c) => this.checkBlock(pages[c.hidden.page], c.hidden.offset),
+        }, encoder, this.encodeEnv)
       } finally {
         this.heldGroups = null
       }
@@ -1686,6 +1742,16 @@ class GpuDevice implements BackendDevice {
     if (gone.length > 0) this.scoped('close', () => gone.forEach((o) => o.destroy()))
     this.dropAll()
   }
+}
+
+/** The value a map holds for a key, made and kept the first time it is asked for. */
+function cached<K, V>(map: { get(k: K): V | undefined; set(k: K, v: V): unknown }, key: K, make: () => V): V {
+  let v = map.get(key)
+  if (v === undefined) {
+    v = make()
+    map.set(key, v)
+  }
+  return v
 }
 
 /** A scope's error as the reason the device is lost. */
