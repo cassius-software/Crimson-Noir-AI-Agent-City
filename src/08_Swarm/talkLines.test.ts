@@ -12,8 +12,9 @@
  * It also pins that the choice is deterministic and varied, how lines are read for intent (a goodbye, which closes the
  * conversation, for sure when a clause is a farewell alone and no clause asks, else only when nothing in the line
  * might ask, typed, spoken with no punctuation (Chrome's recogniser) or written with capitals and full stops (the
- * page's own), every question about going asked of a person left open, read quickly for any line; and a thanks that
- * asks something answered for its question),
+ * page's own), every question about going asked of a person left open, a wish, a request or a statement that only
+ * looks like a question ('may it go well', 'have everyone over', "Mira is everyone's favourite") closed, the prices of
+ * leaning one way pinned, read quickly for any line; and a thanks that asks something answered for its question),
  * that a slot's value goes in word for word (a roster name such as 'Ca$$h'), which lines greet the person near (never
  * Sloane's, never plain talk), that a pedestrian's label is the engine's own caption form and their voice is never
  * Sloane's, and the prompt's bounds.
@@ -437,6 +438,126 @@ test('intentOf: a farewell followed by a word that takes it back or holds more (
   for (const text of ['Sorry, I have to go', 'Actually, I have to go now', 'I actually have to go now']) everyForm(text, closes, 'closes')
 })
 
+/**
+ * Every form a question is said in: typed, typed with its mark (before the farewell after it, when one follows),
+ * spoken with no punctuation and written by the page's recogniser, with and without the mark.
+ */
+function asked(question: string, after = ''): void {
+  const marked = `${question}?${after.replace(/^,/, '')}`
+  for (const said of [`${question}${after}`, marked, spoken(`${question}${after}`), ...heard(`${question}${after}`), ...heard(marked)]) {
+    assert.notEqual(intentOf(said), 'bye', `a question closed: ${JSON.stringify(said)}`)
+  }
+}
+
+test('intentOf: a question about everyone or the others going stays open after any lead-in, in every form', () => {
+  // Each closed before when typed without its mark or spoken: the lead-in hid the verb from the head of the clause.
+  for (const q of ['I mean does everyone have to go', 'in that case do the others need to go', 'oh my god do the others need to go', 'Bye, so in that case does everyone have to go']) {
+    asked(q)
+  }
+  for (const q of ['I mean do the others gotta go', 'and then has everyone got to go', "so I wonder, didn't anybody need to go", 'just checking do people have to go']) asked(q)
+})
+
+test('intentOf: "may" wishes only with a wish\'s verb, so a wish closes and a question with "may" stays open, in every form', () => {
+  // Before a noun, 'all' or 'it': a wish's verb within three words (be, come true, go well, win, rise, ...).
+  for (const text of ['may it go well, bye', 'may all your dreams come true, bye', 'may the force be with you, bye', 'may there be peace, see you', 'May the best one win. Bye!']) {
+    everyForm(text, closes, 'a wish')
+  }
+  // Before a person: a wish's verb (you, they, he, she, maybe all or both) or meeting again (we) where the clause ends.
+  for (const text of [
+    'may we meet again, bye', 'May you have a great day, bye', 'may she rest in peace, bye', 'may you all have a great night, see you', 'May we meet again soon. Goodbye.',
+    'may you both be happy, bye', 'may they find their way, take care', 'may we cross paths again, bye', 'may we never forget it, bye', 'may he feel better soon, bye',
+  ]) everyForm(text, closes, 'a wish')
+  // Anything else asks: 'may I', a person before any other verb, a wish's verb before a word that asks leave, 'have'
+  // before a word or a turn, one of OTHERS, a noun before any other verb, and 'may it, this or that wait'.
+  for (const [q, after] of [
+    ['may I go', ''], ['may we go now', ', bye'], ['may we meet again tomorrow', ', bye'], ['may we talk later', ', bye'], ['may you help me', ', bye'],
+    ['may he come too', ', bye'], ['may we have a word', ', bye'], ['may he be excused', ', bye'], ['may she rest here', ', bye'], ['may they have some water', ', bye'],
+    ['may they have a turn', ', bye'], ['may the others come too', ', bye'], ['may someone help me', ', bye'], ['may everyone come in', ', see you'],
+    ['may this wait till Monday', ', bye'], ['may it wait', ', bye'], ['may my friend come too', ', bye'], ['may all of us come too', ', bye'], ['may the kids stay', ', bye'],
+    ['may my friend be excused', ', bye'], ['may the kids have some', ', bye'], ['may the rest of us go', ', bye'],
+    ['may this be returned', ', bye'],
+  ] as const) asked(q, after)
+})
+
+test('intentOf: "have all" or "had all" asks only before people, a going or a participle; anything else wishes or tells and closes', () => {
+  for (const [q, after] of [
+    ['have all the agents got to go', ''], ['have all the kids gone', ', bye'], ['Have all the guests left', ' OK, bye.'], ['Have all the guests left', ', OK, bye.'],
+    ['so have all the recruits got to go', ''], ['had all the kids gone', ', bye'], ['have all the staff gotta go', ''], ['boss have all the others gone', ', bye'],
+    ['have all the others gone', ', bye'], ['have all of you got to go', ''], ['have all left', ', see you'], ['have all the kids eaten', ', bye'],
+    ['have all the tickets sold', ', bye'], ['had all the kids eaten', ', bye'], ["boss have y'all left", ', bye'], ['Mira have all the guests checked in', ', bye'],
+    ['have all eaten', ', bye'], ['have all the kids had dinner', ', bye'],
+  ] as const) asked(q, after)
+  for (const text of [
+    'have all the fun, bye', 'Had all I needed, bye', 'had all the time in the world, see you', 'had all sorts of fun, bye', 'had all kinds of fun, see you',
+    'Had all my questions answered, thanks, bye', 'had all day, see you', 'have all my love, bye', 'had all day, gotta go', 'have all the fun, gotta go',
+    'Mira had all the guests seated, bye', 'boss had all the answers, gotta go', 'Bye, have all the time you need',
+  ]) everyForm(text, closes, 'tells')
+  assert.equal(intentOf('have all the fun gotta go'), 'bye', 'spoken')
+  // After a name (or 'bye' read as one), 'had all' before people tells; at the head of a clause it asks.
+  assert.equal(intentOf('bye had all the guys over'), 'bye', 'spoken')
+  assert.notEqual(intentOf('Bye, had all the guys over'), 'bye')
+})
+
+test('intentOf: after a farewell, only a word that takes it back, tags it or may ask holds it open; any other word is a name or said in passing', () => {
+  for (const text of ['see you anyway', 'take care please', 'see you sorry', 'take care actually', 'Well, see you anyway', 'Cool, bye anyway', 'bye actually', 'bye sorry']) {
+    everyForm(text, closes, 'closes')
+  }
+  for (const text of ['bye wait', 'see you er', 'take care yeah', 'see you so', 'see you btw', 'see you uh', 'take care right', 'see you yes', 'take care alright', 'see you okay']) {
+    everyForm(text, stays, 'held open')
+  }
+  // A farewell word at the head closes when nothing after it may ask, whatever the word: 'bye uh', as before.
+  for (const text of ['bye uh', 'goodbye okay']) everyForm(text, closes, 'a farewell word first')
+})
+
+test('intentOf: "do" or "have" before everyone, someone, people or the others in a request or a statement closes; the same words in a question stay open', () => {
+  for (const text of [
+    'have everyone over, bye', 'Have someone call me, bye', 'Do everyone a favour, bye', 'Do everyone proud, bye', 'Mira, have the others meet me there, bye',
+    'Have someone waiting, gotta go', 'Have people coming over, gotta go', 'Have someone to meet, bye', 'have someone pick me up, see you', 'had people over, bye',
+  ]) everyForm(text, closes, 'a request or a statement')
+  for (const [q, after] of [
+    ['has everyone everything they need', ', bye'], ['has everyone to leave now', ', bye'], ['have the others to go', ', bye'], ['has everyone to sign this', ', bye'],
+    ['have the others to pay', ', bye'], ['have the others over there left', ', bye'], ['have the others already gone', ', bye'], ['has anyone around here seen Mira', ', bye'],
+    ['has anyone working here got to go', ''], ['has everyone going to the party got a ticket', ', bye'], ['have the others called', ', bye'], ['did anyone get hurt', ', bye'],
+    ['have people coming got tickets', ', bye'], ['has anyone around seen Mira', ', bye'],
+  ] as const) asked(q, after)
+})
+
+test('intentOf: after a name, a possessive that ends the clause and "has" before a request word tell, so these close; the questions stay open', () => {
+  for (const text of [
+    'Mira has someone waiting, I have to go', 'Mum has people over, gotta go', "Mira is everyone's favourite, bye", "Jo does everyone's hair, bye", "Mira has everyone's number, gotta go",
+    "Mira is everyone's best friend, see you",
+  ]) everyForm(text, closes, 'tells')
+  for (const [q, after] of [
+    ['boss does everyone have to go', ''], ["boss does anyone's phone work", ', bye'], ["boss is everyone's bag packed", ', bye'], ["does everyone's phone work", ', bye'],
+    ['boss is everyone here', ', bye'], ['boss has everyone left', ', bye'], ['boss have the others gone', ', bye'], ['mira is everyone coming', ' bye'],
+  ] as const) asked(q, after)
+})
+
+test('intentOf: the prices of leaning one way, pinned so the docs can name them', () => {
+  // A name, a noun or 'these' as the subject is not told from a verb's object, so without the mark these close.
+  for (const q of ['does Mira have to go', 'I mean does your boss have to go', 'hey boss do my agents have to go', 'do these guys have to go']) {
+    for (const said of [q, spoken(q), ...heard(q)]) assert.equal(intentOf(said), 'bye', `closes without its mark: ${JSON.stringify(said)}`)
+    assert.notEqual(intentOf(`${q}?`), 'bye', `the mark keeps ${JSON.stringify(q)} open`)
+  }
+  // A verb before someone and a word that is no request, a possessive that goes on, or 'Will' read as the modal: these
+  // goodbyes stay open for Done.
+  for (const text of [
+    'Mira is someone special, bye', 'Sam has everyone covered, bye', 'Mira was someone I trusted, bye', "Today was everyone's day off, bye", 'do your best, bye',
+    'Did my best, bye', 'tell Will the plan, see you',
+  ]) everyForm(text, stays, 'held open')
+  // A word after a farewell that is not a takeback is said in passing, so these close.
+  for (const text of ['bye actually', 'bye sorry']) everyForm(text, closes, 'closes')
+  // A wish read as a question: a wish's verb before a past participle asks leave ('may he be excused'), so these stay open.
+  for (const text of ['may you be blessed, bye', 'may your days be blessed, bye']) everyForm(text, stays, 'held open')
+  // A question read as a wish: 'we' before 'always' or 'never', a meeting again where the clause ends, and 'had all'
+  // before a noun that names no people and a participle (as 'had all my questions answered' tells) close without the mark.
+  for (const q of ['may we always come here, bye', 'may we meet again, bye', 'had all the tickets sold, bye']) {
+    for (const said of [q, spoken(q), ...heard(q)]) assert.equal(intentOf(said), 'bye', JSON.stringify(said))
+  }
+  // After a name, 'have all' before a plural and 'gotta', and anywhere 'do the others' before 'gotta', ask.
+  for (const said of ['mira have all your things gotta go', 'mira as do the others gotta go']) assert.notEqual(intentOf(said), 'bye', said)
+})
+
 test('intentOf: a farewell alone as the first clause closes only when nothing after it might ask', () => {
   for (const text of ['Bye, I have to go now', "Goodbye, Mira. I'll miss you.", 'see you tomorrow, boss', 'Bye for now, see you']) everyForm(text, closes, 'closes')
   const open: [string, Intent][] = [
@@ -511,7 +632,12 @@ test('intentOf reads 3000 random 200-character lines and the worst shapes quickl
   }
   const worst = ['ok '.repeat(66) + 'x', 'bye now '.repeat(25) + 'x', 'thanks '.repeat(28) + 'x', 'where '.repeat(33), `${'!'.repeat(199)}a`, `${'mira '.repeat(39)}bye x`,
     'see you '.repeat(25) + 'x', ' ,'.repeat(100), 'ok mira '.repeat(25) + 'x', 'so long '.repeat(25) + 'x', 'ok '.repeat(66) + 'bye', 'so does the '.repeat(16) + 'x',
-    'dont '.repeat(40) + 'x', 'can the others '.repeat(13) + 'x', 'ok mira does everyone '.repeat(9) + 'x', 'bye wait '.repeat(22)]
+    'dont '.repeat(40) + 'x', 'can the others '.repeat(13) + 'x', 'ok mira does everyone '.repeat(9) + 'x', 'bye wait '.repeat(22),
+    // The shapes of the rules for 'have all', 'may', a possessive after a name and 'have someone': long, repeated, or
+    // a run of small words where a farewell is looked for.
+    'have all the agents '.repeat(10) + 'x', 'have all '.repeat(22) + 'x', `mira is everyone's ${'ok '.repeat(58)}x`, `may we meet again ${'ok '.repeat(60)}x`,
+    'may you have '.repeat(15) + 'x', 'has someone '.repeat(16) + 'x', `have someone ${'waiting '.repeat(23)}x`, 'may the '.repeat(25) + 'x', `have all ${'the '.repeat(48)}x`,
+    `boss ${'have all the kids '.repeat(10)}x`, `have everyone ${'over '.repeat(37)}x`, `may you all ${'be '.repeat(60)}x`, `${'i mean does everyone '.repeat(9)}x`]
   intentOf('ok, bye')
   const t0 = performance.now()
   let slowest = 0

@@ -408,7 +408,7 @@ test('linkStep, open + scan: off the floor past TALK_FLOOR, above or below, clos
   assert.equal(linkStep(talking, scan(at(2, { curGone: true, curRise: 30 }), 250)).ended, 'gone')
 })
 
-test('a conversation always closes before the engine stops the partner\'s head turning: walking or running away, or away and back, at 30 to 240 frames a second with and without jitter, at every phase of the scan and the crowd copy', () => {
+test('with a fresh state each frame (the model this test runs), a conversation closes before the engine stops the partner\'s head turning: walking or running away, or away and back, at 30 to 240 frames a second with and without jitter, at every phase of the scan and the crowd copy', () => {
   // Each frame, as the page runs it: the positions move on; a state that comes CROWD_COPY_MS or more after the last
   // copy is copied (engine.ts received: copiedAt = now); the gaze reads that copy against the player's eye and stops
   // naming the partner, until the next conversation, the first frame withinTalk says false (engine.ts lookAtOperator);
