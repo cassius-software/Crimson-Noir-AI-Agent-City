@@ -14,10 +14,11 @@
  * together (a teleport that names every player's spot, as Visit does). Everywhere else the window moves out of every
  * player's sight: a block at a time as they walk, or straight to where they stand when they got there some other way
  * (a second player who left the screen, a hold that gave up on a stalled crowd). A shared screen's window keeps the
- * crowd's end past the 160 m its players see people (REGION_REACH_SPLIT) while they stand within some 240 m of each
- * other along an axis (crowdTravel.test.ts measures it): further apart it follows later, and the one in front sees
- * where the crowd ends (at 320 m apart, 80 m or more ahead); one of them taken further alone (a console's or a
- * script's teleport) walks empty streets until the others come. Any teleport waits while a move is on
+ * crowd's end past the 160 m its players see people (REGION_REACH_SPLIT) while they stand within some 230 m of each
+ * other along an axis (240 m in steps of 1/30 s; crowdTravel.test.ts measures both, driving near a car's top speed):
+ * further apart it follows later, and the one in front sees where the crowd ends (at 320 m apart, 75 m or more
+ * ahead); one of them taken further alone (a console's or a script's teleport) walks empty streets until the others
+ * come, and none of them is taken anywhere alone while a teleport holds them all (simCore.ts). Any teleport waits while a move is on
  * its way (inFlight), so nobody it sets down out of the old spot's sight comes into view after the player arrives.
  * What breaks if it is removed? The crowd stays round the start: walk off and the streets empty.
  */

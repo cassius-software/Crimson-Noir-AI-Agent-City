@@ -290,7 +290,9 @@ export class SimCore {
   /**
    * Doors asked for (the 'interact' command) by a player whose teleport has not gone yet (held for the crowd's cut, or
    * waiting for its move), by player, in order: opened from the step after they arrive, before that step's commands,
-   * so a door asked for after a teleport opens where it took them. At most MAX_DOORS.
+   * so a door asked for after a teleport opens where it took them. A later teleport of theirs drops them: it would take
+   * them out of that car again, so they end on foot where it takes them, as without a travelling window. At most
+   * MAX_DOORS.
    */
   readonly #doors: number[] = []
   /** The rooms' frames (properties.ts homeFrames, then skyFrames for rooms 7 and 8): the city's nine, a generated region's halls, or none. */
@@ -958,7 +960,13 @@ export class SimCore {
         // comes into view after the player arrives. One player of several taken alone is never held for a cut (the
         // others would see it), only for a move on its way.
         const to = { x, z, ...(y !== undefined && { y }), ...(party && { party }) }
-        if (k === 0 && (this.#avatars.length === 1 || party) && this.#travel?.teleport(to, this.#simTime, this.#crowdSeq) === 'held') {
+        const travels = k === 0 && (this.#avatars.length === 1 || party !== undefined)
+        // A player a shared screen's teleport holds goes where it takes them all: one of theirs alone would be lost at
+        // the landing, or (waiting for the cut on its way) take them back to streets it empties, in the state showing it.
+        if (!travels && this.#heldForCut(k)) throw new Error(`teleport: player ${k + 1} is on the way somewhere with the others: teleport them once they arrive`)
+        // Doors asked for on the way to an earlier spot: this teleport would take them out of the car again.
+        this.#dropDoors(party ? 0 : k, party ? party.length : k)
+        if (travels && this.#travel?.teleport(to, this.#simTime, this.#crowdSeq) === 'held') {
           this.#waiting.clear()
           for (const rec of [...this.#recruits]) this.#release(rec, 'the operator went elsewhere')
           return
@@ -1001,9 +1009,18 @@ export class SimCore {
         if ([x, z, heading].some((n) => Number.isNaN(n))) throw new Error('recover: x, z and heading must be finite')
         const at = fleet.position(v, this.#pos)
         // A driver is taken past the crowd's travelling window by a teleport, which sets the crowd down round them out
-        // of their sight; their car put back there would leave them in streets nobody walks (crowdTravel.ts).
-        if (this.#travel && this.#driving.includes(v) && this.#travel.isJump(x ?? at.x, z ?? at.z)) {
-          throw new Error(`recover: car ${v.index} has a driver, who would be taken past the crowd's window with it (teleport them instead)`)
+        // of their sight; their car put back there would leave them in streets nobody walks (crowdTravel.ts). Put back
+        // while the window's move is on its way, it would show them people that move sets down out of where they were;
+        // while their own teleport has not gone, it would stand where the window is not yet (and they leave it there).
+        const driver = this.#travel ? this.#driving.indexOf(v) : -1
+        if (driver >= 0) {
+          if (this.#onTheWay(driver)) throw new Error(`recover: car ${v.index}'s driver is on the way somewhere (put it back once they arrive)`)
+          if ((x !== undefined || z !== undefined) && this.#travel!.inFlight(this.#crowd)) {
+            throw new Error(`recover: the crowd's window is on its way round car ${v.index}'s driver (put it back once it shows, a step or two)`)
+          }
+          if (this.#travel!.isJump(x ?? at.x, z ?? at.z)) {
+            throw new Error(`recover: car ${v.index} has a driver, who would be taken past the crowd's window with it (teleport them instead)`)
+          }
         }
         this.#clearOfPeople('recover', x ?? at.x, z ?? at.z)
         fleet.recover(v, x, z, heading)
@@ -1393,9 +1410,18 @@ export class SimCore {
 
   /** Whether player `k`'s teleport has not gone yet: held for the crowd's cut, or waiting for the window's move. */
   #onTheWay(k: number): boolean {
-    if (this.#waiting.has(k)) return true
+    return this.#waiting.has(k) || this.#heldForCut(k)
+  }
+
+  /** Whether player `k` is held for the crowd's cut: the lone player, or one a shared screen's teleport takes along. */
+  #heldForCut(k: number): boolean {
     const to = this.#travel?.landing
     return !!to && (k === 0 || k <= (to.party?.length ?? 0))
+  }
+
+  /** Drops the doors players `from` to `to` (inclusive) asked for on the way somewhere (#doors). */
+  #dropDoors(from: number, to: number): void {
+    for (let i = this.#doors.length - 1; i >= 0; i--) if (this.#doors[i] >= from && this.#doors[i] <= to) this.#doors.splice(i, 1)
   }
 
   /**

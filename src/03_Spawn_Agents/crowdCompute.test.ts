@@ -2309,16 +2309,30 @@ test('the crowd kernels are the texts every GPU\'s remembered kernel was learnt 
   // the reason, and name the keys it replaces in EARLIER_SOURCES when every GPU compiles the new text as the old (the
   // one line that leaves a travelling window's resting people as they are), or empty that list when it may not.
   assert.equal(kernelSourcesKey(), '942d5684', 'the kernels\' fingerprint over the source texts')
-  assert.deepEqual(EARLIER_SOURCES, ['213bc725', '70e1ea00'], 'the texts before the resting line, development and shipped')
-  const shipped = () => {
+  // kernelSourcesKey over given texts of the three files, as they are (development) or as the build ships them.
+  const texts = () => ['crowd', 'crowdWay', 'crowdWayLite'].map((f) => readFileSync(new URL(`./${f}.wgsl`, import.meta.url), 'utf8'))
+  const keyOf = (wgsl: readonly string[], lean: boolean) => {
     let h = 0x811c9dc5
-    for (const text of [JSON.stringify(CROWD_WORKGROUP), ...['crowd', 'crowdWay', 'crowdWayLite'].map((f) => leanWgsl(readFileSync(new URL(`./${f}.wgsl`, import.meta.url), 'utf8')))]) {
+    for (const text of [JSON.stringify(CROWD_WORKGROUP), ...wgsl.map((t) => (lean ? leanWgsl(t) : t))]) {
       for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
       h = Math.imul(h ^ 0xff, 0x01000193)
     }
     return (h >>> 0).toString(16).padStart(8, '0')
   }
-  assert.equal(shipped(), '57efc5a8', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
+  assert.equal(keyOf(texts(), false), kernelSourcesKey(), 'the files on disk are the texts the key is taken over')
+  assert.equal(keyOf(texts(), true), '57efc5a8', 'the fingerprint the build ships (vite.config.ts leanShaders: the texts without comments)')
+  // EARLIER_SOURCES names the texts as they were before the resting line, worked out here rather than pinned, so that
+  // whoever brings another edit in from either side is stopped: after an edit every GPU compiles alike, the keys of
+  // the texts before it go in the list (and this check moves to them); after any other, the list is emptied and this
+  // check goes.
+  const resting = '  // Someone a travelling street window has at rest (crowdRows.ts REST: under the ground, far off every map) is left\n' +
+    '  // exactly as they are, as binAgents and cull leave them: not moved, sensed, counted or drawn.\n' +
+    '  if (p.y < -50.0) { return; }\n'
+  const [crowd, ...ways] = texts()
+  assert.equal(crowd.split(resting).length, 2, 'crowd.wgsl simulate holds the resting line once')
+  const before = [crowd.replace(resting, ''), ...ways]
+  assert.deepEqual(EARLIER_SOURCES, [keyOf(before, false), keyOf(before, true)],
+    'crowdKernelMemory.ts EARLIER_SOURCES names the kernels before the resting line, development and shipped: an edit besides it came in (decide the list again: see its comment)')
   const fnv = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16).padStart(8, '0') }
   assert.equal(fnv(crowdShader(512)), 'd988655d', 'the city\'s module and the page\'s cull, full kernel')
   assert.equal(fnv(crowdShader(2500, undefined, undefined, 'lite')), '26643201', 'the city\'s light kernel at the phone\'s crowd')

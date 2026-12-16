@@ -69,7 +69,8 @@ test('the record: read back only where it was learnt (the kernels\' fingerprint,
     assert.deepEqual(loadKernelMemory(old, HERE), record({ at: 1234, sources: earlier }), `learnt under ${earlier}`)
     assert.equal(loadKernelMemory(old, { ...HERE, ua: HERE.ua.replace('156', '157') }), null, 'an earlier key keeps every other condition')
   }
-  assert.ok(EARLIER_SOURCES.length > 0 && !EARLIER_SOURCES.includes(HERE.sources) && !EARLIER_SOURCES.includes('ffffffff'))
+  // (An edit that may change what a compiler accepts empties the list: then nothing above ran, and none is named.)
+  assert.ok(!EARLIER_SOURCES.includes(HERE.sources) && !EARLIER_SOURCES.includes('ffffffff'))
   // Anything that is not a record reads as nothing.
   const raw = JSON.stringify(record())
   for (const bad of [null, '', 'x', '[]', '{}', '"lite"', raw.replace('"v":1', '"v":2'), raw.replace('"from":"lite"', '"from":"full"'), raw.replace('"from":"lite"', '"from":"heavy"'),

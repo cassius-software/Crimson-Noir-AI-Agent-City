@@ -10,7 +10,8 @@
  * player's sight in the frames on both sides; a far teleport holds the player where they were until the very step
  * whose frame first shows people round the destination (or after LANDING_S, if the crowd is slow to say); teleports
  * sent every step still land; a second far teleport during a cut lands after the first; any teleport waits for a move
- * on its way; split screen is never held, and two players 240 m apart never see where the crowd ends; recruits and
+ * on its way; split screen is never held, and two players some 230 m apart never see where the crowd ends, even
+ * driving against a late readback; recruits and
  * rallies wait while a teleport is held; and the HUD's count is the people in the world.
  * What breaks if it is removed? The window could cut in front of a player, land them in empty streets, never land
  * them, or show people popping in at the edge of their view, and only a player would see it.
@@ -34,13 +35,14 @@ const { generateLakefront, ZONE } = await import('../01_Initialize_World/lakefro
 const { packOf } = await import('../01_Initialize_World/lakefrontPack.ts')
 const { layoutOf, RegionPlaces, regionPhysics, regionStart } = await import('../01_Initialize_World/region/regionWorld.ts')
 const { regionPlacement } = await import('../01_Initialize_World/region/placement.ts')
-const { mapStreetGrid, streetGridOf } = await import('../01_Initialize_World/region/streets.ts')
+const { mapStreetGrid, SEG, streetGridOf } = await import('../01_Initialize_World/region/streets.ts')
+const { workplacesAt } = await import('../01_Initialize_World/interiors.ts')
 const { CrowdHost } = await import('../03_Spawn_Agents/crowdHost.ts')
-const { HIDE, HIDE_SPLIT, REGION_REACH_SPLIT } = await import('../03_Spawn_Agents/crowdReseat.ts')
-const { isResting, REST_FLOOR } = await import('../03_Spawn_Agents/crowdRows.ts')
+const { HIDE, HIDE_SPLIT, REGION_REACH, REGION_REACH_SPLIT } = await import('../03_Spawn_Agents/crowdReseat.ts')
+const { isResting, OP_PLACE, readRow, REST_FLOOR, ROW_FLOATS } = await import('../03_Spawn_Agents/crowdRows.ts')
 const { FOLLOW } = await import('../03_Spawn_Agents/crowdWindow.ts')
 const { skillsOf } = await import('../03_Spawn_Agents/skills.ts')
-const { LANDING_S } = await import('./crowdTravel.ts')
+const { CrowdTravel, LANDING_S } = await import('./crowdTravel.ts')
 const { SimCore } = await import('./simCore.ts')
 const { ENTER_RANGE, MODES, POSE } = await import('./simProtocol.ts')
 type Host = InstanceType<typeof CrowdHost>
@@ -504,12 +506,112 @@ for (const [apart, edge] of [[240, REGION_REACH_SPLIT], [320, 80]] as const) {
   })
 }
 
+/**
+ * The travelling window alone (no realm, no kernel) against a crowd that stands still and reads back `late` states
+ * after each step, with its players moving every step, also while a move is on its way (the realm's teleports wait
+ * for it, so the tests above cannot see that). Players drive east from the start at `speed`, the second `apart` m
+ * behind the first. Returns the nearest anyone set down or rested came to a player, in the frames on both sides, and
+ * the nearest a player came to where the shown window's crowd ends (its lines and their sidewalks).
+ */
+function drive(o: { dt: number; late: number; speed: number; apart: number }) {
+  const n = 2048
+  const B = METRO.streets.blocks
+  const segs: [number, number, number][] = []
+  for (let m = 0; m <= B; m++) for (let k = 0; k < B; k++) if (METRO.streets.h[m * B + k] & SEG.walk) segs.push([0, m, k])
+  for (let k = 0; k <= B; k++) for (let m = 0; m < B; m++) if (METRO.streets.v[k * B + m] & SEG.walk) segs.push([1, k, m])
+  // Everyone on a walk of the start window, on its sidewalks, from a fixed draw.
+  let seed = 5
+  const draw = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32 }
+  const truth = new Float32Array(2 * n)
+  for (let i = 1; i < n; i++) {
+    const [axis, line, a] = segs[Math.floor(draw() * segs.length)]
+    const along = a * P + 4.9 + (0.1 + 0.8 * draw()) * (P - 9.8), across = line * P + (draw() < 0.5 ? 1 : -1) * 4.9 + (draw() - 0.5) * 1.4
+    truth[2 * i] = METRO.streets.originX + (axis === 0 ? along : across)
+    truth[2 * i + 1] = METRO.streets.originZ + (axis === 0 ? across : along)
+  }
+  const travel = new CrowdTravel(METRO.map, workplacesAt(METRO.placement.workplaces), METRO.streets, n)
+  type Win = { k0: number; m0: number; epoch: number }
+  let win: Win = { k0: METRO.streets.originX / P, m0: METRO.streets.originZ / P, epoch: 0 }
+  const shown: { xz: Float32Array; window: Win }[] = []
+  let moves: { window: Win; rows: Float32Array; count: number }[] = []
+  const crowd: { agentCount: number; readout: { seq: number; xz: Float32Array; window: Win }; recenter(move: { window: Win; rows: Float32Array; count: number }): void } = {
+    agentCount: n,
+    readout: { seq: 0, xz: truth.slice(), window: { ...win } },
+    recenter(move: { window: Win; rows: Float32Array; count: number }) {
+      moves.push({ window: { ...move.window }, rows: move.rows.slice(0, move.count * ROW_FLOATS), count: move.count })
+    },
+  }
+  const bounds = travel.window.bounds
+  let went = 0, made = 0, nearestSet = Infinity, nearestEdge = Infinity, time = 0
+  let lastFrame: Float32Array | null = null, lastPlayers: { x: number; z: number }[] = []
+  for (let s = 0; s < 3000 && travel.at.k0 < bounds.k0[1]; s++) {
+    went += o.speed * o.dt
+    time += o.dt
+    const players = [{ x: METRO.start.x + went, z: METRO.start.z }]
+    if (o.apart > 0) players.push({ x: METRO.start.x + Math.max(0, went - o.apart), z: METRO.start.z })
+    // The realm plans before the crowd step; the crowd step applies what it was handed.
+    travel.step(crowd as never, s + 1, () => players, () => new Set(), () => [], time)
+    for (const m of moves) {
+      for (let r = 0; r < m.count; r++) {
+        const row = readRow(m.rows, r)
+        if (row.op === OP_PLACE) { truth[2 * row.agent] = row.pos[0]; truth[2 * row.agent + 1] = row.pos[2] }
+      }
+      win = m.window
+      made++
+    }
+    moves = []
+    shown.push({ xz: truth.slice(), window: { ...win } })
+    const frame = shown[Math.max(0, shown.length - 1 - o.late)]
+    crowd.readout = { seq: s + 1, xz: frame.xz, window: frame.window }
+    const f = frame.xz
+    if (lastFrame) {
+      for (let i = 1; i < n; i++) {
+        const ax = lastFrame[2 * i], az = lastFrame[2 * i + 1], bx = f[2 * i], bz = f[2 * i + 1]
+        if (ax === bx && az === bz) continue
+        for (const p of [...players, ...lastPlayers]) {
+          if (!isResting(ax)) nearestSet = Math.min(nearestSet, Math.hypot(ax - p.x, az - p.z))
+          if (!isResting(bx)) nearestSet = Math.min(nearestSet, Math.hypot(bx - p.x, bz - p.z))
+        }
+      }
+    }
+    lastFrame = f
+    lastPlayers = players
+    // Where the shown window's crowd ends, along each side the map goes on past.
+    const w = frame.window
+    for (const p of players) {
+      if (w.k0 > bounds.k0[0]) nearestEdge = Math.min(nearestEdge, p.x - (w.k0 * P - 5.6))
+      if (w.k0 < bounds.k0[1]) nearestEdge = Math.min(nearestEdge, w.k0 * P + SIDE + 5.6 - p.x)
+      if (w.m0 > bounds.m0[0]) nearestEdge = Math.min(nearestEdge, p.z - (w.m0 * P - 5.6))
+      if (w.m0 < bounds.m0[1]) nearestEdge = Math.min(nearestEdge, w.m0 * P + SIDE + 5.6 - p.z)
+    }
+  }
+  return { made, went, nearestSet, nearestEdge }
+}
+
+// Near a car's top speed (ring0.ts RING0.maxVelocity, 50 m/s), in steps of 1/30 s with readbacks two states late,
+// and in a phone's steps of 0.1 s (LANDING_S) with readbacks three late. A lone player sees nobody set down within
+// REGION_REACH, nor the crowd's end; two players sharing a screen see neither within REGION_REACH_SPLIT while some
+// 230 m apart (240 m in the shorter steps), and at 320 m apart the one in front sees the crowd end 75 m or more ahead
+// (crowdTravel.ts says so).
+for (const [dt, late, apart, reach, edge] of [
+  [1 / 30, 2, 0, REGION_REACH, REGION_REACH], [0.1, 3, 0, REGION_REACH, REGION_REACH],
+  [1 / 30, 2, 240, REGION_REACH_SPLIT, REGION_REACH_SPLIT], [0.1, 3, 230, REGION_REACH_SPLIT, REGION_REACH_SPLIT], [0.1, 3, 320, REGION_REACH_SPLIT, 75],
+] as const) {
+  test(`${apart > 0 ? `two players ${apart} m apart` : 'a lone player'} driving at 48 m/s in ${dt === 0.1 ? '0.1 s' : '1/30 s'} steps, readbacks ${late} states late: nobody set down within ${reach} m, the crowd ending ${edge} m or more ahead`, () => {
+    const r = drive({ dt, late, speed: 48, apart })
+    assert.ok(r.made >= 20 && r.went > 1000, `${r.made} moves over ${r.went.toFixed(0)} m`)
+    assert.ok(r.nearestSet >= reach, `someone set down or rested ${r.nearestSet.toFixed(1)} m from a player`)
+    assert.ok(r.nearestEdge >= edge, `the crowd ended ${r.nearestEdge.toFixed(1)} m from a player`)
+  })
+}
+
 test('someone at rest is nobody: not in the HUD count and below the floor', async () => {
   const { core, step } = await boot()
   let x = METRO.start.x
   const z = METRO.start.z
   let st = step()
-  let rested = 0
+  let rested = 0, woken = 0
+  let last: Float32Array | null = null
   for (let s = 0; s < 400; s++) {
     x += 2.5
     st = step([{ c: 'teleport', x, z }])
@@ -517,12 +619,16 @@ test('someone at rest is nobody: not in the HUD count and below the floor', asyn
     let n = 0
     for (let i = 1; i < N; i++) {
       if (away(st.crowdFrame, i)) { n++; assert.ok(isResting(st.crowdFrame[4 * i])) }
+      else if (last && away(last, i)) woken++
     }
     rested = Math.max(rested, n)
     assert.equal(st.crowd.about, N - 1 - n)
+    last = st.crowdFrame.slice()
   }
   assert.ok(core.travel!.at.epoch > 5)
-  assert.ok(rested >= 0)
+  // The walk rests people (a window with fewer walks than the start's holds its density) and wakes some again.
+  assert.ok(rested > 0, `${rested} at rest at most`)
+  assert.ok(woken > 0, `${woken} woken`)
 })
 
 /** The fleet's cars as a state's poses have them. */
@@ -531,6 +637,22 @@ function carsOf(st: State, count: number) {
     const o = i * POSE.stride
     return { i, x: st.poses[o + POSE.x], z: st.poses[o + POSE.z], heading: st.poses[o + POSE.heading], mode: MODES[st.poses[o + POSE.mode]] }
   })
+}
+
+/** The reasons a state's refused commands give. */
+const refusals = (st: State) => st.events.filter((e) => e.e === 'rejected').map((e) => (e as { reason: string }).reason)
+
+/** Beside car `c`'s driver's door, as App's showWalk 'fleet' puts the visitor (2 m out from its side). */
+const besideCar = (c: { x: number; z: number; heading: number }) => ({ x: c.x + Math.cos(c.heading) * 2, z: c.z - Math.sin(c.heading) * 2 })
+
+/** The parked car furthest from the start that a teleport beside it is a cut for, and the parked car nearest it. */
+function farAndNearCars(st: State, t: NonNullable<Booted['core']['travel']>, count: number) {
+  const parked = carsOf(st, count).filter((c) => c.mode === 'parked')
+  const from = (c: { x: number; z: number }) => Math.hypot(c.x - METRO.start.x, c.z - METRO.start.z)
+  const far = parked.filter((c) => t.isJump(c.x, c.z)).sort((a, b) => from(b) - from(a))[0]
+  const near = parked.sort((a, b) => from(a) - from(b))[0]
+  assert.ok(far && near && far.i !== near.i, 'a far parked car and a near one')
+  return { far, near }
 }
 
 test('a door asked for while a teleport is held opens where it lands (the first walk\'s car step), never where the player was', async () => {
@@ -626,4 +748,239 @@ test('a driven car is never put back past the crowd\'s window (its driver would 
   const other = carsOf(st, CARS).find((c) => c.i !== near0.i && c.mode === 'parked')!
   st = step([{ c: 'recover', i: other.i, x: to.x, z: to.z, heading: 0 }])
   assert.equal(st.events.filter((e) => e.e === 'rejected').length, 0, JSON.stringify(st.events))
+})
+
+test('a door asked for on the way somewhere is dropped by a later teleport of theirs, which would take them out of that car again: they end on foot where it takes them, as without a travelling window', async () => {
+  const CARS = 48
+  const ends: { driving: number; off: number; entered: number[] }[] = []
+  for (const map of [true, false]) {
+    const { core, step } = await boot({ cars: CARS, gpu: true, latency: 1, map })
+    const t = core.travel ?? (await boot({ cars: CARS, gpu: true, latency: 1 })).core.travel!
+    let st = step()
+    const { far, near } = farAndNearCars(st, t, CARS)
+    const a = besideCar(far), b = besideCar(near)
+    // One batch: beside the far car, its door, then beside the near one.
+    st = step([{ c: 'teleport', x: a.x, z: a.z }, { c: 'interact' }, { c: 'teleport', x: b.x, z: b.z }])
+    const entered: number[] = []
+    for (let s = 0; s < 90; s++) {
+      for (const e of st.events) if (e.e === 'entered') entered.push((e as { index: number }).index)
+      st = step()
+    }
+    ends.push({ driving: st.driving, off: Math.hypot(st.avatar.x - b.x, st.avatar.z - b.z), entered })
+  }
+  const [travelled, city] = ends
+  assert.equal(travelled.driving, -1, `on foot (${JSON.stringify(ends)})`)
+  assert.equal(city.driving, -1, 'on foot without a travelling window too')
+  assert.ok(travelled.off < 1 && city.off < 1, `beside the near car: ${JSON.stringify(ends)}`)
+  assert.deepEqual(travelled.entered, [], 'no door opened at the near car')
+})
+
+test('a door asked for right after a near teleport that waits for a move on its way opens where it lands', async () => {
+  const CARS = 48
+  for (const latency of [2, 6]) {
+    const { core, host, step } = await boot({ cars: CARS, gpu: true, latency })
+    const t = core.travel!
+    let st = step()
+    const car = carsOf(st, CARS).filter((c) => c.mode === 'parked').sort((a, b) => Math.hypot(a.x - METRO.start.x, a.z - METRO.start.z) - Math.hypot(b.x - METRO.start.x, b.z - METRO.start.z))[0]
+    const to = besideCar(car)
+    // Walk somewhere the window follows to, but whose next window still holds the car within a step's reach.
+    let found = false
+    for (let a = 0; a < 16 && !found; a++) {
+      for (let r = 40; r <= 200 && !found; r += 10) {
+        const q = { x: METRO.start.x + r * Math.cos((a * Math.PI) / 8), z: METRO.start.z + r * Math.sin((a * Math.PI) / 8) }
+        if (t.isJump(q.x, q.z)) continue
+        const next = t.window.follow(t.at, q)
+        if (next === t.at) continue
+        const there = t.window.recentre(to)
+        if (Math.abs(there.k0 - next.k0) > 1 || Math.abs(there.m0 - next.m0) > 1) continue
+        st = step([{ c: 'teleport', x: q.x, z: q.z }])
+        for (let s = 0; s < 10 && !t.inFlight(host); s++) st = step()
+        found = t.inFlight(host)
+      }
+    }
+    assert.ok(found, `latency ${latency}: a move on its way`)
+    assert.equal(t.isJump(to.x, to.z), false, 'beside the car is within reach')
+    st = step([{ c: 'teleport', x: to.x, z: to.z }])
+    assert.ok(Math.hypot(st.avatar.x - to.x, st.avatar.z - to.z) > 1, 'the teleport waits')
+    st = step([{ c: 'interact' }])
+    const entered: number[] = []
+    for (let s = 0; s < 60; s++) {
+      for (const e of st.events) if (e.e === 'entered') entered.push((e as { index: number }).index)
+      st = step()
+    }
+    assert.deepEqual(entered, [car.i], `latency ${latency}: the car beside where they landed`)
+    assert.equal(st.driving, car.i)
+  }
+})
+
+test('on a shared screen, nobody a Visit holds is taken anywhere alone: their own teleports are refused, before its cut is planned and while it is on its way, and everyone lands at the party\'s spots among people', async () => {
+  const second = { x: METRO.start.x + 20, z: METRO.start.z }
+  const { core, gpu, step } = await boot({ spawns: [second], gpu: true, latency: 2 })
+  const t = core.travel!
+  let st = step()
+  const to = farSpot(core)
+  const beside = { x: to.x + 1.5, z: to.z }
+  st = step([{ c: 'teleport', x: to.x, z: to.z, party: [beside] }])
+  assert.ok(t.landing, 'held')
+  const alone = [{ c: 'teleport', x: METRO.start.x + 3, z: METRO.start.z }, { c: 'teleport', player: 1, x: second.x + 3, z: second.z }]
+  st = step(alone)
+  assert.equal(refusals(st).filter((r) => /player [12] is on the way somewhere with the others/.test(r)).length, 2, JSON.stringify(st.events))
+  // Once its cut is on its way, too.
+  let s = 0
+  while (!t.inFlight(gpu!) && t.landing && s++ < 60) st = step()
+  assert.ok(t.landing && t.inFlight(gpu!), 'the cut is on its way')
+  st = step(alone)
+  assert.equal(refusals(st).filter((r) => /is on the way somewhere with the others/.test(r)).length, 2, JSON.stringify(st.events))
+  while (t.landing && s++ < 120) st = step()
+  assert.ok(Math.hypot(st.avatars[0].x - to.x, st.avatars[0].z - to.z) < 1 && Math.hypot(st.avatars[1].x - beside.x, st.avatars[1].z - beside.z) < 1, 'both where the Visit took them')
+  const w = new Watch()
+  w.check(st, 0, 'landed')
+  for (let k = 0; k < 60; k++) w.check(st = step(), HIDE_SPLIT, `after ${k}`)
+  for (const p of st.avatars) assert.ok(near(st.crowdFrame ?? w.last!, p.x, p.z, 150) > 40, 'among people')
+})
+
+test('a Visit held while a move is on its way drops the teleports that were waiting for it: everyone lands at the party\'s spots', async () => {
+  const second = { x: METRO.start.x + 20, z: METRO.start.z }
+  const { core, host, step } = await boot({ spawns: [second], gpu: true, latency: 4 })
+  const t = core.travel!
+  let x = METRO.start.x
+  const z = METRO.start.z
+  let st = step()
+  for (let s = 0; t.at.epoch === 0 && s < 600; s++) { x += 2.5; st = step([{ c: 'teleport', x, z }, { c: 'teleport', player: 1, x: x + 20, z }]) }
+  assert.ok(t.inFlight(host), 'a move on its way')
+  // Player 2 steps back 30 m: their teleport waits for the move.
+  const back = { x: st.avatars[1].x - 30, z: st.avatars[1].z }
+  st = step([{ c: 'teleport', player: 1, x: back.x, z: back.z }])
+  assert.ok(Math.hypot(st.avatars[1].x - back.x, st.avatars[1].z - back.z) > 1, 'it waits')
+  const to = farSpot(core)
+  const beside = { x: to.x + 1.5, z: to.z }
+  st = step([{ c: 'teleport', x: to.x, z: to.z, party: [beside] }])
+  assert.ok(t.landing, 'held')
+  for (let s = 0; t.landing && s < 200; s++) st = step()
+  assert.ok(Math.hypot(st.avatars[1].x - beside.x, st.avatars[1].z - beside.z) < 1, `player 2 beside player 1, not at the spot they asked for before (${st.avatars[1].x.toFixed(1)}, ${st.avatars[1].z.toFixed(1)})`)
+  for (let s = 0; s < 30; s++) st = step()
+  assert.ok(Math.hypot(st.avatars[1].x - beside.x, st.avatars[1].z - beside.z) < 1, 'and still there a second on')
+  assert.ok(near(st.crowdFrame!, st.avatars[1].x, st.avatars[1].z, 150) > 40, 'among people')
+})
+
+test('a party is taken only from player 1, with one spot for each other player, each within a few metres of player 1\'s along either axis', async () => {
+  const second = { x: METRO.start.x + 20, z: METRO.start.z }, third = { x: METRO.start.x + 10, z: METRO.start.z + 5 }
+  const to2 = (await boot({ spawns: [second] }))
+  const to = farSpot(to2.core)
+  const cases: [string, BootOpts, unknown[], RegExp][] = [
+    ['three players, one spot', { spawns: [second, third] }, [{ c: 'teleport', x: to.x, z: to.z, party: [{ x: to.x + 1.5, z: to.z }] }], /each of the 2 other players/],
+    ['two players, two spots', { spawns: [second] }, [{ c: 'teleport', x: to.x, z: to.z, party: [{ x: to.x + 1.5, z: to.z }, { x: to.x - 1.5, z: to.z }] }], /each of the 1 other players/],
+    ['a spot 40 m off along z', { spawns: [second] }, [{ c: 'teleport', x: to.x, z: to.z, party: [{ x: to.x, z: to.z + 40 }] }], /party\[0\] stands more than/],
+    ['a spot 40 m off along x', { spawns: [second] }, [{ c: 'teleport', x: to.x, z: to.z, party: [{ x: to.x + 40, z: to.z }] }], /party\[0\] stands more than/],
+    ['a party from player 2', { spawns: [second] }, [{ c: 'teleport', player: 1, x: second.x + 30, z: second.z, party: [{ x: second.x + 31.5, z: second.z }] }], /only player 1 takes the others along/],
+  ]
+  for (const [label, opts, cmds, why] of cases) {
+    const { core, step } = await boot({ ...opts, gpu: true })
+    const was = step().avatars.map((a) => ({ x: a.x, z: a.z }))
+    let st = step(cmds)
+    assert.ok(refusals(st).some((r) => why.test(r)), `${label}: ${JSON.stringify(st.events)}`)
+    assert.equal(core.travel!.landing, null, `${label}: nobody held`)
+    for (let s = 0; s < 10; s++) st = step()
+    st.avatars.forEach((a, k) => assert.ok(Math.hypot(a.x - was[k].x, a.z - was[k].z) < 5, `${label}: player ${k + 1} stays`))
+    assert.equal(core.halted, false, `${label}: the realm runs on`)
+  }
+})
+
+test('on a shared screen, a door player 2 asks for while a Visit holds them opens where they land', async () => {
+  const CARS = 48
+  for (const latency of [0, 2]) {
+    const second = { x: METRO.start.x + 4, z: METRO.start.z }
+    const { core, step } = await boot({ cars: CARS, gpu: true, latency, spawns: [second] })
+    const t = core.travel!
+    let st = step()
+    const { far } = farAndNearCars(st, t, CARS)
+    const p2 = besideCar(far)
+    const p1 = { x: p2.x + Math.cos(far.heading) * 1.5, z: p2.z - Math.sin(far.heading) * 1.5 }
+    st = step([{ c: 'teleport', x: p1.x, z: p1.z, party: [p2] }])
+    assert.ok(t.landing, 'held')
+    st = step([{ c: 'interact', player: 1 }])
+    const entered: number[] = []
+    let landed = false
+    for (let s = 0; s < 90; s++) {
+      for (const e of st.events) if (e.e === 'entered') entered.push((e as { index: number }).index)
+      landed ||= Math.hypot(st.avatars[1].x - p2.x, st.avatars[1].z - p2.z) < 1
+      if (!landed) assert.equal(st.drivings[1], -1, 'no door opens before they land')
+      st = step()
+    }
+    assert.deepEqual(entered, [far.i], `latency ${latency}`)
+    assert.equal(st.drivings[1], far.i, `latency ${latency}: player 2 at the wheel of the car they were taken to`)
+  }
+})
+
+test('a driven car is not put back while its driver is on the way somewhere, nor moved while the window\'s move is on its way; player 2\'s no further than player 1\'s', async () => {
+  const CARS = 48
+  // Player 1 at the wheel of the nearest parked car, then teleported far: held, still at the wheel.
+  {
+    const { core, gpu, step } = await boot({ cars: CARS, gpu: true, latency: 2 })
+    const t = core.travel!
+    let st = step()
+    const { near: car } = farAndNearCars(st, t, CARS)
+    const side = besideCar(car)
+    step([{ c: 'teleport', x: side.x, z: side.z }])
+    for (let s = 0; s < 10 && st.driving < 0; s++) st = step(s === 1 ? [{ c: 'interact' }] : [])
+    assert.equal(st.driving, car.i, 'at the wheel')
+    for (let s = 0; s < 30; s++) st = step()
+    const to = farSpot(core)
+    st = step([{ c: 'teleport', x: to.x, z: to.z }])
+    assert.ok(t.landing, 'held')
+    for (let s = 0; s < 60 && !t.inFlight(gpu!); s++) st = step()
+    assert.ok(t.landing && t.inFlight(gpu!), 'the cut is on its way')
+    // At the destination (within the cut's window), or righted where it stands: both refused.
+    const here = { x: st.poses[car.i * POSE.stride + POSE.x], z: st.poses[car.i * POSE.stride + POSE.z] }
+    st = step([{ c: 'recover', i: car.i, x: to.x + 30, z: to.z, heading: 0 }, { c: 'recover', i: car.i, x: here.x, z: here.z, heading: 0 }])
+    assert.equal(refusals(st).filter((r) => /driver is on the way somewhere/.test(r)).length, 2, JSON.stringify(st.events))
+    for (let s = 0; s < 120 && t.landing; s++) st = step()
+    assert.ok(Math.hypot(st.avatar.x - to.x, st.avatar.z - to.z) < 1 && st.driving === -1, 'landed on foot')
+    assert.ok(Math.hypot(st.poses[car.i * POSE.stride + POSE.x] - to.x, st.poses[car.i * POSE.stride + POSE.z] - to.z) > 500, 'the car stayed where it was')
+  }
+  // At the wheel, put back a few metres on each step: taken while no move is on its way, refused while one is.
+  {
+    const { core, host, step } = await boot({ cars: CARS, latency: 3 })
+    const t = core.travel!
+    let st = step()
+    const { near: car } = farAndNearCars(st, t, CARS)
+    const side = besideCar(car)
+    step([{ c: 'teleport', x: side.x, z: side.z }])
+    for (let s = 0; s < 10 && st.driving < 0; s++) st = step(s === 1 ? [{ c: 'interact' }] : [])
+    assert.equal(st.driving, car.i, 'at the wheel')
+    let cx = st.poses[car.i * POSE.stride + POSE.x]
+    const cz = st.poses[car.i * POSE.stride + POSE.z]
+    let taken = 0, waited = 0
+    for (let s = 0; s < 240; s++) {
+      const moving = t.inFlight(host)
+      st = step([{ c: 'recover', i: car.i, x: cx + 1.5, z: cz, heading: Math.PI / 2 }])
+      const no = refusals(st)
+      if (moving) {
+        assert.ok(no.some((r) => /window is on its way round car/.test(r)), `step ${s}: ${JSON.stringify(no)}`)
+        waited++
+      } else {
+        assert.deepEqual(no, [], `step ${s}`)
+        cx += 1.5
+        taken++
+      }
+    }
+    assert.ok(t.at.epoch >= 3, `${t.at.epoch} moves`)
+    assert.ok(taken > 100 && waited > 0, `${taken} taken, ${waited} refused while a move was on its way`)
+  }
+  // Player 2 at the wheel: put back past the window, refused as player 1's would be.
+  {
+    const second = { x: METRO.start.x + 4, z: METRO.start.z }
+    const { core, step } = await boot({ cars: CARS, spawns: [second] })
+    const t = core.travel!
+    let st = step()
+    const { near: car } = farAndNearCars(st, t, CARS)
+    const side = besideCar(car)
+    step([{ c: 'teleport', player: 1, x: side.x, z: side.z }])
+    for (let s = 0; s < 10 && st.drivings[1] < 0; s++) st = step(s === 1 ? [{ c: 'interact', player: 1 }] : [])
+    assert.equal(st.drivings[1], car.i, 'player 2 at the wheel')
+    const to = farSpot(core)
+    st = step([{ c: 'recover', i: car.i, x: to.x, z: to.z, heading: 0 }])
+    assert.ok(refusals(st).some((r) => /has a driver, who would be taken past the crowd's window/.test(r)), JSON.stringify(st.events))
+    assert.ok(Math.hypot(st.poses[car.i * POSE.stride + POSE.x] - to.x, st.poses[car.i * POSE.stride + POSE.z] - to.z) > 500, 'the car stays')
+  }
 })

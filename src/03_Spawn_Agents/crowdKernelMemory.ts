@@ -66,7 +66,8 @@ export type KernelFloor = Exclude<CrowdKernel, 'full'> | 'none'
  * - 213bc725, 70e1ea00: the kernels before a travelling window's resting people (crowd.wgsl simulate's one early
  *   return for anyone under the floor, as binAgents and cull already had).
  * An edit that could change what a compiler accepts or how long it takes (a new loop, a new binding, a new pass)
- * must empty this list instead: every GPU is then asked afresh.
+ * must empty this list instead: every GPU is then asked afresh. crowdCompute.test.ts works these keys out from
+ * today's texts without the resting line, so any other edit to the kernels stops there until the list is decided again.
  */
 export const EARLIER_SOURCES: readonly string[] = Object.freeze(['213bc725', '70e1ea00'])
 
