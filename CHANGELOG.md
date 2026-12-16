@@ -38,6 +38,43 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   unchanged. Not verified: the blur's cost on a real lite phone with `access glass on`, and forced colours in a real
   Windows contrast theme.
 
+- **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
+  has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
+  actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
+  upright it taps, holds or drags each by touch. After every press it reads from the city what the press did: the avatar
+  walked more than half a metre; the run was faster than 3.4 m/s and more than 1.4 times the walk; the head turned; the
+  clock moved an hour; ghost view went on and off again; the HUD went and came back; one more ping stood than before;
+  the microphone settled at the other of open and muted; the console opened and shut; a conversation opened with a
+  stand-in partner and closed; the car's door opened; the handbrake held the car within 0.25 m through a second of full
+  throttle on the city's own clock and let it go; the throttle drove it; the brake slowed it; the reset lifted it more
+  than 0.15 m. That is 65 checks: 15 for each of the four families, one in each that counts those that passed, and one
+  for the mouse, which a click on the city must capture and which must then turn the head with no button held (the drag,
+  read with the mouse free, is the keys' own look). `src/controlsSmoke.test.ts` (4 tests) holds the scenario's list to
+  the city's own `ControlAction`, each family's table to that list and the routine to a check for each action, so a
+  control added to the city fails the test until the scenario presses it. What it is not: it is one Chrome on Linux on a
+  software GPU with injected events; the gamepad is a script in place of the browser's gamepad list; each phone is a
+  user agent, a screen size and touch emulation; the person Talk speaks to is a stand-in a debug hook offers. No real
+  pad, no Safari, no Android system. It presses each action one way (W but not A, S, D or the arrows on foot, `]` but
+  not `[`, no steering). *What is proven on which platform* now rests four cells on it (keys and mouse and the gamepad
+  on a desktop, touch under the two phone profiles), which had said that touch left Run, Ping, Brake, Handbrake and
+  Reset untapped and that a pad's triggers, shoulders and menu were never pressed in the city; no cell changes its word,
+  since a stand-in stays "in part", and the table holds 291 proofs. Three things the harness learnt: a finger is lifted
+  alone by a touch end that lists it (a touch move without it lifts nothing); a button in the pad's menu is let go when
+  the page shows what it did, because a held one acts again after 380 ms and three of the city's frames under the menu's
+  glass took up to 1.5 s on the software GPU; and a press at a fixed place does not always land on the city, because
+  Sloane's card stands in the middle of a desktop window until she is answered, so the mouse now presses where the page
+  says the canvas shows. That last one reaches the older `desktop` scenario too: its drag now begins on bare city with
+  the mouse let go, and its note that a headless browser cannot capture the mouse is gone, since this one does. A second
+  read of the scenario and of these words by Claude (two readers, each followed by one that tried to refute it) raised
+  11 points, and 10 held: the handbrake's hold had been a count of frames, short enough on a fast machine for a car with
+  nothing holding it to pass; the microphone passed at its first change, "opening" included; the line that counts the
+  actions counted those failed without a press; the keys' look was never told apart from a captured mouse, and the click
+  before it had landed on Sloane's card; the test took a call inside a comment for a call; a comment gave the list's
+  order wrongly; and four more points were sentences here, in the manual or in the table that said more than a check
+  read. Each is answered in the scenario, its test and the wording. Run here before CI: `desktop` and `controls` in the
+  local Chrome on this change as it stands on main, every check passing (150 s and 462 s); an earlier run failed two
+  gamepad checks on the menu fault named above, which is how that was found.
+
 - **Programs in files: `cns` runs a Crimson Noir Script program kept in a file.** With the console's operating layer,
   `/bin/cns` (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads a file of at most 32,768 bytes of UTF-8 text, has the
   language check and compile all of it, and only then runs it, with the words after the file as its arguments:
@@ -3207,12 +3244,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
-- **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
-  `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated
-  `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file stays open until
-  he does, because the plan it was made under and its terms for commercial use are still unread and it shows the
-  earlier title. And he asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the
-  terminal's first name; only the owner's account can delete a release, and it was still published that day.
+- **The support table, read twice more and corrected.** *What is proven on which platform* (`MANUAL.md`, written from
+  `tools/verify/support.json`) has two more readings by AI assistants answered in it. The first went over the Safari and
+  iPhone rows as they were rewritten for the Safari check: 20 points, of which a second run tried 12 and upheld 9, and
+  the author tried the other 8 against the code. The second held every row and every remark against the repository after
+  thirteen pull requests had merged since the rows were last held to it, three readers each followed by a run that tried
+  to refute what it raised: 16 points, 15 upheld. No cell changed its word and the counts stand (153 cells, 290 proofs,
+  13 remarks). What the rows say now that they did not: Safari on a hosted Mac with macOS 26 does try the city's start,
+  and a start whose GPU hangs is marked not judged in a green run (the row had said the start was not judged at all); an
+  iPhone before iOS 26 is shown, in a real older Safari in the Simulator, to get the card that says it needs iOS 26, and
+  six sentences that ask for a real Mac or iPhone (the real-device cell of the Safari, iPhone, .ipa and macOS app rows,
+  and the start cell of those two apps) now name macOS 26 or iOS 26 as the floor; the desktop row names T among the keys
+  it presses, and says Sloane's chip, her goal view and a stand-in partner's conversation are measured at 200 % text (it
+  had said 200 % text was not measured); the phone stand-ins say the Talk chip is tapped under the iPhone profile, that
+  the lite profile's glass is solid under the Android one, and that the on-screen keys are shown or offered there; the
+  three UEFI rows credit the screen scaling to the disk image's boot alone, since the ISO's boot ends at its self-test;
+  the Linux app's one click is said to happen only if the recovery card shows; and the Windows on Arm row says no
+  Windows app has a model runner, by design, where it had read as a gap to be filled. The manual's list of what fails
+  the test had left out one case, now named: a workflow added, removed or renamed, or one that changes whether it runs
+  for pull requests or on main. The licence record says of the cover picture what the gate does: it reads the policy's
+  entry, not the picture, so its question stays open until the entry is rewritten. No check was added or changed by
+  this, and no person has signed the table off.
+- **The licence record: where the cover picture came from, and the old release.** `docs/ip-audit.md` (§8, points 1
+  and 5) now records two things the owner said on 28 November 2026, and `tools/license/policy.json` the first of
+  them. He generated `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file
+  stays open for as long as the policy's entry carries it (the gate reads the entry, not the picture), because the
+  plan it was made under and its terms for commercial use are still unread and it shows the earlier title. And he
+  asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the terminal's first name;
+  only the owner's account can delete a release, and it was still published that day.
   Nothing a build ships changes.
 - **Every overlay is one black glass with a crimson light.** The HUD, Sloane's chip and card, a conversation's panel, the
   onboarding, the first walk, the action card, the ways out, the shops' card, a home's card, the wardrobe, the thumb
@@ -3818,6 +3877,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **The console lessons no longer break when a program is added to `/bin`.** Lesson 13 said `/bin` held 67 programs
+  and expected `ls /bin | wc -l` to print 67, so when `cns` came in (68 programs) the lesson told a visitor who typed
+  the line exactly "not yet", and main's ci went red. The lessons now name no count: the line that counts `/bin`, and
+  the line that says "there are N programs", pass with whatever number the console prints, and the yes says the
+  number is how many programs there are. Lesson 15's `/bin/ca*` line passes with every name that starts with `ca`, in
+  order, `cal` and `cat` among them. The tests read the count from the console's own shell, and a new test holds the
+  three lines that read `/bin` as a whole to a bigger `/bin` (a count past a hundred, one more name that starts with
+  `ca`), so the programs the Crimson Noir Script tools add next leave every lesson true.
 
 - **Sloane's chip and her card ran off the screen at a large text size.** Under the minimap on a phone
   (`src/07_Execute_Actions/Concierge.tsx` `CHIP_AT.compact`) her chip kept 18 rem, anchored at the right, so at 150 %
