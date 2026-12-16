@@ -2069,7 +2069,7 @@ const discardDeriv: Scene = {
   name: 'discard-deriv',
   rules: [
     'discard makes a helper that runs on and writes nothing', 'derivatives and implicit sampling sit at the top level', 'fine derivatives: within the row for x, within the column for y',
-    'a write before a discard takes place; one after it does not', 'the implicit level of detail from fine rates of change', 'A16', 'A2', 'A1 (grid)',
+    'a write before a discard takes place; one after it does not', 'an implicit-level sample after a discard, at a level of exactly 1 (nothing of A7 or A8 left)', 'A16', 'A2', 'A1 (grid)',
   ],
   device: {},
   grid: DERIV_SHAPES.map((s) => s.map((t) => t.map(([x, y]) => [x, y] as const) as unknown as Tri)),
