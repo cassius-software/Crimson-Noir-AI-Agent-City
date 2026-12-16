@@ -196,14 +196,15 @@ const PARTICIPLE = '(?!(?:need|feed|seed|speed|breed|bleed|proceed|succeed|excee
  * wish's verb ('may you have a great day', 'may she rest in peace', 'may you all have a great night'), but not 'have'
  * before a word, a look, a minute, a seat, a turn, one, more, some, time or 'to', which asks, nor a verb before a word
  * that asks leave or a past participle (MAY_LEAVE: 'may he be excused', 'may she rest here', 'may they sleep over',
- * 'may this be returned'). After we, 'never', 'always', or meeting again ('may we meet again', 'may we see each other
- * again soon', 'may we cross paths once more') where the clause ends or only a farewell follows, since 'may we meet
- * again tomorrow' asks; 'may I' always asks.
+ * 'may this be returned'). After we, 'never', 'always' before a wish's verb ('may we always be friends', since 'may we
+ * always come here' asks), or meeting again ('may we meet again', 'may we see each other again soon', 'may we cross
+ * paths once more') where the clause ends or only a farewell follows, since 'may we meet again tomorrow' asks; 'may I'
+ * always asks.
  */
 const WISH_VERB = 'be|find|live|enjoy|rest|sleep|prosper|fare|thrive|shine|feel better|get home|always|never|forever|stay (?:safe|well|warm|strong|healthy|happy)'
 const MAY_WISH = `${WISH_VERB}|have(?! (?:a (?:word|look|minute|moment|second|sec|chat|go|seat|try|turn|drink|bite|piece|copy|break)|one|another|more|some|any|time|to) )`
 const MAY_LEAVE = `here|there|now|first|next|too|over|let|${PARTICIPLE}`
-const MAY_WE_WISH = ` (?:never|always) | (?:meet|see each other|cross paths) (?:again|once more)(?: soon| someday| one day)?${ONLY_BYE}`
+const MAY_WE_WISH = ` (?:never|always (?:be|have|find|remember|stay|love|cherish|keep|live|walk|stand)) | (?:meet|see each other|cross paths) (?:again|once more)(?: soon| someday| one day)?${ONLY_BYE}`
 /** A verb before a person, which asks ('do you', 'can I', "don't we"), but 'may' before a wish (MAY_WISH). */
 const AUX_PEOPLE = `(?:(?:${auxBut('may')}) (?:${PEOPLE})|may (?:i|we(?!${MAY_WE_WISH})|(?:you|u|ya|they|he|she)(?! (?:all |both )?(?:${MAY_WISH}) (?!(?:${MAY_LEAVE}) ))))`
 /**

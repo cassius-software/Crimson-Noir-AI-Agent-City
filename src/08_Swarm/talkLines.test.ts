@@ -465,7 +465,7 @@ test('intentOf: "may" wishes only with a wish\'s verb, so a wish closes and a qu
   // Before a person: a wish's verb (you, they, he, she, maybe all or both) or meeting again (we) where the clause ends.
   for (const text of [
     'may we meet again, bye', 'May you have a great day, bye', 'may she rest in peace, bye', 'may you all have a great night, see you', 'May we meet again soon. Goodbye.',
-    'may you both be happy, bye', 'may they find their way, take care', 'may we cross paths again, bye', 'may we never forget it, bye', 'may he feel better soon, bye',
+    'may you both be happy, bye', 'may they find their way, take care', 'may we cross paths again, bye', 'may we never forget it, bye', 'may we always be friends, bye', 'may we always have this, see you', 'may he feel better soon, bye',
   ]) everyForm(text, closes, 'a wish')
   // Anything else asks: 'may I', a person before any other verb, a wish's verb before a word that asks leave, 'have'
   // before a word or a turn, one of OTHERS, a noun before any other verb, and 'may it, this or that wait'.
@@ -475,7 +475,7 @@ test('intentOf: "may" wishes only with a wish\'s verb, so a wish closes and a qu
     ['may they have a turn', ', bye'], ['may the others come too', ', bye'], ['may someone help me', ', bye'], ['may everyone come in', ', see you'],
     ['may this wait till Monday', ', bye'], ['may it wait', ', bye'], ['may my friend come too', ', bye'], ['may all of us come too', ', bye'], ['may the kids stay', ', bye'],
     ['may my friend be excused', ', bye'], ['may the kids have some', ', bye'], ['may the rest of us go', ', bye'],
-    ['may this be returned', ', bye'],
+    ['may this be returned', ', bye'], ['may we always come here', ', bye'], ['may we always park here', ', see you'],
   ] as const) asked(q, after)
 })
 
@@ -549,9 +549,9 @@ test('intentOf: the prices of leaning one way, pinned so the docs can name them'
   for (const text of ['bye actually', 'bye sorry']) everyForm(text, closes, 'closes')
   // A wish read as a question: a wish's verb before a past participle asks leave ('may he be excused'), so these stay open.
   for (const text of ['may you be blessed, bye', 'may your days be blessed, bye']) everyForm(text, stays, 'held open')
-  // A question read as a wish: 'we' before 'always' or 'never', a meeting again where the clause ends, and 'had all'
-  // before a noun that names no people and a participle (as 'had all my questions answered' tells) close without the mark.
-  for (const q of ['may we always come here, bye', 'may we meet again, bye', 'had all the tickets sold, bye']) {
+  // A question read as a wish: a meeting again where the clause ends, and 'had all' before a noun that names no people
+  // and a participle (as 'had all my questions answered' tells) close without the mark.
+  for (const q of ['may we meet again, bye', 'had all the tickets sold, bye']) {
     for (const said of [q, spoken(q), ...heard(q)]) assert.equal(intentOf(said), 'bye', JSON.stringify(said))
   }
   // After a name, 'have all' before a plural and 'gotta', and anywhere 'do the others' before 'gotta', ask.
