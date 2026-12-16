@@ -2821,16 +2821,17 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   it take the whole height, left of the minimap where the window leaves 18 rem across and otherwise over it. Wherever
   the panel lies over the minimap or the HUD's microphone pill (there, on a phone held sideways at 200 %, or on a wide
   screen at a large text size), the microphone's switch stands in the panel's head instead (the same button, a tap
-  away), also once the pill has widened with a sentence heard; once the panel has come to rest over it, the switch stays
-  there until the panel goes, moves to another place or the window changes size, so it does not hop in and out with each
-  sentence, and then goes back to its corner. On a phone, a panel that comes to rest clear of the minimap leaves the
-  switch in its corner, also in the next conversation after one at 200 % text and on a phone turned while you talk. The
-  panel holds the transcript, a line saying whether they are thinking or speaking, and an ordinary text field; at a
-  large text size the transcript gives way first, so the field and Send stay in view, and where 11 rem is not left above
-  the HUD's captions at the foot the panel stands over them and they are hidden until it closes or rises above them. `T`
-  puts the keyboard in the field, even from a focused button (never from another text field), the pad does too unless
-  the microphone is open, and a tap never does, so no on-screen keyboard comes up unasked. Holding `T` a moment too long
-  types nothing into the field.
+  away), also once the pill has widened under the panel with a sentence heard (the switch moves before the widened pill
+  is drawn); once the panel has come to rest over it, the switch stays there until the panel goes, moves to another
+  place, or the window or the text size changes, so it does not hop in and out with each sentence, and then goes back to
+  its corner. On a phone, a panel that comes to rest clear of the minimap leaves the switch in its corner, also in the
+  next conversation after one at 200 % text, on a phone turned while you talk and after the text size changes while you
+  talk (the Menu's Text size, or `access text`). The panel holds the transcript, a line saying whether they are thinking
+  or speaking, and an ordinary text field; at a large text size the transcript gives way first, so the field and Send
+  stay in view, and where 11 rem is not left above the HUD's captions at the foot the panel stands over them and they
+  are hidden until it closes or rises above them. `T` puts the keyboard in the field, even from a focused button (never
+  from another text field), the pad does too unless the microphone is open, and a tap never does, so no on-screen
+  keyboard comes up unasked. Holding `T` a moment too long types nothing into the field.
 - **Talking.** They open with a short line of their own at once. While you stand in front of them or beside them their
   head eases round to look at you, and back as the conversation closes; as you pass behind their shoulder it swings back
   to the front, and from behind it does not turn, though the conversation opens and goes on there all the same. The
@@ -2847,85 +2848,120 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   again; or a goodbye, said or typed. The goodbye rule leans one way on purpose: a goodbye missed costs a press of Done,
   one wrongly heard would cut you off mid-question. A line is never a goodbye when it ends with "?" (typed, even "bye?"
   or "see you later?"), when a question word turns a verb and its subject round ("so what do you do, bye", "which way is
-  it, bye"), when it asks to be told something ("tell me where I need to go, bye", "show me how it works, bye"), or when
-  any of its clauses opens as a question. A clause opens as a question when, after its small words ("ok", "so", "well",
-  "wait", "sorry", "thanks", "um" and the like) and maybe a name, it starts with a question word ("what can I say, bye",
-  "Mira, where is it? Bye"), with "is it", "can that", "was there" and the like, or with a verb that asks (do, does,
-  did, is, are, am, was, were, have, has, had, can, could, will, would, should, shall, may, might or must, or a negative
-  such as "don't", "can't" or "isn't", with its apostrophe or without) before I, you, we, they, he or she, or before
-  everyone, everybody, anyone, anybody, someone, somebody, people, y'all, others or the others ("so do I have to go",
-  "boss, does everyone have to go", "do y'all have to go", "dont I have to go"). Before everyone and the like, "do" or
-  "did" followed by "a", "an" or "proud" tells ("do everyone a favour, bye", "do everyone proud, bye"), and so does
-  "have", "has" or "had" followed by what a request or a plan says: over, round, around or ready where the clause ends
-  or only a farewell follows ("have everyone over, bye"); a word in -ing (not everything, anything, something or
-  nothing) with at most two more words, none of them "got", before that end ("have someone waiting, gotta go", "have
-  people coming over, gotta go"); one of 43 plain verbs whose past is spelt otherwise, such as call, meet, wait, pick or
-  bring ("have someone call me, bye"); or "to" and meet, see, thank, visit, feed, talk to, catch up with, look after,
-  care for, pick up or get back to ("have someone to meet, bye"). "Has everyone everything they need, bye", "has anyone
-  around here seen Mira, bye" and "have the others to go, bye" still ask. After a name, a possessive whose noun ends the
-  clause or comes only before a farewell tells ("Mira is everyone's favourite, bye", "Mira has everyone's number, gotta
-  go"), and one that goes on asks ("boss, does anyone's phone work, bye"). "May I" always asks. "May" before you, they,
-  he or she (maybe with "all" or "both") wishes only before be, find, live, enjoy, rest, sleep, prosper, fare, thrive,
-  shine, feel better, get home, always, never, forever, stay safe (well, warm, strong, healthy or happy) or have, though
-  not "have" before a word, a look, a minute, a seat, a turn and the like, one, another, more, some, any, time or "to",
-  and not where the word after that verb is here, there, now, first, next, too, over, let or a past participle: "may you
-  have a great day, bye", "may she rest in peace, bye" and "may you all have a great night, see you" close; "may you
-  help me, bye", "may he come too, bye", "may he be excused, bye" and "may they have some water, bye" do not. "May we"
-  wishes only before "never", before "always" and be, have, find, remember, stay, love, cherish, keep, live, walk or
-  stand, or before meeting again ("meet again", "see each other again", "cross paths once more", maybe with "soon")
-  where the clause ends or only a farewell follows: "may we always be friends, bye" and "may we meet again, bye" close;
-  "may we always come here, bye", "may we meet again tomorrow, bye" and "may we go now, bye" do not. A modal (can,
-  could, will, would, should, shall, might or must) before the, my, your, his, her, our or their, or before everyone and
-  the like, asks too, after a name as well ("Mira, can the others come"), and so does "may" before everyone and the like
-  ("may someone help me, bye"); "may" before it, this, that, there, these, those or "all", or before the, my, your and
-  the like and a noun, asks unless one of the wishing verbs above but "have", or come true, go well, win, rise, last,
-  bless or flourish, follows within three words, and not before here, there, now, first, next, too, over, let or a past
-  participle: "may it go well, bye", "may all your dreams come true, bye" and "may there be peace, see you" close; "may
-  this wait till Monday, bye", "may my friend come too, bye" and "may the kids stay, bye" do not. With only small words
-  before it, any of those verbs but "have", "had" and "may" before "all" asks ("is all well"), and so does any but those
-  three before the, my, your, his, her, our or their ("do the others need to go", "does your boss need to go"), so "have
-  the best day, bye" closes and "do your best, bye" stays open for Done. At the head of a clause "have all" or "had all"
-  asks only before people ("have all the others gone, bye", "have all of you got to go"); before gone, left, been, come,
-  arrived, finished or got, straight after "all" or after up to three words ("have all left, see you", "had all the kids
-  gone, bye"); before a plural or a group and "got to", "gotta" or "had to" ("have all the staff gotta go"); or before a
-  past participle straight after "all" ("have all eaten, bye"). "Have all" also asks before a noun and a past participle
-  ("have all the tickets sold, bye"), and "had all" before a noun that names people and one ("had all the kids eaten,
-  bye"). So "have all the fun, bye", "had all day, see you" and "Had all my questions answered, thanks, bye" close.
-  After a name, "had all" asks only before those going words, or a past participle straight after "all": "Mira had all
-  the guests seated, bye" closes. A name, a noun or "these" as the subject is not told from a statement's first word:
-  without a "?" at its end, "does Mira have to go" closes, and so do "I mean does your boss have to go", "hey boss do my
+  it, bye"), when it asks to be told something ("tell me where I need to go, bye", "show me how it works, bye"), when
+  any of its clauses asks whether everyone or the others have to go, wherever in the clause (do, does, did, have, has or
+  had, or a negative, before everyone, the others and the like and have to, need to, got to or gotta: "to be honest do
+  the others need to go, bye"), or when any of its clauses opens as a question. A clause opens as a question when, after
+  its small words ("ok", "so", "well", "wait", "sorry", "thanks", "um" and the like), a lead-in from a fixed list ("I
+  mean", "in that case", "I wonder", "I was wondering", "quick question", "just checking", "one more thing", "tell me",
+  "out of curiosity", "oh my god", "on second thought", "honestly", "listen" and the like) and maybe a name, it starts
+  with a question word ("what can I say, bye", "Mira, where is it? Bye"), with "is it", "can that", "was there" and the
+  like, or with a verb that asks (do, does, did, is, are, am, was, were, have, has, had, can, could, will, would,
+  should, shall, may, might or must, or a negative such as "don't", "can't" or "isn't", with its apostrophe or without)
+  before I, you, we, they, he or she, or before everyone, everybody, anyone, anybody, someone, somebody, people, y'all,
+  others or the others ("so do I have to go", "I mean do I have to go, bye", "quick question do I have to go, bye",
+  "boss, does everyone have to go", "do y'all have to go", "dont I have to go"); a plain goodbye opened so still closes
+  ("I mean it, bye", "in that case, see you", "one thing at a time, bye", "I guess so, bye"). Before everyone and the
+  like, "do" or "did" followed by "a", "an" or "proud" tells ("do everyone a favour, bye", "do everyone proud, bye"),
+  and so does "have", "has" or "had" followed by what a request or a plan says: over, round, around or ready where the
+  clause ends or only a farewell follows ("have everyone over, bye"); a word in -ing (not everything, anything,
+  something or nothing) with at most two more words, none of them "got", before that end ("have someone waiting, gotta
+  go", "have people coming over, gotta go"); one of 42 plain verbs whose past is spelt otherwise, such as call, meet,
+  wait, pick or bring ("have someone call me, bye"); or "to" and meet, see, thank, visit, feed, talk to, catch up with,
+  look after, care for, pick up or get back to ("have someone to meet, bye"). "Has everyone everything they need, bye",
+  "has anyone around here seen Mira, bye", "has anyone phone signal here, bye" and "have the others to go, bye" still
+  ask. After a name, a possessive whose noun ends the clause or comes only before a farewell tells ("Mira is everyone's
+  favourite, bye", "Mira has everyone's number, gotta go"), and one that goes on asks ("boss, does anyone's phone work,
+  bye"). "May I" always asks. "May" before you, they, he or she (maybe with "all" or "both"), or before a noun (it,
+  this, that, there, these, those or "all" and up to three more words, or the, my, your, his, her, our or their and one
+  to three words, none of them be, have, and, or or to), wishes only before what a wish says, from a fixed list: "have"
+  and a good, great, safe, happy or such day, night, trip, one or life, a long life, fun, luck, the best of luck, sweet
+  dreams, peace and the like; "be" and well, safe, happy, blessed, loved, at peace and the like, or "ever in your
+  favour"; "enjoy" and your evening, the rest of the day and the like; "never" and forget, change, part and the like;
+  rest in peace or easy, sleep well or tight, find your way or peace, live long, get home safe, get well, stay safe or
+  well, feel better and the like; "always" or "forever" and be, remember, love, cherish, find your way, live long, stay
+  safe, keep in touch, stay friends, stand together and the like; and prosper, thrive, flourish or fare. After a noun,
+  come true, go well or smoothly, work out, come your way, bless you and rise to meet you wish too, and so does "the
+  force (the lord, the light and the like) be with you". None of these wishes before if, whether, to, here, there, now,
+  first, next, over, off, let or please (prosper and the rest before here, there, now, first, next, too, over, let or a
+  past participle), and shine, win, rise and last wish only where the clause ends or only a farewell follows. After
+  "we", only "always" or "never" before a wish's verb wishes, and meeting again ("meet again", "see each other again",
+  "cross paths once more", maybe with soon, someday or one day, after "all of us" or "all of you" too) where the clause
+  ends or only a farewell follows. So "may you have a great day, bye", "may she rest in peace, bye", "may you all have a
+  great night, see you", "may you be blessed, bye", "may your days be blessed, bye", "may the force be with you, bye",
+  "may there be peace, see you", "may all your dreams come true, bye", "may it go well, bye", "may we always be friends,
+  bye" and "may we meet again, bye" close; "may I go now, bye", "may you help me, bye", "may he come too, bye", "may
+  they have water, bye", "may he have my seat, bye", "may he rest a while, bye", "may the dog sleep inside, bye", "may
+  she be my partner, bye", "may it be possible to stay, bye", "may they enjoy the pool, bye", "may the kids stay and
+  have fun, bye", "may we always stay here, bye", "may we meet again tomorrow, bye" and "may this wait till Monday, bye"
+  do not. A modal (can, could, will, would, should, shall, may, might or must) before the, my, your, his, her, our or
+  their, or before everyone and the like, asks too, after a name as well ("Mira, can the others come", "may someone help
+  me, bye"), and so do "may all of", "may all these", "may all those" and "may all" before the, my and the like ("may
+  all of us come too, bye", "Mira, may all of us come"); a "may" that wishes as above asks nothing ("may all of you have
+  a good night, bye"). With only small words or a lead-in before it, any of those verbs but "have" and "had" before
+  "all" asks ("is all well", "may all come in, bye"), and so does any but those two before the, my, your, his, her, our
+  or their ("do the others need to go", "does your boss need to go", "may the kids stay, bye"), so "have the best day,
+  bye" closes and "do your best, bye" stays open for Done. In the middle of a clause "may all" and a verb tells: "We may
+  all have to move soon, I have to go", "Things may all change, see you" and "it may all work out, see you" close. At
+  the head of a clause, after small words or a lead-in, "have all" or "had all" asks ("have all the kids gone, bye",
+  "have all the students understood, bye", "have all the guests at the party left, bye", "have all my friends left,
+  bye", "have all the tickets sold, bye", "had all the kids already eaten, bye", "listen, have all the kids gone, bye"),
+  but not before what a wish or a statement has there: the fun, the best, the luck or the time; fun or luck; sorts of,
+  kinds of, sort of, kind of or manner of; of it, this or that; day, night, week, weekend, year, morning, afternoon,
+  evening, summer or winter; along, together, that or this; I, we, you, they, he or she and need, needed, want, wanted,
+  wish, wished, could, can, asked, like, liked or ever ("have all you need, see you", "Had all I needed, bye"); or my
+  love, my best, my thanks, my heart or my blessings. Even these ask when gone, left, been, come, arrived, finished, got
+  or another past participle comes next or a word later ("have all the best seats gone, bye"). "Had all my" or "had all
+  our" and a thing tells too ("Had all my questions answered, thanks, bye", "had all our bags packed, bye"), and before
+  people (friends, kids, agents, guests, crew and the like) asks ("had all my agents gone, bye"). So "have all the fun,
+  bye", "have all the best, bye", "had all day, see you", "had all sorts of fun, bye" and "have all my love, bye" close.
+  After a name in the same clause, which may be a plural that is the subject ("Kids have all gone home, bye", "Guests
+  had all left, bye" and "Prices have all gone up, bye" close), "have all" or "had all" asks only before a noun of up to
+  five words and gone, left, been, come, arrived, finished or got, but not "got to" ("boss had all the kids gone, bye"),
+  and "have all" also before people ("boss have all the others gone, bye", "boss have y'all left, bye"), before a plural
+  or a group and "got to", "gotta" or "had to" ("mira have all the staff gotta go"), or before the, my, your, these or
+  those, up to three words and a past participle ("Mira have all the guests checked in, bye"); so "Mira had all the
+  guests seated, bye" and "boss had all the answers, gotta go" close. A name, a noun or "these" as the subject is not
+  told from a statement's first word: without a "?" at its end, "does Mira have to go" closes, and so do "hey boss do my
   agents have to go" and "do these guys have to go". Otherwise a line closes when it is only "later" or "so long", or
   when its last clause is a farewell alone, with small words before it ("ok", "well", "thanks"), a word such as "now",
   "then", "boss" or "all" after it, and a name first or last: "ok, bye", "bye Mira", "thanks, take care", "see you
   around, boss", "see you when I see you"; typed, "thanks, that's what I needed, bye", "OK, I know where to go now, bye"
   and "I'll tell you what, bye" close as well, as none of their clauses opens as a question. After a farewell only wait,
-  hold, hang, question, explain, wonder, wondering, wondered, btw, um, uh, hmm, er, so, ok, okay, alright, right, yeah
-  and yes are never a name, as they take it back, tag it or may lead into a question: "bye wait", "see you um", "see you
-  er" and "take care ok" stay open. Any other word there is a name or said in passing, so "see you anyway", "take care
-  please", "bye actually" and "bye sorry" close ("sorry" and "actually" take nothing back). A farewell alone as the
-  first clause closes when nothing after it might ask: "bye, I have to go now" closes, "bye, where is the station" and
-  "bye, wait, one more thing" do not. Any other line closes only when its farewell is your own and nothing in it might
-  ask: no question word, "if" or "whether", no verb that asks before I, you, we, they, he or she (a "may" that wishes
-  asks nothing), no modal before the, my, everyone or the like, no "may" that asks as above, no question whether
-  everyone or the others have to, need to or have got to go, however it is led into ("I mean does everyone have to go"),
-  no "is it" or "can that", no "tell me", "show me", "explain", "I wonder", "you think", "you mean", "any chance",
-  "wait", "hold on", "hang on", "one more thing", "question", "before I go" or "by the way", and no "?" anywhere. So "I
-  have to go now", "gotta go, see you", "I need to go, thanks", "see you later", "take care" and "talk later" close, and
-  so does "Sorry, I have to go"; "you need to go", "I don't have to go", "we dont need to go", "nice to see you", "I
-  cant see you" and "don't say goodbye" are not goodbyes. A line that asks in its words is answered and the conversation
-  stays open, typed or spoken: "bye, what do you do", "can you say goodbye", "would you look at the time, I have to go",
-  "where exactly do I need to go", "not sure if I need to go". "I'll see you when I get back" and "can you take care of
-  this?" are not goodbyes either. Spoken, a line is read as its recogniser writes it (see Words under Onboarding and the
-  spatial HUD). Desktop Chrome's own recogniser, which reads where the page's own is not ready or not to be had, writes
-  no punctuation, so a line heard there is one clause: "ok I know where to go now bye" stays open, and Done closes it.
-  The page's own recogniser writes capitals and sentence punctuation, so a line it heard reads as it would typed ("Okay,
-  I know where to go now. Bye." closes), but where a rising voice asked it may write a full stop: a clip of "See you
-  later?" came back "See you later." and closes, while typed "see you later?" stays open. It also ends when you walk on
-  (past 6 m while nothing is in progress, past 6.1 m at any time) or they stand on another floor (their feet more than
-  1.2 m above or below yours), a wall stands between you for a second and a half, they leave, you get in a car, open a
-  card, the console, Sloane's card or the pad's menu, hide the HUD, switch away from the tab, or a minute passes with
-  nothing going on. The on-screen keys do not end it: they type into its field. An ending you did not choose is one of
-  the HUD's messages ("Pedestrian 1234 (Rust) walked on."). A line that starts with Sloane's name ("Sloane, make it
+  hold, hang, question, explain, wonder, wondering, wondered, btw, um, uh, hmm, er, so, ok, okay, alright, right, yeah,
+  yes, really, eh and huh are never a name, as they take it back, tag it or may lead into a question: "bye wait", "see
+  you um", "see you er", "take care ok", "see you later really", "see you tomorrow eh" and "take care huh" stay open.
+  Any other word there is a name or said in passing, so "see you anyway", "take care please", "bye actually" and "bye
+  sorry" close ("sorry" and "actually" take nothing back). A farewell alone as the first clause closes when nothing
+  after it might ask: "bye, I have to go now" closes, "bye, where is the station" and "bye, wait, one more thing" do
+  not. A clause typed with its own "?" before a farewell holds the line open when it opens as a question with its "may"
+  read as "may", not as a wish, or has "have all" or "had all" at its head: typed, "may we meet again? Bye", "May you
+  have a great day? See you", "Have all the fun? See you" and "Had all I needed? Bye" stay open. A clause typed with its
+  "?" that asks in none of these ways closes before a farewell alone: "Really? Bye", "OK? Bye", "You too? Bye", "Got it?
+  Bye". Any other line closes only when its farewell is your own and nothing in it might ask: no question word, "if" or
+  "whether", no verb that asks before I, you, we, they, he or she (a "may" that wishes asks nothing), no "is it" or "can
+  that", no modal before the, my, everyone or the like, nor "may all of", no question whether everyone or the others
+  have to, need to or have got to go, no "tell me", "show me", "explain", "I wonder", "you think", "you mean", "any
+  chance", "wait", "hold on", "hang on", "one more thing", "question", "before I go" or "by the way", and no "?"
+  anywhere. So "I have to go now", "gotta go, see you", "I need to go, thanks", "see you later", "take care" and "talk
+  later" close, and so does "Sorry, I have to go"; "you need to go", "I don't have to go", "we dont need to go", "nice
+  to see you", "I cant see you" and "don't say goodbye" are not goodbyes. A line that asks in its words is answered and
+  the conversation stays open, typed or spoken: "bye, what do you do", "can you say goodbye", "would you look at the
+  time, I have to go", "where exactly do I need to go", "not sure if I need to go". "I'll see you when I get back" and
+  "can you take care of this?" are not goodbyes either. Spoken, a line is read as its recogniser writes it (see Words
+  under Onboarding and the spatial HUD). Desktop Chrome's own recogniser, which reads where the page's own is not ready
+  or not to be had, writes no punctuation, so a line heard there is one clause: "ok I know where to go now bye" stays
+  open, and Done closes it. The page's own recogniser writes capitals and sentence punctuation, so a line it heard reads
+  as it would typed ("Okay, I know where to go now. Bye." closes), but where a rising voice asked it may write a full
+  stop: a clip of "See you later?" came back "See you later." and closes, while typed "see you later?" stays open, and
+  "May we meet again. Bye." closes where typed "may we meet again? Bye" stays open. The rule's patterns are made ready
+  while the page is idle, once a page (two short lines read, each in an idle moment or after 4 s at most, or after 2 s
+  where the browser has no idle callback), so the first line you send need not wait for them. It also ends when you walk
+  on (past 6 m while nothing is in progress, past 6.1 m at any time) or they stand on another floor (their feet more
+  than 1.2 m above or below yours), a wall stands between you for a second and a half, they leave, you get in a car,
+  open a card, the console, Sloane's card or the pad's menu, hide the HUD, switch away from the tab, or a minute passes
+  with nothing going on. The on-screen keys do not end it: they type into its field. An ending you did not choose is one
+  of the HUD's messages ("Pedestrian 1234 (Rust) walked on."). A line that starts with Sloane's name ("Sloane, make it
   night") ends the conversation and goes on to her. Done, Esc, the pad's button, a line to Sloane, a car, a card, the
   console, the pad's menu and a hidden HUD or tab stop the person at once; when you walk on, a wall comes between you or
   they leave, a line already being heard finishes and a hired agent's line still being prepared is dropped.
@@ -2969,53 +3005,68 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   screen readers, phones, Safari and Firefox are unverified, and so are a partner's head turning, seen in a running city
   (the smoke test's stand-in partner is no one in the crowd), what desktop Chrome's own recogniser writes (the tests
   take its lines as lower case with no punctuation), what the page's own writes for a person's voice rather than a
-  synthesized clip, and whether the conversation still closes first when a physics state arrives late (the tests give a
-  fresh one each frame). On a phone held sideways at a large text size where less than 10 rem is left between the stick
-  and the buttons (568x320 at 150 %; 568x320, 640x360 and 667x375 at 200 %), the panel lies over the inner edge of the
-  stick's zone, and so does Sloane's chip on foot (and by 2 px at 640x360 at 150 %). A short wide window does not hold
-  the wide HUD, which overlaps itself; measured in Chromium in windows 640 to 1920 px across, at every 5 px of height
-  down to 500 px: at 200 % text its microphone pill lies over the minimap's disc in windows up to 705 px tall 853 px
-  across and wider, up to 725 px at 768 and 800 px across and up to 770 px at 640 and 700 px across, and the disc lies
-  over the progress chip up to 790 px tall at those widths (1366x768 among them), 810 px at 768 and 800 px across and
-  855 px at 640 and 700 px across; at 150 % the pill lies over the disc up to 525 px tall and the disc over the progress
-  chip up to 590 px, at every width. At 200 % in wide windows under about 560 px tall (700x500, 853x533 and 960x540
-  among them) Sloane's chip lies over the top of the minimap. Her chip lies over the microphone's pill at 200 % from 680
-  to 805 px tall in windows 853 px across and wider, 700 to 825 px at 768 and 800 px across and 745 to 870 px at 640 and
-  700 px across, and at 150 % from 510 to 600 px tall at every width (1024x576 among them). At 200 % her open card,
-  centred, covers the pill in every window under 1100 px across at any height from 540 to 1080 px: the whole pill at 760
-  px across and less, its switch out of reach; from 790 to 940 px all but its left end, its centre taking no click; from
-  950 to 1090 px only its right part. `V` still switches the microphone. The conversation's panel never covers the pill:
-  where it rests over it, the switch stands in its head and stays there until the panel goes or moves to another place,
-  even if the pill narrows again meanwhile (the pill stays hidden all that while), and a window that changes size asks
-  afresh. While the panel stands over the captions (most wide windows at 200 %) they are out of sight, and the person's
-  words are in the panel. In the smallest wide windows at 200 % her lines hold about three lines and scroll. The
-  captions' own place is not capped at the frame's top: with three caption lines at 200 % text, at every width, large
-  captions pass the frame's top in windows under 550 px tall and the window's top under 510 px, and huge ones the
-  frame's top under 604 px and the window's top under 564 px. The goodbye rule's prices, pinned in its tests: without a
-  "?" at its end, which Chrome's recogniser never writes and the page's often writes as a full stop, a question whose
-  subject is a name, a noun or "these" closes ("does Mira have to go", "I mean does your boss have to go", "hey boss do
-  my agents have to go", "do these guys have to go"); "may we meet again, bye" closes even when it asks, and so does
-  "had all the tickets sold, bye", worded as "Had all my questions answered, thanks, bye" is; "bye actually" and "bye
-  sorry" close. These goodbyes stay open for Done: "Mira is someone special, bye", "Sam has everyone covered, bye",
-  "Mira was someone I trusted, bye", "Today was everyone's day off, bye", "do your best, bye", "Did my best, bye", "Was
-  my pleasure, bye", "Is all good, see you", "tell Will the plan, see you" ("Will" read as the modal), "may you be
-  blessed, bye", "may your days be blessed, bye", "see you er" and, spoken, "mira have all your things gotta go" and
-  "mira as do the others gotta go". Found by running the rule, not pinned by a test: "have all my bags packed, gotta go"
-  stays open, and a question led into by words that are neither small words nor a name closes when a farewell alone
-  follows in a clause of its own, typed or as the page's recogniser writes it ("I mean does everyone have to go, bye",
-  "I mean do I have to go, bye"; spoken, as one clause, it stays open). Below 30 frames a second, as you walk or run
-  away, the partner's head may stop turning just before the conversation closes. The unit tests cover who is offered,
-  every ending, the replies and their screening, and the panel's field; the browser smoke test opens a conversation on a
-  desktop with `T` from a focused button, checks that a held `T` types nothing and that the panel stands clear of
-  Sloane's chip, sends "hi" and gets a reply, closes it with Esc and again with Done, and checks the chip and the panel
-  on foot at fourteen phone and tablet views (never over her chip, the microphone's badge a tap away and in the panel's
-  head only while the panel lies over the minimap) and at 200 % and 150 % text at eleven, with Sloane's chip on screen
-  and with two and three caption lines at the foot. On a desktop at 200 % text it checks Sloane's chip on screen with
-  each of its buttons a click away at 700x500 and 960x540, and her goal view at 1280x720 with the field, Continue and
-  Close inside her card and her line and the first goal to try in view; and conversations of eight lines with three
-  caption lines at 200 % (1280x720, 1024x640, 900x600) and 150 % (1100x600, 1280x720): the microphone's switch a click
-  away (the pill or its stand-in) and no pill under the panel, even widened by a long sentence, every caption line on
-  screen and clear of the panel or out of sight while it stands, and the field and Send in the panel.
+  synthesized clip, whether the conversation still closes first when a physics state arrives late (the tests give a
+  fresh one each frame), and how long the goodbye rule's patterns take to make ready on a phone or in Safari. On a phone
+  held sideways at a large text size where less than 10 rem is left between the stick and the buttons (568x320 at 150 %;
+  568x320, 640x360 and 667x375 at 200 %), the panel lies over the inner edge of the stick's zone, and so does Sloane's
+  chip on foot (and by 2 px at 640x360 at 150 %). A short wide window does not hold the wide HUD, which overlaps itself;
+  measured in Chromium in windows 640 to 1920 px across, at every 5 px of height down to 500 px: at 200 % text its
+  microphone pill lies over the minimap's disc in windows up to 705 px tall 853 px across and wider, up to 725 px at 768
+  and 800 px across and up to 770 px at 640 and 700 px across, and the disc lies over the progress chip up to 790 px
+  tall at those widths (1366x768 among them), 810 px at 768 and 800 px across and 855 px at 640 and 700 px across; at
+  150 % the pill lies over the disc up to 525 px tall and the disc over the progress chip up to 590 px, at every width.
+  At 200 % in wide windows under about 560 px tall (700x500, 853x533 and 960x540 among them) Sloane's chip lies over the
+  top of the minimap. Her chip lies over the microphone's pill at 200 % from 680 to 805 px tall in windows 853 px across
+  and wider, 700 to 825 px at 768 and 800 px across and 745 to 870 px at 640 and 700 px across, and at 150 % from 510 to
+  600 px tall at every width (1024x576 among them). At 200 % her open card, centred, covers the pill in every window
+  under 1100 px across at any height from 540 to 1080 px: the whole pill at 760 px across and less, its switch out of
+  reach; from 790 to 940 px all but its left end, its centre taking no click; from 950 to 1090 px only its right part.
+  `V` still switches the microphone. Where the conversation's panel lies over the pill, the switch stands in its head
+  instead, and where a sentence heard widens the pill under the panel, the switch moves there before the browser draws
+  that frame (the desktop smoke test watches that frame in Chromium). Once the panel has come to rest over the pill, the
+  switch stays in its head until the panel goes or moves to another place, even if the pill narrows again meanwhile (the
+  pill stays hidden all that while), and a window or a text size that changes asks afresh, on the next frame. While the
+  panel stands over the captions (most wide windows at 200 %) they are out of sight, and the person's words are in the
+  panel. In the smallest wide windows at 200 % her lines hold about three lines and scroll. The captions' own place is
+  not capped at the frame's top: with three caption lines at 200 % text, at every width, large captions pass the frame's
+  top in windows under 550 px tall and the window's top under 510 px, and huge ones the frame's top under 604 px and the
+  window's top under 564 px. The goodbye rule's prices, pinned in its tests: without a "?" at its end, which Chrome's
+  recogniser never writes and the page's often writes as a full stop, a question whose subject is a name, a noun or
+  "these" closes ("does Mira have to go", "hey boss do my agents have to go", "do these guys have to go"); a meeting
+  again after "may we" or "may all of us" closes even when it asks ("may we meet again, bye", "may we cross paths again,
+  bye", "may all of us meet again, bye", "May we meet again soon. Goodbye."), and so does "had all my bags packed, bye",
+  worded as "Had all my questions answered, thanks, bye" is; spoken after a name with no comma, "mira have all left
+  bye", "mira have all eaten bye" and "mira had all the tickets sold bye" close, as "Kids have all gone home, bye" does
+  (typed or heard with the comma after the name, "Mira, have all left, bye" stays open); "bye actually" and "bye sorry"
+  close. These goodbyes stay open for Done: "Mira is someone special, bye", "Sam has everyone covered, bye", "Mira was
+  someone I trusted, bye", "Today was everyone's day off, bye", "do your best, bye", "Did my best, bye", "Was my
+  pleasure, bye", "Is all good, see you", "tell Will the plan, see you" ("Will" read as the modal), "Had all my friends
+  over, bye", "Kids have all the bags packed, bye", "have all my bags packed, gotta go", "see you er", "see you tomorrow
+  eh" and, spoken, "mira have all your things gotta go", "mira have all my thanks gotta go", "mira as do the others
+  gotta go", "quick question answered thanks bye", "tell me later bye" and "i wonder see you" (typed or heard with their
+  commas, the last three close). Found by running the rule, not pinned by a test: "may we see each other again, bye"
+  closes even when it asks, and so do spoken "mira had all the kids already eaten bye", typed "Boss have all left? bye"
+  and "come true" after any noun ("may the kids come true, bye"); a question led into by two words or more that are
+  neither small words, a listed lead-in nor a name, with no comma after them, closes when a farewell alone follows in a
+  clause of its own, typed or as the page's recogniser writes it ("to be honest do I have to go, bye", "as I said do I
+  have to go, bye"; spoken, as one clause, or with a comma after the lead-in, it stays open); and these goodbyes stay
+  open for Done: "take care er"; wishes the list does not hold, such as "may everyone have a great day, bye", "may we
+  all have a good night, bye", "may your day be great, bye" and "may you have a great day off, bye" ("off" stops the
+  wish); and, spoken, "may you find what you seek bye" and "god bless you gotta go". Below 30 frames a second, as you
+  walk or run away, the partner's head may stop turning just before the conversation closes. The unit tests cover who is
+  offered, every ending, the replies and their screening, and the panel's field; the browser smoke test opens a
+  conversation on a desktop with `T` from a focused button, checks that a held `T` types nothing and that the panel
+  stands clear of Sloane's chip, sends "hi" and gets a reply, closes it with Esc and again with Done, and checks the
+  chip and the panel on foot at fourteen phone and tablet views (never over her chip, the microphone's badge a tap away
+  and in the panel's head only while the panel lies over the minimap) and at 200 % and 150 % text at eleven, with
+  Sloane's chip on screen and with two and three caption lines at the foot, and, held sideways, the switch back in the
+  minimap's corner, a tap away, as the Menu's Text size goes from 200 % to 100 % or 125 % during a conversation. On a
+  desktop at 200 % text it checks Sloane's chip on screen with each of its buttons a click away at 700x500 and 960x540,
+  and her goal view at 1280x720 with the field, Continue and Close inside her card and her line and the first goal to
+  try in view; and conversations of eight lines with three caption lines at 200 % (1280x720, 1024x640, 900x600) and
+  150 % (1100x600, 1280x720): the microphone's switch a click away (the pill or its stand-in) and no pill under the
+  panel, even widened by a long sentence, not even in the frame it grows in, every caption line on screen and clear of
+  the panel or out of sight while it stands, and the field and Send in the panel.
 
 ## Recruitment
 
