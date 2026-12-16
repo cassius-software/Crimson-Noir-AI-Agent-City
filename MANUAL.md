@@ -4043,9 +4043,10 @@ macOS app's model, below).
     (the request's `think` is false), so the apps send the first form. Whatever the model still writes between
     `<think>` and `</think>` is dropped, with the tags and the newlines after the close, and so is a stray tag, so no
     thinking and no think tag reach Sloane's card; a think tag never ends the answer, even where the model's
-    vocabulary marks it a control token. Thinking tokens count toward the answer's cap, so an answer asked to think
-    can end at the cap with no words. A template that writes no `<think>` (Qwen2.5's, the tiny test model's) gets
-    nothing added.
+    vocabulary marks it a control token. Thinking tokens count toward the answer's cap, so a thinking block that
+    reaches half the cap is closed by the runner: it feeds the model the page's closing line and the close tag, and
+    the answer goes on to its words (`gen.rs` `think_budget`, the page's rule). A template that writes no `<think>`
+    (Qwen2.5's, the tiny test model's) gets nothing added.
   - **The kept context.** In llama.cpp Qwen3.5 is a hybrid model (`qwen35`): three layers in four keep a running
     state instead of a key-value cache, and llama.cpp cannot cut that state back to any place it likes. The runner
     used to keep what the last prompt shared with the next and cut the rest; with Qwen3.5 that cut is refused. So
@@ -4063,18 +4064,23 @@ macOS app's model, below).
   write themselves (`native/llm/tests/hybrid.rs`: four layers, the last with attention, the think tags as control
   tokens): llama.cpp loads it as hybrid; the next question reuses everything before the user's turn and a
   continuation everything before the closed thinking block, each giving the same greedy text as reading everything
-  again; another system prompt is read again in full; and a model that writes nothing but a control `<think>` shows
-  nothing and is not ended by it. All of these passed in the container that wrote this (`cargo test --release`: 26
-  unit tests, 3 in `hybrid.rs`, 18 in `tiny.rs`). Run by CI, and not counted as verified above: `native-llm.yml` on
+  again; another system prompt is read again in full; a model that writes nothing but a control `<think>` shows
+  nothing and is not ended by it; and a random tiny model asked to think, which never closes its block, has it closed
+  at half its cap and writes words after it (this test fails with the budget taken out). All of these passed in the
+  container that wrote this (`cargo test --release`: 26 unit tests, 4 in `hybrid.rs`, 18 in `tiny.rs`). Also run by
+  CI, and not counted as verified above: `native-llm.yml` on
   the real files, the 0.8B on each of its runners (`tests/real.rs`: the architecture `qwen35` and hybrid, the four
   markers one token each, the template's own source writing both thinking forms exactly as the runner does, the
   rendered prompt, an answer that ends by itself with no think tag, one asked to think that shows no think tag or turn
-  marker and, when it ends by itself, stays under a loose bound of 300 bytes, and the kept context going back exactly
-  to the snapshot taken as the assistant's turn opened, giving the same greedy text as a fresh read) and the 2B on its
-  x86-64 Linux and Apple silicon jobs (`tests/desktop.rs`: a few tokens with no think tag); their first runs are the
-  pull request that adds them. Not verified: whether these files' think tags are control tokens or plain ones (the
-  real-model test prints which), how long a snapshot takes on a real machine, and how well and how fast either model
-  converses.
+  marker and comes to its words, staying under a loose bound of 300 bytes when it ends by itself, and the kept
+  context going back exactly to the snapshot taken as the assistant's turn opened, giving the same greedy text as a
+  fresh read) and the 2B on its x86-64 Linux and Apple silicon jobs (`tests/desktop.rs`: a few tokens with no think
+  tag). On the pull request that adds them, on 16 December 2026, all passed on x86-64 Linux, arm64 Linux and Apple
+  silicon. The 0.8B's think tags are plain tokens there, neither control tokens nor an end of turn, which the filter
+  handles as it handles a control one. Asked to think at a 256-token cap, the 0.8B answered "yes" and ended its turn
+  after 142 tokens on all three runners; before the budget it ended after about 155 tokens on two runners and used
+  all 256 with no word on the third, so its thinking runs past the budget's 128 and the budget closed it. Not
+  verified: how long a snapshot takes on a real machine, and how well and how fast either model converses on one.
 - **The launcher's model** (`siteModel.ts` `APP_MODEL` and `launcherServes`, `tools/nix/model.nix`,
   `tools/web/launch.mjs`, App.tsx's `launcherSource`). The NixOS package, the one `nix run` starts and the module
   installs, carries the app's model too, so Sloane talks from the first launch on a Linux desktop as well: the same
@@ -4187,8 +4193,9 @@ macOS app's model, below).
   closes it itself, with a line of the page's own and the close tag (llama.cpp's reasoning budget), so the answer
   comes to its words. CI's browser check showed why on its first run, on 16 December 2026: asked to think, before the
   budget, Qwen3.5 0.8B and 2B each thought through all 2,048 tokens of a desktop's cap and wrote no word (597 s and
-  1,155 s on the runner's processor). Whether the budget brings their words is that check's to show; it had not run
-  with the budget when this was written. `ask connect inpage` takes no address and no key.
+  1,155 s on the runner's processor). With the budget, the same day, the check passed: each wrote 1,035 pieces of
+  thinking (the 1,024-token budget and the closing line) and then the answer in words, "17 plus 25 is 42" and "17
+  plus 25 equals 42." (294 s and 392 s). `ask connect inpage` takes no address and no key.
 - **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has
   shader-f16, and on the processor everywhere else, phones included, so the model never takes the GPU a phone draws
   the city with. `on` asks for the GPU on any device and `off` keeps it on the processor; the choice holds from the
@@ -7296,6 +7303,10 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   limit and wrote no word, which failed the check (see `ask think` above). The answers also showed how far these
   small models are from good talk: the 2B gave its first answer again, word for word, to the second question, and on
   the phone profile both models wrote parts of the system prompt's list of city actions into their answers.
+- **With the thinking budget** (the next run, the same day): every check passed for both models. Asked to think, each
+  wrote 1,035 pieces of thinking and then the sum in words (294 s and 392 s). The 2B again began its second answer
+  with its first answer's sentence; on the phone profile the 2B answered "Good evening." and the 0.8B wrote about its
+  own instructions instead of a greeting.
 - **Not verified, and needing the device:** a real model on a real device (its speed and answers; CI's check above
   runs on a runner's processor), Android Chrome
   (the Lite tier on a Mali-G52 phone, keeping a 1 GB file, the unloading in the background, the crash guard after a

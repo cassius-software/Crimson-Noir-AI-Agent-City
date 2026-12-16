@@ -3292,15 +3292,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   after about 155 tokens on two runners and used all 256 of the test's cap with no word on x86-64 Linux, which that
   test then allowed. `site-model.yml`'s browser check ran each file in the page (MANUAL.md has what it showed) and
   failed one check for each: asked to think, each thought through all 2,048 tokens of a desktop's cap and wrote no
-  word (597 s and 1,155 s on the runner's processor). So a thinking block now has a budget of half the answer's cap
+  word (597 s and 1,155 s on the runner's processor). The 0.8B's think tags are plain tokens, neither control tokens
+  nor an end of turn, on all three runners. So a thinking block now has a budget of half the answer's cap
   (`inPagePlan.ts` `thinkBudget`: 1,024 tokens on a desktop, 256 on a phone). The page loads its runtime with
   llama.cpp's reasoning budget set to it (`reasoning_budget_tokens`, and `reasoning_budget_message`, a line of the
   page's own written before the close tag), and the apps' runner closes the block the same way (`gen.rs`
   `think_budget` and `THINK_BUDGET_MESSAGE`, held equal to the page's by `inPagePlan.test.ts`; the page never asks
   the apps' runner to think today, `nativeMind.ts`). `tests/hybrid.rs`'s new test, on a tiny model that never closes
-  the block itself, fails without it, and `real.rs`'s answer asked to think must now bring words. The Linux, Windows
-  and macOS packages carrying the 2B built in CI. Not verified: whether the budget brings the real models' words,
-  until CI runs them with it; whether their think tags are control or plain tokens; the snapshots' speed; real phones
+  the block itself, fails without it, and `real.rs`'s answer asked to think must now bring words. With the budget,
+  the same day, CI passed both: in the page each model wrote 1,035 pieces of thinking (the budget and the closing
+  line) and then the sum in words (294 s and 392 s), and in the apps' runner the 0.8B answered "yes" and ended its
+  turn after 142 tokens on all three runners. The Linux, Windows and macOS packages carrying the 2B built in CI. Not
+  verified: the snapshots' speed; real phones
   (memory, speed, the 120 s stall limit with a slower model, a tab the system ends for memory); real GPUs (WebGPU on
   `qwen35`, and Metal beyond a few tokens on a hosted Mac); a former model forgotten in a real browser, the in-use
   locks across real tabs, the card's offer under a reply, and the page's own keep letting an answer in flight end
