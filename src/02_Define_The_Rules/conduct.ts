@@ -258,7 +258,9 @@ const CODES = new RegExp([
   /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/.source,
   /\b0x[0-9a-f]+\b/.source,
   /\b(?=[a-f]*[0-9])(?=[0-9]*[a-f])[0-9a-f]{12,}\b/.source,
-  /(?<=(?:colou?r|background|bg|fg|fill|stroke|border|outline|shadow|accent|caret|tint|foreground|theme)[a-z-]*["']?\s*[:=]\s*["'\x60]?)#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/.source,
+  // The sign first, then what stands before it: a look behind tried at every place would read back across a whole run of
+  // spaces each time, and a long line of them would take time growing with its square.
+  /#(?<=(?:colou?r|background|bg|fg|fill|stroke|border|outline|shadow|accent|caret|tint|foreground|theme)[a-z-]{0,32}["']?\s{0,16}[:=]\s{0,16}["'\x60]?#)(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/.source,
   `\\bkill\\s+(?:${SIGNAL.source}|-l(?=\\s*(?:$|[0-9]))|%[0-9]+|\\$\\((?:pidof|pgrep|lsof|cat|jobs)\\b|\\$!)`,
 ].join('|'), 'g')
 /**
