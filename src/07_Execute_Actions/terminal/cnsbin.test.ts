@@ -713,6 +713,8 @@ test('docs are tests: every example of "Programs in files" in docs/crimson-noir-
   const s = replSession(host())
   let files = 0
   let typed = 0
+  /** Typed lines that run cnslist: the part "Listing one: cnslist" is typed into this console after the parts above. */
+  let listed = 0
   for (let i = 0; i < lines.length; i++) {
     const open = /^```(.*)$/.exec(lines[i])
     if (open === null) continue
@@ -733,10 +735,12 @@ test('docs are tests: every example of "Programs in files" in docs/crimson-noir-
         while (next < body.length && !body[next].startsWith('$ ')) next++
         assert.deepEqual(screen(body[k].slice(2), b, s), body.slice(k + 1, next), body[k])
         typed++
+        if (/\bcnslist\b/.test(body[k])) listed++
         k = next
       }
     }
     i = close
   }
   assert.ok(files >= 8 && typed >= 15, `${files} files written and ${typed} lines typed`)
+  assert.ok(listed >= 6, `${listed} typed lines run cnslist`)
 })

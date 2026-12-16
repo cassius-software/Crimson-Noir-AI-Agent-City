@@ -2455,8 +2455,12 @@ cinema camera, the HUD. Track B is this console on its own.
     ran; a message names the file and the line, with the source line under it (`walls.cns:3: index 3 out of bounds (len
     3)`). A program runs in turns of 16,384 steps, so it never holds the page and Ctrl+C ends it; each run starts
     afresh, never sees what noir lines defined, reads the city's tables as they were when it started, and cannot change
-    the city or reach the first walk's exam, even with the elite tier open. `man cns` and `man noir` are the pages;
-    `docs/crimson-noir-script.md`, "Programs in files", has the rules and the examples `cnsbin.test.ts` runs.
+    the city or reach the first walk's exam, even with the elite tier open. `cnslist file` prints the orders a file
+    compiles to instead of running it: each function under its header, and before the orders of each statement the
+    number and text of the line it starts on (`; 5  for i in 1..4 {`); `cnslist -p` leaves those lines out and prints
+    exactly what `noir asm` prints for the same source typed at the prompt before anything was defined. `man cns`,
+    `man cnslist` and `man noir` are the pages; `docs/crimson-noir-script.md`, "Programs in files", has the rules and
+    the examples `cnsbin.test.ts` runs.
 - **Not a headless engine.** Track B is "no engine" plus `render off`; a page-side simulation without a renderer
   is not attempted.
 

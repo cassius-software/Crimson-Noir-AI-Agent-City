@@ -4,8 +4,8 @@ This is the language the console's `noir` command runs (`MANUAL.md` says how to 
 `src/07_Execute_Actions/terminal/noirscript/`: `lexer.ts`, `ast.ts`, `parser.ts`, `types.ts`, `compiler.ts`, `vm.ts`,
 `intrinsics.ts`, `disasm.ts`, `format.ts`, `program.ts` and `input.ts` (a program kept in a file: "Programs in files"
 below), and `index.ts` (the public face), with the tests `lexer.test.ts`, `parser.test.ts`, `types.test.ts`,
-`vm.test.ts`, `session.test.ts`, `fuzz.test.ts`, `airgap.test.ts`, `resume.test.ts`, `lines.test.ts` and
-`program.test.ts` beside them.
+`vm.test.ts`, `session.test.ts`, `fuzz.test.ts`, `airgap.test.ts`, `resume.test.ts`, `lines.test.ts`,
+`program.test.ts` and `listing.test.ts` beside them.
 Nothing in that directory imports from outside it (the air gap the console keeps), and every type is defined there.
 Where this text said less than the implementation had to decide, the decision is marked **pinned** here and held by
 a test.
@@ -76,7 +76,8 @@ export function f32Text(x: number): string   // shortest decimal that round-trip
 export const MAX_SOURCE = 32_768        // the most characters compileProgram takes
 export const FILE_LIMITS: NoirLimits   // { steps: 100_000_000, out: Number.MAX_SAFE_INTEGER (no cap), cells: 262_144, depth: 1_024 }
 export function compileProgram(source: string, name: string): NoirCompiled   // the whole file, or its first error
-export type { NoirCompiled, NoirOut, NoirProgram, NoirRun, NoirStart, NoirStop } from './program.ts'
+export type { NoirCompiled, NoirListing, NoirOut, NoirProgram, NoirRun, NoirStart, NoirStop } from './program.ts'
+// NoirProgram.listing(plain): the orders it compiled to as lines, `noir asm`'s when plain ("Listing one: cnslist")
 ```
 
 ## Lexical structure (`lexer.ts`)
@@ -244,7 +245,8 @@ Overload resolution is by argument types; a mismatch names the signatures: "min:
 - After an error the session stays usable: globals and fns survive; the operand stack and frames are discarded.
 - The compiler emits straight-line code for `select`/`mask` (no branch); `&& ||` branch (short-circuit by definition).
 - `disasm.ts`: one line per instruction `0012  ADD_F32X4` / `0013  CALL fib 1` / `0007  JMP_IF_NOT 0021`, plus a header
-  per function; `asm()` returns these lines as `out`.
+  per function; `asm()` returns these lines as `out`. `annotate` lists a program file's function with its line table
+  read out, a note before each stretch of a line's code (`cnslist`: "Listing one: cnslist").
 
 ## Printing (`format.ts`)
 - i32/u32 decimal; bool `true`/`false`; f32 via `f32Text`: the shortest `toPrecision(p)` for p in 1..9 whose
@@ -275,10 +277,11 @@ Overload resolution is by argument types; a mismatch names the signatures: "min:
 A program can also be kept in a file and run by `cns`, a program in `/bin` of the console's operating layer
 (`docs/console-operating-layer.md`). `program.ts` compiles and runs it, `input.ts` holds its input and the number
 grammar its arguments share, and `src/07_Execute_Actions/terminal/cnsbin.ts` is `cns` itself, which joins the language
-to the layer's programs: neither folder imports the other. `man cns` and `man noir` are its pages. In the examples, `$ `
-starts a line typed at the prompt and the lines under it are what the terminal shows, both outputs in the order they
-come. `cnsbin.test.ts` types every example of this section, in order, into one console with the layer and no city (every
-table empty, as in the console alone), and compares what it shows with what is written here.
+to the layer's programs: neither folder imports the other. `cnslist`, beside it, lists the orders a file compiles to.
+`man cns`, `man cnslist` and `man noir` are the pages. In the examples, `$ ` starts a line typed at the prompt and the
+lines under it are what the terminal shows, both outputs in the order they come. `cnsbin.test.ts` types every example
+of this section, in order, into one console with the layer and no city (every table empty, as in the console alone),
+and compares what it shows with what is written here.
 
 ### Two surfaces, one language
 A `noir` line is compiled on the *line surface*, and a file on the *file surface*: the same language with the words
@@ -470,6 +473,138 @@ $ cns -s 1000 spin.cns; echo $?
 spin.cns:1: step budget exhausted (1000)
     loop { }
 1
+```
+
+### Listing one: `cnslist`
+`cnslist [-p] file` reads a file and checks and compiles all of it as `cns` does, then prints the orders it compiled to
+instead of running them; `cnslist -` reads the program from the input. Options go before the file, and a second file is
+refused. Each function comes under the header `noir asm` gives it (its name, its parameter and return types, its frame
+and its operand stack), the file's fns in the order written and then its top level, `<main>`, with an empty line between
+two. A note, `; L  source`, comes before the first order of each stretch of code that the line table gives to line L:
+the line's number and its text, without the blanks (spaces, tabs, carriage returns) at either end, each tab inside it a
+space, cut after 120 code points with `...` added. A statement's orders come under the line it starts on, even when it
+goes on over more lines, and statements that share a line share its note. A line's code can come in more than one
+stretch: the step and the jump back of a loop follow its body, under the loop's line again, and a fn's `RET` comes under
+its closing brace (`<main>`'s comes under its last statement's line). A first line that starts with `#!` is read as an
+empty one, as `cns` reads it, so the notes keep the file's line numbers.
+
+```console
+$ cnslist squares.cns
+fn square(i32) -> i32  frame 1 stack 2
+; 2  n * n
+0000  LOAD_LOCAL 0 1
+0003  LOAD_LOCAL 0 1
+0006  MUL_I32
+; 3  }
+0008  RET 1
+
+fn <main>() -> void  frame 2 stack 2
+; 4  let mut total = 0;
+0000  PUSH 0
+0002  STORE_GLOBAL 0 1
+; 5  for i in 1..4 {
+0005  PUSH 1
+0007  STORE_LOCAL 0 1
+0010  PUSH 4
+0012  STORE_LOCAL 1 1
+0015  LOAD_LOCAL 0 1
+0018  LOAD_LOCAL 1 1
+0021  LT_I32
+0023  JMP_IF_NOT 0062
+; 6  print(i, square(i));
+0025  LOAD_LOCAL 0 1
+0028  LOAD_LOCAL 0 1
+0031  CALL square 1
+0033  PRINT 2 i32 i32
+; 7  total += square(i);
+0037  LOAD_GLOBAL 0 1
+0040  LOAD_LOCAL 0 1
+0043  CALL square 1
+0045  ADD_I32
+0047  STORE_GLOBAL 0 1
+; 5  for i in 1..4 {
+0050  LOAD_LOCAL 0 1
+0053  PUSH 1
+0055  ADD_I32
+0057  STORE_LOCAL 0 1
+0060  JMP 0015
+; 9  print(total);
+0062  LOAD_GLOBAL 0 1
+0065  PRINT 1 i32
+0068  RET 0
+$ cnslist sum.cns | head -n 2
+fn <main>() -> void  frame 2 stack 2
+; 3  let mut total = 0;
+```
+
+`-p` leaves the notes and the empty lines out, and is then exactly what `noir asm` prints for the same source typed at
+the prompt before anything was defined: `fuzz.test.ts` holds that for every source of its corpora, its probes and the
+lessons' lines that compiles both ways.
+
+```console
+$ noir asm print(1 + 2);
+fn <main>() -> void  frame 0 stack 2
+0000  PUSH 1
+0002  PUSH 2
+0004  ADD_I32
+0006  PRINT 1 i32
+0009  RET 0
+$ echo 'print(1 + 2);' | cnslist -p -
+fn <main>() -> void  frame 0 stack 2
+0000  PUSH 1
+0002  PUSH 2
+0004  ADD_I32
+0006  PRINT 1 i32
+0009  RET 0
+```
+
+Nothing runs, and the city is never read. A file that cannot be read or does not compile gives the messages and the
+status `cns` gives for it, with `cnslist:` where `cns` says `cns:`. The status is 0 when the file was listed and 2
+when nothing was (a wrong call, a file that could not be read or did not compile, or an internal error); when the
+listing cannot be written (a disk that fills, or `/dev/full`), the system's message and 1, as for `cns`.
+
+```console
+$ cnslist bad.cns | head -n 3; cnslist -p walls.cns | head -n 3
+bad.cns:3:7: unknown name 'nope'
+    print(nope);
+          ^
+fn third([i32; 3], i32) -> i32  frame 4 stack 1
+0000  LOAD_LOCAL 3 1
+0003  LOAD_LOCAL_ELEM 0 1 3 0
+$ cnslist squares.cns walls.cns; echo $?
+cnslist: only one file can be named
+usage: cnslist [-p] file
+2
+$ cnslist squares.cns > /dev/full; echo $?
+cnslist: no space left on device
+1
+```
+
+The listing is built whole after the compile, then written in pieces of at most 1,024 lines and 65,536 characters with a
+breath before each, so the rest of the system runs while a long one is written, and Ctrl+C, `stop` and a closed pipe end
+it as they end `cns`. The screen keeps only its newest lines, so pipe a long listing to `head`, `grep` or `wc`, or write
+it to a file. The file below, a `let` and 4,094 lines of `x += 1;`, is 32,767 bytes, one less than the most `cns` takes;
+a program writes it, since the console takes at most 256 typed lines at a time. Its listing is 20,475 lines, written in
+20 pieces.
+
+```cns mkbig.cns
+print("let mut x = 0;");
+for i in 0..4094 { print("x += 1;"); }
+```
+
+```console
+$ cns mkbig.cns > big.cns; wc -c big.cns
+32767 big.cns
+$ cnslist big.cns | wc -l
+20475
+$ cnslist big.cns | head -n 7
+fn <main>() -> void  frame 0 stack 2
+; 1  let mut x = 0;
+0000  PUSH 0
+0002  STORE_GLOBAL 0 1
+; 2  x += 1;
+0005  LOAD_GLOBAL 0 1
+0008  PUSH 1
 ```
 
 ### Limits
