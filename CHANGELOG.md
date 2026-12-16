@@ -3184,12 +3184,34 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
-- **The licence record: where the cover picture came from, and the old release.** `tools/license/policy.json` and
-  `docs/ip-audit.md` (§8, points 1 and 5) now record two things the owner said on 28 November 2026. He generated
-  `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file stays open until
-  he does, because the plan it was made under and its terms for commercial use are still unread and it shows the
-  earlier title. And he asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the
-  terminal's first name; only the owner's account can delete a release, and it was still published that day.
+- **The support table, read twice more and corrected.** *What is proven on which platform* (`MANUAL.md`, written from
+  `tools/verify/support.json`) has two more readings by AI assistants answered in it. The first went over the Safari and
+  iPhone rows as they were rewritten for the Safari check: 20 points, of which a second run tried 12 and upheld 9, and
+  the author tried the other 8 against the code. The second held every row and every remark against the repository after
+  thirteen pull requests had merged since the rows were last held to it, three readers each followed by a run that tried
+  to refute what it raised: 16 points, 15 upheld. No cell changed its word and the counts stand (153 cells, 290 proofs,
+  13 remarks). What the rows say now that they did not: Safari on a hosted Mac with macOS 26 does try the city's start,
+  and a start whose GPU hangs is marked not judged in a green run (the row had said the start was not judged at all); an
+  iPhone before iOS 26 is shown, in a real older Safari in the Simulator, to get the card that says it needs iOS 26, and
+  six sentences that ask for a real Mac or iPhone (the real-device cell of the Safari, iPhone, .ipa and macOS app rows,
+  and the start cell of those two apps) now name macOS 26 or iOS 26 as the floor; the desktop row names T among the keys
+  it presses, and says Sloane's chip, her goal view and a stand-in partner's conversation are measured at 200 % text (it
+  had said 200 % text was not measured); the phone stand-ins say the Talk chip is tapped under the iPhone profile, that
+  the lite profile's glass is solid under the Android one, and that the on-screen keys are shown or offered there; the
+  three UEFI rows credit the screen scaling to the disk image's boot alone, since the ISO's boot ends at its self-test;
+  the Linux app's one click is said to happen only if the recovery card shows; and the Windows on Arm row says no
+  Windows app has a model runner, by design, where it had read as a gap to be filled. The manual's list of what fails
+  the test had left out one case, now named: a workflow added, removed or renamed, or one that changes whether it runs
+  for pull requests or on main. The licence record says of the cover picture what the gate does: it reads the policy's
+  entry, not the picture, so its question stays open until the entry is rewritten. No check was added or changed by
+  this, and no person has signed the table off.
+- **The licence record: where the cover picture came from, and the old release.** `docs/ip-audit.md` (§8, points 1
+  and 5) now records two things the owner said on 28 November 2026, and `tools/license/policy.json` the first of
+  them. He generated `docs/cover.jpg` with Google's Gemini and means to replace it; the gate's question on that file
+  stays open for as long as the policy's entry carries it (the gate reads the entry, not the picture), because the
+  plan it was made under and its terms for commercial use are still unread and it shows the earlier title. And he
+  asked for the release tagged `stable-beta` to be deleted, whose boot file still shows the terminal's first name;
+  only the owner's account can delete a release, and it was still published that day.
   Nothing a build ships changes.
 - **Every overlay is one black glass with a crimson light.** The HUD, Sloane's chip and card, a conversation's panel, the
   onboarding, the first walk, the action card, the ways out, the shops' card, a home's card, the wardrobe, the thumb

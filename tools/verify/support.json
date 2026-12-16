@@ -98,7 +98,7 @@
         },
         "keys": {
           "state": "ci",
-          "note": "Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, B, Y, Q, Z, 4, 5, Esc, Enter, tilde, arrows in a home, a drag, clicks. Mouse capture untried.",
+          "note": "Every change. Injected keys and mouse in Linux Chrome: W, E, G, M, T, B, Y, Q, Z, 4, 5, Esc, Enter, tilde, arrows in a home, a drag, clicks. No mouse capture.",
           "needs": "A, S, D, the arrows on foot, Shift, Space, R, V, H, Q as a ping, the bracket keys and a captured-mouse look added to the desktop scenario.",
           "proofs": [
             {
@@ -179,8 +179,8 @@
         },
         "scale": {
           "state": "ci",
-          "note": "On every change, headless Chromium on a software adapter: class, tier range, a faked big card starting on Ultra, card layout up to 1366 px wide. No real GPU.",
-          "needs": "A real GPU to see a tier held; layouts at 1080p, 4K and 200 % text are not measured in a browser.",
+          "note": "Every change, headless Chromium, a software adapter: class, tier range, a faked big card starting on Ultra, layouts to 1366 px wide, three views at 200 % text.",
+          "needs": "A real GPU to see a tier held; layouts at 1080p and 4K. At 200 % text only Sloane's chip, her goal view and a debug partner's conversation are measured.",
           "proofs": [
             {
               "what": "On the software adapter the page keeps the automatic range Minimal to Ultra, with no GPU timings and no Peak rule.",
@@ -201,9 +201,9 @@
               "via": "ci-browser"
             },
             {
-              "what": "A desktop window with no touch gets the keyboard and mouse as its input supplier, so the prompts name keys.",
+              "what": "At 200 % text, set at the console, Sloane's chip stays on screen in 700x500 and 960x540 windows with each of its buttons a click away.",
               "file": "tools/browser/smoke.mjs",
-              "text": "desktop: the input supplier is the keyboard and mouse",
+              "text": "chip stands on screen in a 700x500 and a 960x540 window, each of its buttons a click away",
               "via": "ci-browser"
             }
           ]
@@ -326,7 +326,7 @@
         "start": {
           "state": "none",
           "note": "No Firefox engine loads the page in any workflow. Only the recovery card's words for a Firefox user agent are tested, in Node and in Chrome posing as Firefox.",
-          "needs": "A real Firefox started by the harness, which speaks only Chrome's protocol today, on a runner whose Firefox gives WebGPU."
+          "needs": "A real Firefox driven over WebDriver, as safari.mjs drives Safari (smoke.mjs speaks only Chrome's protocol), on a runner whose Firefox gives WebGPU."
         },
         "keys": {
           "state": "none",
@@ -455,11 +455,11 @@
         },
         "start": {
           "state": "partial",
-          "note": "Every change, on hosted Macs: Safari must draw the probe's pieces on macOS 26 and get the no-WebGPU card on macOS 15. The city's start there is not judged.",
-          "needs": "A Mac with a real GPU: the hosted one is virtual, and the manual says it hung at every start of the city, which the check then marks not judged.",
+          "note": "Every change, on hosted Macs. macOS 26: Safari must draw the probe's pieces and start the city, each not judged if its GPU hangs. macOS 15: the no-WebGPU card.",
+          "needs": "A Mac with a real GPU: the hosted one is virtual, and the manual says it hung at every start of the city, which the check marks not judged in a green run.",
           "proofs": [
             {
-              "what": "On macOS 26 the run fails unless Safari gives the page a GPU for WebGPU, on the page and in a worker; a GPU hang the kernel logged makes it not judged.",
+              "what": "On macOS 26 the run fails unless Safari gives the tool's own probe page a GPU for WebGPU, there and in a worker; a GPU hang the kernel logged makes it not judged.",
               "file": "tools/browser/safari.mjs",
               "text": "this browser has a GPU for WebGPU, as this runner is expected to give it",
               "via": "safari-mac"
@@ -477,7 +477,7 @@
               "via": "safari-mac"
             },
             {
-              "what": "Where the probe finds a GPU the city must run with its crowd advancing. A GPU hang the kernel logged makes this not judged: a warning, never a pass.",
+              "what": "Where the probe finds a GPU the city must run with its crowd advancing. A GPU hang the kernel logged makes this not judged: the job still ends green, with a warning, and the city counts as not seen.",
               "file": "tools/browser/safari.mjs",
               "text": "the city runs (${want.why})",
               "via": "safari-mac"
@@ -495,7 +495,7 @@
         },
         "pad": {
           "state": "none",
-          "note": "The Safari runs read no gamepad: the browser's own gamepad list is never read there.",
+          "note": "The Safari runs connect no pad and judge none. Where the page shows its card, the card polls Safari's own gamepad list; no check reads what that returns.",
           "needs": "A real pad read through Safari on a Mac."
         },
         "scale": {
@@ -537,7 +537,7 @@
         "hardware": {
           "state": "none",
           "note": "No sentence in the repository records the web copy seen in Safari on a real Mac.",
-          "needs": "A person opening the published copy in Safari 26 on a Mac and a sentence recording what it showed."
+          "needs": "A person opening the published copy in Safari on a Mac with macOS 26 or newer, and a sentence recording what it showed."
         }
       }
     },
@@ -633,7 +633,7 @@
         },
         "keys": {
           "state": "partial",
-          "note": "Under the Android profile only console text is typed, as injected key events. The page's on-screen keys are shown there but never tapped.",
+          "note": "Under the Android profile only console text is typed, as injected key events. The page's on-screen keys are shown or offered there but never tapped.",
           "needs": "Taps on the on-screen keys under the Android profile; a real phone's own keyboard needs the device.",
           "proofs": [
             {
@@ -696,7 +696,7 @@
         },
         "scale": {
           "state": "partial",
-          "note": "Headless Chromium posing as an Android phone (user agent, touch, a faked entry-level GPU) boots on Lite; Node rows for other phone GPUs. No Android device.",
+          "note": "Headless Chromium as an Android phone (user agent, touch, faked entry-level GPU) boots on Lite, glass solid; Node rows for other phone GPUs. No Android device.",
           "needs": "An Android emulator or phone running its own browser with WebGPU, to read the real adapter line, tier and touch layout.",
           "proofs": [
             {
@@ -706,9 +706,9 @@
               "via": "ci-browser"
             },
             {
-              "what": "The same emulated phone is sized as the phone hardware class.",
+              "what": "Under the Android profile the lite profile's glass is solid: the page root says so and no panel or card blurs what is behind it.",
               "file": "tools/browser/smoke.mjs",
-              "text": "lite: the hardware class is phone (a lite profile sizes as a phone)",
+              "text": "lite: the glass is solid: the root says so and no panel or card blurs what is behind it",
               "via": "ci-browser"
             },
             {
@@ -841,31 +841,31 @@
         },
         "start": {
           "state": "partial",
-          "note": "Safari in the iOS Simulator, which has no GPU, must load the page and get the no-adapter card. The city itself boots only in Chrome posing as an iPhone.",
+          "note": "Safari in the iOS Simulator must load the page and get its card: no adapter, or before iOS 26 that it needs iOS 26. The city boots only in Chrome as an iPhone.",
           "needs": "Safari on a real iPhone or iPad: no check runs the city in Safari on iOS, since the Simulator gives the page no GPU.",
           "proofs": [
             {
-              "what": "On every change Safari in the iOS Simulator opens the web copy, and the page's script must run to its end there. No GPU there, so no city.",
+              "what": "On every change Safari in the iOS Simulator opens the web copy, on the newest iOS and on one older than 26, and the page's script must run to its end. No GPU there, so no city.",
               "file": "tools/browser/safari.mjs",
               "text": "the page’s script ran to its end",
               "via": "safari-iphone"
             },
             {
-              "what": "The card that Safari gets there must be the one for what the probe found, name no other browser for an iPhone, and say that iOS 26 brings WebGPU.",
+              "what": "There the card must be the one for what the probe found and hold none of six phrases that send a reader elsewhere; any but the worker card must say iOS 26 brings WebGPU and no other browser adds it.",
               "file": "tools/browser/safari.mjs",
               "text": "the card sends an iPhone to no other browser, and says what brings WebGPU",
+              "via": "safari-iphone"
+            },
+            {
+              "what": "On macOS 15's runner, Safari on an iOS before 26 (the leg fails unless it is that old, with no WebGPU) must get a card that opens with this iPhone needing iOS 26, then the update and what else to do.",
+              "file": "tools/browser/safari.mjs",
+              "text": "an iPhone before iOS 26 is told first that it needs iOS 26, then where the update is",
               "via": "safari-iphone"
             },
             {
               "what": "Stand-in: Chrome with an iPhone user agent, an 874x402 screen and touch emulation boots the city, and the page treats it as a touch device.",
               "file": "tools/browser/smoke.mjs",
               "text": "phone: an iPhone is treated as a touch device",
-              "via": "ci-browser"
-            },
-            {
-              "what": "With the host closed the city starts from the offline copy with touch controls up, still in Chrome posing as an iPhone.",
-              "file": "tools/browser/smoke.mjs",
-              "text": "pwa: with the host gone the city starts from the offline copy of the new build, isolated, touch controls up",
               "via": "ci-browser"
             }
           ]
@@ -891,7 +891,7 @@
         },
         "touch": {
           "state": "partial",
-          "note": "Stand-in: Chrome as an iPhone with injected touches. Stick, look, Menu items and Enter car are driven; Run, Ping, Brake, Handbrake and Reset are never tapped.",
+          "note": "Stand-in: Chrome as an iPhone, injected touches. Stick, look, Menu items, Enter car and the Talk chip are driven; Run, Ping, Brake, Handbrake, Reset never.",
           "needs": "The untapped buttons added to the scenario; Safari's own touch handling needs a real iPhone, since no city runs in the Simulator.",
           "proofs": [
             {
@@ -972,7 +972,7 @@
         "hardware": {
           "state": "none",
           "note": "No sentence records the web copy on a real iPhone or iPad; the manual lists the iPhone paths as not verified.",
-          "needs": "A person with an iPhone on Safari 26 and a sentence recording the city, the touch controls and Add to Home Screen."
+          "needs": "A person with an iPhone on iOS 26 or newer, in Safari, and a sentence recording the city, the touch controls and Add to Home Screen."
         }
       }
     },
@@ -1386,7 +1386,7 @@
         },
         "model": {
           "state": "none",
-          "note": "This package carries no model and no model runner (the manual says not yet), and nothing runs a model in this app.",
+          "note": "This package carries no model (the manual says not yet). No Windows app has a model runner: the page is to run the model. No check runs a model in this app.",
           "needs": "A model carried or fetched in this app, then one answer on a Windows on Arm machine."
         },
         "hardware": {
@@ -1487,7 +1487,7 @@
         },
         "keys": {
           "state": "partial",
-          "note": "After ci passes on main, and when the shell changes: a driver types console commands and reads the answers. No city control; one click, on the recovery card.",
+          "note": "After ci passes on main, and when the shell changes: a driver types console commands and reads answers. No city control; one click, if the recovery card shows.",
           "needs": "The city drawn in the app on the runner, then walk, look and drive keys and the mouse driven there.",
           "proofs": [
             {
@@ -1538,7 +1538,7 @@
               "via": "deb-run"
             },
             {
-              "what": "A Rust test of the shell on an x64 Linux runner: 8,192 context, 512 batch, GPU off, threads within the cap. Runs only when shell or model paths change.",
+              "what": "A Rust test of the shell on an x64 Linux runner: 8,192 context, 512 batch, GPU off, threads within the cap. Runs only on a change to a path native-e2e.yml lists, or by hand.",
               "file": "src-tauri/src/runner.rs",
               "text": "fn the_plan_is_what_the_page_asks_on_a_computer_with_the_gpu_on_apple_silicon_alone",
               "via": "e2e-rust"
@@ -1758,7 +1758,7 @@
         "start": {
           "state": "none",
           "note": "The workflow's own header says nothing starts the built macOS app: no window, no page load, the first-open refusal untried.",
-          "needs": "A step on the macOS runner that opens the built .app and checks its window and page, or a person on a Mac."
+          "needs": "A person on a Mac with macOS 26 or newer. A step on the build's macOS 15 runner could open the .app, but WebKit there has no WebGPU: a card, not the city."
         },
         "keys": {
           "state": "none",
@@ -1821,7 +1821,7 @@
         "hardware": {
           "state": "none",
           "note": "No record of a run on a Mac.",
-          "needs": "A Mac of each kind (Apple silicon, x86-64); the manual says not opened on a Mac, and the first-open workarounds are untried."
+          "needs": "A Mac of each kind (Apple silicon, x86-64) on macOS 26 or newer, where WebKit has WebGPU. The manual says not opened on a Mac; first-open workarounds untried."
         }
       }
     },
@@ -1892,7 +1892,7 @@
         },
         "start": {
           "state": "none",
-          "note": "The .apk is never installed or started; no workflow has an emulator.",
+          "note": "The .apk is never installed or started; no workflow has an Android emulator.",
           "needs": "An emulator job with an x86-64 build of the same app (the shipped .apk is arm64 only), or an Android phone."
         },
         "keys": {
@@ -1995,18 +1995,18 @@
         },
         "start": {
           "state": "none",
-          "note": "The .ipa is never run: it is unsigned, and the one iOS Simulator in CI opens the web copy in Safari, never this app.",
-          "needs": "A simulator build of the same app run on the macOS runner, or the .ipa re-signed and installed on an iPhone."
+          "note": "The .ipa is never run: it is unsigned, and both iOS Simulator legs in CI open the web copy in Safari, never this app.",
+          "needs": "The .ipa signed and installed on an iPhone with iOS 26 or newer. A simulator build would start only as far as a card: WebKit gives the Simulator no GPU adapter."
         },
         "keys": {
           "state": "none",
           "note": "Never started, so no key input reaches it.",
-          "needs": "A simulator or an iPad with a keyboard, and the app started there."
+          "needs": "An iPad with a keyboard and the app signed. With no GPU adapter in the Simulator, keys there would reach the card and the console, not the city."
         },
         "touch": {
           "state": "none",
           "note": "Touch is this app's main control, and no check ever sends a touch to it.",
-          "needs": "A simulator run with a test that taps and drags, or an iPhone."
+          "needs": "An iPhone with the app signed. With no GPU adapter in the Simulator, a run there could tap the card and the console, never the city's touch controls."
         },
         "pad": {
           "state": "none",
@@ -2026,7 +2026,7 @@
         "hardware": {
           "state": "none",
           "note": "No record of a run on an iPhone.",
-          "needs": "An iPhone and a signing identity to re-sign the .ipa; the manual says not run on a device, and not installable as it is."
+          "needs": "An iPhone on iOS 26 or newer and a signing identity to re-sign the .ipa; the manual says not run on a device, and not installable as it is."
         }
       }
     },
@@ -2359,11 +2359,11 @@
         },
         "scale": {
           "state": "partial",
-          "note": "The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size, unasserted. Host tests cover the shared renderer, not the screen.",
+          "note": "Screen mode choice and whole-factor scaling run when QEMU boots the disk image, on one screen size, unasserted. Host tests cover the renderer, not the screen.",
           "needs": "Boots at several screen sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.",
           "proofs": [
             {
-              "what": "Each boot runs the image's own screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; the size chosen is not asserted.",
+              "what": "The disk image boot runs the image's screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; no size is asserted. The ISO's boot ends at SELFTEST PASS.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
               "job": "build"
@@ -2528,11 +2528,11 @@
         },
         "scale": {
           "state": "partial",
-          "note": "The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size, unasserted. Host tests cover the shared renderer, not the screen.",
+          "note": "Screen mode choice and whole-factor scaling run when QEMU boots the disk image, on one screen size, unasserted. Host tests cover the renderer, not the screen.",
           "needs": "Boots at several screen sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.",
           "proofs": [
             {
-              "what": "Each boot runs the image's own screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; the size chosen is not asserted.",
+              "what": "The disk image boot runs the image's screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; no size is asserted. The ISO's boot ends at SELFTEST PASS.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
               "job": "build"
@@ -2697,11 +2697,11 @@
         },
         "scale": {
           "state": "partial",
-          "note": "The screen mode choice and whole-factor scaling run at each QEMU boot on one screen size, unasserted. Host tests cover the shared renderer, not the screen.",
+          "note": "Screen mode choice and whole-factor scaling run when QEMU boots the disk image, on one screen size, unasserted. Host tests cover the renderer, not the screen.",
           "needs": "Boots at several screen sizes that assert the logged screen line and a screenshot, or the scaling arithmetic moved into noir_core under a unit test.",
           "proofs": [
             {
-              "what": "Each boot runs the image's own screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; the size chosen is not asserted.",
+              "what": "The disk image boot runs the image's screen mode choice and whole-factor scaling on the emulator's one screen and reaches TUTORIAL 6 PASSED; no size is asserted. The ISO's boot ends at SELFTEST PASS.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Boot the disk image in QEMU (self-test, tutorial, terminal, power-off) and the ISO (self-test)",
               "job": "build"
@@ -2989,12 +2989,12 @@
   "remarks": [
     "Every browser run in CI but one workflow's is Chrome or Chromium on a Linux runner, headless, on a software adapter. That one opens the web copy in Safari on hosted Macs and in the iOS Simulator. No Firefox, Edge, Brave, Windows or Android system runs the web copy in any workflow, and every GPU is a software adapter or a hosted Mac's virtual one.",
     "Wherever the city runs for an iPhone or an Android phone in CI, it is that same Chrome given a user agent, a screen size and touch emulation: Safari in the iOS Simulator has no GPU and gets a card. Every gamepad is a script in place of the browser's gamepad list.",
-    "The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed, a drawing probe and the city's start on macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU ended in a hang, which the check marks not judged, so no check has seen the city run in Safari.",
+    "The Safari runs judge a start and nothing after it: the card a Safari with no GPU is owed (before iOS 26, that the iPhone needs it), the watchdog's card for a page whose script is cut short, a drawing probe and the city's start on macOS 26. The manual says every start of the city on the hosted Mac's virtual GPU hung, which the check marks not judged: no check has seen the city run in Safari.",
     "No workflow opens the published address in a browser. The sync check reads the published copy's commit stamp, not its bytes.",
     "Only the Windows x64 app is built on every pull request. The other six apps are built after each green ci run on main, and on pull requests that touch the shell or the build tools, so a change to the page alone reaches them after the merge.",
     "A failed app build after a merge blocks nothing: that run is red and the current release keeps the older files. The iOS job cannot turn a run red at all.",
     "The Linux x64 app is the only app any check starts, under a virtual display with software drawing. No check has seen the 3D city, a city control, a touch or a gamepad inside any app.",
-    "The UEFI images are built, baked a second time and booted in QEMU before a merge only for pull requests that touch a path build-matrix.yml or current.yml lists (the OS, the app shell, the model runner and pin, the package files, the build tools and a few more); any other change gets them only after ci passes on main.",
+    "The UEFI images are built, baked a second time and booted in QEMU before a merge only for pull requests that touch a path build-matrix.yml or current.yml lists (the OS, the app shell, the model runner and the carried model's pin, the package files, the build tools and a few more); any other change gets them only after ci passes on main.",
     "Every boot of Crimson Noir OS in CI is QEMU with a software processor, 512 MiB of memory and one core, read from the serial log alone. No picture is taken, so a black or badly scaled screen would pass.",
     "The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS virtual machine in CI enables only the model server option.",
     "Text size is never chosen for a device (100 % unless set by hand), and there is no device class for a TV, a handheld or a headset.",
