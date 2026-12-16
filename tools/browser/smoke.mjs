@@ -2522,7 +2522,9 @@ const SCENARIOS = {
         const MIC_SPOT = `(() => { const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) } }
           const map = box(document.querySelector('[data-hud="minimap"]')), m = ${TALK_MIC}
           return { panel: box(document.querySelector('[data-talk="panel"]')), map, mic: m && { inPanel: m.inPanel, hit: m.hit, inMap: !!map && m.l >= map.l - 1 && m.r <= map.r + 1 && m.t >= map.t - 1 && m.b <= map.b + 1 } } })()`
-        const rested = () => p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 5_000).then(() => true, () => false)
+        // A panel at rest: there, with no animation running. On a software adapter frames can come seconds apart (up to
+        // 3.1 s seen in this container, with the entrance's transitions still at their start), so the wait is long.
+        const rested = () => p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 20_000).then(() => true, () => false)
         // Where the badge stands for the panel's place: in its head while it lies over the minimap, else in the corner.
         const judged = (s) => !s.panel ? 'no conversation' : !s.mic ? 'no badge' : !s.mic.hit ? 'a tap does not reach the badge'
           : touches(s.panel, s.map) ? (s.mic.inPanel ? '' : 'the badge under the panel') : s.mic.inPanel ? 'the badge in the panel\'s head, the panel clear of the minimap' : s.mic.inMap ? '' : 'the badge not in the minimap\'s corner'
