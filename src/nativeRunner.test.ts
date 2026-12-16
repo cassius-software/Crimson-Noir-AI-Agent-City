@@ -346,9 +346,10 @@ test('the installed Linux app is asked through nativeE2e.mjs --packaged: the car
   assert.doesNotMatch(body, /TINY|tiny-a|156[_,]?992/)
   assert.match(body, /m\.file === CARRIED\.file && m\.bytes === CARRIED\.bytes && Object\.keys\(m\)\.sort\(\)\.join\(' '\) === 'bytes file status'/)
   assert.match(body, /m\.status\.state === 'ready'/)
-  // A gigabyte's check takes longer than the tiny model's, and the in-page wait ends well before WebDriver's script
-  // timeout, so a run whose model never settles still reports what native_model answered and the states it went
-  // through, instead of an opaque script timeout; the script timeout stays below Node fetch's 300 s headers timeout.
+  // A 1.4 GB file's check takes longer than the tiny model's, and the in-page wait ends well before WebDriver's
+  // script timeout, so a run whose model never settles still reports what native_model answered and the states it
+  // went through, instead of an opaque script timeout; the script timeout stays below Node fetch's 300 s headers
+  // timeout.
   assert.match(body, /await page\(MODEL, PACKAGED_MODEL_MS\)/)
   const constant = (name: string): number => Number(new RegExp(`^const ${name} = ([\\d_]+)$`, 'm').exec(script)?.[1].replaceAll('_', '') ?? NaN)
   const wait = constant('PACKAGED_MODEL_MS')

@@ -4028,10 +4028,11 @@ macOS app's model, below).
   runner compiled for Linux and macOS alone, the plan's GPU on Apple silicon alone, the desktop test's plan, and how it
   reads where the weights went from llama.cpp's log lines (Rust tests, `desktopShell.test.ts`, `nativeRunner.test.ts`).
   llama.cpp's CMake configuration was run in the container for each slice as Darwin with `macos-slices.cmake`: the
-  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the six
-  checks and runs the 2B model on Apple silicon; none of that had run when this was written. Not verified: the macOS
-  build itself, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper with this unsigned
-  app.
+  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI built the app, ran the six
+  checks and ran the model it carried then (Qwen2.5 1.5B Instruct) on Apple silicon on 21 November 2026 (#165); with
+  the 2B, neither the build nor the Apple silicon run had happened when this was written. Not verified: the 2B in the
+  macOS build until CI runs it, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper
+  with this unsigned app.
 - **Qwen3.5 in the apps' own runner** (`native/llm`: `template.rs`, `text.rs`, `gen.rs`). The Linux and macOS apps
   run their model with llama.cpp in their own process, and Qwen3.5 differs from the Qwen2.5 they ran before in two
   ways the runner now handles:
@@ -5586,7 +5587,7 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
   container on 21 November 2026 measured 12,416,491 bytes without its model and speech pack, and 453,986,789 with
   stand-ins of both at their exact sizes; that was with the 0.5B the site served then. With the 0.8B in its place the
   same copy comes to about 636 MB (the 0.8B swapped in for the 0.5B in that measurement, not measured again), under
-  the 950,000,000. Not verified: the steps on CI until CI runs them; GitHub's own limits can change.
+  the 950,000,000-byte budget. Not verified: the steps on CI until CI runs them; GitHub's own limits can change.
 - **Which browser engine each app gets.** WebView2 (Chromium) on Windows, WebKitGTK on Linux, WKWebView on macOS and
   iOS, the Android System WebView. The city needs WebGPU from it: Windows has it; the others are untested on a device,
   and where an engine lacks it the app shows the recovery card, which names the app's own web view (WebView2,
@@ -6932,8 +6933,8 @@ plain yes.
   answers in the arm64 app; the carried model is not run on arm64. Still to show: The install-and-ask steps on the
   arm64 runner, or a person with an arm64 Linux machine. Shown by: `build-matrix.yml`, job `build`, `The Linux
   packages carry the model, its LICENSE and NOTICE where the runner looks`; `native-llm.yml`, job `test`, `The
-  real-model tests (turn markers, template, an answer that ends by itself, the kept context)`; `native-llm.yml`, job
-  `test`, `runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]`.
+  real-model tests (hybrid, turn and think markers, the thinking block closed, an answer with no thinking, one asked
+  to think, the kept context)`; `native-llm.yml`, job `test`, `runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]`.
 - Real device: no. No record of a run on a real machine. What would show it: An arm64 Linux machine or board with a
   display; the manual says the packages are checked, not run on a device.
 

@@ -572,7 +572,9 @@ test('the card: the site\'s model is offered when no model answers, got in one t
     'const offer = siteOffer(talk?.state, former)',
     'const offering = offer !== null && siteModel !== null && !noPageModel',
   ), 'offered where siteOffer says, where this browser can run one')
-  const rowAt = card.indexOf("{offer === 'former' && former !== null && site && !getting && !noPageModel && (")
+  assert.match(card, /^  const formerRow = offer === 'former' && former !== null && !!site && !getting && !noPageModel$/m)
+  assert.match(card, /\|\| talk\?\.state === 'stopped' \|\| formerRow$/m, 'the field keeps the smaller gap under the row')
+  const rowAt = card.indexOf('{formerRow && site && former !== null && (')
   // The row closes the conversation's lines, before the brief's list (and so before the field, below the lines).
   const formerRow = card.slice(rowAt, card.indexOf("{view === 'goal' && brief && !brief.chat && (", rowAt))
   assert.ok(rowAt >= 0 && formerRow.length < 1200, 'the offer under a reply is found, at the foot of the conversation')

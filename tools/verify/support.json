@@ -2198,7 +2198,7 @@
           "needs": "A step that loads the real model in the package's browser and asks it one question; how fast it answers needs a NixOS machine with a GPU.",
           "proofs": [
             {
-              "what": "The pinned 0.9 GB model is checked by SHA-256 and put at the store path the package's fetch names, so the package is built with the real file.",
+              "what": "The pinned 1.4 GB model is checked by SHA-256 and put at the store path the package's fetch names, so the package is built with the real file.",
               "file": ".github/workflows/nix.yml",
               "text": "fetch gives it (checked by its SHA-256 first)",
               "job": "flake"

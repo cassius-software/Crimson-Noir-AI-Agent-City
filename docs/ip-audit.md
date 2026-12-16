@@ -83,7 +83,7 @@ The one compiled third-party binary in the repository. It is not built here and 
   4. The owner reviews the NOTICE, this section and the module's provenance before the first release that ships the
      runtime.
 
-### The model the web copy serves (`third_party/qwen3.5-0.8b/`, Qwen3.5 0.8B from 22 November 2026)
+### The model the web copy serves (`third_party/qwen3.5-0.8b/`, Qwen3.5 0.8B, added with PR #191)
 
 The one set of model weights the product offers, so that a visitor to the web copy with no model of their own can talk
 to Sloane with no setup (the page gets it by itself once the city is on screen, or in one tap). It is weights, not
@@ -143,7 +143,7 @@ code, and none of it is in the repository:
   4. The owner reviews the NOTICE, this entry and the pin before the change that adds them reaches main: the web
      workflow serves the model from the next publish of main on.
 
-### The model the desktop apps carry (`third_party/qwen3.5-2b/`, Qwen3.5 2B from 22 November 2026)
+### The model the desktop apps carry (`third_party/qwen3.5-2b/`, Qwen3.5 2B, added with PR #191)
 
 The second set of model weights the product offers, so that a person who installs the Windows app, the Linux app, the
 macOS app or the NixOS package can talk to Sloane from the first launch with no model of their own. It is held

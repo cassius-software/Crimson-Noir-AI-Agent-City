@@ -989,9 +989,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // One filled button a view: while the conversation offers a model (the site's, or a file to choose) the offer is it,
   // and Send stands beside it as a plain button.
   const offered = talk?.state === 'none' && !getting && (!!site || (!!onPickModel && !noPageModel))
-  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason): the field keeps
-  // the card's usual gap under her line where it does not.
-  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped'
+  // Whether the offer under a reply shows (siteOffer.ts 'former'): the site's model, while the in-page model chosen or
+  // in use is the one the site served before, and no try to get it is under way.
+  const formerRow = offer === 'former' && former !== null && !!site && !getting && !noPageModel
+  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason, the offer under
+  // a reply): the field keeps the card's usual gap under her line where it does not.
+  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped' || formerRow
 
   // A speaker layout: Sloane's mark beside their name and line, everything they offer under the line.
   const card = (
@@ -1107,7 +1110,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                     {talk.why && <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>{talk.why}</span>}
                   </div>
                 )}
-                {offer === 'former' && former !== null && site && !getting && !noPageModel && (
+                {formerRow && site && former !== null && (
                   <div className="mt-1.5" data-former-model>
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>
