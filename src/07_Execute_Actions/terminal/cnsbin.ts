@@ -23,9 +23,10 @@
  * the one snapshot of the city a run gets and keeps it for every restart, then hands each line of words it reads to the
  * language's stepper (noirscript/stepper.ts) and writes the answer: one word a turn, and a word that runs the program
  * one turn after another (go QUANTUM steps a turn, the others an eighth of that), with a breath between. At the
- * terminal the console shows DEBUG_PROMPT while it reads a line; anywhere else it reads a byte at a time, as the
- * shell's `read` does, writes each line after the prompt (the blanks at its end, space, tab and CR, dropped) before its
- * answer, and ends with 2 at a line with no line end in its first WORD_LINE_READ bytes. Its status is the program's
+ * terminal the console shows DEBUG_PROMPT while it reads a line (in the foreground: in the background its words end
+ * at once, and the shell's prompt is left as it is); anywhere else it reads a byte at a time, as the shell's `read`
+ * does, writes each line after the prompt (the blanks at its end, space, tab and CR, dropped) before its answer, and
+ * ends with 2 at a line with no line end in its first WORD_LINE_READ bytes. Its status is the program's
  * once the run ended, 1 once it failed (or the city's tables could not be read for it), 0 before, 2 when nothing ran,
  * at such a line, or after an internal error, and the kernel's 1 when a write failed or the words could not be read.
  * The manual pages `cns`, `cnslist`, `cnsdebug` and `noir` are kept here, beside the programs they describe.
@@ -454,20 +455,25 @@ function* readInput(sys: Sys, file: string): Task<Uint8Array | number> {
 
 /**
  * One line of words from the input, without its line end; null at the end of the input. At the terminal a read hands
- * one typed line whole, and the console shows DEBUG_PROMPT before it; anywhere else the line is read a byte at a time
- * (as the shell's `read` reads), so nothing after it is taken from the input. `long` is set, and the bytes past
- * WORD_LINE dropped (with the start of a character the cut left unfinished, so the text ends on a whole one), when the
- * line holds more; a carriage return at its end is a blank (stepper.ts word) and is not counted against WORD_LINE, so a
- * words file with CR LF line ends is held to WORD_LINE as one with LF is. Away from the terminal at most WORD_LINE_READ
- * bytes of a line are read, a carriage return among them: `endless` is set when none of them ended it (so a line of
- * 65,535 bytes then CR LF ends cnsdebug, where the same line then LF is refused as too long).
+ * one typed line whole, and the console shows DEBUG_PROMPT before it while this task's group holds the terminal (one
+ * that does not is told its input has ended, and the prompt is not touched, so the shell's own stays as the shell left
+ * it); anywhere else the line is read a byte at a time (as the shell's `read` reads), so nothing after it is taken from
+ * the input. `long` is set, and the bytes past WORD_LINE dropped (with the start of a character the cut left
+ * unfinished, so the text ends on a whole one), when the line holds more; a carriage return at its end is a blank
+ * (stepper.ts word) and is not counted against WORD_LINE, so a words file with CR LF line ends is held to WORD_LINE as
+ * one with LF is. Away from the terminal at most WORD_LINE_READ bytes of a line are read, a carriage return among them:
+ * `endless` is set when none of them ended it (so a line of 65,535 bytes then CR LF ends cnsdebug, where the same line
+ * then LF is refused as too long).
  */
 function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; readonly long: boolean; readonly endless: boolean } | null> {
   const bytes: number[] = []
   let long = false
   let ended = false
   let read = 0
-  if (tty) sys.prompt(DEBUG_PROMPT, 'input')
+  // Only a task whose group holds the terminal may read it (the kernel tells any other one its input has ended): the
+  // prompt is set and cleared only then, so a cnsdebug in the background never blanks the shell's own.
+  const mine = (): boolean => tty && sys.pgid === sys.terminalGroup
+  if (mine()) sys.prompt(DEBUG_PROMPT, 'input')
   try {
     for (;;) {
       if (!tty && read >= WORD_LINE_READ) return { text: '', long: true, endless: true }
@@ -483,7 +489,7 @@ function* readWords(sys: Sys, tty: boolean): Task<{ readonly text: string; reado
       if (ended) break
     }
   } finally {
-    if (tty) sys.prompt('')
+    if (mine()) sys.prompt('')
   }
   if (bytes.length > WORD_LINE) {
     if (long || bytes[WORD_LINE] !== 13) long = true
@@ -775,23 +781,27 @@ NOTES
     16384 steps, and step, over, out and order in turns of 2048, and
     the rest of the system runs between them, so Ctrl+C ends cnsdebug
     while it runs. step, over and out give up after 1000000 steps and
-    say where the run still is. When the run fails, cnsdebug shows what
-    cns would show, and the run stays as it stood: here, calls, locals
-    and show read it, with the variables that held a value at the order
-    that failed. restart starts it again, with the same arguments, input
-    and city, and the marks kept.
+    say where the run still is; the next one begins there, so after over
+    gives up inside a call, the next over stops inside it, and out runs
+    until the fn the run stands in returns. When the run fails, cnsdebug
+    shows what cns would show, and the run stays as it stood: here,
+    calls, locals and show read it, with the variables that held a value
+    at the order that failed. restart starts it again, with the same
+    arguments, input and city, and the marks kept.
     The input holds the words, so neither the program nor its input can
     be -. Away from the terminal each line of words is shown after the
     prompt, before its answer. A line of words holds at most 1024 bytes,
     and away from the terminal one with no line end in its first 65536
     bytes ends cnsdebug.
     A value longer than 1024 characters is not shown: show NAME[i] shows
-    one element. locals, globals, calls and marks show at most 64. When
-    the program has written part of a line, cnsdebug ends that line
-    before it says anything; a line the program ends on its error output
-    ends it too where both outputs reach one place (the terminal, one
-    file, one pipe). One file opened twice for them (> f 2>> f) counts
-    as one place, and each output writes over the other there.
+    one element. locals, globals, calls and marks show at most 64, and
+    locals each name once: where a block or a for names one again, only
+    the inner one, which show reads too. When the program has written
+    part of a line, cnsdebug ends that line before it says anything; a
+    line the program ends on its error output ends it too where both
+    outputs reach one place (the terminal, one file, one pipe). One file
+    opened twice for them (> f 2>> f) counts as one place, and each
+    output writes over the other there.
 
 STATUS
     The program's own status once it ended, 1 once it failed, and 0 when

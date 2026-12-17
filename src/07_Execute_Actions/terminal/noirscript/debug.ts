@@ -149,28 +149,34 @@ interface Query { readonly pc: number; readonly row: number; readonly table: num
  * statement): there the run comes to the line where it lands instead, which is one. Such a stretch is the code the
  * compiler adds after a block nested in a statement, under the statement's line again (compiler.ts block), so its line
  * is below the highest line of the stretches before it; a `break;`, `continue;` or `return;` that starts a later
- * stretch of a line is a statement of its own, on the highest line so far, and is one. Where two blocks end on one line
- * (`} }`, the statements around them begun on one line too), the outer statement's code follows the inner one's jump in
- * that stretch (after an inner for's step code and jump back, or an inner while's or if's jump), and is entered only by
- * a jump: each part of the stretch after a jump (a query's jump back to its next row aside) or a return counts as a
+ * stretch of a line is a statement of its own, on the highest line so far, and is one. So is the code after a loop on
+ * the line where the loop's block ends (`} print(n);`, after the loop's step or jump back under the loop's own line):
+ * the run comes to the line there when the loop ends, and a `break;` on that line, already on it, comes to it there a
+ * second time (telling the two apart would need the path the run took). Where two blocks end on one line (`} }`, the
+ * statements around them begun on one line too), the outer statement's code follows the inner one's jump in that
+ * stretch (after an inner for's step code and jump back, or an inner while's or if's jump), and is entered only by a
+ * jump: each part of the stretch after a jump (a query's jump back to its next row aside) or a return counts as a
  * stretch of its own, as it would be with one statement a line. So an outer for's step is one, and an outer jump only
  * leaves the line: where it lands is one, not the jump itself where a `break` from the inner loop lands on it. A
  * `loop`'s jump back to its body's first line below is one even when a statement before the loop has a stretch of its
  * line already (`let k = 0; loop {`): the run comes to the loop's line there, as at a `loop {` line's only code. And
- * where a loop's jump back lands inside the jump's own stretch (a loop written on one line), the
- * run comes to the line again each pass: one too; a query's jump back to its next row (QNEXT) is not a loop written in
- * the source, and adds none. Nor is a stretch inside a query's row loop on the query's own line one: it is the code the
- * compiler adds after a block in the query's `where` (the rest of the expression, the row's count and the jump back),
- * run once a row. And where a jump from another line lands part way through a stretch, the run comes to that stretch's
- * line there: one too. That is the rest of a line after an if's block that ends part way through it (compiler.ts at
- * drops the empty note after the block, then the next statement's note of the same line), where the jump past the block
- * lands; the path through the block, already on the line, comes to it there a second time when the block runs to its
- * end. So does a path that never left a line where the rest of a statement after an if used as a value comes under the
- * statement's line again (its then block on that line, its else block on later lines: the rest of `let label = if n > 0
- * { 1 } else {`, then `0` and `};`, is a stretch start of line 1, where the jump past the else lands). A `loop {` whose
- * body has lines of its own has no code of its own on its line but its jump back, which is one: the run comes to that
- * line after a pass that runs to the end of the body, never before the first. <main>'s own return, its last order, is
- * never one: after it the run has ended.
+ * where a loop's jump back lands inside the jump's own stretch (a loop written on one line), the run comes to the line
+ * again each pass: one too; a query's jump back to its next row (QNEXT) is not a loop written in the source, and adds
+ * none. Nor is a stretch inside a query's row loop on the query's own line one: it is the code the compiler adds after
+ * a block in the query's `where` (the rest of the expression, the row's count and the jump back), run once a row; but
+ * for the step of a `for` or the jump back of a `loop` written inside the `where` on that line, its body on the lines
+ * below (loopsBack), which is one, as it is outside a query, so such a loop comes to the query's line on each pass. And
+ * where a jump from another line lands part way through a stretch, the run comes to that stretch's line there: one too.
+ * That is the rest of a line after an if's block that ends part way through it (compiler.ts at drops the empty note
+ * after the block, then the next statement's note of the same line), where the jump past the block lands; the path
+ * through the block, already on the line, comes to it there a second time when the block runs to its end. (Where a
+ * loop's block ends right after the if's, the jump past the if's block lands on the loop's step or jump back instead,
+ * which takes the run to the loop's line.) So does a path that never left a line where the rest of a statement after an
+ * if used as a value comes under the statement's line again (its then block on that line, its else block on later
+ * lines: the rest of `let label = if n > 0 { 1 } else {`, then `0` and `};`, is a stretch start of line 1, where the
+ * jump past the else lands). A `loop {` whose body has lines of its own has no code of its own on its line but its jump
+ * back, which is one: the run comes to that line after a pass that runs to the end of the body, never before the first.
+ * <main>'s own return, its last order, is never one: after it the run has ended.
  */
 function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; readonly pairs: Int32Array } {
   const code = fn.code
@@ -241,14 +247,39 @@ function stopsOf(fn: CompiledFn, main: boolean): { readonly at: Uint8Array; read
     const n = OPERANDS[op] ?? 0
     pc += 1 + (n < 0 ? 1 + code[pc + 1]! : n)
   }
-  // A query's row loop runs from its QNEXT to the jump back to it, just before the QNEXT's exit (compiler.ts query).
-  for (const q of queries) for (let pc = q + 1; pc < code[q + 3]! && pc < code.length; pc++) if (start[pc] === pc && lineOf[pc] === lineOf[q]) at[pc] = 0
+  // A query's row loop runs from its QNEXT to the jump back to it, just before the QNEXT's exit (compiler.ts query). A
+  // stretch there on the query's line is the code after a block in its `where`, run once a row, and no stop; but for
+  // the step of a `for` or the jump back of a `loop` written inside the `where` on that line, its body on the lines
+  // below, whose first jump goes back inside the `where` (where the query's own goes back to its QNEXT).
+  for (const q of queries) {
+    for (let pc = q + 1; pc < code[q + 3]! && pc < code.length; pc++) if (start[pc] === pc && lineOf[pc] === lineOf[q] && !loopsBack(code, start, pc, q)) at[pc] = 0
+  }
   // <main>'s return is its last order (compiler.ts compileMain); a bare block that ends <main> leaves it starting a
   // stretch of the block's first line.
   if (main && code.length >= 2 && code[code.length - 2] === Op.RET) at[code.length - 2] = 0
   const pairs: number[] = []
   for (let pc = 0; pc < code.length; pc++) if (at[pc] === 1) pairs.push(pc, lineOf[pc]!)
   return { at, pairs: Int32Array.from(pairs) }
+}
+
+/**
+ * Whether the stretch that starts at `pc` (`start` gives each pc's stretch), inside the row loop of the query whose
+ * QNEXT is at `q`, runs on to a `JMP` back to an order of the query's `where` before `pc`, with no `JMP` or `RET`
+ * before it: a `for`'s step code, or a `loop`'s jump back, written inside the `where`. The query's own code after a
+ * block in it jumps back to the QNEXT instead. Only the stretch is read, so each is read once a query.
+ */
+function loopsBack(code: Int32Array, start: Int32Array, pc: number, q: number): boolean {
+  for (let k = pc; k < code.length && start[k] === pc;) {
+    const op = code[k]!
+    if (op === Op.RET) return false
+    if (op === Op.JMP) {
+      const to = code[k + 1]!
+      return to > q && to < pc && code[to] !== Op.QNEXT
+    }
+    const n = OPERANDS[op] ?? 0
+    k += 1 + (n < 0 ? 1 + code[k + 1]! : n)
+  }
+  return false
 }
 
 /**

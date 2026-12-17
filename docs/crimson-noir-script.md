@@ -650,14 +650,17 @@ line end in its first 65,536 bytes ends `cnsdebug` with status 2.
 | `here` | where the run stands, the order it runs next and the steps it has taken |
 | `lines`, `lines LINE` | nine lines of the source around where the run stands, or around LINE, with `<- here` and each mark |
 | `show NAME`, `show NAME[i]`, `show NAME[i][j]` | a variable of the running fn, or a global, as `print` shows it; or one element of an array, a vector or a column; or an element of that element, as deep as the indexes go; inside a query's `where`, where a column of its table goes by its bare name, the column at the row the `where` reads |
-| `locals` | each parameter and local of the running fn that holds a value where the run stands |
+| `locals` | each parameter and local of the running fn that holds a value where the run stands, each name once: where a block or a `for` inside the fn names one again, only the inner one, which `show` reads too |
 | `globals` | each global, in the order written (one whose `let` has not run yet holds zeros) |
 | `calls` | the running fn and its line, then each fn that called it and the line of the call |
 | `restart` | the run again from the start, with the same arguments, input and city; the marks stay |
 | `words`, `words WORD` | the list of words, or more about one |
 | `quit` | leave `cnsdebug`; the end of its input does the same |
 
-An empty line repeats the last `step`, `over`, `out` or `order`. A failure shows what `cns` shows for it, on the error
+An empty line repeats the last `step`, `over`, `out` or `order`. Each begins where the run stands, a repeat too: after
+`over` or `out` gives up inside a call (`still on line 3 of fn spin after 1000000 steps: ...`), another `over` starts
+inside that call and stops at its next line, and `out` runs until the fn the run stands in returns. A failure shows
+what `cns` shows for it, on the error
 output, and the run stays as it stood: `here`, `calls`, `locals` and `show` read the frames and the variables of the
 failed run, each variable that held a value at the order that failed (the last order of a block too). A run whose
 setup failed (an arena too small to start) ran no order, and `cnsdebug` says so instead of reading it. `marks`,
@@ -773,14 +776,22 @@ the run comes to the line even when a statement comes before the loop on it: a m
 each pass that runs to the end of the body, so never before the loop's first pass (the statement before it stops it
 once), nor after a pass that ends in `continue;` or `break;` (a loop that leaves in its first pass never stops it
 there); written on one line, a `loop` is come to before each pass. Where a block of an `if` ends part way through a later line than the `if`'s own
-(`print(2); } print(3);`), the rest of that line is where the jump past the block lands: the run comes to the line there
-on the path that jumps past the block (when the condition skips a `then` block with no `else`, or after the `then`
-block, past an `else` block), and on the path through the block, already on that line, it comes to it a second time when
-the block runs to its end (not after a `return;`, `break;` or `continue;` in it). So does an `if` used as a value whose
+and a statement follows it there (`print(2); } print(3);`), that statement is where the jump past the block lands: the
+run comes to the line there on the path that jumps past the block (when the condition skips a `then` block with no
+`else`, or after the `then` block, past an `else` block), and on the path through the block, already on that line, it
+comes to it a second time when the block runs to its end (not after a `return;` or `continue;` in it, nor after a
+`break;` but in the layout below). So does an `if` used as a value whose
 `then` block is on the statement's line and whose `else` block goes on over later lines
 (`let label = if n == 0 { 1 } else {`, then `0` and `};`): the compiler puts the rest of the statement after it (here
 the store into `label`) under the statement's line again, so the run comes back to the line there after the `else`
-block, and on the `then` path, which never left the line, it comes to it a second time.
+block, and on the `then` path, which never left the line, it comes to it a second time. Where the block of a loop
+around an `if` ends on the line where the `if`'s block does, right after it (`break; } } print(n);`), the jump past
+the `if`'s block lands on the loop's step or jump back instead, and the run comes to the loop's line. And the code
+after a loop on the line where the loop's block ends, a later line than the loop's own (`} print(n);`), starts a
+stretch of that line, where the run comes to the line when the loop ends; a loop that ends by a `break;` on that line
+(`break; } print(n);`, or `break; } } print(n);` from an `if`'s block) has come to the line already, so the run comes
+to it a second time there, answered `line N` (the start of a stretch), not `part way through`, and `step` and a mark
+on the line stop at both.
 
 ```cns passes.cns
 let mut total = 0;

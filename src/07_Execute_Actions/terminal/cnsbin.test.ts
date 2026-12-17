@@ -762,6 +762,14 @@ test('cnsdebug: at the terminal the console shows cnsdebug> while it reads and a
   assert.deepEqual(all('quit', b, s), [])
   assert.equal(os.prompt, 'testhost:~# ')
   assert.deepEqual(all('echo $?', b, s), ['0'])
+  // In the background its group does not hold the terminal: its words end at once, and the prompt stays the shell's
+  // (seventh review: it was left blank until the next typed line).
+  const job = all('cnsdebug squares.cns < /dev/tty &', b, s)
+  assert.deepEqual(job.slice(1), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;'])
+  assert.match(job[0]!, /^\[1\] \d+$/)
+  assert.equal(os.prompt, 'testhost:~# ')
+  assert.deepEqual(all('wait; echo $?', b, s), ['0'])
+  assert.equal(os.prompt, 'testhost:~# ')
   // Away from the terminal: each line after the prompt, then its answer; the end of the words ends it.
   assert.deepEqual(all(`printf 'mark 7\\ngo\\n\\nstep\\n\\n%s\\nhere\\n' ${'y'.repeat(WORD_LINE + 5)} | cnsdebug squares.cns; echo $?`, b, s), [
     'squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;',
@@ -987,6 +995,18 @@ test('cnsdebug: its page and the language\'s page say what it does: which words 
   assert.deepEqual(all('quit', b, s), [])
   assert.deepEqual(all('echo $?', b, s), ['0'])
   assert.ok(doc.includes("So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of its own."))
+  // Seventh review: a break whose loop's block ends on its line comes to the code after the loop there a second time;
+  // a loop inside a query's where comes to its line on each pass (stepper.test.ts holds both); locals shows each name
+  // once; and a way that gave up begins again where the run stands.
+  assert.ok(doc.includes("(not after a `return;` or `continue;` in it, nor after a `break;` but in the layout below)"))
+  assert.ok(!doc.includes("(not after a `return;`, `break;` or `continue;` in it)"))
+  assert.ok(doc.includes("the jump past the `if`'s block lands on the loop's step or jump back instead, and the run comes to the loop's line."))
+  assert.ok(doc.includes("a loop that ends by a `break;` on that line (`break; } print(n);`, or `break; } } print(n);` from an `if`'s block) has come to the line already, so the run comes to it a second time there, answered `line N` (the start of a stretch), not `part way through`, and `step` and a mark on the line stop at both."))
+  assert.ok(doc.includes('only a loop written inside the `where` comes to its own line again, on each pass, as any loop does.'))
+  assert.ok(doc.includes('| `locals` | each parameter and local of the running fn that holds a value where the run stands, each name once: where a block or a `for` inside the fn names one again, only the inner one, which `show` reads too |'))
+  assert.ok(page.includes('locals each name once: where a block or a for names one again, only the inner one, which show reads too.'))
+  assert.ok(doc.includes('Each begins where the run stands, a repeat too: after `over` or `out` gives up inside a call (`still on line 3 of fn spin after 1000000 steps: ...`), another `over` starts inside that call and stops at its next line, and `out` runs until the fn the run stands in returns.'))
+  assert.ok(page.includes('say where the run still is; the next one begins there, so after over gives up inside a call, the next over stops inside it, and out runs until the fn the run stands in returns.'))
   // The words that neither run the program nor are here or restart say nothing of where it stands.
   const said = all("printf 'mark 7\\nmarks\\nshow total\\nlocals\\nglobals\\ncalls\\nlines 1\\nunmark 1\\nwords quit\\nquit\\n' | cnsdebug squares.cns", b, s)
   assert.deepEqual(said.slice(2).filter((l) => /^(part way through )?line \d+ of /.test(l)), ['line 4 of <main>: let mut total = 0;'], 'only calls names the line, as its answer')
