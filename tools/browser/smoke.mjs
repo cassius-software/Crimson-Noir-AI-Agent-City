@@ -28,7 +28,7 @@
  *   while it stands, its field and Send in view, also at 200 % and 150 % text with two and three caption lines at the
  *   foot; a car entered from its button and, held upright while driving, Ping, Reset and Exit car clear of the stick,
  *   every text field reads at 16 px, and a mouse moving over a touch-first screen leaves the touch overlay where it is;
- * - controls: each of the fifteen control actions the city names (07_Execute_Actions/glyphs.ts ControlAction) pressed
+ * - controls: each of the sixteen control actions the city names (07_Execute_Actions/glyphs.ts ControlAction) pressed
  *   from each input family, and what the press did read back from the city: the keyboard and mouse (the look both with
  *   the mouse captured by a click on the city and as a drag), a gamepad, touch on an iPhone lying down and touch on an
  *   Android phone held upright; a family that leaves one action without its effect fails by that action's name;
