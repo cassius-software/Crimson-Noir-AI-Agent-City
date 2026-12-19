@@ -15,6 +15,21 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
+  in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
+  dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
+  and reads word for word as before. French, Spanish, Brazilian Portuguese and German are previews: offered, never
+  chosen for a device by themselves. A visit's language is `?lang=`, else the one kept (`civic-simulation:lang:v1`),
+  else the device's own where a catalog is complete for it, else English; `<html lang dir>` follows it. The touch
+  Menu, the pad's menu and Sloane's card (Help) have a **Language** item that steps through them, each named in its
+  own language, and the console has `lang [list|auto|<tag>]`. This slice translates the two menus and that item; the
+  HUD, the cards, the onboarding, the first walk and the console's own lines stay English for now. Each translated
+  line carries a fingerprint of its English, so a line whose English changes shows in English until translated
+  again. `src/lang/catalogs.test.ts` holds every line of every language to the grammar, English's values and choices,
+  the language's own plural forms, no direction or hidden characters, no markup or web address, and the 14A screen;
+  a language in a script that screen cannot read is not offered. The translations were written by Claude and have not
+  been read by native speakers. `docs/translating.md` is the translators' guide.
+
 - **The player chooses the glass: Solid glass in the Menu, `access glass auto|on|off` in the console.** The black glass
   over the city (`src/brand/tokens.css`) was blurred or solid by the machine alone; now the player chooses too
   (`07_Execute_Actions/access.ts` `glass`, kept with the other accessibility settings, `?glass=auto|on|off` for one

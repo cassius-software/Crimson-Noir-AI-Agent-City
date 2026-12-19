@@ -518,6 +518,8 @@ export interface TerminalBridge {
   mic?: MicBridge
   /** Absent in the console shell: the page's accessibility settings (07_Execute_Actions/access.ts). */
   access?: AccessBridge
+  /** The page's language (src/lang/browser.ts): the one in use and how it was chosen, the list, a choice kept between visits. */
+  lang?: LangBridge
   /** A goal in plain words, planned as Sloane plans one (06_Make_Decisions/intent.ts) with what can be done now done; absent in the console shell. */
   goal?(text: string): GoalPlan
   /** The team at work (08_Swarm/team.ts): Sloane's for a goal, or the first walk's swarm; absent until the host has built its team runner (the terminal then says so). */
@@ -631,6 +633,13 @@ export interface AccessBridge {
   status(): string[]
   set(field: string, value: string): { line: string } | { error: string }
   reset(): string
+}
+
+/** The page's language (src/lang/browser.ts langBridge): `lang`, `lang list`, `lang <tag>` and `lang auto`. */
+export interface LangBridge {
+  status(): string[]
+  list(): string[]
+  set(choice: string): { line: string } | { error: string }
 }
 
 /** Sloane's spoken voice (onboarding/speaker.ts): the switch, the browser voice preferred, the tier a line takes, a line said now. */
