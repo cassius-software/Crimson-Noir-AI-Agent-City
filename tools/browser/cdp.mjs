@@ -14,7 +14,7 @@
  * What breaks if it is removed? The browser smoke test cannot start a browser, and the launcher cannot find one.
  */
 import { spawn } from 'node:child_process'
-import { accessSync, constants, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
@@ -106,6 +106,43 @@ export function findChrome(explicit = process.env.CHROME) {
 }
 
 /** A browser started over the pipe, with one attached page. */
+/**
+ * The most memory a browser's GPU process has held at one time, in bytes: the high-water mark of its resident set
+ * (VmHWM in /proc/<pid>/status), read for the process started with --type=gpu-process among the descendants of `root`
+ * (the browser, or the script that started it), the largest when there are several. Null where there is no /proc
+ * (Windows, macOS) and when no such process is found: a GPU process that has died took its reading with it. On the
+ * software adapter the work of the first frame, which draws every material for the first time, is done in that
+ * process, and the process dies when it holds too much; the smoke test prints this after each scenario, so a green
+ * log says how far a start is from that edge.
+ */
+export function gpuPeakBytes(root, proc = '/proc', fs = { readdirSync, readFileSync }) {
+  let pids
+  try { pids = fs.readdirSync(proc).filter((n) => /^\d+$/.test(n)).map(Number) } catch { return null }
+  const parent = new Map()
+  for (const pid of pids) {
+    try {
+      // After the name, which stands in brackets and may hold spaces and brackets of its own: the state, then the parent.
+      const stat = String(fs.readFileSync(`${proc}/${pid}/stat`, 'utf8'))
+      parent.set(pid, Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]))
+    } catch { /* gone between the listing and the read */ }
+  }
+  const under = (pid) => {
+    for (let p = parent.get(pid), n = 0; p > 0 && n < 64; p = parent.get(p), n++) if (p === root) return true
+    return false
+  }
+  let peak = null
+  for (const pid of pids) {
+    if (!under(pid)) continue
+    try {
+      // Chrome writes a child's switches over its title, so they come divided by spaces there and by NULs elsewhere.
+      if (!/(?:^|[\0 ])--type=gpu-process(?:[\0 ]|$)/.test(String(fs.readFileSync(`${proc}/${pid}/cmdline`, 'utf8')))) continue
+      const kb = /^VmHWM:\s+(\d+) kB$/m.exec(String(fs.readFileSync(`${proc}/${pid}/status`, 'utf8')))
+      if (kb) peak = Math.max(peak ?? 0, Number(kb[1]) * 1024)
+    } catch { /* gone */ }
+  }
+  return peak
+}
+
 export class Browser {
   #child
   #write
@@ -116,6 +153,9 @@ export class Browser {
   #closed = false
   /** stderr lines, kept for the report when something fails. */
   stderr = []
+  /** Reads a GPU process's peak under a process id (gpuPeakBytes); a test puts its own in. */
+  peakOf = gpuPeakBytes
+  #gpuPeak = null
   sessionId = ''
 
   constructor(child, profile) {
@@ -212,15 +252,21 @@ export class Browser {
     return r.result.value
   }
 
+  /**
+   * Told of every wait that ends, met or timed out: its expression, its limit, and the milliseconds it took. Null,
+   * nobody is told. The smoke test lists the waits that passed close to their limit (smoke.mjs nearLimit).
+   */
+  onWait = null
+
   /** Polls `expression` until it is truthy; returns its value, or throws after `ms`. */
   async waitFor(expression, ms, every = 250) {
-    const end = Date.now() + ms
+    const start = Date.now(), end = start + ms
     for (;;) {
       let v
       // An expression that throws is not ready yet; a browser that has gone will never be.
       try { v = await this.eval(expression) } catch (e) { if (this.#closed) throw e; v = undefined }
-      if (v) return v
-      if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${expression}`)
+      if (v) { this.onWait?.(expression, ms, Date.now() - start, true); return v }
+      if (Date.now() > end) { this.onWait?.(expression, ms, Date.now() - start, false); throw new Error(`timed out after ${ms} ms waiting for ${expression}`) }
       await new Promise((r) => setTimeout(r, every))
     }
   }
@@ -230,8 +276,22 @@ export class Browser {
     return Buffer.from(data, 'base64')
   }
 
+  /**
+   * The most memory this browser's GPU process has held at one time, in bytes, or null where it cannot be read
+   * (gpuPeakBytes). The largest of every reading so far: a GPU process that died and was started again begins a new
+   * mark, so the smoke reads once after each start of the page and once more before the browser is closed.
+   */
+  gpuPeak() {
+    if (!this.#closed) {
+      const now = this.peakOf(this.#child.pid)
+      if (now !== null && now > (this.#gpuPeak ?? 0)) this.#gpuPeak = now
+    }
+    return this.#gpuPeak
+  }
+
   async close() {
     if (!this.#closed) {
+      this.gpuPeak()
       try { await Promise.race([this.send('Browser.close', {}, ''), new Promise((r) => setTimeout(r, 3000))]) } catch { /* already gone */ }
       if (!this.#closed) this.#child.kill('SIGKILL')
     }
