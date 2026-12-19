@@ -92,7 +92,7 @@ test('the session is asked for synchronously inside the gesture, from the consol
   assert.match(COMMANDS, /^ {2}xr: \['ar', 'off', 'vr'\],$/m)
   assert.match(BRIDGE, /^ {2}xr\(arg\?: 'vr' \| 'ar' \| 'off'\): string \| Promise<string>$/m)
   assert.match(BRIDGE, /xr: down,/)
-  assert.match(MENU_ITEMS, /\.\.\.\(host\.onHeadset \? \[\{ label: 'Headset', on: host\.headset === true, run: host\.onHeadset, gesture: true \}\] : \[\]\),/)
+  assert.match(MENU_ITEMS, /\.\.\.\(host\.onHeadset \? \[\{ id: 'headset', label: tr\('menu\.headset'\), on: host\.headset === true, run: host\.onHeadset, gesture: true \}\] : \[\]\),/)
   assert.match(APP, /onHeadset: hud\.supplier\.xr\.state === 'unsupported' \? undefined : \(\) => engine\.toggleXr\(\),/)
   assert.match(APP, /headset: hud\.supplier\.xr\.state === 'vr' \|\| hud\.supplier\.xr\.state === 'ar',/)
 })

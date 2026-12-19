@@ -38,6 +38,7 @@ import { PROP_FOLD, propKeep, tileFurniture, tileWithin, type TiledFurniture } f
 import { SIGNAL } from '../02_Define_The_Rules/civic.ts'
 import { applyCodeDissolve } from './codeDissolve.ts'
 import { applyMatrixMode, createMatrixMode, type MatrixMode } from './matrixMode.ts'
+import { createRainParticles, type RainParticles } from './rainParticles.ts'
 import { ENV_PROBE_STEP_HOURS, EnvProbe } from './envProbe.ts'
 import { acquireDevice, adapterLine, WebGPUUnavailableError } from './gpuDevice.ts'
 import { headsetPossible } from '../04_Connect_Hardware/xrSystem.ts'
@@ -237,6 +238,14 @@ export interface World {
    * frame and tells the physics realm the mode. The sky never takes it: it is drawn as ever, in every mode.
    */
   matrixMode: MatrixMode
+  /**
+   * Rain mode's falling code (rainParticles.ts): one mesh of particles in the scene, laid round whichever camera draws
+   * it and drawn only while the mode is on. The engine sets it once a frame (the clock, the mode, the room the rain
+   * keeps out of); the tier gives it its budget (setRainStreams).
+   */
+  rain: RainParticles
+  /** How many streams of falling code rain mode draws (governor rainStreams): a count and a uniform, so the change never recompiles. */
+  setRainStreams(streams: number): void
   /** Sun by day, moon by night: the one shadow-casting light, three's cascaded sun light (sunShadow.ts; quality.ts
    *  tunes its shadow map, its distance and its filter). Its position is its direction: update() writes it. */
   sun: SunLight
@@ -672,8 +681,12 @@ export function buildWorld(renderer: WebGPURenderer, seed: number, region: { pac
   const signalClock = uniform(0)
   // Where the real lamp light reaches (below): the focus and the farthest lit lamp's distance, for the ground's pools.
   const realLight: RealLight = { focus: uniform(new Vector2()), radius: uniform(0) }
-  // Rain mode's one uniform: every surface below takes it; the sky (next) does not.
+  // Rain mode's one uniform: every surface below takes it; the sky (next) does not. Its falling code is particles in
+  // the air (rainParticles.ts), one mesh that reads the same word: in the scene from the start, so its pipeline is
+  // compiled with the city's, and drawn only while the mode is on.
   const matrixMode = createMatrixMode()
+  const rain = createRainParticles(matrixMode.globalState)
+  scene.add(rain.mesh)
 
   const skyParams = { turbidity: 3.2, rayleigh: 1.6, mieCoefficient: 0.004, mieDirectionalG: 0.78, cloudCoverage: detail.cloudCoverage }
   const makeSky = () => {
@@ -1015,11 +1028,12 @@ export function buildWorld(renderer: WebGPURenderer, seed: number, region: { pac
   }
 
   const setTextureSize = (size: number) => { fbm.setSize(size) }
+  const setRainStreams = (streams: number) => { rain.setStreams(streams) }
   const follow = (other: PerspectiveCamera) => {
     sky.position.copy(other.position)
     showProps(other.position.x, other.position.z)
     dimBeyondReach(other.position.x, other.position.z)
   }
 
-  return { scene, camera, boxes, furniture, sensors, night, realLight, signalClock, matrixMode, sun, setTextureSize, setLampLights, setPropReach, setShadowTaps, tuning, resorted: region ? [] : [buildings], follow, setHomes, paintStats, region: regionScene, dissolve, update }
+  return { scene, camera, boxes, furniture, sensors, night, realLight, signalClock, matrixMode, rain, setRainStreams, sun, setTextureSize, setLampLights, setPropReach, setShadowTaps, tuning, resorted: region ? [] : [buildings], follow, setHomes, paintStats, region: regionScene, dissolve, update }
 }

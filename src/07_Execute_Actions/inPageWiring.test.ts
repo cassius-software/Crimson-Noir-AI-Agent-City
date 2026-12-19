@@ -146,7 +146,7 @@ test('the Menu: a Model file item that calls the host inside its click handler, 
   assert.match(host, /^ {2}onModelFile\?: \(\) => void$/m)
   const sheet = between(TOUCH, 'function MenuSheet(', '\n}\n')
   // The items are shared with the pad's menu (PadMenu.tsx); the sheet draws them.
-  assert.match(between(MENU_ITEMS, 'export function menuItems(', '\n}\n'), /\.\.\.\(host\.onModelFile \? \[\{ label: 'Model file', run: host\.onModelFile, gesture: true \}\] : \[\]\),/)
+  assert.match(between(MENU_ITEMS, 'export function menuItems(', '\n}\n'), /\.\.\.\(host\.onModelFile \? \[\{ id: 'model-file', label: tr\('menu\.modelFile'\), run: host\.onModelFile, gesture: true \}\] : \[\]\),/)
   assert.match(sheet, /^ {2}const items = menuItems\(host, input\)$/m)
   // act() runs the item's own function at once, inside the button's onClick (a whole tap), never on pointerdown.
   assert.match(sheet, /const act = \(fn: \(\) => void, close = true\) => \(\) => \{\n\s+input\.engageTouch\(\)\n\s+fn\(\)\n/)

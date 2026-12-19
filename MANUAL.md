@@ -196,7 +196,7 @@ and moved with no button held, and as a drag with the mouse free.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
   holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Solid glass, Text size, Auto-fade, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -279,6 +279,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?pad=left`, `?pad=right` | A one-handed pad layout for this visit (`both` restores the two-handed one; see Accessibility) |
 | `?announce=0` | No screen-reader lines of the district, vehicles, seats and toasts for this visit (see Accessibility) |
 | `?fade=0` | Every panel and control at full strength for this visit: the quiet screen off (`1` turns a kept off back on; see The quiet screen under Onboarding and the spatial HUD) |
+| `?lang=fr` | The page's language for this visit: `en`, `fr`, `es`, `pt-BR` or `de` (`?lang=auto` follows the device over a kept choice); not kept (see Languages) |
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
 | `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
@@ -847,24 +848,54 @@ away; everything else dims behind the code. `G` again, or `ghost off`, fades it 
 
 ## Rain mode
 
-`M`, or `rain on` in the console, turns every surface of the city into falling green code, drawn in world space by
-the surfaces' own materials (`01_Initialize_World/matrixMesh.wgsl`, bound by `matrixMode.ts`): a roof takes its
-columns from its (x, z), a wall from its own plane, so the code sits on the facades, the streets, the lake, the
-props, the cars and the people and moves with them as the camera moves. The sky is never touched: it is drawn as
-ever. `M` again, or `rain off`, restores every surface at once.
+`M`, or `rain on` in the console, sends binary code falling through the city: streams of green `0`s and `1`s in the
+air, each with a bright head and a trail that dims above it, splashing where it reaches the street. The rain is a
+particle effect (`01_Initialize_World/rainParticles.ts` and `rainParticles.wgsl`): every glyph is one small quad
+that turns to face you, drawn behind a wall and in front of the sky. Under it the city goes dark: every surface
+gives up its own colour for a dark tint and a thin green one-metre grid from its own material (`matrixMesh.wgsl`,
+bound by `matrixMode.ts`), on the facades, the streets, the lake, the props, the cars and the people, and nothing
+falls on a surface any more. A surface still shines as it did, so by day glass reflects the sky. The sky is never
+touched: it is drawn as ever. `M` again, or `rain off`, stops the rain and restores every surface at
+once.
 
+- **Particles with no memory.** Nothing is stored for a particle and nothing simulates it: the vertex shader works
+  out where it is from its number and the clock alone (`rainParticles.wgsl rainGlyph`; `rainField.ts` is the same
+  arithmetic on the processor, which the tests hold the shader's constants and branches to). So the mesh is one quad
+  and an instance count, with no buffer to fill and no compute pass, and the same rain falls on every device.
+- **You walk through it.** The streams stand at fixed places in the world, in a square field that repeats and is
+  wrapped round whichever camera draws it, so each view of a split screen has the same streams round itself. A
+  stream fades out over the last quarter of the field's radius, and from 2.2 m down to 0.9 m from your eye, so
+  nothing appears or disappears at full strength.
+- **How a stream falls.** Its head drops a whole number of 0.4 m cells a second, its own speed between 6 and 18 (2.4
+  to 7.2 m/s). The glyphs above the head stand still in their cells and are drawn again as another digit now and
+  then, so a trail reads as code and not as a smear; the newest is nearly white and the rest fade to green. Where the
+  head reaches the street a few bits jump out and fall back (not on the two lightest tiers). High above the street
+  the rain follows your eye down to 12 m below it.
+- **Scaled by the tier** (Autoscaling), as an instance count and one uniform, so a tier change compiles nothing: 256
+  streams of 8 glyphs within 14 m of you on Lite (2,048 particles), 384 on Minimal, 768 on Low, 1,536 on Medium,
+  3,072 on High (16 glyphs and 3 splash bits each, out to 49 m) and 6,144 on Ultra; Peak's 12,288 (233,472
+  particles) fall twice as dense as Ultra's over the same 64 m. With rain mode off the mesh draws no instance at all.
+- **The two digits** are the product's own two-glyph alphabet, the strokes the code dissolve draws
+  (`codeDissolve.ts BINARY_GLYPHS`), evaluated in the fragment shader and softened over a pixel: no font and no
+  texture is loaded. The rain is unlit and takes no haze; under the cinema camera a glyph writes only the camera's
+  own motion into the velocity buffer.
+- **Indoors.** The rain keeps out of the lot of the room you stand in on foot (a shop, your home, a workplace); rain
+  in other buildings can still be seen through their glass.
 - **One global state.** Both pipelines read one word, `global_state` = (time, rain mode, floating origin x, z),
-  defined once (`01_Initialize_World/globalState.ts`): the materials' uniform, and the crowd's `Params.global`
-  (`03_Spawn_Agents/crowd.wgsl`), so the drawing and the simulation cannot disagree about the mode.
+  defined once (`01_Initialize_World/globalState.ts`): the materials' and the particles' uniform, and the crowd's
+  `Params.global` (`03_Spawn_Agents/crowd.wgsl`), so the drawing and the simulation cannot disagree about the mode.
 - **Physics.** In rain mode every pedestrian's physics mask drops to the static world's layer alone
   (`crowd.wgsl physicsMaskFor`): the ground still holds them at street level and the lots and the city's edge still
   keep them out of the buildings, while the other pedestrians and the cars pass through them with no push, no
   stagger and no step back. The First-Law sensing is untouched: a car still sees whoever is in its path, and the
   Sanctuary and the kernel run as usual. Cars already pass through cars (`02_Define_The_Rules/collision.ts`).
-- **Floating origin.** The pattern is a `fract()` of the world position, which loses precision far from the
-  world's origin. The page anchors an origin at the camera, snapped to whole metres, and the shader computes its
-  columns relative to it, adding the origin back into the column's id as a whole number, so the pattern is the same
-  wherever the camera stands and never slides as the origin steps.
+- **Floating origin.** The surfaces' grid is a `fract()` of the world position, which loses precision far from the
+  world's origin. The page anchors an origin at the camera, snapped to whole metres, and the shader lays its grid
+  relative to it, so the lines stay where they are as the origin steps.
+- **What has been seen.** The browser job draws the rain on a software graphics adapter at Lite (a faked phone) and
+  at Ultra with four samples a pixel, and checks that it validates, draws only while the mode is on and compiles no
+  pipeline when switched. Its speed and its look on a real phone or graphics card have not been measured, and split
+  screen and a headset have not been looked at with the rain on.
 
 ## Ghost-mode collision
 
@@ -2317,6 +2348,7 @@ maximised stood scrolled up at an older line until the next Enter.
   `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off]`, `render [on|off]`,
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
   `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`,
+  `lang [list|auto|<tag>]`,
   `ping [go|look|gather|wait|clear]`,
   `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
   `robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]`,
@@ -2400,6 +2432,10 @@ maximised stood scrolled up at an older line until the next Enter.
   frame, the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad
   layout, the screen reader's lines, the on-screen keys and the glass (blurred or solid), kept between visits;
   `access reset` restores the defaults (see Accessibility under Onboarding and the spatial HUD).
+- `lang [list|auto|<tag>]` prints the page's language (which one, how it was chosen, the tag its numbers are written
+  in, and the languages the device asks for), lists each language with how much of it is translated, or chooses one,
+  kept between visits; `lang auto` forgets the choice and follows the device again (see Languages). The console's own
+  lines stay in English for now.
 - `haptics [on|off]` turns the controller's rumble and the phone's vibration on or off: the guardrails' feel at the
   wheel (the limiter's hum, the thump) and a check's tap (see The operator's progression). The triggers' resistance is
   force, not vibration, and stays. `haptics` alone says which; `?haptics=0` starts them off.
@@ -4848,7 +4884,8 @@ are no toasts and no settings menu, and the console's `quality` command is the o
   by hand). They scale render resolution, shadows (their map, their reach and their softness: Sun shadows), post-processing, the lit street lamps (the
   nearest to you after dark: 32 on Minimal to 384 on Peak, none on Lite; Night lighting), how far Lakefront Metro's
   lamps, trees and signal poles are drawn (160 m on Lite, 220, 260, 320, 400 and 480 m from Minimal to Ultra, 520 m on
-  Peak; the city's are always drawn), and the crowd's LOD
+  Peak; the city's are always drawn), how many streams of code fall round you in rain mode (256 on Lite, 384 to 6,144
+  from Minimal to Ultra, 12,288 on Peak; Rain mode), and the crowd's LOD
   distance, near radius, draw distance and **density**. Density is a stable per-agent hash, so the same people stay
   visible.
 - **Stepping down:** when FPS stays below 60 for more than 2 s (with 5 % vsync tolerance, so a clean
@@ -6373,6 +6410,31 @@ download, the page's device lost (by a wrapped `lost` promise), a realm halt and
 card and Restart focused, Enter restarting and a stand-in pad reaching the console. Not verified, and needing the
 device: the words and settings paths on a real iPhone, the home-screen app, the Windows app's WebView2, a real driver
 reset and a real pad.
+
+## Languages
+
+The page's words come from catalogs in `src/lang` (English is the source; `docs/translating.md` is the guide for
+translators). This first slice translates the touch Menu, the pad's menu and the Language item on Sloane's card;
+the HUD, the cards, the onboarding, the first walk and the console still speak English, and are next.
+
+- **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
+  else the device's own where a catalog is complete for it (its region too: numbers are written as the device's
+  region writes them, and `<html lang>` names it to a screen reader), else English. French, Spanish, Brazilian
+  Portuguese and German are **previews**: complete for what is translated so far, but never chosen for a device by
+  themselves; a player picks one. A line whose English changed after it was translated shows in English until it is
+  translated again, so a preview never shows an out-of-date sentence.
+- **Choosing.** The touch Menu's and the pad's menu's **Language** item (the globe) steps through Auto, English,
+  Français, Español, Português (Brasil) and Deutsch, the menu staying open; each is named in its own language, so a
+  player who cannot read the current one can still find theirs. Sloane's card has the same item under Help. The
+  console's `lang` does the same by tag.
+- **What is checked.** Every line of every language parses; a translation has only English's keys, the same values
+  and choices, and the plural forms its own language uses; no line carries a direction override, a hidden character,
+  markup, a web address or anything the 14A screen refuses (`src/lang/catalogs.test.ts`). A language written in a
+  script other than Latin is not offered until the 14A screen reads that script. The translations in this slice
+  were written by Claude and have not yet been read by a native speaker of each language.
+- **Not yet.** Right-to-left languages, fonts for other scripts, speech in other languages (the page's own
+  recogniser and the voices are English), Sloane's model answering in the player's language, and the installers'
+  and operating systems' own language settings.
 
 ## Constraints
 
