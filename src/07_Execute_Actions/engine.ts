@@ -1410,7 +1410,8 @@ export class Engine {
       if (sim.meta.agents !== options.agents) throw new Error(`the physics worker simulates ${sim.meta.agents} pedestrians, the page draws ${options.agents}`)
       const view = new FleetView(sim.meta.kind, sim.meta.paint, world.night, world.matrixMode.globalState)
       view.sync(sim.state.poses)
-      // A nitrous burn from outside (burnView.ts): shown at no size until a tank lights, so the boot compiles it.
+      // A nitrous burn from outside (burnView.ts): in the scene from the start and hidden until a wheel is first taken,
+      // so its two materials are built then and the boot's first frame does not carry them.
       const burnView = new BurnView(world.night)
       // The scheduled craft (the realm's craft stream; craftView.ts): the page builds the realm's own network again, from
       // the same seed and boxes (in a region with a street window, the window's network from the same seed, window, craft

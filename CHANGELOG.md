@@ -40,6 +40,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     the 48 px a finger needs: on a short screen under 640 px across (the speedometer stands between the thumbs there;
     under 600 px the Handbrake is 48 px too), and on a phone held upright, where it rides beside Exit car, or beside
     Ping under 376 px across, so the buttons stand no taller than before and Sloane's chip keeps its place.
+  - **Built when a wheel is first taken, not at boot:** the flames and their light on the road stay hidden until a
+    player first sits at a wheel (`burnView.ts`), so three builds their two materials then, well before a tank can
+    light. The boot draws every material for the first time in one frame, and with these two in it beside rain mode's
+    particles a headless Chrome on the software adapter lost its GPU process during that frame with the film camera
+    off (`?cinema=0`, as most browser scenarios start): seen in a cloud container, 12 starts of 12, the GPU process
+    past 6 GB, against 4.6 GB and a clean start for main alone. Hidden at boot the same page starts there at main's
+    own level (3 of 3, 4.4 GB), and showing the two later moved neither the memory nor the frame rate. Not explained:
+    why that first frame costs a software adapter so much. Main alone failed the same way there the one time it was
+    started with the film camera off and a full crowd on a desktop profile.
   - **Checked:** the rule in the rig and through the kernel with its limiter and in a room (`vehicles.test.ts`,
     `simCore.test.ts`), the camera's numbers and their wiring (`rush.test.ts`), the flames' placement and the lamp
     (`burnView.test.ts`), that both new materials build (`shadowShaders.test.ts`), the sound graph and its renderers

@@ -98,7 +98,9 @@ test('BurnView: a slot per player behind the car they drive; no size until the t
   assert.equal(view.flames.count, FLAME.slots * 2)
   assert.equal(view.pool.count, FLAME.slots)
   assert.deepEqual(view.meshes.map((m) => m.name), ['NitrousFlames', 'NitrousGlow'])
-  for (const m of view.meshes) assert.ok(!m.castShadow && !m.frustumCulled && m.visible, `${m.name}: light casts no shadow, and the boot compiles what is shown`)
+  // Hidden from the start: the boot compiles and draws what is shown, and these two are built when a wheel is first
+  // taken instead (the boot's one first frame on a software adapter had no room for them: burnView.ts).
+  for (const m of view.meshes) assert.ok(!m.castShadow && !m.frustumCulled && !m.visible, `${m.name}: light casts no shadow, and the boot neither compiles nor draws it`)
   const poses = new Float32Array(kinds.length * POSE.stride)
   setPose(poses, 0, 10, RIDE_HEIGHT, 0)
   // The SUV faces +z's opposite: turned a quarter turn, so its tail points along +z.

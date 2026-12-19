@@ -159,12 +159,17 @@ export class BurnView {
     pool.opacityNode = spread.mul(spread).mul(attribute('heat', 'float')).mul(flicker).mul(FLAME.pool.alpha).mul(night.mul(1 - FLAME.pool.day).add(FLAME.pool.day))
     this.pool = new InstancedMesh(poolGeo, pool, FLAME.slots)
     this.pool.name = 'NitrousGlow'
-    // Shown from the start, at no size: the boot compiles what the scene shows (engine.ts), so the first burn of a
-    // session builds no pipeline. sync() hides both while nobody drives.
+    // Hidden until a player first takes a wheel (sync, below), and shown from then on at no size while one is seated:
+    // their two pipelines are built at that moment, well before a tank can light, and not at boot. The boot draws
+    // every material for the first time in one frame, and on a software adapter each material in that frame costs it
+    // seconds: with these two and rain mode's particles (rainParticles.ts) in it, a headless Chrome on SwiftShader
+    // lost its device there (its GPU process passed 6 GB while that frame was drawn; without them 4.6 GB), though
+    // each alone had started. Brought in later they cost nothing that was measured.
     for (const mesh of [this.flames, this.pool]) {
       mesh.frustumCulled = false
       mesh.castShadow = false
       mesh.receiveShadow = false
+      mesh.visible = false
     }
     this.m.makeScale(0, 0, 0)
     for (let i = 0; i < FLAME.slots * 2; i++) this.flames.setMatrixAt(i, this.m)
@@ -185,7 +190,8 @@ export class BurnView {
    * One step's flames: slot k behind the car player k drives (`drivings[k]`, −1 on foot), its heat stepped by the
    * time since the last call on the caller's clock (`seconds`) towards whether that player's tank burns. `kinds` is
    * the kind index per vehicle (SimMeta.kind). With `show` false (rain mode: its light is the falling code's alone)
-   * every slot is put out at once and nothing is drawn.
+   * every slot is put out at once and nothing is drawn. Both meshes are drawn while anyone is seated, at no size
+   * until a tank lights, so three builds their pipelines when the wheel is first taken and not when the valve opens.
    */
   sync(poses: Float32Array, kinds: ArrayLike<number>, drivings: readonly number[], nitrous: readonly (NitrousState | null)[] | undefined, seconds: number, show = true): void {
     const dt = seconds - this.seconds
