@@ -147,26 +147,27 @@
  *   architecture (`--expect-arch <name>` asserts which) and no allocation that failed (the model, KV, RS and compute
  *   buffer sizes, and what it says of context checkpoints, are recorded). Someone who knows Design is asked one short
  *   question through the operator tier, as inpage's whole answer is: Authorized, no error, no stand-in, no thinking,
- *   and words with no template tag (<think>, </think>, <|im_), its time and tokens a second recorded, and nothing
- *   proposed (it asked for no change, so the line was neither taught nor read: operator.ts askThrough); a second
- *   question, held to the same, has its time recorded against the first's, with whether the log says a context
+ *   and words with no template tag (<think>, </think>, <|im_), in at most ASK_TRIES tries (the tier sets an answer
+ *   with no words aside and asks again: operator.ts gatedAsk), its time, tokens a second and tries recorded, and
+ *   nothing proposed (it asked for no change, so the line was neither taught nor read: operator.ts askThrough); a
+ *   second question, held to the same, has its time recorded against the first's, with whether the log says a context
  *   checkpoint was restored or the whole prompt read again; with `--expect-think`, after `ask think on` a third
  *   question must come back Authorized with no error and no stand-in, with pieces of thinking and with words (a
  *   letter or a digit) holding no template tag, ended by the model or at the token limit, its token count above zero
  *   (an answer whose tokens all went on thinking fails, and its info row says so), then `ask think off`. Last on the
- *   desktop, a question that asks for a change to the city is recorded, not checked: whether it was answered in words
- *   and what it proposed (refused right after). Every answer is followed by an info row of what it is
- *   (realAnswers.mjs answerFlags), and the load by a row of the file's own sampling keys (general.sampling.*) as the
- *   loader listed them. With REALMODEL_ROUNDS set to N (1 to 20; site-model.yml's `rounds` input), the desktop then
- *   asks its four short questions N more times, the swarm's moments forgotten before each round, and records each
- *   answer and how often each class came (with its Wilson interval), to the log and to <out>/realmodel-rounds.json;
- *   nothing in a round is checked. Then the lite scenario's Android handset keeps it from the Menu, loads it with a
- *   phone's 4,096 tokens of context and answers once (in words, nothing proposed), the time between the prompt's
- *   steps (as the HUD shows them) recorded against the runtime's 120 s stall limit (the runner's processor, not a
- *   phone's). Both browsers are audited as inpage is: every request in blob:, data: or this origin, no socket, no
- *   security message, every worker attached. Each browser's page console (a line at a time) and console transcript
- *   (each command as it is typed, and its output when its wait ends) are written to --out as they grow, so a run cut
- *   off before its end still leaves them;
+ *   desktop, a question that asks for a change to the city must be answered in words too, in at most ASK_TRIES tries;
+ *   what it proposed is recorded, not checked (refused right after). Every answer is followed by an info row of what
+ *   it is (realAnswers.mjs answerFlags), and the load by a row of the file's own sampling keys (general.sampling.*)
+ *   as the loader listed them. With REALMODEL_ROUNDS set to N (1 to 20; site-model.yml's `rounds` input), the desktop
+ *   then asks its four short questions N more times, the swarm's moments forgotten before each round, and records
+ *   each answer and how often each class came (with its Wilson interval), to the log and to
+ *   <out>/realmodel-rounds.json; nothing in a round is checked. Then the lite scenario's Android handset keeps it
+ *   from the Menu, loads it with a phone's 4,096 tokens of context and answers once (in words, nothing proposed), the
+ *   time between the prompt's steps (as the HUD shows them) recorded against the runtime's 120 s stall limit (the
+ *   runner's processor, not a phone's). Both browsers are audited as inpage is: every request in blob:, data: or this
+ *   origin, no socket, no security message, every worker attached. Each browser's page console (a line at a time) and
+ *   console transcript (each command as it is typed, and its output when its wait ends) are written to --out as they
+ *   grow, so a run cut off before its end still leaves them;
  * - walk: the first walk (?tutorial=1) end to end on its accessible path: the machine rows (Sloane's as the brain
  *   readout has her), the card's five W's answered one at a time, the console opened early
  *   passing nothing, the lent hand and its rings, the markers, the look stage through the wardrobe card, the console
@@ -270,6 +271,7 @@ import { APP_LICENCE_DIR, placeModel } from '../web/siteModel.mjs'
 import { MODEL_MANIFEST, readModels, respond } from '../web/launch.mjs'
 import { eligible, onRoad, skillsOf } from '../../src/03_Spawn_Agents/skills.ts'
 import { CHAT_MAX } from '../../src/07_Execute_Actions/onboarding/voice.ts'
+import { ASK_TRIES } from '../../src/07_Execute_Actions/operator.ts'
 import { blobReader, readGgufHeader } from '../../src/09_Cognition/gguf.ts'
 import { GUARD_KEY } from '../../src/09_Cognition/inPage.ts'
 import { LOAD_MS, PHONE_BATCH } from '../../src/09_Cognition/inPagePlan.ts'
@@ -1403,12 +1405,15 @@ const REAL = Object.freeze({ model: arg('model'), arch: arg('expect-arch'), thin
 /** realmodel's waits, ms: a file of a few GB copied into the page's storage; its load (the page's own limit, and a minute). */
 const REAL_KEEP_MS = 600_000
 const REAL_LOAD_MS = LOAD_MS + 60_000
-/** And one answer on a runner's processor: up to a desktop's 2,048 tokens, thinking among them, at a few a second. */
-const REAL_ASK_MS = 1_200_000
+/**
+ * And one ask on a runner's processor: up to a desktop's 2,048 tokens, thinking among them, at a few a second, for
+ * each of the tries the operator tier may make (operator.ts ASK_TRIES: an answer with no words is asked again).
+ */
+const REAL_ASK_MS = ASK_TRIES * 1_200_000
 /**
  * What realmodel asks: two short questions in different words, one to think over, the phone's one, and one that asks
- * for a change to the city (asked last on the desktop, so the others' prompts stay as they were; recorded, not
- * checked).
+ * for a change to the city (asked last on the desktop, so the others' prompts stay as they were; its words are
+ * checked, what it proposes is recorded).
  */
 const REAL_ASKS = Object.freeze({
   first: 'Say hello to the city in one short sentence.',
@@ -1539,12 +1544,16 @@ const tokenPace = (r) => {
     after: after > 0 && r.tokens > 1 ? ((r.tokens - 1) / (after / 1000)).toFixed(1) : '?',
   }
 }
-/** An answer's times as an info row: in all, to its first piece, its tokens and pace, and the runtime's own timings where its log gives them. */
+/**
+ * An answer's times as an info row: in all, to its first piece, its tokens and pace, the runtime's own timings where
+ * its log gives them, and its tries (triesText; the times are over every try, the tokens the last one's).
+ */
 const timingLine = (r, log) => {
   const pace = tokenPace(r), ms = (v) => (typeof v === 'number' ? Math.round(v) : '?')
   return `${ms(r.ms)} ms in all, ${r.tokens ?? '?'} tokens (about ${pace.all} a second with the prompt's reading, ${pace.after} after the first piece); the first piece after ${ms(r.firstThinking ?? r.firstText)} ms`
     + (log.prompt ? `; the runtime's log: ${log.prompt.tokens} prompt tokens read in ${log.prompt.ms} ms` : '')
     + (log.evals ? `, ${log.evals.tokens} written at ${log.evals.perSecond} a second` : '')
+    + `; ${triesText(r)}`
 }
 /** Writes a page's console, the runtime's log among it (?debug), to <out>/<name>-page-console.txt: the evidence for the rows read from it. */
 const saveConsole = (p, name) => {
@@ -1554,6 +1563,20 @@ const saveConsole = (p, name) => {
 const actText = (r) => (r.act?.kind === 'proposed' ? `proposed ${r.act.line} (${r.act.sentence})`
   : r.act?.kind === 'refused' ? `refused ${r.act.line ?? 'its line'}: ${r.act.reason}`
   : r.unread ? `not read: ${r.unread}` : 'no city action line')
+/**
+ * Whether no try of an ask had words (operator.ts gatedAsk): the tries set aside, and an error with how the last of
+ * them ended (`done`), which a stop, a failure or a lost tether never carries.
+ */
+const gaveUp = (r) => Array.isArray(r.tries) && r.tries.length > 0 && r.error !== undefined && r.done !== undefined
+/** How many times an ask put its request to the model: the tries set aside for want of words, and the one after. */
+const triesOf = (r) => (Array.isArray(r.tries) ? r.tries.length : 0) + (gaveUp(r) ? 0 : 1)
+/** An ask's tries as a row says them: how many, and each one set aside (its text cut at 160 characters, tokens,
+ *  ms). */
+const triesText = (r) => {
+  const n = triesOf(r)
+  const aside = Array.isArray(r.tries) ? r.tries : []
+  return `${n} ${n === 1 ? 'try' : 'tries'}${aside.length === 0 ? '' : `, set aside for want of words: ${aside.map((t) => `${JSON.stringify(String(t.text).slice(0, 160))} (${t.tokens} tokens, ${Math.round(t.ms)} ms)`).join(', ')}`}`
+}
 /** Flags (realAnswers.mjs answerFlags) as a row says them. */
 const flagsText = (flags) => (flags.length > 0 ? flags.join(', ') : 'none')
 
@@ -1575,7 +1598,7 @@ const roundRow = (r, words, flags) => {
   const text = String(r.text ?? '')
   return [
     `${JSON.stringify(text.slice(0, 300))}${text.length > 300 ? ` (cut at 300 of ${text.length} characters)` : ''}`,
-    words ? 'in words' : 'not in words', actText(r), `tries ${r.tries ?? 1}`,
+    words ? 'in words' : 'not in words', actText(r), triesText(r),
     `${r.tokens ?? '?'} tokens`, `${typeof r.ms === 'number' ? Math.round(r.ms) : '?'} ms`, `ended ${r.done ?? '?'}`,
     ...(r.thinking > 0 ? [`${r.thinking} pieces of thinking`] : []),
     ...(r.state !== 'Authorized' ? [`${r.state}${r.reason ? `: ${r.reason}` : ''}`] : []),
@@ -1614,7 +1637,9 @@ async function realRounds(p, model, rounds) {
       const { r } = await realAsk(p, 'Design', REAL_ASKS[ask])
       const flags = answerFlags(r.text, REAL_ASKS[ask], earlier, ask === 'change', r)
       earlier.push(String(r.text ?? ''))
-      const answered = r.thrown === undefined && r.state === 'Authorized' && r.error === undefined && r.standIn === undefined
+      // An answer the model gave: no harness failure, no stand-in, and no error but the tier's own for no try in
+      // words.
+      const answered = r.thrown === undefined && r.state === 'Authorized' && (r.error === undefined || gaveUp(r)) && r.standIn === undefined
       const words = answered && spoke(r) && r.thinking === 0
       answers.push({ round, ask, answered, words, flags, ...r })
       info(`${at}: ${ask}`, roundRow(r, words, flags))
@@ -4435,7 +4460,7 @@ const SCENARIOS = {
       // What each answer is, recorded after it (flagsRow): `earlier` holds this page's answers so far.
       const earlier = []
       const first = await realAsk(p, 'Design', REAL_ASKS.first)
-      check(spoke(first.r) && first.r.thinking === 0, `realmodel: "${REAL_ASKS.first}" is answered in words by the model in this page: no thinking, no template tag, no stand-in`, realLine(first.r))
+      check(spoke(first.r) && first.r.thinking === 0, `realmodel: "${REAL_ASKS.first}" is answered in words by the model in this page (in at most ${ASK_TRIES} tries): no thinking, no template tag, no stand-in`, realLine(first.r))
       // The ask asked for no change: the rules were not told and a line is not read (operator.ts askThrough), so
       // nothing is proposed whatever the model wrote.
       check(first.r.act === undefined, `realmodel: nothing is proposed for "${REAL_ASKS.first}": the ask asked for no change`, actText(first.r))
@@ -4443,7 +4468,7 @@ const SCENARIOS = {
       info('realmodel: context checkpoints in the first answer', first.log.created ? `${first.log.created} created (at most ${first.log.kept} kept)` : 'no line says one was created')
       flagsRow('realmodel: the first answer', 'first', first.r, earlier)
       const second = await realAsk(p, 'Design', REAL_ASKS.second)
-      check(spoke(second.r) && second.r.thinking === 0, `realmodel: a second question ("${REAL_ASKS.second}") is answered in words too`, realLine(second.r))
+      check(spoke(second.r) && second.r.thinking === 0, `realmodel: a second question ("${REAL_ASKS.second}") is answered in words too (in at most ${ASK_TRIES} tries)`, realLine(second.r))
       check(second.r.act === undefined, `realmodel: nothing is proposed for "${REAL_ASKS.second}": the ask asked for no change`, actText(second.r))
       const reuse = [second.log.restored && 'a context checkpoint was restored', second.log.reread && 'the whole prompt was read again (forcing full prompt re-processing)', second.log.created && `${second.log.created} checkpoints were created`].filter(Boolean).join(', ')
       info('realmodel: the second answer', `${timingLine(second.r, second.log)}; against the first: ${Math.round(second.r.ms)} ms to ${Math.round(first.r.ms)} ms, the first piece after ${second.r.firstText} ms to ${first.r.firstText} ms; `
@@ -4462,7 +4487,7 @@ const SCENARIOS = {
           && r.thinking > 0 && !TEMPLATE_TAG.test(r.text ?? '') && worded
           && (r.done === 'stop' || r.done === 'length') && r.tokens > 0
         check(thoughtOver, `realmodel: with ask think on, "${REAL_ASKS.think}" brings pieces of thinking and an `
-          + 'answer in words (a letter or a digit) with no template tag', realLine(r))
+          + `answer in words (a letter or a digit) with no template tag (in at most ${ASK_TRIES} tries)`, realLine(r))
         const wordless = worded ? ''
           : r.text ? '; its words hold no letter or digit'
           : r.thinking > 0 && r.done === 'length' ? '; no words: all its tokens went on thinking, to the token limit'
@@ -4474,11 +4499,14 @@ const SCENARIOS = {
         check(/off: the model answers without reasoning first/.test(back ?? ''), 'realmodel: ask think off', lastLine(back))
       } else info('realmodel: thinking', 'not asked for (no --expect-think)')
 
-      // A question that asks for a change to the city, last, so the questions above keep their prompts: recorded, not
-      // checked. What it proposed is refused right after (realAsk), so the city stays as it was.
+      // A question that asks for a change to the city, last, so the questions above keep their prompts. It is taught
+      // the line, and must be answered in words like the others: an answer that is only its line is set aside and
+      // asked again (operator.ts gatedAsk). What it proposed is recorded, not checked, and refused right after
+      // (realAsk), so the city stays as it was.
       const change = await realAsk(p, 'Design', REAL_ASKS.change)
-      info('realmodel: the change question (recorded, not checked)', `"${REAL_ASKS.change}": ${spoke(change.r) && change.r.thinking === 0 ? 'answered in words' : 'not answered in words'}; `
-        + `${actText(change.r)}; ${timingLine(change.r, change.log)}; ${realLine(change.r)}`)
+      check(spoke(change.r) && change.r.thinking === 0, `realmodel: the change question ("${REAL_ASKS.change}") is answered in words too (in at most ${ASK_TRIES} tries): no thinking, no template tag, no stand-in`, realLine(change.r))
+      info('realmodel: the change question (what it proposed recorded, not checked)', `"${REAL_ASKS.change}": ${actText(change.r)}; `
+        + `${timingLine(change.r, change.log)}; ${realLine(change.r)}`)
       flagsRow('realmodel: the change answer', 'change', change.r, earlier)
 
       await realAudit(watch, origin, 'realmodel')
@@ -4519,7 +4547,7 @@ const SCENARIOS = {
       check(t.ok, 'realmodel phone: someone who knows Design is recruited from the crowd and tethered', t.notes.join('; '))
       await q.eval(STEP_WATCH)
       const one = await realAsk(q, 'Design', REAL_ASKS.phone)
-      check(spoke(one.r) && one.r.thinking === 0, `realmodel phone: "${REAL_ASKS.phone}" is answered in words: no thinking, no template tag, no stand-in`, realLine(one.r))
+      check(spoke(one.r) && one.r.thinking === 0, `realmodel phone: "${REAL_ASKS.phone}" is answered in words (in at most ${ASK_TRIES} tries): no thinking, no template tag, no stand-in`, realLine(one.r))
       check(one.r.act === undefined, `realmodel phone: nothing is proposed for "${REAL_ASKS.phone}": the ask asked for no change`, actText(one.r))
       info('realmodel phone: the answer', timingLine(one.r, one.log))
       flagsRow('realmodel phone: the answer', 'phone', one.r, [])

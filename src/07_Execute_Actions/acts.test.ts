@@ -723,7 +723,8 @@ test('a cut answer never proposes; nor does a stopped or failed one, or an agent
   t.mind.say('text', 'ACTION: time 22:00')
   t.mind.finish('ACTION: time 22:00', 'refusal')
   const d = await within(refusal.result)
-  assert.deepEqual([d.text, d.act, d.disengaged], ['ACTION: time 22:00', undefined, true])
+  // Only its line came, so the console's ask held it for want of words (operator.ts gatedAsk): never shown, no text.
+  assert.deepEqual([d.text, d.act, d.disengaged, d.tries], ['', undefined, true, undefined])
   assert.deepEqual([t.op.acts.pending(), t.op.acts.log(), t.sim.calls], [null, [], []])
   assert.deepEqual(t.notes, [`ask ${ASK} → ${LINE} (Authorized) cut`, `ask ${ASK} → ${SHOWN} (Authorized) stopped`, `ask ${ASK} → ${SHOWN} (Authorized) failed`], 'noted as they came, nothing proposed')
   assert.equal(t.gate.requests.length, 4, 'the four asks; no proposal')

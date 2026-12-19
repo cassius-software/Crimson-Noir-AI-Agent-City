@@ -2757,6 +2757,29 @@ Ring-0 elite tier above it, below). While unlocked:
   gets words and no proposal. The swarm's steps and Sloane's conversation are never taught the line. How often real
   models write a line nobody asked for, before and after this, is not yet measured.
 
+  **An answer in words.** The console's `ask` (and a host's `bridge.operator.ask`) never shows an answer that has no
+  words outside an `ACTION:` line, whatever the provider, the model or the ask. An answer has words when some line,
+  once the parser has taken out its `ACTION:` lines and cut a list number or list mark from its start, holds a letter
+  or a digit (`06_Make_Decisions/actions.ts hasWords`): `42` has words; `1.`, `**` and `ACTION: greeting 0` have none.
+  The answer's text waits until it has words that more text cannot take away (a line that may still become an
+  `ACTION:` line, such as `City ` or `ACTION `, waits for the word after it); the model's thinking still shows at
+  once, and an answer that opens with words streams piece for piece as it comes. A whole answer with none is set
+  aside: never shown, said, written in the diary, remembered or read for a line. The same request (the same people,
+  memories, steering and prompt) is then put to the model again, inside the same task, under the same tether and the
+  same `ask stop`, three tries at most (`07_Execute_Actions/operator.ts ASK_TRIES`). Before each further try the
+  Ring-0 gate is asked again in the same words as before the first (`admitAsk`), so an `operator lock` or a host that
+  no longer vouches for the air gap ends the tries; the same text twice ends them too, since a server that samples
+  greedily would only repeat it. An answer cut at the token limit, one the 14A screen refused or the model declined,
+  and the script standing in for a model are never asked again, nor is any swarm step. Before the answer the console
+  prints a line for each try set aside, with its first line cut at 60 characters and only when the 14A screen passes
+  it (`(asked again: answer 1 had no words, only ACTION: time 22:00)`), and the closing note says the try (`--
+  answered in 98.1 s, on the second try --`). When no try had words the ask fails after those lines (the last without
+  `asked again:`): `ask: no answer in words in 3 tries: ask again, perhaps in other words`, or `ask: the answer had no
+  words, and the model was not asked again: <the law>`. Nothing is then proposed, said or remembered, and the diary
+  notes a failed ask, as it notes a server that failed. Not covered: the HUD's activity line, which shows the newest
+  words as the model writes them, still shows those of a try set aside. How often a real model needs a second try is
+  not yet measured; CI's realmodel rows print every try set aside.
+
   The page reads the line; it never runs it as written. It takes the line however a small model dresses it (bold or a
   code span round the word or the body, a heading mark, a list dash or number, `Action: Time: 22:00`, `time=22:00`, a full
   stop after it, `rain mode on`), but the verb must be one of the seven and the value must fit it (a dial out of its range
@@ -7488,41 +7511,45 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   header's; the runtime's log must name the architecture and the trained context the page's header reader read, and no
   allocation that failed (the buffer sizes, and anything it says of context checkpoints, are recorded). Two short
   questions go through the operator tier and must be answered in words with no thinking, no stand-in and no template
-  tag (`<think>`, `</think>`, `<|im_`), and must propose nothing (they ask for no change, so the city action line is
-  neither taught nor read: a check that holds whatever the model writes); their times are recorded, with whether the
-  log says a context checkpoint was restored or the whole prompt read again. With `ask think on` an answer must bring
-  thinking and words (a letter or a digit) with no template tag, ended by the model or at the token limit; an answer
-  whose tokens all went on thinking fails, and its info row says so. Last on the desktop, a question that asks for a
-  change to the city ("Make it night, please.") is recorded, not checked: whether it was answered in words, and the
-  city action it proposed (the smoke refuses it right after, so the city stays as it was). After every answer an info
-  row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on the 53 answers CI's
-  runs printed before it, texts the logs cut at about 160 characters): no words (no letter or digit), an unasked line
-  (a city action line, proposed or not read, on a question that asked for no change), the catalogue (the list of city
-  actions read out), the prompt (other words of the system prompt), the question said back, a label in front, and a
-  repeat (an earlier answer's first words on the same page); recorded, never checked. One more row lists the file's
-  own sampling keys (`general.sampling.*`), as the runtime's loader lists the file's keys in the page's console, or
-  says it has none. Then the lite scenario's Android handset keeps it from the Menu, loads it with 4,096 tokens of
-  context and answers once (in words, proposing nothing), the time between the prompt's steps recorded against the
-  120 s stall limit (the runner's processor, not a phone's), and both browsers are audited as `inpage` is. Each
-  browser's page console and transcript are written to the uploaded folder as they grow, so a run cut off by the job's
-  time limit (45 minutes for the site's, 60 for the apps', neither measured) still leaves them. The site's 0.8B and
-  the apps' 2B each run in a job of their own; with no `--model` the scenario writes one row and returns, so the
+  tag (`<think>`, `</think>`, `<|im_`), in at most three tries (An answer in words, above), and must propose nothing
+  (they ask for no change, so the city action line is neither taught nor read: a check that holds whatever the model
+  writes); their times and tries are recorded, with whether the log says a context checkpoint was restored or the
+  whole prompt read again. With `ask think on` an answer must bring thinking and words (a letter or a digit) with no
+  template tag, ended by the model or at the token limit; an answer whose tokens all went on thinking fails, and its
+  info row says so. Last on the desktop, a question that asks for a change to the city ("Make it night, please.") must
+  be answered in words too, in at most three tries; the city action it proposed is recorded, not checked (the smoke
+  refuses it right after, so the city stays as it was). Each ask waits up to 20 minutes for each try. After every
+  answer an info row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on the
+  53 answers CI's runs printed before it, texts the logs cut at about 160 characters): no words (no letter or digit),
+  an unasked line (a city action line, proposed or not read, on a question that asked for no change), the catalogue
+  (the list of city actions read out), the prompt (other words of the system prompt), the question said back, a label
+  in front, and a repeat (an earlier answer's first words on the same page); recorded, never checked. One more row
+  lists the file's own sampling keys (`general.sampling.*`), as the runtime's loader lists the file's keys in the
+  page's console, or says it has none. Then the lite scenario's Android handset keeps it from the Menu, loads it with
+  4,096 tokens of context and answers once (in words, proposing nothing), the time between the prompt's steps recorded
+  against the 120 s stall limit (the runner's processor, not a phone's), and both browsers are audited as `inpage` is.
+  Each browser's page console and transcript are written to the uploaded folder as they grow, so a run cut off by the
+  job's time limit (45 minutes for the site's, 60 for the apps', neither measured) still leaves them. The site's 0.8B
+  and the apps' 2B each run in a job of their own; with no `--model` the scenario writes one row and returns, so the
   browser job pays nothing. Its first run is the pull request that adds it. In the container that wrote it, with the
   tiny model in the real one's place and `--expect-think`, every check passed but the thinking one, which a model with
   no thinking mode cannot pass. Run by hand with the `rounds` input above 0 (the smoke's `REALMODEL_ROUNDS`; a whole
   number up to 20, or a check fails and none is run), each job then asks the first, the second, the phone's and the
   change question that many more times on the desktop page, after every check there, the swarm's moments forgotten
   before each round. It prints one info row for each answer (its text cut at 300 characters, its city action line, its
-  tokens, time and prompt hash, and its classes) and, for each question, each class as a count with its Wilson 95%
-  interval, and writes every answer whole to `realmodel-rounds.json` in the uploaded folder; nothing in a round is
-  checked, and the jobs' limits are then 200 and 240 minutes (an expression on `inputs.rounds`; on a pull request the
-  input is empty, so 45 and 60). In the container that wrote these rows, with the tiny model and no `--expect-think`,
-  every check passed and the new rows printed (the tiny model's answers are one letter repeated, so each was flagged
-  with nothing), with no rounds and with one. The three checks that nothing is proposed, added after, passed there too
-  (no rounds); they show only the wiring there, since the tiny model writes no city action line, and the tier's tests
-  pin what becomes of a line on such an ask. Not yet seen: any of these rows from a real model, a run by hand of this
-  workflow (every run so far was a pull request's), and GitHub taking an expression for a job's time limit, which the
-  first run shows.
+  tries with the text of each set aside, its tokens, time and prompt hash, and its classes; an ask whose tries all had
+  no words counts as an answer with none) and, for each question, each class as a count with its Wilson 95% interval,
+  and writes every answer whole to `realmodel-rounds.json` in the uploaded folder; nothing in a round is checked, and
+  the jobs' limits are then 200 and 240 minutes (an expression on `inputs.rounds`; on a pull request the input is
+  empty, so 45 and 60). In the container that wrote these rows, with the tiny model and no `--expect-think`, every
+  check passed and the new rows printed (the tiny model's answers are one letter repeated, so each was flagged with
+  nothing), with no rounds and with one. The three checks that nothing is proposed, added after, passed there too (no
+  rounds); they show only the wiring there, since the tiny model writes no city action line, and the tier's tests pin
+  what becomes of a line on such an ask. The change question's check that it is answered in words, added after that,
+  passed there too, each row saying 1 try: the tiny model's answers stop at the token limit, so none was set aside or
+  asked again there, and asking again has run only in the tier's tests. Not yet seen: any of these rows from a real
+  model, a run by hand of this workflow (every run so far was a pull request's), and GitHub taking an expression for a
+  job's time limit, which the first run shows.
 - **Checked by hand in a headless Chromium 141** (a harness outside the repository), what the smoke does not do:
   the adapter over the real runtime, not isolated on one thread as well as isolated on two. A prompt longer than the
   context was refused and the next answer worked; a file that is not a GGUF and a truncated one failed with

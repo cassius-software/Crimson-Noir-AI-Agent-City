@@ -9,7 +9,8 @@
  * verb's synonyms and values at both ends of their range; a clock reading never wraps; every sentence, done line and
  * hint passes the 14A screen, the card's content rules and has no exclamation mark; the four prompt lines name every
  * verb; the gate that says which asks are taught the line (asksForChange), over a table and over the questions the
- * browser smoke's realmodel asks; the light ranges equal world.ts by its source text (world.ts itself is never
+ * browser smoke's realmodel asks; whether an answer has words besides its ACTION line (hasWords, what the console's
+ * ask sets aside without), over a table; the light ranges equal world.ts by its source text (world.ts itself is never
  * imported: it needs the GPU);
  * `perform` makes exactly one facade call per verb (one setMode per car not driven, 64 at most) and reaches rain mode
  * and the sound only through the city knobs; the `act list` rows; and the scripted provider's line over the prompts
@@ -25,7 +26,7 @@ import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { LITE_TIER, TIERS } from '../05_Observe_Environment/governor.ts'
 import type { ScriptApi } from '../07_Execute_Actions/operator.ts'
 import {
-  ACTION_RULES, actionCut, asksForChange, catalogueLines, HINTS, LIGHT_RANGE, MAX_CAR_SENDS, MORE_THAN_ONE, NOT_ALONE, parseAction, perform, scriptedAction, sentence, VERBS,
+  ACTION_RULES, actionCut, asksForChange, catalogueLines, hasWords, HINTS, LIGHT_RANGE, MAX_CAR_SENDS, MORE_THAN_ONE, NOT_ALONE, parseAction, perform, scriptedAction, sentence, VERBS,
   type Action, type CityKnobs, type Parsed,
 } from './actions.ts'
 import { TIMES } from './intent.ts'
@@ -394,6 +395,24 @@ test('source pin against the browser smoke: realmodel\'s four questions for word
   assert.deepEqual(Object.keys(asks), ['first', 'second', 'think', 'phone', 'change'])
   for (const ask of ['first', 'second', 'think', 'phone']) assert.equal(asksForChange(asks[ask]), false, `${ask}: ${asks[ask]}`)
   assert.equal(asksForChange(asks.change), true, `change: ${asks.change}`)
+})
+
+test('hasWords: a letter or a digit on some line once the ACTION lines are taken out and a list number or mark cut from its start; the rule the console\'s ask sets an answer aside by', () => {
+  const rows: readonly (readonly [string, boolean])[] = [
+    // In words: a letter or a digit anywhere outside a line the parser takes out, in any script.
+    ['Good evening.', true], ['42', true], ['17 plus 25 equals 42.', true], ['ok\nACTION: time 22:00', true],
+    ['ACTION: time 22:00\nok', true], ['Done. ACTION: time 22:00', true], ['1. Hello', true], ['- red', true],
+    ['**Hi**', true], ['Bonsoir', true], ['こんばんは', true], ['٤٢', true], ['ACTION', true], ['GREETING: hello', true],
+    ['The best course of action: wait.', true], ['1 .', true],
+    // No words: nothing, white space, marks, a list number or list mark alone, or only ACTION lines however dressed.
+    ['', false], ['   \n\t', false], ['1.', false], ['2)', false], ['**', false], ['...', false], ['- * •', false],
+    ['> #', false], ['ACTION: greeting 0', false], ['\nACTION: none', false], ['ACTION: time 22:00', false],
+    ['**ACTION:** time 22:00', false], ['1. ACTION: rain on', false], ['City action: crowd 50', false],
+    ['ACTION time 22:00', false], ['ACTION:', false], ['1.\n**\nACTION: time 20:00', false],
+  ]
+  for (const [text, words] of rows) assert.equal(hasWords(text), words, JSON.stringify(text))
+  // Pure and total, as the parser is.
+  for (const v of [undefined, null, 42] as unknown as string[]) assert.equal(typeof hasWords(v), 'boolean')
 })
 
 test('source pin against world.ts: the light ranges mirrored here equal LIGHT_TUNE_RANGE by its source text, and world.ts is never imported', () => {

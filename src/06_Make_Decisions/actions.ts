@@ -5,7 +5,8 @@
  * Why does this file exist? It is the bounded catalogue of city actions an agent may propose at the end of an answer
  * (one `ACTION: <verb> <value>` line: the clock, rain mode, the light dials, the quality tier, the cars, the crowd,
  * the sound), the rules that teach a model the line and the gate that says which asks are taught it (asksForChange:
- * only one that asks for a change), the parser that reads it (pure, total, never the model's words), the sentence
+ * only one that asks for a change), the parser that reads it (pure, total, never the model's words), whether an
+ * answer has words besides the line (hasWords: one without is asked again), the sentence
  * the operator is shown and the one call per verb that runs it over the script facade once the operator has allowed
  * it. Nothing here runs anything by itself: 07_Execute_Actions/acts.ts proposes, waits for the OK and runs `perform`
  * under the proposer's lease. The scripted provider's deterministic line lives here too, so the
@@ -342,6 +343,16 @@ export function parseAction(text: string): Parsed {
   }
   if (first === null) return { kind: 'none', text: stripped }
   return { kind: 'proposed', text: stripped, action: first.action, line: first.line, ...(first.note && { note: first.note }) }
+}
+
+/**
+ * Whether an answer has words outside its ACTION lines: some line, once the parser has taken the lines out and a
+ * list number or list mark is cut from its start, holds a letter or a digit. So "42" has words; "", "1.", "**",
+ * "ACTION: greeting 0" and "\nACTION: none" have none. Pure. The operator tier (07_Execute_Actions/operator.ts
+ * gatedAsk) sets aside a console answer without words and asks the model again.
+ */
+export function hasWords(text: string): boolean {
+  return parseAction(text).text.split('\n').some((l) => /[\p{L}\p{N}]/u.test(l.replace(/^\s*(?:\d+[.)]|[-*•>#]+)\s*/u, '')))
 }
 
 /** The sentence the operator is shown for an action, in the city's own words (`set the clock to 22:00`). */

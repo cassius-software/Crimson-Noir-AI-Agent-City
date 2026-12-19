@@ -299,7 +299,21 @@ test('the operator tier: every ask passes admitAsk before the gateway and the mo
   assert.ok(admit > 0 && gated > admit, 'the gate is asked before the ask is gated')
   assert.match(askThrough, /if \(!admitted\.admitted\) throw new Error\(`ask: \$\{lawSentence\(admitted\)\}`\)/)
   assert.equal((op.match(/\.answer\(\s*(?:req\b|\{)/g) ?? []).length, 1, 'one answer call in the tier')
-  assert.match(op, /gate\.submit\(skills, \(lease\) => screen\(prompt\)\.admissible \? mind\.answer\(/, 'the model is asked under the lease, and only for an admissible prompt')
+  // One gate request for every try of an ask: the one answer call is the request built once (req ??=), put to the
+  // model under the lease the gate gave; an answer set aside is asked again under that same lease, and only once the
+  // gate, asked again in the same words as before the first try, still admits the ask.
+  const asked = op.slice(op.indexOf('export function gatedAsk('), op.indexOf('\n}\n', op.indexOf('export function gatedAsk(')))
+  assert.equal((asked.match(/gate\.submit\(/g) ?? []).length, 1, 'one gate request in gatedAsk')
+  assert.equal((asked.match(/mind\.answer\(/g) ?? []).length, 1, 'one answer call in gatedAsk')
+  assert.match(asked, /\n {2}const tryAnswer = \(lease: GateLease\): Promise<Answer> => mind\.answer\(\n {4}req \?\?= \{ tethers: lease\.bound, prompt, signal: AbortSignal\.any\(\[lease\.signal, stopper\.signal\]\),/)
+  assert.match(asked, /gate\.submit\(skills, \(lease\) => screen\(prompt\)\.admissible \? tryAnswer\(lease\) : Promise\.resolve\(DISENGAGED\)\)/, 'the model is asked under the lease, and only for an admissible prompt')
+  const again = asked.indexOf('const law = guard.again()')
+  const retry = asked.indexOf('return tryAnswer(lease)')
+  assert.ok(again > 0 && retry > again, 'the gate is asked again before an answer is asked again')
+  assert.match(asked.slice(again, retry), /if \(law !== null\) \{\n {6}wordless = `the answer had no words, and the model was not asked again: \$\{law\}`\n {6}return answer\n {4}\}/, 'and a law that refuses ends the tries')
+  assert.equal((asked.match(/return tryAnswer\(lease\)/g) ?? []).length, 1, 'one way to ask again')
+  assert.match(askThrough, /const again = \(\): string \| null => \{\n\s*const v = admitAsk\(\{ contained: contained\(\), endpoint: endpoint\(\), unlocked \}\)\n/, 'the guard asks the gate in the same words')
+  assert.match(askThrough, /acting \? \{ act: taught, again \} : undefined\)/, 'the console\'s ask hands the guard over; a swarm step none')
   assert.deepEqual(having(/\bcreateActs\b/), ['07_Execute_Actions/acts.ts', '07_Execute_Actions/operator.ts'])
   assert.match(op, /createActs\(\{[^}]*\bcontained,/, 'the keeper is handed the same vouch')
   assert.deepEqual(having(/\boperatorBridge\b/), ['07_Execute_Actions/engine.ts', '07_Execute_Actions/operator.ts'])
