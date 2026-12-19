@@ -3289,6 +3289,14 @@ const SCENARIOS = {
       check(!!plan && Number(plan[1]) >= 1 && Number(plan[1]) <= LITE_PLAN.threads && Number(plan[2]) === LITE_PLAN.ctx,
         `lite: ask file load runs it on the processor, ${LITE_PLAN.threads} threads at most, ${LITE_PLAN.ctx} tokens of context`, lastLine(load.value))
       check(heldThenReleased(load, LITE_PLAN.heldTier), 'lite: the city\'s automatic tier is lowered from Minimal to Lite while the model loads, and Minimal comes back after', holdLine(load))
+      // The player's own glass (access.ts glass): on blurs the city even on the lite profile, and auto gives it back.
+      const asked = await p.command('access glass on', /access: glass {5}on: /)
+      const clear = await p.eval(GLASS_STATE)
+      check(/glass {5}on: the city blurred behind every panel/.test(asked ?? '') && clear.attr === 'clear' && clear.count > 0 && clear.blurred === clear.count,
+        'lite: access glass on blurs the city behind every panel even on the lite profile, and says so', `${lastLine(asked)}; ${glassLine(clear)}`)
+      const back = await p.command('access glass auto', /access: glass {5}auto: /)
+      const solidAgain = await p.eval(GLASS_STATE)
+      check(/the lite profile has no frame to spare/.test(back ?? '') && solidAgain.attr === 'solid' && solidAgain.blurred === 0, 'lite: access glass auto makes it solid again, and names the lite profile as why', `${lastLine(back)}; ${glassLine(solidAgain)}`)
       await p.shot('lite')
       p.health('lite')
     } finally { await p.b.close() }
@@ -3308,6 +3316,20 @@ const SCENARIOS = {
       check(s.agents === 5000 && s.cars === 36, 'lite: ?lite=0 simulates 5,000 pedestrians and 36 cars', `${s.agents}, ${s.cars}`)
       const glass = await q.eval(GLASS_STATE)
       check(glass.attr === null && glass.count > 0 && glass.blurred === glass.count, 'lite: ?lite=0 blurs the city behind every panel and card (the glass is solid only on the lite profile)', glassLine(glass))
+      // The player's own glass off: solid ink on a machine that would blur, from the console; auto blurs it again.
+      check(await menuConsole(q), 'lite (?lite=0): the Menu opens the console')
+      const off = await q.command('access glass off', /access: glass {5}off: /)
+      const solid = await q.eval(GLASS_STATE)
+      check(solid.attr === 'solid' && solid.count > 0 && solid.blurred === 0, 'lite: access glass off makes the glass solid on a machine that blurs', `${lastLine(off)}; ${glassLine(solid)}`)
+      await q.command('access glass auto', /access: glass {5}auto: /)
+      const blurredAgain = await q.eval(GLASS_STATE)
+      check(blurredAgain.attr === null && blurredAgain.blurred === blurredAgain.count, 'lite: access glass auto blurs it again', glassLine(blurredAgain))
+      // High contrast draws every panel flat whatever the glass says, and the console's glass line says so.
+      await q.command('access contrast high', /access: contrast {2}high/)
+      const flatLine = await q.command('access', /glass {5}auto: [^\n]*\)/)
+      const flat = await q.eval(GLASS_STATE)
+      check(/glass {5}auto: solid ink, nothing blurred \(high contrast draws every panel flat black\)/.test(flatLine ?? '') && flat.blurred === 0, 'lite: under high contrast nothing is blurred and access names high contrast as why', `${(flatLine ?? '').split('\n').find((l) => l.includes('glass     ')) ?? 'no glass line'}; ${glassLine(flat)}`)
+      await q.command('access contrast auto', /access: contrast {2}auto/)
       check(s.pipelines && s.pipelines.twoTargets > 0, 'lite: ?lite=0 compiles the post chain at boot (colour-and-velocity pipelines counted)',
         s.pipelines ? `${s.pipelines.render} render pipelines, ${s.pipelines.twoTargets} with two targets` : 'not counted')
       q.health('lite (?lite=0)')

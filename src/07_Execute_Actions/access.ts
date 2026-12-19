@@ -14,8 +14,10 @@
  * (07_Execute_Actions/announcer.ts), and one for typing: whether the on-screen keys (04_Connect_Hardware/ScreenKeys.tsx)
  * follow the device in use, always serve a field, or never do (`keys`). One is for the picture: whether the interface
  * rests, faded, while nothing needs it (`fade`; the quiet screen, idleFade.ts), which high contrast, scanning and the
- * dwell click hold off whatever it says. The console's `access` command reads and writes them (accessBridge); the touch
- * Menu holds the three most wanted (contrast, text size, auto-fade). Pure: every function here runs in a Node test; `applyAccess`
+ * dwell click hold off whatever it says. And one for the eyes and the battery: whether the glass blurs the city behind
+ * every panel or is solid ink (`glass`; Safari passes on no reduced-transparency switch, so on an iPhone this is the way
+ * to ask for solid glass short of high contrast). The console's `access` command reads and writes them (accessBridge);
+ * the touch Menu holds the four most wanted (contrast, solid glass, text size, auto-fade). Pure: every function here runs in a Node test; `applyAccess`
  * takes the document's root element as an argument.
  *
  * The colour-vision filter is a daltonisation: the frame is simulated as the viewer would see it (Machado, Oliveira
@@ -38,6 +40,8 @@ export type Vision = 'none' | 'protan' | 'deutan' | 'tritan'
 export const SCALES = [100, 125, 150, 175, 200] as const
 export type Scale = (typeof SCALES)[number]
 export type CaptionSize = 'normal' | 'large' | 'huge'
+/** The glass behind every panel: by the machine ('auto'), always blurred ('on'), or always solid ink ('off'). */
+export type GlassSetting = 'auto' | 'on' | 'off'
 
 export interface AccessSettings {
   /** High contrast for every overlay: 'auto' follows the operating system (`prefers-contrast: more`). */
@@ -60,9 +64,14 @@ export interface AccessSettings {
   readonly keys: KeysSetting
   /** The quiet screen (idleFade.ts): the HUD, the thumb controls and Sloane's chip rest, faded, while nothing needs them. */
   readonly fade: boolean
+  /**
+   * The glass (brand/tokens.css): 'auto' blurs the city behind every panel except on the lite profile and where the
+   * system asks for less transparency, 'on' blurs it whatever the profile or the system asks, 'off' is solid ink.
+   */
+  readonly glass: GlassSetting
 }
 
-export const ACCESS_DEFAULTS: AccessSettings = Object.freeze({ contrast: 'auto', vision: 'none', scale: 100, captions: 'normal', dwell: false, scan: false, pad: 'both', announce: true, keys: 'auto', fade: true })
+export const ACCESS_DEFAULTS: AccessSettings = Object.freeze({ contrast: 'auto', vision: 'none', scale: 100, captions: 'normal', dwell: false, scan: false, pad: 'both', announce: true, keys: 'auto', fade: true, glass: 'auto' })
 
 /** Where the settings are kept between visits. */
 export const ACCESS_KEY = 'civic-simulation:access:v1'
@@ -71,8 +80,9 @@ export const CONTRASTS: readonly Contrast[] = ['auto', 'high', 'normal']
 export const VISIONS: readonly Vision[] = ['none', 'protan', 'deutan', 'tritan']
 export const CAPTION_SIZES: readonly CaptionSize[] = ['normal', 'large', 'huge']
 export const PAD_HANDS: readonly PadHand[] = ['both', 'left', 'right']
+export const GLASS_SETTINGS: readonly GlassSetting[] = ['auto', 'on', 'off']
 /** The console's field words, in the order accessStatus prints their lines. */
-export const ACCESS_FIELDS = ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'fade'] as const
+export const ACCESS_FIELDS = ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'fade', 'glass'] as const
 /** The caption strip's font size per setting, CSS px before the text scale. */
 export const CAPTION_PX: Readonly<Record<CaptionSize, number>> = Object.freeze({ normal: 13, large: 18, huge: 24 })
 
@@ -88,8 +98,18 @@ const isVision = (v: unknown): v is Vision => typeof v === 'string' && (VISIONS 
 const isCaptionSize = (v: unknown): v is CaptionSize => typeof v === 'string' && (CAPTION_SIZES as readonly string[]).includes(v)
 const isHand = (v: unknown): v is PadHand => typeof v === 'string' && (PAD_HANDS as readonly string[]).includes(v)
 const isKeys = (v: unknown): v is KeysSetting => typeof v === 'string' && (KEYS_SETTINGS as readonly string[]).includes(v)
+const isGlass = (v: unknown): v is GlassSetting => typeof v === 'string' && (GLASS_SETTINGS as readonly string[]).includes(v)
 /** The console's and the URL's on and off words. */
 const onOff = (v: string): boolean | null => (v === 'on' || v === '1' || v === 'true' ? true : v === 'off' || v === '0' || v === 'false' ? false : null)
+
+/** A glass word from the URL: auto, on or off, or the on and off words (`1`, `0`); null for anything else. */
+function glassWord(v: string | null): GlassSetting | null {
+  if (v === null) return null
+  const w = v.trim().toLowerCase()
+  if (isGlass(w)) return w
+  const on = onOff(w)
+  return on === null ? null : on ? 'on' : 'off'
+}
 
 /** The settings kept in `store` (a field that is not a known value reads as its default; anything odd reads as the defaults). */
 export function loadAccess(store: KeyStore | null = browserStore()): AccessSettings {
@@ -97,7 +117,7 @@ export function loadAccess(store: KeyStore | null = browserStore()): AccessSetti
   try {
     const raw = store.getItem(ACCESS_KEY)
     if (typeof raw !== 'string' || !raw || raw.length > 256) return ACCESS_DEFAULTS
-    const d = JSON.parse(raw) as { v?: unknown; contrast?: unknown; vision?: unknown; scale?: unknown; captions?: unknown; dwell?: unknown; scan?: unknown; pad?: unknown; announce?: unknown; keys?: unknown; fade?: unknown }
+    const d = JSON.parse(raw) as { v?: unknown; contrast?: unknown; vision?: unknown; scale?: unknown; captions?: unknown; dwell?: unknown; scan?: unknown; pad?: unknown; announce?: unknown; keys?: unknown; fade?: unknown; glass?: unknown }
     if (!d || typeof d !== 'object' || d.v !== 1) return ACCESS_DEFAULTS
     return Object.freeze({
       contrast: isContrast(d.contrast) ? d.contrast : ACCESS_DEFAULTS.contrast,
@@ -110,23 +130,25 @@ export function loadAccess(store: KeyStore | null = browserStore()): AccessSetti
       announce: typeof d.announce === 'boolean' ? d.announce : ACCESS_DEFAULTS.announce,
       keys: isKeys(d.keys) ? d.keys : ACCESS_DEFAULTS.keys,
       fade: typeof d.fade === 'boolean' ? d.fade : ACCESS_DEFAULTS.fade,
+      glass: isGlass(d.glass) ? d.glass : ACCESS_DEFAULTS.glass,
     })
   } catch { return ACCESS_DEFAULTS }
 }
 
 export function saveAccess(s: AccessSettings, store: KeyStore | null = browserStore()): void {
   if (!store) return
-  try { store.setItem(ACCESS_KEY, JSON.stringify({ v: 1, contrast: s.contrast, vision: s.vision, scale: s.scale, captions: s.captions, dwell: s.dwell, scan: s.scan, pad: s.pad, announce: s.announce, keys: s.keys, fade: s.fade })) } catch { /* storage unavailable */ }
+  try { store.setItem(ACCESS_KEY, JSON.stringify({ v: 1, contrast: s.contrast, vision: s.vision, scale: s.scale, captions: s.captions, dwell: s.dwell, scan: s.scan, pad: s.pad, announce: s.announce, keys: s.keys, fade: s.fade, glass: s.glass })) } catch { /* storage unavailable */ }
 }
 
 /**
  * The settings for this visit from the URL over `base`: `?contrast=high|normal|auto`, `?vision=protan|deutan|tritan|none`,
  * `?ui=100|125|150|175|200` (any number is rounded to the nearest step), `?captions=large|huge|normal`
  * (`?captions=0`, the strip's off switch, is another option's and ignored here), `?dwell=1|0`, `?scan=1|0`,
- * `?pad=both|left|right`, `?announce=1|0`, `?keys=auto|on|off` and `?fade=1|0`. Anything else leaves `base` as it is.
+ * `?pad=both|left|right`, `?announce=1|0`, `?keys=auto|on|off`, `?fade=1|0` and `?glass=auto|on|off` (`1` and `0` too).
+ * Anything else leaves `base` as it is.
  */
 export function accessFromQuery(q: { get(name: string): string | null }, base: AccessSettings = ACCESS_DEFAULTS): AccessSettings {
-  const contrast = q.get('contrast'), vision = q.get('vision'), ui = q.get('ui'), captions = q.get('captions'), pad = q.get('pad'), keys = q.get('keys')
+  const contrast = q.get('contrast'), vision = q.get('vision'), ui = q.get('ui'), captions = q.get('captions'), pad = q.get('pad'), keys = q.get('keys'), glass = glassWord(q.get('glass'))
   // An empty ?ui= is no number (Number('') is 0, which would round to 100 % over a kept size).
   const n = ui === null || ui.trim() === '' ? Number.NaN : Number(ui)
   const nearest = Number.isFinite(n) ? [...SCALES].sort((a, b) => Math.abs(a - n) - Math.abs(b - n) || a - b)[0] : null
@@ -142,6 +164,7 @@ export function accessFromQuery(q: { get(name: string): string | null }, base: A
     announce: flag('announce', base.announce),
     keys: isKeys(keys) ? keys : base.keys,
     fade: flag('fade', base.fade),
+    glass: glass ?? base.glass,
   }
   return (Object.keys(next) as (keyof AccessSettings)[]).every((k) => next[k] === base[k]) ? base : Object.freeze(next)
 }
@@ -154,8 +177,8 @@ export function highContrast(s: AccessSettings, prefersMore: boolean): boolean {
 /**
  * One field set from the console's words: `contrast auto|high|normal`, `vision none|protan|deutan|tritan`,
  * `text 100|125|150|175|200` (`text 100%` too), `captions normal|large|huge`, `dwell on|off`, `scan on|off`,
- * `pad both|left|right`, `announce on|off`, `keys auto|on|off`, `fade on|off`. Returns the next settings, or the error for the
- * console (a string).
+ * `pad both|left|right`, `announce on|off`, `keys auto|on|off`, `fade on|off`, `glass auto|on|off`. Returns the next settings,
+ * or the error for the console (a string).
  */
 export function withAccess(s: AccessSettings, field: string, value: string): AccessSettings | string {
   const f = field.trim().toLowerCase(), v = value.trim().toLowerCase()
@@ -181,6 +204,8 @@ export function withAccess(s: AccessSettings, field: string, value: string): Acc
       return isHand(v) ? Object.freeze({ ...s, pad: v }) : `access: pad is one of ${PAD_HANDS.join(', ')}`
     case 'keys':
       return isKeys(v) ? Object.freeze({ ...s, keys: v }) : `access: keys is one of ${KEYS_SETTINGS.join(', ')}`
+    case 'glass':
+      return isGlass(v) ? Object.freeze({ ...s, glass: v }) : `access: glass is one of ${GLASS_SETTINGS.join(', ')}`
     default:
       return `access: nothing to set called '${field.trim()}': ${ACCESS_FIELDS.join(', ')}`
   }
@@ -289,24 +314,89 @@ export function applyAccess(s: AccessSettings, prefersMore: boolean, root: RootL
   root.style.setProperty('--ui-zoom', String(uiZoom(s.scale, fit)))
 }
 
-/** The page's glass (brand/tokens.css): the city blurred behind it, or solid ink with nothing blurred. */
-export type Glass = 'glass' | 'solid'
+/**
+ * The page's glass (brand/tokens.css) as the root carries it: 'glass' blurs the city behind every panel unless the
+ * system asks for less transparency, 'clear' blurs it whatever the system asks (the player's own `access glass on`),
+ * 'solid' is ink with nothing blurred.
+ */
+export type Glass = 'glass' | 'clear' | 'solid'
 
 /**
- * Which glass this machine gets. The lite profile (governor.ts DeviceProfile.lite: an entry-level phone GPU, or
- * `?lite=1`) has no frame to spare for blurring the city behind every panel, so its glass is solid; any other machine
- * blurs. Read from the profile, which is fixed for a city, never from the live tier: the glass must not flip as the
- * governor moves. A browser without backdrop-filter and a system asking for reduced transparency are the
- * stylesheet's own to answer.
+ * Which glass the page wears. With no city running it is solid: nothing lies behind a card to blur (the page starts
+ * so, index.html). Otherwise the player's setting: 'off' solid, 'on' clear, and 'auto' by the machine. The lite profile
+ * (governor.ts DeviceProfile.lite: an entry-level phone GPU, or `?lite=1`) has no frame to spare for blurring the city
+ * behind every panel, so its glass is solid; any other machine blurs. Read from the profile, which is fixed for a city,
+ * never from the live tier: the glass must not flip as the governor moves. A browser without backdrop-filter, and a
+ * system asking for reduced transparency under 'auto', are the stylesheet's own to answer.
  */
-export function glassOf(profile: { readonly lite: boolean }): Glass {
+export function glassOf(setting: GlassSetting, profile: { readonly lite: boolean } | null): Glass {
+  if (profile === null || setting === 'off') return 'solid'
+  if (setting === 'on') return 'clear'
   return profile.lite ? 'solid' : 'glass'
 }
 
-/** Writes the glass onto the page's root: `data-glass="solid"` (tokens.css keys on it), or no attribute at all. */
+/** Writes the glass onto the page's root: `data-glass="solid"` or `"clear"` (tokens.css keys on both), or no attribute at all. */
 export function applyGlass(glass: Glass, root: { dataset: { glass?: string } }): void {
-  if (glass === 'solid') root.dataset.glass = 'solid'
-  else delete root.dataset.glass
+  if (glass === 'glass') delete root.dataset.glass
+  else root.dataset.glass = glass
+}
+
+/**
+ * What the glass rests on besides the setting: the city's profile (lite or not; null with no city running), whether
+ * the system asks for less transparency (`prefers-reduced-transparency: reduce`, which Safari does not pass on),
+ * whether this browser can blur at all (`backdrop-filter`) and whether the system forces its own colours
+ * (`forced-colors: active`, a Windows contrast theme), which draws every panel flat (tokens.css, Terminal.tsx).
+ */
+export interface GlassMachine { readonly lite: boolean | null; readonly lessClear: boolean; readonly blur: boolean; readonly forced: boolean }
+
+/** A machine that says nothing: a city that is not lite, no system switch, a browser that blurs, no forced colours. */
+export const PLAIN_MACHINE: GlassMachine = Object.freeze({ lite: false, lessClear: false, blur: true, forced: false })
+
+/**
+ * Why every panel is drawn flat now whatever the glass says, or null when the glass shows: the system's forced colours,
+ * or high contrast (highContrast: the player's `access contrast high`, or 'auto' with the system asking for more, as
+ * an iPhone's Increase Contrast does), whose rules (index.css, Terminal.tsx) put flat black behind every panel.
+ */
+export function glassFlat(s: AccessSettings, prefersMore: boolean, m: GlassMachine): string | null {
+  if (m.forced) return 'the system\'s forced colours draw every panel flat'
+  return highContrast(s, prefersMore) ? 'high contrast draws every panel flat black' : null
+}
+
+/** Whether the glass is solid ink now, as the stylesheet will draw it (glassOf, tokens.css's own two rules, and glassFlat). */
+export function solidGlass(s: AccessSettings, prefersMore: boolean, m: GlassMachine): boolean {
+  const glass = glassOf(s.glass, m.lite === null ? null : { lite: m.lite })
+  return glass === 'solid' || !m.blur || (glass === 'glass' && m.lessClear) || glassFlat(s, prefersMore, m) !== null
+}
+
+/**
+ * Whether switching the glass can change what is drawn: not in a browser that cannot blur, and not while every panel
+ * is flat (glassFlat). The touch Menu and the pad's menu leave their Solid glass item out otherwise.
+ */
+export function glassTurns(s: AccessSettings, prefersMore: boolean, m: GlassMachine): boolean {
+  return m.blur && glassFlat(s, prefersMore, m) === null
+}
+
+/** The settings with the glass switched: blurred when it is solid now (by the setting, the profile or the system), else solid (the touch Menu's item). */
+export function toggleGlass(s: AccessSettings, prefersMore: boolean, m: GlassMachine): AccessSettings {
+  return Object.freeze({ ...s, glass: solidGlass(s, prefersMore, m) ? 'on' : 'off' })
+}
+
+/** The console's glass line, after its field word: what the setting is, and what the page wears now and why. */
+function glassLine(s: AccessSettings, prefersMore: boolean, m: GlassMachine): string {
+  const now = solidGlass(s, prefersMore, m) ? 'solid ink, nothing blurred' : 'the city blurred behind every panel'
+  const flat = glassFlat(s, prefersMore, m)
+  const why = !m.blur
+    ? 'this browser cannot blur'
+    : flat !== null
+      ? flat
+      : m.lite === null
+        ? 'no city is running, so nothing lies behind a card'
+        : s.glass === 'auto' && m.lite
+          ? 'the lite profile has no frame to spare for the blur'
+          : s.glass === 'auto' && m.lessClear
+            ? 'the system asks for less transparency'
+            : ''
+  return `${s.glass}: ${now}${why ? ` (${why})` : ''}`
 }
 
 /**
@@ -324,7 +414,7 @@ export function keepAccess(kept: AccessSettings, live: AccessSettings, next: Acc
  * The console's `access` lines. `visionNote` is why the colour-vision filter cannot be drawn now (the engine's
  * visionBlocked(): the post chain is off), said on the vision line while a filter is chosen.
  */
-export function accessStatus(s: AccessSettings, prefersMore: boolean, visionNote: string | null = null): string[] {
+export function accessStatus(s: AccessSettings, prefersMore: boolean, visionNote: string | null = null, machine: GlassMachine = PLAIN_MACHINE): string[] {
   const high = highContrast(s, prefersMore)
   const held = s.vision !== 'none' && visionNote !== null ? `, but not drawn now: it ${visionNote}` : ''
   return [
@@ -338,32 +428,34 @@ export function accessStatus(s: AccessSettings, prefersMore: boolean, visionNote
     `announce  ${s.announce ? 'on: the district, a vehicle beside you, a seat and the toasts are read' : 'off'}  (access announce on|off)`,
     `keys      ${s.keys === 'auto' ? 'auto: on screen for a pad, a switch, a resting pointer, and a phone at the prompt' : s.keys === 'on' ? 'on: on screen for every field' : 'off: never on screen'}  (access keys auto|on|off)`,
     `fade      ${fadeLine(s, prefersMore)}  (access fade on|off)`,
-    `kept      ${ACCESS_KEY}; for one visit: ?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade=`,
+    `glass     ${glassLine(s, prefersMore, machine)}  (access glass auto|on|off)`,
+    `kept      ${ACCESS_KEY}; for one visit: ?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade= ?glass=`,
   ]
 }
 
 /**
  * The console's bridge over the host's settings: `read` the current ones, `prefersMore` the system's switch, `write`
  * keeps and applies the next (`whole` for a reset, which keeps every field, not only the changed ones), `visionNote`
- * why the colour filter cannot be drawn now (null when it can).
+ * why the colour filter cannot be drawn now (null when it can), `machine` what the glass rests on now.
  */
 export function accessBridge(
   read: () => AccessSettings,
   prefersMore: () => boolean,
   write: (next: AccessSettings, whole?: boolean) => void,
   visionNote: () => string | null = () => null,
+  machine: () => GlassMachine = () => PLAIN_MACHINE,
 ): AccessBridge {
   return Object.freeze({
-    status: () => accessStatus(read(), prefersMore(), visionNote()),
+    status: () => accessStatus(read(), prefersMore(), visionNote(), machine()),
     set: (field: string, value: string): { line: string } | { error: string } => {
       const next = withAccess(read(), field, value)
       if (typeof next === 'string') return { error: next }
       write(next)
-      return { line: accessStatus(next, prefersMore(), visionNote())[(ACCESS_FIELDS as readonly string[]).indexOf(field.trim().toLowerCase())] }
+      return { line: accessStatus(next, prefersMore(), visionNote(), machine())[(ACCESS_FIELDS as readonly string[]).indexOf(field.trim().toLowerCase())] }
     },
     reset: (): string => {
       write(ACCESS_DEFAULTS, true)
-      return 'access: the defaults (auto contrast, no colour filter, text 100 %, normal captions, no dwell, no scan, both hands, announcing, keys by the device in use, auto-fade on)'
+      return 'access: the defaults (auto contrast, no colour filter, text 100 %, normal captions, no dwell, no scan, both hands, announcing, keys by the device in use, auto-fade on, glass by the machine)'
     },
   })
 }
