@@ -1194,12 +1194,13 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   any compact window) the pill is a round badge on the minimap's lower-left corner instead (a microphone, struck
   through when it could not open, and the pill's coloured dot; no meter), so it takes no row above Sloane's chip,
   and it shows only while the microphone is open, opening or could not open: the Menu's Microphone item is the
-  switch there, and a tap on the badge does what the pill's does. The microphone opens
+  switch there, and a tap on the badge does what the pill's does. In a browser the microphone opens
   as the city starts (`MIC_OPEN_BY_DEFAULT` in `microphone.ts` is the one line, true), so on a first visit the
-  browser asks its permission then. After that your choice is kept (key `civic-simulation:voice:v1`): left on, it
-  opens again on the next visit; muted, it stays muted; and a no at the browser's prompt is kept like a mute, so the
-  page does not ask again every time it starts (press the pill to be asked again). A missing microphone or a page
-  that is not secure keeps nothing. Open, an on-device voice activity detector (energy over
+  browser asks its permission then; in an app it waits for a press (The microphone in the apps, below). After that
+  your choice is kept (key `civic-simulation:voice:v1`): left on, it opens again on the next visit; muted, it stays
+  muted; and a no at the browser's prompt is kept like a mute, so the page does not ask again every time it starts
+  (press the pill to be asked again). A missing microphone or a page that is not secure keeps nothing. Open, an
+  on-device voice activity detector (energy over
   the room's floor, zero crossings, spectral flatness, in an audio worklet where the browser has one and polled from
   the page where it has not) drives the meter and the **Hearing you** state. It reads the crossings and the flatness
   over the band your microphone actually carries, so the hiss of a headset that records at 16 kHz, or of a call
@@ -1217,6 +1218,52 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   quarters as long.) With headphones, talking over her works after
   that; through speakers whose sound the browser does not cancel, you need to be clearly louder than her and may need
   to keep talking. A line whose loudness swings widely can still cut itself. A screen reader hears the microphone's state change wherever it was switched.
+- **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
+  `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
+  app's web view, and the web view asks the app. The app says yes for its one window (`main` in
+  `src-tauri/tauri.conf.json`) and no for any other web view, and leaves every other request (the camera, pointer
+  lock and the rest) to the web view's own default. It goes by the window's name, never by the page's address.
+  - An app's first launch does not open the microphone (`MIC_OPEN_IN_APPS` in `microphone.ts`, false): it waits for
+    a press of the pill (or `V`, the Menu's Microphone item, `mic on`), and the system asks then. After that the kept
+    switch decides, as in a browser: left on, the next launch opens it; muted or refused, it stays off.
+  - In an app the pill never sends you to the browser. A refusal names the app and the place in the system's
+    settings that lets it use the microphone; a missing microphone names the same place. Where the web view gives the
+    page no microphone at all, the pill says "this app's system web view offers no microphone".
+  - Windows (WebView2): the app's yes stands in for WebView2's own prompt. Whether Windows' privacy switch for
+    desktop apps can still stop it, and what the page then hears, is untried; a refusal sends you to Settings >
+    Privacy & security > Microphone, to allow desktop apps there.
+  - macOS, and the iPhone and iPad app (WebKit): the app's `Info.plist` now gives the sentence the system shows when it
+    asks for the microphone (`NSMicrophoneUsageDescription`: "The city hears what you say to the people in it, and
+    only while its microphone switch is on."); the apps built before gave none. The system's question is the only
+    one for the microphone. A request for the camera now meets WebKit's own prompt instead of a silent yes. A refusal
+    sends you to System Settings > Privacy & Security > Microphone (Settings on an iPhone or iPad). The iOS app is
+    built unsigned, and nobody has installed it.
+  - Linux (WebKitGTK): the app used to leave the question to WebKitGTK's own default, which turns the microphone
+    down. WebKitGTK gives the page a microphone from 2.46 on; before that the pill says the web view offers none.
+    Sound comes in through GStreamer and the desktop's sound server, which has not been tried; a refusal sends you to
+    the desktop's sound settings.
+  - Android: the `.apk` now declares the two permissions the web view asks for (`RECORD_AUDIO` and
+    `MODIFY_AUDIO_SETTINGS`); the one built before declared neither, and Android does not grant a permission an app
+    has not declared. Android asks at the first press. From Android 11, after two refusals it stops asking, and the
+    pill sends you to the app's permissions in the system settings.
+  - Where the web view has no WebGPU, as WebKitGTK has had none in every version tried, the app shows the recovery
+    card instead of the city.
+  - What is proven, and how. In Node, on every CI run: the app's yes and no, and that it is wired to the window's
+    name and never to its address (`desktopShell.test.ts`, which reads the Rust as text); the shape of the sentence in
+    `src-tauri/Info.plist`; the pill's words for each system, the browser's unchanged, and an app's first launch
+    waiting (`microphone.test.ts`, `voiceWiring.test.ts`); the two lines `withMicPermissions` adds to Tauri's Android
+    manifest, and its failure when the manifest's INTERNET line is gone (`buildMatrix.test.ts`); the plist check over
+    a `.app`, an `.ipa` and a binary plist (`macAudit.test.ts`). When the shell changes, `native-e2e.yml` runs the
+    shell's Rust tests, `mic.rs`'s among them, and builds and lints the shell on Linux. The build matrix reads the
+    sentence back from the built macOS app (`macAudit.mjs microphone`) and from the iOS `.ipa` (best effort, as that
+    job is), adds the two Android permissions after `tauri android init`, and fails unless `aapt2 dump permissions`
+    finds both in the signed `.apk`; none of that had run when this was written. These are static checks: CI starts
+    no Windows, macOS, iPhone or Android app, the Linux app it starts is never asked for the microphone, and no runner
+    has one.
+  - What only a hand check can show: on Windows, what the app shows at the first press, what the pill says with
+    Windows' switch off, and a sentence heard; on a Mac, the system's question with this unsigned app and its
+    sentence; on an Android phone, the system's dialog and a second refusal; on Linux, sound through the desktop's
+    sound server. No app has heard a real voice yet.
 - **Words** (`09_Cognition/speechEngine.ts`, `speechPack.ts`, `speech.worker.ts`). The page turns what you say into
   words with a recogniser of its own, on your device, so it does not depend on the browser having one (a few
   browsers do, and most have none). On the published web copy, when the microphone opens the page gets the **speech
@@ -4232,7 +4279,7 @@ macOS app's model, below).
     way is System Settings › Privacy & Security › Open Anyway after the refusal; right-click › Open works only up to
     macOS 14. None of this has been tried on a Mac.
   - The build matrix's macOS job fetches and checks the file as the Linux jobs do, and fails before any upload unless
-    `tools/build/macAudit.mjs` passes six checks. `package`: the `.app`, the `.app` inside the `.dmg` (attached
+    `tools/build/macAudit.mjs` passes seven checks. `package`: the `.app`, the `.app` inside the `.dmg` (attached
     read-only) and the `.app` inside the zip each hold the model at exactly its size with its licence and notice and
     llama.cpp's texts, nothing holds the tiny test model, and the `.dmg` and the zip are each under GitHub's 2 GiB.
     `archs`: `lipo -archs` lists arm64 and x86_64. `libraries`: every library either slice loads (`otool -L`) is
@@ -4241,7 +4288,9 @@ macOS app's model, below).
     Apple linker map (which `src-tauri/build.rs` writes) keeps none of the download, HTTP or subprocess code of
     llama.cpp's common library, the binary holds none of its strings, and neither slice imports a network call
     (`nm -u -m`). `slices`: llama.cpp's build output shows Metal and no x86 flag for arm64, no Metal and the six x86
-    flags for x86_64, and only the arm64 slice holds Metal's shader strings.
+    flags for x86_64, and only the arm64 slice holds Metal's shader strings. `microphone`: the `.app`'s
+    `Contents/Info.plist` gives `NSMicrophoneUsageDescription` word for word as `src-tauri/Info.plist` does (The
+    microphone in the apps); the iOS job runs it on its `.ipa` too, best effort.
   - `native-llm.yml`'s Apple silicon job reads a few greedy tokens of the 1.5B model with the macOS plan (every layer on
     the GPU) and prints the devices llama.cpp found and where the model's weights went, read from llama.cpp's own log of
     its weight buffers (the GPU only when a buffer that is not the processor's holds some, so a listed GPU is not taken
@@ -4249,10 +4298,11 @@ macOS app's model, below).
   - The city needs WebGPU from WKWebView, macOS's web view. Where it gives none, the app shows the recovery card,
     which names WebKit; the console alone (Track B) reaches the same runner. Neither has been seen on a Mac.
 
-  What is verified: the six checks of `macAudit.mjs`, each passing a good input and failing a bad one by name, run end
+  What is verified: the seven checks of `macAudit.mjs`, each passing a good input and failing a bad one by name, run end
   to end over small universal Mach-O binaries built in the container with clang, ld64.lld and llvm-lipo and read with
   llvm-otool, llvm-lipo and llvm-nm, which print as Apple's tools do (`macAudit.test.ts`; the `.dmg` is the one input
-  not made there). ld64.lld's map names archive members in classic ld64's form (`lib.rlib(member.o)`), so ld-prime's
+  not made there; the microphone's check reads plists, `.app` folders and zipped `.ipa` files made there). ld64.lld's
+  map names archive members in classic ld64's form (`lib.rlib(member.o)`), so ld-prime's
   (`lib.rlib[N](member.o)`, Xcode 15 on, the macOS runner's linker) is pinned from a fixture and from those maps
   rewritten to it; the parse of a real ld-prime map is not verified until CI runs. Also verified: the build step, the
   overlay, the per-slice settings as literals (the build step's four variables, and `macos-slices.cmake`'s condition,
@@ -4260,7 +4310,7 @@ macOS app's model, below).
   runner compiled for Linux and macOS alone, the plan's GPU on Apple silicon alone, the desktop test's plan, and how it
   reads where the weights went from llama.cpp's log lines (Rust tests, `desktopShell.test.ts`, `nativeRunner.test.ts`).
   llama.cpp's CMake configuration was run in the container for each slice as Darwin with `macos-slices.cmake`: the
-  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the six
+  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the seven
   checks and runs the 1.5B model on Apple silicon; none of that had run when this was written. Not verified: the macOS
   build itself, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper with this unsigned
   app.
@@ -5681,9 +5731,9 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
 | `windows-arm64` | the same, cross-compiled (`--target aarch64-pc-windows-msvc`) | Windows x64 | built by the workflow; not run on a Windows on Arm machine |
 | `linux-x64` | `.deb`, `.rpm` and `.AppImage`, each with the native runner and Sloane's model | Linux x64 with WebKitGTK 4.1 and GTK 3 development packages, cmake and libclang, and the model in `src-tauri/models/` | built by the workflow on `ubuntu-22.04`, the packages checked, and the `.deb` installed on the runner and asked for one short answer under a virtual display; not installed on a desktop; WebGPU in WebKitGTK unverified |
 | `linux-arm64` | `.deb`, `.rpm` and `.AppImage`, each with the native runner and Sloane's model | a Linux arm64 machine (no cross-compilation: WebKitGTK must be the target's own), with the same | built by the workflow on `ubuntu-22.04-arm` and the packages checked; not run on a device |
-| `macos-universal` | one universal `.app` (Apple silicon and Intel; zipped) and `.dmg`, unsigned and not notarized, each with the native runner and Sloane's model, for macOS 11 or later | macOS with Xcode and cmake, and the model in `src-tauri/models/` | CI builds it on `macos-15` and checks the `.app`, the `.dmg`, the zip and both slices (`tools/build/macAudit.mjs`), and fails on any check; not yet run when this was written; not opened on a Mac. Gatekeeper refuses it at first: `xattr -dr com.apple.quarantine` on the `.app`, or Privacy & Security › Open Anyway (macOS 15 on; right-click › Open up to 14); not tried on a Mac |
-| `android-apk` | an arm64-v8a `.apk`, signed with the Android debug key (so a phone with "install unknown apps" takes it), or with the keystore `CRIMSON_ANDROID_KEYSTORE` names (`…_PASSWORD`, `CRIMSON_ANDROID_KEY_ALIAS`, `…_KEY_PASSWORD`) | any OS with the Android SDK, an NDK and Java 17 (`ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`) | built by the workflow; not installed on a phone. WebGPU in the Android System WebView needs Android 12 or later and a current WebView |
-| `ios-ipa` | an arm64 `.ipa`, unsigned (`tauri ios build --no-sign`: Xcode's archive with code signing off, `Payload/*.app` zipped) | macOS with Xcode | built by the workflow (best effort: its failure does not fail the run); not run on a device. It cannot be installed as it is: a device needs it re-signed (a free Apple ID with a sideloading tool, seven days at a time; a paid developer account for TestFlight or the App Store). The home-screen web copy (below) needs none of that |
+| `macos-universal` | one universal `.app` (Apple silicon and Intel; zipped) and `.dmg`, unsigned and not notarized, each with the native runner and Sloane's model, for macOS 11 or later | macOS with Xcode and cmake, and the model in `src-tauri/models/` | CI builds it on `macos-15` and checks the `.app` (the microphone's sentence in its `Info.plist` too), the `.dmg`, the zip and both slices (`tools/build/macAudit.mjs`), and fails on any check; not yet run when this was written; not opened on a Mac. Gatekeeper refuses it at first: `xattr -dr com.apple.quarantine` on the `.app`, or Privacy & Security › Open Anyway (macOS 15 on; right-click › Open up to 14); not tried on a Mac |
+| `android-apk` | an arm64-v8a `.apk`, signed with the Android debug key (so a phone with "install unknown apps" takes it), or with the keystore `CRIMSON_ANDROID_KEYSTORE` names (`…_PASSWORD`, `CRIMSON_ANDROID_KEY_ALIAS`, `…_KEY_PASSWORD`) | any OS with the Android SDK, an NDK and Java 17 (`ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`) | built by the workflow, which fails unless the signed `.apk` declares the microphone's two permissions (`aapt2 dump permissions`); not installed on a phone. WebGPU in the Android System WebView needs Android 12 or later and a current WebView |
+| `ios-ipa` | an arm64 `.ipa`, unsigned (`tauri ios build --no-sign`: Xcode's archive with code signing off, `Payload/*.app` zipped) | macOS with Xcode | built by the workflow (best effort: its failure does not fail the run), with the microphone's sentence read from the `.ipa`'s `Info.plist`; not run on a device. It cannot be installed as it is: a device needs it re-signed (a free Apple ID with a sideloading tool, seven days at a time; a paid developer account for TestFlight or the App Store). The home-screen web copy (below) needs none of that |
 | `uefi-x64` | `BOOTX64.EFI`, and `crimson_noir_os.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted in QEMU with OVMF by the workflow; the release media still come from `build-release.yml`, which does the same before it publishes |
 | `uefi-arm64` | `BOOTAA64.EFI`, and `crimson_noir_os-aarch64.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted by the workflow on QEMU's Arm `virt` machine with edk2 (AAVMF): the self-test with the x86-64 image's fingerprint, the tutorial, the terminal typed over the serial line, power-off. Not booted on Arm hardware. The keyboard is the serial console (below) |
 | `uefi-riscv64` | `BOOTRISCV64.EFI`, and `crimson_noir_os-riscv64.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted by the workflow on QEMU's RISC-V `virt` machine with edk2 over OpenSBI: the self-test with the build's fingerprint, the tutorial, the terminal typed over the serial line, power-off. Not booted on a RISC-V machine. The keyboard is the serial console, and the firmware must offer a framebuffer (below) |

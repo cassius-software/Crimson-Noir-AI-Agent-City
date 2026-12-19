@@ -906,7 +906,8 @@ test('the macOS job: the model by its pin, room on the disk, both slices with th
   assert.match(jobStep(W, 'macAudit.mjs symbols'), /--map src-tauri\/target\/aarch64-apple-darwin\/release\/crimson-noir-app\.map --map src-tauri\/target\/x86_64-apple-darwin\/release\/crimson-noir-app\.map/)
   assert.match(readFileSync(join(ROOT, 'src-tauri', 'build.rs'), 'utf8'), /profile\.join\("crimson-noir-app\.map"\)[\s\S]*format!\("-Wl,-map,\{\}", map\.display\(\)\)/)
   assert.match(jobStep(W, 'macAudit.mjs slices'), /--target src-tauri\/target/)
-  // The order: room, the model, the build, the six checks, the upload, the cache left without the app and the copies.
+  // The order: room, the model, the build, the seven checks, the iOS job's microphone check, the upload, the cache
+  // left without the app and the copies.
   const order = ["Room on the disk for the model's copies (the runner's Android SDK, CodeQL and .NET go", '- id: model\n', 'siteModel.mjs app --from',
     'node tools/build/matrix.mjs --targets "${{ matrix.target }}" --out out', 'macAudit.mjs package', 'macAudit.mjs microphone --app', 'macAudit.mjs archs',
     'macAudit.mjs libraries', 'macAudit.mjs minos', 'macAudit.mjs symbols', 'macAudit.mjs slices', 'macAudit.mjs microphone --ipa',
