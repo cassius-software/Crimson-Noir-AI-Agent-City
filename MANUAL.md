@@ -847,24 +847,53 @@ away; everything else dims behind the code. `G` again, or `ghost off`, fades it 
 
 ## Rain mode
 
-`M`, or `rain on` in the console, turns every surface of the city into falling green code, drawn in world space by
-the surfaces' own materials (`01_Initialize_World/matrixMesh.wgsl`, bound by `matrixMode.ts`): a roof takes its
-columns from its (x, z), a wall from its own plane, so the code sits on the facades, the streets, the lake, the
-props, the cars and the people and moves with them as the camera moves. The sky is never touched: it is drawn as
-ever. `M` again, or `rain off`, restores every surface at once.
+`M`, or `rain on` in the console, sends binary code falling through the city: streams of green `0`s and `1`s in the
+air, each with a bright head and a trail that dims above it, splashing where it reaches the street. The rain is a
+particle effect (`01_Initialize_World/rainParticles.ts` and `rainParticles.wgsl`): every glyph is one small quad
+that turns to face you, drawn behind a wall and in front of the sky. Under it the city goes dark: every surface takes
+a dark tint and a thin green one-metre grid from its own material (`matrixMesh.wgsl`, bound by `matrixMode.ts`), on
+the facades, the streets, the lake, the props, the cars and the people, and nothing falls on a surface any more. The
+sky is never touched: it is drawn as ever. `M` again, or `rain off`, stops the rain and restores every surface at
+once.
 
+- **Particles with no memory.** Nothing is stored for a particle and nothing simulates it: the vertex shader works
+  out where it is from its number and the clock alone (`rainParticles.wgsl rainGlyph`; `rainField.ts` is the same
+  arithmetic on the processor, which the tests hold the shader's constants and branches to). So the mesh is one quad
+  and an instance count, with no buffer to fill and no compute pass, and the same rain falls on every device.
+- **You walk through it.** The streams stand at fixed places in the world, in a square field that repeats and is
+  wrapped round whichever camera draws it, so each view of a split screen has the same streams round itself. A
+  stream fades out over the last quarter of the field's radius, and from 2.2 m down to 0.9 m from your eye, so
+  nothing appears or disappears at full strength.
+- **How a stream falls.** Its head drops a whole number of 0.4 m cells a second, its own speed between 6 and 18 (2.4
+  to 7.2 m/s). The glyphs above the head stand still in their cells and are drawn again as another digit now and
+  then, so a trail reads as code and not as a smear; the newest is nearly white and the rest fade to green. Where the
+  head reaches the street a few bits jump out and fall back (not on the two lightest tiers). High above the street
+  the rain follows your eye down to 12 m below it.
+- **Scaled by the tier** (Autoscaling), as an instance count and one uniform, so a tier change compiles nothing: 256
+  streams of 8 glyphs within 14 m of you on Lite (2,048 particles), 384 on Minimal, 768 on Low, 1,536 on Medium,
+  3,072 on High (16 glyphs and 3 splash bits each, out to 49 m) and 6,144 on Ultra; Peak's 12,288 (233,472
+  particles) fall twice as dense as Ultra's over the same 64 m. With rain mode off the mesh draws no instance at all.
+- **The two digits** are the product's own two-glyph alphabet, the strokes the code dissolve draws
+  (`codeDissolve.ts BINARY_GLYPHS`), evaluated in the fragment shader and softened over a pixel: no font and no
+  texture is loaded. The rain is unlit and takes no haze; under the cinema camera a glyph writes only the camera's
+  own motion into the velocity buffer.
+- **Indoors.** The rain keeps out of the lot of the room you stand in on foot (a shop, your home, a workplace); rain
+  in other buildings can still be seen through their glass.
 - **One global state.** Both pipelines read one word, `global_state` = (time, rain mode, floating origin x, z),
-  defined once (`01_Initialize_World/globalState.ts`): the materials' uniform, and the crowd's `Params.global`
-  (`03_Spawn_Agents/crowd.wgsl`), so the drawing and the simulation cannot disagree about the mode.
+  defined once (`01_Initialize_World/globalState.ts`): the materials' and the particles' uniform, and the crowd's
+  `Params.global` (`03_Spawn_Agents/crowd.wgsl`), so the drawing and the simulation cannot disagree about the mode.
 - **Physics.** In rain mode every pedestrian's physics mask drops to the static world's layer alone
   (`crowd.wgsl physicsMaskFor`): the ground still holds them at street level and the lots and the city's edge still
   keep them out of the buildings, while the other pedestrians and the cars pass through them with no push, no
   stagger and no step back. The First-Law sensing is untouched: a car still sees whoever is in its path, and the
   Sanctuary and the kernel run as usual. Cars already pass through cars (`02_Define_The_Rules/collision.ts`).
-- **Floating origin.** The pattern is a `fract()` of the world position, which loses precision far from the
-  world's origin. The page anchors an origin at the camera, snapped to whole metres, and the shader computes its
-  columns relative to it, adding the origin back into the column's id as a whole number, so the pattern is the same
-  wherever the camera stands and never slides as the origin steps.
+- **Floating origin.** The surfaces' grid is a `fract()` of the world position, which loses precision far from the
+  world's origin. The page anchors an origin at the camera, snapped to whole metres, and the shader lays its grid
+  relative to it, so the lines stay where they are as the origin steps.
+- **What has been seen.** The browser job draws the rain on a software graphics adapter at Lite (a faked phone) and
+  at Ultra with four samples a pixel, and checks that it validates, draws only while the mode is on and compiles no
+  pipeline when switched. Its speed and its look on a real phone or graphics card have not been measured, and split
+  screen and a headset have not been looked at with the rain on.
 
 ## Ghost-mode collision
 
@@ -4667,7 +4696,8 @@ are no toasts and no settings menu, and the console's `quality` command is the o
   by hand). They scale render resolution, shadows (their map, their reach and their softness: Sun shadows), post-processing, the lit street lamps (the
   nearest to you after dark: 32 on Minimal to 384 on Peak, none on Lite; Night lighting), how far Lakefront Metro's
   lamps, trees and signal poles are drawn (160 m on Lite, 220, 260, 320, 400 and 480 m from Minimal to Ultra, 520 m on
-  Peak; the city's are always drawn), and the crowd's LOD
+  Peak; the city's are always drawn), how many streams of code fall round you in rain mode (256 on Lite, 384 to 6,144
+  from Minimal to Ultra, 12,288 on Peak; Rain mode), and the crowd's LOD
   distance, near radius, draw distance and **density**. Density is a stable per-agent hash, so the same people stay
   visible.
 - **Stepping down:** when FPS stays below 60 for more than 2 s (with 5 % vsync tolerance, so a clean
