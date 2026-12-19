@@ -7,9 +7,10 @@
  * the camera (createMatrixMode) and read by every material that takes the mode; and applyMatrixMode, the TSL helper
  * any MeshStandardNodeMaterial takes, which calls the WGSL surface (matrixMesh.wgsl) with the fragment's world
  * position, geometric normal and the material's own base colour, and routes its answer into the colour (dimmed to
- * nothing: the surface is unlit, as the shader writes it) and the emissive (the code's glow). The same state goes to
- * the crowd's compute passes through 03_Spawn_Agents/crowdCompute.ts (the cull packs this page's state, the physics
- * worker's simulation packs the mode it was told), so the two pipelines cannot disagree.
+ * nothing: the surface is unlit, as the shader writes it) and the emissive (the dark surface and its grid's glow).
+ * The falling code itself is particles in the air, a mesh of its own that reads the same uniform (rainParticles.ts).
+ * The same state goes to the crowd's compute passes through 03_Spawn_Agents/crowdCompute.ts (the cull packs this
+ * page's state, the physics worker's simulation packs the mode it was told), so the pipelines cannot disagree.
  * - Stage 01 so the world's props (world.ts), the fleet (07_Execute_Actions/fleetView.ts) and the crowd
  *   (03_Spawn_Agents/crowd.ts) can all take it; it imports only three.
  * - Pure: it builds nodes and never needs a renderer, so the graph is tested under Node.
@@ -55,20 +56,17 @@ export function createMatrixMode(): MatrixMode {
   }
 }
 
-// The WGSL file holds the hash and the surface as two functions; wgslFn takes one function per call and the others
-// as includes, so the source is split at each function's `fn`.
-const [randomSource, surfaceSource] = source.split(/(?=^fn matrixSurface)/m)
-const matrixRandom = wgslFn(randomSource)
-const matrixSurface = wgslFn(surfaceSource, [matrixRandom] as unknown as Parameters<typeof wgslFn>[1])
+// The WGSL file holds the surface as its one function (three's parser steps over the comments above it).
+const matrixSurface = wgslFn(source)
 
 /** What applyMatrixMode last set on each material: the colour it left and the uniform it read. */
 const applied = new WeakMap<MeshStandardNodeMaterial, { colour: Node; globalState: UniformNode<'vec4', Vector4> }>()
 
 /**
  * Gives `material` rain mode: with the uniform's y at 1 the fragment is the surface matrixMesh.wgsl computes from
- * its world position and geometric normal (the code's glow and a tenth of the base colour), unlit, so it goes to
- * emissiveNode and the colour the lights act on is dimmed to nothing; the existing emissive (a lamp's head, a
- * window) is dimmed with it. With y at 0 the material is exactly as it was: the surface returns the base colour and
+ * its world position and geometric normal (a dark tint, a thin green grid and a twentieth of the base colour), unlit,
+ * so it goes to emissiveNode and the colour the lights act on is dimmed to nothing; the existing emissive (a lamp's
+ * head, a window) is dimmed with it. With y at 0 the material is exactly as it was: the surface returns the base colour and
  * an alpha of 0, and every mix below is the identity. Roughness, metalness, normal and position are untouched; the
  * code dissolve (codeDissolve.ts) is applied after this, over it. Returns the same material.
  * The mode is the material's, however many meshes share it: asked again for a material it already gave the mode

@@ -596,10 +596,11 @@ test('an ACTION line cannot arm anyone: a weapon verb is refused, never proposed
 /**
  * The agents' mesh descriptors, rigs, shaders and action tables, as text: code and comments both, because a weapon
  * drawn with a plain geometry call would carry its name in a comment if anywhere. The physics worker's crowd and
- * ragdoll, the page's crowd meshes and wardrobe, rain mode's surface, the cars and the action catalogue.
+ * ragdoll, the page's crowd meshes and wardrobe, rain mode's surface and its particles, the cars and the action catalogue.
  */
 const UNARMED_SOURCES: readonly string[] = Object.freeze([
   '01_Initialize_World/codeDissolve.ts', '01_Initialize_World/matrixMesh.wgsl', '01_Initialize_World/matrixMode.ts',
+  '01_Initialize_World/rainField.ts', '01_Initialize_World/rainParticles.ts', '01_Initialize_World/rainParticles.wgsl',
   '02_Define_The_Rules/civic.ts',
   '03_Spawn_Agents/crowd.ts', '03_Spawn_Agents/crowd.wgsl', '03_Spawn_Agents/crowdBody.ts', '03_Spawn_Agents/crowdCompute.ts', '03_Spawn_Agents/crowdTattoo.ts',
   '03_Spawn_Agents/crowdCull.ts', '03_Spawn_Agents/crowdSensor.ts', '03_Spawn_Agents/crowdSim.ts', '03_Spawn_Agents/humanoid.ts',
