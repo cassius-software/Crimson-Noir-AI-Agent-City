@@ -368,7 +368,10 @@ function* cnslist(sys: Sys, argv: readonly string[]): Task<number> {
 const DEBUG_USAGE = 'usage: cnsdebug [-i input] [-s steps] file [argument ...]'
 /** What cnsdebug shows before each line of words it reads. */
 export const DEBUG_PROMPT = 'cnsdebug> '
-/** The most bytes a line of words may hold; a longer line is read to its end and refused. */
+/**
+ * The most bytes a line of words may hold; a longer line is refused, but away from the terminal one that runs on for
+ * WORD_LINE_READ bytes with no line end ends cnsdebug instead.
+ */
 export const WORD_LINE = 1_024
 /** The most bytes -i may give the program: its whole input is read before the run starts. */
 export const DEBUG_INPUT_MAX = 1_048_576
@@ -777,17 +780,19 @@ OPTIONS
 
 NOTES
     A mark changes no step: a run stopped at marks takes the steps it
-    takes without them, the steps cns -t counts. go runs in turns of
-    16384 steps, and step, over, out and order in turns of 2048, and
-    the rest of the system runs between them, so Ctrl+C ends cnsdebug
-    while it runs. step, over and out give up after 1000000 steps and
-    say where the run still is; the next one begins there, so after over
-    gives up inside a call, the next over stops inside it, and out runs
-    until the fn the run stands in returns. When the run fails, cnsdebug
-    shows what cns would show, and the run stays as it stood: here,
-    calls, locals and show read it, with the variables that held a value
-    at the order that failed. restart starts it again, with the same
-    arguments, input and city, and the marks kept.
+    takes without them, the steps cns -t counts. over and out stop at a
+    mark on the way, as go does, so out can stop before the running fn
+    returns. go runs in turns of 16384 steps, and step, over, out and
+    order in turns of 2048, and the rest of the system runs between
+    them, so Ctrl+C ends cnsdebug while it runs. step, over and out give
+    up after 1000000 steps and say where the run still is; the next one
+    begins there, so after over gives up inside a call, the next over
+    stops inside it, and out runs until the fn the run stands in
+    returns. When the run fails, cnsdebug shows what cns would show, and
+    the run stays as it stood: here, calls, locals and show read it,
+    with the variables that held a value at the order that failed.
+    restart starts it again, with the same arguments, input and city,
+    and the marks kept.
     The input holds the words, so neither the program nor its input can
     be -. Away from the terminal each line of words is shown after the
     prompt, before its answer. A line of words holds at most 1024 bytes,

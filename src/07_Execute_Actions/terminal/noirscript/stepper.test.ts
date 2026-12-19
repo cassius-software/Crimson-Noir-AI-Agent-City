@@ -16,9 +16,9 @@
  * eighth of that for the others, TURN_OUT characters, bytes in one piece, STEP_MAX for step, over and out, a quantum
  * made sane); a run read after its failure (walls.cns: `i: i32 = 3`; a block's own variables when its last order
  * failed; nothing after a setup that failed); the input, a part-written line ended before the stepper's own, the
- * statuses, the locals table's scopes, values cut at SHOWN_VALUE, long lists (calls too, read only as far as they are
- * shown) and long echoes cut, a source line made once, a line's place found by halves as lineBefore finds it, a
- * character never split, long names, types and orders cut at SHOWN_TEXT, an empty <main>, and an internal error that
+ * statuses, the locals table's scopes, values past SHOWN_VALUE not shown, long lists (calls too, read only as far as
+ * they are shown) and long echoes cut, a source line made once, a line's place found by halves as lineBefore finds it,
+ * a character never split, long names, types and orders cut at SHOWN_TEXT, an empty <main>, and an internal error that
  * answers `NAME: internal error: MESSAGE` instead of throwing. After the third review: a fn's mark stops once a call,
  * never on a pass of a loop that opens the fn's body; a query whose `where` holds an if over lines comes to its line
  * once; a value thousands of arrays deep costs what is shown of it; show takes an index into an element; and lines
@@ -27,20 +27,21 @@
  * step and by a mark, on the path that jumps past the block, and a second time on the path through it. After the fifth
  * review: a fn's body's locals are read at its closing brace, not a global of the same name, and after a failure
  * there too; where two blocks end on one line, a break never stops at the outer one's jump and an outer while's
- * compare is come to each time; an if used as a value with its then block on the statement's line comes to that line
- * a second time (pinned, as documented); a mark on a `loop {` line stops after each pass, never before the first; show
- * reads a query's column inside its where; and here before a print of one type thousands of arrays deep answers, and
- * the session goes on. After the sixth review: where two blocks end on one line after an inner for, an outer for's step
- * is come to after each pass, an outer while's compare each time it runs, and a break never stops at an if's jump past
- * its else; a mark on a `loop {` line after a statement stops at the loop's jump back after each pass; and the run is
- * given its input a piece at a time, so an order over a mebibyte of blanks takes many turns. After the seventh review:
- * a loop in a query's where with its body below comes to the query's line each pass; a break whose loop ends on its
- * line comes to the code after the loop a second time (pinned); words go, over and locals say what holds.
+ * compare is come to each time; an if used as a value with its then block on the statement's line comes to that line a
+ * second time (pinned, as documented); a mark on a `loop {` line stops after each full pass, never before the first;
+ * show reads a query's column inside its where; and here before a print of one type thousands of arrays deep answers,
+ * and the session goes on. After the sixth review: where two blocks end on one line after an inner for, an outer for's
+ * step is come to after each pass, an outer while's compare each time it runs, and a break never stops at an if's jump
+ * past its else; a mark on a `loop {` line after a statement stops at the loop's jump back after each full pass; and
+ * the run is given its input a piece at a time, so an order over a mebibyte of blanks takes many turns. After the
+ * seventh review: a loop in a query's where with its body below comes to the query's line each pass; a break whose loop
+ * ends on its line comes to the code after the loop a second time (pinned); words go, over and locals say what holds.
  * The fuzz suite (fuzz.test.ts) holds the same marks and ways over hundreds of seeded programs.
  * What breaks if it is removed? A word could answer something else, a mark could cost a step or be left behind in the
  * code, a turn could hold the page, and nothing would show it before a person stepping through a program did.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Ty } from './ast.ts'
 import { T } from './ast.ts'
@@ -374,6 +375,27 @@ test('words: the list, each word\'s more, and an empty line before any step, ove
   assert.deepEqual(spin.say('calls'), ['line 3 of fn spin: while i < n { i += 1; }', '  called from line 6 of <main>: print(spin(150000));'])
   assert.deepEqual(spin.say('out'), ['part way through line 6 of <main>: print(spin(150000));'])
   assert.deepEqual(spin.say('over'), ['150000', 'line 7 of <main>: print(2);'])
+  // Eighth review: a mark stops out on the way, as it stops go and over, before the fn it began in has returned, and
+  // words out says so; a fn's mark stops it in each call the fn makes of itself, a call deeper each time, until the mark
+  // is taken off.
+  assert.deepEqual(t.say('words out'), [
+    'out runs until the running fn has returned to the fn that called it.',
+    'A mark stops it on the way, as it stops go and over: one in that fn, or', 'in a call it makes, stops it before the fn has returned.',
+  ])
+  const three = stepper('fn f() -> i32 {\n  let a = 1;\n  let b = 2;\n  a + b\n}\nprint(f());\n')
+  assert.deepEqual(three.say('step'), ['line 2 of fn f: let a = 1;'])
+  assert.deepEqual(three.say('mark 3'), ['mark 1 on line 3: let b = 2;'])
+  assert.deepEqual(three.say('out'), ['mark 1: line 3 of fn f: let b = 2;'])
+  assert.deepEqual(three.say('calls'), ['line 3 of fn f: let b = 2;', '  called from line 6 of <main>: print(f());'])
+  assert.deepEqual(three.say('out'), ['part way through line 6 of <main>: print(f());'])
+  const down = stepper('fn f(n: i32) -> i32 {\n  if n > 0 { return f(n - 1) + 1; }\n  0\n}\nprint(f(3));\n')
+  const entry = 'mark 1: line 2 of fn f: if n > 0 { return f(n - 1) + 1; }'
+  assert.deepEqual(down.say('mark f'), ['mark 1 on fn f, line 2: if n > 0 { return f(n - 1) + 1; }'])
+  assert.deepEqual(['go', 'out', 'out'].map((w) => down.say(w)), [[entry], [entry], [entry]])
+  assert.equal(down.say('calls').length, 4, 'f(3), f(2) and f(1) open, and <main>')
+  assert.deepEqual(down.say('unmark all'), ['mark 1 taken off'])
+  assert.deepEqual(down.say('out'), ['part way through line 2 of fn f: if n > 0 { return f(n - 1) + 1; }'])
+  assert.equal(down.say('calls').length, 3)
   assert.deepEqual(t.say('words locals').slice(2), ['Each name once: where a block or a for names one again, only the inner', 'one, which show reads too.'])
   const inner = stepper('fn f(x: i32) -> i32 {\n  if x > 0 {\n    let x = 7;\n    print(x);\n  }\n  x\n}\nprint(f(3));\n')
   assert.deepEqual(inner.say('mark 4'), ['mark 1 on line 4: print(x);'])
@@ -702,6 +724,11 @@ test('locals and values: the innermost of two names, a for\'s variable over its 
   assert.deepEqual(t.say('show xs[3]'), ['xs[3]: index 3 out of bounds (len 3)'])
   assert.deepEqual(t.say('show g[0]'), ['g[0]: i32 has no elements'])
   assert.deepEqual(t.say('go'), ['6 -1.2345678e-30 3', 'the run ended with status 0 after 64 steps'])
+  // Eighth review: debug.ts's header says what show h answers above: a value longer than SHOWN_VALUE characters is
+  // not shown at all, not cut, and its elements are.
+  const header = readFileSync(new URL('./debug.ts', import.meta.url), 'utf8').split('\n */')[0]!.replace(/\n \* ?/g, ' ')
+  assert.ok(header.includes('and a value as print shows it (format.ts), or none past SHOWN_VALUE characters (its elements can be shown), and its type cut at SHOWN_TEXT'))
+  assert.ok(!header.includes('cut at SHOWN_VALUE'))
 })
 
 test('where the run comes to a line: a mark on a loop\'s line stops before a for starts and then once a pass, at a while\'s or a one-line for\'s compare or at a for\'s step, and step stops there too; never twice on one pass, nor on an if\'s line after its branch ran, nor at the end of <main> after its last if', () => {

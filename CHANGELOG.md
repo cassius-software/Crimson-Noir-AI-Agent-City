@@ -24,19 +24,19 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   column of its table at the row the `where` reads), `locals` (at a fn's closing brace, its body's own; each name once,
   the inner one where a block or a `for` names it again), `globals`, `calls`, `restart`, `words` and `quit`; an empty
   line repeats the last `step`, `over`, `out` or `order`. A mark on a line, `step` and `over` stop where the run comes
-  to the line: a loop's line on each pass (a `loop {` line with its body below it at its jump back, after each pass, a
-  statement before the loop on that line or not; where two blocks end on one line, each loop's place on each of its own
-  passes, an outer `for`'s step among them), a loop written on one line too, a `return;`, `break;` or `continue;` that
-  starts a later stretch of a line, the rest of a line after an `if`'s block that ends part way through it on the path
-  that jumps past the block (and a second time on the path through it, as on the `then` path of an `if` used as a value
-  whose `then` block is on the statement's line and whose `else` block is on later lines), the code after a loop on the
-  line where the loop's block ends (and a second time there after a `break;` on that line), a `query`'s line once
-  however many rows it reads and however its `where` is laid out (a loop written inside it comes to its own line on each
-  pass, a `for` or a `loop {` with its body on the lines below among them), and never again for a `while`'s jump back,
-  an `if`'s jump past its `else` (or the outer statement's jump where two blocks end on one line, whatever the inner
-  statement) or `<main>`'s return; `over` runs through every call it meets, even once the fn it began in has returned;
-  and `step`, `over` and `out` begin where the run stands, so after `over` gives up inside a call the next `over` stops
-  inside it.
+  to the line: a loop's line on each pass (a `loop {` line with its body below it at its jump back, after each pass that
+  runs to the end of its body, a statement before the loop on that line or not; where two blocks end on one line, each
+  loop's place on each of its own passes, an outer `for`'s step among them), a loop written on one line too, a
+  `return;`, `break;` or `continue;` that starts a later stretch of a line, the rest of a line after an `if`'s block
+  that ends part way through it on the path that jumps past the block (and a second time on the path through it, as on
+  the `then` path of an `if` used as a value whose `then` block is on the statement's line and whose `else` block is on
+  later lines), the code after a loop on the line where the loop's block ends (and a second time there after a `break;`
+  on that line), a `query`'s line once however many rows it reads and however its `where` is laid out (a loop written
+  inside it comes to its own line on each pass, a `for` or a `loop {` with its body on the lines below among them), and
+  never again for a `while`'s jump back, an `if`'s jump past its `else` (or the outer statement's jump where two blocks
+  end on one line, whatever the inner statement) or `<main>`'s return; `over` runs through every call it meets, even
+  once the fn it began in has returned; and `step`, `over` and `out` begin where the run stands, so after `over` gives
+  up inside a call the next `over` stops inside it.
   After a failure it shows what `cns` shows, and the run stays to be read, each variable that held a value at the
   failing order: `walls.cns` shows `i: i32 = 3`. A mark is written into the run's own copy of the code (a `BREAK` the
   compiler never emits, met only in the VM's default case), so a run stopped at marks takes the steps `cns -t` counts,

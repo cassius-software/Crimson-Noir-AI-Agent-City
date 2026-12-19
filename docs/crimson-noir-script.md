@@ -645,7 +645,7 @@ line end in its first 65,536 bytes ends `cnsdebug` with status 2.
 | `go`, `go STEPS` | run on to a mark, the end of the run or a failure; with STEPS, stop once that many more steps have run |
 | `step` | run until the run comes to a line, in any fn: the next line, a call's first line, or the same line on a loop's next pass |
 | `over` | as `step`, but never stopping inside a call made since it began, even once its fn has returned (a mark still stops it) |
-| `out` | run until the running fn has returned; refused in `<main>` |
+| `out` | run until the running fn has returned (a mark still stops it, in that fn or in a call it makes); refused in `<main>` |
 | `order` | run one order, as `cnslist` lists them |
 | `here` | where the run stands, the order it runs next and the steps it has taken |
 | `lines`, `lines LINE` | nine lines of the source around where the run stands, or around LINE, with `<- here` and each mark |

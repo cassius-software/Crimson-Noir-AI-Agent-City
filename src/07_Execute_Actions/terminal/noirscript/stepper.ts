@@ -108,7 +108,10 @@ const MORE: Readonly<Record<string, readonly string[]>> = {
     'If it gives up inside the call (after 1000000 steps), the next over, or', 'an empty line, starts where the run stands, inside that call, and stops',
     'at its next line; out runs until the fn the run stands in returns.',
   ],
-  out: ['out runs until the running fn has returned to the fn that called it.'],
+  out: [
+    'out runs until the running fn has returned to the fn that called it.',
+    'A mark stops it on the way, as it stops go and over: one in that fn, or', 'in a call it makes, stops it before the fn has returned.',
+  ],
   order: ['order runs one order, as cnslist lists them.'],
   here: ['here says the line the run stands on, the order it runs next and the', 'steps it has taken.'],
   lines: ['lines shows nine lines of the source around where the run stands, or', 'around LINE, with <- by where it stands and by each mark.'],

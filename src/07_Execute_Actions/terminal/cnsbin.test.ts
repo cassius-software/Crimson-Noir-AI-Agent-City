@@ -1007,6 +1007,17 @@ test('cnsdebug: its page and the language\'s page say what it does: which words 
   assert.ok(page.includes('locals each name once: where a block or a for names one again, only the inner one, which show reads too.'))
   assert.ok(doc.includes('Each begins where the run stands, a repeat too: after `over` or `out` gives up inside a call (`still on line 3 of fn spin after 1000000 steps: ...`), another `over` starts inside that call and stops at its next line, and `out` runs until the fn the run stands in returns.'))
   assert.ok(page.includes('say where the run still is; the next one begins there, so after over gives up inside a call, the next over stops inside it, and out runs until the fn the run stands in returns.'))
+  // Eighth review: a mark stops out on the way, as it stops go and over (stepper.test.ts holds it); the CHANGELOG says a
+  // `loop {` line is come to only after a pass that runs to the end of its body, as the language's page does; and
+  // WORD_LINE's comment says what readWords does with a longer line away from the terminal.
+  assert.ok(doc.includes('| `out` | run until the running fn has returned (a mark still stops it, in that fn or in a call it makes); refused in `<main>` |'))
+  assert.ok(page.includes('over and out stop at a mark on the way, as go does, so out can stop before the running fn returns.'))
+  const changelog = readFileSync(CHANGELOG, 'utf8').replace(/\s+/g, ' ')
+  assert.ok(changelog.includes('a `loop {` line with its body below it at its jump back, after each pass that runs to the end of its body, a statement before the loop on that line or not;'))
+  assert.ok(doc.includes('after each pass that runs to the end of the body'))
+  const source = readFileSync(new URL('./cnsbin.ts', import.meta.url), 'utf8').replace(/\n \* /g, ' ')
+  assert.ok(source.includes('The most bytes a line of words may hold; a longer line is refused, but away from the terminal one that runs on for WORD_LINE_READ bytes with no line end ends cnsdebug instead.'))
+  assert.ok(!source.includes('a longer line is read to its end and refused'))
   // The words that neither run the program nor are here or restart say nothing of where it stands.
   const said = all("printf 'mark 7\\nmarks\\nshow total\\nlocals\\nglobals\\ncalls\\nlines 1\\nunmark 1\\nwords quit\\nquit\\n' | cnsdebug squares.cns", b, s)
   assert.deepEqual(said.slice(2).filter((l) => /^(part way through )?line \d+ of /.test(l)), ['line 4 of <main>: let mut total = 0;'], 'only calls names the line, as its answer')
@@ -1084,6 +1095,7 @@ test('cnsdebug: words from a file read as words from a pipe; nothing past the li
 
 /** The language's page, whose section "Programs in files" the last test runs. */
 const DOC = new URL('../../../docs/crimson-noir-script.md', import.meta.url)
+const CHANGELOG = new URL('../../../CHANGELOG.md', import.meta.url)
 
 /** What a line put on the screen, both outputs together as the terminal shows them: its result, then what the layer had queued. */
 function screen(line: string, b: TerminalBridge, s: ReplSession): string[] {

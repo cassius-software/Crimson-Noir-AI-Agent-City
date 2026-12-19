@@ -8,7 +8,8 @@
  * the fn, so a loop that opens the fn's body stops it once a call, not once a pass), and the ways a run goes on: to the
  * next mark or its end (`go`, with an optional count of steps), to where the run next comes to a source line (`step`),
  * the same without stopping inside a call it runs into (`over`, even once the fn it began in has returned), until the
- * running fn returns (`out`), or one order (`order`). Where the run comes to a line (stopsOf) is read from the line
+ * running fn returns (`out`), or one order (`order`), a mark stopping any of them after its first order. Where the run
+ * comes to a line (stopsOf) is read from the line
  * table: each stretch's start, except a stretch that only leaves a line it has a stretch of already, by a jump or a
  * return, and <main>'s own return (where two blocks end on one line, each part of that stretch after a jump counts as a
  * stretch of its own, so an outer for's step is one and an outer jump is not; and a `loop`'s jump back to its body's
@@ -26,10 +27,10 @@
  * it stands before (cut at SHOWN_TEXT characters, its types named only that far), the open calls, a frame's locals by
  * the function's locals table (compiler.ts; at a fn's closing brace, its body's own; after a failure, those that held a
  * value at the failing order), the globals, what a name names where the run stands (inside a query's where, a column of
- * its table at the row the where reads), and a value as print shows it (format.ts), cut at SHOWN_VALUE characters, and
- * its type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value thousands of arrays deep costs
- * what is shown of it; the open calls only as many as are shown, so a recursion 1,024 calls deep costs no more to read
- * than one of 64. The program's own code, and every other run's, is never written.
+ * its table at the row the where reads), and a value as print shows it (format.ts), or none past SHOWN_VALUE characters
+ * (its elements can be shown), and its type cut at SHOWN_TEXT, each worked out only as far as it is shown, so a value
+ * thousands of arrays deep costs what is shown of it; the open calls only as many as are shown, so a recursion 1,024
+ * calls deep costs no more to read than one of 64. The program's own code, and every other run's, is never written.
  * What breaks if it is removed? cnsdebug has nothing to run a program with and nothing to show of it.
  */
 import type { NoirFault, Ty } from './ast.ts'
