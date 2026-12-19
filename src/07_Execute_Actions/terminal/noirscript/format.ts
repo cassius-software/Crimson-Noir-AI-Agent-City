@@ -73,7 +73,9 @@ export function formatCells(t: Ty, at: number, m: CellViews, strs: readonly stri
  * The values of types `ts`, one after another from cell `at`, formatted as formatCells formats each and joined by
  * single spaces (a print's line), or null as soon as the text passes `max` characters: an array is formatted element by
  * element against what is left, so a line that would be too long costs no more than its first `max` characters or so
- * (one scalar, vector or string past them). A line within `max` is the same text, character for character.
+ * (one scalar, vector or string past them). An element's width in cells is worked out only where a second element
+ * needs it, once a value, and handed down from there, so an array thousands of arrays deep costs what is shown of it,
+ * not its depth again at each level shown. A line within `max` is the same text, character for character.
  */
 export function formatLine(ts: readonly Ty[], at: number, m: CellViews, strs: readonly string[], colLen: (cell: number) => number, max: number): string | null {
   const parts: string[] = []
@@ -83,14 +85,15 @@ export function formatLine(ts: readonly Ty[], at: number, m: CellViews, strs: re
     length += s.length
     return length <= max
   }
-  const value = (t: Ty, cell: number): boolean => {
+  /** The value of type `t` from `cell`; `width` is its width in cells when it is known, or -1. */
+  const value = (t: Ty, cell: number, width: number): boolean => {
     if (t.kind !== 'array') return put(formatCells(t, cell, m, strs, colLen))
-    const w = tyWidth(t.elem)
     const shown = Math.min(t.n, SHOWN_ELEMENTS)
+    const w = width >= 0 && t.n > 0 ? width / t.n : shown > 1 ? tyWidth(t.elem) : -1
     if (!put('[')) return false
     for (let i = 0; i < shown; i++) {
       if (i > 0 && !put(', ')) return false
-      if (!value(t.elem, cell + i * w)) return false
+      if (!value(t.elem, i === 0 ? cell : cell + i * w, w)) return false
     }
     const more = t.n - shown
     return put(more > 0 ? `, ... (${more} more)]` : ']')
@@ -98,9 +101,11 @@ export function formatLine(ts: readonly Ty[], at: number, m: CellViews, strs: re
   let cell = at
   for (let k = 0; k < ts.length; k++) {
     const t = ts[k]!
+    // A value's width is needed only to find the next one.
+    const width = k + 1 < ts.length ? tyWidth(t) : -1
     if (k > 0 && !put(' ')) return null
-    if (!value(t, cell)) return null
-    cell += tyWidth(t)
+    if (!value(t, cell, width)) return null
+    cell += width
   }
   // An empty line (no values) passes a `max` below zero too.
   return length <= max ? parts.join('') : null

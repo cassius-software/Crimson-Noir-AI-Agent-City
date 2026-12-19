@@ -9,22 +9,27 @@
  * a turn has queued 65,536 characters, and a printed line of at most that many; the city's writes and the exam refused
  * at compile time; when a program reads the city; a file's line table; the failure text with the calls that led to it;
  * a file order on a line run as an internal error; that a run is its own (no memory shared with another run or a
- * session); that a line-compatible file gives a noir line's output and steps; and, against b1250e7, that a noir line
- * typed at the console still gives exactly what it gave there.
+ * session); that a line-compatible file gives a noir line's output and steps; against b1250e7, that a noir line
+ * typed at the console still gives exactly what it gave there; and, for a debugger, that BREAK in a run's own copy of
+ * the code stops the run before an order without taking a step, that a resume counts what its caller's turn queued,
+ * and that a failed run's frame can be read as it stood.
  * What breaks if it is removed? A program in a file could start before its last line was checked, read its input
  * differently in pieces, point an error at the wrong line, reach the city, or move what a noir line gives, unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Stmt } from './ast.ts'
+import { tyWidth } from './ast.ts'
 import { compile } from './compiler.ts'
 import type { NoirLimits, NoirOut, NoirProgram, NoirStop, NoirTables } from './index.ts'
 import { EMPTY_TABLES, FILE_LIMITS, LIMITS, MAX_SOURCE, NoirSession, compileProgram } from './index.ts'
 import { InputBuffer } from './input.ts'
 import { parse } from './parser.ts'
+import type { ProgramParts } from './program.ts'
+import { failedStop, lineBefore, programParts, runInput, takeWritten } from './program.ts'
 import { check } from './types.ts'
-import type { CompiledFn, FileSurface } from './vm.ts'
-import { DEFAULT_LOCKED, DEFAULT_NO_EXAM, OPERANDS, Op, TURN_OUT, execute, makeArena } from './vm.ts'
+import type { CompiledFn, FileSurface, RunState } from './vm.ts'
+import { BREAK, DEFAULT_LOCKED, DEFAULT_NO_EXAM, OPERANDS, Op, TURN_OUT, begin, execute, makeArena, openCall, resume } from './vm.ts'
 
 const NAME = 'test.cns'
 
@@ -592,4 +597,91 @@ test('isolation: two runs of one program share no memory, with each other or wit
   assert.deepEqual(transcript(drive(p, { args: ['1'] }).written), ['1:1', '1:1'])
   assert.deepEqual(s.run('print(g);').out, ['100'], 'and a session never sees what a file did')
   assert.ok(!s.words().includes('a'))
+})
+
+/** A run of `src` with its own copy of every function's code, as a debugger makes one (program.ts runInput). */
+function ownRun(src: string, args: readonly string[] = [], input = ''): { parts: ProgramParts; run: ReturnType<typeof runInput>; st: RunState } {
+  const parts = programParts(program(src))!
+  const run = runInput(parts, { args }, true)
+  run.file.input.give(bytes(input))
+  run.file.input.give(null)
+  return { parts, run, st: begin(run) }
+}
+
+/** The registers a RunState shows. */
+const registersOf = (st: RunState): unknown => ({ fn: st.fn.name, pc: st.pc, fp: st.fp, sp: st.sp, depth: st.depth, steps: st.steps })
+
+test('a mark: BREAK over every order of a run\'s own code stops it before each with mark, no step taken and nothing changed; written back for that order, the run ends with the output and steps of a run never marked, and the program\'s code is never written', () => {
+  for (const [src, args, input] of [[SQUARES, [], ''], [WALLS, [], ''], [SUM, [], '1 2 3 40 50 60'], [SUM, ['4', '5'], ''], ['fn f(n: i32) -> i32 { if n < 2 { n } else { f(n - 1) + f(n - 2) } }\nlet a = [3; 40];\nfor i in 0..3 { print(f(10 + i), a); eprint(i); put_byte(65 + i); }\nexit(7);\n', [], '']] as const) {
+    const p = program(src)
+    const plain = drive(p, { args, input })
+    const { parts, run, st } = ownRun(src, args, input)
+    const own = [run.main, ...run.fns]
+    const orig = [parts.compiled.main, ...parts.compiled.fns]
+    const before = orig.map((f) => f.code.slice())
+    for (const [k, f] of own.entries()) {
+      assert.notEqual(f.code, orig[k]!.code, 'a copy of its own')
+      for (const pc of orderStarts(orig[k]!)) f.code[pc] = BREAK
+    }
+    const written: NoirOut[] = []
+    let marks = 0
+    for (let n = 0; n < 1_000_000; n++) {
+      const regs = registersOf(st)
+      const r = resume(run, st, Infinity)
+      assert.equal(r.paused, undefined)
+      if (r.mark !== true) {
+        written.push(...takeWritten(run.file))
+        assert.equal(st.steps, plain.steps, src)
+        assert.deepEqual(transcript(written), transcript(plain.written), src)
+        assert.deepEqual(r.error === undefined ? { kind: 'ended', status: r.exit ?? 0 } : failedStop(parts, st, r.error, r.fault), plain.stop, src)
+        break
+      }
+      marks++
+      assert.deepEqual(registersOf(st), regs, 'a mark takes no step and moves nothing')
+      // The order the mark covers, written back for one order and the mark written again after it.
+      const k = own.indexOf(st.fn)
+      const code = own[k]!.code
+      const at = st.pc
+      assert.equal(code[at], BREAK)
+      code[at] = orig[k]!.code[at]!
+      assert.notEqual(resume(run, st, 1).mark, true)
+      code[at] = BREAK
+      written.push(...takeWritten(run.file))
+    }
+    assert.ok(marks > 10, `${marks} marks met`)
+    for (const [k, f] of orig.entries()) assert.deepEqual(f.code, before[k], 'the program\'s own code is as compiled')
+  }
+})
+
+test('a resume given what its caller\'s turn has queued already pauses once the two reach TURN_OUT; 0, the default, is a resume alone', () => {
+  const src = 'for i in 0..20 { print(1234567); }'
+  const pauseAt = (queued: number): number => {
+    const { run, st } = ownRun(src)
+    const r = resume(run, st, Infinity, queued)
+    return r.paused === true ? takeWritten(run.file).length : -1
+  }
+  assert.equal(pauseAt(TURN_OUT - 1), 1, 'the first line reaches TURN_OUT')
+  assert.equal(pauseAt(TURN_OUT - 8), 1)
+  assert.equal(pauseAt(TURN_OUT - 9), 2, 'eight characters a line: the second one reaches it')
+  assert.equal(pauseAt(0), -1, 'twenty lines are far below it')
+  const { run, st } = ownRun(src)
+  assert.equal(resume(run, st, Infinity).paused, undefined)
+})
+
+test('after a failure the registers stay where the failing order left them and the arena as it was, so the frame of the failed call can be read: walls.cns fails in fn third with i = 3', () => {
+  const { parts, run, st } = ownRun(WALLS)
+  const r = resume(run, st, Infinity)
+  assert.equal(r.error, 'index 3 out of bounds (len 3)')
+  assert.equal(st.fn.name, 'third')
+  assert.equal(st.depth, 1)
+  const third = parts.compiled.fns[0]!
+  const live = third.locals!.filter((l) => l.from <= st.pc && st.pc < l.to)
+  assert.deepEqual(live.map((l) => [l.name, Array.from(run.arena.i32.subarray(st.fp + l.slot, st.fp + l.slot + tyWidth(l.ty)))]), [['xs', [10, 20, 30]], ['i', [3]]])
+  assert.equal(openCall(st, 0).caller.name, '<main>')
+  assert.equal(lineBefore(third, st.pc), 3)
+  // The budget's failure too: the loop's counter as it stood.
+  const spin = ownRun('let mut i = 0;\nloop { i += 1; }\n')
+  const s = resume(spin.run, spin.st, Infinity)
+  assert.equal(s.error, 'step budget exhausted (100000000)')
+  assert.ok(spin.run.arena.i32[0]! > 10_000_000, String(spin.run.arena.i32[0]))
 })

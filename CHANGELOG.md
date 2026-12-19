@@ -15,6 +15,50 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **`cnsdebug` steps through a run of a Crimson Noir Script file.** With the console's operating layer, `/bin/cnsdebug`
+  (`src/07_Execute_Actions/terminal/cnsbin.ts`) reads and compiles a file as `cns` does, with `cns`'s messages under its
+  own name, then starts the program stopped before its first order and reads plain words at the prompt `cnsdebug> `:
+  `mark` by line or by fn (a fn's mark stops the run each time a call enters the fn, once a call however its body
+  loops), `unmark`, `marks`, `go` (to a mark or the end, or for a number of steps), `step`, `over`, `out`, `order`,
+  `here`, `lines`, `show` (a variable, an element of it, an element of that, and so on; inside a query's `where`, a
+  column of its table at the row the `where` reads), `locals` (at a fn's closing brace, its body's own; each name once,
+  the inner one where a block or a `for` names it again), `globals`, `calls`, `restart`, `words` and `quit`; an empty
+  line repeats the last `step`, `over`, `out` or `order`. A mark on a line, `step` and `over` stop where the run comes
+  to the line: a loop's line on each pass (a `loop {` line with its body below it at its jump back, after each pass that
+  runs to the end of its body, a statement before the loop on that line or not; where two blocks end on one line, each
+  loop's place on each of its own passes, an outer `for`'s step among them), a loop written on one line too, a
+  `return;`, `break;` or `continue;` that starts a later stretch of a line, the rest of a line after an `if`'s block
+  that ends part way through it on the path that jumps past the block (and a second time on the path through it, as on
+  the `then` path of an `if` used as a value whose `then` block is on the statement's line and whose `else` block is on
+  later lines), the code after a loop on the line where the loop's block ends (and a second time there after a `break;`
+  on that line), a `query`'s line once however many rows it reads and however its `where` is laid out (a loop written
+  inside it comes to its own line on each pass, a `for` or a `loop {` with its body on the lines below among them), and
+  never again for a `while`'s jump back, an `if`'s jump past its `else` (or the outer statement's jump where two blocks
+  end on one line, whatever the inner statement) or `<main>`'s return; `over` runs through every call it meets, even
+  once the fn it began in has returned; and `step`, `over` and `out` begin where the run stands, so after `over` gives
+  up inside a call the next `over` stops inside it.
+  After a failure it shows what `cns` shows, and the run stays to be read, each variable that held a value at the
+  failing order: `walls.cns` shows `i: i32 = 3`. A mark is written into the run's own copy of the code (a `BREAK` the
+  compiler never emits, met only in the VM's default case), so a run stopped at marks takes the steps `cns -t` counts,
+  which tests hold over a corpus with a mark on every line and, stop by stop, over hundreds of seeded programs. A file's
+  compile now keeps a locals table beside the line table, and the code is the same with it; a noir line is compiled with
+  neither, and the golden digest of what every noir line of the fuzz corpora, the adversarial shapes, the lessons and
+  the probes gives (`noir asm` listings included) is unchanged, as are the tests of what `cns` and `cnslist` give. `go`
+  runs in turns of 16,384 steps and `step`, `over`, `out` and `order` in turns of 2,048, `step`, `over` and `out` give
+  up after 1,000,000, and each turn queues at most 65,536 characters of output and its last order's and gives the
+  program at most 65,536 bytes of its input, 8,192 at a time as it asks, so it never holds the page and Ctrl+C (130),
+  `stop` (143) and a closed pipe (141) end it. `-i file` gives the program its input and `-s`
+  its budget. The status is the program's own once it ended, 1 once it failed and 0 before; 2 when nothing ran; and 1,
+  with the system's message, when what it writes cannot be written or its words cannot be read. A line the program left
+  part written is ended before `cnsdebug` speaks, and a line the program ends on its error output ends it too where both
+  outputs reach one place (the terminal, one file, or one pipe). `calls` reads only the 64 calls it shows, `locals`,
+  `globals` and `show` work a value and its type out only as far as they show them, and `here` the types of the order it
+  names (format.ts now works an array's element width out once, where a second element needs it, which a file's `print`
+  gains too, with the same text), so a word never holds the page however deep the recursion or the type. A carriage
+  return before a line end does not count against a line of words' 1,024 bytes. `man cnsdebug` is the page, `man cns`,
+  `man cnslist` and `man noir` name it, and `docs/crimson-noir-script.md` has a new part, "Stepping through one:
+  `cnsdebug`", whose examples `cnsbin.test.ts` runs as written. Tests: 34 in `noirscript/stepper.test.ts`, 2 in
+  `fuzz.test.ts`, 3 in `program.test.ts`, 1 each in `lines.test.ts` and `resume.test.ts`, and 11 in `cnsbin.test.ts`.
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source

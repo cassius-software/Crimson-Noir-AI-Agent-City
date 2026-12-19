@@ -9,12 +9,16 @@
  * checks that a compile without the option, as every noir line is compiled, has no table and the same code; that a
  * top level with no statements has no pairs; and that the line of the order before a pc, the lookup a failure is to
  * use, names the failing order's line from inside it and the call's line at a return address, even where a block
- * ends right after the call. The fuzz suite (fuzz.test.ts) checks the same table over its whole corpus.
+ * ends right after the call. The fuzz suite (fuzz.test.ts) checks the same table over its whole corpus. It pins the
+ * locals table a function keeps when compiled with `locals` as well (a debugger reads a frame's variables by it): each
+ * row's name, type, slot and the pcs where it holds its value, and which rows are the body's own (still holding their
+ * value at the closing brace's RET), with the code unchanged by it.
  * What breaks if it is removed? A table that put an order under the wrong line would show a program's failure on a
  * line that did not fail, and nothing would say which order had moved.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { tyName, tyWidth } from './ast.ts'
 import type { CompiledLine, Layout } from './compiler.ts'
 import { compile } from './compiler.ts'
 import { disassemble } from './disasm.ts'
@@ -289,4 +293,31 @@ test('the line of the order before a pc names a failing order\'s line from anywh
   ])
   assert.deepEqual(Array.from(line.main.lines!), [0, 3, 4, 4, 6, 3, 8, 6, 13, 8])
   assert.equal(lineBefore(line.main, 6), 4, 'the call at 4 returns to 6')
+})
+
+test('locals: compiled with lines and locals, as compileProgram compiles a file, each function names its parameters from pc 0 to its end, each let from the order after its first store to the end of its block, and a for\'s variable over its loop from its first compare, after its bound (which reads the names outside the loop); the code, pools, frame and ceiling are the same, and without lines there is no table', () => {
+  const SRC = 'fn f(a: i32, b: i32) -> i32 {\n  let c = a + b;\n  if c > 3 {\n    let d = c * 2;\n    print(d);\n  }\n  for i in 0..c {\n    let c = i;\n    print(c);\n  }\n  c\n}\nprint(f(1, 2));\n'
+  const both = compiled(SRC, { lines: true, locals: true })
+  const rows = (fn: CompiledFn): unknown[] => (fn.locals ?? []).map((l) => [l.name, tyName(l.ty), l.slot, l.from, l.to])
+  assert.deepEqual(rows(both.fns[0]!), [['a', 'i32', 0, 0, 86], ['b', 'i32', 1, 0, 86], ['c', 'i32', 2, 11, 84], ['d', 'i32', 3, 30, 36], ['i', 'i32', 3, 47, 81], ['c', 'i32', 5, 63, 69]])
+  // Only the body's own local is the body's: it still holds its value at the closing brace's RET, at 84.
+  assert.deepEqual(both.fns[0]!.locals!.map((l) => l.body), [false, false, true, false, false, false])
+  assert.deepEqual(rows(both.main), [])
+  assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).fns[0]!), [['n', 'i32', 0, 0, 10]])
+  assert.deepEqual(rows(compiled(SQUARES, { lines: true, locals: true }).main), [['i', 'i32', 0, 15, 62]])
+  assert.deepEqual(rows(compiled(WALLS, { lines: true, locals: true }).fns[0]!), [['xs', '[i32; 3]', 0, 0, 10], ['i', 'i32', 3, 0, 10]])
+  for (const src of [SQUARES, WALLS, SRC, 'print(1);', 'fn f(x: f32) -> f32 {\n  let mut y = x;\n  { let z = y; y = z * 2.0; }\n  y\n}\nprint(f(1.5), "two\\tthree", 7u);\n', '']) {
+    const plain = compiled(src, {})
+    const lines = compiled(src)
+    const all = compiled(src, { lines: true, locals: true })
+    const alone = compiled(src, { locals: true })
+    for (const [k, fn] of [...all.fns, all.main].entries()) {
+      assert.ok(Array.isArray(fn.locals) && Object.isFrozen(fn.locals) && fn.locals.every((l) => Object.isFrozen(l)), `${JSON.stringify(src)}: ${fn.name}`)
+      const { locals: _locals, ...rest } = fn
+      assert.deepEqual(rest, [...lines.fns, lines.main][k], `${JSON.stringify(src)}: ${fn.name}`)
+      assert.deepEqual([...alone.fns, alone.main][k], [...plain.fns, plain.main][k], `${JSON.stringify(src)}: ${fn.name}: locals without lines`)
+      assert.equal('locals' in [...plain.fns, plain.main][k]!, false)
+      for (const l of fn.locals!) assert.ok(l.from <= l.to && l.to <= fn.code.length && l.slot + tyWidth(l.ty) <= fn.frameSize, `${fn.name}: ${l.name}`)
+    }
+  }
 })
