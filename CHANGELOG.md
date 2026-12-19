@@ -66,10 +66,15 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   fetches its own folder. `App.tsx` picks the way by the page's protocol (`speechPack.ts` `speechFrom`), holds nothing
   back for mobile data in an app, and an app without the pack says "this build of the app carries no speech pack"
   (`speechEngine.ts`); the console's `mic` names the system web view's recognition in an app. The two `third_party`
-  notices say the files are carried inside the apps. Pinned by `speech_pack.rs`'s Rust tests (run here with
-  `rustc --test`, five passed; in CI by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the Rust read as text,
-  and the page's reader against a stand-in shell), `speechPack.test.ts`, `speechEngine.test.ts`, `microphone.test.ts`,
-  `speechTool.test.ts`, `buildMatrix.test.ts`, `webApp.test.ts`, `licenceNotices.test.ts` and `nativeRunner.test.ts`.
+  notices and `NOTICE.md` say the files are carried inside the apps: the notice's shipped paragraph on the pack, which
+  every page embeds and which had said the Windows app and the Linux packages carry no speech model, names every app
+  built with it, its two sentences on what carries no model now say no language model, and operator note 15 says the
+  weights are in every app the workflows build, so its open points hold back the apps' release too. Pinned by
+  `speech_pack.rs`'s Rust tests (run here with `rustc --test`, five passed; in CI by `native-e2e.yml`'s `cargo test`),
+  `desktopShell.test.ts` (the Rust read as text, and the page's reader against a stand-in shell), `speechPack.test.ts`,
+  `speechEngine.test.ts`, `microphone.test.ts`, `speechTool.test.ts`, `buildMatrix.test.ts`, `webApp.test.ts`,
+  `licenceNotices.test.ts`, `nativeRunner.test.ts` and `compliance.test.ts` (the notice's paragraph held to the apps
+  `matrix.mjs` and `windows-app.yml` build with the pack, and note 15 to the apps).
   `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and `navigator.mediaDevices`
   (required from 2.46), and reads every file of the pack through the shell with the page's own code, each held to the
   pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed `.deb`. The build matrix's
