@@ -17,7 +17,7 @@ import { currentLines, englishLines, type MsgKey } from './catalog.ts'
 import { TRANSLATIONS } from './catalogs.ts'
 import { EN } from './en/index.ts'
 import { PSEUDO, rowOf, SOURCE, type Dir, type LocaleRow } from './locales.ts'
-import { formatParts, type Args, type Part } from './message.ts'
+import { formatNumber, formatParts, type Args, type NumberStyle, type Part } from './message.ts'
 import { formatTagFor } from './negotiate.ts'
 import { pseudo } from './pseudo.ts'
 
@@ -122,6 +122,14 @@ export function trParts(key: MsgKey, args?: Args): Part[] {
 /** A line in the language in use, as one string (see trParts). */
 export function tr(key: MsgKey, args?: Args): string {
   return trParts(key, args).map((p) => (typeof p === 'string' ? p : p.text)).join('')
+}
+
+/**
+ * A number on its own (a count beside its label, no sentence around it) in the language in use's digits and
+ * separators: 12 345 in French, 12.345 in German, 12,345 in English. `style` as a line's `{n, number, ...}` (message.ts).
+ */
+export function num(n: number, style: NumberStyle = 'plain'): string {
+  return formatNumber(state.intl, n, style)
 }
 
 /**

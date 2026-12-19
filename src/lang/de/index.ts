@@ -6,7 +6,8 @@
  * What breaks if it is removed? German would not be offered.
  */
 import type { Catalog } from '../catalog.ts'
+import { hud } from './hud.ts'
 import { lang } from './lang.ts'
 import { menu } from './menu.ts'
 
-export const DE = { lang, menu } as const satisfies Catalog
+export const DE = { hud, lang, menu } as const satisfies Catalog

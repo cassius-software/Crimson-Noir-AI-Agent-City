@@ -6241,8 +6241,11 @@ reset and a real pad.
 ## Languages
 
 The page's words come from catalogs in `src/lang` (English is the source; `docs/translating.md` is the guide for
-translators). This first slice translates the touch Menu, the pad's menu and the Language item on Sloane's card;
-the HUD, the cards, the onboarding, the first walk and the console still speak English, and are next.
+translators). Translated so far: the touch Menu, the pad's menu, the Language item on Sloane's card, and the HUD's
+own words (its chips, its panels, the microphone's pill and what a screen reader is told of it), with the HUD's
+numbers in the language's own digits and separators. Words the city hands the HUD ready made (a district's name, a
+toast, a caption, a quality tier's name, Sloane's team line), the cards, the onboarding, the first walk and the
+console still speak English, and are next.
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's

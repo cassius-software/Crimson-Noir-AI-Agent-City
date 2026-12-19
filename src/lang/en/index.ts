@@ -6,7 +6,8 @@
  * and every translation follows (../catalog.ts). A new surface's lines go in a namespace file of their own here.
  * What breaks if it is removed? There would be no source language: no key, no fallback, no translation to check.
  */
+import { hud } from './hud.ts'
 import { lang } from './lang.ts'
 import { menu } from './menu.ts'
 
-export const EN = { lang, menu } as const
+export const EN = { hud, lang, menu } as const

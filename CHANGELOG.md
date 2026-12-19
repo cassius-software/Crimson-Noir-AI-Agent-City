@@ -15,6 +15,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, second slice: the HUD.** The HUD's own words come from the catalogs (`src/lang/en/hud.ts`, 54
+  lines): the enter, shop, home and Talk chips, the capture hint, REC, the ping and first-walk markers, the ghost and
+  render chips, the panels' labels and readouts, the speed panel, the speed-limit sign, the microphone's pill, its
+  accessible name and what a screen reader is told of it. Its numbers are written in the language's own digits and
+  separators (`{n, number, ::.0}` and `::.00`, ICU's skeletons for fixed decimals, join the grammar). A name in a
+  chip keeps its bold `<bdi>` wherever a language puts it (`src/lang/Tr.tsx`). The microphone's words are built in
+  `07_Execute_Actions/hudWords.ts` and held to `microphone.ts`'s English to the letter in every state
+  (`hudWords.test.ts`), since the console still shows that English. English reads as before, with its plurals made
+  right: "1 frame", "1 safety nudge", "1 flip", "1 topic" and "1 hold" (they read "1 frames" and so on), and
+  counts over 999 now grouped ("1,234 m"). French, Spanish, Brazilian Portuguese and German have the new lines, still
+  previews, written by Claude and not yet read by a native speaker. Words the city hands the HUD ready made (a
+  district, a toast, a caption, a tier's name) stay English for now.
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source

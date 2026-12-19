@@ -10,7 +10,9 @@
  *
  *   text              any character but `{` and `}` (an apostrophe is an ordinary character: no ICU quoting)
  *   {name}            a value: a string as it is, a number in the language's digits and separators
- *   {name, number}    a number; `{name, number, integer}` rounds it, `{name, number, percent}` writes 0.5 as 50 %
+ *   {name, number}    a number; `{name, number, integer}` rounds it, `{name, number, percent}` writes 0.5 as 50 %,
+ *                     `{name, number, ::.0}` and `{name, number, ::.00}` keep exactly one or two decimals (ICU's own
+ *                     skeleton for it: 2.5 km as "2.50" in English, "2,50" in French)
  *   {name, plural, =0 {...} one {...} other {...}}
  *                     the branch for the number's plural form in the language (zero one two few many other, or =N
  *                     first); `#` inside a branch is the number itself; `other` is required
@@ -31,7 +33,7 @@ export type Arg = string | number
 export type Args = Readonly<Record<string, Arg>>
 
 export type PluralKey = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other'
-export type NumberStyle = 'plain' | 'integer' | 'percent'
+export type NumberStyle = 'plain' | 'integer' | 'percent' | 'fixed1' | 'fixed2'
 
 /** One piece of a parsed line. */
 export type Piece =
@@ -139,9 +141,16 @@ class Reader {
       if (this.src[this.i] === ',') {
         this.i++
         this.blanks()
-        const s = this.word(/^[a-z]+/, 'integer or percent')
-        if (s !== 'integer' && s !== 'percent') throw new MessageError(`unknown number style '${s}'`, this.i - s.length)
-        style = s
+        if (this.src.startsWith('::', this.i)) {
+          // ICU's skeleton for a fixed count of decimals: `.0` one, `.00` two (nothing else of the skeletons is read).
+          const s = this.word(/^::[^\s}]*/, 'a skeleton')
+          if (s !== '::.0' && s !== '::.00') throw new MessageError(`unknown number skeleton '${s}'`, this.i - s.length)
+          style = s === '::.0' ? 'fixed1' : 'fixed2'
+        } else {
+          const s = this.word(/^[a-z]+/, 'integer, percent or a skeleton')
+          if (s !== 'integer' && s !== 'percent') throw new MessageError(`unknown number style '${s}'`, this.i - s.length)
+          style = s
+        }
         this.blanks()
       }
       this.expect('}')
@@ -222,7 +231,12 @@ function numberFormat(locale: string, style: NumberStyle): Intl.NumberFormat {
   const key = `${locale}\u0000${style}`
   let f = numberFormats.get(key)
   if (!f) {
-    const options: Intl.NumberFormatOptions = style === 'integer' ? { maximumFractionDigits: 0 } : style === 'percent' ? { style: 'percent' } : {}
+    const options: Intl.NumberFormatOptions =
+      style === 'integer' ? { maximumFractionDigits: 0 }
+        : style === 'percent' ? { style: 'percent' }
+          : style === 'fixed1' ? { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+            : style === 'fixed2' ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+              : {}
     try {
       f = new Intl.NumberFormat(locale, options)
     } catch {
@@ -253,6 +267,14 @@ function numberText(locale: string, v: Arg | undefined, style: NumberStyle): str
   if (typeof v === 'string' && (v.trim() === '' || !Number.isFinite(n))) return v
   if (!Number.isFinite(n)) return String(v)
   return numberFormat(locale, style).format(n)
+}
+
+/**
+ * A number on its own in a language's digits and separators, as a line's `{n, number, style}` writes it (a count
+ * shown beside a label, with no sentence around it). A value that is not a finite number is written as it came.
+ */
+export function formatNumber(locale: string, n: number, style: NumberStyle = 'plain'): string {
+  return numberText(locale, n, style) ?? ''
 }
 
 const parsed = new Map<string, readonly Piece[]>()

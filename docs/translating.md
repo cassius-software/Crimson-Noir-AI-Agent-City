@@ -22,13 +22,18 @@ A line is plain text with values in braces, a small part of the ICU message form
 | `{name}` | a value as it is |
 | `{size, number, integer}` | a number in the language's digits and separators, rounded |
 | `{n, number, percent}` | 0.5 as 50 % in the language's own way |
+| `{n, number, ::.0}`, `{n, number, ::.00}` | a number with exactly one or two decimals (ICU's skeleton): 2.5 km as "2.50" in English, "2,50" in French |
 | `{n, plural, one {# line} other {# lines}}` | the branch for the number's plural form in the language; `#` is the number |
 | `{on, select, yes {On} other {Off}}` | the branch named by the value |
 
 - Keep every value of the English line, by the same name. Move it anywhere the sentence needs it.
 - A select has the same branches as the English one (translate what is inside them).
-- A plural gives exactly the forms the language has: `one` and `other` for French or German, `one`, `few`, `many` and
+- A plural gives exactly the forms the language has: `one` and `other` for German; `one`, `many` and `other` for
+  French, Spanish and Portuguese (`many` is for round millions: "1 000 000 d’images"); `one`, `few`, `many` and
   `other` for Polish, all six for Arabic. `=0` and other `=N` branches may be added for any language.
+- Some values are drawn apart from the words around them: a shop's, a home's or a person's name is bold and keeps its
+  own direction (the page wraps it, wherever the language puts it). A value that names a key or a console command
+  (`{key}`, `{command}`) is shown as it is: never translate it.
 - An apostrophe is an ordinary character. A line may not contain a brace of its own, a `#` outside a plural's
   branch, markup, a web address, or any direction or invisible character (write a no-break space as `\u00a0`).
 
