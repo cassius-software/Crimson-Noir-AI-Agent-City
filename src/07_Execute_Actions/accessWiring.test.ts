@@ -50,21 +50,22 @@ test('App: the settings are read once under the URL, written onto <html> above e
   assert.equal(APP.match(/loadAccess\(/g)?.length, 1, 'read once')
 })
 
-test('the shell: the filter reaches the engine as it changes, the bridge reads the live settings, the HUD gets the contrast and the caption size, the Menu the two switches', () => {
+test('the shell: the filter reaches the engine as it changes, the bridge reads the live settings, the HUD gets the contrast and the caption size, the Menu the three switches', () => {
   assert.match(APP, /const high = highContrast\(access, prefersMore\)/)
   assert.match(APP, /useEffect\(\(\) => \{ engine\?\.setVision\(access\.vision\) \}, \[engine, access\.vision\]\)/)
-  assert.match(APP, /access: accessBridge\(\(\) => accessRef\.current, \(\) => prefersRef\.current, onAccess, \(\) => engineRef\.current\?\.visionBlocked\(\) \?\? null\),/, 'the console says when the chain cannot draw the filter')
+  assert.match(APP, /access: accessBridge\(\(\) => accessRef\.current, \(\) => prefersRef\.current, onAccess, \(\) => engineRef\.current\?\.visionBlocked\(\) \?\? null, \(\) => glassMachineRef\.current\),/, 'the console says when the chain cannot draw the filter, and what the glass rests on')
   assert.match(APP, /useEffect\(\(\) => \{ accessRef\.current = access; prefersRef\.current = prefersMore \}, \[access, prefersMore\]\)/, 'the refs follow the state, since the bridge is built once')
   assert.match(APP, /<Hud s=\{hud\}[^\n]* highContrast=\{high\} captionPx=\{CAPTION_PX\[access\.captions\]\} mic=\{mic\} onMic=\{onMic\}[^\n]*\/>/)
-  assert.match(APP, /contrast: high,\n\s+onContrast: \(\) => onAccess\(toggleContrast\(access, prefersMore\)\),\n\s+textScale: access\.scale,\n\s+onTextScale: \(\) => onAccess\(cycleScale\(access\)\),/)
-  assert.match(MENU_ITEMS, /\{ label: 'High contrast', on: host\.contrast === true, run: host\.onContrast \}/)
-  assert.match(MENU_ITEMS, /\{ label: `Text size \$\{host\.textScale \?\? 100\} %`, id: 'text-size', run: host\.onTextScale, keep: true \}/, 'the sheet stays open while the size cycles')
-  assert.match(TOUCH, /key=\{it\.id \?\? it\.label\}/, 'the same button through every size: its focus and the scan\'s place hold')
+  assert.match(APP, /contrast: high,\n\s+onContrast: \(\) => onAccess\(toggleContrast\(access, prefersMore\)\),\n\s+solidGlass: solidGlass\(access, prefersMore, glassMachine\),\n\s+onSolidGlass: glassTurns\(access, prefersMore, glassMachine\) \? \(\) => onAccess\(toggleGlass\(access, prefersMore, glassMachine\)\) : undefined,\n\s+textScale: access\.scale,\n\s+onTextScale: \(\) => onAccess\(cycleScale\(access\)\),/, 'no Solid glass item where switching it changes nothing drawn: a browser that cannot blur, high contrast, forced colours')
+  assert.match(MENU_ITEMS, /\{ id: 'contrast', label: tr\('menu\.contrast'\), on: host\.contrast === true, run: host\.onContrast \}/)
+  assert.match(MENU_ITEMS, /\{ id: 'contrast', label: tr\('menu\.contrast'\)[^\n]*\n\s+\.\.\.\(host\.onSolidGlass \? \[\{ id: 'solid-glass', label: tr\('menu\.solidGlass'\), on: host\.solidGlass === true, run: host\.onSolidGlass \}\] : \[\]\),\n/, 'beside High contrast')
+  assert.match(MENU_ITEMS, /\{ id: 'text-size', label: tr\('menu\.textSize', \{ size: host\.textScale \?\? 100 \}\), run: host\.onTextScale, keep: true \}/, 'the sheet stays open while the size cycles')
+  assert.match(TOUCH, /key=\{it\.id\}/, 'the same button through every size and language: its focus and the scan\'s place hold')
   assert.match(ENGINE, /^\s+setVision\(mode: Vision\): string \{\n\s+this\.visionMode = mode\n\s+this\.vision\.value\.set\(\.\.\.visionMatrix\(mode\)\)\n\s+if \(!this\.disposed\) this\.applyTier\(\)\n\s+const blocked = mode === 'none' \? null : this\.visionBlocked\(\)\n\s+return blocked \?\? visionWord\(mode\)\n\s+\}/m)
   assert.match(ENGINE, /if \(\(this\.ghost\.on \|\| this\.visionMode !== 'none'\) && this\.options\.post\) k\.post = true/, 'a chosen filter keeps the post chain on at every tier, as ghost view does')
   for (const why of ['off under a headset', 'off while the screen is split', 'the lite profile turned off', '?post=0 turned off']) assert.ok(ENGINE.slice(ENGINE.indexOf('visionBlocked(): string | null {')).split('\n  }')[0].includes(why), `the filter says why it cannot be drawn: ${why}`)
   assert.match(BRIDGE, /set\(field: string, value: string\): \{ line: string \} \| \{ error: string \}/)
-  assert.match(COMMANDS, /\{ name: 'access', usage: 'access \[contrast auto\|high\|normal\|vision none\|protan\|deutan\|tritan\|text 100\|125\|150\|175\|200\|captions normal\|large\|huge\|dwell on\|off\|scan on\|off\|pad both\|left\|right\|announce on\|off\|fade on\|off\|reset\]'/)
+  assert.match(COMMANDS, /\{ name: 'access', usage: 'access \[contrast auto\|high\|normal\|vision none\|protan\|deutan\|tritan\|text 100\|125\|150\|175\|200\|captions normal\|large\|huge\|dwell on\|off\|scan on\|off\|pad both\|left\|right\|announce on\|off\|keys auto\|on\|off\|fade on\|off\|glass auto\|on\|off\|reset\]'/)
   assert.match(COMMANDS, /'access vision': \['deutan', 'none', 'protan', 'tritan'\]/)
 })
 
@@ -280,8 +281,15 @@ test('the first and the last column of the HUD panel\'s row of three are their s
   assert.ok(row.includes('<span className="truncate">{q.label}</span>'))
 })
 
-test('the glass: the shell writes it onto <html> from the city\'s profile, once, and the stylesheet answers with solid ink', () => {
-  assert.match(APP, /useEffect\(\(\) => \{ applyGlass\(engine \? glassOf\(engine\.profile\) : 'solid', document\.documentElement\) \}, \[engine\]\)/, 'from the profile, fixed for a city; solid while there is none, when nothing lies behind a card')
+test('the glass: the shell writes it onto <html> from the setting and the city\'s profile, once, and the stylesheet answers with solid ink', () => {
+  assert.match(APP, /useEffect\(\(\) => \{ applyGlass\(glassOf\(access\.glass, engine \? engine\.profile : null\), document\.documentElement\) \}, \[engine, access\.glass\]\)/, 'the setting, then the profile, fixed for a city; solid while there is none, when nothing lies behind a card')
+  // What the glass rests on besides, for the console's line and the Menu's item: the profile, the system's two switches
+  // (less transparency, forced colours), and whether the browser can blur at all (read once, as tokens.css's @supports
+  // does). High contrast comes in as prefersMore and the setting, beside the machine.
+  assert.match(APP, /const PREFERS_LESS_CLEAR = mediaStore\('\(prefers-reduced-transparency: reduce\)'\)/)
+  assert.match(APP, /const FORCED_COLOURS = mediaStore\('\(forced-colors: active\)'\)/)
+  assert.match(APP, /const glassMachine = useMemo<GlassMachine>\(\(\) => \(\{ lite: engine \? engine\.profile\.lite : null, lessClear, blur: blurs\(\), forced \}\), \[engine, lessClear, forced\]\)/)
+  assert.match(APP, /CSS\.supports\('backdrop-filter', 'blur\(1px\)'\) \|\| CSS\.supports\('-webkit-backdrop-filter', 'blur\(1px\)'\)/)
   // The onboarding and the probe's way out are drawn before that shell exists: the page itself starts solid.
   assert.match(read('../../index.html'), /\n<html lang="en" data-glass="solid">\n/, 'solid from the first paint')
   assert.equal(APP.match(/applyGlass\(/g)?.length, 1, 'one writer')

@@ -20,11 +20,16 @@ import './index.css'
 import App from './App.tsx'
 import { TitleBar } from './07_Execute_Actions/TitleBar.tsx'
 import { ScreenKeys } from './04_Connect_Hardware/ScreenKeys.tsx'
+import { browserLangEnv, startLanguage } from './lang/browser.ts'
 
 // Before anything else the page does: the global's outbound primitives are held to this machine and frozen
 // (02_Define_The_Rules/airgap.ts). The imports above evaluate first, and none of them addresses anything at load
 // (10_Network/airgap.test.ts pins every call site in the product); the physics worker installs its own.
 installAirgap(globalThis)
+
+// The language, before the first draw (src/lang/browser.ts): ?lang= for this visit, else the one kept, else the device's
+// own where a catalog is complete for it, else English; <html lang dir> follows it, and the Menu switches it.
+startLanguage(browserLangEnv())
 
 createRoot(document.getElementById('root')!, {
   // An error no boundary caught leaves React nothing to draw: the watchdog's card (index.html) says so and offers
