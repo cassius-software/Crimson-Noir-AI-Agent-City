@@ -72,11 +72,16 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   `speechTool.test.ts`, `buildMatrix.test.ts`, `webApp.test.ts`, `licenceNotices.test.ts` and `nativeRunner.test.ts`.
   `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and `navigator.mediaDevices`
   (required from 2.46), and reads every file of the pack through the shell with the page's own code, each held to the
-  pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed `.deb`; none of these
-  workflows had run when this was written, and `speech.rs` and the `lib.rs` wiring could not be compiled where they were
-  written (no WebKitGTK there). Not verified: any app built with the pack, the Windows and Android apps' own fetch, the
-  macOS and iOS reads, the model running in any app's web view, and how much each app grows (the macOS universal app may
-  carry the pack twice).
+  pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed `.deb`. The build matrix's
+  package audits (`tools/build/linuxAudit.mjs packages`, `macAudit.mjs package`) fail a Linux package, or a macOS app,
+  its `.dmg` or its zip, that lacks one of the six texts in `licenses/speech/` or holds one at another size than its
+  `third_party/` file, and the unpacked `.deb` or the `.app` whose copy is not that file byte for byte
+  (`linuxAudit.test.ts`, `macAudit.test.ts`, on packages and apps made in the test). None of these workflows had run
+  when this was written, and `speech.rs` and the `lib.rs` wiring could not be compiled where they were written (no
+  WebKitGTK there). Not verified: any app built with the pack, the Windows and Android apps' own fetch, the macOS and
+  iOS reads, the model running in any app's web view, whether the Windows, Android and iOS apps carry the six texts
+  beside them (no check reads them there), and how much each app grows (the macOS universal app may carry the pack
+  twice).
 
 - **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
   prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the

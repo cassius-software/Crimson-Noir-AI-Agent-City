@@ -5,12 +5,13 @@
  * Why does this file exist? It pins tools/build/macAudit.mjs, the seven checks the macOS job of the build matrix runs
  * on the universal .app, its .dmg and its zip before anything is uploaded, and shows that each one can fail: the
  * package (the model where the runner looks at exactly the pin's size, its licence and notice beside it, llama.cpp's
- * texts where the overlay puts them, no tiny test model, each file to publish big enough for the model and under
- * GitHub's 2 GiB), the slices (lipo -archs), the libraries (otool -L: macOS's own, or inside the app), the lowest
- * macOS (otool -l), the symbols (Apple's linker map, the strings, nm -u -m), the per-slice build (Metal on Apple
- * silicon alone, AVX2-class code for Intel) and the microphone's sentence in the Info.plist (the iOS job's .ipa
- * too). The fixtures are in the form Apple's tools print, the linker map in both of its forms of an archive member
- * (classic ld64's and ld-prime's, Xcode 15 on). Then the commands run end to end
+ * texts where the overlay puts them, the speech pack's six licence texts where its overlay puts them, at their
+ * committed files' sizes and, in the .app on disk, byte for byte, no tiny test model, each file to publish big enough
+ * for the model and under GitHub's 2 GiB), the slices (lipo -archs), the libraries (otool -L: macOS's own, or inside
+ * the app), the lowest macOS (otool -l), the symbols (Apple's linker map, the strings, nm -u -m), the per-slice
+ * build (Metal on Apple silicon alone, AVX2-class code for Intel) and the microphone's sentence in the Info.plist
+ * (the iOS job's .ipa too). The fixtures are in the form Apple's tools print, the linker map in both of its forms of
+ * an archive member (classic ld64's and ld-prime's, Xcode 15 on). Then the commands run end to end
  * over small universal Mach-O binaries made here with clang, ld64.lld and llvm-lipo, read with llvm-otool, llvm-lipo
  * and llvm-nm, which print as Apple's tools do; ld64.lld's map names archive members in classic ld64's form, so
  * ld-prime's `[N]` form is pinned from the fixture and from those maps rewritten to it (no real ld-prime map is read).
@@ -41,6 +42,9 @@ interface Entry { path: string; size: number; dir: boolean }
 const FILE = 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf'
 const BYTES = 986048768
 const APP = 'Crimson Noir Agent City.app'
+interface Text { path: string; from: string; bytes: number }
+/** The speech pack's licence texts (linuxAudit.mjs SPEECH_TEXTS), as their paths inside the .app. */
+const SPEECH = (a.SPEECH_TEXTS as Text[]).map((t) => ({ ...t, at: `${a.RESOURCES}${t.path}` }))
 
 /** The .app's entries as the real one would hold them, with `change` applied. */
 function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
@@ -53,6 +57,7 @@ function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
     { path: `${a.MODEL_DIR}NOTICE`, size: 2200, dir: false },
     ...a.MAC_FILES.map((p: string) => ({ path: p, size: 1078, dir: false })),
     { path: a.NOTICES.path, size: a.NOTICES.bytes, dir: false },
+    ...SPEECH.map((t) => ({ path: t.at, size: t.bytes, dir: false })),
   ]
   return change(base)
 }
@@ -70,6 +75,10 @@ test('the settings it checks against are the app\'s own: llama.cpp\'s texts from
   assert.equal(m.macMinimum(), a.MINIMUM, 'the build targets the macOS the audit holds it to')
   assert.equal(m.macEnv().MACOSX_DEPLOYMENT_TARGET, a.MINIMUM)
   assert.equal(a.MODEL_DIR, 'Contents/Resources/models/', 'Tauri\'s resource folder in a .app, where model.rs looks')
+  assert.equal(a.RESOURCES, 'Contents/Resources/')
+  // The speech pack's texts are the speech overlay's (src-tauri/tauri.speech.conf.json), as linuxAudit.mjs reads it.
+  const speech = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.speech.conf.json'), 'utf8')).bundle.resources
+  assert.deepEqual(SPEECH.map((t) => t.at), Object.values(speech).map((to) => `Contents/Resources/${to}`).sort())
   assert.deepEqual(a.ARCHS, ['arm64', 'x86_64'])
   assert.equal(a.ASSET_LIMIT, 2147483648)
 })
@@ -90,6 +99,15 @@ test('the package: a whole .app passes, and each missing, empty, wrong-sized or 
     assert.match(appProblems(entries((e) => e.map((x) => (x.path === a.NOTICES.path ? { ...x, size } : x)))).join('\n'), new RegExp(`RUST-CRATES\\.txt is ${size} bytes; the committed notices are ${a.NOTICES.bytes}`))
   }
   assert.equal(appProblems(entries((e) => e)).filter((p: string) => p.includes('RUST-CRATES')).length, 0)
+  // Each of the speech pack's texts: missing, or not its committed file's size.
+  for (const t of SPEECH) {
+    const gone = appProblems(entries((e) => e.filter((x) => x.path !== t.at)))
+    assert.deepEqual(gone, [`app: no ${t.at} (the speech pack inside the app travels with its licences)`])
+    for (const size of [0, t.bytes - 1, t.bytes + 1]) {
+      const sized = appProblems(entries((e) => e.map((x) => (x.path === t.at ? { ...x, size } : x))))
+      assert.deepEqual(sized, [`app: ${t.at} is ${size} bytes; ${t.from} is ${t.bytes}`])
+    }
+  }
   // The binary holds those notices whole, and they name the licence file of a part the strings scan looks for, so
   // the scan sets them aside as the Linux one does (linuxAudit.test.ts pins what that takes and what it leaves; the
   // macOS job's own audit of the app it built is the proof on a real binary).
@@ -394,6 +412,8 @@ test('the commands end to end: each passes a good universal app and fails, namin
       for (const f of ['LICENSE', 'NOTICE']) writeFileSync(join(root, a.MODEL_DIR, f), `the model's ${f}\n`)
       for (const f of a.MAC_FILES as string[]) writeFileSync(join(root, f), `llama.cpp's ${f}\n`)
       writeFileSync(join(root, a.NOTICES.path), readFileSync(join(ROOT, 'src-tauri', 'notices', 'RUST-CRATES.txt')))
+      mkdirSync(join(root, a.RESOURCES, 'licenses', 'speech'), { recursive: true })
+      for (const t of SPEECH) writeFileSync(join(root, t.at), readFileSync(join(ROOT, t.from)))
       change(root)
       return join(dir, name)
     }
@@ -517,6 +537,22 @@ test('the commands end to end: each passes a good universal app and fails, namin
     const nonotice = audit('package', '--app', app('nonotice', good.bin, (root) => rmSync(join(root, a.MODEL_DIR, 'NOTICE'))), '--file', FILE, '--bytes', String(MODEL.length))
     assert.equal(nonotice.status, 1)
     assert.match(nonotice.stderr, /::error::Crimson Noir Agent City\.app: no Contents\/Resources\/models\/NOTICE beside the model/)
+    // A speech text at its right size with one byte changed: the zip's listing passes it, the .app's bytes do not;
+    // and a zip whose .app lacks one names it.
+    const [first] = SPEECH
+    const changed = readFileSync(join(ROOT, first.from))
+    changed[0] ^= 1
+    const alteredApp = app('altered', good.bin, (root) => writeFileSync(join(root, first.at), changed))
+    const altered = audit('package', '--app', alteredApp, '--file', FILE, '--bytes', String(MODEL.length),
+      '--zip', zip('altered', alteredApp))
+    assert.equal(altered.status, 1)
+    assert.equal(altered.stderr, `::error::${APP}: ${first.at} is not ${first.from} byte for byte\n`, 'the .app alone')
+    const lacking = app('lacking', good.bin, (root) => rmSync(join(root, first.at)))
+    const lacks = audit('package', '--app', goodApp, '--file', FILE, '--bytes', String(MODEL.length),
+      '--zip', zip('lacking', lacking))
+    assert.equal(lacks.status, 1)
+    assert.equal(lacks.stderr,
+      `::error::lacking.zip: no ${first.at} (the speech pack inside the app travels with its licences)\n`)
     const tinyBin = build('tiny', { defs: { arm64: ['PLANT="tiny-a.gguf"'], x86_64: [] } })
     const tiny = audit('package', '--app', app('tiny', tinyBin.bin), '--file', FILE, '--bytes', String(MODEL.length))
     assert.equal(tiny.status, 1)

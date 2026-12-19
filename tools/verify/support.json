@@ -1435,7 +1435,7 @@
           "note": "On main after ci passes: all three packages listed for the model, licence files and notices; the .deb held to a system library floor and to no network code.",
           "proofs": [
             {
-              "what": "The .deb, the .rpm and the .AppImage are each listed and must hold the model at its pinned size with its licence files, and no test model.",
+              "what": "The .deb, the .rpm and the .AppImage are each listed and must hold the model at its pinned size with its licence files, the speech pack's six licence texts, and no test model.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "The Linux packages carry the model, its LICENSE and NOTICE where the runner looks",
               "job": "build"
@@ -1621,7 +1621,7 @@
           "note": "On main after ci passes, on the arm64 runner: the three packages listed for the model and notices, the system library floor, no network code.",
           "proofs": [
             {
-              "what": "On the arm64 job too, the .deb, the .rpm and the .AppImage are each listed and must hold the model at its pinned size with its licence files.",
+              "what": "On the arm64 job too, the .deb, the .rpm and the .AppImage are each listed and must hold the model at its pinned size with its licence files and the speech pack's six licence texts.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "The Linux packages carry the model, its LICENSE and NOTICE where the runner looks",
               "job": "build"
@@ -1736,7 +1736,7 @@
           "note": "On main after ci passes: .app, .dmg and zip checked for the model, licence files and notices; then both slices, their libraries, lowest macOS and symbols.",
           "proofs": [
             {
-              "what": "The .app, the .app inside the .dmg and the zip must each hold the model at its pinned size with its licence files, and each file is under 2 GiB.",
+              "what": "The .app, the .app inside the .dmg and the zip must each hold the model at its pinned size with its licence files and the speech pack's six licence texts, and each file is under 2 GiB.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "The macOS app, its .dmg and its zip carry the model, its LICENSE and NOTICE where the runner looks",
               "job": "build"

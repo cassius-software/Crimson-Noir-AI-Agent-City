@@ -32,9 +32,10 @@
 # (tools/build/macos-slices.cmake, handed to the build by tools/build/matrix.mjs); the .app holds the model under
 # Contents/Resources/models/.
 # After the build, before any upload, tools/build/linuxAudit.mjs checks each Linux package (the model, its licence and
-# its notice where the runner looks, nothing of the end-to-end test's build), the glibc floor of every file the .deb
-# installs, and the binary (no download, HTTP or subprocess code of llama.cpp's common library, no network import);
-# the x86-64 job then installs its .deb on the runner and asks the installed app for one short answer through
+# its notice where the runner looks, the speech pack's six licence texts beside the app, nothing of the end-to-end
+# test's build), the glibc floor of every file the .deb installs, and the binary (no download, HTTP or subprocess
+# code of llama.cpp's common library, no network import); the x86-64 job then installs its .deb on the runner and
+# asks the installed app for one short answer through
 # tools/browser/nativeE2e.mjs (--packaged) in WebKitGTK under a virtual display, then one short ask typed into its
 # console alone (?boot=tty), answered by the carried model. tools/build/macAudit.mjs checks the macOS app, its .dmg
 # (attached read-only) and its zip the same way (each also under GitHub's 2 GiB), the microphone's sentence in its
@@ -49,7 +50,8 @@
 # src-tauri/tauri.speech.conf.json, which also puts the licences beside the app): the pack is cached under web.yml's
 # key, its model fetched from the npm registry only on a miss, and every file checked against the pin as
 # tools/build/matrix.mjs --speech writes the folder. The x86-64 job's installed app reads it back through the shell
-# (nativeE2e.mjs --packaged), each file's size and SHA-256 held to the pin.
+# (nativeE2e.mjs --packaged), each file's size and SHA-256 held to the pin. linuxAudit.mjs and macAudit.mjs hold the
+# six licences beside the Linux and macOS apps to the committed texts.
 # Last before each upload, every job runs tools/verify/site_budget.mjs on out/<target>/: a file of 2 GiB or more,
 # which GitHub refuses as a release asset, fails the job. The tool comes from this workflow's own commit (a sparse
 # checkout of github.sha), since the commit built may predate it.

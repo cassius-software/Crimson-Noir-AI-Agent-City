@@ -1322,10 +1322,15 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     `webApp.test.ts`, `nativeRunner.test.ts`). The Rust module's own tests (`speech_pack.rs`) run in
     `native-e2e.yml`'s `cargo test`. `native-e2e.yml` builds the Linux debug app with the pack inside and reads every
     file through its shell in WebKitGTK with the page's own code, each held to the pin's size and SHA-256, and the
-    build matrix's installed `.deb` does the same (`nativeE2e.mjs`); none of that had run when this was written.
-    Not verified: the Windows and Android apps' own fetch of `speech/` (CI starts neither), the macOS and iPhone
-    apps' reads, the model running in any app's web view, the web views' Cache Storage on these addresses, and how
-    much each app grows (about 41 MB; the macOS app, built for two processors, may carry it twice).
+    build matrix's installed `.deb` does the same (`nativeE2e.mjs`). The build matrix's package audits fail a Linux
+    package, or the macOS app, its `.dmg` or its zip, without the pack's six licence texts in `licenses/speech/` at
+    their committed files' sizes, and the `.deb` or the `.app` whose copy is not the committed file byte for byte
+    (`tools/build/linuxAudit.mjs`, `macAudit.mjs`; their tests run them on packages and apps made in the test). None
+    of that had run when this was written. Not verified: the Windows and Android apps' own fetch of `speech/` (CI
+    starts neither), the macOS and iPhone apps' reads, the model running in any app's web view, the web views' Cache
+    Storage on these addresses, whether the Windows, Android and iPhone apps carry the six texts beside them (no check
+    reads them there), and how much each app grows (about 41 MB; the macOS app, built for two processors, may carry
+    it twice).
   - Its limits. The model is small and English only: it mishears, more so with an accent, noise or a far microphone,
     and it understands no other language. A sentence is at most 12 s; a longer one is read in parts and passed on as
     one. A word said over and over ("no, no, no") and a number's repeated digits are kept; a model that loses the
