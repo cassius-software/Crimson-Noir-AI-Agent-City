@@ -259,6 +259,14 @@ const ONLY = arg('only')?.split(',').map((s) => s.trim()).filter(Boolean)
 const SHARD = arg('shard') === undefined ? null : parseShard(arg('shard'))
 /** The software adapter renders a few frames a second: everything here waits on the page's own state, never on time. */
 const BOOT_MS = Number(arg('boot-ms') ?? 240_000)
+/**
+ * How long the boot veil may stay once the first frame is drawn. It goes half a second after that frame and then
+ * fades, a handful of frames in all, and on the software adapter a frame of the big desktop takes three to six
+ * seconds. The wait had 30 s: it took 22.7 of them in ci on 2026-12-19 (`ultra`, a runner of middling speed) and 25.1
+ * in the cloud container under load, so on the slowest runner it was the next red row. Two minutes is eighteen
+ * frames at the slowest pace seen.
+ */
+const VEIL_MS = 120_000
 
 let failed = 0
 const check = (ok, what, detail = '') => {
@@ -541,7 +549,7 @@ class Page {
    */
   async booted() {
     await this.waitFor('!!window.__SIM__ && window.__SIM__.snapshot().output.fps > 0', BOOT_MS)
-    await this.waitFor(`!document.querySelector('.boot-veil')`, 30_000)
+    await this.waitFor(`!document.querySelector('.boot-veil')`, VEIL_MS)
     // The first frame is behind it: the GPU process's mark is read now, in case the process does not live to the end.
     this.b.gpuPeak()
   }
@@ -1764,6 +1772,13 @@ const QUIET_PIECES = `[...document.querySelectorAll('[data-fade]')].map((e) => (
   opacity: Number(getComputedStyle(e).opacity), box: [r.x, r.y, r.width, r.height].map((v) => Math.round(v)).join(' ') }))`
 /** How long the quiet scenario's tap on the city keeps its finger down, ms, by the two events' own stamps (well inside FADE.tapMs). */
 const QUIET_TAP_MS = 60
+/**
+ * How long the quiet scenario gives a fade to end, ms. The fade itself is most of a second, but the page shows it a
+ * frame at a time, and a frame is a second or more here: the wait had 8 s and took 5.8 of them in ci on 2026-12-19 on a
+ * runner of usual speed, where the slow ones take 1.7 times as long. Its checks read the levels; this is only how long
+ * they are waited for.
+ */
+const QUIET_SETTLE_MS = 20_000
 /**
  * A page script: keeps how long the last press was down by its two events' own stamps, which is what the rule book
  * times a tap by (idleFade.ts press, lift); null before any. A check that rests on a tap says it in its row.
@@ -5325,7 +5340,7 @@ const SCENARIOS = {
        * Waits until every piece drawn stands at `level` (a page expression over a piece `x` and the levels `want`; null
        * leaves a piece out), a fade taking most of a second, and names the pieces that do not.
        */
-      const off = async (level, ms = 8_000) => {
+      const off = async (level, ms = QUIET_SETTLE_MS) => {
         const wrong = `(() => { const want = ${JSON.stringify(QUIET_LEVEL)}; return ${QUIET_PIECES}.filter((x) => { const l = ${level}; return l !== null && Math.abs(x.opacity - l) > 0.011 }).map((x) => x.group + ' ' + x.name + ' at ' + x.opacity.toFixed(2)) })()`
         await p.waitFor(`${wrong}.length === 0`, ms).catch(() => {})
         return p.eval(wrong)
@@ -5393,7 +5408,7 @@ const SCENARIOS = {
       wrong = await q.off(RUN_LIT, 3_000)
       if (runAt) await tapAt(p, runAt, 53)
       const unlatched = await p.waitFor(`${worded('Run')}?.getAttribute('aria-pressed') !== 'true'`, 10_000).then(() => true, () => false)
-      const back = await q.off(q.AT_REST, FADE.touchLingerMs + 8_000)
+      const back = await q.off(q.AT_REST, FADE.touchLingerMs + QUIET_SETTLE_MS)
       check(latched && wrong.length === 0 && unlatched && back.length === 0, q.label('Run latches when pressed at rest, stays lit while it is on, and rests again once it is off'),
         `latched ${latched}, unlatched ${unlatched}${wrong.length ? `; while on: ${wrong.join(', ')}` : ''}${back.length ? `; after: ${back.join(', ')}` : ''}`)
 

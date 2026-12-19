@@ -4130,6 +4130,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   one limit and says three of ten, frames that come fifteen to a poll are counted together; it runs `nearLimit` on
   waits made up there, and the driver's `waitFor` over its own pipe with no browser. Nothing in the page changes.
 
+- **Two more waits of the browser check have room for a slow runner.** The first green run with the new report (ci
+  on this change, 2026-12-19) listed the waits nearest their limits: the boot veil in `ultra` went after 22.7 s of
+  its 30, on a runner of middling speed, and a fade of the quiet screen ended after 5.8 s of its 8, on a runner of
+  usual speed, where the slow ones take 1.7 times as long. Both are waits for frames the software adapter draws
+  slowly, not for anything the page does late. The veil now has two minutes (`VEIL_MS`) and the quiet scenario's
+  fades twenty seconds (`QUIET_SETTLE_MS`); what the rows check is as it was. Neither had failed a run yet.
+
 - **The sandbox image's build is tried three times.** Among the same 34 failed runs, ci's `sandbox` job was red
   once for nothing in the tree: Docker Hub answered the runner's address with 429 when the build asked for its base
   image. The build reads from six registries and had one try. In `ci.yml` and `selfheal.yml` it is now tried up to

@@ -160,6 +160,23 @@ test('every browser the smoke opens is heard, and each scenario lists its own ne
   assert.ok(order.every((i) => i >= 0) && order[0] < order[1] && order[1] < order[2], `emptied before the scenario, listed after it (${order.join(', ')})`)
 })
 
+test('the boot veil has two minutes to go: its wait took 22.7 s of its 30 in ci on a runner of middling speed', () => {
+  const VEIL_MS = constant('VEIL_MS')
+  assert.ok(VEIL_MS >= 4 * 25_100, `four times the longest seen, 25.1 s: ${VEIL_MS} ms`)
+  assert.ok(VEIL_MS <= constant('QUIET_SETTLE_MS') * 12, 'and not so long that a veil that stays is waited for past the job')
+  const booted = /^ {2}async booted\(\) \{\n(?:.*\n)*? {2}\}$/m.exec(SMOKE)
+  assert.ok(booted, 'smoke.mjs has Page.booted')
+  assert.match(booted[0], /await this\.waitFor\(`!document\.querySelector\('\.boot-veil'\)`, VEIL_MS\)\n/, 'booted() waits for the veil by that limit')
+})
+
+test('the quiet screen\'s fades have twenty seconds to end: one took 5.8 s of its 8 in ci on a runner of usual speed', () => {
+  const QUIET_SETTLE_MS = constant('QUIET_SETTLE_MS')
+  assert.ok(QUIET_SETTLE_MS >= 2 * 1.7 * 5_800, `twice what a slow runner would take, 1.7 times 5.8 s: ${QUIET_SETTLE_MS} ms`)
+  assert.match(SMOKE, /^ {6}const off = async \(level, ms = QUIET_SETTLE_MS\) => \{$/m, 'the wait for a level takes it unless a row gives its own')
+  assert.match(SMOKE, /q\.off\(q\.AT_REST, FADE\.touchLingerMs \+ QUIET_SETTLE_MS\)/, 'and the rest after a touch adds it to the linger')
+  assert.doesNotMatch(SMOKE, /\boff\([^\n]*8_000\)/, 'no fade is left on the old eight seconds')
+})
+
 // tools/ is plain JavaScript with no types; a computed specifier keeps the page's typecheck off it.
 const CDP: string = '../tools/browser/cdp.mjs'
 type Heard = [expression: string, ms: number, took: number, met: boolean]
