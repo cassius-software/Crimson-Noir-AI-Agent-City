@@ -29,9 +29,15 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { createNativeMind, type GenRequest } from '../09_Cognition/nativeMind.ts'
-import { APP_MODEL_ASK_MS, APP_READ_BYTES, desktopShell, DRAIN_MS, fromBase64, GPU_READ_MS, SHELL_GLOBAL, shellCarried, shellGpuMemory, shellModel, shellModelFetch, shellRunner } from './desktopShell.ts'
+import {
+  APP_MODEL_ASK_MS, APP_READ_BYTES, desktopShell, DRAIN_MS, fromBase64, GPU_READ_MS, SHELL_GLOBAL, shellCarried,
+  shellGpuMemory, shellModel, shellModelFetch, shellRunner, shellSpeechFetch,
+} from './desktopShell.ts'
 import { APP_MODEL, fetchSiteModel, type SiteModelPin } from '../09_Cognition/siteModel.ts'
-import { APP_NO_SPEECH, APP_SPEECH_FILES, SPEECH_DIR, SPEECH_PACK } from '../09_Cognition/speechPack.ts'
+import {
+  APP_NO_SPEECH, APP_SPEECH_FILES, fetchSpeechFile, SPEECH_DIR, SPEECH_PACK, speechManifestText, speechOffered,
+  type SpeechPackPin,
+} from '../09_Cognition/speechPack.ts'
 
 test('a browser global, or one with a half-shaped API, is no desktop shell', () => {
   assert.equal(desktopShell({}), null)
@@ -239,6 +245,111 @@ test('shellModelFetch: a first read that fails is the fetch\'s own refusal; a la
   const mid = new AbortController()
   await assert.rejects(fetchSiteModel(shellModelFetch(pin, s.g, 1000)!, pin, (done) => { if (done >= 2000) mid.abort(new Error('the visitor stopped it')) }, mid.signal, 'app'), /the visitor stopped it/)
   assert.ok(s.reads.length <= 4, `${s.reads.length} reads: none long after the stop`)
+})
+
+/** A shell carrying the speech pack `files` (name to bytes) as speech.rs lends it: `app_speech_read`. */
+type SpeechRead = (file: string, offset: number, len: number) => unknown
+const speechShell = (files: Record<string, Uint8Array> | null, opts: { read?: SpeechRead } = {}) => {
+  const reads: { file: string; offset: number; len: number }[] = []
+  const core = {
+    invoke(this: unknown, command: string, args?: Record<string, unknown>): unknown {
+      assert.equal(this, core, 'invoked on core, as Tauri expects')
+      if (command !== 'app_speech_read' || !args) return Promise.reject(new Error(`command ${command} not found`))
+      assert.deepEqual(Object.keys(args), ['file', 'offset', 'len'], 'the names the command takes, and nothing else')
+      const { file, offset, len } = args as { file: string; offset: number; len: number }
+      reads.push({ file, offset, len })
+      if (opts.read) return opts.read(file, offset, len)
+      // As Tauri answers a command's Err: the text itself.
+      if (files === null) return Promise.reject(APP_NO_SPEECH)
+      const data = files[file]
+      if (!data) return Promise.reject(`the app's speech pack has no file named "${file}"`)
+      if (offset > data.length) return Promise.reject('past the end')
+      return Promise.resolve(Buffer.from(data.subarray(offset, offset + len)).toString('base64'))
+    },
+  }
+  return { g: { [SHELL_GLOBAL]: { core } }, reads }
+}
+
+/** A small pack of the pin's shape, its four files and the manifest that names it. */
+const tinySpeech = (): { pin: SpeechPackPin; files: Record<string, Uint8Array> } => {
+  const data: [SpeechPackPin['files'][number]['role'], string, Uint8Array][] = [
+    ['runtime', 'rt.wasm', sample(9000)], ['encoder', 'enc.onnx', sample(5000)],
+    ['decoder', 'dec.onnx', sample(7000)], ['tokens', 'tokens.json', new TextEncoder().encode('["a","b"]')],
+  ]
+  const pin: SpeechPackPin = {
+    id: 'tiny+rt', name: 'Tiny', lang: 'en',
+    files: data.map(([role, file, b]) => ({
+      role, file, bytes: b.length, sha256: createHash('sha256').update(b).digest('hex'),
+    })),
+  }
+  const files: Record<string, Uint8Array> = { 'manifest.json': new TextEncoder().encode(speechManifestText(pin)) }
+  for (const [, file, b] of data) files[file] = b
+  return { pin, files }
+}
+
+const SPEECH_FETCH_TEST = 'shellSpeechFetch: the manifest and the pin\'s four files and nothing else, read by read in '
+  + 'order as the model is; an app without the pack is a 404; any other refusal is the fetch\'s own'
+test(SPEECH_FETCH_TEST, async () => {
+  assert.equal(shellSpeechFetch({}), null, 'a browser has no app to read from')
+  const { pin, files } = tinySpeech()
+  const s = speechShell(files)
+  const fetch = shellSpeechFetch(s.g, 4096, pin)
+  assert.ok(fetch)
+  for (const path of ['speech/index.html', 'index.html', 'speech/', 'speech/../manifest.json', 'models/rt.wasm',
+    'speech/speech/manifest.json', 'manifest.json', 'speech/LICENSE', 'speech/Manifest.json']) {
+    await assert.rejects(fetch(path, {}), /is not a file of the speech pack this app carries/, path)
+  }
+  assert.deepEqual(s.reads, [], 'nothing is read for another path')
+  // The page's own offer and fetch (speechPack.ts), as for the web copy.
+  assert.equal(await speechOffered(fetch, pin), true)
+  const end = files['manifest.json'].length
+  assert.deepEqual(s.reads, [0, end].map((offset) => ({ file: 'manifest.json', offset, len: 4096 })),
+    'the manifest, then its end')
+  for (const f of pin.files) {
+    s.reads.length = 0
+    const got = await fetchSpeechFile(fetch, f, () => {})
+    assert.deepEqual(new Uint8Array(got), files[f.file])
+    const offsets = [...Array(Math.ceil(f.bytes / 4096)).keys()].map((k) => k * 4096)
+    assert.deepEqual(s.reads, [...offsets, f.bytes].map((offset) => ({ file: f.file, offset, len: 4096 })), f.file)
+  }
+  // Piece by piece, one read in flight: after each piece the page takes, exactly one read has been made for it.
+  s.reads.length = 0
+  const res = await fetch('speech/rt.wasm', {})
+  assert.equal(res.headers.get('content-length'), '9000', 'the pin\'s size')
+  assert.equal((await fetch('speech/manifest.json', {})).headers.get('content-length'), null,
+    'the manifest has no pinned size')
+  s.reads.length = 0
+  const reader = res.body!.getReader()
+  const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 0))
+  for (let k = 1; ; k++) {
+    const r = await reader.read()
+    await tick()
+    if (r.done) break
+    assert.equal(s.reads.length, k - 1, `piece ${k} taken: ${k - 1} reads past the first, none ahead`)
+  }
+  // The real pin's names are the shell's (speech_pack.rs FILES, pinned to APP_SPEECH_FILES above).
+  const real = speechShell(Object.fromEntries(APP_SPEECH_FILES.map((n) => [n, sample(10)])))
+  const realFetch = shellSpeechFetch(real.g, 4096)!
+  for (const n of APP_SPEECH_FILES) assert.equal((await realFetch(`${SPEECH_DIR}${n}`, {})).status, 200, n)
+  // An app built without the pack: the shell says so, the page takes it for none (absent, in the app's words).
+  const none = speechShell(null)
+  const noneRes = await shellSpeechFetch(none.g, 4096, pin)!('speech/manifest.json', {})
+  assert.equal(noneRes.status, 404)
+  assert.equal(await speechOffered(shellSpeechFetch(none.g, 4096, pin)!, pin), false)
+  // Any other refusal could not say just now: thrown, so the engine asks again later.
+  const busy = speechShell(files, { read: () => Promise.reject(new Error('the shell is busy')) })
+  await assert.rejects(speechOffered(shellSpeechFetch(busy.g, 4096, pin)!, pin), /the shell is busy/)
+  const notText = speechShell(files, { read: () => Promise.resolve(7) })
+  await assert.rejects(shellSpeechFetch(notText.g, 4096, pin)!('speech/tokens.json', {}),
+    /read of its speech pack with something other than text/)
+  const tooMuch = speechShell(files, { read: () => Promise.resolve(Buffer.from(sample(5000)).toString('base64')) })
+  await assert.rejects(shellSpeechFetch(tooMuch.g, 4096, pin)!('speech/rt.wasm', {}),
+    /sent 5000 bytes for a read of 4096/)
+  const early = new AbortController()
+  early.abort(new Error('stopped'))
+  const quiet = speechShell(files)
+  await assert.rejects(shellSpeechFetch(quiet.g, 4096, pin)!('speech/rt.wasm', { signal: early.signal }), /stopped/)
+  assert.deepEqual(quiet.reads, [], 'a stop before the first read asks nothing')
 })
 
 test('fromBase64: the engine\'s decoder or atob, the same bytes either way', () => {

@@ -71,6 +71,7 @@ on:
       - src/09_Cognition/router.ts
       - src/09_Cognition/scripted.ts
       - src/09_Cognition/siteModel.ts
+      - src/09_Cognition/speechPack.ts
       - src/App.tsx
       - src/07_Execute_Actions/RecoveryCard.tsx
       - src/07_Execute_Actions/bootFailure.ts
@@ -122,6 +123,7 @@ on:
       - src/09_Cognition/router.ts
       - src/09_Cognition/scripted.ts
       - src/09_Cognition/siteModel.ts
+      - src/09_Cognition/speechPack.ts
       - src/App.tsx
       - src/07_Execute_Actions/RecoveryCard.tsx
       - src/07_Execute_Actions/bootFailure.ts
