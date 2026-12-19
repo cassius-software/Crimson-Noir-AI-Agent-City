@@ -12,7 +12,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   ACCESS_DEFAULTS, ACCESS_FIELDS, ACCESS_KEY, CAPTION_PX, CVD_SIM, DALTON_K, IDENTITY, SCALES, accessBridge, accessFromQuery, accessStatus,
-  applyAccess, applyGlass, glassOf, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, toggleContrast, toggleFade, visionMatrix, visionWord, withAccess,
+  applyAccess, applyGlass, glassFlat, glassOf, glassTurns, keepAccess, applyMat3, cycleScale, highContrast, loadAccess, nextScale, saveAccess, solidGlass, toggleContrast, toggleFade, toggleGlass, visionMatrix, visionWord, withAccess,
+  GLASS_SETTINGS, PLAIN_MACHINE,
   type AccessSettings, type KeyStore, type Mat3,
 } from './access.ts'
 
@@ -35,15 +36,18 @@ test('kept settings: the defaults without a store or a record, or with anything 
   )
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, scale: 160 }) })).scale, 100, 'a scale off the steps')
   const s = store()
-  const next: AccessSettings = { contrast: 'normal', vision: 'tritan', scale: 200, captions: 'large', dwell: true, scan: true, pad: 'left', announce: false, keys: 'on', buzz: 'strong', fade: false }
+  const next: AccessSettings = { contrast: 'normal', vision: 'tritan', scale: 200, captions: 'large', dwell: true, scan: true, pad: 'left', announce: false, keys: 'on', buzz: 'strong', fade: false, glass: 'off' }
   assert.deepEqual(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, dwell: 'yes', scan: 1, pad: 'feet', announce: false, keys: 'always', buzz: 'hard' }) })), { ...ACCESS_DEFAULTS, announce: false }, 'the hands\' fields: booleans, a hand, a keys word and a buzz word, or the defaults')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, keys: 'off' }) })).keys, 'off')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, buzz: 'off' }) })).buzz, 'off')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, keys: 'on' }) })).buzz, 'medium', 'a record kept before the buzz was a setting reads as the default')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, fade: false }) })).fade, false, 'the quiet screen switched off is kept')
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, glass: 'on' }) })).glass, 'on', 'the glass is kept')
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, glass: 'frosted' }) })).glass, 'auto', 'a glass word that is not one reads as auto')
+  assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, contrast: 'high' }) })).glass, 'auto', 'settings kept before the glass had a switch read as auto')
   assert.equal(loadAccess(store({ [ACCESS_KEY]: JSON.stringify({ v: 1, fade: 'never' }) })).fade, true, 'a fade that is no boolean reads as the default: on')
   // The longest record the settings can make is well inside the length a record is trusted at (256).
-  saveAccess({ contrast: 'normal', vision: 'protan', scale: 200, captions: 'normal', dwell: false, scan: false, pad: 'right', announce: false, keys: 'auto', buzz: 'medium', fade: false }, s)
+  saveAccess({ contrast: 'normal', vision: 'protan', scale: 200, captions: 'normal', dwell: false, scan: false, pad: 'right', announce: false, keys: 'auto', buzz: 'medium', fade: false, glass: 'auto' }, s)
   assert.ok(s.map.get(ACCESS_KEY)!.length < 216, `${s.map.get(ACCESS_KEY)!.length} characters`)
   saveAccess(next, s)
   assert.deepEqual(loadAccess(s), next)
@@ -63,6 +67,12 @@ test('the URL for one visit: each option over the kept settings, ?ui rounded to 
   assert.deepEqual(accessFromQuery(q('dwell=1&scan=on&pad=right&announce=0')), { ...ACCESS_DEFAULTS, dwell: true, scan: true, pad: 'right', announce: false })
   assert.deepEqual(accessFromQuery(q('dwell=maybe&pad=feet&announce=&keys=always'), ACCESS_DEFAULTS), ACCESS_DEFAULTS, 'words that are neither on nor off, a hand that is not one and a keys word that is not one change nothing')
   assert.deepEqual(accessFromQuery(q('keys=on')), { ...ACCESS_DEFAULTS, keys: 'on' })
+  assert.deepEqual(accessFromQuery(q('glass=off')), { ...ACCESS_DEFAULTS, glass: 'off' })
+  assert.deepEqual(accessFromQuery(q('glass=ON')), { ...ACCESS_DEFAULTS, glass: 'on' }, 'any case')
+  assert.deepEqual(accessFromQuery(q('glass=0')), { ...ACCESS_DEFAULTS, glass: 'off' }, 'the off words')
+  assert.deepEqual(accessFromQuery(q('glass=1')), { ...ACCESS_DEFAULTS, glass: 'on' }, 'and the on words')
+  assert.deepEqual(accessFromQuery(q('glass=auto'), { ...ACCESS_DEFAULTS, glass: 'off' }), ACCESS_DEFAULTS, 'auto over a kept off')
+  assert.equal(accessFromQuery(q('glass=frosted&glass2=on'), ACCESS_DEFAULTS), ACCESS_DEFAULTS, 'a word that is not one changes nothing')
   assert.deepEqual(accessFromQuery(q('keys=off'), { ...ACCESS_DEFAULTS, keys: 'on' }), { ...ACCESS_DEFAULTS, keys: 'off' })
   assert.deepEqual(accessFromQuery(q('buzz=strong')), { ...ACCESS_DEFAULTS, buzz: 'strong' })
   assert.deepEqual(accessFromQuery(q('buzz=off'), { ...ACCESS_DEFAULTS, buzz: 'light' }), { ...ACCESS_DEFAULTS, buzz: 'off' })
@@ -120,8 +130,8 @@ test("withAccess: each field from the console's words, case, blanks and a traili
   assert.equal(withAccess(ACCESS_DEFAULTS, 'text', '160'), 'access: text is one of 100, 125, 150, 175, 200 (percent)')
   assert.equal(withAccess(ACCESS_DEFAULTS, 'text', ''), 'access: text is one of 100, 125, 150, 175, 200 (percent)', 'an empty number is not 0')
   assert.equal(withAccess(ACCESS_DEFAULTS, 'captions', 'big'), 'access: captions is one of normal, large, huge')
-  assert.equal(withAccess(ACCESS_DEFAULTS, 'font', '12'), "access: nothing to set called 'font': contrast, vision, text, captions, dwell, scan, pad, announce, keys, buzz, fade")
-  assert.deepEqual([...ACCESS_FIELDS], ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'buzz', 'fade'])
+  assert.equal(withAccess(ACCESS_DEFAULTS, 'font', '12'), "access: nothing to set called 'font': contrast, vision, text, captions, dwell, scan, pad, announce, keys, buzz, fade, glass")
+  assert.deepEqual([...ACCESS_FIELDS], ['contrast', 'vision', 'text', 'captions', 'dwell', 'scan', 'pad', 'announce', 'keys', 'buzz', 'fade', 'glass'])
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'buzz', ' Strong '), { ...ACCESS_DEFAULTS, buzz: 'strong' })
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'buzz', 'off'), { ...ACCESS_DEFAULTS, buzz: 'off' })
   assert.equal(withAccess(ACCESS_DEFAULTS, 'buzz', 'on'), 'access: buzz is one of off, light, medium, strong')
@@ -130,6 +140,10 @@ test("withAccess: each field from the console's words, case, blanks and a traili
   assert.deepEqual(toggleFade(ACCESS_DEFAULTS), { ...ACCESS_DEFAULTS, fade: false })
   assert.deepEqual(toggleFade(toggleFade(ACCESS_DEFAULTS)), ACCESS_DEFAULTS)
   assert.ok(Object.isFrozen(toggleFade(ACCESS_DEFAULTS)))
+  assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'glass', 'Off'), { ...ACCESS_DEFAULTS, glass: 'off' })
+  assert.deepEqual(withAccess({ ...ACCESS_DEFAULTS, glass: 'off' }, 'glass', 'auto'), ACCESS_DEFAULTS)
+  assert.equal(withAccess(ACCESS_DEFAULTS, 'glass', 'frosted'), 'access: glass is one of auto, on, off')
+  assert.deepEqual([...GLASS_SETTINGS], ['auto', 'on', 'off'])
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'keys', 'ON'), { ...ACCESS_DEFAULTS, keys: 'on' })
   assert.equal(withAccess(ACCESS_DEFAULTS, 'keys', 'always'), 'access: keys is one of auto, on, off')
   assert.deepEqual(withAccess(ACCESS_DEFAULTS, 'dwell', 'ON'), { ...ACCESS_DEFAULTS, dwell: true })
@@ -201,7 +215,7 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.equal((root.dataset as Record<string, string>).scan, undefined, 'never data-scan, which marks the control the scan offers')
 
   const lines = accessStatus({ ...ACCESS_DEFAULTS, vision: 'deutan', scale: 175, captions: 'huge', pad: 'left' }, true)
-  assert.equal(lines.length, 12)
+  assert.equal(lines.length, 13)
   assert.match(lines[0], /^contrast {2}auto \(the system asks for more: high\) {2}\(access contrast auto\|high\|normal\)$/)
   assert.match(lines[1], /^vision {4}deutan \(green weak or blind\)/)
   assert.match(lines[2], /^text {6}175 % {2}\(access text 100\|125\|150\|175\|200\)$/)
@@ -221,7 +235,9 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.match(accessStatus(ACCESS_DEFAULTS, false)[10], /^fade {6}on: the interface rests, faded, while nothing needs it {2}\(access fade on\|off\)$/)
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, scan: true, dwell: true }, false)[10], /^fade {6}on: [^(]*\(held off now by scan, dwell\) {2}/)
   assert.match(accessStatus({ ...ACCESS_DEFAULTS, fade: false, scan: true }, true)[10], /^fade {6}off: every panel and control stays at full strength {2}\(access fade on\|off\)$/, 'switched off, nothing is said to hold it')
-  assert.ok(lines[11].includes(ACCESS_KEY) && lines[11].includes('?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?buzz= ?fade='))
+  assert.match(lines[11], /^glass {5}auto: solid ink, nothing blurred \(high contrast draws every panel flat black\) {2}\(access glass auto\|on\|off\)$/, 'the system asks for more contrast, so every panel is flat')
+  assert.match(accessStatus(ACCESS_DEFAULTS, false)[11], /^glass {5}auto: the city blurred behind every panel {2}\(access glass auto\|on\|off\)$/, 'no machine named: one that blurs')
+  assert.ok(lines[12].includes(ACCESS_KEY) && lines[12].includes('?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?buzz= ?fade= ?glass='))
   // One line a field, in the fields' order: the bridge answers a change with the line at the field's place.
   assert.equal(lines.length, ACCESS_FIELDS.length + 1)
   ACCESS_FIELDS.forEach((f, i) => assert.ok(lines[i].startsWith(`${f} `), `line ${i} is ${f}'s`))
@@ -251,13 +267,15 @@ test('applyAccess writes data-contrast and --ui-zoom onto the root; the status l
   assert.equal(held.buzz, 'light')
   assert.deepEqual(b.set('fade', 'off'), { line: accessStatus({ ...ACCESS_DEFAULTS, vision: 'protan', scale: 125, pad: 'right', keys: 'off', buzz: 'light', fade: false }, false)[10] }, 'and the quiet screen its own')
   assert.equal(held.fade, false)
+  assert.deepEqual(b.set('glass', 'off'), { line: 'glass     off: solid ink, nothing blurred  (access glass auto|on|off)' }, 'and the glass its own')
+  assert.equal(held.glass, 'off')
   note = 'needs the post-processing chain, which ?post=0 turned off'
   assert.match(b.status()[1], /^vision {4}protan[^\n]*, but not drawn now: it needs the post-processing chain, which \?post=0 turned off {2}\(access vision/, 'a filter the chain cannot draw says so')
   assert.match(b.reset(), /^access: the defaults/)
   assert.equal(held, ACCESS_DEFAULTS)
-  assert.match(b.reset(), /a medium buzz, auto-fade on\)$/)
-  assert.equal(writes.length, 8)
-  assert.deepEqual(wholes, [false, false, false, false, false, false, true, true], 'a reset is kept whole; a change only by its field')
+  assert.match(b.reset(), /a medium buzz, auto-fade on, glass by the machine\)$/)
+  assert.equal(writes.length, 9)
+  assert.deepEqual(wholes, [false, false, false, false, false, false, false, true, true], 'a reset is kept whole; a change only by its field')
   assert.doesNotMatch(b.status()[1], /not drawn/, 'no filter, nothing to say')
 })
 
@@ -271,17 +289,84 @@ test('a change keeps only the fields it changes: a setting the URL gave for one 
   assert.deepEqual(keepAccess(kept, live, live), kept, 'nothing changed, nothing new kept')
 })
 
-test('the glass is solid on the lite profile and blurred elsewhere, and the root says so with one attribute', () => {
-  assert.equal(glassOf({ lite: true }), 'solid')
-  assert.equal(glassOf({ lite: false }), 'glass')
+test('the glass: solid with no city, by the player\'s setting otherwise, auto by the profile; the root says so with one attribute', () => {
+  const lite = { lite: true }, full = { lite: false }
+  for (const setting of GLASS_SETTINGS) assert.equal(glassOf(setting, null), 'solid', `${setting}: nothing lies behind a card with no city`)
+  assert.equal(glassOf('auto', lite), 'solid', 'the lite profile has no frame to spare')
+  assert.equal(glassOf('auto', full), 'glass')
+  assert.equal(glassOf('on', lite), 'clear', 'the player asked for it, even on the lite profile')
+  assert.equal(glassOf('on', full), 'clear')
+  assert.equal(glassOf('off', full), 'solid')
   const root: { dataset: { glass?: string; contrast?: string } } = { dataset: { contrast: 'normal' } }
   applyGlass('glass', root)
   assert.ok(!('glass' in root.dataset), 'blurred is the stylesheet\'s own default: no attribute')
   applyGlass('solid', root)
   assert.equal(root.dataset.glass, 'solid')
+  applyGlass('clear', root)
+  assert.equal(root.dataset.glass, 'clear', 'the player\'s own: blurred even where the system asks for less transparency')
   applyGlass('solid', root)
   assert.equal(root.dataset.glass, 'solid')
   applyGlass('glass', root)
   assert.ok(!('glass' in root.dataset), 'and it is taken away again, not left as another word')
   assert.equal(root.dataset.contrast, 'normal', 'nothing else on the root is touched')
+})
+
+test('the glass as it will be drawn: the setting, the profile, the system\'s switches, high contrast and a browser that cannot blur; the Menu\'s switch turns what is seen', () => {
+  const auto = ACCESS_DEFAULTS, on = { ...ACCESS_DEFAULTS, glass: 'on' as const }, off = { ...ACCESS_DEFAULTS, glass: 'off' as const }
+  const m = (lite: boolean | null, lessClear = false, blur = true, forced = false) => ({ lite, lessClear, blur, forced })
+  assert.deepEqual(PLAIN_MACHINE, m(false))
+  assert.equal(solidGlass(auto, false, m(false)), false)
+  assert.equal(solidGlass(auto, false, m(true)), true, 'lite')
+  assert.equal(solidGlass(auto, false, m(false, true)), true, 'the system asks for less transparency')
+  assert.equal(solidGlass(on, false, m(false, true)), false, 'the player\'s on beats the system\'s switch')
+  assert.equal(solidGlass(on, false, m(true)), false, 'and the lite profile')
+  assert.equal(solidGlass(on, false, m(false, false, false)), true, 'never a browser that cannot blur')
+  assert.equal(solidGlass(off, false, m(false)), true)
+  assert.equal(solidGlass(on, false, m(null)), true, 'no city: solid whatever the setting')
+  // High contrast and forced colours draw every panel flat (index.css, tokens.css, Terminal.tsx), whatever the glass says.
+  const high = { ...ACCESS_DEFAULTS, contrast: 'high' as const }, highOn = { ...high, glass: 'on' as const }
+  assert.equal(solidGlass(high, false, m(false)), true, 'the player\'s high contrast')
+  assert.equal(solidGlass(auto, true, m(false)), true, '\'auto\' contrast with the system asking for more (an iPhone\'s Increase Contrast)')
+  assert.equal(solidGlass({ ...auto, contrast: 'normal' }, true, m(false)), false, 'the player\'s normal contrast beats the system\'s ask')
+  assert.equal(solidGlass(highOn, false, m(false)), true, 'the player\'s on does not beat high contrast')
+  assert.equal(solidGlass(on, false, m(false, false, true, true)), true, 'nor forced colours')
+  assert.equal(glassFlat(auto, false, m(false)), null)
+  assert.equal(glassFlat(high, false, m(false)), 'high contrast draws every panel flat black')
+  assert.equal(glassFlat(high, false, m(false, false, true, true)), 'the system\'s forced colours draw every panel flat')
+  // The Menu's item only where switching it changes what is drawn.
+  assert.equal(glassTurns(auto, false, m(false)), true)
+  assert.equal(glassTurns(auto, false, m(true)), true, 'solid on the lite profile: on blurs it')
+  assert.equal(glassTurns(auto, false, m(null)), true, 'no city yet: the choice holds for the city to come')
+  assert.equal(glassTurns(auto, false, m(false, false, false)), false, 'a browser that cannot blur')
+  assert.equal(glassTurns(high, false, m(false)), false, 'high contrast')
+  assert.equal(glassTurns(auto, true, m(false)), false, 'the system asking for more contrast under \'auto\'')
+  assert.equal(glassTurns(auto, false, m(false, false, true, true)), false, 'forced colours')
+  // The switch turns what the player sees: solid now (by any cause) to on, blurred now to off.
+  assert.equal(toggleGlass(auto, false, m(false)).glass, 'off')
+  assert.equal(toggleGlass(auto, false, m(true)).glass, 'on', 'solid on the lite profile: the switch asks for the blur')
+  assert.equal(toggleGlass(auto, false, m(false, true)).glass, 'on', 'solid by the system: the switch asks for the blur')
+  assert.equal(toggleGlass(on, false, m(true)).glass, 'off')
+  assert.equal(toggleGlass(off, false, m(false)).glass, 'on')
+  assert.ok(Object.isFrozen(toggleGlass(auto, false, m(false))))
+  // The console's line says what is set, what is drawn and why.
+  const line = (s: AccessSettings, mm: ReturnType<typeof m>, prefersMore = false) => accessStatus(s, prefersMore, null, mm)[11]
+  assert.equal(line(auto, m(false)), 'glass     auto: the city blurred behind every panel  (access glass auto|on|off)')
+  assert.equal(line(auto, m(true)), 'glass     auto: solid ink, nothing blurred (the lite profile has no frame to spare for the blur)  (access glass auto|on|off)')
+  assert.equal(line(auto, m(false, true)), 'glass     auto: solid ink, nothing blurred (the system asks for less transparency)  (access glass auto|on|off)')
+  assert.equal(line(on, m(true, true)), 'glass     on: the city blurred behind every panel  (access glass auto|on|off)')
+  assert.equal(line(on, m(false, false, false)), 'glass     on: solid ink, nothing blurred (this browser cannot blur)  (access glass auto|on|off)')
+  assert.equal(line(on, m(null)), 'glass     on: solid ink, nothing blurred (no city is running, so nothing lies behind a card)  (access glass auto|on|off)')
+  assert.equal(line(off, m(false)), 'glass     off: solid ink, nothing blurred  (access glass auto|on|off)')
+  assert.equal(line(highOn, m(false)), 'glass     on: solid ink, nothing blurred (high contrast draws every panel flat black)  (access glass auto|on|off)')
+  assert.equal(line(auto, m(true), true), 'glass     auto: solid ink, nothing blurred (high contrast draws every panel flat black)  (access glass auto|on|off)', 'high contrast is named before the lite profile: it is what turning the glass cannot get past')
+  assert.equal(line(on, m(false, false, true, true)), 'glass     on: solid ink, nothing blurred (the system\'s forced colours draw every panel flat)  (access glass auto|on|off)')
+  // The bridge reads the machine, and the system's contrast switch, as they are when asked.
+  let machine = m(true)
+  let more = false
+  const b = accessBridge(() => auto, () => more, () => {}, () => null, () => machine)
+  assert.match(b.status()[11], /lite profile/)
+  machine = m(false)
+  assert.match(b.status()[11], /^glass {5}auto: the city blurred/)
+  more = true
+  assert.match(b.status()[11], /^glass {5}auto: solid ink, nothing blurred \(high contrast/)
 })
