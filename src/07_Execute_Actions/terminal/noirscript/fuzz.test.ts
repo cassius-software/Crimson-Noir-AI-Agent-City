@@ -17,11 +17,14 @@
  * for the same code words as without it, and for a table that names the line of every statement. A file-surface check
  * last runs seeded programs kept in files (program.ts) that use every word only a file has, with random arguments and
  * random input cut into random pieces at random quanta, and asks that none throws or fails with an internal error and
- * that each gives what the same run gives with its input all at once and in one go.
+ * that each gives what the same run gives with its input all at once and in one go. Two listing checks close the file:
+ * every source that compiles both as a noir line and as a file lists plain (program.ts `listing`, cnslist -p) exactly
+ * as `asm` lists it, and in every annotated listing each note sits before the order its line-table pair names and
+ * shows that line.
  * What breaks if it is removed? A crash, a hang or a runaway line in the console could hide behind the hand-written
  * tests until a player found it, and a change to what a noir line gives, a run that pauses giving other numbers than
- * the same run in one go, a file's line table that moved its code, or a program in a file that read its input
- * differently in pieces, could pass unnoticed.
+ * the same run in one go, a file's line table that moved its code, a program in a file that read its input
+ * differently in pieces, or a listing that drifted from `asm` or put a note at the wrong order, could pass unnoticed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -1222,4 +1225,137 @@ test('file surface: 800 seeded programs using every file word, with random argum
   assert.ok(count.compiled > 200 && count.refused > 100, `${seen}: many programs should compile, and many be refused`)
   assert.ok(count.ended > 60 && count.failed > 100 && count.exited > 15 && count.inputs > 150, `${seen}: the runs should end, fail, exit and read input`)
   assert.deepEqual([...used].sort(), [...FILE_WORDS].sort(), 'every file word is used by a program that ran')
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The listing of a program file, against noir asm
+
+// What this guards: cnslist -p gives `noir asm`'s listing. A file is compiled afresh, so the listing it is held to is
+// that of a session where nothing is defined; a source compiles on both surfaces unless it calls one of the seven calls a
+// file is refused, declares a word only a file has, or is past a file's size. The annotated listing must be the plain
+// one with notes and empty lines added, and no listing may throw or fail. Then each note must sit before the order its
+// line-table pair names, and show the line it names as a note shows a line.
+
+/** The seven calls a file is refused (types.ts), the file's own words a line may declare, and a file's size: the only ways a line that compiles alone is not a file that compiles. */
+const LINE_ONLY = /^p\.cns(:\d+:\d+: '[a-z_0-9]+' (changes the city|belongs to the first walk's exam|is an intrinsic and cannot be declared)|: source too large)/
+
+test('listing: every source of the corpora, the probes and the lessons\' lines that compiles both as a noir line in a fresh session and as a file lists as noir asm lists it, the notes aside; no listing throws or fails', () => {
+  const grammar = corpus(0x110, 1200, program).map((l) => l.src)
+  const lessons = LESSON_LINES.map((l) => l.slice('noir'.length).trim()).filter((l) => l !== 'words').map((l) => (l.startsWith('asm ') ? l.slice(3).trim() : l))
+  const sources = [
+    ...corpus(0xc0ffee, 1200, soup).map((l) => l.src),
+    ...grammar,
+    ...grammar.map((src) => src.replaceAll(' ', '\n')),
+    ...adversarial().map((l) => l.src),
+    ...PROBES,
+    ...lessons,
+  ]
+  const count = { both: 0, lineOnly: 0, fileOnly: 0, lessons: 0 }
+  for (const [i, src] of sources.entries()) {
+    const why = `source ${i}: ${JSON.stringify(src.length > 300 ? `${src.slice(0, 300)}...` : src)}`
+    const asm = new NoirSession().asm(src)
+    const c = compileProgram(src, 'p.cns')
+    if (!c.ok) {
+      if (asm.error === undefined) {
+        assert.match(c.shown[0]!, LINE_ONLY, why)
+        count.lineOnly++
+      }
+      continue
+    }
+    const plain = c.program.listing(true)
+    const annotated = c.program.listing(false)
+    assert.ok(plain.ok && annotated.ok, why)
+    assert.deepEqual(annotated.lines.filter((l) => l !== '' && !l.startsWith('; ')), plain.lines, why)
+    if (asm.error !== undefined) { count.fileOnly++; continue }
+    assert.deepEqual(plain.lines, asm.out, why)
+    count.both++
+    if (lessons.includes(src)) count.lessons++
+  }
+  // The file programs of the file-surface check above: every word only a file has, listed both ways.
+  const g = gen(0xf11e)
+  let files = 0
+  for (let i = 0; i < 800; i++) {
+    const src = fileProgram(g)
+    const c = compileProgram(src, 'fuzz.cns')
+    if (!c.ok) continue
+    const plain = c.program.listing(true)
+    const annotated = c.program.listing(false)
+    assert.ok(plain.ok && annotated.ok, src)
+    assert.deepEqual(annotated.lines.filter((l) => l !== '' && !l.startsWith('; ')), plain.lines, src)
+    files++
+  }
+  const seen = JSON.stringify({ ...count, files })
+  // The sources are G1's, frozen with it: 353 compile on both surfaces today. A floor, not the count, because a later
+  // word that only a file has may turn a few of them into lines a file refuses; the message gives the count.
+  assert.ok(count.both >= 300, `${seen}: the sources that compile on both surfaces`)
+  assert.ok(count.lessons >= 30 && files >= 200, `${seen}: enough lessons' lines and file programs should list`)
+  assert.ok(count.lineOnly > 0 && count.fileOnly > 0, `${seen}: the probes reach both refusals`)
+})
+
+/** A source line as a note shows it, worked out here apart from program.ts: the lexer's blanks (space, tab, carriage return) dropped at either end, each control character left (U+0000 to U+001F, U+007F to U+009F) a space, cut after 120 code points with '...' added. */
+function noteText(line: string): string {
+  let from = 0
+  let to = line.length
+  while (from < to && ' \t\r'.includes(line[from]!)) from++
+  while (to > from && ' \t\r'.includes(line[to - 1]!)) to--
+  const shown = Array.from(line.slice(from, to).replace(/\p{Cc}/gu, ' '))
+  return shown.length > 120 ? `${shown.slice(0, 120).join('')}...` : shown.join('')
+}
+
+test('listing: in every annotated listing of the corpora, the probes, the lessons\' lines and the file programs, each note sits before the order its line-table pair names, once and in order, and shows that line', () => {
+  const grammar = corpus(0x110, 1200, program).map((l) => l.src)
+  const sources = [
+    ...corpus(0xc0ffee, 1200, soup).map((l) => l.src),
+    ...grammar,
+    ...grammar.map((src) => src.replaceAll(' ', '\n')),
+    ...adversarial().map((l) => l.src),
+    ...PROBES,
+    ...LESSON_LINES.map((l) => l.slice('noir'.length).trim()).filter((l) => l !== 'words').map((l) => (l.startsWith('asm ') ? l.slice(3).trim() : l)),
+  ]
+  const g = gen(0xf11e)
+  for (let i = 0; i < 800; i++) sources.push(fileProgram(g))
+  let listed = 0
+  let notes = 0
+  for (const [i, src] of sources.entries()) {
+    const c = compileProgram(src, 'p.cns')
+    if (!c.ok) continue
+    const why = `source ${i}: ${JSON.stringify(src.length > 300 ? `${src.slice(0, 300)}...` : src)}`
+    // The tables compileProgram keeps, made again as it makes them: a '#!' line read as an empty one, the file's words.
+    const nl = src.indexOf('\n')
+    const body = src.startsWith('#!') ? (nl < 0 ? '' : src.slice(nl)) : src
+    const made = compile(check(parse(body), { globals: new Map(), fns: new Map(), nextFnIndex: 0, file: true }), { globalTop: 0, cells: 262_144, lineCells: 262_144, lines: true })
+    const want = [...made.fns, made.main].map((f) => Array.from(f.lines ?? []))
+    const annotated = c.program.listing(false)
+    assert.ok(annotated.ok, why)
+    // Read the listing back into (pc, line) pairs: each note pairs its line with the pc of the order after it.
+    const lines = src.split('\n')
+    const got: number[][] = []
+    let pending: number[] = []
+    for (const row of annotated.lines) {
+      if (row.startsWith('fn ')) {
+        assert.deepEqual(pending, [], `${why}: a note with no order after it`)
+        got.push([])
+        continue
+      }
+      if (row === '') continue
+      // No line of a listing holds a control character: a note shows each one its line holds as a space. `s`: a note shows
+      // a line's line separators (U+2028, U+2029) as they are, and is still a note.
+      assert.doesNotMatch(row, /\p{Cc}/u, `${why}: a control character in ${JSON.stringify(row)}`)
+      const note = /^; (\d+)  (.*)$/s.exec(row)
+      if (note !== null) {
+        const at = Number(note[1])
+        assert.equal(note[2], noteText(lines[at - 1] ?? ''), `${why}: the note of line ${at}`)
+        pending.push(at)
+        notes++
+        continue
+      }
+      const pc = Number(row.slice(0, row.indexOf(' ')))
+      for (const at of pending) got[got.length - 1]!.push(pc, at)
+      pending = []
+    }
+    assert.deepEqual(pending, [], `${why}: a note with no order after it`)
+    assert.deepEqual(got, want, why)
+    listed++
+  }
+  assert.ok(listed >= 500 && notes >= 3_000, `${listed} sources listed with ${notes} notes`)
 })

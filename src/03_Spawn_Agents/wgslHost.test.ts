@@ -10,8 +10,12 @@
  * the First-Law corridor against vehicles.ts corridorDistance over random cars and people), and that CrowdHost
  * (crowdHost.ts) steps it as crowdSim.ts steps the GPU: the first reading lands at once, later ones after the
  * latency asked for, the hazard slots read the cars, frames are in the render layout, a car that passes through
- * people (one a person is seated in) still senses them and pushes, staggers and turns back nobody while an ordinary
- * car does all three, two hosts stepped alike agree to the bit, and SimCore primes on it like on the GPU.
+ * people (one a person is seated in) still senses them and is nothing else to anyone, two hosts stepped alike agree
+ * to the bit, and SimCore primes on it like on the GPU. It also pins, on the shipped shader, what keeps a car and a
+ * pedestrian apart: a touch staggers only the person a car's body closes on, once; everything a car's reach will
+ * touch as it drives on is in the path it senses, at every lock; a car is told of the person about to walk into its
+ * path and of the one standing round the corner its route turns next; and nobody steps into the path of a car that
+ * could not stop for them.
  * What breaks if it is removed? The soaks (crowdSoak.test.ts) could pass on a host that runs a different shader
  * from the one that ships, and nothing would say so.
  */
@@ -21,6 +25,7 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { KERNEL, SIGNAL, walkAllowed } from '../02_Define_The_Rules/civic.ts'
+import { ACTIVITY } from './skills.ts'
 import { createRng, degreeOf } from '../02_Define_The_Rules/degrees.ts'
 import { compileWgsl, hostBuffer } from './wgslHost.ts'
 
@@ -149,13 +154,13 @@ test('crowd.wgsl compiles whole: the entry points are the passes at their workgr
   const at = (name: string) => p.members.find((x) => x.name === name)!.offset
   assert.equal(p.size, PARAMS_SIZE)
   assert.equal(at('cars'), 192)
-  assert.equal(at('summons'), 192 + MAX_CARS * 32)
+  assert.equal(at('summons'), 192 + MAX_CARS * 48)
   assert.equal(at('streets'), PARAMS_STREETS)
   assert.equal(at('rooms'), PARAMS_ROOMS)
   assert.equal(at('routes'), PARAMS_ROUTES)
   assert.equal(at('trail'), PARAMS_TRAIL)
   assert.equal(at('trailCount'), PARAMS_TRAIL_COUNT)
-  assert.equal(m.layout('Car').size, 32)
+  assert.equal(m.layout('Car').size, 48)
   assert.equal(m.layout('Summon').size, 16)
   assert.equal(m.layout('Brain').size, 64)
   assert.equal(m.layout('Room').size, ROOM_FLOATS * 4)
@@ -244,32 +249,237 @@ test('CrowdHost steps crowd.wgsl as crowdSim.ts does: the first reading at once,
   }
 })
 
-test('a car that passes through people (a person seated at its wheel) senses them as ever, and pushes, staggers and turns back nobody', () => {
-  // brain floats (16 per person): 4 and 5 the stagger springs' kicks, 10 the step-back timer (crowd.wgsl Brain b.x, b.y, c.z).
-  const scene = (passage: boolean, at: { x: number; z: number }, car: { x: number; z: number; heading: number; speed: number }) => {
-    const host = new CrowdHost(256)
-    host.place(1, at.x, at.z, Math.PI)
-    const before = { x: host.state.pos[4], z: host.state.pos[6] }
-    host.step({ ...input(1, 1 / 60, 1 / 60, [car]), cars: [{ ...car, halfWidth: CAR.halfWidth, halfLength: CAR.halfLength, curvature: 0, passage }] })
-    const s = host.state, r = host.readout!
-    return { moved: Math.hypot(s.pos[4] - before.x, s.pos[6] - before.z), kick: Math.hypot(s.brain[16 + 4], s.brain[16 + 5]), back: s.brain[16 + 10], nudges: r.stats.nudges, ahead: r.hazardsAhead[0] }
+/** A car as a test drives it: where it is, and how it moves (m/s along its heading, 1/m of lock, + = to the left). */
+interface Driven { x: number; z: number; heading: number; speed: number; curvature?: number; passage?: boolean; route?: { lead: number; curvature: number; length: number } }
+/** The shader's BODY_PAD (a person's reach, m), read from its text. */
+const REACH = Number(/const BODY_PAD: f32 = ([\d.]+);/.exec(crowdShader(256))![1])
+/** The world place `lx` m to a car's right and `lz` m ahead of its centre (crowd.wgsl: f = (sin, cos), r = (−f.y, f.x)). */
+const beside = (car: Driven, lx: number, lz: number) => {
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading)
+  return { x: car.x - fz * lx + fx * lz, z: car.z + fx * lx + fz * lz }
+}
+/** How far (x, z) is from a car's body: 0 on its box, negative inside it. */
+const clearOf = (car: Driven, x: number, z: number): number => {
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading)
+  const dx = x - car.x, dz = z - car.z
+  const ox = Math.abs(dx * -fz + dz * fx) - CAR.halfWidth, oz = Math.abs(dx * fx + dz * fz) - CAR.halfLength
+  return Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0)
+}
+/** The car `t` seconds on, driven straight along its heading. */
+const after = (car: Driven, t: number): Driven => ({ ...car, x: car.x + Math.sin(car.heading) * car.speed * t, z: car.z + Math.cos(car.heading) * car.speed * t })
+const packed = (car: Driven) => ({ halfWidth: CAR.halfWidth, halfLength: CAR.halfLength, curvature: 0, ...car })
+
+/**
+ * Pedestrian 1 set down at `at` (walking at `walk` m/s, when given) beside one car, stepped `steps` ticks as the car
+ * drives on. brain floats (16 per person): 4 and 5 the stagger springs' kicks, 10 the step-back timer (crowd.wgsl
+ * Brain b.x, b.y, c.z).
+ */
+function meet(car: Driven, at: { x: number; z: number }, steps = 1, walk?: { x: number; z: number }) {
+  const host = new CrowdHost(256)
+  host.place(1, at.x, at.z, Math.PI)
+  const s = host.state
+  if (walk) s.vel.set([walk.x, walk.z, 0, Math.hypot(walk.x, walk.z)], 4)
+  let kick = 0, now = car
+  for (let n = 1; n <= steps; n++) {
+    now = after(car, (n - 1) / 60)
+    host.step({ ...input(n, 1 / 60, n / 60), cars: [packed(now)] })
+    kick = Math.max(kick, Math.hypot(s.brain[16 + 4], s.brain[16 + 5]))
   }
+  const r = host.readout!
+  return {
+    moved: Math.hypot(s.pos[4] - at.x, s.pos[6] - at.z), kick, back: s.brain[16 + 10], nudges: r.stats.nudges,
+    ahead: r.hazardsAhead[0], behind: r.hazardsBehind[0], clear: clearOf(now, s.pos[4], s.pos[6]),
+  }
+}
+
+test('a car that passes through people (a person seated at its wheel) senses them as ever, and pushes, staggers and turns back nobody', () => {
   // Standing on someone: a car at rest on a street (x = 120 is a street line) with a person 0.2 m off its centreline.
-  const standing = { x: 122, z: 140, heading: 0, speed: 0 }, inside = { x: 122.2, z: 140.5 }
-  const pushed = scene(false, inside, standing), passed = scene(true, inside, standing)
-  assert.ok(pushed.moved > 0.9, `an ordinary car sets them onto its side: moved ${pushed.moved.toFixed(3)} m`)
-  assert.ok(pushed.kick > 1 && pushed.nudges >= 1, `and staggers them (kick ${pushed.kick.toFixed(2)}, nudges ${pushed.nudges})`)
+  const standing: Driven = { x: 122, z: 140, heading: 0, speed: 0 }, inside = { x: 122.2, z: 140.5 }
+  const pushed = meet(standing, inside), passed = meet({ ...standing, passage: true }, inside)
+  assert.ok(pushed.moved > 0.9 && pushed.clear > REACH - 0.06, `an ordinary car sets them out at its side: moved ${pushed.moved.toFixed(3)} m, ${pushed.clear.toFixed(3)} m clear`)
   assert.ok(passed.moved < 0.1, `passing through: moved ${passed.moved.toFixed(3)} m (their own step at most)`)
   assert.equal(passed.kick, 0, 'no stagger')
   assert.equal(passed.nudges, 0, 'no nudge counted')
   assert.equal(passed.ahead, 0, 'sensed as ever: inside the footprint is 0 m')
   assert.equal(pushed.ahead, 0)
+  // Driving at someone a hand's width off its nose: the ordinary car nudges and staggers them, the passing one does neither.
+  const driving: Driven = { x: 122, z: 100, heading: 0, speed: 2 }, nose = beside(driving, 0.1, CAR.halfLength + 0.2)
+  const nudged = meet(driving, nose), through = meet({ ...driving, passage: true }, nose)
+  assert.ok(nudged.kick > 1 && nudged.nudges === 1, `an ordinary car: a stagger (kick ${nudged.kick.toFixed(2)}, nudges ${nudged.nudges})`)
+  assert.equal(through.kick, 0)
+  assert.equal(through.nudges, 0)
   // Coming at someone in the road 6 m ahead at 8 m/s: the ordinary car makes them step back, the passing one does not.
-  const coming = { x: 122, z: 100, heading: 0, speed: 8 }, road = { x: 122.3, z: 106 }
-  const saved = scene(false, road, coming), stood = scene(true, road, coming)
+  const coming: Driven = { x: 122, z: 100, heading: 0, speed: 8 }, road = { x: 122.3, z: 106 }
+  const saved = meet(coming, road), stood = meet({ ...coming, passage: true }, road)
   assert.ok(saved.back > 1, `an ordinary car: a step back (${saved.back.toFixed(2)} s)`)
   assert.ok(stood.back <= 0, `passing through: no step back (${stood.back.toFixed(2)})`)
   assert.ok(Math.abs(stood.ahead - saved.ahead) < 0.02 && stood.ahead > 3 && stood.ahead < 4, `sensed alike: ${stood.ahead} and ${saved.ahead} m`)
+})
+
+test('a touch is the car\'s doing only where its body closes on the person: then one stagger, however long it lasts; a person who walks into a car is set back at its side', () => {
+  const quiet = (name: string, m: ReturnType<typeof meet>) => {
+    assert.equal(m.kick, 0, `${name}: no stagger`)
+    assert.equal(m.nudges, 0, `${name}: no nudge counted`)
+    assert.ok(m.clear > REACH - 0.06, `${name}: set out to their reach from the body (${m.clear.toFixed(3)} m)`)
+  }
+  const struck = (name: string, m: ReturnType<typeof meet>, ticks = 1) => {
+    assert.ok(m.kick > 1, `${name}: a stagger (kick ${m.kick.toFixed(2)})`)
+    assert.equal(m.nudges, ticks, `${name}: every tick of it counted`)
+  }
+  const still: Driven = { x: 122, z: 140, heading: 0, speed: 0 }
+  // A standing car is a wall to the person on it or against it: set out, with no stagger and nothing counted.
+  quiet('standing, a person inside the box', meet(still, { x: 122.2, z: 140.5 }))
+  quiet('standing, a person against its side', meet(still, beside(still, CAR.halfWidth + 0.2, 0.5)))
+  // A car going by: the person at its flank is not in its way (its side slides past them).
+  const by: Driven = { ...still, speed: 8 }
+  quiet('passing at 8 m/s, a person at its flank', meet(by, beside(by, CAR.halfWidth + 0.2, 0.5)))
+  quiet('passing, a person at its other flank', meet(by, beside(by, -CAR.halfWidth - 0.2, -1)))
+  // Its nose comes at the person ahead; its tail leaves the person behind. Reversing, the other way about.
+  const on: Driven = { ...still, speed: 2 }, back: Driven = { ...still, speed: -2 }
+  struck('driving on, a person at its nose', meet(on, beside(on, 0.1, CAR.halfLength + 0.2)))
+  quiet('driving on, a person at its tail', meet(on, beside(on, 0.1, -CAR.halfLength - 0.2)))
+  struck('reversing, a person at its tail', meet(back, beside(back, 0.1, -CAR.halfLength - 0.2)))
+  quiet('reversing, a person at its nose', meet(back, beside(back, 0.1, CAR.halfLength + 0.2)))
+  // Turning left, the nose swings in: into the person inside the turn at its front, away from the one outside it;
+  // and the tail swings out, behind the rear axle.
+  const turning: Driven = { ...still, speed: 2, curvature: 0.2 }
+  struck('turning left, a person at its front left', meet(turning, beside(turning, -CAR.halfWidth - 0.2, 1.8)))
+  quiet('turning left, a person at its front right', meet(turning, beside(turning, CAR.halfWidth + 0.2, 1.8)))
+  struck('turning left, a person at its rear right', meet(turning, beside(turning, CAR.halfWidth + 0.2, -2.1)))
+  // A person's reach is round: off a corner of the box they touch nothing until nearer than REACH to the corner itself.
+  const corner = (d: number) => meet(still, beside(still, CAR.halfWidth + d, CAR.halfLength + d))
+  assert.ok(corner(0.3).moved < 0.06, `0.3 m off each face at a corner is ${Math.hypot(0.3, 0.3).toFixed(2)} m from it: not touched (moved ${corner(0.3).moved.toFixed(3)} m)`)
+  quiet('0.2 m off each face at a corner', corner(0.2))
+  // A touch that lasts: the car pushes on for a quarter of a second. Every tick is counted, and the stagger is the
+  // one impulse (tilt 1.2, bend 4), given to a body standing calm and never added to one already swaying.
+  const long = meet(on, beside(on, 0.1, CAR.halfLength + 0.2), 15)
+  struck('pushed for 15 ticks', long, 15)
+  assert.ok(long.kick <= Math.hypot(1.2, 4) + 1e-3, `one impulse, not one a tick: the largest kick was ${long.kick.toFixed(2)}`)
+})
+
+test('everything a car\'s reach will touch as it drives on or reverses, at any lock it can hold, the path it senses has already seen', (t) => {
+  const m = compileWgsl(crowdShader(256))
+  const axle = CAR.wheelbase / 2, fullLock = Math.tan(CAR.maxSteer) / CAR.wheelbase
+  // How near the body's box a point is, in the car's frame (x to its right, z ahead).
+  const box = (x: number, z: number, pad: number) => {
+    const ox = Math.abs(x) - CAR.halfWidth, oz = Math.abs(z) - CAR.halfLength
+    return pad === 0 ? Math.max(ox, oz) : Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0)
+  }
+  // The first metre of travel (to 2 cm) at which the body's reach touches (x, z), on the bicycle's path: the rear axle
+  // on a circle of radius 1/k about a centre to the left (k > 0), the body turning with it.
+  const firstTouch = (x: number, z: number, k: number, dir: number, touches: (lx: number, lz: number) => boolean): number => {
+    for (let s = 0.02; s <= 14; s += 0.02) {
+      const phi = k * s * dir
+      const ax = k === 0 ? 0 : (Math.cos(phi) - 1) / k, az = -axle + (k === 0 ? s * dir : Math.sin(phi) / k)
+      const fx = -Math.sin(phi), fz = Math.cos(phi)
+      const dx = x - (ax + fx * axle), dz = z - (az + fz * axle)
+      if (touches(dx * fz - dz * fx, dx * fx + dz * fz)) return s
+    }
+    return Infinity
+  }
+  const rng = createRng(4242)
+  let touched = 0, squareOnly = 0, lead = 0
+  for (let n = 0; n < 12000; n++) {
+    const kind = rng()
+    const k = kind < 0.15 ? 0 : kind < 0.5 ? (rng() < 0.5 ? -fullLock : fullLock) : (rng() * 2 - 1) * fullLock
+    const dir = n % 4 === 0 ? -1 : 1
+    const x = (rng() * 2 - 1) * 9, z = (rng() * 2 - 1) * 10
+    if (box(x, z, REACH) < REACH + 0.02) continue // already within reach: the contact's, not the sensing's
+    const gap = m.call('corridorGap', dir * z, -x, CAR.halfWidth, CAR.halfLength, k, -dir * axle) as number
+    const first = firstTouch(x, z, k, dir, (lx, lz) => box(lx, lz, REACH) < REACH)
+    if (first < Infinity) {
+      touched++
+      // Seen. The reading is the travel to the footprint's front, which the body's reach leads by REACH (by more
+      // metres of travel along the inside of a turn, where the body moves slower than its rear axle): never by as
+      // much as half the standoff the kernel stops a car at.
+      assert.ok(gap >= 0 && gap <= first + KERNEL.standoff / 2, `lock ${k.toFixed(3)} ${dir > 0 ? 'on' : 'back'}: the reach touches (${x.toFixed(2)}, ${z.toFixed(2)}) after ${first.toFixed(2)} m, the path reads ${gap}`)
+      lead = Math.max(lead, gap - first)
+    } else if (gap < 0 && firstTouch(x, z, k, dir, (lx, lz) => Math.abs(lx) < CAR.halfWidth + REACH && Math.abs(lz) < CAR.halfLength + REACH) < Infinity) {
+      squareOnly++
+    }
+  }
+  // (A square margin of the same size would touch people the path never saw: its front corner swings outside it.)
+  t.diagnostic(`${touched} points touched, each seen first; the reach led the reading by at most ${lead.toFixed(2)} m; ${squareOnly} more would be touched, unseen, by a square margin`)
+  assert.ok(touched > 1000 && squareOnly > 0, `${touched} points touched, ${squareOnly} more only by a square margin`)
+})
+
+test('a car is told of the person about to walk into its path, and not of one walking into its side', () => {
+  const car: Driven = { x: 122, z: 100, heading: 0, speed: 5 }
+  // 2 m to its right and 6 m ahead: outside the path (the footprint and KERNEL.corridor on each side).
+  const off = beside(car, 2, 6), gap = 6 - CAR.halfLength
+  const walk = (lx: number, lz: number, speed = 1.4) => { const d = beside({ ...car, x: 0, z: 0 }, lx, lz); return { x: d.x * speed, z: d.z * speed } }
+  assert.equal(meet(car, off).ahead, Infinity, 'standing beside the path: not in it')
+  const inward = meet(car, off, 1, walk(-1, 0))
+  assert.ok(Math.abs(inward.ahead - gap) < 0.05, `walking in at 1.4 m/s: told of them where their walk will have them, ${inward.ahead} m ahead (${gap})`)
+  assert.equal(meet(car, off, 1, walk(1, 0)).ahead, Infinity, 'walking away: not told')
+  assert.equal(meet(car, off, 1, walk(-1, 0, 0.1)).ahead, Infinity, 'drifting in at 0.1 m/s: not a walk')
+  // Reversing, the same behind it.
+  const backing: Driven = { ...car, speed: -5 }
+  const behind = meet(backing, beside(backing, 2, -6), 1, walk(-1, 0))
+  assert.ok(Math.abs(behind.behind - gap) < 0.05 && behind.ahead === Infinity, `reversing: ${behind.behind} m behind, ${behind.ahead} ahead`)
+  // Walking at its side, level with the body: their walk leads into the footprint itself, which is theirs to wait
+  // for (below) and no reason for the car to stop dead.
+  assert.equal(meet(car, beside(car, 2, 0), 1, walk(-1, 0)).ahead, Infinity, 'walking into its flank: no hold on the car')
+})
+
+test('a car whose route is known is told of the person standing round the corner it turns next', () => {
+  // Straight wheels, a right turn of 5 m radius starting 4 m ahead and 6 m long. Someone stands where the car's
+  // centre will be 3 m into the turn: off the straight path, on the turn.
+  const car: Driven = { x: 122, z: 100, heading: 0, speed: 5 }, route = { lead: 4, curvature: -0.2, length: 6 }
+  const start = after({ ...car, speed: 1 }, route.lead)
+  const onTurn = (s: number) => {
+    const phi = route.curvature * s, axle = CAR.wheelbase / 2
+    const ax = (Math.cos(phi) - 1) / route.curvature, az = -axle + Math.sin(phi) / route.curvature
+    return beside(start, ax - Math.sin(phi) * axle, az + Math.cos(phi) * axle)
+  }
+  const at = onTurn(3)
+  const want = route.lead + corridorDistance(at.x, at.z, start.x, start.z, start.heading, route.curvature, 1)
+  assert.ok(Number.isFinite(want) && want > route.lead && want < route.lead + 3)
+  assert.equal(meet(car, at).ahead, Infinity, 'with no route, the straight wheels do not show them')
+  const told = meet({ ...car, route }, at)
+  assert.ok(Math.abs(told.ahead - want) < 0.05, `told of them ${told.ahead} m on: the ${route.lead} m to the turn and the way round it (${want.toFixed(2)})`)
+  assert.ok(Math.abs(meet({ ...car, route, passage: true }, at).ahead - want) < 0.05, 'a car that passes through people is told alike')
+  // Not of anyone past the turn's end, nor reversing (a route is the way on), nor with a route that is not one.
+  const past = onTurn(route.length + 4)
+  assert.equal(meet({ ...car, route }, past).ahead, Infinity, 'past the end of the turn: not this reading\'s')
+  const backing = meet({ ...car, speed: -5, route }, at)
+  assert.ok(backing.ahead === Infinity && backing.behind === Infinity, 'reversing: the route is not read')
+  assert.equal(meet({ ...car, route: { ...route, length: 0 } }, at).ahead, Infinity, 'a turn of no length is no turn')
+  assert.equal(meet({ ...car, route: { ...route, lead: NaN } }, at).ahead, Infinity, 'a route that is not finite is no route')
+})
+
+test('nobody steps into the path of a car that could not stop for them: they wait at its edge, untouched, and walk on once it has gone by', () => {
+  // Pedestrian 1, set down on a sidewalk, walks south along x = 126.7 at about 1 m/s (no car: the free walk). A car
+  // driven east at 5 m/s along z = 141 crosses their way, its centre at their line `cross` seconds in. The test drives
+  // it: it does not brake for anyone, as a car too near to stop cannot.
+  const TICKS = 720, cross = 8, line = 141
+  const run = (car?: (t: number) => Driven) => {
+    const host = new CrowdHost(256)
+    host.place(1, 125.8, 150, 0)
+    const s = host.state
+    const z: number[] = []
+    let clear = Infinity, waited = 0, kick = 0
+    for (let n = 1; n <= TICKS; n++) {
+      const now = car?.((n - 1) / 60)
+      host.step({ ...input(n, 1 / 60, n / 60), cars: now ? [packed(now)] : [] })
+      z.push(s.pos[6])
+      kick = Math.max(kick, Math.hypot(s.brain[16 + 4], s.brain[16 + 5]))
+      if (now) clear = Math.min(clear, clearOf(now, s.pos[4], s.pos[6]))
+      if (s.pose[7] === ACTIVITY.waiting) waited++
+    }
+    return { z, clear, waited, kick, x: s.pos[4] }
+  }
+  const free = run()
+  assert.ok(Math.abs(free.x - 126.7) < 0.3 && free.z[cross * 60] > line + 0.5 && free.z[cross * 60] < line + 1.4 && free.z[TICKS - 1] < line - 1.5, `the free walk is in the car's way as it crosses: z ${free.z[cross * 60].toFixed(2)} then, ${free.z[TICKS - 1].toFixed(2)} at the end`)
+  const driven = (passage: boolean) => (t: number): Driven => ({ x: free.x + 5 * (t - cross), z: line, heading: Math.PI / 2, speed: 5, passage })
+  const held = run(driven(false))
+  assert.ok(held.clear > 0.5, `never nearer the body than ${held.clear.toFixed(2)} m (their reach is ${REACH})`)
+  assert.equal(held.kick, 0, 'no stagger')
+  assert.ok(held.waited >= 30, `they waited for it (${held.waited} ticks)`)
+  assert.ok(held.z[cross * 60] > line + CAR.halfWidth + 0.5, `and stood clear of its side as it crossed: z ${held.z[cross * 60].toFixed(2)}`)
+  assert.ok(held.z[TICKS - 1] < line - 0.5 && held.z[TICKS - 1] > free.z[TICKS - 1] + 0.5, `then walked on, behind the free walk: z ${held.z[TICKS - 1].toFixed(2)} against ${free.z[TICKS - 1].toFixed(2)}`)
+  // A car that passes through people holds nobody: the walk is the free walk, to the bit.
+  assert.deepEqual(run(driven(true)).z, free.z)
 })
 
 test('over a generated region\'s window, the corner read from the window\'s uniforms steps the crowd to the bit as the corner baked in', async () => {

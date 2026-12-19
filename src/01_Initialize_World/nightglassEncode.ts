@@ -7,10 +7,12 @@
  * calls on one GPUCommandEncoder. Each render pass becomes one WebGPU render pass with its attachments as the planner
  * described them (pre-quantised clears, `any` loads cleared and `any` stores discarded, read-only depth without ops),
  * and its body the state the planner chose to set (lazily: only what the next draw reads and what changed) and its
- * draws; consecutive dispatches share one compute pass; copies between distinct resources, staged uploads, the GPU
- * half of readbacks (copies into staging), zeroes and debug groups become the encoder's own calls. The device
- * (nightglassGpu.ts) resolves handles to GPU objects, owns the arena's buffers, decides nothing here, and runs this
- * inside the submit's error scopes.
+ * draws; the indirect draws of a pass are checked by the draw kernel in a compute pass right before it, and drawn from
+ * the checked numbers; consecutive dispatches share one compute pass, an indirect one checked by the dispatch kernel
+ * just before it; copies, copies within one buffer or one level and layer of one image (through scratch), staged
+ * uploads, the GPU half of readbacks (copies into staging), zeroes and debug groups become the encoder's own calls.
+ * The device (nightglassGpu.ts) resolves handles to GPU objects, owns the arena's buffers and the bind groups of the
+ * kernels, decides nothing here, and runs this inside the submit's error scopes.
  * What breaks if it is removed? The GPU back end would have nothing that turns a plan into WebGPU work: no submit
  * could run.
  *
@@ -18,6 +20,16 @@
  * - Encoding is a switch over the plan's prebuilt op objects. Per draw nothing is allocated: groups, offsets, colours
  *   and rectangles are handed to WebGPU as the plan holds them (frozen arrays are sequences WebGPU accepts), and a
  *   hidden block's group is looked up where the plan binds it.
+ * - A render pass with check batches is preceded by one compute pass holding every kernel dispatch of its batches, in
+ *   batch order, one per batch and slot page as planSubmit laid them out; each sets the draw kernel, its set 0 (the
+ *   window of the app's buffer, the work page of its records, the slot page it writes), the empty group at 1 and 2,
+ *   its block (first and count, the kernel's inline constants) at 3, and dispatches its workgroups. Nothing inside the
+ *   render pass writes the app's buffer (the core counts the indirect read in the pass's scope), so the kernels, run
+ *   right before it, read what its draws would have read.
+ * - An indirect draw draws from its checked numbers in its slot page (drawIndirect, or drawIndexedIndirect, whose
+ *   base vertex the kernel also wrote into the draw's own hidden block), never from the app's buffer. An indirect
+ *   dispatch's check is the dispatch kernel's one dispatch where the plan puts it, in the same compute pass, and the
+ *   dispatch then reads its checked counts in the slot page (dispatchWorkgroupsIndirect).
  * - A one-row copy between a buffer and an image omits bytesPerRow, as the planner says (WebGPU's 256-byte row rule
  *   holds only when it is given); a depth image is read through its depth aspect.
  * - A staged upload copies from its work-page region; a hoisted one is nothing here (the device writes it on the
@@ -25,21 +37,28 @@
  * - A part of a depth level copied into a device buffer (`copy-tb-via`) runs as the op documents it: the level whole
  *   into the submit's scratch region, then each tile through a colour scratch image of the depth texel's bytes into
  *   the buffer.
- * - What the next PR of the slice brings is refused before any work runs (unsupported()): indirect draws and
- *   dispatches, whose check kernels are not encoded yet, and copies within one buffer or one level and layer of one
- *   image, whose scratch paths are not encoded yet. The device turns that into a Fault of code `device`.
- * - So is what WebGPU refuses as aliasing and the core allows (aliased()): within one draw or dispatch, in one shader
- *   stage, two bindings of one buffer whose ranges overlap with either of them writable storage, or two storage image
- *   bindings of one level and layer of an image. The core lets two storage bindings of one buffer share a scope
- *   (docs/nightglass.md, the usage scope), and WebGPU's "encoder bind groups alias a writable resource" refuses them
- *   at the draw; until the back end emulates such a draw (later work), it says it does not support it yet.
+ * - A copy within one buffer (`copy-bb-via`), which WebGPU refuses, runs chunk by chunk (at most 4 MiB each, as the
+ *   planner cut them) through the submit's scratch region: the chunk's source into scratch, then scratch into the
+ *   chunk's destination. A copy within one level and layer of one image (`copy-tt-via`), which WebGPU refuses too,
+ *   runs tile by tile (at most 1024 on a side) through a scratch image of the image's own format: the tile's source
+ *   rectangle into the scratch image's corner, then from there to the destination. The core keeps every region from
+ *   reading what it or another region of the copy writes, and copies no depth or four-sample image into an image, so
+ *   the order is exact and a colour copy of the whole aspect is all WebGPU is asked for.
+ * - What WebGPU refuses as aliasing and the core allows is refused before any work runs (aliased()): within one draw
+ *   or dispatch, in one shader stage, two bindings of one buffer whose ranges overlap with either of them writable
+ *   storage, or two storage image bindings of one level and layer of an image. The core lets two storage bindings of
+ *   one buffer share a scope (docs/nightglass.md, the usage scope), and WebGPU's "encoder bind groups alias a writable
+ *   resource" refuses them at the draw; until the back end emulates such a draw (later work), it says it does not
+ *   support it yet. The device turns that into a Fault of code `device`.
  */
 import { FORMATS } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import type { Format, Handle } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import type { GroupBinding, ListPlan, PassDesc, PipelineVariant, SubmitPlan } from './nightglassPlan.ts'
+import type { CheckDispatch, GroupBinding, ListPlan, PassDesc, PipelineVariant, SubmitPlan } from './nightglassPlan.ts'
 
 /** What the encoder asks the device for: GPU objects of handles, all made already and alive. */
 export interface EncodeEnv {
+  /** The indirect check kernels (compiled when the GPUDevice was prepared). */
+  readonly kernels: { readonly draws: GPUComputePipeline; readonly dispatches: GPUComputePipeline }
   /** The GPUBuffer of a buffer in device memory. */
   buffer(h: Handle): GPUBuffer
   /** The GPUTexture of an image. */
@@ -54,26 +73,21 @@ export interface EncodeEnv {
   scratch(format: Format, width: number, height: number): GPUTexture
 }
 
-/** One submit's arena as GPU objects: work pages and staging buffers by index, and the hidden groups. */
+/** One submit's arena as GPU objects: work pages, slot pages and staging buffers by index, and the groups bound on them. */
 export interface SubmitObjects {
   readonly plan: SubmitPlan
   readonly workPages: readonly GPUBuffer[]
   readonly staging: readonly GPUBuffer[]
+  /** A slot page of this submit, which some hidden block or checked numbers lie in. */
+  slotPage(page: number): GPUBuffer
   /** The bind group of the slot a hidden block of a list's plan has in this submit. */
   hidden(list: number, block: number): GPUBindGroup
   /** The bind group of the zero slot (block -1): 208 bytes that are never written. */
   readonly zero: GPUBindGroup
-}
-
-/** What a plan holds that this back end does not encode yet, as words for a refusal; null when it encodes all of it. */
-export function unsupported(plan: ListPlan): string | null {
-  if (plan.records.some((r) => r.kind !== 'dispatch')) return 'an indirect draw, whose check kernel is not encoded yet'
-  if (plan.records.length > 0) return 'an indirect dispatch, whose check kernel is not encoded yet'
-  for (const op of plan.ops) {
-    if (op.o === 'copy-bb-via') return 'a copy within one buffer, whose scratch path is not encoded yet'
-    if (op.o === 'copy-tt-via') return 'a copy within one level and layer of one image, whose scratch path is not encoded yet'
-  }
-  return null
+  /** A kernel dispatch's set 0: the window of the app's buffer, its records' work page whole, its slot page whole. */
+  checkSet(d: CheckDispatch): GPUBindGroup
+  /** A kernel dispatch's group 3: its 208-byte block (first and count at the inline constants) in a work page. */
+  checkBlock(d: CheckDispatch): GPUBindGroup
 }
 
 /** A storage binding of a written binding set, as aliased() reads it. */
@@ -186,6 +200,17 @@ export function passDescriptor(desc: PassDesc, view: (h: Handle) => GPUTextureVi
   return out
 }
 
+/** One kernel dispatch of a check batch, in an open compute pass (see the head of the file). */
+function check(p: GPUComputePassEncoder, d: CheckDispatch, work: SubmitObjects, env: EncodeEnv): void {
+  const empty = env.group(null)
+  p.setPipeline(d.kernel === 'draws' ? env.kernels.draws : env.kernels.dispatches)
+  p.setBindGroup(0, work.checkSet(d))
+  p.setBindGroup(1, empty)
+  p.setBindGroup(2, empty)
+  p.setBindGroup(3, work.checkBlock(d))
+  p.dispatchWorkgroups(d.groups)
+}
+
 /** Replays one submit's plans on the encoder, list after list (see the head of the file). */
 export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, env: EncodeEnv): void {
   const sp = work.plan
@@ -194,7 +219,11 @@ export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, en
     for (const op of l.plan.ops) {
       switch (op.o) {
         case 'render': {
-          if (op.checks.length > 0) throw new Error('nightglass encode: a check batch reached the encoder')
+          if (op.checks.length > 0) {
+            const c = encoder.beginComputePass()
+            for (const b of op.checks) for (const d of l.checks[b]) check(c, d, work, env)
+            c.end()
+          }
           const p = encoder.beginRenderPass(env.pass(op.pass))
           for (const r of op.body) {
             switch (r.r) {
@@ -211,7 +240,12 @@ export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, en
               case 'blend': p.setBlendConstant(r.rgba); break
               case 'draw': p.draw(r.vertices, r.instances, r.firstVertex, r.firstInstance); break
               case 'draw-indexed': p.drawIndexed(r.indices, r.instances, r.firstIndex, r.baseVertex, r.firstInstance); break
-              case 'draw-indirect': throw new Error('nightglass encode: an indirect draw reached the encoder')
+              case 'draw-indirect': {
+                const at = l.args[r.record]
+                if (r.indexed) p.drawIndexedIndirect(work.slotPage(at.page), at.offset)
+                else p.drawIndirect(work.slotPage(at.page), at.offset)
+                break
+              }
               case 'push': p.pushDebugGroup(r.label); break
               case 'pop': p.popDebugGroup(); break
             }
@@ -230,7 +264,12 @@ export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, en
                 break
               case 'hidden': p.setBindGroup(3, c.block < 0 ? zero : work.hidden(li, c.block)); break
               case 'dispatch': p.dispatchWorkgroups(c.x, c.y, c.z); break
-              case 'check': case 'dispatch-indirect': throw new Error('nightglass encode: an indirect dispatch reached the encoder')
+              case 'check': for (const d of l.checks[c.batch]) check(p, d, work, env); break
+              case 'dispatch-indirect': {
+                const at = l.args[c.record]
+                p.dispatchWorkgroupsIndirect(work.slotPage(at.page), at.offset)
+                break
+              }
             }
           }
           p.end()
@@ -240,6 +279,17 @@ export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, en
           const src = env.buffer(op.src)
           const dst = env.buffer(op.dst)
           for (const r of op.regions) encoder.copyBufferToBuffer(src, r.from, dst, r.to, r.size)
+          break
+        }
+        case 'copy-bb-via': {
+          const s = sp.scratch
+          if (s === null) throw new Error('nightglass encode: a copy within one buffer has no scratch region')
+          const page = work.workPages[s.page]
+          const buffer = env.buffer(op.buffer)
+          for (const c of op.chunks) {
+            encoder.copyBufferToBuffer(buffer, c.from, page, s.offset, c.size)
+            encoder.copyBufferToBuffer(page, s.offset, buffer, c.to, c.size)
+          }
           break
         }
         case 'copy-bt': {
@@ -292,6 +342,15 @@ export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, en
           }
           break
         }
+        case 'copy-tt-via': {
+          const texture = env.texture(op.image)
+          const hop = env.scratch(op.format, op.scratch.width, op.scratch.height)
+          for (const m of op.tiles) {
+            encoder.copyTextureToTexture({ texture, mipLevel: m.from.level, origin: [m.from.x, m.from.y, m.from.layer] }, { texture: hop }, [m.from.width, m.from.height, 1])
+            encoder.copyTextureToTexture({ texture: hop }, { texture, mipLevel: m.to.level, origin: [m.to.x, m.to.y, m.to.layer] }, [m.from.width, m.from.height, 1])
+          }
+          break
+        }
         case 'upload': {
           const regions = l.staged[op.use]
           if (regions === null) break
@@ -330,7 +389,6 @@ export function encodeSubmit(work: SubmitObjects, encoder: GPUCommandEncoder, en
         case 'clear-buffer': encoder.clearBuffer(env.buffer(op.buffer), op.offset, op.size); break
         case 'group': encoder.pushDebugGroup(op.label); break
         case 'end-group': encoder.popDebugGroup(); break
-        case 'copy-bb-via': case 'copy-tt-via': throw new Error(`nightglass encode: ${op.o} reached the encoder`)
       }
     }
   })
