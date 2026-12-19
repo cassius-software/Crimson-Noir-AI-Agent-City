@@ -16,8 +16,9 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { SPEECH_PACK, speechFile, speechManifestText } from './speechPack.ts'
 
@@ -37,6 +38,8 @@ const tool = (await import(TOOL)) as {
   sourcesOf(from: string, root?: string): Record<string, string>
   checkPack(o: { from: string; root?: string }): Record<string, Buffer>
   placePack(o: { from: string; out: string; root?: string }): string[]
+  appPack(o: { page: string; from: string; out: string; root?: string }): string[]
+  linksManifest(html: string): boolean
   readWav(path: string): { rate: number; samples: Float32Array }
   saysAll(text: string, expect: string): boolean
   writeTokens(tokenizer: string, to: string): { entries: number; bytes: number; sha256: string }
@@ -56,6 +59,7 @@ const check = (await import(CHECK)) as {
   firstVisitAsks(): Record<string, number>
 }
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
+const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 /** A scratch folder, removed when the test ends. */
 function scratch(t: { after(fn: () => void): void }): string {
@@ -169,6 +173,87 @@ test('a folder that is not the web copy gets no pack; a missing model file says 
   mkdirSync(join(root, 'node_modules', 'onnxruntime-web'), { recursive: true })
   writeFileSync(join(root, 'node_modules', 'onnxruntime-web', 'package.json'), '{"version":"1.32.0"}')
   assert.throws(() => tool.checkPack({ from, root }), /onnxruntime-web 1\.32\.0 is installed; the speech pack is pinned to 1\.31\.1/)
+})
+
+test('a page links a web app manifest only by a link element: the bare words are in every built page\'s script', () => {
+  const linked = ['<link rel="manifest" href="manifest.webmanifest" />',
+    '<head><LINK href=x.webmanifest rel=manifest></head>', "<link crossorigin rel='manifest' href='m.json'>"]
+  for (const html of linked) assert.equal(tool.linksManifest(html), true, html)
+  const plain = ['<!doctype html><title>Agent City</title>',
+    '<script>document.querySelector(`link[rel="manifest"]`)</script>', '<link rel="manifesto" href="x">',
+    '<link rel="icon" href="manifest.png">']
+  for (const html of plain) assert.equal(tool.linksManifest(html), false, html)
+  // The web copy's page as tools/web/pwa.mjs writes its link.
+  assert.match(read('../../tools/web/pwa.mjs'), /'<link rel="manifest" href="manifest\.webmanifest" \/>'/)
+})
+
+const APP_FOLDER_TEST = 'the apps\' page folder: the plain page alone, never the web copy\'s, never written over the '
+  + 'page; nothing is left when a check fails'
+test(APP_FOLDER_TEST, (t) => {
+  const dir = scratch(t)
+  const from = join(dir, 'pack')
+  mkdirSync(from)
+  const dist = join(dir, 'dist')
+  const out = join(dir, 'dist-app')
+  assert.throws(() => tool.appPack({ page: dist, from, out }),
+    /holds no built page \(npm run build writes dist\/index\.html\)/)
+  mkdirSync(dist)
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><link rel="manifest" href="manifest.webmanifest" />')
+  assert.throws(() => tool.appPack({ page: dist, from, out }), /links a web app manifest: that is the web copy's page/)
+  // The plain page asks for that link by name in its script: still the plain page.
+  writeFileSync(join(dist, 'index.html'),
+    '<!doctype html><script>document.querySelector(`link[rel="manifest"]`)</script>')
+  writeFileSync(join(dist, 'sw.js'), '')
+  assert.throws(() => tool.appPack({ page: dist, from, out }), /holds more than the page \(sw\.js\)/)
+  rmSync(join(dist, 'sw.js'))
+  assert.throws(() => tool.appPack({ page: dist, from, out: dist }), /is the page's own folder/)
+  assert.deepEqual(readdirSync(dist), ['index.html'], 'the page is never touched')
+  // The model's files were never fetched: said plainly, and neither an older folder nor a half one is left.
+  mkdirSync(join(out, 'speech'), { recursive: true })
+  writeFileSync(join(out, 'index.html'), 'an older page')
+  assert.throws(() => tool.appPack({ page: dist, from, out }), /encoder_model\.onnx is missing/)
+  assert.ok(!existsSync(out), 'nothing of the older build, and no half folder')
+  // One writer for the web copy and the apps, every byte checked first.
+  const src = read('../../tools/web/speechPack.mjs')
+  assert.equal(src.match(/(?:return|=) writePack\(\{ from, out, root \}\)/g)?.length, 2,
+    'placePack and appPack write through writePack')
+  assert.ok(src.includes('function writePack({ from, out, root }) {\n  const dir = join(out, SPEECH_DIR)\n'
+    + '  rmSync(dir, { recursive: true, force: true })\n  const bytes = checkPack({ from, root })\n'),
+    'cleared, then checked')
+  assert.ok(src.includes("} else if (command === 'app') {\n      const out = need('out')\n"
+    + "      console.log(`speechPack: ${appPack({ page: need('from'), from: need('speech'), out })"),
+    '`app --from <the page\'s folder> --speech <the pack\'s folder> --out <dist-app>`')
+})
+
+const OVERLAY_TEST = 'the speech overlay builds every app from dist-app and puts the pack\'s six licences beside it, '
+  + 'as a map that merges with the model\'s'
+test(OVERLAY_TEST, () => {
+  const conf = JSON.parse(read('../../src-tauri/tauri.speech.conf.json')) as {
+    build: Record<string, string>; bundle: { resources: Record<string, string> } & Record<string, unknown>
+  }
+  assert.deepEqual(conf.build, { beforeBuildCommand: '', frontendDist: '../dist-app' },
+    'the page built once, then the folder with the pack')
+  assert.deepEqual(Object.keys(conf.bundle), ['resources'])
+  // A map with keys of its own: Tauri merges each --config as a JSON merge patch, where an array would replace the
+  // model overlay's map (src-tauri/tauri.model.conf.json) and the notices of tauri.conf.json.
+  assert.ok(!Array.isArray(conf.bundle.resources))
+  type Resources = { bundle: { resources: Record<string, string> } }
+  const model = JSON.parse(read('../../src-tauri/tauri.model.conf.json')) as Resources
+  const base = JSON.parse(read('../../src-tauri/tauri.conf.json')) as Resources
+  for (const other of [model.bundle.resources, base.bundle.resources]) {
+    assert.ok(!Array.isArray(other))
+    for (const [k, v] of Object.entries(conf.bundle.resources)) {
+      assert.ok(!(k in other) && !Object.values(other).includes(v), k)
+    }
+  }
+  const from = (src: string): string => `../${relative(ROOT, src).replaceAll('\\', '/')}`
+  const want = Object.fromEntries(tool.LICENCE_FILES.map(([name, src]) => [from(src), `licenses/speech/${name}`]))
+  assert.deepEqual(conf.bundle.resources, want, 'the six the pack carries inside, under the names it serves them by')
+  for (const src of Object.keys(conf.bundle.resources)) assert.ok(existsSync(join(ROOT, 'src-tauri', src)), src)
+  // Ignored by git, skipped by the licence gate (a build's output, not source), left out of the self-heal sandbox.
+  assert.ok(read('../../.gitignore').split('\n').includes('dist-app'))
+  assert.match(read('../../tools/license/gate.mjs'), /const SKIP_DIRS = new Set\(\[[^\]]*'dist-web', 'dist-app'/)
+  assert.match(read('../../tools/selfheal/sandbox.mjs'), /export const EXCLUDE = \[[^\]]*'dist-web', 'dist-app'/)
 })
 
 test('the manifest the tool writes is the page\'s own text for its own pin', () => {
