@@ -260,7 +260,7 @@ function useFresh(news: number, ms: number): boolean {
   return news !== 0 && news !== over
 }
 
-export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip }: {
+export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null, mic = null, onMic, highContrast = false, captionPx = 13, onBrowse, homes = null, onHome, onTalkChip, onGarage }: {
   s: SipocSnapshot | null
   adapter: string
   visible: boolean
@@ -285,6 +285,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   /** Talk to the person the Talk chip names, by the serial of the proposal it showed (talk.ts press('tap', serial), so a
    *  chip drawn for one person never opens another; T and the pad's button go through the engine). */
   onTalkChip?: (serial: number) => void
+  /** Open the Garage card for the car at the wheel (the chip's tap; B goes through the engine). */
+  onGarage?: () => void
 }) {
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const short = useSyncExternalStore(SHORT.subscribe, SHORT.matches, SHORT.server)
@@ -345,6 +347,15 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
         : <span>For sale: <bdi className="font-semibold">{home.name}</bdi>{deed && ` · Level ${deed.level} · ${deed.price === 0 ? 'Free' : credits(deed.price)}`}</span>}
     </button>
   )
+  // At the wheel of a car that stands still, the Garage's card closed, the console shut: the way into the Garage, a
+  // button a tap or a click opens. Its key is B (a pad has none: the chip and the pad menu's item are its ways in).
+  const car = c.car
+  const garageChip = car && car.stopped && !car.showroom && !terminalOpen && (
+    <button type="button" onClick={() => onGarage?.()} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="garage" data-built={car.built || undefined}>
+      {family === 'keyboard' && !touch && <><GlyphKey glyph="B" kind={glyphKind('interact', family)} />{' '}</>}
+      <span>Garage</span>
+    </button>
+  )
   // Desktop, mouse not captured, player not yet under way: how to look around, plus the controls the
   // Concierge's tips leave out. Never shown to controllers or touch, never over the centre of view.
   const moved = s.experience.distanceWalked + s.experience.distanceDriven
@@ -389,7 +400,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
     </button>
   )
   /** The chips in the wide layout's row above the speed panel's line (each about 2.5 rem tall, 0.5 rem apart). */
-  const wideRow = [shopChip, homeChip, talkChip, enterPrompt].filter(Boolean).length
+  const wideRow = [shopChip, homeChip, garageChip, talkChip, enterPrompt].filter(Boolean).length
   const nameTag = name && (
     <span className="ml-2 inline-block max-w-[9rem] truncate rounded-full border border-noir-control-edge px-2 py-px align-[1px] text-[11px] font-medium tracking-normal text-noir-titanium-100">
       <bdi>{name}</bdi>
@@ -664,7 +675,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             )}
           </div>
 
-          {(enterPrompt || shopChip || homeChip || talkChip) && <div className="absolute bottom-20 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">{shopChip}{homeChip}{talkChip}{enterPrompt}</div>}
+          {(enterPrompt || shopChip || homeChip || garageChip || talkChip) && <div className="absolute bottom-20 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">{shopChip}{homeChip}{garageChip}{talkChip}{enterPrompt}</div>}
           {/* The captions above the enter prompt, clear of the minimap and the speed panel like the capture chip, and at
               least 16 rem across (or the frame's width), so a narrow window at a large text size still reads a line. A
               row of two or three chips (someone to talk to beside a car, in a shop or a home) lifts them 3 rem a chip, so
@@ -776,12 +787,13 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
               prompt, and — on a phone held in landscape, where browser bars take 30-60 px of its height
               and the speedometer under the minimap would reach the driving buttons — the speedometer. On a phone held
               upright the thumbs leave no room between them: the stack stands above the stick instead (FOOT_LIFTED). */}
-          {(captureHint || enterPrompt || shopChip || homeChip || talkChip || (driving && short) || captionStrip) && (
+          {(captureHint || enterPrompt || shopChip || homeChip || garageChip || talkChip || (driving && short) || captionStrip) && (
             <div key={lifted ? 'lifted' : 'centre'} ref={publishFoot} className={lifted ? FOOT_LIFTED : touch && short && !driving ? FOOT_BETWEEN : FOOT_CENTRE} data-hud="foot" data-lifted={lifted || undefined}>
               {captionStrip}
               {captureHint && captureChip(false)}
               {shopChip}
               {homeChip}
+              {garageChip}
               {talkChip}
               {enterPrompt}
               {driving && short && speedChip}

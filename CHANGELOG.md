@@ -52,7 +52,107 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `dist/index.html` grows by 2,701 bytes, from 12,953,650 to 12,956,351; the limit in `tools/verify/page_dist.mjs` is
   unchanged. Not verified: the blur's cost on a real lite phone with `access glass on`, and forced colours in a real
   Windows contrast theme.
-
+- **The Garage: every car you can take can be built into your own.** At the wheel of a car that stands still, B, the
+  HUD's Garage chip or the Menu's Garage item opens a card where the car is rebuilt while the city's camera circles
+  it. A build is 38 slots in six sections, every name the city's own and none a maker's: paint (47 colours, eight
+  finishes from gloss to candy, chrome and a colour shift, six two-tones, trim, eight kinds of glass, eight cabin
+  linings), wheels (16 rims drawn spoke by spoke in seven sizes and eight finishes, rim lips, tyre walls, coloured
+  calipers, spinner and floating caps), stance (ride height from slammed to lifted, camber, track), body (front and
+  rear bumpers, side skirts, bonnets, 11 spoilers and wings, roof pieces, arches up to a wide body, exhaust layouts,
+  the kit's finish), lights (head-lamp tints, tail lamps, running lights, underglow in 15 colours and four modes, a
+  cabin light) and two layers of vinyl in 19 designs. A body style takes what its family can carry (a saloon's wings
+  do not fit the box truck; the courier robot takes paint, wheels, lights and vinyl). Colours are free; the other 189
+  options are bought once with civic credits (150 cr to 12,000 cr, levels 1 to 11) through the purse every shop uses,
+  and then fit every car that can carry them; an option not owned can be tried on and waits in the card with its
+  price. Eight presets, a drawn build and a build code (`CN-…`, copy and paste) work on a whole build. One build a
+  body style is kept in this browser; the car you take wears it, and a car you leave keeps it where it stands. The
+  console's new `car` command reads and edits the same builds (`car rim mesh`, `car buy spoiler high wing`,
+  `car preset track`, `car code CN-…`). A build changes how a car looks and nothing about how it drives; performance
+  parts and a drive-in workshop are later work. While the card is open the HUD and Sloane's chip step aside, and on
+  a phone held upright the camera stands back until the whole car fits the room above the card. A built car's body has open wheel arches with a dark well
+  behind each wheel, and its kit is fitted to each body's own outline. 58 new tests in eight files hold the build's
+  packing and codes, the kit's shapes on every body (convex, clear of the arches, above the road at the lowest
+  stance, inside the dissolve's reach), the price list and its purchases, the saved garage, the console's command,
+  the side drawing, the built car's meshes and the wiring; `shadowShaders.test.ts` builds every built-car material
+  to WGSL in both passes and now fails when any material of the city first sets a view variable inside a branch (a
+  built car's lining drew black from the driver's seat that way while it was being made). What it is not: the card
+  and five built bodies (sedan, coupe, SUV, van, utility rig) were looked at in Chrome on a software WebGPU adapter
+  in a cloud container, at desktop sizes and at a phone's size held upright and on its side;
+  no real GPU, phone, pad or headset has drawn a built car, the other cars of the city stay as they came, and a
+  network room does not yet show another player's build.
+- **Every vehicle sounds like what it is.** The city played one four-cylinder note for every vehicle, the coach and
+  the courier robot alike. Each kind now has a powertrain of its own (`carSound.ts`): an in-line four, a six, a
+  cross-plane eight, a diesel four and six, and two electric motors. Nothing is recorded; a piston engine's wave is
+  worked out from where in its cycle each cylinder fires and which pipe its pulse leaves by, so the four hums at
+  twice its crank's rate, the six growls at one and a half times, and the eight lopes. A car voice is the engine's
+  note at its nose and the exhaust at its tips (two HRTF panners for a car close by; in the driver's seat the engine
+  is ahead and the exhaust behind), a turbocharger's or a motor's whine, a diesel's knock, and tyres that squeal
+  when the car slides or the handbrake locks them. Each powertrain has its own gearbox: a floored throttle holds a
+  gear towards the redline and kicks down, an upshift under load cuts the torque for a moment, and the revs rise
+  against the converter at a standstill. An electric vehicle plays a soft alert tone at low speed. The Garage's
+  seven exhausts are seven pipes, each louder and brighter; one chosen there is fitted at once and the engine revved
+  once to hear it. Tyre noise sits lower and nearer 1 kHz, so a drive's dynamics are the engine's: rendered offline
+  through the real sound graph, a sedan at 50 km/h is 4 dB louder floored than cruising (it was the same before).
+  27 new tests in two files hold the firing orders, spectra, gearboxes, pipes and the wiring. What it is not: the
+  balance was set by measuring offline renders of fifteen scenes in Chrome, not by ear; nobody has listened to it on
+  a speaker or a headset, and a build's exhaust is heard only on the car you take.
+- **A car is started and switched off, crackles when you lift, and a coach hisses to a stop.** Every car idled,
+  the parked ones with nobody in them too. A parked car is now silent and holds no voice. Taking its wheel shuts the
+  door (a click and a low thud), the starter turns the engine over with each compression in it, and the engine
+  catches, flares and settles; pulling away first is not made to wait for it. Leaving a car, its engine runs down
+  and the door shuts behind you. A throttle shut after a hard pull crackles at the tips of the pipe (a factory four
+  once in a long while, the eight through a side exit on most lifts, then smaller bangs trailing off), which the
+  Garage's rev after a change of exhaust often sets off too; the sedan's turbocharger lets its boost go with a short
+  sigh; a coach's or a box truck's air brakes exhaust as it comes to rest. Captions read `[car door]`,
+  `[car starting]`, `[exhaust crackling]`, `[air brakes]` and `[tyres squealing]`. 10 new tests hold it. What it is
+  not: tuned on eight more offline renders, still not by ear; at speed the crackle shares a band with the tyres and
+  the master limiter, so how well it stands out there is unjudged; the cars the city parks never start by
+  themselves.
+- **Fixed: the street's echo switched the whole city's sound off in a real browser.** The room's impulse response
+  was created at 24 kHz, the rate every looped sound here is made at. A source resamples its buffer; a
+  `ConvolverNode` takes a buffer at its context's own rate and no other, and throws for the rest. That throw ended
+  the sound pass, and a sound pass that throws switches the soundscape off for good, so on the first frame with a
+  room (every frame on the procedural city) the page reported its sound as unsupported and stayed silent: cars, the
+  crowd, walk signals, speech and the check chime alike. It went unseen because the browser checks run with sound
+  off and the unit tests' stand-in convolver took any buffer. Found by running the built page with its sound on in
+  Chrome while checking car sound. The impulse is now rendered at the context's rate, a convolver that refuses one
+  costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser does. What it is
+  not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no other browser, and
+  no speaker, has played it.
+- **A car behind a building sounds like it.** Every car was heard as if nothing stood between it and you. Now the
+  buildings between throw a shadow on its sound: when the straight line from your head to the car is stopped, the
+  city looks for the nearest way round (the car, then your own head, moved 2, 6 and 14 m to either side) and the
+  shadow is as deep as that way is far, so a car turning behind a block dulls and fades by degrees instead of at a
+  stroke, and one behind a single-storey shop, whose roof sound also comes over, is never as hidden as one behind
+  a tower. Deep in shadow the car keeps its low rumble, loses its highs (a low-pass at 650 Hz) and about two thirds
+  of its level, and more of what is left is the street's echo. Rendered offline, a coupe driving behind a tower
+  block 40 m off falls 7 dB overall, 15 dB between 800 Hz and 2 kHz and some 30 dB above that, over a second and a
+  half. Your own car is never hidden from you. The buildings are indexed by block, so asking costs about three
+  millionths of a second a car. 5 new tests hold it. What it is not: heard by nobody yet, and a region's buildings
+  count only where the page knows them.
+- **A street answers a car.** Between the facades of a street a car is now heard again off each of them: its voice
+  through a delay line to the car's mirror image in that wall, so the echo comes from behind the wall, later by the
+  longer way and quieter by it. A bounce counts only where the sound would strike a wall (a cross street's mouth
+  throws nothing back) with nothing in the way. Everything under 160 Hz is kept out of it: thrown back a few metres
+  late, an engine's lowest notes cancelled and swelled with every step (a first render lost 1 dB of idle that way),
+  and it is the bark, the crackle and the door that a street is heard to answer. Rendered offline between two
+  facades 14 m apart, a coupe revved and driven on side pipes gains 2 to 3 dB above 800 Hz and moves a decibel or
+  two either way below it. The driver in the cabin hears none; from the camera behind your own car you do. 4 new tests hold it. What it is not:
+  heard by nobody yet; one bounce a wall and no more; a browser without a delay line gets the voice alone.
+- **Six speakers.** A sound output with six channels or more (a receiver, a surround sound card) is now driven as
+  six speakers instead of two headphone channels: every sound gets a share of itself in each of the five speakers
+  round the listener (`07_Execute_Actions/speakers.ts`: the two its direction lies between, by the vector law, at
+  constant power; all five for a sound overhead or inside the head), the room's tail comes from the front and, a
+  little later, from behind, the chime is the centre's, the subwoofer gets the bottom of everything, quietly, and
+  the limiter is one per pair of speakers. `?speakers=2` keeps two channels (headphones on a surround sound card);
+  `audio` in the console says which it is, and a toast says so once. An output with two channels gets the graph it always had, node for node
+  (a test compares them). Rendered offline in Chrome in six channels, twenty-five scenes: a coupe driven round the
+  listener goes round all five speakers with no step and no click, a turned head moves an idling car round within
+  4°, the tail in a street is 17.0 and 23.0 ms later in the surrounds and 2 dB lower, the subwoofer's channel is 30
+  dB or more down above 250 Hz, and the six channels together carry 0.1 to 3.5 dB less than the two headphone
+  channels of the same scene, none peaking higher. 14 new tests hold it. What it is not: heard by anyone or run on
+  a real six-speaker output (no machine it was built on has one); chosen again when the output device changes
+  (load the page again); a limiter over all six at once.
 - **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
   across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
   all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the
