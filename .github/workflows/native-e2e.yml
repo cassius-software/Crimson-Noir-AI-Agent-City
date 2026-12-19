@@ -14,7 +14,12 @@
 # their request, a refused duplicate number, a reload that stops the old page's answers, and no JSPI in the web view;
 # then the console alone: the recovery card's line that it still talks to Sloane, its Open the console button, and
 # `operator unlock` and `ask hello` typed into the real console, answered with the tiny model's text and its time.
-# It also records whether the page reaches Sloane's card there at all (risk K1), without failing on it. Before the run,
+# It also records whether the page reaches Sloane's card there at all (risk K1), without failing on it. The app is
+# built as every shipped app is, with the speech pack inside its page folder (dist-app/, cached under web.yml's key;
+# TAURI_CONFIG takes one JSON, so the tiny model's overlay and src-tauri/tauri.speech.conf.json are merged into it), and
+# the run records the web view (its WebKitGTK version, the page's origin, whether it is a secure context and offers
+# navigator.mediaDevices) and reads the pack through the shell (app_speech_read), each file's size and SHA-256 held
+# to the pin, with the time it took. Before the run,
 # the same job runs the shell's own Rust tests and clippy (-D warnings) twice: with the runner and the tiny model, and
 # with the feature off, as every shipped build compiles the shell (the commands that answer there is none).
 # The app is a debug build: llama.cpp itself is still built optimized by its own CMake (llama-cpp-sys-2 picks Release
@@ -83,6 +88,7 @@ on:
       - src/main.tsx
       - index.html
       - tools/browser/tinyGguf.mjs
+      - tools/web/speechPack.mjs
       - tools/browser/nativeE2e.mjs
       - .github/workflows/native-e2e.yml
   push:
@@ -135,6 +141,7 @@ on:
       - src/main.tsx
       - index.html
       - tools/browser/tinyGguf.mjs
+      - tools/web/speechPack.mjs
       - tools/browser/nativeE2e.mjs
       - .github/workflows/native-e2e.yml
   workflow_dispatch:
@@ -192,16 +199,37 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Build the page
         run: npm run build
+      # The speech pack (src/09_Cognition/speechPack.ts SPEECH_PACK), inside the app as every shipped app carries it:
+      # cached under web.yml's key, so one fetch serves both; the model's two files come from the npm registry's
+      # tarball of the pinned package only when the cache lacks them, and every file is checked against the pin as the
+      # page folder is written.
+      - id: speech
+        name: The speech pack, by the page's own pin
+        run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"
+      - id: speech-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech-pack
+          key: ${{ steps.speech.outputs.key }}
+      - name: The speech model from the npm registry, at the pinned version (only when the cache does not hold it)
+        if: steps.speech-cache.outputs.cache-hit != 'true'
+        run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"
+      - name: The app's page folder (dist-app/), the page and the speech pack, every file checked against the pin
+        run: node tools/web/speechPack.mjs app --from dist --speech "$RUNNER_TEMP/speech-pack" --out dist-app
+      - name: The tiny model's overlay and the speech pack's, merged into the one JSON that TAURI_CONFIG takes
+        run: |
+          config=$(node tools/web/speechPack.mjs config src-tauri/tauri.tiny.conf.json src-tauri/tauri.speech.conf.json)
+          echo "E2E_CONFIG=$config" >> "$GITHUB_ENV"
       - name: The tiny model, where tauri.tiny.conf.json takes it from
         run: node tools/browser/tinyGguf.mjs src-tauri/models
       - name: Build the app with the runner and the tiny model as its resource (a debug build)
         run: |
-          TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo build --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol
+          TAURI_CONFIG="$E2E_CONFIG" cargo build --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol
           test -f src-tauri/target/debug/models/tiny-a.gguf
       - name: The shell's Rust tests and clippy, with the runner and the tiny model, then as every shipped build compiles it
         run: |
-          TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo test --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol
-          TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features tiny-model,tauri/custom-protocol -- -D warnings
+          TAURI_CONFIG="$E2E_CONFIG" cargo test --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol
+          TAURI_CONFIG="$E2E_CONFIG" cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features tiny-model,tauri/custom-protocol -- -D warnings
           cargo test --manifest-path src-tauri/Cargo.toml --locked
           cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - name: tauri-driver ${{ env.TAURI_DRIVER_VERSION }}

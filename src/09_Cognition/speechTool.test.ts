@@ -7,13 +7,15 @@
  * version, the tarball's size and SHA-256), the installed runtime is the pinned version, the licences it places exist,
  * the pin it prints for the workflow changes when the pack does, a tar archive gives up exactly the files asked for,
  * a tarball that is not the pinned one is refused before anything is unpacked, a folder that is not the web copy gets
- * no pack, a missing model file says how to get it, and a WAV clip is read as its first channel.
+ * no pack, a missing model file says how to get it, the configs a build takes as one JSON merge as Tauri merges
+ * each --config, and a WAV clip is read as its first channel.
  * The pack's own files (28 MB of model) are not in the repository, so placing them for real is the workflows' to
  * show (ci.yml speech, web.yml), not this file's.
  * What breaks if it is removed? The tool could drift from the notices it ships, or put a pack beside the single-file
  * page (which must stay one file), and only a publish would find out.
  */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -40,6 +42,8 @@ const tool = (await import(TOOL)) as {
   placePack(o: { from: string; out: string; root?: string }): string[]
   appPack(o: { page: string; from: string; out: string; root?: string }): string[]
   linksManifest(html: string): boolean
+  mergePatch(target: unknown, patch: unknown): unknown
+  mergedConfig(files: string[]): Record<string, unknown>
   readWav(path: string): { rate: number; samples: Float32Array }
   saysAll(text: string, expect: string): boolean
   writeTokens(tokenizer: string, to: string): { entries: number; bytes: number; sha256: string }
@@ -254,6 +258,38 @@ test(OVERLAY_TEST, () => {
   assert.ok(read('../../.gitignore').split('\n').includes('dist-app'))
   assert.match(read('../../tools/license/gate.mjs'), /const SKIP_DIRS = new Set\(\[[^\]]*'dist-web', 'dist-app'/)
   assert.match(read('../../tools/selfheal/sandbox.mjs'), /export const EXCLUDE = \[[^\]]*'dist-web', 'dist-app'/)
+})
+
+const MERGE_TEST = 'the configs a build takes as one JSON merge as Tauri merges each --config: the tiny model\'s and '
+  + 'the speech pack\'s together, on one line'
+test(MERGE_TEST, () => {
+  // A JSON merge patch (RFC 7396): objects merge key by key, null removes, anything else (an array too) replaces.
+  assert.deepEqual(tool.mergePatch({ a: 1, b: { c: 2, d: [1] } }, { b: { c: null, d: [2] }, e: [3] }),
+    { a: 1, b: { d: [2] }, e: [3] })
+  assert.deepEqual(tool.mergePatch([1], { a: 1 }), { a: 1 })
+  assert.equal(tool.mergePatch({ a: 1 }, 'x'), 'x')
+  const target = { a: { b: 1 } }
+  tool.mergePatch(target, { a: { b: 2 } })
+  assert.deepEqual(target, { a: { b: 1 } }, 'neither argument is changed')
+  // native-e2e.yml's: the tiny model with the speech pack's licences, built from the page folder with the pack inside.
+  const names = ['src-tauri/tauri.tiny.conf.json', 'src-tauri/tauri.speech.conf.json']
+  const merged = tool.mergedConfig(names.map((n) => join(ROOT, n))) as {
+    build: Record<string, string>; bundle: { resources: Record<string, string> }
+  }
+  type Resources = { bundle: { resources: Record<string, string> } }
+  const tiny = JSON.parse(read('../../src-tauri/tauri.tiny.conf.json')) as Resources
+  const speech = JSON.parse(read('../../src-tauri/tauri.speech.conf.json')) as Resources & { build: unknown }
+  assert.deepEqual(merged.bundle.resources, { ...tiny.bundle.resources, ...speech.bundle.resources })
+  assert.deepEqual(merged.build, speech.build)
+  const cli = join(ROOT, 'tools', 'web', 'speechPack.mjs')
+  const r = spawnSync(process.execPath, [cli, 'config', ...names], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, `${JSON.stringify(merged)}\n`, 'one line, as $GITHUB_ENV takes a value')
+  const none = spawnSync(process.execPath, [cli, 'config'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(none.status, 2)
+  assert.match(none.stderr, /config <tauri config file>/)
+  const flow = read('../../.github/workflows/native-e2e.yml')
+  assert.ok(flow.includes(`node tools/web/speechPack.mjs config ${names.join(' ')})`), 'the workflow\'s two, in order')
 })
 
 test('the manifest the tool writes is the page\'s own text for its own pin', () => {

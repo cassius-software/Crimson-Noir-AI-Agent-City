@@ -992,6 +992,42 @@ test('the macOS job: the model by its pin, room on the disk, both slices with th
   assert.match(W.slice(W.indexOf('\n  release:\n')), /eight of them about a gigabyte each, the Linux packages and the\n {6}# macOS \.dmg and zipped \.app/)
 })
 
+const SPEECH_JOBS_TEST = 'every app job carries the speech pack: pinned, cached under web.yml\'s key, fetched only on '
+  + 'a miss, and given to the same command a person runs'
+test(SPEECH_JOBS_TEST, () => {
+  const W = WORKFLOW
+  const app = "if: ${{ !startsWith(matrix.target, 'uefi-') }}\n"
+  const pin = jobStep(W, '- id: speech\n')
+  assert.ok(pin.includes(app), 'every app, no UEFI target')
+  assert.match(pin, /run: node tools\/web\/speechPack\.mjs pin >> "\$GITHUB_OUTPUT"\n?$/)
+  const cache = jobStep(W, '- id: speech-cache')
+  assert.ok(cache.includes(app))
+  assert.match(cache, /path: \$\{\{ runner\.temp \}\}\/speech-pack\n {10}key: \$\{\{ steps\.speech\.outputs\.key \}\}/)
+  assert.doesNotMatch(cache, /restore-keys/, 'a new pin never restores an old pack')
+  const fetch = jobStep(W, 'run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"')
+  const miss = "if: ${{ !startsWith(matrix.target, 'uefi-') && steps.speech-cache.outputs.cache-hit != 'true' }}\n"
+  assert.ok(fetch.includes(miss), 'fetched only for an app, and only on a miss')
+  // The build: the same command, given the pack's folder, which checks every file against the pin as it writes
+  // dist-app (a UEFI target plans no page and takes none: the dry runs above).
+  const build = jobStep(W, 'Build the target (the page once, then the shell)')
+  assert.ok(build.endsWith('\n          node tools/build/matrix.mjs --targets "${{ matrix.target }}" --out out '
+    + '--speech "$RUNNER_TEMP/speech-pack"'))
+  assert.doesNotMatch(build, /\bif:/, 'every target builds')
+  const order = ['- id: speech\n', '- id: speech-cache', 'speechPack.mjs fetch --to', 'Build the target (the page once']
+    .map((x) => W.indexOf(x))
+  assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `in order: ${order}`)
+  assert.equal(W.split('steps.speech.outputs.key').length - 1, 1, 'one speech cache')
+  // web.yml's own pin, path and key, so the entry one saves the other restores on the same kind of runner.
+  const web = readFileSync(join(ROOT, '.github', 'workflows', 'web.yml'), 'utf8')
+  const shared = ['run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"', 'path: ${{ runner.temp }}/speech-pack',
+    'key: ${{ steps.speech.outputs.key }}']
+  for (const line of shared) assert.ok(web.includes(line), `web.yml's own: ${line}`)
+  // The paths that change what the apps carry: the pin, the tool and the licences.
+  const paths = ['src/09_Cognition/speechPack.ts', 'tools/web/speechPack.mjs', 'third_party/moonshine-tiny-en/**',
+    'third_party/onnxruntime-web/**']
+  for (const path of paths) assert.ok(W.includes(`      - ${path}\n`), path)
+})
+
 test('the Windows app\'s workflow packages an .msi from the same binary, with the numbers as WiX\'s version, and keeps it as an artifact and on a tag\'s release', () => {
   const app = readFileSync(join(ROOT, '.github', 'workflows', 'windows-app.yml'), 'utf8')
   assert.match(app, /numbers=\$\(node -p "require\('\.\/package\.json'\)\.version\.split\(\/\[-\+\]\/\)\[0\]"\)/)

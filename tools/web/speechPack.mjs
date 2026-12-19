@@ -33,6 +33,8 @@
  *                                                             (dist/index.html, never the web copy's) and speech/
  *                                                             written as place writes it (appPack;
  *                                                             src-tauri/tauri.speech.conf.json builds from it)
+ *   node tools/web/speechPack.mjs config <file>...            prints the Tauri configs merged into one JSON as Tauri
+ *                                                             merges each --config (for TAURI_CONFIG, which takes one)
  *   node tools/web/speechPack.mjs read --from <dir> <clip.wav>...
  *                                                             reads 16-bit PCM WAV clips with the pack, under Node,
  *                                                             through the page's own detector, tap and reader, and
@@ -353,6 +355,31 @@ export async function readClips({ from, clips, root = ROOT }) {
   return out
 }
 
+/**
+ * `patch` merged into `target` as Tauri merges each --config into the app's configuration (a JSON merge patch, RFC
+ * 7396): objects merge key by key, null removes a key, anything else (an array among them) replaces what was there.
+ * Neither argument is changed.
+ */
+export function mergePatch(target, patch) {
+  const object = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+  if (!object(patch)) return patch
+  const out = object(target) ? { ...target } : {}
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete out[k]
+    else out[k] = mergePatch(out[k], v)
+  }
+  return out
+}
+
+/**
+ * The Tauri configs in `files` merged in order into one (mergePatch), for a build that takes a single JSON in
+ * TAURI_CONFIG rather than one --config each (native-e2e.yml's cargo build: the tiny model's overlay and the speech
+ * pack's).
+ */
+export function mergedConfig(files) {
+  return files.reduce((all, f) => mergePatch(all, JSON.parse(readFileSync(f, 'utf8'))), {})
+}
+
 /** Whether every word of `expect` is in `text`, in any order, letters and digits only, any case. */
 export function saysAll(text, expect) {
   const words = (s) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
@@ -396,6 +423,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(`speechPack: the pack is the pin's (${SPEECH_PACK.id}: ${SPEECH_PACK.files.map((f) => `${f.file} ${f.bytes}`).join(', ')})`)
     } else if (command === 'place') {
       console.log(`speechPack: ${placePack({ from: need('from'), out: need('out') }).join(', ')}`)
+    } else if (command === 'config') {
+      const files = process.argv.slice(3).map((f) => resolve(f))
+      if (!files.length) { console.error('speechPack: config <tauri config file>...'); process.exit(2) }
+      console.log(JSON.stringify(mergedConfig(files)))
     } else if (command === 'app') {
       const out = need('out')
       console.log(`speechPack: ${appPack({ page: need('from'), from: need('speech'), out }).join(', ')} in ${out}`)
@@ -417,7 +448,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } else {
       console.error('usage: node tools/web/speechPack.mjs pin | fetch --to <dir> | unpack --tarball <file> --to <dir> '
         + '| check --from <dir> | place --from <dir> --out dist-web | app --from dist --speech <dir> --out dist-app | '
-        + 'read --from <dir> [--expect "<words>"] <clip.wav>... | tokens <tokenizer.json>')
+        + 'config <tauri config file>... | read --from <dir> [--expect "<words>"] <clip.wav>... '
+        + '| tokens <tokenizer.json>')
       process.exit(2)
     }
   } catch (e) {

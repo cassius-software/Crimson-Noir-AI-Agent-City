@@ -220,7 +220,10 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
   const CONSOLE = ['src/App.tsx', 'src/07_Execute_Actions/RecoveryCard.tsx', 'src/07_Execute_Actions/bootFailure.ts', 'src/07_Execute_Actions/operator.ts',
     'src/07_Execute_Actions/terminal/Terminal.tsx', 'src/07_Execute_Actions/terminal/bridge.ts', 'src/07_Execute_Actions/terminal/commands.ts', 'src/07_Execute_Actions/terminal/consoleBridge.ts']
   assert.ok(CONSOLE.every((f) => !BUNDLED.includes(f)), 'listed once')
-  const PATHS = ['src-tauri/**', 'native/llm/**', ...BUNDLED, ...CONSOLE, 'src/main.tsx', 'index.html', 'tools/browser/tinyGguf.mjs', 'tools/browser/nativeE2e.mjs', '.github/workflows/native-e2e.yml']
+  // The app is built with the speech pack inside, as every shipped app is: the tool that writes its page folder too.
+  const PATHS = ['src-tauri/**', 'native/llm/**', ...BUNDLED, ...CONSOLE, 'src/main.tsx', 'index.html',
+    'tools/browser/tinyGguf.mjs', 'tools/web/speechPack.mjs', 'tools/browser/nativeE2e.mjs',
+    '.github/workflows/native-e2e.yml']
   const on = flow.slice(flow.indexOf('\non:\n'), flow.indexOf('\npermissions:'))
   const listed = (block: string): string[] => [...block.matchAll(/^ {6}- (.+)$/gm)].map((m) => m[1])
   assert.deepEqual(listed(on.slice(on.indexOf('pull_request:'), on.indexOf('push:'))), PATHS)
@@ -228,7 +231,9 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
   assert.match(on, /push:\n {4}branches: \[main\]/)
   assert.match(on, /\n {2}workflow_dispatch:\n?$/)
   // The steps in order: Rust with clippy, the libraries (with WebKitWebDriver, Xvfb, cmake and libclang), the page, the
-  // tiny model where the overlay takes it from, the app with the feature and that overlay, the shell's Rust tests and
+  // speech pack by the page's pin (cached under web.yml's key, fetched only on a miss) and the app's page folder with
+  // it inside, the tiny model's overlay and the speech pack's merged into the one JSON TAURI_CONFIG takes, the tiny
+  // model where the overlay takes it from, the app with the feature and both overlays, the shell's Rust tests and
   // clippy with the runner and the tiny model then with the feature off (the stub every shipped build runs),
   // tauri-driver, then the run under Xvfb.
   const order = [
@@ -236,20 +241,34 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
     'libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev webkit2gtk-driver xvfb cmake libclang-dev',
     'npm ci --no-audit --no-fund',
     'run: npm run build',
+    'run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"',
+    'path: ${{ runner.temp }}/speech-pack\n          key: ${{ steps.speech.outputs.key }}\n',
+    'if: steps.speech-cache.outputs.cache-hit != \'true\'\n'
+      + '        run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"\n',
+    'run: node tools/web/speechPack.mjs app --from dist --speech "$RUNNER_TEMP/speech-pack" --out dist-app\n',
+    'config=$(node tools/web/speechPack.mjs config src-tauri/tauri.tiny.conf.json src-tauri/tauri.speech.conf.json)\n'
+      + '          echo "E2E_CONFIG=$config" >> "$GITHUB_ENV"\n',
     'node tools/browser/tinyGguf.mjs src-tauri/models',
-    'TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo build --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol\n',
+    'TAURI_CONFIG="$E2E_CONFIG" cargo build --manifest-path src-tauri/Cargo.toml --locked '
+      + '--features tiny-model,tauri/custom-protocol\n',
     'test -f src-tauri/target/debug/models/tiny-a.gguf',
-    'TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo test --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol\n',
-    'TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features tiny-model,tauri/custom-protocol -- -D warnings\n',
+    'TAURI_CONFIG="$E2E_CONFIG" cargo test --manifest-path src-tauri/Cargo.toml --locked '
+      + '--features tiny-model,tauri/custom-protocol\n',
+    'TAURI_CONFIG="$E2E_CONFIG" cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets '
+      + '--features tiny-model,tauri/custom-protocol -- -D warnings\n',
     'cargo test --manifest-path src-tauri/Cargo.toml --locked\n',
     'cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings\n',
     'cargo install tauri-driver --version "$TAURI_DRIVER_VERSION" --locked',
     'xvfb-run -a node tools/browser/nativeE2e.mjs --app src-tauri/target/debug/crimson-noir-app',
   ].map((s) => flow.indexOf(s))
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `in order: ${order}`)
-  // Nothing that must run is skipped or allowed to fail: only the report's upload and the cache trim run always.
+  // Nothing that must run is skipped or allowed to fail: only the speech model's fetch is skipped, when the cache holds
+  // the pack (the folder's step checks every file against the pin either way), and the report's upload and the cache
+  // trim run always.
   assert.doesNotMatch(flow, /continue-on-error/)
-  assert.deepEqual([...flow.matchAll(/^[ \t]*(?:- )?if:\s*(.*)$/gm)].map((m) => m[1]), ['always()', 'always()'])
+  const conditions = [...flow.matchAll(/^[ \t]*(?:- )?if:\s*(.*)$/gm)].map((m) => m[1])
+  assert.deepEqual(conditions, ['steps.speech-cache.outputs.cache-hit != \'true\'', 'always()', 'always()'])
+  assert.ok(!/TAURI_CONFIG="\$\(cat/.test(flow), 'each tiny-model build reads the merged config, the pack\'s too')
   // Not in ci.yml (every change, and its failures wake the self-healing workflow) nor in the self-healing checks.
   for (const other of [read(ROOT, '.github', 'workflows', 'ci.yml'), read(ROOT, 'tools', 'selfheal', 'checks.sh')]) {
     assert.ok(!other.includes('native-e2e') && !other.includes('nativeE2e') && !other.includes('tiny-model'))
