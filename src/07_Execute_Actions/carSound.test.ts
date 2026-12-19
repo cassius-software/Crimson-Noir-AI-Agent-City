@@ -18,7 +18,8 @@ import { optionCount, optionName } from './carBuild.ts'
 import {
   KIND_POWERTRAIN, PIPES, POWERTRAINS, alertHz, boostToward, cylindersOf, emittersOf, engineCutoff, engineLevel, engineSpectrum, engineWave, exhaustCutoff,
   exhaustLevel, exhaustSpectrum, exhaustWave, gearOf, harmonicsOf, KICKDOWN, loadOf, pipeOf, popsOnLift, powertrainOf, pulseStrength, raspLevel, revsToward, riseOf,
-  rpmOf, shiftPoints, sideSlip, squealHz, squealLevel, wheelRadiusOf, wheelRpmOf, whineOf, whineWave, type Powertrain,
+  rpmOf, shiftPoints, sideSlip, squealHz, squealLevel, wheelRadiusOf, wheelRpmOf, whineOf, whineWave, DOOR, STARTER, VENT, airBrakesOn, blowOffOf, crackleOf, doorLength, renderDoor,
+  starterAt, starterWave, type Powertrain, type Start,
 } from './carSound.ts'
 
 const ALL = Object.values(POWERTRAINS)
@@ -464,4 +465,151 @@ test('a vehicle speaks from where its engine and its pipe are', () => {
   }
   emittersOf(Number.NaN, PIPES[0], out)
   assert.ok(near(out.exhaust[0], -CAR.halfLength))
+})
+
+test('a crackle is a few bangs a tenth of a second apart, then smaller ones closer together where the pipe is open', () => {
+  const eight = POWERTRAINS.eight, side = pipeOf(5), stock = pipeOf(0)
+  /** A fixed sequence of draws: the same burst every time (the seed is scattered first, or neighbours would open alike). */
+  const draws = (seed: number) => { let s = Math.imul(seed, 0x9e3779b1) >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296 } }
+  const out = new Float32Array(24)
+  assert.equal(crackleOf(eight, side, 2000, 1, 0, draws(1), out), 0, 'nothing from low revs')
+  assert.equal(crackleOf(POWERTRAINS.dieselSix, side, 2400, 1, 0, draws(1), out), 0, 'nothing from a diesel')
+  let bursts = 0, most = 0, trailed = 0
+  for (let seed = 1; seed <= 200; seed++) {
+    const n = crackleOf(eight, side, 5200, 1, 0, draws(seed), out)
+    if (n === 0) continue
+    bursts++
+    most = Math.max(most, n)
+    assert.ok(n <= 12)
+    let big = 0
+    for (let i = 0; i < n; i++) {
+      const t = out[i * 2], v = out[i * 2 + 1]
+      assert.ok(t >= 0.05 && t < 2.2, `a bang ${t} s after the lift`)
+      assert.ok(v > 0 && v <= 1)
+      if (i > 0) assert.ok(t - out[(i - 1) * 2] >= 0.035 - 1e-6, 'never two at once')
+      if (v >= 0.6) big++
+    }
+    assert.ok(big >= 1 && big <= 4, 'one to four bangs')
+    if (n > big) trailed++
+    // The same draws, the same burst.
+    const again = new Float32Array(24)
+    assert.equal(crackleOf(eight, side, 5200, 1, 0, draws(seed), again), n)
+    assert.deepEqual(again, out.slice())
+    out.fill(0)
+  }
+  assert.ok(bursts > 120, `an eight through a side exit crackles on most lifts: ${bursts} of 200`)
+  assert.ok(trailed === bursts && most >= 6, 'and trails off in smaller ones')
+  // A factory pipe on the same engine: fewer lifts crackle, and none trails.
+  let stockBursts = 0
+  for (let seed = 1; seed <= 200; seed++) {
+    const n = crackleOf(eight, stock, 5200, 1, 0, draws(seed), out)
+    if (n > 0) { stockBursts++; assert.ok(n <= 4) }
+  }
+  assert.ok(stockBursts > 20 && stockBursts < bursts * 0.5, `${stockBursts} of 200 through the factory pipe`)
+  // A buffer too small for the burst is filled and no further.
+  const small = new Float32Array(4)
+  for (let seed = 1; seed <= 50; seed++) assert.ok(crackleOf(eight, side, 5200, 1, 0, draws(seed), small) <= 2)
+})
+
+test('a starter turns the engine over slowly, with each compression in it; the engine catches, flares and settles', () => {
+  const st: Start = { alive: 0, rpm: 0, load: 0, whirHz: 0, whir: 0 }
+  for (const p of PISTON) {
+    const crank = STARTER.crank[p.fuel === 'diesel' ? 'diesel' : 'petrol']
+    assert.equal(starterAt(p, -1, st), false, 'not before the key')
+    assert.equal(starterAt(p, Number.NaN, st), false)
+    // The door has shut and the key is not yet turned: nothing sounds.
+    assert.equal(starterAt(p, STARTER.key * 0.5, st), true)
+    assert.equal(st.alive, 0)
+    assert.equal(st.whir, 0)
+    // Turned over: well under the idle, dragged down at every compression, the starter whirring with it.
+    let low = Infinity, high = 0, turns = 0, wasLow = false
+    for (let t = STARTER.key; t < STARTER.key + crank - 1e-9; t += 0.002) {
+      assert.equal(starterAt(p, t, st), true)
+      assert.equal(st.alive, 1)
+      low = Math.min(low, st.rpm); high = Math.max(high, st.rpm)
+      const isLow = st.rpm < STARTER.crankRpm * (1 - STARTER.drag * 0.5)
+      if (isLow && !wasLow) turns++
+      wasLow = isLow
+      assert.ok(st.whir > 0 && st.whirHz > STARTER.whirHz * 0.5 && st.whirHz <= STARTER.whirHz)
+    }
+    assert.ok(high <= STARTER.crankRpm + 1e-9 && low >= STARTER.crankRpm * (1 - STARTER.drag) - 1e-9, `${p.id}: ${low}..${high}`)
+    assert.ok(high < p.idleRpm * 0.5, 'far under the idle')
+    const expected = (STARTER.crankRpm / 60) * (cylindersOf(p) / 2) * crank
+    assert.ok(Math.abs(turns - expected) <= 1.5, `${p.id}: ${turns} compressions heard, ${expected.toFixed(1)} turned`)
+    // It catches: past the idle at once, falling back to it, the starter let go.
+    assert.equal(starterAt(p, STARTER.key + crank + 0.01, st), true)
+    assert.ok(st.rpm > p.idleRpm * (STARTER.flare - 0.1) && st.rpm <= p.idleRpm * STARTER.flare)
+    assert.equal(starterAt(p, STARTER.key + crank + 0.1, st), true)
+    assert.equal(st.whir, 0, 'the starter has let go')
+    let last = Infinity
+    for (let t = STARTER.key + crank + 0.001; t < STARTER.key + crank + STARTER.settle * 5; t += 0.01) {
+      assert.equal(starterAt(p, t, st), true)
+      assert.ok(st.rpm <= last && st.rpm >= p.idleRpm)
+      last = st.rpm
+    }
+    assert.ok(last < p.idleRpm * 1.02, 'settled on the idle')
+    assert.equal(starterAt(p, STARTER.key + crank + STARTER.settle * 5 + 0.01, st), false, 'and then it runs by itself')
+  }
+  assert.ok(STARTER.crank.diesel > STARTER.crank.petrol, 'a diesel takes longer')
+  for (const p of ALL.filter((x) => x.fuel === 'electric')) assert.equal(starterAt(p, STARTER.key + 0.1, st), false, 'a motor has nothing to turn over')
+  assert.ok(STARTER.stopRpm < STARTER.crankRpm)
+  const w = starterWave()
+  assert.equal(w.real.length, w.imag.length)
+  assert.equal(w.real[0], 0)
+  const strength = (k: number) => Math.hypot(w.real[k], w.imag[k])
+  assert.ok(strength(1) > 0 && strength(10) > 0 && strength(10) < strength(1), 'a whir of many partials, the low ones strongest')
+})
+
+test('air let go: a petrol turbocharger sighs when the throttle shuts on its boost, and air brakes exhaust at rest', () => {
+  const four = POWERTRAINS.four
+  assert.ok(four.turbo > 0 && four.fuel === 'petrol')
+  assert.equal(blowOffOf(four, 0.3, 0), 0, 'no boost worth letting go')
+  assert.equal(blowOffOf(four, 0.9, 0.5), 0, 'not while the pedal is still down')
+  assert.equal(blowOffOf(four, Number.NaN, 0), 0)
+  assert.ok(blowOffOf(four, 0.9, 0) > blowOffOf(four, 0.5, 0) && blowOffOf(four, 1, 0) <= 1)
+  for (const p of ALL) {
+    if (p.fuel !== 'petrol' || p.turbo <= 0) assert.equal(blowOffOf(p, 1, 0), 0, `${p.id} has nothing to let go`)
+    assert.equal(airBrakesOn(p, 10, 0), p.air, `${p.id}`)
+  }
+  const coach = POWERTRAINS.dieselSix
+  assert.equal(airBrakesOn(coach, 1.5, 0), false, 'creeping in a queue is not a stop')
+  assert.equal(airBrakesOn(coach, 10, 1), false, 'still rolling')
+  assert.equal(airBrakesOn(coach, 10, -0.1), true, 'reversing to rest counts')
+  for (const v of [VENT.blowOff, VENT.brakes]) assert.ok(v.hz > 1000 && v.hz < 12000 && v.q > 0 && v.level > 0 && v.tau > 0 && v.tau < 0.3)
+  assert.ok(VENT.brakes.tau > VENT.blowOff.tau, 'air brakes take longer to empty than a turbocharger')
+})
+
+test('a door shut is a click and then a thud: short, low, silent at both ends, the same every time', () => {
+  for (const rate of [24000, 48000]) {
+    const n = doorLength(rate)
+    assert.equal(n, Math.round(DOOR.seconds * rate))
+    const out = new Float32Array(n)
+    renderDoor(rate, out)
+    let peak = 0, peakAt = 0, step = 0
+    for (let i = 0; i < n; i++) {
+      assert.ok(Number.isFinite(out[i]))
+      if (Math.abs(out[i]) > peak) { peak = Math.abs(out[i]); peakAt = i }
+      if (i > 0) step = Math.max(step, Math.abs(out[i] - out[i - 1]))
+    }
+    assert.ok(Math.abs(peak - 1) < 1e-6, 'its peak is one: DOOR.level alone sets how loud it is')
+    assert.equal(out[0], 0)
+    assert.ok(Math.abs(out[n - 1]) < 1e-6, 'silent at its end')
+    assert.ok(step < 0.25 * (24000 / rate) + 0.05, `nothing steps: ${step}`)
+    assert.ok(peakAt / rate > DOOR.gap && peakAt / rate < DOOR.gap + 0.03, `the thud is its loudest moment, ${(peakAt / rate * 1000).toFixed(1)} ms in`)
+    // The latch comes first and is over before the thud; the thud is low and gone within a tenth of a second or so.
+    const energy = (a: number, b: number) => { let e = 0; for (let i = Math.round(a * rate); i < Math.min(n, Math.round(b * rate)); i++) e += out[i] * out[i]; return e }
+    assert.ok(energy(0, DOOR.gap) > 0 && energy(0, DOOR.gap) < energy(DOOR.gap, DOOR.seconds) * 0.2)
+    assert.ok(energy(0.15, DOOR.seconds) < energy(0, DOOR.seconds) * 0.01)
+    const goertzel = (hz: number, from: number, to: number) => { const c = 2 * Math.cos((2 * Math.PI * hz) / rate); let s1 = 0, s2 = 0; for (let i = from; i < to; i++) { const s0 = out[i] + c * s1 - s2; s2 = s1; s1 = s0 } return s1 * s1 + s2 * s2 - c * s1 * s2 }
+    const a = Math.round(DOOR.gap * rate), b = Math.round((DOOR.gap + 0.08) * rate)
+    assert.ok(goertzel(DOOR.thud[0][0], a, b) > 20 * goertzel(2000, a, b), 'the thud is low')
+    assert.ok(goertzel(DOOR.latch[0][0], 0, a) > 5 * goertzel(DOOR.thud[0][0], 0, a), 'the latch is not')
+    const again = new Float32Array(n)
+    renderDoor(rate, again)
+    assert.deepEqual(again, out)
+  }
+  assert.equal(doorLength(0), 0)
+  assert.equal(doorLength(Number.NaN), 0)
+  renderDoor(48000, new Float32Array(0))
+  assert.ok(DOOR.level > 0 && DOOR.level < 1)
 })

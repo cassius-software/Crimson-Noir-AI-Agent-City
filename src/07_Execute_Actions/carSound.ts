@@ -266,6 +266,14 @@ export function whineWave(p: Powertrain): { real: Float32Array; imag: Float32Arr
   return waveOf(s, 0x3b1e + (p.fuel === 'electric' ? 1 : 0))
 }
 
+/** A starter motor's wave: its own whir and the mesh of its pinion on the flywheel's ring, partial upon partial. */
+export function starterWave(): { real: Float32Array; imag: Float32Array } {
+  const s = new Float32Array(11)
+  for (let k = 1; k <= 10; k++) s[k] = 1 / Math.pow(k, 0.7)
+  s[3] *= 1.5; s[6] *= 1.3
+  return waveOf(s, 0x57a7)
+}
+
 /** Wheel turns a minute at `speed` m/s on wheels of `radius` m. */
 export const wheelRpmOf = (speed: number, radius: number): number => (Math.abs(speed) / (2 * Math.PI * radius)) * 60
 
@@ -423,15 +431,162 @@ export const PIPES: readonly Pipe[] = Object.freeze([
 export const pipeOf = (option: number): Pipe => PIPES[Number.isInteger(option) && option >= 0 && option < PIPES.length ? option : 0]
 
 /**
- * How many crackles a lifted throttle sets off: none unless the engine was pulling above 2,800 rpm and the pedal
+ * How many crackles a lifted throttle sets off: none unless the engine was pulling above 2,400 rpm and the pedal
  * came right up; then, as often as the powertrain and the pipe are ready to (`u` is a draw in [0, 1)), one to four,
  * and more of them the readier the two are.
  */
 export function popsOnLift(p: Powertrain, pipe: Pipe, rpm: number, loadBefore: number, loadNow: number, u: number): number {
-  if (p.pops <= 0 || rpm < 2800 || loadBefore < 0.6 || loadNow > 0.25) return 0
+  if (p.pops <= 0 || rpm < 2400 || loadBefore < 0.6 || loadNow > 0.25) return 0
   const ready = Math.min(1, p.pops * pipe.pops * 0.4)
   return u < ready ? 1 + Math.min(3, Math.floor(u * 4)) : 0
 }
+
+/**
+ * The crackle a lifted throttle sets off, as bangs written into `out` in pairs (seconds after the lift, strength
+ * 0..1); returns how many. The bangs popsOnLift counts come first, a tenth of a second or so apart; a pipe and an
+ * engine ready enough to crackle on most lifts then trail off in smaller ones, closer together. `draw` gives the
+ * numbers in [0, 1) the whole burst is made from, so the same draws make the same burst.
+ */
+export function crackleOf(p: Powertrain, pipe: Pipe, rpm: number, loadBefore: number, loadNow: number, draw: () => number, out: Float32Array): number {
+  const room = out.length >> 1
+  const bangs = Math.min(room, popsOnLift(p, pipe, rpm, loadBefore, loadNow, draw()))
+  if (bangs <= 0) return 0
+  let n = 0, t = 0.05 + 0.07 * draw()
+  for (let i = 0; i < bangs; i++) {
+    out[n * 2] = t; out[n * 2 + 1] = 0.6 + 0.4 * draw(); n++
+    t += 0.07 + 0.15 * draw()
+  }
+  const trail = Math.min(room - n, Math.max(0, Math.floor((p.pops * pipe.pops * 0.4 - 0.3) * 14)))
+  for (let i = 0; i < trail; i++) {
+    out[n * 2] = t; out[n * 2 + 1] = (0.16 + 0.3 * draw()) * (1 - i / (trail + 2)); n++
+    t += 0.035 + 0.075 * draw()
+  }
+  return n
+}
+
+/**
+ * Starting an engine. The door shuts and `key` seconds pass; the starter motor turns the engine at `crankRpm` for
+ * `crank` seconds (a diesel takes longer), whirring, and every compression drags both down by `drag`; then the engine
+ * catches, flares `flare` times past its idle and settles with `settle`. Switched off, it runs down to `stopRpm` in
+ * `runDown` seconds and is silent; the door then shuts behind whoever left it, and `leave` seconds later the car is
+ * as quiet as any parked one. A driver who pulls away before the engine has caught is not made to wait for it.
+ */
+export const STARTER = Object.freeze({
+  key: 0.32,
+  crankRpm: 230,
+  crank: Object.freeze({ petrol: 0.55, diesel: 0.9 }),
+  drag: 0.14,
+  flare: 1.9,
+  settle: 0.32,
+  /** The starter motor's own whir (starterWave): its rate, Hz, and its level before distance. */
+  whirHz: 410,
+  whir: 0.07,
+  stopRpm: 140,
+  runDown: 0.8,
+  leave: 0.4,
+})
+
+/**
+ * What a starting engine does at one moment: whether it sounds yet (0 before the key is turned), the revs it is
+ * turned at or flares to, its load, and the starter's whir.
+ */
+export interface Start { alive: number; rpm: number; load: number; whirHz: number; whir: number }
+
+/**
+ * An engine `t` seconds after its key was turned, written into `out`; false once it runs by itself (and at once for
+ * an electric motor, which has nothing to turn over).
+ */
+export function starterAt(p: Powertrain, t: number, out: Start): boolean {
+  if (p.fuel === 'electric' || !(t >= 0)) return false
+  const crank = STARTER.crank[p.fuel === 'diesel' ? 'diesel' : 'petrol']
+  out.alive = 1
+  if (t < STARTER.key) { out.alive = 0; out.rpm = STARTER.stopRpm; out.load = 0; out.whirHz = STARTER.whirHz * 0.6; out.whir = 0; return true }
+  t -= STARTER.key
+  if (t < crank) {
+    // One compression for every two cylinders each turn: the beat a listener knows a starter by.
+    const beats = (STARTER.crankRpm / 60) * (cylindersOf(p) / 2)
+    const dragged = 1 - STARTER.drag * (0.5 - 0.5 * Math.cos(2 * Math.PI * beats * t))
+    out.rpm = STARTER.crankRpm * dragged
+    out.load = 0.2
+    out.whirHz = STARTER.whirHz * dragged * (0.6 + 0.4 * clamp01(t / 0.12))
+    out.whir = STARTER.whir
+    return true
+  }
+  const since = t - crank
+  if (since > STARTER.settle * 5) return false
+  out.rpm = p.idleRpm * (1 + (STARTER.flare - 1) * Math.exp(-since / STARTER.settle))
+  out.load = 0.3 + 0.5 * Math.exp(-since / 0.1)
+  out.whirHz = STARTER.whirHz
+  out.whir = STARTER.whir * (1 - clamp01(since / 0.08))
+  return true
+}
+
+/**
+ * Air let go, as a band of noise struck once that dies away (its centre, Hz; its sharpness; its level before
+ * distance; the time constant it dies with, s): a petrol engine's turbocharger dumping its boost when the throttle shuts (a
+ * diesel has no throttle to shut, so it does not), and a heavy vehicle's air brakes exhausting as it comes to rest.
+ */
+export const VENT = Object.freeze({
+  blowOff: Object.freeze({ hz: 4600, q: 1.4, level: 0.7, tau: 0.09 }),
+  brakes: Object.freeze({ hz: 3400, q: 0.8, level: 1.1, tau: 0.2 }),
+})
+export interface Vent { readonly hz: number; readonly q: number; readonly level: number; readonly tau: number }
+
+/**
+ * A door shut, as a short rendered sound (no band of noise can thud): the latch's click, and `gap` seconds on the
+ * door in its frame, which is a few low partials that die within a tenth of a second and the puff of the cabin's air.
+ * `level` is its loudness before distance.
+ */
+export const DOOR = Object.freeze({
+  seconds: 0.2,
+  gap: 0.022,
+  level: 0.28,
+  /** The latch: partials (Hz, strength) that die with `latchTau`. */
+  latch: Object.freeze([[1700, 0.22], [2350, 0.16], [3100, 0.1]] as const),
+  latchTau: 0.004,
+  /** The door in its frame: partials (Hz, strength, the time constant each dies with). */
+  thud: Object.freeze([[92, 1, 0.034], [141, 0.6, 0.024], [212, 0.32, 0.014]] as const),
+  puff: 0.22,
+  puffTau: 0.02,
+})
+
+/** How many samples a door shut takes at `sampleRate`. */
+export const doorLength = (sampleRate: number): number => (sampleRate > 0 && Number.isFinite(sampleRate) ? Math.round(DOOR.seconds * sampleRate) : 0)
+
+/** Renders a door shut into `out` (normally doorLength samples): the same samples for the same rate, silent at both ends. */
+export function renderDoor(sampleRate: number, out: Float32Array): void {
+  const n = out.length
+  if (n === 0 || !(sampleRate > 0)) return
+  const at = Math.round(DOOR.gap * sampleRate), fade = Math.max(1, Math.round(0.02 * sampleRate))
+  let low = 0, peak = 0
+  for (let i = 0; i < n; i++) {
+    const t = i / sampleRate
+    let s = 0
+    // The latch starts on a rising edge of half a millisecond, so nothing steps.
+    const click = Math.exp(-t / DOOR.latchTau) * Math.min(1, t / 0.0005)
+    for (const [hz, a] of DOOR.latch) s += a * click * Math.sin(2 * Math.PI * hz * t)
+    if (i >= at) {
+      const u = (i - at) / sampleRate, rise = 1 - Math.exp(-u / 0.0015)
+      for (const [hz, a, tau] of DOOR.thud) s += a * rise * Math.exp(-u / tau) * Math.sin(2 * Math.PI * hz * u)
+      // The cabin's air: noise through a low-pass near 400 Hz.
+      low += (draw(i, 0xd002) * 2 - 1 - low) * Math.min(1, (2 * Math.PI * 400) / sampleRate)
+      s += DOOR.puff * 4 * low * rise * Math.exp(-u / DOOR.puffTau)
+    }
+    if (i >= n - fade) s *= (n - 1 - i) / fade
+    out[i] = s
+    if (Math.abs(s) > peak) peak = Math.abs(s)
+  }
+  if (peak > 0) for (let i = 0; i < n; i++) out[i] /= peak
+}
+
+/** How hard a turbocharger sighs when the throttle shuts, 0..1: by the boost it was holding, nothing under 0.4 of it. */
+export function blowOffOf(p: Powertrain, boostBefore: number, loadNow: number): number {
+  if (p.fuel !== 'petrol' || p.turbo <= 0 || loadNow > 0.25 || !(boostBefore >= 0.4)) return 0
+  return Math.min(1, p.turbo * clamp01(boostBefore))
+}
+
+/** Whether air brakes exhaust now: a vehicle that has them, at rest (under 0.3 m/s) after rolling faster than 2 m/s. */
+export const airBrakesOn = (p: Powertrain, fastest: number, speed: number): boolean => p.air && fastest > 2 && Math.abs(speed) < 0.3
 
 /**
  * How fast a car slides sideways, m/s: its velocity across its own heading (forward is (sin h, 0, cos h)).

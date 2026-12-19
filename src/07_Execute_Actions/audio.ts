@@ -31,9 +31,10 @@ import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { eavesdrop, impulseLength, renderImpulse, roomKey, sabineRt60, transmissionLoss, type Room } from './acoustics.ts'
 import { CAPTIONS, type CaptionEvent, type SoundKind, type SoundPhase } from './captions.ts'
 import {
-  POWERTRAINS, alertHz, boostToward, emittersOf, engineCutoff as blockCutoff, engineLevel as blockLevel, engineWave as blockWave, exhaustCutoff, exhaustLevel,
-  exhaustWave, gearOf, loadOf, loudnessOf, pipeOf, powertrainOf, raspLevel, revsToward, rpmOf, sideSlip, squealHz, squealLevel, wheelRadiusOf, whineOf, whineWave,
-  type Powertrain, type PowertrainId,
+  DOOR, POWERTRAINS, STARTER, VENT, airBrakesOn, alertHz, blowOffOf, boostToward, crackleOf, doorLength, emittersOf, engineCutoff as blockCutoff, engineLevel as blockLevel,
+  engineWave as blockWave, exhaustCutoff, exhaustLevel, exhaustWave, gearOf, loadOf, loudnessOf, pipeOf, powertrainOf, raspLevel, revsToward, rpmOf, sideSlip,
+  renderDoor, squealHz, squealLevel, starterAt, starterWave, wheelRadiusOf, whineOf, whineWave,
+  type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
 
 export interface AudioFrame {
@@ -43,9 +44,10 @@ export interface AudioFrame {
    * The fleet: forward = (sin h, 0, cos h). The rest is what a car sounds like, each optional (absent: a sedan with a
    * factory pipe, its load read from how it gathers speed): its kind (car.ts VEHICLE_KINDS index), its throttle
    * (−1..1, the sign is the direction), its velocity over the ground (a tyre squeals by how fast it slides sideways),
-   * its handbrake, and the exhaust its build wears (carBuild.ts `exhaust`).
+   * its handbrake, the exhaust its build wears (carBuild.ts `exhaust`), and whether its engine runs (false: a parked
+   * car with nobody at its wheel, which is silent; the pass it turns true the door shuts and the engine is started).
    */
-  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; kind?: number; throttle?: number; vx?: number; vz?: number; handbrake?: boolean; pipe?: number }[]
+  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; kind?: number; throttle?: number; vx?: number; vz?: number; handbrake?: boolean; pipe?: number; running?: boolean }[]
   crowd: { near: number; waiting: number; crossing: number }   // agents drawn near the camera, waiting, crossing
   daylight: number                                              // 0 night … 1 day
   walk: { ew: boolean; ns: boolean }                            // walk signal active per axis
@@ -150,6 +152,8 @@ export const VOICE = {
    * beyond `tail[1]` m, where the ear cannot tell a car's two ends apart (a panner fed nothing costs nothing).
    */
   tail: [14, 26],
+  /** What a car whose engine is off must still come to at the listener to be given a voice (its tyres, rolling). */
+  heard: 1e-4,
 } as const
 
 /**
@@ -169,6 +173,18 @@ export const TRAIN = {
   shiftLoad: 0.3,
   blip: 0.7,
   blipTo: 0.55,
+  /**
+   * A crackle's bang: a band of noise (its centre through the factory pipe, Hz, and its sharpness) let out at the
+   * tips, its level at full strength before the pipe's own loudness, and the time constant it dies with, s. The load
+   * a lift is judged against is the hardest of the last `pull` seconds or so (its time constant).
+   */
+  pop: 0.5,
+  popHz: 520,
+  popQ: 0.7,
+  popTau: 0.011,
+  pull: 0.6,
+  /** A squeal loud enough to caption (squealLevel). */
+  squealHeard: 0.3,
 } as const
 
 /**
@@ -572,9 +588,10 @@ const before = new Int32Array(MAX_VOICES)
  * `age[j]` how long it has held it. The loudest cars at the listener win (the driven car always does);
  * a voiced car keeps a `VOICE.keep` advantage and cannot be displaced for `VOICE.minHold` seconds, and a car
  * that keeps its voice keeps the same slot. New cars take idle slots before just-released ones, which
- * still have to fade. Allocation-free (module scratch). Returns how many slots changed.
+ * still have to fade. A car marked in `spent` (its engine off and run down) is heard only by its tyres, so one that
+ * stands takes no voice. Allocation-free (module scratch). Returns how many slots changed.
  */
-export function assignVoices(cars: readonly CarSample[], lx: number, lz: number, dt: number, slots: Int32Array, age: Float32Array): number {
+export function assignVoices(cars: readonly CarSample[], lx: number, lz: number, dt: number, slots: Int32Array, age: Float32Array, spent?: Uint8Array): number {
   const k = Math.min(slots.length, age.length, MAX_VOICES)
   const step = dt > 0 ? dt : 0
   let n = 0
@@ -590,7 +607,9 @@ export function assignVoices(cars: readonly CarSample[], lx: number, lz: number,
       const dx = c.x - lx, dz = c.z - lz
       const d = Math.sqrt(dx * dx + dz * dz)
       if (!(d <= (held >= 0 ? VOICE.maxDistance * VOICE.release : VOICE.maxDistance))) continue
-      s = carLoudness(c.speed, c.kind === undefined ? 1 : loudnessOf(powertrainOf(c.kind))) * distanceGain(d, VOICE.refDistance, VOICE.rolloff)
+      const quiet = spent !== undefined && spent[i] === 1
+      s = carLoudness(c.speed, quiet ? 0 : c.kind === undefined ? 1 : loudnessOf(powertrainOf(c.kind))) * distanceGain(d, VOICE.refDistance, VOICE.rolloff)
+      if (quiet && !(s > VOICE.heard)) continue
       if (held >= 0) s = age[held] < VOICE.minHold ? 1e9 : s * VOICE.keep
     }
     if (n === k && !(s > topScore[k - 1])) continue
@@ -864,6 +883,21 @@ class Knob {
     this.param.cancelScheduledValues(now)
     this.param.setValueAtTime(v, now)
   }
+
+  /** A burst: at `when` the value steps to `v`, then dies away with `tau`. The next glide or jump is always sent. */
+  strike(v: number, when: number, tau: number): void {
+    if (!representable(v)) return
+    this.last = Number.NaN
+    this.param.setValueAtTime(v, when)
+    this.param.setTargetAtTime(0, when + 0.002, tau)
+  }
+
+  /** Calls off every burst still to come and lets what sounds die away with `tau`. */
+  hush(now: number, tau: number): void {
+    this.last = 0
+    this.param.cancelScheduledValues(now)
+    this.param.setTargetAtTime(0, now, tau)
+  }
 }
 
 /**
@@ -984,6 +1018,12 @@ interface CarVoice {
   /** A sliding tyre's squeal. */
   squealCut: Knob
   squealGain: Knob
+  /** A crackle's bangs: a band of the noise let out at the tips (struck, never held), and the band, which the pipe sets. */
+  popGain: Knob
+  popBand: BiquadFilterNode
+  /** One band of the noise struck once: a turbocharger's sigh, air brakes (carSound.ts VENT). */
+  airBand: BiquadFilterNode
+  airGain: Knob
   /** The three oscillators (engine, exhaust, whine), each given its powertrain's wave when the voice takes a car. */
   oscs: readonly [OscillatorNode, OscillatorNode, OscillatorNode]
   /** The powertrain those waves are of ('' before the first car), and the car's own (carSound.ts). */
@@ -1000,6 +1040,15 @@ interface CarVoice {
   /** Until when an upshift cuts the torque, and when the Garage's rev began (−Infinity: none). */
   cutUntil: number
   blipAt: number
+  /** The hardest the engine has pulled lately (a lift after it crackles), and the fastest the car has rolled since it last stood. */
+  pull: number
+  rolled: number
+  /** Its tyres' squeal is captioned. */
+  squeal: boolean
+  /** The turn of the key (Soundscape.turnedAt) whose door has been heard (NaN: none). */
+  door: number
+  /** The whine's oscillator plays the starter motor's wave. */
+  cranked: boolean
   sources: AudioScheduledSourceNode[]
   /** Car index currently sounding (−1 = idle); the pool's assignment is in Soundscape.slots. */
   car: number
@@ -1105,6 +1154,8 @@ interface Reverb {
   key: string
   pendingKey: string | null
   swapAt: number
+  /** The convolver would not take an impulse: the room is given up (every send stays at nothing), the city is not. */
+  refused: boolean
   cache: Map<string, AudioBuffer>
   /** The group sends (the car voices, the speech voice and the peers carry their own). */
   beds: Knob
@@ -1121,6 +1172,10 @@ interface Graph {
   voices: CarVoice[]
   /** Each powertrain's three waves (engine, exhaust, whine); a motor has no exhaust (null: the oscillator keeps its last, at no level). */
   waves: Readonly<Record<PowertrainId, readonly [PeriodicWave, PeriodicWave | null, PeriodicWave]>>
+  /** A starter motor's wave, lent to a voice's whine oscillator while its engine is turned over. */
+  starter: PeriodicWave
+  /** A door shut (carSound.ts renderDoor), played by a fresh source each time. */
+  door: AudioBuffer
   beds: Bed[]
   babble: AudioBuffer
   /** Babble still rendering (one ~1 ms chunk per control pass); null once the beds play. */
@@ -1181,6 +1236,19 @@ export class Soundscape {
   private room: Room | undefined
   /** Caption states: the cabin, and the murmur bed with its hysteresis (CAPTIONS.ambientOn/Off, busy). */
   private cabinOn = false
+  /**
+   * Each car's engine as of the last pass (1 running, 0 off, −1 not yet seen), when it last changed (−Infinity: not
+   * since it was first seen), and whether it is off and run down, so it holds no voice.
+   */
+  private ran = new Int8Array(0)
+  private turnedAt = new Float64Array(0)
+  private spent = new Uint8Array(0)
+  /** The draws a crackle is made from: the soundscape's own sequence, so the same drive crackles the same way. */
+  private seed = 0x5eed1e
+  private readonly draw = (): number => {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
+    return this.seed / 4294967296
+  }
   private murmurOn = false
   private murmurBusy = false
   private murmurAt = -Infinity
@@ -1250,7 +1318,7 @@ export class Soundscape {
     // send stays at nothing (dry): a region has no page-side geometry to find rooms in.
     const rv = g.reverb
     if (rv) this.reverberate(rv, ctx, f.room, now)
-    const wet = rv && rv.key !== '' && rv.pendingKey === null ? 1 : 0
+    const wet = rv && !rv.refused && rv.key !== '' && rv.pendingKey === null ? 1 : 0
 
     const cars = f.cars
     let lvx = 0, lvz = 0, player = -1
@@ -1266,7 +1334,22 @@ export class Soundscape {
     }
     const outside = interior ? CABIN.outside : 1
 
-    assignVoices(cars, L.x, L.z, dt, this.slots, this.age)
+    // Whose engine runs. One just turned on has its door shut and is started; one switched off runs down, and then
+    // holds no voice. A car first seen is taken as it is found: the city does not start every engine at once.
+    if (this.ran.length !== cars.length) {
+      this.ran = new Int8Array(cars.length).fill(-1)
+      this.turnedAt = new Float64Array(cars.length).fill(-Infinity)
+      this.spent = new Uint8Array(cars.length)
+    }
+    for (let i = 0; i < cars.length; i++) {
+      const on = cars[i].running === false ? 0 : 1
+      if (this.ran[i] !== on) {
+        if (this.ran[i] >= 0) this.turnedAt[i] = now
+        this.ran[i] = on
+      }
+      this.spent[i] = on === 0 && now - this.turnedAt[i] > STARTER.runDown + STARTER.leave ? 1 : 0
+    }
+    assignVoices(cars, L.x, L.z, dt, this.slots, this.age, this.spent)
     for (let j = 0; j < g.voices.length; j++) {
       const v = g.voices[j]
       const next = this.slots[j]
@@ -1276,6 +1359,9 @@ export class Soundscape {
           v.fading = true
           v.switchAt = now + VOICE.fade * 6
           for (const k of gainsOf(v)) k.glide(0, now, VOICE.fade)
+          // A crackle's later bangs, or a door's thud, are still to come: they belong to the car the voice is leaving.
+          v.popGain.hush(now, VOICE.fade)
+          v.airGain.hush(now, VOICE.fade)
           this.silenceVoice(v, now)
         } else if (now >= v.switchAt) this.attach(v, next, cars, now, L.x, L.z, lvx, lvz)
       } else if (v.fading) v.fading = false
@@ -1283,7 +1369,14 @@ export class Soundscape {
 
       const c = cars[v.car]
       const train = v.train, electric = train.fuel === 'electric'
+      // Its engine: running, being started (the door, the key, the starter, the flare), or switched off and running down.
+      const runs = c.running !== false
       const speed = Math.abs(c.speed)
+      let turned = this.turnedAt[v.car]
+      let starting = runs && starterAt(train, now - turned, START)
+      // A driver who pulls away before the engine has caught is not made to wait for it: it is simply running.
+      if (starting && (speed > 1 || pedalOf(c) > 0.15)) { starting = false; turned = this.turnedAt[v.car] = -Infinity }
+      const alive = starting ? START.alive : runs ? 1 : 0
       v.accel += ((speed - v.speed) / dt - v.accel) * Math.min(1, dt / 0.25)
       v.speed = speed
       const throttle = pedalOf(c)
@@ -1303,12 +1396,17 @@ export class Soundscape {
         if (c.player && speed < 0.5 && !electric) v.blipAt = now
       }
       const blip = (now - v.blipAt) / TRAIN.blip
+      // The pedal as the pipe feels it: the driver's, or the Garage's own foot while it revs the engine.
+      let pedal = throttle
       if (blip >= 0 && blip < 1 && speed < 0.5) {
         const rev = Math.sin(Math.PI * Math.min(1, blip * 1.6)) * (blip < 0.3125 ? 1 : 0.6)
         target = Math.max(target, train.idleRpm + (train.redlineRpm * TRAIN.blipTo - train.idleRpm) * rev)
         load = Math.max(load, blip < 0.3125 ? 0.9 : 0.15)
+        if (blip < 0.3125) pedal = 1
       }
+      if (starting) { target = START.rpm; load = START.load } else if (!runs) { target = 0; load = 0 }
       v.rpm = revsToward(v.rpm, target, dt)
+      if (!electric && v.rpm < STARTER.stopRpm) v.rpm = STARTER.stopRpm
       v.load = load
       const rpm = v.rpm
       const pipe = pipeOf(v.pipe)
@@ -1338,25 +1436,64 @@ export class Soundscape {
       v.pipeCut.glide(exhaustCutoff(train, rpm, load, pipe.bright), now, 0.1)
       v.tyreCut.glide(tyreCutoff(speed) * doppler, now, 0.1)
       const block = own ? CABIN.ownEngine : outside, rubber = own ? CABIN.ownTyres : outside
-      const engine = blockLevel(train, rpm, load, speed) * TRAIN.block, exhaust = exhaustLevel(train, rpm, load) * pipe.gain * TRAIN.pipe, tyres = tyreLevel(speed)
-      v.engineGain.glide(engine * block, now, 0.08)
+      const engine = blockLevel(train, rpm, load, speed) * TRAIN.block * alive, exhaust = exhaustLevel(train, rpm, load) * pipe.gain * TRAIN.pipe * alive, tyres = tyreLevel(speed)
+      // An engine switched off dies away slower than a running one follows its pedal: the run-down is heard.
+      const tau = runs ? 0.08 : 0.2
+      v.engineGain.glide(engine * block, now, tau)
       const piped = exhaust * (own ? CABIN.ownExhaust : outside)
-      v.pipeNear.glide(piped * Math.sqrt(near), now, 0.08)
-      v.pipeFar.glide(piped * Math.sqrt(1 - near), now, 0.08)
+      v.pipeNear.glide(piped * Math.sqrt(near), now, tau)
+      v.pipeFar.glide(piped * Math.sqrt(1 - near), now, tau)
       v.tyreGain.glide(tyres * rubber, now, 0.08)
-      const rasp = raspLevel(train, rpm, load) * block
-      v.raspGain.glide(rasp * TRAIN.rasp, now, 0.08)
-      v.raspDepth.glide(rasp * TRAIN.raspDepth, now, 0.08)
+      const rasp = raspLevel(train, rpm, load) * block * alive
+      v.raspGain.glide(rasp * TRAIN.rasp, now, tau)
+      v.raspDepth.glide(rasp * TRAIN.raspDepth, now, tau)
+      v.x = x; v.z = z
+      // A door shuts as somebody takes the wheel (before the key is turned) or leaves it (once the engine has run
+      // down): the latch and a thud at the car, once for each turn of the key.
+      const since = now - turned
+      const doorDue = v.door !== turned && since < (runs ? STARTER.key : STARTER.runDown + STARTER.leave)
+      if (doorDue && (runs || since >= STARTER.runDown)) {
+        v.door = turned
+        this.slam(ctx, g, v, block, now)
+        // Getting in, the door is the first word of the line the starter then takes over; getting out, its last.
+        if (!own && !runs) this.emit('engine', 'change', v.car, x, z, now, { detail: 'door' })
+      }
+      // Its engine's line ends when it is off and the door, if one is still to come, has been heard.
+      const ended = !runs && (v.door === turned || !doorDue)
+      // A throttle that shuts after a pull: the turbocharger lets its boost go, and unburnt fuel crackles in the pipe.
+      const shut = c.throttle === undefined ? load <= 0.25 : pedal < 0.05
+      if (runs && !starting && shut && v.pull >= 0.6) {
+        const sigh = blowOffOf(train, v.boost, 0)
+        if (sigh > 0) this.vent(v, VENT.blowOff, sigh * block, now)
+        const bangs = crackleOf(train, pipe, rpm, v.pull, 0, this.draw, BANGS)
+        const bang = TRAIN.pop * train.exhaust * pipe.gain * (own ? CABIN.ownExhaust : outside)
+        for (let b = 0; b < bangs; b++) v.popGain.strike(BANGS[b * 2 + 1] * bang, now + BANGS[b * 2], TRAIN.popTau)
+        if (bangs > 0 && !own) { v.captionAt = now; this.emit('engine', 'change', v.car, x, z, now, { detail: 'crackle' }) }
+        v.pull = 0
+      } else v.pull = Math.max(runs && !starting ? load : 0, v.pull * Math.exp(-dt / TRAIN.pull))
+      // Air brakes exhaust as a heavy vehicle comes to rest.
+      if (airBrakesOn(train, v.rolled, speed)) {
+        v.rolled = 0
+        this.vent(v, VENT.brakes, block, now)
+        if (!own && runs) { v.captionAt = now; this.emit('engine', 'change', v.car, x, z, now, { detail: 'air' }) }
+      } else if (speed > v.rolled) v.rolled = speed
       if (train.turbo > 0) v.boost = boostToward(v.boost, load, rpm, dt)
       whineOf(train, speed, load, v.boost, v.wheel, WHINE)
-      v.whineFreq.glide(WHINE.hz * v.scale * doppler, now, 0.05)
-      v.whineGain.glide(WHINE.level * block, now, 0.08)
+      // The starter motor's whir takes the whine's oscillator while it turns the engine: its wave goes on with the key
+      // and comes off once the engine has settled, both while the whine is at nothing.
+      if (starting !== v.cranked) {
+        v.cranked = starting
+        v.oscs[2].setPeriodicWave(starting ? g.starter : g.waves[train.id][2])
+      }
+      const whir = starting && START.whir > 0
+      v.whineFreq.glide((whir ? START.whirHz : WHINE.hz) * v.scale * doppler, now, whir ? 0.012 : 0.05)
+      v.whineGain.glide((whir ? START.whir : WHINE.level * alive) * block, now, whir ? 0.02 : 0.08)
       const slip = slipOf(c)
+      const squeal = squealLevel(slip, speed, c.handbrake === true)
       v.squealCut.glide(squealHz(slip) * v.scale * doppler, now, 0.05)
-      v.squealGain.glide(squealLevel(slip, speed, c.handbrake === true) * TRAIN.squeal * rubber, now, 0.05)
+      v.squealGain.glide(squeal * TRAIN.squeal * rubber, now, 0.05)
       v.send?.glide(own ? 0 : wet * eavesdrop(Math.hypot(x - L.x, z - L.z), 0).reverbSend, now, REVERB.glide)
-      v.x = x; v.z = z
-      this.captionVoice(v, own, speed, doppler, shift, tyres > engine + exhaust, now)
+      this.captionVoice(v, own, !ended, starting ? (START.alive > 0 ? 'starting' : 'door') : '', speed, doppler, shift, tyres > engine + exhaust, squeal >= TRAIN.squealHeard, now)
     }
 
     const level = murmurLevel(f.crowd.near, f.crowd.waiting, f.crowd.crossing, f.daylight)
@@ -1420,7 +1557,7 @@ export class Soundscape {
    * waits REVERB.swap while the sends glide to nothing, then swaps. A room returning to the set bucket cancels the wait.
    */
   private reverberate(rv: Reverb, ctx: AudioContext, room: Room | undefined, now: number): void {
-    if (!room) return
+    if (!room || rv.refused) return
     const key = roomKey(room)
     if (key === rv.key) { rv.pendingKey = null; return }
     if (rv.key !== '') {
@@ -1431,24 +1568,37 @@ export class Soundscape {
     if (!buffer) {
       if (rv.cache.size >= REVERB.cache) rv.cache.clear()
       const rt60 = sabineRt60(room)
-      buffer = ctx.createBuffer(1, impulseLength(rt60, SYNTH_RATE), SYNTH_RATE)
-      renderImpulse(rt60, SYNTH_RATE, REVERB.seed, buffer.getChannelData(0))
+      // A convolver takes an impulse at its context's own rate and no other (it refuses the rest outright, where a
+      // looped source would resample), so the tail is rendered at that rate and not at the synthesis rate.
+      const rate = ctx.sampleRate
+      buffer = ctx.createBuffer(1, impulseLength(rt60, rate), rate)
+      renderImpulse(rt60, rate, REVERB.seed, buffer.getChannelData(0))
       rv.cache.set(key, buffer)
     }
-    rv.convolver.buffer = buffer
+    // An impulse the convolver will not take costs the room, never the sound: a throw here used to end the whole pass.
+    try { rv.convolver.buffer = buffer } catch { rv.refused = true; return }
     rv.key = key
     rv.pendingKey = null
   }
 
-  /** A car voice's captions: its motion word (with a Doppler dead band so a crossing car does not flap), gear shifts, tyres. */
-  private captionVoice(v: CarVoice, own: boolean, speed: number, doppler: number, shift: 'up' | 'down' | null, tyres: boolean, now: number): void {
+  /**
+   * A car voice's captions: its motion word (with a Doppler dead band so a crossing car does not flap), an engine
+   * being started, gear shifts, and its tyres (their roll where it is louder than the engine, their squeal).
+   */
+  private captionVoice(v: CarVoice, own: boolean, runs: boolean, starting: '' | 'door' | 'starting', speed: number, doppler: number, shift: 'up' | 'down' | null, tyres: boolean, squeal: boolean, now: number): void {
     if (own) {
       // The driver's own car is not captioned (the cabin line says it all); a voice that becomes the driven car ends its line.
       if (v.word !== 'own') { this.silenceVoice(v, now); v.word = 'own' }
       return
     }
-    const word = speed < 0.5 ? 'idle' : doppler > 1.01 ? 'approaching' : doppler < 0.99 ? 'passing' : v.word === 'approaching' || v.word === 'passing' ? v.word : 'passing'
-    if (v.word === '' || v.word === 'own') {
+    const word = starting !== '' ? starting : speed < 0.5 ? 'idle' : doppler > 1.01 ? 'approaching' : doppler < 0.99 ? 'passing' : v.word === 'approaching' || v.word === 'passing' ? v.word : 'passing'
+    if (!runs) {
+      // An engine switched off ends its line (its tyres may still be heard: a parked car shoved along).
+      if (v.word !== '') {
+        if (v.word !== 'own') this.emit('engine', 'stop', v.car, v.x, v.z, now)
+        v.word = ''
+      }
+    } else if (v.word === '' || v.word === 'own') {
       v.word = word
       v.captionAt = now
       this.emit('engine', 'start', v.car, v.x, v.z, now, { detail: word })
@@ -1462,20 +1612,43 @@ export class Soundscape {
     } else if (now - v.captionAt >= CAPTION_REFRESH) {
       v.captionAt = now
       this.emit('engine', 'start', v.car, v.x, v.z, now, { detail: word })
-      if (v.tyres) this.emit('tyres', 'start', v.car, v.x, v.z, now)
+      if (v.tyres || v.squeal) this.emit('tyres', 'start', v.car, v.x, v.z, now, v.squeal ? SQUEAL : undefined)
     }
-    if (tyres !== v.tyres) {
+    if (tyres !== v.tyres || squeal !== v.squeal) {
+      const had = v.tyres || v.squeal, has = tyres || squeal
       v.tyres = tyres
-      this.emit('tyres', tyres ? 'start' : 'stop', v.car, v.x, v.z, now)
+      v.squeal = squeal
+      this.emit('tyres', has ? (had ? 'change' : 'start') : 'stop', v.car, v.x, v.z, now, squeal ? SQUEAL : undefined)
     }
+  }
+
+  /** A door shut at a voice's car: one fresh source of the rendered sound into the voice's panner, gone when it ends. */
+  private slam(ctx: AudioContext, g: Graph, v: CarVoice, level: number, now: number): void {
+    if (!representable(level) || !(level > 0)) return
+    const src = ctx.createBufferSource()
+    src.buffer = g.door
+    const gain = ctx.createGain()
+    gain.gain.value = DOOR.level * level
+    src.connect(gain)
+    gain.connect(v.pan.node)
+    src.onended = () => { src.disconnect(); gain.disconnect() }
+    src.start(now)
+  }
+
+  /** Strikes a voice's one band of air once at `when` (carSound.ts VENT): its centre and sharpness, then the burst. */
+  private vent(v: CarVoice, kind: Vent, level: number, when: number): void {
+    setParam(v.airBand.frequency, kind.hz, when)
+    setParam(v.airBand.Q, kind.q, when)
+    v.airGain.strike(kind.level * level, when, kind.tau)
   }
 
   /** Ends a car voice's captions (released, fading, or become the driven car). */
   private silenceVoice(v: CarVoice, now: number): void {
     if (v.word !== '' && v.word !== 'own') this.emit('engine', 'stop', v.car, v.x, v.z, now)
-    if (v.tyres) this.emit('tyres', 'stop', v.car, v.x, v.z, now)
+    if (v.tyres || v.squeal) this.emit('tyres', 'stop', v.car, v.x, v.z, now)
     v.word = ''
     v.tyres = false
+    v.squeal = false
   }
 
   /** The murmur's caption, at the first bed: on past ambientOn, off under ambientOff, 'busy' past CAPTIONS.busy. */
@@ -1953,6 +2126,8 @@ export class Soundscape {
     const waveOf = (w: { real: Float32Array; imag: Float32Array }): PeriodicWave => ctx.createPeriodicWave(w.real, w.imag)
     const waves = Object.fromEntries(Object.values(POWERTRAINS).map((p) => [p.id, [waveOf(blockWave(p)), p.exhaust > 0 ? waveOf(exhaustWave(p)) : null, waveOf(whineWave(p))] as const])) as Graph['waves']
     const first = POWERTRAINS.four
+    const door = ctx.createBuffer(1, doorLength(SYNTH_RATE), SYNTH_RATE)
+    renderDoor(SYNTH_RATE, door.getChannelData(0))
     let hrtf = true
     const voices: CarVoice[] = []
     for (let j = 0; j < this.voiceCount; j++) {
@@ -2033,6 +2208,25 @@ export class Soundscape {
       hiss.connect(squealFilter)
       squealFilter.connect(squealGain)
       squealGain.connect(pan.node)
+      // A crackle is a band of the noise let out at the tips for an instant, as loud as the pipe is and no quieter for
+      // the engine having just come off its load; a sigh of air, or a door, is one more band, struck at the engine's place.
+      const popBand = ctx.createBiquadFilter()
+      popBand.type = 'bandpass'
+      popBand.Q.value = TRAIN.popQ
+      kRate(popBand.frequency)
+      const popGain = ctx.createGain()
+      popGain.gain.value = 0
+      hiss.connect(popBand)
+      popBand.connect(popGain)
+      popGain.connect(tail.node)
+      const airBand = ctx.createBiquadFilter()
+      airBand.type = 'bandpass'
+      kRate(airBand.frequency)
+      const airGain = ctx.createGain()
+      airGain.gain.value = 0
+      hiss.connect(airBand)
+      airBand.connect(airGain)
+      airGain.connect(pan.node)
       osc.start(now)
       pipeOsc.start(now)
       whineOsc.start(now)
@@ -2055,8 +2249,10 @@ export class Soundscape {
         whineGain: new Knob(whineGain.gain, 0.0005),
         squealCut: new Knob(kRate(squealFilter.frequency), 0, 0.01),
         squealGain: new Knob(squealGain.gain, 0.002),
+        popGain: new Knob(popGain.gain, 0.002), popBand, airBand, airGain: new Knob(airGain.gain, 0.002),
         oscs: [osc, pipeOsc, whineOsc],
         waves: first.id, train: first, kind: 0, wheel: wheelRadiusOf(0), pipe: 0, rpm: first.idleRpm, boost: 0, load: 0.3, cutUntil: -Infinity, blipAt: -Infinity,
+        pull: 0, rolled: 0, squeal: false, door: Number.NaN, cranked: false,
         sources: [osc, pipeOsc, whineOsc, hiss],
         car: -1, fading: false, switchAt: 0, gear: 0, speed: 0, accel: 0, scale: 1,
         send: convolver ? sendFor(ctx, [pan.node, tail.node], convolver) : null, x: Number.NaN, z: Number.NaN, word: '', tyres: false, captionAt: -Infinity,
@@ -2133,7 +2329,7 @@ export class Soundscape {
     }
 
     const reverb: Reverb | null = convolver && bedSend && toneSend && cueSend
-      ? { convolver, key: '', pendingKey: null, swapAt: 0, cache: new Map(), beds: new Knob(bedSend.gain, 0.002), tones: toneSend, cues: new Knob(cueSend.gain, 0.002) }
+      ? { convolver, key: '', pendingKey: null, swapAt: 0, refused: false, cache: new Map(), beds: new Knob(bedSend.gain, 0.002), tones: toneSend, cues: new Knob(cueSend.gain, 0.002) }
       : null
 
     const l = ctx.listener
@@ -2142,7 +2338,7 @@ export class Soundscape {
       ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
       : null
     return {
-      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, voices, waves, beds, babble, babbleJob,
+      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
     }
   }
@@ -2224,6 +2420,7 @@ export class Soundscape {
     for (const k of gainsOf(v)) k.jump(0, now)
     v.word = ''
     v.tyres = false
+    v.squeal = false
     if (next < 0 || next >= cars.length) { v.car = -1; return }
     const c = cars[next]
     const speed = Math.abs(c.speed)
@@ -2240,18 +2437,24 @@ export class Soundscape {
     v.load = 0.3
     v.cutUntil = -Infinity
     v.blipAt = -Infinity
+    v.pull = 0
+    v.rolled = speed
+    v.door = Number.NaN
     const throttle = pedalOf(c)
     v.gear = gearOf(train, speed, 0, v.wheel, v.scale, throttle)
-    const rpm = rpmOf(train, speed, v.gear, throttle, v.wheel, v.scale)
+    // An engine that is off, or only now being started, is taken from the bottom of its run-down, not from its idle.
+    const cold = train.fuel !== 'electric' && (c.running === false || starterAt(train, now - (next < this.turnedAt.length ? this.turnedAt[next] : -Infinity), START))
+    const rpm = cold ? STARTER.stopRpm : rpmOf(train, speed, v.gear, throttle, v.wheel, v.scale)
     v.rpm = rpm
     // The voice is silent here: its oscillators take the powertrain's waves and its pipe the car's resonances.
     const g = this.graph
-    if (g && v.waves !== train.id) {
+    if (g && (v.waves !== train.id || v.cranked)) {
       const w = g.waves[train.id]
       v.oscs[0].setPeriodicWave(w[0])
       if (w[1]) v.oscs[1].setPeriodicWave(w[1])
       v.oscs[2].setPeriodicWave(w[2])
       v.waves = train.id
+      v.cranked = false
     }
     this.fitPipe(v, now)
     setParam(v.raspBand.frequency, train.rasp[0], now)
@@ -2268,6 +2471,9 @@ export class Soundscape {
     v.tyreCut.jump(tyreCutoff(speed), now)
     v.x = x; v.z = z
     if (c.player) { v.word = 'own'; return }
+    // A car whose engine is off has no line until it is started (its tyres, if it rolls, the next pass captions), and
+    // one being started takes its first word from the start itself: the door, then the starter.
+    if (cold) return
     const doppler = dopplerFactor(x, z, fx * c.speed, fz * c.speed, lx, lz, lvx, lvz)
     v.word = speed < 0.5 ? 'idle' : doppler >= 1 ? 'approaching' : 'passing'
     v.captionAt = now
@@ -2281,6 +2487,7 @@ export class Soundscape {
   /** The pipe a voice's car wears: its two resonances, lifted by the pipe's own ring. Called while the note can take it (silent, or a change of exhaust). */
   private fitPipe(v: CarVoice, now: number): void {
     const ring = pipeOf(v.pipe).ring
+    setParam(v.popBand.frequency, TRAIN.popHz * Math.sqrt(pipeOf(v.pipe).bright), now)
     for (let i = 0; i < 2; i++) {
       const f = v.train.formants[i], node = v.formants[i]
       setParam(node.frequency, f[0], now)
@@ -2344,7 +2551,7 @@ function sendFor(ctx: AudioContext, from: AudioNode | readonly AudioNode[], conv
 
 /** Every level of a car voice: what fades to nothing before the voice changes car, and starts from nothing on the next. */
 function gainsOf(v: CarVoice): readonly Knob[] {
-  return [v.engineGain, v.tyreGain, v.pipeNear, v.pipeFar, v.raspGain, v.raspDepth, v.whineGain, v.squealGain]
+  return [v.engineGain, v.tyreGain, v.pipeNear, v.pipeFar, v.raspGain, v.raspDepth, v.whineGain, v.squealGain, v.popGain, v.airGain]
 }
 
 /** A car's throttle as the engine feels it, 0..1 (the sign is only the direction; absent or unreadable: closed). */
@@ -2372,6 +2579,10 @@ function setParam(p: AudioParam, v: number, now: number): void {
 
 const EMIT = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
 const WHINE = { hz: 0, level: 0 }
+const START: Start = { alive: 1, rpm: 0, load: 0, whirHz: 0, whir: 0 }
+const SQUEAL = Object.freeze({ detail: 'squeal' })
+/** A crackle's bangs (carSound.ts crackleOf): up to twelve pairs of a time and a strength. */
+const BANGS = new Float32Array(24)
 
 /** Disconnects a detached peer's nodes once its fade is inaudible (the stream itself stays the host's; its send, fed by nothing, is inert). */
 function releasePeer(p: Peer): void {

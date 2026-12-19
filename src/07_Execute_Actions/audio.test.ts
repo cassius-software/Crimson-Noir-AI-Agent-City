@@ -25,7 +25,7 @@ import {
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
 import { CAR, KIND } from './car.ts'
-import { PIPES, POWERTRAINS, alertHz, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
+import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
@@ -513,7 +513,18 @@ class LegacyPanner extends FakeNode {
 }
 
 /** A convolver (the room's tail), present only when FakeContext.reverb is set: the default graph stays dry. */
-class FakeConvolver extends FakeNode { buffer: FakeBuffer | null = null; normalize = true }
+class FakeConvolver extends FakeNode {
+  normalize = true
+  /** Set to refuse every impulse, as an engine with a rule of its own might. */
+  static refuse = false
+  #buffer: FakeBuffer | null = null
+  get buffer(): FakeBuffer | null { return this.#buffer }
+  /** As every browser does: an impulse at any rate but the context's own is refused outright (a source would resample). */
+  set buffer(b: FakeBuffer | null) {
+    if (b && (FakeConvolver.refuse || b.sampleRate !== this.ctx.sampleRate)) throw new Error(`NotSupportedError: the buffer sample rate of ${b.sampleRate} does not match the context rate of ${this.ctx.sampleRate} Hz`)
+    this.#buffer = b
+  }
+}
 /** A MediaStream source (a peer's voice), present only when FakeContext.streams is set. */
 class FakeStreamSource extends FakeNode {
   readonly stream: unknown
@@ -1570,14 +1581,16 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   tick(s, frame())
   assert.equal(bufferOf(), null)
   assert.equal(rv.key, '')
-  // The first room: set at once (nothing is wet yet), the impulse exactly acoustics.ts's at the synthesis rate.
+  // The first room: set at once (nothing is wet yet), the impulse exactly acoustics.ts's at the context's own rate
+  // (the only rate a convolver takes: the fake refuses any other, as a browser does).
   tick(s, frame({ room: CANYON }))
   const first = bufferOf()!
   assert.ok(first)
-  assert.equal(first.sampleRate, SYNTH_RATE)
-  assert.equal(first.length, impulseLength(sabineRt60(CANYON), SYNTH_RATE))
+  assert.notEqual(ctx.sampleRate, SYNTH_RATE, 'the test would prove nothing at the synthesis rate')
+  assert.equal(first.sampleRate, ctx.sampleRate)
+  assert.equal(first.length, impulseLength(sabineRt60(CANYON), ctx.sampleRate))
   const expected = new Float32Array(first.length)
-  renderImpulse(sabineRt60(CANYON), SYNTH_RATE, REVERB.seed, expected)
+  renderImpulse(sabineRt60(CANYON), ctx.sampleRate, REVERB.seed, expected)
   assert.deepEqual(first.data, expected)
   assert.equal(rv.key, roomKey(CANYON))
   // The same bucket: nothing rendered, the same buffer.
@@ -1591,7 +1604,7 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   tick(s, frame({ room: OPEN }), REVERB.swap + 0.01)
   const open = bufferOf()!
   assert.ok(open !== first, 'swapped')
-  assert.equal(open.length, impulseLength(sabineRt60(OPEN), SYNTH_RATE))
+  assert.equal(open.length, impulseLength(sabineRt60(OPEN), ctx.sampleRate))
   assert.equal(rv.pendingKey, null)
   // Back in the canyon: the cached impulse, by identity.
   tick(s, frame({ room: CANYON }))
@@ -2052,6 +2065,7 @@ interface TrainVoice {
   engineGain: { param: FakeParam }; tyreGain: { param: FakeParam }; pipeNear: { param: FakeParam }; pipeFar: { param: FakeParam }
   raspGain: { param: FakeParam }; raspDepth: { param: FakeParam }; whineGain: { param: FakeParam }; squealGain: { param: FakeParam }
   formants: [FakeBiquad, FakeBiquad]; raspBand: FakeBiquad; oscs: [FakeOsc, FakeOsc, FakeOsc]
+  popGain: { param: FakeParam }; popBand: FakeBiquad; airGain: { param: FakeParam }; airBand: FakeBiquad
 }
 const trainsOf = (s: Soundscape) => (s as unknown as { graph: { voices: TrainVoice[]; waves: Record<string, [unknown, unknown, unknown]> } }).graph
 const voiceOf = (s: Soundscape, index: number): TrainVoice => trainsOf(s).voices.find((v) => v.car === index)!
@@ -2329,4 +2343,344 @@ test('inside the car the driver\'s own exhaust is behind them, and every level o
   // The filters a new car resets are set while the voice is silent: after the fade, never during it.
   s.dispose()
   one.dispose()
+}))
+
+test('rooms: a convolver that refuses its impulse costs the room, never the sound', withFakes(() => {
+  FakeContext.reverb = true
+  FakeConvolver.refuse = true
+  try {
+    const s = new Soundscape()
+    s.unlock()
+    const rv = reverbOf(s)!
+    const room: Room = { x0: 190, z0: 0, x1: 210, z1: 400, height: 30, kind: 'canyon' }
+    const cars: CarSample[] = [{ ...car(204, 205, 8, 0), kind: KIND.sedan, throttle: 0.4 }]
+    for (let i = 0; i < 20; i++) tick(s, frame({ cars, room }))
+    assert.equal(s.status().state, 'running', 'the city still sounds')
+    assert.equal(rv.convolver.buffer, null)
+    const v = voiceOf(s, 0)
+    assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0, 'the car is heard, dry')
+    near(sendOf(v as unknown as VoiceView)!.param.target, 0, 1e-12, 'and nothing is sent to a room that is not there')
+    near(rv.beds.param.target, 0, 1e-12)
+    s.dispose()
+  } finally { FakeConvolver.refuse = false }
+}))
+
+// ---------------------------------------------------------------------------- starting, stopping, crackle, air
+
+/** The bursts struck on a knob since `from`: each 'set' above nothing, with the decay that follows it. */
+const strikesOf = (p: FakeParam, from = 0): { v: number; t: number; tau: number }[] => {
+  const out: { v: number; t: number; tau: number }[] = []
+  for (let i = from; i < p.events.length; i++) {
+    const e = p.events[i]
+    if (e.kind !== 'set' || !(e.v > 0)) continue
+    const decay = p.events[i + 1]
+    assert.ok(decay && decay.kind === 'target' && decay.v === 0, 'every strike dies away')
+    out.push({ v: e.v, t: e.t, tau: (decay as { tau: number }).tau })
+  }
+  return out
+}
+
+/** The doors shut at a voice's car so far: each a fresh source of the rendered door, through a gain of its own, into the voice's panner. */
+const doorsOf = (s: Soundscape, v: TrainVoice): { level: number; at: number }[] => {
+  const door = (trainsOf(s) as unknown as { door: FakeBuffer }).door
+  const out: { level: number; at: number }[] = []
+  for (const src of ctxOf().of(FakeBufferSource)) {
+    if (src.buffer !== door) continue
+    assert.equal(src.loop, false)
+    assert.equal(src.outputs.length, 1)
+    const gain = src.outputs[0] as FakeGain
+    if (gain.outputs[0] === v.pan.node) out.push({ level: gain.gain.value, at: src.started })
+  }
+  return out
+}
+
+test('a parked car is silent and holds no voice; taking it shuts the door, turns the starter and the engine catches; leaving it lets it run down', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => events.push(e)
+  const words = (source: number) => events.filter((e) => e.kind === 'engine' && e.source === source).map((e) => (e.phase === 'stop' ? 'stop' : e.detail))
+  const cars: CarSample[] = [
+    { ...car(203, 205, 0, 0), kind: KIND.coupe, throttle: 0, running: false },
+    { ...car(206, 205, 0, 0), kind: KIND.sedan, throttle: 0 },
+  ]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  assert.equal(voiceOf(s, 0), undefined, 'a parked car takes no voice')
+  assert.ok(voiceOf(s, 1), 'a car that idles beside it does')
+  assert.deepEqual(words(0), [], 'and is not captioned')
+  assert.equal(doorsOf(s, voiceOf(s, 1)).length, 0, 'a car found running was not started in front of the listener')
+  near(voiceOf(s, 1).rpm, POWERTRAINS.four.idleRpm, 1)
+  const doorBuffer = (trainsOf(s) as unknown as { door: FakeBuffer }).door
+  assert.equal(doorBuffer.length, doorLength(SYNTH_RATE))
+
+  // Somebody takes its wheel: the door first.
+  cars[0] = { ...cars[0], running: true }
+  tick(s, frame({ cars }))
+  const v = voiceOf(s, 0), eight = POWERTRAINS.eight, scale = carTimbre(0)
+  assert.ok(v, 'the voice comes with the turn of the key')
+  let thuds = doorsOf(s, v)
+  assert.equal(thuds.length, 1, 'the door, at the car')
+  near(thuds[0].level, DOOR.level, 1e-9)
+  near(thuds[0].at, ctxOf().currentTime, 1e-9)
+  assert.equal(strikesOf(v.airGain.param).length, 0, 'no air is let go for it')
+  const starter = (trainsOf(s) as unknown as { starter: unknown }).starter
+  assert.ok(starter && v.oscs[2].wave === starter, 'the starter motor\'s wave is on the whine\'s oscillator while nothing is heard from it')
+  for (const k of ['engineGain', 'pipeNear', 'pipeFar', 'raspGain', 'whineGain'] as const) near(v[k].param.target, 0, 1e-12, `${k} before the key is turned`)
+  assert.deepEqual(words(0), ['door'], 'the door is the first thing read')
+  // The starter turns it: slow, dragged down by each compression, whirring.
+  let low = Infinity, high = 0
+  const until = ctxOf().currentTime + STARTER.key + STARTER.crank.petrol - 0.05
+  while (ctxOf().currentTime < until - 0.2) tick(s, frame({ cars }))
+  while (ctxOf().currentTime < until) { tick(s, frame({ cars })); low = Math.min(low, v.rpm); high = Math.max(high, v.rpm) }
+  assert.ok(low > STARTER.crankRpm * (1 - STARTER.drag) - 10 && high < STARTER.crankRpm + 5, `cranking between ${Math.round(low)} and ${Math.round(high)} rpm`)
+  assert.ok(high - low > 5, 'and the compressions are heard in it')
+  near(v.whineGain.param.target, STARTER.whir, 1e-9, 'the starter motor')
+  assert.ok(v.whineFreq.param.target > STARTER.whirHz * (1 - STARTER.drag) * scale - 1 && v.whineFreq.param.target < STARTER.whirHz * scale + 1)
+  assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0, 'the engine is heard turning')
+  assert.equal(words(0).at(-1), 'starting')
+  // It catches, flares past its idle, and settles there; the starter lets go.
+  let peak = 0
+  for (let i = 0; i < 40; i++) { tick(s, frame({ cars })); peak = Math.max(peak, v.rpm) }
+  assert.ok(peak > eight.idleRpm * 1.4 && peak < eight.idleRpm * STARTER.flare + 1, `flared to ${Math.round(peak)} rpm`)
+  for (let i = 0; i < 150; i++) tick(s, frame({ cars }))
+  near(v.rpm, eight.idleRpm, 2)
+  near(v.whineGain.param.target, 0, 1e-12)
+  assert.equal(v.oscs[2].wave, trainsOf(s).waves.eight[2], 'and the oscillator has its own wave back')
+  assert.equal(words(0).at(-1), 'idle')
+  assert.equal(doorsOf(s, v).length, 1, 'one door for one turn of the key')
+  const idle = v.pipeNear.param.target
+  assert.ok(idle > 0)
+
+  // They leave it: the engine runs down to nothing, the door shuts behind them, and then it gives its voice up.
+  cars[0] = { ...cars[0], running: false }
+  tick(s, frame({ cars }))
+  const off = ctxOf().currentTime
+  for (const k of ['engineGain', 'pipeNear', 'pipeFar', 'raspGain', 'raspDepth', 'whineGain'] as const) near(v[k].param.target, 0, 1e-12, `${k} once switched off`)
+  assert.equal(v.car, 0, 'the voice stays for the run-down')
+  for (let i = 0; i < 12; i++) tick(s, frame({ cars }))
+  assert.ok(v.rpm < eight.idleRpm * 0.7 && v.rpm >= STARTER.stopRpm, `running down: ${Math.round(v.rpm)} rpm`)
+  assert.equal(doorsOf(s, v).length, 1, 'the door waits for the engine to stop')
+  assert.equal(words(0).at(-1), 'idle', 'and its line is still up')
+  while (ctxOf().currentTime < off + STARTER.runDown + 0.05) tick(s, frame({ cars }))
+  thuds = doorsOf(s, v)
+  assert.equal(thuds.length, 2, 'the door')
+  assert.ok(thuds[1].at >= off + STARTER.runDown - 1e-9 && thuds[1].at < off + STARTER.runDown + 0.03)
+  assert.equal(v.car, 0)
+  assert.deepEqual(words(0).filter((w, i, a) => w !== a[i - 1]), ['door', 'starting', 'idle', 'door', 'stop'], 'the whole of it, as a deaf player reads it')
+  while (ctxOf().currentTime < off + STARTER.runDown + STARTER.leave + 0.3) tick(s, frame({ cars }))
+  assert.equal(voiceOf(s, 0), undefined, 'and then it is a parked car again')
+  assert.equal(doorsOf(s, v).length, 2)
+  assert.equal(doorsOf(s, voiceOf(s, 1)).length, 0, 'none of it touched the car beside it')
+  // A finished door lets its nodes go.
+  const played = ctxOf().of(FakeBufferSource).filter((x) => x.buffer === doorBuffer)
+  assert.equal(played.length, 2)
+  for (const src of played) { const gain = src.outputs[0]; src.onended?.(); assert.equal(src.outputs.length, 0); assert.equal(gain.outputs.length, 0) }
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+}))
+
+test('a driver who pulls away before the engine has caught is not made to wait for it', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const listener = { x: 300, y: 1.2, z: 300, yaw: Math.PI, pitch: 0 }
+  const cars: CarSample[] = [{ ...car(300, 300.5, 0, 0), kind: KIND.sedan, throttle: 0, running: false }]
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars, listener }))
+  // Taken, and the pedal goes down while the starter would still be turning.
+  cars[0] = { ...cars[0], player: true, running: true }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars, listener, interior: true }))
+  const v = voiceOf(s, 0), four = POWERTRAINS.four
+  assert.ok(v.rpm < four.idleRpm * 0.5, `still being turned over: ${Math.round(v.rpm)} rpm`)
+  assert.equal(doorsOf(s, v).length, 1, 'the door, heard from the seat')
+  near(doorsOf(s, v)[0].level, DOOR.level * CABIN.ownEngine, 1e-9)
+  cars[0] = { ...cars[0], throttle: 1 }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars, listener, interior: true }))
+  assert.ok(v.rpm > four.idleRpm * 1.5, `the engine answers the pedal at once: ${Math.round(v.rpm)} rpm`)
+  near(v.whineGain.param.target, 0, 0.01, 'the starter has let go')
+  assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0)
+  // Lifting again inside what would have been the starter's time does not bring the starter back.
+  cars[0] = { ...cars[0], throttle: 0 }
+  for (let i = 0; i < 6; i++) { tick(s, frame({ cars, listener, interior: true })); assert.ok(v.rpm > four.idleRpm * 0.9, 'no second cranking') }
+  assert.equal(doorsOf(s, v).length, 1, 'and no second door')
+  s.dispose()
+}))
+
+test('a pod has nothing to turn over, and a parked car shoved along is heard by its tyres alone', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const cars: CarSample[] = [{ ...car(203, 205, 0, 0), kind: KIND.pod, throttle: 0, running: false }]
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.equal(voiceOf(s, 0), undefined)
+  cars[0] = { ...cars[0], running: true }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const pod = voiceOf(s, 0)
+  assert.equal(doorsOf(s, pod).length, 1, 'its door all the same')
+  near(pod.whineGain.param.target, 0, 1e-12, 'no starter')
+  assert.equal(pod.rpm, 0)
+  s.dispose()
+
+  const t = new Soundscape()
+  t.unlock()
+  const street: CarSample[] = [{ ...car(203, 205, 6, 0), kind: KIND.sedan, throttle: 0, vx: 0, vz: 6, running: false }]
+  for (let i = 0; i < 20; i++) tick(t, frame({ cars: street }))
+  const v = voiceOf(t, 0)
+  assert.ok(v, 'rolling, it is heard')
+  assert.ok(v.tyreGain.param.target > 0)
+  for (const k of ['engineGain', 'pipeNear', 'pipeFar', 'raspGain', 'whineGain'] as const) near(v[k].param.target, 0, 1e-12, k)
+  t.dispose()
+}))
+
+test('voice assignment leaves out a car whose engine is off and run down, unless it rolls or is the driven one', () => {
+  const slots = new Int32Array(3).fill(-1), age = new Float32Array(3)
+  const cars: CarSample[] = [car(205, 205, 0), car(206, 205, 0), car(207, 205, 6), car(208, 205, 0, 0, true)]
+  const spent = new Uint8Array([1, 0, 1, 1])
+  assignVoices(cars, 200, 205, 1 / 60, slots, age, spent)
+  assert.deepEqual([...slots].sort(), [1, 2, 3], 'the one that idles, the one that rolls, and the player\'s')
+  // Without the marks every car is as before.
+  slots.fill(-1)
+  assignVoices(cars.slice(0, 2), 200, 205, 1 / 60, slots, age)
+  assert.deepEqual([...slots].sort(), [-1, 0, 1])
+})
+
+test('a throttle shut after a pull: an open pipe crackles from its tips, a petrol turbocharger sighs, a diesel does neither', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => events.push(e)
+  // A coupe with the side-exit pipe, a sedan (a turbocharged four) and a van (a diesel), each pulled hard and lifted.
+  const pull = (kind: number, pipe: number): CarSample[] => [{ ...car(203, 205, 18, 0), kind, pipe, throttle: 1, vx: 0, vz: 18 }]
+  const lifts = (cars: CarSample[], times: number): { v: TrainVoice; crackles: number; bangs: { v: number; t: number; tau: number }[]; sighs: { v: number; t: number; tau: number }[] } => {
+    let crackles = 0
+    const bangs: { v: number; t: number; tau: number }[] = [], sighs: { v: number; t: number; tau: number }[] = []
+    let v = voiceOf(s, 0)
+    for (let n = 0; n < times; n++) {
+      cars[0] = { ...cars[0], throttle: 1 }
+      for (let i = 0; i < 150; i++) tick(s, frame({ cars }))
+      v = voiceOf(s, 0)
+      const pops = v.popGain.param.events.length, air = v.airGain.param.events.length
+      assert.equal(strikesOf(v.popGain.param, pops).length, 0)
+      cars[0] = { ...cars[0], throttle: 0 }
+      tick(s, frame({ cars }))
+      const now = ctx.currentTime
+      const burst = strikesOf(v.popGain.param, pops)
+      if (burst.length > 0) crackles++
+      for (const b of burst) assert.ok(b.t > now && b.t < now + 2, 'a bang is still to come when it is set')
+      bangs.push(...burst)
+      sighs.push(...strikesOf(v.airGain.param, air))
+      // Held shut, nothing more comes of the same lift.
+      for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+      assert.equal(strikesOf(v.popGain.param, pops).length, burst.length, 'one lift, one burst')
+    }
+    return { v, crackles, bangs, sighs }
+  }
+  const coupe = pull(KIND.coupe, 5)
+  for (let i = 0; i < 5; i++) tick(s, frame({ cars: coupe }))
+  const loud = lifts(coupe, 8)
+  assert.ok(loud.v.rpm > 0)
+  assert.ok(loud.crackles >= 4 && loud.crackles <= 8, `an eight through a side exit crackled on ${loud.crackles} lifts of 8`)
+  // As loud as the pipe is: the engine's exhaust and the side exit's own gain, whatever the load has fallen to.
+  const full = TRAIN.pop * POWERTRAINS.eight.exhaust * pipeOf(5).gain
+  for (const b of loud.bangs) {
+    assert.ok(b.v > 0 && b.v <= full + 1e-9)
+    near(b.tau, TRAIN.popTau, 1e-12)
+  }
+  assert.ok(loud.bangs.some((b) => b.v >= full * 0.6), 'a bang')
+  assert.ok(loud.bangs.some((b) => b.v < full * 0.5), 'and the smaller ones that trail it')
+  assert.equal(loud.sighs.length, 0, 'no turbocharger on it')
+  // A voice that leaves its car calls off the bangs still to come: they are not the next car's.
+  const last = loud.v.popGain.param.events.at(-1)!
+  assert.ok(last.kind !== 'cancel')
+  // A band of the noise, brighter through an open pipe, out at the tips and nowhere else.
+  const gate = ctx.of(FakeGain).find((g) => g.gain === loud.v.popGain.param)!
+  assert.deepEqual(gate.outputs, [loud.v.tail.node])
+  assert.deepEqual(loud.v.popBand.outputs, [gate])
+  assert.equal(loud.v.popBand.type, 'bandpass')
+  near(loud.v.popBand.frequency.target, TRAIN.popHz * Math.sqrt(pipeOf(5).bright), 1e-6)
+  assert.ok(events.some((e) => e.kind === 'engine' && e.detail === 'crackle' && e.phase === 'change'))
+  s.dispose()
+
+  const t = new Soundscape()
+  t.unlock()
+  const sedan = pull(KIND.sedan, 0)
+  for (let i = 0; i < 5; i++) tick(t, frame({ cars: sedan }))
+  const voice = (trainsOf(t).voices.find((x) => x.car === 0))!
+  const before = voice.airGain.param.events.length
+  for (let i = 0; i < 150; i++) tick(t, frame({ cars: sedan }))
+  sedan[0] = { ...sedan[0], throttle: 0 }
+  tick(t, frame({ cars: sedan }))
+  const sigh = strikesOf(voice.airGain.param, before)
+  assert.equal(sigh.length, 1, 'the boost is let go once')
+  assert.equal(voice.airBand.frequency.target, VENT.blowOff.hz)
+  assert.ok(sigh[0].v > VENT.blowOff.level * 0.3 && sigh[0].v <= VENT.blowOff.level + 1e-9)
+  near(sigh[0].tau, VENT.blowOff.tau, 1e-12)
+  for (let i = 0; i < 60; i++) tick(t, frame({ cars: sedan }))
+  assert.equal(strikesOf(voice.airGain.param, before).length, 1)
+  // A light foot builds no boost worth letting go.
+  sedan[0] = { ...sedan[0], throttle: 0.3, speed: 8, vz: 8 }
+  for (let i = 0; i < 150; i++) tick(t, frame({ cars: sedan }))
+  sedan[0] = { ...sedan[0], throttle: 0 }
+  for (let i = 0; i < 30; i++) tick(t, frame({ cars: sedan }))
+  assert.equal(strikesOf(voice.airGain.param, before).length, 1)
+  t.dispose()
+
+  const d = new Soundscape()
+  d.unlock()
+  const van = pull(KIND.van, 5)
+  for (let n = 0; n < 4; n++) {
+    van[0] = { ...van[0], throttle: 1 }
+    for (let i = 0; i < 150; i++) tick(d, frame({ cars: van }))
+    van[0] = { ...van[0], throttle: 0 }
+    for (let i = 0; i < 60; i++) tick(d, frame({ cars: van }))
+  }
+  const diesel = trainsOf(d).voices.find((x) => x.car === 0)!
+  assert.equal(strikesOf(diesel.popGain.param).length, 0, 'a diesel does not crackle')
+  assert.equal(strikesOf(diesel.airGain.param).length, 0, 'and has no throttle to shut on its boost')
+  d.dispose()
+}))
+
+test('air brakes exhaust once as a coach comes to rest, and a squeal is captioned as one', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => events.push(e)
+  const cars: CarSample[] = [
+    { ...car(203, 205, 8, 0), kind: KIND.coach, throttle: 0.2, vx: 0, vz: 8 },
+    { ...car(197, 205, 8, 0), kind: KIND.sedan, throttle: 0.2, vx: 0, vz: 8 },
+  ]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const coach = voiceOf(s, 0), sedan = voiceOf(s, 1)
+  assert.equal(strikesOf(coach.airGain.param).length, 0)
+  for (let k = 0; k < 2; k++) cars[k] = { ...cars[k], speed: 0, vz: 0, throttle: 0 }
+  tick(s, frame({ cars }))
+  const hiss = strikesOf(coach.airGain.param)
+  assert.equal(hiss.length, 1)
+  near(hiss[0].v, VENT.brakes.level, 1e-9)
+  near(hiss[0].tau, VENT.brakes.tau, 1e-12)
+  assert.equal(coach.airBand.frequency.target, VENT.brakes.hz)
+  assert.equal(coach.airBand.Q.target, VENT.brakes.q)
+  assert.equal(strikesOf(sedan.airGain.param).length, 0, 'a car has none')
+  assert.ok(events.some((e) => e.kind === 'engine' && e.source === 0 && e.detail === 'air'))
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  assert.equal(strikesOf(coach.airGain.param).length, 1, 'once for one stop')
+  // Creeping forward in a queue is not a stop from speed.
+  cars[0] = { ...cars[0], speed: 1.2, vz: 1.2 }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  cars[0] = { ...cars[0], speed: 0, vz: 0 }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  assert.equal(strikesOf(coach.airGain.param).length, 1)
+
+  // The sedan's tail steps out: its tyres' line reads as a squeal, then ends with it.
+  const tyres = () => events.filter((e) => e.kind === 'tyres' && e.source === 1)
+  const had = tyres().length
+  cars[1] = { ...cars[1], speed: 10, vz: 10, vx: 5 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  const first = tyres()[had]
+  assert.ok(first && first.phase === 'start' && first.detail === 'squeal', JSON.stringify(first))
+  const track = new CaptionTrack()
+  track.push(first, { x: 200, z: 205, yaw: 0 })
+  assert.match(captionText(track.lines(first.t)[0]), /\[tyres squealing\]/)
+  cars[1] = { ...cars[1], speed: 0, vz: 0, vx: 0 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.equal(tyres().at(-1)!.phase, 'stop')
+  s.dispose()
 }))

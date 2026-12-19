@@ -3739,6 +3739,8 @@ export class Engine {
       // exhaust its build wears (a car the fleet draws has the factory pipe).
       c.kind = kinds[i]; c.throttle = p[o + POSE.throttle]; c.vx = p[o + POSE.vx]; c.vz = p[o + POSE.vz]; c.handbrake = false
       c.pipe = this.built.buildOf(i)?.exhaust ?? 0
+      // A parked car has nobody at its wheel and its engine is off; taking it starts it.
+      c.running = p[o + POSE.mode] !== PARKED
     }
     f.crowd.near = this.crowd.stats.drawnNear; f.crowd.waiting = st.crowd.stats.waiting; f.crowd.crossing = st.crowd.stats.crossing
     f.daylight = this.sun.daylight
