@@ -26,8 +26,12 @@ export const menu = {
   headset: 'Headset',
   /** High contrast for every card (flat black and white, thick focus rings). */
   contrast: 'High contrast',
+  /** A switch: the panels drawn as solid dark ink instead of blurred glass over the city (saves a phone's battery). */
+  solidGlass: 'Solid glass',
   /** The text size of every card, cycling 100 → 125 → 150 → 175 → 200. {size} is the percent. */
   textSize: 'Text size {size, number, integer} %',
+  /** A switch: the HUD and the touch controls fade to a faint ghost of themselves while nothing needs them. */
+  autoFade: 'Auto-fade',
   /** Hides or shows the heads-up display. {shown}: 'yes' while the HUD is shown (the item then hides it). */
   hud: '{shown, select, yes {Hide HUD} other {Show HUD}}',
   /** An item that is a switch, with its state. {item} is the item's own line; {on}: 'yes' when it is on. */

@@ -80,7 +80,7 @@ test('every surface with catalog words subscribes and makes its words while draw
 })
 
 test('the Language item: in the Menu while open, in the pad\'s menu, on Sloane\'s card, and in both consoles', () => {
-  assert.match(APP, /onTextScale: \(\) => onAccess\(cycleScale\(access\)\),\n(?:\s*\/\/[^\n]*\n)*\s+onLanguage: \(\) => \{ cycleLanguage\(\) \},\n/)
+  assert.match(between(APP, 'const menuHost: TouchMenuHost | null = ', '} : null'), /\n(?:\s*\/\/[^\n]*\n)*\s+onLanguage: \(\) => \{ cycleLanguage\(\) \},\n/)
   assert.match(APP, /onLook=\{openLook\}\n\s+onLanguage=\{cycleLanguage\}\n/)
   assert.match(CONCIERGE, /\{onLanguage && \(\n\s+<button type="button" onClick=\{onLanguage\} className=\{link\} data-action="language">\n\s+<LanguageGlyph \/>\{tr\('menu\.language', \{ name: languageName\(\) \}\)\}\n\s+<\/button>\n\s+\)\}/)
   assert.match(APP, /access: accessBridge\([^\n]*\),\n\s+lang: langBridge\(\),\n/, 'the city\'s console')
@@ -105,7 +105,7 @@ test('the Menu\'s items keep their ids in every language, and their words follow
   assert.deepEqual(items, [
     ['console', 'menu.console'], ['model-file', 'menu.modelFile'], ['clock-back', 'menu.clockBack'], ['clock-forward', 'menu.clockForward'],
     ['ghost', 'menu.ghost'], ['rain', 'menu.rain'], ['mic', 'menu.mic'], ['headset', 'menu.headset'], ['contrast', 'menu.contrast'],
-    ['text-size', 'menu.textSize'], ['language', 'menu.language'], ['hud', 'menu.hud'],
+    ['solid-glass', 'menu.solidGlass'], ['text-size', 'menu.textSize'], ['auto-fade', 'menu.autoFade'], ['language', 'menu.language'], ['hud', 'menu.hud'],
   ])
   assert.match(list, /\.\.\.\(host\.onLanguage \? \[\{ id: 'language', label: tr\('menu\.language', \{ name: languageName\(\) \}\), run: host\.onLanguage, keep: true, icon: 'language' as const \}\] : \[\]\),/, 'no step, no item; open while it steps')
   assert.match(MENU_ITEMS, /export function menuText\(it: Pick<MenuItem, 'label' \| 'on'>\): string \{\n\s+return it\.on === undefined \? it\.label : tr\('menu\.state', \{ item: it\.label, on: it\.on \? 'yes' : 'no' \}\)\n\}/)

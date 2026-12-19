@@ -134,9 +134,10 @@ export interface Deferral {
  * with one level, and textureDimensions and textureNumLevels are right. The scene reads level 0 of its levels 1..2
  * view and gets image level 2: words 18 and 19 of 82 (a texel of level 2 where level 1's is pinned, and zero for a
  * position inside level 1 that level 2 does not reach). WGSL and WebGPU make view level 0 the base level, the rule is
- * pinned exactly (texel reads the level asked for), and no A-number allows it, so the scene stays as the design wrote
- * it, runs on every adapter, and counts everywhere but SwiftShader. Deferred to PR 8, which decides between a
- * workaround and a fault filed upstream.
+ * pinned exactly (texel reads the level asked for), and no A-number allows it. The deferral is kept on purpose: the
+ * fault is SwiftShader's textureLoad, below Nightglass, so the back end carries no workaround for one software
+ * adapter; the rule stays pinned exactly, words 18 and 19 are still held to the reference's value or the known one,
+ * and the scene, as the design wrote it, runs on every adapter and counts on every one but SwiftShader.
  */
 export const DEFERRED: readonly Deferral[] = Object.freeze([
   Object.freeze({
@@ -145,7 +146,7 @@ export const DEFERRED: readonly Deferral[] = Object.freeze([
     // Word 18: image level 2's texel at (0, 0) of layer 1, where level 1's is pinned. Word 19: zero, for (3, 3) of
     // layer 2, which is inside level 1 (4 x 4) but not level 2 (2 x 2).
     words: Object.freeze({ list: 'texel-extent', known: Object.freeze([Object.freeze([18, 0xff960609] as const), Object.freeze([19, 0x00000000] as const)]) }),
-    why: 'SwiftShader reads textureLoad level L through a view with base level b > 0 and more than one level as view level max(L, b); a plain WebGPU page shows it, without Nightglass; deferred to PR 8',
+    why: 'SwiftShader reads textureLoad level L through a view with base level b > 0 and more than one level as view level max(L, b); a plain WebGPU page shows it, without Nightglass; kept deferred on purpose: the rule stays pinned exactly, and every other adapter counts the scene',
   }),
 ])
 

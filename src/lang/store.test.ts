@@ -45,6 +45,8 @@ test('every English line of the Menu, word for word (the smoke and the first wal
     ['menu.mic', {}, 'Microphone'],
     ['menu.headset', {}, 'Headset'],
     ['menu.contrast', {}, 'High contrast'],
+    ['menu.solidGlass', {}, 'Solid glass'],
+    ['menu.autoFade', {}, 'Auto-fade'],
     ['menu.textSize', { size: 125 }, 'Text size 125 %'],
     ['menu.hud', { shown: 'yes' }, 'Hide HUD'],
     ['menu.hud', { shown: 'no' }, 'Show HUD'],
