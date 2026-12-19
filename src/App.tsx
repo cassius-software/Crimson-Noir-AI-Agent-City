@@ -30,7 +30,9 @@ import type { LookBridge, ModelBridge, NetBridge, PendingAct, TerminalBridge } f
 import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
-import { isOpen as micIsOpen, Microphone, micEnv, micPlace, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
+import {
+  isOpen as micIsOpen, Microphone, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
+} from './04_Connect_Hardware/microphone.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
@@ -43,7 +45,9 @@ import { TEAM_TICK_MS, TeamRunner } from './08_Swarm/team.ts'
 import { TaskRouter } from './08_Swarm/taskRouter.ts'
 import { deferredLedger, followRecruiter, indexedDbLedger, memoryBridge, SwarmMemory } from './08_Swarm/memory.ts'
 import { airgapInstalled, loopbackFetch } from './02_Define_The_Rules/airgap.ts'
-import { shellGpuMemory, shellModel, shellModelFetch, shellRunner } from './07_Execute_Actions/desktopShell.ts'
+import {
+  shellGpuMemory, shellModel, shellModelFetch, shellRunner, shellSpeechFetch,
+} from './07_Execute_Actions/desktopShell.ts'
 import type { InPageMind } from './09_Cognition/inPage.ts'
 import type { PageDevice } from './09_Cognition/pageMind.ts'
 import { runtimeMode } from './09_Cognition/inPageCaps.ts'
@@ -56,7 +60,7 @@ import { bindBrain, createBrainReadout, readBrain, subscribeBrain, type SiteFact
 import CopyWorker from './09_Cognition/modelStore.worker.ts?worker&inline'
 import SpeechWorker from './09_Cognition/speech.worker.ts?worker&inline'
 import { SpeechEngine, speechNote, type Heard, type SpeechWorkerLike } from './09_Cognition/speechEngine.ts'
-import { speechSize, speechStore } from './09_Cognition/speechPack.ts'
+import { APP_NO_SPEECH, speechFrom, speechSize, speechStore } from './09_Cognition/speechPack.ts'
 import { createWllamaRuntime } from './09_Cognition/wllamaRuntime.ts'
 import { canShareMemory } from './07_Execute_Actions/sharedBridge.ts'
 import { trackWorker } from './07_Execute_Actions/longTasks.ts'
@@ -335,20 +339,32 @@ function speechWorker(): SpeechWorkerLike {
 }
 /**
  * The page's own speech recogniser (09_Cognition/speechEngine.ts), one per page: it reads what the microphone hears
- * into words on this device, in any browser that runs it, from the speech pack the site serves beside the page
- * (speechPack.ts, over siteFetch: the page's own site and nowhere else). It starts nothing until the microphone is
- * open. Only the web copy serves a pack, and only the web copy links a web app manifest (the site model's rule too):
- * the launcher, a preview and the apps are not asked. Where the browser says nothing of its connection (Safari,
- * Firefox), a phone or a tablet is taken as possibly on mobile data: the pack then waits for the visitor's own press.
+ * into words on this device, in any browser or app that runs it, from the speech pack (speechPack.ts speechFrom): the
+ * web copy's from its own site, beside the page (over siteFetch: the page's own site and nowhere else); an app's from
+ * inside the app, with the same fetch where its page is served over http (Windows, Android) and through the shell
+ * where it is not (macOS, Linux, iOS: desktopShell.ts shellSpeechFetch). It starts nothing until the microphone is
+ * open. Only the web copy links a web app manifest (the site model's rule too): the launcher and a preview are not
+ * asked. In the web copy, where the browser says nothing of its connection (Safari, Firefox), a phone or a tablet is
+ * taken as possibly on mobile data: the pack then waits for the visitor's own press. An app carries the pack, so it
+ * waits for nothing, and one built without it says so in its own words.
  */
-const PAGE_SPEECH = once(() => new SpeechEngine({
-  fetch: siteFetch,
-  worker: speechWorker,
-  served: () => /^https?:$/.test(window.location.protocol) && document.querySelector('link[rel="manifest"]') !== null,
-  link: () => readLink(navigator),
-  unknown: () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'this browser does not say whether this device is on mobile data' : null),
-  store: speechStore(typeof caches === 'undefined' ? null : caches),
-}))
+const PAGE_SPEECH = once(() => {
+  const linked = document.querySelector('link[rel="manifest"]') !== null
+  const from = speechFrom(pageEnv().native, window.location.protocol, linked)
+  const app = from === 'app' || from === 'shell'
+  return new SpeechEngine({
+    fetch: (from === 'shell' ? shellSpeechFetch() : null) ?? siteFetch,
+    worker: speechWorker,
+    served: () => from !== null,
+    ...(app ? { none: APP_NO_SPEECH } : {
+      link: () => readLink(navigator),
+      unknown: () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+        ? 'this browser does not say whether this device is on mobile data'
+        : null),
+    }),
+    store: speechStore(typeof caches === 'undefined' ? null : caches),
+  })
+})
 /** How long the pill shows the sentence it last understood. */
 const SAID_MS = 6_000
 /** The module that builds the page's cognition router and its providers, for the city and the console alike. */
@@ -2438,6 +2454,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // T, the pad's talk button (West, or the d-pad's up one-handed left) arrive through the engine as one press.
         e.onTalk = (how) => talk?.press(how)
         setTalkCtl(talker)
+        const recognition = recognitionWords(mic.place)
         setBridge(Object.freeze({
           ...engineBridge,
           // The map this shell walks, for the console's `map` status line (the choice itself is remap's).
@@ -2447,9 +2464,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           concierge: conciergeBridge(speaker),
           mic: Object.freeze({
             status: () => [
+              // In the place's words (microphone.ts recognitionWords): an app's are its system web view's.
               ...voiceStatus(mic, speaker.speaking, words()
-                ? r.mic.state === 'listening' ? "the browser's on-device recognition listening (recruitment.ts): a skill asked for, or \"Sloane, ...\" for a goal" : "the browser's on-device recognition: available (the page's own reads first; recruit listen asks for the browser's)"
-                : "the browser's on-device recognition: none in this browser (the page's own reads where its speech pack is served)"),
+                ? r.mic.state === 'listening' ? recognition.listening : recognition.available
+                : recognition.none),
               `${speech.word()}${speech.ready ? ` · ${speech.counts.heard} sentence${speech.counts.heard === 1 ? '' : 's'} understood` : speech.claims || speech.phase === 'absent' || !speech.served ? '' : ' · mic on asks for it again'}`,
             ],
             // The visitor's own ask also asks again for the speech pack (past a data saver's wait or an earlier failure),
