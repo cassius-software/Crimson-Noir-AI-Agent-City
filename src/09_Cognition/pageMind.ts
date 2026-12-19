@@ -64,6 +64,13 @@ export interface PageMindDeps {
   onLoaded?: (m: KeptModel) => void
 }
 
+/**
+ * How long the city's tier stays held after a model lets go of it, ms: an ask the console puts to the model again
+ * (07_Execute_Actions/operator.ts gatedAsk, a try set aside for want of words) is a new answer, and the next one
+ * takes the hold back within this, so the tier is neither restored nor lowered again between its tries.
+ */
+export const HOLD_GRACE_MS = 1_000
+
 /** The router, and the two minds it holds that the host also speaks to directly (the file kept, the app's model). */
 export interface PageMind {
   readonly router: MindRouter
@@ -77,10 +84,31 @@ export interface PageMind {
  * device (shorter on a phone), holds the tier while it answers (it runs on the processor, or on Apple silicon's GPU,
  * whose tier is the integrated one either way), says the same phase and tells `onAppFailed` why it cannot start. The
  * shell's GPU reading, judged by modelFit.ts figureFromAdapters, sits below the address's figure and the console's.
+ * Either model's hold goes to `hold` at once, and its release HOLD_GRACE_MS later, unless a model holds again first
+ * (a hold at the tier already held is not said again).
  */
 export function createPageMind(d: PageMindDeps): PageMind {
   let inPage!: InPageMind
   let native!: NativeMind
+  // The tier held for the host (null: none), and the release waiting out HOLD_GRACE_MS.
+  let holding: number | null = null
+  let letGo: ReturnType<typeof setTimeout> | undefined
+  const holdCity = (tier: number | null): void => {
+    if (!d.hold) return
+    clearTimeout(letGo)
+    letGo = undefined
+    if (tier === null) {
+      if (holding !== null) letGo = setTimeout(() => {
+        letGo = undefined
+        holding = null
+        d.hold?.(null)
+      }, HOLD_GRACE_MS)
+      return
+    }
+    if (tier === holding) return
+    holding = tier
+    d.hold?.(tier)
+  }
   // The Windows app's reading of the GPUs' memory (src-tauri/src/gpu.rs), asked once as this router is built; until it
   // answers, and in a browser, none.
   let appVram: number | null = null
@@ -93,7 +121,7 @@ export function createPageMind(d: PageMindDeps): PageMind {
       store: d.models(),
       kept: store,
       env: d.device,
-      busy: (on, place) => d.hold?.(on && place ? holdTier(d.device(), place.gpu) : null),
+      busy: (on, place) => holdCity(on && place ? holdTier(d.device(), place.gpu) : null),
       onPhase: (text) => d.onPhase?.(text),
       inUseLocks: d.inUseLocks ?? null,
       ...(d.heal && { heal: d.heal }),
@@ -102,7 +130,7 @@ export function createPageMind(d: PageMindDeps): PageMind {
     native: () => (native = createNativeMind({
       host: d.runner,
       maxTokens: () => placement({ ...d.device(), gpuMode: 'auto', gpuFailed: false }).maxTokens,
-      busy: (on) => d.hold?.(on ? holdTier(d.device(), false) : null),
+      busy: (on) => holdCity(on ? holdTier(d.device(), false) : null),
       onPhase: (text) => d.onPhase?.(text),
       onFailed: (why) => d.onAppFailed?.(why),
     })),

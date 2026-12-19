@@ -94,7 +94,11 @@ test('App: the mind plans by the engine\'s profile, holds the city\'s tier down 
   const device = between(CITY, '        const device = (): PageDevice => ({', '        })\n')
   assert.match(device, /mobile: e\.profile\.mobile, lite: e\.profile\.lite, gpuClass: e\.profile\.gpuClass,/)
   assert.match(device, /cores: navigator\.hardwareConcurrency \|\| 4, memoryGb: deviceMemory\(\), isolated: canShareMemory\(\), f16: e\.gpuF16,/)
-  assert.match(CREATE, /busy: \(on, place\) => d\.hold\?\.\(on && place \? holdTier\(d\.device\(\), place\.gpu\) : null\),/, 'held while it works, let go after')
+  assert.match(CREATE, /busy: \(on, place\) => holdCity\(on && place \? holdTier\(d\.device\(\), place\.gpu\) : null\),/, 'held while it works, let go after')
+  // Through the host's hold: at once, and let go HOLD_GRACE_MS after, unless a model holds again first
+  // (09_Cognition/pageMind.test.ts holds and lets go once across the tries of one console ask).
+  assert.match(CREATE, /if \(tier === null\) \{\n\s+if \(holding !== null\) letGo = setTimeout\(\(\) => \{\n\s+letGo = undefined\n\s+holding = null\n\s+d\.hold\?\.\(null\)\n\s+\}, HOLD_GRACE_MS\)/, 'let go after the grace')
+  assert.match(CREATE, /if \(tier === holding\) return\n\s+holding = tier\n\s+d\.hold\?\.\(tier\)\n/, 'held at once')
   assert.match(CREATE, /onPhase: \(text\) => d\.onPhase\?\.\(text\),/)
   assert.match(CITY_ROUTER, /hold: \(tier\) => e\.holdQuality\(tier\),/, 'the city holds its own tier')
   assert.match(CITY_ROUTER, /onPhase: \(text\) => \{ modelPhase = text \},/)

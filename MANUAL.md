@@ -2731,14 +2731,17 @@ Ring-0 elite tier above it, below). While unlocked:
 - **City actions, asked each time.** An agent's answer to an ask for a change may end with one action from a fixed
   catalogue, and nothing happens until you allow it. One deterministic gate decides whether an ask asks for a change
   (`06_Make_Decisions/actions.ts asksForChange`): its first line does not open as a question or a request for words
-  (`what`, `how`, `is`, `can you see`, `say`, `tell`, `name`, `describe` and the like, after any greeting), and the
-  scripted provider would propose a line for it, or it names the rain or a light dial, or the goal planner's
+  (`what`, `how`, `when`, `where`, `is`, `will it`, `can you see`, `say`, `tell`, `name`, `describe` and the like),
+  after any quote mark and any of these in front: a greeting or filler (hi, hello, hey, good morning, good afternoon,
+  good evening, good night, good day, morning, afternoon, evening, please, ok, so, well, um and the like) with a
+  space, a comma, a full stop or an exclamation mark after it, or one word and a comma (`Sloane,`, `Agent 72,`); and
+  the scripted provider would propose a line for it, or it names the rain or a light dial, or the goal planner's
   classifier reads a control the catalogue can change (the time, the quality, the sound, the crowd, the cars). So
-  `make it night`, `thin the crowd` and `more haze please` ask for a change; `hi`, `what time is it?` and `Say good
-  evening in one short sentence.` do not (the classifier alone reads that last one as 20:00). Only on such an ask is
-  every provider told these four lines, after what the agent remembers and before the here and now (`ACTION_RULES`,
-  through `systemFor`; the prompt of every other ask carries no word of them, so every tethered prompt hash moved with
-  this):
+  `make it night`, `thin the crowd` and `more haze please` ask for a change; `hi`, `what time is it?`, `When is
+  sunset?`, `Good evening, what time is it?`, `Sloane, is it raining?` and `Say good evening in one short sentence.`
+  do not (the classifier alone reads that last one as 20:00). Only on such an ask is every provider told these four
+  lines, after what the agent remembers and before the here and now (`ACTION_RULES`, through `systemFor`; the prompt
+  of every other ask carries no word of them, so every tethered prompt hash moved with this):
 
   ```
   City actions: you may ask the operator for one change to the city, from this list: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.
@@ -2747,15 +2750,17 @@ Ring-0 elite tier above it, below). While unlocked:
   One ACTION line at most, never without words before it, and none when no action fits. The operator allows or refuses it before anything happens, so never say that it happened.
   ```
 
-  The gate's one answer also decides whether the line is read. On any other ask an `ACTION:` line of its own that an
-  answer ends with anyway is taken out of its text and never read: nothing is proposed, nothing goes on the trail,
-  nobody is told, and the console says so before the closing note (`(not read: the answer ended with ACTION: time
-  22:00, but the ask asked for no change)`); one glued to prose stays in the text as prose. The scripted provider
-  chosen on purpose writes its line only on an ask for a change, as a taught model would. The gate reads words, so it
-  can misread: `Good night, agent` and `Design a sun shader` are taught the lines (what they propose still waits for
-  your OK), and a request shaped as a question (`Is it possible to make it night?`, `how about rain?`) is not, so it
-  gets words and no proposal. The swarm's steps and Sloane's conversation are never taught the line. How often real
-  models write a line nobody asked for, before and after this, is not yet measured.
+  The gate's one answer also decides whether the line is read. On any other ask an `ACTION:` line of its own anywhere
+  in an answer is taken out of its text and never read: nothing is proposed, nothing goes on the trail, nobody is
+  told, and the console says so before the closing note (`(not read: the answer had ACTION: time 22:00, but the ask
+  asked for no change)`; with two or more lines, all are taken out and the parser's one is named; a line the 14A
+  screen refuses when it stands alone in that sentence is named `an action line`); one glued to prose stays in the
+  text as prose. The scripted provider chosen on purpose writes its line only on an ask for a change, as a taught
+  model would. The gate reads words, so it can misread: `Good night, agent`, `Design a sun shader` and a question that
+  opens with could, can or might it (`Could it be night already?`, as often a request) are taught the lines (what they
+  propose still waits for your OK), and a request shaped as a question (`Is it possible to make it night?`, `how about
+  rain?`) is not, so it gets words and no proposal. The swarm's steps and Sloane's conversation are never taught the
+  line. How often real models write a line nobody asked for, before and after this, is not yet measured.
 
   **An answer in words.** The console's `ask` (and a host's `bridge.operator.ask`) never shows an answer that has no
   words outside an `ACTION:` line, whatever the provider, the model or the ask. An answer has words when some line,
@@ -2768,17 +2773,18 @@ Ring-0 elite tier above it, below). While unlocked:
   memories, steering and prompt) is then put to the model again, inside the same task, under the same tether and the
   same `ask stop`, three tries at most (`07_Execute_Actions/operator.ts ASK_TRIES`). Before each further try the
   Ring-0 gate is asked again in the same words as before the first (`admitAsk`), so an `operator lock` or a host that
-  no longer vouches for the air gap ends the tries; the same text twice ends them too, since a server that samples
-  greedily would only repeat it. An answer cut at the token limit, one the 14A screen refused or the model declined,
-  and the script standing in for a model are never asked again, nor is any swarm step. Before the answer the console
-  prints a line for each try set aside, with its first line cut at 60 characters and only when the 14A screen passes
-  it (`(asked again: answer 1 had no words, only ACTION: time 22:00)`), and the closing note says the try (`--
-  answered in 98.1 s, on the second try --`). When no try had words the ask fails after those lines (the last without
-  `asked again:`): `ask: no answer in words in 3 tries: ask again, perhaps in other words`, or `ask: the answer had no
-  words, and the model was not asked again: <the law>`. Nothing is then proposed, said or remembered, and the diary
-  notes a failed ask, as it notes a server that failed. Not covered: the HUD's activity line, which shows the newest
-  words as the model writes them, still shows those of a try set aside. How often a real model needs a second try is
-  not yet measured; CI's realmodel rows print every try set aside.
+  no longer vouches for the air gap ends the tries; the same wordless text twice does not end them early, as every try
+  counts toward the three. An answer cut at the token limit, one the 14A screen refused or the model declined, and the
+  script standing in for a model are never asked again, nor is any swarm step; a cut answer with no words shows
+  nothing, and the console says `(no answer in words before the token limit)` before its closing note. Before the
+  answer the console prints a line for each try set aside, with its first line cut at 60 characters and only when the
+  14A screen passes it (`(asked again: answer 1 had no words, only ACTION: time 22:00)`), and the closing note says
+  the try (`-- answered in 98.1 s, on the second try --`). When no try had words the ask fails after those lines (the
+  last without `asked again:`): `ask: no answer in words in 3 tries: ask again, perhaps in other words`, or `ask: the
+  answer had no words, and the model was not asked again: <the law>`. Nothing is then proposed, said or remembered,
+  and the diary notes a failed ask, as it notes a server that failed. Not covered: the HUD's activity line, which
+  shows the newest words as the model writes them, still shows those of a try set aside. How often a real model needs
+  a second try is not yet measured; CI's realmodel rows print every try set aside.
 
   The page reads the line; it never runs it as written. It takes the line however a small model dresses it (bold or a
   code span round the word or the body, a heading mark, a list dash or number, `Action: Time: 22:00`, `time=22:00`, a full
@@ -2846,11 +2852,11 @@ Ring-0 elite tier above it, below). While unlocked:
   (the page contained as the host vouches and the model on this machine or none: `ask: Zeroth Law: …` otherwise;
   the lock, which `ask: locked` has refused already, is held again), every `ACTION:` line passes it as it is read,
   readable or not (a line on an ask for no change is never read, so it never reaches it), and an allowed action
-  passes it once more the moment before it runs, inside the lease: the realm standing, the verb kinetic-free, the tier still unlocked, a person's OK, the proposer still tethered (the lease
-  holds this already; the gate holds it again), the trail whole. A refusal there ends the action as `act 1: refused:
-  Second Law: the operator tier is locked` (a toast says the same with the console closed), goes on the trail as a
-  `refusal` under its law, and the proposer is told. The swarm's roles never
-  propose: an `ACTION:` line in a role's answer is text.
+  passes it once more the moment before it runs, inside the lease: the realm standing, the verb kinetic-free, the tier
+  still unlocked, a person's OK, the proposer still tethered (the lease holds this already; the gate holds it again),
+  the trail whole. A refusal there ends the action as `act 1: refused: Second Law: the operator tier is locked` (a
+  toast says the same with the console closed), goes on the trail as a `refusal` under its law, and the proposer is
+  told. The swarm's roles never propose: an `ACTION:` line in a role's answer is text.
 - `swarm run [--agents <1-5>] <goal>` splits a goal over up to five roles (the Prime Architect, who needs someone
   tethered with Design; the Systems Coder, TypeScript; the Sim-to-Real Tester, Testing; the Mechanistic Auditor,
   Security; the Legal/IP Verifier, Writing) and asks them one after another, each one prompt through the same gate
@@ -3409,9 +3415,10 @@ them that answers (`auto`):
   when it cannot run here), and then says so: under its words the console prints `ask: no model answered, so the
   script spoke instead:` and the reason; neither the swarm's memory nor the person's short-term memory keeps those
   words, and `say auto` does not say them aloud, so canned lines never come back in a later prompt as if someone had
-  said them. Chosen on purpose, it also proposes one city action when the prompt plainly asks for one (the goal
-  planner's classifier, `06_Make_Decisions/intent.ts`), so the browser smoke drives the whole path with no model;
-  standing in for another provider it never proposes, and a stand-in's line is refused besides.
+  said them. Chosen on purpose, on an ask the tier reads as a request for a change
+  (`06_Make_Decisions/actions.ts asksForChange`) it also proposes the one city action the goal planner's classifier
+  (`06_Make_Decisions/intent.ts`) reads in it, so the browser smoke drives the whole path with no model; standing in
+  for another provider it never proposes, and a stand-in's line is refused besides.
 
 No model server ships with the product, and the page file carries no model: you run your own server, bring your own
 key, or keep a model file in the page (the page carries the runtime for one, never a model). The one exception is the
@@ -4950,7 +4957,10 @@ are no toasts and no settings menu, and the console's `quality` command is the o
   drops to it at once, probes stop at it (and never go into Peak under a hold), and a step down under the hold is
   taken but not remembered against the tier (the device is busy with the model, not too slow for the tier). The
   release returns the tier from before with the usual cooldown, except where the hold took Peak away: then it returns
-  Ultra, and Peak is earned back after a quiet spell. A manual tier is left alone; the snapshot's quality carries
+  Ultra, and Peak is earned back after a quiet spell. The release comes a second after the model lets go
+  (`09_Cognition/pageMind.ts HOLD_GRACE_MS`, for the model in this page and the one the app runs), and a model that
+  takes the hold again within it keeps it: the console's ask that puts a try set aside to the model again (An answer
+  in words) holds the city once and lets it go once. A manual tier is left alone; the snapshot's quality carries
   `held` while the cap is on.
 - **Under the cinema camera:** the governor still reads every animation frame, so it keeps input and physics
   at the display's rate. Only 24 of those frames a second are drawn, so each drawn frame gets more GPU time, and
@@ -7502,32 +7512,34 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   and back after. `pwa`: a file kept on the installed copy's second visit answers with the host gone. `file`: the
   page opened from disk opens no picker for `ask file`, keeps nothing, and its runtime row gives the reason.
 - **With the real models, in CI (`site-model.yml`, on a pull request that touches a pin, the in-page runtime, the city
-  actions' rules or the operator tier's ask (`actions.ts`, `operator.ts`), or the browser check, and by hand):**
-  after each pin's fetch and check (the checked file is saved to the cache right after its check, so a browser check
-  that fails still leaves it cached for a re-run), the job builds the page and runs the
-  smoke's `realmodel` scenario on the pinned file (`--model`, `--expect-arch qwen35`, `--expect-think`) in the
-  runner's Chrome on the software adapter. The file is kept with `ask file` (the line naming its size as the page
-  counts it) and loaded on the processor (`ask gpu off`) with two threads and the plan's context, no more than its
-  header's; the runtime's log must name the architecture and the trained context the page's header reader read, and no
-  allocation that failed (the buffer sizes, and anything it says of context checkpoints, are recorded). Two short
-  questions go through the operator tier and must be answered in words with no thinking, no stand-in and no template
-  tag (`<think>`, `</think>`, `<|im_`), in at most three tries (An answer in words, above), and must propose nothing
-  (they ask for no change, so the city action line is neither taught nor read: a check that holds whatever the model
-  writes); their times and tries are recorded, with whether the log says a context checkpoint was restored or the
-  whole prompt read again. With `ask think on` an answer must bring thinking and words (a letter or a digit) with no
-  template tag, ended by the model or at the token limit; an answer whose tokens all went on thinking fails, and its
-  info row says so. Last on the desktop, a question that asks for a change to the city ("Make it night, please.") must
-  be answered in words too, in at most three tries; the city action it proposed is recorded, not checked (the smoke
-  refuses it right after, so the city stays as it was). Each ask waits up to 20 minutes for each try. After every
-  answer an info row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on the
-  53 answers CI's runs printed before it, texts the logs cut at about 160 characters): no words (no letter or digit),
-  an unasked line (a city action line, proposed or not read, on a question that asked for no change), the catalogue
-  (the list of city actions read out), the prompt (other words of the system prompt), the question said back, a label
-  in front, and a repeat (an earlier answer's first words on the same page); recorded, never checked. One more row
-  lists the file's own sampling keys (`general.sampling.*`), as the runtime's loader lists the file's keys in the
-  page's console, or says it has none. Then the lite scenario's Android handset keeps it from the Menu, loads it with
-  4,096 tokens of context and answers once (in words, proposing nothing), the time between the prompt's steps recorded
-  against the 120 s stall limit (the runner's processor, not a phone's), and both browsers are audited as `inpage` is.
+  actions' rules or the operator tier's ask (`actions.ts`, `operator.ts`), or the browser check, and by hand):** after
+  each pin's fetch and check (the checked file is saved to the cache right after its check, so a browser check that
+  fails still leaves it cached for a re-run), the job builds the page and runs the smoke's `realmodel` scenario on the
+  pinned file (`--model`, `--expect-arch qwen35`, `--expect-think`) in the runner's Chrome on the software adapter.
+  The file is kept with `ask file` (the line naming its size as the page counts it) and loaded on the processor (`ask
+  gpu off`) with two threads and the plan's context, no more than its header's; the runtime's log must name the
+  architecture and the trained context the page's header reader read, and no allocation that failed (the buffer sizes,
+  and anything it says of context checkpoints, are recorded). Two short questions go through the operator tier and
+  must be answered in words (a letter) with no thinking, no stand-in and no template tag (`<think>`, `</think>`,
+  `<|im_`), in at most three tries (An answer in words, above), and must propose nothing (they ask for no change, so
+  the city action line is neither taught nor read: a check that holds whatever the model writes); their times and
+  tries are recorded, with whether the log says a context checkpoint was restored or the whole prompt read again. With
+  `ask think on` an answer must bring thinking and words (a letter or a digit) with no template tag, ended by the
+  model or at the token limit; an answer whose tokens all went on thinking fails, and its info row says so. Last on
+  the desktop, a question that asks for a change to the city ("Make it night, please.") must be answered in words too,
+  as the tier's guard reads them (a letter or a digit outside its ACTION line, so an answer the tier keeps on its
+  first try never fails the check), in at most three tries; the city action it proposed is recorded, not checked (the
+  smoke refuses it right after, so the city stays as it was). Each ask waits up to 20 minutes for each try. After
+  every answer an info row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on
+  the 53 answers CI's runs printed before it, texts the logs cut at about 160 characters): no words (no letter or
+  digit), an unasked line (a city action line, proposed or not read, on a question that asked for no change), the
+  catalogue (the list of city actions read out), the prompt (other words of the system prompt), the question said
+  back, a label in front, and a repeat (an earlier answer's first words on the same page); recorded, never checked.
+  One more row lists the file's own sampling keys (`general.sampling.*`), as the runtime's loader lists the file's
+  keys in the page's console, or says it has none. Then the lite scenario's Android handset keeps it from the Menu,
+  loads it with 4,096 tokens of context and answers once (in words, proposing nothing), the time between the prompt's
+  steps recorded against the 120 s stall limit (the runner's processor, not a phone's), and both browsers are audited
+  as `inpage` is.
   Each browser's page console and transcript are written to the uploaded folder as they grow, so a run cut off by the
   job's time limit (45 minutes for the site's, 60 for the apps', neither measured) still leaves them. The site's 0.8B
   and the apps' 2B each run in a job of their own; with no `--model` the scenario writes one row and returns, so the
@@ -7610,7 +7622,8 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   between the OK and the run, a facade that throws, a new serial, the gateway's refusal, the chain verifying after
   every path and failing on a replaced entry, every `step` with one follower); the wiring (`actWiring.test.ts`: the
   card mounted and the shield set from one state, the HUD line, the follow effects, the suspend expression byte for
-  byte, the engine's senses, the four prompt lines in the base reality, the scripted branch, nothing of the swarm
+  byte, the engine's senses, the four prompt lines spread only into a tethered prompt on an ask for a change, after
+  the memories and before the here and now, never into the base reality, the scripted branch, nothing of the swarm
   importing the catalogue); and the updated `operator`, `commands`, `input`, `router`, `scripted`, `taskRouter`
   and `localCompute` tests (the stripped text and the moment, `ask` and `swarm run` refused while a proposal waits, the
   withdrawals, every new console line and the `y`/`n` aliases, the shield on a pad edge and a tap with the keys live,

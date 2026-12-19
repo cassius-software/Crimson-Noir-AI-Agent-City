@@ -29,6 +29,7 @@ import {
   type ScriptApi, type SimControls, type SkillGate, type SpeechClip, type SpeechOut, type Utterance, type Voice,
 } from './operator.ts'
 import type { SipocSnapshot } from '../05_Observe_Environment/telemetry.ts'
+import { screen } from '../02_Define_The_Rules/conduct.ts'
 
 /**
  * A stand-in for the capability gateway with its contract: it authorizes every request on one tether (agent 7) unless
@@ -1840,6 +1841,32 @@ test('an ask that asked for no change is not taught the line and its line is not
   assert.equal(op.acts.pending(), null)
 })
 
+test('on an ask for no change a line is taken out wherever it stands: a leading one, the parser\'s one of two (both taken out), and one the 14A screen refuses alone, named `an action line`, never quoted', async () => {
+  const gate = new FakeGate()
+  const mind = new FakeMind()
+  const op = operatorBridge(fakeSim(), gate, mind, undefined, { contained: () => true })
+  op.unlock()
+  const answer = async (text: string): Promise<AskResult> => {
+    const a = op.ask(['Rust'], 'hi')
+    mind.say('text', text)
+    mind.finish(text)
+    return within(a.result)
+  }
+  const unreadOf = (r: AskResult) => [r.text, r.unread, r.act, r.tries]
+  // The line first, the words after it: taken out all the same.
+  assert.deepEqual(unreadOf(await answer('ACTION: time 22:00\nGood evening.')), ['Good evening.', 'ACTION: time 22:00', undefined, undefined])
+  // Two lines: both taken out; the parser's one (the one that refuses the pair) is named.
+  assert.deepEqual(unreadOf(await answer('ok\nACTION: time 22:00\nACTION: rain on')), ['ok', 'ACTION: rain on', undefined, undefined])
+  assert.deepEqual(unreadOf(await answer('ok\nACTION: teleport\nACTION: time 22:00')), ['ok', 'ACTION: teleport', undefined, undefined])
+  // The whole answer passes 14A (an ordinary phrase shields the word across the line break), but the line alone, as
+  // the console would quote it, does not: it is named, never quoted.
+  const shielded = 'Good evening.\nACTION: homo\nsapiens are us.'
+  assert.equal(screen(shielded).admissible, true, 'the whole answer passes')
+  assert.equal(screen('ACTION: homo').admissible, false, 'the line alone does not')
+  assert.deepEqual(unreadOf(await answer(shielded)), ['Good evening.\nsapiens are us.', 'an action line', undefined, undefined])
+  assert.deepEqual([op.acts.pending(), op.acts.log(), mind.asked.length], [null, [], 4], 'nothing proposed or on the trail, each asked once')
+})
+
 // ---------------------------------------------------------------- an answer in words (gatedAsk with a guard)
 
 /** What a follower saw of an ask, one entry per piece: `kind:text`. */
@@ -1975,7 +2002,7 @@ test('a console answer with no words outside its ACTION line is set aside and th
   op.acts.refuse('console')
 })
 
-test('no answer in words in ASK_TRIES tries: an error that says so, nothing proposed, said, remembered or learned (the ask failed); the same text twice ends the tries after two', async () => {
+test('no answer in words in ASK_TRIES tries: an error that says so, nothing proposed, said, remembered or learned (the ask failed); the same wordless text again is asked again, to the last try', async () => {
   assert.equal(ASK_TRIES, 3)
   const gate = new FakeGate()
   const mind = new FakeMind()
@@ -2026,15 +2053,42 @@ test('no answer in words in ASK_TRIES tries: an error that says so, nothing prop
   mind.say('text', 'Fine.')
   mind.finish('')
   assert.deepEqual(asideOf(await within(refusedCut.result)), [{ text: cockburn, tokens: 7, line: '' }])
-  // The same text twice: a server that samples greedily would only repeat it, so the tries end after two.
+  // The same wordless text again does not end the tries early: a runtime that samples draws each try afresh, and an
+  // empty answer is always the same text, so every try counts toward ASK_TRIES.
   const same = op.ask(['Rust'], 'hi')
-  for (const k of [8, 9]) {
+  for (const k of [8, 9, 10]) {
     for (let i = 0; i < 50 && mind.asked.length < k; i++) await ticks()
+    assert.equal(mind.asked.length, k)
     mind.say('text', 'ACTION: time 22:00')
     mind.finish('ACTION: time 22:00')
   }
   const s = await within(same.result)
-  assert.deepEqual([mind.asked.length, s.error, s.tries?.length, s.unread], [9, 'no answer in words in 2 tries: ask again, perhaps in other words', 2, undefined])
+  assert.deepEqual([mind.asked.length, s.error, s.tries?.length, s.unread], [10, 'no answer in words in 3 tries: ask again, perhaps in other words', 3, undefined])
+  // An empty answer twice, then words: asked again each time, and the words kept.
+  const empty = op.ask(['Rust'], 'hi')
+  for (const k of [11, 12]) {
+    for (let i = 0; i < 50 && mind.asked.length < k; i++) await ticks()
+    assert.equal(mind.asked.length, k)
+    mind.finish('')
+  }
+  for (let i = 0; i < 50 && mind.asked.length < 13; i++) await ticks()
+  mind.say('text', 'Fine.')
+  mind.finish('Fine.')
+  const e = await within(empty.result)
+  assert.deepEqual([mind.asked.length, e.text, e.error, e.tries?.map((t) => t.text)], [13, 'Fine.', undefined, ['', '']])
+  // A long first line is cut whole characters at a time: a cut that would split a surrogate pair drops its first
+  // half.
+  const night = `-${'🌃'.repeat(40)}`
+  const astral = op.ask(['Rust'], 'hi')
+  mind.say('text', night)
+  mind.finish(night)
+  for (let i = 0; i < 50 && mind.asked.length < 15; i++) await ticks()
+  assert.equal(mind.asked.length, 15)
+  mind.say('text', 'Fine.')
+  mind.finish('Fine.')
+  const quoted = asideOf(await within(astral.result))?.[0]?.line ?? ''
+  assert.equal(quoted, `-${'🌃'.repeat(29)}…`)
+  assert.doesNotMatch(quoted, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair')
 })
 
 test('between tries the gate is asked again: a lock or a withdrawn vouch means no further try, and the error names the law; ask stop or a lost tether during a later try ends the whole ask', async () => {
@@ -2094,7 +2148,7 @@ test('never asked again: an answer cut at the token limit, one 14A refused, one 
   mind.say('text', 'ACTION: time 22:00')
   mind.finish('ACTION: time 22:00', 'length')
   const c = await within(cut.result)
-  assert.deepEqual([c.text, c.done, c.error, c.tries, taskOutcome(c)], ['', 'length', undefined, undefined, 'cut'])
+  assert.deepEqual([c.text, c.done, c.error, c.tries, taskOutcome(c), c.withheld], ['', 'length', undefined, undefined, 'cut', true])
   const refusal = op.ask(['Rust'], 'make it night')
   mind.say('text', 'ACTION: none')
   mind.finish('ACTION: none', 'refusal')

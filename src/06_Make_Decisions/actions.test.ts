@@ -376,9 +376,26 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
   // Why the classifier alone cannot be the gate: it reads these questions as a time, and the script would propose it.
   assert.equal(scriptedAction('Say good evening in one short sentence.'), 'ACTION: time 20:00')
   assert.equal(scriptedAction('Name one colour you can see in the city at night, in a few words.'), 'ACTION: time 22:00')
-  // It reads words, so it can misread, pinned as it reads today: an ask that only names the night or the sun is taught
-  // the line (a proposal still waits for the operator's OK), and a request shaped as a question is not.
-  for (const prompt of ['Good night, agent', 'Design a sun shader']) assert.equal(asksForChange(prompt), true, prompt)
+  // Questions that open with when, where or will it, after a greeting (hi, hello, hey, good morning, afternoon,
+  // evening, night or day, or morning, afternoon or evening alone, with a space, comma, full stop or `!` after it), a
+  // name and a comma, or a quote mark: never taught the line.
+  const questions = [
+    'When does the crowd thin out?', 'When is sunset?', 'When will it be night?', 'Where\'s the sun?', 'Where’s the rain?',
+    'Where are the cars going?', 'Will it rain tonight?', 'Will the crowd thin out?', 'Will there be rain?',
+    'Good evening! What time is it?', 'Good evening, what time is it?', 'Good afternoon, what are you working on?',
+    'Morning, how is the build going?', 'Morning, can you tell me the time?', 'Good night, what is the weather like?',
+    'Evening, what time is it?', 'Sloane, is it raining?', 'Hey Sloane, what time is it?', 'Agent 72, what time is it?',
+    'Good evening agent 72, what time is it?', '"Is it raining?"',
+  ]
+  for (const prompt of questions) assert.equal(asksForChange(prompt), false, prompt)
+  // A name, a greeting or a quote mark in front of a request leaves it a request.
+  for (const prompt of ['Agent 72, make it night', 'Hey Sloane, make it night', 'Good evening! Make it night.', 'Rain, please', 'Morning!', '"Make it night"', 'Will you make it night?', 'Evening light please']) {
+    assert.equal(asksForChange(prompt), true, prompt)
+  }
+  // It reads words, so it can misread, pinned as it reads today: an ask that only names the night or the sun is
+  // taught the line (a proposal still waits for the operator's OK), and so is a question that opens with could, can
+  // or might it, which reads as a request as often; a request shaped as a question is not.
+  for (const prompt of ['Good night, agent', 'Design a sun shader', 'Could it be night already?']) assert.equal(asksForChange(prompt), true, prompt)
   for (const prompt of ['Is it possible to make it night?', 'how about rain?']) assert.equal(asksForChange(prompt), false, prompt)
   // Only the first line is read; a curly apostrophe reads as a straight one; pure and deterministic.
   assert.equal(asksForChange('make it night\nwhat time is it?'), true)

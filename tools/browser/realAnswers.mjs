@@ -41,7 +41,8 @@ const LABEL = /^\s*["*_]*[A-Z]{3,}\b[^:\n]{0,40}:/
  *   city action line all the same, whether read (`r.act`, proposed or refused) or set aside unread (`r.unread`);
  * - 'catalogue': two or more pieces of the list of city actions, or "The actions:";
  * - 'prompt': other words of the system prompt;
- * - 'question': the question itself, or all of it but its first word when that is 12 characters or more;
+ * - 'question': the question itself, or, for a question of 6 words or more, all of it but its first word when that is
+ *   12 characters or more (a short question's tail, such as `it night please`, is an ordinary phrase of a reply);
  * - 'label': a label in capitals in front;
  * - 'repeat': its first 8 words (at least 5 of them) are how one of the `earlier` answers began.
  * Letters and digits are compared in lower case with everything else between them as one space.
@@ -54,7 +55,7 @@ export function answerFlags(text, question, earlier = [], changeAsked = false, r
   if (CATALOGUE_BITS.filter((re) => re.test(said)).length >= 2 || /\bThe actions:/i.test(said)) flags.push('catalogue')
   if (PROMPT_WORDS.test(said)) flags.push('prompt')
   const t = norm(said), q = norm(question), tail = q.split(' ').slice(1).join(' ')
-  if (t && (t === q || (tail.length >= 12 && t.includes(tail)))) flags.push('question')
+  if (t && (t === q || (q.split(' ').length >= 6 && tail.length >= 12 && t.includes(tail)))) flags.push('question')
   if (LABEL.test(said)) flags.push('label')
   const head = t.split(' ').slice(0, 8).join(' ')
   if (head.split(' ').length >= 5 && earlier.some((e) => norm(e).startsWith(head))) flags.push('repeat')

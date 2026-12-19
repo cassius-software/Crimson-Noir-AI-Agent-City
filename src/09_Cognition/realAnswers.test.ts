@@ -146,6 +146,10 @@ test('each class on its own: what it takes and what it does not', () => {
   assert.deepEqual(answerFlags('Hello to the city in one short sentence!', q), ['question'])
   assert.deepEqual(answerFlags('Hello to the city.', q), [])
   assert.deepEqual(answerFlags('Make it night, please.', 'Make it night, please.', [], true), ['question'])
+  // A question under 6 words is flagged only when said back whole: its tail is an ordinary phrase of a reply.
+  for (const reply of ['Sure, I can make it night. Please confirm on the card.', 'Making it night, please allow it.', 'I will make it night. Please allow the change.']) {
+    assert.deepEqual(answerFlags(reply, 'Make it night, please.', [], true, {}), [], reply)
+  }
   // A label in capitals in front; a capitalised word or a label later on is not one.
   assert.deepEqual(answerFlags('"GREETING: hello."', q), ['label'])
   assert.deepEqual(answerFlags('AGENT 72 (Design, WGSL): hello.', q), ['label'])
@@ -239,4 +243,12 @@ test('smoke.mjs asks the questions of the history, asks for a change last, and f
   const rounds = real.indexOf('if (rounds > 0) await realRounds(p, name, rounds)')
   assert.ok(rounds > real.indexOf("p.health('realmodel')") && rounds > real.indexOf('const change = await realAsk('), 'the rounds after the checks')
   assert.match(real, /check\(Number\.isInteger\(REAL_ROUNDS\) && REAL_ROUNDS >= 0 && REAL_ROUNDS <= 20,/)
+  // The change question's words as the console's ask sets an answer aside by (actions.ts hasWords, a letter or a
+  // digit), in its check and in the rounds, so the guard and the check never disagree; the other questions keep
+  // needing a letter, spoke's default.
+  assert.match(SMOKE, /\nimport \{ hasWords \} from '\.\.\/\.\.\/src\/06_Make_Decisions\/actions\.ts'\n/)
+  assert.match(SMOKE, /\nconst spoke = \(r, inWords = \(t\) => \/\\p\{L\}\/u\.test\(t\)\) => [^\n]*\n {2}&& inWords\(r\.text \?\? ''\) && /)
+  assert.match(real, /\n {6}check\(spoke\(change\.r, hasWords\) && change\.r\.thinking === 0, /)
+  assert.deepEqual([...real.matchAll(/\bspoke\(\w+\.r\b[^)]*\)/g)].map((m) => m[0]), ['spoke(first.r)', 'spoke(second.r)', 'spoke(change.r, hasWords)', 'spoke(one.r)'])
+  assert.match(SMOKE, /\n {6}const words = answered && spoke\(r, ask === 'change' \? hasWords : undefined\) && r\.thinking === 0\n/)
 })

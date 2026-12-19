@@ -5,8 +5,10 @@
  * Why does this file exist? It pins the one place the page's cognition router and its providers are built
  * (pageMind.ts createPageMind), and that the city and the console alone both build it there: the router it makes looks
  * in the auto order (the servers on this machine before the model the app carries), hands the app's runner its
- * answer cap from the device, holds the host's tier while that model answers and lets it go after, forwards the phase
- * and why the app's model cannot start, and asks the shell's GPU reading once; the console's device is the browser's
+ * answer cap from the device, holds the host's tier while that model answers and lets it go HOLD_GRACE_MS after
+ * (so an ask the console puts to the model again, a try set aside for want of words, holds it once and lets it go
+ * once, whichever model answers), forwards the phase and why the app's model cannot start, and asks the shell's GPU
+ * reading once; the console's device is the browser's
  * own (no adapter, no shader-f16); the onboarding's voice is the script under auto and asks nothing. App.tsx calls
  * createPageMind twice (the city's engine effect and the console's bridge) and builds no router, runner mind or in-page
  * mind of its own; it reaches pageMind.ts by a dynamic import only, so the page's static module graph (what the
@@ -19,7 +21,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { browserDevice, createPageMind, onboardingVoice, type PageDevice } from './pageMind.ts'
+import { browserDevice, createPageMind, HOLD_GRACE_MS, onboardingVoice, type PageDevice } from './pageMind.ts'
+import { gatedAsk, type GateHandle, type GateLease, type SkillGate } from '../07_Execute_Actions/operator.ts'
 import { holdTier, placement } from './inPagePlan.ts'
 import type { GenRequest, NativeHost } from './nativeMind.ts'
 import type { InPageRuntime, InUseLocks } from './inPage.ts'
@@ -68,7 +71,8 @@ function runner(status: unknown = { state: 'ready' }) {
   return { host, sent, order }
 }
 
-test('createPageMind: the auto order looks at the servers on this machine before the app\'s own model, which answers capped by the device and holds the tier meanwhile', async () => {
+test('createPageMind: the auto order looks at the servers on this machine before the app\'s own model, which answers capped by the device and holds the tier meanwhile', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const app = runner()
   const holds: (number | null)[] = []
   const phases: (string | null)[] = []
@@ -93,10 +97,86 @@ test('createPageMind: the auto order looks at the servers on this machine before
   for (const u of fetched) assert.match(u, /^http:\/\/(127\.0\.0\.1|localhost):\d+\//)
   assert.equal(m.router.settings().found, 'native')
   assert.equal(app.sent[0].maxTokens, placement({ ...PHONE, gpuMode: 'auto', gpuFailed: false }).maxTokens, 'capped as the model in this page would be on this device')
-  assert.deepEqual(holds, [holdTier(PHONE, false), null], 'held while it answered, let go after')
+  assert.deepEqual(holds, [holdTier(PHONE, false)], 'held while it answered, and still held as it ends')
+  t.mock.timers.tick(HOLD_GRACE_MS - 1)
+  assert.deepEqual(holds, [holdTier(PHONE, false)], 'still held just short of HOLD_GRACE_MS')
+  t.mock.timers.tick(1)
+  assert.deepEqual(holds, [holdTier(PHONE, false), null], 'let go HOLD_GRACE_MS after')
   assert.equal(m.native.settings().server, 'this app', 'the mind handed back is the router\'s own')
   assert.equal(m.inPage.settings().model, null)
   void phases
+})
+
+/**
+ * A gate that authorizes every request for agent 7 and starts its task in the same step (as operator.test.ts
+ * FakeGate does).
+ */
+const openGate: SkillGate = {
+  submit<T>(requires: readonly string[], task: (lease: GateLease) => T | PromiseLike<T>): GateHandle<T> {
+    const lease: GateLease = { signal: new AbortController().signal, bound: [{ agent: 7, serial: 1, skills: [...requires] }], held: true, use: (act) => act() }
+    let started: T | PromiseLike<T>
+    try { started = task(lease) } catch (error) { started = Promise.reject(error) }
+    const verdict = Promise.resolve(started).then(
+      (value) => ({ state: 'Authorized' as const, outcome: { ok: true as const, value } }),
+      (error: unknown) => ({ state: 'Authorized' as const, outcome: { ok: false as const, error } }),
+    )
+    return { state: 'Authorized', lease, verdict }
+  },
+}
+
+test('createPageMind: a console ask whose first try has no words holds the city once and lets it go once, HOLD_GRACE_MS after its last try, with the app\'s model', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const said = ['ACTION: time 22:00', 'Night it is.']
+  const app = runner()
+  app.host.generate = async (req, send) => {
+    app.sent.push(req)
+    send({ kind: 'text', text: said.shift() ?? 'x' })
+    return { id: req.id, reason: 'eog', tokens: 3, promptTokens: 9, reused: 0, prefillMs: 1, genMs: 1, threads: 1, nCtx: 4096, nBatch: 256, gpu: false }
+  }
+  const holds: (number | null)[] = []
+  const m = createPageMind({
+    fetch: async () => { throw new TypeError('fetch failed') }, store: memoryStore(), runtime: () => runtime, models: () => store, device: () => PHONE,
+    runner: app.host, gpuMemory: async () => null, vram: null, hold: (h) => holds.push(h),
+  })
+  const r = await gatedAsk(openGate, m.router, ['Design'], 'make it night', undefined, undefined, undefined, { act: true, again: () => null }).result
+  assert.deepEqual([r.text, r.tries?.length, app.sent.length], ['Night it is.', 1, 2], 'the first try set aside, the second answered')
+  assert.deepEqual(holds, [holdTier(PHONE, false)], 'held once for both tries, not let go between them')
+  t.mock.timers.tick(HOLD_GRACE_MS)
+  assert.deepEqual(holds, [holdTier(PHONE, false), null], 'let go once, HOLD_GRACE_MS after the last try')
+})
+
+test('createPageMind: a console ask whose first try has no words holds the city once and lets it go once with the model kept in this page too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const KEPT: KeptModel = { id: 'k', name: 'kept.gguf', files: [{ name: 'kept.gguf', bytes: 20 }], bytes: 20, keptAt: 1, durable: true }
+  const models: ModelStore = { ...store, list: async () => [KEPT], open: async () => [new File([], KEPT.name)] }
+  const settings = memoryStore()
+  settings.save(JSON.stringify({ v: 3, provider: 'inpage', inpage: JSON.stringify({ model: KEPT.name, think: false, gpu: 'auto' }) }))
+  const said = ['ACTION: time 22:00', 'Night it is.']
+  let chats = 0
+  let loaded = false
+  const page: InPageRuntime = {
+    ...runtime,
+    load: async () => { loaded = true; return { gpu: false, ms: 1 } },
+    loaded: () => loaded,
+    unload: async () => { loaded = false },
+    chat: async (_m, o) => { chats++; o.onChunk({ text: said.shift() ?? 'x' }); return { reason: 'stop', tokens: 3 } },
+  }
+  const desktop: PageDevice = { ...PHONE, mobile: false, gpuClass: 'integrated', memoryGb: 16 }
+  const holds: (number | null)[] = []
+  const m = createPageMind({
+    fetch: async () => { throw new TypeError('fetch failed') }, store: settings, runtime: () => page, models: () => models,
+    device: () => desktop, runner: null, gpuMemory: async () => null, vram: null, inUseLocks: null, hold: (h) => holds.push(h),
+  })
+  try {
+    const r = await gatedAsk(openGate, m.router, ['Design'], 'make it night', undefined, undefined, undefined, { act: true, again: () => null }).result
+    assert.deepEqual([r.text, r.tries?.length, chats], ['Night it is.', 1, 2], 'the first try set aside, the second answered')
+    assert.equal(holds.length, 1, `held once for both tries, not let go between them (${JSON.stringify(holds)})`)
+    assert.notEqual(holds[0], null)
+    t.mock.timers.tick(HOLD_GRACE_MS)
+    assert.deepEqual(holds, [holds[0], null], 'let go once, HOLD_GRACE_MS after the last try')
+  } finally {
+    await m.inPage.dispose()
+  }
 })
 
 test('createPageMind: why the app\'s model cannot start reaches the host; with no runner and no host hooks nothing is held or told', async () => {

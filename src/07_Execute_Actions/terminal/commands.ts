@@ -1503,10 +1503,14 @@ function askLines(r: AskResult): Line[] {
   if (r.standIn !== undefined) return [...answer, err(`ask: no model answered, so the script spoke instead: ${r.standIn}`)]
   // An answer that was only its ACTION line (stripped, acts.ts) is not "no text": the act line below says what became
   // of it, or, on an ask that asked for no change, the line that says it was not read. (The console's ask sets such
-  // an answer aside and asks again, operator.ts gatedAsk, so it comes here only from a tier that does not.)
-  const none = text.length || r.act || r.unread ? [] : [sys(r.thinking > 0 ? '(no answer: the model spent its tokens thinking)' : '(the model returned no text)')]
-  // The line an answer ended with on an ask that asked for no change: taken out and never read (operator.ts askThrough).
-  const unread = r.unread === undefined ? [] : [sys(`(not read: the answer ended with ${r.unread}, but the ask asked for no change)`)]
+  // a whole answer aside and asks again, operator.ts gatedAsk, so it comes here only from a tier that does not.) Nor
+  // is a try the console's ask held for want of words and did not ask again, cut at the token limit
+  // (AskResult.withheld): the model wrote, only no words.
+  const none = text.length || r.act || r.unread ? [] : [sys(r.withheld ? '(no answer in words before the token limit)'
+    : r.thinking > 0 ? '(no answer: the model spent its tokens thinking)' : '(the model returned no text)')]
+  // A line an answer had, wherever it stood, on an ask that asked for no change: taken out and never read
+  // (operator.ts askThrough).
+  const unread = r.unread === undefined ? [] : [sys(`(not read: the answer had ${r.unread}, but the ask asked for no change)`)]
   const thought = r.thinking > 0 ? `, after ${r.thinking} tokens of thinking` : ''
   const cut = r.done === 'length' ? ' (cut at the token limit)' : ''
   return [...answer, ...none, ...unread, sys(`-- answered in ${(r.ms / 1000).toFixed(1)} s${onTry(r)}${thought}${cut} --`), ...actAskLines(r.act)]

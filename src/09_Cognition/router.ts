@@ -315,9 +315,9 @@ export function createMindRouter({ fetch: fetchFn, store, timeouts, lookMs = AUT
   const native = nativeOf()
   // No backend: the script answers (scripted.ts), with the same system prompt hashed, so an audit still says what
   // the people were told. It addresses nothing, so its server and model cannot be set. Chosen on purpose, on an ask
-  // that was taught the line (AnswerRequest.act: the console's ask for a change), it also proposes the one city action
-  // a prompt plainly asks for (06_Make_Decisions/actions.ts scriptedAction), as a taught model would, so the browser
-  // smoke drives the whole path with no model; the script standing in for another provider (scripted.ts
+  // that was taught the line (AnswerRequest.act: the console's ask for a change), it also proposes the one city
+  // action a prompt plainly asks for (06_Make_Decisions/actions.ts scriptedAction), as a taught model would, so the
+  // browser smoke drives the whole path with no model; the script standing in for another provider (scripted.ts
   // withScriptedFallback) never does.
   const scripted: Mind = Object.freeze({
     settings: () => ({ server: SCRIPTED_SERVER, model: SCRIPTED }),

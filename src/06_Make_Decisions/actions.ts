@@ -473,10 +473,14 @@ export function scriptedAction(prompt: string): string | null {
 }
 
 /**
- * The words an ask opens with when it asks for words, not a change: a question, or a request to say, tell, name or
- * explain something, after any greeting or filler (`hi, what time is it`, `please say good evening`).
+ * The words an ask opens with when it asks for words, not a change: a question (`what`, `when`, `where`, `will it`
+ * and the like), or a request to say, tell, name or explain something, after any quote mark or bracket it opens with
+ * and any number of these in front: a greeting or filler (please, ok, so, well, and, but, hey, hi, hello, good
+ * morning, good afternoon, good evening, good night, good day, morning, afternoon, evening, um, uh) with a space, a
+ * comma, a full stop or `!` after it, or one word (a name, `Agent 72`) and a comma (`Good evening! What time is
+ * it?`, `Sloane, is it raining?`, `please say good evening`). Any other greeting is not skipped.
  */
-const ASKS_FOR_WORDS = /^(?:(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|um+|uh+)[\s,]+)*(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/i
+const ASKS_FOR_WORDS = /^["'([]*(?:(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|good (?:morning|afternoon|evening|night|day)|morning|afternoon|evening|um+|uh+)[\s,!.]+|(?:agent \d+|\p{L}+(?: \d+)?),\s+)*(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|when|when'?s|where|where'?s|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|will (?:it|there|the|they|we|i)|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/iu
 /** Words of the catalogue the goal planner's classifier does not read as a control: the rain and the light dials. */
 const CATALOGUE_WORDS = /\b(?:rain(?:s|ing|y)?|haze|hazy|exposure|sun|sunlight|fill light)\b/i
 /** The classifier's controls (intent.ts classify) that an action of the catalogue can change. */
@@ -485,9 +489,9 @@ const CHANGEABLE: ReadonlySet<string> = new Set(['time','quality','audio','crowd
  * Whether an ask reads as a request for a change to the city: its first line does not open as a question or a
  * request for words (ASKS_FOR_WORDS), and the scripted provider would propose a line for it, or it names the rain or
  * a light dial, or the classifier reads a control the catalogue can change. Pure and deterministic. The operator tier
- * (07_Execute_Actions/operator.ts askThrough) tells the model ACTION_RULES only when it holds, and reads the line only
- * then: on any other ask a line nobody asked for is never proposed. The classifier alone cannot decide this: it reads
- * "Say good evening in one short sentence." as the time 20:00.
+ * (07_Execute_Actions/operator.ts askThrough) tells the model ACTION_RULES only when it holds, and reads the line
+ * only then: on any other ask a line nobody asked for is never proposed. The classifier alone cannot decide this: it
+ * reads "Say good evening in one short sentence." as the time 20:00.
  */
 export function asksForChange(prompt: string): boolean {
   const said = String(prompt).split('\n')[0].normalize('NFKC').replace(/[’‘`´ʼ′]/g, "'").trim()

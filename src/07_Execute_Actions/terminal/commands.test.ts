@@ -120,7 +120,7 @@ interface FakeOp extends OperatorBridge {
   answer: 'ok' | 'reject' | 'abort' | 'fail' | 'thinking' | 'length'
   /** What an answered ask reports of its ACTION line (AskResult.act): a proposal now waiting, a refused line, or nothing. */
   proposal: AskResult['act']
-  /** The ACTION line an answer ended with on an ask that asked for no change (AskResult.unread), never read. */
+  /** The ACTION line an answer had on an ask that asked for no change (AskResult.unread), never read. */
   unread?: string
   /** What else an answered ask's result carries, put over the rest: tries set aside (AskResult.tries), an error. */
   extra?: Partial<AskResult>
@@ -2956,14 +2956,14 @@ test('ask: an answer that proposes a city action prints who proposes what after 
   assert.deepEqual(b.calls, [], 'no engine knob was touched')
 })
 
-test('ask: on an ask that asked for no change, the ACTION line the answer ended with anyway is not read, and the console says so before the closing note; an answer that was only that line is not "no text"', async () => {
+test('ask: on an ask that asked for no change, an ACTION line the answer had anyway, wherever it stood, is not read, and the console says so before the closing note; an answer that was only that line is not "no text"', async () => {
   const b = unlocked()
   b.operator.unread = 'ACTION: time 22:00'
   const lines = await run('ask rust: hi', b, []).pending
   assert.deepEqual(lines, [
     { kind: 'out', text: 'Grip scales' },
     { kind: 'out', text: 'tyre friction.' },
-    { kind: 'sys', text: '(not read: the answer ended with ACTION: time 22:00, but the ask asked for no change)' },
+    { kind: 'sys', text: '(not read: the answer had ACTION: time 22:00, but the ask asked for no change)' },
     { kind: 'sys', text: '-- answered in 1.2 s, after 1 tokens of thinking --' },
   ])
   const said = lines?.[2]?.text ?? ''
@@ -2972,9 +2972,14 @@ test('ask: on an ask that asked for no change, the ACTION line the answer ended 
   // Only the line came: the not-read line says what became of it, so there is no "no text" line.
   b.operator.text = ''
   assert.deepEqual((await run('ask rust: Say good evening in one short sentence.', b, []).pending)?.map((l) => l.text), [
-    '(not read: the answer ended with ACTION: time 22:00, but the ask asked for no change)',
+    '(not read: the answer had ACTION: time 22:00, but the ask asked for no change)',
     '-- answered in 1.2 s, after 1 tokens of thinking --',
   ])
+  // A line the 14A screen refuses on its own is named, never quoted (operator.ts askThrough).
+  b.operator.unread = 'an action line'
+  const named = (await run('ask rust: hi', b, []).pending)?.map((l) => l.text)
+  assert.deepEqual(named, ['(not read: the answer had an action line, but the ask asked for no change)', '-- answered in 1.2 s, after 1 tokens of thinking --'])
+  for (const l of named ?? []) assert.equal(screen(l).admissible, true, l)
   // Nothing unread: as before.
   b.operator.unread = undefined
   assert.deepEqual((await run('ask rust: hi', b, []).pending)?.map((l) => l.text), ['(no answer: the model spent its tokens thinking)', '-- answered in 1.2 s, after 1 tokens of thinking --'])
@@ -3021,6 +3026,21 @@ test('ask: the tries set aside for want of words, one line each before the answe
     assert.equal(screen(l.text).admissible, true, l.text)
     assert.doesNotMatch(l.text, /!/, l.text)
   }
+  // A try cut at the token limit with no words is not asked again, and its text was held, never shown
+  // (AskResult.withheld): the model wrote, so the console does not say it returned no text, even after thinking.
+  b.operator.text = ''
+  b.operator.answer = 'length'
+  b.operator.extra = { withheld: true }
+  const cut = (await run('ask rust: make it night', b, []).pending)?.map((l) => l.text)
+  assert.deepEqual(cut, ['(no answer in words before the token limit)', '-- answered in 1.2 s, after 1 tokens of thinking (cut at the token limit) --'])
+  for (const l of cut ?? []) {
+    assert.equal(screen(l).admissible, true, l)
+    assert.doesNotMatch(l, /!/, l)
+  }
+  // A cut answer with no text at all, and nothing held: as before.
+  b.operator.extra = undefined
+  assert.deepEqual((await run('ask rust: make it night', b, []).pending)?.[0]?.text, '(no answer: the model spent its tokens thinking)')
+  b.operator.answer = 'ok'
   // Nothing set aside: as before.
   b.operator.text = 'Grip scales\ntyre friction.'
   b.operator.extra = undefined

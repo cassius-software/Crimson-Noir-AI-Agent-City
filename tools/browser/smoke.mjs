@@ -272,11 +272,13 @@ import { MODEL_MANIFEST, readModels, respond } from '../web/launch.mjs'
 import { eligible, onRoad, skillsOf } from '../../src/03_Spawn_Agents/skills.ts'
 import { CHAT_MAX } from '../../src/07_Execute_Actions/onboarding/voice.ts'
 import { ASK_TRIES } from '../../src/07_Execute_Actions/operator.ts'
+import { hasWords } from '../../src/06_Make_Decisions/actions.ts'
 import { blobReader, readGgufHeader } from '../../src/09_Cognition/gguf.ts'
 import { GUARD_KEY } from '../../src/09_Cognition/inPage.ts'
 import { LOAD_MS, PHONE_BATCH } from '../../src/09_Cognition/inPagePlan.ts'
 import { FIRST_PIECE_MS, STALL_MS } from '../../src/09_Cognition/localCompute.ts'
 import { MODELS_DIR } from '../../src/09_Cognition/modelStore.ts'
+import { HOLD_GRACE_MS } from '../../src/09_Cognition/pageMind.ts'
 import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
 import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
@@ -938,10 +940,15 @@ async function tierAbove(p, cap) {
   return { ok: new RegExp(`tier ${cap + 1} \\S+ \\(auto\\)`).test(t ?? ''), line: lastLine(t) }
 }
 
-/** Runs `act`; returns its value, each hold noted while it ran ({ cap, before, tier, held }), and the tier and `held` now. */
+/**
+ * Runs `act`; returns its value, each hold noted while it ran and up to the release after it ({ cap, before, tier,
+ * held }), and the tier and `held` now. The page lets a model's hold go HOLD_GRACE_MS after the model does
+ * (pageMind.ts), so the release is waited for, 10 s past that at most, never assumed.
+ */
 async function holdsWhile(p, act) {
   const from = await p.eval(WATCH_HOLD)
   const value = await act()
+  await p.waitFor(`window.__smokeHeld.length > ${from} && window.__smokeHeld.at(-1).held === null`, HOLD_GRACE_MS + 10_000).catch(() => {})
   const r = await p.eval(`({ during: window.__smokeHeld.slice(${from}), after: { tier: window.__SIM__.snapshot().quality.tier, held: window.__SIM__.snapshot().quality.held ?? null } })`)
   return { value, ...r }
 }
@@ -1526,27 +1533,39 @@ const STEP_WATCH = `(() => { const seen = window.__smokeSteps = [], hud = window
     .observe(document.body, { subtree: true, childList: true, characterData: true })
   return true })()`
 
-/** Whether `r` is a whole answer in words: Authorized, no error, no stand-in, engaged, letters and no template tag, how it ended and its tokens. */
-const spoke = (r) => r.state === 'Authorized' && r.error === undefined && r.standIn === undefined && !r.disengaged
-  && /\p{L}/u.test(r.text ?? '') && !TEMPLATE_TAG.test(r.text ?? '') && (r.done === 'stop' || r.done === 'length') && r.tokens > 0
+/**
+ * Whether `r` is a whole answer in words: Authorized, no error, no stand-in, engaged, words as `inWords` reads them
+ * (a letter, by default) and no template tag, how it ended and its tokens. The change question's check reads words as
+ * the console's ask sets an answer aside by (actions.ts hasWords: a letter or a digit outside its ACTION line), so
+ * an answer the tier keeps on the first try is never one the check fails for want of words.
+ */
+const spoke = (r, inWords = (t) => /\p{L}/u.test(t)) => r.state === 'Authorized' && r.error === undefined && r.standIn === undefined && !r.disengaged
+  && inWords(r.text ?? '') && !TEMPLATE_TAG.test(r.text ?? '') && (r.done === 'stop' || r.done === 'length') && r.tokens > 0
 /** An answer's result as a short line for a report, its text cut. */
 const realLine = (r) => JSON.stringify({ ...r, text: typeof r.text === 'string' ? r.text.slice(0, 160) : r.text }).slice(0, 500)
 /**
  * An answer's tokens a second, from the tier's time and the runtime's count: over the whole answer (the prompt's
  * reading in it), and after its first piece (text reaches the followers a whole word at a time, operator.ts gatedAsk:
- * an answer of one long word has no time after it, '?').
+ * an answer of one long word has no time after it, '?'). The tier's time is over every try (operator.ts gatedAsk), so
+ * the tokens are every try's too: the tries set aside (AskResult.tries), and the answer's own unless the last of them
+ * ended the ask (gaveUp: its tokens are the answer's). After the first piece: the first piece of text is the kept
+ * try's (a try set aside shows nothing), so its own tokens; the first piece of thinking is the first try's, so all.
  */
 const tokenPace = (r) => {
+  const aside = Array.isArray(r.tries) ? r.tries.reduce((n, t) => n + (Number(t.tokens) || 0), 0) : 0
+  const tokens = (gaveUp(r) ? 0 : Number(r.tokens) || 0) + aside
   const first = r.firstThinking ?? r.firstText
   const after = typeof first === 'number' ? r.ms - first : 0
+  const since = (r.firstThinking != null ? tokens : Number(r.tokens) || 0) - 1
   return {
-    all: r.ms > 0 && r.tokens > 0 ? (r.tokens / (r.ms / 1000)).toFixed(1) : '?',
-    after: after > 0 && r.tokens > 1 ? ((r.tokens - 1) / (after / 1000)).toFixed(1) : '?',
+    all: r.ms > 0 && tokens > 0 ? (tokens / (r.ms / 1000)).toFixed(1) : '?',
+    after: after > 0 && since > 0 ? (since / (after / 1000)).toFixed(1) : '?',
   }
 }
 /**
  * An answer's times as an info row: in all, to its first piece, its tokens and pace, the runtime's own timings where
- * its log gives them, and its tries (triesText; the times are over every try, the tokens the last one's).
+ * its log gives them, and its tries (triesText). The times are over every try; the tokens named are the last try's,
+ * and the pace counts every try's tokens over every try's time (tokenPace).
  */
 const timingLine = (r, log) => {
   const pace = tokenPace(r), ms = (v) => (typeof v === 'number' ? Math.round(v) : '?')
@@ -1640,7 +1659,7 @@ async function realRounds(p, model, rounds) {
       // An answer the model gave: no harness failure, no stand-in, and no error but the tier's own for no try in
       // words.
       const answered = r.thrown === undefined && r.state === 'Authorized' && (r.error === undefined || gaveUp(r)) && r.standIn === undefined
-      const words = answered && spoke(r) && r.thinking === 0
+      const words = answered && spoke(r, ask === 'change' ? hasWords : undefined) && r.thinking === 0
       answers.push({ round, ask, answered, words, flags, ...r })
       info(`${at}: ${ask}`, roundRow(r, words, flags))
       write(null)
@@ -4504,7 +4523,9 @@ const SCENARIOS = {
       // asked again (operator.ts gatedAsk). What it proposed is recorded, not checked, and refused right after
       // (realAsk), so the city stays as it was.
       const change = await realAsk(p, 'Design', REAL_ASKS.change)
-      check(spoke(change.r) && change.r.thinking === 0, `realmodel: the change question ("${REAL_ASKS.change}") is answered in words too (in at most ${ASK_TRIES} tries): no thinking, no template tag, no stand-in`, realLine(change.r))
+      // In words as the tier's guard reads them (actions.ts hasWords: a letter or a digit), so an answer such as
+      // "22:00" that the tier keeps on its first try passes, and one it sets aside is asked again before this check.
+      check(spoke(change.r, hasWords) && change.r.thinking === 0, `realmodel: the change question ("${REAL_ASKS.change}") is answered in words too, a letter or a digit outside its line (in at most ${ASK_TRIES} tries): no thinking, no template tag, no stand-in`, realLine(change.r))
       info('realmodel: the change question (what it proposed recorded, not checked)', `"${REAL_ASKS.change}": ${actText(change.r)}; `
         + `${timingLine(change.r, change.log)}; ${realLine(change.r)}`)
       flagsRow('realmodel: the change answer', 'change', change.r, earlier)
