@@ -67,6 +67,17 @@ export const SPEECH_PACK: SpeechPackPin = Object.freeze({
 export const SPEECH_DIR = 'speech/'
 /** The manifest tools/web/speechPack.mjs writes beside the pack: `{"v":1,"id","files":[{"role","file","bytes","sha256"}]}`. */
 export const SPEECH_MANIFEST = `${SPEECH_DIR}manifest.json`
+/**
+ * What an app built with the pack lends the page of it where the page cannot fetch its own folder (macOS, Linux and
+ * iOS, on tauri://localhost): the manifest and the pin's four files, and nothing else of its page folder
+ * (src-tauri/src/speech_pack.rs FILES, pinned to this list).
+ */
+export const APP_SPEECH_FILES: readonly string[] = Object.freeze([
+  'manifest.json',
+  ...SPEECH_PACK.files.map((f) => f.file),
+])
+/** The shell's answer, and the console's word, where an app was built without the pack (speech_pack.rs NONE). */
+export const APP_NO_SPEECH = 'this build of the app carries no speech pack'
 
 /** The pack's whole size in bytes. */
 export const speechBytes = (pin: SpeechPackPin = SPEECH_PACK): number => pin.files.reduce((n, f) => n + f.bytes, 0)

@@ -15,8 +15,11 @@
 //! channel, and a stop; a page that starts loading stops every answer it asked for. Everywhere else those three
 //! commands answer that there is none.
 //! Every app also carries the notices of the Rust crates it is built with, inside the binary, and lends the page the
-//! text (notices.rs). And every app answers its web view when the page asks for the microphone (mic.rs): allowed for
-//! this window, refused for any other web view, every other kind left to the web view's own default.
+//! text (notices.rs). An app built with the speech pack carries it inside its page folder, and lends the page a read
+//! of its five files where the page cannot fetch them from its own origin (speech.rs over speech_pack.rs: macOS, Linux
+//! and iOS, whose page is on tauri://localhost). And every app answers its web view when the page asks for the
+//! microphone (mic.rs): allowed for this window, refused for any other web view, every other kind left to the web
+//! view's own default.
 //! What breaks if it is removed? There is no desktop app; the page is only a file for a browser.
 
 mod gpu;
@@ -26,6 +29,8 @@ mod model;
 mod model_file;
 mod notices;
 mod runner;
+mod speech;
+mod speech_pack;
 
 use tauri::webview::{PageLoadEvent, PermissionKind, PermissionResponse};
 use tauri::Manager;
@@ -36,7 +41,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(hid::HidState::default())
         .manage(runner::Runner::default())
-        .invoke_handler(tauri::generate_handler![hid::hid_list, hid::hid_open, hid::hid_write, hid::hid_feature, hid::hid_close, gpu::gpu_memory, runner::native_model, runner::native_generate, runner::native_stop, model::app_model, model::app_model_read, notices::third_party_notices])
+        .invoke_handler(tauri::generate_handler![hid::hid_list, hid::hid_open, hid::hid_write, hid::hid_feature, hid::hid_close, gpu::gpu_memory, runner::native_model, runner::native_generate, runner::native_stop, model::app_model, model::app_model_read, speech::app_speech_read, notices::third_party_notices])
         .setup(|app| {
             let window = app
                 .get_webview_window("main")

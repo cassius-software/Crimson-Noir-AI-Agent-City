@@ -31,6 +31,7 @@ import { createHash } from 'node:crypto'
 import { createNativeMind, type GenRequest } from '../09_Cognition/nativeMind.ts'
 import { APP_MODEL_ASK_MS, APP_READ_BYTES, desktopShell, DRAIN_MS, fromBase64, GPU_READ_MS, SHELL_GLOBAL, shellCarried, shellGpuMemory, shellModel, shellModelFetch, shellRunner } from './desktopShell.ts'
 import { APP_MODEL, fetchSiteModel, type SiteModelPin } from '../09_Cognition/siteModel.ts'
+import { APP_NO_SPEECH, APP_SPEECH_FILES, SPEECH_DIR, SPEECH_PACK } from '../09_Cognition/speechPack.ts'
 
 test('a browser global, or one with a half-shaped API, is no desktop shell', () => {
   assert.equal(desktopShell({}), null)
@@ -283,10 +284,60 @@ test('the shell lends the page the carried model over one fixed file: two comman
   assert.ok(app?.[1].includes('"base64 0.22.1"'), 'the committed lockfile carries the edge to the base64 Tauri already builds')
 })
 
+const SPEECH_TEST = 'the shell lends the page the speech pack inside the app: one command next to the model\'s, '
+  + 'five fixed files, reads of at most 4 MiB, each file decoded once'
+test(SPEECH_TEST, () => {
+  const rs = readFileSync(new URL('../../src-tauri/src/speech.rs', import.meta.url), 'utf8')
+  const command = '#[tauri::command(async)]\n'
+    + 'pub fn app_speech_read(app: AppHandle, file: String, offset: u64, len: u64) -> Result<String, String> {'
+  assert.ok(rs.includes(command), 'a file name, an offset and a length')
+  assert.match(rs, /^use crate::model_file::MAX_READ;$/m, 'the same bound as the model\'s reads')
+  assert.match(rs, /^static PACK: Pack = Pack::new\(MAX_READ\);$/m, 'one holder for the app\'s life')
+  // Only from the page folder the app was built with, never the disk: the resolver, and only a file it holds (it
+  // answers any other path with index.html).
+  assert.match(rs, /let assets = app\.asset_resolver\(\);/)
+  assert.match(rs, /if !assets\.iter\(\)\.any\(\|\(k, _\)\| k == embedded\.as_str\(\)\) \{\n {12}return None;\n {8}\}/)
+  assert.match(rs, /assets\.get\(key\)\.map\(\|asset\| asset\.bytes\)/)
+  assert.doesNotMatch(rs, /std::(fs|net|process)|BaseDirectory|Command::new|OpenOptions|\.write/,
+    'read only: no file of the disk, no socket, no process')
+  const pack = readFileSync(new URL('../../src-tauri/src/speech_pack.rs', import.meta.url), 'utf8')
+  const files = /^pub const FILES: \[&str; 5\] = \[([^\]]*)\];$/m.exec(pack)
+  assert.ok(files, 'five fixed names')
+  const names = [...files[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+  assert.deepEqual(names, [...APP_SPEECH_FILES], 'the manifest and the pin\'s four files, in order')
+  assert.deepEqual([...APP_SPEECH_FILES], ['manifest.json', ...SPEECH_PACK.files.map((f) => f.file)])
+  assert.match(pack, new RegExp(`^pub const DIR: &str = "${SPEECH_DIR}";$`, 'm'))
+  assert.match(pack, new RegExp(`^pub const NONE: &str = "${APP_NO_SPEECH}";$`, 'm'),
+    'the sentence the page shows for an app built without it')
+  const code = pack.slice(0, pack.indexOf('#[cfg(test)]')).replace(/^\s*\/\/.*$/gm, '')
+  assert.ok(code.length > 1500, 'the holder, without its tests')
+  assert.doesNotMatch(code, /\btauri\b|\bbase64\b|use crate::|std::(fs|net|process)/,
+    'std alone, so `rustc --test` runs it')
+  assert.doesNotMatch(code, /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!/,
+    'nothing the page sends can panic the shell')
+  assert.match(code, /if len == 0 \|\| len > self\.max \{/, 'a read is bounded')
+  assert.match(code, /if offset > size \{/, 'never past the end')
+  for (const name of [
+    'reads_every_byte_in_order_decoding_the_file_once_and_lets_it_go_at_its_end',
+    'only_the_manifest_and_the_four_files_of_the_pin_are_lent',
+    'refuses_a_read_too_big_or_empty_and_a_read_past_the_end',
+    'a_build_without_the_pack_says_so_and_holds_nothing',
+    'reads_of_one_file_at_once_decode_it_once',
+  ]) assert.match(pack, new RegExp(`fn ${name}\\(\\)`), name)
+  const lib = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8')
+  assert.match(lib, /^mod speech;$/m)
+  assert.match(lib, /^mod speech_pack;$/m)
+  assert.match(lib, /generate_handler!\[[^\]]*\bmodel::app_model_read, speech::app_speech_read\b[^\]]*\]/,
+    'next to the model\'s read')
+  const caps = JSON.parse(readFileSync(new URL('../../src-tauri/capabilities/default.json', import.meta.url), 'utf8'))
+  assert.ok(caps.description.includes('src/speech.rs, the speech pack inside the app\'s own page, read only, '
+    + 'by offset, one of its five fixed files and nothing else;'))
+})
+
 test('the shell lends the runner\'s three commands in the design\'s order, under the names shellRunner sends, compiled only with the native-runner feature on Linux and macOS', async () => {
   const lib = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8')
   assert.match(lib, /^mod runner;$/m)
-  assert.match(lib, /generate_handler!\[hid::hid_list, hid::hid_open, hid::hid_write, hid::hid_feature, hid::hid_close, gpu::gpu_memory, runner::native_model, runner::native_generate, runner::native_stop, model::app_model, model::app_model_read, notices::third_party_notices\]/)
+  assert.match(lib, /generate_handler!\[hid::hid_list, hid::hid_open, hid::hid_write, hid::hid_feature, hid::hid_close, gpu::gpu_memory, runner::native_model, runner::native_generate, runner::native_stop, model::app_model, model::app_model_read, speech::app_speech_read, notices::third_party_notices\]/)
   assert.match(lib, /\.manage\(runner::Runner::default\(\)\)/, 'managed on the Builder, filled in setup')
   assert.match(lib, /\.setup\(\|app\| \{[\s\S]*?runner::start\(app\.handle\(\)\);[\s\S]*?\}\)/)
   assert.match(lib, /\.on_page_load\(\|webview, payload\| \{\n {12}if matches!\(payload\.event\(\), PageLoadEvent::Started\) \{\n {16}runner::page_loading\(webview\.app_handle\(\)\);/, 'a page that starts loading stops every answer')
@@ -313,7 +364,7 @@ test('the shell lends the runner\'s three commands in the design\'s order, under
   assert.match(build, /println!\("cargo:rustc-link-lib=static=clang_rt\.osx"\);/)
   assert.match(build, /println!\("cargo:rerun-if-changed=\{\}", archive\.display\(\)\);/, 'a moved runtime runs the script again')
   assert.match(build, /panic!\("clang's runtime \(lib\/darwin\/libclang_rt\.osx\.a/, 'a missing runtime is said plainly, not left to the linker')
-  for (const file of ['main.rs', 'model_file.rs', 'lib.rs', 'model.rs']) {
+  for (const file of ['main.rs', 'model_file.rs', 'lib.rs', 'model.rs', 'speech.rs', 'speech_pack.rs']) {
     const src = readFileSync(new URL(`../../src-tauri/src/${file}`, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /feature = "native-runner"/, `${file} asks the cfg, not the feature and the system`)
   }
