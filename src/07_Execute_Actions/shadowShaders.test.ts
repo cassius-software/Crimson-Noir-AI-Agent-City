@@ -20,7 +20,7 @@
  * twice, or that binds more than a stage is promised, would only show on a device drawing that map with shadows on.
  */
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -292,7 +292,6 @@ function buildScene(label: string, renderer: WebGPURenderer, scene: Scene, camer
       assert.ok(surface <= 1, `${name}: the rain-mode surface is called ${surface} times; a material takes rain mode once`)
       if (pass === 'main' && !NO_RAIN_MODE(draw)) assert.equal(surface, 1, `${name}: the material takes rain mode`)
       if (surface === 1) assert.equal(depthAt(s.fragment, callOf(s.fragment)), 1, `${name}: the rain-mode surface is called at the top of the stage, under no branch (its grid takes a derivative)`)
-      if (process.env.DUMP_RAIN && draw === 'Rain') { writeFileSync('/tmp/rain.vertex.wgsl', s.vertex); writeFileSync('/tmp/rain.fragment.wgsl', s.fragment) }
       const bound = { vertex: bindings(s.vertex), fragment: bindings(s.fragment) }
       for (const stage of ['vertex', 'fragment'] as const) {
         for (const kind of Object.keys(BINDING_LIMIT) as BindingKind[]) {

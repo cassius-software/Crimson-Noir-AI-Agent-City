@@ -51,7 +51,7 @@ fn matrixSurface(world_position: vec3<f32>, normal: vec3<f32>, base_color: vec3<
     let lines = 1.0 - smoothstep(vec2<f32>(0.0), pixel * 1.5, to_line);
     let calm = 1.0 - smoothstep(0.08, 0.3, max(pixel.x, pixel.y));
     let grid = max(lines.x, lines.y) * calm;
-    let final_color = vec3<f32>(0.0, 0.014, 0.005) + vec3<f32>(0.02, 0.34, 0.1) * grid;
+    let final_color = vec3<f32>(0.0, 0.014, 0.005) + vec3<f32>(0.008, 0.11, 0.036) * grid;
 
     return vec4<f32>(final_color + (base_color * 0.05), 1.0);
 }
