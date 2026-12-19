@@ -287,7 +287,10 @@ test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m 
   assert.match(audio, /if \(typeof ctx\.createConvolver === 'function'\) \{/, 'the dry graph where there is no convolver')
   assert.match(audio, /typeof ctx\.createMediaStreamSource !== 'function'/, 'no peer source where there is none')
   assert.match(audio, /const m = eavesdrop\(Math\.hypot\(sp\.x - L\.x, sp\.z - L\.z\), walls, f\.room, sp\.room\)/, 'speech follows through eavesdrop')
-  assert.match(audio, /renderImpulse\(rt60, SYNTH_RATE, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
+  // The impulse is rendered at the context's own rate: a convolver refuses a buffer at any other (audio.test.ts's
+  // stand-in refuses it too), and this line once read SYNTH_RATE, which silenced the city in every real browser.
+  assert.match(audio, /const rate = ctx\.sampleRate\n      buffer = ctx\.createBuffer\(1, impulseLength\(rt60, rate\), rate\)\n      renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
+  assert.doesNotMatch(audio, /impulseLength\(rt60, SYNTH_RATE\)/)
   // Nothing of this crosses to the worker: the protocol and the realm name no room, no caption, no peer.
   for (const file of ['./simProtocol.ts', './simCore.ts', './physics.worker.ts']) {
     const text = readFileSync(new URL(file, import.meta.url), 'utf8')

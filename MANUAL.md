@@ -4862,7 +4862,7 @@ Under the cinema camera, measured in headless Brave on this machine (AMD integra
 HRTF-panned sources:
 - **Cars:** the nearest cars are voiced, each with its own kind's powertrain (an engine's note at its nose, the
   exhaust at its tips, a motor's or a turbocharger's whine, tyre noise and a squeal when it slides), through its own
-  gearbox, with Doppler (see Vehicles, Car sound).
+  gearbox, with Doppler; a parked car is silent until its door shuts and its starter turns (see Vehicles, Car sound).
 - **Crowd:** a murmur on the sidewalks scales with crowd density and daylight.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
@@ -4880,7 +4880,10 @@ HRTF-panned sources:
   impulse response is rendered, not loaded: deterministic noise under an exact exp(−6.908·t/rt60) envelope
   (−60 dB at rt60), 12 ms of predelay, the highs fading first, scaled to unit energy so the send alone sets
   wetness. Rooms are bucketed to 5 m, so it is re-rendered only when the room really changes, and swapped behind
-  silent sends. Near voices are dry and far voices wet, which is what tells the ear the size of the space.
+  silent sends. Near voices are dry and far voices wet, which is what tells the ear the size of the space. The
+  impulse is rendered at the audio context's own sample rate: a convolver takes a buffer at that rate and no other
+  (every looped sound here is made at 24 kHz and resampled by its source, which a convolver will not do), and one
+  that refuses its impulse all the same costs the room, never the rest of the sound.
 - **Walls and eavesdropping.** A voice heard through a building loses level and highs by a wall table
   (`transmissionLoss`: masonry is number for number the occlusion the speech voice has always had; glass is
   lighter), and one heard from another street is halved again but never silent (`eavesdrop`), so you can listen
@@ -5360,16 +5363,35 @@ is no sample of any real car in the city.
   alert tone a quiet vehicle plays so that people on foot hear it coming.
 - **Tyres.** Road noise rises with speed; a tyre squeals when the car slides sideways (from 1.2 m/s across its own
   heading) or the handbrake locks the wheels at speed, higher the harder it slides.
+- **Started, and switched off** (`STARTER`, `starterAt`, `DOOR`). A parked car with nobody at its wheel is silent and
+  holds none of the pool's voices. Taking it shuts the door (a click of the latch and a low thud, a short rendered
+  sound like the cues), then the starter turns the engine at 230 rpm, dragged down at each compression and whirring,
+  for about half a second (a diesel nearer one); the engine catches, flares to nearly twice its idle and settles. A
+  driver who pulls away first is not made to wait: the engine is simply running. Leaving a car, its engine runs down
+  for 0.8 s, the door shuts behind you, and it is a parked car again. An electric vehicle has nothing to turn over.
+  A car the city already has running is never started in front of you.
+- **Off the throttle** (`crackleOf`, `blowOffOf`). A throttle shut after a hard pull from 2,400 rpm or more lets
+  unburnt fuel crackle at the tips: one to four bangs about a tenth of a second apart and, through an open pipe,
+  smaller ones trailing off. How often is the engine's and the pipe's doing (a factory four once in a long while, the
+  eight through a side exit on most lifts; a diesel and a motor never), and each bang is as loud as its pipe. The
+  sedan's turbocharger lets its boost go with a short sigh. In the Garage the rev that follows a change of exhaust
+  ends on a shut throttle too, so an open pipe often answers with a crackle.
+- **Air brakes.** A coach or a box truck that comes to rest after rolling faster than 2 m/s exhausts its brakes: a
+  hiss of about half a second at the vehicle. Creeping forward in a queue does not.
 - **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
   brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
 - **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
-  Chrome for fifteen scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin) and its levels and
-  spectra read. Nobody has listened to it on a speaker or a headset yet. Engines do not backfire, doors and starters
-  are silent, and a build's exhaust is heard only on the car you take.
+  Chrome for twenty-three scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
+  switched off, lifts, a coach pulling up in a street) and its levels and spectra read. Nobody has listened to it on
+  a speaker or a headset yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
+  both down, so how well it stands out there is for an ear to say; in the Garage it measures 12 to 20 dB over the
+  idle. A door is heard only for a car that has a voice, the cars the city parks never start or stop by themselves,
+  and a build's exhaust is heard only on the car you take.
 
-What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal and emitter places (`carSound.test.ts`,
-19 tests), and that a voice takes its car's powertrain, places the exhaust, follows the throttle, revs in the Garage
-and fades whole before it changes car (`audio.test.ts`).
+What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal, emitter places, the starter, the
+crackle, the door and the air let go (`carSound.test.ts`, 23 tests), and that a voice takes its car's powertrain,
+places the exhaust, follows the throttle, revs in the Garage, starts and stops with its car, crackles at the tips,
+sighs, hisses, and fades whole before it changes car (`audio.test.ts`).
 
 ### The fixed track network
 

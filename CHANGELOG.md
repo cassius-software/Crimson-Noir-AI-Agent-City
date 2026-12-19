@@ -58,8 +58,30 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   through the real sound graph, a sedan at 50 km/h is 4 dB louder floored than cruising (it was the same before).
   27 new tests in two files hold the firing orders, spectra, gearboxes, pipes and the wiring. What it is not: the
   balance was set by measuring offline renders of fifteen scenes in Chrome, not by ear; nobody has listened to it on
-  a speaker or a headset. Engines do not backfire, doors and starters are silent, and a build's exhaust is heard
-  only on the car you take.
+  a speaker or a headset, and a build's exhaust is heard only on the car you take.
+- **A car is started and switched off, crackles when you lift, and a coach hisses to a stop.** Every car idled,
+  the parked ones with nobody in them too. A parked car is now silent and holds no voice. Taking its wheel shuts the
+  door (a click and a low thud), the starter turns the engine over with each compression in it, and the engine
+  catches, flares and settles; pulling away first is not made to wait for it. Leaving a car, its engine runs down
+  and the door shuts behind you. A throttle shut after a hard pull crackles at the tips of the pipe (a factory four
+  once in a long while, the eight through a side exit on most lifts, then smaller bangs trailing off), which the
+  Garage's rev after a change of exhaust often sets off too; the sedan's turbocharger lets its boost go with a short
+  sigh; a coach's or a box truck's air brakes exhaust as it comes to rest. Captions read `[car door]`,
+  `[car starting]`, `[exhaust crackling]`, `[air brakes]` and `[tyres squealing]`. 10 new tests hold it. What it is
+  not: tuned on eight more offline renders, still not by ear; at speed the crackle shares a band with the tyres and
+  the master limiter, so how well it stands out there is unjudged; the cars the city parks never start by
+  themselves.
+- **Fixed: the street's echo switched the whole city's sound off in a real browser.** The room's impulse response
+  was created at 24 kHz, the rate every looped sound here is made at. A source resamples its buffer; a
+  `ConvolverNode` takes a buffer at its context's own rate and no other, and throws for the rest. That throw ended
+  the sound pass, and a sound pass that throws switches the soundscape off for good, so on the first frame with a
+  room (every frame on the procedural city) the page reported its sound as unsupported and stayed silent: cars, the
+  crowd, walk signals, speech and the check chime alike. It went unseen because the browser checks run with sound
+  off and the unit tests' stand-in convolver took any buffer. Found by running the built page with its sound on in
+  Chrome while checking car sound. The impulse is now rendered at the context's rate, a convolver that refuses one
+  costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser does. What it is
+  not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no other browser, and
+  no speaker, has played it.
 - **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
   across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
   all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the
