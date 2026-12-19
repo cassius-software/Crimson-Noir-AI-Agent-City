@@ -15,7 +15,10 @@
  * declarations (a reflection of the module-scope subset the lowering prints), so minimum binding sizes, layout
  * matches and stage interfaces are checked as WebGPU checks them.
  * Buffers and textures keep real bytes: writes, copies, clears, render-pass loads and stores, and mapAsync run against
- * them, so uploads and readbacks can be checked byte for byte. Draws and dispatches are recorded, never run.
+ * them, so uploads and readbacks can be checked byte for byte. Draws and dispatches are recorded, never run by the
+ * fake itself (an indirect one that WebGPU's queue skips is recorded as skipped); a test that knows what a compute
+ * shader does can stand in for it through runDispatch, which the queue calls for each dispatch it runs, with the live
+ * bytes of the buffers the dispatch has bound.
  * Promises (pipelines, mapAsync, onSubmittedWorkDone, popErrorScope, getCompilationInfo, device.lost) settle only on
  * flush(), in the order they were made, and can be held, failed, or overtaken by a loss. Every call records the
  * error-scope depth it was made at, so a test can assert that the back end scoped every call (design E7).
@@ -164,7 +167,7 @@ export type FakeErrorType = 'validation' | 'out-of-memory' | 'internal'
 export type FakeKind = 'pipeline' | 'map' | 'done' | 'scope' | 'compilation' | 'lost'
 export interface FakeCall { readonly method: string; readonly depth: number }
 export interface FakeErrorRecord { readonly type: FakeErrorType; readonly message: string; readonly captured: boolean }
-/** One queue-timeline operation, in the order the queue ran it. Draws and dispatches are recorded, not run. */
+/** One queue-timeline operation, in the order the queue ran it. Draws and dispatches are recorded, not run (see runDispatch). */
 export interface FakeExecuted {
   readonly op: string
   readonly args: readonly number[]
@@ -177,8 +180,20 @@ export interface FakeExecuted {
   readonly viewport?: readonly number[]
   readonly scissor?: readonly number[]
   readonly blend?: readonly number[]
-  /** An indirect draw with a first instance other than 0 on a device without indirect-first-instance draws nothing. */
+  /**
+   * The queue ran nothing for it (WebGPU's queue-timeline steps): an indirect draw with a first instance other than 0
+   * on a device without indirect-first-instance, or an indirect dispatch with a count past
+   * maxComputeWorkgroupsPerDimension.
+   */
   readonly skipped?: boolean
+}
+/** A dispatch the queue runs, as runDispatch() sees it. */
+export interface FakeDispatch {
+  readonly pipeline: unknown
+  /** The workgroup counts along x, y and z (read from the indirect buffer, for an indirect dispatch). */
+  readonly counts: readonly number[]
+  /** The live bytes one buffer binding of the dispatch covers (its dynamic offset applied), or null where none is bound. */
+  bytes(group: number, binding: number): Uint8Array | null
 }
 export interface FakeGpuOptions {
   readonly limits?: Partial<FakeLimits>
@@ -1386,6 +1401,10 @@ function texelCopyTexture(gpu: FakeGpu, t: FakeTexture, info: GPUTexelCopyTextur
   const level = info.mipLevel ?? 0
   if (!need.ok(t.usable(gpu), `${t.name} is invalid`)) return false
   if (!need.ok(level < t.mipLevelCount, `mip level ${level} is not below ${t.name}'s ${t.mipLevelCount}`)) return false
+  // The aspect is one the format has: `all` always, `depth-only` of a depth format; no modelled format has stencil.
+  // Chromium refuses a texel copy of any kind that names an aspect its texture's format lacks, as it refuses such a view.
+  const aspect = info.aspect ?? 'all'
+  if (!need.ok(aspect === 'all' || (aspect === 'depth-only' && FORMATS[t.format].kind === 'depth'), `${t.format} has no ${aspect === 'depth-only' ? 'depth' : 'stencil'} aspect`)) return false
   const [w, h] = t.levelSize(level)
   need.ok(at[0] + size[0] <= w && at[1] + size[1] <= h && at[2] + size[2] <= t.depthOrArrayLayers, `the copy ${at.join(',')} + ${size.join('x')} passes level ${level} of ${t.name} (${w}x${h}x${t.depthOrArrayLayers})`)
   if (FORMATS[t.format].kind === 'depth' || t.sampleCount > 1) need.ok(size[0] === w && size[1] === h, `a copy of ${t.format}${t.sampleCount > 1 ? ' (multisampled)' : ''} covers the whole subresource`)
@@ -1493,10 +1512,18 @@ class FakeComputePass extends FakeEncoderBase {
   private record(op: string, args: number[], indirect?: FakeBuffer, offset = 0): void {
     const pipeline = this.pipeline
     const groups = [...this.bindings.groups]
+    const offsets = [...this.bindings.offsets]
     for (const g of groups) if (g) usedBy(g, this.parent)
     this.commands.push(() => {
       const a = indirect ? [...new Uint32Array(indirect.bytes.slice(offset, offset + 12).buffer)] : args
+      // WebGPU §16.1.2 dispatchWorkgroupsIndirect, queue timeline: a count past the limit runs nothing.
+      const max = this.gpu.limits.maxComputeWorkgroupsPerDimension
+      if (indirect && a.some((n) => n > max)) {
+        this.gpu.executed.push({ op, args: a, pipeline, groups, skipped: true })
+        return
+      }
       this.gpu.executed.push({ op, args: a, pipeline, groups })
+      this.gpu.runDispatch?.({ pipeline, counts: a, bytes: (group, binding) => boundBytes(groups[group], offsets[group] ?? [], binding) })
     })
   }
 
@@ -1509,6 +1536,17 @@ class FakeComputePass extends FakeEncoderBase {
     if (!this.valid || this.debug > 0) return this.parent.invalidate(this.why ?? 'a compute pass ended with a debug group open')
     this.parent.commands.push(...this.commands)
   }
+}
+
+/** The live bytes a buffer binding of a group covers, with the group's dynamic offsets applied (runDispatch). */
+function boundBytes(g: FakeBindGroup | undefined, offsets: readonly number[], binding: number): Uint8Array | null {
+  if (!g) return null
+  let k = 0
+  for (const b of g.bound) {
+    const dyn = b.entry.dynamic && b.buffer ? (offsets[k++] ?? 0) : 0
+    if (b.binding === binding) return b.buffer ? b.buffer.bytes.subarray(b.offset + dyn, b.offset + dyn + b.size) : null
+  }
+  return null
 }
 
 function usedBy(g: FakeBindGroup, enc: FakeCommandEncoder): void {
@@ -2315,6 +2353,12 @@ export class FakeGpu {
   readonly uncaptured: FakeGpuError[] = []
   /** Queue-timeline operations in the order they ran. */
   readonly executed: FakeExecuted[] = []
+  /**
+   * A test's stand-in for the compute shaders it knows: called as the queue runs each dispatch (after it is recorded
+   * in executed, and not for one the queue skips), free to read and write the bytes the dispatch has bound. The fake
+   * runs no shader of its own.
+   */
+  runDispatch: ((d: FakeDispatch) => void) | null = null
   /** Successful queue.submit calls. */
   submits = 0
   isLost = false

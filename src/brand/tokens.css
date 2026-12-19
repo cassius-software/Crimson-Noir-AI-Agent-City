@@ -113,6 +113,15 @@
   --noir-divider: rgb(255 255 255 / 0.12);
   --noir-focus: #ffd0d6;
   --noir-hit: 36px;
+  /* The quiet screen (07_Execute_Actions/idleFade.ts): the opacity a piece of the interface rests at while nothing
+     needs it, by its group, and how fast it comes back and how slowly it goes. index.css applies them. */
+  --noir-rest-status: 0.3;
+  --noir-rest-map: 0.5;
+  --noir-rest-speed: 0.55;
+  --noir-rest-controls: 0.42;
+  --noir-rest-guide: 0.42;
+  --noir-rest-in: 150ms;
+  --noir-rest-out: 900ms;
 }
 @media (pointer: coarse) {
   :root {
@@ -300,9 +309,11 @@
 
 /* Where the city cannot be blurred behind the glass, the glass is solid: the same ink, nearly opaque, no filter. That
    is a browser without backdrop-filter, a person who asked their system for less transparency, and `data-glass="solid"`
-   on <html>, which the page writes on the lite profile (a phone's GPU has no frame to spare for the blur) and until
-   a city is running (there is nothing behind a card to blur). The contrast holds in both: the solid fills are darker
-   than the blurred ones at their worst. */
+   on <html>, which the page writes on the lite profile (a phone's GPU has no frame to spare for the blur), until a
+   city is running (there is nothing behind a card to blur) and when the player asks for it (`access glass off`).
+   `data-glass="clear"` is the player's `access glass on`: blurred even where the system asks for less transparency (a
+   browser that cannot blur still cannot). The contrast holds in both: the solid fills are darker than the blurred
+   ones at their worst. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
     --noir-glass-panel-alpha: var(--noir-glass-panel-solid);
@@ -312,7 +323,7 @@
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root:not([data-glass='clear']) {
     --noir-glass-panel-alpha: var(--noir-glass-panel-solid);
     --noir-glass-card-alpha: var(--noir-glass-card-solid);
     --noir-glass-panel-filter: none;
@@ -326,11 +337,14 @@ html[data-glass='solid'] {
   --noir-glass-card-filter: none;
 }
 @layer components {
-  /* The system's forced colours (Windows contrast themes): the system paints the surfaces; the glass only steps aside. */
+  /* The system's forced colours (Windows contrast themes): the system paints the surfaces; the glass only steps aside.
+     The fill is named, Canvas: a forced colour keeps the alpha of the one it replaces (CSS Color Adjust 1), so the
+     glass's own would leave a see-through panel over a city no longer blurred. Every panel is flat (access.ts glassFlat). */
   @media (forced-colors: active) {
     .noir-glass,
     .noir-glass-card,
     .noir-panel {
+      background-color: Canvas;
       background-image: none;
       -webkit-backdrop-filter: none;
       backdrop-filter: none;

@@ -196,7 +196,7 @@ and moved with no button held, and as a drag with the mouse free.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
   holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Text size, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  Solid glass, Text size, Auto-fade, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -273,11 +273,12 @@ and moved with no button held, and as a drag with the mouse free.
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
 | `?contrast=high`, `?contrast=normal` | High contrast for every card for this visit, or none even where the system asks for more (default `auto`: the operating system's own switch; see Accessibility under Onboarding and the spatial HUD) |
 | `?vision=protan`, `deutan`, `tritan` | A colour-vision filter over the finished frame for this visit (`none` turns a kept one off) |
-| `?ui=150` | The text size of every card for this visit: 100, 125, 150, 175 or 200 percent (another number goes to the nearest step) |
+| `?ui=150` | The text size of every card for this visit: 100, 125, 150, 175 or 200 percent (another number goes to the nearest step); in a window larger than 1,920 by 1,080 px it multiplies the screen's fit (see Accessibility) |
 | `?captions=large`, `?captions=huge` | The caption strip's size for this visit |
 | `?dwell=1`, `?scan=1` | The dwell click, or single-switch scanning, for this visit (`0` turns a kept one off; see Accessibility) |
 | `?pad=left`, `?pad=right` | A one-handed pad layout for this visit (`both` restores the two-handed one; see Accessibility) |
 | `?announce=0` | No screen-reader lines of the district, vehicles, seats and toasts for this visit (see Accessibility) |
+| `?fade=0` | Every panel and control at full strength for this visit: the quiet screen off (`1` turns a kept off back on; see The quiet screen under Onboarding and the spatial HUD) |
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
 | `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
@@ -1238,10 +1239,53 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   solid, with nothing blurred behind it, on the lite profile (a phone's GPU has no frame to spare for the blur),
   while no city is running (the onboarding, a way out: nothing lies behind a card), in a browser without
   `backdrop-filter`, and where the system asks for reduced transparency (in the browsers that pass that on); solid
-  is the darker of the two. A glass surface that is itself pressed (a HUD chip, a thumb control) wears its focus ring
+  is the darker of the two. The player chooses too: **Solid glass** in the touch Menu and the pad's menu, or `access
+  glass auto|on|off` (`?glass=` for one visit, kept with the other settings). `off` is solid everywhere, saving the
+  blur's cost on a phone and reading darker in a bright room; `on` blurs the city even on the lite profile and even
+  where the system asks for less transparency (never in a browser that cannot blur); `auto`, the default, is the
+  rules above. Safari passes on no reduced-transparency setting, so on an iPhone `off` is the way to ask for solid
+  glass short of high contrast. High contrast (the player's, or the system's Increase Contrast under `auto`) and a
+  system's forced colours draw every panel flat whatever the glass says, so the Menu's Solid glass item steps aside
+  while they are on, as it does in a browser that cannot blur. `access` prints what is set, what is drawn and why. A glass surface that is itself pressed (a HUD chip, a thumb control) wears its focus ring
   inside its own edge, so the ring shows against any sky. `src/brand/brand.test.ts` works out from the token file that text on
   the glass holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white behind it. How the glass looks over the
-  real city on a real display, and what the blur costs on a real phone above the lite profile, are unverified.
+  real city on a real display, and what the blur costs on a real phone above the lite profile or on a lite phone
+  with `access glass on`, are unverified.
+- **The quiet screen** (`07_Execute_Actions/idleFade.ts`, `idleFadeHost.ts`, the styles in `src/index.css`). Left
+  alone, the interface rests: each piece fades to a ghost of itself, in its place and pressed like any other time, so
+  the city is the picture and not what shows between the panels. The pieces rest in five groups, each with its level
+  (`brand/tokens.json` `glass.rest`): the header, the readouts, the on-foot line, the standing and the shut
+  microphone's pill (`status`, 0.30); the minimap and the microphone's badge on it (`map`, 0.50); the speedometer
+  (`speed`, 0.55); the stick and the thumb buttons (`controls`, 0.42); Sloane's chip (`guide`, 0.42). Everything is up
+  for 8 s when the city shows and when H shows the HUD again, and a group is up for 4 s after something wakes it; a
+  piece is back in 150 ms and fades over 900 ms. **What wakes a group:** its own news (another district: the header
+  and the map; into or out of a car, or another kind of controller in the hands: everything; a car coming into reach:
+  the buttons, Enter car among them; a ping placed or the first walk's marker: the map; the clock set an hour on or
+  back: the header; Sloane's card settling into her chip: the chip); a press on a resting panel's box (a finger or a
+  click there brings that panel's group back, while the panel still takes no pointer and the stick or the look under
+  it has the touch as before); a tap on the bare city (down and up within 0.3 s and 12 px, timed by the touch's own
+  clock so a phone drawing five frames a second still counts it: everything, the way a video's controls come back;
+  a click with the mouse captured is the same tap, and the captured mouse's way to glance at everything);
+  and a mouse that moves while it is not captured (everything, and what the cursor rests on stays up while it rests
+  there). **Held up for as long as they last:** the speedometer over the posted limit, and everything while the pad's
+  menu is open (a pad cannot press a panel, so its menu button is its way to see them all). A control under a finger
+  is lit while held and 1.2 s more, alone: a thumb on the stick does not bring the buttons up. A latch that is on
+  (Run), the open Menu's button and whatever holds the keyboard's focus stay lit. Walking, looking and steering are
+  not news. **What never rests:** a card, a prompt that applies now (Enter vehicle, Browse, a home's chip, Talk), a
+  toast, the captions, the recording's chip, an open microphone's pill and badge, ghost view's and render off's
+  chips, a ping's chip, the first walk's marker, a fresh progress cue, and, while the first walk lends its hand, the
+  controls and Sloane's chip. **Off, with every piece at full strength:** under high contrast, single-switch scanning
+  and the dwell click (`access` says which holds it off), where the system asks for reduced transparency or forces
+  colours, and by the player's own switch: `access fade off` (kept between visits), the Menu's Auto-fade item (touch
+  and pad; left out while high contrast, scanning or the dwell click holds the quiet screen off, where it would change
+  nothing), `?fade=0` for one visit. Under reduced motion a piece rests and returns at once. A piece at rest is under
+  the contrast the glass promises; it is there to be found, not read, which is why everything above brings it back
+  and why what is read never rests. Each way of playing has its way to see everything at full strength: a finger taps
+  the city, a free mouse moves, a captured mouse clicks, a pad opens its menu, the keyboard's focus lights what it is
+  on, and `access fade off` ends it. The browser smoke's `quiet` scenario checks this in Chrome as a phone held upright
+  at 360 by 552, on a desktop with a mouse, the keys and the console, and with a script pad (22 checks); the rule book
+  has its own tests (`src/07_Execute_Actions/idleFade.test.ts`). How the levels read over the real city on a real
+  display, and on a phone outdoors, is unverified.
 - **Accessibility** (`07_Execute_Actions/access.ts`). Four settings, kept between visits (key
   `civic-simulation:access:v1`) and set for one visit in the URL (a URL's setting stays for that visit: changing
   another setting keeps only the one changed). Changing any of them never restarts the city. **High contrast** (`access contrast high`, the touch
@@ -1257,7 +1301,43 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   runs at every tier; where the page turned the chain off (the lite profile, a split screen, `?post=0`, a headset)
   the filter is not drawn, and `access` says so and why. The **text size** (`access text
   125|150|175|200`, the Menu's Text size item, `?ui=150`) enlarges every card (the first walk's too), the touch
-  Menu's list and the console's text, never the canvas or the touch buttons, which are sized for thumbs. With a larger text size the first
+  Menu's list and the console's text, never the canvas or the touch buttons, which are sized for thumbs. The **screen's
+  fit** needs no setting and comes first (`07_Execute_Actions/screenFit.ts`): in a window larger than 1,920 by 1,080 px
+  (a 1440p, ultrawide, 4K or 5K monitor the system does not scale, a wall display) everything the text size enlarges is
+  laid out as in a 1,920 by 1,080 window and enlarged by the smaller of the window's width over 1,920 and its height
+  over 1,080: 1.333 at 2,560 by 1,440 and at 3,440 by 1,440, 2 at 3,840 by 2,160, 2.666 at 5,120 by 2,880, never more
+  than 4. So the HUD and the cards keep the share of the picture they have at 1080p instead of shrinking into its
+  corners, and the text size multiplies it: 150 % at 3,840 by 2,160 is three times. A window no wider than 1,920 or no
+  taller than 1,080 px is left as it was (a laptop, a tablet, a phone, a 1080p ultrawide, a 1080p or 1440p monitor
+  stood on end; a 4K monitor on end counts 2,160 px across and is enlarged by 1.125). The fit reads the window alone,
+  in CSS pixels: a television is not told from a monitor of its size, because a browser says nothing of how far away
+  the viewer sits. No setting turns the fit off, and above that size the browser's own zoom no longer changes the size
+  of what the fit enlarges until it passes the fit: zoomed out, the window counts more CSS pixels and the fit grows by
+  as much, up to its most; zoomed in, it counts fewer and the fit falls by as much. In a 3,840 by 2,160 window the HUD,
+  the cards and the console's text are the same size from 50 % to 200 % of browser zoom, in a 2,560 by 1,440 window up
+  to 133 %; past that the browser's zoom enlarges them as it always did, and the text size (125 to 200 %) is the
+  setting that enlarges them at once. That is the rule's arithmetic: no check zooms the browser. The touch buttons and
+  the on-screen keyboard's own keys are not enlarged (by the stylesheet its folded chip is, and the legend it shows a
+  pad by up to 1.25): the page cannot tell a larger screen from a denser one, so on a dense touch monitor that the
+  system does not scale, or on a 4K television at 100 % with a pad, they are as small against the screen as they were
+  before. On every change the browser job's `bigscreen` scenario (`tools/browser/smoke.mjs`) resizes one page through
+  eight window sizes, from a laptop's 1,366 by 768 to 5,120 by 2,880 with an ultrawide and a screen stood on end among
+  them, and reads the fit the page set at each; at 3,840 by 2,160 every box of the HUD, Sloane's card, the first
+  walk's card and an open conversation against its own box at 1,920 by 1,080, doubled (a line set in tabular figures,
+  such as the microphone's pill and the progress line, and each box inside it by its top and height alone); there and
+  at 2,560 by 1,440, 3,440 by 1,440 and 5,120 by 2,880 the widths of six named parts, those two lines and the minimap
+  among them, against the fit; the HUD's four named parts there at all eight sizes, both cards too
+  from 1,920 by 1,080 up, and every named part wholly on screen; the console at the foot of its output, 45 % of the
+  window tall, its text enlarged; the text size 150 % at 3,840 by 2,160 making the zoom 3; then a second page, posing
+  as Chrome on Windows with touch points, at 2,560 by 1,440 and 3,840 by 2,160, where the page judges the touch layout
+  valid and the stick walks. Those are window sizes set by the browser's device emulation in one Chrome on Linux in
+  the one font the runner has for the page (DejaVu Sans, by its figures), with the city drawn at a quarter of its
+  resolution each way (a sixteenth of its pixels): no real monitor, no display scaling by a system, no zoom of the
+  browser's own, no television, and above 1080p no view but those named. Which text stands at the edge of its box
+  changes with the font: in DejaVu Sans the HUD's label "Sensor flips" broke in two at 3,840 by 2,160, and the
+  quality's name "Minimal" was cut short at any size, until their columns were made as wide as what stands in them at
+  the least; no system font of Windows or of an Apple device was measured. With a
+  larger text size the first
   walk's card stands beside Sloane's open card only in a window that wide at that size (1,920 px at 200 %; it steps
   aside while hers is open below that), and where the window is small at that size (under about 1,000 px tall at
   200 %) it stands at the foot of the screen instead of under the HUD's readout. Sloane's chip stays on a phone's
@@ -1291,7 +1371,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   them off; `07_Execute_Actions/announcer.ts`): a live region on the HUD tells of the district walked into (once it
   has been held four seconds), a vehicle beside you and what enters it, a seat taken or left, and every toast, oldest
   first, one line at a time and at most one every 2.5 s; the captions, the microphone pill and Sloane's lines have live regions of their
-  own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) are under Controls. Sticky keys are the operating
+  own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) are under Controls. **Auto-fade** (`access fade
+  on|off`, the Menu's Auto-fade item, `?fade=`) is the quiet screen above: off, every panel and control stays at full
+  strength. The **glass** (`access glass auto|on|off`, `?glass=`, the Menu's Solid glass) is under The glass above.
+  Sticky keys are the operating
   system's own feature. How the filter and the zoom look on a real display, and the
   dwell and the scan with a real head mouse or switch interface, are unverified.
 - **Glyphs:** every control hint follows the input in use. When a pad is picked up it switches silently to
@@ -2219,7 +2302,9 @@ the line holds text, it types its character like any other key, and so does `~` 
 that key types anything else (Hungarian `0`, Russian `ё`, Italian `\`), and on a keyboard without it (a Mac's Japanese
 board), it always types and Esc closes the console. It is a drop-down TTY: black at 85 % opacity, monospace, an
 ash-style prompt, a React overlay at `z-index: 9999`. The simulation keeps running underneath, and game input is
-suspended while you type.
+suspended while you type. It follows its output unless you scroll up, and keeps following when its box changes size
+with nothing printed (the window resized, the text size changed): before, a console opened in a small window and then
+maximised stood scrolled up at an older line until the next Enter.
 
 - `stats` is live: Rapier step latency, physics phase, substeps, bodies, colliders and CCD bodies;
   drawn agents (near, far, total); fps, frame time, p95, p99, CPU and GPU time; quality tier; kernel
@@ -2229,7 +2314,7 @@ suspended while you type.
   `feature [list|top <k>|watch|<NAME>|person <n>|people|steer <NAME> <-1..1>|clamp <NAME> <0..1>|release <NAME>|reset|prompt|about]`,
   `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off]`, `render [on|off]`,
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
-  `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]`,
+  `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`,
   `ping [go|look|gather|wait|clear]`,
   `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
   `robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]`,
@@ -2308,11 +2393,11 @@ suspended while you type.
   whether it opens at boot, and whether words are recognised on this device) or turns it on or off; `mic on` asks
   the browser's permission inside the Enter keystroke, and `mic off` releases the device (see The microphone pill
   under Onboarding and the spatial HUD).
-- `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]`
+- `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`
   prints the accessibility settings or sets one: high contrast for every card, the colour-vision filter over the
   frame, the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad
-  layout and the screen reader's lines, kept between visits; `access reset` restores the defaults (see Accessibility
-  under Onboarding and the spatial HUD).
+  layout, the screen reader's lines, the on-screen keys and the glass (blurred or solid), kept between visits;
+  `access reset` restores the defaults (see Accessibility under Onboarding and the spatial HUD).
 - `haptics [on|off]` turns the controller's rumble and the phone's vibration on or off: the guardrails' feel at the
   wheel (the limiter's hum, the thump) and a check's tap (see The operator's progression). The triggers' resistance is
   force, not vibration, and stays. `haptics` alone says which; `?haptics=0` starts them off.
@@ -6438,13 +6523,15 @@ plain yes.
 - Keys and mouse: yes. Every change. In Linux Chrome injected keys and the mouse press each of the 15 control
   actions, each effect read back; the look both captured and as a drag. Still to show: A, S, D and the arrow keys on
   foot, the [ key and steering at the wheel; then a real keyboard and mouse.
-- Touch: in part. No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone
-  profile; the touch laptop rule is a Node test on fake events. Still to show: A desktop-profile scenario with touch
-  points beside a mouse (a touch laptop), or a real two-in-one. Shown by: `tools/browser/smoke.mjs`, `phone: the
-  virtual stick walks the avatar` (run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a
-  file, Ultra and Peak, lite, the console alone`); `src/04_Connect_Hardware/input.test.ts`, `a touch laptop: a finger
-  brings the touch overlay, the mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test
-  suite, the build, the smoke test, the agent`).
+- Touch: in part. Every change: this Chrome as Windows with touch points. A touch brings the buttons at 1080p, judged
+  valid there and at 1440p and 4K, where the stick walks. Still to show: Each touch button pressed on a desktop page
+  (only the stick is); touch beside a moving mouse in a browser; a real two-in-one or touch monitor. Shown by:
+  `tools/browser/smoke.mjs`, `bigscreen: on a desktop with a touch screen of 2560x1440 and of 3840x2160 the touch
+  buttons keep the size they have at 1920x1080, the page judges their layout valid, and the stick walks the avatar`
+  (run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
+  console alone`); `src/04_Connect_Hardware/input.test.ts`, `a touch laptop: a finger brings the touch overlay, the
+  mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke
+  test, the agent`).
 - Gamepad: in part. A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it
   each of the 15 control actions is pressed and its effect read. Still to show: A virtual pad device under a headed
   Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised. Shown by:
@@ -6452,10 +6539,10 @@ plain yes.
   HUD, and Show HUD shows it again`, `split: a pad without the standard mapping walks player 1 (read by position)`,
   `tty: A types the highlighted key, the d-pad steps, and Back to the city is not pressed` (all run by `ci.yml`, job
   `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
-- Auto-scaling: yes. Every change, headless Chromium, a software adapter: class, tier range, a faked big card
-  starting on Ultra, layouts to 1366 px wide, three views at 200 % text. Still to show: A real GPU to see a tier
-  held; layouts at 1080p and 4K. At 200 % text only Sloane's chip, her goal view and a debug partner's conversation
-  are measured.
+- Auto-scaling: yes. Every change, headless Chromium, a software adapter: tier range, a faked big card starting on
+  Ultra, the interface doubled at 3840x2160, on screen at 8 sizes. Still to show: A real GPU to see a tier held; a
+  real 4K screen or TV: these sizes are set by emulation. Above 1080p only the first view, a talk and the console are
+  read.
 - Default model: in part. On each publish the real model is checked against its pin. In Chrome only a 153 KB stand-in
   is fetched, kept and answers; the real one answers in no browser. Still to show: A browser run that loads the real
   pinned model and gets an answer; a check that fails when the published address does not serve it. Shown by:
@@ -7070,8 +7157,10 @@ To read with the table:
   the serial log alone. No picture is taken, so a black or badly scaled screen would pass.
 - The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS
   virtual machine in CI enables only the model server option.
-- Text size is never chosen for a device (100 % unless set by hand), and there is no device class for a TV, a
-  handheld or a headset.
+- Text size is never chosen for a device (100 % unless set by hand). Above a 1920x1080 window the interface is
+  enlarged by the window's size alone, on the page only: a TV is not told from a monitor, and there is no device
+  class for a TV, a handheld or a headset. The touch buttons and the on-screen keyboard's own keys are not enlarged,
+  and the browser's zoom is cancelled up to the fit.
 - The governor's rules on frame times, the text size steps and the tutorial wording for each kind of input are Node
   tests of the page: they hold for every row that runs the page, not for Crimson Noir OS, and are not listed in each
   cell.
@@ -7091,15 +7180,16 @@ Verified in headless Brave (WebGPU, AMD GCN-5 integrated GPU, 1280×720), about 
 The physics worker is verified the same way: the acceptance probes pass against it, and a hostile-script probe on
 the production page finds no physics object in the page and has every crafted message refused.
 
-**Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI
-run, the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh
-page-nightglass`). It draws eleven scenes (clears, memory, quads, facing, triangles, blend, texel-extent, storage,
-alu, constants, bindings) twice: with the WebGPU back end in Chrome on the software adapter, and with the reference
-renderer in Node. It compares them picture by picture and word by word within the spec's ledger, and compiles 218
-shader entries, any compiler message counting as a failure. One scene has a known exception. On SwiftShader,
-`texel-extent` is deferred for two words, where SwiftShader itself reads the wrong mip level (a page without
-Nightglass shows the same); every other word of that scene is still compared. To run the same scenes on a phone's
-GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository, then:
+**Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI run,
+the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh page-nightglass`). It
+draws sixteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, blend, texel-extent, storage,
+alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back end in Chrome on the
+software adapter, and with the reference renderer in Node. It compares them picture by picture and word by word
+within the spec's ledger, and compiles 256 shader entries, any compiler message counting as a failure. One scene has
+a known exception. On SwiftShader, `texel-extent` is deferred for two words, where SwiftShader itself reads the wrong
+mip level (a page without Nightglass shows the same); every other word of that scene is still compared. To run the
+same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository,
+then:
 - **Android:** run `adb reverse tcp:8123 tcp:8123`, and open `http://localhost:8123/` in Chrome on the phone.
 - **iPhone:** make a certificate for the computer's LAN address with mkcert, and trust mkcert's root on the phone.
   Run the check with `--serve --tls cert.pem key.pem --host <lan address>`, and open `https://<lan address>:8123/` in

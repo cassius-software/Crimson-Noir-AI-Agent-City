@@ -968,6 +968,58 @@ test('indexed draws add the base vertex; an attribute past the end of its buffer
   assert.deepEqual(Array.from(b.read(pic.image)), picture(8, 8, (x, y) => (x + y >= 7 && y > x ? [255, 0, 0, 255] : [128, 128, 128, 128])))
 })
 
+test('an attribute whose element is negative reads zero, a stride-0 one too, though the bytes it would read lie inside its buffer', () => {
+  const b = new Bench()
+  const same = b.picture(4, 4, 'r32u')
+  const word = b.picture(4, 4, 'r32u')
+  // Each vertex's corner from the low two bits of its vertex-index (its element, wrapped to u32): 0, 1 and 2 make a
+  // triangle over the whole picture, so every pixel holds the first vertex's values.
+  const v = lens('vertex')
+  const vi = v.builtin('vertex-index')
+  const x = v.sub(v.mul(v.cast(v.and(vi, 1), 'f32'), 4), 1)
+  const y = v.sub(v.mul(v.cast(v.shr(v.and(vi, 3), 1), 'f32'), 4), 1)
+  v.position(v.make('f32x4', x, y, 0, 1))
+  v.out(v.output(0, 'u32'), v.input(0, 'u32'))
+  v.out(v.output(1, 'u32'), v.input(1, 'u32'))
+  const f = lens('fragment')
+  f.out(f.output(0, 'u32'), f.input(0, 'u32'))
+  f.out(f.output(1, 'u32'), f.input(1, 'u32'))
+  const pipe = b.pipeline({
+    vertex: v.finish(),
+    fragment: f.finish(),
+    outputs: [{ format: 'r32u' }, { format: 'r32u' }],
+    buffers: [{ stride: 0, attributes: [{ slot: 0, format: 'u32', offset: 0 }] }, { stride: 4, attributes: [{ slot: 1, format: 'u32', offset: 0 }] }],
+  })
+  // The stride-0 buffer is its one word; the other holds words 100 to 107, elements 0 to 7.
+  const sameBuffer = b.filled(['vertex'], new Uint32Array([0xa1b2c3d4]))
+  const words = b.filled(['vertex'], new Uint32Array([100, 101, 102, 103, 104, 105, 106, 107]))
+  const indices = b.filled(['index'], new Uint32Array([0, 1, 2, 4, 5, 6]))
+  const only = (img: Image): number => {
+    const texels = Array.from(new Uint32Array(b.read(img).buffer))
+    assert.ok(texels.every((t) => t === texels[0]), `one value over the whole picture: ${texels.join(', ')}`)
+    return texels[0]
+  }
+  const draw = (first: number, base: number): number[] => {
+    b.submit((l) => {
+      b.sync(l, [[same.image, 'color'], [word.image, 'color']])
+      l.beginPass({ colors: [color(same.view, 'clear', [7, 0, 0, 0]), color(word.view, 'clear', [7, 0, 0, 0])] })
+      l.bindPipeline(pipe)
+      l.bindVertices(0, [{ buffer: sameBuffer }, { buffer: words }])
+      l.bindIndices(indices, 0, 'u32')
+      l.drawIndexed(3, 1, first, base)
+      l.endPass()
+    })
+    return [only(same.image), only(word.image)]
+  }
+  // Elements 0, 1 and 2: the stride-0 word, and word 0.
+  assert.deepEqual(draw(0, 0), [0xa1b2c3d4, 100])
+  // Elements 8, 9 and 10: the stride-0 word still, its bytes inside the buffer for every element; zero past the end
+  // of the other.
+  assert.deepEqual(draw(3, 4), [0xa1b2c3d4, 0])
+  // Elements -4, -3 and -2: zero from both, though the stride-0 word's bytes, at offset 0, lie inside its buffer.
+  assert.deepEqual(draw(0, -4), [0, 0])
+})
+
 test('an index is read little-endian from every one of its bytes, u16 and u32', () => {
   const b = new Bench()
   const pic = b.picture(8, 8)
