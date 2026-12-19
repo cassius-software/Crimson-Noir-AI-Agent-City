@@ -1895,9 +1895,11 @@ test('14A on the text an ACTION line leaves: a word at the end of the line that 
     mind.finish(SHIELDED)
     const r = await within(a.result)
     assert.deepEqual(r, { state: 'Authorized', text: '', thinking: 0, done: 'disengaged', tokens: 0, ms: r.ms, disengaged: true }, prompt)
-    // Unlike gatedAsk's own refusal, which stops the model and never passes the refused word on: the whole answer
-    // passed the screen as it streamed, so its followers (the console's live view) saw it with its line, and the
-    // model was not stopped. Only the settled answer is refused: nothing of it is printed, read or kept.
+    // Unlike a word gatedAsk refuses as the answer streams, which stops the model before that word is shown (a word
+    // spelled out a letter at a time past the stream's window can pass in parts first, as noted in the gatedAsk test
+    // above): the whole answer passed the screen as it streamed, so its followers (the console's live view) saw it
+    // with its line, and the model was not stopped. Only the settled answer is refused: nothing of it is printed,
+    // read or kept.
     assert.ok(seen.every((piece) => piece.startsWith('text:')), `${prompt}: words only`)
     assert.equal(seen.map((piece) => piece.slice('text:'.length)).join(''), SHIELDED, `${prompt}: streamed whole`)
     assert.equal(mind.signal?.aborted, false, `${prompt}: the model was not stopped`)

@@ -2738,17 +2738,20 @@ Ring-0 elite tier above it, below). While unlocked:
   only) and any of these in front: a greeting or filler (hi, hello, hey, good morning, good afternoon, good evening,
   good night, good day, morning, afternoon, evening, please, ok, so, well, um and the like) with a space, a comma, a
   full stop or an exclamation mark after it, one word and a comma with a space after it (`Sloane, `, `Agent 72, `),
-  or a when- or where-clause and its comma (what follows the comma is read in its place; a comma followed by nothing,
-  or only by a name and a question mark, leaves the clause the question); and the scripted provider would propose a
-  line for it, or it names the rain or a light dial, or the goal planner's classifier reads a control the catalogue
-  can change (the time, the quality, the sound, the crowd, the cars). So `make it night`, `thin the crowd`, `more
-  haze please` and a request after a when- or where-clause (`When you can, turn the rain on`, `Where the crowd is,
-  make it rain`) ask for a change; `hi`, `what time is it?`, `When is sunset?`, `Where has the sun gone?`, `When it
-  rains, where do the people go?`, `Good evening, what time is it?`, `Sloane, is it raining?`, `“Is it raining?”` and
-  `Say good evening in one short sentence.` do not (the classifier alone reads that last one as 20:00). The gate
-  skips what stands in front one greeting, name or clause at a time, in a single pass, so its time grows with the
-  line's length and no faster, however many there are (`actions.test.ts` times runs of them up to the console's
-  8,192 characters against 250 ms).
+  or a clause and its comma, opened by when, where, whenever, wherever, if, once, while, after, before or at (what
+  follows the comma is read in its place; after a when- or where-clause, a comma followed by nothing, or only by a
+  name and a question mark, leaves the clause the question; after any clause, words that end the line with a question
+  mark ask a question, unless they open as a request does, with please, can you, could you, make, turn, set, park,
+  stop and the like); and the scripted provider would propose a line for it, or it names the rain or a light dial, or
+  the goal planner's classifier reads a control the catalogue can change (the time, the quality, the sound, the
+  crowd, the cars). So `make it night`, `thin the crowd`, `more haze please` and a request after a clause and its
+  comma (`When you can, turn the rain on`, `Where the crowd is, make it rain`, `If it rains, park the cars`) ask for a
+  change; `hi`, `what time is it?`, `When is sunset?`, `Where has the sun gone?`, `When it rains, where do the people
+  go?`, `If it rains, where do the people go?`, `Where exactly do the cars park, near the river?`, `Good evening,
+  what time is it?`, `Sloane, is it raining?`, `“Is it raining?”` and `Say good evening in one short sentence.` do
+  not (the classifier alone reads that last one as 20:00). The gate skips what stands in front one greeting, name or
+  clause at a time, in a single pass, so its time grows with the line's length and no faster, however many there are
+  (`actions.test.ts` times runs of them up to the console's 8,192 characters against 250 ms).
   Only on such an ask is every provider told these four lines, after what the agent remembers and before the here
   and now (`ACTION_RULES`, through `systemFor`; the prompt of every other ask carries no word of them, so every
   tethered prompt hash moved with this):
@@ -2773,11 +2776,13 @@ Ring-0 elite tier above it, below). While unlocked:
   screen), gives way to `-- no reply --`, and nothing of it is printed, read, proposed, put on the trail, written in
   the diary, remembered or said. The scripted provider chosen on purpose writes its line only on an ask for a
   change, as a taught model would. The gate reads words, so it can misread: `Good night, agent`, `Design a sun
-  shader` and a question that opens with could, can or might it (`Could it be night already?`, as often a request,
-  also after a when- or where-clause) are taught the lines (what they propose still waits for your OK), and a
-  request shaped as a question (`Is it possible to make it night?`, `how about rain?`) is not, so it gets words and
-  no proposal. The swarm's steps and Sloane's conversation are never taught the
-  line. How often real models write a line nobody asked for, before and after this, is not yet measured.
+  shader` and a question that opens with could, can or might it (`Could it be night already?`, as often a request)
+  are taught the lines (what they propose still waits for your OK), and a request shaped as a question (`Is it
+  possible to make it night?`, `how about rain?`), a request after a when- or where-clause with no comma (`When you
+  can make it rain`) and one after a clause's comma that ends with a question mark and opens with none of those
+  request words (`When it rains, maybe park the cars?`) are not, so they get words and no proposal. The swarm's
+  steps and Sloane's conversation are never taught the line. How often real models write a line nobody asked for,
+  before and after this, is not yet measured.
 
   **An answer in words.** The console's `ask` (and a host's `bridge.operator.ask`) never shows an answer that has no
   words outside an `ACTION:` line, whatever the provider, the model or the ask. An answer has words when some line,

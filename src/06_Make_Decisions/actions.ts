@@ -503,6 +503,19 @@ const SPACE = /\s*/y
  * mark: the name the question is put to (`When exactly is sunset, Sloane?`), never a request (asksForWords).
  */
 const PUT_TO = /\p{L}+(?: \d+)?\s*\?+$/uy
+/**
+ * Another word that opens a clause (whenever, wherever, if, once, while, after, before or at): read past its first
+ * comma when it has one, as a when- or where-clause is (`If it rains, where do the people go?`); with no comma it is
+ * not skipped (`If possible make it night` stays a request) (asksForWords).
+ */
+const LEAD = /(?:whenever|wherever|if|once|while|after|before|at)(?![\p{L}\p{N}_])/iuy
+/**
+ * The words a request opens with after a clause's comma (please, pls, plz, can, could, would or will you, make, turn,
+ * set, switch, put, park, drive, mute, unmute, lower, raise, thin, add, stop, start, let, give): what follows the
+ * comma and ends the line with a question mark is a request when it opens with one of them (`When you can, could you
+ * turn the rain on?`), and a question when it opens with none of them or of the patterns above (asksForWords).
+ */
+const ASKS_AFTER = /(?:please|pls|plz|(?:can|could|would|will) (?:you|u)|make|turn|set|switch|put|park|drive|mute|unmute|lower|raise|thin|add|stop|start|let|give)(?![\p{L}\p{N}_])/iuy
 
 /** How many characters a sticky pattern matches at `at` (0 when it does not match there). */
 function matchAt(pattern: RegExp, text: string, at: number): number {
@@ -517,17 +530,23 @@ function matchAt(pattern: RegExp, text: string, at: number): number {
  * of these in front: a greeting or filler (please, ok, so, well, and, but, hey, hi, hello, good morning, good
  * afternoon, good evening, good night, good day, morning, afternoon, evening, um, uh) with a space, a comma, a full
  * stop or `!` after it, one word (a name, `Agent 72`) and a comma with white space after it (`Good evening! What
- * time is it?`, `Sloane, is it raining?`, `please say good evening`), or a when- or where-clause and its comma
- * (CLAUSE: `When it rains, where do the people go?`; `When you can, turn the rain on` stays a request). A clause with
- * no comma after it is the question itself (`When exactly is sunset?`), and so is one whose comma is followed by
- * nothing or only by the name it is put to (PUT_TO). Any other greeting is not skipped. Linear in the line's
- * length, whatever it holds: a single pass, each step trying anchored patterns (none of them repeats a group) where
- * the last step ended, then skipping one greeting or name of two characters or more, or a clause up to and past its
- * comma. Where a greeting and a name both match (`hi, `), the longer is skipped: the shorter leaves a comma, a stop,
- * a `!` or a number in front, which nothing reads, so any other way of skipping them reads the same.
+ * time is it?`, `Sloane, is it raining?`, `please say good evening`), or a clause and its comma: a when- or
+ * where-clause (CLAUSE: `When it rains, where do the people go?`; `When you can, turn the rain on` stays a request)
+ * or one opened by whenever, wherever, if, once, while, after, before or at (LEAD: `If it rains, where do the people
+ * go?`). A when- or where-clause with no comma after it is the question itself (`When exactly is sunset?`), and so
+ * is one whose comma is followed by nothing or only by the name it is put to (PUT_TO); any other lead with no comma
+ * is not skipped. After a clause's comma, words that end the line with a question mark and open nothing above ask a
+ * question too (`Where exactly do the cars park, near the river?`, `When it rains, the crowd thins, right?`), unless
+ * they open as a request does (ASKS_AFTER). Any other greeting is not skipped. Linear in the line's length, whatever
+ * it holds: a single pass, each step trying anchored patterns (none of them repeats a group) where the last step
+ * ended, then skipping one greeting or name of two characters or more, or a clause up to and past its comma. Where
+ * a greeting and a name both match (`hi, `), the longer is skipped: the shorter leaves a comma, a stop, a `!` or a
+ * number in front, which nothing reads, so any other way of skipping them reads the same.
  */
 function asksForWords(said: string): boolean {
   let at = matchAt(OPENING_MARKS, said, 0)
+  // Whether a clause has been read past its comma: then words that end the line with a question mark ask one.
+  let clause = false
   for (;;) {
     if (matchAt(OPENER, said, at) > 0) return true
     if (matchAt(CLAUSE, said, at) > 0) {
@@ -537,10 +556,21 @@ function asksForWords(said: string): boolean {
       if (comma < 0) return true
       at = comma + 1 + matchAt(SPACE, said, comma + 1)
       if (at === said.length || matchAt(PUT_TO, said, at) > 0) return true
+      clause = true
       continue
     }
+    if (matchAt(LEAD, said, at) > 0) {
+      // Read past its comma like a when-clause. With no comma nothing below can skip it (no filler is a lead, and a
+      // name needs a comma), so the read ends here and looks to the end of the line at most once.
+      const comma = said.indexOf(',', at)
+      if (comma >= 0) {
+        at = comma + 1 + matchAt(SPACE, said, comma + 1)
+        clause = true
+        continue
+      }
+    }
     const skip = Math.max(matchAt(FILLER, said, at), matchAt(VOCATIVE, said, at))
-    if (skip === 0) return false
+    if (skip === 0) return clause && said.endsWith('?') && matchAt(ASKS_AFTER, said, at) === 0
     at += skip
   }
 }

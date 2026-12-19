@@ -379,10 +379,11 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
   assert.equal(scriptedAction('Name one colour you can see in the city at night, in a few words.'), 'ACTION: time 22:00')
   // Questions that open with will it, or with when or where as a question (followed by a verb such as is, has,
   // might or won't, or when's, when'll, where'd and the like, or a clause with no comma, or one whose comma leads to
-  // a question, to nothing or to the name it is put to), after a greeting (hi, hello, hey, good morning, afternoon,
-  // evening, night or day, or morning, afternoon or evening alone, with a space, comma, full stop or `!` after it), a
-  // name, a comma and a space, or quote marks at the start (straight, curly, low, angle, corner): never taught the
-  // line.
+  // a question, to nothing, to the name it is put to or to other words that end the line with a question mark, a
+  // comma of the question's own among them), after a clause opened by whenever, if, at, after or another lead and its
+  // comma, after a greeting (hi, hello, hey, good morning, afternoon, evening, night or day, or morning, afternoon or
+  // evening alone, with a space, comma, full stop or `!` after it), a name, a comma and a space, or quote marks at
+  // the start (straight, curly, low, angle, corner): never taught the line.
   const questions = [
     'When does the crowd thin out?', 'When is sunset?', 'When will it be night?', 'Where\'s the sun?', 'Where’s the rain?',
     'Where are the cars going?', 'Will it rain tonight?', 'Will the crowd thin out?', 'Will there be rain?',
@@ -399,27 +400,45 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
     'When it rains, where do the people go?', 'When the sun sets, what colour is the sky?',
     'When it rains, do the cars park?', 'Where the crowd is thickest, how many cars are there?',
     'When is sunset, Sloane?', 'When, exactly, is sunset?', 'When it rains, Sloane?', 'Sloane, when is sunset?',
-    '“Is it raining?”', '«Is it raining?»', '„Is it raining?“', '「Is it raining?」',
+    '“Is it raining?”', '«Is it raining?»', '„Is it raining?“', '「Is it raining?」', 'When it rains,',
+    'Where exactly do the cars park, near the river?', 'When exactly does the rain stop, tonight or tomorrow?',
+    'Where exactly is the rain heaviest, north or south?', 'When, after sunset, does the crowd thin out?',
+    'Where, in the city, do the cars park?', 'When it rains, the crowd thins, right?',
+    'When it rains, if the cars park, where do people go?', 'When it rains, any cars left driving?',
+    'When it rains, could it be night?', 'Whenever it rains, where do the people go?',
+    'Whenever it rains, why do the cars park?', 'If it rains, where do the people go?',
+    'At night, where do the people go?', 'After sunset, what happens to the cars?',
   ]
   for (const prompt of questions) assert.equal(asksForChange(prompt), false, prompt)
-  // A name, a greeting or a quote mark in front of a request leaves it a request; so does a when- or where-clause.
+  // A name, a greeting or a quote mark in front of a request leaves it a request; so does a clause and its comma
+  // (a when- or where-clause, or one opened by whenever, if, at or another lead), and so does a lead with no comma.
+  // After a clause's comma a request that opens with please, could you, make, park and the like stays one with a
+  // question mark at the end.
   for (const prompt of [
     'Agent 72, make it night', 'Hey Sloane, make it night', 'Good evening! Make it night.', 'Rain, please', 'Morning!', '"Make it night"',
     'Will you make it night?', 'Evening light please', 'When you can, turn the rain on', 'When you are ready, make it night',
     'When it gets dark, turn the sound off', 'Where the crowd is, make it rain',
     'When you get a chance, make it rain', 'Where possible, lower the quality', 'When it\'s dark, turn the sound off',
     'When the clock hits ten, make it rain', 'When you can, Sloane, make it night', 'Whenever you can, make it night',
-    '“Make it rain”',
+    '“Make it rain”', 'If it rains, park the cars', 'If possible make it night', 'At night, make it rain',
+    'When you can, could you turn the rain on?', 'If it rains, park the cars?', 'When it gets dark, more haze please',
   ]) {
     assert.equal(asksForChange(prompt), true, prompt)
   }
   // It reads words, so it can misread, pinned as it reads today: an ask that only names the night or the sun is
   // taught the line (a proposal still waits for the operator's OK), and so is a question that opens with could, can
-  // or might it, which reads as a request as often; a request shaped as a question is not.
-  for (const prompt of ['Good night, agent', 'Design a sun shader', 'Could it be night already?', 'When it rains, could it be night?']) {
+  // or might it, which reads as a request as often; a request shaped as a question is not, nor is a request after a
+  // when- or where-clause with no comma, nor one after a clause's comma that ends with a question mark and opens with
+  // no word a request opens with.
+  for (const prompt of ['Good night, agent', 'Design a sun shader', 'Could it be night already?']) {
     assert.equal(asksForChange(prompt), true, prompt)
   }
-  for (const prompt of ['Is it possible to make it night?', 'how about rain?']) assert.equal(asksForChange(prompt), false, prompt)
+  for (const prompt of [
+    'Is it possible to make it night?', 'how about rain?', 'When you can make it rain',
+    'When it rains, maybe park the cars?',
+  ]) {
+    assert.equal(asksForChange(prompt), false, prompt)
+  }
   // Only the first line is read; a curly apostrophe reads as a straight one; pure and deterministic.
   assert.equal(asksForChange('make it night\nwhat time is it?'), true)
   assert.equal(asksForChange('what time is it?\nmake it night'), false)
@@ -436,8 +455,9 @@ test('asksForChange runs in linear time: any run of greetings, fillers and names
   const fronts = [
     'please, ', 'ok, ', 'hi, ', 'hey, ', 'so, ', 'morning, ', 'um, ', 'Agent 7, ', 'Sloane, ', 'good evening! ', 'hi 5, ',
     'please, ok, Agent 7, hi, Sloane, good evening! um, ', 'hey Sloane, so, Agent 72, morning, ',
-    // when- and where-clauses, each read past its comma
-    'when, ', 'When it rains, ', 'where, when, ', 'Sloane, when it rains, ',
+    // when- and where-clauses, and clauses opened by another lead, each read past its comma
+    'when, ', 'When it rains, ', 'where, when, ', 'Sloane, when it rains, ', 'If it rains, ', 'at night, ',
+    'whenever, ', 'after sunset, when it rains, ',
   ]
   const tails: readonly (readonly [string, boolean | null])[] = [['make it rain', true], ['what time is it?', false], ['the city is quiet', null]]
   for (const front of fronts) {
