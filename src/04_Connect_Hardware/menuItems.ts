@@ -4,9 +4,10 @@
 /**
  * Why does this file exist? It is the one list of the keyboard's one-key actions that a phone's touch Menu
  * (TouchControls.tsx MenuSheet) and a pad's menu (07_Execute_Actions/PadMenu.tsx) both draw, so the two never drift
- * apart: the console, the model file, the clock, ghost view, rain mode, the microphone, the headset, high contrast,
- * solid glass, the text size, the quiet screen's switch, the language and the HUD. Their words come from the catalogs
- * (src/lang/en/menu.ts and each language's), read as the menu is drawn, so a switch of language redraws them.
+ * apart: the console, the progress card, the model file, the clock, ghost view, rain mode, the microphone, the
+ * headset, high contrast, solid glass, the text size, the quiet screen's switch, the language and the HUD. Their words
+ * come from the catalogs (src/lang/en/menu.ts and each language's), read as the menu is drawn, so a switch of language
+ * redraws them.
  * What breaks if it is removed? Both menus lose their items.
  */
 import type { Input } from './input.ts'
@@ -36,6 +37,8 @@ export function menuText(it: Pick<MenuItem, 'label' | 'on'>): string {
 export function menuItems(host: TouchMenuHost, input: Pick<Input, 'press'>): MenuItem[] {
   return [
     { id: 'console', label: tr('menu.console'), run: host.onConsole },
+    // The progress card (07_Execute_Actions/ProgressCard.tsx): the standing, the skills, Train and Reroll with no console.
+    ...(host.onProgress ? [{ id: 'progress', label: tr('menu.progress'), run: host.onProgress }] : []),
     ...(host.onModelFile ? [{ id: 'model-file', label: tr('menu.modelFile'), run: host.onModelFile, gesture: true }] : []),
     { id: 'clock-back', label: tr('menu.clockBack'), run: () => input.press('timeBack'), keep: true },
     { id: 'clock-forward', label: tr('menu.clockForward'), run: () => input.press('timeForward'), keep: true },

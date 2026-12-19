@@ -111,15 +111,23 @@ export interface HudBeacon {
 export interface HudProgress {
   /** The chip's line: 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺'. */
   text: string
+  /** The standing in a phone header's width: 'Level 3 · 1,250 credits', then ' · prepared +2' while a rest at home adds to checks. */
+  brief: string
+  /** The XP toward the next level as a share, 0 to 1 (1 at the top level): the phone header draws it as a bar. */
+  xp: number
   /** The same standing in full words (the chip's aria-label), and the fresh check's words while there is one. */
   label: string
   /** The round alone: ◆ for each action left, ◇ for each spent, ↺ while the reaction is ready. */
   pips: string
   /** The fresh check: a success or a critical success; null when there is none or it is no longer fresh. */
   cue: 'success' | 'critical' | null
-  /** What the fresh check was, 'Critical success in Piloting', and what it paid, '+40 XP, +150 credits'; '' with no cue. */
+  /** What the fresh check was, 'Critical success in Piloting' (then ' · Bonus ×2' with one), and what it paid, '+40 XP, +150 credits'; '' with no cue. */
   cueText: string
   delta: string
+  /** The fresh check's surprise on its payout as a multiple, '×2' or '×5' (cueText names it too); '' for none. */
+  bonus: string
+  /** What the fresh check turned up ('Burgundy scarf', 'a purse of 150 credits'); '' for nothing. */
+  found: string
   /** When the fresh check was made (the host's clock, ms), so a glow can key on it once; -1 with no cue. */
   cueAt: number
   /** Ms since the fresh check; Infinity with no cue. */

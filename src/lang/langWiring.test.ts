@@ -103,7 +103,7 @@ test('the Menu\'s items keep their ids in every language, and their words follow
   const list = between(MENU_ITEMS, 'export function menuItems(', '\n}\n')
   const items = [...list.matchAll(/\{ id: '([^']+)', label: tr\('(menu\.[A-Za-z]+)'/g)].map((m) => [m[1], m[2]])
   assert.deepEqual(items, [
-    ['console', 'menu.console'], ['model-file', 'menu.modelFile'], ['clock-back', 'menu.clockBack'], ['clock-forward', 'menu.clockForward'],
+    ['console', 'menu.console'], ['progress', 'menu.progress'], ['model-file', 'menu.modelFile'], ['clock-back', 'menu.clockBack'], ['clock-forward', 'menu.clockForward'],
     ['ghost', 'menu.ghost'], ['rain', 'menu.rain'], ['mic', 'menu.mic'], ['headset', 'menu.headset'], ['contrast', 'menu.contrast'],
     ['solid-glass', 'menu.solidGlass'], ['text-size', 'menu.textSize'], ['auto-fade', 'menu.autoFade'], ['language', 'menu.language'], ['hud', 'menu.hud'],
   ])

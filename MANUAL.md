@@ -195,8 +195,8 @@ and moved with no button held, and as a drag with the mouse free.
   wakes, or a pair of triggers on a four-axis pad, is read as a stick and can turn or spin the view.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
-  holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  holds the touch Menu's items (Console, Progress, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High
+  contrast, Solid glass, Text size, Auto-fade, Language, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -2925,14 +2925,47 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   while you are away; `progress reset --yes` ends it.
 - **Credits** buy the wardrobe, the properties and their furniture through one gate: the credits are debited and the
   unlock set in the same record and the same save, so a purchase never takes the credits without the item.
+- **Surprises.** A check that pays (a success or a critical success) can carry one, and each has fixed odds that
+  `progress table` prints. One time in 8 it has a **bonus**: twice the credits. One time in 64 a **windfall**: five
+  times. The XP is never multiplied. If eleven paying checks in a row had no bonus, the next one's bonus is certain,
+  and `progress` says at any time how many are left (`a bonus is certain within 4 paying checks`). One time in 16 the
+  check **finds** something: a line the shops sell that you do not own and that asks no more than two levels above
+  yours (clothes, scarves, watches, tattoo designs, furniture; never a home's deed) becomes yours with nothing to
+  pay, and the shop's card and the wardrobe show it as owned at once. When nothing is left to find, the find is a
+  purse of one payout. A bonus is named on the chip in amber (`Success in Piloting · Bonus ×2 · +50 XP, +374
+  credits`; on a phone the header's line reads `×2 +50 XP, +374 credits`), a find on a line under it
+  (`Found: Overcoat in slate`), and a find or a windfall also makes a toast that says what, from whom and that
+  nothing was paid. The console's check line says each with its odds. Nothing about them is hidden, nothing is sold
+  for money, and no odds change with how long you have played or been away.
+- **The progress card** needs no console. Click the HUD's chip (free the mouse with Esc first), tap a phone's header
+  panel, or choose Progress in the Menu (the touch Menu, or a pad's menu). While the quiet screen has the header at
+  rest, the first tap wakes it, as it wakes any panel, and the next tap opens the card; a check that pays lights the
+  header for as long as its line says what was paid. It shows the level and the XP to the next,
+  the credits, the hero points, the resolve and the round's actions; the eight skills, each with its rank, what
+  earns it and `Ready` or how many seconds it still rests; the last check as the console prints it; the surprises'
+  odds, how many paying checks are left until a bonus is certain and how many bonuses and finds there have been; and
+  what pays in the city. While a skill increase is unspent, each skill that can rise has a **Train** button, and
+  while a hero point may reroll the last check there is a **Reroll** button; the card says what each press did, or
+  why there is no reroll. The city keeps running under the card, and while it is up the keys, the mouse and the pad
+  are the card's, as under the wardrobe: the arrows and Page Up and Page Down scroll it, a pad's d-pad moves between
+  its buttons, the south button presses the one in focus (the first press of the d-pad lands on Close), a stick
+  scrolls, and east or the menu button closes it (with a one-handed layout, east or the Close button). After a
+  press by a key or a pad the focus stays on that button, or moves to the next skill's Train when the button is
+  gone, so several increases are spent one press each; Enter held down presses once. Esc, the × or Done puts it
+  away. One card at a time: opening it puts the wardrobe, a shop's card or a home's doorstep card
+  away, and the console or any of those opening puts it away. Under the console the Menu offers no Progress item.
 - **What earns.** At the console: `noir`, `r0` and `run` for computers, the robots' commands for robotics,
   `harness run` and the verifications for security, `recruit rally`, asking, `swarm run`, `act ok` and pings for swarm
   command, `say` and `sloane say` for voice, `rain`, `ghost`, `time`, `xr` and `record start` for optics, `look` for
-  commerce. In the city: boarding a car with the door key (piloting); someone you recruited arriving, however you
-  asked (swarm command, from the round's reaction, so `recruit <skill>` and `recruit listen` earn nothing themselves);
-  a spoken request the recruiter understood (voice); the clock keys, the rain key, the ghost key when the view shows
-  or goes, and the touch menu's Headset (optics); and the wardrobe card's first real change of a visit (commerce). A
-  script's, a harness's or an agent's act earns nothing, and neither does a key held down.
+  commerce. In the city: boarding a car with the door key, and every 250 m you drive it yourself (piloting); every
+  120 m you walk or run on your own keys or stick (commerce: the city seen from its pavements); someone you recruited
+  arriving, however you asked (swarm command, from the round's reaction, so `recruit <skill>` and `recruit listen`
+  earn nothing themselves); a spoken request the recruiter understood, and a conversation opened with someone near
+  (voice); the clock keys, the rain key, the ghost key when the view shows or goes, their items in the touch menu and
+  its Headset (optics); and the wardrobe card's first real change of a visit (commerce). So a phone or a controller
+  earns as a keyboard does: by playing. The pace above still decides: a stretch covered while its skill rests is not
+  banked, and the next one is offered a few metres on. A script's, a harness's or an agent's act earns nothing, and
+  neither does a key held down, a car that rolls with no pedal pressed or a walk the page made for you.
 - **Cues.** Every success and critical success, at the console or in the city, plays a short chime in your ears
   (an arpeggio, or a chord for a critical success, captioned as `[chime: Piloting, success]`), taps a controller once
   or twice on its rumble while no guardrail holds it, the screen is not split and the page is shown, vibrates a phone
@@ -2941,8 +2974,13 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   sounding, and one that starts over it fades it out. A hero point's reroll that stayed a success is not cued again. The chip, under the
   status chips at the top left, reads `Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺` (◆ an action left,
   ◇ one spent, ↺ the reaction ready; `· prepared +2` at the end while a rest at home adds to checks), and for four seconds after a check which degree, in which skill and what it
-  paid, with one soft ring around it (none when the system asks for reduced motion). On a phone it shows only for
-  those four seconds, and not at all held in landscape. A check the city earns makes no toast: the chip and the
+  paid, with one soft ring around it (none when the system asks for reduced motion). On a phone, upright or on its
+  side, the standing is a line of the header panel instead, always on screen: `Level 3 · 1,250 credits` with the XP
+  toward the next level as a thin bar under it, and for those four seconds what the check paid
+  (`+40 XP, +150 credits`) in the line's own place, so nothing on the screen moves; the H key or the menu's Hide HUD
+  hides it with the rest. During the first walk on a phone held upright that line stands where the header's signals
+  line usually is, so the header is no taller while the walk's strip is under it; the signals line is back when the
+  walk is over. A check the city earns makes no toast unless it found something or had a windfall: the chip and the
   chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
   `?audio=0`) the chip alone shows it; `audio 0` silences the city and keeps every caption. `haptics off` or
   `?haptics=0` stills the tap and the vibration. How they feel on real controllers and phones is unverified.

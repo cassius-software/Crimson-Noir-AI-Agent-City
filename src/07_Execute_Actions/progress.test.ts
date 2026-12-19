@@ -8,7 +8,9 @@
  * commands earn a check (doing something does, reading does not) and that a command with an error earns nothing; the
  * round clock run without a check; what the recruiter's events earn (an arrival, an understood spoken request); the
  * HUD chip's finished strings; the `progress` command's every form; a rest at home through the keeper (saved, told,
- * kept across a reload, said on every check, in `progress` and on the chip) and the home card's words for it; and the
+ * kept across a reload, said on every check, in `progress` and on the chip) and the home card's words for it; the
+ * progress card's every line (cardOf: the standing, the skills and their rests, the Train and Reroll buttons' words and
+ * when there are none, the last check, the surprises, what pays); and the
  * text's rules (no upstream names, no scrubbed words, nothing about conditioning, no slash in the HUD's words, no
  * urgency in a rest's).
  * What breaks if it is removed? Reading `help` could earn credits, a failed command could pay, one recruit could pay
@@ -20,13 +22,14 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { CRIT_SUCCESS, FAILURE, SUCCESS } from '../02_Define_The_Rules/degrees.ts'
 import {
-  AT, HERO_MAX, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, REST_CHECKS, ROUND_MS, SKILL_REST_MS, STARTING_CREDITS, attempt, newRecord, reroll, seal,
+  AT, BONUS, BONUS_SURE_AFTER, HERO_MAX, MAX_LEVEL, OPERATOR_SKILLS, PURCHASE, REST_CHECKS, ROUND_MS, SKILL_REST_MS, STARTING_CREDITS, TASK_PAYOUT,
+  attempt, newRecord, reroll, seal, type Check, type FindLine,
 } from '../02_Define_The_Rules/progression.ts'
 import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  HUD_CUE_MS, checkLines, commandSkill, createProgress, cueOf, earnFromRecruiter, grouped, hudProgress, pips, progressBridge, restOffer, restTake,
-  statusLines, tableLines, worthCue, type Progress, type ProgressCue,
+  HUD_CUE_MS, cardOf, checkLines, commandSkill, createProgress, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress, pips, progressBridge, restOffer,
+  restTake, statusLines, surpriseToast, tableLines, worthCue, type Progress, type ProgressCue,
 } from './progress.ts'
 import { run, type CommandResult } from './terminal/commands.ts'
 import { offlineBridge, type TerminalBridge } from './terminal/bridge.ts'
@@ -181,11 +184,13 @@ test('the round clock runs without a check: round() refills after ROUND_MS, says
   assert.match(statusLines(p)[0], /actions ◆◆◇ ↺$/)
   t.now += ROUND_MS
   assert.match(statusLines(p)[0], /actions ◆◆◆ ↺$/)
-  // Its summary of what earns says what the city really pays: the boarding alone, and a request understood.
+  // Its summary of what earns says what the city really pays: the boarding and the drive, a request understood and a
+  // word with someone near, the look, a purchase and a walk.
   const lines = statusLines(p)
-  assert.ok(lines.some((l) => /^ {2}piloting .*boarding a parked car with the door key(?: \(rests \d+ s\))?$/.test(l)), 'Piloting: the door key\'s boarding')
-  assert.ok(lines.some((l) => /^ {2}voice .*a spoken request understood(?: \(rests \d+ s\))?$/.test(l)), 'voice: a spoken request understood')
-  assert.ok(lines.every((l) => !/\bdriving\b|\blistening\b/.test(l)), 'driving and opening the microphone earn nothing')
+  assert.ok(lines.some((l) => /^ {2}piloting .*boarding a parked car with the door key, and driving it(?: \(rests \d+ s\))?$/.test(l)), 'Piloting: the door key\'s boarding, and the drive')
+  assert.ok(lines.some((l) => /^ {2}voice .*a spoken request understood, a word with someone near(?: \(rests \d+ s\))?$/.test(l)), 'voice: a spoken request understood, a conversation opened')
+  assert.ok(lines.some((l) => /^ {2}commerce .*your look, what you buy, and the city walked(?: \(rests \d+ s\))?$/.test(l)), 'commerce: the look, a purchase, a walk')
+  assert.ok(lines.every((l) => !/\blistening\b/.test(l)), 'opening the microphone earns nothing')
 })
 
 test('the recruiter: an arrival earns Swarm command from the reaction, an understood request Acoustics and voice; once each, nothing while resting, nothing once unsubscribed', () => {
@@ -241,6 +246,9 @@ test('the HUD chip: the standing as finished strings and in full words; the same
   assert.equal(h.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◆ ↺')
   assert.equal(h.label, 'Level 3, 420 of 1,000 experience points, 1,250 credits, 2 hero points, 3 of 3 actions left this round, reaction ready')
   assert.equal(h.pips, '◆◆◆ ↺')
+  // A phone's header has room for the level and the credits; the XP is its bar's share.
+  assert.equal(h.brief, 'Level 3 · 1,250 credits')
+  assert.equal(h.xp, 0.42)
   assert.deepEqual([h.cue, h.cueText, h.delta, h.cueAt, h.cueAge], [null, '', '', -1, Infinity])
   assert.ok(Object.isFrozen(h))
   assert.equal(hudProgress(p, null, 100), h, 'nothing new: the same object, no strings built')
@@ -259,12 +267,14 @@ test('the HUD chip: the standing as finished strings and in full words; the same
   seal(p.record)
   const top = hudProgress(p, null, 400)
   assert.equal(top.text, `Level ${MAX_LEVEL} · top level · 1 credit · hero 1 · ◆◆◆ ↺`)
+  assert.equal(top.brief, `Level ${MAX_LEVEL} · 1 credit`)
+  assert.equal(top.xp, 1, 'the top level\'s bar is full')
   assert.equal(top.label, `Level ${MAX_LEVEL}, the top level, 1 credit, 1 hero point, 3 of 3 actions left this round, reaction ready`)
 })
 
 test('the HUD chip: a fresh success and a fresh critical success say which and what they paid; a stale cue or a failure shows none', () => {
   const { p } = standing()
-  const ok: ProgressCue = { degree: SUCCESS, skill: 1, xp: 40, credits: 150, hero: 0, at: 1000 }
+  const ok: ProgressCue = { degree: SUCCESS, skill: 1, xp: 40, credits: 150, hero: 0, bonus: 0, found: '', at: 1000 }
   const s = hudProgress(p, ok, 1250)
   assert.deepEqual([s.cue, s.cueText, s.delta, s.cueAt, s.cueAge], ['success', 'Success in Piloting', '+40 XP, +150 credits', 1000, 250])
   assert.equal(s.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◆ ↺', 'the standing is unchanged by the cue')
@@ -276,7 +286,7 @@ test('the HUD chip: a fresh success and a fresh critical success say which and w
   const stale = hudProgress(p, ok, 1000 + HUD_CUE_MS)
   assert.deepEqual([stale.cue, stale.cueText, stale.delta, stale.cueAt, stale.cueAge], [null, '', '', -1, Infinity], 'no longer fresh')
   assert.equal(stale.label, hudProgress(p, null, 0).label)
-  const crit: ProgressCue = { degree: CRIT_SUCCESS, skill: 6, xp: 60, credits: 1500, hero: 1, at: 2000 }
+  const crit: ProgressCue = { degree: CRIT_SUCCESS, skill: 6, xp: 60, credits: 1500, hero: 1, bonus: 0, found: '', at: 2000 }
   const c = hudProgress(p, crit, 2000)
   assert.deepEqual([c.cue, c.cueText, c.delta, c.cueAt, c.cueAge], ['critical', 'Critical success in Optics and cinema', '+60 XP, +1,500 credits, +1 hero point', 2000, 0])
   assert.match(c.label, /\. Critical success in Optics and cinema: 60 experience points, 1,500 credits, 1 hero point$/)
@@ -284,7 +294,7 @@ test('the HUD chip: a fresh success and a fresh critical success say which and w
   // The cue the host keeps comes straight from the check.
   const check = p.earn('optics')!
   const kept = cueOf(check, 5)
-  assert.deepEqual(kept, { degree: check.degree, skill: 6, xp: check.xp, credits: check.credits, hero: check.hero, at: 5 })
+  assert.deepEqual(kept, { degree: check.degree, skill: 6, xp: check.xp, credits: check.credits, hero: check.hero, bonus: check.credits > 0 ? check.bonus : 0, found: '', at: 5 })
   assert.ok(Object.isFrozen(kept))
   assert.equal(hudProgress(p, kept, 5).cue, check.degree === CRIT_SUCCESS ? 'critical' : check.degree === SUCCESS ? 'success' : null)
 })
@@ -354,7 +364,7 @@ test('the console: `progress` and its forms', () => {
   for (const name of OPERATOR_SKILLS) assert.ok(status.some((l) => l.trimStart().startsWith(name)), name)
   assert.ok(status.some((l) => /next check DC 13 \(easy\)/.test(l)))
   const table = texts(run('progress table', b, []))
-  assert.equal(table.length, 1 + 20 + 5)
+  assert.equal(table.length, 1 + 20 + 6)
   assert.match(table[1], /^\s+1\s+13\s+150\s+1,750$/)
   assert.match(table[20], /^\s+20\s+38\s+400,000\s+4,900,000$/)
   assert.deepEqual(texts(run('progress train computers', b, [])), ['progress: no skill increase to spend: one comes with every level from 2'])
@@ -385,11 +395,17 @@ test('the text: pips, grouping, every check line, the table; no upstream names, 
   const hud: string[] = []
   for (let s = 0; s < 8; s++) {
     for (const degree of [SUCCESS, CRIT_SUCCESS]) {
-      const h = hudProgress(p, { degree, skill: s, xp: 40, credits: 1500, hero: degree === CRIT_SUCCESS ? 1 : 0, at: 0 }, 0)
-      hud.push(h.text, h.label, h.pips, h.cueText, h.delta)
+      const h = hudProgress(p, { degree, skill: s, xp: 40, credits: 1500, hero: degree === CRIT_SUCCESS ? 1 : 0, bonus: s % 3, found: s % 2 ? 'Burgundy scarf' : '', at: 0 }, 0)
+      hud.push(h.text, h.label, h.pips, h.cueText, h.delta, h.bonus, h.found)
     }
   }
   hud.push(...Object.values(hudProgress(p, null, 0)).filter((v): v is string => typeof v === 'string'))
+  // The surprises: every line a check can add for one, and every toast.
+  for (const c of surprising(p.last()!)) {
+    lines.push(...checkLines(c, 1))
+    const toast = surpriseToast(c)
+    if (toast) hud.push(toast.title, toast.body)
+  }
   // Prepared: the chip's words, a check's line and `progress`'s; and every sentence the home card's Rest tab can say.
   const { p: q, t } = standing()
   q.restAtHome(2)
@@ -411,6 +427,116 @@ test('the text: pips, grouping, every check line, the table; no upstream names, 
     const src = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /\b(matrix|pathfinder|pf2e|paizo|pavlov\w*|dopamine|addict\w*)\b/i, file)
   }
+})
+
+// ---------------------------------------------------------------------------------------------------
+// Surprises: the bonus, the windfall and the find
+
+const SCARF: FindLine = { space: 'look', index: 530, level: 2, worth: 240, name: 'Burgundy scarf', from: 'Verrin & Vale Tailors' }
+
+/** `c` as a paying check with each surprise in turn: none, a bonus, the sure bonus, a windfall, a find, a purse, a windfall with a find. */
+function surprising(c: Check): Check[] {
+  const paid = { ...c, degree: SUCCESS, xp: 40, credits: 150, reroll: false, guarded: false, overdrive: false, levels: [] } satisfies Check
+  return [
+    { ...paid, bonus: BONUS.none, sure: false, found: null },
+    { ...paid, credits: 300, bonus: BONUS.bonus, sure: false, found: null },
+    { ...paid, credits: 300, bonus: BONUS.bonus, sure: true, found: null },
+    { ...paid, credits: 750, bonus: BONUS.windfall, sure: false, found: null },
+    { ...paid, bonus: BONUS.none, sure: false, found: { line: SCARF, credits: 0 } },
+    { ...paid, bonus: BONUS.none, sure: false, found: { line: null, credits: 150 } },
+    { ...paid, credits: 750, bonus: BONUS.windfall, sure: false, found: { line: SCARF, credits: 0 } },
+  ]
+}
+
+test('a surprise at the console: the check\'s own line says the bonus and its odds, the sure bonus and why, the find and that it is owned', () => {
+  const { p } = keeper()
+  p.earn(0)
+  const [plain, bonus, sure, windfall, find, purse, both] = surprising(p.last()!).map((c) => checkLines(c, 1))
+  assert.equal(plain.length, 1, 'a plain check adds no line')
+  assert.match(plain[0], / · \+40 XP, \+150 credits$/)
+  assert.deepEqual(bonus.slice(1), ['  Bonus x2 on the payout (1 in 8 for a paying check)'])
+  assert.match(bonus[0], / · \+40 XP, \+300 credits$/, 'the credits shown are what was paid; the XP is not multiplied')
+  assert.deepEqual(sure.slice(1), [`  Bonus x2 on the payout: ${BONUS_SURE_AFTER} paying checks went without one, so this one was certain`])
+  assert.deepEqual(windfall.slice(1), ['  Windfall x5 on the payout (1 in 64 for a paying check)'])
+  assert.deepEqual(find.slice(1), ['  found: Burgundy scarf (Verrin & Vale Tailors, 240 credits there). It is yours, with nothing to pay (1 in 16 for a paying check)'])
+  assert.deepEqual(purse.slice(1), ['  found: a purse of 150 credits (1 in 16 for a paying check)'])
+  assert.equal(both.length, 3)
+  assert.equal(foundWords({ line: SCARF, credits: 0 }), 'Burgundy scarf (Verrin & Vale Tailors, 240 credits there)')
+  assert.equal(foundWords({ line: null, credits: 4200 }), 'a purse of 4,200 credits')
+})
+
+test('`progress` counts down to the sure bonus and counts the surprises so far; `progress table` prints every odd', () => {
+  const { p } = keeper()
+  const line = (): string => statusLines(p).find((l) => l.startsWith('  surprises: '))!
+  assert.equal(line(), '  surprises: a bonus is certain within 12 paying checks · 0 bonuses and 0 finds so far')
+  p.record[AT.dry] = 10
+  p.record[AT.bonuses] = 1
+  p.record[AT.finds] = 1
+  seal(p.record)
+  assert.equal(line(), '  surprises: a bonus is certain within 2 paying checks · 1 bonus and 1 find so far')
+  p.record[AT.dry] = BONUS_SURE_AFTER
+  p.record[AT.bonuses] = 14
+  p.record[AT.finds] = 3
+  seal(p.record)
+  assert.equal(line(), '  surprises: a bonus is certain on the next paying check · 14 bonuses and 3 finds so far')
+  const odds = tableLines().find((l) => l.startsWith('  surprises, '))!
+  assert.equal(odds, '  surprises, on a check that pays: Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 paying checks without one' +
+    ' (credits only: the XP is never multiplied); a find 1 in 16: a line the shops sell, up to 2 levels above yours, becomes yours with nothing to pay (never a deed), or a purse of one payout when none is left')
+})
+
+test('a surprise on the HUD: the chip names the bonus and its multiple, the phone\'s line gets the multiple, a screen reader the whole of it; a find is named', () => {
+  const { p } = standing()
+  const [plain, bonus, , windfall, find, purse, both] = surprising(attempt(newRecord(3), 1)).map((c) => cueOf(c, 100))
+  assert.deepEqual([plain.bonus, plain.found], [0, ''])
+  assert.deepEqual([bonus.bonus, windfall.bonus, find.found, purse.found, both.bonus, both.found], [1, 2, 'Burgundy scarf', 'a purse of 150 credits', 2, 'Burgundy scarf'])
+  const b = hudProgress(p, bonus, 100)
+  assert.deepEqual([b.cueText, b.delta, b.bonus, b.found], ['Success in Piloting · Bonus ×2', '+40 XP, +300 credits', '×2', ''])
+  assert.match(b.label, /\. Success in Piloting, bonus, 2 times the payout: 40 experience points, 300 credits$/)
+  const w = hudProgress(p, both, 100)
+  assert.deepEqual([w.cueText, w.delta, w.bonus, w.found], ['Success in Piloting · Windfall ×5', '+40 XP, +750 credits', '×5', 'Burgundy scarf'])
+  assert.match(w.label, /\. Success in Piloting, windfall, 5 times the payout: 40 experience points, 750 credits\. Found: Burgundy scarf$/)
+  const f = hudProgress(p, find, 100)
+  assert.deepEqual([f.cueText, f.bonus, f.found], ['Success in Piloting', '', 'Burgundy scarf'])
+  const none = hudProgress(p, plain, 100)
+  assert.deepEqual([none.bonus, none.found], ['', ''])
+  assert.notEqual(hudProgress(p, bonus, 100), hudProgress(p, { ...bonus, bonus: 2 }, 100), 'a different surprise is a different chip')
+  const stale = hudProgress(p, both, 100 + HUD_CUE_MS)
+  assert.deepEqual([stale.bonus, stale.found], ['', ''], 'gone with the cue')
+  // A bonus on a check that paid no credits (a hero point's reroll that added only XP) is not shown as one.
+  assert.equal(cueOf({ ...surprising(attempt(newRecord(3), 1))[1], credits: 0 }, 0).bonus, 0)
+})
+
+test('the toast: a find and a windfall each make one, saying what, from whom and that nothing was paid; a bonus and a plain check make none', () => {
+  const [plain, bonus, sure, windfall, find, purse, both] = surprising(attempt(newRecord(3), 1)).map(surpriseToast)
+  assert.equal(plain, null)
+  assert.equal(bonus, null, 'one paying check in eight has a bonus: the chip says it')
+  assert.equal(sure, null)
+  assert.deepEqual(windfall, { title: 'Windfall ×5', body: 'Windfall ×5: this check paid 750 credits, five times its payout.' })
+  assert.deepEqual(find, { title: 'Found: Burgundy scarf', body: 'Verrin & Vale Tailors asks 240 credits for it. It is yours, with nothing to pay.' })
+  assert.deepEqual(purse, { title: 'Found: a purse of 150 credits', body: 'Nothing was left to find at your level, so the find is credits.' })
+  assert.deepEqual(both, { title: 'Found: Burgundy scarf', body: 'Verrin & Vale Tailors asks 240 credits for it. It is yours, with nothing to pay. Windfall ×5: this check paid 750 credits.' })
+})
+
+test('the keeper hands its lines to every check: a find is owned, saved and told in the same change; a keeper with no lines finds purses', () => {
+  const lines: readonly FindLine[] = [SCARF]
+  let seed = 0
+  while (attempt(newRecord(seed), 0, lines).found === null) seed++
+  const store = memory()
+  const p = createProgress({ store, seed: () => seed, now: () => 0, finds: lines })
+  const told: (Check | null)[] = []
+  p.subscribe((c) => told.push(c))
+  const c = p.earn('computers')!
+  assert.equal(c.found!.line, SCARF)
+  assert.ok(p.owns('look', 530))
+  assert.equal(p.canBuy('look', 530, 2, 240), PURCHASE.owned)
+  assert.deepEqual(told, [c], 'one change, with the check')
+  const again = createProgress({ store, now: () => 0, finds: lines })
+  assert.ok(again.owns('look', 530), 'the find was saved with the check')
+  assert.equal(again.record[AT.finds], 1)
+  const bare = createProgress({ store: null, seed: () => seed, now: () => 0 })
+  const purse = bare.earn('computers')!
+  assert.deepEqual(purse.found, { line: null, credits: TASK_PAYOUT[1] })
+  assert.equal(bare.record[AT.credits], STARTING_CREDITS + purse.credits + TASK_PAYOUT[1])
 })
 
 // ---------------------------------------------------------------------------------------------------
@@ -476,6 +602,7 @@ test('while prepared every check says so, progress says how much and for how man
   const chip = hudProgress(p, null, 0)
   assert.notEqual(chip, before, 'rebuilt when the rest starts')
   assert.equal(chip.text, 'Level 3 · 420 of 1,000 XP · 1,250 credits · hero 3 · ◆◆◆ ↺ · prepared +2')
+  assert.equal(chip.brief, 'Level 3 · 1,250 credits · prepared +2')
   assert.equal(chip.label, 'Level 3, 420 of 1,000 experience points, 1,250 credits, 3 hero points, 3 of 3 actions left this round, reaction ready, prepared: 2 added to every check')
   assert.equal(hudProgress(p, null, 50), chip, 'the same object while nothing changed')
   assert.ok(statusLines(p).includes('  prepared: +2 to every check for 30 more checks (a rest at home)'))
@@ -596,4 +723,136 @@ test('MANUAL says what the Rest tab shows and what a rest gives, the Micro-Loft 
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
   assert.match(manual, /or why not now, and, in a home whose deed can add to checks, how many kinds of furniture stand there\./)
   assert.match(manual, /an item bonus of up to \+3 on every check \(none from the Micro-Loft or a home with no furniture standing\)/)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The progress card's words (cardOf): ProgressCard.tsx is a view of these
+
+test('the card for a new operator: the standing, eight skills ready, no check yet, every odd, and what pays', () => {
+  const { p } = standing()
+  const v = cardOf(p)
+  assert.deepEqual([v.level, v.toNext, v.xp, v.credits], ['Level 3', '420 of 1,000 XP to level 4', 0.42, '1,250 credits'])
+  assert.equal(v.round, `Hero points 2 of ${HERO_MAX} · resolve ${p.record[AT.resolve]} of ${p.record[AT.resolve]} · actions ◆◆◆ ↺`)
+  assert.equal(v.roundSaid, `Hero points 2 of ${HERO_MAX}, resolve ${p.record[AT.resolve]} of ${p.record[AT.resolve]}, 3 of 3 actions left this round, reaction ready`)
+  assert.deepEqual([v.prepared, v.increases], ['', ''])
+  assert.deepEqual(v.skills.map((k) => k.name), [...OPERATOR_SKILLS])
+  assert.deepEqual(v.skills.map((k) => k.title), ['Computers', 'Piloting', 'Robotics', 'Cyber security', 'Swarm command', 'Acoustics and voice', 'Optics and cinema', 'Architecture and commerce'])
+  for (const k of v.skills) {
+    assert.match(k.rank, /^trained · \+\d+ · (INT|DEX|STR|WIS|CHA)$/, k.name)
+    assert.ok(k.does.length > 10, k.name)
+    assert.equal(k.state, 'Ready', k.name)
+    assert.equal(k.train, null, `${k.name}: no increase to spend, so no button`)
+  }
+  assert.deepEqual(v.last, ['No check yet this visit. Do something in the city and it shows here.'])
+  assert.deepEqual([v.reroll, v.rerollWhy], [null, ''], 'nothing to reroll, and no reason given for a check that is not there')
+  assert.deepEqual(v.surprises, [
+    'On a check that pays: a bonus (×2 credits) 1 in 8, a windfall (×5) 1 in 64, a find from the shops 1 in 16.',
+    `A bonus is certain within ${BONUS_SURE_AFTER + 1} paying checks.`,
+    '0 bonuses and 0 finds so far.',
+  ])
+  assert.equal(v.ways.length, 6)
+  assert.match(v.ways[0], /^Every 250 m you drive, and boarding a parked car \(Piloting\)$/)
+  assert.match(v.ways[1], /^Every 120 m you walk or run, /)
+  // Each skill the city pays in without the console is named among the ways, and the console's three in its line.
+  for (const title of ['Piloting', 'Architecture and commerce', 'Acoustics and voice', 'Optics and cinema', 'Swarm command', 'Computers', 'Robotics', 'Cyber security']) assert.ok(v.ways.some((w) => w.includes(title)), title)
+  assert.ok(Object.isFrozen(v) && Object.isFrozen(v.skills) && Object.isFrozen(v.skills[0]) && Object.isFrozen(v.last) && Object.isFrozen(v.surprises) && Object.isFrozen(v.ways))
+  // The top level has no XP to go, and its bar is full; one of each reads in the singular.
+  p.record[AT.level] = MAX_LEVEL
+  p.record[AT.credits] = 1
+  p.record[AT.bonuses] = 1
+  p.record[AT.finds] = 1
+  p.record[AT.dry] = BONUS_SURE_AFTER
+  seal(p.record)
+  const top = cardOf(p)
+  assert.deepEqual([top.level, top.toNext, top.xp, top.credits], [`Level ${MAX_LEVEL}`, 'The top level', 1, '1 credit'])
+  assert.equal(top.surprises[1], 'A bonus is certain on the next paying check.')
+  assert.equal(top.surprises[2], '1 bonus and 1 find so far.')
+})
+
+test('the card after a check: the check as the console printed it without the console\'s hints, the skill\'s rest counting down, the round\'s pips, and the reroll\'s words or why not', () => {
+  const { p, t } = keeper()
+  const c = p.earn('optics')!
+  const v = cardOf(p)
+  assert.deepEqual(v.last, checkLines(c, 0).map((l) => l.trim().replace(/\bx(?=\d)/g, '×')))
+  assert.doesNotMatch(v.last.join('\n'), /progress (reroll|train)/, 'the card has buttons for those: no console word on it')
+  assert.equal(v.skills[6].state, `Rests ${SKILL_REST_MS / 1000} s`)
+  assert.ok(v.skills.every((k, s) => s === 6 || k.state === 'Ready'))
+  assert.match(v.round, / · actions ◆◆◇ ↺$/)
+  t.now += SKILL_REST_MS - 17_500
+  assert.equal(cardOf(p).skills[6].state, 'Rests 18 s', 'a part of a second reads as the whole one still to wait')
+  t.now += 17_500
+  assert.equal(cardOf(p).skills[6].state, 'Ready')
+  assert.match(cardOf(p).round, / · actions ◆◆◆ ↺$/, 'the round refilled by the clock alone, as on the chip')
+  // The reroll: offered for a check below a critical success while a hero point is left, in the button's own words.
+  if (c.degree < CRIT_SUCCESS) {
+    assert.deepEqual([v.reroll, v.rerollWhy], ['Reroll it · 1 hero point', ''])
+    const lines = progressBridge(p).reroll()
+    const after = cardOf(p)
+    assert.equal(after.last[0], lines[0].trim().replace(/\bx(?=\d)/g, '×'), 'the reroll is the last check now')
+    assert.match(after.last[0], /\(hero point reroll\)/)
+    assert.deepEqual([after.reroll, after.rerollWhy], [null, 'No reroll: that check was already rerolled'])
+  } else assert.deepEqual([v.reroll, v.rerollWhy], [null, 'No reroll: that check was a critical success already'])
+  // With no hero point the button is gone and the card says why.
+  const q = keeper().p
+  q.record[AT.hero] = 0
+  seal(q.record)
+  const d = q.earn('piloting')!
+  if (d.degree < CRIT_SUCCESS && d.hero === 0) assert.deepEqual([cardOf(q).reroll, cardOf(q).rerollWhy], [null, 'No reroll: no hero point left'])
+})
+
+test('the card with a skill increase: it says how many, each skill that can rise has its Train button, and training through the bridge takes them away', () => {
+  const { p } = keeper()
+  p.record[AT.level] = 2
+  p.record[AT.increases] = 2
+  seal(p.record)
+  let v = cardOf(p)
+  assert.equal(v.increases, '2 skill increases to spend')
+  assert.deepEqual(v.skills.map((k) => k.train), OPERATOR_SKILLS.map(() => 'Train to expert'))
+  assert.equal(progressBridge(p).train(v.skills[1].name), 'Piloting is expert now (+7)', 'the button\'s press: the console\'s own word, said on the card')
+  v = cardOf(p)
+  assert.equal(v.increases, '1 skill increase to spend')
+  assert.equal(v.skills[1].rank, 'expert · +7 · DEX')
+  assert.equal(v.skills[1].train, null, 'master needs a higher level: no button on a skill that cannot rise')
+  assert.equal(v.skills[0].train, 'Train to expert')
+  for (const k of v.skills) {
+    if (!k.train) continue
+    progressBridge(p).train(k.name)
+    p.record[AT.increases] = 1
+    seal(p.record)
+  }
+  v = cardOf(p)
+  assert.ok(v.skills.every((k) => k.train === null))
+  assert.equal(v.increases, '1 skill increase to spend: none can rise until a higher level', 'an increase held with nowhere to spend it says so')
+  p.record[AT.increases] = 0
+  seal(p.record)
+  assert.equal(cardOf(p).increases, '')
+})
+
+test('the card while prepared, with a surprise on the last check, and its text\'s rules', () => {
+  const { p } = keeper()
+  assert.equal(cardOf(p).prepared, '')
+  p.restAtHome(2)
+  assert.equal(cardOf(p).prepared, `+2 to every check for ${REST_CHECKS} more checks (a rest at home)`)
+  p.earn('computers')
+  assert.equal(cardOf(p).prepared, `+2 to every check for ${REST_CHECKS - 1} more checks (a rest at home)`)
+  assert.match(cardOf(p).last[0], / \+2 prepared = /, 'and the last check shows it was added')
+  // Every line the card can show, a surprise's among them, by the product's own rules for this text.
+  const lines: string[] = []
+  const take = (v: ReturnType<typeof cardOf>) => lines.push(v.level, v.toNext, v.credits, v.round, v.roundSaid, v.prepared, v.increases, ...v.last, v.reroll ?? '', v.rerollWhy, ...v.surprises, ...v.ways, ...v.skills.flatMap((k) => [k.title, k.rank, k.does, k.state, k.train ?? '']))
+  take(cardOf(p))
+  const k = createProgress({ store: null, seed: () => 6448, now: () => 0, finds: [SCARF] })
+  for (const skill of ['optics', 'piloting', 'swarm'] as const) { k.earn(skill); take(cardOf(k)) }
+  k.record[AT.increases] = 1
+  seal(k.record)
+  take(cardOf(k))
+  const text = lines.join('\n')
+  assert.match(text, /Bonus ×2 on the payout \(1 in 8 for a paying check\)/, 'a bonus on the last check is on the card, with its odds')
+  assert.match(text, /found: Burgundy scarf \(Verrin & Vale Tailors, 240 credits there\)\. It is yours, with nothing to pay \(1 in 16 for a paying check\)/, 'and a find')
+  assert.match(text, /\(3 skills this cycle, ×1\.5\)/, 'a multiple is written as the HUD writes it')
+  assert.doesNotMatch(text, /\bx\d/, 'never the console\'s x')
+  assert.doesNotMatch(text, /matrix|pathfinder|pf2e|paizo|golarion|pavlov|dopamine|addict|condition|jackpot|loot|gacha|slot machine|drop token/i)
+  assert.doesNotMatch(text, /!/, 'nothing exclaimed')
+  assert.doesNotMatch(text, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss)\b/i, 'no urgency, nothing to come back for')
+  assert.doesNotMatch(text, /\bprogress (train|reroll|table|reset)\b|<skill>/, 'no console word: the card needs no console')
+  assert.doesNotMatch(text, /undefined|NaN|\[object/)
 })

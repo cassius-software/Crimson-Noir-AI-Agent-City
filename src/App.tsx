@@ -85,6 +85,7 @@ import { TalkController } from './07_Execute_Actions/talk.ts'
 import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
 import { Customizer } from './07_Execute_Actions/Customizer.tsx'
+import { ProgressCard } from './07_Execute_Actions/ProgressCard.tsx'
 import { StoreCard } from './07_Execute_Actions/StoreCard.tsx'
 import { HomeCard, type FurnishHooks } from './07_Execute_Actions/HomeCard.tsx'
 import { createShopkeeper, progressionPurse, type Shopkeeper } from './07_Execute_Actions/shopkeeper.ts'
@@ -122,7 +123,7 @@ import { beaconOf, machineOf, useFirstWalk } from './07_Execute_Actions/onboardi
 import { ROOM, toWorld } from './01_Initialize_World/interiors.ts'
 import { yawFacing } from './07_Execute_Actions/head.ts'
 import { MAX_WALK_MS } from './07_Execute_Actions/scriptedWalk.ts'
-import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
+import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, surpriseToast, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
 import { SKILL_TITLE } from './02_Define_The_Rules/progression.ts'
 import { agentBridge, identityLine, Roster, voiceProfile } from './08_Swarm/roster.ts'
 import { parseRequest, SKILLS } from './03_Spawn_Agents/skills.ts'
@@ -1349,6 +1350,19 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(home)
   }, [])
   const closeHome = useCallback(() => setHomeOpen(null), [])
+  // The progress card (ProgressCard.tsx): opened from the HUD's chip, a phone's header or the Menu, one card at a time:
+  // opening it puts the wardrobe, a shop's card and a home's doorstep card away, and the console, any of those three
+  // opening or the city halting puts it away. Never under the console (the Menu offers no Progress item there): it
+  // would wait hidden and show itself when the console closed.
+  const [progressOpen, setProgressOpen] = useState(false)
+  const openProgress = useCallback(() => {
+    if (termOpenRef.current) return
+    setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setProgressOpen(true)
+  }, [])
+  const closeProgress = useCallback(() => setProgressOpen(false), [])
+  useEffect(() => {
+    if (termOpen || lookOpen || storeOpen !== null || homeOpen !== null || locked !== null) setProgressOpen(false)
+  }, [termOpen, lookOpen, storeOpen, homeOpen, locked])
   // The doorstep card is player 1's: in split screen only seat 0's pads press or move through it (input.ts).
   const playerOnePad = useCallback((padIndex: number) => engineRef.current?.input.playerOnePad(padIndex) ?? true, [])
   // Which homes the player owns, for the HUD's chip and the minimaps: the shopkeeper's every change (a purchase here or
@@ -1547,6 +1561,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     if (homeWas.current && homeOpen === null) walkRef.current.note('home')
     homeWas.current = homeOpen !== null
   }, [lookOpen, storeOpen, homeOpen])
+  // The progress card holds the city's keys and mouse as those cards do. Its own effect, after the one above, so in a
+  // commit where both run (the card opened over a shop's, which closes) this one has the last word; it gives every
+  // reason the two sites above give and its own, and a city made anew while the card is up starts held.
+  useEffect(() => {
+    engine?.input.suspend(progressOpen || lookOpen || storeOpen !== null || homeOpen !== null || termOpen)
+  }, [engine, progressOpen, lookOpen, storeOpen, homeOpen, termOpen])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1925,15 +1945,21 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // The microphone opens as the city starts: on a first visit (the one line), or as the visitor left it (on, not muted).
         if (mic.opensAtBoot()) { unasked = true; void mic.listen() }
         // The operator's progression (progress.ts, the page's one keeper). The city's own deeds earn into it: the engine
-        // says which (a boarding, the clock, ghost and rain keys), someone recruited arriving, a spoken request understood.
+        // says which (a boarding, a stretch driven or walked, a word with someone near, the clock, ghost and rain keys),
+        // someone recruited arriving, a spoken request understood. The engine is told whether a check was made, so a
+        // stretch the keeper refused is offered again a little farther on.
         // One listener cues every success, the console's and the city's alike: the chime and the tap (checkCue) at once,
         // and the HUD's chip from the loop. A reroll that climbs to a success is cued as any success is; one that stayed
         // a success paid nothing and is not cued again (worthCue).
-        e.onDeed = (skill) => { pageProgress().earn(skill) }
+        e.onDeed = (skill) => pageProgress().earn(skill) !== null
         uncheck = pageProgress().subscribe((c) => {
           if (worthCue(c)) {
             cue = cueOf(c, performance.now())
             e.checkCue(c.degree, SKILL_TITLE[c.skill])
+            // A find and a windfall are rare and worth a toast on every screen: what was found, from whom, and that
+            // nothing was paid (progress.ts surpriseToast). A bonus is the chip's to say.
+            const surprise = surpriseToast(c)
+            if (surprise) e.toast(surprise.title, surprise.body)
           }
         })
         unearn = earnFromRecruiter(pageProgress(), r)
@@ -2651,6 +2677,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     fade: access.fade,
     onFade: fadeHeldBy(access, high) === '' ? () => onAccess(toggleFade(access)) : undefined,
     zoom,
+    // The progress card. No item under the console (a pad's menu opens there too): the card never shows there.
+    onProgress: termOpen ? undefined : openProgress,
     // The language (src/lang/browser.ts): Auto, then each language in turn, kept between visits.
     onLanguage: () => { cycleLanguage() },
   } : null
@@ -2712,7 +2740,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
-      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onProgress={openProgress} onBrowse={openStore} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
       {/* No touch controls under a home's doorstep card: the avatar is held still there, and the card takes the taps. */}
       {engine && hud && !termOpen && homeOpen === null && (
         <TouchControls
@@ -2835,6 +2863,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           dark={hud.customer.daylight < 0.35}
         />
       )}
+      {/* The progress card: mounted when it is opened (so each opening starts quiet), never over the veil, the console or
+          a halted city. Its pad is player 1's, and the action card's while a proposal waits (as the doorstep card's). */}
+      {hud && progressOpen && <ProgressCard visible={veilDone && !termOpen && locked === null} keeper={pageProgress()} pad={act === null || !bridge} padFrom={playerOnePad} onClose={closeProgress} />}
       {/* The pad's own menu: over the console (a pad player may open it there), under a card that must be answered first,
           which closes it. */}
       <PadMenu open={padMenu && !blocked} items={padItems} onClose={closePadMenu} />

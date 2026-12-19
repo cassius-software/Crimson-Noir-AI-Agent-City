@@ -40,7 +40,7 @@ the indices the plan gave them, so a reader of the plan finds them where it said
 | 19 | Actions left this round (bits 0-1) and the reaction (bit 2) |
 | 20 | Skills used this cycle, one bit each |
 | 21 | Misses in a row |
-| 22 | Kept free (the plan's running reward expectation, not kept) |
+| 22 | Paying checks in a row with no bonus, 0 to 11: the count to the sure bonus (the plan's hidden expectation is not kept) |
 | 23 | Skill increases not yet spent |
 | 24 | Partial boosts, one bit per attribute |
 | 25-26 | The dice's seed and position |
@@ -50,6 +50,7 @@ the indices the plan gave them, so a reader of the plan finds them where it said
 | 37-38 | Credits earned and spent, all time |
 | 39 | Layout (1) |
 | 40 | A rest at home: its item bonus (bits 0-1) and the checks it lasts yet (bits 2-7); 0 for none |
+| 41-42 | Bonuses and windfalls paid, and finds made, all time |
 | 63 | Seal (FNV-1a of every other word) |
 | 64-127 | 2,048 unlock bits |
 
@@ -72,13 +73,13 @@ used most, so the operator grows into the work they do.
 | Skill | Attribute | Earned at the console | Earned in the city |
 |---|---|---|---|
 | computers | INT | `noir`, `r0`, `run` | |
-| piloting | DEX | | boarding a car with the door key |
+| piloting | DEX | | boarding a car with the door key; every 250 m driven with a pedal of your own pressed |
 | robotics | STR | `robot spawn`, `urdf`, `demo`, `set`, `arm`, `calibrate`, `mode` | |
 | cyber security | WIS | `harness run`, `act gate`, `act log verify`, `swarm audit verify` | |
 | swarm command | CHA | `act ok`, `swarm run`, `recruit rally`, `ask`, `ping` | someone recruited arriving (from the reaction) |
-| acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood |
-| optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes, the touch menu's Headset |
-| architecture and commerce | INT | `look` (with a change) | the wardrobe card's first real change of a visit |
+| acoustics and voice | CHA | `say`, `sloane say` | a spoken request the recruiter understood; a conversation opened with someone near |
+| optics and cinema | WIS | `rain`, `ghost`, `time`, `xr`, `record start` | the clock keys, the rain key, the ghost key when the view shows or goes (the touch menu's items press the same keys), the touch menu's Headset |
+| architecture and commerce | INT | `look` (with a change) | the wardrobe card's first real change of a visit; every 120 m walked or run on your own keys or stick |
 
 Every skill starts trained. A level from 2 brings one skill increase: expert at any level, master from level 7,
 legendary from level 15 (Player Core's gates). A skill's modifier is its attribute plus, when trained or better,
@@ -144,6 +145,30 @@ where furnishing is (`furnishRefusal`): in a network room it waits, and a rest a
 made there. Each check line shows it (`12 +5 +1 prepared = 18`), the HUD chip ends with `prepared +1` while it adds to
 checks, and `progress` says how much and for how many more checks.
 
+**Surprises** (third slice, the owner's decision of 16 December 2026: "Everything, shown openly"). A check that pays,
+a success or a critical success at its first roll, draws from a stream of its own (the record's seed and the dice's
+position again, salted, so no die moves and the same record still rolls the same next check):
+
+- **A bonus** on the payout, twice the credits, one time in 8 (32 of 256); **a windfall**, five times, one time in 64
+  (4 of 256). The credits only: XP is never multiplied, so the levels keep the pace the tables set. A hero point's
+  reroll keeps its first roll's bonus and draws none of its own.
+- **The sure bonus.** Word 22 counts the paying checks in a row that had no bonus. After eleven, the next one's bonus
+  is certain, and its line says that is why. This is a pity counter, and it is the opposite of a hidden one:
+  `progress` and the progress card say how many paying checks are left at any time.
+- **A find**, one time in 16 (16 of 256): one line of what the shops sell (`07_Execute_Actions/finds.ts`: every line
+  on sale that is worn or placed, never a deed, never the prosthetics atelier's, which nothing locks) that the
+  operator does not own and that asks no more than two levels above theirs. Its unlock bit is set in the same record
+  and under the same seal as the check, with nothing debited, so the shop's card and the wardrobe show it as owned at
+  once. With no such line left, the find is a purse of one success's payout at the operator's level.
+
+Every one of them is said where it happens: the check's own lines at the console (with the odds), the HUD's chip
+(`Success in Piloting · Bonus ×2 · +50 XP, +374 credits`, in amber, and `Found: Overcoat in slate` under it), the
+phone header's line (`×2 +50 XP, +374 credits`), a screen reader's words, and for a find or a windfall a toast that
+says what, from whom and that nothing was paid. `progress table` prints the odds and the rule; `progress` counts the
+bonuses and the finds so far and the paying checks until a bonus is certain. Over time the bonuses add about a fifth
+to what checks pay in credits (1/8 at double and 1/64 at five times is +18.75%, and the sure bonus a little more).
+Words 22, 41 and 42 were zero in every record written before, so the layout did not change.
+
 **XP.** 1,000 a level; what is left over rolls into the next. At level 20 the XP stops at 999.
 
 ## The city's checks and the cues
@@ -158,6 +183,23 @@ they were asked (the console, a voice, `agent hire`), and from the reaction, sin
 round's actions stay the operator's; so `recruit <skill>` and `recruit listen` at the console earn nothing themselves.
 The wardrobe card calls back on every swatch and slider step, so only its first change of a visit that alters the look
 earns; the console's `look` earns for itself. The keeper's rests and rounds still decide every one of these.
+
+**Deeds by distance** (`src/02_Define_The_Rules/cityDeeds.ts`). Until the third slice the only deeds a visitor could
+do without a keyboard were a car's door and a menu item, so on a phone or a controller playing the city earned next
+to nothing. Now 250 m driven earns a Piloting check and 120 m walked or run earns one in Architecture and commerce
+(the city seen from its pavements). The engine counts the metres in `received()`, from the audited states, and only
+those of player 1's own input: `frame()` reads the controls it built from the keys, the stick and the pedals
+(`ownDrive`: forward or back pressed at the wheel; `ownWalk`: a move on foot) before a script's walk takes the feet
+over, so a harness's walk, a home card that holds the avatar, a teleport, a room's correction and a car rolling with
+no pedal pressed count for nothing. When a deed's distance is covered the engine asks the keeper once (`onDeed` now
+answers whether a check was made). A check made starts the count again; one the keeper refused, because the skill
+rests or the round has no action left, is asked again 20 m on and never banked, so ten minutes of driving make ten
+checks, a minute apart, and stopping makes none arrive later. At the posted limit the drive takes a little over
+twenty seconds, the walk a minute and a run under half of one, so the pace is the keeper's and the distance only
+makes each check a deed. A conversation opened with someone near earns Acoustics and voice, however it was opened
+(the T key, the pad, the chip's tap, a greeting): the engine says so from `setTalkingTo`, the one setter a
+conversation names its partner through, once for each person named. The debug hook's stand-in partner is never named
+there and earns nothing.
 
 **The cues.** One listener in App cues every success and critical success, the console's and the city's alike,
 including a hero-point reroll that climbs to one (a reroll that stayed a success paid nothing and is not cued again):
@@ -175,8 +217,18 @@ including a hero-point reroll that climbs to one (a reroll that stayed a success
 - the HUD's progress chip: the level, the XP ('420 of 1,000 XP'), the credits, the hero points and the round's pips
   (◆ left, ◇ spent, ↺ the reaction), and for four seconds after a check which degree, in which skill and what it paid,
   with one soft ring around the chip (warmer for a critical success), at most once a second and none when the system
-  asks for reduced motion. On a phone the chip shows only for those four seconds, and not at all held in landscape.
-  A check the city earns makes no toast: the chip and the chime's caption report it. Captions only describe sounds
+  asks for reduced motion. On a phone (any compact window) there is no chip: one that came and went in the column
+  pushed Sloane's chip down under it, and a phone on its side has no column, so until the third slice the standing
+  showed only for those four seconds upright and never in landscape. It is a line of the header panel now
+  (`WalletLine`, `data-hint="wallet"`), always on screen: `brief` ('Level 3 · 1,250 credits'), the XP as a thin bar
+  under it, and for the four seconds what the check paid in the line's own place, white (amber for a critical
+  success), so the header keeps its size and nothing moves. A screen reader reads the chip's full words there too.
+  The line's box is a little under the header's status line's (19.75 px to 20.5 px), and while the first walk's strip
+  stands in the column under the header (a phone held upright, `data-hud="walk-slot"`) the status line steps aside
+  for it (`index.css`, the rule on `data-hud-row`): the header and the strip are all that column may hold beside the
+  minimap, and 24 px more left the walk's card no band to stand in on a 360 x 552 page.
+  A check the city earns makes no toast, unless it found something or had a windfall (`surpriseToast`): the chip and
+  the chime's caption report it. Captions only describe sounds
   that play, so with the sound off (`audio off`, `?audio=0`) the chip alone shows it; `audio 0` silences the city and
   keeps every caption, the chime's too.
 
@@ -234,13 +286,61 @@ lines, when an action is left and the skill is rested; status lines and lists ea
 round's pips on the same six-second clock the HUD chip reads, so the two agree. `haptics [on|off]` switches the
 controller's rumble and the phone's vibration. The terminal app (`tty`) has no city and says so.
 
+## The progress card
+
+`07_Execute_Actions/ProgressCard.tsx` is the same information with no console, for a phone and a pad: the standing
+(level, XP to the next, credits, hero points, resolve, the round's pips), the eight skills (rank, what earns each,
+`Ready` or the seconds it still rests, a Train button on each that can rise while an increase is unspent), the last
+check (the console's lines, less its own hints, a multiple written `×2` as the HUD writes it; a Reroll button while a
+hero point may reroll it, else why not), the surprises (the odds, the count to the sure bonus, the bonuses and finds
+so far) and what pays. Every line is the keeper's: `progress.ts` `cardOf` returns the card as finished words, so the
+component is a view and `progress.test.ts` reads the card whole; the buttons go through `progressBridge`, the
+console's own `train` and `reroll`, and a refusal is said on the card's one polite live line, never thrown.
+
+- **Ways in.** The HUD's chip is a button on a wide screen, a phone's whole header panel is one (a clear button over
+  the panel, so the target is the panel and not a thin line), and the Menu has a Progress item after Console
+  (`04_Connect_Hardware/menuItems.ts`, the one list the touch Menu and the pad's menu both read). The Menu offers
+  none under the console, where the card never shows. The item's word comes from the language catalogs
+  (`menu.progress` in `src/lang/en/menu.ts`); the card itself, like the HUD, is English for now.
+- **With the quiet screen** (`idleFade.ts`). The standing rests with the `status` group, on the wide chip and in a
+  phone's header alike, and a fresh check holds the glass that shows it out of the rest (`data-fade` is left off
+  while `cue` is set), so a payout is never read at 0.3. A phone's header stays a panel first: at rest its button
+  takes no pointer (`index.css`, on the fade's own condition), so a press there wakes the header and the look area
+  under it takes the touch, exactly as before the button; lit, a tap opens the card. The waking press lights the
+  header as the finger goes down, so a browser may hand that tap's click to the button after all:
+  `headerPress.ts` counts a click only when a pointer went down on the button itself (or the click has no pointer
+  behind it: a key, a switch, a screen reader). The wide chip is a control like the microphone's pill and is pressed
+  at rest as at any other time.
+- **One card at a time.** Opening it puts the wardrobe, a shop's card and a home's doorstep card away; the console,
+  any of those three opening, or the city halting puts it away. It is drawn only while open (each opening starts
+  quiet), never over the veil, the console or a halted city, and it does not go with the H key.
+- **Input.** The city's keys and mouse are held under it as under the other cards (`input.suspend`), by an effect
+  of its own in `App.tsx` declared after the cards' effect, so in a commit where both run it has the last word; it
+  gives every reason the two older sites give and its own. Player 1's pads are borrowed from the game for as long as
+  the card reads them (`keysHost.ts` `lend('progress', ...)`, the way the pad's menu borrows them: stillness, and no
+  press but the microphone's mute), so the south button presses the card's button and never a car's door. South and
+  the d-pad are `padNav.ts` `usePadNav`; east closes, and the menu button too unless one hand is chosen (there it is
+  that hand's press or next); a stick scrolls the card. While a proposal's action card waits, the pad is that
+  card's. The touch controls stay, as under a shop's card.
+- **Focus after a press.** A Train or Reroll button is often gone once it has done its work, and a focus left on
+  nothing sends a pad's next south press to the first button (Close). So: a pointer's press (a click with
+  `detail` 1 or more) gives the focus back to the card itself; a key's or a pad's press (`detail` 0) keeps it on
+  the button while it stands, else moves it to the button now in that place among the same kind (the next skill's
+  Train), else to the card. It never moves on to a button that does something else, so a second press can spend a
+  second increase but never a hero point. Enter's key repeat is refused on the card's buttons (Space presses on
+  release, so it has none).
+- **Not shown:** a real pad or phone; a screen reader on the card.
+
 ## Not built
 
-- **The plan's reward-prediction-error multiplier** (a payout scaled up to five times by how much it surprises the
-  player, word 22 of its record) and **its hidden pity counter** (a large payout guaranteed on a variable ratio).
-  Their purpose is to make play compulsive, which a 14A city that people return to on their own terms does not need.
-  Payouts here are a fixed table anyone can print, and the bad-luck guard is visible.
-- **Drop tokens** and any real money: credits are earned in the city and spent in the city, nothing else.
+- **Anything hidden about a reward.** The first two slices declined the plan's surprise multiplier, its pity counter
+  and its drops outright. In December 2026 the owner asked for all of it back, shown openly, and the third slice
+  built it that way ("Surprises" above): a bonus, a windfall and a find, each at fixed odds that `progress table`
+  prints, with the count to the sure bonus on screen. What stays out is the hidden part of the plan: a multiplier
+  scaled by a running expectation of what would surprise this player most (word 22 of its record), a pity counter
+  the player cannot read, and odds that shift with how long someone has played or been away.
+- **Drop tokens** and any real money: a find is a line of the shops', owned at once, and credits are earned in the
+  city and spent in the city, nothing else. Nothing can be bought with money, and no chance is ever paid for.
 - **The plan's conditioning vocabulary** stays out of the product's text; a check says what it paid and nothing
   more.
 - **From the pasted rest-at-home spec:** a rest at the start or the end of a session (a session
@@ -256,4 +356,9 @@ controller's rumble and the phone's vibration. The terminal app (`tty`) has no c
 
 - Done in the second slice: the cues (the chime, the controller's tap and the phone's vibration, the HUD chip) and
   the checks the city itself earns (above).
+- Done in the third slice (December 2026, after the progression was found as good as off on a phone): the
+  standing always on a phone's screen, and the deeds by distance and the conversation's, so playing the city pays on
+  every device.
+  The same slice added the surprises (a bonus, a windfall, a find), on the owner's decision.
+  And it added the progress card (above): the standing, the skills, Train and Reroll with no console.
 - Left: an action card's cost in pips.

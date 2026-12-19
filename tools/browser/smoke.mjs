@@ -188,6 +188,35 @@
  *   and an agent named by hand, 5 opens the Staff tab, the workstation's row in its list puts the cursor on the
  *   workstation and Enter posts the agent there (saved, listed by engine.homeSeats, drawn; the row and the agent's
  *   button say so), every staff button at least 48 px tall, and after a reload the agent still stands there;
+ * - earn: the operator's standing on screen and what the city pays for playing it, on a new operator put in the
+ *   browser before the page loads (a record whose first checks succeed, which the scenario reads back): on a desktop
+ *   the HUD's chip shows the standing and the header holds no line of it; the clock key earns an Optics check and the
+ *   chip says what it paid; metres walked on the W key count toward the walk deed (cityDeeds.ts), a teleport and a walk
+ *   a script made count for nothing; boarding a parked car with the door key earns Piloting; metres driven with the
+ *   throttle held count toward the drive deed and a car rolling with no pedal pressed counts for nothing; then as a
+ *   phone on its side the header panel holds the standing as a line (the level and the credits, the XP as a bar) and
+ *   there is no chip, the Menu's Clock +1 h earns and the line says what the check paid in the standing's own place
+ *   with the header's box unmoved, then shows the new standing and a longer bar; held upright the line is still in
+ *   the header, which stays clear of the minimap and of Sloane's chip; and the Menu's Hide HUD takes it away with the
+ *   rest and Show HUD brings it back;
+ * - luck: a paying check's surprises, on an operator whose first checks are chosen for them (LUCKY_OPERATOR): on a
+ *   desktop the clock key's check is a plain success; the boarding's has a bonus, so the chip names it and its line
+ *   turns amber, the credits are doubled and the XP is not, and the record counts one bonus; `ping go` at the console
+ *   is a success that finds an overcoat, so the console says what was found, from whom and that it is the operator's,
+ *   a toast says the same, the chip names it, the record holds the line's bit and the credits are untouched by it;
+ *   `progress` counts the bonus and the find and says when a bonus is certain, and `progress table` prints the odds;
+ *   then as a phone the Menu's Clock +1 h is the plain success and the Enter car button the bonus, whose multiple
+ *   leads the header's line, in amber;
+ * - card: the progress card, which needs no console, on an operator with two skill increases to spend
+ *   (CARD_OPERATOR): on a desktop a click on the HUD's chip opens it with the standing, the eight skills (the one
+ *   just used resting), the last check, the surprises' odds and what pays; the clock key moves no clock while it is
+ *   up and Esc gives the keys back; from a pad the menu's Progress item opens it, a stick scrolls it and moves
+ *   nobody, the d-pad reaches a Train button and the south button presses it without boarding the car in reach, the
+ *   focus moves on to the next skill's Train, a second press trains that one and leaves the focus on the card, and
+ *   the east button closes it and hands the pad back; Reroll spends the hero point and the card says why there is no
+ *   second; then as a phone a tap on the resting header wakes it and opens nothing (the quiet screen), a tap on the
+ *   lit header opens the card whole on the screen, a tap trains a skill and gives the focus back to the card, Done
+ *   closes it, the Menu's Progress item opens it again, and turned upright it is still whole with Done in reach;
  * - quiet: the quiet screen (07_Execute_Actions/idleFade.ts): on a phone held upright at 360 by 552, left alone, the
  *   header, the minimap, the stick, the buttons and Sloane's chip fade to their groups' levels (brand/tokens.json
  *   glass.rest) and keep their boxes; a tap on the city brings all of it back, a press on the header's box the header
@@ -215,7 +244,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,earn,luck,card,quiet,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -446,6 +475,76 @@ const AA_STATE = `(() => { const S = window.__SIM__, e = S.engine
 /** An AA_STATE as a log line. */
 const aaLine = (a) => `scene ${a.scene}x, renderer ${a.renderer}, ${a.pipelines ? `${a.pipelines.render} pipelines, ${a.pipelines.msaa4} at 4x, ${a.pipelines.twoTargets} with two targets (${a.pipelines.twoTargets1x} at 1x)` : 'not counted'}; ` +
   `ao ${a.ao ? (a.ao.on ? `${a.ao.taps} taps at ${a.ao.strength}` : 'built, off') : 'not built'}${a.pipelines ? ` (${a.pipelines.ao} pipelines, ${a.pipelines.aoDraws} draws)` : ''}`
+
+/**
+ * A page script that puts an operator in this browser before the page's own scripts run: a new operator's record as
+ * progression.ts newRecord makes it (every attribute +1, every skill trained, level 1, 150 credits, a hero point,
+ * resolve 6, a full round, layout 1), with the dice's seed set to `seed` and `increases` skill increases unspent (none
+ * unless given), and sealed as progression.ts sealOf does
+ * (FNV-1a over every word but the seal's). Left alone when a record is already there, so a reload keeps what the
+ * scenario earned. A seed is chosen for what its first checks come to; the scenario reads what they paid, so a rule
+ * change that made the record invalid, or moved its checks, shows there.
+ */
+const newOperator = (seed, increases = 0) => `(() => { try {
+  const key = 'civic-simulation:progress:v1'
+  if (localStorage.getItem(key)) return
+  const w = new Array(128).fill(0)
+  for (let i = 0; i < 14; i++) w[i] = 1
+  w[14] = 1; w[16] = 150; w[17] = 1; w[18] = 6; w[19] = 7; w[23] = ${increases | 0}; w[25] = ${seed | 0}; w[39] = 1
+  let h = 0x811c9dc5
+  for (let i = 0; i < w.length; i++) {
+    if (i === 63) continue
+    const v = w[i] >>> 0
+    h = Math.imul(h ^ (v & 0xff), 0x01000193)
+    h = Math.imul(h ^ ((v >>> 8) & 0xff), 0x01000193)
+    h = Math.imul(h ^ ((v >>> 16) & 0xff), 0x01000193)
+    h = Math.imul(h ^ (v >>> 24), 0x01000193)
+  }
+  w[63] = h | 0
+  localStorage.setItem(key, JSON.stringify({ v: 1, words: w }))
+} catch { /* a browser that keeps nothing starts a new operator of its own, and the scenario's first check says so */ } })()`
+/** The earn scenario's operator: the first checks succeed, with no surprise among them. */
+const NEW_OPERATOR = newOperator(365)
+/**
+ * The luck scenario's operator: the first check (Optics) is a plain success, the second (Piloting) a success with a
+ * bonus on its payout, the third (Swarm command) a success that finds a line of the tailor's, an overcoat in slate.
+ */
+const LUCKY_OPERATOR = newOperator(6448)
+/** The card scenario's operator: the luck scenario's dice (the first check a plain success), with two skill increases to spend. */
+const CARD_OPERATOR = newOperator(6448, 2)
+
+/**
+ * Sloane's card put away to her chip, as a visitor who wants the city does: Skip, then the card's Close. Her name card
+ * opens when the veil is gone and its field holds the keyboard, so a scenario that presses keys does this first.
+ */
+async function toChip(p) {
+  await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
+  await p.frames(2)
+  await p.eval(`document.querySelector('aside[data-concierge] button[aria-label="Close"]')?.click()`)
+  return p.waitFor(`!document.querySelector('aside[data-concierge]') && !!document.querySelector('[data-concierge-pill]')`, 15_000).then(() => true, () => false)
+}
+
+/**
+ * A page expression that starts recording, in window.__earnSeen, every different thing the element `sel` shows (the
+ * text of its parts a sighted reader sees, joined by ' / ') with the box of the nearest `box` it stands in beside it
+ * (left, top, width and height, rounded): a check's words stand for four seconds, and a page drawing a frame a second can be asked too late
+ * to see them, so the page keeps what it showed.
+ */
+const earnWatch = (sel, box) => `(() => {
+  const seen = window.__earnSeen = []
+  const read = () => {
+    const c = document.querySelector(${JSON.stringify(sel)})
+    if (!c) return
+    const holder = c.closest(${JSON.stringify(box)}), b = holder?.getBoundingClientRect()
+    // Last: whether the quiet screen may rest the glass that shows the line (idleFade.ts: it carries data-fade) or it is held lit.
+    const row = [...c.querySelectorAll('[aria-hidden]')].map((e) => e.textContent.trim()).filter(Boolean).join(' / ') + ' @ ' + (b ? [b.left, b.top, b.width, b.height].map(Math.round).join(',') : 'no box') + ' @ ' + (holder?.hasAttribute('data-fade') ? 'may rest' : 'held lit')
+    if (seen[seen.length - 1] !== row) seen.push(row)
+  }
+  read()
+  window.__earnWatch?.disconnect()
+  window.__earnWatch = new MutationObserver(read)
+  window.__earnWatch.observe(document.body, { subtree: true, childList: true, characterData: true })
+})()`
 
 /** Rain mode's particles (rainParticles.ts): what the mesh draws now, and the tier's budget. */
 const RAIN_STATE = `(() => { const S = window.__SIM__, r = S.engine.world.rain
@@ -1355,6 +1454,8 @@ const CTL = {
   /** The HUD's minimap, which both of its layouts draw (Hud.tsx Minimap: a canvas of 208 by 208) and a hidden HUD does not. */
   hud: `(!!document.querySelector('canvas[width="208"][height="208"]'))`,
   pings: '((window.__SIM__.snapshot().output.pings ?? []).length)',
+  /** The id of the newest ping standing, 0 with none. Ids only grow (08_Swarm/ping.ts PingBoard), so a higher one is a new ping. */
+  pingId: '(Math.max(0, ...(window.__SIM__.snapshot().output.pings ?? []).map((x) => x.id)))',
   /**
    * The microphone's state as the screen reader's line tells it (Hud.tsx micTold: "Microphone listening",
    * "Microphone muted"), which is in the page on every layout and with the HUD hidden; a phone's badge is not.
@@ -1465,10 +1566,17 @@ async function pressEveryControl(p, family, d) {
   // at the road first, since a ray at the sky lands nowhere and places nothing.
   await p.eval('window.__SIM__.look(window.__SIM__.engine.input.yaw, -0.35)')
   await p.frames(2)
-  const p0 = Number(await p.eval(CTL.pings))
+  // The new ping is known by its id, not by the count of pings standing: the family before placed one in this same
+  // page, and when that one runs out of its lifetime as this one is placed the count stays where it was
+  // (PingBoard.place drops what has run out before it adds). CI read "1 standing before, 1 after" for the pad on
+  // 17 December 2026, the first run with a Progress item in the pad's menu: the two trips through that menu before
+  // the ping are a step longer each, and the press came 94 s after the keys' ping, against 76 s and "1 standing
+  // before, 2 after" on main the same night. The cloud container's Chrome then showed it outright, with this check
+  // in place: "1 standing before, 1 after; the newest is ping 2, and was ping 1".
+  const p0 = Number(await p.eval(CTL.pings)), id0 = Number(await p.eval(CTL.pingId))
   await d.ping.tap()
-  const pinged = await until(`${CTL.pings} > ${p0}`)
-  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after`)
+  const pinged = await until(`${CTL.pingId} > ${id0}`)
+  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after; the newest is ping ${await p.eval(CTL.pingId)}, and was ping ${id0}`)
 
   const mic0 = String(await p.eval(CTL.mic))
   await d.mic.tap()
@@ -5230,6 +5338,533 @@ const SCENARIOS = {
       check(errs3.length === 0, 'rest: staff: the engine recorded no error', errs3.join(' | ').slice(0, 300))
       p.health('rest staff')
     } finally { await p.b.close() }
+  },
+
+  /**
+   * The operator's standing on screen and what the city pays for playing it (07_Execute_Actions/progress.ts
+   * hudProgress, Hud.tsx ProgressChip and WalletLine, 02_Define_The_Rules/cityDeeds.ts), on NEW_OPERATOR's record: a
+   * desktop first (the chip, the clock key's check, whose metres count toward the deeds paid by distance and whose do
+   * not, the boarding), then a phone on its side and upright (the header's line, a check paid in its place, the HUD
+   * hidden and shown). The deeds' own distances (250 m driven, 120 m walked) and the keeper's pace are node's to prove
+   * (cityDeeds.test.ts): here a few metres show whose metres the engine counts.
+   */
+  async earn(chrome, origin) {
+    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('civic-simulation:progress:v1')).words; return { level: w[14], xp: w[15], credits: w[16], checks: w[27], skills: w.slice(28, 36) } } catch { return null } })()`)
+    const checksAre = (p, n, ms = 15_000) => p.waitFor(`(() => { try { return JSON.parse(localStorage.getItem('civic-simulation:progress:v1')).words[27] === ${n} } catch { return false } })()`, ms).then(() => true, () => false)
+    /** The meters of the deeds paid by distance (engine.deedMeters: the drive's, the walk's) beside the metres the engine says were driven and walked. */
+    const meters = (p) => p.eval(`(() => { const e = window.__SIM__.engine, x = window.__SIM__.snapshot().experience; return { drive: e.deedMeters[0], walk: e.deedMeters[1], driven: x.distanceDriven, walked: x.distanceWalked } })()`)
+    const seen = (p) => p.eval('window.__earnSeen ?? []')
+    const m2 = (n) => Number(n).toFixed(2)
+
+    // A desktop: the chip, the clock key, and whose metres count.
+    const p = await open(chrome)
+    try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: NEW_OPERATOR })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await toChip(p)
+      const chip = await p.waitFor(`(() => { const c = document.querySelector('[data-hint="progress"]'); return c && { text: c.querySelector('.truncate')?.textContent ?? '', label: c.querySelector('.sr-only')?.textContent ?? '', wallet: !!document.querySelector('[data-hint="wallet"]') } })()`, 15_000).catch(() => null)
+      check(chip?.text === 'Level 1 · 0 of 1,000 XP · 150 credits · hero 1 · ◆◆◆ ↺' && chip.wallet === false && /^Level 1, 0 of 1,000 experience points, 150 credits, 1 hero point, /.test(chip.label),
+        `earn: on a desktop the HUD's chip shows the new operator's standing, and the header holds no line of it`, JSON.stringify(chip))
+
+      await p.eval(earnWatch('[data-hint="progress"]', '[data-hint="progress"]'))
+      await p.tap('BracketRight', ']', 221)
+      const clocked = await checksAre(p, 1)
+      const r1 = await record(p)
+      check(clocked && r1?.skills[6] === 1 && r1.xp === 40 && r1.credits === 300, `earn: the clock key earns an Optics check, a success that pays 40 XP and 150 credits`, JSON.stringify(r1))
+      const said = await p.waitFor(`(window.__earnSeen ?? []).some((r) => r.includes('Success in Optics and cinema · +40 XP, +150 credits'))`, 10_000).then(() => true, () => false)
+      check(said, `earn: the chip says what the check was and what it paid`, (await seen(p)).join(' | ').slice(0, 400))
+
+      // On foot by the W key: the metres count. The start looks along a street; a wall in the way is turned from.
+      const w0 = await meters(p)
+      const start = await p.eval('(() => { const a = window.__SIM__.engine.sim.state.avatar; return { x: a.x, z: a.z } })()')
+      await p.key('keyDown', 'KeyW', 'w', 87)
+      let walkedOn = false
+      for (let turn = 0; turn < 4 && !walkedOn; turn++) {
+        walkedOn = await p.waitFor(`window.__SIM__.snapshot().experience.distanceWalked > ${w0.walked + 3}`, 30_000).then(() => true, () => false)
+        if (!walkedOn) await p.eval('window.__SIM__.engine.input.yaw += Math.PI / 2')
+      }
+      await p.key('keyUp', 'KeyW', 'w', 87)
+      await p.waitFor(`(() => { const e = window.__SIM__.engine; return e.foot.x === 0 && e.foot.z === 0 })()`, 10_000).catch(() => {})
+      await p.frames(4)
+      const w1 = await meters(p)
+      check(walkedOn && w1.walk - w0.walk > 2 && Math.abs((w1.walk - w0.walk) - (w1.walked - w0.walked)) < 0.75,
+        `earn: metres walked on the W key count toward the walk deed`, `walked ${m2(w1.walked - w0.walked)} m, counted ${m2(w1.walk - w0.walk)} m`)
+
+      // A teleport back to where the walk began is not a walk at all.
+      const here = await p.eval('(() => { const a = window.__SIM__.engine.sim.state.avatar; return { x: a.x, z: a.z } })()')
+      await p.eval(`window.__SIM__.teleport(${start.x}, ${start.z})`)
+      const jumped = await p.waitFor(`(() => { const a = window.__SIM__.engine.sim.state.avatar; return Math.hypot(a.x - ${start.x}, a.z - ${start.z}) < 0.6 })()`, 15_000).then(() => true, () => false)
+      await p.frames(4)
+      const w2 = await meters(p)
+      check(jumped && w2.walked - w1.walked < 0.6 && w2.walk - w1.walk < 0.05, `earn: a teleport counts for nothing`, `moved ${m2(Math.hypot(here.x - start.x, here.z - start.z))} m, walked ${m2(w2.walked - w1.walked)} m, counted ${m2(w2.walk - w1.walk)} m`)
+
+      // The same ground again by a script's walk (the harness's and the operator tier's simControls): the avatar walks,
+      // and the deed's meter stands still. A request holds ten seconds at most, so it is asked again until the metres show.
+      const far = Math.hypot(here.x - start.x, here.z - start.z) || 1
+      const vx = (here.x - start.x) / far * 2, vz = (here.z - start.z) / far * 2
+      let scripted = false
+      for (let i = 0; i < 12 && !scripted; i++) {
+        await p.eval(`window.__SIM__.engine.simControls().avatar.walk(${vx}, ${vz}, 10000)`)
+        scripted = await p.waitFor(`window.__SIM__.snapshot().experience.distanceWalked > ${w2.walked + 2}`, 9_000).then(() => true, () => false)
+      }
+      await p.eval('window.__SIM__.engine.simControls().avatar.walk(0, 0, 0)')
+      await p.frames(4)
+      const w3 = await meters(p)
+      check(scripted && w3.walk - w2.walk < 0.05, `earn: a walk a script made counts for nothing`, `walked ${m2(w3.walked - w2.walked)} m, counted ${m2(w3.walk - w2.walk)} m`)
+
+      // The nearest car, parked: the door key earns Piloting.
+      const car = await p.eval(nearestCarParked(0))
+      let near = false
+      if (car >= 0) {
+        await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+        for (const [ox, oz] of SIDES) {
+          await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+          if (await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)) { near = true; break }
+        }
+      }
+      if (near) await p.tap('KeyE', 'e', 69)
+      const inCar = near && await p.waitFor(`window.__SIM__.snapshot().input.mode === 'vehicle'`, 20_000).then(() => true, () => false)
+      const boarded = inCar && await checksAre(p, 2)
+      const r2 = await record(p)
+      check(boarded && r2?.skills[1] === 1, `earn: boarding a parked car with the door key earns a Piloting check`, near ? JSON.stringify(r2) : `no car in reach (nearest ${car})`)
+
+      // At the wheel: metres under the throttle count, and the roll after it is let go does not.
+      if (inCar) {
+        const d0 = await meters(p)
+        await p.key('keyDown', 'KeyW', 'w', 87)
+        const drove = await p.waitFor(`window.__SIM__.snapshot().experience.distanceDriven > ${d0.driven + 3}`, 60_000).then(() => true, () => false)
+        const d1 = await meters(p)
+        await p.key('keyUp', 'KeyW', 'w', 87)
+        check(drove && d1.drive - d0.drive > 2 && d1.drive - d0.drive <= d1.driven - d0.driven + 0.05,
+          `earn: metres driven with the throttle held count toward the drive deed`, `drove ${m2(d1.driven - d0.driven)} m, counted ${m2(d1.drive - d0.drive)} m`)
+        await p.waitFor('window.__SIM__.engine.drive.fwd === 0', 10_000).catch(() => {})
+        await p.frames(4)
+        const d2 = await meters(p)
+        await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[window.__SIM__.engine.sim.state.driving * 28 + 8]) < 0.1`, 20_000).catch(() => {})
+        const d3 = await meters(p)
+        check(d3.drive - d2.drive < 0.05, `earn: a car rolling with no pedal pressed counts for nothing`, `rolled ${m2(d3.driven - d2.driven)} m, counted ${m2(d3.drive - d2.drive)} m`)
+      } else {
+        check(false, `earn: metres driven with the throttle held count toward the drive deed`, 'never at the wheel')
+        check(false, `earn: a car rolling with no pedal pressed counts for nothing`, 'never at the wheel')
+      }
+      await p.shot('earn-desktop')
+      const errs = (await p.snap()).errors
+      check(errs.length === 0, 'earn: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      p.health('earn')
+    } finally { await p.b.close() }
+
+    // A phone on its side, then upright: the standing is a line of the header panel.
+    const q = await open(chrome, { mobile: true })
+    const boxOf = (find) => `(() => { const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [r.left, r.top, r.right, r.bottom] : null })()`
+    const box = (sel) => boxOf(`document.querySelector(${JSON.stringify(sel)})`)
+    /** The header panel is the HUD panel the line stands in (toasts and the signals panel are panels too). */
+    const header = boxOf(`document.querySelector('[data-hint="wallet"]')?.closest('[data-hud="panel"]')`)
+    const wallet = () => q.eval(`(() => { const c = document.querySelector('[data-hint="wallet"]'); if (!c) return null
+      return { text: c.querySelector('.truncate')?.textContent ?? '', cue: c.getAttribute('data-cue'), bar: c.querySelector('[data-wallet="xp"] > div')?.style.width ?? '', label: c.querySelector('.sr-only')?.textContent ?? '',
+        inPanel: !!c.closest('[data-hud="panel"]'), chip: !!document.querySelector('[data-hint="progress"]') } })()`)
+    const apart = (a, b) => !!a && !!b && (a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1])
+    const within = (a, b) => !!a && !!b && a[0] >= b[0] - 0.5 && a[1] >= b[1] - 0.5 && a[2] <= b[2] + 0.5 && a[3] <= b[3] + 0.5
+    const tapOn = async (at, id) => { await q.touch('touchStart', [[at[0], at[1], id]]); await q.touch('touchEnd', []) }
+    /** The Menu's sheet opened and the item starting with `label` tapped; a sheet left open is closed by a tap beside it. */
+    const menu = async (label) => {
+      const ok = await menuTap(q, label)
+      await q.frames(2)
+      if (await q.eval(`!!document.querySelector('[role="menu"][aria-label="Menu"]')`)) await tapOn([6, 6], 43)
+      await q.waitFor(`!document.querySelector('[role="menu"][aria-label="Menu"]')`, 5_000).catch(() => {})
+      return ok
+    }
+    try {
+      await q.b.send('Page.addScriptToEvaluateOnNewDocument', { source: NEW_OPERATOR })
+      await q.goto(`${origin}/?${LIGHT}`)
+      await q.booted()
+      const chipped = await toChip(q)
+      const side = await q.waitFor(`!!document.querySelector('[data-hint="wallet"]')`, 15_000).then(() => wallet(), () => null)
+      const sideBoxes = { wallet: await q.eval(box('[data-hint="wallet"]')), header: await q.eval(header) }
+      check(side?.text === 'Level 1 · 150 credits' && side.cue === null && parseFloat(side.bar) === 0 && side.inPanel && side.chip === false && within(sideBoxes.wallet, sideBoxes.header) && /^Level 1, 0 of 1,000 experience points, 150 credits, /.test(side.label),
+        `earn: on a phone held on its side the header panel holds the standing as a line (the level and the credits, the XP as a bar), and there is no chip`, JSON.stringify({ ...side, ...sideBoxes }))
+
+      await q.eval(earnWatch('[data-hint="wallet"]', '[data-hud="panel"]'))
+      const tapped = await menu('Clock +1 h')
+      const paid = tapped && await checksAre(q, 1)
+      const r1 = await record(q)
+      check(paid && r1?.skills[6] === 1 && r1.credits === 300, `earn: on the phone the Menu's Clock +1 h earns the same Optics check`, JSON.stringify(r1))
+      const settled = await q.waitFor(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c?.getAttribute('data-cue') === null && c.querySelector('.truncate')?.textContent === 'Level 1 · 300 credits' })()`, 20_000).then(() => true, () => false)
+      const rows = await seen(q)
+      const places = new Set(rows.map((r) => r.split(' @ ')[1]))
+      const paidRows = rows.filter((r) => r.startsWith('+40 XP, +150 credits @ '))
+      check(paidRows.length > 0 && paidRows.every((r) => r.endsWith(' @ held lit')) && rows[0]?.endsWith(' @ may rest') && rows.at(-1)?.endsWith(' @ may rest'),
+        `earn: for a few seconds the line says what the check paid, and the header that shows it is held out of the quiet screen's rest for as long`, rows.join(' | ').slice(0, 500))
+      check(settled && parseFloat((await wallet())?.bar) === 4, `earn: then the line shows the new standing, and the bar the XP`, JSON.stringify(await wallet()))
+      check(rows.length >= 2 && places.size === 1 && !places.has('no box'), `earn: the header panel's box is the same through all of it, so a check moves nothing on the screen`, [...places].join(' | '))
+      await q.shot('earn-phone-side')
+
+      // Held upright: the same line, and the header it made taller stays clear of the minimap and of Sloane's chip.
+      await q.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.height, height: IPHONE.width, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await q.waitFor(`innerWidth === ${IPHONE.height} && innerHeight === ${IPHONE.width}`, 15_000).catch(() => {})
+      await q.frames(6)
+      const up = await wallet()
+      const upBoxes = { wallet: await q.eval(box('[data-hint="wallet"]')), header: await q.eval(header), minimap: await q.eval(box('[data-hud="minimap"]')), sloane: await q.eval(box('[data-concierge-pill]')) }
+      check(up?.text === 'Level 1 · 300 credits' && up.inPanel && up.chip === false && within(upBoxes.wallet, upBoxes.header) && apart(upBoxes.header, upBoxes.minimap) && chipped && apart(upBoxes.header, upBoxes.sloane),
+        `earn: held upright the line is still in the header, which stays clear of the minimap and of Sloane's chip`, JSON.stringify({ text: up?.text, ...upBoxes }))
+      await q.shot('earn-phone-upright')
+
+      // Game feedback: it goes with the rest of the HUD, and comes back with it.
+      const hid = await menu('Hide HUD')
+      const gone = hid && await q.waitFor(`!document.querySelector('[data-hint="wallet"]')`, 10_000).then(() => true, () => false)
+      const shown = gone && await menu('Show HUD')
+      const back = shown && await q.waitFor(`document.querySelector('[data-hint="wallet"] .truncate')?.textContent === 'Level 1 · 300 credits'`, 10_000).then(() => true, () => false)
+      check(gone && back, `earn: the Menu's Hide HUD takes the line away with the rest, and Show HUD brings it back`, `hidden ${gone}, back ${back}`)
+      const errs = (await q.snap()).errors
+      check(errs.length === 0, 'earn: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      q.health('earn phone')
+    } finally { await q.b.close() }
+  },
+
+  /**
+   * A paying check's surprises (02_Define_The_Rules/progression.ts bonusOf and find, 07_Execute_Actions/finds.ts,
+   * progress.ts surpriseToast, Hud.tsx), on LUCKY_OPERATOR's record: a plain success, a bonus and a find, each read
+   * from the record, the console, the chip and the toast; then the bonus on a phone's header line. The odds and the
+   * rule are node's to prove (progression.test.ts); here the page shows what the rule decided.
+   */
+  async luck(chrome, origin) {
+    const KEY = 'civic-simulation:progress:v1'
+    // Credits (16), the count to a sure bonus (22), bonuses (41) and finds (42); the tailor's overcoat in slate is
+    // catalogue line 4, whose bit is look 512 + 4: word 64 + 16, bit 4.
+    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return { xp: w[15], credits: w[16], dry: w[22], checks: w[27], bonuses: w[41], finds: w[42], coat: (w[80] >>> 4) & 1, skills: w.slice(28, 36) } } catch { return null } })()`)
+    const checksAre = (p, n, ms = 15_000) => p.waitFor(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words[27] === ${n} } catch { return false } })()`, ms).then(() => true, () => false)
+    const seen = (p) => p.eval('window.__earnSeen ?? []')
+    /** Beside the nearest car, parked, with its door in reach; false when no car could be reached. */
+    const besideCar = async (p) => {
+      const car = await p.eval(nearestCarParked(0))
+      if (car < 0) return false
+      await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+      for (const [ox, oz] of SIDES) {
+        await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+        if (await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)) return true
+      }
+      return false
+    }
+
+    const p = await open(chrome)
+    try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: LUCKY_OPERATOR })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await toChip(p)
+      await p.waitFor(`!!document.querySelector('[data-hint="progress"]')`, 15_000).catch(() => {})
+      await p.eval(earnWatch('[data-hint="progress"]', '[data-hint="progress"]'))
+
+      // The first check: a plain success.
+      await p.tap('BracketRight', ']', 221)
+      const first = await checksAre(p, 1)
+      const r1 = await record(p)
+      check(first && r1?.credits === 300 && r1.xp === 40 && r1.dry === 1 && r1.bonuses === 0 && r1.finds === 0,
+        `luck: the clock key's check is a plain success: 150 credits, and one paying check counted toward the sure bonus`, JSON.stringify(r1))
+
+      // The second: the boarding, with a bonus. 187 credits at two skills this cycle, doubled; the XP as it was.
+      const near = await besideCar(p)
+      if (near) await p.tap('KeyE', 'e', 69)
+      const second = near && await checksAre(p, 2)
+      const r2 = await record(p)
+      check(second && r2?.skills[1] === 1 && r2.credits === 300 + 374 && r2.xp === 90 && r2.dry === 0 && r2.bonuses === 1,
+        `luck: the boarding's check has a bonus: its 187 credits are doubled, its 50 XP is not, and the record counts the bonus and starts the count again`, near ? JSON.stringify(r2) : 'no car in reach')
+      const named = await p.waitFor(`(() => { const c = document.querySelector('[data-hint="progress"] [data-bonus]'); return c && { bonus: c.getAttribute('data-bonus'), text: c.textContent, amber: c.className.includes('text-noir-amber'), label: document.querySelector('[data-hint="progress"] .sr-only')?.textContent ?? '' } })()`, 10_000).catch(() => null)
+      const rows = await seen(p)
+      check(rows.some((r) => r.includes('Success in Piloting · Bonus ×2 · +50 XP, +374 credits')), `luck: the chip names the bonus and what the check paid with it`, rows.join(' | ').slice(0, 500))
+      check(!named || (named.bonus === '×2' && named.amber && / Success in Piloting, bonus, 2 times the payout: 50 experience points, 374 credits\. Open your progress$/.test(named.label)),
+        `luck: while it is fresh the chip's line is amber and a screen reader hears the bonus in words`, named ? JSON.stringify(named) : 'the four seconds had passed when the page was asked (the line above saw it)')
+      await p.shot('luck-bonus')
+
+      // The third: `ping go` at the console, a success in Swarm command that finds a line of the tailor's.
+      const opened = await p.openConsole()
+      const out = opened ? await p.command('ping go', /found: /, 30_000) : null
+      const third = await checksAre(p, 3)
+      const r3 = await record(p)
+      check(/Swarm command: .* success · \+60 XP, \+225 credits/.test(out ?? '') && /found: Overcoat in slate \(Verrin & Vale Tailors, 500 credits there\)\. It is yours, with nothing to pay \(1 in 16 for a paying check\)/.test(out ?? ''),
+        `luck: the console says what the check found, who sells it and for how much, that it is the operator's, and the odds`, (out ?? 'the console never said so').slice(0, 400))
+      check(third && r3?.coat === 1 && r3.finds === 1 && r3.credits === 300 + 374 + 225 && r3.dry === 1,
+        `luck: the record holds the overcoat's bit and counts the find; the credits are the three checks' pay and nothing was debited`, JSON.stringify(r3))
+      const toast = await p.waitFor(`(() => { const t = [...document.querySelectorAll('[data-hud="panel"]')].find((e) => e.firstElementChild?.textContent === 'Found: Overcoat in slate'); return t && t.lastElementChild.textContent })()`, 15_000).catch(() => null)
+      check(toast === 'Verrin & Vale Tailors asks 500 credits for it. It is yours, with nothing to pay.', `luck: a toast says what was found, from whom and that nothing was paid`, String(toast))
+      const rows3 = await seen(p)
+      check(rows3.some((r) => r.includes('Success in Swarm command · +60 XP, +225 credits / Found: Overcoat in slate')), `luck: the chip names the find under what the check paid`, rows3.slice(-4).join(' | ').slice(0, 500))
+      await p.shot('luck-find')
+      const status = opened ? await p.command('progress', /surprises: /) : null
+      check(/surprises: a bonus is certain within 11 paying checks · 1 bonus and 1 find so far/.test(status ?? ''), 'luck: progress counts the bonus and the find, and says when a bonus is certain', (status ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' '))
+      const table = opened ? await p.command('progress table', /surprises, on a check that pays/) : null
+      check(/Bonus x2 on the payout 1 in 8, Windfall x5 1 in 64, and a bonus for certain after 11 paying checks without one/.test(table ?? '') && /a find 1 in 16/.test(table ?? ''), 'luck: progress table prints every odd', (table ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' ').slice(0, 300))
+      // The shop's own answer: the tailor's card would show the overcoat as owned.
+      const owned = await p.eval('window.__SIM__.shopkeeper.owns(4)')
+      check(owned === true, `luck: the shopkeeper sees the overcoat as owned, as the tailor's card will show it`, String(owned))
+      p.saveTranscript('luck')
+      const errs = (await p.snap()).errors
+      check(errs.length === 0, 'luck: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      p.health('luck')
+    } finally { await p.b.close() }
+
+    // A phone: the bonus's multiple leads the header's line.
+    const q = await open(chrome, { mobile: true })
+    try {
+      await q.b.send('Page.addScriptToEvaluateOnNewDocument', { source: LUCKY_OPERATOR })
+      await q.goto(`${origin}/?${LIGHT}`)
+      await q.booted()
+      await toChip(q)
+      await q.waitFor(`!!document.querySelector('[data-hint="wallet"]')`, 15_000).catch(() => {})
+      await q.eval(earnWatch('[data-hint="wallet"]', '[data-hud="panel"]'))
+      const tapped = await menuTap(q, 'Clock +1 h')
+      await q.frames(2)
+      if (await q.eval(`!!document.querySelector('[role="menu"][aria-label="Menu"]')`)) await tapAt(q, [6, 6], 43)
+      const first = tapped && await checksAre(q, 1)
+      const near = first && await besideCar(q)
+      const enter = near ? await q.waitFor(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Enter car' && b.getBoundingClientRect().width > 0); if (!b) return null; const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`, 15_000).catch(() => null) : null
+      if (enter) await tapAt(q, enter, 44)
+      const second = !!enter && await checksAre(q, 2, 20_000)
+      const r2 = await record(q)
+      check(second && r2?.credits === 300 + 374 && r2.bonuses === 1, `luck: on the phone the Menu's clock and the Enter car button earn the same two checks, the second with its bonus`, enter ? JSON.stringify(r2) : `first ${first}, near ${near}, no Enter car button`)
+      await q.waitFor(`(window.__earnSeen ?? []).some((r) => r.startsWith('×2 +50 XP, +374 credits'))`, 10_000).catch(() => {})
+      const rows = await seen(q)
+      check(rows.some((r) => r.startsWith('×2 +50 XP, +374 credits @ ')), `luck: the header's line leads with the bonus's multiple`, rows.join(' | ').slice(0, 400))
+      const fresh = await q.eval(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c && { bonus: c.getAttribute('data-bonus'), amber: c.querySelector('.truncate').className.includes('text-noir-amber'), text: c.querySelector('.truncate').textContent } })()`)
+      check(fresh?.bonus !== '×2' || fresh.amber, `luck: while the bonus is fresh the line is amber`, JSON.stringify(fresh))
+      await q.shot('luck-phone')
+      const errs = (await q.snap()).errors
+      check(errs.length === 0, 'luck: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      q.health('luck phone')
+    } finally { await q.b.close() }
+  },
+
+  /**
+   * The progress card (src/07_Execute_Actions/ProgressCard.tsx), which needs no console, with an operator who has two
+   * skill increases to spend (CARD_OPERATOR). On a desktop: a click on the HUD's chip opens it with the standing, the
+   * eight skills, the last check, the surprises and what pays; the city's keys are held under it and Esc gives them
+   * back; from a pad, the menu's Progress item opens it, a stick scrolls it and moves nobody, the d-pad reaches a
+   * Train button and the south button presses it without boarding the car in reach, the focus moves on to the next
+   * skill's Train (never to a button that does something else), a second press trains that one and leaves the focus
+   * on the card, and the east button closes it and hands the pad back; Reroll spends the hero point. As a phone: a
+   * tap on the header at rest (the quiet screen) wakes it and opens nothing, a tap on the lit header opens the card
+   * whole on the screen on its side and upright, a tap trains a skill and gives the focus back to the card, Done
+   * closes it and the Menu's Progress item opens it again.
+   */
+  async card(chrome, origin) {
+    const KEY = 'civic-simulation:progress:v1'
+    // XP (15), credits (16), hero points (17), skill increases (23), checks (27), the eight skills' ranks (6 to 13).
+    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return { xp: w[15], credits: w[16], hero: w[17], increases: w[23], checks: w[27], ranks: w.slice(6, 14) } } catch { return null } })()`)
+    const checksAre = (p, n, ms = 15_000) => p.waitFor(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words[27] === ${n} } catch { return false } })()`, ms).then(() => true, () => false)
+    const CARD = `(() => { const c = document.querySelector('[data-progress-card]'); if (!c) return null
+      const t = (s) => c.querySelector(s)?.textContent.trim() ?? null
+      const r = c.getBoundingClientRect()
+      return { level: t('[data-level]'), toNext: t('[data-to-next]'), round: t('[data-round]'), increases: t('[data-increases]'),
+        skills: [...c.querySelectorAll('[data-skill]')].map((li) => ({ name: li.getAttribute('data-skill'), state: li.querySelector('[data-state]')?.textContent ?? null, train: li.querySelector('[data-action="train"]')?.textContent ?? null })),
+        last: [...c.querySelectorAll('[data-last]')].map((e) => e.textContent), reroll: t('[data-action="reroll"]'), why: t('[data-reroll-why]'),
+        surprises: [...c.querySelectorAll('[data-surprise]')].map((e) => e.textContent), ways: c.querySelectorAll('[data-group="ways"] li').length, said: t('[data-said]'),
+        box: [r.left, r.top, r.right, r.bottom].map(Math.round), w: innerWidth, h: innerHeight, focus: c.contains(document.activeElement),
+        // Where the focus is: on the card itself, or on a button (its action, and its skill's row).
+        onCard: document.activeElement === c, action: document.activeElement?.getAttribute?.('data-action') ?? null, row: document.activeElement?.closest?.('[data-skill]')?.getAttribute('data-skill') ?? null } })()`
+    const card = (p) => p.eval(CARD)
+    const isUp = (p, ms = 15_000) => p.waitFor(`!!document.querySelector('[data-progress-card]')`, ms).then(() => true, () => false)
+    const isAway = (p, ms = 15_000) => p.waitFor(`!document.querySelector('[data-progress-card]')`, ms).then(() => true, () => false)
+    const held = (p) => p.eval('window.__SIM__.engine.input.suspended === true')
+    const SAID = `(document.querySelector('[data-progress-card] [data-said]')?.textContent ?? '')`
+    const brief = (c) => JSON.stringify(c && { level: c.level, toNext: c.toNext, round: c.round, increases: c.increases, last: c.last, reroll: c.reroll, why: c.why, said: c.said, box: c.box, focus: c.onCard ? 'the card' : c.action ? `${c.action} ${c.row ?? ''}`.trim() : c.focus ? 'in the card' : 'elsewhere' })
+    /** Beside the nearest car, parked, with its door in reach; false when no car could be reached. */
+    const besideCar = async (p) => {
+      const car = await p.eval(nearestCarParked(0))
+      if (car < 0) return false
+      await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+      for (const [ox, oz] of SIDES) {
+        await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+        if (await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)) return true
+      }
+      return false
+    }
+    /**
+     * A pad on the page (PAD_SHIM): a button held until the page shows what it did (a press held in the pad's menu
+     * repeats after 380 ms), a stick, and the pad menu's item picked by its words (Start opens the menu, the d-pad
+     * steps the highlight the shorter way round, the south button presses; the east button closes a menu that does
+     * not hold the item).
+     */
+    const padOf = (p) => {
+      const state = { axes: [0, 0, 0, 0], pressed: new Set() }
+      const apply = () => p.eval(`window.__smokePad.set(${JSON.stringify(state.axes)}, ${JSON.stringify([...state.pressed])})`)
+      const axis = (i, v) => { state.axes[i] = v; return apply() }
+      const pressUntil = async (b, seen, ms = 10_000) => {
+        state.pressed.add(b)
+        await apply()
+        const ok = await p.waitFor(seen, ms).then(() => true, () => false)
+        state.pressed.delete(b)
+        await apply()
+        await p.frames(2)
+        return ok
+      }
+      const MENU = `(() => { const m = document.querySelector('[data-pad-menu]'); if (!m) return null
+        const b = [...m.querySelectorAll('button')]
+        return { at: b.findIndex((x) => x.hasAttribute('data-at')), words: b.map((x) => x.textContent.trim()) } })()`
+      const MENU_SHUT = `!document.querySelector('[data-pad-menu]')`
+      const menu = async (words) => {
+        if (!await pressUntil(9, `!!document.querySelector('[data-pad-menu] [data-at]')`)) return false
+        for (let i = 0; i < 24; i++) {
+          const m = await p.eval(MENU)
+          if (!m) return false
+          const n = m.words.length, want = m.words.findIndex((w) => words.test(w))
+          if (want < 0 || m.at < 0) break
+          if (want === m.at) return pressUntil(0, MENU_SHUT)
+          const down = (want - m.at + n) % n
+          await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)
+        }
+        await pressUntil(1, MENU_SHUT)
+        return false
+      }
+      return { axis, pressUntil, menu }
+    }
+
+    const p = await open(chrome)
+    try {
+      await p.b.send('Page.addScriptToEvaluateOnNewDocument', { source: CARD_OPERATOR })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await toChip(p)
+      await p.waitFor(`!!document.querySelector('button[data-hint="progress"]')`, 15_000).catch(() => {})
+      // One check first (the clock key: a plain success), so the card has a last check and a resting skill to show.
+      await p.tap('BracketRight', ']', 221)
+      const first = await checksAre(p, 1)
+
+      // By the mouse: the HUD's chip is a button.
+      const clicked = await clickOn(p, 'button[data-hint="progress"]', 15_000)
+      const up = !!clicked && await isUp(p)
+      const c1 = await card(p)
+      check(first && up && c1?.level === 'Level 1 · 300 credits' && c1.toNext === '40 of 1,000 XP to level 2' && c1.focus,
+        `card: a click on the HUD's chip opens the progress card, with the standing after the clock key's check, and the card has the focus`, brief(c1))
+      check(c1?.skills.length === 8 && c1.skills.every((k) => k.train === 'Train to expert') && /^Rests \d+ s$/.test(c1.skills[6].state ?? '') && c1.skills.filter((k) => k.state === 'Ready').length === 7 && c1.increases === '2 skill increases to spend',
+        `card: eight skills, the one just used resting and the others ready, and a Train button on each while a skill increase is unspent`, JSON.stringify(c1?.skills.map((k) => `${k.name} ${k.state} ${k.train}`)))
+      check(c1?.last[0] === 'Optics and cinema: 11 +4 = 15 vs DC 13, success · +40 XP, +150 credits' && c1.reroll === 'Reroll it · 1 hero point',
+        `card: the last check as the console prints it, and the reroll's button while a hero point is left`, brief(c1))
+      check(c1?.surprises.length === 3 && /a bonus \(×2 credits\) 1 in 8, a windfall \(×5\) 1 in 64, a find from the shops 1 in 16/.test(c1.surprises[0]) && c1.surprises[1] === 'A bonus is certain within 11 paying checks.' && c1.surprises[2] === '0 bonuses and 0 finds so far.' && c1.ways === 6,
+        `card: the surprises' odds, the count to the sure bonus, the count so far and what pays are on it`, JSON.stringify(c1 && { surprises: c1.surprises, ways: c1.ways }))
+      // The city's keys are the card's while it is up: the clock key moves no clock.
+      // (The city's clock runs by itself, a few thousandths of an hour between two looks; the key adds a whole hour.)
+      const ahead = (from, to) => ((to - from) % 24 + 24) % 24
+      const h0 = await p.eval(CTL.hours)
+      await p.tap('BracketRight', ']', 221)
+      await p.frames(2)
+      const h1 = await p.eval(CTL.hours)
+      const wasHeld = await held(p)
+      check(up && wasHeld && ahead(h0, h1) < 0.5, `card: while the card is up the city's keys are held, and the clock key moves no clock`, `held ${wasHeld}, hours ${h0.toFixed(3)} -> ${h1.toFixed(3)}`)
+      await p.shot('card-desktop')
+      await p.tap('Escape', 'Escape', 27)
+      const away = await isAway(p)
+      await p.tap('BracketRight', ']', 221)
+      const moved = await p.waitFor(`(((${CTL.hours} - ${h1}) % 24) + 24) % 24 > 0.5`, 10_000).then(() => true, () => false)
+      const h2 = await p.eval(CTL.hours)
+      const stillHeld = await held(p)
+      check(up && away && moved && !stillHeld, `card: Esc puts the card away and the keys are the city's again: the clock key adds its hour`, `away ${away}, hours ${h1.toFixed(3)} -> ${h2.toFixed(3)}, held ${stillHeld}`)
+
+      // A pad, beside a parked car, so a south press that reached the city would board it.
+      const near = await besideCar(p)
+      await p.eval('window.__smokePad.connect()')
+      await p.frames(3)
+      const pad = padOf(p)
+      const picked = await pad.menu(/^Progress$/)
+      const padUp = picked && await isUp(p, 10_000)
+      const at0 = await p.eval(CTL.at)
+      await pad.axis(1, 1)
+      const scrolled = await p.waitFor(`(document.querySelector('[data-progress-card] [data-body]')?.scrollTop ?? 0) > 20`, 10_000).then(() => true, () => false)
+      await pad.axis(1, 0)
+      await p.frames(2)
+      const at1 = await p.eval(CTL.at)
+      check(padUp && scrolled && dist(at0, at1) < 0.05, `card: the pad menu's Progress item opens the card, and a stick pushed scrolls it and moves nobody`, `picked ${picked}, up ${padUp}, scrolled ${scrolled}, moved ${dist(at0, at1).toFixed(3)} m`)
+      const before = await record(p)
+      const onClose = padUp && await pad.pressUntil(13, `document.activeElement?.getAttribute('aria-label') === 'Close' && !!document.activeElement.closest('[data-progress-card]')`)
+      const onTrain = onClose && await pad.pressUntil(13, `document.activeElement?.getAttribute('data-action') === 'train'`)
+      const trained = onTrain && await pad.pressUntil(0, `${SAID} !== ''`)
+      const r2 = await record(p), c2 = await card(p)
+      // That skill cannot rise again at this level, so its button is gone: the focus is on the next skill's.
+      check(trained && c2?.said === 'Computers is expert now (+6)' && r2?.ranks[0] === 2 && r2.increases === 1 && c2.skills[0].train === null && c2.skills.slice(1).every((k) => k.train === 'Train to expert') && c2.action === 'train' && c2.row === 'piloting',
+        `card: the d-pad moves to Close and then to a Train button, the south button presses it, the skill is trained and saved, and the focus moves on to the next skill's Train`, `on Close ${onClose}, on Train ${onTrain}; ${brief(c2)}; ${JSON.stringify(r2)}`)
+      const second = trained && await pad.pressUntil(0, `${SAID} === 'Piloting is expert now (+6)'`)
+      const r2b = await record(p), c2b = await card(p), at2 = await p.eval(CTL.at)
+      check(second && r2b?.ranks[1] === 2 && r2b.increases === 0 && c2b.skills.every((k) => k.train === null) && c2b.onCard,
+        `card: a second press trains that skill, and with no increase left the focus is on the card itself, not on another button`, `${brief(c2b)}; ${JSON.stringify(r2b)}`)
+      check(near && second && at2.driving === -1 && r2b?.checks === before?.checks, `card: with a parked car's door in reach those south presses board no car and earn no check`, near ? `driving ${at2.driving}, checks ${before?.checks} -> ${r2b?.checks}` : 'no car in reach')
+      const east = padUp && await pad.pressUntil(1, `!document.querySelector('[data-progress-card]')`)
+      // Handed back: with every button let go, the left stick walks again.
+      const b0 = await p.eval(CTL.at)
+      await pad.axis(1, -1)
+      const walked = await p.waitFor(`(() => { const a = ${CTL.at}; return Math.hypot(a.x - ${b0.x}, a.z - ${b0.z}) > 0.3 })()`, 30_000).then(() => true, () => false)
+      await pad.axis(1, 0)
+      check(east && walked, `card: the east button puts the card away and the pad is the city's again: the left stick walks`, `closed ${east}, walked ${walked}`)
+
+      // The reroll, by the mouse.
+      const again = !!(await clickOn(p, 'button[data-hint="progress"]', 15_000)) && await isUp(p)
+      await p.eval(`document.querySelector('[data-progress-card] [data-action="reroll"]')?.scrollIntoView({ block: 'center' })`)
+      const rolled = again && !!(await clickOn(p, '[data-progress-card] [data-action="reroll"]', 10_000))
+      await p.waitFor(`/hero point reroll/.test(${SAID})`, 10_000).catch(() => {})
+      const r3 = await record(p), c3 = await card(p)
+      check(rolled && /^Optics and cinema \(hero point reroll\): /.test(c3?.said ?? '') && c3.last[0] === c3.said && r3?.hero === 0 && c3.reroll === null && c3.why === 'No reroll: that check was already rerolled',
+        `card: Reroll spends the hero point, the new roll is the last check, and the card says why there is no second reroll`, `${brief(c3)}; ${JSON.stringify(r3)}`)
+      const errs = (await p.snap()).errors
+      check(errs.length === 0, 'card: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      p.health('card')
+    } finally { await p.b.close() }
+
+    // A phone: the header is the way in, and the Menu.
+    const q = await open(chrome, { mobile: true })
+    try {
+      await q.b.send('Page.addScriptToEvaluateOnNewDocument', { source: CARD_OPERATOR })
+      await q.goto(`${origin}/?${LIGHT}`)
+      await q.booted()
+      await toChip(q)
+      await q.waitFor(`!!document.querySelector('[data-hud="panel"] [data-action="progress"]')`, 15_000).catch(() => {})
+      // The centre of `sel`, scrolled to, once a tap there lands on it.
+      const centre = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+        const top = document.elementFromPoint(x, y); return r.width > 0 && top && e.contains(top) ? [x, y] : null })()`
+      const tapOn = async (sel, id) => { const at = await q.waitFor(centre(sel), 10_000).catch(() => null); if (!at) return false; await tapAt(q, at, id); return true }
+      const whole = (c) => !!c && c.box[0] >= 0 && c.box[1] >= 0 && c.box[2] <= c.w && c.box[3] <= c.h && c.box[2] - c.box[0] > 200 && c.box[3] - c.box[1] > 200
+      // The quiet screen (idleFade.ts) rests the header once it has been read, and there the header is a panel as
+      // before: its button takes no pointer, a tap on it wakes it (the look area under it takes the touch) and opens
+      // nothing. Lit, the header is the way in: the next tap opens the card.
+      const HEAD = '[data-hud="panel"] [data-action="progress"]'
+      const restHas = (g) => `(document.documentElement.getAttribute('data-rest') ?? '').split(' ').includes(${JSON.stringify(g)})`
+      const rested = await q.waitFor(restHas('status'), FADE.arriveMs + 20_000).then(() => true, () => false)
+      const headAt = await q.eval(`(() => { const e = document.querySelector(${JSON.stringify(HEAD)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] : null })()`)
+      const inert = rested && await q.eval(`${centre(HEAD)} === null`)
+      if (headAt) await tapAt(q, headAt, 51)
+      const woke = !!headAt && await q.waitFor(`!${restHas('status')}`, 5_000).then(() => true, () => false)
+      const shut = !(await isUp(q, 1_200))
+      check(rested && inert && woke && shut, `card: on a phone a tap on the resting header wakes it and opens nothing`, `at rest ${rested}, its button out of a tap's reach ${inert}, tapped ${headAt}, woke ${woke}, no card ${shut}`)
+      // (Should a slow machine let the header come to rest again before the tap, that tap wakes it and the one after opens the card.)
+      let up = false, taps = 0
+      while (headAt && !up && taps < 3) {
+        taps++
+        await tapAt(q, headAt, 55 + taps)
+        up = await isUp(q, 2_500)
+      }
+      const c1 = await card(q)
+      check(up && whole(c1) && c1.level === 'Level 1 · 150 credits' && c1.skills.length === 8, `card: a tap on the lit header opens the card, whole on the screen of a phone on its side`, `${brief(c1)}; taps ${taps}`)
+      const tapped = up && await tapOn('[data-progress-card] [data-skill="piloting"] [data-action="train"]', 52)
+      await q.waitFor(`${SAID} !== ''`, 10_000).catch(() => {})
+      const r1 = await record(q), c2 = await card(q)
+      check(tapped && c2?.said === 'Piloting is expert now (+6)' && r1?.ranks[1] === 2 && r1.increases === 1 && c2.increases === '1 skill increase to spend' && c2.skills[1].train === null && c2.skills.filter((k) => k.train === 'Train to expert').length === 7 && c2.onCard,
+        `card: a tap on a skill's Train button trains it and saves it, the other skills can still rise, and the focus goes back to the card`, `${brief(c2)}; ${JSON.stringify(r1)}`)
+      await q.shot('card-phone')
+      const done = up && await tapOn('[data-progress-card] [data-action="done"]', 53)
+      const away = done && await isAway(q)
+      const viaMenu = away && await menuTap(q, 'Progress')
+      const again = viaMenu && await isUp(q)
+      check(away && again, `card: Done puts it away, and the Menu's Progress item opens it again`, `done ${done}, away ${away}, the Menu's item ${viaMenu}, up ${again}`)
+      // Held upright: still open, whole on the screen, its Done within reach.
+      await q.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.height, height: IPHONE.width, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await q.frames(3)
+      await new Promise((r) => setTimeout(r, 400))
+      const c3 = await card(q)
+      const reach = await q.eval(`${centre('[data-progress-card] [data-action="done"]')} !== null`)
+      await q.shot('card-phone-upright')
+      const closed = await tapOn('[data-progress-card] button[aria-label="Close"]', 54) && await isAway(q)
+      check(whole(c3) && reach && closed, `card: turned upright the card is whole on the screen with Done in reach, and its Close button puts it away`, `${brief(c3)}; Done in reach ${reach}; closed ${closed}`)
+      const errs = (await q.snap()).errors
+      check(errs.length === 0, 'card: phone: the engine recorded no error', errs.join(' | ').slice(0, 300))
+      q.health('card phone')
+    } finally { await q.b.close() }
   },
 
   /**

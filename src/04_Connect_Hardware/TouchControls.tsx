@@ -95,6 +95,8 @@ export interface TouchMenuHost {
    * browser opens its picker only inside a tap. Absent: the item is not shown (the host keeps no model file).
    */
   onModelFile?: () => void
+  /** Opens the progress card (the standing, the skills, Train and Reroll); absent: the item is not shown. */
+  onProgress?: () => void
   /** Shows or hides the HUD (the H key). */
   onHud(): void
   hudVisible: boolean

@@ -249,8 +249,10 @@ const fades = (src: string): string[] => [...src.matchAll(/data-fade=(?:"([a-z]+
 test('every resting piece carries its group, and what must never rest carries none', () => {
   assert.deepEqual(fades(HUD).sort(), [
     "driving ? 'speed' : 'status'", "open ? undefined : 'status'", "open || slot ? undefined : 'map'", "p.cue ? undefined : 'status'",
-    'map', 'speed', 'status', 'status', 'status', 'status', 'status',
-  ].sort(), 'the HUD: both headers, both readouts, the capture hint, the minimap, both speedometers, a shut microphone, the standing with no fresh check')
+    // A phone's header holds the standing (WalletLine), so a fresh check lights it as it lights the wide chip.
+    "pr?.cue ? undefined : 'status'",
+    'map', 'speed', 'status', 'status', 'status', 'status',
+  ].sort(), 'the HUD: both headers (the phone\'s with no fresh check), both readouts, the capture hint, the minimap, both speedometers, a shut microphone, the standing with no fresh check')
   assert.deepEqual(fades(TOUCH), ['controls', 'controls', 'controls', 'controls', 'controls'], "the stick's base and knob, the Menu, a tap button, a hold button")
   assert.deepEqual(fades(CONCIERGE), ['guide', 'guide'], "Sloane's chip in both its forms; never her card")
   // An open microphone's light, a fresh check, the recording, ghost view, render off, captions, prompts and toasts stay.

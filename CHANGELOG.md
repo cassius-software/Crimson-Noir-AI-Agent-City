@@ -15,6 +15,144 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **A progress card that needs no console.** Until now the only way to spend a skill increase or a hero point, or to
+  read the skills, the rests and the odds, was the console's `progress`, which a phone or a pad player rarely opens.
+  `07_Execute_Actions/ProgressCard.tsx` shows the same things as a card: the level and the XP to the next, the
+  credits, the hero points, the resolve and the round's actions; the eight skills, each with its rank, what earns it
+  and `Ready` or the seconds it still rests, with a **Train** button on each that can rise while a skill increase is
+  unspent; the last check as the console prints it, with a **Reroll** button while a hero point may reroll it, or why
+  not; the surprises' odds, the count to the sure bonus and the bonuses and finds so far; and what pays in the city.
+  Every line is the keeper's (`progress.ts` `cardOf`), and the buttons are the console's own `train` and `reroll`.
+  - **Ways in:** a click on the HUD's chip (a button now), a tap on a phone's header panel (the whole panel is the
+    target), and a Progress item after Console in the Menu, which the touch Menu and a pad's menu both read. Its
+    word comes from the language catalogs (`menu.progress`), in English and the four preview languages (those four
+    written by Claude, not read by a native speaker); the card's own words are English for now.
+  - **One card at a time:** opening it puts the wardrobe, a shop's card or a home's doorstep card away; the console,
+    any of those opening, or a halt puts it away. Under the console the Menu offers no Progress item.
+  - **Input:** the city's keys and mouse are held under it as under the other cards, by an effect of its own in
+    `App.tsx` (the three older `input.suspend` sites are untouched). Player 1's pads are borrowed from the game while
+    the card reads them, as the pad's menu borrows them: the d-pad moves between its buttons, the south button
+    presses the one in focus, a stick scrolls, east or the menu button closes. The arrows and the page keys scroll
+    it, and Esc, the × or Done puts it away.
+  - **Focus after a press:** a pointer's press gives the focus back to the card; a key's or a pad's keeps it on the
+    button, or moves it to the next skill's Train when the button is gone (never on to a button that does something
+    else), so several increases are spent one press each. Enter held down presses once.
+  - **With the quiet screen** (the entry below, merged into main while this was written): the standing rests with
+    the header and the chip, and a fresh check holds the glass that shows it out of the rest, on a phone's header as
+    on the wide chip. A phone's header stays a panel first: at rest its button takes no pointer, so the first tap
+    wakes the header as before and the next opens the card (`index.css`; `headerPress.ts` refuses the click a waking
+    tap may still bring to the button, with a test of its own).
+
+  What was shown: `progress.test.ts` (4 new tests read the card whole: a new operator, after a check and a reroll,
+  with an increase to spend, while prepared and with a surprise on the last check, under the text's rules),
+  `progressWiring.test.ts` (3 new tests pin the ways in, the one-card rule, the hold, the pad, the focus rule and the
+  header's button under the quiet screen) and `headerPress.test.ts` (4 tests of which click is the header button's
+  own); and a new browser scenario, `card` (`tools/browser/smoke.mjs`, 27 checks, run in the cloud container's Chrome
+  on a software GPU before the push), with an operator who has two skill increases to spend. On a desktop the chip's
+  click opens the card with the standing, the skills, the last check and the odds; the clock key moves no clock while
+  it is up and adds its hour again after Esc. From a scripted pad the menu's Progress item opens it, a stick scrolls
+  it and moves nobody, the d-pad reaches a Train button and the south button trains the skill without boarding the
+  parked car in reach, the focus moves on to the next skill's Train, a second press trains that one and leaves the
+  focus on the card, and the east button closes it and the stick walks again. Reroll, by the mouse, spends the hero
+  point. As an iPhone on its side a tap on the header at rest wakes it and opens nothing, a tap on the lit header
+  opens the card whole on the screen, a tap trains a skill and gives the focus back to the card, Done closes it, the
+  Menu's Progress item opens it again, and turned upright it is still whole with Done in reach. The `earn` scenario
+  now also shows the phone's header held out of the quiet screen's rest while its line says what a check paid, and the
+  quiet screen's own check of a press on the resting header passes with the button there. The chip's spoken label now
+  ends with "Open your progress", and the `luck` scenario's check of that label reads it so. What was not shown: a
+  real phone, pad or headset; a screen reader on the card; Enter held on a button; whether any browser hands a waking
+  tap's click to the header's button (the rule that refuses it is tested in node; the scenario shows only that the
+  waking tap opens nothing, not which of the two kept it shut); the card open together with the first walk's card or
+  Sloane's open card (no scenario opens them together).
+
+- **The controls check knows a new ping by its id, not by the count of pings standing (test only).** The Progress
+  item makes the pad's two trips through its menu a step longer each, and in CI's first run with it the pad's ping
+  check read "1 standing before, 1 after" and failed: the keys' ping, placed earlier in the same page, ran out of
+  its lifetime as the pad's was placed, so the count stayed where it was. The check now waits for a ping with a
+  higher id than the newest before the press (`tools/browser/smoke.mjs`, `CTL.pingId`). Run in the cloud
+  container's Chrome, the `controls` scenario passes 77 of 77, and its pad row shows the case itself: "1 standing
+  before, 1 after; the newest is ping 2, and was ping 1". Nothing in the city changed.
+
+- **During the first walk on a phone held upright, the standing takes the signals' line.** The header line that puts
+  the level and the credits on a phone (the entry after next) made the header 24 px taller, and on a phone held
+  upright the header and the first walk's strip are all the HUD's column may hold beside the minimap. On a small
+  page (360 x 552, an Android phone under its browser's bars) Sloane's chip moved down under the taller column, the
+  walk's card lost the band it stands in and rose over the header, the strip and the minimap, and a touch meant for
+  the look area opened the wardrobe from her chip. The browser's `walkphone` scenario caught it on the pull request
+  (its only failing check there, `ran to the end`), the first run of that scenario with the new line: the run on the
+  commit before was cancelled by the next push, and `walkphone` had not been run by hand. Now the line's box is a
+  little under the status line's (19.75 px to 20.5 px), and while the walk's strip stands in the column the status
+  line (the signals and the quality tier) steps aside for the standing (`index.css`, one rule on `data-hud-row`; the
+  slot is filled through a portal, so the rule reads it with `:has`), and is back when the strip is gone. The header
+  is then 73 px tall there, as before the standing, and a new player sees every payout of the walk. Shown: on that
+  360 x 552 page in the cloud container's Chrome the header measured 97 px before the change and 73 px after, and
+  `walkphone` failed there on the pushed commit and passes on this one (every check); `earn` and `phone` pass on it
+  too. Not shown: a real phone.
+
+- **Surprise bonuses and finds, with every odd printed.** The owner's decision of 16 December 2026 ("Everything,
+  shown openly") overturns the first slices' refusal of variable rewards, on the condition its wording carries: nothing
+  about them is hidden. A check that pays (a success or a critical success at its first roll) now draws its surprises
+  from a stream of its own, so no die moves and the same record still rolls the same next check
+  (`02_Define_The_Rules/progression.ts`):
+  - **A bonus** on the payout one time in 8 (twice the credits) and **a windfall** one time in 64 (five times). The
+    XP is never multiplied, so the levels keep their pace. Over time this adds about a fifth to what checks pay.
+  - **The sure bonus.** Record word 22, free until now, counts paying checks in a row with no bonus; after eleven the
+    next one's bonus is certain and its line says why. `progress` says how many are left at any time.
+  - **A find** one time in 16: a line the shops sell (`07_Execute_Actions/finds.ts`: worn or placed, on sale, never a
+    deed, never the prosthetics atelier's) that the operator does not own and that asks no more than two levels above
+    theirs becomes theirs, its unlock bit set under the same seal as the check with nothing debited. With none left,
+    a purse of one payout.
+  - **Said where it happens:** the console's check lines with the odds, the chip in amber (`Success in Piloting ·
+    Bonus ×2 · +50 XP, +374 credits`, then `Found: Overcoat in slate`), the phone header's line (`×2 +50 XP, +374
+    credits`), a screen reader's words, and a toast for a find or a windfall. `progress table` prints the odds and
+    the rule. Records written before read as before: words 22, 41 and 42 were zero in all of them.
+
+  What was shown: 9 new tests in `progression.test.ts` (each of the 256 draws lands where the odds say; over 60,000
+  seeds the bonus, the windfall and the find come within a point of 1 in 8, 1 in 64 and 1 in 16; the longest run
+  without a bonus over 20,000 checks is exactly eleven; a find only ever sets the bit of a line that was findable; a
+  find moves no die), 5 in `progress.test.ts` (every word, the toast, the keeper's save), 3 in `finds.test.ts`, and a
+  new browser scenario, `luck` (24 checks, run in the cloud container's Chrome on a software GPU): on an operator
+  whose first three checks are a plain success, a bonus and a find, the record, the console, the chip, the toast and
+  the shopkeeper each say so on a desktop, and the phone header's line leads with `×2` in amber. What was not: a
+  windfall in a browser (its toast and its words are node's); any real phone; how the amber reads under each colour
+  vision setting.
+
+- **The operator's level, XP and credits are on every screen, and the city pays for playing it.** The progression, the
+  rewards and the currency were reported as turned off. Nothing had been removed: on a desktop the HUD's chip showed the
+  standing and a check paid. On a phone the chip showed for four seconds after a check with the phone held upright and
+  never with it on its side, and little a phone or a controller does in the city earned (a boarding by the door key,
+  the clock, rain and ghost items, the wardrobe's first change of a visit, someone recruited arriving, a spoken request
+  understood), so from a phone the system read as off. Now:
+  - **A phone's header panel holds the standing, always** (`07_Execute_Actions/Hud.tsx` `WalletLine`,
+    `data-hint="wallet"`): `Level 3 · 1,250 credits` with the XP toward the next level as a thin bar under it, and for
+    four seconds after a check what it paid (`+40 XP, +150 credits`) in the line's own place, so a check moves nothing
+    on the screen. A screen reader gets the whole standing in words, as it did from the chip. The H key and the Menu's
+    Hide HUD hide it with the rest. A desktop keeps the chip.
+  - **Deeds by distance** (`02_Define_The_Rules/cityDeeds.ts`): every 250 m driven earns a Piloting check and every
+    120 m walked or run earns an Architecture and commerce check. Only metres player 1 covers on their own keys, stick
+    or pedals count: a walk a script or the page made, a teleport and a car rolling with no pedal pressed count for
+    nothing. The keeper's pace still decides (three actions a round, each skill once a minute): a stretch covered while
+    its skill rests is not banked, and the deed is offered again 20 m on.
+  - **A conversation opened with someone near** earns an Acoustics and voice check, however it was opened: the engine
+    says so from `setTalkingTo`, the one setter a conversation names its partner through, once for each person named
+    (the debug hook's stand-in partner is never named there).
+  - The payouts are the fixed table's, as before; nothing here is random beyond the check's own roll, which every line
+    shows.
+
+  What was shown: `cityDeeds.test.ts` (5 tests: with the real keeper, ten minutes of driving make exactly ten Piloting
+  checks at least a minute apart, and a stop of five minutes banks nothing), the wiring pins in
+  `progressWiring.test.ts` and the HUD's words in `progress.test.ts`; and a new browser scenario, `earn`
+  (`tools/browser/smoke.mjs`, 26 checks, run in the cloud container's Chrome on a software GPU before the push): on a
+  desktop the chip, the clock key's check and its words, metres on the W key counted in full while a teleport
+  and a scripted walk counted for none, a boarding paid, metres under the throttle counted and the roll after it did
+  not; as an iPhone on its side the line, the Menu's Clock +1 h paid in the line's place with the header's box
+  unmoved, and upright the header clear of the minimap and of Sloane's chip. By hand in the same Chrome, as a 360 px
+  wide phone, 120 m walked on the thumb stick paid a success of 50 XP and 187 credits at 121 m. The `phone` scenario
+  (32 checks) passed there on the same build with the header a line taller. What was not: any real phone, pad or
+  headset; the 250 m drive paid end to end in a browser (the rule is node's, the counting the scenario's); a
+  conversation's check in a browser at all (its wiring is pinned in `progressWiring.test.ts`, and no scenario opens a
+  conversation with a real partner near).
+
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
