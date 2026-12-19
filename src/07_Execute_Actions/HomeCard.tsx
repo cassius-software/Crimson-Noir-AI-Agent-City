@@ -28,7 +28,6 @@
  * cursor). The visit, its state and every edit, is furnishVisit.ts's Visit: every committed edit goes to the host as
  * the whole record, which saves it and redraws the homes and their solids; a piece picked up leaves the home until it
  * is placed again, and Undo, another line or closing the card puts it back where it was. Undo takes back 20 edits.
- *
  * Esc, B, the close button or Done puts it away through the host. The listeners run in the capture phase, as the store
  * card's does, and take only the keys they handle, never H (the HUD's) nor ` (the console's, whose opening puts the
  * card away). In the deed view a pad's south face button presses the focused button and its d-pad moves focus
@@ -36,7 +35,8 @@
  * frame (padEdges: a button held when the view opens counts only from its next press, and the focus walk is off so one
  * press never both presses a button and places): the d-pad and the left stick move the cursor, A places, X removes, Y
  * turns, the shoulders change the piece (or the finish), the triggers the tab, View undoes, the right stick turns the
- * camera. Every button is at least 48 px for a finger, 8 px apart.
+ * camera. Every button is at least 48 px for a finger, 8 px apart. Every word is the catalogs' (../lang/en/home.ts),
+ * read as it renders (useLang); what the city hands it ready made (a name, a rest's words, a refusal) stays as handed.
  * What breaks if it is removed? A home's deed can be bought only at the design house, the free loft cannot be claimed
  * where it stands, a visitor walking into a home has nothing to tell them what it is or what it costs, and nothing
  * can be furnished.
@@ -49,12 +49,15 @@ import { isEditableTarget } from '../04_Connect_Hardware/input.ts'
 import { TOUCH } from '../04_Connect_Hardware/touchLayout.ts'
 import { finishOf, freshHomes, type HomeRecord } from '../05_Observe_Environment/homeStore.ts'
 import {
-  FocusOrigin, REST_TAB, SKY_WALLS, STAFF_TAB, STICK, TABS, TOWER_TAB, Visit, clamp, nameOf, placeWords, stickStep, verdictWords, type Act, type FurnishHooks, type StickState,
+  FocusOrigin, REST_TAB, STAFF_TAB, STICK, TABS, TOWER_TAB, Visit, clamp, finishWords, nameOf, placeWords, skyWalls, stickStep, tabWord, verdictWords, type Act, type FurnishHooks, type StickState,
 } from './furnishVisit.ts'
-import { CITY_LINES, type Draft, type FloorWhere } from './homeView.ts'
+import { tr, type MsgKey } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
+import { type Draft, type FloorWhere } from './homeView.ts'
 import { padEdges, padsFor, readPads, usePadNav } from './padNav.ts'
+import { buyWords, cr, whyWords } from './shopWords.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
-import { GATE, credits, itemById } from './storeCatalog.ts'
+import { GATE, itemById } from './storeCatalog.ts'
 
 /** What the card needs of the engine to furnish a home (furnishVisit.ts): App builds it over engine.ts. */
 export type { FurnishHooks }
@@ -95,13 +98,19 @@ const DEED = 224
 /** No home furnished: the record when the host hands none. */
 const NO_RECORD: HomeRecord = freshHomes()
 
-/** What the two tower deeds are: the residence at the foot of the tower, with a sky floor up it (in the city). */
-const SKY_NOTES: Readonly<Record<number, string>> = Object.freeze({
-  3: 'The residence at the foot of Crimson Tower, with a sky floor up the tower.',
-  6: 'The residence at the foot of the Crown Spire, with a sky floor up the spire.',
-})
-/** What a tower deed says instead where the map has no sky floor (Lakefront Metro). */
-const NO_SKY = 'In this map the deed is a ground-floor home, with no sky floor.'
+/**
+ * The two tower deeds, by home, and their branch of the catalog's line (home.skyNote): the residence at the foot of the
+ * tower, with a sky floor up it (in the city); where the map has none (Lakefront Metro), home.noSky says so instead.
+ */
+const SKY_NOTES: Readonly<Record<number, string>> = Object.freeze({ 3: 'tower', 6: 'spire' })
+/**
+ * Each home's one sentence under its name, by home (properties.ts PROPERTY_KINDS order): homeView.ts CITY_LINES in
+ * English, which the city shares (homeCard.test.ts holds the two to the letter).
+ */
+const TAGLINES: readonly MsgKey[] = Object.freeze([
+  'home.taglineMicroLoft', 'home.taglineBrownstone', 'home.taglineTimberLoft', 'home.taglinePenthouse', 'home.taglineGlassVilla',
+  'home.taglineEstate', 'home.taglineSkyMansion',
+])
 
 /**
  * Whether a key press puts the card away: Esc, or B (the key that opens it) unless it is held down, chorded or typed
@@ -426,7 +435,13 @@ function useWidth(ref: RefObject<HTMLElement | null>, active: boolean): number {
 // ---------------------------------------------------------------- the sky floor's row
 
 /** The ride's button words for a screen reader: up to the sky floor and how far, or down inside the doorway. */
-const rideLabel = (f: FloorWhere): string => (f.up ? `Go up to the sky floor, ${f.metres} metres up` : "Go down to the home's doorway")
+function rideLabel(f: FloorWhere): string {
+  return tr('home.rideLabel', { up: f.up ? 'yes' : 'no', metres: f.metres })
+}
+/** A button's name with its key for a screen reader ("Undo (Z)"): the key's name is the keyboard's, kept as it is. */
+function keyed(label: string, key: string): string {
+  return tr('home.withKey', { label, key })
+}
 
 /**
  * The sky floor's row (the deed view's, and the Tower tab's panel): how far up it is, and why the ride waits (a live
@@ -438,14 +453,14 @@ function FloorRow({ id, f, t, onRide }: { id: string; f: FloorWhere; t: Theme; o
   return (
     <div className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-noir-control border px-3 py-2 ${t.rule}`} data-floor={f.up ? 'up' : 'down'}>
       <div className="min-w-0 flex-1">
-        <div className="font-semibold">Sky floor</div>
-        <p className="text-[12px] leading-snug">{f.up ? `${f.metres} m up the tower, behind clear glass on all four sides.` : `You are ${f.metres} m up the tower.`}</p>
-        {!onRide && <p className={`text-[12px] leading-snug ${t.muted}`}>{"Enter, Space or the pad's south button rides."}</p>}
+        <div className="font-semibold">{tr('home.skyFloor')}</div>
+        <p className="text-[12px] leading-snug">{tr(f.up ? 'home.floorUp' : 'home.floorHere', { metres: f.metres })}</p>
+        {!onRide && <p className={`text-[12px] leading-snug ${t.muted}`}>{tr('home.rideKeys')}</p>}
         <p id={id} className={`text-[12px] leading-snug ${t.muted}`} role="status" aria-live="polite" data-floor-why>{f.why ?? ''}</p>
       </div>
       {onRide && (
         <button type="button" onClick={onRide} disabled={off} aria-label={rideLabel(f)} aria-describedby={off ? id : undefined} className={`${BUTTON} px-5 font-semibold ${off ? `${t.off} cursor-not-allowed` : t.more}`} data-action="floor" data-touch>
-          {f.up ? 'Go up' : 'Go down'}
+          {tr('home.ride', { up: f.up ? 'yes' : 'no' })}
         </button>
       )}
     </div>
@@ -486,16 +501,20 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
   const counts = new Map<number, number>()
   for (const p of fit.placed) counts.set(p.id, (counts.get(p.id) ?? 0) + 1)
   const rows = keeper.rows('designHouse', null).filter((r) => r.item.kind === 'furniture')
+  // The purse as it is now, for why a line waits (as the shopkeeper's rows say it).
+  const balance = keeper.purse.credits()
   const plan = visit.plan, cols = plan.c1 - plan.c0 + 1, sky = home >= DEPTH.length
   const cell = Math.max(9, Math.floor(Math.min(width - 40, 384) / cols))
   const floor = hooks.tower?.where(home) ?? null
   const where = placeWords(home, visit.cursor)
   const reason = visit.said
-    || (staffTab ? visit.staffLine() : hand && verdict ? `${nameOf(hand.id)} at ${where}: ${verdictWords(verdict, hand.id, home)}`
-      : under ? `${nameOf(under.id)} at ${where}: Place picks it up, Remove takes it out`
-        : `Nothing in hand at ${where}: choose a piece in the strip`)
+    || (staffTab ? visit.staffLine() : hand && verdict ? tr('home.reasonHand', { piece: nameOf(hand.id), where, verdict: verdictWords(verdict, hand.id, home) })
+      : under ? tr('home.reasonUnder', { piece: nameOf(under.id), where })
+        : tr('home.reasonEmpty', { where }))
   const { c, r } = visit.cursor
-  const handId = hand?.id ?? null, rot = visit.rot, view = visit.view, ok = verdict === 'ok'
+  // The piece's id read from the visit itself, not from `hand`: the React Compiler's lint (preserve-manual-memoization)
+  // takes `hand`, which the card's words read further down, for a value that may change after this memo.
+  const handId = visit.hand()?.id ?? null, rot = visit.rot, view = visit.view, ok = verdict === 'ok'
   const draft = useMemo((): Draft => ({ home, cursor: { c, r }, piece: handId === null ? null : { id: handId, c, r, rot }, ok, view }), [home, c, r, handId, rot, ok, view])
 
   // Furnishing begins in the engine (harmless when it already has), the draft follows every cursor, piece and view
@@ -651,6 +670,8 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
   const inHandName = visit.inHand()
   const swatch = (colour: string) => <span aria-hidden="true" className={`inline-block h-5 w-5 shrink-0 rounded-full border ${t.rule}`} style={{ background: colour }} />
   const undoOff = visit.undoSteps.length === 0
+  /** What ◀ and ▶ step through: the agents, the finishes, or the pieces. */
+  const cycles = staffTab ? 'agent' : visit.tab === 1 || visit.tab === 2 ? 'finish' : 'piece'
   return (
     <>
       <div
@@ -663,7 +684,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
         data-placed={fit.placed.length}
         data-view={view}
       >
-        <div role="tablist" aria-label={floor ? 'Furnish, rest, staff or ride' : 'Furnish, rest or staff'} className="mt-2 flex flex-wrap" style={GAP}>
+        <div role="tablist" aria-label={tr('home.tabs', { tower: floor ? 'yes' : 'no' })} className="mt-2 flex flex-wrap" style={GAP}>
           {(floor ? [...TABS, 'Tower'] : TABS).map((name, i) => (
             <button
               key={name}
@@ -676,14 +697,14 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
               data-tab={i}
               data-touch
             >
-              {name}
+              {tabWord(i)}
             </button>
           ))}
         </div>
 
         {visit.tab === 0 && (
-          <ul className="mt-3 flex overflow-x-auto pb-1" style={GAP} aria-label="Furniture" data-strip>
-            {rows.map(({ item, verdict: gate, why, owned }) => {
+          <ul className="mt-3 flex overflow-x-auto pb-1" style={GAP} aria-label={tabWord(0)} data-strip>
+            {rows.map(({ item, verdict: gate, owned }) => {
               const cap = shapeOf(item.id)?.cap ?? 0
               const n = counts.get(item.id) ?? 0
               const chosen = visit.lifted === null && visit.sel === item.id
@@ -693,30 +714,30 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                     type="button"
                     onClick={() => visit.run({ pick: item.id })}
                     aria-pressed={chosen}
-                    aria-label={`${item.name}: ${owned ? `${n} of ${cap} placed here` : `${credits(item.price)}, not yours yet`}`}
+                    aria-label={tr('home.pickLabel', { owned: owned ? 'yes' : 'no', item: item.name, n, cap, price: cr(item.price) })}
                     className={`${BUTTON} flex items-center gap-2 px-3 text-left ${chosen ? t.pillOn : t.pill}`}
                     data-action="pick"
                     data-touch
                   >
                     {swatch(FINISH_COLOUR[shapeOf(item.id)?.boxes[0]?.finish ?? 'concrete'])}
                     <span className="min-w-0 flex-1 leading-tight">
-                      <span className="block truncate text-[12px] font-semibold">{nameOf(item.id)}</span>
-                      <span className="block text-[11px]" data-count>{owned ? `${n}/${cap} placed` : credits(item.price)}</span>
+                      <span className="block line-clamp-2 break-words text-[12px] font-semibold">{nameOf(item.id)}</span>
+                      <span className="block text-[11px]" data-count>{owned ? tr('home.placedCount', { n, cap }) : cr(item.price)}</span>
                     </span>
                   </button>
                   {!owned && (gate === GATE.bought ? (
                     <button
                       type="button"
                       onClick={() => visit.run({ order: item.id })}
-                      aria-label={`Order the ${item.name} for ${credits(item.price)}`}
+                      aria-label={tr('home.orderLabel', { item: item.name, price: cr(item.price) })}
                       className={`${BUTTON} px-3 font-semibold ${t.more}`}
                       data-action="order"
                       data-touch
                     >
-                      Order
+                      {tr('home.order')}
                     </button>
                   ) : (
-                    <span className={`text-[11px] leading-snug ${t.muted}`} data-why>{why}</span>
+                    <span className={`text-[11px] leading-snug ${t.muted}`} data-why>{whyWords(item, gate, balance)}</span>
                   ))}
                 </li>
               )
@@ -724,10 +745,10 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
           </ul>
         )}
 
-        {visit.tab === 2 && sky && <p className={`mt-3 text-[12px] leading-snug ${t.muted}`} data-finishes="walls">{SKY_WALLS}.</p>}
+        {visit.tab === 2 && sky && <p className={`mt-3 text-[12px] leading-snug ${t.muted}`} data-finishes="walls">{skyWalls()}.</p>}
 
         {(visit.tab === 1 || (visit.tab === 2 && !sky)) && (
-          <div className="mt-3 grid grid-cols-2" style={GAP} role="radiogroup" aria-label={visit.tab === 1 ? 'Floor' : 'Walls'} data-finishes={visit.tab === 1 ? 'floor' : 'walls'}>
+          <div className="mt-3 grid grid-cols-2" style={GAP} role="radiogroup" aria-label={tabWord(visit.tab)} data-finishes={visit.tab === 1 ? 'floor' : 'walls'}>
             {(visit.tab === 1 ? FLOORS : WALLS).map((line, i) => {
               const on = (visit.tab === 1 ? finish.floor : finish.wall) === i
               return (
@@ -743,7 +764,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                   data-touch
                 >
                   {swatch(line.style ? FINISH_COLOUR[line.style] : GLASS_COLOUR)}
-                  <span className="min-w-0 flex-1 truncate">{line.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{finishWords(line)}</span>
                 </button>
               )
             })}
@@ -752,8 +773,8 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
 
         {visit.tab === REST_TAB && (
           <div id={restId} className={`mt-3 rounded-noir-control border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest>
-            {(hooks.rest?.offer(home).lines ?? ['Resting is not offered here']).map((line) => <p key={line}>{line}</p>)}
-            <p className={`mt-1 ${t.muted}`}>{"Enter, Space, the pad's south button or Rest below rests here."}</p>
+            {(hooks.rest?.offer(home).lines ?? [tr('home.noRest')]).map((line) => <p key={line}>{line}</p>)}
+            <p className={`mt-1 ${t.muted}`}>{tr('home.restKeys')}</p>
           </div>
         )}
 
@@ -761,7 +782,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
 
         {staffTab && (
           <div id={staffId} className="mt-3" data-staff>
-            <div role="group" className="flex overflow-x-auto pb-1" style={GAP} aria-label="Your agents" data-agents>
+            <div role="group" className="flex overflow-x-auto pb-1" style={GAP} aria-label={tr('home.agents')} data-agents>
               {visit.staffAgents().map((a) => {
                 const at = visit.whereIs(a)
                 return (
@@ -770,7 +791,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                     type="button"
                     onClick={() => visit.run({ agent: a.name })}
                     aria-pressed={inHandName === a.name}
-                    aria-label={`${a.name}: ${at}`}
+                    aria-label={tr('home.agentLabel', { name: a.name, where: at })}
                     className={`${BUTTON} shrink-0 px-3 text-left leading-tight ${inHandName === a.name ? t.pillOn : t.pill}`}
                     data-action="agent"
                     data-name={a.name}
@@ -782,43 +803,46 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                 )
               })}
             </div>
-            <div role="group" className="mt-2 grid grid-cols-2" style={GAP} aria-label="Workstations here" data-stations>
+            <div role="group" className="mt-2 grid grid-cols-2" style={GAP} aria-label={tr('home.stations')} data-stations>
               {visit.stations(fit).map((p, i) => {
-                const who = visit.who(p)?.name ?? 'Nobody'
+                const who = visit.who(p)?.name ?? tr('home.nobody')
                 return (
                   <button
                     key={`${p.c},${p.r}`}
                     type="button"
                     onClick={() => visit.run({ press: { c: p.c, r: p.r } })}
                     aria-pressed={seat?.n === i + 1}
-                    aria-label={`Workstation ${i + 1}, ${placeWords(home, p)}: ${who}`}
+                    aria-label={tr('home.stationLabel', { n: i + 1, where: placeWords(home, p), who })}
                     className={`${BUTTON} min-w-0 break-words border px-3 text-left leading-tight ${seat?.n === i + 1 ? t.pillOn : t.pill}`}
                     data-action="station"
                     data-seat={`${p.c},${p.r}`}
                     data-touch
                   >
-                    Workstation {i + 1} · {who}
+                    {tr('home.stationRow', { n: i + 1, who })}
                   </button>
                 )
               })}
             </div>
-            <p className={`mt-2 text-[12px] leading-snug ${t.muted}`}>Choose an agent, move the cursor onto a workstation and press Post. They stand at it between visits, and step away while they are out with you.</p>
+            <p className={`mt-2 text-[12px] leading-snug ${t.muted}`}>{tr('home.staffHelp')}</p>
           </div>
         )}
 
         {fit.stored.length > 0 && (
           <div className={`mt-3 flex flex-wrap items-center rounded-noir-control border px-3 py-2 ${t.rule}`} style={GAP} data-stored={fit.stored.length}>
             <span className="min-w-0 flex-1 text-[12px] leading-snug">
-              Not placed here ({fit.stored.length}) · <span className={t.muted}>{fit.stored.map((p) => nameOf(p.id)).join(', ')}</span>
+              {tr('home.notPlaced', { n: fit.stored.length })} · <span className={t.muted}>{fit.stored.map((p) => nameOf(p.id)).join(', ')}</span>
             </span>
-            <button type="button" onClick={() => visit.run('clear')} aria-label="Clear the pieces not placed here" className={`${BUTTON} px-4 ${t.pill}`} data-action="clear" data-touch>Clear</button>
+            <button type="button" onClick={() => visit.run('clear')} aria-label={tr('home.clearLabel')} className={`${BUTTON} px-4 ${t.pill}`} data-action="clear" data-touch>{tr('home.clear')}</button>
           </div>
         )}
 
         <canvas
           ref={planRef}
           role="img"
-          aria-label={`Floor plan: ${sky ? 'the far windows at the top, the arrival' : 'the back wall at the top, the doorway'} at the bottom; ${fit.placed.length} of ${HOME_PIECES} pieces placed; the cursor at ${where}${staffTab ? `; ${visit.staffMarks().length} of ${visit.stations(fit).length} workstations staffed` : ''}`}
+          aria-label={tr('home.planLabel', {
+            sky: sky ? 'yes' : 'no', placed: fit.placed.length, max: HOME_PIECES, where,
+            staff: staffTab ? 'yes' : 'no', staffed: staffTab ? visit.staffMarks().length : 0, stations: staffTab ? visit.stations(fit).length : 0,
+          })}
           className="mx-auto mt-3 block touch-none select-none"
           style={{ width: cols * cell, height: (plan.r1 - plan.r0 + 1) * cell + DOOR_BAND }}
           data-plan
@@ -826,21 +850,21 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
         <p className="mt-2 min-h-[2.5rem] text-[12px] leading-snug" role="status" aria-live="polite" data-reason>{reason}</p>
       </div>
 
-      <div role="toolbar" aria-label="Furnishing" className={`flex flex-wrap items-center border-t px-5 pt-3 ${t.rule}`} style={GAP}>
-        <button type="button" onClick={() => visit.run('prev')} aria-label={staffTab ? 'Previous agent (Q)' : visit.tab === 1 || visit.tab === 2 ? 'Previous finish (Q)' : 'Previous piece (Q)'} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="prev" data-touch>◀</button>
-        <button type="button" onClick={() => visit.run('next')} aria-label={staffTab ? 'Next agent (E)' : visit.tab === 1 || visit.tab === 2 ? 'Next finish (E)' : 'Next piece (E)'} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="next" data-touch>▶</button>
-        <button type="button" onClick={() => visit.run('rotate')} aria-label="Rotate the piece (R)" className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="rotate" data-touch>Rotate</button>
+      <div role="toolbar" aria-label={tr('home.toolbar')} className={`flex flex-wrap items-center border-t px-5 pt-3 ${t.rule}`} style={GAP}>
+        <button type="button" onClick={() => visit.run('prev')} aria-label={keyed(tr('home.prevLabel', { what: cycles }), 'Q')} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="prev" data-touch>◀</button>
+        <button type="button" onClick={() => visit.run('next')} aria-label={keyed(tr('home.nextLabel', { what: cycles }), 'E')} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="next" data-touch>▶</button>
+        <button type="button" onClick={() => visit.run('rotate')} aria-label={keyed(tr('home.rotateLabel'), 'R')} className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="rotate" data-touch>{tr('home.rotate')}</button>
         {visit.tab === REST_TAB ? (
-          <button type="button" onClick={() => visit.run('place')} aria-label="Rest here (Enter)" aria-describedby={restId} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="rest" data-touch>Rest</button>
+          <button type="button" onClick={() => visit.run('place')} aria-label={keyed(tr('home.restLabel'), 'Enter')} aria-describedby={restId} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="rest" data-touch>{tr('home.restButton')}</button>
         ) : visit.tab === TOWER_TAB && floor ? (
-          <button type="button" onClick={() => visit.run('place')} disabled={floor.why !== null} aria-label={`${rideLabel(floor)} (Enter)`} aria-describedby={towerId} className={`${BUTTON} px-4 font-semibold ${floor.why !== null ? `${t.off} cursor-not-allowed` : t.buy}`} style={TARGET} data-action="floor" data-touch>{floor.up ? 'Go up' : 'Go down'}</button>
+          <button type="button" onClick={() => visit.run('place')} disabled={floor.why !== null} aria-label={keyed(rideLabel(floor), 'Enter')} aria-describedby={towerId} className={`${BUTTON} px-4 font-semibold ${floor.why !== null ? `${t.off} cursor-not-allowed` : t.buy}`} style={TARGET} data-action="floor" data-touch>{tr('home.ride', { up: floor.up ? 'yes' : 'no' })}</button>
         ) : (
-          <button type="button" onClick={() => visit.run('place')} aria-label={staffTab ? (inHandName ? `Post ${inHandName} at the workstation under the cursor (Enter)` : 'Post (Enter)') : hand ? `Place the ${nameOf(hand.id)} (Enter)` : 'Pick up the piece under the cursor (Enter)'} aria-describedby={staffTab ? staffId : undefined} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="place" data-touch>{staffTab ? 'Post' : 'Place'}</button>
+          <button type="button" onClick={() => visit.run('place')} aria-label={keyed(staffTab ? (inHandName ? tr('home.postLabel', { name: inHandName }) : tr('home.post')) : hand ? tr('home.placeLabel', { piece: nameOf(hand.id) }) : tr('home.pickUpLabel'), 'Enter')} aria-describedby={staffTab ? staffId : undefined} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="place" data-touch>{tr(staffTab ? 'home.post' : 'home.place')}</button>
         )}
-        <button type="button" onClick={() => visit.run('remove')} aria-label={staffTab ? 'Stand down the agent at this workstation (Delete)' : 'Remove the piece (Delete)'} className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="remove" data-touch>{staffTab ? 'Stand down' : 'Remove'}</button>
-        <button type="button" onClick={() => visit.run('undo')} disabled={undoOff} aria-label="Undo (Z)" className={`${BUTTON} px-3 ${undoOff ? `${t.off} cursor-not-allowed` : t.pill}`} style={TARGET} data-action="undo" data-touch>Undo</button>
-        <button type="button" onClick={() => visit.run('view')} aria-label="Turn the camera (C)" className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="view" data-touch>View</button>
-        <button type="button" onClick={onClose} aria-label="Done (Esc)" className={`${BUTTON} px-4 font-semibold ${t.primary}`} style={TARGET} data-action="done" data-touch>Done</button>
+        <button type="button" onClick={() => visit.run('remove')} aria-label={keyed(tr(staffTab ? 'home.standDownLabel' : 'home.removeLabel'), 'Delete')} className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="remove" data-touch>{tr(staffTab ? 'home.standDown' : 'home.remove')}</button>
+        <button type="button" onClick={() => visit.run('undo')} disabled={undoOff} aria-label={keyed(tr('home.undo'), 'Z')} className={`${BUTTON} px-3 ${undoOff ? `${t.off} cursor-not-allowed` : t.pill}`} style={TARGET} data-action="undo" data-touch>{tr('home.undo')}</button>
+        <button type="button" onClick={() => visit.run('view')} aria-label={keyed(tr('home.viewLabel'), 'C')} className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="view" data-touch>{tr('home.view')}</button>
+        <button type="button" onClick={onClose} aria-label={keyed(tr('shop.done'), 'Esc')} className={`${BUTTON} px-4 font-semibold ${t.primary}`} style={TARGET} data-action="done" data-touch>{tr('shop.done')}</button>
       </div>
     </>
   )
@@ -864,6 +888,8 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
   const furnishing = open && owned && furnish !== null && onRecord !== undefined && refusal === null
   usePadNav(cardRef, open && pad && !furnishing, padFrom)
   const width = useWidth(cardRef, open)
+  // Drawn again when the language changes (before the early return, so every render subscribes).
+  useLang()
 
   // The engine's refusals change by themselves (a network room joined or left, a headset put on): an owner's furnishing
   // and the ride's, read every frame while the card is open, and the card drawn again when one changes.
@@ -919,11 +945,13 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
   const free = item.price === 0
   const w = keeper.purse
   const sky = SKY_NOTES[home]
+  // Why the deed waits, as the shopkeeper's row says it (row.why, whyOf), in the language in use (shopWords.ts).
+  const why = row ? whyWords(item, verdict, w.credits()) : tr('shop.why', { why: 'unsold' })
   const floor = furnish?.tower?.where(room) ?? null
 
   const buy = () => {
     const r = keeper.buy(item.id)
-    setSaid({ home, text: r.verdict === GATE.bought ? (address ? `${name} is yours: ${address}` : `${name} is yours`) : r.message })
+    setSaid({ home, text: r.verdict === GATE.bought ? (address ? tr('shop.yoursAt', { item: name, place: address }) : tr('shop.yours', { item: name })) : buyWords(item, r.verdict, w.credits()) })
   }
 
   return (
@@ -933,7 +961,7 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
         tabIndex={-1}
         role="dialog"
         aria-modal="false"
-        aria-label={furnishing ? `Furnish ${name}` : name}
+        aria-label={furnishing ? tr('home.furnishTitle', { home: name }) : name}
         data-home={home}
         data-room={room}
         data-verdict={verdict}
@@ -946,8 +974,8 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
             <div className="text-base font-semibold leading-tight">{name}</div>
             {address && <div className={`text-[11px] uppercase tracking-wide ${t.muted}`} data-place>{address}</div>}
           </div>
-          {furnishing && <span className={`shrink-0 self-center rounded-full border px-3 py-1 text-[12px] font-semibold ${t.yours}`} data-yours>Yours</span>}
-          <button type="button" onClick={onClose} aria-label="Close" className={`${BUTTON} min-w-12 shrink-0 ${t.pill}`} data-touch>×</button>
+          {furnishing && <span className={`shrink-0 self-center rounded-full border px-3 py-1 text-[12px] font-semibold ${t.yours}`} data-yours>{tr('home.yours')}</span>}
+          <button type="button" onClick={onClose} aria-label={tr('shop.close')} className={`${BUTTON} min-w-12 shrink-0 ${t.pill}`} data-touch>×</button>
         </div>
 
         {furnishing && furnish && onRecord ? (
@@ -955,50 +983,50 @@ export function HomeCard({ visible, room, keeper, homeInfo, dark = false, pad = 
         ) : (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-2">
-              <p className="mt-2 leading-snug" data-tagline>{CITY_LINES[home]}</p>
-              {sky && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-sky>{floor ? sky : NO_SKY}</p>}
+              <p className="mt-2 leading-snug" data-tagline>{tr(TAGLINES[home])}</p>
+              {sky && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-sky>{floor ? tr('home.skyNote', { tower: sky }) : tr('home.noSky')}</p>}
               {floor && <FloorRow id={`home-floor-${room}`} f={floor} t={t} onRide={() => { const why = furnish?.tower?.ride(room); if (why) setSaid({ home, text: why }) }} />}
 
               <div className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-noir-control border px-3 py-2 ${t.rule}`} data-item={item.id}>
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold">Level {item.level} · {free ? 'Free' : credits(item.price)}</div>
-                  {!owned && verdict !== GATE.bought && <div className={`text-[11px] leading-snug ${t.muted}`} data-why>{row?.why ?? 'not for sale'}</div>}
+                  <div className="font-semibold">{tr('shop.terms', { level: item.level, price: free ? tr('home.free') : cr(item.price) })}</div>
+                  {!owned && verdict !== GATE.bought && <div className={`text-[11px] leading-snug ${t.muted}`} data-why>{why}</div>}
                 </div>
                 {owned ? (
-                  <span className={`rounded-full border px-4 py-1.5 text-[13px] font-semibold ${t.yours}`} data-yours>Yours</span>
+                  <span className={`rounded-full border px-4 py-1.5 text-[13px] font-semibold ${t.yours}`} data-yours>{tr('home.yours')}</span>
                 ) : (
                   <button
                     type="button"
                     onClick={buy}
                     disabled={verdict !== GATE.bought}
-                    title={verdict !== GATE.bought ? row?.why : undefined}
+                    title={verdict !== GATE.bought ? why : undefined}
                     className={`${BUTTON} px-5 font-semibold ${verdict === GATE.bought ? t.buy : `${t.off} cursor-not-allowed`}`}
                     data-action="buy"
                     data-touch
                   >
-                    {free ? 'Claim (free)' : 'Buy'}
+                    {free ? tr('home.claim') : tr('shop.buy')}
                   </button>
                 )}
               </div>
               {owned && refusal && <p className={`mt-2 text-[12px] leading-snug ${t.muted}`} data-refusal>{refusal}</p>}
-              {owned && refusal && furnish?.rest && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-rest-wait>Resting here waits for the same reason.</p>}
+              {owned && refusal && furnish?.rest && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-rest-wait>{tr('home.restWaits')}</p>}
 
               <div className={`mt-2 flex items-baseline justify-between gap-2 rounded-noir-control border px-3 py-2 ${t.rule}`} data-purse>
-                <span className="font-semibold">Level {w.level()} · {credits(w.credits())}</span>
-                <span className={`text-[11px] ${t.muted}`}>Your civic credits</span>
+                <span className="font-semibold">{tr('shop.purse', { level: w.level(), credits: cr(w.credits()) })}</span>
+                <span className={`text-[11px] ${t.muted}`}>{tr('shop.purseNote')}</span>
               </div>
-              {!owned && <p className={`mt-2 text-[11px] leading-snug ${t.muted}`} data-also>Also sold at {SHOP_INFO.designHouse.name}</p>}
+              {!owned && <p className={`mt-2 text-[11px] leading-snug ${t.muted}`} data-also>{tr('home.alsoSold', { shop: SHOP_INFO.designHouse.name })}</p>}
             </div>
 
             <p className={`min-h-[1.25rem] px-5 text-[12px] ${t.muted}`} role="status" aria-live="polite" data-said>{said.home === home ? said.text : ''}</p>
           </>
         )}
         {furnishing ? (
-          <div className={`px-5 py-3 text-[11px] ${t.muted}`} data-saved>Saved in this browser · Esc or B to finish</div>
+          <div className={`px-5 py-3 text-[11px] ${t.muted}`} data-saved>{tr('home.saved')}</div>
         ) : (
           <div className={`flex items-center justify-between gap-2 border-t px-5 py-3 ${t.rule}`}>
-            <span className={`text-[11px] ${t.muted}`}>Esc or B closes</span>
-            <button type="button" onClick={onClose} className={`${BUTTON} px-5 font-semibold ${t.primary}`} data-action="done" data-touch>Done</button>
+            <span className={`text-[11px] ${t.muted}`}>{tr('home.closes')}</span>
+            <button type="button" onClick={onClose} className={`${BUTTON} px-5 font-semibold ${t.primary}`} data-action="done" data-touch>{tr('shop.done')}</button>
           </div>
         )}
       </aside>

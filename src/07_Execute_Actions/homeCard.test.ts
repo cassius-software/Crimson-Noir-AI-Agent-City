@@ -19,7 +19,9 @@
  * sentence a rest at home can say passes the same screen. Its fifth, Staff, shows the player's own agents as a strip
  * of 48 px buttons, each with where the agent is under the name, and the workstations here as a list of 48 px buttons
  * that move the cursor, turns Place and Remove into Post and Stand down, keeps the store and the roster out of the
- * card, and every sentence staffing can say passes the same screen.
+ * card, and every sentence staffing can say passes the same screen. The card's words are the catalogs' (../lang/en/home.ts
+ * and shop.ts): this file holds the card to its tr() calls and screens the English lines; homeWords.test.ts holds them
+ * to the English the card said before, to the letter.
  * What breaks if it is removed? A tagline could fail the screen or name a real place, the card could buy around the
  * gate or swallow the HUD's key, the furnishing view could lose a control or an edit, and the deed rows could lose the
  * way to the home without anyone noticing.
@@ -36,7 +38,9 @@ import { createProgress, restOffer, restTake } from './progress.ts'
 import { AT, seal } from '../02_Define_The_Rules/progression.ts'
 import { GRID, DEPTH } from '../02_Define_The_Rules/homeGrid.ts'
 import { freshHomes, layoutOf, withHome } from '../05_Observe_Environment/homeStore.ts'
-import { STAFF_TAB, Visit, type StaffAgent, type StaffHooks } from './furnishVisit.ts'
+import { STAFF_TAB, Visit, nameOf, type StaffAgent, type StaffHooks } from './furnishVisit.ts'
+import { EN } from '../lang/en/index.ts'
+import { tr } from '../lang/store.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -57,11 +61,15 @@ function stringsIn(src: string, start: string, end: string): string[] {
 }
 
 const LINES = stringsIn(view, 'export const CITY_LINES: readonly string[] = Object.freeze([', '])')
-const NOTES = stringsIn(card, 'const SKY_NOTES: Readonly<Record<number, string>> = Object.freeze({', '})')
-/** The furnishing view's words for canPlace's verdicts, as the card writes them. */
-const VERDICTS = stringsIn(visitSrc, 'const VERDICT_WORDS: Readonly<Record<Verdict, string>> = Object.freeze({', '})')
-/** The furniture lines' short names on the plan and in the strip. */
-const SHORT = stringsIn(visitSrc, 'const SHORT: Readonly<Record<number, string>> = Object.freeze({', '})')
+/** The two tower deeds' sky-floor notes, as the card says them in English (home.skyNote: the Penthouse's, the Sky-Mansion's). */
+const NOTES = ['tower', 'spire'].map((tower) => tr('home.skyNote', { tower }))
+/** The catalog's lines for canPlace's verdicts, in canPlace's order, and the sky floor's arrival after them. */
+const VERDICT_LINES = ['Ok', 'Outside', 'Overlap', 'Doorway', 'Wall', 'Copies', 'Full', 'You', 'Sealed', 'Seat', 'Unowned'] as const
+const VERDICTS = VERDICT_LINES.map((k) => EN.home[`verdict${k}`])
+/** The furniture lines' short names on the plan and in the strip, in English. */
+const SHORT = [160, 161, 162, 163, 164, 165, 166, 167, 168].map(nameOf)
+/** Every English line of the card's catalogs: its own (home), and the shop card's for the purse, the prices, Buy and Done. */
+const WORDS = [...Object.values(EN.home), ...Object.values(EN.shop)].join('\n')
 /** Every button tag of a source, whole: an arrow function's `=>` inside an attribute is not the tag's end. */
 const buttonsIn = (src: string): string[] => src.match(/<button(?:=>|[^>])*>/g) ?? []
 
@@ -83,9 +91,12 @@ function clean(what: string, text: string): void {
 }
 
 test('one line per home, each a sentence; they, the sky-floor notes and the seven deed names all pass the screen', () => {
-  // The card shows the city's own line for the home (homeView.ts), so the doorstep and the city never tell two stories.
-  assert.ok(card.includes("import { CITY_LINES, type Draft, type FloorWhere } from './homeView.ts'"))
-  assert.ok(card.includes('<p className="mt-2 leading-snug" data-tagline>{CITY_LINES[home]}</p>'))
+  // The card shows the city's own line for the home (homeView.ts), through the catalogs: the English line of each home
+  // is CITY_LINES's to the letter, home by home, so the doorstep and the city never tell two stories.
+  assert.ok(card.includes('<p className="mt-2 leading-snug" data-tagline>{tr(TAGLINES[home])}</p>'))
+  const order = ['MicroLoft', 'Brownstone', 'TimberLoft', 'Penthouse', 'GlassVilla', 'Estate', 'SkyMansion'] as const
+  assert.ok(flat(card).includes(`const TAGLINES: readonly MsgKey[] = Object.freeze([ ${order.map((k) => `'home.tagline${k}',`).join(' ')} ])`), 'by home, in properties.ts order')
+  assert.deepEqual(order.map((k) => EN.home[`tagline${k}`]), LINES, 'each home\'s English line is the city\'s')
   assert.ok(!card.includes('HOME_LINES'), 'no second list of taglines in the card')
   assert.equal(LINES.length, 7, 'one line for each of the seven homes')
   assert.equal(new Set(LINES).size, 7, 'no two homes share a line')
@@ -111,7 +122,7 @@ test('one line per home, each a sentence; they, the sky-floor notes and the seve
     'the far windows at the top, the arrival',
   ]
   for (const words of fixed) {
-    assert.ok(card.includes(words), `the card says ${words}`)
+    assert.ok(WORDS.includes(words), `the card says ${words}`)
     clean('the card', words)
   }
   const said = [
@@ -121,15 +132,14 @@ test('one line per home, each a sentence; they, the sky-floor notes and the seve
     "The sky floor's walls are its windows: there is nothing to finish here", 'Keeps the arrival clear', 'This home has no sky floor in this map',
   ]
   for (const words of said) {
-    assert.ok(visitSrc.includes(words), `a visit says ${words}`)
+    assert.ok((visitSrc + WORDS).includes(words), `a visit says ${words}`)
     clean('a visit', words)
   }
 })
 
 test('the Penthouse and the Sky-Mansion say they have a sky floor', () => {
   assert.equal(NOTES.length, 2)
-  const keys = [...card.slice(card.indexOf('const SKY_NOTES'), card.indexOf('})', card.indexOf('const SKY_NOTES'))).matchAll(/\n\s*(\d+):/g)].map((m) => Number(m[1]))
-  assert.deepEqual(keys, [3, 6])
+  assert.ok(card.includes("const SKY_NOTES: Readonly<Record<number, string>> = Object.freeze({ 3: 'tower', 6: 'spire' })"), 'homes 3 and 6')
   assert.deepEqual([itemById(227)?.name, itemById(230)?.name], ['Crimson Tower Penthouse', 'Crown Spire Sky-Mansion'])
   for (const note of NOTES) assert.match(note, /^The residence at the foot of .+, with a sky floor up the (tower|spire)\.$/)
   assert.match(NOTES[0], /Crimson Tower/)
@@ -143,17 +153,18 @@ test('the card buys the deed through the shopkeeper\'s gate, offers Claim for th
   assert.ok(src.includes("const open = visible && item !== null && item.kind === 'deed'"), 'only a deed is shown')
   assert.ok(src.includes('const r = keeper.buy(item.id)'), 'the one shopkeeper, so the doorstep and the design house agree')
   assert.ok(!/purchaseGate|purse\.buy|saveShop/.test(src), 'never around the shopkeeper')
-  assert.ok(src.includes("{free ? 'Claim (free)' : 'Buy'}"))
+  assert.ok(src.includes("{free ? tr('home.claim') : tr('shop.buy')}"))
   assert.ok(src.includes('const free = item.price === 0'))
   assert.ok(src.includes('disabled={verdict !== GATE.bought}'), 'Buy only when the gate would sell')
-  assert.ok(src.includes('data-why>{row?.why'), 'the gate\'s reason, in words')
-  assert.ok(src.includes('data-yours>Yours</span>'), 'an owner sees Yours')
+  assert.ok(src.includes('data-why>{why}</div>'), 'the gate\'s reason, in words')
+  assert.ok(src.includes("const why = row ? whyWords(item, verdict, w.credits()) : tr('shop.why', { why: 'unsold' })"), 'the shopkeeper\'s row.why (whyOf), in the language in use')
+  assert.ok(src.includes("data-yours>{tr('home.yours')}</span>"), 'an owner sees Yours')
   assert.ok(src.includes('{!owned && <p'), 'the design house is named to a buyer')
-  assert.ok(src.includes('Also sold at {SHOP_INFO.designHouse.name}'))
+  assert.ok(src.includes("{tr('home.alsoSold', { shop: SHOP_INFO.designHouse.name })}"))
   assert.ok(src.includes('const sky = SKY_NOTES[home]'))
   // The card is a room's (a hall, or a sky floor); the deed it shows is that room's deed.
   assert.ok(src.includes('const home = room === null ? null : deedOf(room)'))
-  assert.ok(src.includes('{sky && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-sky>{floor ? sky : NO_SKY}</p>}'), 'a tower deed without a floor in this map says so')
+  assert.ok(src.includes('{sky && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-sky>{floor ? tr(\'home.skyNote\', { tower: sky }) : tr(\'home.noSky\')}</p>}'), 'a tower deed without a floor in this map says so')
   assert.ok(src.includes('const floor = furnish?.tower?.where(room) ?? null'))
   // What the smoke test and the wiring tests look for.
   for (const mark of ['data-home={home}', 'data-room={room}', 'data-floor={f.up ? \'up\' : \'down\'}', 'data-floor-why>', 'data-action="floor"', 'data-owned={owned || undefined}', 'data-action="buy"', 'data-action="done"', 'data-purse>', 'data-said>', 'data-place>{address}']) {
@@ -191,8 +202,8 @@ test('Esc, B, the close button and Done put the card away through the host; H an
   assert.ok(!/KeyH|Backquote|'`'/.test(src), 'the HUD\'s H and the console\'s ` are never taken')
   assert.ok(src.includes('if (!closes(e)) return e.preventDefault() e.stopPropagation() onClose()'), 'only a closing key is stopped')
   assert.equal(src.match(/onClick=\{onClose\}/g)?.length, 3, 'the close button, the deed view\'s Done and the furnishing view\'s Done')
-  assert.ok(src.includes('aria-label="Close"'))
-  assert.ok(src.includes('aria-label="Done (Esc)"'))
+  assert.ok(src.includes("aria-label={tr('shop.close')}"))
+  assert.ok(src.includes("aria-label={keyed(tr('shop.done'), 'Esc')}"))
   assert.ok(src.includes('usePadNav(cardRef, open && pad && !furnishing, padFrom)'), 'in the deed view a pad presses and moves between the buttons, unless the host hands the pad elsewhere; only the player\'s pads; the furnishing view reads its own')
   assert.ok(src.includes('dark = false, pad = true, padFrom, record = NO_RECORD, onRecord, furnish = null, onClose }: HomeCardProps'), 'the pad is the card\'s unless the host says otherwise')
   // The deed view's pad close: East (B) and Menu, by edges, so the press that opened the card never closes it.
@@ -249,16 +260,18 @@ test('in split screen the card reads only the player\'s pads: another seat\'s A 
 })
 
 test('the furnishing view says the plan\'s words for every verdict, and each furniture line has a short name with its own initial', () => {
-  // Section 6 of the homes plan, in canPlace's order; N is the line's cap in one home.
+  // Section 6 of the homes plan, in canPlace's order; {cap} is the line's cap in one home (home.verdict*).
   assert.deepEqual(VERDICTS, [
     'Fits', 'Outside the room', 'Something is already there', 'Keeps the doorway clear', 'Goes against a wall',
-    'N of these is the most for one room', '16 pieces is the most a room holds', 'You are standing there',
+    '{cap, number, integer} of these is the most for one room', '16 pieces is the most a room holds', 'You are standing there',
     'Would cut off part of the room', 'Would block a workstation\'s seat', 'Not yours yet: Order it',
   ])
-  const keys = [...visitSrc.slice(visitSrc.indexOf('const VERDICT_WORDS'), visitSrc.indexOf('})', visitSrc.indexOf('const VERDICT_WORDS'))).matchAll(/\n\s*(\w+):/g)].map((m) => m[1])
-  assert.deepEqual(keys, ['ok', 'outside', 'overlap', 'doorway', 'wall', 'copies', 'full', 'you', 'sealed', 'seat', 'unowned'])
-  assert.ok(visitSrc.includes("VERDICT_WORDS[v].replace(/^N\\b/, String(shapeOf(id)?.cap ?? ''))"), 'N becomes the line\'s cap')
-  for (const words of VERDICTS) clean('a verdict', words.replace(/^N\b/, '2'))
+  const table = visitSrc.slice(visitSrc.indexOf('const VERDICT_KEYS'), visitSrc.indexOf('})', visitSrc.indexOf('const VERDICT_KEYS')))
+  const keys = [...table.matchAll(/(\w+): 'home\.verdict(\w+)'/g)].map((m) => [m[1], m[2]])
+  assert.deepEqual(keys.map(([k]) => k), ['ok', 'outside', 'overlap', 'doorway', 'arrival', 'wall', 'copies', 'full', 'you', 'sealed', 'seat', 'unowned'])
+  assert.deepEqual(keys.filter(([k]) => k !== 'arrival').map(([, line]) => line), [...VERDICT_LINES], 'each verdict its own line')
+  assert.ok(visitSrc.includes("tr(VERDICT_KEYS[v === 'doorway' && room >= DEPTH.length ? 'arrival' : v], { cap: shapeOf(id)?.cap ?? 0 })"), '{cap} is the line\'s cap')
+  for (const words of [...VERDICTS, EN.home.verdictArrival]) clean('a verdict', words.replace('{cap, number, integer}', '2'))
   // The nine lines, 160 to 168: each a furniture line in the catalogue, named shortly, no two with one initial on the plan.
   const ids = [...visitSrc.slice(visitSrc.indexOf('const SHORT'), visitSrc.indexOf('})', visitSrc.indexOf('const SHORT'))).matchAll(/\n\s*(\d+):/g)].map((m) => Number(m[1]))
   assert.deepEqual(ids, [160, 161, 162, 163, 164, 165, 166, 167, 168])
@@ -343,7 +356,7 @@ test('the furnishing view: every committed edit reaches the host as the whole re
   assert.ok(src.includes('const refusal = open && owned && furnish !== null && room !== null ? furnish.refusal(room) : null'))
   assert.ok(src.includes('const furnishing = open && owned && furnish !== null && onRecord !== undefined && refusal === null'))
   assert.ok(src.includes('{owned && refusal && <p className={`mt-2 text-[12px] leading-snug ${t.muted}`} data-refusal>{refusal}</p>}'))
-  assert.ok(src.includes('aria-label={furnishing ? `Furnish ${name}` : name}'))
+  assert.ok(src.includes("aria-label={furnishing ? tr('home.furnishTitle', { home: name }) : name}"))
   assert.ok(src.includes('<Furnisher key={room} home={room} keeper={keeper} record={record} onRecord={onRecord} hooks={furnish}'))
   // The visit (furnishVisit.ts; furnishVisit.test.ts runs it): what stands here is what the engine draws (fitLayout
   // with the lines owned); a piece goes down only where canPlace says.
@@ -359,7 +372,7 @@ test('the furnishing view: every committed edit reaches the host as the whole re
   assert.ok(visit.includes('this.record = withHome(this.record, this.home, layout) this.produced.add(this.record) this.io.onRecord(this.record)'))
   assert.ok(visit.includes('if ((this.record[this.home] ?? null) !== step.layout) this.send(step.layout)'), 'Undo hands the layout before back')
   // Order buys through the same gate as the design house.
-  assert.ok(visit.includes('const r = this.io.keeper.buy(id) if (r.verdict !== GATE.bought) { this.say(r.message); return }'))
+  assert.ok(visit.includes('const r = this.io.keeper.buy(id), item = itemById(id), left = this.io.keeper.purse.credits() if (!item || r.verdict !== GATE.bought) { this.say(item ? buyWords(item, r.verdict, left) : r.message); return }'))
   assert.ok(!/purchaseGate|purse\.buy|saveShop/.test(src))
   // The engine begins furnishing, follows the draft, and the visit settles when it ends.
   assert.ok(src.includes('useEffect(() => { hooks.begin(home) }, [hooks, home])'))
@@ -369,7 +382,7 @@ test('the furnishing view: every committed edit reaches the host as the whole re
   assert.ok(settle.includes('const back = this.returned(p)') && settle.includes('this.send(layoutOf(f.floor, f.wall, back.placed, back.stored))'), 'a piece in hand goes back where it was, at its place in the saved order')
   assert.ok(settle.includes('this.io.hooks.setDraft(null)'), 'and the draft is taken away')
   // What the smoke test reads.
-  for (const mark of ['data-furnishing', 'data-cursor={`${c},${r}`}', 'data-piece={handId ?? \'\'}', 'data-placed={fit.placed.length}', 'data-furnish={furnishing || undefined}', 'data-line={item.id}', 'data-action="order"', 'data-action="pick"', 'data-action="place"', 'data-count>', 'data-stored={fit.stored.length}', 'data-plan', 'data-reason>{reason}</p>', 'data-saved>Saved in this browser · Esc or B to finish</div>']) {
+  for (const mark of ['data-furnishing', 'data-cursor={`${c},${r}`}', 'data-piece={handId ?? \'\'}', 'data-placed={fit.placed.length}', 'data-furnish={furnishing || undefined}', 'data-line={item.id}', 'data-action="order"', 'data-action="pick"', 'data-action="place"', 'data-count>', 'data-stored={fit.stored.length}', 'data-plan', 'data-reason>{reason}</p>', "data-saved>{tr('home.saved')}</div>"]) {
     assert.ok(src.includes(mark), `missing ${mark}`)
   }
 })
@@ -421,35 +434,36 @@ test('the Rest tab: the panel shows the host\'s words (hooks.rest.offer), never 
   assert.ok(visit.includes("export const TABS = Object.freeze(['Furniture', 'Floor', 'Walls', 'Rest', 'Staff'] as const)"))
   assert.ok(visit.includes('export const REST_TAB = 3'))
   assert.ok(visit.includes("case 'place': if (this.tab === REST_TAB) this.rest(); else if (this.tab === TOWER_TAB) this.ride(); else this.place(); return"), 'Enter, Space, A and the button rest in the Rest tab (and ride in the Tower tab)')
-  assert.ok(visit.includes("this.say(this.io.hooks.rest?.take(this.home) ?? 'Resting is not offered here')"))
+  assert.ok(visit.includes("this.say(this.io.hooks.rest?.take(this.home) ?? tr('home.noRest'))"))
   // The panel: the host's lines as they come, then the hint; the card computes nothing of a rest.
   assert.ok(src.includes('const restId = `home-rest-${home}`'))
-  assert.ok(src.includes("{visit.tab === REST_TAB && ( <div id={restId} className={`mt-3 rounded-noir-control border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest> {(hooks.rest?.offer(home).lines ?? ['Resting is not offered here']).map((line) => <p key={line}>{line}</p>)}"))
-  assert.ok(src.includes(`{"Enter, Space, the pad's south button or Rest below rests here."}`))
+  assert.ok(src.includes("{visit.tab === REST_TAB && ( <div id={restId} className={`mt-3 rounded-noir-control border px-3 py-2 text-[12px] leading-snug ${t.rule}`} data-rest> {(hooks.rest?.offer(home).lines ?? [tr('home.noRest')]).map((line) => <p key={line}>{line}</p>)}"))
+  assert.ok(src.includes("{tr('home.restKeys')}"))
   assert.ok(!/progress\.ts'|progression\.ts'|restBonus|homeRest|restAtHome|pageProgress|comfortOf/.test(src), 'nothing of the keeper or the rules in the card')
   assert.ok(!/progress\.ts'|progression\.ts'|restBonus|homeRest|restAtHome|pageProgress/.test(visit), 'nor in the visit')
   // The toolbar: Rest in Place's spot, the same size and colour, named for Enter and described by the panel.
   const toolbar = src.slice(src.indexOf('<div role="toolbar"'), src.indexOf('</div>', src.indexOf('<div role="toolbar"')))
   const restButton = buttonsIn(toolbar).find((b) => b.includes('data-action="rest"'))
   assert.ok(restButton, 'a Rest button')
-  for (const part of ["onClick={() => visit.run('place')}", 'aria-label="Rest here (Enter)"', 'aria-describedby={restId}', 'className={`${BUTTON} px-4 font-semibold ${t.buy}`}', 'style={TARGET}', 'data-touch']) {
+  for (const part of ["onClick={() => visit.run('place')}", "aria-label={keyed(tr('home.restLabel'), 'Enter')}", 'aria-describedby={restId}', 'className={`${BUTTON} px-4 font-semibold ${t.buy}`}', 'style={TARGET}', 'data-touch']) {
     assert.ok(restButton.includes(part), `the Rest button: ${part}`)
   }
   assert.ok(toolbar.includes('{visit.tab === REST_TAB ? ( <button'), 'Rest only in the Rest tab, Place everywhere else')
-  assert.ok(toolbar.includes('data-action="rest" data-touch>Rest</button> ) : visit.tab === TOWER_TAB && floor ? ( <button'))
-  assert.ok(toolbar.includes("data-action=\"floor\" data-touch>{floor.up ? 'Go up' : 'Go down'}</button> ) : ( <button"), 'Place everywhere else')
-  assert.ok(toolbar.includes("aria-label={staffTab ? 'Previous agent (Q)' : visit.tab === 1 || visit.tab === 2 ? 'Previous finish (Q)' : 'Previous piece (Q)'}"))
-  assert.ok(toolbar.includes("aria-label={staffTab ? 'Next agent (E)' : visit.tab === 1 || visit.tab === 2 ? 'Next finish (E)' : 'Next piece (E)'}"))
+  assert.ok(toolbar.includes("data-action=\"rest\" data-touch>{tr('home.restButton')}</button> ) : visit.tab === TOWER_TAB && floor ? ( <button"))
+  assert.ok(toolbar.includes("data-action=\"floor\" data-touch>{tr('home.ride', { up: floor.up ? 'yes' : 'no' })}</button> ) : ( <button"), 'Place everywhere else')
+  assert.ok(src.includes("const cycles = staffTab ? 'agent' : visit.tab === 1 || visit.tab === 2 ? 'finish' : 'piece'"), 'the agents, the finishes or the pieces')
+  assert.ok(toolbar.includes("aria-label={keyed(tr('home.prevLabel', { what: cycles }), 'Q')}"))
+  assert.ok(toolbar.includes("aria-label={keyed(tr('home.nextLabel', { what: cycles }), 'E')}"))
   // The finishes only in Floor and Walls, and the arrows move the cursor in the Rest tab as in Furniture.
   assert.ok(src.includes('{(visit.tab === 1 || (visit.tab === 2 && !sky)) && ( <div className="mt-3 grid grid-cols-2"'), 'a sky floor\'s Walls tab has no finishes')
-  assert.ok(src.includes('{visit.tab === 2 && sky && <p className={`mt-3 text-[12px] leading-snug ${t.muted}`} data-finishes="walls">{SKY_WALLS}.</p>}'))
+  assert.ok(src.includes('{visit.tab === 2 && sky && <p className={`mt-3 text-[12px] leading-snug ${t.muted}`} data-finishes="walls">{skyWalls()}.</p>}'))
   assert.ok(!src.includes('visit.tab !== 0'))
   assert.ok(src.includes('const finish = tab === 1 || tab === 2'))
   // Five tabs wrap on a narrow phone.
-  assert.ok(src.includes('<div role="tablist" aria-label={floor ? \'Furnish, rest, staff or ride\' : \'Furnish, rest or staff\'} className="mt-2 flex flex-wrap" style={GAP}>'))
+  assert.ok(src.includes('<div role="tablist" aria-label={tr(\'home.tabs\', { tower: floor ? \'yes\' : \'no\' })} className="mt-2 flex flex-wrap" style={GAP}>'))
   assert.ok(src.includes("{(floor ? [...TABS, 'Tower'] : TABS).map((name, i) => ("), 'six tabs where the home has a sky floor in this map')
   // The deed view in a network room: resting waits with furnishing.
-  assert.ok(src.includes('{owned && refusal && furnish?.rest && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-rest-wait>Resting here waits for the same reason.</p>}'))
+  assert.ok(src.includes('{owned && refusal && furnish?.rest && <p className={`mt-1 text-[12px] leading-snug ${t.muted}`} data-rest-wait>{tr(\'home.restWaits\')}</p>}'))
   for (const words of ['Resting is not offered here', "Enter, Space, the pad's south button or Rest below rests here.", 'Resting here waits for the same reason.', 'Rest here (Enter)', 'Furnish, rest or staff']) clean('the Rest tab', words)
 })
 
@@ -458,14 +472,14 @@ test('the floor row and the Tower tab: Go up and Go down with their spoken names
   // The row: its heading, how far up (or that you are up there), and why the ride waits in a live line the button points at.
   const row = src.slice(src.indexOf('function FloorRow('), src.indexOf('interface FurnisherProps'))
   assert.ok(row.length > 500, 'the row read whole')
-  assert.ok(row.includes('<div className="font-semibold">Sky floor</div>'))
-  assert.ok(row.includes("{f.up ? `${f.metres} m up the tower, behind clear glass on all four sides.` : `You are ${f.metres} m up the tower.`}"))
+  assert.ok(row.includes(`<div className="font-semibold">{tr('home.skyFloor')}</div>`))
+  assert.ok(row.includes("{tr(f.up ? 'home.floorUp' : 'home.floorHere', { metres: f.metres })}"))
   assert.ok(row.includes('<p id={id} className={`text-[12px] leading-snug ${t.muted}`} role="status" aria-live="polite" data-floor-why>{f.why ?? \'\'}</p>'))
   assert.ok(row.includes('aria-describedby={off ? id : undefined}') && row.includes('disabled={off}'), 'while it waits, the button is off and points at why')
-  assert.ok(row.includes("{f.up ? 'Go up' : 'Go down'}"))
-  assert.ok(src.includes("const rideLabel = (f: FloorWhere): string => (f.up ? `Go up to the sky floor, ${f.metres} metres up` : \"Go down to the home's doorway\")"))
+  assert.ok(row.includes("{tr('home.ride', { up: f.up ? 'yes' : 'no' })}"))
+  assert.ok(src.includes("function rideLabel(f: FloorWhere): string { return tr('home.rideLabel', { up: f.up ? 'yes' : 'no', metres: f.metres }) }"))
   assert.ok(row.includes('aria-label={rideLabel(f)}'), 'the spoken name says where it goes')
-  assert.ok(row.includes("{!onRide && <p className={`text-[12px] leading-snug ${t.muted}`}>{\"Enter, Space or the pad's south button rides.\"}</p>}"), 'in the Tower tab, how its keys ride')
+  assert.ok(row.includes("{!onRide && <p className={`text-[12px] leading-snug ${t.muted}`}>{tr('home.rideKeys')}</p>}"), 'in the Tower tab, how its keys ride')
   // The deed view's row rides through the host and says why not in the card's own line; the Tower tab's row has no button
   // of its own (the toolbar's rides), and both only where the host reports a floor.
   assert.ok(src.includes('{floor && <FloorRow id={`home-floor-${room}`} f={floor} t={t} onRide={() => { const why = furnish?.tower?.ride(room); if (why) setSaid({ home, text: why }) }} />}'))
@@ -474,7 +488,7 @@ test('the floor row and the Tower tab: Go up and Go down with their spoken names
   const toolbar = src.slice(src.indexOf('<div role="toolbar"'), src.indexOf('</div>', src.indexOf('<div role="toolbar"')))
   const ride = buttonsIn(toolbar).find((b) => b.includes('data-action="floor"'))
   assert.ok(ride, 'the toolbar\'s ride')
-  for (const part of ["onClick={() => visit.run('place')}", 'disabled={floor.why !== null}', 'aria-label={`${rideLabel(floor)} (Enter)`}', 'aria-describedby={towerId}', 'style={TARGET}', 'data-touch']) {
+  for (const part of ["onClick={() => visit.run('place')}", 'disabled={floor.why !== null}', "aria-label={keyed(rideLabel(floor), 'Enter')}", 'aria-describedby={towerId}', 'style={TARGET}', 'data-touch']) {
     assert.ok(ride.includes(part), `the ride: ${part}`)
   }
   // Digit6 reaches the Tower tab only where the visit has six tabs; the triggers wrap by the visit's count (Visit.toTab,
@@ -486,7 +500,7 @@ test('the floor row and the Tower tab: Go up and Go down with their spoken names
   assert.ok(src.includes("const read = () => `${owned ? furnish.refusal(room) : ''}|${furnish.tower?.where(room)?.why}`"))
   // The plan upstairs: its own rows and columns, the arrival hatched, named for a screen reader.
   assert.ok(src.includes('const p = planOf(o.home)'))
-  assert.ok(src.includes("aria-label={`Floor plan: ${sky ? 'the far windows at the top, the arrival' : 'the back wall at the top, the doorway'} at the bottom;"))
+  assert.ok(src.includes("aria-label={tr('home.planLabel', { sky: sky ? 'yes' : 'no', placed: fit.placed.length, max: HOME_PIECES, where,"))
   assert.ok(src.includes('style={{ width: cols * cell, height: (plan.r1 - plan.r0 + 1) * cell + DOOR_BAND }}'))
 })
 
@@ -522,41 +536,41 @@ test('the Staff tab: a strip of the player\'s agents with where each is, and a l
   // and in the label), the list of workstations, and the hint.
   assert.ok(src.includes('const staffId = `home-staff-${home}`'))
   assert.ok(src.includes('{staffTab && ( <div id={staffId} className="mt-3" data-staff>'))
-  assert.ok(src.includes('<div role="group" className="flex overflow-x-auto pb-1" style={GAP} aria-label="Your agents" data-agents>'))
+  assert.ok(src.includes('<div role="group" className="flex overflow-x-auto pb-1" style={GAP} aria-label={tr(\'home.agents\')} data-agents>'))
   assert.ok(src.includes('{visit.staffAgents().map((a) => { const at = visit.whereIs(a)'), 'where each agent is, in the visit\'s words')
   const agent = buttonsIn(src).find((b) => b.includes('data-action="agent"'))
   assert.ok(agent, 'an agent button')
-  for (const part of ['onClick={() => visit.run({ agent: a.name })}', 'aria-pressed={inHandName === a.name}', 'aria-label={`${a.name}: ${at}`}', '${BUTTON}', 'data-name={a.name}', 'data-touch']) {
+  for (const part of ['onClick={() => visit.run({ agent: a.name })}', 'aria-pressed={inHandName === a.name}', "aria-label={tr('home.agentLabel', { name: a.name, where: at })}", '${BUTTON}', 'data-name={a.name}', 'data-touch']) {
     assert.ok(agent.includes(part), `the agent button: ${part}`)
   }
   assert.ok(src.includes('data-touch > <span className="block font-semibold">{a.name}</span> <span className="block text-[12px]" data-where>{at}</span> </button>'),
     'its text label is the name over where the agent is (data-where), as its aria-label says')
   // The list: one button per workstation here in reading order, a tap moving the cursor onto it (a second posts, as any
   // press on the cursor's cell), the one under the cursor pressed.
-  assert.ok(src.includes('<div role="group" className="mt-2 grid grid-cols-2" style={GAP} aria-label="Workstations here" data-stations> {visit.stations(fit).map((p, i) => { const who = visit.who(p)?.name ?? \'Nobody\''))
+  assert.ok(src.includes('<div role="group" className="mt-2 grid grid-cols-2" style={GAP} aria-label={tr(\'home.stations\')} data-stations> {visit.stations(fit).map((p, i) => { const who = visit.who(p)?.name ?? tr(\'home.nobody\')'))
   const station = buttonsIn(src).find((b) => b.includes('data-action="station"'))
   assert.ok(station, 'a workstation button')
   for (const part of [
-    'onClick={() => visit.run({ press: { c: p.c, r: p.r } })}', 'aria-pressed={seat?.n === i + 1}', 'aria-label={`Workstation ${i + 1}, ${placeWords(home, p)}: ${who}`}',
+    'onClick={() => visit.run({ press: { c: p.c, r: p.r } })}', 'aria-pressed={seat?.n === i + 1}', "aria-label={tr('home.stationLabel', { n: i + 1, where: placeWords(home, p), who })}",
     'data-seat={`${p.c},${p.r}`}', '${BUTTON}', 'data-touch',
     // A 24-letter name (roster.ts NAME_MAX) wraps inside its half of the row instead of spilling past the card's edge.
     '${BUTTON} min-w-0 break-words border',
   ]) {
     assert.ok(station.includes(part), `the workstation button: ${part}`)
   }
-  assert.ok(src.includes('data-touch > Workstation {i + 1} · {who} </button>'), 'its text label is its number and who stands there')
+  assert.ok(src.includes("data-touch > {tr('home.stationRow', { n: i + 1, who })} </button>"), 'its text label is its number and who stands there')
   // The toolbar: Post and Stand down are Place's and Remove's own buttons (the data-action list is unchanged), named for their keys.
   const toolbar = src.slice(src.indexOf('<div role="toolbar"'), src.indexOf('</div>', src.indexOf('<div role="toolbar"')))
   const place = buttonsIn(toolbar).find((b) => b.includes('data-action="place"'))!
-  assert.ok(place.includes("aria-label={staffTab ? (inHandName ? `Post ${inHandName} at the workstation under the cursor (Enter)` : 'Post (Enter)') : hand"))
+  assert.ok(place.includes("aria-label={keyed(staffTab ? (inHandName ? tr('home.postLabel', { name: inHandName }) : tr('home.post')) : hand"))
   assert.ok(place.includes('aria-describedby={staffTab ? staffId : undefined}'))
-  assert.ok(toolbar.includes("data-action=\"place\" data-touch>{staffTab ? 'Post' : 'Place'}</button>"))
-  assert.ok(toolbar.includes("aria-label={staffTab ? 'Stand down the agent at this workstation (Delete)' : 'Remove the piece (Delete)'}"))
-  assert.ok(toolbar.includes("data-action=\"remove\" data-touch>{staffTab ? 'Stand down' : 'Remove'}</button>"))
+  assert.ok(toolbar.includes("data-action=\"place\" data-touch>{tr(staffTab ? 'home.post' : 'home.place')}</button>"))
+  assert.ok(toolbar.includes("aria-label={keyed(tr(staffTab ? 'home.standDownLabel' : 'home.removeLabel'), 'Delete')}"))
+  assert.ok(toolbar.includes("data-action=\"remove\" data-touch>{tr(staffTab ? 'home.standDown' : 'home.remove')}</button>"))
   // The plan: each posted agent's disc and initial, and the cursor round the workstation under it; its label counts the
   // workstations staffed in the Staff tab.
   assert.ok(src.includes('staff: visit.staffMarks(), seat: seat?.p ?? null'))
-  assert.ok(src.includes('the cursor at ${where}${staffTab ? `; ${visit.staffMarks().length} of ${visit.stations(fit).length} workstations staffed` : \'\'}`}'))
+  assert.ok(src.includes("staff: staffTab ? 'yes' : 'no', staffed: staffTab ? visit.staffMarks().length : 0, stations: staffTab ? visit.stations(fit).length : 0,"))
   assert.ok(src.includes('const f = (o.hand && footprint(o.hand)) ?? (o.seat && footprint(o.seat)) ?? { c: o.cursor.c, r: o.cursor.r, cols: 1, rows: 1 }'))
   assert.ok(src.includes('staff: \'#e7e9ec\','))
   // An agent out with the player is a faded disc, so the plan never shows someone the room shows empty; the alpha is
@@ -570,17 +584,17 @@ test('the Staff tab: a strip of the player\'s agents with where each is, and a l
   assert.ok(!/from '[^']*(?:staffStore|roster)\.ts'|from '\.\.\/08_Swarm/.test(visit), 'nor in the visit')
   assert.ok(!/loadStaff|saveStaff|localStorage/.test(src + visit), 'neither reads nor writes the browser\'s store')
   const words = [
-    'Your agents', 'Workstations here', 'Workstation', 'Nobody', ' workstations staffed', 'Previous agent (Q)', 'Next agent (E)', 'Post', ' at the workstation under the cursor (Enter)', 'Post (Enter)',
-    'Stand down the agent at this workstation (Delete)', 'Stand down',
+    'Your agents', 'Workstations here', 'Workstation', 'Nobody', ' workstations staffed', 'Previous agent', 'Next agent', 'Post', ' at the workstation under the cursor', '{label} ({key})',
+    'Stand down the agent at this workstation', 'Stand down',
     'Choose an agent, move the cursor onto a workstation and press Post. They stand at it between visits, and step away while they are out with you.', 'Furnish, rest or staff', 'Staff',
     'Free', ' · out with you', 'Workstation moved or put away', 'Workstations turn in the Furniture tab', ' (moved from ',
   ]
   for (const w of words) {
-    assert.ok(card.includes(w) || visitSrc.includes(w), `the card says ${w}`)
+    assert.ok(WORDS.includes(w), `the card says ${w}`)
     clean('the Staff tab', w)
   }
   // No desk in the player's words, and nothing a posted agent does not do.
-  for (const w of [...words, ...stringsIn(visitSrc, 'const NO_AGENTS = ', '\n')]) assert.doesNotMatch(w, /\bdesks?\b|\bsit|\bseated\b|\bworks\b|\bearn|\bassigned\b|\blane\b|\bteam\b/i, w)
+  for (const w of [...words, EN.home.noAgents]) assert.doesNotMatch(w, /\bdesks?\b|\bsit|\bseated\b|\bworks\b|\bearn|\bassigned\b|\blane\b|\bteam\b/i, w)
 })
 
 test('every sentence staffing can say passes the card\'s screen', () => {

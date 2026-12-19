@@ -15,6 +15,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, second slice, cards: a home's card.** The deed, the sky floor's row and the whole furnishing view
+  (tabs, furniture strip, finishes, floor plan, toolbar, the reason line and every line a visit says after a press,
+  the Staff tab's included) come from the catalogs (`src/lang/en/home.ts`, 108 lines; the purse, the prices, Buy and
+  Done are the shop card's). The furniture's short names and the floor and wall finishes are translated; the
+  catalogue's names, a home's name and address and the agents' names stay as they are. What the city hands the card
+  ready made (a rest's words, why the engine waits, another home's name) is still English. `homeWords.test.ts` holds
+  every line to the English the card said before, to the letter, over a spread of names, numbers and states; English
+  is unchanged. French, Spanish, Brazilian Portuguese and German have the new lines, still previews, written by Claude
+  and not yet read by a native speaker.
 - **Languages, second slice, cards: the city action card and a shop's card.** Their words come from the catalogs
   (`src/lang/en/act.ts`, 8 lines; `src/lang/en/shop.ts`, 29 lines). A clamped number on the action card keeps every
   digit it has, in the language's own. A shop's sentences are built in `07_Execute_Actions/shopWords.ts` and held to
