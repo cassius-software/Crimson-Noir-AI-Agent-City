@@ -182,9 +182,12 @@ test('other languages are covered as they are typed in Latin letters, in exactly
 })
 
 test('text the screen cannot read is refused as unreadable, with no phrase; look-alikes, Latin letters of other alphabets and Greek notation are read', () => {
-  for (const t of ['操你妈', 'Привет, как дела?', 'Γειά σου κόσμε', 'שלום לכולם', 'こんにちは', 'مرحبا', 'naïve café — 東京']) {
+  // The scripts no list covers yet (Bengali, Tamil, Georgian, Armenian, Ge'ez, Khmer), a word that mixes two scripts the
+  // lists read, and, under a custom lexicon, every script but Latin (it brings no lists of other scripts).
+  for (const t of ['আমি ভালো আছি', 'வணக்கம்', 'გამარჯობა', 'Բարեւ ձեզ', 'ሰላም', 'សួស្តី', 'Приветمرحبا']) {
     assert.deepEqual(screen(t), { admissible: false, category: UNREADABLE }, t)
   }
+  for (const t of ['Привет, как дела?', '你好', 'naïve café — 東京']) assert.deepEqual(screen(t, { violence: ['quarterly report'] }), { admissible: false, category: UNREADABLE }, t)
   // A word of the lexicon written in look-alike letters is refused for the word, not for being unreadable; so is one
   // turned upside down, whether the line was turned round or each letter in its place.
   for (const [t, term] of [['сука', 'cyka'], ['kіll', 'kill'], ['ѕhіt', 'shit'], ['mοron', 'moron'], ['ɟnɔʞ ʎon', 'fuck'], ['noʎ ʞɔnɟ', 'fuck']] as const) assert.equal(screen(t).term, term, t)
@@ -409,7 +412,9 @@ test('the screen takes time in proportion to the line: no pattern backtracks on 
   }
   screen('warm')
   const base = Math.min(time('word '.repeat(20_000)), time('word '.repeat(20_000)))
-  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000), '#d7f '.repeat(20_000), ' '.repeat(100_000) + '#d7f', 'color:' + ' \t'.repeat(50_000) + '#d7f']) {
+  for (const t of ['a'.repeat(100_000) + '-b', 'a'.repeat(100_000) + '!b', 'a'.repeat(100_000) + '*b', 'a-'.repeat(50_000), 'a b '.repeat(25_000), 'aB'.repeat(50_000), 'whoResponded'.repeat(8_000), '#d7f'.repeat(25_000), '#d7f '.repeat(20_000), ' '.repeat(100_000) + '#d7f', 'color:' + ' \t'.repeat(50_000) + '#d7f',
+    'сука'.repeat(25_000), 'сука '.repeat(20_000), '操作'.repeat(50_000), '傻 '.repeat(50_000), 'ㅅㅂ '.repeat(33_000), 'كس '.repeat(33_000), 'ควย'.repeat(33_000), 'μαλάκα '.repeat(14_000),
+    'с*ка '.repeat(20_000), 'ค*ย '.repeat(20_000), '他*的'.repeat(33_000), 'су-'.repeat(33_000), 'ㅅㅣㅂㅏㄹ'.repeat(20_000), 'сссссуууукккка '.repeat(7_000), '씨이이발 '.repeat(20_000)]) {
     const ms = Math.min(time(t), time(t))
     assert.ok(ms < 20 * Math.max(base, 5), `${t.slice(0, 6)}… took ${ms.toFixed(0)} ms against ${base.toFixed(0)} ms for plain words`)
   }

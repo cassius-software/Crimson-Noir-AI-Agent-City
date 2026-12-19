@@ -22,7 +22,7 @@
  * until the console asks it something, nobody answers talk on Sloane's card, and the people of the street have only
  * their scripted lines.
  */
-import { heldBack } from '../../02_Define_The_Rules/conduct.ts'
+import { heldBack, lastSettle } from '../../02_Define_The_Rules/conduct.ts'
 import { admitWords } from '../../02_Define_The_Rules/ring0Gate.ts'
 import { actionCut } from '../../06_Make_Decisions/actions.ts'
 import type { RouterRequest } from '../../09_Cognition/router.ts'
@@ -225,16 +225,17 @@ function capped(kept: string, max: number): string {
 const ACTION_START = /^\s*(?:\d+[.)]\s+)?[\x60*_>"#\-\s]*(?:city\s+)?action[\x60*_"]*\s*$/i
 /**
  * The words of a reply still streaming that may be shown (and screened) now: whole words only (the last may still be
- * growing, and a part of a word reads as another word to the screen), less what the screen cannot judge yet (letters
- * standing alone that may still be spelling a word, words an ordinary phrase may still be opening: conduct.ts
- * heldBack), and nothing of a last line that may be becoming an action line. `cut` makes those words a reply as it may
+ * growing, and a part of a word reads as another word to the screen; in Chinese and Japanese, whole clauses), less
+ * what the screen cannot judge yet (letters standing alone that may still be spelling a word, words an ordinary phrase
+ * may still be opening: conduct.ts heldBack), and nothing of a last line that may be becoming an action line. `cut` makes those words a reply as it may
  * be shown: Sloane's chatWords, or a passer-by's personWords.
  */
 export function chatSoFar(text: string, cut: (text: string) => string = chatWords): string {
   const nl = text.lastIndexOf('\n')
   const whole = ACTION_START.test(text.slice(nl + 1)) ? text.slice(0, nl + 1) : text
-  const space = whole.search(/\s\S*$/)
-  return cut(space < 0 ? '' : whole.slice(0, heldBack(whole, 0, space + 1)))
+  // Through the last white space (in Chinese and Japanese, the last sign that ends a clause or a sentence too).
+  const end = lastSettle(whole)
+  return cut(end < 0 ? '' : whole.slice(0, heldBack(whole, 0, end)))
 }
 
 /**

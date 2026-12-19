@@ -19,7 +19,8 @@
  * the names of crimes and of past movements, "kill the process"), nor is a word that is a common name, a place or an
  * ordinary word in another language that people here speak. No brand, product, band, film or game is named. Other
  * languages are covered as they are typed in Latin letters, diacritics folded ("coño" is "cono", "scheiße" is
- * "scheisse"); a word in another script is not read at all, and conduct.ts refuses it.
+ * "scheisse"); a word in a non-Latin script is read by conductNative.ts against the lists in conductScripts.ts, which
+ * keep the same house rule, and a word in a script neither file reads is refused by conduct.ts as unreadable.
  * What breaks if it is removed? The screen would have nothing to refuse, and the product would no longer be 14A.
  */
 

@@ -15,6 +15,42 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The 14A screen reads nineteen languages in their own scripts, and lets a clean line in them through**
+  (`02_Define_The_Rules/conductNative.ts`, the word lists in `conductScripts.ts`). Until now a name or a chat line in
+  Cyrillic, Greek, Arabic, Hebrew, Chinese or Japanese script was refused as `unreadable`, as a stopgap. The screen now
+  reads Russian, Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian (Cyrillic), Greek, Arabic, Persian and Urdu
+  (Arabic script), Hebrew, Hindi, Marathi and Nepali (Devanagari), Chinese in simplified and traditional characters,
+  Japanese, Korean and Thai, each with a list of its own: 6,322 terms in the six categories and 1,389 ordinary words
+  and phrases that shield them, written under the same house rule as the English list (a word a profession, a
+  history lesson, the news or another language uses plainly is listed only in its unmistakable phrase). It takes no
+  hint of the language: every list of a script reads every word in that script, and the shields of all the languages
+  in a script are read together, so an ordinary word of one is not refused by another's list. Where a script spaces
+  its words a term matches whole words with their endings (and the prefixes and suffixes Arabic, Persian, Urdu and
+  Hebrew attach); where it does not (Chinese, Japanese, Thai, and Korean slang) a term matches a run of characters,
+  less any run an ordinary word holding it covers. It folds what keyboards vary (compatibility forms, Arabic letter
+  forms and marks, Hebrew points and final letters, Greek accents and final sigma, Cyrillic stress and other marks,
+  the Devanagari nukta, katakana as hiragana, Korean typed letter by letter) and reads the same disguises as in Latin
+  letters: letters spelled apart, stretched, masked or hyphenated, Latin look-alikes and digits inside a Cyrillic or
+  Greek word, marks or a digit between Chinese characters, invisible characters and stray marks. A word in a letter
+  none of these languages uses (Kazakh, Pashto, Kurdish, Yiddish and the rest), in another script (Bengali, Tamil,
+  Georgian, Armenian, Ge'ez, Khmer and the rest), or mixing two scripts, is still `unreadable`, and so is any of
+  these scripts under a custom lexicon. A Latin word with one letter of another alphabet in it is read as before or
+  refused, and a word drawn wholly in look-alikes of Latin letters is read as the Latin it looks like, unless it is an
+  ordinary word of its language. A streamed answer in Chinese or Japanese settles at its own punctuation
+  (、。，．！？；： after two of their characters), never at white space after one of their characters, and a letter
+  standing alone waits for the next word in these scripts as in Latin. `conduct.ts` exports `CONDUCT_SCRIPTS` (ISO
+  15924 codes) and `screensLocale(tag)`, true for a Latin-script language and for the nineteen, so a language picker
+  offers only what the screen reads. The lists were drafted for this change by Claude, not by native speakers, and no
+  native speaker has reviewed them. Checked against the 50,000 commonest words of fifteen of the languages (656,254
+  words; no such list was at hand for Belarusian, Marathi or Nepali): 3,054 are refused (the commonest of them, and
+  every change the review made, were read through), and four are unreadable, each holding a letter of another
+  language or a stray Latin letter; and by an independent review
+  that wrote ordinary and abusive lines in every language, whose findings were fixed and are pinned among the
+  1,356 ordinary lines and 1,065 abusive lines `conductScripts.test.ts` reads. Every reading stays linear in the length
+  of a line (the timing test in `conduct.test.ts` holds long lines of each script). With the lists, `dist/index.html`
+  is 13,303,660 bytes on main as of 19 December; the limit in `tools/verify/page_dist.mjs` is unchanged. Pinned by `conductScripts.test.ts`,
+  `conduct.test.ts`, `operator.test.ts`, `chat.test.ts` and `replication.test.ts`.
+
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
