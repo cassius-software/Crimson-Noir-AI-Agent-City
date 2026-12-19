@@ -440,7 +440,7 @@ release; each one is something the release engineering could not confirm.
     - **What it can and cannot do.** A small English-only model: it mishears, more so with an accent, a far
       microphone or noise, and it understands no other language. What was checked is in the CHANGELOG entry that
       added it: a synthetic voice in one desktop Chromium on CI. A real microphone, a phone, Safari and Firefox were
-      not checked by anyone, and the model has not run in any app.
+      not checked by anyone, nor was the model in any app.
 
 ### Candidate names: trademark notes (AEGIS, ONYX, SENTIS)
 
