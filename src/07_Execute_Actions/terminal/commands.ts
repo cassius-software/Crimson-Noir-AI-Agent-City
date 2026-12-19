@@ -109,7 +109,7 @@ const CORE = [
   { name: 'time', usage: 'time [HH[:MM]]', summary: 'show or set the city clock' },
   { name: 'audio', usage: 'audio [on|off|0-100]', summary: 'show or set the soundscape' },
   { name: 'ghost', usage: 'ghost [on|off]', summary: 'ghost view: the physics shapes as code over the frame (view-only; G)' },
-  { name: 'rain', usage: 'rain [on|off]', summary: 'falling code on every surface, in world space; people and cars pass through each other (M)' },
+  { name: 'rain', usage: 'rain [on|off]', summary: 'binary code falling through the city as particles; people and cars pass through each other (M)' },
   { name: 'xr', usage: 'xr [vr|ar|off]', summary: 'the headset (WebXR over WebGPU): the status, enter VR or AR, or leave' },
   { name: 'render', usage: 'render [on|off]', summary: 'draw the city, or stop drawing it (physics, audio and this console keep running)' },
   { name: 'captions', usage: 'captions [on|off]', summary: 'closed captions for every sound: engines, signals, speech, pings (view-only)' },
