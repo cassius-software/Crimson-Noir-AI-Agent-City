@@ -28,9 +28,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   anchored on the template's INTERNET line and failing if that line is gone); the `.apk` built before declared
   neither. In an app the pill now names the app and the system's settings, never the browser (Windows, macOS, iOS,
   Android and Linux each get their own place), says "this app's system web view offers no microphone" where there is
-  none, and an app's first launch waits for a press of the pill or `mic on` (`MIC_OPEN_IN_APPS`, false); later
-  launches follow the kept switch, and the web copy still opens the microphone as it starts. The console's `help` line
-  for `mic` now says both. Pinned by `mic.rs`'s Rust tests (run by `native-e2e.yml`'s `cargo test`),
+  none, and an app's first launch opens the microphone as it starts, as the web copy does (`MIC_OPEN_IN_APPS`, true,
+  the owner's choice); on Windows and Linux no question comes first, since the app itself says yes, so the pill reading
+  Listening is what tells the player, and a press mutes it; later launches follow the kept switch. The console's
+  `help` line for `mic` now says so. Pinned by `mic.rs`'s Rust tests (run by `native-e2e.yml`'s `cargo test`),
   `desktopShell.test.ts` (the wiring and the plist, read as text), `microphone.test.ts`, `voiceWiring.test.ts`,
   `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix gains three checks: `macAudit.mjs microphone` on the
   built macOS app, the same on the iOS `.ipa` (best effort), and `aapt2 dump permissions` on the signed `.apk`; none

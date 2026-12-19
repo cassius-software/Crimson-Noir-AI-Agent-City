@@ -34,9 +34,10 @@ test('the microphone opens at boot: one line, true; the page opens the device on
   assert.match(MIC, /^export const MIC_OPEN_BY_DEFAULT = true$/m, 'the one line (the owner\'s word, 2026-11-07)')
   assert.match(MIC, /return s\.kept \? s\.on : byDefault/, 'a kept choice (a mute too) wins over the line')
   assert.equal(MIC.match(/MIC_OPEN_BY_DEFAULT/g)?.length, 5, 'declared, read by micDefault and opensAtBoot\'s default, named in two doc comments; set nowhere else')
-  // An app's first launch waits for a press: its own line, false, read by micDefault alone; the microphone is told
-  // whether it is in an app (pageEnv's `native`, the Tauri globals) and on which system (the user agent).
-  assert.match(MIC, /^export const MIC_OPEN_IN_APPS = false$/m)
+  // An app's first launch opens it too: its own line, true (the owner's word, 2026-12-19), read by micDefault alone;
+  // the microphone is told whether it is in an app (pageEnv's `native`, the Tauri globals) and on which system (the
+  // user agent).
+  assert.match(MIC, /^export const MIC_OPEN_IN_APPS = true$/m)
   assert.match(MIC, /return place === 'browser' \? MIC_OPEN_BY_DEFAULT : MIC_OPEN_IN_APPS/)
   assert.equal(MIC.match(/MIC_OPEN_IN_APPS/g)?.length, 5, 'declared, read by micDefault, named in three doc comments; set nowhere else')
   assert.doesNotMatch(APP, /MIC_OPEN_IN_APPS\s*=|MIC_OPEN_BY_DEFAULT\s*=/)
@@ -112,14 +113,15 @@ test('Sloane and the microphone: her voice is told to the detector, a barge-in c
   assert.match(COMMANDS, /\{ name: 'mic', usage: 'mic \[on\|off\]'/)
 })
 
-test('the console\'s help for mic is true in a browser and in every app: a first visit in a browser opens at the start, an app\'s first launch waits for a press', () => {
+test('the console\'s help for mic is true in a browser and in every app: a first visit or launch opens it at the start, in either', () => {
   const help = COMMANDS.match(/\{ name: 'mic', usage: 'mic \[on\|off\]', summary: "([^"]*)" \}/)?.[1] ?? ''
   assert.ok(help.length > 0, 'the help line for mic')
   // What the page does (microphone.ts micDefault): the line below has to change with either flag.
   assert.equal(micDefault('browser'), true)
-  for (const place of ['windows', 'mac', 'linux', 'android', 'ios', 'app'] as MicPlace[]) assert.equal(micDefault(place), false, place)
+  for (const place of ['windows', 'mac', 'linux', 'android', 'ios', 'app'] as MicPlace[]) assert.equal(micDefault(place), true, place)
   assert.doesNotMatch(help, /(?:^|[;:,] )open(?:s|ed)? as the city starts/, 'never opened at the start with no place named')
-  assert.match(help, /on a first visit in a browser it opens as the city starts, in an app it waits for your first press;/)
+  assert.doesNotMatch(help, /wait(?:s)? for (?:a|your first) press/, 'neither place waits for a first press')
+  assert.match(help, /on a first visit, in a browser or an app, it opens as the city starts;/)
   assert.match(help, /after that it opens at the start if you left it on/, 'the kept switch, in both places')
   assert.match(help, /mute releases the device \(V, the right stick's click, the pill, the touch Menu\)$/)
 })

@@ -1196,7 +1196,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   and it shows only while the microphone is open, opening or could not open: the Menu's Microphone item is the
   switch there, and a tap on the badge does what the pill's does. In a browser the microphone opens
   as the city starts (`MIC_OPEN_BY_DEFAULT` in `microphone.ts` is the one line, true), so on a first visit the
-  browser asks its permission then; in an app it waits for a press (The microphone in the apps, below). After that
+  browser asks its permission then; an app opens it as it starts too (The microphone in the apps, below). After that
   your choice is kept (key `civic-simulation:voice:v1`): left on, it opens again on the next visit; muted, it stays
   muted; and a no at the browser's prompt is kept like a mute, so the page does not ask again every time it starts
   (press the pill to be asked again). A missing microphone or a page that is not secure keeps nothing. Open, an
@@ -1223,9 +1223,11 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   app's web view, and the web view asks the app. The app says yes for its one window (`main` in
   `src-tauri/tauri.conf.json`) and no for any other web view, and leaves every other request (the camera, pointer
   lock and the rest) to the web view's own default. It goes by the window's name, never by the page's address.
-  - An app's first launch does not open the microphone (`MIC_OPEN_IN_APPS` in `microphone.ts`, false): it waits for
-    a press of the pill (or `V`, the Menu's Microphone item, `mic on`), and the system asks then. After that the kept
-    switch decides, as in a browser: left on, the next launch opens it; muted or refused, it stays off.
+  - An app's first launch opens the microphone as it starts, as the web copy does (`MIC_OPEN_IN_APPS` in
+    `microphone.ts`, true: the owner's choice). On Windows and Linux no question comes first, since the app itself
+    says yes, so the pill reading **Listening** is what tells you; a press of it (or `V`, the Menu's Microphone item,
+    `mic off`) mutes it and releases the device. After that the kept switch decides, as in a browser: left on, the
+    next launch opens it; muted or refused, it stays off until you press the pill.
   - In an app the pill never sends you to the browser. A refusal names the app and the place in the system's
     settings that lets it use the microphone; a missing microphone names the same place. Where the web view gives the
     page no microphone at all, the pill says "this app's system web view offers no microphone".
@@ -1247,14 +1249,14 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     the desktop's sound settings.
   - Android: the `.apk` now declares the two permissions the web view asks for (`RECORD_AUDIO` and
     `MODIFY_AUDIO_SETTINGS`); the one built before declared neither, and Android does not grant a permission an app
-    has not declared. Android asks at the first press. From Android 11, after two refusals it stops asking, and the
-    pill sends you to the app's permissions in the system settings.
+    has not declared. Android asks when the app first opens it, at its first launch. From Android 11, after two
+    refusals it stops asking, and the pill sends you to the app's permissions in the system settings.
   - Where the web view has no WebGPU, as WebKitGTK has had none in every version tried, the app shows the recovery
     card instead of the city.
   - What is proven, and how. In Node, on every CI run: the app's yes and no, and that it is wired to the window's
     name and never to its address (`desktopShell.test.ts`, which reads the Rust as text); the shape of the sentence in
     `src-tauri/Info.plist`; the pill's words for each system, the browser's unchanged, and an app's first launch
-    waiting (`microphone.test.ts`, `voiceWiring.test.ts`); the two lines `withMicPermissions` adds to Tauri's Android
+    opening it (`microphone.test.ts`, `voiceWiring.test.ts`); the two lines `withMicPermissions` adds to Tauri's Android
     manifest, and its failure when the manifest's INTERNET line is gone (`buildMatrix.test.ts`); the plist check over
     a `.app`, an `.ipa` and a binary plist (`macAudit.test.ts`). When the shell changes, `native-e2e.yml` runs the
     shell's Rust tests, `mic.rs`'s among them, and builds and lints the shell on Linux. The build matrix reads the

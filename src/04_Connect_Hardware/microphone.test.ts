@@ -9,9 +9,10 @@
  * worklet path taken where the browser has one and the page's analyser poll where it has not, a refusal read in the
  * browser's own words, speech from the detector turning the pill and a barge-in raised only while the page speaks, an
  * open() overtaken by a mute() leaving nothing open, a device unplugged reading as an error, the pill's words and its
- * accessible name, and the console's lines. In an app (the shells in src-tauri): a first launch that waits for a press
- * (MIC_OPEN_IN_APPS false) and later launches that follow the kept switch, and words that name the app and the
- * system's settings, never the browser. Nothing here is a browser: every object is a fake handed in.
+ * accessible name, and the console's lines. In an app (the shells in src-tauri): a first launch that opens it as a
+ * browser's first visit does (MIC_OPEN_IN_APPS true) and later launches that follow the kept switch, and words that
+ * name the app and the system's settings, never the browser. Nothing here is a browser: every object is a fake handed
+ * in.
  * What breaks if it is removed? A hot microphone at boot, a mute that keeps the device, or a pill that lies, with
  * every other test green.
  */
@@ -649,40 +650,43 @@ test('the place: a browser, or an app on the system its user agent names (each s
   assert.equal(APP_LISTED_AS, conf.productName)
 })
 
-test('in an app the first launch waits for a press (MIC_OPEN_IN_APPS false); a press opens it and keeps the switch, so the next launch opens at boot; a mute or a refusal holds; a browser still opens at boot', async () => {
-  assert.equal(MIC_OPEN_IN_APPS, false)
+test('in an app the first launch opens it as a browser\'s first visit does (MIC_OPEN_IN_APPS true); a mute or a refusal is kept, so the next launch waits for a press; a press opens it and keeps the switch', async () => {
+  assert.equal(MIC_OPEN_IN_APPS, true)
   assert.equal(micDefault('browser'), MIC_OPEN_BY_DEFAULT)
   for (const place of APPS) {
-    assert.equal(micDefault(place), false, place)
-    assert.equal(new Microphone(fake().env, memoryStore(), undefined, place).opensAtBoot(), false, `${place}: a first launch opens nothing`)
+    assert.equal(micDefault(place), true, place)
+    assert.equal(new Microphone(fake().env, memoryStore(), undefined, place).opensAtBoot(), true, `${place}: a first launch opens it`)
   }
   assert.equal(new Microphone(fake().env, memoryStore()).opensAtBoot(), true, 'a browser\'s first visit opens it, as before')
-  // The press opens it and keeps the switch: the app's next launch opens it at boot.
+  // The first launch opens it with no press; a press then mutes it and keeps the switch, so the next launch waits.
   const store = memoryStore()
   let now = 0
   const f = fake()
   const first = new Microphone(f.env, store, () => now, 'windows')
-  assert.equal(first.phase, 'off')
-  assert.equal(f.asked.length, 0, 'nothing asked before the press')
+  assert.equal(first.opensAtBoot(), true)
+  assert.equal((await first.listen()).phase, 'listening')
+  assert.equal(f.asked.length, 1, 'the device asked for once, at the start')
+  now += 500
+  first.toggle()
+  assert.equal(first.phase, 'muted')
+  assert.deepEqual(loadVoiceSettings(store), { on: false, kept: true })
+  assert.equal(new Microphone(fake().env, store, undefined, 'windows').opensAtBoot(), false, 'muted: the next launch waits for a press')
+  // A press opens it again and keeps the switch on: the launch after opens it at the start.
+  now += 500
   await first.toggle()
   assert.equal(first.phase, 'listening')
   assert.deepEqual(loadVoiceSettings(store), { on: true, kept: true })
   assert.equal(new Microphone(fake().env, store, undefined, 'windows').opensAtBoot(), true, 'left on: the next launch opens it')
-  now += 500
-  first.toggle()
-  assert.equal(first.phase, 'muted')
-  assert.equal(new Microphone(fake().env, store, undefined, 'windows').opensAtBoot(), false, 'muted: the next launch waits')
-  // A refusal by the system is kept like a mute, as a browser's no is.
+  // A refusal by the system at the first launch is kept like a mute, as a browser's no is.
   const refused = memoryStore()
-  saveVoiceSettings({ on: true, kept: true }, refused)
   const r = new Microphone(fake({ media: 'refuse' }).env, refused, undefined, 'mac')
-  assert.equal(r.opensAtBoot(), true, 'left on before')
+  assert.equal(r.opensAtBoot(), true, 'a first launch asks')
   assert.equal((await r.listen()).phase, 'blocked')
   assert.deepEqual(loadVoiceSettings(refused), { on: false, kept: true })
   assert.equal(new Microphone(fake().env, refused, undefined, 'mac').opensAtBoot(), false, 'refused: the next launch waits for a press')
   // The console's lines say which line decides.
   const lines = voiceStatus(new Microphone(fake().env, memoryStore(), undefined, 'linux'), false, '')
-  assert.match(lines[3], /^boot {6}off until pressed {2}\(kept switch none; the app's default off\)$/)
+  assert.match(lines[3], /^boot {6}opens at boot {2}\(kept switch none; the app's default open\)$/)
   assert.match(voiceStatus(new Microphone(fake().env, memoryStore()), false, '')[3], /\(kept switch none; the default open\)$/)
 })
 

@@ -1078,7 +1078,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   useEffect(() => roster.onChange(() => setAgents(roster.list())), [roster])
   // The microphone (04_Connect_Hardware/microphone.ts): in a browser, opened as the city starts (MIC_OPEN_BY_DEFAULT,
   // the one line) unless the visitor muted it or said no at the browser's prompt on an earlier visit; in an app (Tauri,
-  // as pageEnv's `native` tells), first opened by a press (MIC_OPEN_IN_APPS), and its words name the app and the
+  // as pageEnv's `native` tells), opened as it starts too (MIC_OPEN_IN_APPS), and its words name the app and the
   // settings of the system the user agent names. The pill, V, the right stick's click and the Menu's item mute and
   // unmute it, the switch kept between visits; one per shell, disposed with it. The engine hands the presses here and
   // never opens one itself.
@@ -1927,8 +1927,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           talk = null
           e.onTalk = null
         }
-        // The microphone opens as the city starts: on a first visit in a browser (the one line; an app's first launch
-        // waits for a press, MIC_OPEN_IN_APPS), or as the visitor left it (on, not muted).
+        // The microphone opens as the city starts: on a first visit in a browser (the one line) or an app's first
+        // launch (its own line, MIC_OPEN_IN_APPS), or as the visitor left it (on, not muted).
         if (mic.opensAtBoot()) { unasked = true; void mic.listen() }
         // The operator's progression (progress.ts, the page's one keeper). The city's own deeds earn into it: the engine
         // says which (a boarding, the clock, ghost and rain keys), someone recruited arriving, a spoken request understood.

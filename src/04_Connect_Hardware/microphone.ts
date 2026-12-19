@@ -23,8 +23,9 @@
  * MIC_OPEN_BY_DEFAULT is the one line that decides whether a first visit opens the microphone at boot: it ships true
  * (the owner's choice, 2026-11-07), so the browser asks its permission as the city starts; a saved switch (the visitor's
  * own choice: left on, or muted) wins over it either way, so a mute holds across visits. In an app (the shells in
- * src-tauri) MIC_OPEN_IN_APPS decides instead, and ships false: a first launch waits for a press. An app's words name
- * the app and the system's own settings where a browser's name the browser (micWords).
+ * src-tauri) MIC_OPEN_IN_APPS decides instead, and ships true as well (the owner's word, 2026-12-19): a first launch
+ * opens it too. An app's words name the app and the system's own settings where a browser's name the browser
+ * (micWords).
  * What breaks if it is removed? No microphone pill, no voice to Sloane, no barge-in: the on-device recogniser still
  * answers `recruit listen` in the console, with its own small MIC chip.
  */
@@ -42,13 +43,14 @@ import { VAD, VAD_PROCESSOR, VadCore, vadFrame, vadWorkletSource, type VadMessag
 export const MIC_OPEN_BY_DEFAULT = true
 
 /**
- * Whether an app (the shells in src-tauri) opens the microphone at its first launch, without a press. False: in the
- * Windows and Linux apps nothing would ask the player first (the shell answers its web view's question itself,
- * src-tauri/src/mic.rs), so an app's first launch waits for a press of the pill (or `mic on` in the console). After
- * that the kept switch decides, as in a browser: left on, it opens at the next launch; muted, or refused by the
- * system, it waits for a press again. Flip it here, nowhere else.
+ * Whether an app (the shells in src-tauri) opens the microphone at its first launch, without a press. True (the
+ * owner's word, 2026-12-19: like the web copy). In the Windows and Linux apps no question comes first, since the shell
+ * answers its web view's question itself (src-tauri/src/mic.rs): the pill reading Listening is what tells the player,
+ * and a press of it mutes. After that the kept switch decides, as in a browser: left on, it opens at the next launch;
+ * muted, or refused by the system, it waits for a press. False would make a first launch wait for a press. Flip it
+ * here, nowhere else.
  */
-export const MIC_OPEN_IN_APPS = false
+export const MIC_OPEN_IN_APPS = true
 
 /**
  * Where the page runs, as the microphone's words need it: a browser (the web copy, the NixOS launcher's page), or an
