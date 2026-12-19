@@ -196,7 +196,7 @@ and moved with no button held, and as a drag with the mouse free.
 - **The pad's menu** (`07_Execute_Actions/PadMenu.tsx`). The menu button (start; on a pad read by position with no
   centre buttons, the left shoulder; with a one-handed layout, select with that hand's shoulder held) opens a menu that
   holds the touch Menu's items (Console, Model file, Clock, Ghost view, Rain mode, Microphone, Headset, High contrast,
-  Text size, Auto-fade, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
+  Solid glass, Text size, Auto-fade, Hide HUD; one list, `04_Connect_Hardware/menuItems.ts`, so the two never drift apart), with Keyboard (the
   on-screen keys; not offered with `access keys off`) and Sloane (her card, while her chip shows) first. The d-pad or
   the stick moves the highlight. With both hands south chooses, and east, west, start or the left shoulder closes it
   (the left shoulder being what opens it on a pad read by position); with the left hand the left trigger chooses and
@@ -1239,10 +1239,18 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   solid, with nothing blurred behind it, on the lite profile (a phone's GPU has no frame to spare for the blur),
   while no city is running (the onboarding, a way out: nothing lies behind a card), in a browser without
   `backdrop-filter`, and where the system asks for reduced transparency (in the browsers that pass that on); solid
-  is the darker of the two. A glass surface that is itself pressed (a HUD chip, a thumb control) wears its focus ring
+  is the darker of the two. The player chooses too: **Solid glass** in the touch Menu and the pad's menu, or `access
+  glass auto|on|off` (`?glass=` for one visit, kept with the other settings). `off` is solid everywhere, saving the
+  blur's cost on a phone and reading darker in a bright room; `on` blurs the city even on the lite profile and even
+  where the system asks for less transparency (never in a browser that cannot blur); `auto`, the default, is the
+  rules above. Safari passes on no reduced-transparency setting, so on an iPhone `off` is the way to ask for solid
+  glass short of high contrast. High contrast (the player's, or the system's Increase Contrast under `auto`) and a
+  system's forced colours draw every panel flat whatever the glass says, so the Menu's Solid glass item steps aside
+  while they are on, as it does in a browser that cannot blur. `access` prints what is set, what is drawn and why. A glass surface that is itself pressed (a HUD chip, a thumb control) wears its focus ring
   inside its own edge, so the ring shows against any sky. `src/brand/brand.test.ts` works out from the token file that text on
   the glass holds 4.5:1, and crimson as a dot or an edge 3:1, with pure white behind it. How the glass looks over the
-  real city on a real display, and what the blur costs on a real phone above the lite profile, are unverified.
+  real city on a real display, and what the blur costs on a real phone above the lite profile or on a lite phone
+  with `access glass on`, are unverified.
 - **The quiet screen** (`07_Execute_Actions/idleFade.ts`, `idleFadeHost.ts`, the styles in `src/index.css`). Left
   alone, the interface rests: each piece fades to a ghost of itself, in its place and pressed like any other time, so
   the city is the picture and not what shows between the panels. The pieces rest in five groups, each with its level
@@ -1365,7 +1373,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   first, one line at a time and at most one every 2.5 s; the captions, the microphone pill and Sloane's lines have live regions of their
   own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) are under Controls. **Auto-fade** (`access fade
   on|off`, the Menu's Auto-fade item, `?fade=`) is the quiet screen above: off, every panel and control stays at full
-  strength. Sticky keys are the operating
+  strength. The **glass** (`access glass auto|on|off`, `?glass=`, the Menu's Solid glass) is under The glass above.
+  Sticky keys are the operating
   system's own feature. How the filter and the zoom look on a real display, and the
   dwell and the scan with a real head mouse or switch interface, are unverified.
 - **Glyphs:** every control hint follows the input in use. When a pad is picked up it switches silently to
@@ -2305,7 +2314,7 @@ maximised stood scrolled up at an older line until the next Enter.
   `feature [list|top <k>|watch|<NAME>|person <n>|people|steer <NAME> <-1..1>|clamp <NAME> <0..1>|release <NAME>|reset|prompt|about]`,
   `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off]`, `render [on|off]`,
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
-  `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]`,
+  `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`,
   `ping [go|look|gather|wait|clear]`,
   `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
   `robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]`,
@@ -2384,11 +2393,11 @@ maximised stood scrolled up at an older line until the next Enter.
   whether it opens at boot, and whether words are recognised on this device) or turns it on or off; `mic on` asks
   the browser's permission inside the Enter keystroke, and `mic off` releases the device (see The microphone pill
   under Onboarding and the spatial HUD).
-- `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|reset]`
+- `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`
   prints the accessibility settings or sets one: high contrast for every card, the colour-vision filter over the
   frame, the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad
-  layout and the screen reader's lines, kept between visits; `access reset` restores the defaults (see Accessibility
-  under Onboarding and the spatial HUD).
+  layout, the screen reader's lines, the on-screen keys and the glass (blurred or solid), kept between visits;
+  `access reset` restores the defaults (see Accessibility under Onboarding and the spatial HUD).
 - `haptics [on|off]` turns the controller's rumble and the phone's vibration on or off: the guardrails' feel at the
   wheel (the limiter's hum, the thump) and a check's tap (see The operator's progression). The triggers' resistance is
   force, not vibration, and stays. `haptics` alone says which; `?haptics=0` starts them off.
