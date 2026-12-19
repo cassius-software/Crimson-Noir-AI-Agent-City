@@ -150,7 +150,8 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
   ink rounded square (rx 28 of 120) with a titanium hairline ring, five towers in `titanium-200` (the tallest with a
   spire), and one `crimson` street line under them. The page draws the same shapes (`src/MonolithLogo.tsx`,
   `MONOLITH_SVG` in `src/brand.ts`) for the favicon, the boot veil, the HUD and the title bar, and the Windows app's
-  and home-screen icons are rendered from them (`src-tauri/icons/`).
+  and home-screen icons are rendered from them (`src-tauri/icons/`; the icons that fill a whole shape, and the
+  installers' art, in `brand/art/`, drawn by `tools/brand/art.mjs`).
 - **One colour** (`crimson-noir-mark-mono.svg`): the field takes `currentColor`, the skyline and the street line are
   white. For print, embossing and anywhere crimson cannot be reproduced.
 - **The wordmark** (`crimson-noir-wordmark.svg`): the mark, CRIMSON NOIR in display weight, a crimson rule, a label
@@ -194,6 +195,29 @@ Top to bottom, as `term.rs` draws it at scale 1 and `.noir-term` reproduces it:
 Nothing else: no borders, no icons, no second colour. The OS draws opaque pixels, so there the glass is solid by
 construction; the palette is the same.
 
+The OS's self-test film (`tutorial.rs`) speaks in the page's text roles (`titanium-100`, `titanium-300`, `go`,
+`amber`, `crimson`), and its readouts are panes of the glass where nothing can be blurred: what is behind dimmed by
+`backdrop.dim` and seen through the ink at `panel.alpha`, framed by a hairline in the lit edge's colour (`glass.rim`)
+with a short crimson tick at each corner (the `tutorial` tokens).
+
+### Outside the page
+
+Every surface the product shows before or around the page is the same black and red:
+
+- **The desktop window** asks the system for its dark theme (`src-tauri/tauri.conf.json`, `theme`; Windows and
+  macOS), and for dark Mica behind it on Windows 11 (`src-tauri/src/lib.rs`). Its title bar is panel glass
+  (`.noir-titlebar`): black with a white rule under high contrast, the system's own opaque surface under its forced
+  colours, a window control lit in the system's highlight there.
+- **The installers**: the NSIS installer's Welcome and Finish pages and the .msi's carry the art panel, ink with the
+  glass's crimson light falling from the top, a frame in the lit edge's colour with a crimson tick at each corner, and
+  the skyline over its street line. Where Windows sets its own black text (the NSIS pages' header, the .msi's banner,
+  the right of its dialog) the art is white, as the system's page is, and carries the mark alone.
+- **The home screen**: the web app's manifest and the browser's bars are `black`; an Android launcher takes the
+  maskable icon (ink to every edge, the skyline within the middle 80% circle), an iPhone the mark at its own
+  proportions, ink to every edge.
+- **The repository's badges**: labels on `ink-2`, the live build's value on `crimson-strong` (the one primary), the
+  rest on `crimson-deep`.
+
 ## In code
 
 - Page: the glass and what lies on it are classes in `src/brand/tokens.css`, in the components layer so a
@@ -205,7 +229,9 @@ construction; the palette is the same.
 - A component never names a stock palette colour and never blurs on its own (`backdrop-*`): the glass classes are
   the only way to glass, so every fallback and the high-contrast rules reach every surface. A colour that is the
   content (a garment, a swatch, a furniture finish) stays what it is.
-- OS: the constants at the top of `term.rs`'s `render` are the `terminal` tokens; change them there and in
-  `tokens.json` together.
+- OS: the constants at the top of `term.rs`'s `render` are the `terminal` tokens, and those over `tutorial.rs`'s
+  `caption` the `tutorial` tokens; change them there and in `tokens.json` together (`src/brand/shells.test.ts`).
+- Outside the page: the installers' art and the full-bleed icons are drawn by `node tools/brand/art.mjs --write`
+  from the tokens, never by hand; a changed colour or glass number means drawing them again (the test compares).
 - A new colour is a new token with a role, added to `tokens.json` and `tokens.css` in the same change, or it is
   not added.

@@ -5394,7 +5394,12 @@ The current build (below) carries the same three files from every commit on main
 
 - **Installing.** Download `Crimson Noir Agent City_<version>_x64-setup.exe` and double-click it. It installs for
   the current user (no administrator prompt) and puts a shortcut in the Start menu. The file is not code-signed, so
-  SmartScreen may ask once ("More info", then "Run anyway"). The bare `.exe` in the portable artifact
+  SmartScreen may ask once ("More info", then "Run anyway"). Both installers wear the product's art: the NSIS
+  installer's Welcome and Finish pages and the .msi's carry a dark panel (ink, the glass's crimson light from the top,
+  a frame with a crimson tick at each corner, the skyline), and their other pages the mark on the system's white, where
+  Windows sets its own black text (`brand/art/`, drawn by `node tools/brand/art.mjs --write` from `brand/tokens.json`,
+  never by hand; `src/brand/shells.test.ts` fails when a picture is not what the tokens draw). The art is checked in
+  CI and both installers are built with it on every change; it has not been seen on a real Windows screen yet. The bare `.exe` in the portable artifact
   (`crimson-noir-app_<version>_x64.exe`; the Windows on Arm one ends `_arm64.exe`) runs from any
   folder; both need the WebView2 runtime, which Windows 10 and 11 carry (the installer fetches it if a machine has
   none).
@@ -5403,7 +5408,12 @@ The current build (below) carries the same three files from every commit on main
   through Tauri's window API; the capabilities file (`src-tauri/capabilities/default.json`) admits exactly those
   window commands, and the shell's own five controller commands below, and nothing else of the host. On Windows 11
   the window asks for Mica behind the strip; a Windows that
-  cannot keeps the page's own black. The bar mounts only inside the Tauri window (`desktopShell.ts` reads what Tauri
+  cannot keeps the page's own black. The window also asks the system for its dark theme (`theme` in
+  `tauri.conf.json`, which Tauri carries out on Windows and macOS only), so that what the system draws for it, its
+  frame and the web view's own colour scheme and context menu, is meant to be dark; that has not been seen on a real
+  screen yet. Under a Windows contrast theme the bar is the system's own opaque surface and a control under the
+  pointer or the keys is lit in the system's highlight (checked in Chromium's emulation of forced colours, hovered and
+  focused from the keys; not yet in a real contrast theme). The bar mounts only inside the Tauri window (`desktopShell.ts` reads what Tauri
   injects at `window.__TAURI__`); a browser tab renders nothing and lays out as before, and the page bundles no Tauri
   package.
 - **The bridge.** Tauri serves the page from its own origin, and its responses carry the two cross-origin isolation
@@ -5444,7 +5454,8 @@ The current build (below) carries the same three files from every commit on main
 - **Development.** `npm run app:dev` opens the window over the Vite dev server (`npm run dev` is its
   `beforeDevCommand`). Building needs Rust (1.85 or newer) and, on Windows, the Visual Studio C++ build tools; on
   Linux, `libwebkit2gtk-4.1-dev` and friends. The icon set (`src-tauri/icons/`) is generated from
-  `brand/marks/crimson-noir-mark.svg` with `npx tauri icon brand/marks/crimson-noir-mark.svg -o src-tauri/icons`.
+  `brand/marks/crimson-noir-mark.svg` with `npx tauri icon brand/marks/crimson-noir-mark.svg -o src-tauri/icons`;
+  the installers' art and the full-bleed home-screen icons in `brand/art/` with `node tools/brand/art.mjs --write`.
 
 ## The build matrix
 
@@ -5676,8 +5687,11 @@ unsigned app (Build matrix, `ios-ipa`). Safari gives WebGPU only to a secure pag
 https: the Files app only previews `dist/index.html`, and the page served over plain http on the home network
 (`http://192.168.1.20:4173`) gets no WebGPU and shows no city. `npm run build:web` writes `dist-web/`, the same page made installable
 by `tools/web/pwa.mjs`:
-- a manifest (`manifest.webmanifest`: the name, full screen, black) and the home-screen icon, which the page's
-  head names; its content policy gains `manifest-src 'self'` so the browser may read the manifest, and nothing else;
+- a manifest (`manifest.webmanifest`: the name, full screen, black) and the home-screen icons: the mark for a
+  launcher that shows an icon as it is, a maskable one (ink to every edge, the skyline inside the middle 80% circle)
+  for a launcher that cuts every icon to its own shape, as Android's does, so the mark does not sit shrunk on a white
+  disc, and for an iPhone, which the page's head names, the mark at its own proportions with ink to every edge
+  (`brand/art/`, drawn by `tools/brand/art.mjs`); its content policy gains `manifest-src 'self'` so the browser may read the manifest, and nothing else;
 - a service worker (`sw.js`) that keeps a copy of every file on the phone after the first visit, except anything
   under `models/` (the site's model, its manifest and its licence, which the web workflow adds beside the page and
   which it leaves to the network: the page keeps a model it downloads in its own storage, so the cache holds no

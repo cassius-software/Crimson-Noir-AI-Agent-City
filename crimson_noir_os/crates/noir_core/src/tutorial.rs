@@ -345,10 +345,27 @@ fn file_at(t: &Tutorial, s: usize) -> ([i32; 3], bool) {
     (at, lit)
 }
 
-const WHITE: u32 = 0xf2f2f2;
-const DIM: u32 = 0x9a9aa2;
+// The film's colours are the page's (brand/tokens.json `tutorial`, held equal by src/brand/shells.test.ts): its text
+// roles on the glass, its crimson, its go green and its caution amber, the panels' card and the lines' greys.
+const TEXT: u32 = 0xe7e9ec;
+const DIM: u32 = 0xa8aab0;
 const RED: u32 = 0xe8203a;
-const OK: u32 = 0x74e0a8;
+const OK: u32 = 0x3fcf8e;
+const CAUTION: u32 = 0xd89a2a;
+const CARD: u32 = 0x121216;
+const TRACK: u32 = 0x2c2e36;
+const WIRE: u32 = 0x5a5a60;
+const SPENT: u32 = 0x6a2a32;
+/// A panel is the page's glass where nothing can be blurred: what is behind it dimmed (`glass.backdrop.dim`, 0.42) and
+/// seen through the ink (1 - `glass.panel.alpha`, 0.34), so it keeps 37 parts in 256, and the ink (`glass.tint`)
+/// laid over it at 0.66.
+const GLASS_KEEP: u32 = 37;
+const GLASS_TINT: u32 = 0x030305;
+/// The panel's frame: a hairline in the glass's lit edge (`glass.rim`, crimson-bright at 0.34, 87 parts in 256) and a
+/// short crimson tick, two pixels thick, at each corner.
+const RIM: u32 = 0xff7a8a;
+const RIM_ALPHA: u32 = 87;
+const TICK: i32 = 6;
 
 /// Writes caption line `k` of the current shot into `out`; false when the shot has no such line.
 fn caption(t: &Tutorial, d: &Dims, lk: &Locked, boot: &Boot, k: usize, out: &mut Buf<96>) -> bool {
@@ -429,15 +446,27 @@ fn title(t: &Tutorial, out: &mut Buf<96>) {
     };
 }
 
-/// A dark, see-through box with a crimson edge, for the readouts.
+/// A pane of glass for the readouts: the picture behind it dimmed under the ink, framed by a lit hairline with a
+/// crimson tick at each corner.
 fn panel(tg: &mut Target, x: i32, y: i32, w: i32, h: i32) {
     for yy in y.max(0)..(y + h).min(tg.height as i32) {
         for xx in x.max(0)..(x + w).min(tg.width as i32) {
             let p = &mut tg.pixels[yy as usize * tg.stride + xx as usize];
-            *p = render::scale(*p, 36);
+            let edge = yy == y || yy == y + h - 1 || xx == x || xx == x + w - 1;
+            let glass = render::add(render::scale(*p, GLASS_KEEP), GLASS_TINT);
+            *p = if edge { over(glass, RIM, RIM_ALPHA) } else { glass };
         }
     }
-    text::fill(tg, x, y, 2, h, RED);
+    for (cx, cy, sx, sy) in [(x, y, 0, 0), (x + w - TICK, y, TICK - 2, 0), (x, y + h - TICK, 0, TICK - 2), (x + w - TICK, y + h - TICK, TICK - 2, TICK - 2)] {
+        text::fill(tg, cx, cy + sy, TICK, 2, RED);
+        text::fill(tg, cx + sx, cy, 2, TICK, RED);
+    }
+}
+
+/// `rgb` laid over `p` at `alpha` parts in 256.
+fn over(p: u32, rgb: u32, alpha: u32) -> u32 {
+    let ch = |s: u32| ((((p >> s) & 0xff) * (256 - alpha) + ((rgb >> s) & 0xff) * alpha) >> 8).min(255);
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
 /// A readout: a panel as wide as its longest line, the lines in it, and a progress bar after the first when given.
@@ -458,7 +487,7 @@ fn readout(tg: &mut Target, x: i32, y: i32, lines: &[(&str, u32)], progress: Opt
 
 /// A bar `w` wide, filled `part` of `whole`.
 fn bar(tg: &mut Target, x: i32, y: i32, w: i32, part: u64, whole: u64, rgb: u32) {
-    text::fill(tg, x, y, w, 5, 0x2a2a30);
+    text::fill(tg, x, y, w, 5, TRACK);
     let filled = (part.min(whole) * w as u64 / whole.max(1)) as i32;
     text::fill(tg, x, y, filled, 5, rgb);
 }
@@ -511,7 +540,7 @@ pub fn render(t: &Tutorial, sys: &mut System, d: &Dims, lk: &Locked, boot: &Boot
     text::draw(&mut tg, 12, (bar_h as i32 - 8) / 2, 1, DIM, line.as_str());
     title(t, &mut line);
     let tw = text::width(line.as_str(), 1);
-    text::draw(&mut tg, w as i32 - 12 - tw, (bar_h as i32 - 8) / 2, 1, if t.shot == scene::PASSED { OK } else { WHITE }, line.as_str());
+    text::draw(&mut tg, w as i32 - 12 - tw, (bar_h as i32 - 8) / 2, 1, if t.shot == scene::PASSED { OK } else { TEXT }, line.as_str());
     // The captions, typed out.
     let start = match t.shot {
         scene::SORT if t.sorted_at != 0 => t.sorted_at,
@@ -531,7 +560,7 @@ pub fn render(t: &Tutorial, sys: &mut System, d: &Dims, lk: &Locked, boot: &Boot
         let n = s.len().min(budget);
         budget -= n;
         let x = (w as i32 - text::width(s, 1)) / 2;
-        text::draw(&mut tg, x, top + 11 * k as i32, 1, WHITE, &s[..n]);
+        text::draw(&mut tg, x, top + 11 * k as i32, 1, TEXT, &s[..n]);
     }
     overlay(t, &mut tg, d, lk, boot, bar_h as i32, &labels);
 }
@@ -543,14 +572,17 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
     let (x, y) = (14, top + 10);
     match t.shot {
         scene::INTRO if el < 5_000 => {
-            // The content card: the standard the system's words and pictures are written to.
-            panel(tg, x, y, 262, 44);
-            text::fill(tg, x + 8, y + 8, 30, 28, WHITE);
-            text::fill(tg, x + 10, y + 10, 26, 24, 0x101014);
-            text::draw(tg, x + 11, y + 18, 1, WHITE, "14A");
-            text::draw(tg, x + 46, y + 8, 1, WHITE, "CONTENT STANDARD 14A");
-            text::draw(tg, x + 46, y + 20, 1, DIM, "mild suspense; no violence");
-            text::draw(tg, x + 46, y + 30, 1, DIM, "self-applied, not a film rating");
+            // The content card: the standard the system's words and pictures are written to. As wide as its longest
+            // line, so the frame closes around every word.
+            let lines = [(8, TEXT, "CONTENT STANDARD 14A"), (20, DIM, "mild suspense; no violence"), (30, DIM, "self-applied, not a film rating")];
+            let w = 46 + lines.iter().map(|&(_, _, s)| text::width(s, 1)).max().unwrap_or(0) + 8;
+            panel(tg, x, y, w, 44);
+            text::fill(tg, x + 8, y + 8, 30, 28, TEXT);
+            text::fill(tg, x + 10, y + 10, 26, 24, CARD);
+            text::draw(tg, x + 11, y + 18, 1, TEXT, "14A");
+            for &(dy, rgb, s) in &lines {
+                text::draw(tg, x + 46, y + dy, 1, rgb, s);
+            }
         }
         scene::MEMORY => {
             let mut bytes: Buf<96> = Buf::new();
@@ -559,7 +591,7 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
             let _ = grouped(&mut bytes, t.march.total as u64);
             let _ = write!(bytes, " bytes, {} wrong", t.march.wrong);
             let seal = if t.sealed { ("SEAL HOLDS", OK) } else { ("SEAL BROKEN", RED) };
-            let lines = [("LIVE MEMORY MARCH", WHITE), (bytes.as_str(), DIM), seal];
+            let lines = [("LIVE MEMORY MARCH", TEXT), (bytes.as_str(), DIM), seal];
             let n = if t.marched { 3 } else { 2 };
             readout(tg, x, y, &lines[..n], Some((t.march.done as u64, t.march.total.max(1) as u64)));
         }
@@ -570,7 +602,7 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
             let _ = write!(tally, "dropped {}  flushed {}  docked ", pr.totals.dropped, pr.totals.flushed);
             let _ = grouped(&mut tally, pr.totals.docked as u64);
             let _ = write!(prints, "now {:#010x}  factory {:#010x}", pr.fingerprint, lk.golden.fingerprint);
-            let lines = [(head.as_str(), WHITE), (tally.as_str(), DIM), (prints.as_str(), WHITE), ("MATCH, TO THE LAST BIT", OK)];
+            let lines = [(head.as_str(), TEXT), (tally.as_str(), DIM), (prints.as_str(), TEXT), ("MATCH, TO THE LAST BIT", OK)];
             let n = if t.ran_at != 0 { 4 } else { 2 };
             readout(tg, x, y, &lines[..n], Some((pr.tick as u64, GOLDEN_TICKS as u64)));
         }
@@ -580,7 +612,7 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
             let _ = write!(rogue, "AGENT {}: asked for \"{}\", dropped @{}", pr.rogue, CAPABILITIES[4], matrix::ROGUE_TICK);
             let _ = write!(looper, "AGENT {}: walled in @{}, flushed @{}", pr.looper, pr.trapped_at, pr.looper_flushed_at);
             let _ = write!(limit, "  loop limit {}; {} flushed in all", d.loop_limit, pr.totals.flushed);
-            let lines = [(rogue.as_str(), WHITE), ("  its row now: every word zero", DIM), (looper.as_str(), WHITE), (limit.as_str(), DIM)];
+            let lines = [(rogue.as_str(), TEXT), ("  its row now: every word zero", DIM), (looper.as_str(), TEXT), (limit.as_str(), DIM)];
             readout(tg, x, y, &lines, None);
         }
         scene::DISPLAY => {
@@ -588,7 +620,7 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
             let _ = grouped(&mut pixels, t.display.0 as u64);
             let _ = write!(pixels, " pixels, {} wrong", t.display.1);
             let _ = write!(fb, "framebuffer {}x{}", boot.screen_w, boot.screen_h);
-            let lines = [("SCREEN READ-BACK", WHITE), (pixels.as_str(), if t.display.1 == 0 { OK } else { RED }), (fb.as_str(), DIM)];
+            let lines = [("SCREEN READ-BACK", TEXT), (pixels.as_str(), if t.display.1 == 0 { OK } else { RED }), (fb.as_str(), DIM)];
             readout(tg, x, y, &lines, None);
         }
         _ => {}
@@ -601,7 +633,7 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
             line.clear();
             let _ = write!(line, "{}", t.keys[s]);
             let lw = text::width(line.as_str(), 2);
-            text::draw_shadowed(tg, lx - lw / 2, ly - 16, 2, if lit { RED } else { WHITE }, line.as_str());
+            text::draw_shadowed(tg, lx - lw / 2, ly - 16, 2, if lit { RED } else { TEXT }, line.as_str());
         }
     }
     if t.shot == scene::SORT {
@@ -612,7 +644,7 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
         let big = "SELF-TEST PASSED";
         let bw = text::width(big, 3);
         panel(tg, (w - bw) / 2 - 20, top + 24, bw + 40, 120);
-        text::draw_shadowed(tg, (w - bw) / 2, top + 36, 3, WHITE, big);
+        text::draw_shadowed(tg, (w - bw) / 2, top + 36, 3, TEXT, big);
         text::fill(tg, (w - bw) / 2, top + 64, bw, 2, RED);
         let checks = ["MEMORY", "COMPUTE", "CONTAINMENT", "DISPLAY", "THE SORT"];
         for (k, name) in checks.iter().enumerate() {
@@ -624,22 +656,22 @@ fn overlay(t: &Tutorial, tg: &mut Target, d: &Dims, lk: &Locked, boot: &Boot, to
 }
 
 /// The sorting network as a wiring diagram: eight wires, a vertical line per comparator (crimson puts the smaller
-/// key on top, amber the larger), the finished ones dim, the one in progress white.
+/// key on top, amber the larger), the finished ones dim, the one in progress bright.
 fn network(t: &Tutorial, tg: &mut Target, x: i32, y: i32) {
     let (gap, step) = (6, 7);
     let width = step * NETWORK8.len() as i32 + 12;
     panel(tg, x, y, width + 16, gap * 7 + 30);
-    text::draw(tg, x + 8, y + 5, 1, WHITE, "THE NETWORK");
+    text::draw(tg, x + 8, y + 5, 1, TEXT, "THE NETWORK");
     let (x0, y0) = (x + 10, y + 20);
     for wire in 0..FILES as i32 {
-        text::fill(tg, x0, y0 + wire * gap, width, 1, 0x50505a);
+        text::fill(tg, x0, y0 + wire * gap, width, 1, WIRE);
     }
     for (c, &(lo, hi, up)) in NETWORK8.iter().enumerate() {
         let cx = x0 + 6 + step * c as i32;
         let rgb = match c.cmp(&t.comps) {
-            core::cmp::Ordering::Less => 0x6a2a32,
-            core::cmp::Ordering::Equal => WHITE,
-            core::cmp::Ordering::Greater => if up { RED } else { 0xd89a2a },
+            core::cmp::Ordering::Less => SPENT,
+            core::cmp::Ordering::Equal => TEXT,
+            core::cmp::Ordering::Greater => if up { RED } else { CAUTION },
         };
         let (a, b) = (y0 + lo as i32 * gap, y0 + hi as i32 * gap);
         text::fill(tg, cx, a, 1, b - a + 1, rgb);

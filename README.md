@@ -5,11 +5,11 @@
 # CRIMSON NOIR: AI AGENT CITY
 ### **A cinematic WebGPU city you walk through, with a Turing-complete console, a loopback-only air gap and a Ring-0 audit**
 
-[![Live WebGPU build](https://img.shields.io/badge/Live_build-WebGPU-e11d48?style=for-the-badge)](https://cassius-software.github.io/Crimson-Noir-AI-Agent-City/)
-[![Core](https://img.shields.io/badge/Core-SoA_crowd_%7C_WGSL_compute_%7C_Rapier-0f172a?style=for-the-badge)](#2-data-oriented-core)
-[![Containment](https://img.shields.io/badge/Containment-Ring--0_%7C_loopback--only_air_gap-10b981?style=for-the-badge)](#1-ring-0-containment-and-the-air-gap)
-[![Conduct](https://img.shields.io/badge/Conduct-14A_business_casual-3b82f6?style=for-the-badge)](#4-14a-conduct-the-parked-fleet-and-the-craft)
-[![Targets](https://img.shields.io/badge/Targets-Windows_%7C_Linux_%7C_macOS_%7C_Android_%7C_iOS_%7C_UEFI-6366f1?style=for-the-badge)](#quick-start-and-native-builds)
+[![Live WebGPU build](https://img.shields.io/badge/Live_build-WebGPU-c4122f?style=for-the-badge&labelColor=0a0a0e)](https://cassius-software.github.io/Crimson-Noir-AI-Agent-City/)
+[![Core](https://img.shields.io/badge/Core-SoA_crowd_%7C_WGSL_compute_%7C_Rapier-2a0710?style=for-the-badge&labelColor=0a0a0e)](#2-data-oriented-core)
+[![Containment](https://img.shields.io/badge/Containment-Ring--0_%7C_loopback--only_air_gap-2a0710?style=for-the-badge&labelColor=0a0a0e)](#1-ring-0-containment-and-the-air-gap)
+[![Conduct](https://img.shields.io/badge/Conduct-14A_business_casual-2a0710?style=for-the-badge&labelColor=0a0a0e)](#4-14a-conduct-the-parked-fleet-and-the-craft)
+[![Targets](https://img.shields.io/badge/Targets-Windows_%7C_Linux_%7C_macOS_%7C_Android_%7C_iOS_%7C_UEFI-2a0710?style=for-the-badge&labelColor=0a0a0e)](#quick-start-and-native-builds)
 
 <p align="center">
   <a href="https://cassius-software.github.io/Crimson-Noir-AI-Agent-City/"><strong>Launch the live build</strong></a> ·
