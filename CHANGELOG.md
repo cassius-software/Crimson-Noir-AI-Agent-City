@@ -4100,6 +4100,24 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The browser check's wait for frames is a limit on the page, not on the runner.** Main's browser job failed on
+  bb6ce91 with one row, `peak: ran to the end (timed out after 60000 ms waiting for window.__smokeFrames >= 3539)`:
+  the wait for ten animation frames after the in-page model's hold on the GPU is released
+  (`tools/browser/smoke.mjs`, `Page.frames`). The page had not stopped. On the software adapter the big desktop's
+  city is drawn about once in three seconds, whatever the tier (measured in the cloud container: 2.84 s a frame on
+  ff099f5, 2.90 s on bb6ce91, so the day's merges are not the cause), and the wait had one limit of sixty seconds
+  for all its frames together: a limit on the runner. The job logs of 19 December stamp the same wait at 26, 29,
+  37, 41, 44, 53 and 57 s in seven green runs, and among the 34 failed runs of ci from 16 to 19 December it is the
+  failed row five times, on five branches. `frames(n)` now fails when the page draws no frame for sixty seconds
+  (`FRAME_STALL_MS`) and says how many of the frames had come; a page that is still drawing is waited for. A page
+  that counts no frames fails at once, where it took a minute. So that a thin margin shows while a run is still
+  green, the driver tells of every wait that ends (`tools/browser/cdp.mjs`, `Browser.onWait`), and after each
+  scenario the smoke lists as `info` rows the waits that were met after more than half their limit, the nearest to
+  it first. `src/smokeWaits.test.ts` (13 tests) runs `frames` itself, built from the smoke's source, on a page with
+  a clock of its own: ten frames at six and a half seconds each pass, a page that stops after three fails within
+  one limit and says three of ten, frames that come fifteen to a poll are counted together; it runs `nearLimit` on
+  waits made up there, and the driver's `waitFor` over its own pipe with no browser. Nothing in the page changes.
+
 - **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
   job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
   comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's

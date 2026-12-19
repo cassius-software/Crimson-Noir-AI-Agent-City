@@ -212,15 +212,21 @@ export class Browser {
     return r.result.value
   }
 
+  /**
+   * Told of every wait that ends, met or timed out: its expression, its limit, and the milliseconds it took. Null,
+   * nobody is told. The smoke test lists the waits that passed close to their limit (smoke.mjs nearLimit).
+   */
+  onWait = null
+
   /** Polls `expression` until it is truthy; returns its value, or throws after `ms`. */
   async waitFor(expression, ms, every = 250) {
-    const end = Date.now() + ms
+    const start = Date.now(), end = start + ms
     for (;;) {
       let v
       // An expression that throws is not ready yet; a browser that has gone will never be.
       try { v = await this.eval(expression) } catch (e) { if (this.#closed) throw e; v = undefined }
-      if (v) return v
-      if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${expression}`)
+      if (v) { this.onWait?.(expression, ms, Date.now() - start, true); return v }
+      if (Date.now() > end) { this.onWait?.(expression, ms, Date.now() - start, false); throw new Error(`timed out after ${ms} ms waiting for ${expression}`) }
       await new Promise((r) => setTimeout(r, every))
     }
   }

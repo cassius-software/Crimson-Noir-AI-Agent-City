@@ -270,6 +270,29 @@ const check = (ok, what, detail = '') => {
 const info = (what, detail = '') => console.log(`info  ${what}${detail ? `  (${detail})` : ''}`)
 
 /**
+ * The longest the page may go without one animation frame while frames are waited for (Page.frames). A limit on each
+ * frame, not on the frames asked for together: the software adapter draws the big desktop's city once in about three
+ * seconds on a fast runner and once in six on a slow one, so sixty seconds for ten frames was a limit on the runner
+ * (main's red run of 2026-12-19, and the same wait at 26 to 57 s in seven green runs that day).
+ */
+const FRAME_STALL_MS = 60_000
+
+/** The share of its limit above which a wait that was met is listed (nearLimit): past it, a slower runner fails it. */
+const NEAR_LIMIT = 0.5
+/** The met waits of the scenario that is running, each as { expression, ms, took }; `open` hears them from every browser. */
+let waits = []
+const heardWait = (expression, ms, took, met) => { if (met) waits.push({ expression, ms, took }) }
+/**
+ * The waits among `list` that took more than NEAR_LIMIT of their limit, the nearest to it first, one line each for
+ * the log: what it waited for, how long, and of what limit. A wait that passes at nine tenths of its limit is a
+ * failure on the next slower runner; this says so while the run is still green.
+ */
+function nearLimit(list, share = NEAR_LIMIT) {
+  return list.filter((w) => w.took > share * w.ms).sort((a, b) => b.took / b.ms - a.took / a.ms)
+    .map((w) => `${Math.round(100 * w.took / w.ms)} % of its limit (${(w.took / 1000).toFixed(1)} of ${(w.ms / 1000).toFixed(0)} s): ${w.expression.replace(/\s+/g, ' ').slice(0, 160)}`)
+}
+
+/**
  * The page's light load for a software rasterizer: a small crowd and fleet, half-resolution, the cinema camera off (its
  * 24-frame cadence would only slow the input), no sound. The device profile, the controls and every shader are the
  * real ones; ?debug exposes window.__SIM__ and ?onboarding=0 starts in the city.
@@ -520,10 +543,20 @@ class Page {
         crowdFrames: s.process.crowdFrames, fps: s.output.fps, ghost: s.output.ghost, matrix: s.output.matrix,
         x: a.x, z: a.z, yaw: e.input.yaw, pitch: e.input.pitch, driving: e.sim.state.driving, errors: S.errors().slice(0, 5) } })()`)
   }
-  /** Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. */
+  /**
+   * Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. It
+   * fails when the page draws no frame for FRAME_STALL_MS, and says how many of the `n` had come; a page that is
+   * still drawing is waited for, however slow the runner.
+   */
   async frames(n) {
     const start = await this.eval('window.__smokeFrames')
-    await this.waitFor(`window.__smokeFrames >= ${start + n}`, 60_000)
+    if (!Number.isFinite(start)) throw new Error(`the page counts no animation frames (window.__smokeFrames is ${start})`)
+    for (let seen = start; seen < start + n;) {
+      const from = seen
+      seen = await this.waitFor(`window.__smokeFrames > ${from} && window.__smokeFrames`, FRAME_STALL_MS).catch((e) => {
+        throw /^timed out/.test(e?.message ?? '') ? new Error(`no animation frame in ${FRAME_STALL_MS} ms, after ${from - start} of the ${n} frames waited for`) : e
+      })
+    }
   }
   key(type, code, key, vk) {
     return this.b.send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text: type === 'keyDown' && key.length === 1 ? key : undefined })
@@ -614,6 +647,7 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
   // Nothing but this machine: one resolver switch (a scenario's own rules merged in), no proxy, no proxy variables.
   const net = loopbackOnly([...SOFTWARE_WEBGPU, `--window-size=${width},${height}`, ...args])
   const b = await Browser.launch(chrome, net.args, { env: net.env })
+  b.onWait = heardWait
   const page = new Page(b)
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PAD_SHIM })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FRAME_COUNTER })
@@ -5864,7 +5898,9 @@ async function main() {
     for (const name of chosen) {
       const run = SCENARIOS[name]
       const t0 = Date.now()
+      waits = []
       try { await run(chrome, origin, port) } catch (e) { check(false, `${name}: ran to the end`, e instanceof Error ? e.message.slice(0, 400) : String(e)) }
+      for (const line of nearLimit(waits)) info(`${name}: a wait passed at ${line}`)
       console.log(`      ${name}: ${((Date.now() - t0) / 1000).toFixed(0)} s`)
     }
   } finally {
