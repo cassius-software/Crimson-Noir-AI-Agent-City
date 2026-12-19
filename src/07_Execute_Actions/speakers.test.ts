@@ -12,6 +12,7 @@
  * right surround, and only someone sitting between six speakers would ever find out.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
 
@@ -153,4 +154,30 @@ test('six channels only where the output has six, and never when two were asked 
   assert.equal(speakerCount(6, 'stereo'), 2)
   assert.equal(speakerCount(8, 'stereo'), 2)
   assert.equal(speakerCount(Infinity), 6)
+})
+
+test('wiring: two channels can be asked for in the address, and the ask reaches every player\'s soundscape before it starts', () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const app = read('../App.tsx')
+  assert.ok(app.includes("    speakers: q.get('speakers') === '2' ? 'stereo' : undefined,"), 'App.tsx reads ?speakers=2')
+  const engine = read('./engine.ts')
+  assert.ok(engine.includes("  speakers?: 'stereo'\n"), 'an engine option')
+  assert.ok(engine.includes("    if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')\n"), 'player 1')
+  assert.ok(engine.includes("      if (p.options.speakers === 'stereo') audio.setSpeakers('stereo')\n"), 'every other player')
+  // Before the first gesture: both are set where the soundscapes are made, in the constructor, ahead of any unlock().
+  assert.ok(engine.indexOf("this.audio.setSpeakers('stereo')") < engine.indexOf('v.audio.unlock()'))
+  assert.ok(engine.includes("const through = st.hrtf ? 'HRTF' : audio.speakers === 6 ? 'six speakers' : 'stereo'"), 'the console says which')
+  // And it is never silent: the first time six speakers are the graph, a toast says so and names the way back.
+  const unlock = engine.slice(engine.indexOf('  unlockAudio(): void {'), engine.indexOf('  get adapter(): string {'))
+  assert.ok(unlock.includes('if (!this.saidSpeakers && this.audio.speakers === 6) {'))
+  assert.ok(unlock.includes('this.saidSpeakers = true'))
+  assert.match(unlock, /this\.toast\('Sound', '[^']*\?speakers=2[^']*'\)/)
+  const audio = read('./audio.ts')
+  // The one decision is speakers.ts's, taken on the output's own word, and never for a host's own output node.
+  assert.ok(audio.includes('const six = !this.output && surroundOutput(ctx, this.want)'))
+  assert.ok(audio.includes('speakerCount(out.maxChannelCount, want) !== SPEAKERS.channels'))
+  // speakers.ts is pure numbers: it imports nothing.
+  assert.doesNotMatch(read('./speakers.ts'), /^import /m)
+  const manual = read('../../MANUAL.md')
+  assert.ok(manual.includes('| `?speakers=2` |'), 'the option is written up')
 })

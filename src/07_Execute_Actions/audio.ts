@@ -22,7 +22,10 @@
  * Soundscape class only maps it onto a small, fixed Web Audio graph built once on the first user gesture. In local
  * split screen each player has a soundscape of their own over one shared context, in head space (SoundscapeOptions):
  * Web Audio has one listener per context, so that listener stays put and every source is placed relative to each
- * player's head (toHeadSpace), with smaller voice and bed pools per player.
+ * player's head (toHeadSpace), with smaller voice and bed pools per player. On an output with six channels the same
+ * graph plays through six speakers instead of two headphone channels (speakers.ts): every sound gets a share in each
+ * of the five speakers round the listener, the room's tail comes from front and back, the subwoofer gets the bottom
+ * of it all, and the limiter is one per pair of speakers; an output with two channels gets exactly the graph it had.
  * What breaks if it is removed? The city is silent: approaching traffic gives no spatial cue, the walk
  * signal has no audible counterpart for players who cannot see it, and a successful check is not heard.
  */
@@ -36,6 +39,7 @@ import {
   renderDoor, squealHz, squealLevel, starterAt, starterWave, wheelRadiusOf, whineOf, whineWave,
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
+import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
 
 export interface AudioFrame {
   dt: number
@@ -940,6 +944,14 @@ class Knob {
     this.param.setValueAtTime(v, now)
   }
 
+  /** As jump(), but in a few `tau` instead of in no time: whatever was scheduled is called off, and the value goes over. */
+  snap(v: number, now: number, tau: number): void {
+    if (!representable(v)) return
+    this.last = v
+    this.param.cancelScheduledValues(now)
+    this.param.setTargetAtTime(v, now, tau)
+  }
+
   /** A burst: at `when` the value steps to `v`, then dies away with `tau`. The next glide or jump is always sent. */
   strike(v: number, when: number, tau: number): void {
     if (!representable(v)) return
@@ -960,23 +972,39 @@ class Knob {
  * A soundscape in head space (SoundscapeOptions.space 'head'): the head every panner is placed against. `at` is the
  * listener's world position (0..2, NaN before the first control pass) and `basis` its forward and up; `on` once a pass
  * has set them; `cut` for the pass after a turn of 90° or more, when every source jumps instead of sweeping round the
- * head; `out` the scratch toHeadSpace writes into.
+ * head; `out` the scratch toHeadSpace writes into. A surround output has one in either space (`ring`): its speakers
+ * stand round the head, so every sound is placed against the head, as a share for each speaker.
  */
 interface HeadFrame {
   on: boolean
   cut: boolean
+  ring: boolean
   readonly at: Float32Array
   readonly basis: Float32Array
   readonly out: { x: number; y: number; z: number }
 }
 
-/** An HRTF panner positioned through its AudioParams, or setPosition() where those are missing. */
+/** The six gains ringGains writes for the Spatial being placed (one at a time: a scratch). */
+const SHARES = new Float32Array(SPEAKERS.channels)
+
+/**
+ * A sound's place. For two channels: an HRTF panner positioned through its AudioParams, or setPosition() where those
+ * are missing; `node` is the panner, which a source joins and which sounds. On a surround output (HeadFrame.ring):
+ * the sound, taken as one channel, through a gain for each ring speaker into the six channels of `out` (speakers.ts
+ * ringGains, with the distance the panner would have applied); a source joins `node`, and `out` sounds.
+ */
 class Spatial {
-  readonly node: PannerNode
+  readonly node: AudioNode
+  readonly out: AudioNode
   readonly hrtf: boolean
+  private readonly panner: PannerNode | null
   private readonly px: Knob | null
   private readonly py: Knob | null
   private readonly pz: Knob | null
+  /** A surround output's gains by channel (null at the subwoofer's), or null: a panner places the sound. */
+  private readonly shares: readonly (Knob | null)[] | null
+  private readonly ref: number
+  private readonly rolloff: number
   /** The head this panner is placed relative to (head space), or null: world coordinates go straight to the node. */
   private readonly head: HeadFrame | null
   /** Last position sent; NaN until the first placement, which jumps instead of sweeping in from the origin. */
@@ -985,6 +1013,31 @@ class Spatial {
   private lz = Number.NaN
 
   constructor(ctx: AudioContext, ref: number, rolloff: number, head: HeadFrame | null = null, model: PanningModelType = 'HRTF') {
+    this.head = head
+    this.ref = ref
+    this.rolloff = rolloff
+    if (head && head.ring) {
+      // One channel in, whatever joins (a peer's stream may have two): each speaker plays a share of the one sound.
+      const input = ctx.createGain()
+      input.channelCount = 1
+      input.channelCountMode = 'explicit'
+      const merger = ctx.createChannelMerger(SPEAKERS.channels)
+      const shares: (Knob | null)[] = new Array<Knob | null>(SPEAKERS.channels).fill(null)
+      for (const [channel] of SPEAKERS.ring) {
+        const g = ctx.createGain()
+        g.gain.value = 0
+        input.connect(g)
+        g.connect(merger, 0, channel)
+        shares[channel] = new Knob(g.gain, 1e-4, 0.01)
+      }
+      this.node = input
+      this.out = merger
+      this.shares = shares
+      this.panner = null
+      this.hrtf = false
+      this.px = this.py = this.pz = null
+      return
+    }
     const p = ctx.createPanner()
     try { p.panningModel = model } catch { /* keeps equalpower */ }
     p.distanceModel = 'inverse'
@@ -992,8 +1045,10 @@ class Spatial {
     p.rolloffFactor = rolloff
     p.maxDistance = 10000
     this.node = p
+    this.out = p
+    this.panner = p
+    this.shares = null
     this.hrtf = p.panningModel === 'HRTF'
-    this.head = head
     const params = typeof (p as Partial<PannerNode>).positionX === 'object'
     this.px = params ? new Knob(kRate(p.positionX), 0.01) : null
     this.py = params ? new Knob(kRate(p.positionY), 0.01) : null
@@ -1007,12 +1062,30 @@ class Spatial {
       toHeadSpace(h.basis, h.at[0], h.at[1], h.at[2], x, y, z, h.out)
       x = h.out.x; y = h.out.y; z = h.out.z
       // The head turned round in one pass: every source is on the other side now, nothing sweeps through the head.
-      if (h.cut) { this.put(x, y, z, now); return }
+      if (h.cut) { this.put(x, y, z, now, this.shares ? SPEAKERS.cut : undefined); return }
     }
     this.put(x, y, z, now, tau)
   }
 
   private put(x: number, y: number, z: number, now: number, tau?: number): void {
+    const shares = this.shares
+    if (shares) {
+      if (!representable(x) || !representable(y) || !representable(z)) return
+      // Where a panner would be set at once, the speakers' gains move in SPEAKERS.snap: a step in a gain is a click
+      // if anything sounds through it, and a sound that starts a hundredth of a second on finds them arrived. Only
+      // the first placement, with nothing behind it, is a step.
+      const first = Number.isNaN(this.lx)
+      this.lx = x; this.ly = y; this.lz = z
+      ringGains(x, y, z, distanceGain(Math.hypot(x, y, z), this.ref, this.rolloff), SHARES)
+      for (let c = 0; c < shares.length; c++) {
+        const k = shares[c]
+        if (!k) continue
+        if (first) k.jump(SHARES[c], now)
+        else if (tau === undefined) k.snap(SHARES[c], now, SPEAKERS.snap)
+        else k.glide(SHARES[c], now, tau)
+      }
+      return
+    }
     if (tau === undefined || Number.isNaN(this.lx)) {
       if (this.px && this.py && this.pz) {
         if (!representable(x) || !representable(y) || !representable(z)) return
@@ -1029,10 +1102,10 @@ class Spatial {
 
   private set(x: number, y: number, z: number): void {
     // `!(… <= ε)`: the NaN of the first call must count as a move.
-    if (!representable(x) || !representable(y) || !representable(z)) return
+    if (!this.panner || !representable(x) || !representable(y) || !representable(z)) return
     if (!(Math.abs(x - this.lx) + Math.abs(y - this.ly) + Math.abs(z - this.lz) <= 0.01)) {
       this.lx = x; this.ly = y; this.lz = z
-      this.node.setPosition(x, y, z)
+      this.panner.setPosition(x, y, z)
     }
   }
 
@@ -1240,6 +1313,9 @@ interface Graph {
   /** The shared bus every panner joins (the cabin low-pass); peers attach to it later. */
   bus: AudioNode
   limiter: DynamicsCompressorNode
+  /** What leaves for the output: the limiter, or a surround output's six channels (`six`) with a limiter a pair. */
+  exit: AudioNode
+  six: boolean
   voices: CarVoice[]
   /** Each powertrain's three waves (engine, exhaust, whine); a motor has no exhaust (null: the oscillator keeps its last, at no level). */
   waves: Readonly<Record<PowertrainId, readonly [PeriodicWave, PeriodicWave | null, PeriodicWave]>>
@@ -1287,8 +1363,15 @@ export class Soundscape {
   private readonly layout = new Float32Array(MURMUR.sources * 2)
   /** Last listener position (0..2) and forward/up basis (3..8) sent; NaN until the first control pass. */
   private readonly listenerAt = new Float32Array(9).fill(Number.NaN)
-  /** Head space (SoundscapeOptions): the frame every panner is placed against; null in world space. */
-  private readonly head: HeadFrame | null
+  /**
+   * The frame every sound is placed against, or null: world coordinates go to the panners and the context's listener
+   * is the head. Head space (SoundscapeOptions) has one for good (`spaceHead`); a surround output has one in either
+   * space for as long as its graph stands (build()), since its speakers stand round the head, not round the city.
+   */
+  private head: HeadFrame | null
+  private readonly spaceHead: HeadFrame | null
+  /** Six speakers where the output has them ('auto'), or the two-channel graph whatever it has (setSpeakers). */
+  private want: 'auto' | 'stereo' = 'auto'
   /** The shared context this soundscape holds (SoundscapeOptions.context), released at teardown; null: a context of its own. */
   private readonly share: AudioContextShare | null
   private held = false
@@ -1338,7 +1421,8 @@ export class Soundscape {
     this.output = opts.output ?? null
     this.slots = new Int32Array(this.voiceCount).fill(-1)
     this.age = new Float32Array(this.voiceCount)
-    this.head = opts.space === 'head' ? { on: false, cut: false, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null
+    this.spaceHead = opts.space === 'head' ? { on: false, cut: false, ring: false, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null
+    this.head = this.spaceHead
   }
 
   /**
@@ -1790,6 +1874,20 @@ export class Soundscape {
     return this.lastTime
   }
 
+  /**
+   * How an output with six channels or more is driven: 'auto' (the default) as six speakers (speakers.ts), 'stereo' as
+   * the two channels every other output gets (headphones on a surround sound card, a device that makes its own
+   * surround of two). Read when the graph is built, at the first gesture: after that it changes nothing.
+   */
+  setSpeakers(want: 'auto' | 'stereo'): void {
+    this.want = want === 'stereo' ? 'stereo' : 'auto'
+  }
+
+  /** The channels the graph plays through: 6 on a surround output, else 2 (as before the first gesture). */
+  get speakers(): 2 | 6 {
+    return this.graph?.six ? 6 : 2
+  }
+
   setEnabled(on: boolean): void {
     this.enabled = on
     const ctx = this.ctx, g = this.graph
@@ -1939,7 +2037,7 @@ export class Soundscape {
       if (had) this.detachPeer(g, had)
       const source = ctx.createMediaStreamSource(stream)
       const pan = new Spatial(ctx, SPEECH.refDistance, SPEECH.rolloff, this.head)
-      pan.node.connect(g.bus)
+      pan.out.connect(g.bus)
       const wall = ctx.createBiquadFilter()
       wall.type = 'lowpass'
       wall.Q.value = 0.7
@@ -1951,7 +2049,7 @@ export class Soundscape {
       source.connect(gain)
       const peer: Peer = {
         id, label, source, gain, level: new Knob(gain.gain, 0.001), wall, cut: new Knob(kRate(wall.frequency), 1), pan,
-        send: g.reverb ? sendFor(ctx, pan.node, g.reverb.convolver) : null,
+        send: g.reverb ? sendFor(ctx, pan.out, g.reverb.convolver) : null,
         live: false, detachAt: Infinity, x: Number.NaN, z: Number.NaN, muffled: false, captionAt: -Infinity,
       }
       g.peers.set(id, peer)
@@ -2169,7 +2267,7 @@ export class Soundscape {
       for (const p of g.fading) releasePeer(p)
       g.fading.length = 0
       // A shared context lives on for the other players: this graph leaves it instead.
-      if (this.held) try { g.limiter.disconnect() } catch { /* already gone */ }
+      if (this.held) try { g.exit.disconnect() } catch { /* already gone */ }
     }
     if (this.held && this.share) {
       this.held = false
@@ -2181,15 +2279,25 @@ export class Soundscape {
 
   private build(ctx: AudioContext): Graph {
     const now = ctx.currentTime
+    // Six speakers where the output has them and two were not asked for (speakers.ts); a host's own output node is two
+    // channels, as ever. Their sounds are placed against the head in either space: the speakers stand round it.
+    const six = !this.output && surroundOutput(ctx, this.want)
+    this.head = this.spaceHead ?? (six ? { on: false, cut: false, ring: true, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null)
+    if (this.head) this.head.ring = six
     // A gentle safety limiter; its time constants stay at the defaults (3 ms in, 250 ms out).
-    const limiter = ctx.createDynamicsCompressor()
-    limiter.threshold.value = -10
-    limiter.knee.value = 6
-    limiter.ratio.value = 8
-    limiter.connect(this.output ?? ctx.destination)
+    const limit = (): DynamicsCompressorNode => {
+      const c = ctx.createDynamicsCompressor()
+      c.threshold.value = -10
+      c.knee.value = 6
+      c.ratio.value = 8
+      return c
+    }
+    const limiter = limit()
+    if (!six) limiter.connect(this.output ?? ctx.destination)
     const master = ctx.createGain()
     master.gain.value = this.enabled ? volumeToGain(this.volume) * MASTER_TRIM : 0
-    master.connect(limiter)
+    if (!six) master.connect(limiter)
+    const exit: AudioNode = six ? sixWayOut(ctx, master, limiter, limit) : limiter
     // The check chime is head-locked: it joins the master itself, never the cabin bus, a panner or a reverb send, so
     // on/off, the volume and the limiter apply while the car's low-pass and the street's room do not.
     const chimeGain = ctx.createGain()
@@ -2208,7 +2316,8 @@ export class Soundscape {
       convolver = ctx.createConvolver()
       // The rendered impulse has unit energy: the sends alone set the wetness.
       try { convolver.normalize = false } catch { /* read-only in some engines: the tail is then a little louder */ }
-      convolver.connect(bus)
+      if (six) allRound(ctx, convolver, bus)
+      else convolver.connect(bus)
     }
     const send = (from: AudioNode): Knob | null => (convolver ? sendFor(ctx, from, convolver) : null)
 
@@ -2234,10 +2343,10 @@ export class Soundscape {
       wallGain.connect(bus)
       const pan = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
       hrtf &&= pan.hrtf
-      pan.node.connect(wall)
+      pan.out.connect(wall)
       const tail = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
       hrtf &&= tail.hrtf
-      tail.node.connect(wall)
+      tail.out.connect(wall)
       // The echoes off the street's two facades (ECHO): everything the voice sounds, mixed once, through a delay line
       // a facade, each placed at the car's mirror image in its wall and heard through the same buildings as the car.
       // Their panners need no ear's detail: a wall is to one side or the other.
@@ -2257,7 +2366,7 @@ export class Soundscape {
         thin.connect(line)
         line.connect(level)
         level.connect(at.node)
-        at.node.connect(wall)
+        at.out.connect(wall)
         return { pan: at, delay: new Knob(line.delayTime, 0.0002), gain: new Knob(level.gain, 0.002) }
       }) as [Echo, Echo] : null
       const osc = ctx.createOscillator()
@@ -2392,8 +2501,8 @@ export class Soundscape {
     for (let i = 0; i < this.bedCount; i++) {
       const pan = new Spatial(ctx, MURMUR.refDistance, MURMUR.rolloff, this.head)
       hrtf &&= pan.hrtf
-      pan.node.connect(bus)
-      if (bedSend) pan.node.connect(bedSend)
+      pan.out.connect(bus)
+      if (bedSend) pan.out.connect(bedSend)
       const input = ctx.createGain()
       input.gain.value = 0
       input.connect(pan.node)
@@ -2402,8 +2511,8 @@ export class Soundscape {
 
     const tonePan = new Spatial(ctx, APS.refDistance, APS.rolloff, this.head)
     hrtf &&= tonePan.hrtf
-    tonePan.node.connect(bus)
-    const toneSend = send(tonePan.node)
+    tonePan.out.connect(bus)
+    const toneSend = send(tonePan.out)
     const tone = (axis: 'ew' | 'ns'): Tone => {
       const buffer = ctx.createBuffer(1, signalToneLength(axis, SYNTH_RATE), SYNTH_RATE)
       renderSignalTone(axis, SYNTH_RATE, buffer.getChannelData(0))
@@ -2429,8 +2538,8 @@ export class Soundscape {
     for (let i = 0; i < CUE.slots; i++) {
       const pan = new Spatial(ctx, CUE.refDistance, CUE.rolloff, this.head)
       hrtf &&= pan.hrtf
-      pan.node.connect(bus)
-      if (cueSend) pan.node.connect(cueSend)
+      pan.out.connect(bus)
+      if (cueSend) pan.out.connect(cueSend)
       const gain = ctx.createGain()
       gain.connect(pan.node)
       cues.push({ pan, gain, source: null, until: -Infinity, kind: 'cue', x: Number.NaN, z: Number.NaN })
@@ -2438,7 +2547,7 @@ export class Soundscape {
 
     const speechPan = new Spatial(ctx, SPEECH.refDistance, SPEECH.rolloff, this.head)
     hrtf &&= speechPan.hrtf
-    speechPan.node.connect(bus)
+    speechPan.out.connect(bus)
     const speechWall = ctx.createBiquadFilter()
     speechWall.type = 'lowpass'
     speechWall.Q.value = 0.7
@@ -2449,7 +2558,7 @@ export class Soundscape {
     speechGain.connect(speechWall)
     const speech: Speech = {
       pan: speechPan, gain: speechGain, level: new Knob(speechGain.gain, 0.001), wall: speechWall, cut: new Knob(kRate(speechWall.frequency), 1),
-      send: send(speechPan.node), source: null, envelope: null, done: null,
+      send: send(speechPan.out), source: null, envelope: null, done: null,
       agent: 0, label: undefined, text: undefined, x: Number.NaN, z: Number.NaN, muffled: false, captionAt: -Infinity,
     }
 
@@ -2463,7 +2572,7 @@ export class Soundscape {
       ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
       : null
     return {
-      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
+      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
     }
   }
@@ -2672,6 +2781,109 @@ function stopQuietly(s: AudioScheduledSourceNode, when?: number): void {
 }
 
 /** A reverb send: `from` → a gain at nothing (a-rate, so it fades smoothly) → the convolver. */
+/**
+ * Whether `ctx`'s output is to be driven as six speakers (speakers.ts speakerCount), and set up as that if so: six
+ * channels, read as speakers. False wherever anything the six-speaker graph is made of is missing, and where the
+ * output will not take the six channels it says it has: the graph is then the two-channel one, exactly.
+ */
+function surroundOutput(ctx: AudioContext, want: 'auto' | 'stereo'): boolean {
+  const out = ctx.destination as Partial<AudioDestinationNode> | undefined
+  if (!out || speakerCount(out.maxChannelCount, want) !== SPEAKERS.channels) return false
+  if (typeof ctx.createChannelMerger !== 'function' || typeof ctx.createChannelSplitter !== 'function' || typeof ctx.createDelay !== 'function') return false
+  try {
+    // An output that is six channels already (one that renders to a file is, and may not be set at all) is left be.
+    if (out.channelCount !== SPEAKERS.channels) out.channelCount = SPEAKERS.channels
+    if (out.channelInterpretation !== 'speakers') out.channelInterpretation = 'speakers'
+    return out.channelCount === SPEAKERS.channels
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The master's way out to six speakers; returns what joins the output. The master carries six channels whatever joins
+ * it (a sound with no place, the chime, is the centre speaker's). The limiter is a two-channel node, so there is one
+ * for left and right (`front`, the graph's own), one for the two surrounds, one for the centre and one for the
+ * subwoofer, all set alike (`limit`): each adds the same make-up gain and holds its sound back the same few
+ * milliseconds, so the six stay in step. Each pair is held down together; a loud sound between a front speaker and a
+ * surround leans a little toward the quieter of the two while its limiter works, which is the price of a limiter a
+ * pair. The subwoofer's feed is everything the ring plays, as one channel, low-passed twice (SPEAKERS.sub).
+ */
+function sixWayOut(ctx: AudioContext, master: GainNode, front: DynamicsCompressorNode, limit: () => DynamicsCompressorNode): AudioNode {
+  master.channelCount = SPEAKERS.channels
+  master.channelCountMode = 'explicit'
+  master.channelInterpretation = 'speakers'
+  const split = ctx.createChannelSplitter(SPEAKERS.channels)
+  master.connect(split)
+  const out = ctx.createChannelMerger(SPEAKERS.channels)
+  const pair = (limiter: DynamicsCompressorNode, a: number, b: number): void => {
+    const two = ctx.createChannelMerger(2)
+    split.connect(two, a, 0)
+    split.connect(two, b, 1)
+    two.connect(limiter)
+    const back = ctx.createChannelSplitter(2)
+    limiter.connect(back)
+    back.connect(out, 0, a)
+    back.connect(out, 1, b)
+  }
+  pair(front, 0, 1)
+  pair(limit(), 4, 5)
+  const centre = limit()
+  split.connect(centre, 2)
+  centre.connect(out, 0, 2)
+  const low = ctx.createGain()
+  low.channelCount = 1
+  low.channelCountMode = 'explicit'
+  low.channelInterpretation = 'speakers'
+  low.gain.value = SPEAKERS.sub.level
+  master.connect(low)
+  let from: AudioNode = low
+  for (let i = 0; i < 2; i++) {
+    const under = ctx.createBiquadFilter()
+    under.type = 'lowpass'
+    under.frequency.value = SPEAKERS.sub.cut
+    under.Q.value = 0.707
+    from.connect(under)
+    from = under
+  }
+  const sub = limit()
+  from.connect(sub)
+  sub.connect(out, 0, SPEAKERS.low)
+  out.connect(ctx.destination)
+  return out
+}
+
+/**
+ * The room's tail on six speakers: the convolver returns two channels (its sends folded to left and right), which go
+ * to the front pair and, a little later and a little lower, to the surround on the same side (SPEAKERS.tail), so the
+ * room is all round the listener and no louder than it was on two.
+ */
+function allRound(ctx: AudioContext, convolver: ConvolverNode, bus: AudioNode): void {
+  // Two channels whatever the convolver gives (one, while every send into it is one).
+  const two = ctx.createGain()
+  two.channelCount = 2
+  two.channelCountMode = 'explicit'
+  two.channelInterpretation = 'speakers'
+  convolver.connect(two)
+  const split = ctx.createChannelSplitter(2)
+  two.connect(split)
+  const round = ctx.createChannelMerger(SPEAKERS.channels)
+  for (let side = 0; side < 2; side++) {
+    const front = ctx.createGain()
+    front.gain.value = SPEAKERS.tail.front
+    split.connect(front, side)
+    front.connect(round, 0, side)
+    const late = ctx.createDelay(0.1)
+    late.delayTime.value = SPEAKERS.tail.delays[side]
+    const rear = ctx.createGain()
+    rear.gain.value = SPEAKERS.tail.rear
+    split.connect(late, side)
+    late.connect(rear)
+    rear.connect(round, 0, 4 + side)
+  }
+  round.connect(bus)
+}
+
 function sendFor(ctx: AudioContext, from: AudioNode | readonly AudioNode[], convolver: ConvolverNode): Knob {
   const g = ctx.createGain()
   g.gain.value = 0

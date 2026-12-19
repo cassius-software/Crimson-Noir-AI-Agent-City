@@ -762,6 +762,9 @@ function readOptions(): Options {
     quality: quality === null || quality === 'auto' ? 'auto' : quality === 'lite' ? -1 : quality === 'peak' ? 5 : Math.round(num('quality', 3, -1, 5)),
     targetFps: Math.round(num('fps', 0, 0, 240)),
     audio: q.get('audio') !== '0',
+    // Six speakers where the sound output has them (speakers.ts); ?speakers=2 plays through two channels all the same
+    // (headphones on a surround sound card). Read once, at boot.
+    speakers: q.get('speakers') === '2' ? 'stereo' : undefined,
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.

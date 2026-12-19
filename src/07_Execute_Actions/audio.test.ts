@@ -28,6 +28,7 @@ import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sa
 import { CAR, KIND } from './car.ts'
 import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
+import { SPEAKERS, ringGains } from './speakers.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { AUDIBLE_RADIUS } from '../03_Spawn_Agents/skills.ts'
@@ -455,15 +456,43 @@ class FakeParam {
 class FakeNode {
   readonly ctx: FakeContext
   readonly outputs: FakeNode[] = []
+  /** Every connection to a node again, with the output it leaves by and the input it joins (0 where none was named). */
+  readonly links: { to: FakeNode; output: number; input: number }[] = []
   constructor(ctx: FakeContext) { this.ctx = ctx; ctx.nodes.push(this) }
   /** What this node modulates (a connection to an AudioParam, not to a node). */
   readonly drives: FakeParam[] = []
-  connect(n: FakeNode | FakeParam): undefined {
+  connect(n: FakeNode | FakeParam, output = 0, input = 0): undefined {
     if (n instanceof FakeParam) this.drives.push(n)
-    else this.outputs.push(n)
+    else { this.outputs.push(n); this.links.push({ to: n, output, input }) }
     return undefined // older WebKit returns nothing: chains must not be relied on
   }
-  disconnect() { this.outputs.length = 0 }
+  disconnect() { this.outputs.length = 0; this.links.length = 0 }
+}
+/** A node's channel settings, where the graph set any (every real node has them; the fakes keep only what was set). */
+const channelsOf = (n: FakeNode) => { const c = n as unknown as { channelCount?: number; channelCountMode?: string; channelInterpretation?: string }; return [c.channelCount, c.channelCountMode, c.channelInterpretation] }
+/**
+ * The context's output. It says how many channels it has only when FakeContext.six is set (an older engine says
+ * nothing), takes no more than it has, and takes none at all when `stubborn`.
+ */
+class FakeOutput extends FakeNode {
+  static stubborn = false
+  maxChannelCount?: number
+  channelInterpretation = 'speakers'
+  #count = 2
+  get channelCount(): number { return this.#count }
+  set channelCount(n: number) {
+    if (FakeOutput.stubborn || !(n >= 1 && n <= (this.maxChannelCount ?? 2))) throw new Error('IndexSizeError: the channel count is outside the output\'s own')
+    this.#count = n
+  }
+}
+/** Channels joined into one stream and split out of one (a surround output), present only when FakeContext.six is set. */
+class FakeMerger extends FakeNode {
+  readonly ways: number
+  constructor(ctx: FakeContext, ways: number) { super(ctx); this.ways = ways }
+}
+class FakeSplitter extends FakeNode {
+  readonly ways: number
+  constructor(ctx: FakeContext, ways: number) { super(ctx); this.ways = ways }
 }
 class FakeGain extends FakeNode { gain = new FakeParam(1) }
 class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); Q = new FakeParam(1); gain = new FakeParam(0) }
@@ -546,6 +575,9 @@ class FakeContext {
   static reverb = false
   static streams = false
   static delays = false
+  /** The output's channels, 0: it does not say (two, as ever). `bare`: it has them, but no node to join or split them. */
+  static six = 0
+  static bare = false
   state: 'suspended' | 'running' | 'closed' | 'interrupted' = 'suspended'
   currentTime = 0
   readonly sampleRate = 48000
@@ -557,10 +589,18 @@ class FakeContext {
   createConvolver?: () => FakeConvolver
   createMediaStreamSource?: (stream: unknown) => FakeStreamSource
   createDelay?: (max?: number) => FakeDelay
+  createChannelMerger?: (ways?: number) => FakeMerger
+  createChannelSplitter?: (ways?: number) => FakeSplitter
   constructor(options?: unknown) {
     FakeContext.instances.push(this)
     this.options = options
-    this.destination = new FakeNode(this)
+    const output = new FakeOutput(this)
+    this.destination = output
+    if (FakeContext.six) output.maxChannelCount = FakeContext.six
+    if (FakeContext.six && !FakeContext.bare) {
+      this.createChannelMerger = (ways = 6) => new FakeMerger(this, ways)
+      this.createChannelSplitter = (ways = 6) => new FakeSplitter(this, ways)
+    }
     this.listener = FakeContext.legacy ? new LegacyListener() : new ParamListener()
     if (FakeContext.reverb) this.createConvolver = () => new FakeConvolver(this)
     if (FakeContext.streams) this.createMediaStreamSource = (stream: unknown) => new FakeStreamSource(this, stream)
@@ -614,6 +654,9 @@ function withFakes(fn: (doc: FakeDocument) => void | Promise<void>, legacy = fal
       FakeContext.reverb = false
       FakeContext.streams = false
       FakeContext.delays = false
+      FakeContext.six = 0
+      FakeContext.bare = false
+      FakeOutput.stubborn = false
     }
   }
 }
@@ -2901,4 +2944,312 @@ test('a street answers a car: its voice again off each facade, from its mirror i
   tick(s, frame({ cars: [], room: street }))
   for (const e of v.echoes!) assert.equal(e.gain.param.target, 0)
   s.dispose()
+}))
+
+// ---------------------------------------------------------------------------- six speakers
+
+/** A sound's place on a surround output (audio.ts Spatial): what a source joins, the six channels out, a gain a speaker. */
+interface RingView { node: FakeGain; out: FakeMerger; hrtf: boolean; shares: ({ param: FakeParam } | null)[] }
+const ringOf = (pan: unknown) => pan as RingView
+/** Where a place's six gains are heading, by channel (0 at the subwoofer's). */
+const sharesOf = (pan: unknown): number[] => ringOf(pan).shares.map((k) => (k ? k.param.target : 0))
+interface SixView {
+  six: boolean; exit: FakeNode; limiter: FakeCompressor; bus: FakeNode
+  voices: { pan: unknown; tail: unknown; echoes: { pan: unknown }[] | null }[]
+  beds: { pan: unknown }[]; tonePan: unknown; cues: { pan: unknown }[]; speech: { pan: unknown }
+}
+const sixOf = (s: Soundscape) => (s as unknown as { graph: SixView }).graph
+/** A node's connections, read through a call (an assertion on one reading narrows nothing for the next). */
+const outs = (n: FakeNode): FakeNode[] => n.outputs
+const [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR] = [0, 1, 2, 4, 5]
+
+test('an output with six channels is driven as six speakers: every sound a share in each, a limiter a pair, the bottom of it all to the subwoofer', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  assert.equal(s.speakers, 2, 'two until there is a graph')
+  s.unlock()
+  const ctx = ctxOf()
+  const g = sixOf(s)
+  assert.equal(s.speakers, 6)
+  assert.equal(g.six, true)
+  assert.deepEqual(s.status(), { state: 'running', voices: 0, hrtf: false, volume: 0.8 })
+  assert.equal(ctx.of(FakePanner).length, 0, 'a panner makes two channels of a sound: none is built')
+  const output = ctx.destination as FakeOutput
+  assert.equal(output.channelCount, 6)
+  assert.equal(output.channelInterpretation, 'speakers')
+
+  // Every sound's place: one channel in, a gain a ring speaker, each into its own channel of six, born silent.
+  const places = [...g.voices.flatMap((v) => [v.pan, v.tail, ...v.echoes!.map((e) => e.pan)]), ...g.beds.map((b) => b.pan), g.tonePan, ...g.cues.map((c) => c.pan), g.speech.pan]
+  assert.equal(places.length, pannersOf(VOICE.count, MURMUR.sources) + VOICE.count * 2, 'as many places as the two-channel graph has panners')
+  for (const p of places) {
+    const r = ringOf(p)
+    assert.ok(r.node instanceof FakeGain && r.out instanceof FakeMerger)
+    assert.equal(r.hrtf, false)
+    assert.deepEqual(channelsOf(r.node).slice(0, 2), [1, 'explicit'], 'whatever joins it is one sound')
+    assert.equal(r.out.ways, 6)
+    assert.equal(r.shares.length, 6)
+    assert.equal(r.shares[SPEAKERS.low], null, 'nothing is panned to the subwoofer')
+    assert.equal(r.node.links.length, 5)
+    const channels: number[] = []
+    for (const l of r.node.links) {
+      const speaker = l.to as FakeGain
+      assert.ok(speaker instanceof FakeGain)
+      assert.equal(speaker.gain.value, 0)
+      assert.equal(speaker.links.length, 1)
+      assert.equal(speaker.links[0].to, r.out)
+      assert.equal(speaker.links[0].output, 0)
+      assert.equal(r.shares[speaker.links[0].input]!.param, speaker.gain, 'the gain kept for a channel is the one that feeds it')
+      channels.push(speaker.links[0].input)
+    }
+    assert.deepEqual(channels.sort(), [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR])
+    assert.ok(reachesDestination(ctx, r.out))
+  }
+
+  // The way out. The master is six channels whatever joins it: the chime, which has no place, is the centre's.
+  const master = ctx.of(FakeGain).find((n) => n.gain === graphOf(s).master.param)!
+  assert.deepEqual(channelsOf(master), [6, 'explicit', 'speakers'])
+  const chime = (s as unknown as { graph: { chime: { gain: FakeGain } } }).graph.chime.gain
+  assert.deepEqual(outs(chime), [master])
+  const limiters = ctx.of(FakeCompressor)
+  assert.equal(limiters.length, 4)
+  for (const l of limiters) assert.deepEqual([l.threshold.value, l.knee.value, l.ratio.value], [-10, 6, 8], 'set alike: the same make-up gain and the same delay on every speaker')
+  const exit = g.exit as FakeMerger
+  assert.ok(exit instanceof FakeMerger)
+  assert.equal(exit.ways, 6)
+  assert.deepEqual(outs(exit), [ctx.destination])
+  assert.deepEqual(ctx.nodes.filter((n) => n.outputs.includes(ctx.destination)), [exit], 'nothing reaches the output but through it')
+  assert.equal(outs(master).length, 2)
+  const split = outs(master).find((n) => n instanceof FakeSplitter) as FakeSplitter
+  assert.equal(split.ways, 6)
+  // Each ring channel's road from the master to the exit: through which limiter, and out on which channel.
+  const road = new Map<number, { limiter: FakeCompressor; to: number }>()
+  for (const l of split.links) {
+    if (l.to instanceof FakeCompressor) {
+      assert.equal(l.to.links.length, 1)
+      assert.equal(l.to.links[0].to, exit)
+      road.set(l.output, { limiter: l.to, to: l.to.links[0].input })
+      continue
+    }
+    const two = l.to as FakeMerger
+    assert.ok(two instanceof FakeMerger)
+    assert.equal(two.ways, 2)
+    const limiter = outs(two)[0] as FakeCompressor
+    const back = outs(limiter)[0] as FakeSplitter
+    assert.ok(limiter instanceof FakeCompressor && back instanceof FakeSplitter)
+    assert.equal(back.ways, 2)
+    const o = back.links.find((b) => b.output === l.input)!
+    assert.equal(o.to, exit)
+    road.set(l.output, { limiter, to: o.input })
+  }
+  assert.deepEqual([...road.keys()].sort(), [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR])
+  for (const [from, r] of road) assert.equal(r.to, from, 'a channel comes out where it went in')
+  assert.equal(road.get(SIX_L)!.limiter, road.get(SIX_R)!.limiter, 'left and right are held down together')
+  assert.equal(road.get(SIX_L)!.limiter, g.limiter, 'by the graph\'s own limiter')
+  assert.equal(road.get(SIX_SL)!.limiter, road.get(SIX_SR)!.limiter, 'and the two surrounds')
+  const three = new Set([road.get(SIX_L)!.limiter, road.get(SIX_C)!.limiter, road.get(SIX_SL)!.limiter])
+  assert.equal(three.size, 3)
+  // The subwoofer: everything the master carries as one channel, quiet, under a double low-pass, through a limiter of its own.
+  const low = outs(master).find((n) => n instanceof FakeGain) as FakeGain
+  assert.deepEqual(channelsOf(low), [1, 'explicit', 'speakers'])
+  assert.equal(low.gain.value, SPEAKERS.sub.level)
+  const under = [outs(low)[0] as FakeBiquad, outs(outs(low)[0])[0] as FakeBiquad]
+  for (const f of under) {
+    assert.ok(f instanceof FakeBiquad)
+    assert.deepEqual([f.type, f.frequency.value, f.Q.value], ['lowpass', SPEAKERS.sub.cut, 0.707])
+  }
+  const sub = outs(under[1])[0] as FakeCompressor
+  assert.ok(sub instanceof FakeCompressor && !three.has(sub))
+  assert.deepEqual(sub.links, [{ to: exit, output: 0, input: SPEAKERS.low }])
+
+  // The room's tail: the convolver's two channels to the front pair, and later and lower to the surround on each side.
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
+  assert.equal(g.bus, cabin)
+  const convolver = ctx.of(FakeConvolver)[0]
+  assert.equal(outs(convolver).length, 1)
+  const two = outs(convolver)[0] as FakeGain
+  assert.ok(two instanceof FakeGain)
+  assert.deepEqual(channelsOf(two), [2, 'explicit', 'speakers'])
+  assert.equal(two.gain.value, 1)
+  const halves = outs(two)[0] as FakeSplitter
+  assert.ok(halves instanceof FakeSplitter)
+  assert.equal(halves.ways, 2)
+  assert.equal(halves.links.length, 4)
+  let round: FakeNode | null = null
+  for (const side of [0, 1]) {
+    const mine = halves.links.filter((l) => l.output === side).map((l) => l.to)
+    const front = mine.find((n) => n instanceof FakeGain) as FakeGain, late = mine.find((n) => n instanceof FakeDelay) as FakeDelay
+    assert.ok(front && late)
+    assert.equal(front.gain.value, SPEAKERS.tail.front)
+    assert.equal(front.links.length, 1)
+    assert.equal(front.links[0].input, side, 'left to left, right to right')
+    assert.equal(late.delayTime.value, SPEAKERS.tail.delays[side])
+    assert.ok(late.max >= SPEAKERS.tail.delays[side])
+    const rear = outs(late)[0] as FakeGain
+    assert.equal(rear.gain.value, SPEAKERS.tail.rear)
+    assert.equal(rear.links[0].input, 4 + side, 'and to the surround on the same side')
+    round ??= front.links[0].to
+    assert.equal(front.links[0].to, round)
+    assert.equal(rear.links[0].to, round)
+  }
+  assert.ok(round instanceof FakeMerger)
+  assert.deepEqual(outs(round), [cabin], 'muffled with everything else in the cabin')
+  assert.notEqual(SPEAKERS.tail.delays[0], SPEAKERS.tail.delays[1], 'the two sides are not one tail')
+  s.dispose()
+}))
+
+test('six speakers: a car is where it is round the listener, follows a turning head, and never steps', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  const s = new Soundscape()
+  s.unlock()
+  const ear = { x: 200, y: 1.7, z: 205, yaw: 0, pitch: 0 }
+  // A sedan 20 m off, 60° to the right of where the listener looks (down −z), nose on to +z.
+  const deg = Math.PI / 180
+  const at = { x: ear.x + 20 * Math.sin(60 * deg), z: ear.z - 20 * Math.cos(60 * deg) }
+  const sedan = { ...car(at.x, at.z, 0, 0), kind: KIND.sedan }
+  for (let i = 0; i < 4; i++) tick(s, frame({ listener: ear, cars: [sedan] }))
+  const v = voiceOf(s, 0)
+  const want = new Float32Array(6)
+  const expect = (hx: number, hy: number, hz: number) => ringGains(hx, hy, hz, distanceGain(Math.hypot(hx, hy, hz), VOICE.refDistance, VOICE.rolloff), want)
+  expect(at.x - ear.x, VOICE.height - ear.y, at.z + VOICE.nose - ear.z)
+  let got = sharesOf(v.pan)
+  for (let c = 0; c < 6; c++) near(got[c], want[c], 1e-6, `channel ${c}: ${got[c]} for ${want[c]}`)
+  assert.ok(got[SIX_R] > 0.05 && got[SIX_SR] > 0.05, 'between the right speaker and the right surround')
+  assert.ok(got[SIX_L] + got[SIX_C] + got[SIX_SL] < 0.02 * got[SIX_R], 'and next to nothing anywhere else')
+  // The distance is the panner's own law: the squares of the five add up to its square.
+  near(Math.hypot(...got), distanceGain(Math.hypot(at.x - ear.x, VOICE.height - ear.y, at.z + VOICE.nose - ear.z), VOICE.refDistance, VOICE.rolloff), 1e-6)
+  const right = ringOf(v.pan).shares[SIX_R]!.param
+  assert.deepEqual(right.events.filter((e) => e.kind !== 'cancel').map((e) => e.kind), ['set'], 'a voice takes its car at once, from nothing, and then holds')
+  // The car drives on: every gain glides, as a panner's position would.
+  const n = right.events.length
+  tick(s, frame({ listener: ear, cars: [{ ...sedan, x: at.x + 1.5 }] }))
+  const glide = right.events.at(-1)!
+  assert.ok(right.events.length > n)
+  assert.deepEqual([glide.kind, glide.tau], ['target', 0.03])
+  // Nothing moved: nothing is sent.
+  const sent = ringOf(v.pan).shares.map((k) => (k ? k.param.events.length : 0))
+  tick(s, frame({ listener: ear, cars: [{ ...sedan, x: at.x + 1.5 }] }))
+  assert.deepEqual(ringOf(v.pan).shares.map((k) => (k ? k.param.events.length : 0)), sent)
+  // The head turns a little to the right (yaw is to the left): the car comes round toward the front.
+  tick(s, frame({ listener: { ...ear, yaw: -40 * deg }, cars: [sedan] }))
+  tick(s, frame({ listener: { ...ear, yaw: -40 * deg }, cars: [sedan] }))
+  got = sharesOf(v.pan)
+  assert.ok(got[SIX_C] > 0.02 && got[SIX_R] > got[SIX_C] && got[SIX_SR] < 0.01, `20° to the right now: ${got}`)
+  assert.equal(right.events.at(-1)!.kind, 'target')
+  // About face in one pass (a camera cut): the car is behind on the left at once, in a few milliseconds and no step.
+  tick(s, frame({ listener: { ...ear, yaw: 140 * deg }, cars: [sedan] }))
+  got = sharesOf(v.pan)
+  assert.ok(got[SIX_SL] > 0.05 && got[SIX_R] < 0.01 && got[SIX_C] < 0.01, `behind on the left now: ${got}`)
+  const left = ringOf(v.pan).shares[SIX_SL]!.param
+  const cut = left.events.at(-1)!
+  assert.deepEqual([cut.kind, cut.tau], ['target', SPEAKERS.cut])
+  assert.ok(SPEAKERS.cut < 0.03 / 2 && SPEAKERS.cut >= 0.002, 'faster than a car drives round, slower than a click')
+  // A sound set down somewhere new (the same cue voice, used again): its gains go over in SPEAKERS.snap.
+  for (let i = 0; i <= CUE.slots; i++) { ctxOf().currentTime += 0.6; assert.equal(s.cue(ear.x - 10, ear.z), true) }
+  const again = sixOf(s).cues.map((c) => ringOf(c.pan).shares[SIX_SL]!.param).find((p) => p.events.some((e) => e.kind === 'target'))!
+  assert.ok(again, 'one cue voice was used twice')
+  assert.deepEqual(again.events.map((e) => e.kind), ['cancel', 'set', 'cancel', 'target'])
+  assert.equal(again.events.at(-1)!.tau, SPEAKERS.snap)
+  assert.ok(SPEAKERS.snap * 4 < 0.01, 'arrived before the cue sounds, a hundredth of a second on')
+  s.dispose()
+}))
+
+test('two channels all the same: when asked for, where the output has fewer than six, and where the six cannot be had', withFakes(() => {
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const plain = new Soundscape()
+  plain.unlock()
+  const base = ctxOf().nodes.map((n) => n.constructor.name)
+  assert.equal(plain.speakers, 2)
+  plain.dispose()
+  const two = (why: string, set?: (s: Soundscape) => void, opts?: ConstructorParameters<typeof Soundscape>[0]) => {
+    const s = new Soundscape(opts)
+    set?.(s)
+    s.unlock()
+    const ctx = ctxOf()
+    assert.equal(s.speakers, 2, why)
+    assert.equal(s.status().hrtf, true, why)
+    assert.deepEqual(ctx.nodes.map((n) => n.constructor.name), base, `${why}: node for node the two-channel graph`)
+    assert.equal((ctx.destination as FakeOutput).channelCount, 2, why)
+    assert.deepEqual(ctx.of(FakeGain).filter((n) => channelsOf(n).some((c) => c !== undefined)), [], `${why}: no node's channels are touched`)
+    s.dispose()
+  }
+  FakeContext.six = 6
+  two('asked for two', (s) => s.setSpeakers('stereo'))
+  FakeContext.bare = true
+  two('no node to join six channels')
+  FakeContext.bare = false
+  FakeOutput.stubborn = true
+  two('an output that will not be set')
+  FakeOutput.stubborn = false
+  FakeContext.delays = false
+  {
+    const s = new Soundscape()
+    s.unlock()
+    assert.equal(s.speakers, 2, 'no delay line for the room\'s tail')
+    assert.equal(ctxOf().of(FakeMerger).length, 0)
+    s.dispose()
+  }
+  FakeContext.delays = true
+  for (const max of [1, 2, 4, 5]) { FakeContext.six = max; two(`an output of ${max}`) }
+  // Asked for two and then for whatever there is, before the first gesture: six again.
+  FakeContext.six = 8
+  const s = new Soundscape()
+  s.setSpeakers('stereo')
+  s.setSpeakers('auto')
+  s.unlock()
+  assert.equal(s.speakers, 6, 'eight speakers are driven as six')
+  assert.equal((ctxOf().destination as FakeOutput).channelCount, 6)
+  // Once there is a graph the choice is made.
+  s.setSpeakers('stereo')
+  assert.equal(s.speakers, 6)
+  s.dispose()
+  assert.equal(s.speakers, 2)
+}))
+
+test('six speakers in split screen: each player\'s sounds round their own head, each leaving the shared output alone when they go', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  const share = sharedAudioContext()
+  const a = new Soundscape({ context: share, space: 'head', voices: 2, beds: 1 })
+  const b = new Soundscape({ context: share, space: 'head', voices: 2, beds: 1 })
+  a.unlock()
+  b.unlock()
+  const ctx = ctxOf()
+  assert.equal(FakeContext.instances.length, 1)
+  assert.deepEqual([a.speakers, b.speakers], [6, 6])
+  assert.equal(ctx.of(FakePanner).length, 0)
+  const exits = [sixOf(a).exit, sixOf(b).exit]
+  assert.notEqual(exits[0], exits[1])
+  assert.deepEqual(ctx.nodes.filter((n) => n.outputs.includes(ctx.destination)), exits)
+  // One car, dead ahead of player 1 and to the right of player 2 (who looks down −x: yaw is to the left).
+  const sedan = { ...car(0, -(10 + VOICE.nose), 0, Math.PI), kind: KIND.sedan }
+  for (let i = 0; i < 3; i++) {
+    ctx.currentTime += 1 / 60
+    a.update(frame({ listener: { x: 0, y: VOICE.height, z: 0, yaw: 0, pitch: 0 }, cars: [sedan] }))
+    b.update(frame({ listener: { x: 0, y: VOICE.height, z: 0, yaw: Math.PI / 2, pitch: 0 }, cars: [sedan] }))
+  }
+  const ga = sharesOf(voiceOf(a, 0).pan), gb = sharesOf(voiceOf(b, 0).pan)
+  assert.ok(ga[SIX_C] > 0.1 && ga[SIX_L] + ga[SIX_R] + ga[SIX_SL] + ga[SIX_SR] < 1e-3, `ahead of player 1: ${ga}`)
+  assert.ok(gb[SIX_R] > 0.05 && gb[SIX_SR] > 0.05 && gb[SIX_C] + gb[SIX_L] + gb[SIX_SL] < 1e-3, `to the right of player 2: ${gb}`)
+  near(Math.hypot(...ga), Math.hypot(...gb), 1e-6, 'as far from both')
+  a.dispose()
+  assert.deepEqual(outs(exits[0]), [], 'player 1\'s six channels leave the output')
+  assert.deepEqual(outs(exits[1]), [ctx.destination], 'player 2\'s stay')
+  assert.notEqual(ctx.state, 'closed')
+  b.dispose()
+  // A host's own output node is two channels, whatever the context's output has.
+  FakeContext.instances = []
+  const own = new Soundscape()
+  own.unlock()
+  const node = new FakeGain(ctxOf())
+  own.dispose()
+  const share2 = { acquire: () => node.ctx as unknown as AudioContext, release: () => {} }
+  const hosted = new Soundscape({ context: share2, output: node as unknown as AudioNode })
+  hosted.unlock()
+  assert.equal(hosted.speakers, 2)
+  assert.equal(hosted.status().hrtf, true)
+  hosted.dispose()
 }))

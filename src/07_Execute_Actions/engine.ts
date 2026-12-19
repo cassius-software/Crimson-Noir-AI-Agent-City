@@ -176,6 +176,11 @@ export interface EngineOptions {
   /** Start with spatial audio enabled (it still waits for a user gesture). */
   audio: boolean
   /**
+   * 'stereo' (?speakers=2): play through two channels even where the output has six (audio.ts setSpeakers). Absent,
+   * an output with six channels is driven as six speakers and every other output as two. Read once, at boot.
+   */
+  speakers?: 'stereo'
+  /**
    * Closed captions of every spatial sound (captions.ts; default on, ?captions=0 off): each sound's start, change and
    * stop as a HUD line with its bearing and distance, speech with its words. setCaptions() turns them at run time.
    */
@@ -856,6 +861,8 @@ export class Engine {
   /** The soundscape's closed captions (captions.ts), fed by every sound event with the head pose as the listener. */
   private readonly captions = new CaptionTrack()
   private captionsOn: boolean
+  /** The six-speaker notice has been shown (unlockAudio). */
+  private saidSpeakers = false
   /** Haptics on (EngineOptions.haptics, setHaptics): off, frame() sends no rumble or snap and checkCue no tap. */
   private hapticsOn: boolean
   /** A scripted walk (SimControls.avatar.walk): the velocity it asks for, and until when (performance.now() ms). */
@@ -1104,6 +1111,7 @@ export class Engine {
     const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds }) : new Soundscape())
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
+    if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
     this.captionsOn = p.options.captions !== false
     this.hapticsOn = p.options.haptics !== false
     // Every sound's start, change and stop, captioned from where the head is (HeadRig.pose is the listener).
@@ -1117,6 +1125,7 @@ export class Engine {
     for (let k = 1; k < players; k++) {
       const audio = soundscape()
       if (!p.options.audio) audio.setEnabled(false)
+      if (p.options.speakers === 'stereo') audio.setSpeakers('stereo')
       views.push(this.viewOf(k as Seat, p.world.camera.clone(), new HeadRig(), { x: 0, z: 0, heading: 0 }, { steer: 0, fwd: 0, back: 0, handbrake: false }, audioFrameOf(cars), audio))
     }
     this.views = views
@@ -1657,6 +1666,12 @@ export class Engine {
   /** Every player's soundscape takes the gesture (App calls this on each click, key and touch): the shared context opens with the first. */
   unlockAudio(): void {
     for (const v of this.views) v.audio.unlock()
+    // Six speakers are taken on the output's word for what it has. Said once, with the way back to two: an output
+    // that has six channels and two speakers plugged in would otherwise lose the centre and the back without a word.
+    if (!this.saidSpeakers && this.audio.speakers === 6) {
+      this.saidSpeakers = true
+      this.toast('Sound', 'Six speakers: sound comes from all round you. For two channels, add ?speakers=2 to the address.')
+    }
   }
 
   get adapter(): string {
@@ -4157,7 +4172,8 @@ export class Engine {
         if (arg !== undefined) this.setAudio(arg)
         const st = audio.status()
         const split = this.views.length > 1 ? ` · ${this.views.length} players` : ''
-        return `audio: ${st.state} · ${st.voices} voices · ${st.hrtf ? 'HRTF' : 'stereo'} · volume ${Math.round(st.volume * 100)}%${split}`
+        const through = st.hrtf ? 'HRTF' : audio.speakers === 6 ? 'six speakers' : 'stereo'
+        return `audio: ${st.state} · ${st.voices} voices · ${through} · volume ${Math.round(st.volume * 100)}%${split}`
       },
       // pair() must stay synchronous up to requestDevice/requestPort: the Enter keydown is the user gesture.
       hal: Object.freeze({ summary: () => hal.summary(), devices: () => hal.devices(), pair: (k: 'hid' | 'serial' | 'bluetooth') => hal.pair(k), get shellHid() { return hal.shellHid } }),

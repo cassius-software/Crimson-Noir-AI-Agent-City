@@ -124,6 +124,20 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   facades 14 m apart, a coupe revved and driven on side pipes gains 2 to 3 dB above 800 Hz and moves a decibel or
   two either way below it. The driver in the cabin hears none; from the camera behind your own car you do. 4 new tests hold it. What it is not:
   heard by nobody yet; one bounce a wall and no more; a browser without a delay line gets the voice alone.
+- **Six speakers.** A sound output with six channels or more (a receiver, a surround sound card) is now driven as
+  six speakers instead of two headphone channels: every sound gets a share of itself in each of the five speakers
+  round the listener (`07_Execute_Actions/speakers.ts`: the two its direction lies between, by the vector law, at
+  constant power; all five for a sound overhead or inside the head), the room's tail comes from the front and, a
+  little later, from behind, the chime is the centre's, the subwoofer gets the bottom of everything, quietly, and
+  the limiter is one per pair of speakers. `?speakers=2` keeps two channels (headphones on a surround sound card);
+  `audio` in the console says which it is, and a toast says so once. An output with two channels gets the graph it always had, node for node
+  (a test compares them). Rendered offline in Chrome in six channels, twenty-five scenes: a coupe driven round the
+  listener goes round all five speakers with no step and no click, a turned head moves an idling car round within
+  4°, the tail in a street is 17.0 and 23.0 ms later in the surrounds and 2 dB lower, the subwoofer's channel is 30
+  dB or more down above 250 Hz, and the six channels together carry 0.1 to 3.5 dB less than the two headphone
+  channels of the same scene, none peaking higher. 13 new tests hold it. What it is not: heard by anyone or run on
+  a real six-speaker output (no machine it was built on has one); chosen again when the output device changes
+  (load the page again); a limiter over all six at once.
 - **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
   across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
   all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the

@@ -31,6 +31,8 @@ export const SPEAKERS = {
   near: 1,
   /** A head that turned round in one pass: every sound moves to its new speakers in this, s (a step would click). */
   cut: 0.008,
+  /** A sound set down somewhere new at once (a cue, a voice taking another car): its gains arrive in this, s. */
+  snap: 0.002,
   /**
    * The subwoofer's feed: everything the ring plays, mixed to one channel, under `cut` Hz (two second-order low-passes
    * in a row), at `level`. Quiet on purpose: a receiver plays this channel about 10 dB hotter than the others, and one
