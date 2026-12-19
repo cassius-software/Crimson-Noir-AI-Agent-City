@@ -10,16 +10,18 @@
  * by whole characters, Enter breaking a line in a multi-line field and pressing a one-line field's default button
  * (never a disabled one), a full field taking no more, a field that keeps no selection typed at its end, a field
  * that cleans what it is given left as it was, a field taken off the page or hidden getting nothing, a key the page
- * answered by moving the focus typed where the focus went, the caret scrolled into view, and a field that cannot be
- * written hearing the keys and changing nothing.
+ * answered by moving the focus typed where the focus went, the caret scrolled into view, a field that cannot be
+ * written hearing the keys and changing nothing, and a selection stretched as a keyboard stretches one: Shift with an
+ * arrow, Home or End moves the end that moves and leaves the end that stays, back across where it began as well, Ctrl
+ * goes and deletes by a word, and a password's selection is never handed out.
  * What breaks if it is removed? The on-screen keys could type a letter twice, split an emoji, write past a field's
  * limit, or write in a way the prompt never hears of, and only a person without a keyboard would find out.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  caretByLine, changeBefore, clusterAfter, clusterBefore, insertText, isCodeField, isLiveField, isTextField, strokeDown, strokeFor, strokeOf, strokeUp,
-  typeStroke as typeStrokeLater,
+  caretByLine, changeBefore, clusterAfter, clusterBefore, insertText, isCodeField, isLiveField, isTextField, selectionIn, strokeDown, strokeFor, strokeOf, strokeUp,
+  typeStroke as typeStrokeLater, wordAfter, wordBefore,
   type EntryEnv, type FieldLike, type FormLike, type KeyStroke, type StrokeResult,
 } from './textEntry.ts'
 
@@ -57,6 +59,8 @@ class Field extends EventTarget implements FieldLike {
   form: FormLike | null = null
   selectionStart: number | null = 0
   selectionEnd: number | null = 0
+  /** As a browser reports it: 'backward' for a selection drawn toward the start, else 'forward' or 'none'. */
+  selectionDirection: string | null = 'none'
   heard: Heard[] = []
   isConnected = true
   /** How many times a script set the selection. */
@@ -83,13 +87,17 @@ class Field extends EventTarget implements FieldLike {
     this.#value = v
     if (this.selectionStart !== null) this.selectionStart = this.selectionEnd = v.length
   }
-  setSelectionRange(start: number, end: number): void {
+  setSelectionRange(start: number, end: number, direction: 'forward' | 'backward' | 'none' = 'none'): void {
     if (this.selectionStart === null) throw new Error('InvalidStateError: this type keeps no selection')
     this.selections++
     this.selectionStart = start
     this.selectionEnd = end
+    // Some systems have no undirected selection and report it as forward.
+    this.selectionDirection = start === end ? 'none' : direction === 'backward' ? 'backward' : 'forward'
   }
-  caret(at: number, to = at): this { this.selectionStart = at; this.selectionEnd = to; return this }
+  caret(at: number, to = at, direction = 'none'): this { this.selectionStart = at; this.selectionEnd = to; this.selectionDirection = direction; return this }
+  /** The selection as [the end that stays, the end that moves]. */
+  drawn(): [number | null, number | null] { return this.selectionDirection === 'backward' ? [this.selectionEnd, this.selectionStart] : [this.selectionStart, this.selectionEnd] }
   types(): string[] { return this.heard.map(h => h.type) }
 }
 
@@ -242,6 +250,138 @@ test('the arrows, Home and End move the caret and tell the page nothing was type
   f.caret(1, 3)
   typeStroke(f, strokeOf('ArrowRight'), env)
   assert.deepEqual([f.selectionStart, f.selectionEnd], [3, 3])
+})
+
+test('Shift with an arrow, Home or End stretches the selection from the end that stays', () => {
+  const f = new Field('INPUT', 'echo hello world', 'text').caret(10)
+  const shift = (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End', ctrl = false): StrokeResult => typeStroke(f, strokeOf(key, true, ctrl), env)
+  assert.equal(shift('ArrowLeft'), 'typed')
+  assert.deepEqual(f.drawn(), [10, 9], 'one character back, drawn backward')
+  shift('ArrowLeft')
+  assert.deepEqual(f.drawn(), [10, 8])
+  shift('ArrowRight')
+  assert.deepEqual(f.drawn(), [10, 9], 'the moving end comes back; the other end stays')
+  shift('ArrowRight')
+  assert.deepEqual([f.selectionStart, f.selectionEnd], [10, 10], 'back where it began: nothing selected')
+  shift('ArrowRight')
+  assert.deepEqual(f.drawn(), [10, 11], 'and on across it, drawn forward')
+  shift('End')
+  assert.deepEqual(f.drawn(), [10, 16])
+  shift('Home')
+  assert.deepEqual(f.drawn(), [10, 0], 'Home swings the moving end over the end that stays')
+  // In a one-line field up is the start and down the end.
+  f.caret(5)
+  shift('ArrowDown')
+  assert.deepEqual(f.drawn(), [5, 16])
+  shift('ArrowUp')
+  assert.deepEqual(f.drawn(), [5, 0])
+  // With Ctrl too, a word at a time.
+  f.caret(16)
+  shift('ArrowLeft', true)
+  assert.deepEqual(f.drawn(), [16, 11], 'the last word')
+  shift('ArrowLeft', true)
+  assert.deepEqual(f.drawn(), [16, 5])
+  shift('ArrowRight', true)
+  assert.deepEqual(f.drawn(), [16, 10], 'forward to the end of the next word')
+  // No edit was made, and the page was told of none.
+  assert.equal(f.value, 'echo hello world')
+  assert.ok(!f.types().includes('input') && !f.types().includes('beforeinput'))
+  // An arrow without Shift closes a selection drawn either way at the side it points to.
+  f.caret(5, 10, 'backward')
+  typeStroke(f, strokeOf('ArrowRight'), env)
+  assert.deepEqual([f.selectionStart, f.selectionEnd], [10, 10])
+  // An emoji is one step, and typing replaces what is selected.
+  const g = new Field('INPUT', 'a\u{1F600}b', 'text')
+  typeStroke(g, strokeOf('ArrowLeft', true), env)
+  typeStroke(g, strokeOf('ArrowLeft', true), env)
+  assert.deepEqual(g.drawn(), [4, 1])
+  typeStroke(g, strokeFor('c'), env)
+  assert.equal(g.value, 'ac')
+  // Across the lines of a multi-line field, by its column.
+  const t = new Field('TEXTAREA', 'first line\nab\nthird line').caret(12)
+  typeStroke(t, strokeOf('ArrowUp', true), env)
+  assert.deepEqual(t.drawn(), [12, 1])
+  typeStroke(t, strokeOf('End', true), env)
+  assert.deepEqual(t.drawn(), [12, 10], 'End: the end of the line the moving end is on')
+  typeStroke(t, strokeOf('ArrowDown', true), env)
+  assert.deepEqual(t.drawn(), [12, 13], 'down from a long line onto a short one: its end')
+  typeStroke(t, strokeOf('ArrowDown', true), env)
+  assert.deepEqual(t.drawn(), [12, 16], 'and on down, at that column')
+  typeStroke(t, strokeOf('ArrowDown', true), env)
+  assert.deepEqual(t.drawn(), [12, 24], 'down from the last line is the end')
+  // A field that keeps no selection has none to stretch.
+  const e = new Field('INPUT', 'a@b', 'email')
+  e.selectionStart = e.selectionEnd = null
+  assert.equal(typeStroke(e, strokeOf('ArrowLeft', true), env), 'none')
+})
+
+test('Ctrl with an arrow goes by a word, with Home and End to the ends, with Backspace and Delete takes a word', () => {
+  const text = 'ls -la  /usr/share'
+  assert.equal(wordBefore(text, 18), 13, 'a word is letters, digits and the underscore')
+  assert.equal(wordBefore(text, 13), 12, 'the marks between two words are a run of their own')
+  assert.equal(wordBefore(text, 12), 9)
+  assert.equal(wordBefore(text, 8), 4, 'back over the blanks, then the word before them')
+  assert.equal(wordBefore(text, 4), 3, 'the dash is no part of the word after it')
+  assert.equal(wordBefore(text, 3), 0)
+  assert.equal(wordBefore(text, 0), 0)
+  assert.equal(wordAfter(text, 0), 2)
+  assert.equal(wordAfter(text, 2), 4, 'on over the blank, then the dash')
+  assert.equal(wordAfter(text, 4), 6)
+  assert.equal(wordAfter(text, 6), 9)
+  assert.equal(wordAfter(text, 9), 12)
+  assert.equal(wordAfter(text, 18), 18)
+  assert.equal(wordBefore('caf\u00e9 na\u0303o', 9), 5, 'an accent, joined or its own code point, is part of its word')
+  assert.equal(wordBefore('caf\u00e9 na\u0303o', 4), 0)
+  assert.equal(wordBefore('a \u{1F600}\u{1F600}', 6), 2, 'both halves of a character outside the basic plane together')
+  assert.equal(wordAfter('\u{1F600}\u{1F600} a', 0), 4)
+  assert.equal(wordAfter('trailing   ', 8), 11)
+  const f = new Field('INPUT', text, 'text')
+  assert.equal(typeStroke(f, strokeOf('ArrowLeft', false, true), env), 'typed')
+  assert.equal(f.selectionStart, 13)
+  typeStroke(f, strokeOf('Home', false, true), env)
+  assert.equal(f.selectionStart, 0)
+  typeStroke(f, strokeOf('ArrowRight', false, true), env)
+  assert.equal(f.selectionStart, 2)
+  typeStroke(f, strokeOf('End', false, true), env)
+  assert.equal(f.selectionStart, 18)
+  assert.ok(!f.types().includes('input'), 'moves are not edits')
+  // Ctrl+Backspace takes the word before the caret, Ctrl+Delete the one after; the page is told which.
+  assert.equal(typeStroke(f, strokeOf('Backspace', false, true), env), 'typed')
+  assert.equal(f.value, 'ls -la  /usr/')
+  assert.equal(f.heard.filter(h => h.type === 'input').at(-1)?.inputType, 'deleteWordBackward')
+  f.caret(3)
+  assert.equal(typeStroke(f, strokeOf('Delete', false, true), env), 'typed')
+  assert.equal(f.value, 'ls la  /usr/')
+  assert.equal(f.heard.filter(h => h.type === 'input').at(-1)?.inputType, 'deleteWordForward')
+  // With something selected they take the selection, as the plain keys do.
+  f.caret(0, 2)
+  typeStroke(f, strokeOf('Backspace', false, true), env)
+  assert.equal(f.value, ' la  /usr/')
+  assert.equal(f.heard.filter(h => h.type === 'input').at(-1)?.inputType, 'deleteContentBackward')
+  // In a multi-line field Ctrl+Home and Ctrl+End are the ends of the text, not of the line.
+  const t = new Field('TEXTAREA', 'one\ntwo\nthree').caret(5)
+  typeStroke(t, strokeOf('End', false, true), env)
+  assert.equal(t.selectionStart, 13)
+  typeStroke(t, strokeOf('Home', false, true), env)
+  assert.equal(t.selectionStart, 0)
+  // The chords the keys have no default for are still left to the page.
+  assert.equal(typeStroke(t, strokeOf('Enter', false, true), env), 'none')
+  assert.equal(typeStroke(t, strokeOf('ArrowUp', false, true), env), 'none')
+  assert.equal(t.value, 'one\ntwo\nthree')
+})
+
+test('what is selected can be read, and a password\'s never is', () => {
+  const f = new Field('INPUT', 'echo hello', 'text')
+  assert.equal(selectionIn(f), null, 'a caret is no selection')
+  f.caret(5, 10)
+  assert.deepEqual(selectionIn(f), { text: 'hello', start: 5, end: 10, secret: false })
+  f.caret(5, 10, 'backward')
+  assert.deepEqual(selectionIn(f), { text: 'hello', start: 5, end: 10, secret: false }, 'drawn either way, start to end')
+  const p = new Field('INPUT', 'hunter2', 'password').caret(0, 7)
+  assert.deepEqual(selectionIn(p), { text: '', start: 0, end: 7, secret: true }, 'selected, and not handed out')
+  const e = new Field('INPUT', 'a@b', 'email')
+  e.selectionStart = e.selectionEnd = null
+  assert.equal(selectionIn(e), null, 'a field that keeps no selection has none')
 })
 
 test('up and down keep the column across lines of a multi-line field', () => {

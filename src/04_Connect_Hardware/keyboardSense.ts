@@ -12,10 +12,14 @@
  * and since some phone keyboards are reported to name real codes, on a touch-first device a key into a field the
  * device's own keyboard may be serving is not counted either.
  * `keysServe` is the whole policy, one pure function over those facts and the player's setting (`access keys
- * auto|on|off`): a pad or a headset in the hand gets our keys for every field; a keyboard or a mouse gets none; a
- * finger on a touch-first device gets ours for a command field (the prompt: no phone keyboard has Esc, Tab, Ctrl or
- * the arrows) and the device's own for prose (its language, its corrections, its voice typing), unless a real
- * keyboard was typed on in the last few minutes. The hands the accessibility settings serve have no keyboard to
+ * auto|on|off`): a pad or a headset in the hand gets our keys for every field; a keyboard gets none; a mouse gets
+ * none either, and a finger on a touch-first device gets ours for a command field (the prompt: no phone keyboard has
+ * Esc, Tab, Ctrl or the arrows) and the device's own for prose (its language, its corrections, its voice typing),
+ * unless a real keyboard was typed on in the last few minutes. A controller that is no keyboard being attached
+ * changes the last two: while the browser lists one to the page (a pad, a wheel, a stick, any make, mapped or not:
+ * `anyController`), every field gets our keys whichever of the mouse, a finger or the controller acted last, until a
+ * real keyboard is typed on. A browser shows a page a controller only once one of its buttons has been pressed with
+ * the page in front, so "attached" begins at that press. The hands the accessibility settings serve have no keyboard to
  * reach for: with single-switch scanning on, the keys serve every field (and the switch's own key, Space, is never
  * taken for a keyboard), and with dwell on, a pointer gets them as a pad does. `keysStand` then says whether the keys
  * stand open, are only offered as a chip, or are away: open when the player asked for them (a tap on the field, the
@@ -45,6 +49,8 @@ export interface KeysFacts {
   readonly scan?: boolean
   /** Dwell is on (access.ts `dwell`): the player presses by resting a pointer. */
   readonly dwell?: boolean
+  /** A controller that is no keyboard is attached: the browser lists one to the page (`anyController`). */
+  readonly padAttached?: boolean
 }
 
 /** How long a real keyboard is taken to be still attached after its last key: ten minutes. */
@@ -62,14 +68,32 @@ export function keysServe(f: KeysFacts): boolean {
       return false
     case 'mouse':
       // A pointer that presses by resting has no keyboard beside it, until one is typed on.
-      return f.dwell === true || f.scan === true
+      if (f.dwell === true || f.scan === true) return true
+      // A controller is attached: the player who clicks into a field with it beside them gets our keys, unless a real
+      // keyboard has been typed on lately (a laptop with a pad plugged in).
+      return f.padAttached === true && !f.keyboardLately
     case 'touch':
     case 'pen':
     case null:
       if (f.scan === true || f.dwell === true) return true
+      if (f.padAttached === true && !f.keyboardLately) return true
       // Nothing used yet reads as the device's own kind: a phone's first focus is a finger's to come.
       return f.touchFirst && f.codeField && !f.keyboardLately
   }
+}
+
+/** The part of a Gamepad the attachment reads. */
+export interface ControllerLike { readonly connected?: boolean }
+
+/**
+ * Whether a controller that is no keyboard is attached: anything the browser lists to the page as a gamepad and
+ * calls connected. Any kind counts (a pad, a wheel, a flight stick, an arcade stick), any make, with the standard
+ * mapping or without it: the question is only whether the player has something in their hands that cannot type.
+ */
+export function anyController(pads: ArrayLike<ControllerLike | null | undefined> | null | undefined): boolean {
+  if (!pads) return false
+  for (let i = 0; i < pads.length; i++) if (pads[i]?.connected === true) return true
+  return false
 }
 
 /** The keys: away, offered as a chip that opens them, or open. */
@@ -153,7 +177,8 @@ export interface SenseWindow {
 /**
  * The watcher: listens at the window, in the capture phase (a handler that stops a key still leaves it seen), for
  * the keys and pointers that say which device is in use. The pads and the headset have no events: whoever reads
- * them calls `note`. `onChange` is told whenever a fact a decision rests on has changed, and at every real key.
+ * them calls `note` for a press and `attach` for a controller coming or going. `onChange` is told whenever a fact a
+ * decision rests on has changed, and at every real key.
  */
 export class KeyboardSense {
   last: LastDevice | null = null
@@ -161,6 +186,8 @@ export class KeyboardSense {
   keyboardAt = -Infinity
   /** When a pointer last pressed the page (not a key of the on-screen keys); -Infinity before any. */
   pointerAt = -Infinity
+  /** A controller that is no keyboard is attached (`attach`, told by whoever reads the pads). */
+  padAttached = false
   /** The single switch's key while scanning is on (scanning.ts SCAN.key), which is never a keyboard's; null otherwise. */
   switchCode: string | null = null
   onChange: (() => void) | null = null
@@ -201,6 +228,13 @@ export class KeyboardSense {
     this.set(device)
   }
 
+  /** A controller came or went (anyController over the browser's list, read by whoever reads the pads). */
+  attach(on: boolean): void {
+    if (this.padAttached === on) return
+    this.padAttached = on
+    this.onChange?.()
+  }
+
   private set(device: LastDevice): void {
     if (this.last === device) return
     this.last = device
@@ -221,7 +255,7 @@ export class KeyboardSense {
 
   /** The facts for one field, under the player's setting and the hands the accessibility settings serve. */
   facts(setting: KeysSetting, codeField: boolean, hands: { scan?: boolean; dwell?: boolean } = {}): KeysFacts {
-    return { setting, last: this.last, keyboardLately: this.keyboardLately, touchFirst: this.touchFirst, codeField, scan: hands.scan === true, dwell: hands.dwell === true }
+    return { setting, last: this.last, keyboardLately: this.keyboardLately, touchFirst: this.touchFirst, codeField, scan: hands.scan === true, dwell: hands.dwell === true, padAttached: this.padAttached }
   }
 
   dispose(): void {

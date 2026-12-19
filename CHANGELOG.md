@@ -15,6 +15,72 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The on-screen keys turn themselves on when a controller is attached.** (`04_Connect_Hardware/keyboardSense.ts`,
+  `keysDesk.ts`, `ScreenKeys.tsx`, `07_Execute_Actions/padNav.ts`.) Until now the keys went by the device last used
+  alone: they were offered only after a controller's own button, only to a controller the browser gives its standard
+  mapping where no city runs, and a mouse or a finger beside a controller got none. Now, while the browser lists any
+  controller to the page (a pad, a wheel, a stick; any make, mapped or not) and no real keyboard has been typed on in
+  the last ten minutes, the keys serve every text field whichever of the mouse, a finger or the controller acted last.
+  On the console's prompt they stand open by themselves, when the prompt takes the caret and when the controller is
+  first attached with the caret already there; on a chat line or a name they are offered on the chip and open at a
+  click, a tap, the select button or the pad's menu, so a card that asks a question is not covered by a keyboard
+  nobody asked for. Put away, they stay away while the controller stays attached. A real key still puts them away,
+  `access keys off` is still off, and a card that must be answered first still comes first.
+  *A controller the browser does not map.* Where no city runs (the console alone, a halted city) such a controller
+  is now read by position once one of its first four buttons is pressed, as the city already reads one: its stick
+  moves the highlight and its first six buttons type, hide, delete, give a space and move the caret.
+  *Two faults found on the way.* The button that shows a controller to the page, still held, could type a letter on
+  keys that already stood open; and a pad's first press on keys a finger or a mouse had opened acted before any
+  highlight was on screen. A controller that arrives is now learned as it is held, and that first press only brings
+  the highlight.
+  *The limit that is the browser's.* A browser shows a page a controller only after one of its buttons has been
+  pressed with the page in front, so "attached" begins at that press: a controller plugged in and never touched is
+  invisible to every page. Firefox for Android has been reported to show pages no controllers at all.
+  What was checked: 20 new unit tests (the rule 4, the keys' state 7, a controller the browser does not map 6, the
+  wiring 3), the whole suite (6,014 passed with main's glass switch and languages merged in, 11 skipped as before,
+  none failed), the type check, the lint and the page's size; in the browser job's
+  `tty` scenario 8 new checks on a fresh console with a simulated controller the browser gives no standard mapping (no
+  keys before it; attached and unpressed it raises them on the prompt; its first press wakes it and types nothing; its
+  south button and stick type `gh` by position; its east button puts them away and they stay away; a mouse's click
+  raises them again; a real key puts them away and the next click raises nothing), and in the `fail` scenario the
+  pad's way back from the console shell, now with the keys up: A types on them, B puts them away, the d-pad and A
+  reach Back to the city. The seven scenarios that attach a controller (`tty`, `fail`, `phone`, `desktop`,
+  `controls`, `split`, `quiet`) were run in headless Chromium before the push: 297 checks, none failed. Not tried with
+  a real controller of any make (no DualSense Edge has been in a hand here), nor in Firefox or Safari, whose lists of
+  controllers the simulated one stands in for. Known and left: the keys' legend still names the triggers and the centre
+  buttons for a controller read by position, whose best-guess reading may not have them.
+- **The on-screen keys are a whole keyboard now: a buzz under the finger, copy and paste, selection, and the
+  characters a console needs under a held key.** (`04_Connect_Hardware/keyLayout.ts`, `keysDesk.ts`, `textEntry.ts`,
+  `ScreenKeys.tsx`, new `keysBuzz.ts`.)
+  *Buzz.* A finger on a key asks the phone for a short buzz: 18 ms for a letter at the default strength, a little
+  longer for a key that types nothing and as a held key's bubble opens, shorter for a step. `access buzz
+  off|light|medium|strong` sets it and keeps it, `?buzz=` sets it for one visit. It is the browser's vibration call,
+  so it can only work in Chrome and the browsers built on it on Android. It does nothing in Firefox for Android (which
+  has ignored the call since 2020), in any browser on an iPhone or an iPad (which have no such call), or with the
+  phone's own touch vibration switched off; the Android app does not ask for leave to vibrate, so none is expected
+  there yet.
+  *Editing board.* A new key beside `123` opens a fourth board: Select (the arrows, Home and End then stretch a
+  selection), All, Cut, Copy, Paste, Home, End, PgUp, PgDn, Del and the kept copies. With Ctrl latched the arrows move
+  by a word, Backspace and Del delete a word, and A, C, X and V select all, copy, cut and paste.
+  *Clipboard.* Copy and Cut write the device's clipboard and keep the last three copies on keys of the editing board,
+  in the page's memory only. Paste reads the device's clipboard and, where the browser keeps it from the page, puts in
+  the keys' latest copy and says so. Copy with nothing selected in the field takes the lines selected in the
+  console's output. A password is never copied or cut. A line above the keys says what was done.
+  *Held keys.* A letter held for a third of a second offers its digit or symbol and its accents in a bubble; a slide
+  picks one. A pressed key shows its face above the finger. A finger slid along the space bar walks the caret.
+  The bottom row is now the same on every device; the key that hands a field to the phone's own keyboard moved to the
+  editing board.
+  What was checked: 109 unit tests in the keys' seven suites (20 of them new, others widened), the whole suite
+  (5,912 passed, 11 skipped as before, none failed), the type check, the lint and the page's size; and in the
+  browser job's `tty` scenario 10 new checks on an emulated Android phone in the console alone, where emulated touches
+  tap the keys: a tap on the prompt raises them inside the screen, taps type, a held key's bubble offers and types an
+  accent, the space bar's slide moves the caret, All, Copy, Paste and a kept copy's key work, Select and Cut work,
+  Enter runs the line, and with the buzz off nothing is asked of the phone. The buzz is checked as what the page asks
+  of the browser, not as a motor turning; that browser gave the page no read of its clipboard, so only the fallback
+  Paste was seen. Not tried on a real phone, tablet, iPhone or pad, nor with a screen reader. Not in this change: undo
+  and redo, Alt and the function keys, key sounds, word suggestions, a way to open a held key's bubble from a pad (the
+  accent key and the boards remain its path), and the `access` command in the console alone (`?boot=tty`), where the
+  buzz is set by `?buzz=` or by what the city kept.
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source

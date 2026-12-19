@@ -8,14 +8,25 @@
  * that field and whether they stand open, offered as a chip, or away; it turns a press of a key (a finger, a click, a
  * pad's button, a single switch) into strokes for the field through textEntry.ts, one stroke per task so a page that
  * answers a key by redrawing its field has redrawn it before the next; and it holds the board's own state (layer,
- * Shift, Ctrl, the pad's highlight). It marks the field it serves so the device's own keyboard does not rise over
- * ours, gives the marks back when it stops, and lends player 1's pads to the keys only while they stand open, so the
- * button that types a letter does not also open a car door.
+ * Shift, Ctrl, selecting, the pad's highlight). It marks the field it serves so the device's own keyboard does not
+ * rise over ours, gives the marks back when it stops, and lends player 1's pads to the keys only while they stand
+ * open, so the button that types a letter does not also open a car door.
+ * It is the keys' clipboard too. Copy and Cut take what is selected in the field (a password's never), or for Copy
+ * what is selected on the page outside any field (a line of the console's output), put it on the device's clipboard
+ * and keep it on a shelf of their own (the last few copies, for as long as the page is open, shown as keys on the
+ * editing board); Paste reads the device's clipboard and, where the browser keeps that from the page, puts in the
+ * shelf's latest instead, so what was copied here can always be pasted here. And it is the wait behind a held key: a
+ * key that offers other characters opens them after a moment, a finger slid along them picks one, and lifting types
+ * it. Each of those is answered on the hand where the device can (keysBuzz.ts).
+ * And it is where a controller being attached turns the keys on by themselves: the console's prompt gets them open,
+ * when it takes the caret with a controller attached and when a controller is first attached with the caret already
+ * there; every other field is offered them and gets them when asked. Put away, they stay away.
  * What breaks if it is removed? The keys have nothing behind them: no field to type into, no rule for when to show,
- * no pad to type with.
+ * no pad to type with, nothing copied or pasted.
  */
-import { boardFor, cursorOn, fitCursor, keyAt, keysOf, KEYS_START, nextAccent, pressKey, stepCursor, type Board, type Cursor, type KeyDef, type KeysState, type Layer, type PlacedKey } from './keyLayout.ts'
-import { changeBefore, insertText, isCodeField, isLiveField, isTextField, strokeDown, strokeUp, type EntryEnv, type FieldLike, type KeyStroke } from './textEntry.ts'
+import { boardFor, CLIP_KEYS, cursorOn, fitCursor, keyAt, keysOf, KEYS_START, nextAccent, pressKey, stepCursor, type Board, type Cursor, type KeyDef, type KeysState, type Layer, type PlacedKey } from './keyLayout.ts'
+import { changeBefore, insertText, isCodeField, isLiveField, isTextField, selectionIn, strokeDown, strokeUp, type EntryEnv, type FieldLike, type KeyStroke } from './textEntry.ts'
+import type { BuzzKind } from './keysBuzz.ts'
 import { insideKeys, keysServe, keysStand, type KeysFacts, type KeysSetting, type KeysStand, type LastDevice } from './keyboardSense.ts'
 import type { PadAsk } from './keysPad.ts'
 
@@ -35,6 +46,14 @@ export const DESK = Object.freeze({
   premarkMs: 1000,
   /** A field given the focus back this soon after it lost it (the pad's menu closed) is as it was, open or offered. */
   returnMs: 30_000,
+  /** A key held this long offers its other characters, ms. */
+  moreMs: 350,
+  /** The copies kept on the keys' own shelf, the latest first (keyLayout.ts CLIP_KEYS has a key for each). */
+  shelf: CLIP_KEYS,
+  /** The longest copy the shelf keeps, in UTF-16 units: twice the console prompt's longest line. */
+  clipMax: 16_384,
+  /** How long a word about the clipboard stays above the keys for the eye, ms (a screen reader has it at once). */
+  noteMs: 2600,
 })
 
 /** What the desk needs of the page. */
@@ -67,6 +86,10 @@ export interface DeskEnv {
   openConsole(): boolean
   readClip(): Promise<string> | null
   writeClip(text: string): Promise<void> | null
+  /** The text selected on the page outside any field (lines of the console's output); '' when there is none. */
+  pageSelection?(): string
+  /** A buzz on the hand for a finger on a key (keysBuzz.ts), where the device has one and the player has it on. */
+  buzz?(kind: BuzzKind): void
   /** Says a line to a screen reader. */
   say(text: string): void
 }
@@ -75,6 +98,8 @@ export interface DeskEnv {
 export interface SenseLike {
   readonly last: LastDevice | null
   readonly pointerAt: number
+  /** A controller that is no keyboard is attached (keyboardSense.ts `attach`). */
+  readonly padAttached?: boolean
   facts(setting: KeysSetting, codeField: boolean, hands: { scan?: boolean; dwell?: boolean }): KeysFacts
 }
 
@@ -101,9 +126,21 @@ export interface DeskView {
   readonly held: string | null
   /** A pad or a headset drives: the highlight and the legend show. */
   readonly pad: boolean
+  /** The other characters of a held key, while they are offered; null otherwise. */
+  readonly more: MoreView | null
+  /** What the keys just said about the clipboard ("Copied", "Nothing is selected to copy"), for a moment; null otherwise. */
+  readonly note: string | null
 }
 
-const LAYERS: readonly Layer[] = ['letters', 'numbers', 'symbols']
+/** A held key's other characters: which key, what it offers, and the one a lift would type (-1: none, the finger slid away). */
+export interface MoreView {
+  readonly key: string
+  readonly options: readonly string[]
+  readonly at: number
+}
+
+const LAYERS: readonly Layer[] = ['letters', 'numbers', 'symbols', 'edit']
+const EDIT_KEY: KeyDef = Object.freeze({ id: 'edit', kind: 'edit', w: 2, label: '', say: 'Editing keys' })
 const SHIFT_KEY: KeyDef = Object.freeze({ id: 'shift', kind: 'shift', w: 3, label: '', say: 'Shift' })
 
 interface Left { readonly at: number; readonly scope: unknown; readonly wanted: boolean; readonly summoned: boolean }
@@ -119,6 +156,8 @@ export class KeysDesk {
   private summonedFor: FieldLike | null = null
   /** When a pad's button (or a headset's controller) last went down, on the env's clock; -Infinity before any. */
   private padAt = -Infinity
+  /** A controller was attached at the last look (deviceChanged): the look it first is, the prompt gets the keys. */
+  private padThere = false
   private summonAt = -Infinity
   private readonly yielded = new WeakSet<object>()
   private left: Left | null = null
@@ -140,14 +179,27 @@ export class KeysDesk {
   private readonly queue: (() => void)[] = []
   private busy = false
   private board: Board
-  private boardKey = ''
+  /** What the board on show was drawn from. */
+  private boardKeys: KeysState | null = null
+  private boardSystem = false
+  private boardEnter = ''
+  private boardShelf: readonly string[] | null = null
   private disposed = false
+  /** The keys' own shelf of copies, the latest first. */
+  private shelf: readonly string[] = []
+  /** The shelf's latest copy never reached the device's clipboard (the browser refused the write): Paste puts that copy in. */
+  private shelfAhead = false
+  private more: MoreView | null = null
+  private note: string | null = null
+  private noteStop: (() => void) | null = null
+  /** The wait before a held key offers its other characters. */
+  private arming: { readonly id: string; stop: () => void } | null = null
 
   constructor(env: DeskEnv, sense: SenseLike) {
     this.env = env
     this.sense = sense
     this.board = boardFor({ layer: 'letters', shift: 'off', system: false, enter: '' })
-    this.view = Object.freeze({ mode: 'hidden', field: null, board: this.board, keys: this.keys, at: null, held: null, pad: false })
+    this.view = Object.freeze({ mode: 'hidden', field: null, board: this.board, keys: this.keys, at: null, held: null, pad: false, more: null, note: null })
   }
 
   // ---- what the overlay reads (the shape of React's useSyncExternalStore) ------------------------------------------
@@ -194,8 +246,12 @@ export class KeysDesk {
     const back = field === this.lastField && now - this.lastAt <= DESK.returnMs
     const padOpened = !back && (this.sense.last === 'gamepad' || this.sense.last === 'headset') && now - this.padAt <= DESK.summonMs
       && isCodeField(field as { getAttribute?(n: string): string | null })
+    // A controller is attached and the prompt takes the caret: the keys come by themselves, however the console was
+    // opened (a click, a card's button, the page itself where the console is all there is). A field swapped inside its
+    // card or given the focus back stays as the player left it, put away included.
+    const padPrompt = !back && !sticky && this.sense.padAttached === true && isCodeField(field as { getAttribute?(n: string): string | null })
     // Asked for: a press on the page just before (a tap on the console), the keys summoned, a dwell resting on the field.
-    const asked = now - this.sense.pointerAt <= DESK.solicitMs || summoned || padOpened || (this.hands.dwell && this.env.hovered(field))
+    const asked = now - this.sense.pointerAt <= DESK.solicitMs || summoned || padOpened || padPrompt || (this.hands.dwell && this.env.hovered(field))
     this.summonedFor = summoned || (sticky && was.summoned) ? field : null
     // Asked for a field the keys do not serve (a mouse's click, a tap on a chat line) is not kept: a pad picked up
     // later offers them on the chip, as for any field.
@@ -270,10 +326,18 @@ export class KeysDesk {
 
   /**
    * The device in use changed (the watcher's onChange). A real keyboard's key puts the keys away even where they were
-   * asked for: the player has a keyboard under their hands, and a pad's select asks again.
+   * asked for: the player has a keyboard under their hands, and a pad's select asks again. A controller that has just
+   * been attached (a browser shows a page one at the first press of its buttons: the player picking it up) with the
+   * caret in the prompt gets the keys open there by themselves, as a prompt focused with one attached does (focusIn);
+   * a field handed to the device's own keyboard stays handed over.
    */
   deviceChanged(): void {
     if (this.sense.last === 'keyboard') { this.wanted = false; this.summonedFor = null; this.left = null }
+    const pad = this.sense.padAttached === true
+    const came = pad && !this.padThere
+    this.padThere = pad
+    const f = this.field
+    if (came && f !== null && !this.wanted && isLiveField(f) && isCodeField(f as { getAttribute?(n: string): string | null }) && this.serves(f)) this.wanted = true
     this.refresh()
   }
 
@@ -339,13 +403,23 @@ export class KeysDesk {
       this.marked = markFor
     }
     const enter = f ? ((f as { getAttribute?(n: string): string | null }).getAttribute?.('enterkeyhint') ?? '') : ''
-    const boardKey = `${this.keys.layer}|${this.keys.shift}|${this.hands.system}|${enter}`
-    if (boardKey !== this.boardKey) {
-      this.boardKey = boardKey
-      this.board = boardFor({ layer: this.keys.layer, shift: this.keys.shift, system: this.hands.system, enter })
-      if (this.cursor) this.cursor = fitCursor(this.board, this.cursor)
+    // The board is drawn again when anything it shows changes; the shelf is a new list whenever it changes.
+    if (this.keys !== this.boardKeys || this.hands.system !== this.boardSystem || enter !== this.boardEnter || this.shelf !== this.boardShelf) {
+      const same = this.keys.layer === this.boardKeys?.layer && this.keys.shift === this.boardKeys.shift && this.keys.select === this.boardKeys.select
+        && this.hands.system === this.boardSystem && enter === this.boardEnter && this.shelf === this.boardShelf
+      this.boardKeys = this.keys
+      this.boardSystem = this.hands.system
+      this.boardEnter = enter
+      this.boardShelf = this.shelf
+      if (!same) {
+        this.board = boardFor({ layer: this.keys.layer, shift: this.keys.shift, system: this.hands.system, enter, select: this.keys.select, clips: this.shelf })
+        if (this.cursor) this.cursor = fitCursor(this.board, this.cursor)
+        // The key that was held is another key now, or gone: what it offered goes with it.
+        this.endMore()
+      }
     }
     const open = mode === 'open'
+    if (!open) { this.endMore(); this.endNote() }
     if (open !== this.lent) {
       this.lent = open
       if (open) this.cursor = this.home()
@@ -355,9 +429,11 @@ export class KeysDesk {
     const pad = this.sense.last === 'gamepad' || this.sense.last === 'headset'
     const at = open && pad && this.cursor ? keyAt(this.board, this.cursor).id : null
     const held = this.heldKey?.id ?? null
+    const more = this.more
+    const note = this.note
     const v = this.view
-    if (v.mode === mode && v.field === f && v.board === this.board && v.keys === this.keys && v.at === at && v.held === held && v.pad === pad) return
-    this.view = Object.freeze({ mode, field: f, board: this.board, keys: this.keys, at, held, pad })
+    if (v.mode === mode && v.field === f && v.board === this.board && v.keys === this.keys && v.at === at && v.held === held && v.pad === pad && v.more === more && v.note === note) return
+    this.view = Object.freeze({ mode, field: f, board: this.board, keys: this.keys, at, held, pad, more, note })
     for (const l of [...this.listeners]) l()
   }
 
@@ -399,6 +475,67 @@ export class KeysDesk {
     this.refresh()
   }
 
+  /**
+   * A pointer went down on a key (the overlay tells every one): a finger's is answered on the hand, and a key that
+   * offers other characters starts its wait. A key that acts while held (Backspace, an arrow) offers none.
+   */
+  keyDown(id: string, finger: boolean): void {
+    // Another finger's key was offering its characters: this press puts them away (one bubble at a time).
+    if (this.more) { this.endMore(); this.refresh() } else this.endMore()
+    if (this.view.mode !== 'open') return
+    const key = this.keyById(id)
+    if (!key) return
+    if (finger) this.env.buzz?.(key.kind === 'char' ? 'key' : 'mod')
+    if (key.held || !key.alts?.length) return
+    const arm = { id, stop: (): void => {} }
+    arm.stop = this.env.timer(() => {
+      if (this.arming !== arm) return
+      this.arming = null
+      // Read again: Shift may have turned the letters into capitals while the key was held.
+      const now = this.keyById(id)
+      if (!now?.alts?.length || this.view.mode !== 'open') return
+      this.more = Object.freeze({ key: id, options: now.alts, at: 0 })
+      this.env.buzz?.('more')
+      this.refresh()
+    }, DESK.moreMs)
+    this.arming = arm
+  }
+
+  /** The pointer left its key before the key offered anything (a finger slid off, a slide along the space bar): the wait ends. */
+  keyLeft(): void {
+    this.arming?.stop()
+    this.arming = null
+  }
+
+  /** The finger is over another of the offered characters (-1: over none of them, so a lift types nothing). */
+  morePick(at: number): void {
+    const m = this.more
+    if (!m) return
+    const next = Math.max(-1, Math.min(m.options.length - 1, Math.trunc(at)))
+    if (next === m.at) return
+    this.more = Object.freeze({ ...m, at: next })
+    if (next >= 0) this.env.buzz?.('step')
+    this.refresh()
+  }
+
+  /** The held key let go: the character picked is typed (`commit`), or nothing is (the press was cancelled, none was picked). */
+  moreEnd(commit: boolean): void {
+    const m = this.more
+    this.endMore()
+    if (!m) return
+    const text = commit && m.at >= 0 ? m.options[m.at] : undefined
+    // Typed as a key of its own would be: a capital's accent uses up a one-letter Shift, a digit leaves it.
+    if (text !== undefined) this.pressDef({ id: text, kind: 'char', char: text, w: 2, label: text, say: text })
+    else this.refresh()
+  }
+
+  /** One step of the caret from a slide along the space bar: left (-1) or right (1), stretching the selection while selecting is on. */
+  caretStep(dir: -1 | 1): void {
+    if (this.view.mode !== 'open') return
+    this.env.buzz?.('step')
+    this.pressId(dir < 0 ? 'ArrowLeft' : 'ArrowRight')
+  }
+
   /** What the pad asks while the keys are open (keysPad.ts). */
   padAsk(ask: PadAsk): void {
     if (this.view.mode !== 'open') return
@@ -418,7 +555,7 @@ export class KeysDesk {
         // A held button types its letter again, as a held key does; it does not flip Shift or the layer on and off.
         if (ask.repeat && key.kind !== 'char' && key.kind !== 'named') return
         // A browser raises its own keyboard only inside a person's own press, and a pad's button is none.
-        if (key.kind === 'system') { this.env.say('The device\'s own keyboard opens from a tap on this key'); return }
+        if (key.kind === 'system') { this.tell('The device\'s own keyboard opens from a tap on this key'); return }
         this.pressDef(key)
         return
       }
@@ -430,7 +567,9 @@ export class KeysDesk {
       case 'shift': this.pressDef(this.keyById('shift') ?? SHIFT_KEY); return
       case 'layer': {
         const to = LAYERS[(LAYERS.indexOf(this.keys.layer) + 1) % LAYERS.length]
-        this.pressDef({ id: `layer:${to}`, kind: 'layer', to, w: 3, label: '', say: to })
+        // The editing board comes after the symbols, through its own key, and the letters after it.
+        if (to === 'edit') this.pressDef(EDIT_KEY)
+        else this.pressDef({ id: `layer:${to}`, kind: 'layer', to, w: 3, label: '', say: to })
         return
       }
       case 'close':
@@ -442,6 +581,8 @@ export class KeysDesk {
   /** Lets go of the page: timers, marks, the pads. */
   dispose(): void {
     this.stopHold()
+    this.endMore()
+    this.endNote()
     this.stopLeaving()
     this.unpremark()
     if (this.marked) this.env.mark(this.marked, false)
@@ -484,6 +625,10 @@ export class KeysDesk {
       switch (out.kind) {
         case 'stroke': {
           const stroke = out.stroke
+          // Ctrl+C with lines of the page selected and nothing selected in the field copies them, as it does on a
+          // keyboard, where a selection made in the console's output has taken the focus off the prompt; the prompt
+          // never hears it as its stop.
+          if (stroke.ctrl && !stroke.shift && (stroke.key === 'c' || stroke.key === 'C') && this.pageSelected() !== '' && !this.fieldSelected()) { this.copy(false); break }
           this.enqueue(() => {
             const f = this.down(stroke, false)
             if (f) this.env.entry.later(() => strokeUp(f, stroke, this.env.entry))
@@ -495,6 +640,21 @@ export class KeysDesk {
           break
         case 'paste':
           this.paste()
+          break
+        case 'copy':
+          this.copy(false)
+          break
+        case 'cut':
+          this.copy(true)
+          break
+        case 'clip': {
+          const text = this.shelf[out.index]
+          if (text === undefined) this.tell('Nothing copied yet')
+          else this.put(text)
+          break
+        }
+        case 'clear':
+          if (this.shelf.length) { this.shelf = []; this.shelfAhead = false; this.tell('The copies kept on the keys are forgotten') }
           break
         case 'hide':
           this.wanted = false
@@ -523,35 +683,100 @@ export class KeysDesk {
     if (d.result === 'tab') {
       const next = this.env.nextField(d.field, stroke.shift === true)
       if (next) this.env.focus(next)
-    } else if (d.result === 'none' && stroke.ctrl) this.clip(d.field, stroke.key)
+    } else if (d.result === 'none' && stroke.ctrl && !stroke.shift) {
+      // Ctrl+C and Ctrl+X the page left alone: the selection to the clipboard, and cut from the field.
+      const k = stroke.key.toLowerCase()
+      if (k === 'c' || k === 'x') this.copy(k === 'x', d.field)
+    }
     return d.field
   }
 
-  /** Ctrl+C and Ctrl+X the page left alone: the selection to the clipboard (a password's never), and cut from the field. */
-  private clip(f: FieldLike, key: string): void {
-    const k = key.toLowerCase()
-    if (k !== 'c' && k !== 'x') return
-    const a = f.selectionStart, b = f.selectionEnd
-    if (a === null || b === null || a === b || (f.type ?? '').toLowerCase() === 'password') return
-    const p = this.env.writeClip(f.value.slice(Math.min(a, b), Math.max(a, b)))
-    if (!p) { this.env.say(k === 'x' ? 'Cutting is not allowed here' : 'Copying is not allowed here'); return }
-    if (k === 'c') { p.catch(() => this.env.say('The clipboard could not be written')); return }
-    // Cut only once the text is on the clipboard, and only what is still selected: a refused write loses nothing.
-    const value = f.value
+  /** The text selected on the page outside any field, '' when there is none. */
+  private pageSelected(): string {
+    try { return this.env.pageSelection?.() ?? '' } catch { return '' }
+  }
+
+  /** Whether the field the keys serve has anything selected. */
+  private fieldSelected(): boolean {
+    const f = this.field
+    return f !== null && selectionIn(f) !== null
+  }
+
+  /** Keeps a copy on the keys' own shelf, the latest first, each text once; false for one too long to keep. */
+  private keep(text: string): boolean {
+    if (text === '' || text.length > DESK.clipMax) return false
+    this.shelf = [text, ...this.shelf.filter((t) => t !== text)].slice(0, DESK.shelf)
+    return true
+  }
+
+  /**
+   * Copy, or cut: what is selected in the field (a password's never), or for a copy what is selected on the page
+   * outside it, goes to the device's clipboard and onto the keys' own shelf. A browser may keep its clipboard from the
+   * page: the shelf has the text then, and the player is told that is where it went. A cut takes the text out of the
+   * field only once it is kept somewhere: at once when the shelf has it, else when the clipboard has answered, and
+   * then only what is still selected, so a refused write loses nothing.
+   */
+  private copy(cut: boolean, field: FieldLike | null = this.liveField()): void {
+    const f = field
+    const own = f ? selectionIn(f) : null
+    if (own?.secret) { this.tell(cut ? 'A password is never cut to the clipboard' : 'A password is never copied'); return }
+    const text = own ? own.text : cut ? '' : this.pageSelected()
+    if (text === '') { this.tell(cut ? 'Nothing is selected to cut' : 'Nothing is selected to copy'); return }
+    const kept = this.keep(text)
+    const p = this.env.writeClip(text)
+    const take = (): void => {
+      if (!f || !own) return
+      const value = f.value
+      this.enqueue(() => {
+        if (this.liveField() === f && f.value === value && f.selectionStart === own.start && f.selectionEnd === own.end) insertText(f, '', this.env.entry, 'deleteByCut')
+      })
+    }
+    const word = cut ? 'Cut' : 'Copied'
+    const shelfOnly = `${word} to the keys' own shelf only: the device's clipboard could not be written`
+    // Until the clipboard has answered, the shelf's copy is the only one there surely is.
+    if (kept) this.shelfAhead = true
+    if (!p) {
+      if (!kept) { this.tell(cut ? 'Cutting is not allowed here' : 'Copying is not allowed here'); return }
+      if (cut) take()
+      this.tell(shelfOnly)
+      return
+    }
+    if (cut && kept) take()
     p.then(
-      () => this.enqueue(() => {
-        if (this.liveField() === f && f.value === value && f.selectionStart === a && f.selectionEnd === b) insertText(f, '', this.env.entry, 'deleteByCut')
-      }),
-      () => this.env.say('The clipboard could not be written, so nothing was cut'),
+      () => {
+        // The clipboard has this text now; it is the latest unless another copy was made meanwhile.
+        if (this.shelf[0] === text) this.shelfAhead = false
+        if (cut && !kept) take()
+        this.tell(word)
+      },
+      () => this.tell(kept ? shelfOnly : cut ? 'The clipboard could not be written, so nothing was cut' : 'The clipboard could not be written'),
     )
   }
 
+  /** Text put in at the caret as a paste, in its own task. */
+  private put(text: string): void {
+    this.enqueue(() => { const f = this.liveField(); if (f) insertText(f, text, this.env.entry, 'insertFromPaste') })
+  }
+
+  /**
+   * Paste: the device's clipboard at the caret. Where the browser will not hand it over (no permission, no press of a
+   * person's behind the key, no clipboard at all) or it is empty, the latest copy on the keys' own shelf goes in
+   * instead, and the player is told which it was. So it does when the last copy made here never reached the device's
+   * clipboard: what the clipboard holds then is older than what the player just copied.
+   */
   private paste(): void {
+    const own = (why: string): void => {
+      const text = this.shelf[0]
+      if (text === undefined) { this.tell(why); return }
+      this.put(text)
+      this.tell('Pasted the latest copy kept on the keys')
+    }
+    if (this.shelfAhead && this.shelf.length > 0) { own(''); return }
     const p = this.env.readClip()
-    if (!p) { this.env.say('Pasting is not allowed here'); return }
+    if (!p) { own('Pasting is not allowed here'); return }
     p.then(
-      (text) => { if (text) this.enqueue(() => { const f = this.liveField(); if (f) insertText(f, text, this.env.entry, 'insertFromPaste') }) },
-      () => this.env.say('The clipboard could not be read'),
+      (text) => { if (text) this.put(text); else own('The clipboard is empty') },
+      () => own('The clipboard could not be read'),
     )
   }
 
@@ -577,6 +802,36 @@ export class KeysDesk {
         else { this.busy = false; this.queue.length = 0 }
       }, 0)
     }
+  }
+
+  /** Ends a held key's wait and puts away what it offered. */
+  private endMore(): void {
+    this.arming?.stop()
+    this.arming = null
+    this.more = null
+  }
+
+  /**
+   * Says a word about what a key did or could not do, to the ear and to the eye: a screen reader hears it at once, and
+   * it stands above the keys for a moment (`DESK.noteMs`), because a copy changes nothing a sighted player can see.
+   */
+  private tell(text: string): void {
+    if (this.disposed) return
+    this.env.say(text)
+    this.noteStop?.()
+    this.note = text
+    this.noteStop = this.env.timer(() => {
+      this.noteStop = null
+      this.note = null
+      this.refresh()
+    }, DESK.noteMs)
+    this.refresh()
+  }
+
+  private endNote(): void {
+    this.noteStop?.()
+    this.noteStop = null
+    this.note = null
   }
 
   private stopHold(): void {

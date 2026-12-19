@@ -3,24 +3,27 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the on-screen keys as data and rules, with no screen in it: which keys stand on
- * which row of which layer (letters, numbers, symbols, under one row of the keys a prompt needs: Esc, Tab, Ctrl, the
- * arrows, the dash and the slash), how wide each is on a grid of twenty half-columns, what pressing one does to the
- * board's own state (Shift for one letter, then locked, then off; Ctrl for one chord; the layer shown) and what it
- * sends on (a stroke for textEntry.ts, or a wish the overlay grants: put the keys away, hand over to the system's
- * keyboard, paste, change the last letter's accent), where a highlight goes when a d-pad or a stick steps across rows
- * of unequal length (it remembers its column, so down through the space bar and up again lands where it left), and
- * the accented forms a letter cycles through. Every character a US keyboard types is on some layer, which a test
- * holds it to. ScreenKeys.tsx draws the board and presses its keys; nothing here knows a pointer, a pad or a field.
+ * which row of which layer (letters, numbers, symbols and the editing board, under one row of the keys a prompt needs:
+ * Esc, Tab, Ctrl, the arrows, the dash and the slash), how wide each is on a grid of twenty half-columns, what
+ * pressing one does to the board's own state (Shift for one letter, then locked, then off; Ctrl for one chord; the
+ * layer shown; whether the arrows stretch a selection) and what it sends on (a stroke for textEntry.ts, or a wish the
+ * overlay grants: put the keys away, hand over to the system's keyboard, copy, cut, paste, put a kept copy back in,
+ * change the last letter's accent), which other characters a key held down offers (a digit on each letter of the top
+ * row, the marks a command line uses on the rest, a letter's accented forms), where a highlight goes when a d-pad or
+ * a stick steps across rows of unequal length (it remembers its column, so down through the space bar and up again
+ * lands where it left), and the accented forms a letter cycles through. Every character a US keyboard types is on
+ * some layer as a key of its own, which a test holds it to: what a held key offers is a shorter way, never the only
+ * one. ScreenKeys.tsx draws the board and presses its keys; nothing here knows a pointer, a pad or a field.
  * What breaks if it is removed? The overlay has no keys to draw and no rule for Shift, the layers or the highlight.
  */
 import { strokeFor, strokeOf, type KeyStroke, type NamedKey } from './textEntry.ts'
 
-export type Layer = 'letters' | 'numbers' | 'symbols'
+export type Layer = 'letters' | 'numbers' | 'symbols' | 'edit'
 /** Shift: off, on for the next letter only, or locked on. */
 export type ShiftState = 'off' | 'once' | 'lock'
 
 /** The pictures a key may carry in place of text (drawn by the overlay, so no font has to hold them). */
-export type KeyIcon = 'shift' | 'backspace' | 'enter' | 'hide' | 'left' | 'right' | 'up' | 'down' | 'tab' | 'system'
+export type KeyIcon = 'shift' | 'backspace' | 'enter' | 'hide' | 'left' | 'right' | 'up' | 'down' | 'tab' | 'system' | 'edit' | 'clear'
 
 export type KeyKind =
   /** Types a character. */
@@ -37,6 +40,19 @@ export type KeyKind =
   | 'hide'
   /** Hands the field to the system's own keyboard. */
   | 'system'
+  /** Shows the editing board, or goes back from it to the board it was opened from. */
+  | 'edit'
+  /** Turns selecting on or off: while it is on, the arrows, Home and End stretch the selection. */
+  | 'select'
+  /** Selects everything in the field. */
+  | 'all'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  /** Puts one of the copies the keys kept back in at the caret. */
+  | 'clip'
+  /** Forgets the copies the keys kept. */
+  | 'clear'
 
 export interface KeyDef {
   /** Unique on a board: the character a key types, or its name. Stable across layers for the keys every layer has. */
@@ -56,6 +72,10 @@ export interface KeyDef {
   readonly say: string
   /** Acts when pressed, and again while held (Backspace, the arrows), where the other keys act once on release. */
   readonly held?: boolean
+  /** The other characters the key offers when held down, the first of them printed small in its corner. */
+  readonly alts?: readonly string[]
+  /** Which kept copy a `clip` key puts in (0 is the latest); -1 on the key that only says none is kept. */
+  readonly clip?: number
 }
 
 /** A key on its row: `x` is its left edge in half-columns from the board's left. */
@@ -79,6 +99,10 @@ export interface BoardOptions {
   readonly system: boolean
   /** The focused field's `enterkeyhint` ('go', 'send', 'done', 'search', 'next'), '' when it has none. */
   readonly enter: string
+  /** Selecting is on (the editing board's Select key is lit). */
+  readonly select?: boolean
+  /** The copies the keys kept, the latest first: the editing board shows them as keys. */
+  readonly clips?: readonly string[]
 }
 
 const SAY: Readonly<Record<string, string>> = {
@@ -86,8 +110,22 @@ const SAY: Readonly<Record<string, string>> = {
   '\'': 'Apostrophe', '"': 'Quote', ':': 'Colon', ';': 'Semicolon', '`': 'Backtick', '~': 'Tilde',
 }
 
+/**
+ * What a key held down offers besides itself, the first printed small in its corner: the digits along the top row of
+ * letters, and on the rest the marks a command line and a script reach for most, so a pipe or a quote is one hold
+ * away from the letters. A letter's accented forms follow these (ACCENT_RINGS).
+ */
+const MORE: Readonly<Record<string, string>> = {
+  q: '1', w: '2', e: '3', r: '4', t: '5', y: '6', u: '7', i: '8', o: '9', p: '0',
+  a: '@', s: '$', d: '&', f: '_', g: '|', h: '#', j: '=+', k: '([{', l: ')]}',
+  z: '~`', x: '*^%', c: '"', v: '\'', b: ';:', n: '!', m: '?',
+  ',': ';<', '.': '?!:>', '-': '_–—', '/': '\\|',
+  '$': '€£¥', '"': '“”«»', '\'': '‘’`', '?': '¿', '!': '¡', '0': '°',
+}
+
 function char(c: string, w = 2): KeyDef {
-  return { id: c, kind: 'char', char: c, w, label: c, say: SAY[c] ?? c }
+  const more = MORE[c]
+  return { id: c, kind: 'char', char: c, w, label: c, say: SAY[c] ?? c, ...(more ? { alts: Array.from(more) } : {}) }
 }
 function chars(text: string): KeyDef[] {
   return Array.from(text, c => char(c))
@@ -119,23 +157,76 @@ function layerKey(to: Layer, label: string, say: string): KeyDef {
   return { id: `layer:${to}`, kind: 'layer', to, w: 3, label, say }
 }
 
-function bottomRow(layer: Layer, system: boolean, enter: string): KeyDef[] {
+const SYSTEM: KeyDef = { id: 'system', kind: 'system', w: 2, label: '', icon: 'system', say: 'Use the device\'s own keyboard' }
+
+function bottomRow(layer: Layer, enter: string): KeyDef[] {
   const enterLabel = ENTER_LABELS[enter.toLowerCase()] ?? ''
   const row: KeyDef[] = [layer === 'letters' ? layerKey('numbers', '123', 'Numbers') : layerKey('letters', 'abc', 'Letters')]
-  if (system) row.push({ id: 'system', kind: 'system', w: 2, label: '', icon: 'system', say: 'Use the device\'s own keyboard' })
+  row.push({ id: 'edit', kind: 'edit', w: 2, label: '', icon: 'edit', say: layer === 'edit' ? 'Editing keys, on: back to the board before' : 'Editing keys: select, copy, cut, paste' })
   row.push(char(','))
-  row.push({ ...char(' ', system ? 6 : 8), id: 'space', label: '' })
+  row.push({ ...char(' ', 6), id: 'space', label: '' })
   row.push(char('.'))
   row.push({ id: 'Enter', kind: 'named', named: 'Enter', w: 3, label: enterLabel, ...(enterLabel ? {} : { icon: 'enter' as const }), say: enterLabel || 'Enter' })
   row.push({ id: 'hide', kind: 'hide', w: 2, label: '', icon: 'hide', say: 'Hide the keys' })
   return row
 }
 
+/** What a kept copy shows on its key: its blanks and line breaks as single spaces, and no more than `max` characters. */
+export function clipLabel(text: string, max: number): string {
+  const flat = Array.from(text.replace(/\s+/g, ' ').trim())
+  return flat.length > max ? `${flat.slice(0, Math.max(1, max - 1)).join('')}…` : flat.join('')
+}
+
+/** How wide each kept copy's key is, by how many are kept (the row's other keys take five half-columns). */
+const CLIP_WIDTHS: readonly (readonly number[])[] = [[], [15], [8, 7], [5, 5, 5]]
+/** The most copies the editing board has keys for. */
+export const CLIP_KEYS = CLIP_WIDTHS.length - 1
+
+/**
+ * The editing board's three rows: what a keyboard does with Shift, Ctrl and the keys beside the letters, as keys of
+ * their own. Select turns the arrows (the row above keeps them), Home and End into the keys that stretch a selection;
+ * All, Cut, Copy and Paste say what they do; Home, End, the page keys and Delete are a keyboard's; and the last row
+ * holds the copies the keys kept, each a key that puts its text back in.
+ */
+function editRows(opts: BoardOptions): { pad: number; keys: KeyDef[] }[] {
+  const word = (id: string, kind: KeyKind, label: string, say: string): KeyDef => ({ id, kind, w: 4, label, say })
+  const nav = (named: NamedKey, w: number, label: string, say: string, held = false): KeyDef => ({ id: named, kind: 'named', named, w, label, say, ...(held ? { held: true } : {}) })
+  const clips = (opts.clips ?? []).slice(0, CLIP_KEYS)
+  const widths = CLIP_WIDTHS[clips.length]
+  const kept: KeyDef[] = clips.length === 0
+    ? [{ id: 'clip:none', kind: 'clip', clip: -1, w: 17, label: 'Nothing copied yet', say: 'Nothing copied yet' }]
+    : [
+      ...clips.map((text, i): KeyDef => ({ id: `clip:${i}`, kind: 'clip', clip: i, w: widths[i], label: clipLabel(text, 40), say: `Paste: ${clipLabel(text, 60)}` })),
+      { id: 'clear', kind: 'clear', w: 2, label: '', icon: 'clear', say: 'Forget the copies kept here' },
+    ]
+  const side = opts.system ? 3 : 4
+  return [
+    { pad: 0, keys: [
+      word('select', 'select', 'Select', opts.select ? 'Select, on: the arrows stretch the selection' : 'Select: the arrows stretch the selection'),
+      word('all', 'all', 'All', 'Select all'), word('cut', 'cut', 'Cut', 'Cut'), word('copy', 'copy', 'Copy', 'Copy'), word('paste', 'paste', 'Paste', 'Paste'),
+    ] },
+    { pad: 0, keys: [
+      nav('Home', side, 'Home', 'Home: the start of the line'), nav('End', side, 'End', 'End: the end of the line'),
+      nav('PageUp', 4, 'PgUp', 'Page up', true), nav('PageDown', 4, 'PgDn', 'Page down', true),
+      nav('Delete', 4, 'Del', 'Delete the character after the caret', true),
+      ...(opts.system ? [SYSTEM] : []),
+    ] },
+    { pad: 0, keys: [...kept, BACKSPACE] },
+  ]
+}
+
 /** The three rows that differ by layer, top to bottom. `pad` is the room left of a row, in half-columns. */
-function layerRows(layer: Layer, shift: ShiftState): { pad: number; keys: KeyDef[] }[] {
+function layerRows(opts: BoardOptions): { pad: number; keys: KeyDef[] }[] {
+  const { layer, shift } = opts
+  if (layer === 'edit') return editRows(opts)
   if (layer === 'letters') {
     const up = shift !== 'off'
-    const letters = (text: string): KeyDef[] => chars(text).map(k => up ? { ...k, label: k.label.toUpperCase(), say: `Capital ${k.label}` } : k)
+    // A capital offers the capitals of its accents; the digit or the mark in its corner is the same either way.
+    const letters = (text: string): KeyDef[] => chars(text).map((k) => {
+      const more = [...(k.alts ?? []), ...accentsOf(up ? k.label.toUpperCase() : k.label)]
+      const key: KeyDef = more.length ? { ...k, alts: more } : k
+      return up ? { ...key, label: k.label.toUpperCase(), say: `Capital ${k.label}` } : key
+    })
     return [
       { pad: 0, keys: letters('qwertyuiop') },
       { pad: 1, keys: letters('asdfghjkl') },
@@ -161,7 +252,7 @@ function layerRows(layer: Layer, shift: ShiftState): { pad: number; keys: KeyDef
 
 /** The board for a layer: five rows, each key with its place. */
 export function boardFor(opts: BoardOptions): Board {
-  const rows = [{ pad: 0, keys: [...TOP_ROW] }, ...layerRows(opts.layer, opts.shift), { pad: 0, keys: bottomRow(opts.layer, opts.system, opts.enter) }]
+  const rows = [{ pad: 0, keys: [...TOP_ROW] }, ...layerRows(opts), { pad: 0, keys: bottomRow(opts.layer, opts.enter) }]
   return {
     layer: opts.layer,
     rows: rows.map((r, row) => {
@@ -183,15 +274,25 @@ export interface KeysState {
   readonly shift: ShiftState
   /** Ctrl is down for the next key. */
   readonly ctrl: boolean
+  /** Selecting is on: the arrows, Home and End stretch the selection (the editing board's Select key). */
+  readonly select: boolean
+  /** The board the editing board was opened from, which its own key goes back to. */
+  readonly from: Exclude<Layer, 'edit'>
 }
 
-export const KEYS_START: KeysState = Object.freeze({ layer: 'letters', shift: 'off', ctrl: false })
+export const KEYS_START: KeysState = Object.freeze({ layer: 'letters', shift: 'off', ctrl: false, select: false, from: 'letters' })
 
 /** What a pressed key sends on: a stroke for the field, or a wish only the overlay can grant. */
 export type KeyOut =
   | { readonly kind: 'stroke'; readonly stroke: KeyStroke }
   | { readonly kind: 'accent' }
   | { readonly kind: 'paste' }
+  | { readonly kind: 'copy' }
+  | { readonly kind: 'cut' }
+  /** One of the kept copies, by its place (0 is the latest); -1 asks for none (the key that says none is kept). */
+  | { readonly kind: 'clip'; readonly index: number }
+  /** Forget the kept copies. */
+  | { readonly kind: 'clear' }
   | { readonly kind: 'hide' }
   | { readonly kind: 'system' }
 
@@ -202,14 +303,19 @@ export interface KeyPress {
 }
 
 /** The keys Shift has no say over and that do not use it up: the caret's own. */
-const CARET_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Backspace', 'Delete', 'Home', 'End'])
+const CARET_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'])
+/** The caret's keys that stretch the selection while selecting is on. */
+const SELECT_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
 
 /**
  * One key pressed: the board's next state and what goes to the field. Shift goes off → on for one letter → locked →
  * off (a second press locks it, with no clock to race). A letter uses up a one-letter Shift; Enter and Tab carry it
- * (Shift+Enter is a new line at the prompt) and use it up; the arrows and Backspace neither carry nor use it. Ctrl
- * holds for one key: with a letter it is a chord (Ctrl+V asks the overlay to paste, since the clipboard is the
- * page's), and any key that is not Shift lets it go.
+ * (Shift+Enter is a new line at the prompt) and use it up; the arrows and Backspace neither carry nor use it, so a
+ * Shift left on by a capital never selects a letter the next key would type over. Selecting is a key of its own (the
+ * editing board's Select): while it is on the arrows, Home and End go to the field as a keyboard's do with Shift held,
+ * and anything that types, deletes, copies, cuts or pastes, or leaves the editing board, turns it off. Ctrl holds for
+ * one key: with a letter it is a chord (Ctrl+V asks the overlay to paste, since the clipboard is the page's), and any
+ * key that is not Shift lets it go.
  */
 export function pressKey(state: KeysState, key: KeyDef): KeyPress {
   switch (key.kind) {
@@ -217,32 +323,57 @@ export function pressKey(state: KeysState, key: KeyDef): KeyPress {
       return { state: { ...state, shift: state.shift === 'off' ? 'once' : state.shift === 'once' ? 'lock' : 'off' }, out: null }
     case 'ctrl':
       return { state: { ...state, ctrl: !state.ctrl }, out: null }
-    case 'layer':
-      return { state: { layer: key.to ?? 'letters', shift: state.shift === 'lock' ? 'lock' : 'off', ctrl: false }, out: null }
+    case 'layer': {
+      const to = key.to ?? 'letters'
+      return { state: { ...state, layer: to, shift: state.shift === 'lock' ? 'lock' : 'off', ctrl: false, select: to === 'edit' && state.select }, out: null }
+    }
+    case 'edit': {
+      // Its own key shows the editing board and, pressed there, goes back to the board it was opened from.
+      if (state.layer === 'edit') return { state: { ...state, layer: state.from, ctrl: false, select: false }, out: null }
+      return { state: { ...state, layer: 'edit', from: state.layer, shift: state.shift === 'lock' ? 'lock' : 'off', ctrl: false }, out: null }
+    }
+    case 'select':
+      return { state: { ...state, ctrl: false, select: !state.select }, out: null }
+    case 'all':
+      return { state: { ...state, ctrl: false }, out: { kind: 'stroke', stroke: strokeFor('a', true) } }
+    case 'copy':
+    case 'cut':
+    case 'paste':
+      return { state: { ...state, ctrl: false, select: false }, out: { kind: key.kind } }
+    case 'clip':
+      return { state: { ...state, ctrl: false, select: false }, out: { kind: 'clip', index: key.clip ?? -1 } }
+    case 'clear':
+      return { state: { ...state, ctrl: false }, out: { kind: 'clear' } }
     case 'hide':
       return { state: { ...state, ctrl: false }, out: { kind: 'hide' } }
     case 'system':
-      return { state: { ...state, ctrl: false }, out: { kind: 'system' } }
+      return { state: { ...state, ctrl: false, select: false }, out: { kind: 'system' } }
     case 'accent':
-      return { state: { ...state, ctrl: false }, out: { kind: 'accent' } }
+      return { state: { ...state, ctrl: false, select: false }, out: { kind: 'accent' } }
     case 'named': {
       const named = key.named ?? 'Enter'
-      if (CARET_KEYS.has(named)) return { state: { ...state, ctrl: false }, out: { kind: 'stroke', stroke: strokeOf(named, false, state.ctrl) } }
+      if (CARET_KEYS.has(named)) {
+        const stretch = state.select && SELECT_KEYS.has(named)
+        // The page keys scroll and leave the selection alone; Backspace and Delete take it, and selecting ends.
+        const select = state.select && (stretch || named === 'PageUp' || named === 'PageDown')
+        return { state: { ...state, ctrl: false, select }, out: { kind: 'stroke', stroke: strokeOf(named, stretch, state.ctrl) } }
+      }
       // Shift pressed once goes with the next key (Shift+Enter: a new line at the prompt; Shift+Tab: back a field); caps
       // lock, like a keyboard's, raises letters and leaves Enter and Tab as they are.
       const shift = named !== 'Escape' && state.shift === 'once'
       return {
-        state: { ...state, ctrl: false, shift: state.shift === 'once' ? 'off' : state.shift },
+        state: { ...state, ctrl: false, select: false, shift: state.shift === 'once' ? 'off' : state.shift },
         out: { kind: 'stroke', stroke: strokeOf(named, shift, state.ctrl) },
       }
     }
     case 'char': {
       const base = key.char ?? ''
       const letter = base.length === 1 && base.toLowerCase() !== base.toUpperCase()
-      const next: KeysState = { ...state, ctrl: false, shift: letter && state.shift === 'once' ? 'off' : state.shift }
+      const next: KeysState = { ...state, ctrl: false, select: false, shift: letter && state.shift === 'once' ? 'off' : state.shift }
       if (state.ctrl) {
         if (base === 'v') return { state: next, out: { kind: 'paste' } }
-        return { state: next, out: { kind: 'stroke', stroke: strokeFor(base, true) } }
+        // A chord leaves selecting as it was: Ctrl+A and Ctrl+C work on a selection, they do not end it.
+        return { state: { ...next, select: state.select }, out: { kind: 'stroke', stroke: strokeFor(base, true) } }
       }
       const typed = letter && state.shift !== 'off' ? base.toUpperCase() : base
       return { state: next, out: { kind: 'stroke', stroke: strokeFor(typed) } }
@@ -338,6 +469,13 @@ const NEXT_ACCENT: ReadonlyMap<string, string> = (() => {
   }
   return next
 })()
+
+/** A letter's accented forms, without the letter itself, in the ring's order (a capital's are capitals); none for a character that has no ring. */
+export function accentsOf(letter: string): string[] {
+  const out: string[] = []
+  for (let c = NEXT_ACCENT.get(letter); c !== undefined && c !== letter && out.length < 16; c = NEXT_ACCENT.get(c)) out.push(c)
+  return out
+}
 
 /** The next accented form of a letter (the plain one again after the last), or null for a character that has none. */
 export function nextAccent(cluster: string): string | null {

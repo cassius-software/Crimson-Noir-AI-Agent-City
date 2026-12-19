@@ -10,12 +10,14 @@
  * a remote's arrows and a script's made-up key never count. The hands the accessibility settings serve (a single
  * switch, a resting pointer) get the keys, and the switch's own key is not a keyboard. The keys open only when asked
  * for, fold to a chip under a card that must be answered first, and a press on them is never a touch of the page.
+ * And a controller that is no keyboard being attached: anything the browser lists as connected, mapped or not, gets
+ * the keys for every field whichever of the mouse, a finger or nothing acted last, until a real keyboard is typed on.
  * What breaks if it is removed? The keys could cover a laptop's console after a stray event, or stay down for a
  * player holding a pad, and nothing would notice the rule had changed.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { insideKeys, isPhysicalKey, KEYBOARD_MEMORY_MS, KeyboardSense, keysServe, keysStand, KEYS_ROOT, type KeysFacts, type LastDevice, type SenseWindow, type StandFacts } from './keyboardSense.ts'
+import { anyController, insideKeys, isPhysicalKey, KEYBOARD_MEMORY_MS, KeyboardSense, keysServe, keysStand, KEYS_ROOT, type KeysFacts, type LastDevice, type SenseWindow, type StandFacts } from './keyboardSense.ts'
 
 const facts = (over: Partial<KeysFacts> = {}): KeysFacts => ({ setting: 'auto', last: null, keyboardLately: false, touchFirst: false, codeField: false, ...over })
 
@@ -227,9 +229,78 @@ test('a press on the on-screen keys is typing, not a touch of the page', () => {
   assert.equal(sense.pointerAt, 9)
 })
 
+test('a controller attached gets the keys for every field, whatever acted last, until a real keyboard is typed on', () => {
+  for (const last of ['mouse', 'touch', 'pen', null] as const) for (const codeField of [true, false]) for (const touchFirst of [true, false]) {
+    const why = `${last} code=${codeField} touch=${touchFirst}`
+    assert.equal(keysServe(facts({ last, codeField, touchFirst, padAttached: true })), true, `${why}: a pad on the desk, a mouse or a finger on the field`)
+    // A keyboard typed on in the last minutes is still there: the answer is the one without a controller.
+    assert.equal(keysServe(facts({ last, codeField, touchFirst, padAttached: true, keyboardLately: true })), keysServe(facts({ last, codeField, touchFirst, keyboardLately: true })), `${why}: a keyboard typed on lately`)
+    assert.equal(keysServe(facts({ last, codeField, touchFirst, padAttached: true, keyboardLately: true })), false, `${why}: and that answer is none`)
+    assert.equal(keysServe(facts({ last, codeField, touchFirst, padAttached: false })), keysServe(facts({ last, codeField, touchFirst })), `${why}: none attached is as before`)
+  }
+  for (const codeField of [true, false]) {
+    assert.equal(keysServe(facts({ last: 'keyboard', codeField, padAttached: true })), false, 'a keyboard in use beside a controller: the keyboard')
+    assert.equal(keysServe(facts({ setting: 'off', last: 'mouse', codeField, padAttached: true })), false, 'off is off')
+    assert.equal(keysServe(facts({ last: 'gamepad', codeField, padAttached: true, keyboardLately: true })), true, 'the controller in the hand, as ever')
+  }
+})
+
+test('anything the browser lists as connected is a controller attached: any make, mapped or not', () => {
+  assert.equal(anyController(null), false)
+  assert.equal(anyController(undefined), false)
+  assert.equal(anyController([]), false)
+  assert.equal(anyController([null, null, null, null]), false, 'four empty slots, as a browser answers before any pad')
+  assert.equal(anyController([null, { connected: false }]), false, 'a pad that has gone away')
+  assert.equal(anyController([null, { connected: true }]), true)
+  // A pad its browser has no map for, a wheel, a flight stick: the shape of what it lists is not asked.
+  const unmapped = { connected: true, mapping: '', id: 'A pad without the standard mapping', axes: [0, 0, 0, 0, 0, 0], buttons: [] }
+  assert.equal(anyController([null, null, unmapped]), true)
+  const wheel = { connected: true, mapping: '', id: 'A wheel', axes: [0, 1, 1], buttons: [] }
+  assert.equal(anyController([wheel]), true)
+  // An array-like, as some browsers answer.
+  assert.equal(anyController({ length: 2, 0: null, 1: { connected: true } }), true)
+  assert.equal(anyController([{}]), false, 'a thing that does not say it is connected')
+})
+
+test('the watcher is told a controller came or went, and tells whoever decides once', () => {
+  const sense = new KeyboardSense(fakeWindow())
+  let changes = 0
+  sense.onChange = () => { changes++ }
+  assert.equal(sense.padAttached, false)
+  assert.equal(sense.facts('auto', false).padAttached, false)
+  assert.equal(keysServe(sense.facts('auto', false)), false, 'a desktop with nothing used and nothing attached')
+  sense.attach(true)
+  assert.equal(sense.padAttached, true)
+  assert.equal(changes, 1)
+  sense.attach(true)
+  assert.equal(changes, 1, 'told every frame, it tells on only when it changes')
+  assert.equal(sense.last, null, 'attached is not used: the device in use is whichever acted last')
+  assert.equal(keysServe(sense.facts('auto', false)), true, 'a chat line, with a controller attached and nothing typed on')
+  sense.attach(false)
+  assert.equal(changes, 2)
+  assert.equal(keysServe(sense.facts('auto', false)), false)
+})
+
+test('a controller attached beside a keyboard that is typed on: the keyboard, and the keys again ten minutes after its last key', () => {
+  let now = 1000
+  const win = fakeWindow()
+  const sense = new KeyboardSense(win, () => now)
+  sense.attach(true)
+  win.fire('keydown', { code: 'KeyL', key: 'l', keyCode: 76 })
+  assert.equal(keysServe(sense.facts('auto', true)), false)
+  win.fire('pointerdown', { pointerType: 'mouse' })
+  assert.equal(sense.last, 'mouse')
+  assert.equal(keysServe(sense.facts('auto', true)), false, 'a click right after typing: the keyboard is still there')
+  now += KEYBOARD_MEMORY_MS
+  assert.equal(keysServe(sense.facts('auto', true)), true, 'ten minutes on with only the mouse and the controller')
+  assert.equal(keysServe(sense.facts('auto', false)), true)
+  sense.attach(false)
+  assert.equal(keysServe(sense.facts('auto', true)), false, 'unplugged: a mouse alone gets none, as before')
+})
+
 test('the facts carry the hands the accessibility settings serve', () => {
   const sense = new KeyboardSense(fakeWindow())
-  assert.deepEqual(sense.facts('auto', true), { setting: 'auto', last: null, keyboardLately: false, touchFirst: false, codeField: true, scan: false, dwell: false })
+  assert.deepEqual(sense.facts('auto', true), { setting: 'auto', last: null, keyboardLately: false, touchFirst: false, codeField: true, scan: false, dwell: false, padAttached: false })
   assert.equal(sense.facts('on', false, { scan: true }).scan, true)
   assert.equal(sense.facts('on', false, { dwell: true }).dwell, true)
 })

@@ -88,7 +88,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Hide HUD | H | menu button, then Hide HUD | Menu: Hide HUD |
 | Ring-0 console | `~` (Backquote) | menu button, then Console | Menu: Console (Close shuts it) |
 | The pad's menu | | menu button (start) | |
-| On-screen keys (see below) | not shown | select button, or the pad's menu: Keyboard | a tap on the console's prompt; the keys' chip |
+| On-screen keys (see below) | not shown | up by themselves on the console's prompt while a controller is attached; on any other field the select button, or the pad's menu: Keyboard | a tap on the console's prompt; the keys' chip |
 | A model file for the model in this page | `ask file` in the console, or drop the file on the city | | Menu: Model file |
 | Allow / refuse a city action an agent proposed | Y / N with the console closed; act ok / act no, or y / n, in it | d-pad and the south face button on the card | tap Allow / Refuse |
 
@@ -212,12 +212,33 @@ and moved with no button held, and as a drag with the mouse free.
   that turns the letter before the caret into its next accented form, Shift and caps lock), which types into the field
   with the caret as a real key would (the key down, the edit, the field's input event, the key up after the page has
   had its turn), so the console's history, Tab completion and Ctrl+C work from it. No browser says whether a keyboard
-  is plugged in, so the page goes by the device last used instead. After a pad's button the keys are offered on any
-  text field as a chip at the foot of the screen (the panels and the console's prompt stand above it), and open when
-  asked for: the select button, the pad's menu's Keyboard or Console, a pad press that opened the console, or the chip.
+  is plugged in, so the page goes by two things it can see: the device last used, and whether a controller that is no
+  keyboard is attached.
+  *A controller attached.* While the browser lists a controller to the page (a pad, a wheel, a flight or an arcade
+  stick; any make, with the browser's standard mapping or without it) and no real keyboard has been typed on in the
+  last ten minutes, the keys turn themselves on: they serve every text field, whichever of the mouse, a finger or the
+  controller acted last. On the console's prompt they stand open by themselves, when the prompt takes the caret
+  (however the console was opened) and when the controller is first attached with the caret already there. On any
+  other field (a chat line, a name) they are offered as a chip at the foot of the screen (the panels and the console's
+  prompt stand above it) and open when asked for: a click or a tap on the field, the select button, the pad's menu's
+  Keyboard, or the chip. A card that puts the caret in its own field is only offered them, so Sloane asking a question
+  is never covered by a keyboard nobody asked for. Put away (east on a pad, or the key that puts them down), they stay
+  away while the controller stays attached, until they are asked for again or the prompt is focused afresh; a prompt
+  swapped inside its card, or given the caret back as the pad's menu closes, stays as the player left it. A browser
+  shows a page a controller only once one of its buttons has been pressed with the page in front (every browser's
+  rule, against a page reading a visitor's devices unasked), so for the page a controller is attached from its first
+  press; that press types nothing, and the keys it raises show the pad's highlight from the start. A headset's
+  controllers are in no such list: they are offered the keys after their own press, as before. Where no city is
+  running (the console alone, a halted city), a controller the browser gives no standard mapping is read by position,
+  as the city reads one, once one of its first four buttons is pressed (so a wheel or a stick left on the desk types
+  nothing): its stick moves the highlight and its first six buttons type, hide, delete, give a space and move the
+  caret, and Enter is the key on the board. Keys that stood open under a finger or a mouse show no highlight; a pad's
+  first press there only brings the highlight, and the press after it types.
   On a phone or tablet (a coarse main pointer and a touch screen) they open on a tap on the console's prompt (a tap, not
   a swipe across it), keeping the phone's own keyboard down, since a phone's keyboard has no Esc, Tab, Ctrl or arrows; a
-  chat line or a name keeps the phone's own keyboard, which has the languages and the dictation the page's keys lack.
+  chat line or a name keeps the phone's own keyboard, which has the languages and the dictation the page's keys lack,
+  unless a controller is attached to the phone, when the page's keys serve those too (the keyboard key on the editing
+  board hands a field back to the phone's own).
   A key pressed on a real keyboard (a key down the browser made, with a board key's code, not a key in the middle of
   composing) puts them away; on a phone or tablet a key typed into a field the phone's own keyboard may be serving is
   not counted (a phone's keyboard can send the same codes), and after a counted key they stay away for ten minutes,
@@ -227,17 +248,56 @@ and moved with no button held, and as a drag with the mouse free.
   deletes, north is a space, the shoulders move the caret, the left trigger is Shift, the right trigger or the menu
   button is Enter, select changes the board, east puts the keys down to the chip (the caret stays); a held south button
   repeats a letter; a stick that drifts off centre is still at rest. A tap or a click types on release, on the key it
-  ends on, and two thumbs can type at once; Backspace and the arrows act on press and repeat while held. On a phone the
-  keyboard key hands the field to the phone's own keyboard until the field loses the caret (a pad's select takes it
-  back). In the console shell with the caret at the prompt, a pad's south button presses nothing, so a letter is never
-  taken for Back to the city: the d-pad reaches the shell's buttons first. While the keys are open they have player 1's
+  ends on, and two thumbs can type at once; Backspace and the arrows act on press and repeat while held. The bottom row
+  is the same on every device: the board key (`123`, `#+=`, `abc`), the editing key, a comma, the space bar, a full
+  stop, Enter and the key that puts the keys down.
+  *Held keys.* A letter or a punctuation key held for a third of a second offers its other characters in a bubble above
+  it, the first of them printed small in the key's corner: the digits on the top row of letters, the console's symbols
+  (`@ $ & _ | # = ( ) ~ * " ' ; ! ?`) on the other letters, then the letter's accents. A slide along the bubble picks
+  one and the lift types it; a slide well away from it types nothing. Under a finger the pressed key's own face shows
+  in the same bubble, since the finger hides the key. A finger slid along the space bar walks the caret a character a
+  step and types no space.
+  *The editing board* (the key beside `123`; a pad's select reaches it after the symbols) has Select, All, Cut, Copy
+  and Paste; Home, End, PgUp and PgDn (the console's scrollback) and Del; and the copies the keys kept. Select turns
+  the arrows, Home and End into the keys that stretch a selection, as Shift does on a keyboard, until something is
+  typed, copied, cut or pasted. With Ctrl latched the arrows move by a word, Backspace and Del delete a word, Home and
+  End go to the ends of the text, and A, C, X and V select all, copy, cut and paste; at the console's prompt Ctrl+C
+  stays the console's stop, unless lines of its output are selected, which it copies.
+  *The clipboard.* Copy and Cut write the device's clipboard and also keep the text on the keys' own shelf: the last
+  three copies, each a key on the editing board that puts its text back in, beside a key that forgets them. The shelf
+  is held in the page's memory only, never stored, and is gone with the tab. Paste reads the device's clipboard; where
+  the browser keeps it from the page (no permission given, or a pad's press, which is no gesture to a browser) it puts
+  in the keys' latest copy and says so. Copy with nothing selected in the field takes what is selected on the page:
+  lines of the console's output, say. A password field's text is never copied or cut. What Copy, Cut and Paste did or
+  could not do stands in a line above the keys for a moment and is read to a screen reader.
+  *The buzz* (`access buzz off|light|medium|strong`, `?buzz=`; medium at first, kept with the other settings). The
+  phone buzzes briefly under a finger on a key: 10, 18 or 30 ms for a letter, a little longer for a key that types
+  nothing and as a held key's bubble opens, shorter for a step along the bubble or of the caret. It is the browser's
+  vibration call, so it works only where a browser has one and honours it: Chrome and the browsers built on it on
+  Android. Firefox for Android has ignored the call since 2020, and no browser on an iPhone or an iPad has it, so the
+  keys are silent there; a phone's own touch-vibration switch silences it too. The Android app does not ask the system
+  for leave to vibrate, so no buzz is expected in the app yet. A pad, a mouse, a switch and a resting pointer get no
+  buzz. The city's `haptics on|off` (the guardrails' feel, a check's tap) is a separate switch. In the console alone
+  (`?boot=tty`) the `access` command is not there, so the buzz is set by `?buzz=` or by what was kept from the city.
+  On a phone the keyboard key (on the editing board) hands the field to the phone's own keyboard until the field loses
+  the caret (a pad's select takes it back). In the console shell the keys stand open on the prompt for an attached
+  controller and have its buttons; east puts them away, and then, with the caret still at the prompt, a pad's south
+  button presses nothing, so a letter is never taken for Back to the city: the d-pad reaches the shell's buttons first. While the keys are open they have player 1's
   pads, Sloane's card and the console stand above them and the field with the caret is scrolled into view above them,
   and a card that must be answered first (the action card, the way-out card, the halted city's lock screen) or a
   headset session folds them to the chip and closes the pad's menu. A finger on a key never counts as a press outside
   Sloane's card or the first walk's. With the system's forced colours (a Windows contrast theme) the lit keys and the
   highlight are drawn in its colours. Checked in CI and emulation only: unit suites for each part, and the browser
-  smoke test (headless Chrome with a simulated standard pad on the console alone, and the console on an emulated
-  Android phone); not yet tried with a real pad, on a real phone or tablet, on an iPhone, or with a screen reader.
+  smoke test (headless Chrome with a simulated standard pad on the console alone; a simulated pad without the standard
+  mapping attached to a console where no key was typed, which raises the keys by itself, types by position, puts them
+  away, and raises nothing once a real key is typed; and the console alone on an emulated
+  Android phone, where emulated touches tap the keys: typing, a held key's bubble, the space bar's slide, the editing
+  board's All, Copy, Select, Cut and Paste, and Enter). There the buzz is checked as what the page asks of the browser
+  (18 ms a letter, 31 as a bubble opens, 11 a step, nothing when off), not as a motor turning, and Paste put back the
+  keys' own copy because that browser gave the page no read of its clipboard. Not yet tried with a real pad (no
+  DualSense Edge or any other controller has been in a hand here, and which mapping a browser gives a given controller
+  is the browser's own), on a real
+  phone or tablet (so no buzz has been felt and no phone's clipboard read), on an iPhone, or with a screen reader.
   Headset controllers are not counted as a device for the keys: the page's own panels are not shown inside a headset
   session, where the keys fold to their chip.
   Firefox for Android has been reported to expose no gamepads to pages; there a pad's d-pad reaches the field as arrow
@@ -278,6 +338,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?dwell=1`, `?scan=1` | The dwell click, or single-switch scanning, for this visit (`0` turns a kept one off; see Accessibility) |
 | `?pad=left`, `?pad=right` | A one-handed pad layout for this visit (`both` restores the two-handed one; see Accessibility) |
 | `?announce=0` | No screen-reader lines of the district, vehicles, seats and toasts for this visit (see Accessibility) |
+| `?buzz=off`, `?buzz=light`, `?buzz=strong` | How hard the phone buzzes under a finger on an on-screen key for this visit (`medium` is the default; see On-screen keys under Controls) |
 | `?fade=0` | Every panel and control at full strength for this visit: the quiet screen off (`1` turns a kept off back on; see The quiet screen under Onboarding and the spatial HUD) |
 | `?lang=fr` | The page's language for this visit: `en`, `fr`, `es`, `pt-BR` or `de` (`?lang=auto` follows the device over a kept choice); not kept (see Languages) |
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
@@ -1402,7 +1463,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   them off; `07_Execute_Actions/announcer.ts`): a live region on the HUD tells of the district walked into (once it
   has been held four seconds), a vehicle beside you and what enters it, a seat taken or left, and every toast, oldest
   first, one line at a time and at most one every 2.5 s; the captions, the microphone pill and Sloane's lines have live regions of their
-  own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) are under Controls. **Auto-fade** (`access fade
+  own. The **on-screen keys** (`access keys auto|on|off`, `?keys=`) and their buzz under a finger
+  (`access buzz off|light|medium|strong`, `?buzz=`) are under Controls. **Auto-fade** (`access fade
   on|off`, the Menu's Auto-fade item, `?fade=`) is the quiet screen above: off, every panel and control stays at full
   strength. The **glass** (`access glass auto|on|off`, `?glass=`, the Menu's Solid glass) is under The glass above.
   Sticky keys are the operating
@@ -2345,7 +2407,7 @@ maximised stood scrolled up at an older line until the next Enter.
   `feature [list|top <k>|watch|<NAME>|person <n>|people|steer <NAME> <-1..1>|clamp <NAME> <0..1>|release <NAME>|reset|prompt|about]`,
   `ring0 [status|unlock --elite <passphrase>|lock|elite set <passphrase>]`, `quality [auto|lite|peak|-1|0-5]`, `hardware`, `time [HH[:MM]]`, `audio [on|off|0-100]`, `ghost [on|off]`, `rain [on|off]`, `xr [vr|ar|off]`, `render [on|off]`,
   `captions [on|off]`, `haptics [on|off]`, `mic [on|off]`,
-  `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`,
+  `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|buzz off|light|medium|strong|fade on|off|glass auto|on|off|reset]`,
   `lang [list|auto|<tag>]`,
   `ping [go|look|gather|wait|clear]`,
   `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
@@ -2425,10 +2487,11 @@ maximised stood scrolled up at an older line until the next Enter.
   whether it opens at boot, and whether words are recognised on this device) or turns it on or off; `mic on` asks
   the browser's permission inside the Enter keystroke, and `mic off` releases the device (see The microphone pill
   under Onboarding and the spatial HUD).
-- `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`
+- `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|buzz off|light|medium|strong|fade on|off|glass auto|on|off|reset]`
   prints the accessibility settings or sets one: high contrast for every card, the colour-vision filter over the
   frame, the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad
-  layout, the screen reader's lines, the on-screen keys and the glass (blurred or solid), kept between visits;
+  layout, the screen reader's lines, when the on-screen keys show and how hard the phone buzzes under a finger on one,
+  and the glass (blurred or solid), kept between visits;
   `access reset` restores the defaults (see Accessibility under Onboarding and the spatial HUD).
 - `lang [list|auto|<tag>]` prints the page's language (which one, how it was chosen, the tag its numbers are written
   in, and the languages the device asks for), lists each language with how much of it is translated, or chooses one,
@@ -2436,7 +2499,8 @@ maximised stood scrolled up at an older line until the next Enter.
   lines stay in English for now.
 - `haptics [on|off]` turns the controller's rumble and the phone's vibration on or off: the guardrails' feel at the
   wheel (the limiter's hum, the thump) and a check's tap (see The operator's progression). The triggers' resistance is
-  force, not vibration, and stays. `haptics` alone says which; `?haptics=0` starts them off.
+  force, not vibration, and stays. `haptics` alone says which; `?haptics=0` starts them off. The on-screen keys' buzz
+  under a finger is its own setting, `access buzz`.
 - `ping [go|look|gather|wait]` marks where you look, as `Q` does; `ping` alone lists the marks standing, and
   `ping clear` takes them off the board. A `go` or `gather` ping is offered to the recruiter as a rally the physics
   worker re-checks (see Pings and the rally).
@@ -6567,7 +6631,7 @@ The words:
 - **no**: nothing shows it; the note says what would.
 - **n/a**: the question does not apply to this platform; the note says why.
 
-Every "yes" and "in part" names its check in `tools/verify/support.json` (284 proofs for 17 platforms; 7 more are
+Every "yes" and "in part" names its check in `tools/verify/support.json` (286 proofs for 17 platforms; 7 more are
 sentences that record a run on a real device), and a test fails when a named line is renamed or removed, or is
 commented out (a comment mark at the start of its line, or a block comment opened on a line of its own). What each
 check is said to show is written beside it in that file. Below, platform by platform, is every cell that is not a
@@ -6698,12 +6762,13 @@ plain yes.
   `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console
   alone`); `tools/browser/kernels.mjs`, `kernels.mjs: every pass of every kernel compiled` (run by `ci.yml`, job
   `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the console alone`).
-- Keys and mouse: in part. Under the Android profile only console text is typed, as injected key events. The page's
-  on-screen keys are shown or offered there but never tapped. Still to show: Taps on the on-screen keys under the
-  Android profile; a real phone's own keyboard needs the device. Shown by: `tools/browser/smoke.mjs`, `lite: hardware
-  names the phone class, the lite profile and its 2,500 lanes`, `prompt is served by the on-screen keys, the phone`
-  (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
-  console alone`).
+- Keys and mouse: in part. Stand-in: emulated touches tap the on-screen keys in the console alone. The buzz is shown
+  as asked of the browser, not felt; Paste put back the keys' own copy. Still to show: A real phone: its fingers, its
+  motor, its clipboard and its own keyboard need the device. Shown by: `tools/browser/smoke.mjs`, `prompt is served
+  by the on-screen keys, the phone`, `tty: a tapped key types, and each press asks the phone for one short buzz`,
+  `tty: a held key offers its other characters in a bubble on the screen`, `tty: on the editing board All selects the
+  line, Copy keeps it on a key and says so` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an
+  iPhone, a file, Ultra and Peak, lite, the console alone`).
 - Touch: in part. Under the Android profile, held upright, injected touches tap, hold or drag each of the 15 control
   actions and each effect is read back. No Android system. Still to show: An Android emulator or a real phone: Chrome
   on Linux with an Android user agent is not Android's own touch handling. Shown by: `tools/browser/smoke.mjs`,

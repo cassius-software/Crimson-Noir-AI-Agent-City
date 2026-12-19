@@ -7,19 +7,25 @@
  * a US keyboard types can be typed from some layer, Shift goes off, on for one letter, locked, off, a chord with Ctrl
  * types nothing and lets Ctrl go, Enter carries Shift and the arrows do not, a d-pad's highlight wraps and remembers
  * its column across rows of unequal length and across layers, and a letter cycles through its accents and comes
- * home, capitals among capitals.
+ * home, capitals among capitals. The editing board too: its own key opens it from any board and goes back to that
+ * one; Select makes the arrows, Home and End a keyboard's Shift+arrows until something types, deletes or copies; All,
+ * Cut, Copy and Paste send what they say; the copies kept have a key each. And what a key offers when held: a digit
+ * or a mark first, then a letter's accents, and never a character that has no other way to be typed.
  * What breaks if it is removed? A key could vanish from a layer, a character could become untypeable without a
  * keyboard, or the highlight could strand a pad user on a row, and only that user would find out.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  BOARD_COLUMNS, boardFor, cursorOn, fitCursor, keyAt, keysOf, KEYS_START, nextAccent, pressKey, stepCursor,
+  accentsOf, BOARD_COLUMNS, boardFor, CLIP_KEYS, clipLabel, cursorOn, fitCursor, keyAt, keysOf, KEYS_START, nextAccent, pressKey, stepCursor,
   type Board, type Cursor, type KeyDef, type KeysState, type Layer, type ShiftState, type StepDir,
 } from './keyLayout.ts'
 
+/** The boards that type characters, and all four. */
 const LAYERS: readonly Layer[] = ['letters', 'numbers', 'symbols']
-const board = (layer: Layer = 'letters', shift: ShiftState = 'off', system = false, enter = ''): Board => boardFor({ layer, shift, system, enter })
+const ALL_LAYERS: readonly Layer[] = [...LAYERS, 'edit']
+const board = (layer: Layer = 'letters', shift: ShiftState = 'off', system = false, enter = '', select = false, clips: readonly string[] = []): Board =>
+  boardFor({ layer, shift, system, enter, select, clips })
 const key = (b: Board, id: string): KeyDef => {
   const k = keysOf(b).find(x => x.id === id)
   assert.ok(k, `the board has a key "${id}"`)
@@ -30,17 +36,18 @@ function run(ids: readonly string[], start: KeysState = KEYS_START): { state: Ke
   let state = start
   const out: unknown[] = []
   for (const id of ids) {
-    const p = pressKey(state, key(board(state.layer, state.shift), id))
+    const p = pressKey(state, key(board(state.layer, state.shift, false, '', state.select, ['kept']), id))
     state = p.state
-    if (p.out) out.push(p.out.kind === 'stroke' ? p.out.stroke : p.out.kind)
+    if (p.out) out.push(p.out.kind === 'stroke' ? p.out.stroke : p.out.kind === 'clip' ? `clip ${p.out.index}` : p.out.kind)
   }
   return { state, out }
 }
 const typed = (ids: readonly string[], start?: KeysState): string => run(ids, start).out.map(o => typeof o === 'string' ? `<${o}>` : (o as { text: string; key: string }).text || `<${(o as { key: string }).key}>`).join('')
 
 test('every row of every layer fills the board, edge to edge', () => {
-  for (const layer of LAYERS) for (const system of [false, true]) for (const shift of ['off', 'once', 'lock'] as const) {
-    const b = board(layer, shift, system)
+  const shelves: readonly (readonly string[])[] = [[], ['one'], ['one', 'two'], ['one', 'two', 'three'], ['one', 'two', 'three', 'a fourth the board has no key for']]
+  for (const layer of ALL_LAYERS) for (const system of [false, true]) for (const shift of ['off', 'once', 'lock'] as const) for (const clips of layer === 'edit' ? shelves : [[]]) {
+    const b = board(layer, shift, system, '', false, clips)
     assert.equal(b.rows.length, 5, `${layer}: five rows`)
     for (const row of b.rows) {
       let x = row[0].x
@@ -63,16 +70,18 @@ test('every row of every layer fills the board, edge to edge', () => {
 
 test('the keys every layer keeps stay where they are', () => {
   const place = (b: Board, id: string): string => { const k = keysOf(b).find(x => x.id === id)!; return `${k.row}:${k.x}:${k.w}` }
-  for (const id of ['Escape', 'Tab', 'ctrl', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', '-', '/', 'accent', 'Backspace', 'space', ',', '.', 'Enter', 'hide']) {
+  for (const id of ['Escape', 'Tab', 'ctrl', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', '-', '/', 'accent', 'Backspace', 'edit', 'space', ',', '.', 'Enter', 'hide']) {
     const at = place(board('letters'), id)
-    for (const layer of LAYERS) assert.equal(place(board(layer), id), at, `${id} on ${layer}`)
+    for (const layer of ALL_LAYERS) for (const system of [false, true]) assert.equal(place(board(layer, 'off', system), id), at, `${id} on ${layer}`)
   }
+  // The space bar is the same width on every device: the key that hands over to a phone's keyboard is on the editing board.
+  assert.equal(key(board('letters', 'off', true), 'space').w, 6)
 })
 
 test('every character a US keyboard types can be typed from some layer', () => {
   const reach = new Set<string>()
   for (const layer of LAYERS) for (const shift of ['off', 'lock'] as const) {
-    const state: KeysState = { layer, shift, ctrl: false }
+    const state: KeysState = { ...KEYS_START, layer, shift }
     for (const k of keysOf(board(layer, shift))) {
       const p = pressKey(state, k)
       if (p.out?.kind === 'stroke' && p.out.stroke.text) reach.add(p.out.stroke.text)
@@ -137,20 +146,127 @@ test('the layer keys walk letters, numbers and symbols and back', () => {
   assert.equal(run(['shift', 'layer:numbers', 'layer:letters']).state.shift, 'off', 'a one-letter Shift does not outlive a trip to the numbers')
   assert.equal(run(['shift', 'shift', 'layer:numbers', 'layer:letters']).state.shift, 'lock', 'a locked one does')
   assert.deepEqual(run(['hide', 'accent']).out, ['hide', 'accent'])
-  const system = keysOf(board('letters', 'off', true)).find(k => k.kind === 'system')!
+  const system = keysOf(board('edit', 'off', true)).find(k => k.kind === 'system')!
   assert.deepEqual(pressKey({ ...KEYS_START, ctrl: true }, system), { state: KEYS_START, out: { kind: 'system' } })
 })
 
-test('Enter says what the field will do with it, and the system key takes its room from the space bar', () => {
+test('the editing board\'s own key opens it from any board and goes back to that board', () => {
+  assert.equal(run(['edit']).state.layer, 'edit')
+  assert.equal(run(['edit', 'edit']).state.layer, 'letters')
+  assert.equal(run(['layer:numbers', 'edit', 'edit']).state.layer, 'numbers', 'back to the board it was opened from')
+  assert.equal(run(['layer:numbers', 'layer:symbols', 'edit', 'edit']).state.layer, 'symbols')
+  assert.equal(run(['layer:numbers', 'edit', 'layer:letters']).state.layer, 'letters', 'its abc key goes to the letters')
+  assert.equal(run(['shift', 'shift', 'edit', 'edit']).state.shift, 'lock', 'a locked Shift outlives the trip')
+  assert.equal(run(['shift', 'edit', 'edit']).state.shift, 'off', 'a one-letter Shift does not')
+  assert.equal(run(['ctrl', 'edit']).state.ctrl, false)
+  // The key is lit by the board it shows, and says where it goes.
+  assert.match(key(board('edit'), 'edit').say, /on: back to the board before/)
+  assert.match(key(board('letters'), 'edit').say, /select, copy, cut, paste/)
+  // The editing board keeps the row a prompt needs and has a keyboard's own editing keys.
+  const ids = keysOf(board('edit')).map(k => k.id)
+  for (const id of ['select', 'all', 'cut', 'copy', 'paste', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'Backspace', 'ArrowLeft', 'ArrowRight', 'ctrl', 'Enter']) assert.ok(ids.includes(id), id)
+})
+
+test('Select makes the arrows, Home and End stretch the selection until something types, deletes, copies or leaves', () => {
+  const shifts = (ids: readonly string[]): [string, boolean][] => (run(ids).out as { key: string; shift: boolean }[]).map(o => [o.key, o.shift])
+  assert.deepEqual(shifts(['edit', 'select', 'ArrowLeft', 'ArrowUp', 'Home', 'End', 'ArrowRight', 'ArrowDown']),
+    [['ArrowLeft', true], ['ArrowUp', true], ['Home', true], ['End', true], ['ArrowRight', true], ['ArrowDown', true]], 'as a keyboard\'s arrows with Shift held')
+  assert.equal(run(['edit', 'select', 'ArrowLeft', 'ArrowLeft']).state.select, true, 'it stays on from arrow to arrow')
+  assert.deepEqual(shifts(['edit', 'ArrowLeft', 'Home']), [['ArrowLeft', false], ['Home', false]], 'off, they only move the caret')
+  assert.equal(run(['edit', 'select', 'select']).state.select, false, 'pressed again, off')
+  // Ctrl goes with it: a word at a time.
+  assert.deepEqual(run(['edit', 'select', 'ctrl', 'ArrowLeft']).out, [{ key: 'ArrowLeft', code: 'ArrowLeft', text: '', shift: true, ctrl: true }])
+  // What ends it: a deletion, a copy, a cut, a paste, a kept copy put in, Enter, a typed character, another board.
+  for (const id of ['Backspace', 'Delete', 'copy', 'cut', 'paste', 'clip:0', 'Enter', 'Escape', '-', 'space', 'accent', 'edit', 'layer:letters']) {
+    assert.equal(run(['edit', 'select', id]).state.select, false, `${id} ends selecting`)
+  }
+  // What does not: the page keys (they scroll), All (it selects), Ctrl and Shift themselves, a chord.
+  for (const id of ['PageUp', 'PageDown', 'all', 'ctrl', 'clear']) assert.equal(run(['edit', 'select', id]).state.select, true, `${id} leaves selecting on`)
+  // The page keys and the deleting keys never carry Shift.
+  assert.deepEqual(shifts(['edit', 'select', 'PageUp', 'Delete']), [['PageUp', false], ['Delete', false]])
+  // The key says its state, for a reader of the screen.
+  assert.match(key(board('edit', 'off', false, '', true), 'select').say, /^Select, on/)
+  assert.match(key(board('edit'), 'select').say, /^Select:/)
+  // A Shift left on by a capital still never stretches a selection: only Select does.
+  assert.deepEqual(shifts(['shift', 'shift', 'ArrowLeft']), [['ArrowLeft', false]])
+})
+
+test('All, Cut, Copy and Paste send what they say, and the copies kept have a key each', () => {
+  assert.deepEqual(run(['edit', 'all']).out, [{ key: 'a', code: 'KeyA', text: '', shift: false, ctrl: true }], 'All is a keyboard\'s Ctrl+A')
+  assert.deepEqual(run(['edit', 'copy', 'cut', 'paste', 'clip:0', 'clear']).out, ['copy', 'cut', 'paste', 'clip 0', 'clear'])
+  // No copy kept: one key says so, and asks for none.
+  const none = key(board('edit'), 'clip:none')
+  assert.equal(none.label, 'Nothing copied yet')
+  assert.deepEqual(pressKey({ ...KEYS_START, layer: 'edit' }, none).out, { kind: 'clip', index: -1 })
+  assert.ok(!keysOf(board('edit')).some(k => k.kind === 'clear'), 'nothing to forget')
+  // One to three copies: a key each, the latest first, then the key that forgets them.
+  for (let n = 1; n <= CLIP_KEYS; n++) {
+    const clips = ['ls -la /usr/share', 'cd ~', 'echo "a  long\n line"'].slice(0, n)
+    const row = board('edit', 'off', false, '', false, clips).rows[3]
+    assert.deepEqual(row.map(k => k.kind), [...clips.map(() => 'clip'), 'clear', 'named'])
+    assert.deepEqual(row.filter(k => k.kind === 'clip').map(k => k.clip), clips.map((_, i) => i))
+    assert.equal(row[0].label, 'ls -la /usr/share')
+    assert.equal(row[0].say, 'Paste: ls -la /usr/share')
+  }
+  assert.equal(board('edit', 'off', false, '', false, ['a', 'b', 'c', 'd']).rows[3].filter(k => k.kind === 'clip').length, CLIP_KEYS, 'no more keys than the board has room for')
+  // A copy shows on one line, its blanks single, cut short with an ellipsis.
+  assert.equal(clipLabel('  echo "a  long\n\tline"  ', 40), 'echo "a long line"')
+  assert.equal(clipLabel('abcdefghij', 6), 'abcde…')
+  assert.equal(clipLabel('👩‍👩‍👧‍👦👩‍👩‍👧‍👦', 40).length > 0, true)
+})
+
+test('a held key offers a digit or a mark first, then a letter\'s accents, and nothing that has no other way to be typed', () => {
+  const b = board()
+  // The digits lie along the top row of letters, in a keyboard's order.
+  assert.equal('qwertyuiop'.split('').map(c => key(b, c).alts?.[0]).join(''), '1234567890')
+  // Every letter offers something, and what a letter offers first is no letter.
+  for (const c of 'qwertyuiopasdfghjklzxcvbnm') {
+    const first = key(b, c).alts?.[0] ?? ''
+    assert.equal(first.length, 1, `${c} offers something`)
+    assert.equal(first.toLowerCase(), first.toUpperCase(), `${c} offers a digit or a mark first`)
+  }
+  // The marks a command line reaches for are one hold from the letters.
+  const offered = new Set(keysOf(b).flatMap(k => k.alts ?? []))
+  for (const c of '|~$&*"\'_#=;!?()') assert.ok(offered.has(c), `${c} is one hold from the letters`)
+  // A letter's accents follow, and a capital's are capitals.
+  assert.deepEqual(key(b, 'e').alts, ['3', ...accentsOf('e')])
+  assert.deepEqual(accentsOf('e'), ['é', 'è', 'ê', 'ë', 'ē', 'ę', 'ě'])
+  assert.deepEqual(key(board('letters', 'once'), 'e').alts, ['3', 'É', 'È', 'Ê', 'Ë', 'Ē', 'Ę', 'Ě'])
+  assert.deepEqual(key(board('letters', 'lock'), 's').alts, ['$', 'Ś', 'Š', 'Ş'], 'the sharp s has no capital of its own')
+  assert.deepEqual(accentsOf('q'), [])
+  assert.deepEqual(accentsOf('1'), [])
+  // No bubble is wider than the board: at most ten characters.
+  for (const layer of LAYERS) for (const shift of ['off', 'lock'] as const) for (const k of keysOf(board(layer, shift))) {
+    assert.ok((k.alts?.length ?? 0) <= BOARD_COLUMNS / 2, `${layer} ${k.id}: ${k.alts?.join('')}`)
+    assert.equal(new Set(k.alts ?? []).size, k.alts?.length ?? 0, `${layer} ${k.id}: nothing offered twice`)
+    assert.ok(!(k.alts ?? []).includes(k.char ?? ''), `${layer} ${k.id}: never itself`)
+  }
+  // The keys that act while held (Backspace, the arrows) and the keys that type nothing offer none.
+  for (const layer of ALL_LAYERS) for (const k of keysOf(board(layer))) if (k.kind !== 'char' || k.held) assert.equal(k.alts, undefined, `${layer} ${k.id}`)
+  // What is offered is a shorter way, never the only one: each character is a key of its own on some board, or an
+  // accent the accent key reaches from its letter (a pad, a switch and a resting pointer cannot hold a key).
+  const typedByAKey = new Set<string>()
+  for (const layer of LAYERS) for (const shift of ['off', 'lock'] as const) for (const k of keysOf(board(layer, shift))) {
+    const p = pressKey({ ...KEYS_START, layer, shift }, k)
+    if (p.out?.kind === 'stroke' && p.out.stroke.text) typedByAKey.add(p.out.stroke.text)
+  }
+  const byAccent = new Set<string>()
+  for (const c of 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const a of accentsOf(c)) byAccent.add(a)
+  for (const layer of LAYERS) for (const shift of ['off', 'lock'] as const) for (const k of keysOf(board(layer, shift))) for (const a of k.alts ?? []) {
+    assert.ok(typedByAKey.has(a) || byAccent.has(a), `${layer} ${k.id}: "${a}" can be typed without holding a key`)
+  }
+})
+
+test('Enter says what the field will do with it, and only the editing board of a touch device hands over to its keyboard', () => {
   assert.equal(key(board('letters', 'off', false, 'go'), 'Enter').label, 'Go')
   assert.equal(key(board('letters', 'off', false, 'SEND'), 'Enter').label, 'Send')
   assert.equal(key(board('letters', 'off', false, 'go'), 'Enter').icon, undefined)
   assert.equal(key(board('letters', 'off', false, ''), 'Enter').icon, 'enter')
   assert.equal(key(board('letters', 'off', false, 'enter'), 'Enter').icon, 'enter')
-  assert.equal(key(board('letters', 'off', false), 'space').w, 8)
-  assert.equal(key(board('letters', 'off', true), 'space').w, 6)
-  assert.ok(keysOf(board('letters', 'off', true)).some(k => k.kind === 'system'))
-  assert.ok(!keysOf(board('letters', 'off', false)).some(k => k.kind === 'system'))
+  assert.equal(key(board('edit', 'off', false, 'go'), 'Enter').label, 'Go', 'on the editing board too')
+  assert.ok(keysOf(board('edit', 'off', true)).some(k => k.kind === 'system'))
+  assert.ok(!keysOf(board('edit', 'off', false)).some(k => k.kind === 'system'), 'a device with no keyboard of its own has no such key')
+  for (const layer of LAYERS) assert.ok(!keysOf(board(layer, 'off', true)).some(k => k.kind === 'system'), `${layer}: the typing boards keep their room for the space bar`)
 })
 
 test('the highlight wraps along a row and keeps its column across rows', () => {

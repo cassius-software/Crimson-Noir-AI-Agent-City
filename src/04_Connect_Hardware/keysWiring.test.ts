@@ -6,8 +6,10 @@
  * console shell, which App returns on its own, has them too); the pad's menu and keys buttons carried from the engine
  * to App; the pads lent per lender and given back; a card that must be answered first folding the keys; Sloane's card
  * and the first walk not taking a finger on a key for a press outside them; the panels standing clear of the keys; the
- * watcher's device changes reaching the desk. Structural: the behaviour is in keysDesk.test.ts, keyboardSense.test.ts,
- * keysPad.test.ts and the browser smoke test (tty, lite).
+ * watcher's device changes reaching the desk; the buzz, the held key's other characters, the space bar's slide and
+ * the page's selection reaching the desk from the page; a controller the browser lists reaching the watcher each
+ * frame, and a pad the browser does not map reaching the keys where no city reads it. Structural: the behaviour is in keysDesk.test.ts,
+ * keyboardSense.test.ts, keysPad.test.ts, keysBuzz.test.ts and the browser smoke test (tty, lite).
  * What breaks if it is removed? A refactor could mount the keys inside one shell only, leave the game reading the pad
  * while the keys type, or let a tap on a key put Sloane's card away under the player's thumb.
  */
@@ -23,6 +25,7 @@ const CONCIERGE = read('../07_Execute_Actions/Concierge.tsx')
 const FIRST_WALK = read('../07_Execute_Actions/onboarding/FirstWalk.tsx')
 const PAD_MENU = read('../07_Execute_Actions/PadMenu.tsx')
 const SCREEN_KEYS = read('./ScreenKeys.tsx')
+const PAD_NAV = read('../07_Execute_Actions/padNav.ts')
 const CSS = read('../index.css')
 
 const count = (src: string, s: string) => src.split(s).length - 1
@@ -83,4 +86,46 @@ test('the watcher\'s device changes reach the desk, and the panels stand clear o
   const cardAt = /const CARD_AT = \{[\s\S]*?\} as const/.exec(CONCIERGE)?.[0] ?? ''
   assert.equal(cardAt.split('calc(calc(100dvh_-_var(--keys-height,0px))_/_var(--ui-zoom,1))').length - 1, 5)
   assert.ok(!cardAt.includes('calc(100dvh_/_var(--ui-zoom,1))'), 'no height left that ignores the keys')
+})
+
+test('a finger on a key reaches the desk: its buzz, its other characters when held, the space bar\'s slide', () => {
+  // The buzz is the player's word on <html>, asked of the real navigator; the desk only says which kind.
+  assert.match(SCREEN_KEYS, /buzz: \(kind\) => \{ buzz\(navigator, buzzLevelOf\(document\.documentElement\.dataset\.buzz\), kind\) \}/)
+  assert.match(read('../07_Execute_Actions/access.ts'), /root\.dataset\.buzz = s\.buzz/, 'access.ts writes the word the keys read')
+  // What a page shows selected outside a field is offered to Copy; a field's own selection is the desk's to read.
+  assert.match(SCREEN_KEYS, /pageSelection: \(\) => \{/)
+  // Down tells the desk (buzz, the wait for more), a move picks or slides, up commits; a cancel never types.
+  before(SCREEN_KEYS, 'desk.keyDown(id, finger)', 'const onPointerMove', 'the press is told before any move')
+  assert.match(SCREEN_KEYS, /if \(more && more\.key === p\.id\) \{ desk\.morePick\(cellAt\(e\.clientX, e\.clientY, p\)\); return \}/)
+  assert.match(SCREEN_KEYS, /desk\.caretStep\(dir\)/)
+  assert.match(SCREEN_KEYS, /if \(desk\.get\(\)\.more\?\.key === p\.id\) \{ desk\.moreEnd\(commit\); return \}/)
+  assert.match(SCREEN_KEYS, /onPointerMove=\{onPointerMove\}/)
+  // The row height is the root's, so the bubble above a key is cut from the same measure as the keys.
+  assert.match(CSS, /\.sk-root \{[^}]*--sk-row: clamp\(/)
+  assert.doesNotMatch(/\.sk-board \{[^}]*\}/.exec(CSS)?.[0] ?? '', /--sk-row:/)
+  assert.match(CSS, /\.sk-pop \{[^}]*pointer-events: none;/, 'the bubble never takes the finger from the key under it')
+  assert.match(CSS, /\.sk-more \{[^}]*pointer-events: none;/)
+})
+
+test('a controller the browser lists is told to the watcher every frame, after the press that showed it', () => {
+  // Anything connected in the browser's own list, or a pad the city reads for player 1: mapped or not, used or not.
+  assert.match(SCREEN_KEYS, /sense\.attach\(pads\.length > 0 \|\| anyController\(readPadsNow\(\)\)\)/)
+  // A pad that arrives holding a button is the device in use (a browser shows a page a pad at that press), though
+  // the press itself is no press here: it summons nothing and opens no console.
+  assert.match(SCREEN_KEYS, /if \(held === undefined\) \{ arrived = true; if \(mask !== 0\) came = true; continue \}/)
+  assert.match(SCREEN_KEYS, /if \(edge\) d\.padPressed\(\)\n\s+if \(edge \|\| came\) sense\.note\('gamepad'\)/)
+  before(SCREEN_KEYS, "if (edge || came) sense.note('gamepad')", 'sense.attach(pads.length > 0', 'the pad is the device in use before it is attached, so the keys it opens show its highlight from the start')
+  before(SCREEN_KEYS, 'sense.attach(pads.length > 0', "const nowOpen = v.mode === 'open'", 'and the frame reads the keys as the attaching left them')
+})
+
+test('a pad\'s first press on keys a finger or a mouse was driving only brings the highlight, and a pad that arrives holding a button types nothing', () => {
+  before(SCREEN_KEYS, "const drove = sense.last === 'gamepad' || sense.last === 'headset'", "if (edge || came) sense.note('gamepad')", 'who drove is read before this frame\'s press changes it')
+  assert.match(SCREEN_KEYS, /if \(nowOpen !== open \|\| \(nowOpen && \(arrived \|\| \(edge && !drove\)\)\)\) \{ pad\.reset\(\); open = nowOpen \}\n\s+if \(nowOpen\) \{ for \(const ask of pad\.read\(pads, t, pageHand\(\)\)\) d\.padAsk\(ask\) \}/)
+})
+
+test('where no city reads the pads, the keys and the pad\'s menu read the browser\'s own, an unmapped one by position', () => {
+  assert.match(PAD_NAV, /if \(host !== null && now - host\.polledAt\(\) < HOST_FRESH_MS\) return \{ pads: host\.pads\(\), fresh: true \}\n\s+return \{ pads: loosePads\(readPadsNow\(\) as ArrayLike<GamepadLike \| null>, now, LOOSE\), fresh: false \}/)
+  assert.match(PAD_NAV, /if \(!pressesFaceButton\(p\)\) \{ state\.woken\.delete\(p\.index\); continue \}/, 'asleep until one of its first four buttons, as in the city (hal.ts)')
+  assert.match(SCREEN_KEYS, /const \{ pads, fresh \} = playerPads\(\)/)
+  assert.match(PAD_MENU, /const \{ pads \} = playerPads\(\)/)
 })

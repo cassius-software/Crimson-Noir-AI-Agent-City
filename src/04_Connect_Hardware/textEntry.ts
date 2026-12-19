@@ -14,7 +14,9 @@
  * calls its onChange; the field is scrolled to its caret, which a browser does only for its own typing. A stroke
  * goes where a keyboard's would: to a field that is still on the page and shown (never a closed console's prompt),
  * and, when the page answered the keydown by moving the focus to another field, into that one. Nothing here knows a
- * card or a console: a field is its value, its selection and the events it hears.
+ * card or a console: a field is its value, its selection and the events it hears. A selection has an end that moves
+ * and an end that stays, as a keyboard's has: Shift with an arrow, Home or End stretches it from where it was begun,
+ * Ctrl with an arrow goes by a word, and Ctrl with Backspace or Delete takes one.
  * It is pure of the page (the events, the later task, the focused field and the scrolling come from an environment
  * handed in; `browserEntryEnv` is the one over a window), so a Node test types into a fake field and reads what
  * happened.
@@ -40,11 +42,13 @@ export interface FieldLike {
   readonly type?: string
   readonly selectionStart: number | null
   readonly selectionEnd: number | null
+  /** 'backward' when the selection was drawn toward the start of the text: its start is the end that moves. */
+  readonly selectionDirection?: string | null
   readonly maxLength?: number
   readonly readOnly?: boolean
   readonly disabled?: boolean
   readonly form?: FormLike | null
-  setSelectionRange?(start: number, end: number): void
+  setSelectionRange?(start: number, end: number, direction?: 'forward' | 'backward' | 'none'): void
   dispatchEvent(event: Event): boolean
 }
 
@@ -150,7 +154,7 @@ export function strokeFor(char: string, ctrl = false): KeyStroke {
 }
 
 /** The keys that type nothing: their names are their `key` and their `code` alike. */
-export type NamedKey = 'Enter' | 'Backspace' | 'Delete' | 'Tab' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End'
+export type NamedKey = 'Enter' | 'Backspace' | 'Delete' | 'Tab' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End' | 'PageUp' | 'PageDown'
 
 export function strokeOf(key: NamedKey, shift = false, ctrl = false): KeyStroke {
   return { key, code: key, text: '', shift, ctrl }
@@ -186,12 +190,31 @@ function hasSelection(el: FieldLike): boolean {
   try { return typeof el.selectionStart === 'number' } catch { return false }
 }
 
-function placeCaret(el: FieldLike, env: EntryEnv, start: number, end: number = start): void {
+/** Whether the field's selection was drawn toward the start of its text (a field that does not say reads as forward). */
+function drawnBackward(el: FieldLike): boolean {
+  try { return el.selectionDirection === 'backward' } catch { return false }
+}
+
+function placeCaret(el: FieldLike, env: EntryEnv, start: number, end: number = start, backward = false): void {
   try {
     // Already there: no call (in WebKit setting a selection takes the focus into the field, off a key being scanned).
-    if (el.selectionStart !== start || el.selectionEnd !== end) el.setSelectionRange?.(start, end)
+    if (el.selectionStart !== start || el.selectionEnd !== end || (start !== end && drawnBackward(el) !== backward)) {
+      el.setSelectionRange?.(start, end, start === end ? 'none' : backward ? 'backward' : 'forward')
+    }
   } catch { /* a type without a selection: the caret stays at the end */ }
   env.reveal?.(el)
+}
+
+/**
+ * The field's selected text and where it lies; null when nothing is selected or the field keeps no selection. A
+ * password's is never handed out: `secret` says so, with no text.
+ */
+export function selectionIn(el: FieldLike): { readonly text: string; readonly start: number; readonly end: number; readonly secret: boolean } | null {
+  if (!hasSelection(el)) return null
+  const [a, b] = selectionOf(el)
+  if (a === b) return null
+  const secret = (el.type ?? '').toLowerCase() === 'password'
+  return { text: secret ? '' : el.value.slice(a, b), start: a, end: b, secret }
 }
 
 type Segmenter = { segment(text: string): Iterable<{ index: number; segment: string }> }
@@ -228,6 +251,46 @@ export function clusterAfter(text: string, at: number): number {
   const to = next < 0 ? text.length : next + 1
   const starts = clusterStarts(text.slice(at, to))
   return starts.length > 1 ? at + starts[1] : to
+}
+
+/** A character's kind for a jump by a word: a blank, a word's own (a letter, a digit, a mark, the underscore), or anything else. */
+function kindOf(c: string): 0 | 1 | 2 {
+  if (/^\s$/u.test(c)) return 0
+  return /^[\p{L}\p{N}\p{M}_]$/u.test(c) ? 1 : 2
+}
+
+/** Where the code point before `at` begins, and where the one at `at` ends (both halves of a pair together). */
+function pointBefore(text: string, at: number): number {
+  const c = at >= 2 ? text.codePointAt(at - 2) : undefined
+  return c !== undefined && c > 0xffff ? at - 2 : at - 1
+}
+function pointAfter(text: string, at: number): number {
+  const c = text.codePointAt(at)
+  return at + (c !== undefined && c > 0xffff ? 2 : 1)
+}
+
+/**
+ * Where the word before `at` begins: back over the blanks, then over one run of a kind (a word, or the marks between
+ * two words), as Ctrl with the left arrow goes on a keyboard.
+ */
+export function wordBefore(text: string, at: number): number {
+  let i = Math.max(0, Math.min(at, text.length))
+  while (i > 0 && kindOf(text.slice(pointBefore(text, i), i)) === 0) i = pointBefore(text, i)
+  if (i === 0) return 0
+  const kind = kindOf(text.slice(pointBefore(text, i), i))
+  while (i > 0 && kindOf(text.slice(pointBefore(text, i), i)) === kind) i = pointBefore(text, i)
+  return i
+}
+
+/** Where the word after `at` ends: on over the blanks, then over one run of a kind. */
+export function wordAfter(text: string, at: number): number {
+  const n = text.length
+  let i = Math.max(0, Math.min(at, n))
+  while (i < n && kindOf(text.slice(i, pointAfter(text, i))) === 0) i = pointAfter(text, i)
+  if (i >= n) return n
+  const kind = kindOf(text.slice(i, pointAfter(text, i)))
+  while (i < n && kindOf(text.slice(i, pointAfter(text, i))) === kind) i = pointAfter(text, i)
+  return Math.min(i, n)
 }
 
 /** The caret one line up or down in a multi-line value, keeping its column where the line is long enough. */
@@ -313,26 +376,53 @@ function backspaceFrom(text: string, at: number): number {
   return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? at - 2 : at - 1
 }
 
-/** What a stroke does by default, the page having left it alone. */
+/**
+ * What a stroke does by default, the page having left it alone. The caret's keys move the end of the selection that
+ * moves (its focus): alone they close the selection and put the caret there, with Shift they stretch it from the end
+ * that stays (its anchor), and with Ctrl the left and right arrows go by a word and Home and End to the ends of the
+ * text. Ctrl with Backspace or Delete takes the word before or after the caret, and Ctrl+A selects everything; no
+ * other chord has a default the keys can give (copy, cut and paste are the caller's: the clipboard is the page's).
+ */
 function defaultAction(el: FieldLike, stroke: KeyStroke, env: EntryEnv): StrokeResult {
   const multiline = el.tagName.toUpperCase() === 'TEXTAREA'
   const [a, b] = selectionOf(el)
   const v = el.value
-  if (stroke.ctrl) {
-    // The one chord with a default the keys can give: everything selected. Copy, cut and paste are the caller's (the clipboard is the page's).
+  const open = a !== b
+  const ctrl = stroke.ctrl === true, shift = stroke.shift === true
+  const backward = open && drawnBackward(el)
+  const focus = backward ? a : b, anchor = backward ? b : a
+  /** The caret to `closed`, or with Shift the selection's moving end to `stretched`, its other end staying. */
+  const go = (closed: number, stretched: number): StrokeResult => {
+    if (!hasSelection(el)) return 'none'
+    if (shift) placeCaret(el, env, Math.min(anchor, stretched), Math.max(anchor, stretched), stretched < anchor)
+    else placeCaret(el, env, closed)
+    return 'typed'
+  }
+  const lineStart = (at: number): number => (multiline ? v.lastIndexOf('\n', at - 1) + 1 : 0)
+  const lineEnd = (at: number): number => { const end = multiline ? v.indexOf('\n', at) : -1; return end < 0 ? v.length : end }
+  switch (stroke.key) {
+    case 'ArrowLeft': {
+      const to = ctrl ? wordBefore(v, focus) : clusterBefore(v, focus)
+      return go(ctrl ? to : open ? a : to, to)
+    }
+    case 'ArrowRight': {
+      const to = ctrl ? wordAfter(v, focus) : clusterAfter(v, focus)
+      return go(ctrl ? to : open ? b : to, to)
+    }
+    case 'Home':
+      return go(ctrl ? 0 : lineStart(a), ctrl ? 0 : lineStart(focus))
+    case 'End':
+      return go(ctrl ? v.length : lineEnd(b), ctrl ? v.length : lineEnd(focus))
+    case 'Backspace':
+      return edit(el, env, open ? a : ctrl ? wordBefore(v, a) : backspaceFrom(v, a), b, '', ctrl && !open ? 'deleteWordBackward' : 'deleteContentBackward') ? 'typed' : 'none'
+    case 'Delete':
+      return edit(el, env, a, open ? b : ctrl ? wordAfter(v, b) : clusterAfter(v, b), '', ctrl && !open ? 'deleteWordForward' : 'deleteContentForward') ? 'typed' : 'none'
+  }
+  if (ctrl) {
     if ((stroke.key === 'a' || stroke.key === 'A') && hasSelection(el)) { placeCaret(el, env, 0, v.length); return 'typed' }
     return 'none'
   }
-  const move = (to: number): StrokeResult => {
-    if (!hasSelection(el)) return 'none'
-    placeCaret(el, env, to)
-    return 'typed'
-  }
   switch (stroke.key) {
-    case 'Backspace':
-      return edit(el, env, a === b ? backspaceFrom(v, a) : a, b, '', 'deleteContentBackward') ? 'typed' : 'none'
-    case 'Delete':
-      return edit(el, env, a, a === b ? clusterAfter(v, b) : b, '', 'deleteContentForward') ? 'typed' : 'none'
     case 'Enter': {
       if (multiline) return insertText(el, '\n', env, 'insertLineBreak') ? 'typed' : 'none'
       // A keyboard's Enter presses the form's default button, and does nothing while that button is disabled.
@@ -350,20 +440,10 @@ function defaultAction(el: FieldLike, stroke: KeyStroke, env: EntryEnv): StrokeR
     }
     case 'Tab':
       return 'tab'
-    case 'ArrowLeft':
-      return move(a === b ? clusterBefore(v, a) : a)
-    case 'ArrowRight':
-      return move(a === b ? clusterAfter(v, b) : b)
     case 'ArrowUp':
-      return move(multiline ? caretByLine(v, a, false) : 0)
+      return go(multiline ? caretByLine(v, a, false) : 0, multiline ? caretByLine(v, focus, false) : 0)
     case 'ArrowDown':
-      return move(multiline ? caretByLine(v, b, true) : v.length)
-    case 'Home':
-      return move(multiline ? v.lastIndexOf('\n', a - 1) + 1 : 0)
-    case 'End': {
-      const end = multiline ? v.indexOf('\n', b) : -1
-      return move(end < 0 ? v.length : end)
-    }
+      return go(multiline ? caretByLine(v, b, true) : v.length, multiline ? caretByLine(v, focus, true) : v.length)
     default:
       return stroke.text ? (insertText(el, stroke.text, env) ? 'typed' : 'none') : 'none'
   }
@@ -437,7 +517,8 @@ export function browserEntryEnv(win: EntryWindow = window as unknown as EntryWin
     reveal: (field) => {
       try {
         const el = field as unknown as HTMLInputElement | HTMLTextAreaElement
-        const at = el.selectionStart ?? el.value.length
+        // The end of a selection that moves is the one to show: its start when it was drawn backward.
+        const at = (el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd) ?? el.value.length
         if (el.tagName === 'TEXTAREA') {
           if (at === el.value.length) el.scrollTop = el.scrollHeight
           return

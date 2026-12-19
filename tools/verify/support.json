@@ -633,19 +633,31 @@
         },
         "keys": {
           "state": "partial",
-          "note": "Under the Android profile only console text is typed, as injected key events. The page's on-screen keys are shown or offered there but never tapped.",
-          "needs": "Taps on the on-screen keys under the Android profile; a real phone's own keyboard needs the device.",
+          "note": "Stand-in: emulated touches tap the on-screen keys in the console alone. The buzz is shown as asked of the browser, not felt; Paste put back the keys' own copy.",
+          "needs": "A real phone: its fingers, its motor, its clipboard and its own keyboard need the device.",
           "proofs": [
             {
-              "what": "Under the Android profile the console command hardware is typed as injected key events and answers with the phone class.",
+              "what": "Under the Android profile the city's console prompt is served by the page's own on-screen keys, shown or offered.",
               "file": "tools/browser/smoke.mjs",
-              "text": "lite: hardware names the phone class, the lite profile and its 2,500 lanes",
+              "text": "prompt is served by the on-screen keys, the phone",
               "via": "ci-browser"
             },
             {
-              "what": "Under the Android profile the console prompt is served by the page's own on-screen keys, shown or offered; no key is tapped.",
+              "what": "Under the Android profile, in the console alone, keys tapped with an emulated finger type, and the page asks the browser for one 18 ms buzz a press.",
               "file": "tools/browser/smoke.mjs",
-              "text": "prompt is served by the on-screen keys, the phone",
+              "text": "tty: a tapped key types, and each press asks the phone for one short buzz",
+              "via": "ci-browser"
+            },
+            {
+              "what": "There a held key shows its other characters in a bubble inside the screen, and a slide to one and a lift types it.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "tty: a held key offers its other characters in a bubble on the screen",
+              "via": "ci-browser"
+            },
+            {
+              "what": "There the editing board's All and Copy keep the line on a key of the board, and Paste and that key put it back.",
+              "file": "tools/browser/smoke.mjs",
+              "text": "tty: on the editing board All selects the line, Copy keeps it on a key and says so",
               "via": "ci-browser"
             }
           ]
