@@ -4100,6 +4100,22 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The Peak check waits for its slow frames, and rain mode's particles are placed once.** Main's browser job failed
+  on bb6ce91 at `peak: ran to the end`: after the model's hold on the GPU is released the scenario waits for ten
+  animation frames, a big desktop's Ultra at four samples a pixel on a software adapter, and every wait for frames had
+  a minute. The five runs of that day read: 26, 37 and 44 s on the three without rain mode's particles, 53 s on the
+  particles' own pull request, and over the minute on main. The two slow ones were on slower machines (their build
+  step, which draws nothing, took 50 and 53 s against 35 to 42 s, and every scenario took a tenth to two fifths longer);
+  with rain mode off the page measures the same before and after the particles in the cloud container (boot and frame
+  rate at Lite and at Ultra with four samples, and that step: 26 s before, 29 s after, one run each). `frames(n, ms)`
+  now takes a limit and that step gives it three minutes: it waits for the frames, not for a speed. Two costs of the
+  particles are gone while there (`rainParticles.ts`): a blended two-sided mesh is drawn by three in two passes, its
+  backs then its fronts, which placed every particle twice to throw one away, so the material now asks for a single
+  pass (the rain's render pipelines in the `peak` scenario: 5 before, 2 now); and before the first frame the mesh
+  drew its whole budget folded away so the boot would judge its pipeline, where one instance says as much. The frame
+  rate with rain on read 0.2 to 0.3 a second with two passes and 0.3 with one at Ultra on the software adapter: too
+  coarse to call a gain, and nothing was measured on a real graphics card.
+
 - **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
   job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
   comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's

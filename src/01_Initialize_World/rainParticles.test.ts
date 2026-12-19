@@ -4,7 +4,7 @@
 /**
  * Why does this file exist? Rain mode's particles on the page (rainParticles.ts), as far as Node can hold them: the
  * one mesh and what it must never do (write depth, cast a shadow, take the haze or the lamps, be culled by a box it
- * does not have), how many instances it draws (the whole budget before the first frame so the boot judges its
+ * does not have), how many instances it draws (one before the first frame so the boot judges its
  * pipeline, none with the mode off, the tier's with it on, and a new tier's at once), its three uniforms (the clock
  * wrapped, the budget, the room kept dry), and the graph the shader's two functions are called with: the instance's
  * index, the quad's corner, the camera that draws, and the one word every pipeline reads the mode from. Its place in
@@ -83,11 +83,12 @@ test('the mesh: one quad drawn many times, unlit, blended, read against depth an
   assert.equal(m.fog, false, 'the haze does not take the rain')
   assert.equal(m.lights, false, 'nor the lamps: a basic material would still run every clustered light, to light nothing')
   assert.equal(m.side, DoubleSide)
+  assert.equal(m.forceSinglePass, true, 'one pass for both faces: three would draw a blended two-sided mesh twice, every particle placed twice')
   assert.equal(m.alphaTest, RAIN_INK.cut)
   assert.ok(m.alphaTest > 0 && m.alphaTest < 0.1, 'a quad\'s empty part is discarded: it leaves the velocity buffer alone')
 })
 
-test('how many are drawn: the whole budget before the first frame, none with the mode off, the tier\'s with it on', () => {
+test('how many are drawn: one before the first frame, none with the mode off, the tier\'s budget with it on', () => {
   const mode = createMatrixMode()
   const rain = createRainParticles(mode.globalState)
   const count = (): number => rain.mesh.geometry.instanceCount
@@ -96,10 +97,10 @@ test('how many are drawn: the whole budget before the first frame, none with the
   rain.setStreams(TIERS[3].rainStreams)
   const high = rainBudget(TIERS[3].rainStreams)
   assert.deepEqual(rain.budget, high)
-  // Before a frame has set the mode: every instance goes through the pipeline once (the shader folds them, the mode's
-  // word being 0), so the boot's validated draw has run it.
-  assert.equal(count(), high.instances)
-  assert.equal(rain.drawn, 0, 'none of them shows')
+  // Before a frame has set the mode: one instance goes through the pipeline (the shader folds it, the mode's word
+  // being 0), so the boot's validated draw has run it, and no more than one: the boot pays for a quad, not a budget.
+  assert.equal(count(), 1)
+  assert.equal(rain.drawn, 0, 'and it does not show')
   assert.deepEqual(rain.field.value.toArray(), [high.streams, high.trail, high.splash, high.side])
   rain.set(1, false)
   assert.equal(count(), 0, 'off: not one instance')

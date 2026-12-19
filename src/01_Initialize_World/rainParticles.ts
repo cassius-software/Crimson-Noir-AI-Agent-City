@@ -10,8 +10,8 @@
  *   rainStreams) is a count and a uniform, so a tier change never recompiles; with rain mode off the count is 0 and
  *   nothing is drawn at all.
  * - The mesh is always in the scene, so its one pipeline is compiled with the city's at boot and never mid-game.
- *   Until the first frame sets it (set, below) it draws its whole budget with the mode's word still 0, where the
- *   shader folds every quad to nothing: the boot's validated draw judges the pipeline before play.
+ *   Until the first frame sets it (set, below) it draws one instance with the mode's word still 0, where the shader
+ *   folds the quad to nothing: the boot's validated draw judges the pipeline before play, at the cost of one quad.
  * - Unlit, blended over the frame, read against the depth buffer and never written to it: the rain falls behind a
  *   wall and in front of the sky. The haze does not take it (it is light, and close). Under the cinema camera a glyph
  *   writes the camera's motion alone into the velocity buffer: it stands still in its cell, so it is sharp while the
@@ -145,7 +145,10 @@ export function createRainParticles(globalState: UniformNode<'vec4', Vector4>, s
   material.alphaTest = RAIN_INK.cut
   material.transparent = true
   material.depthWrite = false
+  // Both faces in one pass: three draws a blended two-sided mesh twice (its backs, then its fronts) unless told not
+  // to, which here would place every particle twice to throw one of the two away. A glyph is flat and faces the eye.
   material.side = DoubleSide
+  material.forceSinglePass = true
   material.fog = false
 
   const quad = new PlaneGeometry(1, 1)
@@ -163,13 +166,13 @@ export function createRainParticles(globalState: UniformNode<'vec4', Vector4>, s
   mesh.renderOrder = 3
 
   let budget = rainBudget(streams)
-  // Whether a frame has set the mode yet: before one has, the whole budget is drawn (folded to nothing by the shader,
-  // the mode's word being 0), so the boot's validated draw runs the pipeline.
+  // Whether a frame has set the mode yet: before one has, one instance is drawn (folded to nothing by the shader, the
+  // mode's word being 0), so the boot's validated draw runs the pipeline; the whole budget would say no more.
   let framed = false
   let on = false
   const apply = (): void => {
     field.value.set(budget.streams, budget.trail, budget.splash, budget.side)
-    geometry.instanceCount = !framed || on ? budget.instances : 0
+    geometry.instanceCount = on ? budget.instances : framed ? 0 : Math.min(1, budget.instances)
   }
   apply()
 

@@ -521,9 +521,10 @@ class Page {
         x: a.x, z: a.z, yaw: e.input.yaw, pitch: e.input.pitch, driving: e.sim.state.driving, errors: S.errors().slice(0, 5) } })()`)
   }
   /** Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. */
-  async frames(n) {
+  /** Waits for `n` animation frames, `ms` at most: a minute, or what a step whose frames are known to be slow gives. */
+  async frames(n, ms = 60_000) {
     const start = await this.eval('window.__smokeFrames')
-    await this.waitFor(`window.__smokeFrames >= ${start + n}`, 60_000)
+    await this.waitFor(`window.__smokeFrames >= ${start + n}`, ms)
   }
   key(type, code, key, vk) {
     return this.b.send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text: type === 'keyDown' && key.length === 1 ? key : undefined })
@@ -3248,7 +3249,10 @@ const SCENARIOS = {
         check(held.tier === 4 && held.reason === 'held' && held.held === 4 && held.mapSize === 4096 && held.far === 240 && held.radius === 2.5 && Math.abs(held.ratio - 0.5) < 1e-9,
           'peak: the in-page model\'s hold on the GPU brings Peak down to Ultra and gives the penumbra and the pixels back', JSON.stringify(held))
         await p.eval('window.__SIM__.engine.holdQuality(null)')
-        await p.frames(10)
+        // Ten frames of a big desktop's Ultra at four samples a pixel, on a software adapter: 26 to 53 s on the runners
+        // that passed, and over the minute on a slower one (the run of 19 December 2026 whose build step took a
+        // quarter longer too). The wait is for the frames, not for a speed: three minutes.
+        await p.frames(10, 180_000)
         const released = await p.eval(PEAK_STATE)
         check(released.tier === 4 && released.held === null && released.mapSize === 4096, 'peak: the release keeps Ultra: Peak is not allocated again at the end of an answer', JSON.stringify(released))
         await p.command('quality 5', /tier 5 Peak \(fixed\)/)
