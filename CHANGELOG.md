@@ -4035,6 +4035,23 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
+  job failed on c86646c, and with it every open pull request's, though the page was the one the run before it had
+  passed: the `bigscreen` scenario's comparison at 3840x2160 found six boxes of the first walk's card 40 px too high.
+  Twenty seconds into a stage Sloane says the how again (`09_Cognition/firstWalk.ts` `WALK.hintMs`), and her hint
+  takes the place of the card's first line: five lines of text where the first was six. On that run the two readings
+  stood 20.5 s apart (3.8 and 4.3 s on the two runs before it, by the job logs), and the hint came between them. The
+  scenario reads both sizes again when the view changed in between, but its signature of a view took words only from
+  elements without children, and the line stands in a paragraph's own text beside a span with her name: the change
+  went unseen and two different texts were compared. The signature now takes every element's own text, beside child
+  elements or not (`FIT_BOXES` in `tools/browser/smoke.mjs`), a box names those words, and a comparison that still
+  has two views after four tries says what changed (`fitChanged`). Nothing in the page changes: its layout was right
+  both times. Shown here, in the font CI draws with (DejaVu Sans): with the hint made to fall between the two
+  readings (a wait added for the trial only), the scenario as it stood on main failed with the same six boxes and
+  figures as main's run, and the changed one passed 18 of 18. `src/bigscreenSmoke.test.ts` (7 tests) now runs
+  `FIT_BOXES` itself on a page made up there, the card with either line: the new test fails on main's version (one
+  signature for both lines).
+
 - **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
   6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
   right into people crossing with the walk signal, its nose closing on them at up to 2.7 m/s), and every step of a

@@ -1729,9 +1729,15 @@ const QUIET_BARE = `(() => { const boxes = [...document.querySelectorAll('[data-
  * A page expression for the bigscreen scenario: the page's zoom (--ui-zoom, which carries the screen's fit), every
  * box of the interface under <main> (the canvas, the screen reader's own lines and the console left out; an element
  * set in tabular figures and every box inside it marked `num`, to be held by top and height alone), the named parts a
- * person looks for, and the console's own measures while it is open. `sig` is the view without its sizes (its
- * elements, their data attributes and their words without figures; inside a `num` element the elements alone), so two
- * readings of one view can be told from a view that changed in between; `geo` is its sizes.
+ * person looks for, and the console's own measures while it is open. `sig` is the view without its sizes: `said`,
+ * one line an element (its place in the page, its data attributes and its own words unless they hold a figure; inside
+ * a `num` element its place alone), so two readings of one view can be told from a view that changed in between;
+ * `geo` is its sizes. An element's own words are its text outside its child elements, whether it has any or not: the
+ * first walk's line is Sloane's name in a span and then the line in the paragraph's own text, and while only an
+ * element without children was read for its words that line could change unseen. Main's run on c86646c failed so:
+ * twenty seconds into a stage Sloane says the how again (09_Cognition/firstWalk.ts WALK.hintMs), on a slow runner that
+ * came between the reading at 1920x1080 and the one at 3840x2160, the new line is five lines of text where the first
+ * was six, and the two were compared as one view (every box under the line 40 px too high).
  */
 const FIT_BOXES = `(() => { const boxes = [], said = []
   const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return (h >>> 0).toString(36) }
@@ -1746,7 +1752,7 @@ const FIT_BOXES = `(() => { const boxes = [], said = []
     // box inside it: held by top and height alone, since their widths, places across and words change by themselves.
     const num = inNum || /(^| )tabular-nums( |$)/.test(cls)
     if (r.width > 0 && r.height > 0) {
-      const words = !num && el.children.length === 0 ? el.textContent.trim() : ''
+      const words = num ? '' : [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\\s+/g, ' ').trim()
       boxes.push({ key, l: r.left, t: r.top, w: r.width, h: r.height, num, says: words.slice(0, 32) })
       said.push(inNum ? key : key + '|' + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => a.name + '=' + a.value).join(',') + '|' + (/[0-9]/.test(words) ? '' : words))
     }
@@ -1759,7 +1765,7 @@ const FIT_BOXES = `(() => { const boxes = [], said = []
     ...part('the minimap', 'canvas[width="208"][height="208"]'), ...part("Sloane's card", 'aside[data-concierge]'), ...part("Sloane's chip", '[data-concierge="chip"]'),
     ...part("the first walk's card", 'section[data-walk]'), ...part('the conversation', '[data-talk="panel"]')]
   const root = document.querySelector('.r0-root[data-open]'), sc = root?.querySelector('.r0-scroll')
-  return { zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight, boxes, parts,
+  return { zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight, boxes, parts, said,
     sig: hash(said.join('\\n')), geo: hash(boxes.map((b) => (b.num ? [b.key, Math.round(b.t), Math.round(b.h)] : [b.key, Math.round(b.l), Math.round(b.t), Math.round(b.w), Math.round(b.h)]).join(' ')).join('\\n')),
     console: root && sc ? { fromFoot: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight), height: Math.round(root.getBoundingClientRect().height), line: Math.round(parseFloat(getComputedStyle(root).fontSize) * 100) / 100 } : null } })()`
 
@@ -1820,6 +1826,17 @@ function fitWidths(a, b, f) {
     else same.push(name)
   }
   return { same, bad }
+}
+
+/**
+ * What stands in one of two FIT_BOXES readings and not in the other, for the log of a comparison that could not be
+ * made because the view kept changing: up to three lines of each (the end of an element's place in the page, its data
+ * attributes, its own words), the first reading's as `was`, the second's as `now`.
+ */
+function fitChanged(a, b) {
+  const A = new Set(a.said), B = new Set(b.said)
+  const some = (list, other, word) => list.filter((x) => !other.has(x)).slice(0, 3).map((x) => `${word} ${x.length > 110 ? `…${x.slice(-110)}` : x}`)
+  return [...some(a.said, B, 'was'), ...some(b.said, A, 'now')]
 }
 
 /**
@@ -2802,14 +2819,15 @@ const SCENARIOS = {
       }
       seen(1920, 1080, 1, base)
       let big = await take(...WHOLE)
-      // The same view both times (its elements, their marks and words), or the base is read again: a card that
-      // changed in between (the first walk lends a hand to a visitor who stands still) is no difference of size.
+      // The same view both times (its elements, their marks and words), or both are read again: a card that changed
+      // in between is no difference of size. The first walk changes twice for a visitor who stands still: after 8 s
+      // it lends a hand (a box more), after 20 s Sloane's line becomes her hint (other words, a line of text fewer).
       for (let i = 0; i < 3 && big.sig !== base.sig; i++) { base = await take(1920, 1080, 1); big = await take(...WHOLE) }
       seen(...WHOLE, big)
       const d = fitDiffers(base, big, WHOLE[2]), dw = fitWidths(base, big, WHOLE[2])
       check(big.sig === base.sig && d.bad.length === 0 && d.same >= 60 && dw.bad.length === 0 && dw.same.length === FIT_NAMED.length,
         `bigscreen: at 3840x2160 every box of the HUD, Sloane's card and the first walk's card is its box at 1920x1080, doubled (a line set in tabular figures and each box inside it by top and height alone), and each named part twice as wide`,
-        (big.sig !== base.sig ? ['the view changed between the two readings'] : d.bad.length || dw.bad.length ? [...d.bad.slice(0, 6), ...dw.bad] : [`${d.same} boxes, ${dw.same.length} named parts`]).join('; ').slice(0, 900))
+        (big.sig !== base.sig ? ['the view changed between the two readings, four times over', ...fitChanged(base, big)] : d.bad.length || dw.bad.length ? [...d.bad.slice(0, 6), ...dw.bad] : [`${d.same} boxes, ${dw.same.length} named parts`]).join('; ').slice(0, 900))
       await p.shot('bigscreen')
       const wide = [], wideAt = []
       for (const [w, h, fit] of SCALED) {
@@ -2837,7 +2855,7 @@ const SCENARIOS = {
       const td = fitDiffers(tBase, tBig, 2), tOff = fitOff(tBig)
       check(talking && tBig.sig === tBase.sig && td.bad.length === 0 && td.same >= 60 && tOff.length === 0 && tBig.parts.some((x) => x.name === 'the conversation'),
         'bigscreen: with a conversation open, at 3840x2160 its panel and every other box are those of 1920x1080 doubled (lines in tabular figures as above), and the panel stands on screen',
-        (td.bad.length || tOff.length ? [...td.bad.slice(0, 6), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
+        (tBig.sig !== tBase.sig ? ['the view changed between the two readings, four times over', ...fitChanged(tBase, tBig)] : td.bad.length || tOff.length ? [...td.bad.slice(0, 6), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
       await p.eval(`window.__SIM__.talk(null)`)
       await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
 

@@ -9,7 +9,8 @@
  * a screen stood on end, a laptop), and its comparisons to what makes them mean something: the same view read twice,
  * a least number of boxes, each named part asked for by its name, and both pages' health. It reads the smoke as text:
  * the smoke needs a browser, this does not. The two comparisons themselves (fitDiffers, fitWidths) are built from
- * that text and run on readings made up here, CI's first failure among them.
+ * that text and run on readings made up here, CI's first failure among them; the page expression that reads a view
+ * (FIT_BOXES) is run on a page made up here, the first walk's card as it stood when main's run failed among them.
  * What breaks if it is removed? The rule could change (another base, another rounding) with the scenario's own
  * figures left behind, and the first to say so would be a browser job forty minutes later; or a comparison could be
  * loosened to pass on an empty page.
@@ -188,4 +189,105 @@ test('the touch page is no phone, keeps its buttons\' size, is judged by the pag
   assert.match(BODY, /^ {6}const profile = await p\.eval\('window\.__SIM__\.engine\.profile'\)\n {6}const desk = profile\?\.mobile === false$/m)
   assert.match(BODY, /^ {6}check\(touched && desk && !!t0 && t0\.verdict === 'valid' && wrong\.length === 0,$/m)
   assert.deepEqual(BODY.match(/^ {6}p\.health\('bigscreen, [^']+'\)$/gm), ["      p.health('bigscreen, a desktop')", "      p.health('bigscreen, a touch screen')"])
+})
+
+/** An element of a page made up here: as much of one as FIT_BOXES asks of it. Text between child elements is a string. */
+type Made = {
+  tagName: string
+  attributes: { name: string; value: string }[]
+  getAttribute(name: string): string | null
+  children: Made[]
+  childNodes: { nodeType: number; textContent: string }[]
+  textContent: string
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number; right: number; bottom: number }
+  shown: boolean
+}
+const made = (tag: string, attrs: Record<string, string>, [l, t, w, h]: readonly [number, number, number, number], ...kids: (Made | string)[]): Made => {
+  const textContent = kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join('')
+  return {
+    tagName: tag.toUpperCase(),
+    attributes: Object.entries(attrs).map(([name, value]) => ({ name, value })),
+    getAttribute: (name) => attrs[name] ?? null,
+    children: kids.filter((k): k is Made => typeof k !== 'string'),
+    childNodes: kids.map((k) => (typeof k === 'string' ? { nodeType: 3, textContent: k } : { nodeType: 1, textContent: k.textContent })),
+    textContent,
+    getBoundingClientRect: () => ({ left: l, top: t, width: w, height: h, right: l + w, bottom: t + h }),
+    shown: attrs.hidden === undefined,
+  }
+}
+type View = { sig: string; geo: string; said: string[]; boxes: Box[] }
+/** FIT_BOXES, the smoke's own page expression, run on a page made up here whose <main> is `main`. */
+const readView = (() => {
+  const m = /^const FIT_BOXES = (`[^`]*`)$/m.exec(SMOKE)
+  assert.ok(m, 'smoke.mjs has FIT_BOXES, one template')
+  assert.ok(!m[1]!.includes('${'), 'with nothing put into it')
+  const expression = new Function(`return ${m[1]}`)() as string
+  const run = new Function('document', 'getComputedStyle', 'innerWidth', 'innerHeight', `return ${expression}`)
+  return (main: Made): View => run(
+    { querySelector: (q: string) => (q === 'main' ? main : null), querySelectorAll: () => [], body: main, documentElement: {} },
+    (el: Partial<Made>) => ({ display: el.shown === false ? 'none' : 'block', visibility: 'visible', getPropertyValue: () => ' 1 ' }),
+    1920, 1080,
+  ) as View
+})()
+
+test('a view is known by every word it shows: the first walk\'s line, which stands beside a span, changes the view when it changes', () => {
+  // The first walk's card on its first stage, as the page draws it (07_Execute_Actions/onboarding/FirstWalk.tsx):
+  // a header, the title, the line (Sloane's name in a span, then the line itself), what the stage is, a count in
+  // tabular figures. Sizes are CI's font's at 1920x1080: the line six lines of text, 20 px each.
+  const ASK = 'Welcome in. Let’s start with your eyes and your feet: hold the mouse button down and drag and the whole view turns with you; then walk a few steps with W A S D or the arrow keys.'
+  const HINT = 'Nothing has moved yet. First hold the mouse button down and drag, then walk a few steps with W A S D or the arrow keys; three steps is plenty.'
+  const card = (line: string, lines: number, o: { count?: string; fps?: string; assist?: boolean; title?: string } = {}) => {
+    const under = 96 + 20 * lines + 10
+    return made('main', {}, [0, 0, 1920, 1080],
+      made('div', { class: 'ui-zoom' }, [0, 0, 1920, 1080],
+        made('section', { 'data-walk': 'move', 'data-walk-index': '1' }, [1480, 40, 416, under + 64],
+          made('header', {}, [1494, 54, 388, 18],
+            made('span', { class: 'noir-label' }, [1508, 54, 100, 18], 'Your first walk'),
+            made('span', { class: 'ml-auto text-[12px] tabular-nums' }, [1840, 54, 42, 18], o.count ?? '1 of 6')),
+          made('h2', {}, [1494, 64, 388, 22], o.title ?? 'Look and walk'),
+          made('p', { 'data-walk-line': '' }, [1494, 96, 388, 20 * lines], made('span', {}, [1494, 96, 52, 20], 'Sloane: '), line),
+          made('p', {}, [1494, under, 388, 54], 'This is you, in the city. Turn your head to look around, and walk to go somewhere.'),
+          made('span', { hidden: '' }, [0, 0, 10, 10], 'not drawn'),
+          made('span', { class: 'sr-only' }, [0, 0, 1, 1], 'for a screen reader alone'),
+          made('button', { 'data-walk-show': '', ...(o.assist ? { 'data-walk-assist': 'true' } : {}) }, [1494, under + 20, 120, 36], 'Walk for me')),
+        made('div', {}, [24, 1040, 80, 16], o.fps ?? '12 fps')))
+  }
+  const asked = readView(card(ASK, 6))
+  // One view read twice is one view; what is not drawn, or is there for a screen reader alone, is no box of it.
+  assert.deepEqual([readView(card(ASK, 6)).sig, readView(card(ASK, 6)).geo], [asked.sig, asked.geo])
+  assert.equal(asked.boxes.length, 12)
+  assert.ok(!asked.boxes.some((b) => b.says.includes('not drawn') || b.says.includes('screen reader')))
+  // Main's failure, 2026-12-16: twenty seconds into the stage Sloane's hint takes the line's place, five lines of
+  // text for six. It is another view, though no element came or went and no leaf says anything new.
+  const hinted = readView(card(HINT, 5))
+  assert.notEqual(hinted.sig, asked.sig, 'the line changed: the view did')
+  assert.notEqual(readView(card(HINT, 6)).sig, asked.sig, 'and would have at the same height')
+  assert.deepEqual(asked.said.filter((x) => !hinted.said.includes(x)), [`main/div0/section0/p2|data-walk-line=|${ASK}`])
+  assert.deepEqual(hinted.said.filter((x) => !asked.said.includes(x)), [`main/div0/section0/p2|data-walk-line=|${HINT}`])
+  // The paragraph's box names its own words, the span's its own: fitDiffers lists a worded box first.
+  const says = (v: View, key: string) => v.boxes.find((b) => b.key === key)?.says
+  assert.equal(says(asked, 'main/div0/section0/p2'), 'Welcome in. Let’s start with you')
+  assert.equal(says(asked, 'main/div0/section0/p2/span0'), 'Sloane:')
+  assert.equal(says(asked, 'main/div0/section0/header0'), '', 'an element with no text of its own says nothing')
+  const d = fitDiffers(asked, { boxes: hinted.boxes.map((b) => ({ ...b, l: 2 * b.l, t: 2 * b.t, w: 2 * b.w, h: 2 * b.h })) }, 2)
+  assert.equal(d.bad[0], 'main/div0/section0/p2 (“Welcome in. Let’s start with you”) is off by 0.0, 0.0, 0.0, -40.0 px (left, top, width, height)', 'had the two been compared, the line itself is named first')
+  // What still changes by itself and is no other view: a figure, in tabular figures or not. A word, a mark or an
+  // element is another view, as before.
+  assert.equal(readView(card(ASK, 6, { count: '2 of 6' })).sig, asked.sig, 'a count in tabular figures')
+  assert.equal(readView(card(ASK, 6, { fps: '9 fps' })).sig, asked.sig, 'words that hold a figure')
+  assert.notEqual(readView(card(ASK, 6, { title: 'Say hello' })).sig, asked.sig, 'a leaf\'s words')
+  assert.notEqual(readView(card(ASK, 6, { assist: true })).sig, asked.sig, 'a data attribute')
+  // The scenario reads both sizes again while the two readings are not one view, three times at the most, for each
+  // every-box comparison, and a comparison that still has two views says what changed (fitChanged).
+  assert.match(BODY, /^ {6}for \(let i = 0; i < 3 && big\.sig !== base\.sig; i\+\+\) \{ base = await take\(1920, 1080, 1\); big = await take\(\.\.\.WHOLE\) \}$/m)
+  assert.match(BODY, /^ {6}for \(let i = 0; i < 3 && tBig\.sig !== tBase\.sig; i\+\+\) \{ tBase = await take\(1920, 1080, 1\); tBig = await take\(3840, 2160, 2\) \}$/m)
+  assert.match(BODY, /\(big\.sig !== base\.sig \? \['the view changed between the two readings, four times over', \.\.\.fitChanged\(base, big\)\] : /)
+  assert.match(BODY, /\(tBig\.sig !== tBase\.sig \? \['the view changed between the two readings, four times over', \.\.\.fitChanged\(tBase, tBig\)\] : /)
+  const fitChanged = new Function(`${source('fitChanged')}\nreturn fitChanged`)() as (a: Pick<View, 'said'>, b: Pick<View, 'said'>) => string[]
+  assert.deepEqual(fitChanged(asked, asked), [])
+  assert.deepEqual(fitChanged(asked, hinted), [
+    `was …${`main/div0/section0/p2|data-walk-line=|${ASK}`.slice(-110)}`,
+    `now …${`main/div0/section0/p2|data-walk-line=|${HINT}`.slice(-110)}`,
+  ])
+  assert.deepEqual(fitChanged(asked, readView(card(ASK, 6, { assist: true }))), ['was main/div0/section0/button6|data-walk-show=|Walk for me', 'now main/div0/section0/button6|data-walk-show=,data-walk-assist=true|Walk for me'])
 })
