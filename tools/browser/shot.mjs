@@ -17,7 +17,8 @@
  * `--frames` animation frames (8 by default: the shadow map, the environment probe and the lamp lights settle) the
  * picture goes to <out>/<name>.png. `--width`/`--height` size the window (960×540 by default). Before the first picture
  * the concierge's name card is skipped (its Skip button) and the HUD hidden (the H key), so the frame is the city;
- * `--hud` keeps the HUD. The exit code is 1 when
+ * `--hud` keeps the HUD, and `--rain` turns rain mode on first (the engine's own switch, as the M key flips it), so
+ * its falling code is in every picture. The exit code is 1 when
  * the page threw, logged a WebGPU error or a shader three could not build (`[error] THREE.TSL:`), as smoke.mjs counts
  * them, so a picture never hides a broken frame.
  * What breaks if it is removed? Nothing at runtime; a rendering change loses its cheapest evidence.
@@ -44,6 +45,7 @@ const WIDTH = Number(arg('width', 960)), HEIGHT = Number(arg('height', 540))
 const FRAMES = Number(arg('frames', 8))
 const BOOT_MS = Number(arg('boot-ms', 240_000))
 const HUD = args.includes('--hud')
+const RAIN = args.includes('--rain')
 const AT = every('at').map((s) => {
   const [name, hour, yaw, pitch, x, z] = s.split(',').map((v, i) => (i === 0 ? v.trim() : Number(v)))
   return { name, hour, yaw: Number.isFinite(yaw) ? yaw : null, pitch: Number.isFinite(pitch) ? pitch : 0, x: Number.isFinite(x) ? x : null, z: Number.isFinite(z) ? z : null }
@@ -96,7 +98,8 @@ try {
   // (the clock, the counts, the minimap) goes with the H key, as it does for a player.
   const skipped = await b.eval(`(() => { const s = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Skip'); if (s) s.click(); return !!s })()`)
   if (!HUD) await b.eval(`document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH', key: 'h', bubbles: true }))`)
-  console.log(`shot: concierge ${skipped ? 'skipped' : 'not shown'}, HUD ${HUD ? 'kept' : 'hidden'}`)
+  if (RAIN) await b.eval('window.__SIM__.engine.setMatrix(true)')
+  console.log(`shot: concierge ${skipped ? 'skipped' : 'not shown'}, HUD ${HUD ? 'kept' : 'hidden'}${RAIN ? ', rain mode on' : ''}`)
   for (const at of AT) {
     await b.eval(`window.__SIM__.setHour(${at.hour})`)
     if (at.x !== null && at.z !== null) await b.eval(`window.__SIM__.teleport(${at.x}, ${at.z}, ${at.yaw ?? 0})`)

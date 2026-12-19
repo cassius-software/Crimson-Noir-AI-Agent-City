@@ -17,15 +17,27 @@
 import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react'
 import { KeysPad, padButtonsFor } from '../04_Connect_Hardware/keysPad.ts'
 import { keysHost } from '../04_Connect_Hardware/keysHost.ts'
-import type { MenuItem } from '../04_Connect_Hardware/menuItems.ts'
+import { menuText, type MenuItem } from '../04_Connect_Hardware/menuItems.ts'
 import { padFamilyOf } from '../04_Connect_Hardware/gamepad.ts'
 import { borrowPads, pageHand, playerPads } from './padNav.ts'
 import { padButtonName, type PadFamily } from './glyphs.ts'
+import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
+import { activeLang, trParts, tr } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
 
-/** The printed names of the buttons that do these controls for the player's hand, as the menu reads the pad (keysPad.ts). */
+/**
+ * The printed names of the buttons that do these controls for the player's hand, as the menu reads the pad
+ * (keysPad.ts), as a list in the language in use ("B or Start", "B ou Start").
+ */
 function names(family: PadFamily, controls: readonly ('press' | 'close' | 'enter')[]): string {
   const hand = pageHand()
-  return [...new Set(controls.flatMap((c) => padButtonsFor(hand, c)).map((b) => padButtonName(family, b)))].join(' or ')
+  const list = [...new Set(controls.flatMap((c) => padButtonsFor(hand, c)).map((b) => padButtonName(family, b)))]
+  try {
+    return new Intl.ListFormat(activeLang().intl, { type: 'disjunction' }).format(list)
+  } catch {
+    // An engine without Intl.ListFormat, or a tag it refuses: the names side by side.
+    return list.join(' / ')
+  }
 }
 
 /** What a browser says of the press being handled (navigator.userActivation), where it says anything. */
@@ -40,6 +52,8 @@ export function PadMenu({ open, items, onClose }: { open: boolean; items: readon
 }
 
 function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => void }): JSX.Element {
+  // Its words come from the catalogs: drawn again when the player switches language (the item cycles it in place).
+  useLang()
   const [at, setAt] = useState(0)
   const [note, setNote] = useState<string | null>(null)
   const [family, setFamily] = useState<PadFamily>('generic')
@@ -51,7 +65,7 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
     const it = items[i]
     if (!it) return
     if (it.gesture && !activeGesture()) {
-      setNote(`${it.label}: press it again with a key, a click or a tap. The browser allows it only inside a person's own press.`)
+      setNote(tr('menu.gestureNote', { item: it.label }))
       return
     }
     it.run()
@@ -103,13 +117,13 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
       <div aria-hidden className="pointer-events-auto absolute inset-0 bg-black/40" onClick={onClose} />
       <div
         role="menu"
-        aria-label="Menu"
+        aria-label={tr('menu.label')}
         data-pad-menu=""
         className="noir-glass-card pointer-events-auto relative flex max-h-full w-[min(20rem,100%)] flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2"
       >
         {items.map((it, i) => (
           <button
-            key={it.id ?? it.label}
+            key={it.id}
             ref={(el) => { buttons.current[i] = el }}
             type="button"
             role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
@@ -118,12 +132,14 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
             onClick={() => { setAt(i); choose(i) }}
             className={`noir-control h-11 shrink-0 rounded-noir-control px-4 text-left text-[14px] font-semibold tracking-tight ${i === here ? 'outline-4 outline-offset-0 outline-[#ffd400]' : ''}`}
           >
-            {it.on === undefined ? it.label : `${it.label} · ${it.on ? 'On' : 'Off'}`}
+            {it.icon === 'language' && <LanguageGlyph />}
+            {menuText(it)}
           </button>
         ))}
         {note && <p role="status" className="px-3 py-2 text-[13px] leading-snug text-noir-amber">{note}</p>}
         <p className="px-3 pt-1 pb-0.5 text-[12px] text-noir-titanium-300">
-          <b className="text-white">{names(family, ['press'])}</b> choose · <b className="text-white">{names(family, ['close', 'enter'])}</b> close
+          {trParts('menu.padHint', { choose: names(family, ['press']), close: names(family, ['close', 'enter']) }).map((p, i) =>
+            typeof p === 'string' ? p : <b key={i} className="text-white">{p.text}</b>)}
         </p>
       </div>
     </div>

@@ -218,6 +218,15 @@ function buildShadow(renderer: WebGPURenderer, scene: Scene, sun: SunLight, mesh
   }
 }
 
+/** Where a stage calls the rain-mode surface (not its definition), as an index into its WGSL. */
+const callOf = (wgsl: string): number => [...wgsl.matchAll(/\bmatrixSurface\s*\(/g)].map((m) => m.index).find((i) => !/\bfn\s+$/.test(wgsl.slice(0, i))) ?? -1
+
+/** How many braces are open at `index` of a stage's main function (1: the function's own body, under no branch). */
+function depthAt(wgsl: string, index: number): number {
+  const head = wgsl.slice(wgsl.indexOf('fn main('), index)
+  return (head.match(/\{/g)?.length ?? 0) - (head.match(/\}/g)?.length ?? 0)
+}
+
 /** How many times a stage calls the rain-mode surface (its definition, which every stage that calls it carries, aside). */
 const surfaceCalls = (wgsl: string): number => (wgsl.match(/\bmatrixSurface\s*\(/g) ?? []).length - (wgsl.match(/\bfn\s+matrixSurface\s*\(/g) ?? []).length
 
@@ -241,7 +250,7 @@ const drawKey = (m: Mesh): string =>
  * network room draws and which are only ever seen in rain mode as the dim figures they are (netView.ts); and the posted
  * agents, plain figures the page alone draws (staffView.ts), kept plain as those ghosts are.
  */
-const NO_RAIN_MODE = (name: string): boolean => name === 'Mesh' || name === 'NetPeople' || name === 'NetCars' || name === 'StaffPerson'
+const NO_RAIN_MODE = (name: string): boolean => name === 'Mesh' || name === 'NetPeople' || name === 'NetCars' || name === 'StaffPerson' || name === 'Rain'
 
 interface Report { name: string; pass: 'main' | 'shadow'; vertex: number; fragment: number; surface: number; uniforms: number; storage: number }
 
@@ -282,6 +291,7 @@ function buildScene(label: string, renderer: WebGPURenderer, scene: Scene, camer
       const surface = surfaceCalls(s.fragment)
       assert.ok(surface <= 1, `${name}: the rain-mode surface is called ${surface} times; a material takes rain mode once`)
       if (pass === 'main' && !NO_RAIN_MODE(draw)) assert.equal(surface, 1, `${name}: the material takes rain mode`)
+      if (surface === 1) assert.equal(depthAt(s.fragment, callOf(s.fragment)), 1, `${name}: the rain-mode surface is called at the top of the stage, under no branch (its grid takes a derivative)`)
       const bound = { vertex: bindings(s.vertex), fragment: bindings(s.fragment) }
       for (const stage of ['vertex', 'fragment'] as const) {
         for (const kind of Object.keys(BINDING_LIMIT) as BindingKind[]) {
