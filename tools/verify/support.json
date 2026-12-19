@@ -1147,7 +1147,7 @@
           "note": "On every pull request and every push to main a Windows runner builds the installer, the .msi and the bare .exe. Nothing built is started.",
           "proofs": [
             {
-              "what": "A Windows runner builds the page, compiles the app in release mode and bundles the installer with the model.",
+              "what": "A Windows runner builds the page, puts it with the speech pack (checked against its pin) in the app's page folder, compiles the app in release mode and bundles the installer with the model.",
               "file": ".github/workflows/windows-app.yml",
               "text": "The page, then the app (npm run build, cargo build --release, the NSIS installer with the model)",
               "job": "build"
@@ -1301,7 +1301,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: cross-compiled on an x64 Windows runner.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for windows-arm64 it cross-compiles the installer, the .msi and the bare .exe.",
+              "what": "The build job runs the build script for its target; for windows-arm64 it cross-compiles the installer, the .msi and the bare .exe; the page goes in with the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1411,7 +1411,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: .deb, .rpm and .AppImage built on an x64 Linux runner.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for linux-x64 it builds the .deb, the .AppImage and the .rpm with the model inside.",
+              "what": "The build job runs the build script for its target; for linux-x64 it builds the .deb, the .AppImage and the .rpm with the model inside; the page goes in with the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1597,7 +1597,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: built natively on an arm64 Linux runner.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for linux-arm64 it builds the .deb, the .AppImage and the .rpm with the model inside.",
+              "what": "The build job runs the build script; for linux-arm64 it builds the .deb, the .AppImage and the .rpm with the model inside; the page goes in with the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1712,7 +1712,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: both slices built on a macOS runner into one .app and .dmg.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for macos-universal it builds both slices into one .app and a .dmg with the model inside.",
+              "what": "The build job runs the build script; for macos-universal it builds both slices into one .app and a .dmg with the model inside; the page goes in with the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1840,7 +1840,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: an arm64 .apk, cross-compiled and signed with a debug key.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for android-apk it cross-compiles an arm64 .apk and signs it with a debug key.",
+              "what": "The build job runs the build script for its target; for android-apk it cross-compiles an arm64 .apk and signs it with a debug key; the page goes in with the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1943,7 +1943,7 @@
           "needs": "The iOS job made required, so a broken build turns the run red.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for ios-ipa it archives the app with signing off into an unsigned .ipa.",
+              "what": "The build job runs the build script for its target; for ios-ipa it archives the app with signing off into an unsigned .ipa; the page goes in with the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -2923,7 +2923,7 @@
         {
           "file": ".github/workflows/build-matrix.yml",
           "job": "build",
-          "text": "node tools/build/matrix.mjs --targets \"${{ matrix.target }}\" --out out"
+          "text": "node tools/build/matrix.mjs --targets \"${{ matrix.target }}\" --out out --speech \"$RUNNER_TEMP/speech-pack\""
         }
       ]
     },

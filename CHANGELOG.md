@@ -50,6 +50,34 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
 
 ### Added
 
+- **Every app carries the speech pack inside it, and its page reads it there.** The page's own recogniser (Moonshine
+  Tiny and ONNX Runtime's WebAssembly module, the same four files and 41 MB the web copy serves) now goes inside the
+  apps as part of their page: `tools/web/speechPack.mjs app` writes the app's page folder, `dist-app/` (the plain page
+  and `speech/`, every file checked against the page's pin, refusing a page that links a web app manifest), and the new
+  `src-tauri/tauri.speech.conf.json` builds the app from that folder and puts the pack's six licence texts beside it
+  (`licenses/speech/`). `tools/build/matrix.mjs --speech <dir>` does both for every app target (none for the UEFI ones);
+  without `--speech` a build is as before and carries none. `build-matrix.yml`, `windows-app.yml` and `native-e2e.yml`
+  fetch the pack by its pin, cached under `web.yml`'s key, and build with it; `native-e2e.yml` merges the tiny model's
+  overlay and the speech one into the one JSON `TAURI_CONFIG` takes (`speechPack.mjs config`). Where the page cannot
+  fetch its own folder (`tauri://localhost`: macOS, Linux, iOS) a new read-only shell command lends it the manifest and
+  the pin's four files by offset and nothing else (`src-tauri/src/speech.rs` over the pure `speech_pack.rs`, registered
+  in `lib.rs`, named in the capabilities' description), and the page reads it with `shellSpeechFetch` in
+  `desktopShell.ts`, which shares the model's chunk reader; on Windows and Android (`http://tauri.localhost`) the page
+  fetches its own folder. `App.tsx` picks the way by the page's protocol (`speechPack.ts` `speechFrom`), holds nothing
+  back for mobile data in an app, and an app without the pack says "this build of the app carries no speech pack"
+  (`speechEngine.ts`); the console's `mic` names the system web view's recognition in an app. The two `third_party`
+  notices say the files are carried inside the apps. Pinned by `speech_pack.rs`'s Rust tests (run here with
+  `rustc --test`, five passed; in CI by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the Rust read as text,
+  and the page's reader against a stand-in shell), `speechPack.test.ts`, `speechEngine.test.ts`, `microphone.test.ts`,
+  `speechTool.test.ts`, `buildMatrix.test.ts`, `webApp.test.ts`, `licenceNotices.test.ts` and `nativeRunner.test.ts`.
+  `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and `navigator.mediaDevices`
+  (required from 2.46), and reads every file of the pack through the shell with the page's own code, each held to the
+  pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed `.deb`; none of these
+  workflows had run when this was written, and `speech.rs` and the `lib.rs` wiring could not be compiled where they were
+  written (no WebKitGTK there). Not verified: any app built with the pack, the Windows and Android apps' own fetch, the
+  macOS and iOS reads, the model running in any app's web view, and how much each app grows (the macOS universal app may
+  carry the pack twice).
+
 - **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
   prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
   browser's GPU process (`tools/browser/cdp.mjs`, `gpuPeakBytes`, read from `/proc`; no row where there is none).
