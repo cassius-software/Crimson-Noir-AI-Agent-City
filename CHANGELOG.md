@@ -63,6 +63,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   waking tap opens nothing, not which of the two kept it shut); the card open together with the first walk's card or
   Sloane's open card (no scenario opens them together).
 
+- **The controls check knows a new ping by its id, not by the count of pings standing (test only).** The Progress
+  item makes the pad's two trips through its menu a step longer each, and in CI's first run with it the pad's ping
+  check read "1 standing before, 1 after" and failed: the keys' ping, placed earlier in the same page, ran out of
+  its lifetime as the pad's was placed, so the count stayed where it was. The check now waits for a ping with a
+  higher id than the newest before the press (`tools/browser/smoke.mjs`, `CTL.pingId`). Run in the cloud
+  container's Chrome, the `controls` scenario passes 77 of 77, and its pad row shows the case itself: "1 standing
+  before, 1 after; the newest is ping 2, and was ping 1". Nothing in the city changed.
+
 - **During the first walk on a phone held upright, the standing takes the signals' line.** The header line that puts
   the level and the credits on a phone (the entry after next) made the header 24 px taller, and on a phone held
   upright the header and the first walk's strip are all the HUD's column may hold beside the minimap. On a small

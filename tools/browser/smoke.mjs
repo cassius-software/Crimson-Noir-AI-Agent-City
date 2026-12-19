@@ -1446,6 +1446,8 @@ const CTL = {
   /** The HUD's minimap, which both of its layouts draw (Hud.tsx Minimap: a canvas of 208 by 208) and a hidden HUD does not. */
   hud: `(!!document.querySelector('canvas[width="208"][height="208"]'))`,
   pings: '((window.__SIM__.snapshot().output.pings ?? []).length)',
+  /** The id of the newest ping standing, 0 with none. Ids only grow (08_Swarm/ping.ts PingBoard), so a higher one is a new ping. */
+  pingId: '(Math.max(0, ...(window.__SIM__.snapshot().output.pings ?? []).map((x) => x.id)))',
   /**
    * The microphone's state as the screen reader's line tells it (Hud.tsx micTold: "Microphone listening",
    * "Microphone muted"), which is in the page on every layout and with the HUD hidden; a phone's badge is not.
@@ -1556,10 +1558,17 @@ async function pressEveryControl(p, family, d) {
   // at the road first, since a ray at the sky lands nowhere and places nothing.
   await p.eval('window.__SIM__.look(window.__SIM__.engine.input.yaw, -0.35)')
   await p.frames(2)
-  const p0 = Number(await p.eval(CTL.pings))
+  // The new ping is known by its id, not by the count of pings standing: the family before placed one in this same
+  // page, and when that one runs out of its lifetime as this one is placed the count stays where it was
+  // (PingBoard.place drops what has run out before it adds). CI read "1 standing before, 1 after" for the pad on
+  // 17 December 2026, the first run with a Progress item in the pad's menu: the two trips through that menu before
+  // the ping are a step longer each, and the press came 94 s after the keys' ping, against 76 s and "1 standing
+  // before, 2 after" on main the same night. The cloud container's Chrome then showed it outright, with this check
+  // in place: "1 standing before, 1 after; the newest is ping 2, and was ping 1".
+  const p0 = Number(await p.eval(CTL.pings)), id0 = Number(await p.eval(CTL.pingId))
   await d.ping.tap()
-  const pinged = await until(`${CTL.pings} > ${p0}`)
-  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after`)
+  const pinged = await until(`${CTL.pingId} > ${id0}`)
+  say('ping', pinged, `${p0} standing before, ${await p.eval(CTL.pings)} after; the newest is ping ${await p.eval(CTL.pingId)}, and was ping ${id0}`)
 
   const mic0 = String(await p.eval(CTL.mic))
   await d.mic.tap()
