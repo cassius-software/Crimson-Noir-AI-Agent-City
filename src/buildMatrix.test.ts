@@ -868,22 +868,33 @@ test('the Linux jobs: Ubuntu 22.04, the model by its pin as the Windows app gets
   for (const step of job.split('\n      - ').slice(1).filter((st) => /linuxAudit|nativeE2e/.test(st))) {
     assert.match(step, /if: (?:startsWith\(matrix\.target, 'linux-'\)|matrix\.target == 'linux-x64')/, step.slice(0, 120))
   }
-  for (const step of job.split('\n      - ').slice(1).filter((st) => /macAudit/.test(st))) assert.match(step, /if: matrix\.target == 'macos-universal'\n/, step.slice(0, 120))
+  for (const step of job.split('\n      - ').slice(1).filter((st) => /macAudit/.test(st))) {
+    // The macOS job's checks, and the one that reads the microphone's sentence from the iOS job's .ipa.
+    if (step.includes('macAudit.mjs microphone --ipa')) assert.match(step, /if: matrix\.target == 'ios-ipa'\n/, step.slice(0, 120))
+    else assert.match(step, /if: matrix\.target == 'macos-universal'\n/, step.slice(0, 120))
+  }
 })
 
-test('the macOS job: the model by its pin, room on the disk, both slices with the runner, and six checks before any upload, none of them skipped or allowed to fail', () => {
+test('the macOS job: the model by its pin, room on the disk, both slices with the runner, and seven checks before any upload, none of them skipped or allowed to fail; the iOS job reads the microphone\'s sentence from its .ipa', () => {
   const W = WORKFLOW
   const mac = "if: matrix.target == 'macos-universal'\n"
   // The job is not best effort: a failing check fails the run.
   assert.match(W, /^ {10}- target: macos-universal\n {12}runner: macos-15\n {12}model: true\n {10}- target: android-apk$/m)
   const job = W.slice(W.indexOf('\n    steps:\n'), W.indexOf('\n  summary:\n'))
   const steps = job.split('\n      - ').slice(1)
-  const checks = steps.filter((st) => /macAudit\.mjs/.test(st))
-  assert.deepEqual(checks.map((st) => /node tools\/build\/macAudit\.mjs (\w+)/.exec(st)?.[1]), ['package', 'archs', 'libraries', 'minos', 'symbols', 'slices'])
-  for (const st of checks) {
-    assert.ok(st.includes(mac), st.slice(0, 120))
-    assert.doesNotMatch(st, /continue-on-error|always\(\)|\|\| true/, st.slice(0, 120))
-  }
+  const audits = steps.filter((st) => /macAudit\.mjs/.test(st))
+  const checks = audits.filter((st) => st.includes(mac))
+  assert.deepEqual(checks.map((st) => /node tools\/build\/macAudit\.mjs (\w+)/.exec(st)?.[1]), ['package', 'microphone', 'archs', 'libraries', 'minos', 'symbols', 'slices'])
+  for (const st of checks) assert.doesNotMatch(st, /continue-on-error|always\(\)|\|\| true/, st.slice(0, 120))
+  // The one other audit: the microphone's sentence in the .ipa, in the iOS job (best effort as a whole, so its failure
+  // fails that job and not the run), from the one .ipa the build left.
+  const ios = audits.filter((st) => !st.includes(mac))
+  assert.equal(ios.length, 1)
+  assert.ok(ios[0].includes("if: matrix.target == 'ios-ipa'\n"), ios[0].slice(0, 120))
+  assert.match(ios[0], /ipa=\(out\/ios-ipa\/\*\.ipa\)\n[\s\S]*echo "::error::expected one \.ipa in out\/ios-ipa"; exit 1\n[\s\S]*node tools\/build\/macAudit\.mjs microphone --ipa "\$\{ipa\[0\]\}"/)
+  assert.doesNotMatch(ios[0], /continue-on-error|always\(\)|\|\| true/)
+  assert.match(jobStep(W, 'macAudit.mjs microphone --app'), /node tools\/build\/macAudit\.mjs microphone --app "\$MAC_APP"/)
+  assert.match(W, /^ {10}- target: ios-ipa\n {12}runner: macos-15\n {12}bestEffort: true\n/m)
   assert.match(W, /^ {2}MAC_APP: src-tauri\/target\/universal-apple-darwin\/release\/bundle\/macos$/m, 'where Tauri leaves the universal .app')
   // The package check reads the pin's file and size, the .dmg and the zip the build left, one of each.
   const pkg = jobStep(W, 'node tools/build/macAudit.mjs package')
@@ -897,8 +908,9 @@ test('the macOS job: the model by its pin, room on the disk, both slices with th
   assert.match(jobStep(W, 'macAudit.mjs slices'), /--target src-tauri\/target/)
   // The order: room, the model, the build, the six checks, the upload, the cache left without the app and the copies.
   const order = ["Room on the disk for the model's copies (the runner's Android SDK, CodeQL and .NET go", '- id: model\n', 'siteModel.mjs app --from',
-    'node tools/build/matrix.mjs --targets "${{ matrix.target }}" --out out', 'macAudit.mjs package', 'macAudit.mjs archs', 'macAudit.mjs libraries',
-    'macAudit.mjs minos', 'macAudit.mjs symbols', 'macAudit.mjs slices', 'name: matrix-${{ matrix.target }}',
+    'node tools/build/matrix.mjs --targets "${{ matrix.target }}" --out out', 'macAudit.mjs package', 'macAudit.mjs microphone --app', 'macAudit.mjs archs',
+    'macAudit.mjs libraries', 'macAudit.mjs minos', 'macAudit.mjs symbols', 'macAudit.mjs slices', 'macAudit.mjs microphone --ipa',
+    'name: matrix-${{ matrix.target }}',
     'rm -rf src-tauri/target/universal-apple-darwin/release/bundle src-tauri/target/*-apple-darwin/release/models src-tauri/target/*-apple-darwin/release/build/llama-cpp-sys-2-*/out/build'].map((x) => W.indexOf(x))
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `in order: ${order}`)
   // Room: the Android SDK, CodeQL and .NET, each only when it is there, with the disk printed before and after.
