@@ -8,7 +8,8 @@
  * the shell was handed it; Ctrl+D on a line with text deletes forward, a whole character; the disk is saved, and
  * answered, before the page goes (a boot, a map, 'Back to the city', waiting once), waits longer for a large disk or one
  * slow to image, and is sealed by the browser's own digest unless it does not answer; the key that opens the windowed
- * console closes it only alone on an empty line, so ~ and ^ can be typed in it.
+ * console closes it only alone on an empty line, so ~ and ^ can be typed in it; a console at the foot of its output
+ * stays there when its box changes size (a window resized, the text size changed, a screen's fit).
  * Source-level, as the other wiring tests are; the layer's own side of each is held by terminal/oslayer.test.ts.
  * What breaks if it is removed? A job printing to a hidden console could slow the city again, a typed key could stay
  * in the history, the last change before leaving the page could be lost without a word, or `cd ~` could not be typed.
@@ -156,4 +157,23 @@ test('the toggle key opens the windowed console from the city, and closes it onl
   before(keys, 'if (isToggleKey(e)) {', 'if (inside) return // the prompt', 'the toggle is looked at before the prompt is left its key')
   const prompt = between(TERM, 'const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {', '\n  }\n')
   assert.doesNotMatch(prompt, /isToggleKey|Backquote|'~'|'\^'/, 'the prompt\'s own handler takes neither ~ nor ^')
+})
+
+test('the console follows its output when its box changes size: a scroll under a changed box is no operator\'s, and an observer of the box and of its rows puts it back at the foot', () => {
+  // The box as last laid out: a scroll event that arrives under another box is the browser's own clamp after a resize.
+  // The guard holds only while the observer watches: without one every scroll is read, as before the change.
+  assert.match(TERM, /^const boxOf = \(s: HTMLElement\): string => `\$\{s\.scrollHeight\} \$\{s\.clientHeight\}`$/m)
+  assert.match(TERM, /^ {4}if \(s && \(!watched\.current \|\| boxOf\(s\) === box\.current\)\) stick\.current = s\.scrollHeight - s\.scrollTop - s\.clientHeight < STICK_PX$/m)
+  assert.equal(TERM.match(/stick\.current = s\.scrollHeight/g)?.length, 1, 'the scroll handler has one way to decide, the guarded one')
+  assert.match(TERM, /^ {2}const watched = useRef\(false\)$/m)
+  assert.equal(TERM.match(/watched\.current = true/g)?.length, 1, 'only the effect that installs the observer says the box is watched')
+  // The layout pass that follows the rows records the box it left.
+  assert.match(TERM, /^ {6}if \(stick\.current\) el\.scrollTop = el\.scrollHeight\n {6}box\.current = boxOf\(el\)$/m)
+  const seen = between(TERM, 'const seen = new ResizeObserver(', '}, [])')
+  assert.match(seen, /^ {6}if \(stick\.current\) el\.scrollTop = el\.scrollHeight\n {6}else stick\.current = el\.scrollHeight - el\.scrollTop - el\.clientHeight < STICK_PX\n {6}box\.current = boxOf\(el\)$/m)
+  // Both the scroll box (the window, the console's height) and its rows (the text size, a wrap) are watched, and
+  // only then is the box said to be watched; the effect's end takes both back.
+  assert.match(seen, /^ {4}seen\.observe\(el\)\n {4}if \(el\.firstElementChild\) seen\.observe\(el\.firstElementChild\)\n {4}watched\.current = true\n {4}return \(\) => \{ watched\.current = false; seen\.disconnect\(\) \}$/m)
+  // Where there is no observer (an old engine) nothing is watched, and the scroll handler reads every scroll.
+  assert.match(TERM, /^ {4}if \(!el \|\| typeof ResizeObserver !== 'function'\) return\n {4}const seen = new ResizeObserver\(/m)
 })
