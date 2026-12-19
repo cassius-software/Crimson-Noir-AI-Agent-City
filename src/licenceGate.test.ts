@@ -331,7 +331,7 @@ test('a third-party directory is listed with an allowed licence and carries that
   assert.ok(found.some((f) => f === 'third_party/kit is under GPL-3.0-only: GPL-3.0-only is not a licence the policy allows'), found.join('\n'))
   // The real ones: seven directories, MIT or Apache-2.0 each.
   assert.deepEqual(Object.entries(POLICY.assets.thirdParty).map(([name, d]) => `${name}: ${d.licence}`), [
-    'llama.cpp: MIT', 'model-ladder: Apache-2.0', 'moonshine-tiny-en: MIT', 'onnxruntime-web: MIT', 'qwen2.5-0.5b-instruct: Apache-2.0', 'qwen2.5-1.5b-instruct: Apache-2.0', 'wllama: MIT',
+    'llama.cpp: MIT', 'model-ladder: Apache-2.0', 'moonshine-tiny-en: MIT', 'onnxruntime-web: MIT', 'qwen3.5-0.8b: Apache-2.0', 'qwen3.5-2b: Apache-2.0', 'wllama: MIT',
   ])
 })
 

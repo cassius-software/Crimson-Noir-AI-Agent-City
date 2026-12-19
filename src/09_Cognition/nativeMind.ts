@@ -395,6 +395,7 @@ export function createNativeMind(d: NativeDeps): NativeMind {
       try {
         // The runner reads the cap as a whole number (u32): anything else would be refused, so the usual cap goes.
         const cap = d.maxTokens?.() ?? ANSWER_TOKENS
+        // think is always false: the runner then closes the model's thinking block (Qwen3.5 with thinking off).
         const sent: GenRequest = { id, messages: [{ role: 'system', content: system }, { role: 'user', content: req.prompt }], maxTokens: Number.isSafeInteger(cap) && cap > 0 && cap < 2 ** 32 ? cap : ANSWER_TOKENS, think: false }
         const r = await race(Promise.resolve().then(() => host.generate(sent, onEvent)), stop)
         const o = (typeof r === 'object' && r !== null ? r : {}) as { [k: string]: unknown }

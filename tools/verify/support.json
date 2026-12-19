@@ -1685,7 +1685,7 @@
             {
               "what": "When the runner library or the model pin changes, the library alone answers on an arm64 Linux runner with a smaller real model, not the carried one.",
               "file": ".github/workflows/native-llm.yml",
-              "text": "The real-model tests (turn markers, template, an answer that ends by itself, the kept context)",
+              "text": "The real-model tests (hybrid, turn and think markers, the thinking block closed, an answer with no thinking, one asked to think, the kept context)",
               "job": "test"
             },
             {
@@ -2204,7 +2204,7 @@
           "needs": "A step that loads the real model in the package's browser and asks it one question; how fast it answers needs a NixOS machine with a GPU.",
           "proofs": [
             {
-              "what": "The pinned 0.9 GB model is checked by SHA-256 and put at the store path the package's fetch names, so the package is built with the real file.",
+              "what": "The pinned 1.4 GB model is checked by SHA-256 and put at the store path the package's fetch names, so the package is built with the real file.",
               "file": ".github/workflows/nix.yml",
               "text": "fetch gives it (checked by its SHA-256 first)",
               "job": "flake"

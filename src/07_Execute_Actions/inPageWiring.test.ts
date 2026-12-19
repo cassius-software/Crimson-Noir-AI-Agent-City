@@ -34,6 +34,9 @@ const before = (src: string, first: string, second: string, why: string) => {
   assert.ok(b >= 0, `missing ${second}`)
   assert.ok(a < b, why)
 }
+/** Lines of code in this order, each the next line's start apart (any indent), matched literally. */
+const lines = (...l: string[]): RegExp =>
+  new RegExp(l.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\n\\s+'))
 /** The code without its comments (a line comment starts at // not preceded by a colon, as in URLs; JSX comments too). */
 const code = (text: string): string => text.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
@@ -165,11 +168,39 @@ test('App: a file picked or dropped is kept, chosen, and the inpage provider ans
   assert.match(keep, /keepLine = `keeping the model file in this page \$\{[^\n]*\n\s+onCopy\?\.\(done, total\)/)
   before(keep, 'local.setProvider(\'inpage\')', 'local.setModel(kept.name)', 'the provider, then its model')
   // A file the page got by itself (the site's model, siteAuto.ts) leaves the provider as the visitor had it: under auto
-  // a model server on this machine still answers first, and the mind has chosen the file all the same.
-  assert.match(keep, /if \(provider \|\| local\.settings\(\)\.provider === 'inpage'\) \{\n\s+local\.setProvider\('inpage'\)\n\s+local\.setModel\(kept\.name\)\n\s+\}/)
+  // a model server on this machine still answers first, and the mind has chosen the file all the same. Where an
+  // answer or load was under way, the model in use stays until it has ended (inPage.ts chooseWhenIdle, pending), and
+  // the router is not told to choose the file (that would unload the model in use now and stop the answer).
+  assert.match(keep, lines(
+    'const now = inPage.pending() !== kept.name',
+    "if (provider || (now && local.settings().provider === 'inpage')) {",
+    "local.setProvider('inpage')",
+    'local.setModel(kept.name)',
+    '}',
+  ))
   assert.match(keep, /keepLine = `keeping the model file in this page \$\{/, 'the copy\'s progress on the HUD\'s line')
   assert.match(keep, /\} finally \{\n\s+keeping = false\n\s+keepLine = null\n\s+\}/, 'the line is cleared however the copy ends')
-  assert.match(keep, /const warm = !e\.profile\.mobile && !e\.profile\.lite\n\s+if \(warm\) void inPage\.load\(\)/, 'not on a phone or a lite profile (D12)')
+  assert.match(keep, lines(
+    'const warm = !e.profile.mobile && !e.profile.lite',
+    'const load = (): void => {',
+    'void inPage.load().then(',
+    '(line) => e.toast(MODEL_FILE, line),',
+    '(err: unknown) => e.toast(MODEL_FILE, plain(err)),',
+  ), 'not on a phone or a lite profile (D12)')
+  // Loaded at once where nothing held the switch back, else once the mind has made it (never while the model in use
+  // before it is still answering).
+  assert.match(keep, lines(
+    'if (warm && now) load()',
+    'else if (warm) void inPage.chooseWhenIdle(kept.name).then((chosen) => { if (chosen) load() })',
+  ))
+  // The line says when it answers and loads: now, or once what is under way has ended (never "is loading" early).
+  assert.match(APP, /^const ONCE_IDLE = 'once the answer or load under way in this page has ended'$/m)
+  assert.match(keep, lines(
+    "const answers = provider || local.settings().provider === 'inpage'",
+    "? `the inpage provider answers with it ${now ? 'now' : ONCE_IDLE}`",
+    ": `it answers whenever no model server on this machine does${now ? '' : `, ${ONCE_IDLE}`}`",
+    "const loads = warm ? (now ? ', and it is loading' : ', and it loads then') : ''",
+  ))
   // D18: a served page, not isolated, with the service worker: one line, never a confirm().
   assert.match(keep, /if \(!hinted && \/\^https\?:\$\/\.test\(window\.location\.protocol\) && window\.crossOriginIsolated !== true && navigator\.serviceWorker\?\.controller\) \{\n\s+hinted = true\n\s+e\.toast\(MODEL_FILE, 'reload once to let the model use more than one thread'\)/)
   assert.doesNotMatch(APP_CODE, /\bconfirm\(/)

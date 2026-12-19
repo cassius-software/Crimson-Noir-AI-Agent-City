@@ -3,13 +3,15 @@ The model ladder (Q4_K_M GGUF files): the local models a build chooses from, sma
 
 This directory records the ladder of local models Crimson Noir: Agent City chooses from for each machine
 (src/09_Cognition/modelLadder.ts: the biggest one the machine can just about run). The models' weights are NOT in
-this repository, NOT in the page file (dist/index.html) and NOT in any build made from this change: the ladder and
-the rule that picks a rung are recorded here first, and no build yet carries or fetches any of these files. A build
-that does will fetch them from Hugging Face only, at the pinned revision, and keep nothing unless every file's size
-and SHA-256 are exactly these (SHA256SUMS beside this file has the same lines; the model-ladder workflow checks each
-pin against Hugging Face, each licence text below against the official repository's, byte for byte, and what this
-notice says below of the NOTICE and licence files at each repository's root and of the licence each names, at the
-pinned revision; that workflow had not yet run on CI when these lines were written, on 22 November 2026).
+this repository and NOT in the page file (dist/index.html). The two smallest rungs are the models the builds use
+today, each from its own folder with its own notice and its own copy of the licence: the web copy serves Qwen3.5 0.8B
+beside its page (third_party/qwen3.5-0.8b/), and the desktop apps and the NixOS package carry Qwen3.5 2B
+(third_party/qwen3.5-2b/). No build yet carries or fetches the other rungs, and no build picks a rung by the machine
+yet. A build that does will fetch them from Hugging Face only, at the pinned revision, and keep nothing unless every
+file's size and SHA-256 are exactly these (SHA256SUMS beside this file has the same lines; the model-ladder workflow
+checks each pin against Hugging Face, each licence text below against the official repository's, byte for byte, and
+what this notice says below of the NOTICE and licence files at each repository's root and of the licence each names,
+at the pinned revision; it passed on its first run on CI, on 28 November 2026).
 
   Qwen3.5 0.8B        Qwen_Qwen3.5-0.8B-Q4_K_M.gguf                579615840 bytes
   Qwen3.5 2B          Qwen_Qwen3.5-2B-Q4_K_M.gguf                 1396198496 bytes

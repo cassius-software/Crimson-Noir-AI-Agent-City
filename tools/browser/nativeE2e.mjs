@@ -117,7 +117,7 @@ const HOLD_MS = 300
  * above every in-page wait, so a script that waited in vain still returns what it saw.
  */
 const SCRIPT_MS = 180_000
-/** How long the installed app's carried file may take to check (a gigabyte), ms: 30 s below SCRIPT_MS. */
+/** How long the installed app's carried file may take to check (about 1.4 GB), ms: 30 s below SCRIPT_MS. */
 const PACKAGED_MODEL_MS = 150_000
 /** How long the console's answer may take in the page (the tiny model's, or the carried model's first words), ms. */
 const CONSOLE_MS = 150_000

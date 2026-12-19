@@ -44,13 +44,17 @@ import { TaskRouter } from './08_Swarm/taskRouter.ts'
 import { deferredLedger, followRecruiter, indexedDbLedger, memoryBridge, SwarmMemory } from './08_Swarm/memory.ts'
 import { airgapInstalled, loopbackFetch } from './02_Define_The_Rules/airgap.ts'
 import { shellGpuMemory, shellModel, shellModelFetch, shellRunner } from './07_Execute_Actions/desktopShell.ts'
-import type { InPageMind } from './09_Cognition/inPage.ts'
+import type { InPageMind, InUseLocks } from './09_Cognition/inPage.ts'
 import type { PageDevice } from './09_Cognition/pageMind.ts'
 import { runtimeMode } from './09_Cognition/inPageCaps.ts'
 import { fits, placement, type GpuMode, type PlanEnv } from './09_Cognition/inPagePlan.ts'
 import { createModelStore, roomRefusal, workerCopy, workerPart, type KeptModel, type PartSession } from './09_Cognition/modelStore.ts'
-import { APP_MODEL, SITE_MANIFEST, SITE_MODEL, downloadSiteModel, fetchSiteModel, launcherServes, parseManifest, siteUrl, type SiteFetch, type SiteModelFrom, type SiteModelHost, type SiteModelLine, type SiteModelOffer, type SiteModelPin, type SiteModelProgress } from './09_Cognition/siteModel.ts'
-import { createAutoRecord, createSiteAuto, readLink, type AutoFacts, type AutoLocks, type AutoStore } from './09_Cognition/siteAuto.ts'
+import { APP_MODEL, RETIRED, SITE_MANIFEST, SITE_MODEL, downloadSiteModel, fetchSiteModel, launcherServes, parseManifest, siteUrl, type SiteFetch, type SiteModelFrom, type SiteModelHost, type SiteModelLine, type SiteModelOffer, type SiteModelPin, type SiteModelProgress } from './09_Cognition/siteModel.ts'
+import {
+  createAutoRecord, createLoadedMark, createSiteAuto, formerInUse, formerKept, healChoice, keepReplacing, ownChoice,
+  ownModel, readLink, tidyFormer, type AutoFacts, type AutoLocks, type AutoStore, type FormerHost, type KeptName,
+  type LoadedMark,
+} from './09_Cognition/siteAuto.ts'
 import { createSiteJob, SiteJobHeld, type SiteJobHow } from './09_Cognition/siteJob.ts'
 import { bindBrain, createBrainReadout, readBrain, subscribeBrain, type SiteFacts } from './09_Cognition/brainReadout.ts'
 import CopyWorker from './09_Cognition/modelStore.worker.ts?worker&inline'
@@ -286,6 +290,16 @@ const launcherSource = Object.freeze<ModelSource>({
   coming: "the launcher's model is being copied into this page",
 })
 
+/**
+ * Where Sloane's model comes from on this build: the Windows app reads the one its installer put beside it, through
+ * the shell; the page the NixOS launcher opened with models=1 asks the launcher; any other page is the web copy's (or
+ * has nothing beside it: webSource.served).
+ */
+const modelSource = (): ModelSource => {
+  const shellFetch = shellModelFetch(APP_MODEL)
+  return shellFetch ? appSource(shellFetch) : launcherServes(window.location.href) ? launcherSource : webSource
+}
+
 /** `make()` the first time it is asked for, and the same value every time after. */
 function once<T>(make: () => T): () => T {
   let made: { value: T } | null = null
@@ -365,6 +379,11 @@ const PAGE_MIND = (): Promise<PageMindModule> => (pageMindLoad ??= import('./09_
 }))
 /** The toasts' title for the model file kept in this page. */
 const MODEL_FILE = 'Model file'
+/**
+ * When a model file the page kept by itself answers and loads, where an answer or a load was under way as it was kept
+ * (it is chosen at once, and the model in use stays until then: inPage.ts chooseWhenIdle).
+ */
+const ONCE_IDLE = 'once the answer or load under way in this page has ended'
 /** The page's local storage for the site model's record (09_Cognition/siteAuto.ts), or null where the browser refuses it. */
 const autoStore = (): AutoStore | null => {
   try {
@@ -378,6 +397,35 @@ const autoLocks = (): AutoLocks | null => {
   const l = (navigator as { locks?: Partial<AutoLocks> }).locks
   return l && typeof l.request === 'function' && typeof l.query === 'function' ? (l as AutoLocks) : null
 }
+/**
+ * The page's Web Locks for the in-page mind's in-use locks (09_Cognition/inPage.ts InUseLocks: a tab's forget of the
+ * site's former model waits while another tab of this build has it chosen or loaded), or null where there are none.
+ */
+const inUseLocks = (): InUseLocks | null => {
+  const l = (navigator as { locks?: Partial<InUseLocks> }).locks
+  return l && typeof l.request === 'function' && typeof l.query === 'function' ? (l as InUseLocks) : null
+}
+/**
+ * What the in-page mind is handed about the model `source` served or carried before (09_Cognition/siteModel.ts
+ * RETIRED), in the city and the console alike: the page's Web Locks for its in-use locks (where the browser has Web
+ * Locks, another tab's forget of that former model leaves it kept, for a later tidy, while this tab has it chosen or
+ * loaded), the heal of a choice of it no longer kept to the source's current pin (siteAuto.ts healChoice), and the
+ * pin's load (a file of its name and size) noted in `mark` (siteAuto.ts createLoadedMark: the former copy is
+ * forgotten only once the pin has loaded on this device), then `loaded` told of it.
+ */
+const formerMind = (
+  source: ModelSource,
+  mark: LoadedMark = createLoadedMark(autoStore(), source.pin),
+  loaded: (m: KeptModel) => void = noop,
+) => ({
+  inUseLocks: inUseLocks(),
+  heal: (chosen: string, kept: readonly KeptName[]) => healChoice(chosen, kept, source.pin, RETIRED[source.from]),
+  onLoaded: (m: KeptModel) => {
+    if (m.name !== source.pin.file || m.bytes !== source.pin.bytes) return
+    mark.note()
+    loaded(m)
+  },
+})
 /** How long after the page has its focus back a file picker that said nothing (no change, no cancel) counts as closed. */
 const PICK_SETTLE_MS = 1000
 
@@ -652,6 +700,8 @@ function ttyBridge(vram: string | null): TerminalBridge {
       runner: shellRunner(),
       gpuMemory: shellGpuMemory,
       vram,
+      // The console alone runs no start of its own: its in-page mind heals a stale choice and notes the pin's load.
+      ...formerMind(modelSource()),
     })).then(({ router, inPage, native }) => {
       // The brain readout (09_Cognition/brainReadout.ts) over the console's router: `ask` prints its brain row. A
       // forget (ask file forget) is told to it, as the city's console tells its own.
@@ -1725,6 +1775,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // router has none: a model is never loaded while the city is still being built.
         // Tells the brain readout (made below, once the site's model's job exists) that something it shows changed.
         let brainHeard = noop
+        // Where Sloane's model comes from on this build (modelSource above), and whether its pin has loaded on this
+        // device (siteAuto.ts createLoadedMark), which the in-page mind notes; told once it has (set below).
+        const source = modelSource()
+        const loadedMark = createLoadedMark(autoStore(), source.pin)
+        let onPageLoaded: (m: KeptModel) => void = noop
         const device = (): PageDevice => ({
           mobile: e.profile.mobile, lite: e.profile.lite, gpuClass: e.profile.gpuClass,
           cores: navigator.hardwareConcurrency || 4, memoryGb: deviceMemory(), isolated: canShareMemory(), f16: e.gpuF16,
@@ -1751,6 +1806,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             servers: !e.profile.mobile,
             blamed: () => local.provider === 'auto' || local.provider === 'native',
           }),
+          // Where the browser has Web Locks, each tab's mind of this build holds a lock for each file it has chosen
+          // or loaded, so another tab's forget of the site's former model leaves that file kept, for a later tidy
+          // (a tab of an earlier build holds none); a choice of a former model's file no longer kept heals to the
+          // current pin; the pin's load is noted.
+          ...formerMind(source, loadedMark, (m) => onPageLoaded(m)),
         })
         // While the app checks its file (it hashes it on first launch), it is asked again, from memory, about once a
         // second until the check is done, and again after each change the router announces (an answer stopped after the
@@ -1974,15 +2034,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // once so the first ask does not wait, a phone only when asked. One file is copied at a time; files kept earlier
         // stay kept until forgotten. Where this page cannot run the model, inPage.keep refuses before anything is copied
         // or chosen, so the provider is left as it was.
-        // Where Sloane's model comes from on this build (ModelSource above): the Windows app reads the one its installer
-        // put beside it, through the shell; the page the NixOS launcher opened with models=1 asks the launcher; any
-        // other page is the web copy's (or has nothing beside it: webSource.served).
-        const shellFetch = shellModelFetch(APP_MODEL)
-        const source = shellFetch ? appSource(shellFetch) : launcherServes(window.location.href) ? launcherSource : webSource
         let keeping = false
         let hinted = false
         // Set while the site's model is got (below, by Sloane's card or by the page itself), from its start to its
-        // hand-off to keepPicked: a pick, a drop or the console is refused until then (it says to wait or stop it), so
+        // hand-off to keepWith: a pick, a drop or the console is refused until then (it says to wait or stop it), so
         // neither keep throws the other's file away or unchooses it.
         let fetching = false
         // `provider` false: the page got the file by itself, so the provider is left as the visitor had it (auto by
@@ -2006,7 +2061,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             keeping = false
             keepLine = null
           }
-          if (provider || local.settings().provider === 'inpage') {
+          // Chosen by the keep. Where the page kept it by itself with an answer or load under way, the model in use
+          // stays until that has ended (inPage.ts adopt with idle, pending): the router is not told to choose it (the
+          // mind has it chosen already; telling the router would unload that model now and stop the answer).
+          const now = inPage.pending() !== kept.name
+          if (provider || (now && local.settings().provider === 'inpage')) {
             local.setProvider('inpage')
             local.setModel(kept.name)
           }
@@ -2017,9 +2076,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             e.toast(MODEL_FILE, 'reload once to let the model use more than one thread')
           }
           const warm = !e.profile.mobile && !e.profile.lite
-          if (warm) void inPage.load().then((line) => e.toast(MODEL_FILE, line), (err: unknown) => e.toast(MODEL_FILE, plain(err)))
-          const answers = provider || local.settings().provider === 'inpage' ? 'the inpage provider answers with it now' : 'it answers whenever no model server on this machine does'
-          return `${kept.name} is kept in this page (${sizeText(kept.bytes)}${kept.durable ? '' : ', for this visit only'}): ${answers}${warm ? ', and it is loading' : ''}`
+          const load = (): void => {
+            void inPage.load().then(
+              (line) => e.toast(MODEL_FILE, line),
+              (err: unknown) => e.toast(MODEL_FILE, plain(err)),
+            )
+          }
+          if (warm && now) load()
+          else if (warm) void inPage.chooseWhenIdle(kept.name).then((chosen) => { if (chosen) load() })
+          const answers = provider || local.settings().provider === 'inpage'
+            ? `the inpage provider answers with it ${now ? 'now' : ONCE_IDLE}`
+            : `it answers whenever no model server on this machine does${now ? '' : `, ${ONCE_IDLE}`}`
+          const loads = warm ? (now ? ', and it is loading' : ', and it loads then') : ''
+          const size = `${sizeText(kept.bytes)}${kept.durable ? '' : ', for this visit only'}`
+          return `${kept.name} is kept in this page (${size}): ${answers}${loads}`
         }
         /** A pick from the Menu or a drop: what was kept, or why not, as a toast (the console prints its own). */
         const keepAndSay = (chosen: Promise<File[] | null>): void => {
@@ -2041,51 +2111,103 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // manifest (the app: the shell's word that the file is there) is asked once a visit, when either first needs it, and the model is fetched only after the device's
         // limits (inPagePlan.ts fits) and the storage's room (modelStore.ts roomRefusal) have said yes, so nothing is
         // downloaded that could not be kept or run here. It arrives checked against the pin this page was built with, and
-        // is then kept exactly as a picked file is (keepPicked: the copy, the model chosen, the desktop's warm load). One
-        // job gets it at a time (siteJob.ts), whoever started it: the card and its chip show its progress and its Stop.
+        // is then kept as a picked file is (keepWith: the copy, the model chosen, the desktop's warm load), except
+        // that the page's own keep lets an answer or load under way end first (inPage.ts chooseWhenIdle). One job
+        // gets it at a time (siteJob.ts), whoever started it: the card and its chip show its progress and its Stop.
         // The city's end stops a download in flight.
         const siteEnd = new AbortController()
         const pin = source.pin
+        // What this source served or carried before its pin moved (siteModel.ts RETIRED): a kept file of that name and
+        // size is the page's former copy, not the visitor's own, and it is forgotten once the new one is kept and has
+        // loaded on this device (loadedMark above, noted by the in-page mind's load of it).
+        const retired = RETIRED[source.from]
         let offered: Promise<SiteModelOffer | null> | null = null
         // What the page knows of the site's model for the brain readout (below), as it last read or heard it: whether
-        // the source offers it (null: not asked yet), whether it is kept in this page, and the line the page's own start
-        // ended with. Each is noted where the page reads it anyway; the readout itself reads nothing but these.
+        // the source offers it (null: not asked yet), whether it is kept in this page, the former model kept there (its
+        // file's name, or null), and the line the page's own start ended with. Each is noted where the page reads it
+        // anyway; the readout itself reads nothing but these.
         let siteOffered: boolean | null = null
         let siteKept = false
+        let siteFormer: string | null = null
         let siteDecided: string | null = null
+        // Whether the pin has loaded on this device, as last read or noted, and the models kept as last listed
+        // (Sloane's card reads whether the former model is the one chosen or in use from it: siteHost former).
+        let siteLoaded = loadedMark.has()
+        let siteList: readonly KeptName[] = []
+        const noteFormer = (kept: readonly KeptName[]): void => {
+          siteList = kept
+          siteFormer = formerKept(kept, retired)?.name ?? null
+        }
         // A copy kept for this visit only (the storage refused it) is as good as a lasting one until the page closes.
         const keptSite = async (): Promise<KeptModel | null> => {
-          const had = (await PAGE_MODELS().list()).find((m) => m.name === pin.file && m.bytes === pin.bytes) ?? null
+          const list = await PAGE_MODELS().list()
+          const had = list.find((m) => m.name === pin.file && m.bytes === pin.bytes) ?? null
           siteKept = had !== null
+          noteFormer(list)
           brainHeard()
           return had
+        }
+        // The former model's forget, once the new one is kept and has loaded here (siteAuto.ts keepReplacing), at the
+        // pin's load (onPageLoaded below) or at a later visit's start (tidyFormer): by name through the in-page mind,
+        // and only where every kept file of that name is the former pin's size, it is neither the file chosen now
+        // nor the one this tab's in-page model holds, and no other tab of this build has it chosen or loaded as its
+        // Web Locks tell (forgetFormer). Each list is noted for the brain readout as well.
+        const formerHost: FormerHost = {
+          kept: async () => {
+            const list = await PAGE_MODELS().list()
+            noteFormer(list)
+            brainHeard()
+            return list
+          },
+          chosen: () => inPage.settings().model,
+          using: () => inPage.inUse(),
+          loaded: () => (siteLoaded = loadedMark.has()),
+          inUse: (name) => inPage.othersUse(name),
+          forget: (name) => inPage.forget(name),
+        }
+        // The pin's load in this page (noted in loadedMark already): the former model, kept until a model that runs
+        // here replaced it, is forgotten now where the rules allow (said in a toast).
+        onPageLoaded = () => {
+          siteLoaded = true
+          brainHeard()
+          void tidyFormer(formerHost, pin, retired).then((line) => { if (line) e.toast(MODEL_FILE, line) })
+        }
+        /** Why this device cannot run the model at all (its limits: inPagePlan.ts fits), or null; asks nothing. */
+        const siteUnfit = (): string | null => {
+          const env: PlanEnv = { ...device(), gpuMode: 'auto', gpuFailed: false }
+          const fit = fits([{ name: pin.file, bytes: pin.bytes }], env, placement(env))
+          return fit.ok ? null : fit.reason
         }
         /**
          * Why this device or its storage cannot take the model now, or null (the same checks a tap meets). A part to
          * pick up counts only what is still to come: its bytes are in the storage's use already.
          */
         const siteRefusal = async (): Promise<string | null> => {
-          const env: PlanEnv = { ...device(), gpuMode: 'auto', gpuFailed: false }
-          const fit = fits([{ name: pin.file, bytes: pin.bytes }], env, placement(env))
-          if (!fit.ok) return fit.reason
+          const unfit = siteUnfit()
+          if (unfit !== null) return unfit
           const room = await PAGE_MODELS().usage()
           if (!room) return null
           const part = await PAGE_MODELS().part(pin)
           return part ? roomRefusal(pin.bytes - part.at, room, true) : roomRefusal(pin.bytes, room)
         }
-        const autoRecord = createAutoRecord(autoStore(), autoLocks())
+        // The record is about this source's pin: one written under the pin it served before holds nothing back.
+        const autoRecord = createAutoRecord(autoStore(), autoLocks(), pin)
         /** What the page's own start decides by (siteAuto.ts AutoFacts), read now, with no request. */
         const siteFacts = async (): Promise<AutoFacts> => {
-          const kept = await PAGE_MODELS().list().catch(() => [])
+          // Null: the list could not be read, so no kept file is known to be the site's former model.
+          const listed = await PAGE_MODELS().list().catch(() => null)
+          const kept = listed ?? []
           const chosen = inPage.settings().model
           const caps = PAGE_RUNTIME().caps()
           // As read now, for the brain readout too.
           siteKept = kept.some((m) => m.name === pin.file && m.bytes === pin.bytes)
+          noteFormer(kept)
           brainHeard()
           return {
             cannot: PAGE_MODEL_REFUSAL(),
             provider: local.settings().provider ?? 'auto',
-            own: chosen !== null && chosen !== pin.file ? chosen : (kept.find((m) => m.name !== pin.file)?.name ?? null),
+            // The site's former model, kept by that name and size, is not the visitor's own (siteAuto.ts ownModel).
+            own: ownModel(chosen, kept, pin, listed !== null ? retired : []),
             busy: keeping ? 'a model file is being kept in this page just now' : fetching ? `${source.coming} already` : null,
             kept: kept.some((m) => m.name === pin.file && m.bytes === pin.bytes),
             // The storage must answer, not only exist: a browser that blocks the site's data has the call and refuses it.
@@ -2095,12 +2217,16 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             link: source.online ? readLink(navigator) : null,
           }
         }
-        /** Why the page's own download is not wanted now (the visitor chose a provider or a model of their own since). */
-        const autoChoice = (): string | null => {
+        /**
+         * Why the page's own download is not wanted now (the visitor chose a provider or a model of their own since),
+         * by the models `kept` as listed when it arrived: the site's former model chosen is not their own (ownChoice).
+         * Null (the list could not be read): any chosen file but the pin's counts as theirs, as before.
+         */
+        const autoChoice = (kept: readonly KeptName[] | null): string | null => {
           const provider = local.settings().provider ?? 'auto'
           if (provider !== 'auto' && provider !== 'inpage') return `the ${provider} provider is chosen`
-          const chosen = inPage.settings().model
-          return chosen !== null && chosen !== pin.file ? `a model file of your own (${chosen}) is chosen` : null
+          const chosen = ownChoice(inPage.settings().model, kept ?? [], pin, kept !== null ? retired : [])
+          return chosen !== null ? `a model file of your own (${chosen}) is chosen` : null
         }
         const siteJob = createSiteJob(async (how, onProgress, signal) => {
           const cannot = PAGE_MODEL_REFUSAL()
@@ -2127,7 +2253,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             facts: (): SiteFacts => ({
               from: source.from, file: pin.file, title: pin.title, bytes: pin.bytes,
               served: source.served(), refusal: PAGE_MODEL_REFUSAL(), offered: siteOffered,
-              kept: siteKept || inPage.settings().model === pin.file, decided: siteDecided,
+              kept: siteKept || inPage.settings().model === pin.file, decided: siteDecided, former: siteFormer,
+              loaded: siteLoaded,
             }),
             job: siteJob,
           },
@@ -2138,9 +2265,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
          * The job's work (siteJob above): the checks, then the download, straight into a part in the page's storage
          * where a worker can write it (modelStore.ts openPart: picked up where an earlier one stopped, with Range and
          * If-Range, siteModel.ts downloadSiteModel) and then kept from there (commitPart, through keepWith); where it
-         * cannot (no synchronous handle in a worker, no storage the page may write), downloaded whole and handed to
-         * keepPicked, as before. A Stop, the connection turning costly or the city's end leaves the part to be picked
-         * up; what is not the pinned model is deleted.
+         * cannot (no synchronous handle in a worker, no storage the page may write), downloaded whole and kept
+         * through keepWith as a picked file is (inPage.keep), with idle for the page's own (as the commit is). A
+         * Stop, the connection turning costly or the city's end leaves the part to be picked up; what is not the
+         * pinned model is deleted.
          */
         const siteWork = async (how: SiteJobHow, onProgress: (p: SiteModelProgress) => void, signal: AbortSignal): Promise<string> => {
           if (keeping || fetching) throw new Error('a model file is being kept in this page already: wait for it to finish')
@@ -2148,6 +2276,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           fetching = true
           let file: File | null = null
           let part: PartSession | null = null
+          let listed: readonly KeptName[] | null = null
           let shown = -1
           let shownPct = -1
           const told = (done: number, total: number): void => {
@@ -2168,8 +2297,17 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               // known to it, and choosing it cannot fail halfway with the provider already switched.
               await inPage.installed().catch(() => [])
               local.setProvider('inpage')
-              local.setModel(had.name)
-              return `${had.name} is kept in this page already: the inpage provider answers with it now`
+              // A tap chooses it at once, as a pick does: a model in use that is not it is unloaded, and an answer it
+              // is giving stops (the visitor asked for this one). The page's own start chooses it too, but leaves a
+              // model in use that is not it until the answer or load already in flight has ended (inPage.ts
+              // chooseWhenIdle), so nothing the visitor did not ask for stops one.
+              if (how === 'tap') local.setModel(had.name)
+              else void inPage.chooseWhenIdle(had.name)
+              const when = inPage.pending() === had.name ? ONCE_IDLE : 'now'
+              // Kept already: the site's former model, if it is still kept beside it, goes now where the rules allow
+              // (keepReplacing).
+              const line = `${had.name} is kept in this page already: the inpage provider answers with it ${when}`
+              return await keepReplacing(async () => line, formerHost, pin, retired)
             }
             const refused = await siteRefusal()
             if (refused !== null) throw new Error(refused)
@@ -2178,6 +2316,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             part = await PAGE_MODELS().openPart(pin)
             if (part !== null) await downloadSiteModel(source.fetch, pin, part, told, stop, source.from)
             else file = await fetchSiteModel(source.fetch, pin, told, stop, source.from)
+            // The models kept now, for the page's own download's choice check below (null: not read, so a former
+            // model's name chosen counts as the visitor's own there).
+            listed = how === 'auto' ? await PAGE_MODELS().list().catch(() => null) : null
             // A Stop, or the city's end, that came as the last bytes did: nothing is kept or chosen (a whole part
             // waits: the next try reads it back and hashes it again, and keeps it with nothing more asked).
             signal.throwIfAborted()
@@ -2191,7 +2332,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           }
           // The page's own download is not kept over a choice the visitor made while it came (a provider, a model of
           // their own): it ends stopped, not short, and the next visit decides again.
-          const other = how === 'auto' ? autoChoice() : null
+          const other = how === 'auto' ? autoChoice(listed) : null
           if (other !== null) {
             part?.release()
             throw new SiteJobHeld('choice', other)
@@ -2200,14 +2341,24 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           // card drops its Stop now (step 'keep'), not at the copy's first progress after the header check.
           onProgress({ step: 'keep', done: 0, total: pin.bytes })
           const keeps = (done: number, total: number): void => onProgress({ step: 'keep', done, total })
+          // The page's own download chooses the file at once but leaves the model in use until the answer or load
+          // already in flight has ended (inPage.ts adopt with idle), so an answer the former model is giving runs to
+          // its end; a tap's keep unloads it at once, as a pick does (an answer under way then stops: the visitor
+          // asked for this).
+          const idle = how === 'auto'
+          const commit = (progress: (done: number, total: number) => void): Promise<KeptModel> =>
+            inPage.adopt(() => PAGE_MODELS().commitPart(part as PartSession, pin, progress), { idle })
           const kept = part !== null
-            ? keepWith((progress) => inPage.adopt(() => PAGE_MODELS().commitPart(part as PartSession, pin, progress)), keeps, how === 'tap').finally(() => part?.release())
-            : keepPicked([file as File], keeps, how === 'tap')
-          return kept.then((line) => {
+            ? keepWith(commit, keeps, how === 'tap').finally(() => part?.release())
+            : keepWith((progress) => inPage.keep([file as File], progress, { idle }), keeps, how === 'tap')
+          // Only once it is kept is the site's former model forgotten, and only once the pin has loaded here
+          // (siteAuto.ts keepReplacing): a download that failed or was stopped never reaches here, so the former copy
+          // stays kept, and chosen where it was.
+          return keepReplacing(() => kept.then((line) => {
             // Kept, as the brain readout knows before the job says done (a forget reads it again: modelBridge below).
             siteKept = true
             return line
-          })
+          }), formerHost, pin, retired)
         }
         const siteHost = Object.freeze<SiteModelHost>({
           offer: async (): Promise<SiteModelLine | null> => {
@@ -2225,6 +2376,14 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           },
           job: siteJob,
           from: source.from,
+          // The former model's plain name while it is the in-page model chosen or in use (siteAuto.ts formerInUse, by
+          // the models as last listed): Sloane's card then offers the current pin under her reply (siteOffer.ts), so
+          // the button a held start points to is there while the former model answers. Not where this device cannot
+          // run the current pin at all: a tap could only fail, and the start says that reason, not the button.
+          former: () => {
+            if (siteUnfit() !== null) return null
+            return formerInUse(inPage.settings().model, inPage.inUse(), siteList, retired)?.title ?? null
+          },
         })
         // The page gets the site's model by itself, once a city, when the city is first on screen (GuiShell's effect
         // below calls it once the veil is gone): siteAuto.ts createSiteAuto runs it (the browser can run and keep it,
@@ -2263,6 +2422,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           job: siteJob,
           say: (line) => e.toast(MODEL_FILE, line),
           now: Date.now,
+          // A former model an earlier visit left beside the kept pin (the pin had not loaded here yet, this tab or
+          // another had it in use, or the page closed between the keep and its forget).
+          tidy: () => tidyFormer(formerHost, pin, retired),
         }, pin, 'Sloane', source.from)
         siteAutoRef.current = siteAuto
         // The line it ends with (GuiShell's effect below hears it) is the brain readout's too: the first one, since a

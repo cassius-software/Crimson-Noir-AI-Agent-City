@@ -58,7 +58,7 @@ on:
       - native/llm/**
       - src/09_Cognition/siteModel.ts
       - tools/web/siteModel.mjs
-      - third_party/qwen2.5-1.5b-instruct/**
+      - third_party/qwen3.5-2b/**
       - third_party/llama.cpp/**
       - tools/browser/nativeE2e.mjs
       - tools/browser/tinyGguf.mjs
@@ -419,7 +419,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      # Every target's files land on this one runner: eight of them about a gigabyte each, the Linux packages and the
+      # Every target's files land on this one runner: eight of them about 1.4 GB each, the Linux packages and the
       # macOS .dmg and zipped .app, each carrying the model.
       - name: Room on the disk for every target's files
         run: |

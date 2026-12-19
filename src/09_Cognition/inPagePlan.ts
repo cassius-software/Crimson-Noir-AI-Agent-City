@@ -49,6 +49,18 @@ export type Fit = { ok: true; warn?: string } | { ok: false; reason: string }
 
 /** The whole load may take this long before it is given up, ms: a phone reading a large file and building the model. */
 export const LOAD_MS = 600_000
+/**
+ * How many tokens one thinking block may take of an answer capped at `maxTokens`: half, the rest left for its words.
+ * The runtime then closes the block itself (llama.cpp's reasoning budget, which writes THINK_BUDGET_MESSAGE and the
+ * close tag), so an answer asked to think always comes to its words: Qwen3.5 0.8B, asked to think in CI's browser
+ * check without one, thought through all 2,048 tokens of a desktop's cap and said nothing. The apps' runner has the
+ * same rule and words (native/llm/src/gen.rs think_budget, THINK_BUDGET_MESSAGE; a test holds them equal).
+ */
+export function thinkBudget(maxTokens: number): number {
+  return Math.floor(maxTokens / 2)
+}
+/** What the runtime writes into a thinking block that reached its budget, before the close tag (never shown). */
+export const THINK_BUDGET_MESSAGE = '\n\nThat is enough thinking: time to answer.\n'
 /** The runtime must report that it started within this, ms: a damaged runtime binary hangs the load forever with no error (spike). */
 export const START_MS = 30_000
 /** A loaded model nobody has asked anything for this long is unloaded, ms, so its memory goes back to the city. */

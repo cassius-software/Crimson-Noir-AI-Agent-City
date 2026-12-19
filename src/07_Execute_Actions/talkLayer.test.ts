@@ -392,7 +392,7 @@ test('her wide card is a column: Close above and her field with its buttons belo
   assert.equal(forms.match(/<form onSubmit=\{submit(?:Goal)?\} className=[^>]*\bshrink-0\b/g)?.length, 3, 'the name, the goal and the conversation\'s')
   assert.match(forms, /className=\{`\$\{chatTop \? 'mt-2' : gap\} flex shrink-0 items-center gap-2`\}/, 'the usual gap under her line where nothing stands over the conversation\'s field')
   assert.match(card, /<div className=\{chatTop \? gap : undefined\} data-chat=\{talk\?\.state \?\? 'none'\}>/, 'the conversation\'s state stays on the card for the smoke run, with no margin of its own when empty')
-  assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped'\n/)
+  assert.match(CONCIERGE, /const chatTop = replying \|\| talk\?\.state === 'none' \|\| talk\?\.state === 'slow' \|\| talk\?\.state === 'failed' \|\| talk\?\.state === 'held' \|\| talk\?\.state === 'stopped' \|\| formerRow\n/)
   // The fine print shrinks to two lines that scroll before the card itself would; the site's strip keeps its size.
   assert.match(card, /\$\{wide \? 'min-h-\[calc\(2\.75em_\+_11px\)\] shrink-\[1000\] overflow-y-auto overscroll-contain' : ''\} border-t text-\[11px\] leading-snug \$\{rule\} \$\{muted\}`\} data-notice="orc">/)
   assert.match(card, /flex shrink-0 items-center gap-3 border-t \$\{rule\}`\} data-site-strip=/)

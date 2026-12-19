@@ -37,6 +37,7 @@ import { pageHand } from './padNav.ts'
 import { GlyphKey } from './Hud.tsx'
 import type { SiteModelFrom, SiteModelHost, SiteModelLine, SiteModelProgress } from '../09_Cognition/siteModel.ts'
 import type { SiteJobState } from '../09_Cognition/siteJob.ts'
+import { siteOffer } from '../09_Cognition/siteOffer.ts'
 import type { Nudge } from '../09_Cognition/tutorial.ts'
 import type { LaneLine } from '../08_Swarm/team.ts'
 import { phaseLine, type Chat, type ChatTurn, type Voice } from './onboarding/voice.ts'
@@ -89,7 +90,7 @@ const TALK_KEPT = 16
 /** What Sloane says when no model answers this page: plainly that none does, and what they can still do. */
 const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat. I can still change the city for you: try “make it night”.'
 /** A model file small enough for a first visit, named in the hint beside the picker (it runs on a processor alone). */
-const SMALL_MODEL_HINT = 'A small model file runs right in this page: a .gguf such as Qwen2.5 0.5B Instruct at Q4_K_M, about 0.4 GB.'
+const SMALL_MODEL_HINT = 'A small model file runs right in this page: a .gguf such as Qwen3.5 0.8B at Q4_K_M, about 550 MB.'
 /** A page Ollama answers by default (localhost, 127.0.0.1 and 0.0.0.0 on any port; not [::1]). */
 const LOOPBACK_PAGE = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?$/
 /** The card's line for a reply. */
@@ -360,9 +361,11 @@ export interface ConciergeProps {
   appModel?: AppModelLine | null
   /**
    * Optional: the model this site serves beside the page (09_Cognition/siteModel.ts, built by App.tsx), offered when no
-   * model answers: one tap downloads it, checks it, keeps it and asks the last turn again. The page may get it by itself
-   * too (09_Cognition/siteAuto.ts): either way its one job (siteJob.ts) shows its progress and its Stop here, on the
-   * conversation, on the card's other views and on the chip. Null: nothing to offer.
+   * model answers: one tap downloads it, checks it, keeps it and asks the last turn again; and under her reply while
+   * the in-page model chosen or in use is the one the site served before (siteOffer.ts: a returning visitor's
+   * page may wait for this button). The page may get it by itself too (09_Cognition/siteAuto.ts): either way its one
+   * job (siteJob.ts) shows its progress and its Stop here, on the conversation, on the card's other views and on the
+   * chip. Null: nothing to offer.
    */
   siteModel?: SiteModelHost | null
   /** Optional: the lanes of the team the host opened for the brief (08_Swarm/team.ts lines), shown under it as they run. */
@@ -491,10 +494,15 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   /** Whether the card is on a conversation, read when a download ends minutes after the render that started it. */
   const onChat = useRef(false)
   useEffect(() => { onChat.current = dialogue.brief?.chat === true })
-  const offering = talk?.state === 'none' && siteModel !== null && !noPageModel
-  // Asked again at each conversation that ends with no model, and after each try to get it: whether the site serves it
-  // (the host asks the manifest once a visit, again only after the site could not be reached) and whether this
-  // browser keeps it now, so the button never says "kept" of a copy that has gone, nor hides an offer for good.
+  /** The model the site served before, while it is the in-page model chosen or in use (read from memory), or null. */
+  const former = siteModel?.former?.() ?? null
+  /** Where the site's model is offered in this conversation: in place of a reply, under one, or not at all. */
+  const offer = siteOffer(talk?.state, former)
+  const offering = offer !== null && siteModel !== null && !noPageModel
+  // Asked again at each conversation that ends with no model, or whose reply comes while the former model is chosen
+  // or in use, and after each try to get it: whether the site serves it (the host asks the manifest once a visit,
+  // again only after the site could not be reached) and whether this browser keeps it now, so the button never says
+  // "kept" of a copy that has gone, nor hides an offer for good.
   const noneOf = talk?.id
   const fetchingSite = getting !== null
   useEffect(() => {
@@ -997,9 +1005,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // One filled button a view: while the conversation offers a model (the site's, or a file to choose) the offer is it,
   // and Send stands beside it as a plain button.
   const offered = talk?.state === 'none' && !getting && (!!site || (!!onPickModel && !noPageModel))
-  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason): the field keeps
-  // the card's usual gap under her line where it does not.
-  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped'
+  // Whether the offer under a reply shows (siteOffer.ts 'former'): the site's model, while the in-page model chosen or
+  // in use is the one the site served before, and no try to get it is under way.
+  const formerRow = offer === 'former' && former !== null && !!site && !getting && !noPageModel
+  // Whether the conversation shows anything over its field (the wait, the ways to a model, a reason, the offer under
+  // a reply): the field keeps the card's usual gap under her line where it does not.
+  const chatTop = replying || talk?.state === 'none' || talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped' || formerRow
 
   // A speaker layout: Sloane's mark beside their name and line, everything they offer under the line.
   const card = (
@@ -1113,6 +1124,24 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     {talk.state !== 'held' && <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>}
                     {talk.why && <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>{talk.why}</span>}
+                  </div>
+                )}
+                {formerRow && site && former !== null && (
+                  <div className="mt-1.5" data-former-model>
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>
+                        {formerHint(former, site, from)}
+                      </span>
+                      <button type="button" onClick={getSite} className={link} data-action="site-model-former">
+                        {site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}
+                      </button>
+                    </div>
+                    {/* Why the last try to get it ended short (a tap's, or the page's own): the button is back. */}
+                    {gotWhy && (
+                      <p role="status" className={`mt-1 text-[11px] leading-snug break-words ${muted}`} data-former-why>
+                        {gotWhy}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1389,6 +1418,17 @@ function siteHint(site: SiteModelLine, from: SiteModelFrom = 'site'): string {
   if (from === 'app') return `${site.title}, ${site.size}: it came with this app, and is checked against the copy the app was built for and kept in this page (Apache-2.0). `
   if (from === 'launcher') return `${site.title}, ${site.size}: it came with this package and is served by its launcher on this machine, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
   return `${site.title}, ${site.size}: downloaded once from this site, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
+}
+
+/**
+ * The line beside the offer under a reply while the in-page model chosen or in use is the source's former model
+ * (siteOffer.ts 'former'): which model that is, that this page still has it chosen or loaded (all the in-page mind
+ * tells: another brain may have given this reply), and what replaces it.
+ */
+function formerHint(former: string, site: SiteModelLine, from: SiteModelFrom = 'site'): string {
+  const was = from === 'app' ? 'this app carried' : from === 'launcher' ? 'this package carried' : 'this site served'
+  const next = site.kept ? `${site.title} is kept here already.` : `${site.title} replaces it.`
+  return `${former} is the model ${was} before, and this page still has it chosen or loaded. ${next}`
 }
 
 /** The hint where the app's own model could not start: its reason, never the model's name (nativeMind.ts takes it out). */

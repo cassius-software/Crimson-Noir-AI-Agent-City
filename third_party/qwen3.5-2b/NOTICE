@@ -1,5 +1,5 @@
-Qwen2.5 1.5B Instruct (Q4_K_M GGUF): the model the desktop apps carry
-=====================================================================
+Qwen3.5 2B (Q4_K_M GGUF): the model the desktop apps carry
+==========================================================
 
 This directory records the one model the desktop apps of Crimson Noir: Agent City carry beside the app, so a person
 who installs one can talk to Sloane from the first launch with no model of their own. Four carry it: the Windows
@@ -10,19 +10,19 @@ in its .dmg and its zip) and the NixOS package. The model's weights are NOT in t
 The Windows installer: the Windows workflow (.github/workflows/windows-app.yml, through tools/web/siteModel.mjs)
 fetches the file below from Hugging Face at the pinned revision whenever its cache (keyed by the pin) does not hold
 it, refuses it unless its size and SHA-256 are exactly these, and puts it into the installer
-(src-tauri/tauri.model.conf.json) as models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf in the app's folder, with this NOTICE and
+(src-tauri/tauri.model.conf.json) as models/Qwen_Qwen3.5-2B-Q4_K_M.gguf in the app's folder, with this NOTICE and
 LICENSE beside it. The page reads it through the app (src-tauri/src/model.rs) once the city is on screen, checks the
 same size and SHA-256 (src/09_Cognition/siteModel.ts APP_MODEL), and keeps a copy in the app's own page storage.
 
 The Linux packages: the build matrix (.github/workflows/build-matrix.yml, its x86-64 and Arm jobs) fetches and checks
 the same file the same way and the same overlay puts it in each package, installed as
-/usr/lib/Crimson Noir Agent City/models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf (in the AppImage, at the same path inside
+/usr/lib/Crimson Noir Agent City/models/Qwen_Qwen3.5-2B-Q4_K_M.gguf (in the AppImage, at the same path inside
 its image), with this NOTICE and LICENSE beside it. The Linux app does not hand the file to its page: its own process
 runs it (the native model runner, src-tauri/src/runner.rs over native/llm, with llama.cpp compiled in; see
 third_party/llama.cpp/), after checking the same size and SHA-256 once.
 
 The macOS app: the build matrix's macOS job (the same workflow) fetches and checks the same file the same way and the
-same overlay puts it in the universal .app, as Contents/Resources/models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf, with this
+same overlay puts it in the universal .app, as Contents/Resources/models/Qwen_Qwen3.5-2B-Q4_K_M.gguf, with this
 NOTICE and LICENSE beside it; the .dmg and the zipped .app on the release each hold that .app. Like the Linux app,
 the macOS app runs the file in its own process (on Apple silicon through Metal, on an Intel Mac on the processor
 alone), after checking the same size and SHA-256 once.
@@ -34,21 +34,24 @@ beside the page at models/ on 127.0.0.1, and the page copies the model into its 
 way, checked the same way. A configuration that sets programs.crimson-noir-agent-city.model = false builds the package
 without it.
 
-  Qwen2.5-1.5B-Instruct-Q4_K_M.gguf   986048768 bytes, sha256 1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370
+  Qwen_Qwen3.5-2B-Q4_K_M.gguf   1396198496 bytes, sha256 57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8
   (SHA256SUMS beside this file has the same line)
 
 Where it comes from
 -------------------
 
-- The model: Qwen2.5-1.5B-Instruct, by the Qwen team, Alibaba Cloud. Licence: Apache License 2.0. Copyright 2024
-  Alibaba Cloud. The licence text is LICENSE beside this file: the Apache License 2.0 with that copyright line, as the
-  Qwen repository on Hugging Face (Qwen/Qwen2.5-1.5B-Instruct) carries it. The repository has no NOTICE file.
-- The file: a GGUF conversion of those weights quantized to Q4_K_M with an importance matrix by bartowski, published
-  as bartowski/Qwen2.5-1.5B-Instruct-GGUF on Hugging Face, revision 9eadc66189c7641e1ddd226b8267a9119b2ce2d4
-  (quantized with llama.cpp release b3772; the repository names its licence as apache-2.0 and carries no licence file
-  of its own). Under section 4(b) of the licence: the file is that conversion of Qwen's weights (format and numeric
-  precision changed by the quantization); Crimson Noir: Agent City ships it exactly as published and changes nothing
-  in it.
+- The model: Qwen3.5-2B, by the Qwen team, Alibaba Cloud. Licence: Apache License 2.0. Copyright 2026 Alibaba Cloud.
+  The licence text is LICENSE beside this file: the Apache License 2.0 with that copyright line, byte for byte the
+  LICENSE the Qwen repository on Hugging Face (Qwen/Qwen3.5-2B) carries at revision
+  15852e8c16360a2fea060d615a32b45270f8a8fc, as the model ladder records it (CRLF line ends; the same file as
+  third_party/model-ladder/LICENSE, git blob f938136e3adacfd92be087f6e113b5d6d97f678f, which the model-ladder workflow
+  checks against Hugging Face). The repository is not gated and has no NOTICE file. It is the model ladder's second
+  rung (src/09_Cognition/modelLadder.ts q2b, third_party/model-ladder/).
+- The file: a GGUF conversion of those weights quantized to Q4_K_M by bartowski, published as
+  bartowski/Qwen_Qwen3.5-2B-GGUF on Hugging Face, revision 7d26695454df6de5fbcce2e58681e62dae06ce43 (the repository
+  names its licence as apache-2.0 and carries no licence file of its own). Under section 4(b) of the licence: the file
+  is that conversion of Qwen's weights (format and numeric precision changed by the quantization); Crimson Noir: Agent
+  City ships it exactly as published and changes nothing in it.
 
 The model remains under its own licence, not under the product's licence. "Qwen" is a name of Alibaba Cloud, used
 here only to say which model this is.

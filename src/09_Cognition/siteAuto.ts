@@ -9,10 +9,21 @@
  * - where this browser can run it and keep it (a copy that could not last would download again on every visit), and
  *   can keep this record (a Stop it could not remember would be met again on every visit);
  * - where the visitor has not chosen otherwise (the scripted provider, a model server by name, a model file of their
- *   own, chosen or kept in the page), and is not keeping a file of their own just now;
+ *   own, chosen or kept in the page), and is not keeping a file of their own just now. The page's own copy of the
+ *   model its source served before (siteModel.ts RETIRED: a kept file of that name and size) is not the visitor's
+ *   own: a returning visitor who kept it gets the current one as a fresh visitor does (the record below is about the
+ *   pin it was written under, so what it says of the former model holds nothing back), and the former copy is
+ *   forgotten only once the new one is kept and has loaded on this device (keepReplacing, createLoadedMark), so a
+ *   download that fails or is stopped leaves it kept and chosen, and a new one this device cannot load leaves it
+ *   kept; the page's own keep chooses the new one at once but lets an answer the former one gives run to its end
+ *   (one left beside the kept pin is forgotten at the pin's load here or at a later start: tidyFormer; never while
+ *   this tab uses it, or another tab running this build has it chosen or loaded, each such tab holding a Web Lock
+ *   for its file; a tab of an earlier build, or a browser without Web Locks, is not seen; a choice of it that is no
+ *   longer kept heals to the pin: healChoice);
  * - where the browser does not say the data costs (data saver on, mobile data, a 2G link: the Network Information API,
  *   which only Chromium has, and only Chrome on Android says which kind of network it is);
- * - where the visitor has not stopped it before (their Stop is remembered: the card's button still gets it in a tap);
+ * - where the visitor has not stopped it before (their Stop is remembered: the card's button still gets it in a tap,
+ *   offered where no model answers or where the former model is the one chosen or in use: siteOffer.ts);
  * - and not again and again where it keeps failing: a try that ended short waits an hour, a second one a day, a third
  *   leaves it to the tap. A page that closed in the middle of a try (no pagehide: the system killed it, often for its
  *   memory) leaves a mark with no lock held behind it; the first such mark lets the next visit try once more, the
@@ -27,9 +38,9 @@
  * keep it, a phone on mobile data or a device that dies in the copy would download it on every visit.
  */
 import type { SiteJob, SiteJobState } from './siteJob.ts'
-import { SITE_MODEL, type SiteModelFrom, type SiteModelPin } from './siteModel.ts'
+import { SITE_MODEL, formerOf, type RetiredPin, type SiteModelFrom, type SiteModelPin } from './siteModel.ts'
 
-/** Where the record is kept between visits (the page's local storage). */
+/** Where the record is kept between visits (the page's local storage), with the pin it was written under. */
 export const AUTO_KEY = 'civic-simulation:sitemodel:auto:v1'
 /** The Web Lock one try holds while it runs, asked for only if it is free: one tab gets the model at a time. */
 export const AUTO_LOCK = `${AUTO_KEY}:get`
@@ -78,7 +89,8 @@ export interface AutoFacts {
   readonly provider: string
   /**
    * A model file of the visitor's own in this page, or null: the one chosen for the in-page provider, else any kept
-   * that is not the site's (under the inpage provider the newest kept file answers when none is chosen).
+   * that is not the site's (under the inpage provider the newest kept file answers when none is chosen). The site's
+   * former model is not the visitor's own (ownModel reads it so).
    */
   readonly own: string | null
   /** Why a model file is being kept in this page just now (a pick, a drop, the console), or null. */
@@ -120,6 +132,232 @@ export function autoVerdict(f: AutoFacts, pin: SiteModelPin = SITE_MODEL): AutoV
   const held = linkHold(f.link)
   if (held !== null) return no(held)
   return { go: true }
+}
+
+/**
+ * A model kept in this page as the page reads it (modelStore.ts KeptModel): its name, its size, and whether it lasts.
+ */
+export interface KeptName {
+  readonly name: string
+  readonly bytes: number
+  /** False: kept for this visit only (the browser's storage refused it). */
+  readonly durable?: boolean
+}
+
+/**
+ * The chosen file's name when it is a model of the visitor's own (AutoFacts own; App.tsx autoChoice, as the page's
+ * download ends), else null: no file chosen, the pin's own name, or the site's former model (a retired pin's name, with
+ * no file of that name kept at another size: then it is the page's copy of what its source served before, gone or
+ * kept, and the current pin replaces it).
+ */
+export function ownChoice(chosen: string | null, kept: readonly KeptName[], pin: SiteModelPin, retired: readonly RetiredPin[] = []): string | null {
+  if (chosen === null || chosen === pin.file) return null
+  const former = retired.some((r) => r.file === chosen) && kept.every((m) => m.name !== chosen || formerOf(m, retired) !== null)
+  return former ? null : chosen
+}
+
+/**
+ * A model file of the visitor's own in this page (AutoFacts own), or null: the chosen one when it is theirs
+ * (ownChoice), else the newest kept that is neither of the pin's name nor the site's former model by its name and its
+ * size (siteModel.ts RETIRED, formerOf). A file of a former model's name but another size is the visitor's own.
+ */
+export function ownModel(chosen: string | null, kept: readonly KeptName[], pin: SiteModelPin, retired: readonly RetiredPin[] = []): string | null {
+  return ownChoice(chosen, kept, pin, retired) ?? kept.find((m) => m.name !== pin.file && formerOf(m, retired) === null)?.name ?? null
+}
+
+/**
+ * The newest kept file that is the site's former model by its name and its size (siteModel.ts RETIRED), where no kept
+ * file of another size shares its name (forgetFormer forgets only such a one), or null.
+ */
+export function formerKept(kept: readonly KeptName[], retired: readonly RetiredPin[]): KeptName | null {
+  return kept.find((m) => formerOf(m, retired) !== null && kept.every((o) => o.name !== m.name || o.bytes === m.bytes)) ?? null
+}
+
+/**
+ * The former pin whose kept file (by its name and size, with no kept file of another size under its name, as
+ * formerKept reads it) is the in-page model chosen now (`chosen`) or in use (`using`: loaded or loading, inPage.ts
+ * inUse), or null. Sloane's card offers the current pin beside it (App.tsx SiteModelHost former, siteOffer.ts),
+ * so a returning visitor whose page waits for the button sees the button while the former model answers.
+ */
+export function formerInUse(
+  chosen: string | null, using: string | null, kept: readonly KeptName[], retired: readonly RetiredPin[],
+): RetiredPin | null {
+  for (const m of kept) {
+    if (m.name !== chosen && m.name !== using) continue
+    const r = formerOf(m, retired)
+    if (r !== null && kept.every((o) => o.name !== m.name || o.bytes === m.bytes)) return r
+  }
+  return null
+}
+
+/**
+ * The model file to choose in place of `chosen`, the in-page model's choice, where no file of that name is kept any
+ * more: `pin`, the page's source's current pin, where `chosen` is one of that source's former pins' names (`retired`,
+ * siteModel.ts RETIRED) and a file of the pin's name and size is kept; else null (the choice has gone, and the mind
+ * says so). A tab that chose the former model can find it gone (a tab it could not see forgot it, or it wrote that
+ * choice back after another tab forgot it): the pin that replaced it answers instead of none.
+ */
+export function healChoice(
+  chosen: string, kept: readonly KeptName[], pin: SiteModelPin, retired: readonly RetiredPin[],
+): string | null {
+  if (kept.some((m) => m.name === chosen) || !retired.some((r) => r.file === chosen)) return null
+  return kept.some((m) => m.name === pin.file && m.bytes === pin.bytes) ? pin.file : null
+}
+
+/** Where the page notes that its source's current pin has loaded on this device (createLoadedMark). */
+export const LOADED_KEY = 'civic-simulation:sitemodel:loaded:v1'
+
+/** Whether a pin has loaded on this device, as the page noted it (createLoadedMark). */
+export interface LoadedMark {
+  /** The pin has loaded here once (noted in this visit or an earlier one). */
+  has(): boolean
+  /** Notes that the pin has loaded here (App.tsx: the in-page mind's onLoaded, for a file of its name and size). */
+  note(): void
+}
+
+/**
+ * The mark over `store` (the page's local storage; null: none, so it lasts for this visit only) that `pin` has loaded
+ * on this device, kept as the pin's SHA-256, so a mark another pin left reads as none. forgetFormer asks it: the
+ * former copy, a model that ran here, is forgotten only once the one replacing it has run here too. A storage that
+ * refuses keeps the mark for this visit.
+ */
+export function createLoadedMark(store: AutoStore | null, pin: SiteModelPin): LoadedMark {
+  let noted = false
+  return Object.freeze<LoadedMark>({
+    has: () => {
+      if (noted) return true
+      try {
+        const v: unknown = JSON.parse(store?.getItem(LOADED_KEY) ?? 'null')
+        return typeof v === 'object' && v !== null && (v as { sha256?: unknown }).sha256 === pin.sha256
+      } catch {
+        return false
+      }
+    },
+    note: () => {
+      noted = true
+      try {
+        store?.setItem(LOADED_KEY, JSON.stringify({ v: 1, sha256: pin.sha256 }))
+      } catch {
+        // storage refused: noted for this visit
+      }
+    },
+  })
+}
+
+/**
+ * What keepReplacing and tidyFormer read and ask of the page: the models kept now, the model file chosen now, the one
+ * this tab's in-page model holds, whether the pin has loaded on this device, whether another tab uses a file, and the
+ * forget of every kept file of a name.
+ */
+export interface FormerHost {
+  /** The models kept in this page now (App.tsx: the model store's list). */
+  kept(): Promise<readonly KeptName[]>
+  /**
+   * The model file chosen for the in-page provider now, or null (App.tsx: inPage.ts settings). Optional: a host that
+   * does not say has none chosen.
+   */
+  chosen?(): string | null
+  /**
+   * The model file this tab's in-page model holds or is loading now, or null (App.tsx: inPage.ts inUse; another file
+   * than the one chosen while the page's own keep lets an answer run to its end). Optional: a host that does not say
+   * holds none.
+   */
+  using?(): string | null
+  /** The pin has loaded on this device once, this visit or an earlier one (App.tsx: createLoadedMark has). */
+  loaded(): boolean
+  /**
+   * Whether another tab's in-page mind has the file named `name` chosen or loaded now (App.tsx: inPage.ts othersUse,
+   * by the shared Web Lock each mind of this build holds for its file; a tab of an earlier build holds none).
+   * Optional: a host that does not say knows of no other tab. A rejection counts as in use.
+   */
+  inUse?(name: string): Promise<boolean>
+  /** Forgets every kept file named `name` (App.tsx: inPage.ts forget, which unloads it first if it is in use). */
+  forget(name: string): Promise<unknown>
+}
+
+/** Each host's last forget (forgetFormer), for the next to wait on. */
+const forgetting = new WeakMap<FormerHost, Promise<unknown>>()
+
+/**
+ * The site's former model forgotten, once the pin is kept to last and has run here (see keepReplacing): nothing
+ * unless a file of the pin's name and size is kept and lasts (a copy kept for this visit only leaves the former one
+ * where it is) and the pin has loaded on this device once (h.loaded: until then the former copy, a model that ran
+ * here, stays, in case this device cannot run the new one); then each former pin's name whose kept files are all of
+ * that pin's size is forgotten, and a name a file of another size shares is left as it is (the forget is by name, and
+ * that file is the visitor's own). A former model that is the file chosen just now is left too (the keep chooses the
+ * pin, so the former one is chosen again only where a visitor chose it again since, or a tab opened before the keep
+ * wrote its choice of it back), so is the one this tab's in-page model holds (h.using: the page's own keep lets an
+ * answer the former one gives run to its end), and so is one another tab has chosen or loaded as far as the page can
+ * tell (h.inUse), for a later tidy (tidyFormer). One host's forgets run one after another (the keep's, a load's, a
+ * start's), so two that overlap never both forget the same file and both say so: the later one lists the models
+ * again once the first has ended. Resolves with the former pins no longer kept once the models are listed again; a
+ * list or a forget that fails leaves what it could not forget kept, and a host that throws resolves with none.
+ */
+export function forgetFormer(
+  h: FormerHost, pin: SiteModelPin, retired: readonly RetiredPin[],
+): Promise<readonly RetiredPin[]> {
+  const run = (forgetting.get(h) ?? Promise.resolve())
+    .then(() => forgetNow(h, pin, retired))
+    .catch((): readonly RetiredPin[] => [])
+  forgetting.set(h, run)
+  return run
+}
+
+/** forgetFormer's work, once the host's forget before it has ended. */
+async function forgetNow(h: FormerHost, pin: SiteModelPin, retired: readonly RetiredPin[]): Promise<RetiredPin[]> {
+  if (!retired.length) return []
+  const kept = await h.kept().catch(() => null)
+  if (kept === null || !kept.some((m) => m.name === pin.file && m.bytes === pin.bytes && m.durable !== false)) return []
+  if (!h.loaded()) return []
+  const chosen = h.chosen?.() ?? null
+  const using = h.using?.() ?? null
+  const candidates = retired.filter((r) => {
+    const named = kept.filter((m) => m.name === r.file)
+    return r.file !== chosen && r.file !== using && named.length > 0 && named.every((m) => m.bytes === r.bytes)
+  })
+  const due: RetiredPin[] = []
+  for (const r of candidates) {
+    // Another tab has it chosen or loaded (or the browser could not say): left for a later tidy.
+    const used = await (h.inUse?.(r.file) ?? Promise.resolve(false)).catch(() => true)
+    if (!used) due.push(r)
+  }
+  if (!due.length) return []
+  for (const r of due) await h.forget(r.file).catch(() => undefined)
+  const after = await h.kept().catch(() => null)
+  if (after === null) return []
+  return due.filter((r) => !after.some((m) => m.name === r.file))
+}
+
+/**
+ * The job's keep, then the site's former model forgotten, in that order: `keep` (App.tsx siteWork: the download, its
+ * checks and the keep, resolving with the keep's line) runs first, and forgetFormer is asked only once it has
+ * resolved (it forgets only once the pin has loaded here; a pin that has not loaded yet leaves the former copy to the
+ * pin's load here or a later start: tidyFormer); a keep that rejects (the download failed or was stopped, what
+ * arrived was not the pin, the storage refused it) rejects as it did and forgets nothing, so the former copy stays
+ * kept, and chosen where it was, for the next try. The line says which former files are no longer kept.
+ */
+export async function keepReplacing(keep: () => Promise<string>, h: FormerHost, pin: SiteModelPin, retired: readonly RetiredPin[]): Promise<string> {
+  const line = await keep()
+  const gone = await forgetFormer(h, pin, retired)
+  return gone.length ? `${line}; ${goneLine(gone, 'it')}` : line
+}
+
+/** The words for the former pins `gone` (forgetFormer) no longer kept, the new model named by `it`. */
+const goneLine = (gone: readonly RetiredPin[], it: string): string =>
+  `${gone.map((r) => r.file).join(' and ')}, ${gone.length === 1 ? `the model ${it} replaces, is` : `the models ${it} replaces, are`} no longer kept in this page`
+
+/**
+ * A former model still kept beside the pin, tidied at the page's own start (AutoHost tidy) and at each load of the
+ * pin on this device (App.tsx: the in-page mind's onLoaded): one the keep's forget did not reach (the pin had not
+ * loaded here yet, this tab or another had the former one in use, the page closed between the keep and the forget,
+ * or the forget failed), forgotten by the same rules (forgetFormer: only once the pin is kept to last and has loaded
+ * here, never a file that only shares the name, never the file chosen or the one this tab holds, never one another
+ * tab of this build has chosen or loaded as the browser's Web Locks tell, where a browser without them tells of
+ * none). The line says what went, or null where nothing did.
+ */
+export async function tidyFormer(h: FormerHost, pin: SiteModelPin, retired: readonly RetiredPin[]): Promise<string | null> {
+  const gone = await forgetFormer(h, pin, retired)
+  return gone.length ? goneLine(gone, pin.file) : null
 }
 
 /** How a try ended, for the record: kept, stopped by the visitor, ended short, or paused (the network, a choice, the city's end). */
@@ -172,7 +410,10 @@ export const KILLS_TO_STOP = 2
 /** The visitor's Stop, as the record says it. */
 export const STOPPED = 'you stopped it last time, so it waits for the button'
 
-/** The record as kept: v 1, and only what is set. */
+/**
+ * The record as kept: v 1, the SHA-256 of the pin it was written under (`pin`, added by write and checked by read,
+ * not held here), and only what is set.
+ */
 interface Saved {
   off?: string
   fails?: number
@@ -205,8 +446,16 @@ function inWords(ms: number): string {
   return `in ${h} hour${h === 1 ? '' : 's'}`
 }
 
-/** The record over `store` and `locks` (null: none; then every mark found is a page that died, and tabs are not kept apart). */
-export function createAutoRecord(store: AutoStore | null, locks: AutoLocks | null): AutoRecord {
+/**
+ * The record over `store` and `locks` (null: none; then every mark found is a page that died, and tabs are not kept
+ * apart), about `pin`, the source's current pin: a record written under another pin, or before the record named one
+ * (about the model its source served before: siteModel.ts RETIRED), reads as clear, Stop, failures, closed pages and
+ * mark alike, and the next write puts this pin's record in its place. A visitor's Stop of the former model's download
+ * never holds the current one back.
+ */
+export function createAutoRecord(
+  store: AutoStore | null, locks: AutoLocks | null, pin: SiteModelPin = SITE_MODEL,
+): AutoRecord {
   const read = (): Saved => {
     let raw: string | null = null
     try {
@@ -219,6 +468,8 @@ export function createAutoRecord(store: AutoStore | null, locks: AutoLocks | nul
       const v: unknown = JSON.parse(raw)
       if (typeof v !== 'object' || v === null || Array.isArray(v)) return {}
       const o = v as Record<string, unknown>
+      // Written under another pin, or before the record named one: nothing of it is about this pin.
+      if (o.pin !== pin.sha256) return {}
       const count = (n: unknown): number | undefined => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined)
       const m = o.mark as { at?: unknown; lock?: unknown } | undefined
       return {
@@ -236,7 +487,7 @@ export function createAutoRecord(store: AutoStore | null, locks: AutoLocks | nul
   const write = (s: Saved): void => {
     try {
       if (!Object.keys(s).length) store?.removeItem(AUTO_KEY)
-      else store?.setItem(AUTO_KEY, JSON.stringify({ v: 1, ...s }))
+      else store?.setItem(AUTO_KEY, JSON.stringify({ v: 1, pin: pin.sha256, ...s }))
     } catch {
       // storage refused: the record lasts for this visit
     }
@@ -406,6 +657,12 @@ export interface AutoHost {
   /** Tells the visitor (a toast). */
   say(line: string): void
   now(): number
+  /**
+   * Optional: tidies what an earlier visit left in this page, once the page is seen and served, before the facts are
+   * read (App.tsx: tidyFormer, the site's former model still kept beside the pin). Resolves with the line to say, or
+   * null; what it says or throws has no say in the start.
+   */
+  tidy?(): Promise<string | null>
 }
 
 /** The page's own start's words for where the model comes from (siteModel.ts SiteModelFrom). */
@@ -430,7 +687,8 @@ function outcomeOf(end: SiteJobState, link: string | null, offline: boolean): Au
 /**
  * The page's own start, run once a city (the returned function says why it did or did not get the model, for the
  * console): once the page is in view, where its source serves it a model (the web copy, the Windows app, the page the
- * NixOS launcher opened), the facts (autoVerdict), the record's holds, the site's manifest naming the pin, the
+ * NixOS launcher opened), the host's tidy (a former model left beside the kept pin, said in a toast where one went),
+ * the facts (autoVerdict), the record's holds, the site's manifest naming the pin, the
  * device's and the storage's room, then the lock; once the lock is this tab's the facts are read again, so what
  * changed while it asked (the connection, a pick, a provider, another tab's keep, the city's halt) holds it back. The
  * connection turning costly while it downloads stops it. How it ended goes in the record, and to the visitor in a
@@ -446,6 +704,10 @@ export function createSiteAuto(h: AutoHost, pin: SiteModelPin = SITE_MODEL, who 
     const ended = h.ended()
     if (ended !== null) return ended
     if (!h.served()) return where.unserved
+    if (h.tidy) {
+      const tidied = await h.tidy().catch(() => null)
+      if (tidied) h.say(tidied)
+    }
     const first = autoVerdict(await h.facts(), pin)
     if (!first.go) return first.why
     const held = await h.record.hold(h.now())

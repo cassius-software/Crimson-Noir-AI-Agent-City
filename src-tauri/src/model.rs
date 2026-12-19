@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 //! Why does this file exist? The Windows installer carries a model beside the app (tauri.model.conf.json puts
-//! models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf, its LICENSE and its NOTICE in the app's resource folder), so Sloane can
+//! models/Qwen_Qwen3.5-2B-Q4_K_M.gguf, its LICENSE and its NOTICE in the app's resource folder), so Sloane can
 //! talk from the first launch with nothing to find or download. A page cannot open a file by itself, so the shell lends
 //! it two commands over that one file, and nothing else of the disk. `app_model` answers the file's name and size when
 //! it is there with exactly the size it was built with, else nothing (the bare .exe, which carries no model, and every

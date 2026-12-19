@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It holds the site's model to what the page was built for: the pin equals the SHA256SUMS
- * line and the notice beside the model's licence (third_party/qwen2.5-0.5b-instruct/; the Windows app's, APP_MODEL,
+ * line and the notice beside the model's licence (third_party/qwen3.5-0.8b/; the Windows app's, APP_MODEL,
  * equally its own, and the shell's file and size and the installer's config name the same file; the runner's pins in
  * the shell, the computer's SHA-256, the phones' file, size and hash, and the tiny test model's, are the page's and
  * the tiny model's own), the file's name is one the
@@ -39,11 +39,11 @@ const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'u
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
 
 test('the pin is the record beside the licence: the SHA256SUMS line, the notice\'s size and hash, and a name the in-page model takes as text', () => {
-  assert.equal(read('../../third_party/qwen2.5-0.5b-instruct/SHA256SUMS'), `${SITE_MODEL.sha256}  ${SITE_MODEL.file}\n`)
-  const notice = read('../../third_party/qwen2.5-0.5b-instruct/NOTICE')
+  assert.equal(read('../../third_party/qwen3.5-0.8b/SHA256SUMS'), `${SITE_MODEL.sha256}  ${SITE_MODEL.file}\n`)
+  const notice = read('../../third_party/qwen3.5-0.8b/NOTICE')
   assert.ok(notice.includes(`${SITE_MODEL.file}   ${SITE_MODEL.bytes} bytes, sha256 ${SITE_MODEL.sha256}`), 'the notice names the pinned file, size and hash')
   assert.ok(notice.includes(SITE_MODEL.revision) && notice.includes(SITE_MODEL.repo), 'the notice names the repository and revision')
-  assert.match(read('../../third_party/qwen2.5-0.5b-instruct/LICENSE'), /Apache License\s+Version 2\.0, January 2004[\s\S]*Copyright 2024 Alibaba Cloud/)
+  assert.match(read('../../third_party/qwen3.5-0.8b/LICENSE'), /Apache License\s+Version 2\.0, January 2004[\s\S]*Copyright 2026 Alibaba Cloud/)
   assert.match(SITE_MODEL.sha256, /^[0-9a-f]{64}$/)
   assert.ok(Number.isSafeInteger(SITE_MODEL.bytes) && SITE_MODEL.bytes > 0)
   assert.match(SITE_MODEL.file, /^[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$/)
@@ -54,11 +54,11 @@ test('the pin is the record beside the licence: the SHA256SUMS line, the notice\
 })
 
 test('the app\'s pin is its own record beside its licence, and the shell and the installer name the same file and size', () => {
-  assert.equal(read('../../third_party/qwen2.5-1.5b-instruct/SHA256SUMS'), `${APP_MODEL.sha256}  ${APP_MODEL.file}\n`)
-  const notice = read('../../third_party/qwen2.5-1.5b-instruct/NOTICE')
+  assert.equal(read('../../third_party/qwen3.5-2b/SHA256SUMS'), `${APP_MODEL.sha256}  ${APP_MODEL.file}\n`)
+  const notice = read('../../third_party/qwen3.5-2b/NOTICE')
   assert.ok(notice.includes(`${APP_MODEL.file}   ${APP_MODEL.bytes} bytes, sha256 ${APP_MODEL.sha256}`), 'the notice names the pinned file, size and hash')
   assert.ok(notice.includes(APP_MODEL.revision) && notice.includes(APP_MODEL.repo), 'the notice names the repository and revision')
-  assert.match(read('../../third_party/qwen2.5-1.5b-instruct/LICENSE'), /Apache License\s+Version 2\.0, January 2004[\s\S]*Copyright 2024 Alibaba Cloud/)
+  assert.match(read('../../third_party/qwen3.5-2b/LICENSE'), /Apache License\s+Version 2\.0, January 2004[\s\S]*Copyright 2026 Alibaba Cloud/)
   assert.match(APP_MODEL.sha256, /^[0-9a-f]{64}$/)
   assert.ok(Number.isSafeInteger(APP_MODEL.bytes) && APP_MODEL.bytes > 0)
   assert.match(APP_MODEL.file, /^[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$/)
@@ -86,7 +86,7 @@ test('the app\'s pin is its own record beside its licence, and the shell and the
   assert.match(nix, /url = "https:\/\/huggingface\.co\/\$\{repo\}\/resolve\/\$\{revision\}\/\$\{file\}";\n\s*name = file;\n\s*inherit sha256;/, 'one address, the pinned revision, named for the file (CI puts it in the store by that name)')
   assert.match(nix, /manifest = builtins\.toJSON \{\n\s*v = 1;\n\s*inherit file bytes sha256;\n\s*\};/, 'the manifest parseManifest takes, from the same values')
   assert.match(nix, /ln -s \$\{gguf\} \$dir\/\$\{file\}/, 'linked from its fetch, so the store holds it once')
-  for (const f of ['LICENSE', 'NOTICE']) assert.ok(nix.includes(`install -m444 \${../../third_party/qwen2.5-1.5b-instruct/${f}} $dir/${f}`), `its ${f} beside it`)
+  for (const f of ['LICENSE', 'NOTICE']) assert.ok(nix.includes(`install -m444 \${../../third_party/qwen3.5-2b/${f}} $dir/${f}`), `its ${f} beside it`)
   assert.match(nix, /license = lib\.licenses\.asl20;/)
   assert.deepEqual(parseManifest(JSON.stringify({ bytes: APP_MODEL.bytes, file: APP_MODEL.file, sha256: APP_MODEL.sha256, v: 1 }), APP_MODEL), { file: APP_MODEL.file, bytes: APP_MODEL.bytes, sha256: APP_MODEL.sha256 }, 'builtins.toJSON sorts the keys; the page reads them in any order')
   assert.match(notice, /The NixOS package \(the flake's `nix run` and its NixOS module\) carries the same file: tools\/nix\/model\.nix/)
@@ -104,7 +104,7 @@ test('every carrier of the app\'s model is named where its licence is: the notic
   const flat = (t: string): string => t.replace(/\s*\n\s*(?:\* ?)?/g, ' ')
   const tool = read('../../tools/web/siteModel.mjs')
   const places = {
-    'third_party/qwen2.5-1.5b-instruct/NOTICE': flat(read('../../third_party/qwen2.5-1.5b-instruct/NOTICE')),
+    'third_party/qwen3.5-2b/NOTICE': flat(read('../../third_party/qwen3.5-2b/NOTICE')),
     'NOTICE.md (shipped part)': flat(read('../../NOTICE.md').split('\n## Operator notes')[0]),
     'docs/ip-audit.md': flat(read('../../docs/ip-audit.md')),
     'tools/web/siteModel.mjs header': flat(tool.slice(0, tool.indexOf('*/'))),
@@ -117,7 +117,7 @@ test('every carrier of the app\'s model is named where its licence is: the notic
     }
   }
   // The Linux packages put it where the runner looks, and the notice says so.
-  assert.ok(places['third_party/qwen2.5-1.5b-instruct/NOTICE'].includes(`/usr/lib/Crimson Noir Agent City/models/${APP_MODEL.file}`))
+  assert.ok(places['third_party/qwen3.5-2b/NOTICE'].includes(`/usr/lib/Crimson Noir Agent City/models/${APP_MODEL.file}`))
   // llama.cpp, compiled into the Linux app, travels with its licence text and a notice in every Linux package.
   const conf = JSON.parse(read('../../src-tauri/tauri.model.conf.json')) as { bundle: { linux: Record<string, { files: Record<string, string>; compression?: { type: string } }> } }
   const files = conf.bundle.linux.deb.files
@@ -346,12 +346,28 @@ test('the refusal survives a browser whose blob() reports any stream error as a 
   }
 })
 
-test('a download that ended short reads in megabytes while they differ, and in bytes inside the last one (never "N of N MB")', async () => {
+test('a download that ended short reads in megabytes while they differ, and in bytes once they would read the same (never "N of N MB")', async () => {
   const MIB = 1024 * 1024
   const pinOf = (bytes: number): SiteModelPin => ({ ...site().pin, bytes })
   const cut = (got: number): SiteFetch => async () => new Response(new Uint8Array(got))
   await assert.rejects(fetchSiteModel(cut(2 * MIB + 5), pinOf(379 * MIB + 400_000), () => {}), /the download stopped at 2 of 379 MB: try again/)
   await assert.rejects(fetchSiteModel(cut(379 * MIB + 1), pinOf(379 * MIB + 400_000), () => {}), /the download stopped at 397,410,305 of 397,810,304 bytes: try again/)
+  // The model's size is rounded, as the card shows it (App.tsx sizeText, Concierge.tsx gettingLine): the site's model
+  // is 552.76 MB, so "of 553 MB" even a byte short of the end, never "552 of 552 MB"; the app's is 1331.5 MB. The real
+  // pins' sizes are too big to stream here, so a part that says it holds the whole file ends at the size given.
+  assert.equal(Math.round(SITE_MODEL.bytes / MIB), 553)
+  assert.equal(Math.round(APP_MODEL.bytes / MIB), 1332)
+  const ended = (pin: SiteModelPin, bytes: number): SiteSink => ({
+    at: pin.bytes, validator: null, begin: () => {}, put: async () => {}, hold: async () => bytes, discard: async () => {},
+    end: async () => ({ bytes, sha256: null }),
+  })
+  const stopped = (pin: SiteModelPin, bytes: number, from?: 'app'): Promise<void> => downloadSiteModel(() => assert.fail('nothing asked'), pin, ended(pin, bytes), () => {}, undefined, from)
+  await assert.rejects(stopped(SITE_MODEL, 2 * MIB + 5), /^Error: the download stopped at 2 of 553 MB: try again$/)
+  await assert.rejects(stopped(SITE_MODEL, SITE_MODEL.bytes - 1), /^Error: the download stopped at 552 of 553 MB: try again$/)
+  await assert.rejects(stopped(APP_MODEL, APP_MODEL.bytes - 1, 'app'), /^Error: the copy from the app stopped at 1331 of 1332 MB: try again$/)
+  // A size that rounds down: past its last whole megabyte, bytes.
+  const down = pinOf(1331 * MIB + 400_000)
+  await assert.rejects(stopped(down, 1331 * MIB + 1), /^Error: the download stopped at 1,395,654,657 of 1,396,054,656 bytes: try again$/)
 })
 
 test('a body that arrived whole and checked, which the browser then could not hold, says so (not "the download stopped")', async () => {
