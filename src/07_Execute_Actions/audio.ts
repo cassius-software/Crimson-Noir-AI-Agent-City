@@ -28,7 +28,7 @@
  */
 import { CITY, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
-import { eavesdrop, impulseLength, renderImpulse, roomKey, sabineRt60, transmissionLoss, type Room } from './acoustics.ts'
+import { eavesdrop, imageOf, impulseLength, renderImpulse, roomKey, sabineRt60, transmissionLoss, type Room } from './acoustics.ts'
 import { CAPTIONS, type CaptionEvent, type SoundKind, type SoundPhase } from './captions.ts'
 import {
   DOOR, POWERTRAINS, STARTER, VENT, airBrakesOn, alertHz, blowOffOf, boostToward, crackleOf, doorLength, emittersOf, engineCutoff as blockCutoff, engineLevel as blockLevel,
@@ -47,9 +47,10 @@ export interface AudioFrame {
    * its handbrake, the exhaust its build wears (carBuild.ts `exhaust`), and whether its engine runs (false: a parked
    * car with nobody at its wheel, which is silent; the pass it turns true the door shuts and the engine is started).
    * `shade` is how far behind the buildings it is from this listener, 0 in the open to 1 deep behind a block
-   * (acoustics.ts shadowOf; absent: in the open).
+   * (acoustics.ts shadowOf; absent: in the open). `bounce` says which of the facades of the listener's street give
+   * its sound a clear bounce to the listener, as bits (acoustics.ts bounces; absent: both, wherever the room has them).
    */
-  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; kind?: number; throttle?: number; vx?: number; vz?: number; handbrake?: boolean; pipe?: number; running?: boolean; shade?: number }[]
+  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; kind?: number; throttle?: number; vx?: number; vz?: number; handbrake?: boolean; pipe?: number; running?: boolean; shade?: number; bounce?: number }[]
   crowd: { near: number; waiting: number; crossing: number }   // agents drawn near the camera, waiting, crossing
   daylight: number                                              // 0 night … 1 day
   walk: { ew: boolean; ns: boolean }                            // walk signal active per axis
@@ -266,6 +267,29 @@ export const BEHIND = {
   wetter: 0.8,
   glide: 0.25,
 } as const
+
+/**
+ * The first echo of a car off each facade of the listener's street (acoustics.ts imageOf): the voice again, later
+ * by the longer way round and from behind the wall, at `gain` of itself before the longer way's own loss (a facade
+ * throws most of a sound back, scattered). Only what is above `from` Hz is echoed: an engine's lowest notes, thrown
+ * back a few metres late, would cancel and swell with every step the listener took, and it is the bark, the crackle
+ * and the door that a street is heard to answer. The echo's delay is never over `maxDelay` s (a wall further off
+ * than that gives none), it comes and goes over `glide` s as a wall begins and ends beside the bounce, and its
+ * delay follows the car over `slew` s, which is what bends its pitch as a car goes by.
+ */
+export const ECHO = {
+  gain: 0.6,
+  from: 160,
+  maxDelay: 0.25,
+  glide: 0.08,
+  slew: 0.05,
+} as const
+
+/** How much later than the direct sound an echo by a way `image` m long arrives, the direct way being `direct` m, s. */
+export function echoDelay(direct: number, image: number): number {
+  const late = (image - direct) / SPEED_OF_SOUND
+  return late > 0 ? late : 0
+}
 
 /** A shade made safe: 0 when absent or not a number, never under 0 or over 1. */
 export function shadeOf(shade: number | undefined): number {
@@ -960,9 +984,9 @@ class Spatial {
   private ly = Number.NaN
   private lz = Number.NaN
 
-  constructor(ctx: AudioContext, ref: number, rolloff: number, head: HeadFrame | null = null) {
+  constructor(ctx: AudioContext, ref: number, rolloff: number, head: HeadFrame | null = null, model: PanningModelType = 'HRTF') {
     const p = ctx.createPanner()
-    try { p.panningModel = 'HRTF' } catch { /* keeps equalpower */ }
+    try { p.panningModel = model } catch { /* keeps equalpower */ }
     p.distanceModel = 'inverse'
     p.refDistance = ref
     p.rolloffFactor = rolloff
@@ -1023,6 +1047,13 @@ class Spatial {
   }
 }
 
+/** One echo of a voice: the whole of it, delayed, at its mirror image in a facade. */
+interface Echo {
+  pan: Spatial
+  delay: Knob
+  gain: Knob
+}
+
 interface CarVoice {
   /** The engine's place: its own note, the roughness, the whine and the tyres sound from here. */
   pan: Spatial
@@ -1053,6 +1084,11 @@ interface CarVoice {
   /** The buildings between the car and the ear (BEHIND): both panners pass through this low-pass and this level. */
   wallCut: Knob
   wallGain: Knob
+  /** Its echo off each facade of the listener's street (ECHO), null where the browser has no delay line; and what feeds them. */
+  echoes: readonly [Echo, Echo] | null
+  echoIn: GainNode | null
+  /** No echo before this: what a delay line still holds is the car the voice has just left. */
+  echoFrom: number
   /** A crackle's bangs: a band of the noise let out at the tips (struck, never held), and the band, which the pipe sets. */
   popGain: Knob
   popBand: BiquadFilterNode
@@ -1464,6 +1500,20 @@ export class Soundscape {
       const wobble = 1 + (0.003 * Math.sin(now * 7.1 + j * 2.3) + 0.002 * Math.sin(now * 12.7 + j)) * (electric ? 0 : train.uneven / POWERTRAINS.four.uneven)
       v.pan.place(x, y, z, now, 0.03)
       v.tail.place(tx, ty, tz, now, 0.03)
+      // Its echo off each facade of the listener's street: from the car's mirror image in the wall, later by the
+      // longer way. The driver in the cabin hears none (the cabin is its own small room).
+      if (v.echoes) {
+        const direct = Math.hypot(c.x - L.x, y - L.y, c.z - L.z)
+        for (let side = 0; side < 2; side++) {
+          const e = v.echoes[side]
+          const on = !own && now >= v.echoFrom && ((c.bounce ?? 3) & (1 << side)) !== 0 && imageOf(f.room, side as 0 | 1, c.x, c.z, IMAGE)
+          const late = on ? echoDelay(direct, Math.hypot(IMAGE.x - L.x, y - L.y, IMAGE.z - L.z)) : Infinity
+          if (!(late <= ECHO.maxDelay)) { e.gain.glide(0, now, ECHO.glide); continue }
+          e.pan.place(IMAGE.x, y, IMAGE.z, now, 0.03)
+          e.delay.glide(late, now, ECHO.slew)
+          e.gain.glide(ECHO.gain, now, ECHO.glide)
+        }
+      }
       const hz = rpm * ENGINE.fundamental * v.scale * doppler * wobble
       v.freq.glide(electric ? alertHz(speed) * v.scale * doppler : hz, now, 0.05)
       if (!electric) v.pipeFreq.glide(hz, now, 0.05)
@@ -1670,6 +1720,8 @@ export class Soundscape {
     gain.gain.value = DOOR.level * level
     src.connect(gain)
     gain.connect(v.pan.node)
+    // A door's thud is what a street throws back best.
+    if (v.echoIn) gain.connect(v.echoIn)
     src.onended = () => { src.disconnect(); gain.disconnect() }
     src.start(now)
   }
@@ -2186,6 +2238,28 @@ export class Soundscape {
       const tail = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
       hrtf &&= tail.hrtf
       tail.node.connect(wall)
+      // The echoes off the street's two facades (ECHO): everything the voice sounds, mixed once, through a delay line
+      // a facade, each placed at the car's mirror image in its wall and heard through the same buildings as the car.
+      // Their panners need no ear's detail: a wall is to one side or the other.
+      const echoIn = typeof ctx.createDelay === 'function' ? ctx.createGain() : null
+      const thin = echoIn ? ctx.createBiquadFilter() : null
+      if (echoIn && thin) {
+        thin.type = 'highpass'
+        thin.frequency.value = ECHO.from
+        thin.Q.value = 0.707
+        echoIn.connect(thin)
+      }
+      const echoes = echoIn && thin ? ([0, 1] as const).map((): Echo => {
+        const line = ctx.createDelay(ECHO.maxDelay)
+        const level = ctx.createGain()
+        level.gain.value = 0
+        const at = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head, 'equalpower')
+        thin.connect(line)
+        line.connect(level)
+        level.connect(at.node)
+        at.node.connect(wall)
+        return { pan: at, delay: new Knob(line.delayTime, 0.0002), gain: new Knob(level.gain, 0.002) }
+      }) as [Echo, Echo] : null
       const osc = ctx.createOscillator()
       osc.setPeriodicWave(waves[first.id][0])
       osc.frequency.value = ENGINE.idleRpm * ENGINE.fundamental
@@ -2276,6 +2350,7 @@ export class Soundscape {
       hiss.connect(airBand)
       airBand.connect(airGain)
       airGain.connect(pan.node)
+      if (echoIn) for (const heard of [engineGain, pipeNear, pipeFar, tyreGain, raspGain, whineGain, squealGain, popGain, airGain]) heard.connect(echoIn)
       osc.start(now)
       pipeOsc.start(now)
       whineOsc.start(now)
@@ -2298,7 +2373,7 @@ export class Soundscape {
         whineGain: new Knob(whineGain.gain, 0.0005),
         squealCut: new Knob(kRate(squealFilter.frequency), 0, 0.01),
         squealGain: new Knob(squealGain.gain, 0.002),
-        wallCut: new Knob(kRate(wall.frequency), 0, 0.01), wallGain: new Knob(wallGain.gain, 0.002),
+        wallCut: new Knob(kRate(wall.frequency), 0, 0.01), wallGain: new Knob(wallGain.gain, 0.002), echoes, echoIn, echoFrom: -Infinity,
         popGain: new Knob(popGain.gain, 0.002), popBand, airBand, airGain: new Knob(airGain.gain, 0.002),
         oscs: [osc, pipeOsc, whineOsc],
         waves: first.id, train: first, kind: 0, wheel: wheelRadiusOf(0), pipe: 0, rpm: first.idleRpm, boost: 0, load: 0.3, cutUntil: -Infinity, blipAt: -Infinity,
@@ -2512,6 +2587,8 @@ export class Soundscape {
     const shade = c.player ? 0 : shadeOf(c.shade)
     v.wallCut.jump(behindCutoff(shade), now)
     v.wallGain.jump(behindLevel(shade), now)
+    // The delay lines still hold the last car's sound: the echoes wait until it has run out of them.
+    v.echoFrom = now + ECHO.maxDelay
     const fx = Math.sin(c.heading), fz = Math.cos(c.heading)
     emittersOf(kind, pipeOf(v.pipe), EMIT)
     const x = c.x + fx * EMIT.engine[0], z = c.z + fz * EMIT.engine[0]
@@ -2605,7 +2682,8 @@ function sendFor(ctx: AudioContext, from: AudioNode | readonly AudioNode[], conv
 
 /** Every level of a car voice: what fades to nothing before the voice changes car, and starts from nothing on the next. */
 function gainsOf(v: CarVoice): readonly Knob[] {
-  return [v.engineGain, v.tyreGain, v.pipeNear, v.pipeFar, v.raspGain, v.raspDepth, v.whineGain, v.squealGain, v.popGain, v.airGain]
+  const own = [v.engineGain, v.tyreGain, v.pipeNear, v.pipeFar, v.raspGain, v.raspDepth, v.whineGain, v.squealGain, v.popGain, v.airGain]
+  return v.echoes ? [...own, v.echoes[0].gain, v.echoes[1].gain] : own
 }
 
 /** A car's throttle as the engine feels it, 0..1 (the sign is only the direction; absent or unreadable: closed). */
@@ -2633,6 +2711,8 @@ function setParam(p: AudioParam, v: number, now: number): void {
 
 const EMIT = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
 const WHINE = { hz: 0, level: 0 }
+/** Scratch for a car's mirror image in a facade (acoustics.ts imageOf). */
+const IMAGE = { x: 0, z: 0 }
 const START: Start = { alive: 1, rpm: 0, load: 0, whirHz: 0, whir: 0 }
 const SQUEAL = Object.freeze({ detail: 'squeal' })
 /** A crackle's bangs (carSound.ts crackleOf): up to twelve pairs of a time and a strength. */

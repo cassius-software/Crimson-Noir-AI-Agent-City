@@ -11,7 +11,8 @@
  * and the room key only changes when a room's bucket does. And it proves a building's shadow on a sound out of doors:
  * the index by block stops exactly the lines a plain search of every box stops, a kerb or a deck underfoot stops
  * none, and a car driven behind a corner goes from plain view to deep shadow by degrees, never as deep behind one
- * storey as behind a tower.
+ * storey as behind a tower. And a street's first echoes: a source's mirror image in each facade of a canyon, and a
+ * bounce counted only where a wall stands to throw it back and nothing stands in its way.
  * What breaks if it is removed? A wrong room, a tail that never ends or a click of a swapped impulse would only be
  * found by ear in a browser.
  */
@@ -19,7 +20,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  ACOUSTICS, SHADOW, blocked, boxGrid, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, shadowOf, transmissionLoss, type Room,
+  ACOUSTICS, BOUNCE, SHADOW, blocked, bounces, boxGrid, eavesdrop, imageOf, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, shadowOf, transmissionLoss, type Room,
 } from './acoustics.ts'
 import { muffle, SYNTH_RATE, VOICE, wallsBetween } from './audio.ts'
 import { CITY, LAKE, generateCity, type Box } from '../01_Initialize_World/city.ts'
@@ -388,6 +389,85 @@ test('shadowOf on the real city: a car down the same street is in plain view, on
   assert.ok(hidden > 0 && seen === 0, `${hidden} then ${seen}`)
 })
 
+// ---------------------------------------------------------------------------------------------------
+// A street's first echoes
+
+test('imageOf: a source mirrored in each facade of a canyon, across its narrow span; nothing outside a canyon or for a source in another street', () => {
+  const out = { x: -1, z: -1 }
+  const street: Room = { x0: -7, z0: -100, x1: 7, z1: 100, height: 30, kind: 'canyon' }
+  assert.equal(imageOf(street, 0, 2, 30, out), true)
+  assert.deepEqual(out, { x: -16, z: 30 }, 'as far behind the west wall as it stands in front of it')
+  assert.equal(imageOf(street, 1, 2, 30, out), true)
+  assert.deepEqual(out, { x: 12, z: 30 })
+  // A street that runs along x: its facades are the faces at z0 and z1.
+  const avenue: Room = { x0: -100, z0: 313, x1: 100, z1: 327, height: 12, kind: 'canyon' }
+  assert.equal(imageOf(avenue, 0, 40, 318, out), true)
+  assert.deepEqual(out, { x: 40, z: 308 })
+  assert.equal(imageOf(avenue, 1, 40, 318, out), true)
+  assert.deepEqual(out, { x: 40, z: 336 })
+  // Not between the facades, on one, not a number, no canyon, no room: false, and `out` is left as it was.
+  for (const [room, sx, sz] of [[street, 9, 30], [street, -7, 30], [street, 7, 30], [street, Number.NaN, 30], [street, 2, Number.NaN], [avenue, 40, 330],
+    [{ ...street, kind: 'crossing' }, 2, 30], [{ ...street, kind: 'open' }, 2, 30], [undefined, 2, 30]] as const) {
+    for (const side of [0, 1] as const) assert.equal(imageOf(room as Room | undefined, side, sx, sz, out), false, `${JSON.stringify(room)} ${sx} ${sz}`)
+  }
+  assert.deepEqual(out, { x: 40, z: 336 })
+  // The real city: mid-block on a sidewalk the room is a canyon of the street's width, and a car on that street has
+  // its two images one street's width, less twice its own distance, behind each lot line.
+  const boxes = generateCity(1337)
+  const x = CITY.pitch * 8 + CITY.lane, z = CITY.pitch * 8.5
+  const room = roomAt(boxes, x, z)
+  assert.equal(room.kind, 'canyon')
+  assert.equal(imageOf(room, 0, CITY.pitch * 8 - 2, z + 10, out), true)
+  near(out.x, 2 * room.x0 - (CITY.pitch * 8 - 2), 1e-9)
+  assert.ok(out.x < room.x0 && out.z === z + 10)
+})
+
+test('bounces: a facade throws a sound back where a wall stands and nothing is in the way; a cross street\'s mouth throws nothing', () => {
+  // A 14 m street along z. Its east side is one long building; its west side has a cross street's mouth from z −10 to 10.
+  const street: Room = { x0: -7, z0: -100, x1: 7, z1: 100, height: 12, kind: 'canyon' }
+  const east: Box = [7, 0, -100, 33, 12, 100], southWest: Box = [-33, 0, -100, -7, 12, -10], northWest: Box = [-33, 0, 10, -7, 12, 100]
+  const grid = boxGrid([east, southWest, northWest])
+  const ear = [3, 1.6, -30] as const
+  assert.equal(bounces(grid, street, ...ear, 0, 0.6, -50), 3, 'a car down the street: both facades')
+  // A car up the street, past the mouth: the west bounce would strike at z ≈ 5, where there is no wall.
+  const strike = -30 + (30 - -30) * ((-7 - 3) / (-14 - 3))
+  assert.ok(strike > -10 + 1 && strike < 10 - 1, `the west bounce point is in the mouth: z ${strike}`)
+  assert.equal(bounces(grid, street, ...ear, 0, 0.6, 30), 2, 'the east facade alone')
+  // The same from the other end: the ear and the car swapped strike the same points.
+  assert.equal(bounces(grid, street, 0, 0.6, 30, ...ear), 2)
+  // Something standing in the street between the ear and the east bounce point: that bounce is lost, the west one is not.
+  const eastStrike = -30 + (-50 - -30) * ((7 - 3) / (14 - 3))
+  const kiosk: Box = [5, 0, eastStrike - 0.2, 6.6, 4, eastStrike + 2.2]
+  assert.equal(bounces(boxGrid([east, southWest, northWest, kiosk]), street, ...ear, 0, 0.6, -50), 1)
+  // A wall too low to be indexed throws nothing back (it is in no sound's way either).
+  assert.equal(bounces(boxGrid([[7, 0, -100, 33, SHADOW.low - 0.5, 100], southWest, northWest]), street, ...ear, 0, 0.6, -50), 1)
+  // No canyon, no room, a car in another street, a place that is not a number: nothing.
+  assert.equal(bounces(grid, { ...street, kind: 'crossing' }, ...ear, 0, 0.6, -50), 0)
+  assert.equal(bounces(grid, undefined, ...ear, 0, 0.6, -50), 0)
+  assert.equal(bounces(grid, street, ...ear, 40, 0.6, -50), 0)
+  assert.equal(bounces(grid, street, ...ear, Number.NaN, 0.6, -50), 0)
+  assert.equal(bounces(grid, street, 3, Number.NaN, -30, 0, 0.6, -50), 0)
+  assert.ok(BOUNCE.clear > 0 && BOUNCE.clear < 1 && BOUNCE.behind > 0 && BOUNCE.behind < 2)
+})
+
+test('bounces on the real city: both lot lines answer a car beside you on your street, the cross street\'s mouths do not, and no other street\'s car is answered', () => {
+  const boxes = generateCity(1337)
+  const grid = boxGrid(boxes)
+  const street = CITY.pitch * 8, ex = street + CITY.lane, ez = CITY.pitch * 8.5
+  const room = roomAt(boxes, ex, ez)
+  assert.equal(room.kind, 'canyon')
+  assert.ok(room.x1 - room.x0 < room.z1 - room.z0, 'the street runs along z')
+  // Along the block the ear stands in, every car on the roadway has both echoes.
+  for (let z = CITY.pitch * 8 + 9; z <= CITY.pitch * 9 - 9; z += 1) assert.equal(bounces(grid, room, ex, 1.6, ez, street - 2, VOICE.height, z), 3, `beside the block at z ${z}`)
+  // Further up the street the bounce points move along the facades and out into the crossing's mouths: somewhere
+  // there, one echo and then the other is lost, and beyond the next block's lots they are back.
+  const seen = new Set<number>()
+  for (let z = CITY.pitch * 9; z <= CITY.pitch * 10.5; z += 0.5) seen.add(bounces(grid, room, ex, 1.6, ez, street - 2, VOICE.height, z))
+  assert.ok(seen.has(3) && (seen.has(0) || seen.has(1) || seen.has(2)), `past the crossing: ${[...seen].join(', ')}`)
+  // A car one street over is in another canyon.
+  assert.equal(bounces(grid, room, ex, 1.6, ez, street + CITY.pitch, VOICE.height, ez), 0)
+})
+
 test('acoustics.ts imports only city.ts and degrees.ts (the causal order)', () => {
   const src = readFileSync(new URL('./acoustics.ts', import.meta.url), 'utf8')
   const imports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])
@@ -421,6 +501,13 @@ test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m 
   const sound = engine.slice(engine.indexOf('  private soundFrame('), engine.indexOf('  private listen('))
   assert.match(sound, /c\.shade = i === driving \|\| !\(dx \* dx \+ dz \* dz <= EARSHOT \* EARSHOT\) \? 0 : shadowOf\(this\.shadows, ex, ey, ez, c\.x, VOICE\.height, c\.z\)/)
   assert.match(sound, /const ex = cam\.position\.x, ey = cam\.position\.y, ez = cam\.position\.z\n/, 'from this head: each player of a split screen has their own')
+  // A street's echoes: asked once the head's room is known, of the cars in earshot, for each player's own head.
+  const bounced = engine.slice(engine.indexOf('  private bounced('), engine.indexOf('  /** Walls of the physics realm'))
+  assert.match(bounced, /c\.bounce = !canyon \|\| !\(dx \* dx \+ dz \* dz <= EARSHOT \* EARSHOT\) \? 0 : bounces\(this\.shadows, room, ex, ey, ez, c\.x, VOICE\.height, c\.z\)/)
+  assert.match(bounced, /const room = f\.room, canyon = room !== undefined && room\.kind === 'canyon'/)
+  assert.ok(listen.indexOf('f.room =') < listen.indexOf('this.bounced(f, cam)') && listen.indexOf('this.bounced(f, cam)') < listen.indexOf('this.audio.update(f)'), 'after the room, before the soundscape')
+  const forOther = engine.slice(engine.indexOf('  private listenFor('), engine.indexOf('  private bounced('))
+  assert.ok(forOther.indexOf('f.room =') < forOther.indexOf('this.bounced(f, cam)') && forOther.indexOf('this.bounced(f, cam)') < forOther.indexOf('v.audio.update(f)'))
   // Nothing of this crosses to the worker: the protocol and the realm name no room, no caption, no peer.
   for (const file of ['./simProtocol.ts', './simCore.ts', './physics.worker.ts']) {
     const text = readFileSync(new URL(file, import.meta.url), 'utf8')

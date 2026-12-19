@@ -5389,12 +5389,20 @@ is no sample of any real car in the city.
   deep behind a block, over a quarter of a second; the street's echo is fed what got round the corner, and a little
   more of it. The driven car is never in shadow. The city's buildings are indexed by block (`boxGrid`), so every
   car within earshot is asked every frame, from each player's own head on a split screen.
+- **The street answers** (`acoustics.ts` `imageOf`, `bounces`; `audio.ts` `ECHO`). Between the facades of a street
+  a car is heard again off each of them: its voice, less everything under 160 Hz, runs down a delay line to a plain
+  panner placed at the car's mirror image in that wall, so the echo comes from behind the wall, later by the longer
+  way (a few to some tens of milliseconds across a 14 m street) and quieter by that way and by 0.6. A bounce counts
+  only where the line from your head to the image strikes a wall, not the mouth of a cross street, and nothing
+  stands in either leg. There is none at a crossing or on open ground, for a car in another street, off a wall more
+  than a quarter of a second away, or in the driver's seat; from the camera behind your own car there is. It is
+  heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone.
 - **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
   brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
 - **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
-  Chrome for twenty-five scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
-  switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block) and its levels and
-  spectra read. Nobody has listened to it on
+  Chrome for twenty-nine scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
+  switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block, a coupe revved and
+  driven between facades with their echoes and without) and its levels and spectra read. Nobody has listened to it on
   a speaker or a headset yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
   both down, so how well it stands out there is for an ear to say; in the Garage it measures 12 to 20 dB over the
   idle. A door is heard only for a car that has a voice, the cars the city parks never start or stop by themselves,
@@ -5403,9 +5411,10 @@ is no sample of any real car in the city.
 What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal, emitter places, the starter, the
 crackle, the door and the air let go (`carSound.test.ts`, 23 tests), that a voice takes its car's powertrain,
 places the exhaust, follows the throttle, revs in the Garage, starts and stops with its car, crackles at the tips,
-sighs, hisses, closes up behind a building and fades whole before it changes car (`audio.test.ts`), and that the
-shadow's index stops exactly the lines a search of every building stops, deepens by degrees behind a corner and
-is the same from either end (`acoustics.test.ts`).
+sighs, hisses, closes up behind a building, is answered by its street and fades whole before it changes car
+(`audio.test.ts`), and that the shadow's index stops exactly the lines a search of every building stops, deepens
+by degrees behind a corner and is the same from either end, and that a facade answers only where it stands
+(`acoustics.test.ts`).
 
 ### The fixed track network
 

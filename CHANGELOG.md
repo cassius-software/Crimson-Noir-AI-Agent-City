@@ -91,8 +91,17 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   of its level, and more of what is left is the street's echo. Rendered offline, a coupe driving behind a tower
   block 40 m off falls 7 dB overall, 15 dB between 800 Hz and 2 kHz and some 30 dB above that, over a second and a
   half. Your own car is never hidden from you. The buildings are indexed by block, so asking costs about three
-  millionths of a second a car. 5 new tests hold it. What it is not: heard by nobody yet; a shadow has no echo off the far wall of its own
-  street; and a region's buildings count only where the page knows them.
+  millionths of a second a car. 5 new tests hold it. What it is not: heard by nobody yet, and a region's buildings
+  count only where the page knows them.
+- **A street answers a car.** Between the facades of a street a car is now heard again off each of them: its voice
+  through a delay line to the car's mirror image in that wall, so the echo comes from behind the wall, later by the
+  longer way and quieter by it. A bounce counts only where the sound would strike a wall (a cross street's mouth
+  throws nothing back) with nothing in the way. Everything under 160 Hz is kept out of it: thrown back a few metres
+  late, an engine's lowest notes cancelled and swelled with every step (a first render lost 1 dB of idle that way),
+  and it is the bark, the crackle and the door that a street is heard to answer. Rendered offline between two
+  facades 14 m apart, a coupe revved and driven on side pipes gains 2 to 3 dB above 800 Hz and moves a decibel or
+  two either way below it. The driver in the cabin hears none; from the camera behind your own car you do. 4 new tests hold it. What it is not:
+  heard by nobody yet; one bounce a wall and no more; a browser without a delay line gets the voice alone.
 - **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
   across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
   all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the

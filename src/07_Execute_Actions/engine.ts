@@ -129,7 +129,7 @@ import { operatorBridge, type Awareness, type Diary, type Mind, type SimControls
 import type { CityKnobs } from '../06_Make_Decisions/actions.ts'
 import { applyQuality, refitPixelRatio, type QualityTargets } from './quality.ts'
 import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBetween, type AudioFrame, type PeerVoice } from './audio.ts'
-import { boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
+import { bounces, boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
 import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
@@ -3778,6 +3778,7 @@ export class Engine {
       this.listenerCell = cell
       f.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, cam.position.x, cam.position.z)
     }
+    this.bounced(f, cam)
     // The person speaking, where the newest state has them (NaN: nobody, or not measured; the voice then holds).
     // Sloane (conciergeOut) is at this head, with no walls between; a conversation's partner (talkOut) where every
     // state has them, so the voice walks with them.
@@ -3822,12 +3823,27 @@ export class Engine {
       v.listenerCell = cell
       f.room = Number.isNaN(cell) ? undefined : roomAt(this.world.boxes, cam.position.x, cam.position.z)
     }
+    this.bounced(f, cam)
     const sp = f.speaker!
     sp.x = speaking ? speaking.x : Number.NaN
     sp.z = speaking ? speaking.z : Number.NaN
     sp.walls = speaking && Number.isFinite(speaking.x + speaking.z) ? this.wallsFrom(cam, speaking.x, speaking.z) : 0
     sp.room = speakerRoom
     v.audio.update(f)
+  }
+
+  /**
+   * Which facades of this head's street throw each car's sound back to it (acoustics.ts bounces), for the cars in
+   * earshot, once the head's room is known: none outside a street canyon, and none in a region, which has no rooms.
+   */
+  private bounced(f: AudioFrame, cam: PerspectiveCamera): void {
+    const room = f.room, canyon = room !== undefined && room.kind === 'canyon'
+    const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z
+    for (let i = 0; i < f.cars.length; i++) {
+      const c = f.cars[i]
+      const dx = c.x - ex, dz = c.z - ez
+      c.bounce = !canyon || !(dx * dx + dz * dz <= EARSHOT * EARSHOT) ? 0 : bounces(this.shadows, room, ex, ey, ez, c.x, VOICE.height, c.z)
+    }
   }
 
   /** Walls of the physics realm's own geometry between the listener's head and a speaker's at (x, z) (audio.ts OCCLUSION). */

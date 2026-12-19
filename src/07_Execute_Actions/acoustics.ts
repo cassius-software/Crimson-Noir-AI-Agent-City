@@ -14,7 +14,8 @@
  * the room really changes. It is also the shadow a building throws on a sound that is not a voice in a room (a car
  * down the next street): how far behind the buildings a source is from an ear, by how far to the side the nearest
  * way round a corner is and whether the roof is low enough to come over, on an index of the boxes by block so that
- * every car in earshot can be asked every frame. No I/O, no clock, no Web Audio: every function here runs in Node and is unit-tested.
+ * every car in earshot can be asked every frame; and the first echo off a street's two facades, as the mirror image
+ * of the source in each and whether a wall really stands where the sound would strike it. No I/O, no clock, no Web Audio: every function here runs in Node and is unit-tested.
  * What breaks if it is removed? Every voice sounds dry and the same everywhere; a voice behind a building could only
  * be muffled by a wall count, never placed in another street; the convolver would have nothing to convolve with.
  */
@@ -292,6 +293,69 @@ export function shadowOf(grid: BoxGrid, ex: number, ey: number, ez: number, sx: 
   }
   if (shade > SHADOW.roofed && !blocked(grid, ex, ey + SHADOW.over, ez, sx, sy + SHADOW.over, sz)) shade = SHADOW.roofed
   return shade
+}
+
+/**
+ * The first echo off a street's facades: a sound in a canyon is heard again from behind each wall, as if a second
+ * source stood as far behind the wall as the first stands in front of it (its mirror image). The bounce point is
+ * taken `clear` m off the facade, and a facade is looked for from there to `behind` m behind its face.
+ */
+export const BOUNCE = {
+  clear: 0.2,
+  behind: 0.6,
+} as const
+
+/** True when the canyon runs along z: its facades are the faces at x0 and x1 (the narrower span is across it). */
+const alongZ = (room: Room): boolean => room.x1 - room.x0 <= room.z1 - room.z0
+
+/**
+ * The mirror image of a source at (sx, sz) in one of a canyon's two facades (`side` 0: the one at the low end of
+ * its narrow span, 1: the high end), written to `out`. False, with `out` untouched, when the room is no canyon (a
+ * crossing's and the open ground's walls are too far or not there) or the source is not between the facades (a car
+ * in another street has no echo off this one's walls).
+ */
+export function imageOf(room: Room | undefined, side: 0 | 1, sx: number, sz: number, out: { x: number; z: number }): boolean {
+  if (!room || room.kind !== 'canyon') return false
+  if (alongZ(room)) {
+    if (!(sx > room.x0 && sx < room.x1) || !Number.isFinite(sz)) return false
+    out.x = 2 * (side === 0 ? room.x0 : room.x1) - sx
+    out.z = sz
+  } else {
+    if (!(sz > room.z0 && sz < room.z1) || !Number.isFinite(sx)) return false
+    out.x = sx
+    out.z = 2 * (side === 0 ? room.z0 : room.z1) - sz
+  }
+  return true
+}
+
+const IMAGE = { x: 0, z: 0 }
+
+/**
+ * Which of the ear's canyon's two facades give a single clear bounce from a source to the ear, as bits (1: side 0,
+ * 2: side 1): the line from the ear to the source's image crosses the facade where there is a wall (not at the mouth
+ * of a cross street, where the sound goes on down it), and nothing stands in the way to the bounce point or from it.
+ * 0 outside a canyon, for a source in another street, and for a place that is not a number.
+ */
+export function bounces(grid: BoxGrid, room: Room | undefined, ex: number, ey: number, ez: number, sx: number, sy: number, sz: number): number {
+  if (!room || !Number.isFinite(ex + ey + ez + sx + sy + sz)) return 0
+  let bits = 0
+  for (let side = 0; side < 2; side++) {
+    if (!imageOf(room, side as 0 | 1, sx, sz, IMAGE)) continue
+    const z = alongZ(room)
+    const wall = z ? (side === 0 ? room.x0 : room.x1) : (side === 0 ? room.z0 : room.z1)
+    const from = z ? ex : ez, to = z ? IMAGE.x : IMAGE.z
+    const t = (wall - from) / (to - from)
+    if (!(t > 0 && t < 1)) continue
+    // Where it strikes the facade, and the points a little into the street and a little into the wall from there.
+    const px = ex + (IMAGE.x - ex) * t, py = ey + (sy - ey) * t, pz = ez + (IMAGE.z - ez) * t
+    const n = side === 0 ? 1 : -1
+    const qx = z ? px + n * BOUNCE.clear : px, qz = z ? pz : pz + n * BOUNCE.clear
+    const bx = z ? px - n * BOUNCE.behind : px, bz = z ? pz : pz - n * BOUNCE.behind
+    if (!blocked(grid, qx, py, qz, bx, py, bz)) continue
+    if (blocked(grid, ex, ey, ez, qx, py, qz) || blocked(grid, qx, py, qz, sx, sy, sz)) continue
+    bits |= 1 << side
+  }
+  return bits
 }
 
 /** rt60 made safe for rendering: within [rt60.min, impulse.maxSeconds], the minimum when not a number. */
