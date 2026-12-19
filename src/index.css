@@ -51,6 +51,24 @@ html[data-contrast='high'] .noir-titlebar {
   border-bottom: 2px solid #fff !important;
   box-shadow: none !important;
 }
+/* The system's forced colours (a Windows contrast theme, the desktop app's own platform): the bar is the system's
+   surface, opaque, as every panel is (brand/tokens.css): a forced colour keeps the glass's alpha, and the desktop would
+   show through the strip the window leaves clear for Mica. A window control under the pointer or the keys is lit in
+   the system's highlight, as Windows lights its own caption buttons. */
+@media (forced-colors: active) {
+  .noir-titlebar {
+    background-color: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom-color: CanvasText;
+    box-shadow: none;
+  }
+  .noir-titlebar button:is(:hover, :focus-visible) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
 
 /* Safari on a phone zooms the page into any field under 16px the moment it takes focus, and leaves it zoomed over a
    city whose canvas and controls take every touch (touch-action: none), so the page cannot be pinched back. On a

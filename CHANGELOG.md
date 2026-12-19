@@ -15,6 +15,37 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The same black and red outside the page: the installers, the desktop window, the home-screen icons, the OS's
+  self-test film and the repository's badges.** Both Windows installers now wear the product's art (`brand/art/`):
+  the NSIS installer's Welcome and Finish pages and the .msi's carry a dark panel (ink, the glass's crimson light
+  falling from the top, a hairline frame in the glass's lit-edge colour with a crimson tick at each corner, the
+  skyline over its street line), and their other pages the mark on white, where Windows sets its own black text
+  (`src-tauri/tauri.conf.json` `nsis.sidebarImage`, `nsis.headerImage`, `wix.dialogImagePath`, `wix.bannerPath`).
+  The pictures are drawn by `tools/brand/art.mjs` from `brand/tokens.json` and the mark's own shapes as
+  `src/brand.ts` has them (`MARK_SKYLINE`, and `MONOLITH_SVG`'s street line and corner radius), in fixed arithmetic
+  (the exact area at straight edges, 16 x 16 samples a pixel at the mark's rounded corners), so the same tokens always
+  draw the same pixels; the path reader refuses a relative or curved command rather than misreading it; the licence
+  policy lists `brand/art/` as the owner's. The desktop window asks the system for its dark theme (`theme`, which
+  Tauri carries out on Windows and macOS), and its title bar under a Windows contrast theme is the system's opaque
+  surface with a control lit in the system's highlight (checked in Chromium's emulation of forced colours: the bar's
+  fill came out opaque, the hovered control in Highlight, and a control focused from the keys the same). The web app
+  gains a maskable icon (ink to every edge, the skyline inside the middle 80% circle every launcher keeps), so that an
+  Android launcher need not set the mark shrunk on a white disc, and an iPhone's home-screen icon is the mark at its
+  own proportions with ink to every edge. The OS's self-test film (`crimson_noir_os/crates/noir_core/src/tutorial.rs`) speaks in the page's
+  text roles, crimson, go and caution (new `tutorial` tokens; its own near-white, grey and mint are gone; one dim
+  crimson for a finished step stays its own), and its readouts are panes of the page's solid glass, what the page
+  draws wherever it cannot blur (the ink over the picture at `glass.panel.solid`, 0.92, so 20 of 256 of what is behind
+  shows), framed by a lit hairline with a crimson tick at each corner, in place of the crimson bar down their left; the opening content card is now as wide as its longest line, which ran 32 px past
+  the old fixed width. The README's badges are ink and crimson instead of five stock colours. Pinned by
+  `src/brand/shells.test.ts` (every colour `term.rs` and `tutorial.rs` draw with is a `terminal` or `tutorial` token,
+  but the film's 3D room's fog and marker, each in its one place; the room's own colours in `scene.rs` are not
+  checked; each picture against what the tokens draw; the safe circle; the installer paths as Tauri resolves them;
+  the forced-colours rule; the badges, the live build's crimson-strong and the rest crimson-deep).
+  `dist/index.html` grows by 287 bytes, from 12,982,751 to 12,983,038; the limit in `tools/verify/page_dist.mjs` is
+  unchanged. Not verified: the installers and the dark theme on a real Windows or Mac screen, the title bar in a
+  real Windows contrast theme, the maskable icon on a real Android launcher, the home-screen icon on an iPhone, the
+  film on real hardware (seen in its own preview frames).
+
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source

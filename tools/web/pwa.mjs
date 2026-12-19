@@ -46,12 +46,20 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const APP_NAME = 'Crimson Noir: Agent City'
 export const SHORT_NAME = 'Crimson Noir'
 
-/** The icons, from the Windows app's set (src-tauri/icons): published name, source, square size in pixels. */
+/**
+ * The icons: published name, source, square size in pixels, and what the manifest says it is for. The mark with its
+ * own rounded corners comes from the Windows app's set (src-tauri/icons); the two that fill a whole shape are drawn
+ * by tools/brand/art.mjs into brand/art/.
+ */
 export const ICONS = Object.freeze([
-  { name: 'icon-512.png', from: 'src-tauri/icons/icon.png', size: 512 },
-  { name: 'icon-256.png', from: 'src-tauri/icons/128x128@2x.png', size: 256 },
-  // An iPhone reads the home-screen icon from here, not from the manifest, and scales it itself.
-  { name: 'apple-touch-icon.png', from: 'src-tauri/icons/icon.png', size: 512 },
+  { name: 'icon-512.png', from: 'src-tauri/icons/icon.png', size: 512, purpose: 'any' },
+  { name: 'icon-256.png', from: 'src-tauri/icons/128x128@2x.png', size: 256, purpose: 'any' },
+  // A launcher that cuts every icon to a shape of its own (Android's) takes this one: ink to every edge, the skyline
+  // inside the middle circle that any such shape keeps. Without it the mark sits shrunk on a white disc.
+  { name: 'icon-maskable-512.png', from: 'brand/art/icon-maskable-512.png', size: 512, purpose: 'maskable' },
+  // An iPhone reads the home-screen icon from here, not from the manifest, scales it and rounds its corners itself,
+  // so this one is the mark at its own proportions with ink to every edge and no corners or rim of its own.
+  { name: 'apple-touch-icon.png', from: 'brand/art/icon-touch-512.png', size: 512, purpose: '' },
 ])
 
 /** Every file the service worker caches on install: the page, the manifest and the icons (a page load anywhere in the folder gets index.html). */
@@ -85,7 +93,7 @@ export function stampText({ commit, version, build, cache, ci = '', run = '' }) 
   return `${JSON.stringify({ schema: 1, commit, version, build, cache, ci, run }, null, 2)}\n`
 }
 
-/** The manifest: the name, full screen in any orientation (the touch controls have a portrait layout), black. */
+/** The manifest: the name, full screen in any orientation (the touch controls have a portrait layout), black (tokens.json `black`, the boot veil's). */
 export function manifest() {
   return {
     name: APP_NAME,
@@ -97,7 +105,7 @@ export function manifest() {
     orientation: 'any',
     background_color: '#000000',
     theme_color: '#000000',
-    icons: ICONS.filter((i) => i.name !== 'apple-touch-icon.png').map((i) => ({ src: i.name, sizes: `${i.size}x${i.size}`, type: 'image/png', purpose: 'any' })),
+    icons: ICONS.filter((i) => i.purpose).map((i) => ({ src: i.name, sizes: `${i.size}x${i.size}`, type: 'image/png', purpose: i.purpose })),
   }
 }
 
