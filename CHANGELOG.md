@@ -4100,18 +4100,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
-- **The nightly crowd soak no longer takes a person leaning to their desk for a stagger.** The soak's check that
-  nobody staggers (added with the change that stopped cars pushing people) read any motion of the two springs a push
-  kicks. At its nightly length of 10,000 ticks one pedestrian reaches their desk (tick 8,904 of the run's seed), 41 m
-  from the nearest car; the shader leans them to it on every tick, and the bend spring pulling against that lean
-  read as "a pedestrian staggered (impulse 1.08)", three nights running, with no push and no nudge counted.
-  The per-change run of 1,800 ticks is too short for anyone to reach a desk, so it passed. Nothing in the city
-  changed: `src/07_Execute_Actions/crowdSoak.test.ts` now counts a tilt for everyone (only a push tilts a body) and a
-  bend for everyone who has not been at a desk since the run began, with a test of that measure itself, and
-  `wgslHost.test.ts` holds every stagger to tilting the body, which the measure rests on. The soak passes at 10,000
-  ticks here, and still fails against a shader changed to stagger whoever touches a car, also with the shader's own
-  count of nudges taken out.
-
 - **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
   job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
   comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's
@@ -4133,6 +4121,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `src/bigscreenSmoke.test.ts` (9 tests) now runs `FIT_BOXES` itself on a page made up there: the test of the line
   fails on main's version (one signature for both lines), and each of 23 altered copies of the expression and of
   `fitChanged` fails a test.
+
+- **The nightly crowd soak no longer takes a person leaning to their desk for a stagger.** The soak's check that
+  nobody staggers (added with the change that stopped cars pushing people) read any motion of the two springs a push
+  kicks. At its nightly length of 10,000 ticks one pedestrian reaches their desk (tick 8,904 of the run's seed), 41 m
+  from the nearest car; the shader leans them to it on every tick, and the bend spring pulling against that lean
+  read as "a pedestrian staggered (impulse 1.08)", three nights running, with no push and no nudge counted.
+  The per-change run of 1,800 ticks is too short for anyone to reach a desk, so it passed. Nothing in the city
+  changed: `src/07_Execute_Actions/crowdSoak.test.ts` now counts a tilt for everyone (only a push tilts a body) and a
+  bend for everyone who has not been at a desk since the run began, with a test of that measure itself, and
+  `wgslHost.test.ts` holds every stagger to tilting the body, which the measure rests on. The soak passes at 10,000
+  ticks here, and still fails against a shader changed to stagger whoever touches a car, also with the shader's own
+  count of nudges taken out.
 
 - **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
   6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
