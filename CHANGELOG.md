@@ -15,6 +15,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, second slice: the control hints.** What each control does, beside the key, button or touch control
+  that does it, on the HUD's capture chip and in the list of controls on Sloane's card, comes from the catalogs
+  (`src/lang/en/controls.ts`, 21 lines; `07_Execute_Actions/glyphs.ts` looks each one up as the hints are built). The
+  glyphs (W A S D, South, L1, Stick) stay as the keyboard, the pad or the screen prints them. English is unchanged
+  (`glyphs.test.ts` still holds every hint to the letter). French, Spanish, Brazilian Portuguese and German have the
+  new lines, still previews, written by Claude and not yet read by a native speaker.
 - **Languages, second slice, cards: a home's card.** The deed, the sky floor's row and the whole furnishing view
   (tabs, furniture strip, finishes, floor plan, toolbar, the reason line and every line a visit says after a press,
   the Staff tab's included) come from the catalogs (`src/lang/en/home.ts`, 108 lines; the purse, the prices, Buy and

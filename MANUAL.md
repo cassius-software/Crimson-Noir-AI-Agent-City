@@ -6245,11 +6245,13 @@ translators). Translated so far: the touch Menu, the pad's menu, the Language it
 words (its chips, its panels, the microphone's pill and what a screen reader is told of it), the city action card,
 a shop's card (its purse, each line's terms and why it waits, its buttons and what a purchase did) and a home's card
 (the deed, the sky floor's row, the furnishing view's tabs, strip, finishes, plan, toolbar and every line it says
-after a press, the Staff tab's words among them), with numbers in the language's own digits and separators. Names
+after a press, the Staff tab's words among them) and the control hints (what each key, button or touch control does,
+on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as printed), with numbers in the
+language's own digits and separators. Names
 stay as they are (a shop's, its lines', a home's, a person's). Words the city hands them ready made (a district's
 name, a toast, a caption, a quality tier's name, Sloane's team line, what an agent proposes, where a home stands, a
-rest's words, why a home waits), the other cards (the wardrobe, Sloane's card), the onboarding, the first walk and the
-console still speak English, and are next.
+rest's words, why a home waits), the other cards (the wardrobe, the rest of Sloane's card), the onboarding, the
+first walk and the console still speak English, and are next.
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's
