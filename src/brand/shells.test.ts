@@ -4,12 +4,12 @@
 /**
  * Why does this file exist? It holds everything the product shows outside its own page to the same tokens as the
  * page (brand/STYLE.md, "Outside the page"): the OS's terminal and self-test film draw with brand/tokens.json's values
- * and with no colour of their own beside them (but the film's 3D room's fog and marker), the film's panes are the
- * glass's numbers, the installers' art and the
- * home-screen icons are exactly what tools/brand/art.mjs draws from the tokens (so a changed colour cannot leave an
- * old picture behind), the maskable icon keeps the mark inside the circle every launcher keeps, the desktop window
- * asks for the dark theme and its installers wear the art, the title bar stays opaque under the system's forced
- * colours, and the repository's badges are black and red.
+ * and with no colour of their own beside them (but the film's 3D room's fog and marker, and its one listed colour of
+ * its own), the film's panes are the page's solid glass, the installers' art and the home-screen icons are exactly
+ * what tools/brand/art.mjs draws from the tokens (so a changed colour cannot leave an old picture behind), the
+ * maskable icon keeps the mark inside the circle every launcher keeps, the desktop window asks for the dark theme and
+ * its installers' paths reach the art, the title bar's forced-colours rule is there, and the repository's badges are
+ * black and red.
  * What breaks if it is removed? A token could change on the page and not in the OS or the pictures, a stray grey
  * could come back into the film, and the installers or the home-screen icon could drift back to a stock look, with
  * nothing to say so.
@@ -23,7 +23,7 @@ const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta
 type Entry = { value?: string; rust?: string | string[]; from?: string; keep?: number; tint?: string; rim?: number; tick?: number }
 const TOKENS = JSON.parse(read('brand/tokens.json')) as {
   color: Record<string, { value: string }>
-  glass: { tint: { value: string }; panel: { alpha: number }; backdrop: { dim: number }; rim: { value: string; alpha: number } }
+  glass: { tint: { value: string }; panel: { alpha: number; solid: number }; rim: { value: string; alpha: number } }
   terminal: Record<string, Entry>
   tutorial: Record<string, Entry | string>
 }
@@ -72,7 +72,7 @@ test('the Crimson Terminal draws with the terminal tokens, value for value', () 
   assert.deepEqual([...new Set(stray)], [], "no colour of term.rs's own")
 })
 
-test('the OS self-test film draws with the tutorial tokens, each one a colour of the page, and with nothing else', () => {
+test('the OS self-test film draws with the tutorial tokens, each a colour of the page but its own spent step, and with nothing else', () => {
   const src = shipped(read('crimson_noir_os/crates/noir_core/src/tutorial.rs'))
   const named = rustColours(src)
   const T = TOKENS.tutorial
@@ -86,25 +86,35 @@ test('the OS self-test film draws with the tutorial tokens, each one a colour of
   assert.equal((T['text'] as Entry).from, 'titanium-100')
   assert.equal((T['dim'] as Entry).from, 'titanium-300')
   assert.equal((T['ok'] as Entry).from, 'go')
-  // Every other colour literal in the shipped code is the 3D room's (its fog, the marker over the looping agent).
-  const constants = new Set(named.values())
-  const stray = [...src.matchAll(/\b0x[0-9a-f]{6}\b/gi)].map((m) => m[0].toLowerCase()).filter((c) => !constants.has(c))
-  assert.deepEqual([...new Set(stray)].sort(), ['0x07080c', '0xffffff'])
+  assert.equal((T['spent'] as Entry).from, undefined, 'the one colour of the film\'s own, and said so')
+  // Every colour constant is a token's, by name and value: a named colour of the film's own fails here.
+  const rustNames = new Set(Object.values(T).flatMap((e) => (typeof e === 'string' || typeof e.rust !== 'string' ? [] : [e.rust])))
+  for (const [name, value] of named) {
+    if (name === 'GLASS_TINT') assert.equal(value, hex((T['pane'] as Entry).tint!), 'the pane\'s tint')
+    else assert.ok(rustNames.has(name), `tutorial.rs's ${name} (${value}) is no tutorial token`)
+  }
+  // Every other colour literal is the 3D room's, each once in its own place: its fog and the marker over the looping
+  // agent.
+  const tokens = new Set([...Object.values(T).flatMap((e) => (typeof e === 'string' || typeof e.value !== 'string' ? [] : [hex(e.value)])), hex((T['pane'] as Entry).tint!)])
+  const stray = [...src.matchAll(/\b0x[0-9a-f]{6}\b/gi)].map((m) => m[0].toLowerCase()).filter((c) => !tokens.has(c))
+  assert.deepEqual(stray.sort(), ['0x07080c', '0xffffff'])
+  assert.match(src, /^const FOG: Fog = Fog \{ rgb: 0x07080c, /m)
+  assert.match(src, /scene::push_marker\(&mut mesh, m, pr\.looper as usize, 0xffffff\);/)
 })
 
-test("the film's panes are the page's glass where nothing can be blurred: the tokens' numbers, rounded to 256ths", () => {
+test("the film's panes are the page's solid glass, what it draws wherever it cannot blur: the tokens' numbers in 256ths", () => {
   const src = read('crimson_noir_os/crates/noir_core/src/tutorial.rs')
   const G = TOKENS.glass
   const pane = TOKENS.tutorial['pane'] as Entry
-  assert.equal(pane.keep, Math.round(256 * G.backdrop.dim * (1 - G.panel.alpha)), 'what is behind: dimmed, then seen through the ink')
-  const tint = art.rgbOf(G.tint.value).map((c) => Math.round(c * G.panel.alpha))
-  assert.equal(pane.tint, `#${tint.map((c) => c.toString(16).padStart(2, '0')).join('')}`, 'the ink over it at the panel alpha')
+  assert.equal(pane.keep, Math.round(256 * (1 - G.panel.solid)), 'what is behind, seen through the solid ink undimmed (tokens.css drops the filter there)')
+  const tint = art.rgbOf(G.tint.value).map((c) => Math.round(c * G.panel.solid))
+  assert.equal(pane.tint, `#${tint.map((c) => c.toString(16).padStart(2, '0')).join('')}`, 'the ink over it at the solid alpha')
   assert.equal(pane.rim, Math.round(256 * G.rim.alpha), 'the frame: the lit edge at its alpha')
   assert.match(src, new RegExp(`^const GLASS_KEEP: u32 = ${pane.keep};$`, 'm'))
   assert.match(src, new RegExp(`^const GLASS_TINT: u32 = ${hex(pane.tint!)};$`, 'm'))
   assert.match(src, new RegExp(`^const RIM_ALPHA: u32 = ${pane.rim};$`, 'm'))
   assert.match(src, new RegExp(`^const TICK: i32 = ${pane.tick};$`, 'm'))
-  // The pane is drawn from those and nothing else: the dimmed picture plus the tint, the frame over it, the ticks.
+  // The pane is drawn from those and nothing else: what is behind, kept, plus the tint, the frame over it, the ticks.
   assert.match(src, /let glass = render::add\(render::scale\(\*p, GLASS_KEEP\), GLASS_TINT\);\n\s+\*p = if edge \{ over\(glass, RIM, RIM_ALPHA\) \} else \{ glass \};/)
   assert.match(src, /text::fill\(tg, cx, cy \+ sy, TICK, 2, RED\);\n\s+text::fill\(tg, cx \+ sx, cy, 2, TICK, RED\);/)
 })
@@ -230,6 +240,6 @@ test("the repository's badges are black and red: labels on ink, one crimson prim
     assert.equal(m[2]!.toLowerCase(), TOKENS.color['ink-2']!.value.slice(1))
     fills.push(m[1]!.toLowerCase())
   }
-  assert.equal(fills.filter((f) => f === TOKENS.color['crimson-strong']!.value.slice(1)).length, 1, 'one primary: the live build')
   assert.ok(badges[0]!.includes('Live_build'))
+  assert.deepEqual(fills, [TOKENS.color['crimson-strong']!.value.slice(1), ...fills.slice(1).map(() => TOKENS.color['crimson-deep']!.value.slice(1))], 'the live build the one primary, the rest crimson-deep')
 })

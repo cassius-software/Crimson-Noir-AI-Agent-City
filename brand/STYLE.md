@@ -196,9 +196,9 @@ Nothing else: no borders, no icons, no second colour. The OS draws opaque pixels
 construction; the palette is the same.
 
 The OS's self-test film (`tutorial.rs`) speaks in the page's text roles (`titanium-100`, `titanium-300`, `go`,
-`amber`, `crimson`), and its readouts are panes of the glass where nothing can be blurred: what is behind dimmed by
-`backdrop.dim` and seen through the ink at `panel.alpha`, framed by a hairline in the lit edge's colour (`glass.rim`)
-with a short crimson tick at each corner (the `tutorial` tokens).
+`amber`, `crimson`; one colour is its own, `spent`), and its readouts are panes of the solid glass, the page's
+wherever it cannot blur (ink at `panel.solid` over the picture, no dimming), framed by a hairline in the lit edge's
+colour (`glass.rim`) with a short crimson tick at each corner (the `tutorial` tokens).
 
 ### Outside the page
 

@@ -346,7 +346,8 @@ fn file_at(t: &Tutorial, s: usize) -> ([i32; 3], bool) {
 }
 
 // The film's colours are the page's (brand/tokens.json `tutorial`, held equal by src/brand/shells.test.ts): its text
-// roles on the glass, its crimson, its go green and its caution amber, the panels' card and the lines' greys.
+// roles on the glass, its crimson, its go green and its caution amber, the panels' card and the lines' greys. One is
+// the film's own: SPENT, a finished step of the sorting network.
 const TEXT: u32 = 0xe7e9ec;
 const DIM: u32 = 0xa8aab0;
 const RED: u32 = 0xe8203a;
@@ -356,11 +357,10 @@ const CARD: u32 = 0x121216;
 const TRACK: u32 = 0x2c2e36;
 const WIRE: u32 = 0x5a5a60;
 const SPENT: u32 = 0x6a2a32;
-/// A panel is the page's glass where nothing can be blurred: what is behind it dimmed (`glass.backdrop.dim`, 0.42) and
-/// seen through the ink (1 - `glass.panel.alpha`, 0.34), so it keeps 37 parts in 256, and the ink (`glass.tint`)
-/// laid over it at 0.66.
-const GLASS_KEEP: u32 = 37;
-const GLASS_TINT: u32 = 0x030305;
+/// A panel is the page's solid glass, what the page draws wherever it cannot blur: the ink (`glass.tint`) laid over the
+/// picture at `glass.panel.solid`, 0.92, so 20 parts in 256 of what is behind it show through, and nothing dims it.
+const GLASS_KEEP: u32 = 20;
+const GLASS_TINT: u32 = 0x050506;
 /// The panel's frame: a hairline in the glass's lit edge (`glass.rim`, crimson-bright at 0.34, 87 parts in 256) and a
 /// short crimson tick, two pixels thick, at each corner.
 const RIM: u32 = 0xff7a8a;

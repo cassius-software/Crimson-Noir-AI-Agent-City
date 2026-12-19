@@ -72,10 +72,11 @@ export function skylinePath() {
  */
 export function skylineRects(path = skylinePath()) {
   const rects = []
-  // Absolute commands only: a relative one (lower case), a curve or a diagonal stops the drawing rather than being
-  // read as something else.
+  // Absolute M, H, V and Z and plain numbers only: a relative command (lower case), a curve, a line drawn on a slant,
+  // or a number written as .5 stops the drawing rather than being read as something else.
   const odd = /[^MHVZ0-9.\s,-]/.exec(path)
   if (odd) throw new Error(`the mark's path has a command this cannot draw: ${odd[0]} (absolute M, H, V and Z only)`)
+  if (/(^|[^0-9])\.|\.\d*\./.test(path)) throw new Error("the mark's path has a number this does not read (write 0.5, not .5)")
   for (const figure of path.split('Z').map((s) => s.trim()).filter(Boolean)) {
     const tokens = figure.match(/[MHV]|-?\d+(?:\.\d+)?/g) ?? []
     const pts = []
@@ -89,6 +90,10 @@ export function skylineRects(path = skylinePath()) {
       else throw new Error(`the mark's path has a number where a command belongs: ${cmd}`)
       pts.push([x, y])
     }
+    for (let i = 0; i < pts.length; i++) {
+      const [p, q] = [pts[i], pts[(i + 1) % pts.length]]
+      if (p[0] !== q[0] && p[1] !== q[1]) throw new Error(`the mark's path runs on a slant from ${p} to ${q} (its closing Z included)`)
+    }
     const ys = [...new Set(pts.map((p) => p[1]))].sort((a, b) => a - b)
     for (let k = 0; k + 1 < ys.length; k++) {
       const [ya, yb] = [ys[k], ys[k + 1]]
@@ -98,6 +103,7 @@ export function skylineRects(path = skylinePath()) {
         if (p[0] === q[0] && Math.min(p[1], q[1]) <= ya && Math.max(p[1], q[1]) >= yb) xs.push(p[0])
       }
       xs.sort((a, b) => a - b)
+      if (xs.length % 2) throw new Error(`the mark's path does not close between heights ${ya} and ${yb}`)
       for (let j = 0; j + 1 < xs.length; j += 2) rects.push([xs[j], ya, xs[j + 1], yb])
     }
   }

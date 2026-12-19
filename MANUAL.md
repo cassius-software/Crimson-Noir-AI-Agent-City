@@ -5398,8 +5398,8 @@ The current build (below) carries the same three files from every commit on main
   installer's Welcome and Finish pages and the .msi's carry a dark panel (ink, the glass's crimson light from the top,
   a frame with a crimson tick at each corner, the skyline), and their other pages the mark on the system's white, where
   Windows sets its own black text (`brand/art/`, drawn by `node tools/brand/art.mjs --write` from `brand/tokens.json`,
-  never by hand; `src/brand/shells.test.ts` fails when a picture is not what the tokens draw). The art is checked in
-  CI and both installers are built with it on every change; it has not been seen on a real Windows screen yet. The bare `.exe` in the portable artifact
+  never by hand; `src/brand/shells.test.ts` fails when a picture is not what the tokens draw). The `windows-app`
+  workflow builds both installers with it on every change; it has not been seen on a real Windows screen yet. The bare `.exe` in the portable artifact
   (`crimson-noir-app_<version>_x64.exe`; the Windows on Arm one ends `_arm64.exe`) runs from any
   folder; both need the WebView2 runtime, which Windows 10 and 11 carry (the installer fetches it if a machine has
   none).
@@ -5689,9 +5689,9 @@ https: the Files app only previews `dist/index.html`, and the page served over p
 by `tools/web/pwa.mjs`:
 - a manifest (`manifest.webmanifest`: the name, full screen, black) and the home-screen icons: the mark for a
   launcher that shows an icon as it is, a maskable one (ink to every edge, the skyline inside the middle 80% circle)
-  for a launcher that cuts every icon to its own shape, as Android's does, so the mark does not sit shrunk on a white
+  for a launcher that cuts every icon to its own shape, as Android's does, so the mark need not sit shrunk on a white
   disc, and for an iPhone, which the page's head names, the mark at its own proportions with ink to every edge
-  (`brand/art/`, drawn by `tools/brand/art.mjs`); its content policy gains `manifest-src 'self'` so the browser may read the manifest, and nothing else;
+  (`brand/art/`, drawn by `tools/brand/art.mjs`; neither yet seen on a real Android launcher or iPhone); its content policy gains `manifest-src 'self'` so the browser may read the manifest, and nothing else;
 - a service worker (`sw.js`) that keeps a copy of every file on the phone after the first visit, except anything
   under `models/` (the site's model, its manifest and its licence, which the web workflow adds beside the page and
   which it leaves to the network: the page keeps a model it downloads in its own storage, so the cache holds no

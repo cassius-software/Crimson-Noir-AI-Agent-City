@@ -28,19 +28,19 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   policy lists `brand/art/` as the owner's. The desktop window asks the system for its dark theme (`theme`, which
   Tauri carries out on Windows and macOS), and its title bar under a Windows contrast theme is the system's opaque
   surface with a control lit in the system's highlight (checked in Chromium's emulation of forced colours: the bar's
-  fill came out opaque, the hovered control in Highlight, and a control focused from the keys the same). The web app gains a maskable icon
-  (ink to every edge, the skyline inside the middle 80% circle every launcher keeps), so an Android launcher no longer
-  sets the mark shrunk on a white disc, and an iPhone's home-screen icon is the mark at its own proportions with ink
-  to every edge. The OS's self-test film (`crimson_noir_os/crates/noir_core/src/tutorial.rs`) speaks in the page's
-  text roles, crimson, go and caution (new `tutorial` tokens; its own near-white, grey and mint are gone), and its
-  readouts are panes of the glass where nothing can be blurred (what is behind kept at 37 of 256, the ink over it at
-  0.66, both from the glass tokens) framed by a lit hairline with a crimson tick at each corner, in place of the
-  crimson bar down their left; the opening content card is now as wide as its longest line, which ran 32 px past
+  fill came out opaque, the hovered control in Highlight, and a control focused from the keys the same). The web app
+  gains a maskable icon (ink to every edge, the skyline inside the middle 80% circle every launcher keeps), so that an
+  Android launcher need not set the mark shrunk on a white disc, and an iPhone's home-screen icon is the mark at its
+  own proportions with ink to every edge. The OS's self-test film (`crimson_noir_os/crates/noir_core/src/tutorial.rs`) speaks in the page's
+  text roles, crimson, go and caution (new `tutorial` tokens; its own near-white, grey and mint are gone; one dim
+  crimson for a finished step stays its own), and its readouts are panes of the page's solid glass, what the page
+  draws wherever it cannot blur (the ink over the picture at `glass.panel.solid`, 0.92, so 20 of 256 of what is behind
+  shows), framed by a lit hairline with a crimson tick at each corner, in place of the crimson bar down their left; the opening content card is now as wide as its longest line, which ran 32 px past
   the old fixed width. The README's badges are ink and crimson instead of five stock colours. Pinned by
-  `src/brand/shells.test.ts` (the terminal's and the film's named colours against `tokens.json`, and no other colour
-  literal in `term.rs` or in `tutorial.rs` but the film's 3D room's fog and marker; the room's own colours in
-  `scene.rs` are not checked; each picture against what the tokens draw; the safe circle; the installer paths as Tauri
-  resolves them; the forced-colours rule; the badges).
+  `src/brand/shells.test.ts` (every colour `term.rs` and `tutorial.rs` draw with is a `terminal` or `tutorial` token,
+  but the film's 3D room's fog and marker, each in its one place; the room's own colours in `scene.rs` are not
+  checked; each picture against what the tokens draw; the safe circle; the installer paths as Tauri resolves them;
+  the forced-colours rule; the badges, the live build's crimson-strong and the rest crimson-deep).
   `dist/index.html` grows by 287 bytes, from 12,956,351 to 12,956,638; the limit in `tools/verify/page_dist.mjs` is
   unchanged. Not verified: the installers and the dark theme on a real Windows or Mac screen, the title bar in a
   real Windows contrast theme, the maskable icon on a real Android launcher, the home-screen icon on an iPhone, the
