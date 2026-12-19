@@ -514,6 +514,71 @@ const TEMPLATE_MANIFEST = [
   '',
 ].join('\n')
 
+const SPEECH_TEST = 'with --speech every Tauri step of every app builds from dist-app with the speech overlay last; '
+  + 'without it every plan is exactly as before; the UEFI targets never take it'
+test(SPEECH_TEST, () => {
+  assert.equal(m.SPEECH_CONFIG, 'src-tauri/tauri.speech.conf.json')
+  assert.equal(m.APP_PAGE, 'dist-app')
+  const conf = JSON.parse(readFileSync(join(ROOT, m.SPEECH_CONFIG), 'utf8'))
+  assert.equal(conf.build.frontendDist, `../${m.APP_PAGE}`, 'the overlay builds from the folder the run assembles')
+  const speech = { ...CTX, speech: '/tmp/speech-pack' }
+  let tauriSteps = 0
+  for (const t of TARGETS) {
+    if (!t.plan) continue
+    // Without --speech: the plan as it always was (compared as data: a tidy step's paths are a function made anew).
+    assert.equal(JSON.stringify(m.planOf(t, CTX)), JSON.stringify(t.plan(CTX)), `${t.id}: no pack, no change`)
+    const plain = t.plan(CTX)
+    const withPack = m.planOf(t, speech) as Step[]
+    assert.equal(withPack.length, plain.length, t.id)
+    withPack.forEach((s, i) => {
+      const before = plain[i]
+      const tauriBuild = s.kind === 'run' && s.argv?.[0]?.endsWith('tauri.js')
+      if (!tauriBuild || (t as { page?: boolean }).page === false) {
+        assert.equal(JSON.stringify(s), JSON.stringify(before), `${t.id}: step ${i} unchanged`)
+        return
+      }
+      tauriSteps++
+      const last = before.argv!.lastIndexOf('--config')
+      assert.ok(last > 0, `${t.id}: every Tauri step has a --config already`)
+      const want = [...before.argv!.slice(0, last + 2), '--config', m.SPEECH_CONFIG, ...before.argv!.slice(last + 2)]
+      assert.deepEqual(s.argv, want, `${t.id}: the speech overlay right after the step's own, last of them all`)
+      assert.equal(s.argv!.filter((a) => a === m.SPEECH_CONFIG).length, 1)
+    })
+  }
+  // Windows x64 and arm64, Linux x64 and arm64 (the build and the .rpm's bundle), macOS, Android and iOS.
+  assert.equal(tauriSteps, 9, 'every app\'s build and bundle steps')
+  for (const id of ['uefi-x64', 'uefi-arm64', 'uefi-riscv64']) {
+    const t = TARGETS.find((x) => x.id === id)!
+    assert.equal(JSON.stringify(m.planOf(t, speech)), JSON.stringify(t.plan!(speech)), `${id} carries no page`)
+  }
+  // The page folder: the built page and the pack, through the speech tool's own checked writer.
+  const a = m.appPageStep('/tmp/speech-pack') as Step
+  assert.equal(a.cmd, process.execPath)
+  assert.deepEqual(a.argv, [join(ROOT, 'tools', 'web', 'speechPack.mjs'), 'app', '--from', join(ROOT, 'dist'),
+    '--speech', '/tmp/speech-pack', '--out', join(ROOT, 'dist-app')])
+  const node = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: ROOT, encoding: 'utf8' })
+  const out = mkdtempSync(join(tmpdir(), 'matrix-speech-'))
+  try {
+    const dry = node('--targets', 'all', '--dry-run', '--out', out, '--speech', join(out, 'pack'))
+    assert.equal(dry.status, 0, dry.stderr)
+    const lines = dry.stdout.split('\n')
+    const vite = lines.findIndex((l) => /^ {2}page: node .*vite\.js build$/.test(l))
+    assert.ok(vite > 0)
+    assert.match(lines[vite + 1], /^ {2}page: node .*speechPack\.mjs app --from .*dist --speech .*pack --out .*app$/,
+      'assembled once, after the page')
+    assert.equal(lines.filter((l) => l.includes('speechPack.mjs app')).length, 1)
+    assert.ok(!existsSync(join(out, 'matrix.json')))
+    const uefi = node('--targets', 'uefi-x64', '--dry-run', '--out', out, '--speech', join(out, 'pack'))
+    assert.equal(uefi.status, 0, uefi.stderr)
+    assert.doesNotMatch(uefi.stdout, /speechPack\.mjs/, 'no page, no page folder')
+    const bare = node('--targets', 'all', '--dry-run', '--out', out)
+    assert.doesNotMatch(bare.stdout, /speechPack\.mjs|tauri\.speech\.conf\.json/, 'without --speech, as before')
+    const empty = node('--targets', 'all', '--dry-run', '--out', out, '--speech')
+    assert.equal(empty.status, 1)
+    assert.match(empty.stderr, /--speech needs the speech pack's folder/)
+  } finally { rmSync(out, { recursive: true, force: true }) }
+})
+
 test('the Android app declares the microphone\'s two permissions: added after `tauri android init` and before the build, after the template\'s INTERNET line, once; the signed .apk is read back with aapt2 and fails the build without them', () => {
   assert.deepEqual(m.MIC_PERMISSIONS, ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'])
   assert.equal(m.ANDROID_MANIFEST, 'src-tauri/gen/android/app/src/main/AndroidManifest.xml')

@@ -5,11 +5,12 @@
 /**
  * Why does this file exist? It is the one command that builds every shipped form of Crimson Noir: Agent City from this
  * checkout, on the machine that can build it: `npm run build:matrix [-- --targets <ids>|all|host] [--out <dir>]
- * [--dry-run] [--list] [--skip-page]`. Ten targets (TARGETS below): the desktop app for Windows x64 and arm64 (the
- * NSIS installer, the .msi and the bare .exe), Linux x64 and arm64 (.deb, .rpm and .AppImage), macOS (one universal
- * .app and .dmg), the Android .apk, the iOS .ipa, and Crimson Noir OS's UEFI application for x86-64, for aarch64 and
- * for riscv64 (and their bootable media where the media tools are installed). The page (dist/index.html) is built once, for the
- * targets that carry it (the UEFI application does not), and every app is a Tauri 2 shell around it (src-tauri). The
+ * [--dry-run] [--list] [--skip-page] [--speech <dir>]`. Ten targets (TARGETS below): the desktop app for Windows x64
+ * and arm64 (the NSIS installer, the .msi and the bare .exe), Linux x64 and arm64 (.deb, .rpm and .AppImage), macOS
+ * (one universal .app and .dmg), the Android .apk, the iOS .ipa, and Crimson Noir OS's UEFI application for x86-64,
+ * for aarch64 and for riscv64 (and their bootable media where the media tools are installed). The page
+ * (dist/index.html) is built once, for the targets that carry it (the UEFI application does not), and every app is a
+ * Tauri 2 shell around it (src-tauri). The
  * version 1.2.0-stable-beta carries a pre-release tag, which WiX and rpm refuse in a version: the .msi takes the
  * numbers alone (1.2.0) and the .rpm the numbers as its Version with the tag in its Release (0.stable.beta), while
  * the app inside each says its full version (installerVersion, rpmRelease). Nothing here is signed: the Windows and Linux
@@ -30,6 +31,9 @@
  *   built, skipped or failed, and why (the workflow's summary reads it).
  * - A target named by hand that this machine cannot build, or that fails, exits 1; under `all` and `host` only a
  *   failed build does.
+ * - `--speech <dir>`: every app carries the speech pack (the folder speechPack.mjs fetch fills): the page and the
+ *   pack are put together in dist-app/ once, after the page is built, and every Tauri step builds from it
+ *   (SPEECH_CONFIG); without it every build is as it was.
  * The Android project, made afresh by every build (`tauri android init`), gets the two permissions the microphone
  * needs after its INTERNET line (withMicPermissions), and the signed .apk is read back with aapt2 to show both are
  * declared (apkPermissions); a build without them fails.
@@ -286,6 +290,43 @@ function npmCli() {
 }
 /** The page is built once per run, so every later tauri step is told not to build it again. */
 const NO_PAGE_BUILD = JSON.stringify({ build: { beforeBuildCommand: '' } })
+
+/**
+ * The overlay that builds an app from its page folder with the speech pack inside (APP_PAGE: the page and speech/,
+ * which tools/web/speechPack.mjs app writes, every byte checked against the page's pin) and bundles the pack's six
+ * licences beside the app. With `--speech <the pack's folder>` the folder is assembled once, after the page is built,
+ * and every Tauri step of every target that carries the page gets this overlay last among its --config (withSpeech);
+ * without it every build is exactly as before (dist/, no pack), so a local build needs no network.
+ */
+export const SPEECH_CONFIG = 'src-tauri/tauri.speech.conf.json'
+/** The apps' page folder the speech overlay builds from (its build.frontendDist). */
+export const APP_PAGE = 'dist-app'
+
+/**
+ * `steps` with SPEECH_CONFIG after the last --config of every Tauri build and bundle step; any other step (an `init`,
+ * a program that is not Tauri) is left as it is.
+ */
+export function withSpeech(steps) {
+  return steps.map((s) => {
+    if (s.kind !== 'run' || s.cmd !== process.execPath || s.argv?.[0] !== TAURI) return s
+    const last = s.argv.lastIndexOf('--config')
+    if (last < 0) return s
+    return { ...s, argv: [...s.argv.slice(0, last + 2), '--config', SPEECH_CONFIG, ...s.argv.slice(last + 2)] }
+  })
+}
+
+/** A target's steps in this run: its plan, and the speech overlay where `ctx.speech` names a pack and it has a page. */
+export function planOf(t, ctx) {
+  const steps = t.plan(ctx)
+  return ctx.speech && t.page !== false ? withSpeech(steps) : steps
+}
+
+/** The step that writes the apps' page folder from the built page (dist/) and the pack in `speech`. */
+export function appPageStep(speech) {
+  const tool = join(ROOT, 'tools', 'web', 'speechPack.mjs')
+  const page = join(ROOT, 'dist')
+  return step(process.execPath, [tool, 'app', '--from', page, '--speech', speech, '--out', join(ROOT, APP_PAGE)])
+}
 
 /**
  * The ten targets, in the order the plan names them. `hosts`: the operating systems that build it (process.platform);
@@ -666,6 +707,15 @@ function walk(dir) {
   return out
 }
 
+/** The apps' page folder (appPageStep), after the page: the page and the pack in `speech`, checked. */
+function assembleAppPage(speech, dryRun) {
+  const s = appPageStep(speech)
+  console.log(`  page: ${show(s.cmd, s.argv)}`)
+  if (dryRun) return
+  const r = run(s.cmd, s.argv)
+  if (!r.ok) throw new Error(`the apps' page folder (${APP_PAGE}/) could not be assembled with the speech pack`)
+}
+
 /** The page: tsc -b, then vite build, as `npm run build` runs them, under this Node. */
 function buildPage(dryRun) {
   const steps = [step(process.execPath, [join(ROOT, 'node_modules/typescript/bin/tsc'), '-b']), step(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'build'])]
@@ -727,7 +777,8 @@ export function main(argv) {
   const arg = (name) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined }
   const flag = (name) => argv.includes(`--${name}`)
   if (flag('help') || argv.includes('-h')) {
-    console.log('usage: node tools/build/matrix.mjs [--list] [--targets <id,...>|all|host] [--out <dir>] [--dry-run] [--skip-page] [--summary <reports dir>]')
+    console.log('usage: node tools/build/matrix.mjs [--list] [--targets <id,...>|all|host] [--out <dir>] [--dry-run] '
+      + '[--skip-page] [--speech <the speech pack\'s folder>] [--summary <reports dir>]')
     return 0
   }
   if (flag('list')) { for (const l of listLines()) console.log(l); return 0 }
@@ -738,7 +789,13 @@ export function main(argv) {
   let selected
   try { selected = select(arg('targets')) } catch (e) { console.error(e.message); return 1 }
   const media = !WINDOWS && ['sh', 'mformat', 'sgdisk', 'xorriso'].every(onPath)
-  const ctx = { out, version, media, dryRun }
+  const speechAt = arg('speech')
+  if (flag('speech') && (!speechAt || speechAt.startsWith('--'))) {
+    console.error('--speech needs the speech pack\'s folder (node tools/web/speechPack.mjs fetch --to <dir> fills it)')
+    return 1
+  }
+  const speech = speechAt ? resolve(speechAt) : null
+  const ctx = { out, version, media, dryRun, speech }
   const results = []
   let failed = false
   const todo = []
@@ -756,6 +813,7 @@ export function main(argv) {
       if (flag('skip-page')) console.log('  page: kept (--skip-page)')
       else if (todo.every((t) => t.page === false)) console.log('  page: not needed (no target here carries it)')
       else buildPage(dryRun)
+      if (speech && todo.some((t) => t.page !== false)) assembleAppPage(speech, dryRun)
     } catch (e) {
       console.error(`::error::${e.message}`)
       return 1
@@ -765,7 +823,7 @@ export function main(argv) {
     console.log(`${t.id}:`)
     const files = []
     try {
-      for (const s of t.plan(ctx)) {
+      for (const s of planOf(t, ctx)) {
         if (s.kind === 'run') {
           console.log(`  ${show(s.cmd, s.argv, s.cwd)}`)
           for (const [k, v] of Object.entries(s.env ?? {})) console.log(`    with ${k}=${v}`)
