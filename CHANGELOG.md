@@ -28,14 +28,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the system's settings, never the browser (Windows, macOS, iOS, Android and Linux each get their own place), says
   "this app's system web view offers no microphone" where there is none, and an app's first launch waits for a
   press of the pill or `mic on` (`MIC_OPEN_IN_APPS`, false); later launches follow the kept switch, and the web copy
-  still opens the microphone as it starts. Pinned by `mic.rs`'s Rust tests (run by `native-e2e.yml`'s `cargo test`),
-  `desktopShell.test.ts` (the wiring and the plist, read as text), `microphone.test.ts`, `voiceWiring.test.ts`,
-  `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix gains three checks: `macAudit.mjs microphone` on the
-  built macOS app, the same on the iOS `.ipa` (best effort), and `aapt2 dump permissions` on the signed `.apk`; none
-  had run when this was written. CI starts no Windows, macOS, iOS or Android app and has no microphone, so these are
-  static checks. Not verified: the microphone in any app on real hardware, Windows' privacy switch with WebView2,
-  macOS's question for an unsigned app, Android's dialog, and sound through WebKitGTK. The `lib.rs` wiring could not
-  be compiled where it was written (no WebKitGTK there); `native-e2e.yml` builds and lints it, and had not run either.
+  still opens the microphone as it starts. The console's `help` line for `mic` now says both. Pinned by `mic.rs`'s
+  Rust tests (run by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the wiring and the plist, read as
+  text), `microphone.test.ts`, `voiceWiring.test.ts`, `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix
+  gains three checks: `macAudit.mjs microphone` on the built macOS app, the same on the iOS `.ipa` (best effort), and
+  `aapt2 dump permissions` on the signed `.apk`; none had run when this was written. CI starts no Windows, macOS, iOS
+  or Android app and has no microphone, so these are static checks. Not verified: the microphone in any app on real
+  hardware, Windows' privacy switch with WebView2, macOS's question for an unsigned app, Android's dialog, and sound
+  through WebKitGTK. The `lib.rs` wiring could not be compiled where it was written (no WebKitGTK there);
+  `native-e2e.yml` builds and lints it, and had not run either.
 
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new

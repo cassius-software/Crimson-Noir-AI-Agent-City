@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { micDefault, type MicPlace } from '../04_Connect_Hardware/microphone.ts'
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
 const APP = read('../App.tsx')
@@ -109,6 +110,18 @@ test('Sloane and the microphone: her voice is told to the detector, a barge-in c
   assert.doesNotMatch(APP, /mic\.dispose\(\)/)
   assert.match(APP, /const wake = \(\) => mic\.resume\(\)/, 'a gesture wakes a context opened at boot')
   assert.match(COMMANDS, /\{ name: 'mic', usage: 'mic \[on\|off\]'/)
+})
+
+test('the console\'s help for mic is true in a browser and in every app: a first visit in a browser opens at the start, an app\'s first launch waits for a press', () => {
+  const help = COMMANDS.match(/\{ name: 'mic', usage: 'mic \[on\|off\]', summary: "([^"]*)" \}/)?.[1] ?? ''
+  assert.ok(help.length > 0, 'the help line for mic')
+  // What the page does (microphone.ts micDefault): the line below has to change with either flag.
+  assert.equal(micDefault('browser'), true)
+  for (const place of ['windows', 'mac', 'linux', 'android', 'ios', 'app'] as MicPlace[]) assert.equal(micDefault(place), false, place)
+  assert.doesNotMatch(help, /(?:^|[;:,] )open(?:s|ed)? as the city starts/, 'never opened at the start with no place named')
+  assert.match(help, /on a first visit in a browser it opens as the city starts, in an app it waits for your first press;/)
+  assert.match(help, /after that it opens at the start if you left it on/, 'the kept switch, in both places')
+  assert.match(help, /mute releases the device \(V, the right stick's click, the pill, the touch Menu\)$/)
 })
 
 test('the page\'s own recogniser: one per page over the site\'s own fetch; sentences reach it only while it reads and only when Sloane is not speaking; what it reads goes the recruiter\'s way, vouched for', () => {
