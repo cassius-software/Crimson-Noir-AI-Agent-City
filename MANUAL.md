@@ -1235,11 +1235,14 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   - macOS, and the iPhone and iPad app (WebKit): the app's `Info.plist` now gives the sentence the system shows when it
     asks for the microphone (`NSMicrophoneUsageDescription`: "The city hears what you say to the people in it, and
     only while its microphone switch is on."); the apps built before gave none. The system's question is the only
-    one for the microphone. A request for the camera now meets WebKit's own prompt instead of a silent yes. A refusal
+    one for the microphone. For the camera and other requests the shell's answer changes from yes to WebKit's own
+    prompt (read in the pinned web view's source; the app gives no camera sentence, and what a player sees has not
+    been tried). A refusal
     sends you to System Settings > Privacy & Security > Microphone (Settings on an iPhone or iPad). The iOS app is
     built unsigned, and nobody has installed it.
   - Linux (WebKitGTK): the app used to leave the question to WebKitGTK's own default, which turns the microphone
-    down. WebKitGTK gives the page a microphone from 2.46 on; before that the pill says the web view offers none.
+    down. WebKitGTK's settings offer the page a microphone by default from 2.46 on (read in WebKit's source, not yet
+    seen in CI); where it offers none, the pill says the web view offers no microphone.
     Sound comes in through GStreamer and the desktop's sound server, which has not been tried; a refusal sends you to
     the desktop's sound settings.
   - Android: the `.apk` now declares the two permissions the web view asks for (`RECORD_AUDIO` and

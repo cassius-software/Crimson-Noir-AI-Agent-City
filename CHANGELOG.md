@@ -19,24 +19,25 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   about the microphone itself (`src-tauri/src/mic.rs`, registered in `src-tauri/src/lib.rs` with
   `on_permission_request`): yes for the app's one window (`main`), no for any other web view, and the web view's own
   default for every other request, read from the window's name and never from the page's address. On Windows that
-  stands in for WebView2's own prompt; on Linux WebKitGTK's default turned the microphone down until now; on macOS a
-  request for the camera now meets WebKit's own prompt instead of a silent yes. A new `src-tauri/Info.plist` gives
-  the macOS and iOS apps the sentence the system shows when it asks (`NSMicrophoneUsageDescription`), which the built
-  apps lacked. The Android build adds `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to the manifest after
-  `tauri android init` (`tools/build/matrix.mjs` `withMicPermissions`, anchored on the template's INTERNET line and
-  failing if that line is gone); the `.apk` built before declared neither. In an app the pill now names the app and
-  the system's settings, never the browser (Windows, macOS, iOS, Android and Linux each get their own place), says
-  "this app's system web view offers no microphone" where there is none, and an app's first launch waits for a
-  press of the pill or `mic on` (`MIC_OPEN_IN_APPS`, false); later launches follow the kept switch, and the web copy
-  still opens the microphone as it starts. The console's `help` line for `mic` now says both. Pinned by `mic.rs`'s
-  Rust tests (run by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the wiring and the plist, read as
-  text), `microphone.test.ts`, `voiceWiring.test.ts`, `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix
-  gains three checks: `macAudit.mjs microphone` on the built macOS app, the same on the iOS `.ipa` (best effort), and
-  `aapt2 dump permissions` on the signed `.apk`; none had run when this was written. CI starts no Windows, macOS, iOS
-  or Android app and has no microphone, so these are static checks. Not verified: the microphone in any app on real
-  hardware, Windows' privacy switch with WebView2, macOS's question for an unsigned app, Android's dialog, and sound
-  through WebKitGTK. The `lib.rs` wiring could not be compiled where it was written (no WebKitGTK there);
-  `native-e2e.yml` builds and lints it, and had not run either.
+  stands in for WebView2's own prompt; on Linux WebKitGTK's default turned the microphone down until now; on macOS and
+  iOS, where a web view with no answer said yes to every request, the shell's answer for the camera and the rest is
+  now WebKit's own prompt (read in the pinned web view's source; what a player sees there has not been tried). A new
+  `src-tauri/Info.plist` gives the macOS and iOS apps the sentence the system shows when it asks
+  (`NSMicrophoneUsageDescription`), which the built apps lacked. The Android build adds `RECORD_AUDIO` and
+  `MODIFY_AUDIO_SETTINGS` to the manifest after `tauri android init` (`tools/build/matrix.mjs` `withMicPermissions`,
+  anchored on the template's INTERNET line and failing if that line is gone); the `.apk` built before declared
+  neither. In an app the pill now names the app and the system's settings, never the browser (Windows, macOS, iOS,
+  Android and Linux each get their own place), says "this app's system web view offers no microphone" where there is
+  none, and an app's first launch waits for a press of the pill or `mic on` (`MIC_OPEN_IN_APPS`, false); later
+  launches follow the kept switch, and the web copy still opens the microphone as it starts. The console's `help` line
+  for `mic` now says both. Pinned by `mic.rs`'s Rust tests (run by `native-e2e.yml`'s `cargo test`),
+  `desktopShell.test.ts` (the wiring and the plist, read as text), `microphone.test.ts`, `voiceWiring.test.ts`,
+  `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix gains three checks: `macAudit.mjs microphone` on the
+  built macOS app, the same on the iOS `.ipa` (best effort), and `aapt2 dump permissions` on the signed `.apk`; none
+  had run when this was written. CI starts no Windows, macOS, iOS or Android app and has no microphone, so these are
+  static checks. Not verified: the microphone in any app on real hardware, Windows' privacy switch with WebView2,
+  macOS's question for an unsigned app, Android's dialog, and sound through WebKitGTK. The `lib.rs` wiring could not
+  be compiled where it was written (no WebKitGTK there); `native-e2e.yml` builds and lints it, and had not run either.
 
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new

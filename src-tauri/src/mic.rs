@@ -5,8 +5,10 @@
 //! person has to allow (Tauri's permission request, which lib.rs hands here): the microphone, asked for by the app's
 //! own window (the one src-tauri/tauri.conf.json labels `main`), is allowed; a microphone asked for by any other web
 //! view is refused; every other kind (the camera, pointer lock, notifications, ...) is left to the web view's own
-//! default, as it was before this answer existed. Allowed here means the web view asks nobody else: WebView2 shows no
-//! prompt of its own naming a host the player never typed, and WebKitGTK no longer refuses the microphone unasked.
+//! default: as before on Windows, Linux and Android; on macOS and iOS, where a web view with no answer said yes to
+//! everything, that default is now WebKit's own prompt. Allowed here means the web view asks nobody else: WebView2
+//! shows no prompt of its own naming a host the player never typed, and WebKitGTK no longer refuses the microphone
+//! unasked.
 //! The system's own question still comes first where the system has one (macOS and iOS read the sentence in
 //! src-tauri/Info.plist, Android asks for RECORD_AUDIO at run time), so this answers for the web view, never for the
 //! system. It reads the asking web view's label alone, never its address: on Android, Tauri's web view looks its
