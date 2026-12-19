@@ -9,9 +9,11 @@
  * - No buffer and no compute pass: the geometry is one quad and an instance count. A tier's budget (governor.ts
  *   rainStreams) is a count and a uniform, so a tier change never recompiles; with rain mode off the count is 0 and
  *   nothing is drawn at all.
- * - The mesh is always in the scene, so its one pipeline is compiled with the city's at boot and never mid-game.
- *   Until the first frame sets it (set, below) it draws one instance with the mode's word still 0, where the shader
- *   folds the quad to nothing: the boot's validated draw judges the pipeline before play, at the cost of one quad.
+ * - The mesh is in the scene from the start and hidden until rain mode is on, so the boot neither compiles nor draws
+ *   it: its pipeline is built the first time the mode is switched on (once; three keeps it), at the moment the whole
+ *   city changes its look. Drawn at boot it cost every start for a mode most never use, and on a software adapter the
+ *   first frame's memory, which is what stopped a Lakefront start in the cloud container (measured there: the GPU
+ *   process at 5.9 GiB and dead with the rain's material in the boot's first frame, 4.5 GiB and up without it).
  * - Unlit, blended over the frame, read against the depth buffer and never written to it: the rain falls behind a
  *   wall and in front of the sky. The haze does not take it (it is light, and close). Under the cinema camera a glyph
  *   writes the camera's motion alone into the velocity buffer: it stands still in its cell, so it is sharp while the
@@ -90,7 +92,7 @@ export interface RainParticles {
   readonly mesh: Mesh<InstancedBufferGeometry, MeshBasicNodeMaterial>
   /** The budget being drawn (rainField.ts rainBudget of the tier's streams). */
   readonly budget: Readonly<RainBudget>
-  /** How many instances the mesh draws now: the budget's while rain mode is on, 0 while it is off. */
+  /** How many instances the mesh draws now: the budget's while rain mode is on, 0 while it is off (the mesh hidden). */
   readonly drawn: number
   /** The uniforms, for the tests: (the wrapped clock, 0, 0, 0), (streams, trail, splash, side), the room kept dry. */
   readonly clock: UniformNode<'vec4', Vector4>
@@ -166,13 +168,13 @@ export function createRainParticles(globalState: UniformNode<'vec4', Vector4>, s
   mesh.renderOrder = 3
 
   let budget = rainBudget(streams)
-  // Whether a frame has set the mode yet: before one has, one instance is drawn (folded to nothing by the shader, the
-  // mode's word being 0), so the boot's validated draw runs the pipeline; the whole budget would say no more.
-  let framed = false
   let on = false
+  // Hidden while the mode is off: three leaves a hidden mesh out of what it compiles and out of every frame, the
+  // boot's included. Shown, it draws the tier's budget.
   const apply = (): void => {
     field.value.set(budget.streams, budget.trail, budget.splash, budget.side)
-    geometry.instanceCount = on ? budget.instances : framed ? 0 : Math.min(1, budget.instances)
+    geometry.instanceCount = on ? budget.instances : 0
+    mesh.visible = on && budget.instances > 0
   }
   apply()
 
@@ -182,13 +184,12 @@ export function createRainParticles(globalState: UniformNode<'vec4', Vector4>, s
     field,
     shelter,
     get budget() { return budget },
-    get drawn() { return framed && on ? budget.instances : 0 },
+    get drawn() { return on ? budget.instances : 0 },
     setStreams(next) {
       budget = rainBudget(next)
       apply()
     },
     set(seconds, isOn, room = null) {
-      framed = true
       on = isOn === true
       clock.value.set(rainClock(seconds), 0, 0, 0)
       const r = room ?? NO_SHELTER
