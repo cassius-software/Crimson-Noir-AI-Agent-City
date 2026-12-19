@@ -4118,6 +4118,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   one limit and says three of ten, frames that come fifteen to a poll are counted together; it runs `nearLimit` on
   waits made up there, and the driver's `waitFor` over its own pipe with no browser. Nothing in the page changes.
 
+- **The sandbox image's build is tried three times.** Among the same 34 failed runs, ci's `sandbox` job was red
+  once for nothing in the tree: Docker Hub answered the runner's address with 429 when the build asked for its base
+  image. The build reads from six registries and had one try. In `ci.yml` and `selfheal.yml` it is now tried up to
+  three times, 30 s and then 60 s apart, with the layers already built kept between tries. Not shown by a run: no
+  429 can be asked for.
+
 - **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
   job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
   comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's
