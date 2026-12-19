@@ -6422,12 +6422,14 @@ words (its chips, its panels, the microphone's pill and what a screen reader is 
 a shop's card (its purse, each line's terms and why it waits, its buttons and what a purchase did) and a home's card
 (the deed, the sky floor's row, the furnishing view's tabs, strip, finishes, plan, toolbar and every line it says
 after a press, the Staff tab's words among them) and the control hints (what each key, button or touch control does,
-on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as printed), with numbers in the
-language's own digits and separators. Names
+on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as printed) and Sloane's card (the name
+question, the greetings, the goal dialogue's frame, the conversation's waits, the ways to get a model and the chip),
+with numbers in the language's own digits and separators. Sloane's goal chips are shown translated and send the English
+goal the engine reads; a goal typed in another language is not understood yet, and the card says so. Names
 stay as they are (a shop's, its lines', a home's, a person's). Words the city hands them ready made (a district's
 name, a toast, a caption, a quality tier's name, Sloane's team line, what an agent proposes, where a home stands, a
-rest's words, why a home waits), the other cards (the wardrobe, the rest of Sloane's card), the onboarding, the
-first walk and the console still speak English, and are next.
+rest's words, why a home waits, the goal engine's questions and plan, a mentor's nudge, the model's own words),
+Sloane's voice, the wardrobe, the onboarding, the first walk and the console still speak English, and are next.
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's

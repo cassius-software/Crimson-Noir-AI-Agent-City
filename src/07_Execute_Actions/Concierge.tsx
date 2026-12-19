@@ -44,7 +44,8 @@ import { CONCIERGE_NAME } from './onboarding/script.ts'
 import { heardGoal } from './onboarding/heard.ts'
 import { insideKeys } from '../04_Connect_Hardware/keyboardSense.ts'
 import { keysView } from '../04_Connect_Hardware/keysHost.ts'
-import { languageName, tr } from '../lang/store.ts'
+import { languageName, tr, type MsgKey } from '../lang/store.ts'
+import { Tr } from '../lang/Tr.tsx'
 import { useLang } from '../lang/useLang.ts'
 import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
 
@@ -71,6 +72,21 @@ const MOVE_KEYS: ReadonlySet<string> = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 
 
 /** Goals offered as chips before the player types one: plain phrases the engine maps. */
 const STARTERS = ['Make it night', 'Golden hour', 'Smoother', 'Fewer people', 'Show me around'] as const
+/** Each goal chip's words in the player's language (src/lang/en/sloane.ts): the chip still sends the English goal, the
+ *  one the engine (intent.ts) maps. */
+const STARTER_KEYS: Readonly<Record<(typeof STARTERS)[number], MsgKey>> = {
+  'Make it night': 'sloane.starterNight',
+  'Golden hour': 'sloane.starterGolden',
+  'Smoother': 'sloane.starterSmoother',
+  'Fewer people': 'sloane.starterFewer',
+  'Show me around': 'sloane.starterTour',
+}
+/** A greeting's line by how the player arrived (the one for a skipped name names nobody). */
+const GREETINGS: Readonly<Record<Exclude<Mood, 'skipped'>, MsgKey>> = { new: 'sloane.greetNew', renamed: 'sloane.greetRenamed', back: 'sloane.greetBack' }
+/** The player's name in a greeting, wherever the language puts it: its own direction, in bold. */
+function boldName(text: string): ReactNode {
+  return <bdi className="font-semibold">{text}</bdi>
+}
 
 /** The goal dialogue: no goal yet, a question on screen, or (questions over) the brief. `applied` are
  *  the immediate steps the host carried out, ticked in the card and the copyable brief. */
@@ -86,25 +102,22 @@ type TalkState = 'waiting' | 'said' | 'none' | 'slow' | 'held' | 'refused' | 'fa
 interface Talk { readonly id: number; readonly state: TalkState; readonly text: string; readonly why: string; readonly phase: string }
 /** Turns of the conversation kept for the visit (the model is shown the last of them, voice.ts CHAT_TURNS). */
 const TALK_KEPT = 16
-/** What Sloane says when no model answers this page: plainly that none does, and what they can still do. */
-const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat. I can still change the city for you: try “make it night”.'
-/** A model file small enough for a first visit, named in the hint beside the picker (it runs on a processor alone). */
-const SMALL_MODEL_HINT = 'A small model file runs right in this page: a .gguf such as Qwen2.5 0.5B Instruct at Q4_K_M, about 0.4 GB.'
 /** A page Ollama answers by default (localhost, 127.0.0.1 and 0.0.0.0 on any port; not [::1]). */
 const LOOPBACK_PAGE = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?$/
-/** The card's line for a reply. */
+/** The card's line for a reply: the model's own words as they came, else Sloane's line for how the reply stands (when no
+ *  model answers this page, plainly that none does and what they can still do; src/lang/en/sloane.ts). */
 function talkLine(t: Talk | null): string {
   switch (t?.state) {
     case undefined: return ''
     case 'waiting': return t.text || '…'
     case 'said': return t.text
-    case 'none': return NO_MODEL_LINE
-    case 'slow': return 'The model took too long to answer. Ask again, or try something shorter.'
-    case 'held': return 'I won’t repeat what the model answered: it didn’t pass the city’s screen. Ask me something else.'
+    case 'none': return tr('sloane.noModel')
+    case 'slow': return tr('sloane.slow')
+    case 'held': return tr('sloane.held')
     // The person's words failed the 14A screen: not engaged with, not repeated, not sent anywhere.
-    case 'refused': return 'Let’s keep it to the city. What would you like it to do?'
-    case 'failed': return 'The model couldn’t answer this time. Ask again in a moment.'
-    case 'stopped': return 'Stopped. Say something else, or ask again.'
+    case 'refused': return tr('sloane.refused')
+    case 'failed': return tr('sloane.failed')
+    case 'stopped': return tr('sloane.stopped')
   }
 }
 const NO_GOAL: Dialogue = { whys: null, step: null, brief: null, applied: [] }
@@ -908,7 +921,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       <>
         <SloaneMark size={24} />
         <span className="font-semibold">{SLOANE.name}</span>{' '}
-        <span className={`truncate ${muted}`}>{compact ? 'Your name?' : 'What should I call you?'}</span>
+        <span className={`truncate ${muted}`}>{tr(compact ? 'sloane.yourName' : 'sloane.callYou')}</span>
       </>
     )
     // The pill's parts are controls with no fill or edge of their own at rest (the pill is the one glass), lit under a
@@ -922,14 +935,14 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       <>
         <button type="button" onClick={openGoal} className={`${part} flex min-w-[1.875rem] shrink-[1000] items-center gap-2 rounded-l-full py-1 pr-2.5 pl-1`} data-concierge="chip">
           <SloaneMark size={24} />
-          <span className="truncate font-semibold">Tell {SLOANE.name} a goal</span>
+          <span className="truncate font-semibold">{tr('sloane.tellGoal', { name: SLOANE.name })}</span>
         </button>
         <button type="button" onClick={() => open('help')} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-controls">
-          Controls
+          {tr('sloane.controls')}
         </button>
         {onLook && (
           <button type="button" onClick={onLook} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-look">
-            Look
+            {tr('sloane.look')}
           </button>
         )}
       </>
@@ -942,7 +955,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
             {bar}
           </button>
         ) : (
-          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`} data-fade="guide" data-concierge-pill>
+          <div ref={chipRef} className={pill} style={style} role="group" aria-label={tr('sloane.concierge', { name: SLOANE.name })} data-fade="guide" data-concierge-pill>
             {buttons}
             {bar}
           </div>
@@ -955,18 +968,16 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const { step, brief } = dialogue
   const phase = view !== 'goal' ? null : brief ? (brief.chat ? 'chat' : 'brief') : step ? 'why' : 'goal'
   const line: ReactNode =
-    view === 'ask' ? <>Hi, I’m {SLOANE.name}, your concierge. I’ll get you set up — what should I call you?</>
+    view === 'ask' ? tr('sloane.ask', { name: SLOANE.name })
     : view === 'goal' ? (
       step ? step.question
       : brief ? (brief.chat ? talkLine(talk) : worded?.brief === brief ? worded.text : brief.root)
-      : <>What would you like the city to do? The time of day, the crowds, the traffic, how it runs, where to go — say it plainly.</>
+      : tr('sloane.goalPrompt')
     )
-    : view === 'help' ? (name ? <>Here’s everything you can do, <bdi>{name}</bdi>.</> : <>Here’s everything you can do.</>)
+    : view === 'help' ? (name ? <Tr k="sloane.helpNamed" args={{ player: name }} wrap={{ player: (t) => <bdi>{t}</bdi> }} /> : tr('sloane.help'))
     : view === 'nudge' ? (nudge?.text ?? '')
-    : mood === 'new' ? <>Great to meet you, <bdi className="font-semibold">{name}</bdi>. Your avatar is ready — let’s get you moving.</>
-    : mood === 'renamed' ? <>Got it — I’ll call you <bdi className="font-semibold">{name}</bdi> from now on. Your avatar is ready.</>
-    : mood === 'back' ? <>Welcome back, <bdi className="font-semibold">{name}</bdi>. Your avatar is ready whenever you are.</>
-    : <>No problem — you can tell me later. Here’s how to get around.</>
+    : mood === 'skipped' ? tr('sloane.greetSkipped')
+    : <Tr k={GREETINGS[mood]} args={{ player: name }} wrap={{ player: boldName }} />
   const wide = layout === 'wide'
   const at = wide ? WIDE_CARD_AT : `absolute ${layout === 'tall' ? (overlay ? CARD_AT.tallTouch : CARD_AT.tall) : !overlay ? CARD_AT.shortRaised : driving ? CARD_AT.shortDriving : CARD_AT.short}`
   const tight = layout === 'short'
@@ -1005,7 +1016,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const card = (
     <aside
       ref={cardRef}
-      aria-label={`${SLOANE.name}, your concierge`}
+      aria-label={tr('sloane.concierge', { name: SLOANE.name })}
       data-concierge={view}
       data-phase={phase ?? undefined}
       className={`noir-glass-card pointer-events-auto ${at} rounded-noir-panel ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
@@ -1015,12 +1026,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
         <div className={wide ? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'}>
           <div className="flex shrink-0 items-center gap-2 leading-tight">
             <span className="text-[14px] font-semibold tracking-tight">{SLOANE.name}</span>{' '}
-            <span className={`truncate text-[11px] ${muted}`}>Concierge · {SLOANE.pronouns}</span>
+            <span className={`truncate text-[11px] ${muted}`}>{tr('sloane.role')}</span>
             {view !== 'ask' && (
               <button
                 type="button"
                 onClick={settle}
-                aria-label="Close"
+                aria-label={tr('sloane.close')}
                 className="noir-control relative -my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
               >
                 ×
@@ -1033,7 +1044,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
           <div ref={bodyRef} className={wide ? 'relative -mx-1 -mb-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1' : 'contents'} data-card-body>
             {talking && brief && (
               <p className={`mt-1 truncate text-[12px] leading-snug ${muted}`} data-you>
-                <span className="sr-only">You said: </span>“<bdi>{brief.goal}</bdi>”
+                <span className="sr-only">{tr('sloane.youSaid')} </span>“<bdi>{brief.goal}</bdi>”
               </p>
             )}
             <p aria-live="polite" aria-busy={talking && talk?.state === 'waiting'} className="mt-1 text-[14px] leading-snug">{line}</p>
@@ -1042,10 +1053,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
             )}
 
             {view === 'goal' && !brief && (
-              <div role="group" aria-label={step ? 'Quick replies' : 'Goals to try'} className={`${gap} flex flex-wrap gap-1.5`} data-chips={step ? 'answers' : 'goals'}>
+              <div role="group" aria-label={tr(step ? 'sloane.quickReplies' : 'sloane.goalsToTry')} className={`${gap} flex flex-wrap gap-1.5`} data-chips={step ? 'answers' : 'goals'}>
                 {(step ? step.options : STARTERS).map((o) => (
                   <button key={o} type="button" onClick={() => reply(o)} className={chip} data-chip={step ? 'answer' : 'goal'}>
-                    {o}
+                    {step ? o : tr(STARTER_KEYS[o as (typeof STARTERS)[number]])}
                   </button>
                 ))}
               </div>
@@ -1055,8 +1066,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
               <div className={chatTop ? gap : undefined} data-chat={talk?.state ?? 'none'}>
                 {replying && (
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    {!talk.text && <span className={`text-[12px] leading-tight ${muted}`}>{starting ? 'Starting the model… the first answer takes longer' : 'Thinking…'}</span>}
-                    <button type="button" onClick={stopTalk} className={link} data-action="stop">Stop</button>
+                    {!talk.text && <span className={`text-[12px] leading-tight ${muted}`}>{tr(starting ? 'sloane.starting' : 'sloane.thinking')}</span>}
+                    <button type="button" onClick={stopTalk} className={link} data-action="stop">{tr('sloane.stop')}</button>
                   </div>
                 )}
                 {talk?.state === 'none' && (
@@ -1065,11 +1076,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                       <div data-site-model={getting.step}>
                         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                           <span className={`text-[12px] leading-tight tabular-nums ${muted}`}>{gettingLine(getting, from)}</span>
-                          {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={`Stop getting ${SLOANE.name}’s model`} data-action="stop-model">Stop</button>}
+                          {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={tr('sloane.stopModel', { name: SLOANE.name })} data-action="stop-model">{tr('sloane.stop')}</button>}
                         </div>
                         <div
                           role="progressbar"
-                          aria-label={getting.step === 'download' ? (from === 'site' ? 'Downloading the model' : `Copying the model from ${copiedFrom(from)}`) : 'Keeping the model in this page'}
+                          aria-label={getting.step === 'download' ? tr('sloane.barGetting', { from }) : tr('sloane.barKeeping')}
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-valuenow={percent(getting)}
@@ -1082,28 +1093,25 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         {site && (
                           <button type="button" onClick={getSite} className={primary} data-action="site-model">
-                            {site.kept ? 'Use the model kept here' : `Get the model · ${site.size}`}
+                            {site.kept ? tr('sloane.useKept') : tr('sloane.getModel', { size: site.size })}
                           </button>
                         )}
                         {onPickModel && !noPageModel && (
                           <button type="button" onClick={onPickModel} className={site ? link : primary} data-action="model-file">
-                            Choose a model file
+                            {tr('sloane.chooseFile')}
                           </button>
                         )}
-                        <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>
+                        <button type="button" onClick={askAgain} className={link} data-action="ask-again">{tr('sloane.askAgain')}</button>
                       </div>
                     )}
                     {gotWhy && !getting && <p role="status" className={`mt-1.5 text-[11px] leading-snug break-words ${muted}`} data-site-why>{gotWhy}</p>}
                     <p className={`mt-2 text-[12px] leading-snug ${muted}`}>
-                      {app ? `${appHint(app.why)} ` : site ? siteHint(site, from) : onPickModel && !noPageModel ? `${SMALL_MODEL_HINT} ` : noPageModel ? `This browser can’t run a model inside the page (${noPageModel}). ` : ''}
-                      {(!app || app.servers) && (<>
-                        Or start Ollama, LM Studio or a llama.cpp server on this computer and ask again
-                        {serverNote(typeof window === 'undefined' ? '' : window.location.origin)}.
-                      </>)}
+                      {app ? `${appHint(app.why)} ` : site ? `${siteHint(site, from)} ` : onPickModel && !noPageModel ? `${tr('sloane.smallModel')} ` : noPageModel ? `${tr('sloane.noPageModel', { why: noPageModel })} ` : ''}
+                      {(!app || app.servers) && serverLine(typeof window === 'undefined' ? '' : window.location.origin)}
                     </p>
                     {talk.why && (
                       <details className={`mt-1 text-[11px] leading-snug ${muted}`}>
-                        <summary className={`cursor-pointer leading-[var(--noir-hit)] ${ring}`}>Where I looked</summary>
+                        <summary className={`cursor-pointer leading-[var(--noir-hit)] ${ring}`}>{tr('sloane.whereLooked')}</summary>
                         <span className="break-words">{talk.why}</span>
                       </details>
                     )}
@@ -1111,7 +1119,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 )}
                 {(talk?.state === 'slow' || talk?.state === 'failed' || talk?.state === 'held' || talk?.state === 'stopped') && (
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    {talk.state !== 'held' && <button type="button" onClick={askAgain} className={link} data-action="ask-again">Ask again</button>}
+                    {talk.state !== 'held' && <button type="button" onClick={askAgain} className={link} data-action="ask-again">{tr('sloane.askAgain')}</button>}
                     {talk.why && <span className={`min-w-0 text-[11px] leading-snug break-words ${muted}`}>{talk.why}</span>}
                   </div>
                 )}
@@ -1120,8 +1128,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
 
             {view === 'goal' && brief && !brief.chat && (
               <div className={gap} data-brief>
-                {done.length > 0 && <PlanList title="Done" steps={done} ticked />}
-                {later.length > 0 && <PlanList title="Plan" steps={later} ticked={false} />}
+                {done.length > 0 && <PlanList title={tr('sloane.planDone')} steps={done} ticked />}
+                {later.length > 0 && <PlanList title={tr('sloane.planLater')} steps={later} ticked={false} />}
                 {brief.unmapped.length > 0 && (
                   <ul className={`${done.length + later.length ? 'mt-2' : ''} flex flex-col gap-1`} data-unmapped>
                     {brief.unmapped.map((u) => (
@@ -1130,31 +1138,31 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                   </ul>
                 )}
                 {lanes && lanes.length > 0 && brief.plan.some((s) => s.control === 'dispatch') && (
-                  <ul className="mt-2 flex flex-col gap-0.5" data-team aria-label="The team at work">
+                  <ul className="mt-2 flex flex-col gap-0.5" data-team aria-label={tr('sloane.team')}>
                     {lanes.slice(0, TEAM_ROWS).map((l) => (
                       <li key={l.tag} className={`flex items-baseline gap-2 text-[12px] leading-tight ${muted}`} data-lane={l.state}>
                         <span className="shrink-0 font-noir-mono text-[11px]">{l.tag}</span>
-                        <span className="min-w-0 truncate">{l.state === 'isolated' ? 'isolated by the gate' : l.reading ?? 'reading the city'}</span>
+                        <span className="min-w-0 truncate">{l.state === 'isolated' ? tr('sloane.isolated') : l.reading ?? tr('sloane.reading')}</span>
                       </li>
                     ))}
-                    {lanes.length > TEAM_ROWS && <li className={`text-[12px] leading-tight ${muted}`}>and {lanes.length - TEAM_ROWS} more</li>}
+                    {lanes.length > TEAM_ROWS && <li className={`text-[12px] leading-tight ${muted}`}>{tr('sloane.more', { n: lanes.length - TEAM_ROWS })}</li>}
                   </ul>
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                   <button type="button" onClick={copyBrief} className={primary} data-action="copy">
-                    {copied === 'yes' ? 'Copied' : 'Copy brief'}
+                    {tr(copied === 'yes' ? 'sloane.copied' : 'sloane.copyBrief')}
                   </button>
                   {brief.plan.some((s) => s.control === 'controls') && (
-                    <button type="button" onClick={() => open('help')} className={link} data-action="controls">Show the controls</button>
+                    <button type="button" onClick={() => open('help')} className={link} data-action="controls">{tr('sloane.showControls')}</button>
                   )}
-                  <button type="button" onClick={openGoal} className={link} data-action="again">Another goal</button>
+                  <button type="button" onClick={openGoal} className={link} data-action="again">{tr('sloane.another')}</button>
                 </div>
                 {copied === 'shown' && (
                   <textarea
                     readOnly
                     autoFocus
                     value={brief.markdown}
-                    aria-label="The brief, to copy by hand"
+                    aria-label={tr('sloane.briefByHand')}
                     onFocus={(e) => e.currentTarget.select()}
                     className="noir-field mt-2 h-28 w-full resize-none px-3 py-2 font-noir-mono text-[11px] leading-snug"
                   />
@@ -1175,17 +1183,17 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
 
             {view === 'greet' && (
               <button type="button" onClick={openGoal} className={`${gap} block ${link}`} data-action="goal">
-                or tell me what you’d like the city to do
+                {tr('sloane.orTell')}
               </button>
             )}
 
             {view === 'nudge' && (
               <div className={`${gap} flex flex-wrap gap-x-4 gap-y-1`}>
                 <button type="button" onClick={settle} className={link} data-action="later">
-                  Got it
+                  {tr('sloane.gotIt')}
                 </button>
                 <button type="button" onClick={openGoal} className={link} data-action="goal">
-                  Tell {SLOANE.name} a goal
+                  {tr('sloane.tellGoal', { name: SLOANE.name })}
                 </button>
               </div>
             )}
@@ -1193,14 +1201,14 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
             {view === 'help' && (
               <div className={`${gap} flex flex-wrap gap-x-4 gap-y-1`}>
                 <button type="button" onClick={openGoal} className={link} data-action="goal">
-                  Tell {SLOANE.name} a goal
+                  {tr('sloane.tellGoal', { name: SLOANE.name })}
                 </button>
                 <button type="button" onClick={askForName} className={link}>
-                  {name ? 'Change my name' : `Tell ${SLOANE.name} your name`}
+                  {name ? tr('sloane.changeName') : tr('sloane.tellName', { name: SLOANE.name })}
                 </button>
                 {onLook && (
                   <button type="button" onClick={onLook} className={link} data-action="look">
-                    Change my look
+                    {tr('sloane.changeLook')}
                   </button>
                 )}
                 {onLanguage && (
@@ -1226,8 +1234,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onInputKey}
                 maxLength={NAME_MAX}
-                placeholder="Your name"
-                aria-label="Your name"
+                placeholder={tr('sloane.namePlaceholder')}
+                aria-label={tr('sloane.namePlaceholder')}
                 autoComplete="nickname"
                 autoCapitalize="words"
                 autoCorrect="off"
@@ -1237,10 +1245,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" className={`${primary} shrink-0`}>
-                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+                {tr('sloane.continue')}{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={cancelAsk} className={second}>
-                {name ? 'Cancel' : 'Skip'}
+                {tr(name ? 'sloane.cancel' : 'sloane.skip')}
               </button>
             </form>
           )}
@@ -1253,8 +1261,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onGoalKey}
                 maxLength={GOAL_MAX}
-                placeholder={step ? 'Or say it your own way' : compact ? 'Make it night…' : 'Make it night, or take me to the harbour'}
-                aria-label={step ? 'Your answer' : 'Your goal'}
+                placeholder={tr(step ? 'sloane.ownWay' : compact ? 'sloane.goalShort' : 'sloane.goalLong')}
+                aria-label={tr(step ? 'sloane.yourAnswer' : 'sloane.yourGoal')}
                 autoComplete="off"
                 autoCapitalize="sentences"
                 spellCheck={false}
@@ -1263,10 +1271,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" className={`${primary} shrink-0`}>
-                Continue{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+                {tr('sloane.continue')}{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={backOut} className={second}>
-                {step ? 'Back' : 'Cancel'}
+                {tr(step ? 'sloane.back' : 'sloane.cancel')}
               </button>
             </form>
           )}
@@ -1279,8 +1287,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onGoalKey}
                 maxLength={GOAL_MAX}
-                placeholder={compact ? 'Say something…' : 'Say something, or ask for a change'}
-                aria-label="Your words to Sloane"
+                placeholder={tr(compact ? 'sloane.sayShort' : 'sloane.sayLong')}
+                aria-label={tr('sloane.wordsTo', { name: SLOANE.name })}
                 autoComplete="off"
                 autoCapitalize="sentences"
                 spellCheck={false}
@@ -1289,10 +1297,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" disabled={replying} className={`${offered ? 'noir-button px-3.5 py-2' : primary} shrink-0`}>
-                Send{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+                {tr('sloane.send')}{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={backOut} className={second}>
-                Done
+                {tr('sloane.done')}
               </button>
             </form>
           )}
@@ -1302,11 +1310,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
       {getting && !(talking && talk?.state === 'none') && (
         <div className={`${tight ? 'mt-2 pt-2' : 'mt-3 pt-2.5'} flex shrink-0 items-center gap-3 border-t ${rule}`} data-site-strip={getting.step}>
           <span className={`min-w-0 shrink-0 text-[12px] leading-tight tabular-nums ${muted}`}>{gettingLine(getting, from)}</span>
-          <span role="progressbar" aria-label={getting.step === 'download' ? (from === 'site' ? `Downloading ${SLOANE.name}’s model` : `Copying ${SLOANE.name}’s model from ${copiedFrom(from)}`) : `Keeping ${SLOANE.name}’s model in this page`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(getting)}
+          <span role="progressbar" aria-label={getting.step === 'download' ? tr('sloane.stripGetting', { name: SLOANE.name, from }) : tr('sloane.stripKeeping', { name: SLOANE.name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(getting)}
             className={`block h-1 min-w-8 flex-1 ${track}`}>
             <span className={`block h-full ${fill}`} style={{ width: `${percent(getting)}%` }} />
           </span>
-          {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={`Stop getting ${SLOANE.name}’s model`} data-action="stop-model">Stop</button>}
+          {getting.step === 'download' && <button type="button" onClick={stopGetting} className={link} aria-label={tr('sloane.stopModel', { name: SLOANE.name })} data-action="stop-model">{tr('sloane.stop')}</button>}
         </div>
       )}
 
@@ -1341,7 +1349,7 @@ function PlanList({ title, steps, ticked }: { title: string; steps: readonly Pla
             <span aria-hidden className={`mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${mark}`}>
               {ticked ? '✓' : ''}
             </span>
-            <span className="sr-only">{ticked ? 'Done: ' : 'To do: '}</span>
+            <span className="sr-only">{tr(ticked ? 'sloane.stepDone' : 'sloane.stepLater')} </span>
             <span className="min-w-0">{s.label}</span>
           </li>
         ))}
@@ -1350,24 +1358,18 @@ function PlanList({ title, steps, ticked }: { title: string; steps: readonly Pla
   )
 }
 
-/** Beside the local-server hint: a page not served from this computer is answered by Ollama only once its origin is allowed. */
 /** No site's model: nothing to subscribe to, and no job (useSyncExternalStore's stand-ins, the same functions every render). */
 const NO_SUBSCRIBE = (): (() => void) => () => undefined
 const NO_JOB = (): SiteJobState | null => null
 
 /** The strip's short line, where the conversation does not show the full one: the chip and the card's other views. */
 function stripLine(p: SiteModelProgress): string {
-  return p.step === 'download' ? `${CONCIERGE_NAME}’s model · ${percent(p)}%` : `Keeping ${CONCIERGE_NAME}’s model · ${percent(p)}%`
+  return tr(p.step === 'download' ? 'sloane.chipGetting' : 'sloane.chipKeeping', { name: CONCIERGE_NAME, pct: percent(p) })
 }
 
 /** How far getting the site's model has come, as a whole percent. */
 function percent(p: SiteModelProgress): number {
   return p.total > 0 ? Math.min(100, Math.max(0, Math.floor((p.done / p.total) * 100))) : 0
-}
-
-/** Where a model that is copied rather than downloaded comes from, in words: the app beside it, or the launcher. */
-function copiedFrom(from: SiteModelFrom): string {
-  return from === 'launcher' ? 'the launcher' : 'the app'
 }
 
 /**
@@ -1376,29 +1378,29 @@ function copiedFrom(from: SiteModelFrom): string {
  * are copied, not downloaded: they are on this machine already.
  */
 function gettingLine(p: SiteModelProgress, from: SiteModelFrom = 'site'): string {
-  if (p.step === 'keep') return `Keeping it in this page · ${percent(p)}%`
-  const verb = from === 'site' ? 'Downloading' : `Copying from ${copiedFrom(from)}`
-  if (p.total <= 0) return `${verb}…`
+  if (p.step === 'keep') return tr('sloane.keeping', { pct: percent(p) })
+  if (p.total <= 0) return tr('sloane.getting', { from })
   const [unit, name] = p.total >= 1024 ** 2 ? [1024 ** 2, 'MB'] : [1024, 'KB']
-  return `${verb} · ${Math.floor(p.done / unit)} of ${Math.round(p.total / unit)} ${name}`
+  return tr('sloane.gettingAmount', { from, done: Math.floor(p.done / unit), total: Math.round(p.total / unit), unit: name })
 }
 
 /** The hint under the site's model (or the app's, or the launcher's): what it is, where it comes from, and where it stays. */
 function siteHint(site: SiteModelLine, from: SiteModelFrom = 'site'): string {
-  if (site.kept) return `${site.title} is kept in this ${from === 'app' ? 'page' : 'browser'} already. `
-  if (from === 'app') return `${site.title}, ${site.size}: it came with this app, and is checked against the copy the app was built for and kept in this page (Apache-2.0). `
-  if (from === 'launcher') return `${site.title}, ${site.size}: it came with this package and is served by its launcher on this machine, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
-  return `${site.title}, ${site.size}: downloaded once from this site, checked against the copy this page was built for, and kept in this browser (Apache-2.0). `
+  if (site.kept) return tr('sloane.siteKept', { title: site.title, where: from === 'app' ? 'page' : 'browser' })
+  const args = { title: site.title, size: site.size }
+  return tr(from === 'app' ? 'sloane.appHint' : from === 'launcher' ? 'sloane.launcherHint' : 'sloane.siteHint', args)
 }
 
 /** The hint where the app's own model could not start: its reason, never the model's name (nativeMind.ts takes it out). */
 function appHint(why: string): string {
-  return `The model inside this app couldn’t start: ${why.replace(/[.\s]+$/, '')}.`
+  return tr('sloane.appModel', { why: why.replace(/[.\s]+$/, '') })
 }
 
-function serverNote(origin: string): string {
-  if (!/^https?:/.test(origin) || LOOPBACK_PAGE.test(origin)) return ''
-  return ` (Ollama answers this page only with ${origin} in OLLAMA_ORIGINS)`
+/** The other way to a model, a server on this computer; a page not served from this computer is answered by Ollama only
+ *  once its origin is allowed, so there the line names the setting. */
+function serverLine(origin: string): string {
+  if (!/^https?:/.test(origin) || LOOPBACK_PAGE.test(origin)) return tr('sloane.server')
+  return tr('sloane.serverOrigin', { origin })
 }
 
 /** The card's line in plain words (the JSX above, without its markup), or '' for a view with nothing to say aloud. */

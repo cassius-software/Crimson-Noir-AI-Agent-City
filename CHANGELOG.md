@@ -16,6 +16,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, third slice: Sloane's card.** The name question, the greetings, the goal dialogue's frame, the
+  conversation's waits and refusals, the ways to get a model and their progress, the brief's buttons and the chip come
+  from the catalogs (`src/lang/en/sloane.ts`, 90 lines). The goal chips are shown in the player's language and still
+  send the English goal the engine maps; the goal engine itself (its questions, answers and plan), a mentor's nudge, the
+  model's own words, a router's reason, the ORC Notice and Sloane's spoken voice stay English, and a translation says
+  that goals are read in English for now. `sloaneWords.test.ts` holds every line to the English the card said before;
+  a download's size over 999 MB is now grouped ("1,100 of 4,096 MB"). French, Spanish, Brazilian Portuguese and German
+  have the new lines, still previews, written by Claude and not yet read by a native speaker.
 - **Languages, second slice: the control hints.** What each control does, beside the key, button or touch control
   that does it, on the HUD's capture chip and in the list of controls on Sloane's card, comes from the catalogs
   (`src/lang/en/controls.ts`, 21 lines; `07_Execute_Actions/glyphs.ts` looks each one up as the hints are built). The

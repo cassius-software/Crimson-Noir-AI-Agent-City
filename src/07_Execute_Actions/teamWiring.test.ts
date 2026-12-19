@@ -81,7 +81,8 @@ test('the Concierge rewords through a Voice and shows the team: no Mind, no .ans
   assert.match(card, /reword\.say\(root, ctl\.signal\)\.then\(\(text\) => \{ if \(!ctl\.signal\.aborted && text && text !== root\) setWorded\(\{ brief: b, text \}\) \}, \(\) => \{\}\)/)
   assert.match(card, /return \(\) => ctl\.abort\(\)/, 'a new brief or a card that goes ends the ask')
   assert.match(card, /worded\?\.brief === brief \? worded\.text : brief\.root/, 'the words belong to one brief (the brief itself, not its sentence: a later brief with the same root starts from the planner\'s words)')
-  assert.match(card, /data-team aria-label="The team at work"/)
+  assert.match(card, /data-team aria-label=\{tr\('sloane\.team'\)\}/)
+  assert.match(read('lang/en/sloane.ts'), /team: 'The team at work',/)
   assert.match(card, /lanes\.slice\(0, TEAM_ROWS\)/)
   // What is spoken stays the planner's sentence (spokenLine reads brief.root, never the rewording).
   assert.match(card, /case 'goal': return dialogue\.step \? dialogue\.step\.question : dialogue\.brief \? dialogue\.brief\.root/)

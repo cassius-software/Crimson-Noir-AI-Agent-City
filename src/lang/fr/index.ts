@@ -13,5 +13,6 @@ import { hud } from './hud.ts'
 import { lang } from './lang.ts'
 import { menu } from './menu.ts'
 import { shop } from './shop.ts'
+import { sloane } from './sloane.ts'
 
-export const FR = { act, controls, home, hud, lang, menu, shop } as const satisfies Catalog
+export const FR = { act, controls, home, hud, lang, menu, shop, sloane } as const satisfies Catalog
