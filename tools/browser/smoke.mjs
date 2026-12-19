@@ -283,6 +283,14 @@ const NEAR_LIMIT = 0.5
 let waits = []
 const heardWait = (expression, ms, took, met) => { if (met) waits.push({ expression, ms, took }) }
 /**
+ * The browsers the scenario running now has opened. After it, the most memory any of their GPU processes held at one
+ * time is printed (cdp.mjs gpuPeakBytes): on the software adapter the first frame draws every material for the first
+ * time inside that process, and the process dies when it holds too much, which reads here as a start that never comes.
+ * The row says how far each scenario's starts are from that edge while the run is still green.
+ */
+let opened = []
+const gpuLine = (bytes) => `the GPU process held at most ${(bytes / 2 ** 30).toFixed(2)} GiB at one time`
+/**
  * The waits among `list` that took more than NEAR_LIMIT of their limit, the nearest to it first, one line each for
  * the log: what it waited for, how long, and of what limit. A wait that passes at nine tenths of its limit is a
  * failure on the next slower runner; this says so while the run is still green.
@@ -534,6 +542,8 @@ class Page {
   async booted() {
     await this.waitFor('!!window.__SIM__ && window.__SIM__.snapshot().output.fps > 0', BOOT_MS)
     await this.waitFor(`!document.querySelector('.boot-veil')`, 30_000)
+    // The first frame is behind it: the GPU process's mark is read now, in case the process does not live to the end.
+    this.b.gpuPeak()
   }
   snap() {
     // On foot the avatar's capsule; at the wheel the driven car's pose (POSE: x at 0, z at 2, 28 floats a body).
@@ -648,6 +658,7 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
   const net = loopbackOnly([...SOFTWARE_WEBGPU, `--window-size=${width},${height}`, ...args])
   const b = await Browser.launch(chrome, net.args, { env: net.env })
   b.onWait = heardWait
+  opened.push(b)
   const page = new Page(b)
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PAD_SHIM })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FRAME_COUNTER })
@@ -5899,8 +5910,11 @@ async function main() {
       const run = SCENARIOS[name]
       const t0 = Date.now()
       waits = []
+      opened = []
       try { await run(chrome, origin, port) } catch (e) { check(false, `${name}: ran to the end`, e instanceof Error ? e.message.slice(0, 400) : String(e)) }
       for (const line of nearLimit(waits)) info(`${name}: a wait passed at ${line}`)
+      const held = opened.map((b) => b.gpuPeak()).filter((bytes) => bytes !== null)
+      if (held.length > 0) info(`${name}: ${gpuLine(Math.max(...held))}`)
       console.log(`      ${name}: ${((Date.now() - t0) / 1000).toFixed(0)} s`)
     }
   } finally {

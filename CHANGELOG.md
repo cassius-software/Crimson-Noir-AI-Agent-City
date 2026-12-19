@@ -15,6 +15,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
+  prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
+  browser's GPU process (`tools/browser/cdp.mjs`, `gpuPeakBytes`, read from `/proc`; no row where there is none).
+  On the software adapter the first frame of a start draws every material for the first time inside that process,
+  and in the cloud container the process dies at about 6 GiB, which reads in the check as a start that never comes.
+  Measured there on 2026-12-19, the Lakefront check's start in The Grand Ravine: 4.53 GiB before rain mode's
+  particles (#210), and on main with them hidden at the start; 6.0 GiB and a dead process with them, on main and
+  with #216. CI's own runs of that check on the same commit passed and said nothing of how near they were: what the
+  peak is there is not known until this row prints it. Nothing in the page changes. `src/gpuPeak.test.ts` (13
+  tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
+  was started again does not lower the mark), the browser's latch, and the smoke's wiring.
+
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
