@@ -343,7 +343,7 @@ test('the host listens without ever holding a press up, and App runs it only whi
   assert.match(APP, /if \(hud\) fadeRef\.current\?\.facts\(fadeFacts\(hud, \{ shown: veilDone && hudVisible, menu: padMenu, guideOpen: sloaneOpen \}\)\)\n\s+\}, \[hud, quiet, veilDone, hudVisible, padMenu, sloaneOpen\]\)/)
   // The Menu's item only where it changes something: not while high contrast, scanning or the dwell click holds it off.
   assert.match(APP, /fade: access\.fade,\n\s+onFade: fadeHeldBy\(access, high\) === '' \? \(\) => onAccess\(toggleFade\(access\)\) : undefined,/)
-  assert.match(MENU_ITEMS, /\.\.\.\(host\.onFade \? \[\{ label: 'Auto-fade', on: host\.fade === true, run: host\.onFade \}\] : \[\]\),/)
+  assert.match(MENU_ITEMS, /\.\.\.\(host\.onFade \? \[\{ id: 'auto-fade', label: tr\('menu\.autoFade'\), on: host\.fade === true, run: host\.onFade \}\] : \[\]\),/)
 })
 
 test("the browser check's tap on the city is a tap by the events' own stamps, however slowly the page draws", () => {

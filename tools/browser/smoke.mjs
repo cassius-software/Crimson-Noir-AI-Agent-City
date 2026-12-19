@@ -54,7 +54,8 @@
  *   taps (sixteen at Peak); then Ultra again with ?msaa=1 under the cinema camera: the scene pass's colour and velocity
  *   at 4 samples (the sun shafts and the ambient occlusion reading its multisampled depth), nothing of it compiled at
  *   one sample through Low, Peak and Ultra, the occlusion skipped at Low and in rain mode and never compiled again, and
- *   ghost view and rain mode validating over it; the Nix job runs this one too;
+ *   ghost view and rain mode validating over it, rain mode's particles drawn only while it is on (the tier's budget of
+ *   them, no pipeline compiled by the switch); the Nix job runs this one too;
  * - peak: a big desktop faked in full (16 threads, 8 GB, a WebGPU adapter reading 'nvidia / blackwell / NVIDIA GeForce
  *   RTX 5090'), at ?fps=1 without the camera so only Peak's GPU rule can move the tier, with three's timing resolve
  *   replaced, before the page's first frame, by one that counts and gives nothing. It starts on Ultra, never above,
@@ -71,7 +72,8 @@
  *   Lite tier, 2,500 pedestrians, 12 cars, frames drawn, the post chain never compiled and nothing multisampled
  *   and no ambient occlusion built (with ?lite=0, the post chain compiled, and ?msaa=1 still refused to a phone, which
  *   never builds the occlusion either), and the page's glass solid: nothing blurs the city behind a panel (with
- *   ?lite=0 the glass blurs). SwiftShader still draws
+ *   ?lite=0 the glass blurs). Rain mode switched on drops the lite budget of particles (2,048, no splash) with no
+ *   error and no pipeline compiled, and none once it is off. SwiftShader still draws
  *   it: this proves the path from the profile to the boot, not a Mali's speed. A model file picked from the Menu's
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
  *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
@@ -444,6 +446,12 @@ const AA_STATE = `(() => { const S = window.__SIM__, e = S.engine
 /** An AA_STATE as a log line. */
 const aaLine = (a) => `scene ${a.scene}x, renderer ${a.renderer}, ${a.pipelines ? `${a.pipelines.render} pipelines, ${a.pipelines.msaa4} at 4x, ${a.pipelines.twoTargets} with two targets (${a.pipelines.twoTargets1x} at 1x)` : 'not counted'}; ` +
   `ao ${a.ao ? (a.ao.on ? `${a.ao.taps} taps at ${a.ao.strength}` : 'built, off') : 'not built'}${a.pipelines ? ` (${a.pipelines.ao} pipelines, ${a.pipelines.aoDraws} draws)` : ''}`
+
+/** Rain mode's particles (rainParticles.ts): what the mesh draws now, and the tier's budget. */
+const RAIN_STATE = `(() => { const S = window.__SIM__, r = S.engine.world.rain
+  return { on: S.snapshot().output.matrix, drawn: r.drawn, instances: r.mesh.geometry.instanceCount, streams: r.budget.streams, trail: r.budget.trail,
+    splash: r.budget.splash, budget: r.budget.instances, inScene: r.mesh.parent !== null && r.mesh.visible } })()`
+const rainLine = (r) => `rain mode ${r.on ? 'on' : 'off'}: ${r.instances} instances drawn of a budget of ${r.budget} (${r.streams} streams, ${r.trail} glyphs and ${r.splash} splash bits each)`
 
 const FRAME_COUNTER = `(() => { window.__smokeFrames = 0; const tick = () => { window.__smokeFrames++; requestAnimationFrame(tick) }; requestAnimationFrame(tick) })()`
 
@@ -1749,11 +1757,24 @@ const QUIET_BARE = `(() => { const boxes = [...document.querySelectorAll('[data-
  * A page expression for the bigscreen scenario: the page's zoom (--ui-zoom, which carries the screen's fit), every
  * box of the interface under <main> (the canvas, the screen reader's own lines and the console left out; an element
  * set in tabular figures and every box inside it marked `num`, to be held by top and height alone), the named parts a
- * person looks for, and the console's own measures while it is open. `sig` is the view without its sizes (its
- * elements, their data attributes and their words without figures; inside a `num` element the elements alone), so two
- * readings of one view can be told from a view that changed in between; `geo` is its sizes.
+ * person looks for, and the console's own measures while it is open. `sig` is the view without its sizes: `said`,
+ * one line an element (its place in the page, its data attributes and its own words unless they hold a figure; for
+ * an element in tabular figures, in place of its words, how many lines of text it takes if it has no child element;
+ * inside one its place and those lines alone), so two readings of one view can be told from a view that changed in
+ * between; `geo` is its sizes. An element's own words are its text outside its child elements, whether it has any or
+ * not, read as it stands: text nodes side by side are one run (React writes `{name}: ` as two), a child element
+ * between two is a space. The first walk's line is Sloane's name in a span and then the line in the paragraph's own
+ * text, and while only an element without children was read for its words that line could change unseen. Main's run
+ * on c86646c failed so: twenty seconds into a stage Sloane says the how again (09_Cognition/firstWalk.ts
+ * WALK.hintMs), on that run it came between two readings that were compared, the new line is five lines of text
+ * where the first was six, and the two were compared as one view (every box under the line 40 px too high). The lines
+ * of a text in tabular figures are in for the same reason: the HUD's line of frame rate, frame time and people drawn
+ * (Hud.tsx) may wrap, and a figure that gains a digit between two readings can give it a line more. That has not
+ * been seen to happen in a run; it is read from the page's source. The lines are counted from the text itself (the
+ * boxes a range over it is drawn in, by their tops), not from a height, which a zoom rounds.
  */
 const FIT_BOXES = `(() => { const boxes = [], said = []
+  const linesOf = (el) => { const g = document.createRange(); g.selectNodeContents(el); return g.getClientRects() }
   const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return (h >>> 0).toString(36) }
   const walk = (el, key, inNum) => {
     if (['CANVAS', 'SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)) return
@@ -1766,9 +1787,10 @@ const FIT_BOXES = `(() => { const boxes = [], said = []
     // box inside it: held by top and height alone, since their widths, places across and words change by themselves.
     const num = inNum || /(^| )tabular-nums( |$)/.test(cls)
     if (r.width > 0 && r.height > 0) {
-      const words = !num && el.children.length === 0 ? el.textContent.trim() : ''
+      const words = num ? '' : [...el.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? ' ' : '')).join('').replace(/\\s+/g, ' ').trim()
+      const lines = num && el.children.length === 0 && el.textContent.trim() !== '' ? new Set([...linesOf(el)].map((q) => Math.round(q.top))).size : ''
       boxes.push({ key, l: r.left, t: r.top, w: r.width, h: r.height, num, says: words.slice(0, 32) })
-      said.push(inNum ? key : key + '|' + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => a.name + '=' + a.value).join(',') + '|' + (/[0-9]/.test(words) ? '' : words))
+      said.push(inNum ? key + '|' + lines : key + '|' + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => a.name + '=' + a.value).join(',') + '|' + (num ? lines : /[0-9]/.test(words) ? '' : words))
     }
     let i = 0
     for (const c of el.children) walk(c, key + '/' + c.tagName.toLowerCase() + i++, num)
@@ -1779,7 +1801,7 @@ const FIT_BOXES = `(() => { const boxes = [], said = []
     ...part('the minimap', 'canvas[width="208"][height="208"]'), ...part("Sloane's card", 'aside[data-concierge]'), ...part("Sloane's chip", '[data-concierge="chip"]'),
     ...part("the first walk's card", 'section[data-walk]'), ...part('the conversation', '[data-talk="panel"]')]
   const root = document.querySelector('.r0-root[data-open]'), sc = root?.querySelector('.r0-scroll')
-  return { zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight, boxes, parts,
+  return { zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight, boxes, parts, said,
     sig: hash(said.join('\\n')), geo: hash(boxes.map((b) => (b.num ? [b.key, Math.round(b.t), Math.round(b.h)] : [b.key, Math.round(b.l), Math.round(b.t), Math.round(b.w), Math.round(b.h)]).join(' ')).join('\\n')),
     console: root && sc ? { fromFoot: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight), height: Math.round(root.getBoundingClientRect().height), line: Math.round(parseFloat(getComputedStyle(root).fontSize) * 100) / 100 } : null } })()`
 
@@ -1840,6 +1862,22 @@ function fitWidths(a, b, f) {
     else same.push(name)
   }
   return { same, bad }
+}
+
+/**
+ * What stands in one of two FIT_BOXES readings and not in the other, for the log of a comparison that could not be
+ * made because the view kept changing: up to two lines of each and how many more there are, the first reading's as
+ * `was`, the second's as `now`. A long line keeps its head (the element's place in the page, its data attributes, the
+ * first of its words) and the end of its words.
+ */
+function fitChanged(a, b) {
+  const A = new Set(a.said), B = new Set(b.said)
+  const cut = (x) => (x.length > 140 ? `${x.slice(0, 92).trimEnd()} … ${x.slice(-44).trimStart()}` : x)
+  const some = (list, other, word) => {
+    const only = list.filter((x) => !other.has(x))
+    return [...only.slice(0, 2).map((x) => `${word} ${cut(x)}`), ...(only.length > 2 ? [`${word} ${only.length - 2} more`] : [])]
+  }
+  return [...some(a.said, B, 'was'), ...some(b.said, A, 'now')]
 }
 
 /**
@@ -2822,14 +2860,15 @@ const SCENARIOS = {
       }
       seen(1920, 1080, 1, base)
       let big = await take(...WHOLE)
-      // The same view both times (its elements, their marks and words), or the base is read again: a card that
-      // changed in between (the first walk lends a hand to a visitor who stands still) is no difference of size.
+      // The same view both times (its elements, their marks and words), or both are read again: a card that changed
+      // in between is no difference of size. The first walk changes twice for a visitor who stands still: after 8 s
+      // it lends a hand (a box more), after 20 s Sloane's line becomes her hint (other words, a line of text fewer).
       for (let i = 0; i < 3 && big.sig !== base.sig; i++) { base = await take(1920, 1080, 1); big = await take(...WHOLE) }
       seen(...WHOLE, big)
       const d = fitDiffers(base, big, WHOLE[2]), dw = fitWidths(base, big, WHOLE[2])
       check(big.sig === base.sig && d.bad.length === 0 && d.same >= 60 && dw.bad.length === 0 && dw.same.length === FIT_NAMED.length,
         `bigscreen: at 3840x2160 every box of the HUD, Sloane's card and the first walk's card is its box at 1920x1080, doubled (a line set in tabular figures and each box inside it by top and height alone), and each named part twice as wide`,
-        (big.sig !== base.sig ? ['the view changed between the two readings'] : d.bad.length || dw.bad.length ? [...d.bad.slice(0, 6), ...dw.bad] : [`${d.same} boxes, ${dw.same.length} named parts`]).join('; ').slice(0, 900))
+        (big.sig !== base.sig ? ['the view changed between the two readings, four times over', ...fitChanged(base, big)] : d.bad.length || dw.bad.length ? [...d.bad.slice(0, 6), ...dw.bad] : [`${d.same} boxes, ${dw.same.length} named parts`]).join('; ').slice(0, 900))
       await p.shot('bigscreen')
       const wide = [], wideAt = []
       for (const [w, h, fit] of SCALED) {
@@ -2857,7 +2896,7 @@ const SCENARIOS = {
       const td = fitDiffers(tBase, tBig, 2), tOff = fitOff(tBig)
       check(talking && tBig.sig === tBase.sig && td.bad.length === 0 && td.same >= 60 && tOff.length === 0 && tBig.parts.some((x) => x.name === 'the conversation'),
         'bigscreen: with a conversation open, at 3840x2160 its panel and every other box are those of 1920x1080 doubled (lines in tabular figures as above), and the panel stands on screen',
-        (td.bad.length || tOff.length ? [...td.bad.slice(0, 6), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
+        (tBig.sig !== tBase.sig ? ['the view changed between the two readings, four times over', ...fitChanged(tBase, tBig)] : td.bad.length || tOff.length ? [...td.bad.slice(0, 6), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
       await p.eval(`window.__SIM__.talk(null)`)
       await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
 
@@ -3167,10 +3206,19 @@ const SCENARIOS = {
       await m.eval('window.__SIM__.engine.setGhost(true)')
       await m.frames(3)
       await m.eval('window.__SIM__.engine.setGhost(false)')
+      await m.frames(2)
+      const dry = await m.eval(RAIN_STATE), dryLooks = await m.eval(AA_STATE)
       await m.eval('window.__SIM__.engine.setMatrix(true)')
       await m.frames(3)
       const rain = await drawsOver(2)
       const looks = rain.state
+      // The falling code is particles (rainParticles.ts): one mesh, in the scene from the boot, which draws nothing
+      // with the mode off and the tier's budget with it on, through the pipelines the boot compiled.
+      const wet = await m.eval(RAIN_STATE)
+      check(dry.inScene && dry.on === false && dry.instances === 0 && dry.drawn === 0 && wet.on === true && wet.streams === 6144 && wet.trail === 16 && wet.splash === 3 &&
+        wet.budget === 6144 * 19 && wet.instances === wet.budget && wet.drawn === wet.budget,
+        'ultra: the falling code of rain mode is particles: none drawn with the mode off, the budget of the tier with it on', `${rainLine(dry)}; ${rainLine(wet)}`)
+      check(looks.pipelines.render === dryLooks.pipelines.render, 'ultra: turning rain mode on compiles no render pipeline', `${dryLooks.pipelines.render} before, ${looks.pipelines.render} after`)
       check(looks.errors.length === 0 && looks.pipelines.twoTargets1x === 0, 'ultra: ghost view and rain mode validate over the multisampled scene', aaLine(looks))
       check(rain.draws === 0 && looks.ao.on === false && looks.ao.strength === 0, 'ultra: rain mode turns the ambient occlusion off', `${aaLine(looks)}; ${rain.draws} draws in 2 frames`)
       await m.shot('ultra-msaa-rain')
@@ -3283,6 +3331,19 @@ const SCENARIOS = {
       check(liteAo.ao === null && liteAo.pipelines.ao === 0, 'lite: no ambient occlusion built or compiled', aaLine(liteAo))
       const ran = await p.waitFor(`window.__SIM__.snapshot().process.crowdFrames > ${s.crowdFrames + 2} && window.__SIM__.snapshot().output.fps > 0`, 60_000).then(() => true, () => false)
       check(ran, 'lite: frames are drawn and the crowd runs')
+      // Rain mode on the lite profile: the lightest budget of particles (no splash), drawn by the forward pass alone.
+      const dryLooks = await p.eval(AA_STATE)
+      await p.eval('window.__SIM__.engine.setMatrix(true)')
+      await p.frames(3)
+      const wet = await p.eval(RAIN_STATE), wetLooks = await p.eval(AA_STATE)
+      await p.shot('lite-rain')
+      await p.eval('window.__SIM__.engine.setMatrix(false)')
+      await p.frames(2)
+      const dry = await p.eval(RAIN_STATE)
+      check(wet.on === true && wet.inScene && wet.streams === 256 && wet.splash === 0 && wet.budget === 2048 && wet.instances === 2048 && dry.on === false && dry.instances === 0 &&
+        wetLooks.errors.length === 0 && wetLooks.pipelines.render === dryLooks.pipelines.render,
+        'lite: rain mode on the lite profile drops its 2,048 particles with no error and no pipeline compiled, and none once it is off',
+        `${rainLine(wet)}; ${rainLine(dry)}; ${dryLooks.pipelines.render} render pipelines before, ${wetLooks.pipelines.render} with it on`)
       const hud = await p.eval(`document.body.innerText.includes('Lite')`)
       check(hud, 'lite: the HUD shows the tier as Lite')
       check(q.hardware === 'phone', 'lite: the hardware class is phone (a lite profile sizes as a phone)', JSON.stringify(q))
