@@ -129,13 +129,13 @@
         },
         "touch": {
           "state": "partial",
-          "note": "No touch under a desktop profile in a browser. Touch is driven in this Chrome under a phone profile; the touch laptop rule is a Node test on fake events.",
-          "needs": "A desktop-profile scenario with touch points beside a mouse (a touch laptop), or a real two-in-one.",
+          "note": "Every change: this Chrome as Windows with touch points. A touch brings the buttons at 1080p, judged valid there and at 1440p and 4K, where the stick walks.",
+          "needs": "Each touch button pressed on a desktop page (only the stick is); touch beside a moving mouse in a browser; a real two-in-one or touch monitor.",
           "proofs": [
             {
-              "what": "Injected touch events drive the virtual stick in this same Chrome, but under a phone profile (iPhone user agent, 874x402), not a desktop one.",
+              "what": "Posing as Chrome on Windows with touch points, the page profiles a desktop and a touch brings the buttons; at 1440p and 4K they keep their size, the layout is judged valid and the stick walks.",
               "file": "tools/browser/smoke.mjs",
-              "text": "phone: the virtual stick walks the avatar",
+              "text": "bigscreen: on a desktop with a touch screen of 2560x1440 and of 3840x2160 the touch buttons keep the size they have at 1920x1080, the page judges their layout valid, and the stick walks the avatar",
               "via": "ci-browser"
             },
             {
@@ -179,8 +179,8 @@
         },
         "scale": {
           "state": "ci",
-          "note": "Every change, headless Chromium, a software adapter: class, tier range, a faked big card starting on Ultra, layouts to 1366 px wide, three views at 200 % text.",
-          "needs": "A real GPU to see a tier held; layouts at 1080p and 4K. At 200 % text only Sloane's chip, her goal view and a debug partner's conversation are measured.",
+          "note": "Every change, headless Chromium, a software adapter: tier range, a faked big card starting on Ultra, the interface doubled at 3840x2160, on screen at 8 sizes.",
+          "needs": "A real GPU to see a tier held; a real 4K screen or TV: these sizes are set by emulation. Above 1080p only the first view, a talk and the console are read.",
           "proofs": [
             {
               "what": "On the software adapter the page keeps the automatic range Minimal to Ultra, with no GPU timings and no Peak rule.",
@@ -195,15 +195,15 @@
               "via": "ci-browser"
             },
             {
-              "what": "The first walk card and the open question of the guide are measured at five window sizes from 960x540 to 1366x657 and never overlap.",
+              "what": "One page with the HUD and both cards up, resized from 1920x1080 to 3840x2160: each box must be its own doubled, to 2.5 px (inside a line of figures by top and height), six named parts twice as wide.",
               "file": "tools/browser/smoke.mjs",
-              "text": "open question stands beside the walk",
+              "text": "bigscreen: at 3840x2160 every box of the HUD, Sloane's card and the first walk's card is its box at 1920x1080, doubled (a line set in tabular figures and each box inside it by top and height alone), and each named part twice as wide",
               "via": "ci-browser"
             },
             {
-              "what": "At 200 % text, set at the console, Sloane's chip stays on screen in 700x500 and 960x540 windows with each of its buttons a click away.",
+              "what": "At eight window sizes (1366x768, 1440p, an ultrawide, 4K, 5K, a screen on end) the mic pill, progress and capture lines and minimap must be there, both cards too from 1920x1080 up, all on screen.",
               "file": "tools/browser/smoke.mjs",
-              "text": "chip stands on screen in a 700x500 and a 960x540 window, each of its buttons a click away",
+              "text": "bigscreen: at every size tried, 1366x768 to 5120x2880, ultrawide and upright, the HUD's four named parts are there, both cards too from 1920x1080 up, and every named part stands wholly on screen",
               "via": "ci-browser"
             }
           ]
@@ -3003,7 +3003,7 @@
     "The UEFI images are built, baked a second time and booted in QEMU before a merge only for pull requests that touch a path build-matrix.yml or current.yml lists (the OS, the app shell, the model runner and the carried model's pin, the package files, the build tools and a few more); any other change gets them only after ci passes on main.",
     "Every boot of Crimson Noir OS in CI is QEMU with a software processor, 512 MiB of memory and one core, read from the serial log alone. No picture is taken, so a black or badly scaled screen would pass.",
     "The NixOS checks run on a plain Linux runner with Nix, for x86_64-linux only, not on a NixOS machine. The one NixOS virtual machine in CI enables only the model server option.",
-    "Text size is never chosen for a device (100 % unless set by hand), and there is no device class for a TV, a handheld or a headset.",
+    "Text size is never chosen for a device (100 % unless set by hand). Above a 1920x1080 window the interface is enlarged by the window's size alone, on the page only: a TV is not told from a monitor, and there is no device class for a TV, a handheld or a headset. The touch buttons and the on-screen keyboard's own keys are not enlarged, and the browser's zoom is cancelled up to the fit.",
     "The governor's rules on frame times, the text size steps and the tutorial wording for each kind of input are Node tests of the page: they hold for every row that runs the page, not for Crimson Noir OS, and are not listed in each cell.",
     "Some anchors name a step by a part of its name, not the whole. The part must stand on exactly one line of the named job and be at least 12 characters long; a change to the rest of the name goes unnoticed."
   ]

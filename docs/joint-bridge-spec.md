@@ -284,7 +284,7 @@ the armed count and the first robot's line; the namespace carries the count unde
 | Workstation cells, URDF out | `src/04_Connect_Hardware/cells.ts` |
 | The gate's command | `src/04_Connect_Hardware/peripheralPolicy.ts` |
 | HAL/1 lines in and out | `src/04_Connect_Hardware/lineLink.ts`, `hal.ts` |
-| The page's bridge and console | `src/04_Connect_Hardware/robotLink.ts`, `src/engine.ts` |
+| The page's bridge and console | `src/04_Connect_Hardware/robotLink.ts`, `src/07_Execute_Actions/engine.ts` |
 | Sparkplug B, MQTT | `src/10_Network/sparkplug.ts`, `mqttCodec.ts` |
 | The relay | `src/10_Network/robotRelay.node.ts` |
 | The body, the pool, the buffer | `src/07_Execute_Actions/articulated.ts`, `jointRealm.ts`, `jointBridge.ts` |

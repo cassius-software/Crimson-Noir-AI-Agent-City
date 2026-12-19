@@ -7,8 +7,9 @@
  * rule the fake enforces has one refusing test here, each beside an accepted twin that differs from it in one thing
  * (`run(k, bad)`), with the WebGPU section it comes from. The buffers' and textures' bytes are pinned too: writes,
  * copies, clears, render-pass loads, stores and resolves, mapped reads and writes. The rest pins what a test of the back
- * end leans on: promises that settle only on flush(), held or failed on demand, the device lost or destroyed, and the
- * scope depth of every call.
+ * end leans on: promises that settle only on flush(), held or failed on demand, the device lost or destroyed, the
+ * scope depth of every call, draws and dispatches recorded as the queue runs them (an indirect one its queue skips
+ * recorded as skipped), and runDispatch, through which a test stands in for a compute shader the fake cannot run.
  * Each case uses nothing but its `k` (makeKit: the device and WebGPU's flag namespaces), so the same source runs in a
  * real browser: a scratch script ran RULES and BYTES in headless Chromium on its software WebGPU and confirmed that
  * every refused call is refused there in the same way, every accepted twin is accepted, and every byte is the same.
@@ -285,6 +286,7 @@ rule('13.5', 'copyTextureToTexture: not within one subresource', V, (k, bad) => 
 rule('13.5', 'copyTextureToTexture: the formats are copy-compatible (equal but for -srgb)', V, (k, bad) => k.encode((e) => e.copyTextureToTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { texture: k.tex(4, 4, bad ? 'bgra8unorm' : 'rgba8unorm-srgb', k.TU.COPY_DST) }, [4, 4])))
 rule('13.5', 'copyTextureToTexture: the sample counts are equal', V, (k, bad) => k.encode((e) => e.copyTextureToTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC | k.TU.RENDER_ATTACHMENT, { samples: 4 }) }, { texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST | k.TU.RENDER_ATTACHMENT, { samples: bad ? 1 : 4 }) }, [4, 4])))
 rule('11.2.6', 'copyTextureToTexture: a depth copy covers the whole subresource', V, (k, bad) => k.encode((e) => e.copyTextureToTexture({ texture: k.tex(4, 4, 'depth16unorm', k.TU.COPY_SRC) }, { texture: k.tex(4, 4, 'depth16unorm', k.TU.COPY_DST) }, [bad ? 2 : 4, bad ? 2 : 4])))
+rule('13.5', 'copyTextureToTexture: each side names an aspect its format has', V, (k, bad) => k.encode((e) => e.copyTextureToTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST), aspect: bad ? 'depth-only' : 'all' }, [4, 4])))
 rule('11.2.6', 'copyTextureToTexture: the region lies in the destination', V, (k, bad) => k.encode((e) => e.copyTextureToTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC) }, { texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST), origin: [bad ? 3 : 2, 0] }, [2, 2])))
 rule('19.2', 'submit: no texture the commands use is destroyed', V, (k, bad) => {
   const t = k.tex(4, 4, 'rgba8unorm', k.TU.COPY_SRC)
@@ -296,6 +298,7 @@ rule('19.2', 'submit: no texture the commands use is destroyed', V, (k, bad) => 
 // §19.2 writeTexture.
 rule('19.2', 'writeTexture: the texture has COPY_DST (rows need no 256-byte alignment)', V, (k, bad) => k.queue.writeTexture({ texture: k.tex(4, 4, 'rgba8unorm', bad ? k.TU.TEXTURE_BINDING : k.TU.COPY_DST) }, new Uint8Array(64), { bytesPerRow: 16 }, [4, 4]))
 rule('19.2', 'writeTexture: the data holds the whole copy', V, (k, bad) => k.queue.writeTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST) }, new Uint8Array(bad ? 60 : 64), { bytesPerRow: 16 }, [4, 4]))
+rule('19.2', 'writeTexture: the aspect is one the format has', V, (k, bad) => k.queue.writeTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST), aspect: bad ? 'depth-only' : 'all' }, new Uint8Array(64), { bytesPerRow: 16 }, [4, 4]))
 rule('26.1.2', 'writeTexture: depth32float cannot be written', V, (k, bad) => k.queue.writeTexture({ texture: k.tex(4, 4, bad ? 'depth32float' : 'depth16unorm', k.TU.COPY_DST), aspect: 'depth-only' }, new Uint8Array(64), { bytesPerRow: 16 }, [4, 4]))
 rule('19.2', 'writeTexture: not into a multisampled texture', V, (k, bad) => k.queue.writeTexture({ texture: k.tex(4, 4, 'rgba8unorm', k.TU.COPY_DST | k.TU.RENDER_ATTACHMENT, { samples: bad ? 4 : 1 }) }, new Uint8Array(64), { bytesPerRow: 16 }, [4, 4]))
 rule('19.2', 'writeTexture: not into a destroyed texture', V, (k, bad) => {
@@ -1435,6 +1438,41 @@ test('draws and dispatches are recorded with their state, never run; indirect ar
     p.end()
   })
   assert.equal(g2.executed.find((x) => x.op === 'drawIndirect')?.skipped, false)
+})
+
+test('the queue runs nothing for an indirect dispatch with a count past the limit; runDispatch() stands in for the shader of each dispatch it runs', () => {
+  const { gpu, k } = fresh()
+  const layout = k.bgl([{ binding: 0, visibility: k.SS.COMPUTE, buffer: { type: 'storage', hasDynamicOffset: true } }])
+  const pl = k.compute(k.STORAGE_CS, [layout])
+  const data = k.buf(512, k.BU.STORAGE | k.BU.COPY_SRC)
+  const g = k.group(layout, [{ buffer: data, offset: 0, size: 16 }])
+  const args = k.buf(32, k.BU.INDIRECT | k.BU.COPY_DST)
+  const max = DEFAULT_LIMITS.maxComputeWorkgroupsPerDimension
+  k.queue.writeBuffer(args, 0, new Uint32Array([1, max + 1, 1, 0, 2, 1, max, 0]))
+  const seen: unknown[] = []
+  gpu.runDispatch = (d) => {
+    const bytes = d.bytes(0, 0)
+    assert.ok(bytes !== null)
+    bytes[0]++
+    seen.push([d.pipeline === pl, [...d.counts], bytes.byteOffset, bytes.length, d.bytes(0, 1), d.bytes(1, 0)])
+  }
+  k.submit((e) => {
+    const c = e.beginComputePass()
+    c.setPipeline(pl)
+    c.setBindGroup(0, g, [256])
+    c.dispatchWorkgroupsIndirect(args, 0)
+    c.dispatchWorkgroupsIndirect(args, 16)
+    c.setBindGroup(0, g, [0])
+    c.dispatchWorkgroups(3)
+    c.end()
+  })
+  assert.deepEqual(gpu.executed.filter((x) => x.op.startsWith('dispatch')).map((x) => [x.op, [...x.args], x.skipped ?? false]), [
+    ['dispatchIndirect', [1, max + 1, 1], true],
+    ['dispatchIndirect', [2, 1, max], false],
+    ['dispatch', [3, 1, 1], false],
+  ])
+  assert.deepEqual(seen, [[true, [2, 1, max], 256, 16, null, null], [true, [3, 1, 1], 0, 16, null, null]])
+  assert.deepEqual([gpu.bufferBytes(data)[0], gpu.bufferBytes(data)[256]], [1, 1])
 })
 
 test('a draw is recorded with the pass state it sees: vertex and index bindings with their offsets, viewport, scissor and blend constant', () => {

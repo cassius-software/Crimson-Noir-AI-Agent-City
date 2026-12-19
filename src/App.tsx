@@ -31,7 +31,11 @@ import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
 import { HUSHED_DETAIL, isOpen as micIsOpen, Microphone, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
-import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, highContrast, keepAccess, loadAccess, saveAccess, toggleContrast, type AccessSettings } from './07_Execute_Actions/access.ts'
+import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
+import { toggleFade } from './07_Execute_Actions/access.ts'
+import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
+import { mountIdleFade, type IdleFadeHost } from './07_Execute_Actions/idleFadeHost.ts'
+import { screenFactor, uiZoom } from './07_Execute_Actions/screenFit.ts'
 import { browserDwellEnv, DwellClicker } from './04_Connect_Hardware/dwell.ts'
 import { browserScanEnv, Scanner } from './04_Connect_Hardware/scanning.ts'
 import { Announcer } from './07_Execute_Actions/announcer.ts'
@@ -890,6 +894,47 @@ const PREFERS_MORE = (() => {
   }
 })()
 
+/** A media query as a store for useSyncExternalStore, its list made on first read. */
+function mediaStore(query: string) {
+  let list: MediaQueryList | null = null
+  const media = () => (list ??= window.matchMedia(query))
+  return {
+    subscribe(onChange: () => void) {
+      const m = media()
+      m.addEventListener('change', onChange)
+      return () => m.removeEventListener('change', onChange)
+    },
+    matches: () => media().matches,
+    server: () => false,
+  }
+}
+
+/**
+ * The operating system's ask for less transparency (`prefers-reduced-transparency: reduce`), which the glass's 'auto'
+ * follows, and its forced colours (`forced-colors: active`), which draw every panel flat: tokens.css answers both;
+ * these are for the console's line and the Menu's item. Safari passes on no reduced-transparency switch.
+ */
+const PREFERS_LESS_CLEAR = mediaStore('(prefers-reduced-transparency: reduce)')
+const FORCED_COLOURS = mediaStore('(forced-colors: active)')
+
+/** Whether this browser can blur what lies behind a panel at all (tokens.css's other fallback): read once. */
+let canBlur: boolean | null = null
+const blurs = (): boolean => (canBlur ??= typeof CSS !== 'undefined' && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')))
+
+/**
+ * The window's size as the factor that fits the overlays to it (screenFit.ts): 1 up to a 1920 by 1080 window, more
+ * on a larger one. Followed on every resize, so a window dragged to a larger screen, made full screen or zoomed by
+ * the browser is fitted again.
+ */
+const SCREEN = {
+  subscribe(onChange: () => void) {
+    window.addEventListener('resize', onChange)
+    return () => window.removeEventListener('resize', onChange)
+  },
+  factor: () => screenFactor(window.innerWidth, window.innerHeight),
+  server: () => 1,
+}
+
 function App() {
   // Read once: the boot track decides which shell mounts, so the hooks of each shell live in that shell.
   const [options] = useState(readOptions)
@@ -909,7 +954,9 @@ function App() {
     setAccessState(next)
     saveAccess(keptRef.current)
   }, [])
-  useEffect(() => { applyAccess(access, prefersMore, document.documentElement) }, [access, prefersMore])
+  // The text size is a share of the size that fits this screen (screenFit.ts): the two are written as one zoom.
+  const fit = useSyncExternalStore(SCREEN.subscribe, SCREEN.factor, SCREEN.server)
+  useEffect(() => { applyAccess(access, prefersMore, document.documentElement, fit) }, [access, prefersMore, fit])
   // The hands (access.ts dwell, scan): a pointer resting on a control presses it; the controls offered in turn, Space
   // pressing the one offered. Here above every shell, so the onboarding and the console alone have them too.
   useEffect(() => {
@@ -1035,10 +1082,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const termOpenRef = useRef(false)
   const termRef = useRef<TerminalHandle>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
-  // The glass (brand/tokens.css html[data-glass='solid']): solid on the lite profile, which has no frame to spare for
-  // the blur, and solid while there is no city. The page starts solid (index.html), so the onboarding and the probe's
-  // way out, drawn before this shell, are solid too: nothing lies behind them to blur.
-  useEffect(() => { applyGlass(engine ? glassOf(engine.profile) : 'solid', document.documentElement) }, [engine])
+  // The overlays' zoom, for the cards that work out their room from it: the text size times the screen's factor,
+  // the same number App writes onto --ui-zoom.
+  const zoom = uiZoom(access.scale, useSyncExternalStore(SCREEN.subscribe, SCREEN.factor, SCREEN.server))
+  // The glass (brand/tokens.css html[data-glass]): the player's setting (access.ts glass), with 'auto' solid on the lite
+  // profile, which has no frame to spare for the blur; solid while there is no city whatever the setting. The page
+  // starts solid (index.html), so the onboarding and the probe's way out, drawn before this shell, are solid too:
+  // nothing lies behind them to blur. What it rests on besides (the system's switches, a browser that cannot blur, high
+  // contrast) is for the console's line and the Menu's item.
+  useEffect(() => { applyGlass(glassOf(access.glass, engine ? engine.profile : null), document.documentElement) }, [engine, access.glass])
+  const lessClear = useSyncExternalStore(PREFERS_LESS_CLEAR.subscribe, PREFERS_LESS_CLEAR.matches, PREFERS_LESS_CLEAR.server)
+  const forced = useSyncExternalStore(FORCED_COLOURS.subscribe, FORCED_COLOURS.matches, FORCED_COLOURS.server)
+  const glassMachine = useMemo<GlassMachine>(() => ({ lite: engine ? engine.profile.lite : null, lessClear, blur: blurs(), forced }), [engine, lessClear, forced])
+  const glassMachineRef = useRef(glassMachine)
+  useEffect(() => { glassMachineRef.current = glassMachine }, [glassMachine])
   const [bridge, setBridge] = useState<TerminalBridge | null>(null)
   // The pad's own menu (PadMenu.tsx), opened and closed by the pad's menu button (the engine's onPadUi).
   const [padMenu, setPadMenu] = useState(false)
@@ -1219,6 +1276,22 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const walking = walk && !fw.passed
   // Sloane's card (not her chip) on screen: in a wide window too narrow for both, the walk's card steps aside for it.
   const [sloaneOpen, setSloaneOpen] = useState(false)
+  // The quiet screen (idleFade.ts): the HUD, the thumb controls and Sloane's chip rest, faded, while nothing needs them,
+  // and come back for their own news, a press on them or a tap on the city. In force by the player's switch (access
+  // fade) unless high contrast, scanning or the dwell click need every control at full strength; its host is on the
+  // page only while it is and once the boot veil is gone (idleFadeHost.ts; under the veil nothing rests, or the panels
+  // would stand faded as it lifts), and is told the city's facts with every snapshot.
+  const quiet = fadeInForce(access, high)
+  const fadeRef = useRef<IdleFadeHost | null>(null)
+  useEffect(() => {
+    if (!quiet || !veilDone) return
+    const host = mountIdleFade(window)
+    fadeRef.current = host
+    return () => { fadeRef.current = null; host.dispose() }
+  }, [quiet, veilDone])
+  useEffect(() => {
+    if (hud) fadeRef.current?.facts(fadeFacts(hud, { shown: veilDone && hudVisible, menu: padMenu, guideOpen: sloaneOpen }))
+  }, [hud, quiet, veilDone, hudVisible, padMenu, sloaneOpen])
   // The person near the player (talk.ts TalkController, made with the engine; null without one) and whether a
   // conversation with them is open: the walk's card steps aside for its panel as for Sloane's card.
   const [talkCtl, setTalkCtl] = useState<TalkController | null>(null)
@@ -2538,7 +2611,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               return mic.listen().then((st) => { if (micIsOpen(st.phase)) void speech.start(true); return `${st.phase}${st.detail ? ` · ${st.detail}` : ''}` })
             },
           }),
-          access: accessBridge(() => accessRef.current, () => prefersRef.current, onAccess, () => engineRef.current?.visionBlocked() ?? null),
+          access: accessBridge(() => accessRef.current, () => prefersRef.current, onAccess, () => engineRef.current?.visionBlocked() ?? null, () => glassMachineRef.current),
           goal: (text: string) => goalPlan(text, { ...engineBridge, lanes }),
           lanes,
           // The operator's level, credits and skills (progress.ts): the page's one keeper, which the console earns into.
@@ -2719,11 +2792,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onHeadset: hud.supplier.xr.state === 'unsupported' ? undefined : () => engine.toggleXr(),
     headset: hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar',
     mic: hud.supplier.voice ? micIsOpen(hud.supplier.voice.phase) : false,
-    // Accessibility (access.ts): the two settings most wanted on a phone; the rest is the console's `access`.
+    // Accessibility (access.ts): the three settings most wanted on a phone; the rest is the console's `access`. No
+    // Solid glass item where switching it changes nothing drawn (glassTurns): a browser that cannot blur, or every
+    // panel flat under high contrast or forced colours.
     contrast: high,
     onContrast: () => onAccess(toggleContrast(access, prefersMore)),
+    solidGlass: solidGlass(access, prefersMore, glassMachine),
+    onSolidGlass: glassTurns(access, prefersMore, glassMachine) ? () => onAccess(toggleGlass(access, prefersMore, glassMachine)) : undefined,
     textScale: access.scale,
     onTextScale: () => onAccess(cycleScale(access)),
+    // The quiet screen's switch (access fade). Left out while high contrast, scanning or the dwell click holds the
+    // quiet screen off: there it would change nothing on screen (the console's `access` says what holds it).
+    fade: access.fade,
+    onFade: fadeHeldBy(access, high) === '' ? () => onAccess(toggleFade(access)) : undefined,
+    zoom,
   } : null
   // A card that must be answered first (the action card, the way-out card, the halted city's lock screen) has the pad
   // and the screen, and a headset shows no page at all: the pad's menu closes and the on-screen keys fold to their chip
@@ -2819,7 +2901,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           siteModel={siteModel}
           appModel={appModel}
           beside={walking && fw.card !== null}
-          zoom={access.scale / 100}
+          zoom={zoom}
           onOpen={setSloaneOpen}
         />
       )}
@@ -2833,7 +2915,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           overlay={hud.supplier.touch}
           dark={hud.customer.daylight < 0.35}
           beside={walking && fw.card !== null}
-          zoom={access.scale / 100}
+          zoom={zoom}
           voice={hud.supplier.voice ?? null}
         />
       )}
@@ -2854,7 +2936,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onSay={onSay}
           crowded={sloaneOpen || talking}
           driving={hud.input.mode === 'vehicle'}
-          zoom={access.scale / 100}
+          zoom={zoom}
           travelled={hud.experience.distanceWalked + hud.experience.distanceDriven}
         />
       )}

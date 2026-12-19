@@ -32,6 +32,13 @@
  *   from each input family, and what the press did read back from the city: the keyboard and mouse (the look both with
  *   the mouse captured by a click on the city and as a drag), a gamepad, touch on an iPhone lying down and touch on an
  *   Android phone held upright; a family that leaves one action without its effect fails by that action's name;
+ * - bigscreen: a window larger than 1920 by 1080 (07_Execute_Actions/screenFit.ts), where the interface is laid out as
+ *   at 1920 by 1080 and enlarged: one desktop page resized through eight sizes (a laptop's 1366 by 768 to 5120 by
+ *   2880, an ultrawide, a screen stood on end), the fit the page set at each, every box of the HUD, Sloane's card,
+ *   the first walk's card and a conversation at 3840 by 2160 against its own box at 1920 by 1080 (a line set in
+ *   tabular figures by top and height), the named parts' widths there and at the other sizes above the base, every
+ *   named part on screen, the console's place, height and text, and the text size on top; then a desktop's touch
+ *   screen that large, whose touch buttons keep their size and whose stick walks;
  * - split: two players (?players=2) on two pads, one of them without the standard mapping: that pad moves nobody until
  *   a face button wakes it, then walks player 1, and player 2's own pad enters and leaves a car of their own; then
  *   ?msaa=1 split in two, both views drawn 4 samples a pixel on the renderer's own frame (the post chain is off, and
@@ -199,6 +206,15 @@
  *   and an agent named by hand, 5 opens the Staff tab, the workstation's row in its list puts the cursor on the
  *   workstation and Enter posts the agent there (saved, listed by engine.homeSeats, drawn; the row and the agent's
  *   button say so), every staff button at least 48 px tall, and after a reload the agent still stands there;
+ * - quiet: the quiet screen (07_Execute_Actions/idleFade.ts): on a phone held upright at 360 by 552, left alone, the
+ *   header, the minimap, the stick, the buttons and Sloane's chip fade to their groups' levels (brand/tokens.json
+ *   glass.rest) and keep their boxes; a tap on the city brings all of it back, a press on the header's box the header
+ *   alone; a held button is lit alone, Run still latches from rest and stays lit while on, the stick walks; a car in
+ *   reach brings the buttons back and the wheel everything, and there the speedometer rests too; Auto-fade in the Menu
+ *   turns it off (kept) and on. On a desktop: the panels rest, a moving mouse brings them back and holds the one it
+ *   rests on, the captured mouse and the keys are not news while a click with the mouse captured brings everything
+ *   back, `access fade off|on` and high contrast switch it, and a script pad's menu holds everything up while it is
+ *   open;
  * - fail: the ways out when the city cannot start or stops, each in its own browser: navigator.gpu taken away (the
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
@@ -217,7 +233,7 @@
  * screenshot per scenario to --out (default: a temporary directory), and the console's transcript where a scenario
  * types in it, prints one row per check (and an `info` row for what is recorded, not asserted) and exits 1 if any
  * fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,realmodel,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,realmodel,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do. `--model <file.gguf>` gives realmodel its model, `--expect-arch <name>` the architecture its
  * runtime log must name, and `--expect-think` asks it to think and answer in words (an answer whose tokens all went
@@ -251,6 +267,8 @@ import { MODELS_DIR } from '../../src/09_Cognition/modelStore.ts'
 import { PART_NOTE, partName } from '../../src/09_Cognition/modelPart.ts'
 import { APP_MODEL, LAUNCHER_WORD, SITE_DIR, SITE_MANIFEST, SITE_MODEL, manifestText } from '../../src/09_Cognition/siteModel.ts'
 import { AUTO_KEY, STOPPED } from '../../src/09_Cognition/siteAuto.ts'
+import { ACCESS_KEY } from '../../src/07_Execute_Actions/access.ts'
+import { FADE, FADE_GROUPS } from '../../src/07_Execute_Actions/idleFade.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const DIST = join(ROOT, 'dist', 'index.html')
@@ -1891,6 +1909,167 @@ function touchFamily(p, who) {
   }
 }
 
+/** The quiet screen (07_Execute_Actions/idleFade.ts): every group's name as `data-rest` lists them, and each group's level at rest (brand/tokens.json glass.rest). */
+const QUIET_ALL = FADE_GROUPS.join(' ')
+const QUIET_LEVEL = JSON.parse(readFileSync(join(ROOT, 'brand', 'tokens.json'), 'utf8')).glass.rest
+/** A page expression: `data-rest` on <html>, the groups at rest now ('' for none); null while the quiet screen is not in force. */
+const QUIET_REST = `document.documentElement.getAttribute('data-rest')`
+/** A page expression: every piece that can rest and is drawn now: its group, its words, whether it is the stick's, its opacity and its box. */
+const QUIET_PIECES = `[...document.querySelectorAll('[data-fade]')].map((e) => ({ e, r: e.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.height > 0).map(({ e, r }) => ({
+  group: e.dataset.fade, name: (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24) || e.tagName.toLowerCase(), stick: !!e.closest('[data-touch="stick"]'),
+  opacity: Number(getComputedStyle(e).opacity), box: [r.x, r.y, r.width, r.height].map((v) => Math.round(v)).join(' ') }))`
+/** How long the quiet scenario's tap on the city keeps its finger down, ms, by the two events' own stamps (well inside FADE.tapMs). */
+const QUIET_TAP_MS = 60
+/**
+ * A page script: keeps how long the last press was down by its two events' own stamps, which is what the rule book
+ * times a tap by (idleFade.ts press, lift); null before any. A check that rests on a tap says it in its row.
+ */
+const QUIET_HELD = `(() => { const down = new Map(); window.__smokeDownMs = null
+  addEventListener('pointerdown', (e) => down.set(e.pointerId, e.timeStamp), { capture: true, passive: true })
+  addEventListener('pointerup', (e) => { if (down.has(e.pointerId)) window.__smokeDownMs = Math.round(e.timeStamp - down.get(e.pointerId)); down.delete(e.pointerId) }, { capture: true, passive: true })
+  return true })()`
+/** A page expression: a place where a finger lands on the bare city (the canvas or the look area) with no resting piece's box under it, or null. */
+const QUIET_BARE = `(() => { const boxes = [...document.querySelectorAll('[data-fade]')].map((e) => e.getBoundingClientRect())
+  for (let y = Math.round(innerHeight * 0.3); y < innerHeight * 0.7; y += 12) for (let x = Math.round(innerWidth * 0.55); x < innerWidth - 20; x += 12) {
+    if (!document.elementFromPoint(x, y)?.matches('canvas, [data-touch="look"]')) continue
+    if (!boxes.some((r) => x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6)) return [x, y] }
+  return null })()`
+/**
+ * A page expression for the bigscreen scenario: the page's zoom (--ui-zoom, which carries the screen's fit), every
+ * box of the interface under <main> (the canvas, the screen reader's own lines and the console left out; an element
+ * set in tabular figures and every box inside it marked `num`, to be held by top and height alone), the named parts a
+ * person looks for, and the console's own measures while it is open. `sig` is the view without its sizes (its
+ * elements, their data attributes and their words without figures; inside a `num` element the elements alone), so two
+ * readings of one view can be told from a view that changed in between; `geo` is its sizes.
+ */
+const FIT_BOXES = `(() => { const boxes = [], said = []
+  const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return (h >>> 0).toString(36) }
+  const walk = (el, key, inNum) => {
+    if (['CANVAS', 'SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)) return
+    const cls = el.getAttribute('class') ?? ''
+    if (/(^| )(r0-root|sr-only)( |$)/.test(cls)) return
+    const cs = getComputedStyle(el)
+    if (cs.display === 'none' || cs.visibility === 'hidden') return
+    const r = el.getBoundingClientRect()
+    // An element set in tabular figures (a clock, a countdown, the progress line, the microphone's pill) and every
+    // box inside it: held by top and height alone, since their widths, places across and words change by themselves.
+    const num = inNum || /(^| )tabular-nums( |$)/.test(cls)
+    if (r.width > 0 && r.height > 0) {
+      const words = !num && el.children.length === 0 ? el.textContent.trim() : ''
+      boxes.push({ key, l: r.left, t: r.top, w: r.width, h: r.height, num, says: words.slice(0, 32) })
+      said.push(inNum ? key : key + '|' + [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => a.name + '=' + a.value).join(',') + '|' + (/[0-9]/.test(words) ? '' : words))
+    }
+    let i = 0
+    for (const c of el.children) walk(c, key + '/' + c.tagName.toLowerCase() + i++, num)
+  }
+  walk(document.querySelector('main') ?? document.body, 'main', false)
+  const part = (name, q) => [...document.querySelectorAll(q)].map((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { name, l: r.left, t: r.top, r: r.right, b: r.bottom } : null }).filter(Boolean)
+  const parts = [...part("the microphone's pill", '[data-hint="voice"]'), ...part('the progress line', '[data-hint="progress"]'), ...part('the capture line', '[data-hint="capture"]'),
+    ...part('the minimap', 'canvas[width="208"][height="208"]'), ...part("Sloane's card", 'aside[data-concierge]'), ...part("Sloane's chip", '[data-concierge="chip"]'),
+    ...part("the first walk's card", 'section[data-walk]'), ...part('the conversation', '[data-talk="panel"]')]
+  const root = document.querySelector('.r0-root[data-open]'), sc = root?.querySelector('.r0-scroll')
+  return { zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight, boxes, parts,
+    sig: hash(said.join('\\n')), geo: hash(boxes.map((b) => (b.num ? [b.key, Math.round(b.t), Math.round(b.h)] : [b.key, Math.round(b.l), Math.round(b.t), Math.round(b.w), Math.round(b.h)]).join(' ')).join('\\n')),
+    console: root && sc ? { fromFoot: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight), height: Math.round(root.getBoundingClientRect().height), line: Math.round(parseFloat(getComputedStyle(root).fontSize) * 100) / 100 } : null } })()`
+
+/**
+ * Two FIT_BOXES readings of one view, `b` in a window `f` times `a`'s: how many boxes of `a` stand in `b` at `f` times
+ * their place and size (a box marked `num` at `f` times its top and height), and which do not: gone, new, or off by
+ * more than the rounding a zoom brings. At a whole factor
+ * that is one pixel of the smaller window (a line of text is fitted to whole pixels at each size, and its box came out
+ * 2 px off at 3840x2160) and half a pixel more. A fraction is not for this: at 5120x2880 one paragraph of the first
+ * walk's card wrapped a line shorter than at 1920x1080, which is text fitting and no fault (fitWidths is for those).
+ * A text that wraps at one size and not at the other is held against the page, though: its own box names its words
+ * and is listed first, before the boxes that are off because it is. CI's first run found one that no run in the cloud
+ * box had, whose default font is Inter: the HUD's label "Sensor flips", on one line at 1920x1080 and on two at
+ * 3840x2160. In DejaVu Sans it measures 63.906 px in a column of 63.891, and 127.813 in 127.781 (Hud.tsx now makes
+ * that column as wide as what stands in it at the least). That the runner's font is DejaVu Sans was not read from it:
+ * a run here with FONTCONFIG_FILE naming a fontconfig file that includes the system's own and makes DejaVu Sans the
+ * family of `system-ui` and the first of `sans-serif` and `sans` failed the same three checks as CI's first run, with
+ * the same figures. The first check now prints the font (fitFont), since which text stands at such an edge changes
+ * with it.
+ */
+function fitDiffers(a, b, f) {
+  const B = new Map(b.boxes.map((x) => [x.key, x])), A = new Set(a.boxes.map((x) => x.key))
+  const tol = f + 0.5
+  const bad = []
+  let same = 0
+  for (const x of a.boxes) {
+    const y = B.get(x.key)
+    if (!y) { bad.push(`${x.key.slice(-48)} is gone`); continue }
+    const d = [y.l - f * x.l, y.t - f * x.t, y.w - f * x.w, y.h - f * x.h]
+    // A box in tabular figures is as wide as its digits just then: its top and height are what the factor must give.
+    if ((x.num ? [d[1], d[3]] : d).some((v) => Math.abs(v) > tol)) bad.push(`${x.key.slice(-48)}${x.says ? ` (“${x.says}”)` : ''} is off by ${d.map((v) => v.toFixed(1)).join(', ')} px (left, top, width, height)`)
+    else same++
+  }
+  for (const y of b.boxes) if (!A.has(y.key)) bad.push(`${y.key.slice(-48)} is new`)
+  const worded = bad.filter((x) => x.includes(' (“'))
+  return { same, bad: [...worded, ...bad.filter((x) => !worded.includes(x))] }
+}
+
+/**
+ * Two FIT_BOXES readings, `b` in a window whose fit is `f` times `a`'s: the named parts that stand in both, each once,
+ * and which of them is not `f` times as wide in `b`, to 2 px of the smaller window and 2 more. Widths, not heights or
+ * places: a paragraph may wrap a line shorter, and a wider window has more room across. A part as wide as its words
+ * (FIT_WORDED) is allowed a hundredth of its width besides where the fit is no whole number: there a hairline is drawn
+ * in whole pixels (a 1 px border measured 2 px at 2.666, and ten of them cross the capture line) and a line of words
+ * is not exactly in proportion either. The capture line, words and bordered key caps, came out 5.2 px narrower than
+ * 2.666 times its 463 px in Inter and 7.3 px narrower than 2.666 times its 493 px in DejaVu Sans (7.33 px were
+ * allowed, and CI's first run failed on it: 1306 px, not 1313). A part the fit did not reach is a quarter of its
+ * width off at the least; what the hundredth lets by is one length of up to some 8 px inside such a line that the fit
+ * did not reach (at 3840x2160 the every-box comparison still holds the capture line's own boxes to 2.5 px).
+ */
+function fitWidths(a, b, f) {
+  const once = (t) => new Map(t.parts.filter((x) => t.parts.filter((y) => y.name === x.name).length === 1).map((x) => [x.name, x.r - x.l]))
+  const A = once(a), B = once(b), bad = [], same = []
+  for (const [name, w] of A) {
+    if (!B.has(name)) continue
+    const worded = !Number.isInteger(f) && FIT_WORDED.includes(name) ? 0.01 * f * w : 0
+    if (Math.abs(B.get(name) - f * w) > 2 * f + 2 + worded) bad.push(`${name} is ${Math.round(B.get(name))} px wide, not ${Math.round(f * w)}`)
+    else same.push(name)
+  }
+  return { same, bad }
+}
+
+/**
+ * The named parts the first view shows in a window of 1920 by 1080 or more, and the HUD's own among them, which a
+ * smaller window shows too (there Sloane's card may fold to her chip, and the first walk's card step aside for hers).
+ */
+const FIT_NAMED = ["the microphone's pill", 'the progress line', 'the capture line', 'the minimap', "Sloane's card", "the first walk's card"]
+const FIT_HUD = FIT_NAMED.slice(0, 4)
+/** Those of them that are as wide as their words, not a set width: the three lines of text (see fitWidths). */
+const FIT_WORDED = FIT_NAMED.slice(0, 3)
+
+/** Which of `names` a FIT_BOXES reading does not hold exactly once. */
+function fitMissing(t, names = FIT_NAMED) {
+  return names.filter((n) => t.parts.filter((x) => x.name === n).length !== 1)
+}
+
+/**
+ * The font a page draws the capture line's words in, as the browser itself names it (CDP's platform fonts), or why it
+ * could not be read. For the log alone: no check rests on it.
+ */
+async function fitFont(p) {
+  try {
+    await p.b.send('DOM.enable')
+    await p.b.send('CSS.enable')
+    const { root } = await p.b.send('DOM.getDocument', { depth: 0 })
+    const { nodeId } = await p.b.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-hint="capture"] span' })
+    const { fonts } = await p.b.send('CSS.getPlatformFontsForNode', { nodeId })
+    return fonts.map((f) => f.familyName).join(', ') || 'no font named'
+  } catch (e) {
+    return `not read (${String(e?.message ?? e).slice(0, 60)})`
+  } finally {
+    await p.b.send('CSS.disable').catch(() => {})
+    await p.b.send('DOM.disable').catch(() => {})
+  }
+}
+
+/** The named parts of a FIT_BOXES reading that do not stand wholly in its window. */
+function fitOff(t) {
+  return t.parts.filter((x) => x.l < -1 || x.t < -1 || x.r > t.w + 1 || x.b > t.h + 1).map((x) => `${x.name} at ${Math.round(x.l)},${Math.round(x.t)} to ${Math.round(x.r)},${Math.round(x.b)} in ${t.w}x${t.h}`)
+}
+
 const SCENARIOS = {
   async desktop(chrome, origin) {
     const p = await open(chrome)
@@ -2768,6 +2947,209 @@ const SCENARIOS = {
     } finally { await p.b.close() }
   },
 
+  /**
+   * A window larger than 1920 by 1080 (07_Execute_Actions/screenFit.ts): the interface is laid out as on 1920 by 1080
+   * and enlarged by the screen's fit, so on a 1440p, ultrawide, 4K or 5K screen it keeps the share of the picture it
+   * has at 1080p instead of shrinking into a corner. One desktop page is resized in place with the first walk's card,
+   * Sloane's card and the HUD up: the fit the page set at each of eight sizes; at twice the base every box against
+   * its own box at 1920 by 1080 (a line set in tabular figures and each box inside it by top and height alone; the
+   * minimap, a canvas, by its width among the named parts); there and at the other sizes above the base the six
+   * named parts' widths; the named parts there and on screen at all of them; a conversation at 4K; then the console,
+   * which is no zoomed overlay: its place in its output, its height and its text; and the text size on top. A second
+   * page is a desktop with a touch screen that large (a Windows user agent, so the page profiles it as no phone): the
+   * touch controls keep their size in CSS pixels (they are not enlarged: the page cannot tell a larger screen from a
+   * denser one, and on a larger one a finger is no larger), the page's own judge passes their layout, and the stick
+   * walks.
+   * What it is not: a window's size set through the browser's device emulation in one Chrome on Linux, the city drawn
+   * at a quarter of its resolution each way (a sixteenth of its pixels) so a software GPU manages 4K; no real
+   * monitor, no display scaling by a system, no zoom of the browser's own, no furnishing card or other card than
+   * those named, and no television (a TV is not told from a monitor of its size).
+   */
+  async bigscreen(chrome, origin) {
+    const url = `${origin}/?debug&onboarding=0&crowd=512&cars=8&scale=0.25&cinema=0&audio=0`
+    // [width, height, the fit screenFit.ts gives it]: twice the base, where every box is the base's doubled; the
+    // other sizes above the base, where each named part is the fit times as wide; and three the fit leaves alone.
+    const WHOLE = [3840, 2160, 2]
+    const SCALED = [[2560, 1440, 1.333], [5120, 2880, 2.666], [3440, 1440, 1.333]]
+    const PLAIN = [[1440, 2560, 1], [2560, 1080, 1], [1366, 768, 1]]
+    const named = (w, h) => `${w}x${h}`
+    let p = await open(chrome, { width: 1920, height: 1080 })
+    try {
+      const size = (width, height) => p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      /** The window set to `width` by `height` and read once the page's fit has followed it and two readings agree. */
+      const take = async (width, height, fit, zoom = fit) => {
+        await size(width, height)
+        await p.waitFor(`innerWidth === ${width} && innerHeight === ${height} && getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim() === '${zoom}'`, 15_000).catch(() => {})
+        let last = null
+        for (let i = 0; i < 8; i++) {
+          await p.frames(3)
+          const now = await p.eval(FIT_BOXES)
+          if (last && last.sig === now.sig && last.geo === now.geo) return now
+          last = now
+        }
+        return last
+      }
+      await p.goto(`${url}&tutorial=1`)
+      await p.booted()
+      const walkCard = await p.waitFor(`!!document.querySelector('[data-walk-show]')`, 30_000).then(() => true, () => false)
+      let base = await take(1920, 1080, 1)
+      const font = await fitFont(p)
+      const lacking = fitMissing(base)
+      check(walkCard && lacking.length === 0, `bigscreen: the first walk's card, Sloane's card and the HUD are up at 1920x1080`,
+        lacking.length ? `not there, or there twice: ${lacking.join(', ')}` : `first walk ${walkCard}, stage ${await p.eval('window.__SIM__.walk()')}, ${base.parts.map((x) => x.name).join(', ')}; words drawn in ${font}`)
+
+      // The fit at each size; at twice the base every box against the base's; at the other sizes the named parts.
+      // A window of the base's size or more holds all six named parts; a smaller one the HUD's four at the least.
+      const fits = [], held = [], off = [], wrongFit = []
+      const seen = (w, h, fit, at) => {
+        fits.push(`${named(w, h)} ${at.zoom}`)
+        held.push(`${named(w, h)}: ${at.parts.length}`)
+        if (at.zoom !== String(fit)) wrongFit.push(`${named(w, h)} has ${at.zoom}, not ${fit}`)
+        off.push(...fitOff(at).map((x) => `${named(w, h)}: ${x}`))
+        const none = fitMissing(at, w >= 1920 && h >= 1080 ? FIT_NAMED : FIT_HUD)
+        if (none.length) off.push(`${named(w, h)}: not there, or there twice: ${none.join(', ')} (found ${at.parts.map((x) => x.name).join(', ')})`)
+      }
+      seen(1920, 1080, 1, base)
+      let big = await take(...WHOLE)
+      // The same view both times (its elements, their marks and words), or the base is read again: a card that
+      // changed in between (the first walk lends a hand to a visitor who stands still) is no difference of size.
+      for (let i = 0; i < 3 && big.sig !== base.sig; i++) { base = await take(1920, 1080, 1); big = await take(...WHOLE) }
+      seen(...WHOLE, big)
+      const d = fitDiffers(base, big, WHOLE[2]), dw = fitWidths(base, big, WHOLE[2])
+      check(big.sig === base.sig && d.bad.length === 0 && d.same >= 60 && dw.bad.length === 0 && dw.same.length === FIT_NAMED.length,
+        `bigscreen: at 3840x2160 every box of the HUD, Sloane's card and the first walk's card is its box at 1920x1080, doubled (a line set in tabular figures and each box inside it by top and height alone), and each named part twice as wide`,
+        (big.sig !== base.sig ? ['the view changed between the two readings'] : d.bad.length || dw.bad.length ? [...d.bad.slice(0, 6), ...dw.bad] : [`${d.same} boxes, ${dw.same.length} named parts`]).join('; ').slice(0, 900))
+      await p.shot('bigscreen')
+      const wide = [], wideAt = []
+      for (const [w, h, fit] of SCALED) {
+        const at = await take(w, h, fit)
+        seen(w, h, fit, at)
+        const m = fitWidths(base, at, fit)
+        wideAt.push(`${named(w, h)}: ${m.same.length} parts`)
+        if (m.same.length + m.bad.length !== FIT_NAMED.length) wide.push(`${named(w, h)}: ${m.same.length + m.bad.length} named parts to compare, not ${FIT_NAMED.length}`)
+        wide.push(...m.bad.map((x) => `${named(w, h)}: ${x}`))
+      }
+      check(wide.length === 0, `bigscreen: at 2560x1440, 5120x2880 and an ultrawide 3440x1440 each named part (the microphone's pill, the progress and capture lines, the minimap, Sloane's card, the first walk's card) is as wide as at 1920x1080 times the screen's fit`,
+        (wide.length ? wide : wideAt).join('; ').slice(0, 900))
+      for (const [w, h, fit] of PLAIN) seen(w, h, fit, await take(w, h, fit))
+      check(wrongFit.length === 0, 'bigscreen: the fit is 1 at 1366x768, 1920x1080, 2560x1080 and an upright 1440x2560, 1.333 at 2560x1440 and 3440x1440, 2 at 3840x2160, 2.666 at 5120x2880',
+        (wrongFit.length ? wrongFit : fits).join('; '))
+      check(off.length === 0, `bigscreen: at every size tried, 1366x768 to 5120x2880, ultrawide and upright, the HUD's four named parts are there, both cards too from 1920x1080 up, and every named part stands wholly on screen`,
+        (off.length ? off : held).join('; ').slice(0, 900))
+
+      // A conversation, the most layered view: at 4K its panel and transcript are the base's doubled.
+      await size(1920, 1080)
+      await p.eval(`window.__SIM__.talk('open')`)
+      const talking = await p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); return !!e && e.getAnimations().length === 0 })()`, 15_000).then(() => true, () => false)
+      let tBase = await take(1920, 1080, 1), tBig = await take(3840, 2160, 2)
+      for (let i = 0; i < 3 && tBig.sig !== tBase.sig; i++) { tBase = await take(1920, 1080, 1); tBig = await take(3840, 2160, 2) }
+      const td = fitDiffers(tBase, tBig, 2), tOff = fitOff(tBig)
+      check(talking && tBig.sig === tBase.sig && td.bad.length === 0 && td.same >= 60 && tOff.length === 0 && tBig.parts.some((x) => x.name === 'the conversation'),
+        'bigscreen: with a conversation open, at 3840x2160 its panel and every other box are those of 1920x1080 doubled (lines in tabular figures as above), and the panel stands on screen',
+        (td.bad.length || tOff.length ? [...td.bad.slice(0, 6), ...tOff] : [`${td.same} boxes`]).join('; ').slice(0, 900))
+      await p.eval(`window.__SIM__.talk(null)`)
+      await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
+
+      // The console is no zoomed overlay: its text follows the fit, its box is 45 % of the window, and it stays at the
+      // foot of its output through every change of size (Terminal.tsx: the box's observer).
+      await size(1920, 1080)
+      const cons = [], consAt = []
+      if (await p.openConsole()) {
+        await p.enter('help')
+        await p.waitFor(`(() => { const s = document.querySelector('.r0-scroll'); return !!s && s.scrollHeight > s.clientHeight + 200 })()`, 15_000).catch(() => cons.push('help printed too little to scroll'))
+        let line0 = 0
+        for (const [w, h, fit] of [[1920, 1080, 1], [3840, 2160, 2], [2560, 1440, 1.333], [3440, 1440, 1.333], [1366, 768, 1], [3840, 2160, 2], [1920, 1080, 1]]) {
+          const at = await take(w, h, fit)
+          const c = at.console
+          if (!c) { cons.push(`${named(w, h)}: no console`); continue }
+          if (fit === 1 && w === 1920) line0 = c.line
+          consAt.push(`${named(w, h)}: ${c.fromFoot} px from the foot, ${c.height} px tall, a line ${c.line} px`)
+          if (Math.abs(c.fromFoot) > 2) cons.push(`${named(w, h)}: ${c.fromFoot} px from the foot of its output`)
+          if (Math.abs(c.height - 0.45 * h) > 3) cons.push(`${named(w, h)}: ${c.height} px tall, not 45 % of ${h}`)
+          if (line0 > 0 && Math.abs(c.line - line0 * fit) > 0.75) cons.push(`${named(w, h)}: a line ${c.line} px tall, not ${(line0 * fit).toFixed(1)}`)
+          if (at.zoom !== String(fit)) cons.push(`${named(w, h)}: the fit is ${at.zoom}, not ${fit}`)
+        }
+        // The text size on top of the fit: 150 % at 4K is three times the base, and the named parts still stand on
+        // screen (the layout is then a 1280x720 window's).
+        await size(3840, 2160)
+        const said = await p.command('access text 150', /text\s+150 %/)
+        await p.tap('Escape', 'Escape', 27)
+        await p.waitFor(`!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).catch(() => {})
+        const zoomed = await take(3840, 2160, 2, 3)
+        const zOff = fitOff(zoomed), zNone = fitMissing(zoomed, FIT_HUD)
+        check(!!said && zoomed.zoom === '3' && zOff.length === 0 && zNone.length === 0, `bigscreen: the text size multiplies the fit: access text 150 at 3840x2160 makes the zoom 3, the HUD's named parts there and every named part on screen`,
+          `said ${!!said}, zoom ${zoomed.zoom}, ${zoomed.parts.map((x) => x.name).join(', ')}${zOff.length ? `; ${zOff.join('; ')}` : ''}${zNone.length ? `; not there: ${zNone.join(', ')}` : ''}`.slice(0, 700))
+        if (await p.openConsole()) { await p.command('access text 100', /text\s+100 %/); await p.tap('Escape', 'Escape', 27) }
+      } else cons.push('the tilde key did not open the console')
+      check(cons.length === 0, 'bigscreen: the console stays at the foot of its output through every change of size, 45 % of the window tall, a line of its text enlarged by the fit', (cons.length ? cons : consAt).join('; ').slice(0, 900))
+      await size(1920, 1080)
+      await p.frames(3)
+      const e = await p.snap()
+      check(e.errors.length === 0, 'bigscreen: the engine recorded no error', e.errors.join(' | ').slice(0, 300))
+      p.health('bigscreen, a desktop')
+    } finally { await p.b.close() }
+
+    // A touch screen that large on a desktop system (a touch monitor, a wall display): Chrome on Windows by its user
+    // agent and client hints, with touch points. Left as Linux, a coarse pointer with touch profiles as a mobile device
+    // (05_Observe_Environment/governor.ts profileDevice); as Windows it is a desktop that happens to be touched.
+    p = await open(chrome, { width: 1920, height: 1080 })
+    try {
+      await p.b.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',
+        platform: 'Win32', userAgentMetadata: { platform: 'Windows', platformVersion: '15.0.0', architecture: 'x86', model: '', mobile: false } })
+      await p.b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+      const size = (width, height) => p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await p.goto(url)
+      await p.booted()
+      const city = await p.eval(BARE_CITY) ?? [960, 300]
+      await p.touch('touchStart', [[city[0], city[1], 9]])
+      await p.touch('touchEnd', [])
+      const touched = await p.waitFor(`window.__SIM__.snapshot().supplier.touch === true && !!document.querySelector('[data-touch-layout]')`, 15_000).then(() => true, () => false)
+      // No phone: the page's own profile of this device is a desktop's.
+      const profile = await p.eval('window.__SIM__.engine.profile')
+      const desk = profile?.mobile === false
+      const TOUCH = `(() => { const layer = document.querySelector('[data-touch-layout]'); if (!layer) return null
+        const of = (e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('data-touch'), l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } }
+        return { verdict: layer.getAttribute('data-touch-layout'), zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), w: innerWidth, h: innerHeight,
+          controls: [...layer.querySelectorAll('[data-touch]')].map(of).filter((c) => c.w > 0 && c.h > 0) } })()`
+      const touchAt = async (w, h, fit) => {
+        await size(w, h)
+        await p.waitFor(`innerWidth === ${w} && getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim() === '${fit}'`, 15_000).catch(() => {})
+        await p.frames(4)
+        return p.waitFor(`(() => { const t = ${TOUCH}; return t && t.verdict === 'valid' && t })()`, 10_000).catch(() => p.eval(TOUCH))
+      }
+      const t0 = await touchAt(1920, 1080, 1)
+      const sizes = (t) => (t?.controls ?? []).filter((c) => c.name !== 'look' && c.name !== 'stick').map((c) => `${c.name} ${c.w}x${c.h}`).sort().join(', ')
+      const wrong = []
+      const walked = []
+      for (const [w, h, fit] of [[2560, 1440, 1.333], [3840, 2160, 2]]) {
+        const t = await touchAt(w, h, fit)
+        if (!t) { wrong.push(`${named(w, h)}: no touch controls`); continue }
+        if (t.verdict !== 'valid') wrong.push(`${named(w, h)}: the page judges its touch layout ${t.verdict}`)
+        if (t.zoom !== String(fit)) wrong.push(`${named(w, h)}: the fit is ${t.zoom}, not ${fit}`)
+        if (sizes(t) !== sizes(t0) || sizes(t) === '') wrong.push(`${named(w, h)}: the buttons are ${sizes(t)}; at 1920x1080 ${sizes(t0)}`)
+        const offScreen = t.controls.filter((c) => c.l < -1 || c.t < -1 || c.l + c.w > w + 1 || c.t + c.h > h + 1)
+        if (offScreen.length) wrong.push(`${named(w, h)}: off screen ${JSON.stringify(offScreen)}`)
+        // The stick: a thumb down in its zone (bottom left), pushed up, held until the avatar has gone half a metre.
+        const zone = t.controls.find((c) => c.name === 'stick')
+        if (!zone) { wrong.push(`${named(w, h)}: no stick zone`); continue }
+        const x = zone.l + zone.w / 2, y = zone.t + zone.h / 2
+        const w0 = await p.snap()
+        await p.touch('touchStart', [[x, y, 1]])
+        for (let i = 1; i <= 5; i++) await p.touch('touchMove', [[x, y - i * 12, 1]])
+        const went = await p.waitFor(`(() => { const a = window.__SIM__.engine.sim.state.avatar; return Math.hypot(a.x - ${w0.x}, a.z - ${w0.z}) > 0.5 })()`, 20_000).then(() => true, () => false)
+        await p.touch('touchEnd', [])
+        await p.frames(2)
+        walked.push(`${named(w, h)}: ${dist(w0, await p.snap()).toFixed(2)} m`)
+        if (!went) wrong.push(`${named(w, h)}: the stick walked ${walked[walked.length - 1]}`)
+      }
+      check(touched && desk && !!t0 && t0.verdict === 'valid' && wrong.length === 0,
+        'bigscreen: on a desktop with a touch screen of 2560x1440 and of 3840x2160 the touch buttons keep the size they have at 1920x1080, the page judges their layout valid, and the stick walks the avatar',
+        (wrong.length ? wrong : [`touch ${touched}, profiled ${JSON.stringify(profile)}`, sizes(t0), ...walked]).join('; ').slice(0, 900))
+      await p.shot('bigscreen-touch')
+      p.health('bigscreen, a touch screen')
+    } finally { await p.b.close() }
+  },
+
   async split(chrome, origin) {
     const p = await open(chrome)
     try {
@@ -3116,6 +3498,14 @@ const SCENARIOS = {
       check(!!plan && Number(plan[1]) >= 1 && Number(plan[1]) <= LITE_PLAN.threads && Number(plan[2]) === LITE_PLAN.ctx,
         `lite: ask file load runs it on the processor, ${LITE_PLAN.threads} threads at most, ${LITE_PLAN.ctx} tokens of context`, lastLine(load.value))
       check(heldThenReleased(load, LITE_PLAN.heldTier), 'lite: the city\'s automatic tier is lowered from Minimal to Lite while the model loads, and Minimal comes back after', holdLine(load))
+      // The player's own glass (access.ts glass): on blurs the city even on the lite profile, and auto gives it back.
+      const asked = await p.command('access glass on', /access: glass {5}on: /)
+      const clear = await p.eval(GLASS_STATE)
+      check(/glass {5}on: the city blurred behind every panel/.test(asked ?? '') && clear.attr === 'clear' && clear.count > 0 && clear.blurred === clear.count,
+        'lite: access glass on blurs the city behind every panel even on the lite profile, and says so', `${lastLine(asked)}; ${glassLine(clear)}`)
+      const back = await p.command('access glass auto', /access: glass {5}auto: /)
+      const solidAgain = await p.eval(GLASS_STATE)
+      check(/the lite profile has no frame to spare/.test(back ?? '') && solidAgain.attr === 'solid' && solidAgain.blurred === 0, 'lite: access glass auto makes it solid again, and names the lite profile as why', `${lastLine(back)}; ${glassLine(solidAgain)}`)
       await p.shot('lite')
       p.health('lite')
     } finally { await p.b.close() }
@@ -3135,6 +3525,20 @@ const SCENARIOS = {
       check(s.agents === 5000 && s.cars === 36, 'lite: ?lite=0 simulates 5,000 pedestrians and 36 cars', `${s.agents}, ${s.cars}`)
       const glass = await q.eval(GLASS_STATE)
       check(glass.attr === null && glass.count > 0 && glass.blurred === glass.count, 'lite: ?lite=0 blurs the city behind every panel and card (the glass is solid only on the lite profile)', glassLine(glass))
+      // The player's own glass off: solid ink on a machine that would blur, from the console; auto blurs it again.
+      check(await menuConsole(q), 'lite (?lite=0): the Menu opens the console')
+      const off = await q.command('access glass off', /access: glass {5}off: /)
+      const solid = await q.eval(GLASS_STATE)
+      check(solid.attr === 'solid' && solid.count > 0 && solid.blurred === 0, 'lite: access glass off makes the glass solid on a machine that blurs', `${lastLine(off)}; ${glassLine(solid)}`)
+      await q.command('access glass auto', /access: glass {5}auto: /)
+      const blurredAgain = await q.eval(GLASS_STATE)
+      check(blurredAgain.attr === null && blurredAgain.blurred === blurredAgain.count, 'lite: access glass auto blurs it again', glassLine(blurredAgain))
+      // High contrast draws every panel flat whatever the glass says, and the console's glass line says so.
+      await q.command('access contrast high', /access: contrast {2}high/)
+      const flatLine = await q.command('access', /glass {5}auto: [^\n]*\)/)
+      const flat = await q.eval(GLASS_STATE)
+      check(/glass {5}auto: solid ink, nothing blurred \(high contrast draws every panel flat black\)/.test(flatLine ?? '') && flat.blurred === 0, 'lite: under high contrast nothing is blurred and access names high contrast as why', `${(flatLine ?? '').split('\n').find((l) => l.includes('glass     ')) ?? 'no glass line'}; ${glassLine(flat)}`)
+      await q.command('access contrast auto', /access: contrast {2}auto/)
       check(s.pipelines && s.pipelines.twoTargets > 0, 'lite: ?lite=0 compiles the post chain at boot (colour-and-velocity pipelines counted)',
         s.pipelines ? `${s.pipelines.render} render pipelines, ${s.pipelines.twoTargets} with two targets` : 'not counted')
       q.health('lite (?lite=0)')
@@ -5137,6 +5541,265 @@ const SCENARIOS = {
    * browser so one cannot leave the next a broken profile. The exception check stays; the GPU-error check is left out
    * where a lost or missing GPU is the point.
    */
+  /**
+   * The quiet screen (07_Execute_Actions/idleFade.ts, idleFadeHost.ts, index.css): left alone, the interface fades to
+   * its groups' levels and keeps its places and its presses; what brings it back does, and no more than it should.
+   * Read from the page each time: `data-rest` on <html> and the computed opacity and box of every piece that carries
+   * data-fade. A phone held upright at 360 by 552 (the smallest the layouts are fitted to), by touch: the arrival and
+   * the rest, a tap on the city, a press on the header's box, a held button and the latch it sets, the stick, a car in
+   * reach, the wheel, and the Menu's switch. A desktop: the rest, a mouse that moves and one that stays on a panel,
+   * the captured mouse and the keys (not news), the console's `access fade` and high contrast, and a script pad whose
+   * menu holds everything up. What needs a real car at speed (the speedometer held up over the limit) is the rule
+   * book's own test (src/07_Execute_Actions/idleFade.test.ts): at a few frames a second no car gets there in time.
+   */
+  async quiet(chrome, origin) {
+    const patience = FADE.lingerMs + 8_000
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    const without = (...groups) => FADE_GROUPS.filter((g) => !groups.includes(g)).join(' ')
+    const centreOf = (find) => `(() => { const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] : null })()`
+    const worded = (words) => `[...document.querySelectorAll('button[data-fade]')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && b.getBoundingClientRect().width > 0)`
+    const boxes = (pieces) => pieces.map((x) => `${x.group} ${x.name}: ${x.box}`)
+    /**
+     * A tap as a finger makes it: down and up QUIET_TAP_MS apart by the events' own clock. The plain tapAt sends the
+     * touch's end once the page has answered its start, most of a frame later on a software GPU: measured on this
+     * phone at 5 frames a second, the page saw that finger down for 108 to 298 ms over 30 taps (median 184), and one
+     * slow frame more makes it a hold, which is no tap and wakes nothing (on a slower machine the check failed one run
+     * in three). A real phone stamps a touch when the glass feels it, whatever the page is doing, and those stamps are
+     * what the rule book reads; so this tap carries its own, and the page sees 60 ms every time. (A mouse's press and
+     * release are not held up so: 1 to 16 ms apart over 30 clicks at 1.4 frames a second.)
+     */
+    const stampedTap = async (p, [x, y], id) => {
+      const t = Date.now() / 1000
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: t, touchPoints: [{ x, y, id, radiusX: 4, radiusY: 4, force: 1 }] })
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: t + QUIET_TAP_MS / 1000, touchPoints: [] })
+    }
+    // (Named apart from everything the two blocks below declare: a boolean called `held` in the desktop block once
+    // stood in front of this, and the row that asked it stopped the scenario with "held is not a function".)
+    const sawDown = async (p) => { const ms = await p.eval('window.__smokeDownMs'); return `the page saw the press down ${ms === null ? 'not at all' : `${ms} ms`} by its events' stamps (a tap is at most ${FADE.tapMs})` }
+
+    const run = async (p, who) => {
+      const restIs = (want, ms = patience) => p.waitFor(`${QUIET_REST} === ${JSON.stringify(want)}`, ms).then(() => true, () => false)
+      const rest = () => p.eval(QUIET_REST)
+      /**
+       * Waits until every piece drawn stands at `level` (a page expression over a piece `x` and the levels `want`; null
+       * leaves a piece out), a fade taking most of a second, and names the pieces that do not.
+       */
+      const off = async (level, ms = 8_000) => {
+        const wrong = `(() => { const want = ${JSON.stringify(QUIET_LEVEL)}; return ${QUIET_PIECES}.filter((x) => { const l = ${level}; return l !== null && Math.abs(x.opacity - l) > 0.011 }).map((x) => x.group + ' ' + x.name + ' at ' + x.opacity.toFixed(2)) })()`
+        await p.waitFor(`${wrong}.length === 0`, ms).catch(() => {})
+        return p.eval(wrong)
+      }
+      const AT_REST = 'want[x.group]'
+      return { restIs, rest, off, AT_REST, label: (what) => `quiet: ${who}: ${what}` }
+    }
+
+    // ---------------------------------------------------------------- a phone, by touch
+    let p = await androidPhone(chrome)
+    try {
+      await p.b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 552, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await p.eval(QUIET_HELD)
+      const q = await run(p, 'phone')
+      const arrived = await q.restIs('', 10_000)
+      check(arrived, q.label('when the city shows, the quiet screen is in force with everything up to be read once'), `data-rest ${JSON.stringify(await q.rest())}`)
+      // Sloane greets a first visit with a card, which never rests; skipped, it settles into her chip, which does.
+      await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
+      await p.waitFor(`!!document.querySelector('[data-concierge-pill]')`, 30_000).catch(() => {})
+      const rested = await q.restIs(QUIET_ALL, FADE.arriveMs + 20_000)
+      let wrong = await q.off(q.AT_REST)
+      const atRest = await p.eval(QUIET_PIECES)
+      const groups = [...new Set(atRest.map((x) => x.group))]
+      check(rested && wrong.length === 0 && ['status', 'map', 'controls', 'guide'].every((g) => groups.includes(g)),
+        q.label(`left alone, the header, the minimap, the stick, the buttons and Sloane's chip each fade to their group's level`),
+        `data-rest ${JSON.stringify(await q.rest())}; ${atRest.length} pieces in ${groups.join(', ')}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-phone-rest')
+
+      // A tap on the city: everything, the way a video's controls come back.
+      const bare = await p.eval(QUIET_BARE)
+      if (bare) await stampedTap(p, bare, 50)
+      const woke = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      const lit = await p.eval(QUIET_PIECES)
+      check(bare !== null && woke && wrong.length === 0, q.label('a tap on the city brings everything back at full strength'), `tapped ${bare}; ${await sawDown(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      const moved = boxes(lit).filter((b, i) => b !== boxes(atRest)[i])
+      check(lit.length === atRest.length && moved.length === 0, q.label('at rest every piece keeps its place and its size'), moved.slice(0, 4).join(' | '))
+      await p.shot('quiet-phone-lit')
+
+      // A press on the header's box, held past a tap: the header alone. The panel takes no pointer; its box is what counts.
+      await q.restIs(QUIET_ALL)
+      const head = await p.eval(centreOf(`document.querySelector('[data-fade="status"]')`))
+      if (head) await p.touch('touchStart', [[head[0], head[1], 51]])
+      const alone = await q.restIs(without('status'), 5_000)
+      await sleep(FADE.tapMs + 250)
+      await p.touch('touchEnd', [])
+      await p.frames(2)
+      const after = await q.rest()
+      check(head !== null && alone && after === without('status'), q.label('a press on the resting header brings the header back, alone'), `pressed ${head}; data-rest ${JSON.stringify(after)}`)
+
+      // A held button is lit under the thumb, alone; the press works from rest (Run latches), a latch that is on stays lit.
+      await q.restIs(QUIET_ALL)
+      await q.off(q.AT_REST)
+      const runAt = await p.eval(centreOf(worded('Run')))
+      if (runAt) await p.touch('touchStart', [[runAt[0], runAt[1], 52]])
+      const RUN_LIT = `x.name === 'Run' ? 1 : want[x.group]`
+      wrong = await q.off(RUN_LIT, 5_000)
+      const heldRest = await q.rest()
+      check(runAt !== null && wrong.length === 0 && heldRest === QUIET_ALL, q.label('a held button is lit under the thumb, and the other buttons stay at rest'), `data-rest ${JSON.stringify(heldRest)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.touch('touchEnd', [])
+      const latched = await p.waitFor(`${worded('Run')}?.getAttribute('aria-pressed') === 'true'`, 10_000).then(() => true, () => false)
+      await sleep(FADE.touchLingerMs + 500)
+      wrong = await q.off(RUN_LIT, 3_000)
+      if (runAt) await tapAt(p, runAt, 53)
+      const unlatched = await p.waitFor(`${worded('Run')}?.getAttribute('aria-pressed') !== 'true'`, 10_000).then(() => true, () => false)
+      const back = await q.off(q.AT_REST, FADE.touchLingerMs + 8_000)
+      check(latched && wrong.length === 0 && unlatched && back.length === 0, q.label('Run latches when pressed at rest, stays lit while it is on, and rests again once it is off'),
+        `latched ${latched}, unlatched ${unlatched}${wrong.length ? `; while on: ${wrong.join(', ')}` : ''}${back.length ? `; after: ${back.join(', ')}` : ''}`)
+
+      // The stick walks from rest, lit under the thumb; walking is not news, so the buttons stay at rest.
+      const stick = await p.eval(centreOf(`document.querySelector('[data-touch="stick"]')`))
+      const a0 = await p.eval(CTL.at)
+      if (stick) {
+        await p.touch('touchStart', [[stick[0], stick[1], 54]])
+        for (let i = 1; i <= 5; i++) await p.touch('touchMove', [[stick[0], stick[1] - i * 12, 54]])
+      }
+      const walked = await p.waitFor(`(() => { const a = ${CTL.at}; return Math.hypot(a.x - ${a0.x}, a.z - ${a0.z}) > 0.4 })()`, 60_000).then(() => true, () => false)
+      wrong = await q.off(`x.group !== 'controls' ? null : x.stick ? 1 : want.controls`, 3_000)
+      const walkRest = await q.rest()
+      await p.touch('touchEnd', [])
+      check(stick !== null && walked && wrong.length === 0 && (walkRest ?? '').split(' ').includes('controls'), q.label('the stick walks the avatar from rest, lit under the thumb while the buttons stay at rest'),
+        `walked ${walked}; data-rest ${JSON.stringify(walkRest)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+
+      // A car in reach is news for the buttons (Enter car has appeared); taking the wheel is news for everything.
+      await q.restIs(QUIET_ALL)
+      const car = await p.eval(nearestCarParked(0))
+      let near = false
+      if (car >= 0) {
+        await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[${car} * 28 + 8]) < 0.2`, 60_000).catch(() => {})
+        for (const [ox, oz] of SIDES) {
+          await p.eval(`(() => { const P = window.__SIM__.engine.sim.state.poses; window.__SIM__.teleport(P[${car} * 28] + ${ox}, P[${car} * 28 + 2] + ${oz}) })()`)
+          near = await p.waitFor('window.__SIM__.snapshot().input.nearVehicle', 15_000).then(() => true, () => false)
+          if (near) break
+        }
+      }
+      const upForCar = await p.waitFor(`(() => { const r = ${QUIET_REST}; return r !== null && !r.split(' ').includes('controls') })()`, 10_000).then(() => true, () => false)
+      const enter = await p.waitFor(centreOf(worded('Enter car')), 10_000).catch(() => null)
+      check(near && upForCar && enter !== null, q.label('a car in reach brings the buttons back, Enter car among them'), `car ${car}, in reach ${near}; data-rest ${JSON.stringify(await q.rest())}`)
+      if (enter) await tapAt(p, enter, 55)
+      const inCar = await p.waitFor(`window.__SIM__.snapshot().input.mode === 'vehicle'`, 20_000).then(() => true, () => false)
+      const allUp = await q.restIs('', 10_000)
+      check(inCar && allUp, q.label('taking the wheel brings everything back: the buttons are other buttons now'), `at the wheel ${inCar}; data-rest ${JSON.stringify(await q.rest())}`)
+      const wheelRest = await q.restIs(QUIET_ALL)
+      wrong = await q.off(q.AT_REST)
+      const wheel = await p.eval(QUIET_PIECES)
+      check(wheelRest && wrong.length === 0 && wheel.some((x) => x.group === 'speed') && wheel.some((x) => x.name === 'Brake'), q.label('at the wheel the speedometer and the driving buttons rest too'),
+        `data-rest ${JSON.stringify(await q.rest())}; ${wheel.map((x) => x.name).join(', ').slice(0, 200)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-phone-wheel')
+
+      // The player's own switch, in the Menu: off, nothing rests and the choice is kept; on, it is back.
+      const kept = `(() => { try { return JSON.parse(localStorage.getItem(${JSON.stringify(ACCESS_KEY)}) ?? '{}').fade } catch { return 'unreadable' } })()`
+      const tappedOff = await menuTap(p, 'Auto-fade · On')
+      const gone = await p.waitFor(`${QUIET_REST} === null`, 10_000).then(() => true, () => false)
+      wrong = await q.off('1', 5_000)
+      const keptOff = await p.eval(kept)
+      check(tappedOff && gone && wrong.length === 0 && keptOff === false, q.label('Auto-fade in the Menu turns the quiet screen off: nothing rests, and the choice is kept'),
+        `tapped ${tappedOff}; data-rest ${JSON.stringify(await q.rest())}; kept ${JSON.stringify(keptOff)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      const tappedOn = await menuTap(p, 'Auto-fade · Off')
+      const again = await p.waitFor(`${QUIET_REST} !== null`, 10_000).then(() => true, () => false)
+      const keptOn = await p.eval(kept)
+      check(tappedOn && again && keptOn === true && await q.restIs(QUIET_ALL, FADE.arriveMs + 10_000), q.label('and on again: the screen comes to rest as before'), `tapped ${tappedOn}; data-rest ${JSON.stringify(await q.rest())}; kept ${JSON.stringify(keptOn)}`)
+      p.health('quiet, a phone')
+    } finally { await p.b.close() }
+
+    // ---------------------------------------------------------------- a desktop: mouse, keys, console, pad
+    p = await open(chrome)
+    try {
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await p.eval(QUIET_HELD)
+      const q = await run(p, 'desktop')
+      // Sloane's name question takes the keyboard once the veil has gone: answered with Escape, it settles into her chip.
+      if (await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your name'`, 30_000).then(() => true, () => false)) await p.tap('Escape', 'Escape', 27)
+      const rested = await q.restIs(QUIET_ALL, FADE.arriveMs + 20_000)
+      let wrong = await q.off(q.AT_REST)
+      const atRest = await p.eval(QUIET_PIECES)
+      const groups = [...new Set(atRest.map((x) => x.group))]
+      check(rested && wrong.length === 0 && ['status', 'map', 'guide'].every((g) => groups.includes(g)), q.label(`with no mouse moving, the panels, the minimap and Sloane's chip fade to their group's level`),
+        `data-rest ${JSON.stringify(await q.rest())}; ${atRest.length} pieces in ${groups.join(', ')}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-desktop-rest')
+
+      // A mouse that moves while it is not captured: everything. Resting on a panel, it holds that panel's group up.
+      const city = await p.eval(BARE_CITY) ?? [480, 150]
+      await p.mouse('mouseMoved', city[0], city[1])
+      await p.mouse('mouseMoved', city[0] + 8, city[1] + 4)
+      const woke = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      check(woke && wrong.length === 0, q.label('a mouse that moves brings everything back at full strength'), `data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      const head = await p.eval(centreOf(`[...document.querySelectorAll('[data-fade="status"]')].find((e) => e.getBoundingClientRect().width > 0)`))
+      if (head) { await p.mouse('mouseMoved', head[0] - 4, head[1]); await p.mouse('mouseMoved', head[0], head[1]) }
+      const cursorHolds = await q.restIs(without('status'))
+      await sleep(1_500)
+      const stillHeld = await q.rest()
+      check(head !== null && cursorHolds && stillHeld === without('status'), q.label('the cursor resting on a panel keeps that panel up while the others rest'), `cursor at ${head}; data-rest ${JSON.stringify(stillHeld)}`)
+
+      // A click on the city captures the mouse: from then on it turns the head, and neither it nor the keys are news.
+      await p.mouse('mouseMoved', city[0], city[1])
+      await p.mouse('mousePressed', city[0], city[1], 1)
+      await p.mouse('mouseReleased', city[0], city[1])
+      const captured = await p.waitFor(`document.pointerLockElement?.tagName === 'CANVAS' && window.__SIM__.engine.input.locked === true`, 10_000).then(() => true, () => false)
+      const lockRest = await q.restIs(QUIET_ALL)
+      for (let i = 1; i <= 6; i++) await p.mouse('mouseMoved', city[0] + i * 20, city[1])
+      await p.key('keyDown', 'KeyW', 'w', 87)
+      await p.frames(3)
+      await p.key('keyUp', 'KeyW', 'w', 87)
+      const playing = (await q.rest() ?? '').split(' ')
+      check(captured && lockRest && ['status', 'map', 'guide'].every((g) => playing.includes(g)), q.label('with the mouse captured, looking and walking leave the screen at rest'), `captured ${captured}; data-rest ${JSON.stringify(playing.join(' '))}`)
+      // Under the lock a press starts no drag and does nothing in the city, so a click there is the captured mouse's
+      // way to glance at everything (the tap on the city, by mouse).
+      await p.mouse('mousePressed', city[0], city[1], 1)
+      await p.mouse('mouseReleased', city[0], city[1])
+      const glanced = await q.restIs('', 5_000)
+      wrong = await q.off('1')
+      check(captured && glanced && wrong.length === 0 && await p.eval(`document.pointerLockElement?.tagName === 'CANVAS'`), q.label('with the mouse captured, a click brings everything back and the mouse stays captured'), `${await sawDown(p)}; data-rest ${JSON.stringify(await q.rest())}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+
+      // The console's words: off and on, and high contrast, which holds the quiet screen off and says so.
+      const opened = await p.openConsole()
+      const offLine = lastLine(await p.command('access fade off', /fade\s+off: /, 15_000))
+      const gone = await p.waitFor(`${QUIET_REST} === null`, 10_000).then(() => true, () => false)
+      wrong = await q.off('1', 5_000)
+      check(opened && gone && wrong.length === 0, q.label('access fade off turns the quiet screen off: nothing rests'), `${offLine}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.command('access fade on', /fade\s+on: /, 15_000)
+      const on = await p.waitFor(`${QUIET_REST} !== null`, 10_000).then(() => true, () => false)
+      await p.command('access contrast high', /contrast\s+high/, 15_000)
+      const highOff = await p.waitFor(`${QUIET_REST} === null`, 10_000).then(() => true, () => false)
+      const told = (await p.command('access', /kept\s/, 15_000) ?? '').split('\n').find((l) => /^\s*fade\s/.test(l))?.trim() ?? ''
+      await p.command('access contrast auto', /contrast\s+auto/, 15_000)
+      const onAgain = await p.waitFor(`${QUIET_REST} !== null`, 10_000).then(() => true, () => false)
+      check(on && highOff && /held off now by high contrast/.test(told) && onAgain, q.label('access fade on brings it back; high contrast holds it off, the console says so, and it is back after'), `on ${on}, off under high contrast ${highOff}, back ${onAgain}; ${told.slice(0, 160)}`)
+      p.saveTranscript('quiet')
+      await p.tap('Backquote', '`', 192)
+      await p.waitFor(`!${CTL.console}`, 10_000).catch(() => {})
+
+      // A pad cannot press a panel: its menu button is its way to see them all, for as long as the menu is open.
+      await q.restIs(QUIET_ALL, FADE.arriveMs + 10_000)
+      await p.eval('window.__smokePad.connect()')
+      await p.frames(2)
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [9])')
+      const menu = await p.waitFor(`!!document.querySelector('[data-pad-menu] [data-at]')`, 10_000).then(() => true, () => false)
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
+      await sleep(FADE.lingerMs + 1_500)
+      const menuRest = await q.rest()
+      wrong = await q.off('1', 3_000)
+      check(menu && menuRest === '' && wrong.length === 0, q.label(`the pad's menu holds everything up for as long as it is open`), `menu ${menu}; data-rest ${JSON.stringify(menuRest)}${wrong.length ? `; off: ${wrong.join(', ')}` : ''}`)
+      await p.shot('quiet-desktop-pad-menu')
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [1])')
+      const shut = await p.waitFor(`!document.querySelector('[data-pad-menu]')`, 10_000).then(() => true, () => false)
+      await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
+      check(shut && await q.restIs(QUIET_ALL), q.label('the menu closed, the screen comes to rest again'), `closed ${shut}; data-rest ${JSON.stringify(await q.rest())}`)
+      p.health('quiet, a desktop')
+    } finally { await p.b.close() }
+  },
+
   async fail(chrome, origin, port) {
     const cases = [
       ['no WebGPU, before the onboarding', () => noGpu(chrome, origin, false)],
