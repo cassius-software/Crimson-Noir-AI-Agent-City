@@ -176,6 +176,9 @@ Parse errors: "2:14: expected ';' after statement, got '}'", "expected expressio
 Identifiers `crowd`, `cars`, `kernel`, `frame` are built-in tables (reserved; cannot be declared). Field access:
 `crowd.n: i32`, `crowd.x: col<f32>`, `crowd.z`, `cars.n`, `cars.x cars.z cars.heading cars.speed: col<f32>`,
 `cars.mode: col<i32>`, `kernel.law1 .law2 .law3 .flips: i32`, `kernel.shielded: bool`, `frame.fps .ms .p95: f32`.
+The crowd's rows are the people in the world: row 0 is the player's own body, then each pedestrian in turn; over a
+generated region's travelling window those it has at rest out of sight are left out, so `crowd.n` counts the people
+the city has and no row is a place that is not a number.
 `let xs = crowd.x;` binds a col<f32> (reference; reads only). A col may be a fn parameter (`fn f(xs: col<f32>)`).
 **Pinned**: a col is the column's name, one cell the VM resolves against each run's snapshot, so a col bound on an
 earlier line reads the current snapshot (empty under a null host), a fn may return one, an if-expression may choose

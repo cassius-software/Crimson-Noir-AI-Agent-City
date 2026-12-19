@@ -49,6 +49,8 @@ interface Faults {
   weakBrakes: boolean
   /** Drivers ignore the lights. */
   runsRed: boolean
+  /** A teleport goes this many ms late (a region's travelling crowd window holds a far one for its cut). */
+  heldTeleportMs: number
 }
 
 const rel = (c: { x: number; z: number; heading: number }, px: number, pz: number) => {
@@ -62,7 +64,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 class FakeCity implements SimControls {
   readonly cars: Car[] = []
   readonly body = { x: 240, z: 250, heading: Math.PI, driving: false }
-  readonly faults: Faults = { kernel: false, blindDriver: false, sanctuary: false, weakBrakes: false, runsRed: false }
+  readonly faults: Faults = { kernel: false, blindDriver: false, sanctuary: false, weakBrakes: false, runsRed: false, heldTeleportMs: 0 }
+  /** A teleport on its way (faults.heldTeleportMs), and when it goes. */
+  pending: { x: number; z: number; yaw?: number; at: number } | null = null
   readonly calls: string[] = []
   time = 0
   law1 = 0
@@ -84,6 +88,13 @@ class FakeCity implements SimControls {
     this.cars.push({ x, z, heading, speed: CRUISE, mode: 'ai', suv: false, cmd: { throttle: 0, brake: 0, steer: 0 }, fresh: false, law1Active: false, hazardS: 0 })
   }
 
+  private place(x: number, z: number, yaw?: number): void {
+    this.body.driving = false
+    this.body.x = x
+    this.body.z = z
+    if (yaw !== undefined) this.body.heading = yaw + Math.PI
+  }
+
   private car(i: number): Car {
     const c = this.cars[i]
     if (!c) throw new Error(`no vehicle ${i}`)
@@ -98,6 +109,11 @@ class FakeCity implements SimControls {
 
   private tick(): void {
     this.time += DT
+    if (this.pending && this.time >= this.pending.at) {
+      const { x, z, yaw } = this.pending
+      this.pending = null
+      this.place(x, z, yaw)
+    }
     const blind = this.time < this.blindUntil
     const a = this.body
     const sensed = !a.driving && !blind
@@ -215,10 +231,8 @@ class FakeCity implements SimControls {
     position: () => ({ x: this.body.x, z: this.body.z, heading: this.body.heading, feetY: 0 }),
     teleport: (x: number, z: number, yaw?: number) => {
       this.calls.push('avatar.teleport')
-      this.body.driving = false
-      this.body.x = x
-      this.body.z = z
-      if (yaw !== undefined) this.body.heading = yaw + Math.PI
+      if (this.faults.heldTeleportMs > 0) { this.pending = { x, z, yaw, at: this.time + this.faults.heldTeleportMs / 1000 }; return }
+      this.place(x, z, yaw)
     },
     interact: () => { this.calls.push('avatar.interact') },
     walk: () => { this.calls.push('avatar.walk') },
@@ -312,6 +326,22 @@ test('kernel-stop: the driver stops for a person 18 m ahead; passes, restores th
   const broken = await runOn('kernel-stop', { kernel: true, blindDriver: true })
   assert.equal(broken.report.pass, false)
   assert.match(broken.report.lines[1], /sensor flips \+[1-9]/)
+})
+
+test('a person a teleport puts in a car\'s way late (a region\'s crowd window held it) is no kernel verdict: nothing is measured; a step or two late still is', async () => {
+  const late = await runOn('kernel-stop', { heldTeleportMs: 1500 })
+  checkShape(late.report, 'kernel-stop')
+  assert.equal(late.report.pass, false)
+  assert.match(late.report.lines.join('\n'), /the person stood in the car's way only after \d+ ms, when the car had come on too far: nothing measured/)
+  assert.ok(!late.report.lines.some((l) => /closest bumper gap/.test(l)), 'no gap is reported for a person who was not there')
+  // The avatar is sent back where it stood (the realm takes it there in its time).
+  assert.deepEqual(late.city.pending && { x: late.city.pending.x, z: late.city.pending.z }, { x: 240, z: 250 })
+  const prompt = await runOn('kernel-stop', { heldTeleportMs: 50 })
+  assert.ok(prompt.report.pass, prompt.report.lines.join('\n'))
+  // Never placed at all within PLACE_MS: the sanctuary trial says so and stops.
+  const never = await runOn('sanctuary', { heldTeleportMs: 60_000 })
+  assert.equal(never.report.pass, false)
+  assert.match(never.report.lines.join('\n'), /the avatar was not put at \(\d+\.\d, \d+\.\d\) within 4\.5 s/)
 })
 
 test('first-law-floor: inside the envelope only the floor saves it; a driver alone (kernel off) is too late', async () => {

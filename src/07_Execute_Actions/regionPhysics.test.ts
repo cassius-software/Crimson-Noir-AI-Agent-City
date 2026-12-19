@@ -232,6 +232,61 @@ test('the worker refuses a malformed street window and takes a sound one', async
   assert.equal((city.at(-1) as { t: string }).t, 'ready')
 })
 
+test('the worker refuses a malformed crowd map, each with its own reason, and hands a sound one to the core, which keeps it', async () => {
+  const s = at(-150, -100)
+  const window = cityStreetGrid()
+  window.originX = 2000
+  window.originZ = 2000
+  // A map 32 blocks across from (1600, 1600), every street a street: the window at (2000, 2000) is its own there.
+  const S = 32
+  const map = { ...window, originX: 1600, originZ: 1600, blocks: S, h: new Uint8Array((S + 1) * S).fill(3), v: new Uint8Array((S + 1) * S).fill(3) }
+  const init = (crowdMap: unknown, streets: unknown = window) => ({ t: 'init' as const, seed: 1, cars: 0, agents: 256, boxes: [], furniture: { lamps: [], trees: [], signals: [] }, spawn: s, debug: false, region: regionPhysics(p, L), streets, crowdMap })
+  let taken: unknown = 'not asked'
+  const answer = async (msg: unknown) => {
+    const posts: unknown[] = []
+    await createSimHost((m: unknown) => posts.push(m), async (o) => { taken = o.crowdMap; return SimCore.create(o, null) })(msg as SimInit)
+    return posts.at(-1) as { t: string; message?: string }
+  }
+  const refused = async (msg: unknown, reason: RegExp, why: string) => {
+    taken = 'not asked'
+    const last = await answer(msg)
+    assert.equal(last.t, 'error', why)
+    assert.match(last.message ?? '', reason, why)
+    assert.equal(taken, 'not asked', `${why}: the core is never built`)
+  }
+  const shape = /^init: a crowd map is a street grid on the pitch, 16 to 1024 blocks across, with segment bits$/
+  await refused(init(map, null), /^init: a crowd map needs a region's street window$/, 'no street window')
+  await refused({ ...init(map), region: null }, /^init: a crowd map needs a region's street window$/, 'the city does not travel')
+  await refused(init(7), shape, 'not a record')
+  await refused(init({ ...map, blocks: 15, h: map.h.subarray(0, 16 * 15), v: map.v.subarray(0, 16 * 15) }), shape, 'smaller than a window')
+  await refused(init({ ...map, blocks: 32.5 }), shape, 'part of a block')
+  await refused(init({ ...map, blocks: 1025 }), shape, 'past any map')
+  await refused(init({ ...map, originX: 1610 }), shape, 'off the pitch')
+  await refused(init({ ...map, lane: Number.NaN }), shape, 'a width that is not a number')
+  await refused(init({ ...map, h: map.h.subarray(1) }), shape, 'a segment short')
+  await refused(init({ ...map, v: Uint8Array.from(map.v).fill(4, 7, 8) }), shape, 'a bit beyond walk and drive')
+  await refused(init({ ...map, lane: window.lane + 0.1 }), /^init: a crowd map has the street window's widths$/, 'another lane')
+  // A street of the window the map does not have (h line 10 of the window, block 3: map line 20, block 13).
+  await refused(init({ ...map, h: Uint8Array.from(map.h).fill(1, 20 * S + 13, 20 * S + 14) }), /^init: the street window is not the crowd map's where it stands$/, 'a sidewalk the window drives')
+  // Off the window, the map may hold whatever streets it has.
+  const off = Uint8Array.from(map.h).fill(0, 2 * S, 3 * S)
+  for (const sound of [map, { ...map, h: off }, { ...map, h: Array.from(map.h) }]) {
+    const last = await answer(init(sound))
+    assert.equal(last.t, 'ready')
+    assert.deepEqual(taken, { ...map, h: sound === map ? map.h : Uint8Array.from(sound.h) }, 'the core is handed the map, as plain data')
+  }
+  // None: the core is handed none, and keeps none.
+  assert.equal((await answer(init(null))).t, 'ready')
+  assert.equal(taken, undefined)
+  // The core keeps the map it is handed with its window, and refuses one that is not the window's where it stands.
+  const region = regionPhysics(p, L)
+  const base = { seed: 1, cars: 0, agents: 256, boxes: [], furniture: { lamps: [], trees: [], signals: [] }, spawn: s, debug: false, region, streets: window }
+  assert.equal((await SimCore.create({ ...base, crowdMap: map }, null)).crowdMap, map)
+  assert.equal((await SimCore.create(base, null)).crowdMap, null)
+  assert.equal((await SimCore.create({ ...base, region: null, crowdMap: map }, null)).crowdMap, null, 'the city keeps none')
+  await assert.rejects(SimCore.create({ ...base, crowdMap: { ...map, originX: 2080 } }, null), /^Error: the street window is not the crowd map's where it stands$/)
+})
+
 test('the worker refuses malformed workplaces, each with its own reason, and hands sound ones to the core', async () => {
   const s = at(-150, -100)
   const sound = cityStreetGrid()

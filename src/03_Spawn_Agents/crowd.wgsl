@@ -888,6 +888,9 @@ fn simulate(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   var p = pos[i];
+  // Someone a travelling street window has at rest (crowdRows.ts REST: under the ground, far off every map) is left
+  // exactly as they are, as binAgents and cull leave them: not moved, sensed, counted or drawn.
+  if (p.y < -50.0) { return; }
   var v = vel[i];
   var ps = pose[i];
   var b = brain[i];

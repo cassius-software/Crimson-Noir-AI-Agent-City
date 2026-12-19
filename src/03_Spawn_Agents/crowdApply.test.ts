@@ -336,6 +336,53 @@ test('a generated region\'s crowd moves its window: nobody it does not touch is 
   assert.equal(moved.takeFlags(), 0, 'no Ring-0 flag')
 })
 
+test('someone set down at rest (crowdRows.ts REST) is left exactly as they are, step after step, and walks again once set down in the window; the readback says who is at rest', async () => {
+  const { REST, REST_FLOOR, isResting } = await import('./crowdRows.ts')
+  const s = METRO.streets
+  const k0 = s.originX / P, m0 = s.originZ / P
+  const host = new CrowdHost(512, null, s, null, { latency: 2 })
+  for (let n = 1; n <= 30; n++) step(host, n)
+  const resting = Array.from({ length: 40 }, (_, j) => 3 + 11 * j)
+  const rows = new Float32Array(resting.length * ROW_FLOATS)
+  resting.forEach((agent, n) => writeRow(rows, n, { agent, op: OP_PLACE, pos: [REST.x, REST.y, REST.z, 0], vel: [0, 0, 0, 0], pose: [0, 0, 0, 0] }))
+  const here = { originX: s.originX, originZ: s.originZ }
+  const keep = [s.originX - 6.5, s.originZ - 6.5, s.originX + 646.5, s.originZ + 646.5] as const
+  host.recenter!({ window: { k0, m0, epoch: 1 }, ...here, streets: packStreets(s), rows, count: resting.length, absent: 0, keep })
+  step(host, 31)
+  const at = (i: number) => ({ pos: [...host.state.pos.subarray(4 * i, 4 * i + 4)], vel: [...host.state.vel.subarray(4 * i, 4 * i + 4)], pose: [...host.state.pose.subarray(4 * i, 4 * i + 4)], brain: [...host.state.brain.subarray(16 * i, 16 * i + 16)] })
+  const kept = resting.map(at)
+  assert.ok(REST.y < REST_FLOOR && isResting(REST.x) && !isResting(s.originX) && !isResting(-1000), 'the rest spot is under the floor and far off')
+  for (let n = 32; n <= 120; n++) step(host, n)
+  resting.forEach((i, j) => assert.deepEqual(at(i), kept[j], `agent ${i} left exactly as they were`))
+  // The readback places them at rest; everyone else stands in the window, and nobody walked into the rest spot.
+  const r = host.readout!
+  for (let i = 1; i < 512; i++) {
+    const x = r.xz[2 * i], z = r.xz[2 * i + 1]
+    if (resting.includes(i)) assert.ok(isResting(x) && z === REST.z, `${i} at rest in the readback`)
+    else assert.ok(!isResting(x) && inside(x, z, here), `${i} in the window at (${x}, ${z})`)
+  }
+  // Woken: set down on a sidewalk of the window, standing; they walk on from there, inside it.
+  let mm = 0
+  while (!(s.h[mm * 16 + 7] & 1)) mm++
+  const wake = new Float32Array(resting.length * ROW_FLOATS)
+  resting.forEach((agent, n) => {
+    const x = s.originX + 7 * P + 6 + 0.7 * n, z = s.originZ + mm * P + s.lane
+    writeRow(wake, n, { agent, op: OP_PLACE, pos: [x, 0, z, Math.PI / 2], vel: [0, 0, 0, 0], pose: [0, 0, 0, 0], brain: [s.originX + 8 * P - s.lane, z] })
+  })
+  host.recenter!({ window: { k0, m0, epoch: 2 }, ...here, streets: packStreets(s), rows: wake, count: resting.length, absent: 0, keep })
+  step(host, 121)
+  const set = resting.map((i) => [host.state.pos[4 * i], host.state.pos[4 * i + 2]])
+  for (let n = 122; n <= 200; n++) step(host, n)
+  let walked = 0
+  resting.forEach((i, j) => {
+    const x = host.state.pos[4 * i], z = host.state.pos[4 * i + 2]
+    assert.ok(Number.isFinite(x) && host.state.pos[4 * i + 1] > REST_FLOOR && inside(x, z, here), `${i} back in the window at (${x}, ${z})`)
+    if (Math.hypot(x - set[j][0], z - set[j][1]) > 1) walked++
+  })
+  assert.ok(walked > resting.length / 2, `${walked} of ${resting.length} walked on once woken`)
+  assert.equal(host.takeFlags(), 0, 'no Ring-0 flag')
+})
+
 /** The words, rooms and routes a crowd host packed into its last Params. */
 const tables = (h: InstanceType<typeof CrowdHost>) => {
   const p = h.params

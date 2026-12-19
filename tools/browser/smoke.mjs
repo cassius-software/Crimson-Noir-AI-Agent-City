@@ -165,7 +165,8 @@
  *   Medium, the first tier with shadows, so the sun's shadow pass draws the region's buildings and its shaders build;
  *   its 28 places stand in all five regions, the visitor starts in Lakefront Metropolis with the HUD's line led by its
  *   name, and again with ?place=the-grand-ravine in The Grand Ravine, the places on the same lots; its painted night
- *   light is the whole map's (1304 texels a side);
+ *   light is the whole map's (1304 texels a side); and its crowd walks the whole map with the visitor: a jump from the
+ *   ravine's start to the farthest home lands among people and leaves the start empty;
  * - homes: the seven homes of seed 1337 and their deeds, on the progression keeper (nothing here costs a credit): B in
  *   Lintel & Lumen Design House opens its card, the Micro-Loft's deed is claimed for nothing and the Pierside's asks for
  *   level 6, Go home puts the avatar on the sidewalk in front of the loft's doorway, W walks it in through the
@@ -4757,6 +4758,30 @@ const SCENARIOS = {
       check(ravine.rooms === r.rooms, 'lakefront: the workplaces stand on the same lots whichever region the visitor starts in')
       check(ravine.people > 0 && ravine.errors.length === 0, 'lakefront: the ravine\'s window has people and the engine recorded no error', `${ravine.people} pedestrians; ${ravine.errors.join(' | ').slice(0, 300)}`)
       await p.shot('lakefront-ravine')
+      // The crowd walks the whole map with the visitor (crowdTravel.ts): the street window is 640 m wide, so nobody
+      // walks within 120 m of the farthest home's doorstep while the visitor stands here; after a jump there the visitor
+      // stands among people and nobody is left round the start. The HUD counts those walking the window, never more than
+      // the crowd: as many people to a street as at the start, so a window with fewer streets has some at rest.
+      const near = `((x, z) => { const p = window.__SIM__.engine.simControls().crowd.positions(); let n = 0
+        for (let i = 1; i < p.length / 2; i++) if (Math.hypot(p[2 * i] - x, p[2 * i + 1] - z) < 120) n++
+        return n })`
+      const placed = `(() => { const p = window.__SIM__.engine.simControls().crowd.positions(); let n = 0
+        for (let i = 1; i < p.length / 2; i++) if (!Number.isNaN(p[2 * i])) n++
+        return n })()`
+      const from = await p.eval('window.__SIM__.engine.simControls().avatar.position()')
+      const far = (await p.eval('window.__SIM__.homes()')).map((h) => ({ ...h.arrival, d: Math.hypot(h.arrival.x - from.x, h.arrival.z - from.z) })).sort((a, b) => b.d - a.d)[0]
+      const before = { there: await p.eval(`${near}(${far.x}, ${far.z})`), here: await p.eval(`${near}(${from.x}, ${from.z})`) }
+      await p.eval(`window.__SIM__.teleport(${far.x}, ${far.z}, 0)`)
+      const landed = await p.waitFor(`(() => { const a = window.__SIM__.engine.simControls().avatar.position(); return Math.hypot(a.x - ${far.x}, a.z - ${far.z}) < 1 })()`, 60_000).then(() => true, () => false)
+      await p.frames(4)
+      const after = await p.eval(`(() => { const c = window.__SIM__.snapshot().customer
+        return { there: ${near}(${far.x}, ${far.z}), here: ${near}(${from.x}, ${from.z}), people: window.__SIM__.snapshot().process.pedestrians, placed: ${placed}, district: c.district, errors: window.__SIM__.errors().slice(0, 5) } })()`)
+      check(far.d > 700 && before.there === 0 && before.here > 0, 'lakefront: nobody walks round the farthest home while the visitor stands at the ravine\'s start', `${far.d.toFixed(0)} m away; ${before.there} there, ${before.here} here`)
+      check(landed && after.there >= 10 && after.here === 0 && after.errors.length === 0, 'lakefront: a jump to the farthest home lands the visitor among people, and nobody is left round the start',
+        `landed ${landed}; ${after.there} there, ${after.here} at the start; ${after.district}; ${after.errors.join(' | ').slice(0, 300)}`)
+      check(after.people > 0 && after.people <= ravine.people && after.people === after.placed, 'lakefront: there the HUD counts everyone walking the window, and nobody at rest',
+        `${after.people} counted of ${ravine.people}, ${after.placed} placed`)
+      await p.shot('lakefront-travel')
       p.health('lakefront ravine')
     } finally { await p.b.close() }
   },

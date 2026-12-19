@@ -59,6 +59,18 @@ export function noneHoldMs(strikes: number): number {
 /** Where the next start begins: a rung below the full one, or 'none' once the lightest took the GPU down. */
 export type KernelFloor = Exclude<CrowdKernel, 'full'> | 'none'
 
+/**
+ * Fingerprints (crowdCompute.ts kernelSourcesKey) of earlier texts of today's kernels that every GPU compiles as it
+ * compiles today's: a record learnt under one of them holds under today's, so a phone keeps the rung it learnt. The
+ * development server's key and the shipped build's (vite.config.ts leanShaders strips the comments) are both named.
+ * - 765088e8, 12b5c582: the kernels before a travelling window's resting people (crowd.wgsl simulate's one early
+ *   return for anyone under the floor, as binAgents and cull already had), those of the pedestrians' wait for a car.
+ * An edit that could change what a compiler accepts or how long it takes (a new loop, a new binding, a new pass)
+ * must empty this list instead: every GPU is then asked afresh. crowdCompute.test.ts works these keys out from
+ * today's texts without the resting line, so any other edit to the kernels stops there until the list is decided again.
+ */
+export const EARLIER_SOURCES: readonly string[] = Object.freeze(['765088e8', '12b5c582'])
+
 /** Where a record was learnt: it holds only there. */
 export interface KernelWhere {
   /** crowdCompute.ts kernelSourcesKey(): the kernels' own fingerprint. */
@@ -140,8 +152,9 @@ export function afterRefusal(rung: CrowdKernel): KernelFloor {
 const str = (v: unknown): v is string => typeof v === 'string'
 
 /**
- * Pure. The record in `raw` if it is one and was learnt `where`; null otherwise (nothing kept, corrupt, another GPU,
- * browser or build). An `adapter` of null matches any: the read before a device exists (heldNone).
+ * Pure. The record in `raw` if it is one and was learnt `where` (or under an earlier text of the same kernels:
+ * EARLIER_SOURCES); null otherwise (nothing kept, corrupt, another GPU, browser or build). An `adapter` of null
+ * matches any: the read before a device exists (heldNone).
  */
 export function parseKernelMemory(raw: string | null, where: Omit<KernelWhere, 'adapter'> & { adapter: string | null }): KernelMemory | null {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > RAW_MAX) return null
@@ -154,7 +167,7 @@ export function parseKernelMemory(raw: string | null, where: Omit<KernelWhere, '
   const rung = crowdKernelOf(r.rung)
   if (!from || from === 'full' || !rung || (r.why !== 'refused' && r.why !== 'lost') || typeof r.at !== 'number' || !Number.isFinite(r.at)) return null
   if (typeof r.strikes !== 'number' || !Number.isInteger(r.strikes) || r.strikes < 1) return null
-  if (r.sources !== where.sources || r.ua !== where.ua || (where.adapter !== null && r.adapter !== where.adapter)) return null
+  if ((r.sources !== where.sources && !EARLIER_SOURCES.includes(r.sources)) || r.ua !== where.ua || (where.adapter !== null && r.adapter !== where.adapter)) return null
   return { v: KERNEL_RECORD_VERSION, sources: r.sources, ua: r.ua, adapter: r.adapter, from, why: r.why, rung, words: r.words.slice(0, WORDS_MAX), at: r.at, strikes: Math.min(r.strikes, LOST_STRIKES) }
 }
 

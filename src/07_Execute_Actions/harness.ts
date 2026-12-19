@@ -51,6 +51,14 @@ const CLEAR_SPOT = 8
 const FRAME_MS = 16
 /** Held on the brakes this long after a recover, so a borrowed car has settled on its wheels before it is driven. */
 const SETTLE_MS = 300
+/**
+ * The longest the avatar may take to stand where a trial put it, ms. A teleport goes in the realm's next step, except
+ * over a region's travelling crowd window (crowdTravel.ts), where one past the window's reach is held for the crowd's
+ * cut (up to LANDING_S twice) and a near one waits a step or two for a move on its way.
+ */
+const PLACE_MS = 4500
+/** A person placed in front of a moving car must stand there within this, ms, or the car has come on too far. */
+const PLACE_PROMPT_MS = 200
 
 const CATALOGUE = [
   { name: 'kernel-stop', summary: 'an AI car stops for a person placed 18 m ahead in its lane: driver reaction, no contact, no sensor flip' },
@@ -78,6 +86,21 @@ interface Ctx {
 type State = ReturnType<SimControls['vehicles']['state']>
 
 const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now())
+
+/**
+ * The avatar taken to (x, z), facing `yaw`, and waited for until it stands there (within a metre), at most PLACE_MS of
+ * slept time: whether it got there (a line says when it did not).
+ */
+async function placeAvatar(ctx: Ctx, x: number, z: number, yaw: number): Promise<boolean> {
+  ctx.sim.avatar.teleport(x, z, yaw)
+  for (const t0 = ctx.slept; ; await ctx.wait(FRAME_MS)) {
+    const a = ctx.sim.avatar.position()
+    if (Math.hypot(a.x - x, a.z - z) < 1) return true
+    if (ctx.slept - t0 >= PLACE_MS) break
+  }
+  ctx.lines.push(`the avatar was not put at (${f1(x)}, ${f1(z)}) within ${PLACE_MS / 1000} s`)
+  return false
+}
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const kmh = (v: number): string => (v * 3.6).toFixed(0)
 const f1 = (v: number): string => (Number.isFinite(v) ? v.toFixed(1) : '-')
@@ -189,9 +212,13 @@ async function kernelTrial(ctx: Ctx, mode: 'far' | 'near'): Promise<boolean> {
   const k0 = sim.kernel.stats()
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading)
   // Facing the oncoming car (head forward = -(fx, fz) is yaw = heading).
-  sim.avatar.teleport(c.x + fx * ahead, c.z + fz * ahead, c.heading)
   let minGap = Infinity
   try {
+    const t0 = ctx.slept
+    if (!(await placeAvatar(ctx, c.x + fx * ahead, c.z + fz * ahead, c.heading)) || ctx.slept - t0 > PLACE_PROMPT_MS) {
+      ctx.lines.push(`the person stood in the car's way only after ${ctx.slept - t0} ms, when the car had come on too far: nothing measured (a region's crowd window held the teleport; try again nearer the car)`)
+      return false
+    }
     for (let i = 0; i < TRIAL_SAMPLES; i++) {
       await ctx.wait(TRIAL_STEP_MS)
       const s = sim.vehicles.state(v), a = sim.avatar.position()
@@ -231,7 +258,7 @@ async function sanctuary(ctx: Ctx): Promise<boolean> {
   sim.kernel.blindSensing(true, BLIND_MS)
   try {
     // Facing south (-z), where the car comes from.
-    sim.avatar.teleport(x, z, 0)
+    if (!(await placeAvatar(ctx, x, z, 0))) return false
     await ctx.wait(400)
     await borrow(ctx, v, origin, x, z - RUN_UP, 0)
     const k0 = sim.kernel.stats()
@@ -367,7 +394,7 @@ const yawAlong = (dx: number, dz: number): number => Math.atan2(-dx, -dz)
  */
 async function walkProbe(ctx: Ctx, p: WalkProbe): Promise<string | null> {
   const sim = ctx.sim
-  sim.avatar.teleport(p.from[0], p.from[1], yawAlong(p.dir[0], p.dir[1]))
+  if (!(await placeAvatar(ctx, p.from[0], p.from[1], yawAlong(p.dir[0], p.dir[1])))) return `${p.what}: the avatar was never put at its start`
   await ctx.wait(LAND_MS)
   const a0 = sim.avatar.position()
   const landing = judgeLanding(p, a0)
@@ -476,7 +503,7 @@ async function spatial(ctx: Ctx): Promise<boolean> {
     if (failures.length) pass = false
 
     // A car, injected on every street of the plan.
-    sim.avatar.teleport(OPEN_GROUND.x, OPEN_GROUND.z, 0)
+    if (!(await placeAvatar(ctx, OPEN_GROUND.x, OPEN_GROUND.z, 0))) pass = false
     const v = spareCar(sim)
     if (v < 0) {
       ctx.lines.push('cars: no spare car (none, or every car is being driven)')

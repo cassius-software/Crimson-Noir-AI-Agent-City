@@ -15,6 +15,37 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **People walk the whole of Lakefront Metro's map: the crowd's street window follows the players.** Everyone used
+  to walk the one 640 m street window round the start, so a visitor who walked or drove off left the people behind,
+  and the rest of the 2.56 km map had nobody on it. Now, in a generated region, the realm moves the window with the
+  players (`crowdTravel.ts`, driven by `simCore.ts` each crowd step): a block (40 m) at a time as they go, never past
+  the map's streets (`crowdWindow.ts`), and `crowdReseat.ts` `planMove` decides who is set down on the streets the
+  window gains, who is re-aimed, and who rests or wakes so every window keeps the start window's people per walkable
+  street, each of them moved out of every player's sight: 280 m from a lone player and 190 m on a shared screen, 30 m
+  past where the crowd is drawn (250 m, 160 m on a shared screen). The crowd takes the plan through its apply pass
+  (`crowdApply.wgsl`, already in); the one kernel edit is a line in `crowd.wgsl` simulate that leaves anyone at rest
+  as they are, and `crowdKernelMemory.ts` `EARLIER_SOURCES` keeps the crowd kernel each GPU settled on under the text
+  before it (`crowdCompute.test.ts` works those keys out from today's text, so another kernel edit stops there until
+  the list is decided again). A teleport of a lone player past where the window can follow holds them where they
+  stand while a cut sets the crowd down round the destination, and lands in the step whose frame first shows people
+  there (after 2 s of simulated time whatever the crowd says). On a shared screen, Visit takes everyone together the
+  same way (the `teleport` command's `party`); while it holds them, a teleport of one of them alone, a recruit or a
+  rally is refused, and a car door asked for opens where they land. A car someone drives is not put back past the
+  window, while its driver is on the way somewhere, or to a new spot while a move of the window is on its way. People
+  at rest are left out of the HUD's count, the script tables, the people readings and the captions (`crowdRows.ts`).
+  The page sends the whole map's street grid (`SimInit.crowdMap`). Measured limits: two players sharing a screen see
+  nobody set down and never the crowd's end while they stand within some 230 m of each other along an axis (240 m in
+  steps of 1/30 s); at 320 m apart the one in front sees the crowd end 75 m or more ahead; one of them taken further
+  alone by a console's or a script's teleport walks empty streets until the others come. Network rooms are still
+  refused on region maps. Tests: `crowdTravel.test.ts` (31: seed 1337's metropolis with the real crowd kernel on the
+  CPU, readbacks inside steps and between them as a GPU gives them, and the window alone against readbacks three
+  states late in a phone's 0.1 s steps), `crowdReseat.test.ts`, `crowdWindow.test.ts` and `crowdTravelWiring.test.ts`
+  are new, and the browser smoke's `lakefront` now jumps to the farthest home, 1,742 m off: in CI nobody stood there
+  before the jump and 43 people stood round the start; after it, 41 stood there and none round the start, and the HUD
+  counted the 322 people the window placed. Two independent review rounds confirmed 22 findings, each answered with a
+  fix or a measurement. How it looks and runs on a real phone or GPU is unverified (CI's pictures are
+  software WebGPU).
+
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
@@ -29,6 +60,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the language's own plural forms, no direction or hidden characters, no markup or web address, and the 14A screen;
   a language in a script that screen cannot read is not offered. The translations were written by Claude and have not
   been read by native speakers. `docs/translating.md` is the translators' guide.
+
 
 - **The player chooses the glass: Solid glass in the Menu, `access glass auto|on|off` in the console.** The black glass
   over the city (`src/brand/tokens.css`) was blurred or solid by the machine alone; now the player chooses too
@@ -83,6 +115,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   (0 of 8 such taps counted; on a slower machine the check failed one run in three). The scenario's tap now carries its
   own stamps, 60 ms apart (8 of 8 on the same held-up page), and its row says how long the page saw the press down. A
   real phone stamps a touch when the glass feels it, so the city's rule, which reads those stamps, is unchanged.
+
 - **Each of the 15 control actions is pressed in CI, by keyboard and mouse, by a gamepad and by touch.** The browser job
   has a new scenario, `controls` (`tools/browser/smoke.mjs`). On a desktop page it presses each of the 15 control
   actions with the keyboard and the mouse and then with a gamepad; as an iPhone lying down and as an Android phone held
