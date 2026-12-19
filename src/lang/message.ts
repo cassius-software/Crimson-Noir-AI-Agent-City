@@ -33,7 +33,8 @@ export type Arg = string | number
 export type Args = Readonly<Record<string, Arg>>
 
 export type PluralKey = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other'
-export type NumberStyle = 'plain' | 'integer' | 'percent' | 'fixed1' | 'fixed2'
+/** How a number is written. `exact` is for code alone (no line can ask for it): every digit the number has, as 0.0625. */
+export type NumberStyle = 'plain' | 'integer' | 'percent' | 'fixed1' | 'fixed2' | 'exact'
 
 /** One piece of a parsed line. */
 export type Piece =
@@ -236,7 +237,8 @@ function numberFormat(locale: string, style: NumberStyle): Intl.NumberFormat {
         : style === 'percent' ? { style: 'percent' }
           : style === 'fixed1' ? { minimumFractionDigits: 1, maximumFractionDigits: 1 }
             : style === 'fixed2' ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-              : {}
+              : style === 'exact' ? { maximumFractionDigits: 20 }
+                : {}
     try {
       f = new Intl.NumberFormat(locale, options)
     } catch {

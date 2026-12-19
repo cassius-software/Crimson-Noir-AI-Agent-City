@@ -15,6 +15,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, second slice, cards: the city action card and a shop's card.** Their words come from the catalogs
+  (`src/lang/en/act.ts`, 8 lines; `src/lang/en/shop.ts`, 29 lines). A clamped number on the action card keeps every
+  digit it has, in the language's own. A shop's sentences are built in `07_Execute_Actions/shopWords.ts` and held to
+  the shopkeeper's English to the letter (`shopWords.test.ts`: every line of the catalogue, every verdict, a spread of
+  balances), since the console still shows that English. `storeCatalog.ts` now says "needs 1 more credit" (it said
+  "1 more credits"). Names of shops, sections, lines and homes stay as they are. French, Spanish, Brazilian Portuguese
+  and German have the new lines, still previews, written by Claude and not yet read by a native speaker.
 - **Languages, second slice: the HUD.** The HUD's own words come from the catalogs (`src/lang/en/hud.ts`, 54
   lines): the enter, shop, home and Talk chips, the capture hint, REC, the ping and first-walk markers, the ghost and
   render chips, the panels' labels and readouts, the speed panel, the speed-limit sign, the microphone's pill, its

@@ -37,6 +37,9 @@ const TOUCH = read('../04_Connect_Hardware/TouchControls.tsx')
 const PAD_MENU = read('../07_Execute_Actions/PadMenu.tsx')
 const HUD = read('../07_Execute_Actions/Hud.tsx')
 const HUD_WORDS = read('../07_Execute_Actions/hudWords.ts')
+const ACT_CARD = read('../07_Execute_Actions/ActCard.tsx')
+const STORE_CARD = read('../07_Execute_Actions/StoreCard.tsx')
+const SHOP_WORDS = read('../07_Execute_Actions/shopWords.ts')
 const MENU_ITEMS = read('../04_Connect_Hardware/menuItems.ts')
 const COMMANDS = read('../07_Execute_Actions/terminal/commands.ts')
 const CONSOLE_BRIDGE = read('../07_Execute_Actions/terminal/consoleBridge.ts')
@@ -78,8 +81,11 @@ test('every surface with catalog words subscribes and makes its words while draw
   // The HUD: before its early return (a hook is called on every draw), and its pill and badge are drawn inside it.
   assert.match(between(HUD, 'export function Hud(', '  if (!s) return null'), /\n {2}useLang\(\)\n/)
   assert.ok(!/\bmemo\(/.test(HUD), 'no part of the HUD is memoised past a switch of language')
+  // The cards: the city action card and a shop's, each before anything it draws.
+  assert.match(between(ACT_CARD, 'export function ActCard(', '// One decision'), /\n {2}useLang\(\)\n/)
+  assert.match(between(STORE_CARD, 'export function StoreCard(', 'if (!visible || !shop) return null'), /\n {2}useLang\(\)\n/)
   // A word made at load would stay in the language of the moment the page started.
-  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS]] as const) {
+  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS]] as const) {
     assert.doesNotMatch(code(src), /^(?:export )?(?:const|let|var) [^\n]*\btr(?:Parts)?\(/m, `${name}: no catalog word at load`)
   }
 })

@@ -247,7 +247,10 @@ export function whyOf(i: StoreItem, verdict: GateVerdict, credits: number): stri
   switch (verdict) {
     case GATE.owned: return 'owned'
     case GATE.level: return `needs level ${i.level}`
-    case GATE.credits: return `needs ${Math.max(0, i.price - credits).toLocaleString('en-CA')} more credits`
+    case GATE.credits: {
+      const short = Math.max(0, i.price - credits)
+      return `needs ${short.toLocaleString('en-CA')} more credit${short === 1 ? '' : 's'}`
+    }
     case GATE.bought: return 'for sale'
     default: return onSale(i) ? 'not for sale' : i.kind === 'wear' ? 'on order: arrives with the wardrobe update' : 'on order'
   }
