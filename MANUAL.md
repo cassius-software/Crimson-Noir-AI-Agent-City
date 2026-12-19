@@ -2724,19 +2724,38 @@ Ring-0 elite tier above it, below). While unlocked:
   `ask stop` stops an answer. `ask file [forget <name>|load|unload|log]` and `ask gpu auto|on|off` keep and run a
   model file in this page (A model in this page);
   they send no prompt, so they need no unlock. An inadmissible prompt gets `-- no reply --` and reaches no model. The
-  answer may end with one `ACTION:` line; what it proposes is shown as `act N: … proposes: …` and waits for your OK;
-  `ask stop` withdraws it. The console alone (`?boot=tty`) keeps the same gate: there too `ask` answers `ask: locked;
-  type 'operator unlock' first` until the tier is open, and then `ask <words>` talks to Sloane (Track B, above).
-- **City actions, asked each time.** An agent's answer may end with one action from a fixed catalogue, and nothing
-  happens until you allow it. Every provider is told the same four lines, at the end of the system prompt
-  (`06_Make_Decisions/actions.ts ACTION_RULES`, so every prompt hash moved with them):
+  answer to an ask for a change may end with one `ACTION:` line; what it proposes is shown as `act N: … proposes: …`
+  and waits for your OK; `ask stop` withdraws it. The console alone (`?boot=tty`) keeps the same gate: there too
+  `ask` answers `ask: locked; type 'operator unlock' first` until the tier is open, and then `ask <words>` talks to
+  Sloane (Track B, above).
+- **City actions, asked each time.** An agent's answer to an ask for a change may end with one action from a fixed
+  catalogue, and nothing happens until you allow it. One deterministic gate decides whether an ask asks for a change
+  (`06_Make_Decisions/actions.ts asksForChange`): its first line does not open as a question or a request for words
+  (`what`, `how`, `is`, `can you see`, `say`, `tell`, `name`, `describe` and the like, after any greeting), and the
+  scripted provider would propose a line for it, or it names the rain or a light dial, or the goal planner's
+  classifier reads a control the catalogue can change (the time, the quality, the sound, the crowd, the cars). So
+  `make it night`, `thin the crowd` and `more haze please` ask for a change; `hi`, `what time is it?` and `Say good
+  evening in one short sentence.` do not (the classifier alone reads that last one as 20:00). Only on such an ask is
+  every provider told these four lines, after what the agent remembers and before the here and now (`ACTION_RULES`,
+  through `systemFor`; the prompt of every other ask carries no word of them, so every tethered prompt hash moved with
+  this):
 
   ```
-  City actions: to ask the operator for one change to the city, write your answer, then the action alone on the last line, exactly like this example:
+  City actions: you may ask the operator for one change to the city, from this list: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.
+  Answer in words first, then put the one action alone on the last line, exactly like this example:
   ACTION: time 20:00
-  The actions: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.
-  One ACTION line at most, and none when nothing needs changing (ACTION: none also means none). The operator sees it and allows or refuses it before anything happens, so never say that it happened.
+  One ACTION line at most, never without words before it, and none when no action fits. The operator allows or refuses it before anything happens, so never say that it happened.
   ```
+
+  The gate's one answer also decides whether the line is read. On any other ask an `ACTION:` line of its own that an
+  answer ends with anyway is taken out of its text and never read: nothing is proposed, nothing goes on the trail,
+  nobody is told, and the console says so before the closing note (`(not read: the answer ended with ACTION: time
+  22:00, but the ask asked for no change)`); one glued to prose stays in the text as prose. The scripted provider
+  chosen on purpose writes its line only on an ask for a change, as a taught model would. The gate reads words, so it
+  can misread: `Good night, agent` and `Design a sun shader` are taught the lines (what they propose still waits for
+  your OK), and a request shaped as a question (`Is it possible to make it night?`, `how about rain?`) is not, so it
+  gets words and no proposal. The swarm's steps and Sloane's conversation are never taught the line. How often real
+  models write a line nobody asked for, before and after this, is not yet measured.
 
   The page reads the line; it never runs it as written. It takes the line however a small model dresses it (bold or a
   code span round the word or the body, a heading mark, a list dash or number, `Action: Time: 22:00`, `time=22:00`, a full
@@ -2803,8 +2822,8 @@ Ring-0 elite tier above it, below). While unlocked:
   `act log`, `act list`, `act gate`) work while locked. **The gate.** Before any of this, every ask passes the gate
   (the page contained as the host vouches and the model on this machine or none: `ask: Zeroth Law: …` otherwise;
   the lock, which `ask: locked` has refused already, is held again), every `ACTION:` line passes it as it is read,
-  readable or not, and an allowed action passes it once more the moment before it runs, inside the lease: the realm
-  standing, the verb kinetic-free, the tier still unlocked, a person's OK, the proposer still tethered (the lease
+  readable or not (a line on an ask for no change is never read, so it never reaches it), and an allowed action
+  passes it once more the moment before it runs, inside the lease: the realm standing, the verb kinetic-free, the tier still unlocked, a person's OK, the proposer still tethered (the lease
   holds this already; the gate holds it again), the trail whole. A refusal there ends the action as `act 1: refused:
   Second Law: the operator tier is locked` (a toast says the same with the console closed), goes on the trail as a
   `refusal` under its law, and the proposer is told. The swarm's roles never
@@ -7469,36 +7488,39 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   header's; the runtime's log must name the architecture and the trained context the page's header reader read, and no
   allocation that failed (the buffer sizes, and anything it says of context checkpoints, are recorded). Two short
   questions go through the operator tier and must be answered in words with no thinking, no stand-in and no template
-  tag (`<think>`, `</think>`, `<|im_`); their times are recorded, with whether the log says a context checkpoint was
-  restored or the whole prompt read again. With `ask think on` an answer must bring thinking and words (a letter or a
-  digit) with no template tag, ended by the model or at the token limit; an answer whose tokens all went on thinking
-  fails, and its info row says so. Last on the desktop, a question that asks for a change to the city ("Make it night,
-  please.") is recorded, not checked: whether it was answered in words, and the city action it proposed (the smoke
-  refuses it right after, so the city stays as it was). After every answer an info row says what it is
-  (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on the 53 answers CI's runs printed before
-  it, texts the logs cut at about 160 characters): no words (no letter or digit), an unasked line (a city action line
-  on a question that asked for no change), the catalogue (the list of city actions read out), the prompt (other words
-  of the system prompt), the question said back, a label in front, and a repeat (an earlier answer's first words on
-  the same page); recorded, never checked. One more row lists the file's own sampling keys (`general.sampling.*`), as
-  the runtime's loader lists the file's keys in the page's console, or says it has none. Then the lite scenario's
-  Android handset keeps it from the Menu, loads it with
-  4,096 tokens of context and answers once, the time between the prompt's steps recorded against the 120 s stall limit
-  (the runner's processor, not a phone's), and both browsers are audited as `inpage` is. Each browser's page console
-  and transcript are written to the uploaded folder as they grow, so a run cut off by the job's time limit (45 minutes
-  for the site's, 60 for the apps', neither measured) still leaves them. The site's 0.8B and the apps' 2B each run in
-  a job of their own; with no `--model` the scenario writes one row and returns, so the browser job pays nothing. Its
-  first run is the pull request that adds it. In the container that wrote it, with the tiny model in the real one's
-  place and `--expect-think`, every check passed but the thinking one, which a model with no thinking mode cannot
-  pass. Run by hand with the `rounds` input above 0 (the smoke's `REALMODEL_ROUNDS`; a whole number up to 20, or a
-  check fails and none is run), each job then asks the first, the second, the phone's and the change question that
-  many more times on the desktop page, after every check there, the swarm's moments forgotten before each round. It
-  prints one info row for each answer (its text cut at 300 characters, its city action line, its tokens, time and
-  prompt hash, and its classes) and, for each question, each class as a count with its Wilson 95% interval, and
-  writes every answer whole to `realmodel-rounds.json` in the uploaded folder; nothing in a round is checked, and the
-  jobs' limits are then 200 and 240 minutes (an expression on `inputs.rounds`; on a pull request the input is empty,
-  so 45 and 60). In the container that wrote these rows, with the tiny model and no `--expect-think`, every check
-  passed and the new rows printed (the tiny model's answers are one letter repeated, so each was flagged with
-  nothing), with no rounds and with one. Not yet seen: any of these rows from a real model, a run by hand of this
+  tag (`<think>`, `</think>`, `<|im_`), and must propose nothing (they ask for no change, so the city action line is
+  neither taught nor read: a check that holds whatever the model writes); their times are recorded, with whether the
+  log says a context checkpoint was restored or the whole prompt read again. With `ask think on` an answer must bring
+  thinking and words (a letter or a digit) with no template tag, ended by the model or at the token limit; an answer
+  whose tokens all went on thinking fails, and its info row says so. Last on the desktop, a question that asks for a
+  change to the city ("Make it night, please.") is recorded, not checked: whether it was answered in words, and the
+  city action it proposed (the smoke refuses it right after, so the city stays as it was). After every answer an info
+  row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on the 53 answers CI's
+  runs printed before it, texts the logs cut at about 160 characters): no words (no letter or digit), an unasked line
+  (a city action line, proposed or not read, on a question that asked for no change), the catalogue (the list of city
+  actions read out), the prompt (other words of the system prompt), the question said back, a label in front, and a
+  repeat (an earlier answer's first words on the same page); recorded, never checked. One more row lists the file's
+  own sampling keys (`general.sampling.*`), as the runtime's loader lists the file's keys in the page's console, or
+  says it has none. Then the lite scenario's Android handset keeps it from the Menu, loads it with 4,096 tokens of
+  context and answers once (in words, proposing nothing), the time between the prompt's steps recorded against the
+  120 s stall limit (the runner's processor, not a phone's), and both browsers are audited as `inpage` is. Each
+  browser's page console and transcript are written to the uploaded folder as they grow, so a run cut off by the job's
+  time limit (45 minutes for the site's, 60 for the apps', neither measured) still leaves them. The site's 0.8B and
+  the apps' 2B each run in a job of their own; with no `--model` the scenario writes one row and returns, so the
+  browser job pays nothing. Its first run is the pull request that adds it. In the container that wrote it, with the
+  tiny model in the real one's place and `--expect-think`, every check passed but the thinking one, which a model with
+  no thinking mode cannot pass. Run by hand with the `rounds` input above 0 (the smoke's `REALMODEL_ROUNDS`; a whole
+  number up to 20, or a check fails and none is run), each job then asks the first, the second, the phone's and the
+  change question that many more times on the desktop page, after every check there, the swarm's moments forgotten
+  before each round. It prints one info row for each answer (its text cut at 300 characters, its city action line, its
+  tokens, time and prompt hash, and its classes) and, for each question, each class as a count with its Wilson 95%
+  interval, and writes every answer whole to `realmodel-rounds.json` in the uploaded folder; nothing in a round is
+  checked, and the jobs' limits are then 200 and 240 minutes (an expression on `inputs.rounds`; on a pull request the
+  input is empty, so 45 and 60). In the container that wrote these rows, with the tiny model and no `--expect-think`,
+  every check passed and the new rows printed (the tiny model's answers are one letter repeated, so each was flagged
+  with nothing), with no rounds and with one. The three checks that nothing is proposed, added after, passed there too
+  (no rounds); they show only the wiring there, since the tiny model writes no city action line, and the tier's tests
+  pin what becomes of a line on such an ask. Not yet seen: any of these rows from a real model, a run by hand of this
   workflow (every run so far was a pull request's), and GitHub taking an expression for a job's time limit, which the
   first run shows.
 - **Checked by hand in a headless Chromium 141** (a harness outside the repository), what the smoke does not do:

@@ -4,10 +4,11 @@
 /**
  * Why does this file exist? It is the bounded catalogue of city actions an agent may propose at the end of an answer
  * (one `ACTION: <verb> <value>` line: the clock, rain mode, the light dials, the quality tier, the cars, the crowd,
- * the sound), the rules that teach a model the line, the parser that reads it (pure, total, never the model's
- * words), the sentence the operator is shown and the one call per verb that runs it over the script facade once the
- * operator has allowed it. Nothing here runs anything by itself: 07_Execute_Actions/acts.ts proposes, waits for the
- * OK and runs `perform` under the proposer's lease. The scripted provider's deterministic line lives here too, so the
+ * the sound), the rules that teach a model the line and the gate that says which asks are taught it (asksForChange:
+ * only one that asks for a change), the parser that reads it (pure, total, never the model's words), the sentence
+ * the operator is shown and the one call per verb that runs it over the script facade once the operator has allowed
+ * it. Nothing here runs anything by itself: 07_Execute_Actions/acts.ts proposes, waits for the OK and runs `perform`
+ * under the proposer's lease. The scripted provider's deterministic line lives here too, so the
  * browser smoke drives the whole path with no model.
  * What breaks if it is removed? An answer's ACTION line is text again: nothing an agent says can change the city.
  */
@@ -39,12 +40,17 @@ export interface CityKnobs {
   audio(level: 'on' | 'off' | number): void
 }
 
-/** The four lines appended to the base reality (09_Cognition/localCompute.ts BASE_REALITY) that teach the line. */
+/**
+ * The four lines that teach the line: the list of actions, words first, the one example and the limits. They are told
+ * only on an ask that reads as a request for a change (asksForChange; 09_Cognition/localCompute.ts systemPrompt puts
+ * them after the memories), and the operator tier reads the line only on such an ask. The example stays fixed; the
+ * parser still takes `ACTION: none` as nothing, but no line offers it as an answer.
+ */
 export const ACTION_RULES: readonly string[] = Object.freeze([
-  'City actions: to ask the operator for one change to the city, write your answer, then the action alone on the last line, exactly like this example:',
+  'City actions: you may ask the operator for one change to the city, from this list: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.',
+  'Answer in words first, then put the one action alone on the last line, exactly like this example:',
   'ACTION: time 20:00',
-  'The actions: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.',
-  'One ACTION line at most, and none when nothing needs changing (ACTION: none also means none). The operator sees it and allows or refuses it before anything happens, so never say that it happened.',
+  'One ACTION line at most, never without words before it, and none when no action fits. The operator allows or refuses it before anything happens, so never say that it happened.',
 ])
 
 /** The light dials' ranges, mirrored from 01_Initialize_World/world.ts (pinned there by actions.test.ts). */
@@ -453,4 +459,27 @@ export function scriptedAction(prompt: string): string | null {
   }
   const m = RAIN_WORD.exec(prompt)
   return m ? `ACTION: rain ${m[1].toLowerCase()}` : null
+}
+
+/**
+ * The words an ask opens with when it asks for words, not a change: a question, or a request to say, tell, name or
+ * explain something, after any greeting or filler (`hi, what time is it`, `please say good evening`).
+ */
+const ASKS_FOR_WORDS = /^(?:(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|um+|uh+)[\s,]+)*(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/i
+/** Words of the catalogue the goal planner's classifier does not read as a control: the rain and the light dials. */
+const CATALOGUE_WORDS = /\b(?:rain(?:s|ing|y)?|haze|hazy|exposure|sun|sunlight|fill light)\b/i
+/** The classifier's controls (intent.ts classify) that an action of the catalogue can change. */
+const CHANGEABLE: ReadonlySet<string> = new Set(['time','quality','audio','crowd','cars'])
+/**
+ * Whether an ask reads as a request for a change to the city: its first line does not open as a question or a
+ * request for words (ASKS_FOR_WORDS), and the scripted provider would propose a line for it, or it names the rain or
+ * a light dial, or the classifier reads a control the catalogue can change. Pure and deterministic. The operator tier
+ * (07_Execute_Actions/operator.ts askThrough) tells the model ACTION_RULES only when it holds, and reads the line only
+ * then: on any other ask a line nobody asked for is never proposed. The classifier alone cannot decide this: it reads
+ * "Say good evening in one short sentence." as the time 20:00.
+ */
+export function asksForChange(prompt: string): boolean {
+  const said = String(prompt).split('\n')[0].normalize('NFKC').replace(/[’‘`´ʼ′]/g, "'").trim()
+  if (!said || ASKS_FOR_WORDS.test(said)) return false
+  return scriptedAction(said) !== null || CATALOGUE_WORDS.test(said) || classify(said).some((c) => CHANGEABLE.has(c.control))
 }

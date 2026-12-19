@@ -344,24 +344,53 @@ test('a conversation (talk: true) is sent the talk prompt by every provider, wit
   assert.match(r.settings().cache ?? '', /forked for 1 agent, 1 prompt paged apart · /, 'the guide\'s prompt forks the base reality; the conversation\'s, which does not open with it, is its own chain')
 })
 
-test('the scripted provider, chosen on purpose, ends an answer that plainly asks for one city action with the ACTION line on a line of its own; a plain question proposes nothing', async () => {
+test('an ask for a change (act: true) is sent the prompt with the city action rules by every provider, with its hash; without it, none is', async () => {
+  const srv = anyServer()
+  const app = carriedByApp()
+  const r = createMindRouter({ fetch: srv.f, inPage: keptInPage().factory, native: app.factory })
+  r.setKey('sk-ant-test')
+  const taught = systemPrompt([TETHER], [], [], [], true)
+  assert.notEqual(taught, systemPrompt([TETHER]))
+  for (const p of PROVIDERS) {
+    r.setProvider(p)
+    const a = await r.answer({ tethers: [TETHER], prompt: 'make it night', signal: new AbortController().signal, act: true }, () => {})
+    assert.equal(a.promptHash, promptHash(taught), p)
+  }
+  assert.equal(app.sent[0]?.messages[0]?.content, taught, 'the app\'s own model too')
+  const sent = srv.calls.filter((c) => c.body !== null)
+  assert.equal(sent.length, 5)
+  for (const c of sent) {
+    const b = c.body as { system?: string; messages?: { content: string }[] }
+    assert.equal(b.system ?? b.messages?.[0]?.content, taught, c.url)
+  }
+})
+
+test('the scripted provider, chosen on purpose, ends an answer to an ask for a change (act) that plainly asks for one city action with the ACTION line on a line of its own; untaught or a plain question, it proposes nothing', async () => {
   const srv = anyServer()
   const r = createMindRouter({ fetch: srv.f })
   r.setProvider('scripted')
   const pieces: string[] = []
-  const night = await r.answer({ tethers: [TETHER], prompt: 'make it night', signal: new AbortController().signal }, (p) => { pieces.push(p.text) })
+  const nightReq = { tethers: [TETHER], prompt: 'make it night', signal: new AbortController().signal, act: true }
+  const night = await r.answer(nightReq, (p) => { pieces.push(p.text) })
   assert.ok(night.text.endsWith('\nACTION: time 22:00'), night.text)
   assert.equal(night.text.split('\n').length, 2, 'the script\'s paragraph, then the line alone')
   assert.ok(night.text.startsWith('You ask about "make it night"'), night.text)
   assert.equal(pieces.join(''), night.text, 'the stream carries the same text the answer does')
   assert.deepEqual([night.reason, night.standIn, night.tokens], [SCRIPTED, undefined, 0])
-  assert.equal(night.promptHash, promptHash(systemPrompt([TETHER])))
-  const hi = await r.answer({ tethers: [TETHER], prompt: 'hi', signal: new AbortController().signal }, () => {})
+  assert.equal(night.promptHash, promptHash(systemFor(nightReq)))
+  assert.equal(night.promptHash, promptHash(systemPrompt([TETHER], [], [], [], true)), 'the hash of the taught prompt')
+  // Not taught the line (no act: a question, a swarm step), the script writes none, as an untaught model would not.
+  const untaught = await r.answer({ tethers: [TETHER], prompt: 'make it night', signal: new AbortController().signal }, () => {})
+  assert.doesNotMatch(untaught.text, /ACTION|\n/, 'not taught: no line')
+  assert.equal(untaught.promptHash, promptHash(systemPrompt([TETHER])))
+  const hi = await r.answer({ tethers: [TETHER], prompt: 'hi', signal: new AbortController().signal, act: true }, () => {})
   assert.ok(hi.text.startsWith('You ask about "hi"'), hi.text)
   assert.doesNotMatch(hi.text, /ACTION|\n/, 'nothing asked for: no line')
   for (const [prompt, line] of [['make it noon', 'ACTION: time 12:00'], ['thin the crowd', 'ACTION: crowd 50'], ['lowest quality please', 'ACTION: quality lite'], ['rain on please', 'ACTION: rain on']]) {
-    const a = await r.answer({ tethers: [TETHER], prompt, signal: new AbortController().signal }, () => {})
+    const a = await r.answer({ tethers: [TETHER], prompt, signal: new AbortController().signal, act: true }, () => {})
     assert.ok(a.text.endsWith(`\n${line}`), `${prompt}: ${a.text}`)
+    const b = await r.answer({ tethers: [TETHER], prompt, signal: new AbortController().signal }, () => {})
+    assert.doesNotMatch(b.text, /ACTION|\n/, `${prompt}, not taught: ${b.text}`)
   }
   assert.equal(srv.calls.length, 0, 'the scripted provider addresses nothing')
 })

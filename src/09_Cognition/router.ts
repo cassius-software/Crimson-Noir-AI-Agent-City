@@ -314,9 +314,10 @@ export function createMindRouter({ fetch: fetchFn, store, timeouts, lookMs = AUT
   // The model the app runs itself: one model, no server, nothing to keep.
   const native = nativeOf()
   // No backend: the script answers (scripted.ts), with the same system prompt hashed, so an audit still says what
-  // the people were told. It addresses nothing, so its server and model cannot be set. Chosen on purpose, it also
-  // proposes the one city action a prompt plainly asks for (06_Make_Decisions/actions.ts scriptedAction), so the
-  // browser smoke drives the whole path with no model; the script standing in for another provider (scripted.ts
+  // the people were told. It addresses nothing, so its server and model cannot be set. Chosen on purpose, on an ask
+  // that was taught the line (AnswerRequest.act: the console's ask for a change), it also proposes the one city action
+  // a prompt plainly asks for (06_Make_Decisions/actions.ts scriptedAction), as a taught model would, so the browser
+  // smoke drives the whole path with no model; the script standing in for another provider (scripted.ts
   // withScriptedFallback) never does.
   const scripted: Mind = Object.freeze({
     settings: () => ({ server: SCRIPTED_SERVER, model: SCRIPTED }),
@@ -325,7 +326,7 @@ export function createMindRouter({ fetch: fetchFn, store, timeouts, lookMs = AUT
     installed: async (): Promise<string[]> => [SCRIPTED],
     answer: async (req: AnswerRequest, onPiece: (p: Piece) => void): Promise<Answer> => {
       if (req.signal.aborted) throw req.signal.reason instanceof Error ? req.signal.reason : new DOMException('aborted', 'AbortError')
-      const line = scriptedAction(req.prompt)
+      const line = req.act === true ? scriptedAction(req.prompt) : null
       const text = scriptedAnswer(req) + (line ? `\n${line}` : '')
       onPiece({ kind: 'text', text })
       return { text, thinking: 0, tokens: 0, reason: SCRIPTED, promptHash: promptHash(systemFor(req)) }

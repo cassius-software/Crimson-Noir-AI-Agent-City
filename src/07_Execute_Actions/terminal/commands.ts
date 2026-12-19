@@ -1482,11 +1482,14 @@ function askLines(r: AskResult): Line[] {
   if (r.disengaged) return [sys('-- no reply --')]
   // The script stood in for a model that did not answer: said plainly, so its words are never taken for a model's.
   if (r.standIn !== undefined) return [...answer, err(`ask: no model answered, so the script spoke instead: ${r.standIn}`)]
-  // An answer that was only its ACTION line (stripped, acts.ts) is not "no text": the act line below says what became of it.
-  const none = answer.length || r.act ? [] : [sys(r.thinking > 0 ? '(no answer: the model spent its tokens thinking)' : '(the model returned no text)')]
+  // An answer that was only its ACTION line (stripped, acts.ts) is not "no text": the act line below says what became
+  // of it, or, on an ask that asked for no change, the line that says it was not read.
+  const none = answer.length || r.act || r.unread ? [] : [sys(r.thinking > 0 ? '(no answer: the model spent its tokens thinking)' : '(the model returned no text)')]
+  // The line an answer ended with on an ask that asked for no change: taken out and never read (operator.ts askThrough).
+  const unread = r.unread === undefined ? [] : [sys(`(not read: the answer ended with ${r.unread}, but the ask asked for no change)`)]
   const thought = r.thinking > 0 ? `, after ${r.thinking} tokens of thinking` : ''
   const cut = r.done === 'length' ? ' (cut at the token limit)' : ''
-  return [...answer, ...none, sys(`-- answered in ${(r.ms / 1000).toFixed(1)} s${thought}${cut} --`), ...actAskLines(r.act)]
+  return [...answer, ...none, ...unread, sys(`-- answered in ${(r.ms / 1000).toFixed(1)} s${thought}${cut} --`), ...actAskLines(r.act)]
 }
 
 /** A proposal's clamp note as the console shows it: ' (clamped from 9)', or nothing. */

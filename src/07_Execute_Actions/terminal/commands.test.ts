@@ -34,6 +34,7 @@ import { createSwarm } from '../../08_Swarm/orchestrator.ts'
 import { AuditChain, INVARIANT_LAW, INVARIANTS, INVARIANT_TEXT, verifyChain, type AuditBody } from '../../02_Define_The_Rules/guardrails.ts'
 import { LAW_NAMES } from '../../02_Define_The_Rules/laws.ts'
 import { CHECKS } from '../../02_Define_The_Rules/ring0Gate.ts'
+import { screen } from '../../02_Define_The_Rules/conduct.ts'
 import { sha256 } from '../../02_Define_The_Rules/integrity.ts'
 import { PROVIDERS } from '../../09_Cognition/router.ts'
 import { harnesses } from '../harness.ts'
@@ -119,6 +120,8 @@ interface FakeOp extends OperatorBridge {
   answer: 'ok' | 'reject' | 'abort' | 'fail' | 'thinking' | 'length'
   /** What an answered ask reports of its ACTION line (AskResult.act): a proposal now waiting, a refused line, or nothing. */
   proposal: AskResult['act']
+  /** The ACTION line an answer ended with on an ask that asked for no change (AskResult.unread), never read. */
+  unread?: string
   /** The answered text (the ACTION line already stripped, as the tier hands it over). */
   text: string
   acts: FakeActs
@@ -287,7 +290,7 @@ function fakeOperator(): FakeOp {
         if (how === 'abort') resolve({ state: 'Aborted', text, thinking: 1, reason: 'agent 7 (Rust, Python): no longer tethered to the operator', ms: 900 })
         else if (how === 'fail') resolve({ state: 'Authorized', text: '', thinking: 0, error: 'no local model server is answering at http://localhost:11434: start it, or point ask at the right address (ask server <url>)', ms: 5 })
         else if (how === 'thinking') resolve({ state: 'Authorized', text: '', thinking: 24, done: 'length', tokens: 24, ms: 2700 })
-        else resolve({ state: 'Authorized', text, thinking: 1, done: how === 'length' ? 'length' : 'stop', tokens: 9, ms: 1234, ...(f.speakAnswer && { speech: Promise.resolve(f.speakAnswer) }), ...(f.proposal && { act: f.proposal }) })
+        else resolve({ state: 'Authorized', text, thinking: 1, done: how === 'length' ? 'length' : 'stop', tokens: 9, ms: 1234, ...(f.speakAnswer && { speech: Promise.resolve(f.speakAnswer) }), ...(f.proposal && { act: f.proposal }), ...(f.unread !== undefined && { unread: f.unread }) })
       }, 0))
       return { state: 'Authorized', bound: [TETHER], follow: (fn) => { followers.add(fn); return () => { followers.delete(fn) } }, result }
     },
@@ -2949,6 +2952,30 @@ test('ask: an answer that proposes a city action prints who proposes what after 
   b.operator.proposal = { kind: 'refused', reason: 'the operator tier is locked', line: 'ACTION: time 22:00' }
   assert.deepEqual((await run('ask rust: night', b, []).pending)?.at(-1), { kind: 'err', text: 'act: not run: the operator tier is locked' })
   assert.deepEqual(b.calls, [], 'no engine knob was touched')
+})
+
+test('ask: on an ask that asked for no change, the ACTION line the answer ended with anyway is not read, and the console says so before the closing note; an answer that was only that line is not "no text"', async () => {
+  const b = unlocked()
+  b.operator.unread = 'ACTION: time 22:00'
+  const lines = await run('ask rust: hi', b, []).pending
+  assert.deepEqual(lines, [
+    { kind: 'out', text: 'Grip scales' },
+    { kind: 'out', text: 'tyre friction.' },
+    { kind: 'sys', text: '(not read: the answer ended with ACTION: time 22:00, but the ask asked for no change)' },
+    { kind: 'sys', text: '-- answered in 1.2 s, after 1 tokens of thinking --' },
+  ])
+  const said = lines?.[2]?.text ?? ''
+  assert.equal(screen(said).admissible, true, said)
+  assert.doesNotMatch(said, /!/)
+  // Only the line came: the not-read line says what became of it, so there is no "no text" line.
+  b.operator.text = ''
+  assert.deepEqual((await run('ask rust: Say good evening in one short sentence.', b, []).pending)?.map((l) => l.text), [
+    '(not read: the answer ended with ACTION: time 22:00, but the ask asked for no change)',
+    '-- answered in 1.2 s, after 1 tokens of thinking --',
+  ])
+  // Nothing unread: as before.
+  b.operator.unread = undefined
+  assert.deepEqual((await run('ask rust: hi', b, []).pending)?.map((l) => l.text), ['(no answer: the model spent its tokens thinking)', '-- answered in 1.2 s, after 1 tokens of thinking --'])
 })
 
 test('act: alone it says what waits for the OK, or that nothing does; act ok allows it and prints how it ended (done, failed, aborted at the lease); act no refuses it and says who is told; nothing waiting is said so', async () => {

@@ -102,6 +102,8 @@ class FakeMind implements Mind {
   server = 'http://localhost:11434'
   model: string | null = 'test-model'
   readonly asked: { tethers: readonly GateTether[]; prompt: string }[] = []
+  /** What each request carried of AnswerRequest.act (whether the model is taught the city action line), in order. */
+  readonly taught: (boolean | undefined)[] = []
   /** What the newest request carried of the bound people's memories. */
   memories: readonly Memories[] | undefined = undefined
   /** What the newest request carried of the operator's steering lines. */
@@ -123,8 +125,9 @@ class FakeMind implements Mind {
   installed(): Promise<string[]> {
     return Promise.resolve(['a-model', 'test-model'])
   }
-  answer(req: { tethers: readonly GateTether[]; prompt: string; signal: AbortSignal; memories?: readonly Memories[]; steering?: readonly string[] }, onPiece: (p: Piece) => void): Promise<Answer> {
+  answer(req: { tethers: readonly GateTether[]; prompt: string; signal: AbortSignal; memories?: readonly Memories[]; steering?: readonly string[]; act?: boolean }, onPiece: (p: Piece) => void): Promise<Answer> {
     this.asked.push({ tethers: req.tethers, prompt: req.prompt })
+    this.taught.push(req.act)
     this.memories = req.memories
     this.steering = req.steering
     this.signal = req.signal
@@ -1663,14 +1666,14 @@ test('a console ask that proposes a city action: the note and the moment carry t
   const awareness: Awareness = { context: () => null, remember: (agent, who, what) => { remembered.push(`${agent} ${who}: ${what}`) } }
   const op = operatorBridge(fakeSim(), gate, mind, undefined, { voice, speech: out, diary, awareness, nameOf: (agent) => (agent === 7 ? 'Mara' : null), contained: () => true })
   op.unlock()
-  const a = op.ask(['Rust'], 'hi')
+  const a = op.ask(['Rust'], 'make it night')
   mind.say('text', 'ok\nACTION: time 22:00')
   mind.finish('ok\nACTION: time 22:00')
   const r = await within(a.result)
   assert.equal(r.text, 'ok', 'the line is stripped from the answer')
   assert.deepEqual(r.act, { kind: 'proposed', seq: 1, who: 'Mara (agent 7, Rust)', sentence: 'set the clock to 22:00', line: 'ACTION: time 22:00' })
-  assert.deepEqual(notes, ['ask hi → ok (proposed: set the clock to 22:00) (Authorized) answered'])
-  assert.deepEqual(remembered, ['7 the player: asked "hi" and you answered "ok (proposed: set the clock to 22:00)"'])
+  assert.deepEqual(notes, ['ask make it night → ok (proposed: set the clock to 22:00) (Authorized) answered'])
+  assert.deepEqual(remembered, ['7 the player: asked "make it night" and you answered "ok (proposed: set the clock to 22:00)"'])
   assert.ok(r.speech)
   assert.deepEqual(voice.sent.map((x) => x.text), ['ok'], 'the line is not spoken')
   assert.equal(gate.requests.length, 3, 'the ask, the proposal and the speech, each a task of its own')
@@ -1690,22 +1693,22 @@ test('a console ask that proposes a city action: the note and the moment carry t
   await within(r.speech)
   // A cut answer keeps its line: nothing is read, nothing stripped, nothing proposed.
   voice.auto = false
-  const cut = op.ask(['Rust'], 'hi')
+  const cut = op.ask(['Rust'], 'make it night')
   mind.say('text', 'ok\nACTION: time 22:00')
   mind.finish('ok\nACTION: time 22:00', 'length')
   const c = await within(cut.result)
   assert.deepEqual([c.text, c.act, op.acts.pending()], ['ok\nACTION: time 22:00', undefined, null])
-  assert.equal(notes.at(-1), 'ask hi → ok\nACTION: time 22:00 (Authorized) cut')
+  assert.equal(notes.at(-1), 'ask make it night → ok\nACTION: time 22:00 (Authorized) cut')
   // A line the city cannot read is said so in the note; the agent is told as a moment from the city.
-  const odd = op.ask(['Rust'], 'hi')
+  const odd = op.ask(['Rust'], 'make it night')
   mind.say('text', 'Done. ACTION: time 22:00')
   mind.finish('Done. ACTION: time 22:00')
   const o = await within(odd.result)
   assert.deepEqual(o.act, { kind: 'refused', reason: 'Zeroth Law: the ACTION line must stand on a line of its own', told: 7 })
-  assert.equal(notes.at(-1), 'ask hi → Done. ACTION: time 22:00 (proposed a line the city could not read) (Authorized) answered')
+  assert.equal(notes.at(-1), 'ask make it night → Done. ACTION: time 22:00 (proposed a line the city could not read) (Authorized) answered')
   assert.deepEqual(remembered.slice(-2), [
     '7 the city: could not read your action line: the ACTION line must stand on a line of its own; nothing was proposed',
-    '7 the player: asked "hi" and you answered "Done. ACTION: time 22:00 (proposed a line the city could not read)"',
+    '7 the player: asked "make it night" and you answered "Done. ACTION: time 22:00 (proposed a line the city could not read)"',
   ], 'the city tells them first, then the moment of the ask itself')
   assert.equal(op.acts.log().at(-1)?.note, 'not run: Zeroth Law: the ACTION line must stand on a line of its own')
 })
@@ -1722,7 +1725,7 @@ test('no proposal waits past a lock: lock withdraws it, the chain and the memory
   op.unlock()
   const events: string[] = []
   op.acts.follow((ev) => events.push(ev.kind === 'ended' ? `ended ${ev.act.seq} ${ev.end.state} by ${ev.by}: ${ev.end.line}` : `${ev.kind} ${ev.act.seq}`))
-  const a = op.ask(['Rust'], 'hi')
+  const a = op.ask(['Rust'], 'make it night')
   mind.say('text', 'ok\nACTION: quality lite')
   mind.finish('ok\nACTION: quality lite')
   assert.equal((await within(a.result)).act?.kind, 'proposed')
@@ -1746,7 +1749,7 @@ test('no proposal waits past a lock: lock withdraws it, the chain and the memory
   assert.equal(op.acts.verify().ok, true)
   // Unlocked, the floor is free: the next proposal is act 2, and the OK runs it once, under its own task's lease.
   op.unlock()
-  const b = op.ask(['Rust'], 'hi')
+  const b = op.ask(['Rust'], 'make it night')
   mind.say('text', 'ACTION: time 22:00')
   mind.finish('ACTION: time 22:00')
   const r = await within(b.result)
@@ -1762,6 +1765,66 @@ test('no proposal waits past a lock: lock withdraws it, the chain and the memory
   assert.equal(remembered.at(-1), '7 the player: allowed your proposal and the city did it: the clock is set to 17:30')
   assert.equal(gate.requests.length, 4, 'two asks, two proposals')
   assert.deepEqual(events.slice(2), ['proposed 2', 'allowed 2', 'ended 2 done by console: the clock is set to 17:30'])
+})
+
+test('an ask that asked for no change is not taught the line and its line is not read: the text without it, the line kept as unread, nothing proposed, waiting or on the trail; only the console\'s ask for a change carries act, never a swarm step', async () => {
+  const gate = new FakeGate()
+  const mind = new FakeMind()
+  const notes: string[] = []
+  const diary: Diary = { recall: () => [], note: (_b, kind, _s, text, state, _at, _h, outcome) => notes.push(`${kind} ${text} (${state}) ${outcome ?? '-'}`) }
+  const remembered: string[] = []
+  const awareness: Awareness = { context: () => null, remember: (agent, who, what) => { remembered.push(`${agent} ${who}: ${what}`) } }
+  const op = operatorBridge(fakeSim(), gate, mind, undefined, { diary, awareness, contained: () => true })
+  op.unlock()
+  const a = op.ask(['Rust'], 'hi')
+  mind.say('text', 'ok\nACTION: time 22:00')
+  mind.finish('ok\nACTION: time 22:00')
+  const r = await within(a.result)
+  assert.deepEqual([r.text, r.unread, r.act], ['ok', 'ACTION: time 22:00', undefined])
+  assert.deepEqual([op.acts.pending(), op.acts.log()], [null, []], 'nothing proposed, nothing on the trail')
+  assert.deepEqual(notes, ['ask hi → ok (Authorized) answered'], 'the note carries the text without the line')
+  assert.deepEqual(remembered, ['7 the player: asked "hi" and you answered "ok"'], 'and so does the moment')
+  assert.equal(gate.requests.length, 1, 'the ask alone: no proposal was submitted')
+  // Only the line, on a question the classifier alone would read as a time: no text, the line unread, no moment.
+  const only = op.ask(['Rust'], 'Say good evening in one short sentence.')
+  mind.say('text', 'ACTION: time 20:00')
+  mind.finish('ACTION: time 20:00')
+  const o = await within(only.result)
+  assert.deepEqual([o.text, o.unread, o.act, op.acts.pending()], ['', 'ACTION: time 20:00', undefined, null])
+  assert.equal(remembered.length, 1, 'nothing was said, so nothing is remembered')
+  // A line the city could not read: unread too, and nobody is told; `ACTION: none` is taken out and is no line.
+  const odd = op.ask(['Rust'], 'hi')
+  mind.say('text', 'ok\nACTION: teleport 10 20')
+  mind.finish('ok\nACTION: teleport 10 20')
+  const d = await within(odd.result)
+  assert.deepEqual([d.text, d.unread, d.act], ['ok', 'ACTION: teleport 10 20', undefined])
+  assert.ok(!remembered.some((m) => m.includes('could not read')), 'nobody is told of a line that was never read')
+  const none = op.ask(['Rust'], 'hi')
+  mind.say('text', 'ok\nACTION: none')
+  mind.finish('ok\nACTION: none')
+  const n = await within(none.result)
+  assert.deepEqual([n.text, n.unread, n.act], ['ok', undefined, undefined])
+  // A line glued to prose is no line of its own: it stays in the text, as prose, and is not read either.
+  const glued = op.ask(['Rust'], 'hi')
+  mind.say('text', 'Done. ACTION: time 22:00')
+  mind.finish('Done. ACTION: time 22:00')
+  const g = await within(glued.result)
+  assert.deepEqual([g.text, g.unread, g.act], ['Done. ACTION: time 22:00', undefined, undefined])
+  assert.deepEqual([op.acts.log(), gate.requests.length], [[], 5], 'five asks, no proposal, an empty trail')
+  // Only the console's ask for a change carries act; a question does not, and a swarm step never does.
+  const change = op.ask(['Rust'], 'make it night')
+  mind.say('text', 'ok')
+  mind.finish('ok')
+  assert.equal((await within(change.result)).act, undefined, 'taught, and no line given: nothing proposed')
+  const run = op.swarm.run('make it night', 1)
+  for (let i = 0; i < 50 && mind.asked.length < 7; i++) await ticks()
+  assert.equal(mind.asked.length, 7)
+  mind.say('text', 'The parts are three.\nACTION: time 22:00')
+  mind.finish('The parts are three.\nACTION: time 22:00')
+  const s = await within(run.result)
+  assert.deepEqual(s.steps.map((st) => st.text), ['The parts are three.\nACTION: time 22:00'], 'a step\'s line is text, as it came')
+  assert.deepEqual(mind.taught, [undefined, undefined, undefined, undefined, undefined, true, undefined])
+  assert.equal(op.acts.pending(), null)
 })
 
 test('operatorBridge ask: a host that vouched nothing for the air gap (no `contained` sense, or one that says false) is refused under the Zeroth Law before the gateway or the model is reached', async () => {

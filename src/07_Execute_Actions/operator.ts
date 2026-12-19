@@ -30,7 +30,7 @@ import type { CrowdStats } from '../03_Spawn_Agents/crowdCompute.ts'
 import type { KernelStats, QualityState, SipocSnapshot } from '../05_Observe_Environment/telemetry.ts'
 import type { EliteWrites, OperatorBridge } from './terminal/bridge.ts'
 import { sha256 } from '../02_Define_The_Rules/integrity.ts'
-import type { CityKnobs } from '../06_Make_Decisions/actions.ts'
+import { asksForChange, parseAction, type CityKnobs } from '../06_Make_Decisions/actions.ts'
 import type { AuditEntry, verifyChain } from '../02_Define_The_Rules/guardrails.ts'
 import { createActs, PROPOSAL_WAITING } from './acts.ts'
 import { harnesses, runHarness, type HarnessReport } from './harness.ts'
@@ -231,6 +231,13 @@ export interface AnswerRequest {
    * bound to no one, carries no steering and never acts. Absent or false: the prompt is as it was.
    */
   talk?: boolean
+  /**
+   * The console's ask, and one that reads as a request for a change to the city (06_Make_Decisions/actions.ts
+   * asksForChange): every provider then tells the model the city action rules (ACTION_RULES, through systemFor), and
+   * the scripted provider ends its answer with its line. Absent or false: no prompt teaches the line, and the operator
+   * tier does not read one.
+   */
+  act?: boolean
   /**
    * This request's own phase until its first word, as the model in this page reports it (09_Cognition/inPage.ts: its
    * turn behind another answer, its load, the share of the prompt read), and null once the first word comes or the
@@ -460,6 +467,11 @@ export interface AskResult {
   /** Authorized and answered by the script in place of a model that did not (Answer.standIn): why the model did not. */
   readonly standIn?: string
   readonly ms: number
+  /**
+   * The console's ask only, on an ask that asked for no change (06_Make_Decisions/actions.ts asksForChange false): the
+   * ACTION line the answer ended with anyway, taken out of the text and never read, so nothing was proposed.
+   */
+  readonly unread?: string
   /** The console's ask only: the city action the answer proposed (now waiting for the operator's OK), or the line refused and why. */
   readonly act?:
     | { readonly kind: 'proposed'; readonly seq: number; readonly who: string; readonly sentence: string; readonly note?: string; readonly line: string }
@@ -813,14 +825,25 @@ export function gatedExec(gate: SkillGate, skills: readonly string[], script: st
 }
 
 /**
+ * What the console's ask hands gatedAsk (operator.ts askThrough; a swarm step hands nothing). `act`: the ask reads as
+ * a request for a change (06_Make_Decisions/actions.ts asksForChange), so the request carries AnswerRequest.act and
+ * the model is told the city action rules. `again`: the gate asked once more (admitAsk, as before the first ask),
+ * null when it still admits the ask, else the law's sentence; for an answer asked again.
+ */
+export interface AskGuard {
+  readonly act: boolean
+  readonly again: () => string | null
+}
+
+/**
  * A prompt through the capability gateway, answered by the local model for the people it is bound to: decided at once.
  * Rejected, the model is never asked. Authorized, the request starts in that same step, under a signal that aborts
  * when the tether breaks or when `stop` is called; each piece of the answer reaches the followers only through the
  * lease (checked and shown in one step), so nothing arrives once the tether is gone. Aborted keeps the text that came
  * before; a stop or a server failure is Authorized with the reason (the tether held). With a diary, the answer carries
- * what each bound person remembers.
+ * what each bound person remembers; with a guard whose `act` holds, the request carries `act` (AskGuard).
  */
-export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[], prompt: string, diary?: Diary, awareness?: Awareness, steering?: readonly string[]): GatedAsk & { stop(): void } {
+export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[], prompt: string, diary?: Diary, awareness?: Awareness, steering?: readonly string[], guard?: AskGuard): GatedAsk & { stop(): void } {
   const followers = new Set<(p: Piece) => void>()
   const stopper = new AbortController()
   const t0 = now()
@@ -897,7 +920,7 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   // 14A: an inadmissible prompt (any category of the conduct screen, or text it cannot read) is not engaged with: it reaches no model, whichever
   // provider answers, nothing streams, and the answer is nothing at once.
   const handle = gate.submit(skills, (lease) => screen(prompt).admissible ? mind.answer(
-    { tethers: lease.bound, prompt, signal: AbortSignal.any([lease.signal, stopper.signal]), memories: remembered(lease.bound), ...(awareness && { context: aware(lease.bound) }), ...(steering && steering.length > 0 ? { steering } : {}) },
+    { tethers: lease.bound, prompt, signal: AbortSignal.any([lease.signal, stopper.signal]), memories: remembered(lease.bound), ...(awareness && { context: aware(lease.bound) }), ...(steering && steering.length > 0 ? { steering } : {}), ...(guard?.act ? { act: true as const } : {}) },
     (p) => lease.use(() => {
       if (p.kind === 'text') pass(p.text, false)
       else if (!refused) {
@@ -1291,7 +1314,8 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
   })
   /**
    * One prompt through the gate, with its stop: `ask` hands it out without the stop, the swarm keeps it. `acting`: the
-   * console's ask, whose answer may end with one ACTION line the keeper reads (a swarm step's line is text).
+   * console's ask, whose answer may end with one ACTION line the keeper reads when the ask asks for a change
+   * (06_Make_Decisions/actions.ts asksForChange; a swarm step's line is text).
    */
   const askThrough = (skills: readonly string[], prompt: string, acting = false): GatedAsk & { stop(): void } => {
     if (!unlocked) throw locked('ask')
@@ -1305,7 +1329,15 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
     if (mind.settings().model === null) throw new Error(answeringProvider(mind) === 'inpage' ? 'choose a model first: Menu › Model file, or ask file (or ask model <name> for a file already kept: type ask to list them)' : 'choose a model first: ask model <name> (type ask to list them)')
     const words = String(prompt)
     const began = Date.now()
-    const a = gatedAsk(gate, mind, skills, words, diary, awareness, steeringLines(steering))
+    // One answer to whether the console's ask asks for a change: the model is taught the ACTION line (AnswerRequest.act)
+    // and the line is read only then, so on any other ask a line nobody asked for can never be proposed.
+    const taught = acting && asksForChange(words)
+    // The gate asked again, in the same words as above: null while it still admits the ask, else the law's sentence.
+    const again = (): string | null => {
+      const v = admitAsk({ contained: contained(), endpoint: endpoint(), unlocked })
+      return v.admitted ? null : lawSentence(v)
+    }
+    const a = gatedAsk(gate, mind, skills, words, diary, awareness, steeringLines(steering), acting ? { act: taught, again } : undefined)
     if (a.state === 'Authorized') {
       asking = a
       void a.result.then(() => { if (asking === a) asking = null })
@@ -1313,18 +1345,26 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
     const result = a.result.then(async (r): Promise<AskResult> => {
       let answer = r.text
       let act: AskResult['act'] | undefined
+      let unread: string | undefined
       // The console's ask only, and only a whole answer a model gave (never cut, stopped or failed, never the script
-      // standing in, never an agent who did not engage): its ACTION line, if any, is read now, inside the ask's own
-      // settlement, so the proposal binds the tethers the answer had; the text goes on without the line. Everything
-      // else keeps its text as it came: a swarm step's line is text.
+      // standing in, never an agent who did not engage): on an ask for a change its ACTION line, if any, is read now,
+      // inside the ask's own settlement, so the proposal binds the tethers the answer had; the text goes on without the
+      // line. On any other ask the line was not taught and is not read: it is taken out of the text and kept as
+      // `unread`, and nothing is proposed. Everything else keeps its text as it came: a swarm step's line is text.
       if (acting && r.state === 'Authorized' && taskOutcome(r) === 'answered' && !r.disengaged && r.standIn === undefined) {
-        try {
-          const o = await acts.onAnswer(a, r, skills)
-          answer = o.text
-          act = o.act
-        } catch (e) {
-          // The result never rejects: a keeper that could not read or submit refuses with its reason instead.
-          act = { kind: 'refused', reason: text(e) }
+        if (taught) {
+          try {
+            const o = await acts.onAnswer(a, r, skills)
+            answer = o.text
+            act = o.act
+          } catch (e) {
+            // The result never rejects: a keeper that could not read or submit refuses with its reason instead.
+            act = { kind: 'refused', reason: text(e) }
+          }
+        } else {
+          const p = parseAction(r.text)
+          answer = p.text
+          if (p.kind !== 'none' && p.line !== undefined) unread = p.line
         }
       }
       const proposed = act === undefined ? '' : act.kind === 'proposed' ? ` (proposed: ${act.sentence})` : ' (proposed a line the city could not read)'
@@ -1336,7 +1376,7 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
         // The moment itself, for the next few prompts: what the player asked and what was answered (and proposed).
         if (r.state === 'Authorized' && (answer.trim() || proposed)) for (const t of a.bound) awareness?.remember(t.agent, 'the player', `asked "${words.split('\n')[0]}" and you answered "${answer}${proposed}"`)
       }
-      const out: AskResult = { ...r, text: answer, ...(act !== undefined && { act }) }
+      const out: AskResult = { ...r, text: answer, ...(act !== undefined && { act }), ...(unread !== undefined && { unread }) }
       // Said aloud as well (say auto on): a whole answer, through the gate again, while nothing else is being said. Not
       // the script standing in: said aloud, it would be noted and remembered as the person's own words.
       const v = voice?.settings()

@@ -23,16 +23,17 @@ test('every provider renders the prompt through systemFor, which hands the reque
     assert.equal(src.match(/systemPrompt\(req\./g)?.length ?? 0, file === './localCompute.ts' ? 1 : 0, `${file}: no call of its own`)
   }
   const local = read('./localCompute.ts')
-  // A conversation (AnswerRequest.talk) carries no steering; every other request is rendered with it.
-  assert.match(local, /^export function systemFor\(req: Pick<MindRequest, 'tethers' \| 'memories' \| 'context' \| 'steering' \| 'talk'>\): string \{\n {2}return req\.talk === true \? TALK_PROMPT : systemPrompt\(req\.tethers, req\.memories, req\.context, req\.steering\)\n\}$/m)
-  assert.match(local, /^export function systemPrompt\(tethers: readonly GateTether\[\], memories: readonly Memories\[\] = \[\], context: readonly AgentContext\[\] = \[\], steering: readonly string\[\] = \[\]\): string \{$/m)
+  // A conversation (AnswerRequest.talk) carries no steering; every other request is rendered with it, and with the
+  // city action rules only on an ask for a change (AnswerRequest.act).
+  assert.match(local, /^export function systemFor\(req: Pick<MindRequest, 'tethers' \| 'memories' \| 'context' \| 'steering' \| 'talk' \| 'act'>\): string \{\n {2}return req\.talk === true \? TALK_PROMPT : systemPrompt\(req\.tethers, req\.memories, req\.context, req\.steering, req\.act === true\)\n\}$/m)
+  assert.match(local, /^export function systemPrompt\(tethers: readonly GateTether\[\], memories: readonly Memories\[\] = \[\], context: readonly AgentContext\[\] = \[\], steering: readonly string\[\] = \[\], act = false\): string \{$/m)
 })
 
 test('the operator tier alone puts steering on a request, from the steering it holds, and only when there is some', () => {
   const op = read('../07_Execute_Actions/operator.ts')
   assert.match(op, /^ {2}steering\?: readonly string\[\]$/m, 'AnswerRequest.steering')
   assert.match(op, /\.\.\.\(steering && steering\.length > 0 \? \{ steering \} : \{\}\)/, 'absent when nothing is steered: the prompt hash is then as it was')
-  assert.match(op, /gatedAsk\(gate, mind, skills, words, diary, awareness, steeringLines\(steering\)\)/)
+  assert.match(op, /gatedAsk\(gate, mind, skills, words, diary, awareness, steeringLines\(steering\), acting \? \{ act: taught, again \} : undefined\)/)
   assert.equal(op.match(/steeringLines\(/g)?.length, 2, 'the request and the console\'s `feature prompt`, nothing else')
   // The knobs a bias leans on go through the same facade as `set`: the engine validates and clamps them again.
   assert.match(op, /const setKnob = \(table: 'physics' \| 'shaders', key: string, value: number\): number =>/)

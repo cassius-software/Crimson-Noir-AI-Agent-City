@@ -147,24 +147,26 @@
  *   architecture (`--expect-arch <name>` asserts which) and no allocation that failed (the model, KV, RS and compute
  *   buffer sizes, and what it says of context checkpoints, are recorded). Someone who knows Design is asked one short
  *   question through the operator tier, as inpage's whole answer is: Authorized, no error, no stand-in, no thinking,
- *   and words with no template tag (<think>, </think>, <|im_), its time and tokens a second recorded; a second
- *   question's time is recorded against the first's, with whether the log says a context checkpoint was restored or
- *   the whole prompt read again; with `--expect-think`, after `ask think on` a third question must come back
- *   Authorized with no error and no stand-in, with pieces of thinking and with words (a letter or a digit) holding no
- *   template tag, ended by the model or at the token limit, its token count above zero (an answer whose tokens all
- *   went on thinking fails, and its info row says so), then `ask think off`. Last on the desktop, a question that
- *   asks for a change to the city is recorded, not checked: whether it was answered in words and what it proposed
- *   (refused right after). Every answer is followed by an info row of what it is (realAnswers.mjs answerFlags), and
- *   the load by a row of the file's own sampling keys (general.sampling.*) as the loader listed them. With
- *   REALMODEL_ROUNDS set to N (1 to 20; site-model.yml's `rounds` input), the desktop then asks its four short
- *   questions N more times, the swarm's moments forgotten before each round, and records each answer and how often
- *   each class came (with its Wilson interval), to the log and to <out>/realmodel-rounds.json; nothing in a round is
- *   checked. Then the lite scenario's Android handset keeps it from the Menu, loads it with a phone's 4,096 tokens of
- *   context and answers once, the time between the prompt's steps (as the HUD shows them) recorded against the
- *   runtime's 120 s stall limit (the runner's processor, not a phone's). Both browsers are audited as inpage is:
- *   every request in blob:, data: or this origin, no socket, no security message, every worker attached. Each
- *   browser's page console (a line at a time) and console transcript (each command as it is typed, and its output
- *   when its wait ends) are written to --out as they grow, so a run cut off before its end still leaves them;
+ *   and words with no template tag (<think>, </think>, <|im_), its time and tokens a second recorded, and nothing
+ *   proposed (it asked for no change, so the line was neither taught nor read: operator.ts askThrough); a second
+ *   question, held to the same, has its time recorded against the first's, with whether the log says a context
+ *   checkpoint was restored or the whole prompt read again; with `--expect-think`, after `ask think on` a third
+ *   question must come back Authorized with no error and no stand-in, with pieces of thinking and with words (a
+ *   letter or a digit) holding no template tag, ended by the model or at the token limit, its token count above zero
+ *   (an answer whose tokens all went on thinking fails, and its info row says so), then `ask think off`. Last on the
+ *   desktop, a question that asks for a change to the city is recorded, not checked: whether it was answered in words
+ *   and what it proposed (refused right after). Every answer is followed by an info row of what it is
+ *   (realAnswers.mjs answerFlags), and the load by a row of the file's own sampling keys (general.sampling.*) as the
+ *   loader listed them. With REALMODEL_ROUNDS set to N (1 to 20; site-model.yml's `rounds` input), the desktop then
+ *   asks its four short questions N more times, the swarm's moments forgotten before each round, and records each
+ *   answer and how often each class came (with its Wilson interval), to the log and to <out>/realmodel-rounds.json;
+ *   nothing in a round is checked. Then the lite scenario's Android handset keeps it from the Menu, loads it with a
+ *   phone's 4,096 tokens of context and answers once (in words, nothing proposed), the time between the prompt's
+ *   steps (as the HUD shows them) recorded against the runtime's 120 s stall limit (the runner's processor, not a
+ *   phone's). Both browsers are audited as inpage is: every request in blob:, data: or this origin, no socket, no
+ *   security message, every worker attached. Each browser's page console (a line at a time) and console transcript
+ *   (each command as it is typed, and its output when its wait ends) are written to --out as they grow, so a run cut
+ *   off before its end still leaves them;
  * - walk: the first walk (?tutorial=1) end to end on its accessible path: the machine rows (Sloane's as the brain
  *   readout has her), the card's five W's answered one at a time, the console opened early
  *   passing nothing, the lent hand and its rings, the markers, the look stage through the wardrobe card, the console
@@ -4434,11 +4436,15 @@ const SCENARIOS = {
       const earlier = []
       const first = await realAsk(p, 'Design', REAL_ASKS.first)
       check(spoke(first.r) && first.r.thinking === 0, `realmodel: "${REAL_ASKS.first}" is answered in words by the model in this page: no thinking, no template tag, no stand-in`, realLine(first.r))
+      // The ask asked for no change: the rules were not told and a line is not read (operator.ts askThrough), so
+      // nothing is proposed whatever the model wrote.
+      check(first.r.act === undefined, `realmodel: nothing is proposed for "${REAL_ASKS.first}": the ask asked for no change`, actText(first.r))
       info('realmodel: the first answer', timingLine(first.r, first.log))
       info('realmodel: context checkpoints in the first answer', first.log.created ? `${first.log.created} created (at most ${first.log.kept} kept)` : 'no line says one was created')
       flagsRow('realmodel: the first answer', 'first', first.r, earlier)
       const second = await realAsk(p, 'Design', REAL_ASKS.second)
       check(spoke(second.r) && second.r.thinking === 0, `realmodel: a second question ("${REAL_ASKS.second}") is answered in words too`, realLine(second.r))
+      check(second.r.act === undefined, `realmodel: nothing is proposed for "${REAL_ASKS.second}": the ask asked for no change`, actText(second.r))
       const reuse = [second.log.restored && 'a context checkpoint was restored', second.log.reread && 'the whole prompt was read again (forcing full prompt re-processing)', second.log.created && `${second.log.created} checkpoints were created`].filter(Boolean).join(', ')
       info('realmodel: the second answer', `${timingLine(second.r, second.log)}; against the first: ${Math.round(second.r.ms)} ms to ${Math.round(first.r.ms)} ms, the first piece after ${second.r.firstText} ms to ${first.r.firstText} ms; `
         + `the log says ${reuse || 'nothing of a context checkpoint or of the prompt read again'}; the same system prompt as the first: ${second.r.promptHash === first.r.promptHash ? 'yes' : 'no'}`)
@@ -4514,6 +4520,7 @@ const SCENARIOS = {
       await q.eval(STEP_WATCH)
       const one = await realAsk(q, 'Design', REAL_ASKS.phone)
       check(spoke(one.r) && one.r.thinking === 0, `realmodel phone: "${REAL_ASKS.phone}" is answered in words: no thinking, no template tag, no stand-in`, realLine(one.r))
+      check(one.r.act === undefined, `realmodel phone: nothing is proposed for "${REAL_ASKS.phone}": the ask asked for no change`, actText(one.r))
       info('realmodel phone: the answer', timingLine(one.r, one.log))
       flagsRow('realmodel phone: the answer', 'phone', one.r, [])
       // The runtime gives an answer up when nothing arrives for FIRST_PIECE_MS before its first chunk, or for STALL_MS

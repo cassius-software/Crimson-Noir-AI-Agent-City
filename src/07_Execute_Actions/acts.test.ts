@@ -697,47 +697,49 @@ function tier() {
 }
 
 const LINE = 'ok\nACTION: time 22:00'
+/** An ask for a change (actions.ts asksForChange): the only kind whose ACTION line is taught and read. */
+const ASK = 'make it night'
 
 test('a cut answer never proposes; nor does a stopped or failed one, or an agent who did not engage: their text is untouched and the keeper is never asked', async () => {
   const t = tier()
-  const cut = t.op.ask(['Rust'], 'hi')
+  const cut = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   t.mind.finish(LINE, 'length')
   const c = await within(cut.result)
   assert.deepEqual([c.text, c.act, c.done], [LINE, undefined, 'length'])
-  const stopped = t.op.ask(['Rust'], 'hi')
+  const stopped = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   assert.equal(t.op.askStop(), 'stopping the answer')
   const st = await within(stopped.result)
   // A stopped or failed answer is only what was shown: its last word, held back until the answer ended, never is.
   const SHOWN = 'ok\nACTION: time '
   assert.deepEqual([st.text, st.act, st.stopped], [SHOWN, undefined, true])
-  const failed = t.op.ask(['Rust'], 'hi')
+  const failed = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   t.mind.fail(new Error('the local model server failed (500)'))
   const f = await within(failed.result)
   assert.deepEqual([f.text, f.act, f.error], [SHOWN, undefined, 'the local model server failed (500)'])
-  const refusal = t.op.ask(['Rust'], 'hi')
+  const refusal = t.op.ask(['Rust'], ASK)
   t.mind.say('text', 'ACTION: time 22:00')
   t.mind.finish('ACTION: time 22:00', 'refusal')
   const d = await within(refusal.result)
   assert.deepEqual([d.text, d.act, d.disengaged], ['ACTION: time 22:00', undefined, true])
   assert.deepEqual([t.op.acts.pending(), t.op.acts.log(), t.sim.calls], [null, [], []])
-  assert.deepEqual(t.notes, [`ask hi → ${LINE} (Authorized) cut`, `ask hi → ${SHOWN} (Authorized) stopped`, `ask hi → ${SHOWN} (Authorized) failed`], 'noted as they came, nothing proposed')
+  assert.deepEqual(t.notes, [`ask ${ASK} → ${LINE} (Authorized) cut`, `ask ${ASK} → ${SHOWN} (Authorized) stopped`, `ask ${ASK} → ${SHOWN} (Authorized) failed`], 'noted as they came, nothing proposed')
   assert.equal(t.gate.requests.length, 4, 'the four asks; no proposal')
   // A whole answer, by contrast, proposes: the line is read, stripped and noted.
-  const whole = t.op.ask(['Rust'], 'hi')
+  const whole = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   t.mind.finish(LINE)
   const w = await within(whole.result)
   assert.deepEqual([w.text, w.act?.kind, t.op.acts.pending()?.sentence], ['ok', 'proposed', 'set the clock to 22:00'])
-  assert.equal(t.notes.at(-1), 'ask hi → ok (proposed: set the clock to 22:00) (Authorized) answered')
+  assert.equal(t.notes.at(-1), `ask ${ASK} → ok (proposed: set the clock to 22:00) (Authorized) answered`)
   assert.equal(t.gate.requests.length, 6, 'the ask and its proposal')
 })
 
 test("the stand-in never proposes: the script answering in a model's place keeps its line, is noted nowhere and the keeper is never asked; the scripted provider chosen on purpose does propose", async () => {
   const t = tier()
-  const standIn = t.op.ask(['Rust'], 'hi')
+  const standIn = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   t.mind.finish(LINE, 'scripted', 'no model is answering on this machine')
   const s = await within(standIn.result)
@@ -745,12 +747,12 @@ test("the stand-in never proposes: the script answering in a model's place keeps
   assert.deepEqual([t.op.acts.pending(), t.op.acts.log(), t.sim.calls, t.notes, t.moments], [null, [], [], [], []])
   assert.equal(t.gate.requests.length, 1, 'the ask alone')
   // The scripted provider chosen on purpose answers with the same reason and no stand-in: a whole answer, read as one.
-  const chosen = t.op.ask(['Rust'], 'hi')
+  const chosen = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   t.mind.finish(LINE, 'scripted')
   const w = await within(chosen.result)
   assert.deepEqual([w.text, w.act?.kind, t.op.acts.pending()?.sentence], ['ok', 'proposed', 'set the clock to 22:00'])
-  assert.equal(t.notes.at(-1), 'ask hi → ok (proposed: set the clock to 22:00) (Authorized) answered')
+  assert.equal(t.notes.at(-1), `ask ${ASK} → ok (proposed: set the clock to 22:00) (Authorized) answered`)
 })
 
 test("a swarm step's line is text: the orchestrator's ask never proposes, the step keeps its line, the keeper writes nothing", async () => {
@@ -773,7 +775,7 @@ test("a swarm step's line is text: the orchestrator's ask never proposes, the st
 
 test('no proposal waits past a lock: lock withdraws it in the chain and the memory, the OK is refused as locked, and nothing ran', async () => {
   const t = tier()
-  const a = t.op.ask(['Rust'], 'hi')
+  const a = t.op.ask(['Rust'], ASK)
   t.mind.say('text', 'ok\nACTION: quality lite')
   t.mind.finish('ok\nACTION: quality lite')
   assert.equal((await within(a.result)).act?.kind, 'proposed')
@@ -790,7 +792,7 @@ test('no proposal waits past a lock: lock withdraws it in the chain and the memo
   assert.equal(t.op.acts.list().length, 7)
   // Unlocked again, the floor is free: a new ask proposes act 2.
   t.op.unlock()
-  const b = t.op.ask(['Rust'], 'hi')
+  const b = t.op.ask(['Rust'], ASK)
   t.mind.say('text', LINE)
   t.mind.finish(LINE)
   assert.equal((await within(b.result)).act?.kind === 'proposed' ? t.op.acts.pending()?.seq : 0, 2)

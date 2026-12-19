@@ -169,8 +169,6 @@ export const BASE_REALITY = [
   'You may be told what you remember of the operator, oldest first: use it only where it helps with the question.',
   'You may be told where you stand right now and what just happened between you and the player: speak from that place and moment, as someone who was there.',
   'Be brief and practical. Plain text: no headings, no tables.',
-  // The one city action an answer may end with (06_Make_Decisions/actions.ts): in the shared prefix, so every provider sends it.
-  ...ACTION_RULES,
 ].join('\n')
 
 /** What follows the base reality when nobody is bound to the request: the expertise rule has no one to apply to. */
@@ -185,22 +183,26 @@ export const NO_ONE_BOUND = "No one is tethered for this request: you speak as t
 export const TALK_PROMPT = [...AGENT_CONDUCT_LINES, "No one is tethered for this request: you speak as the city's guide, in conversation."].join('\n')
 
 /**
- * The system prompt every provider sends for `req`: TALK_PROMPT for a conversation (its people, memories, moment and
- * steering, which a conversation does not carry, are not read), else systemPrompt with the request's steering.
+ * The system prompt every provider sends for `req`: TALK_PROMPT for a conversation (its people, memories, moment,
+ * steering and act, which a conversation does not carry, are not read), else systemPrompt with the request's steering
+ * and, on an ask for a change (AnswerRequest.act), the city action rules.
  */
-export function systemFor(req: Pick<MindRequest, 'tethers' | 'memories' | 'context' | 'steering' | 'talk'>): string {
-  return req.talk === true ? TALK_PROMPT : systemPrompt(req.tethers, req.memories, req.context, req.steering)
+export function systemFor(req: Pick<MindRequest, 'tethers' | 'memories' | 'context' | 'steering' | 'talk' | 'act'>): string {
+  return req.talk === true ? TALK_PROMPT : systemPrompt(req.tethers, req.memories, req.context, req.steering, req.act === true)
 }
 
 /**
  * The system prompt for an answer given for the people a task is bound to: the base reality, then who they are, the
  * skills they bring as the whole of the expertise, the operator's steering lines (09_Cognition/features.ts
  * steeringLines: fixed text, rarely changed, so it sits before the memories and the moment), and what each remembers
- * of the operator (oldest first; only the people bound, only what the memory gave). The same people with the same
- * memories and the same steering always give the same prompt; no steering gives the prompt as it was.
+ * of the operator (oldest first; only the people bound, only what the memory gave). With `act` (an ask that reads as
+ * a request for a change, 06_Make_Decisions/actions.ts asksForChange), the city action rules come after the memories
+ * and before the here and now; without it no line of them is told. The same people with the same memories, the same
+ * steering and the same `act` always give the same prompt; no steering gives the prompt as it was.
  */
-export function systemPrompt(tethers: readonly GateTether[], memories: readonly Memories[] = [], context: readonly AgentContext[] = [], steering: readonly string[] = []): string {
-  // Nobody bound (the onboarding's guide rewording a line): no person and no expertise to name, so none is invented.
+export function systemPrompt(tethers: readonly GateTether[], memories: readonly Memories[] = [], context: readonly AgentContext[] = [], steering: readonly string[] = [], act = false): string {
+  // Nobody bound (the onboarding's guide rewording a line): no person and no expertise to name, so none is invented,
+  // and no city action is taught: nobody could propose one.
   if (!tethers.length) return [BASE_REALITY, NO_ONE_BOUND].join('\n')
   const skills = [...new Set(tethers.flatMap((t) => t.skills))]
   const who = tethers.map((t) => `agent ${t.agent} (${t.skills.join(', ')})`).join(' and ')
@@ -215,6 +217,8 @@ export function systemPrompt(tethers: readonly GateTether[], memories: readonly 
     `Your expertise is exactly: ${skills.join(', ')}.`,
     ...steering,
     ...history,
+    // The one city action an answer may end with (06_Make_Decisions/actions.ts), told only on an ask for a change.
+    ...(act ? ACTION_RULES : []),
     ...now,
   ].join('\n')
 }

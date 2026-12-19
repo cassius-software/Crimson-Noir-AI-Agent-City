@@ -139,10 +139,6 @@ test('the system prompt is the bound people\'s skills: who they are, all they kn
     'You may be told what you remember of the operator, oldest first: use it only where it helps with the question.',
     'You may be told where you stand right now and what just happened between you and the player: speak from that place and moment, as someone who was there.',
     'Be brief and practical. Plain text: no headings, no tables.',
-    'City actions: to ask the operator for one change to the city, write your answer, then the action alone on the last line, exactly like this example:',
-    'ACTION: time 20:00',
-    'The actions: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.',
-    'One ACTION line at most, and none when nothing needs changing (ACTION: none also means none). The operator sees it and allows or refuses it before anything happens, so never say that it happened.',
     'You are answering for agent 17 (Rust, Python).',
     'Your expertise is exactly: Rust, Python.',
   ].join('\n'))
@@ -1027,6 +1023,44 @@ test('the system prompt ends with where each bound person stands and what just h
     '- 17:01 Aurel St & 3rd Ave: the player asked "hi" and you answered "hello"',
   ].join('\n'))
   assert.ok(p.startsWith(plain), 'the here and now comes last, so the cached prefix is untouched')
+})
+
+test('the city action rules are told only on an ask for a change (act): after the memories, before the here and now; no other prompt teaches the line', () => {
+  const bound = [{ agent: 11, serial: 1, skills: ['Rust'] }]
+  const memories = [{ agent: 11, lines: ['2 h ago: you were asked over for Rust and joined the operator'] }]
+  const moment = { who: 'the player', what: 'asked "hi" and you answered "hello"', where: 'Aurel St & 3rd Ave', at: 5, clock: '17:01' }
+  const context = [{ agent: 11, surroundings: 'Standing at Lakefront Metro.', recent: [moment] }]
+  const steering = ['Steering: hold frame health at 80%.']
+  const TAUGHT = /ACTION|City actions|HH:MM|The actions/
+  // No prompt without act carries a word of the rules: the base reality, a tethered prompt in every form, the guide's
+  // prompt and a conversation's.
+  for (const p of [BASE_REALITY, systemPrompt(bound), systemPrompt(bound, memories, context, steering), systemPrompt([]), TALK_PROMPT,
+    systemFor({ tethers: bound, memories, context, steering }), systemFor({ tethers: bound, act: false }), systemPrompt(bound, memories, context, steering, false)]) {
+    assert.doesNotMatch(p, TAUGHT, p)
+  }
+  // With act: the four lines, after the memories and before the here and now; nothing else moves.
+  const taught = systemPrompt(bound, memories, context, steering, true)
+  assert.equal(taught, [
+    BASE_REALITY,
+    'You are answering for agent 11 (Rust).',
+    'Your expertise is exactly: Rust.',
+    'Steering: hold frame health at 80%.',
+    'Agent 11 remembers, oldest first:',
+    '- 2 h ago: you were asked over for Rust and joined the operator',
+    ...ACTION_RULES,
+    'Agent 11, right now:',
+    '- Standing at Lakefront Metro.',
+    'Just before this, oldest first:',
+    '- 17:01 Aurel St & 3rd Ave: the player asked "hi" and you answered "hello"',
+  ].join('\n'))
+  assert.equal(systemPrompt(bound, [], [], [], true), [systemPrompt(bound), ...ACTION_RULES].join('\n'), 'nothing remembered and nothing here: the rules close the prompt')
+  assert.ok(taught.startsWith(`${BASE_REALITY}\nYou are answering for agent `), 'the shared prefix is untouched')
+  assert.equal(systemFor({ tethers: bound, memories, context, steering, act: true }), taught)
+  // A conversation never acts: talk wins over act. Nobody bound: the guide's prompt, act or not.
+  assert.equal(systemFor({ tethers: bound, memories, talk: true, act: true }), TALK_PROMPT)
+  assert.equal(systemFor({ tethers: [], act: true }), systemPrompt([]))
+  assert.equal(systemPrompt([], [], [], [], true), systemPrompt([]))
+  assert.notEqual(promptHash(taught), promptHash(systemPrompt(bound, memories, context, steering)), 'the audit tells a taught prompt from the rest')
 })
 
 test('placementOf: Ollama\'s context_length as ctx when it is a whole number from 1 to 2^24; without one the placement is as it was', async () => {
