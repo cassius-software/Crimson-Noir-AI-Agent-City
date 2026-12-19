@@ -182,7 +182,7 @@ function shellReader(ask: (offset: number) => Promise<unknown>, chunk: number, w
  * handed back, so a file that cannot be read says so as the fetch's own refusal. The shell ends the file with an
  * empty read. `signal` stops it between reads. One read is in flight at a time.
  */
-async function shellResponse(read: ShellRead, signal: AbortSignal | undefined, headers: Record<string, string>) {
+async function shellResponse(read: ShellRead, signal: AbortSignal | null | undefined, headers: Record<string, string>) {
   signal?.throwIfAborted()
   // The first piece, read now; `offset` is how far the reads have come.
   let first: Uint8Array | null = await read(0)
