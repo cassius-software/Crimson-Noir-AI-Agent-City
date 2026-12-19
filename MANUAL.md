@@ -4888,7 +4888,8 @@ HRTF-panned sources:
   (`transmissionLoss`: masonry is number for number the occlusion the speech voice has always had; glass is
   lighter), and one heard from another street is halved again but never silent (`eavesdrop`), so you can listen
   in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
-  worker, so every voice there is dry.
+  worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
+  shadow with a depth (see Vehicles, Car sound, Behind the buildings).
 - **Closed captions** (`07_Execute_Actions/captions.ts`). Every sound's start, change and stop is reported by the
   soundscape as a plain event (`onSound`), and `CaptionTrack` turns the stream into at most a few lines: one line
   per continuing sound, refreshed rather than repeated; a change retexts its line in place; a stopped line stays
@@ -5378,20 +5379,33 @@ is no sample of any real car in the city.
   ends on a shut throttle too, so an open pipe often answers with a crackle.
 - **Air brakes.** A coach or a box truck that comes to rest after rolling faster than 2 m/s exhausts its brakes: a
   hiss of about half a second at the vehicle. Creeping forward in a queue does not.
+- **Behind the buildings** (`acoustics.ts` `shadowOf`, `audio.ts` `BEHIND`). A car with a building between it and
+  your head is in that building's shadow. Sound bends round a corner, less of it and duller the further it has to
+  bend, so the shadow has a depth: when the straight line is stopped, the car and then your head are tried 2, 6 and
+  14 m to either side across the line of sight, and the first step that finds a way round sets the depth (a quarter,
+  a half, three quarters; none within reach is the whole of it). One more line, raised 6 m above both ends, tells a
+  single storey from a tower: sound also comes over a low roof, so such a shadow is never deeper than 0.7. A voice's
+  two places pass through one low-pass and one level, both moved by ratio with the depth, down to 650 Hz and 0.32
+  deep behind a block, over a quarter of a second; the street's echo is fed what got round the corner, and a little
+  more of it. The driven car is never in shadow. The city's buildings are indexed by block (`boxGrid`), so every
+  car within earshot is asked every frame, from each player's own head on a split screen.
 - **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
   brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
 - **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
-  Chrome for twenty-three scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
-  switched off, lifts, a coach pulling up in a street) and its levels and spectra read. Nobody has listened to it on
+  Chrome for twenty-five scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
+  switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block) and its levels and
+  spectra read. Nobody has listened to it on
   a speaker or a headset yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
   both down, so how well it stands out there is for an ear to say; in the Garage it measures 12 to 20 dB over the
   idle. A door is heard only for a car that has a voice, the cars the city parks never start or stop by themselves,
   and a build's exhaust is heard only on the car you take.
 
 What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal, emitter places, the starter, the
-crackle, the door and the air let go (`carSound.test.ts`, 23 tests), and that a voice takes its car's powertrain,
+crackle, the door and the air let go (`carSound.test.ts`, 23 tests), that a voice takes its car's powertrain,
 places the exhaust, follows the throttle, revs in the Garage, starts and stops with its car, crackles at the tips,
-sighs, hisses, and fades whole before it changes car (`audio.test.ts`).
+sighs, hisses, closes up behind a building and fades whole before it changes car (`audio.test.ts`), and that the
+shadow's index stops exactly the lines a search of every building stops, deepens by degrees behind a corner and
+is the same from either end (`acoustics.test.ts`).
 
 ### The fixed track network
 

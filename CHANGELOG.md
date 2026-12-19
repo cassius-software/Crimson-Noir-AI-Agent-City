@@ -82,6 +82,17 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser does. What it is
   not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no other browser, and
   no speaker, has played it.
+- **A car behind a building sounds like it.** Every car was heard as if nothing stood between it and you. Now the
+  buildings between throw a shadow on its sound: when the straight line from your head to the car is stopped, the
+  city looks for the nearest way round (the car, then your own head, moved 2, 6 and 14 m to either side) and the
+  shadow is as deep as that way is far, so a car turning behind a block dulls and fades by degrees instead of at a
+  stroke, and one behind a single-storey shop, whose roof sound also comes over, is never as hidden as one behind
+  a tower. Deep in shadow the car keeps its low rumble, loses its highs (a low-pass at 650 Hz) and about two thirds
+  of its level, and more of what is left is the street's echo. Rendered offline, a coupe driving behind a tower
+  block 40 m off falls 7 dB overall, 15 dB between 800 Hz and 2 kHz and some 30 dB above that, over a second and a
+  half. Your own car is never hidden from you. The buildings are indexed by block, so asking costs about three
+  millionths of a second a car. 5 new tests hold it. What it is not: heard by nobody yet; a shadow has no echo off the far wall of its own
+  street; and a region's buildings count only where the page knows them.
 - **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px
   across the header, the minimap, Sloane's chip, the stick and up to six buttons stood at full strength over the city
   all the time. Now each fades to a ghost of itself once it has been read: the header and the readouts to 0.30, the

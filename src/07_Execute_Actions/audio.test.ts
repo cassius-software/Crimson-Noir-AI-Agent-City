@@ -22,6 +22,7 @@ import {
   dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, listenerBasis, muffle, murmurLayout, murmurLevel,
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
+  BEHIND, behindCutoff, behindLevel, shadeOf,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
 import { CAR, KIND } from './car.ts'
@@ -2066,6 +2067,7 @@ interface TrainVoice {
   raspGain: { param: FakeParam }; raspDepth: { param: FakeParam }; whineGain: { param: FakeParam }; squealGain: { param: FakeParam }
   formants: [FakeBiquad, FakeBiquad]; raspBand: FakeBiquad; oscs: [FakeOsc, FakeOsc, FakeOsc]
   popGain: { param: FakeParam }; popBand: FakeBiquad; airGain: { param: FakeParam }; airBand: FakeBiquad
+  wallCut: { param: FakeParam }; wallGain: { param: FakeParam }
 }
 const trainsOf = (s: Soundscape) => (s as unknown as { graph: { voices: TrainVoice[]; waves: Record<string, [unknown, unknown, unknown]> } }).graph
 const voiceOf = (s: Soundscape, index: number): TrainVoice => trainsOf(s).voices.find((v) => v.car === index)!
@@ -2683,4 +2685,98 @@ test('air brakes exhaust once as a coach comes to rest, and a squeal is captione
   for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
   assert.equal(tyres().at(-1)!.phase, 'stop')
   s.dispose()
+}))
+
+test('a car behind the buildings is duller and quieter by ratio, and more of it is the street\'s echo; a voice takes a hidden car as it is, and nothing hides a driver\'s own', withFakes(() => {
+  // The numbers: in the open nothing is touched; half the shade is half the way in octaves and in decibels.
+  assert.equal(behindCutoff(0), BEHIND.open)
+  assert.equal(behindLevel(0), 1)
+  near(behindCutoff(1), BEHIND.deep, 1e-9)
+  near(behindLevel(1), BEHIND.level, 1e-12)
+  near(behindCutoff(0.5), Math.sqrt(BEHIND.open * BEHIND.deep), 1e-6)
+  near(behindLevel(0.5), Math.sqrt(BEHIND.level), 1e-12)
+  assert.deepEqual([undefined, Number.NaN, -1, 0, 0.25, 1, 2, Infinity].map(shadeOf), [0, 0, 0, 0, 0.25, 1, 1, 1])
+  assert.ok(BEHIND.deep > 300 && BEHIND.deep < 1500, 'the engine\'s own note still gets round a corner')
+  assert.ok(BEHIND.level > 0.2 && BEHIND.level < 0.7 && BEHIND.wetter > 0 && BEHIND.wetter <= 1)
+  assert.ok(BEHIND.glide > OCCLUSION.glide * 2, 'a car goes behind a corner by degrees; a talker steps behind a wall')
+  assert.ok(BEHIND.open >= CABIN.open, 'open is open')
+
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
+  assert.ok(cabin)
+  // The graph: both of a voice's places pass through one low-pass and one level on their way to the bus, born open;
+  // the echo's send is taken after them, so what rings in this street is what got round the corner.
+  for (const v of trainsOf(s).voices) {
+    const wall = ctx.of(FakeBiquad).find((b) => b.frequency === v.wallCut.param)!
+    const level = ctx.of(FakeGain).find((gn) => gn.gain === v.wallGain.param)!
+    assert.ok(wall && level)
+    assert.equal(wall.type, 'lowpass')
+    assert.equal(wall.frequency.value, BEHIND.open)
+    assert.equal(wall.frequency.automationRate, 'k-rate')
+    assert.equal(level.gain.value, 1)
+    /** A node's outputs, read through a call (an assertion on one reading narrows nothing for the next). */
+    const outs = (n: FakeNode): FakeNode[] => n.outputs
+    const send = ctx.of(FakeGain).find((gn) => gn.gain === sendOf(v as unknown as VoiceView)!.param)!
+    assert.ok(send)
+    assert.deepEqual(outs(wall), [level])
+    assert.deepEqual(outs(level), [cabin, send], 'to the bus, and into the send')
+    for (const place of [v.pan.node, v.tail.node]) assert.deepEqual(outs(place), [wall], 'through the wall, and by no other way')
+  }
+
+  // Three cars 30 m off, alike but for the buildings between: in plain view, half hidden, deep behind a block.
+  const cars: CarSample[] = [{ ...car(200, 235, 9, 0), kind: KIND.sedan }, { ...car(201, 235, 9, 0), kind: KIND.sedan, shade: 0.5 }, { ...car(199, 235, 9, 0), kind: KIND.sedan, shade: 1 }]
+  for (let i = 0; i < 12; i++) tick(s, frame({ cars, room: CANYON }))
+  const open = voiceOf(s, 0), half = voiceOf(s, 1), deep = voiceOf(s, 2)
+  assert.equal(open.wallCut.param.target, BEHIND.open)
+  assert.equal(open.wallGain.param.target, 1)
+  near(half.wallCut.param.target, behindCutoff(0.5), 1e-6)
+  near(half.wallGain.param.target, behindLevel(0.5), 1e-9)
+  near(deep.wallCut.param.target, BEHIND.deep, 1e-6)
+  near(deep.wallGain.param.target, BEHIND.level, 1e-9)
+  // A voice takes its car while it is silent: the wall is set there and then, not swept down from the open.
+  for (const v of [half, deep]) {
+    const kinds = [v.wallCut.param, v.wallGain.param].map((p) => p.events.filter((e) => e.kind !== 'cancel').map((e) => e.kind))
+    assert.deepEqual(kinds, [['set'], ['set']], 'one step, at the hand-over')
+  }
+  // The engine and the tyres are what they are for any car at that speed and distance: the wall alone tells them apart.
+  near(deep.engineGain.param.target, open.engineGain.param.target, open.engineGain.param.target * 0.02)
+  near(deep.tyreGain.param.target, open.tyreGain.param.target, open.tyreGain.param.target * 0.02)
+  // More of a hidden car is the street's echo.
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars, room: CANYON }))
+  const wet = (v: TrainVoice) => sendOf(v as unknown as VoiceView)!.param.target
+  assert.ok(wet(open) > 0)
+  near(wet(half) / wet(open), 1 + BEHIND.wetter * 0.5, 0.02)
+  near(wet(deep) / wet(open), 1 + BEHIND.wetter, 0.02)
+
+  // The first car drives behind the block: its wall closes at the slow glide, to where the shade says.
+  cars[0] = { ...cars[0], shade: 0.75 }
+  const before = open.wallCut.param.events.length
+  tick(s, frame({ cars, room: CANYON }))
+  const closing = open.wallCut.param.events[open.wallCut.param.events.length - 1]
+  assert.ok(open.wallCut.param.events.length > before)
+  assert.equal(closing.kind, 'target')
+  assert.equal((closing as { tau: number }).tau, BEHIND.glide)
+  near(closing.v, behindCutoff(0.75), 1e-6)
+  near(open.wallGain.param.target, behindLevel(0.75), 1e-9)
+  // And out again.
+  cars[0] = { ...cars[0], shade: 0 }
+  tick(s, frame({ cars, room: CANYON }))
+  assert.equal(open.wallCut.param.target, BEHIND.open)
+  assert.equal(open.wallGain.param.target, 1)
+  s.dispose()
+
+  // The driven car is never hidden from its driver, in the seat or from the camera behind it, whatever the frame says.
+  for (const interior of [true, false]) {
+    const own = new Soundscape()
+    own.unlock()
+    const mine: CarSample[] = [{ ...car(200, 205, 9, 0, true), kind: KIND.coupe, shade: 1 }]
+    for (let i = 0; i < 12; i++) tick(own, frame({ cars: mine, interior, room: CANYON }))
+    const v = voiceOf(own, 0)
+    assert.equal(v.wallCut.param.target, BEHIND.open, `interior ${interior}`)
+    assert.equal(v.wallGain.param.target, 1)
+    own.dispose()
+  }
 }))

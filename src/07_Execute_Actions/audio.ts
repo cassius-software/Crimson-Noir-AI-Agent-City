@@ -46,8 +46,10 @@ export interface AudioFrame {
    * (−1..1, the sign is the direction), its velocity over the ground (a tyre squeals by how fast it slides sideways),
    * its handbrake, the exhaust its build wears (carBuild.ts `exhaust`), and whether its engine runs (false: a parked
    * car with nobody at its wheel, which is silent; the pass it turns true the door shuts and the engine is started).
+   * `shade` is how far behind the buildings it is from this listener, 0 in the open to 1 deep behind a block
+   * (acoustics.ts shadowOf; absent: in the open).
    */
-  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; kind?: number; throttle?: number; vx?: number; vz?: number; handbrake?: boolean; pipe?: number; running?: boolean }[]
+  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; kind?: number; throttle?: number; vx?: number; vz?: number; handbrake?: boolean; pipe?: number; running?: boolean; shade?: number }[]
   crowd: { near: number; waiting: number; crossing: number }   // agents drawn near the camera, waiting, crossing
   daylight: number                                              // 0 night … 1 day
   walk: { ew: boolean; ns: boolean }                            // walk signal active per axis
@@ -249,6 +251,36 @@ export const CABIN = {
   /** Own engine sits this far under the listener's ears, m (with engineBay: where the seat is from the car's voices). */
   drop: 0.5,
 } as const
+
+/**
+ * A car behind the buildings (AudioFrame.cars `shade`, 0..1): what reaches the ear has bent round a corner or come
+ * down the street off the walls, so it is duller, quieter and more of it is the street's own echo. At full shade the
+ * voice's low-pass sits at `deep` Hz and its level at `level`; between, both move by ratio (half the shade is half
+ * the way in octaves and in decibels). The echo is fed what got round the corner, and its send rises by `wetter` of
+ * itself at full shade. `glide` is slow beside a voice's wall (OCCLUSION.glide): a car goes behind a corner by degrees.
+ */
+export const BEHIND = {
+  open: 20000,
+  deep: 650,
+  level: 0.32,
+  wetter: 0.8,
+  glide: 0.25,
+} as const
+
+/** A shade made safe: 0 when absent or not a number, never under 0 or over 1. */
+export function shadeOf(shade: number | undefined): number {
+  return shade !== undefined && shade > 0 ? (shade < 1 ? shade : 1) : 0
+}
+
+/** The low-pass a car's voice is heard through at `shade` (0..1), Hz: BEHIND.open in the open, BEHIND.deep at 1. */
+export function behindCutoff(shade: number): number {
+  return BEHIND.open * (BEHIND.deep / BEHIND.open) ** shadeOf(shade)
+}
+
+/** The level factor of a car's voice at `shade` (0..1): 1 in the open, BEHIND.level at 1. */
+export function behindLevel(shade: number): number {
+  return BEHIND.level ** shadeOf(shade)
+}
 
 /**
  * The recruitment cue: a soft rising pair of notes placed where someone the operator asked over stands, so the
@@ -1018,6 +1050,9 @@ interface CarVoice {
   /** A sliding tyre's squeal. */
   squealCut: Knob
   squealGain: Knob
+  /** The buildings between the car and the ear (BEHIND): both panners pass through this low-pass and this level. */
+  wallCut: Knob
+  wallGain: Knob
   /** A crackle's bangs: a band of the noise let out at the tips (struck, never held), and the band, which the pipe sets. */
   popGain: Knob
   popBand: BiquadFilterNode
@@ -1492,7 +1527,11 @@ export class Soundscape {
       const squeal = squealLevel(slip, speed, c.handbrake === true)
       v.squealCut.glide(squealHz(slip) * v.scale * doppler, now, 0.05)
       v.squealGain.glide(squeal * TRAIN.squeal * rubber, now, 0.05)
-      v.send?.glide(own ? 0 : wet * eavesdrop(Math.hypot(x - L.x, z - L.z), 0).reverbSend, now, REVERB.glide)
+      // Behind the buildings it is duller and quieter, and more of what is heard is the street's echo of it.
+      const shade = c.player ? 0 : shadeOf(c.shade)
+      v.wallCut.glide(behindCutoff(shade), now, BEHIND.glide)
+      v.wallGain.glide(behindLevel(shade), now, BEHIND.glide)
+      v.send?.glide(own ? 0 : wet * eavesdrop(Math.hypot(x - L.x, z - L.z), 0).reverbSend * (1 + BEHIND.wetter * shade), now, REVERB.glide)
       this.captionVoice(v, own, !ended, starting ? (START.alive > 0 ? 'starting' : 'door') : '', speed, doppler, shift, tyres > engine + exhaust, squeal >= TRAIN.squealHeard, now)
     }
 
@@ -2131,12 +2170,22 @@ export class Soundscape {
     let hrtf = true
     const voices: CarVoice[] = []
     for (let j = 0; j < this.voiceCount; j++) {
+      // Both of a car's places are heard through whatever stands between the car and the ear (BEHIND): one low-pass
+      // and one level after the panners, open and at 1 for a car in plain view. The echo's send is taken after them:
+      // what sets this street ringing is what got round the corner, not the car as it sounds in its own street.
+      const wall = ctx.createBiquadFilter()
+      wall.type = 'lowpass'
+      wall.frequency.value = BEHIND.open
+      wall.Q.value = 0.707
+      const wallGain = ctx.createGain()
+      wall.connect(wallGain)
+      wallGain.connect(bus)
       const pan = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
       hrtf &&= pan.hrtf
-      pan.node.connect(bus)
+      pan.node.connect(wall)
       const tail = new Spatial(ctx, VOICE.refDistance, VOICE.rolloff, this.head)
       hrtf &&= tail.hrtf
-      tail.node.connect(bus)
+      tail.node.connect(wall)
       const osc = ctx.createOscillator()
       osc.setPeriodicWave(waves[first.id][0])
       osc.frequency.value = ENGINE.idleRpm * ENGINE.fundamental
@@ -2249,13 +2298,14 @@ export class Soundscape {
         whineGain: new Knob(whineGain.gain, 0.0005),
         squealCut: new Knob(kRate(squealFilter.frequency), 0, 0.01),
         squealGain: new Knob(squealGain.gain, 0.002),
+        wallCut: new Knob(kRate(wall.frequency), 0, 0.01), wallGain: new Knob(wallGain.gain, 0.002),
         popGain: new Knob(popGain.gain, 0.002), popBand, airBand, airGain: new Knob(airGain.gain, 0.002),
         oscs: [osc, pipeOsc, whineOsc],
         waves: first.id, train: first, kind: 0, wheel: wheelRadiusOf(0), pipe: 0, rpm: first.idleRpm, boost: 0, load: 0.3, cutUntil: -Infinity, blipAt: -Infinity,
         pull: 0, rolled: 0, squeal: false, door: Number.NaN, cranked: false,
         sources: [osc, pipeOsc, whineOsc, hiss],
         car: -1, fading: false, switchAt: 0, gear: 0, speed: 0, accel: 0, scale: 1,
-        send: convolver ? sendFor(ctx, [pan.node, tail.node], convolver) : null, x: Number.NaN, z: Number.NaN, word: '', tyres: false, captionAt: -Infinity,
+        send: convolver ? sendFor(ctx, wallGain, convolver) : null, x: Number.NaN, z: Number.NaN, word: '', tyres: false, captionAt: -Infinity,
       })
     }
 
@@ -2458,6 +2508,10 @@ export class Soundscape {
     }
     this.fitPipe(v, now)
     setParam(v.raspBand.frequency, train.rasp[0], now)
+    // Taken where it is: a voice handed from a car in plain view to one behind a block does not sweep down to it.
+    const shade = c.player ? 0 : shadeOf(c.shade)
+    v.wallCut.jump(behindCutoff(shade), now)
+    v.wallGain.jump(behindLevel(shade), now)
     const fx = Math.sin(c.heading), fz = Math.cos(c.heading)
     emittersOf(kind, pipeOf(v.pipe), EMIT)
     const x = c.x + fx * EMIT.engine[0], z = c.z + fz * EMIT.engine[0]

@@ -128,8 +128,8 @@ import { PersonReadings } from '../09_Cognition/personFeatures.ts'
 import { operatorBridge, type Awareness, type Diary, type Mind, type SimControls, type SkillGate, type SpeechClip, type SpeechOut, type Utterance, type Voice, type EliteVault } from './operator.ts'
 import type { CityKnobs } from '../06_Make_Decisions/actions.ts'
 import { applyQuality, refitPixelRatio, type QualityTargets } from './quality.ts'
-import { CAPTION_REFRESH, SPEECH, Soundscape, sharedAudioContext, wallsBetween, type AudioFrame, type PeerVoice } from './audio.ts'
-import { roomAt, type Room } from './acoustics.ts'
+import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBetween, type AudioFrame, type PeerVoice } from './audio.ts'
+import { boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
 import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
@@ -140,6 +140,8 @@ import type { TalkHost, TalkScan } from './talk.ts'
 
 /** POSE.mode of a parked car (simProtocol.ts MODES): nobody at its wheel, the kind of car a player may take. */
 const PARKED = MODES.indexOf('parked')
+/** Past this a car is given no voice (audio.ts assignVoices), so the buildings between are not looked for, m. */
+const EARSHOT = VOICE.maxDistance * VOICE.release
 
 /**
  * Where Engine.create has got to, for the boot veil's 'Still starting' line (bootFailure.ts BOOT_STAGE): a player who
@@ -847,6 +849,8 @@ export class Engine {
    * street window its buildings too (transit.ts craftBoxesOf), whose walls otherwise live in the worker alone.
    */
   private readonly talkBoxes: readonly Box[]
+  /** The same buildings by block (acoustics.ts boxGrid), for the shadow they throw on a car's sound (soundFrame). */
+  private readonly shadows: BoxGrid
   /** The browser voice whose caption is kept alive (talkCaption): its row (−1 for none), label, last refresh (audio clock, s). */
   private readonly talkCaptioned = { row: -1, label: '', at: 0 }
   /** The soundscape's closed captions (captions.ts), fed by every sound event with the head pose as the listener. */
@@ -1039,6 +1043,7 @@ export class Engine {
     this.hints = p.hints
     this.world = p.world
     this.talkBoxes = p.talkBoxes
+    this.shadows = boxGrid(p.talkBoxes)
     this.crowd = p.crowd
     this.sim = p.sim
     this.view = p.view
@@ -3732,6 +3737,7 @@ export class Engine {
     f.listener.yaw = cam.rotation.y; f.listener.pitch = cam.rotation.x
     const p = st.poses
     const kinds = this.sim.meta.kind
+    const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z
     for (let i = 0; i < f.cars.length; i++) {
       const c = f.cars[i], o = i * POSE.stride
       c.x = p[o + POSE.x]; c.z = p[o + POSE.z]; c.heading = p[o + POSE.heading]; c.speed = p[o + POSE.speed]; c.player = i === driving
@@ -3741,6 +3747,10 @@ export class Engine {
       c.pipe = this.built.buildOf(i)?.exhaust ?? 0
       // A parked car has nobody at its wheel and its engine is off; taking it starts it.
       c.running = p[o + POSE.mode] !== PARKED
+      // How far behind the buildings it is from this head (acoustics.ts shadowOf), asked of a car near enough to be
+      // given a voice. Nothing hides a car from its own driver, wherever the camera behind it has got to.
+      const dx = c.x - ex, dz = c.z - ez
+      c.shade = i === driving || !(dx * dx + dz * dz <= EARSHOT * EARSHOT) ? 0 : shadowOf(this.shadows, ex, ey, ez, c.x, VOICE.height, c.z)
     }
     f.crowd.near = this.crowd.stats.drawnNear; f.crowd.waiting = st.crowd.stats.waiting; f.crowd.crossing = st.crowd.stats.crossing
     f.daylight = this.sun.daylight
