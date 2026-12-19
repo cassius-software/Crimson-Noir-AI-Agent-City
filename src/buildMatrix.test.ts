@@ -11,7 +11,8 @@
  * its QEMU boot), what `host` and `all` select, the command line's exits, the workflow that runs every buildable
  * target on its own runner with GitHub's own actions alone, the Linux and macOS jobs that carry the model and check
  * what they built before any upload, the Windows app's .msi, the release dispatch, the package script and the
- * manual's section.
+ * manual's section, and the Android app's microphone: its two permissions added to the generated manifest and read
+ * back from the signed .apk.
  * What breaks if it is removed? A target can silently become a shell string, drop out of the workflow, or build the
  * page twice, and the docs can name a command that no longer exists.
  */
@@ -42,6 +43,8 @@ const LINUX = host('linux', 'x64')
 const CTX = { out: '/tmp/out', version: '1.0.0-stable-beta', media: true, dryRun: true }
 /** The targets that carry the app's model and run it themselves. */
 const CARRIERS = ['linux-x64', 'linux-arm64', 'macos-universal']
+/** The Android build's steps that are not programs. */
+const ANDROID_KINDS = ['android-mic', 'sign-apk', 'apk-permissions']
 
 test('the ten targets, in the order the plan names them, each saying what it makes', () => {
   assert.deepEqual(IDS, ['windows-x64', 'windows-arm64', 'linux-x64', 'linux-arm64', 'macos-universal', 'android-apk', 'ios-ipa', 'uefi-x64', 'uefi-arm64', 'uefi-riscv64'])
@@ -364,8 +367,10 @@ test('every plan is programs with argument vectors, never a shell line; every Ta
     const steps = t.plan(CTX)
     assert.ok(steps.length > 0, t.id)
     for (const s of steps) {
-      // Besides programs: the APK's signing, and on Linux and macOS a file the build needs (the model) and folders it tidies.
-      if (s.kind !== 'run') { assert.ok(s.kind === 'sign-apk' || (CARRIERS.includes(t.id) && (s.kind === 'need' || s.kind === 'tidy')), `${t.id}: ${s.kind}`); continue }
+      // Besides programs: the Android build's own three (the microphone's permissions into the manifest, the signing,
+      // the signed .apk's permissions read back), and on Linux and macOS a file the build needs (the model) and folders
+      // it tidies.
+      if (s.kind !== 'run') { assert.ok((t.id === 'android-apk' && ANDROID_KINDS.includes(s.kind)) || (CARRIERS.includes(t.id) && (s.kind === 'need' || s.kind === 'tidy')), `${t.id}: ${s.kind}`); continue }
       assert.ok(typeof s.cmd === 'string' && Array.isArray(s.argv), `${t.id}: ${JSON.stringify(s)}`)
       // No shell: the one `sh` is the repository's own media script, run by path with its arguments.
       if (s.cmd === 'sh') assert.deepEqual(s.argv!.slice(0, 1), ['tools/build-image.sh'], t.id)
@@ -491,6 +496,82 @@ test('every plan is programs with argument vectors, never a shell line; every Ta
     const machines = t.hosts.flatMap((h) => hosts[h])
     assert.ok(machines.some((h) => m.blocker(t, h) === null), `${t.id}: ${machines.map((h) => m.blocker(t, h)).join('; ')}`)
   }
+})
+
+/** The head of the manifest Tauri's Android template writes (tauri-cli 2.12.2, templates/mobile/android/app/src/main). */
+const TEMPLATE_MANIFEST = [
+  '<?xml version="1.0" encoding="utf-8"?>',
+  '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+  '    <uses-permission android:name="android.permission.INTERNET" />',
+  '',
+  '    <!-- AndroidTV support -->',
+  '    <uses-feature android:name="android.software.leanback" android:required="false" />',
+  '',
+  '    <application',
+  '        android:label="@string/app_name">',
+  '    </application>',
+  '</manifest>',
+  '',
+].join('\n')
+
+test('the Android app declares the microphone\'s two permissions: added after `tauri android init` and before the build, after the template\'s INTERNET line, once; the signed .apk is read back with aapt2 and fails the build without them', () => {
+  assert.deepEqual(m.MIC_PERMISSIONS, ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'])
+  assert.equal(m.ANDROID_MANIFEST, 'src-tauri/gen/android/app/src/main/AndroidManifest.xml')
+  // The order: the project made, the permissions declared, the build, the signing, the signed .apk read back.
+  const steps: Step[] = TARGETS.find((t) => t.id === 'android-apk')!.plan!(CTX)
+  const at = (find: (s: Step) => boolean) => steps.findIndex(find)
+  const init = at((s) => s.argv?.slice(-4, -1).join(' ') === 'android init --ci')
+  const mic = at((s) => s.kind === 'android-mic')
+  const build = at((s) => s.argv?.[1] === 'android' && s.argv?.[2] === 'build')
+  const sign = at((s) => s.kind === 'sign-apk')
+  const read = at((s) => s.kind === 'apk-permissions')
+  assert.ok(init >= 0 && mic === init + 1 && build === mic + 1 && sign === build + 1 && read === sign + 1, `in order: ${[init, mic, build, sign, read]}`)
+  assert.equal(read, steps.length - 1, 'the last step: nothing changes the .apk after it is read')
+  // No other target touches a manifest or an .apk.
+  for (const t of TARGETS.filter((x) => x.id !== 'android-apk' && x.plan)) assert.ok(!t.plan!(CTX).some((s) => ANDROID_KINDS.includes(s.kind)), t.id)
+  // After the INTERNET line, in its indentation; the rest of the template as it was.
+  const done = m.withMicPermissions(TEMPLATE_MANIFEST)
+  assert.equal(done, TEMPLATE_MANIFEST.replace('    <uses-permission android:name="android.permission.INTERNET" />\n', [
+    '    <uses-permission android:name="android.permission.INTERNET" />',
+    '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+    '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+    '',
+  ].join('\n')))
+  assert.equal(m.withMicPermissions(done), done, 'a second run changes nothing')
+  // A manifest with Windows line endings or tabs keeps them; one already declared is not declared twice.
+  const crlf = m.withMicPermissions(TEMPLATE_MANIFEST.replace(/\n/g, '\r\n').replace(/^ {4}<uses/m, '\t<uses'))
+  assert.match(crlf, /\t<uses-permission android:name="android\.permission\.INTERNET" \/>\r\n\t<uses-permission android:name="android\.permission\.RECORD_AUDIO" \/>\r\n\t<uses-permission android:name="android\.permission\.MODIFY_AUDIO_SETTINGS" \/>\r\n/)
+  const half = TEMPLATE_MANIFEST.replace('<application', '<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application')
+  const halfDone = m.withMicPermissions(half)
+  assert.equal(halfDone.split('android.permission.RECORD_AUDIO').length - 1, 1, 'RECORD_AUDIO was there: not again')
+  assert.equal(halfDone.split('android.permission.MODIFY_AUDIO_SETTINGS').length - 1, 1)
+  // A template without the INTERNET line fails loudly, naming the anchor.
+  assert.throws(() => m.withMicPermissions(TEMPLATE_MANIFEST.replace(/^.*INTERNET.*\n/m, '')), /has no <uses-permission android:name="android\.permission\.INTERNET" \/> line .*Tauri's template changed/)
+  assert.throws(() => m.withMicPermissions(''), /Tauri's template changed/)
+  // aapt2's lines (AOSP tools/aapt2/dump/DumpManifest.cpp UsesPermission::Print), one permission each.
+  const dump = [
+    'package: com.crimsonnoir.agentcity',
+    "uses-permission: name='android.permission.INTERNET'",
+    "uses-permission: name='android.permission.RECORD_AUDIO'",
+    "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS' maxSdkVersion='40'",
+    "permission: com.crimsonnoir.agentcity.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    "uses-permission: name='com.crimsonnoir.agentcity.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+    "uses-permission-sdk-23: name='android.permission.CAMERA'",
+    '',
+  ].join('\n')
+  assert.deepEqual(m.dumpedPermissions(dump), ['android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'com.crimsonnoir.agentcity.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', 'android.permission.CAMERA'])
+  assert.deepEqual(m.missingMicPermissions(m.dumpedPermissions(dump)), [])
+  // The .apk CI shipped before this (INTERNET and the app's own receiver permission alone) fails, naming both.
+  const before = "package: com.crimsonnoir.agentcity\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='com.crimsonnoir.agentcity.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'\n"
+  assert.deepEqual(m.missingMicPermissions(m.dumpedPermissions(before)), ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'])
+  assert.deepEqual(m.missingMicPermissions(m.dumpedPermissions('')), m.MIC_PERMISSIONS, 'nothing printed is nothing declared')
+  // The tools: aapt2 from the build-tools folder the signing uses; the steps run in the main loop.
+  const src = readFileSync(SCRIPT, 'utf8')
+  assert.match(src, /const aapt2 = join\(tools, `aapt2\$\{WINDOWS \? '\.exe' : ''\}`\)/)
+  assert.match(src, /run\(aapt2, \['dump', 'permissions', apk\], \{ capture: true \}\)/)
+  assert.match(src, /\} else if \(s\.kind === 'android-mic'\) \{\n[^\n]*\n {10}if \(!dryRun\) micManifest\(\)\n/)
+  assert.match(src, /\} else if \(s\.kind === 'apk-permissions'\) \{\n[^\n]*\n {10}if \(!dryRun\) apkPermissions\(ctx\)\n/)
+  assert.match(src, /if \(missing\.length\) throw new Error\(`\$\{name\} does not declare \$\{missing\.join\(' and '\)\}/)
 })
 
 test('macos-slices.cmake: Metal off and the guard\'s six instruction sets on, FORCE, for the x86_64 slice alone; a line of its own for each slice', () => {

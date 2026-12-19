@@ -30,6 +30,9 @@
  *   built, skipped or failed, and why (the workflow's summary reads it).
  * - A target named by hand that this machine cannot build, or that fails, exits 1; under `all` and `host` only a
  *   failed build does.
+ * The Android project, made afresh by every build (`tauri android init`), gets the two permissions the microphone
+ * needs after its INTERNET line (withMicPermissions), and the signed .apk is read back with aapt2 to show both are
+ * declared (apkPermissions); a build without them fails.
  * What breaks if it is removed? Each platform's build is a page of instructions again, and the release carries only
  * the Windows app and the OS media.
  */
@@ -293,7 +296,9 @@ const NO_PAGE_BUILD = JSON.stringify({ build: { beforeBuildCommand: '' } })
  * and the macOS .dmg, each carrying the model); `page`: false for a target that does not carry the page;
  * `unsupported`: the reason no machine builds it yet (none today). A program step may carry `env`, variables set for
  * that program alone (the macOS build's: macEnv). Besides programs, a plan's steps are `need` (a file that must be
- * there, with how to put it there) and `tidy` (folders removed once used).
+ * there, with how to put it there), `tidy` (folders removed once used), and the Android build's own three:
+ * `android-mic` (the microphone's permissions into the generated manifest), `sign-apk` and `apk-permissions` (the
+ * signed .apk's permissions read back).
  */
 export const TARGETS = Object.freeze([
   {
@@ -351,8 +356,10 @@ export const TARGETS = Object.freeze([
     plan: () => [
       rustupTarget(TRIPLES.android),
       tauriInit('android'),
+      { kind: 'android-mic' },
       fetches(tauri('android', 'build', '--ci', '--config', NO_PAGE_BUILD, '--apk', '--target', 'aarch64')),
       { kind: 'sign-apk' },
+      { kind: 'apk-permissions' },
     ],
     collect: ({ out }) => globs(join(out, 'android-apk'), (n) => n.endsWith('.apk')),
     note: 'WebGPU in the Android System WebView needs Android 12 or later and a current WebView; not run on a phone yet',
@@ -529,7 +536,80 @@ function zipDir(dir, outDir, name) {
   return zip
 }
 
-/** The newest build-tools folder of the Android SDK (apksigner and zipalign live there). */
+/**
+ * The two permissions the Android app needs for the microphone. When the page opens it, the web view (wry 0.57.0,
+ * RustWebChromeClient.kt) asks Android for both at run time and gives the page the microphone only if both are
+ * granted; Android refuses a run-time request for a permission the manifest does not declare. Tauri's template
+ * declares INTERNET alone, and `tauri android init` writes the project afresh on every build, so the build adds these
+ * (withMicPermissions) between the two.
+ */
+export const MIC_PERMISSIONS = Object.freeze(['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'])
+
+/** The manifest of the Android project `tauri android init` writes (gitignored: src-tauri/.gitignore). */
+export const ANDROID_MANIFEST = 'src-tauri/gen/android/app/src/main/AndroidManifest.xml'
+
+/** Pure. Whether a manifest declares `permission` with a <uses-permission> element. */
+function declares(xml, permission) {
+  return new RegExp(`<uses-permission\\s+android:name="${permission.replace(/\./g, '\\.')}"`).test(xml)
+}
+
+/**
+ * Pure. The manifest with each of MIC_PERMISSIONS it does not declare yet declared on a line of its own after the
+ * template's INTERNET line, in that line's indentation and line ending; a manifest that declares both comes back as it
+ * was, so a second run changes nothing. It throws when there is a permission to add and no INTERNET line to add it
+ * after: Tauri's template changed, and the anchor here must be looked at again.
+ */
+export function withMicPermissions(xml) {
+  const missing = MIC_PERMISSIONS.filter((p) => !declares(xml, p))
+  if (missing.length === 0) return xml
+  const anchor = /^([ \t]*)<uses-permission\s+android:name="android\.permission\.INTERNET"\s*\/>[ \t]*(\r?\n)/m.exec(xml)
+  if (!anchor) throw new Error(`${ANDROID_MANIFEST} has no <uses-permission android:name="android.permission.INTERNET" /> line to declare the microphone's permissions after: Tauri's template changed (tools/build/matrix.mjs withMicPermissions)`)
+  const [line, indent, eol] = anchor
+  const at = anchor.index + line.length
+  return `${xml.slice(0, at)}${missing.map((p) => `${indent}<uses-permission android:name="${p}" />${eol}`).join('')}${xml.slice(at)}`
+}
+
+/** Pure. The permissions an .apk asks for, from what `aapt2 dump permissions` prints (`uses-permission: name='...'`). */
+export function dumpedPermissions(text) {
+  return [...text.matchAll(/^uses-permission(?:-sdk-23)?: name='([^']+)'/gm)].map((m) => m[1])
+}
+
+/** Pure. Each of MIC_PERMISSIONS an .apk's permissions (dumpedPermissions) leave out. */
+export function missingMicPermissions(permissions) {
+  return MIC_PERMISSIONS.filter((p) => !permissions.includes(p))
+}
+
+/** The microphone's permissions into the generated Android manifest (withMicPermissions), written only if changed. */
+function micManifest() {
+  const path = join(ROOT, ANDROID_MANIFEST)
+  if (!existsSync(path)) throw new Error(`${ANDROID_MANIFEST} is missing: \`tauri android init\` did not write the project`)
+  const xml = readFileSync(path, 'utf8')
+  const next = withMicPermissions(xml)
+  if (next !== xml) writeFileSync(path, next)
+  console.log(`    ${next === xml ? 'already declared' : 'declared'}: ${MIC_PERMISSIONS.join(', ')}`)
+}
+
+/**
+ * Every signed .apk in the output folder read back with aapt2 (`aapt2 dump permissions`, from the build-tools folder
+ * signApk uses): it throws unless each declares both of MIC_PERMISSIONS.
+ */
+function apkPermissions(ctx) {
+  const tools = buildTools(process.env.ANDROID_HOME)
+  if (!tools) throw new Error(`no build-tools under ${process.env.ANDROID_HOME}: sdkmanager "build-tools;35.0.0"`)
+  const aapt2 = join(tools, `aapt2${WINDOWS ? '.exe' : ''}`)
+  const apks = globs(join(ctx.out, 'android-apk'), (n) => n.endsWith('.apk'))
+  if (apks.length === 0) throw new Error('no signed .apk to read the permissions of')
+  for (const [apk, name] of apks) {
+    const r = run(aapt2, ['dump', 'permissions', apk], { capture: true })
+    if (!r.ok) throw new Error(`aapt2 dump permissions failed on ${name}: ${(r.err || r.out).trim().slice(0, 400)}`)
+    const found = dumpedPermissions(r.out)
+    console.log(`    ${name}: ${found.join(', ') || 'no permissions'}`)
+    const missing = missingMicPermissions(found)
+    if (missing.length) throw new Error(`${name} does not declare ${missing.join(' and ')}: the microphone would be refused on Android`)
+  }
+}
+
+/** The newest build-tools folder of the Android SDK (apksigner, zipalign and aapt2 live there). */
 function buildTools(sdk) {
   const dir = join(sdk, 'build-tools')
   if (!existsSync(dir)) return null
@@ -699,9 +779,15 @@ export function main(argv) {
         } else if (s.kind === 'tidy') {
           console.log(`  remove ${s.what}`)
           if (!dryRun) for (const p of s.paths()) { rmSync(p, { recursive: true, force: true }); console.log(`    removed ${relative(ROOT, p)}`) }
+        } else if (s.kind === 'android-mic') {
+          console.log(`  declare the microphone's permissions in ${ANDROID_MANIFEST}`)
+          if (!dryRun) micManifest()
         } else if (s.kind === 'sign-apk') {
           console.log('  sign the .apk (zipalign, apksigner)')
           if (!dryRun) signApk(ctx)
+        } else if (s.kind === 'apk-permissions') {
+          console.log('  read the signed .apk\'s permissions back (aapt2 dump permissions): the microphone\'s two must be there')
+          if (!dryRun) apkPermissions(ctx)
         }
       }
       if (!dryRun) {
