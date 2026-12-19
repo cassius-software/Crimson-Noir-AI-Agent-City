@@ -107,7 +107,11 @@
  *   scenario's Android phone, the keys under a finger: a tap on the prompt raises them, a tapped key types and asks the
  *   phone for its buzz, a held key offers its other characters and a slide picks one, the space bar walks the caret,
  *   the editing board selects, copies, cuts and pastes (the copy kept on a key of its own), Enter runs the line, and
- *   with the buzz switched off (?buzz=off) the keys ask the phone for nothing;
+ *   with the buzz switched off (?buzz=off) the keys ask the phone for nothing; last, on a fresh desktop page where no
+ *   key was typed, a controller attached (one the browser gives no standard mapping): the keys come to the prompt by
+ *   themselves, its first press wakes it and types nothing, its south button and stick then type by position, its
+ *   east button puts the keys away for as long as it stays attached, a mouse's click raises them again, and once a
+ *   real keyboard is typed on the attached controller raises nothing;
  * - pwa: the installable copy a phone plays (tools/web/pwa.mjs, built from dist/ into a temporary folder) served as a
  *   static host serves it, to an iPhone: the manifest read through the page's policy, the icons, the service worker
  *   installed, the second load cross-origin isolated by the worker and costing the host only its build word, a model
@@ -202,7 +206,8 @@
  * - fail: the ways out when the city cannot start or stops, each in its own browser: navigator.gpu taken away (the
  *   card before a first visit's onboarding, at desktop and phone size and in Firefox on Android with Open in Chrome
  *   first, Restart focused and taken by Enter, the pad's
- *   d-pad and A reaching the console shell, and its Back to the city back again), a genuinely insecure origin
+ *   d-pad and A reaching the console shell, where the on-screen keys stand open on the prompt for the attached pad, B
+ *   puts them away, and the d-pad and A take its Back to the city back again), a genuinely insecure origin
  *   (lan.test mapped to this machine over plain http), no adapter, a boot that never finishes (the 'Still starting'
  *   line, naming the step), a download cut off mid-script (the index.html watchdog), a slow download (the splash
  *   before the module has arrived), and, after a boot, the page's GPU device lost (the reset card, no reload while the page is
@@ -3545,6 +3550,68 @@ const SCENARIOS = {
       await holds('')
       check(q.errors.length === 0, 'tty: no exception in the page on the phone', q.errors.slice(0, 3).join(' | ').slice(0, 400))
     } finally { await q.b.close() }
+    // A controller that is no keyboard, attached (keyboardSense.ts anyController): on a page where no key has been
+    // typed, the keys come to the prompt by themselves. The stand-in is a pad the browser gives no standard mapping
+    // (as a browser gives some makes): it counts as attached like any other, and where no city reads the pads the keys
+    // read it by position once one of its face buttons wakes it (padNav.ts loosePads). A real browser shows a page a
+    // pad only at the first press of its buttons; the stand-in is listed before any, which shows the attaching alone
+    // is enough.
+    const c = await open(chrome)
+    try {
+      await c.goto(`${origin}/?boot=tty`)
+      const line = `document.querySelector('[aria-label="Ring-0 command line"]')`
+      const caretIn = `document.activeElement?.getAttribute('aria-label') === 'Ring-0 command line'`
+      await c.waitFor(`!!document.querySelector('[aria-label$="Ring-0 terminal"][data-full]') && ${caretIn}`, 30_000).catch(() => {})
+      await c.frames(6)
+      const none = `!document.querySelector('.sk-root, .sk-chip')`
+      const open_ = `!!document.querySelector('.sk-root') && document.documentElement.hasAttribute('data-keys-open')`
+      const folded = `!document.querySelector('.sk-root') && !!document.querySelector('.sk-chip') && ${caretIn}`
+      check(await c.eval(caretIn) && await c.eval(none), 'tty: on a desktop with no controller and no key typed, the prompt has the caret and no on-screen keys show',
+        `caret ${await c.eval(caretIn)}, none ${await c.eval(none)}`)
+      await c.eval(`window.__smokePad.connect(0, '')`)
+      const byItself = await c.waitFor(open_, 10_000).then(() => true, () => false)
+      check(byItself && await c.eval(`${line}?.value`) === '', 'tty: a controller attached, one the browser does not map and with no button pressed yet, raises the on-screen keys on the prompt by themselves',
+        `open ${byItself}, highlight ${await c.eval(`document.querySelector('[data-key-at]')?.getAttribute('data-key') ?? null`)}`)
+      const cpad = async (pressed, axes = [0, 0, 0, 0]) => {
+        await c.eval(`window.__smokePad.set(${JSON.stringify(axes)}, ${JSON.stringify(pressed)})`)
+        await c.frames(3)
+      }
+      // Its first press: a face button wakes it. Held when the keys first read it, it types nothing; the highlight comes.
+      await cpad([0])
+      const woke = await c.waitFor(`document.querySelector('[data-key-at]')?.getAttribute('data-key') === 'g'`, 10_000).then(() => true, () => false)
+      await cpad([])
+      check(woke && await c.eval(`${line}?.value`) === '', 'tty: its first press wakes it and types nothing: the highlight comes up on g', `highlight ${woke}, prompt ${JSON.stringify(await c.eval(`${line}?.value`))}`)
+      await cpad([0]); await cpad([])
+      await cpad([], [1, 0, 0, 0]); await cpad([])
+      await cpad([0]); await cpad([])
+      check(await c.eval(`${line}?.value`) === 'gh' && await c.eval(caretIn), 'tty: read by position, its south button types the highlighted key and its stick steps along the keys', String(await c.eval(`${line}?.value`)))
+      await c.shot('tty-controller')
+      await cpad([1]); await cpad([])
+      const away = await c.waitFor(folded, 10_000).then(() => true, () => false)
+      await c.frames(20)
+      check(away && await c.eval(folded), 'tty: its east button puts the keys away to the chip, the caret stays in the prompt, and they stay away while the controller stays attached')
+      // With a controller attached a mouse gets the keys too (a mouse alone gets none: the first page's clicks).
+      const click = async () => {
+        const at = await c.eval(`(() => { const r = ${line}?.getBoundingClientRect(); return r ? [r.x + Math.min(r.width / 2, 200), r.y + r.height / 2] : null })()`)
+        if (!at) return
+        await c.mouse('mouseMoved', at[0], at[1]); await c.mouse('mousePressed', at[0], at[1], 1); await c.mouse('mouseReleased', at[0], at[1])
+        await c.frames(4)
+      }
+      await click()
+      const again = await c.waitFor(open_, 10_000).then(() => true, () => false)
+      check(again, `tty: with the controller attached, a mouse's click on the prompt raises the keys again`)
+      // A real keyboard typed on: the keys go, and the controller still being attached raises nothing at the next click.
+      await c.tap('KeyX', 'x', 88)
+      await c.frames(4)
+      const typed = await c.eval(`${line}?.value`)
+      const gone = await c.eval(none)
+      await click()
+      await c.frames(8)
+      const stays = await c.eval(none)
+      check(typed === 'ghx' && gone && stays, `tty: a real keyboard's key puts the keys away and types as usual, and with a keyboard typed on the attached controller raises nothing at the next click`,
+        `prompt ${JSON.stringify(typed)}, gone ${gone}, still gone after a click ${stays}`)
+      check(c.errors.length === 0, 'tty: no exception in the page with a controller attached', c.errors.slice(0, 3).join(' | ').slice(0, 400))
+    } finally { await c.b.close() }
   },
 
   /**
@@ -5696,13 +5763,30 @@ async function noGpu(chrome, origin, phone) {
     await p.eval('window.__smokePad.connect(0); window.__smokePad.set([0, 0, 0, 0], [0])')
     await p.frames(4)
     check(await p.eval(`location.search.includes('boot=tty')`), `${what}: an A held into the console shell presses nothing`)
+    // The caret is in the prompt and a controller is attached: the on-screen keys stand open there by themselves, the
+    // pad's highlight on g (the A that showed the page the pad is held, and types nothing).
+    const consoleLine = `document.querySelector('[aria-label="Ring-0 command line"]')?.value`
+    const keysCame = await p.waitFor(`!!document.querySelector('.sk-root') && document.documentElement.hasAttribute('data-keys-open') && document.querySelector('[data-key-at]')?.getAttribute('data-key') === 'g'`, 10_000).then(() => true, () => false)
+    check(keysCame && await p.eval(consoleLine) === '', `${what}: in the console shell the attached pad raises the on-screen keys on the prompt by themselves, and the A held into the page types nothing`, `keys ${keysCame}, prompt ${JSON.stringify(await p.eval(consoleLine))}`)
     await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
     await p.frames(4)
-    // The caret is in the prompt, which the on-screen keys serve once a pad is used: A types nothing and presses
-    // nothing there (padNav.ts typingHere), so the d-pad moves to Back to the city first, and A presses it.
+    // The keys have the pad: A types the highlighted key and presses nothing on the page.
     await p.eval('window.__smokePad.set([0, 0, 0, 0], [0])')
     await p.frames(4)
-    check(await p.eval(`location.search.includes('boot=tty')`), `${what}: with the caret in the console's prompt, the pad's A presses nothing`)
+    check(await p.eval(`location.search.includes('boot=tty')`) && await p.eval(consoleLine) === 'g', `${what}: with the keys up, the pad's A types on them and presses nothing on the page`, String(await p.eval(consoleLine)))
+    await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
+    await p.frames(4)
+    // B puts the keys away to the chip (the caret stays in the prompt): the pad is the page's again. There A presses
+    // nothing while the caret is in the prompt (padNav.ts typingHere), so the d-pad moves to Back to the city first,
+    // and A presses it.
+    await p.eval('window.__smokePad.set([0, 0, 0, 0], [1])')
+    await p.frames(4)
+    await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
+    const keysAway = await p.waitFor(`!document.querySelector('.sk-root') && !!document.querySelector('.sk-chip')`, 10_000).then(() => true, () => false)
+    await p.frames(4)
+    await p.eval('window.__smokePad.set([0, 0, 0, 0], [0])')
+    await p.frames(4)
+    check(keysAway && await p.eval(`location.search.includes('boot=tty')`) && await p.eval(consoleLine) === 'g', `${what}: the pad's B puts the keys away, and with the caret in the console's prompt the pad's A then presses nothing`, `away ${keysAway}, prompt ${JSON.stringify(await p.eval(consoleLine))}`)
     await p.eval('window.__smokePad.set([0, 0, 0, 0], [])')
     await p.frames(4)
     await p.eval('window.__smokePad.set([0, 0, 0, 0], [13])')

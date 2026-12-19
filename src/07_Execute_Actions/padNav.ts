@@ -25,7 +25,8 @@ import { useEffect, type RefObject } from 'react'
 import { keysBlocked, keysHost } from '../04_Connect_Hardware/keysHost.ts'
 import { isLiveField } from '../04_Connect_Hardware/textEntry.ts'
 import type { KeysPadLike } from '../04_Connect_Hardware/keysPad.ts'
-import type { PadHand } from '../04_Connect_Hardware/gamepad.ts'
+import { GenericPads, isUsablePad, pressesFaceButton, type PadHand } from '../04_Connect_Hardware/gamepad.ts'
+import type { GamepadLike } from '../04_Connect_Hardware/web-hardware.d.ts'
 
 /** Standard-mapping buttons read here: A, the d-pad (up, down, left, right), and start, which either hand reaches. */
 export const PAD = Object.freeze({ a: 0, up: 12, down: 13, left: 14, right: 15, start: 9 })
@@ -123,18 +124,55 @@ const HOST_FRESH_MS = 250
 /** A pad as the borrowers read it: the standard shape, and its id (for its layout's printed names). */
 export type ReadPad = KeysPadLike & { readonly id: string }
 
+/** What loosePads keeps between reads: the by-position views, and per slot the id of the pad a face button woke there. */
+export interface LooseState { readonly generic: GenericPads; readonly woken: Map<number, string> }
+
+export function looseState(): LooseState {
+  return { generic: new GenericPads(), woken: new Map() }
+}
+
+/**
+ * The browser's own pads as a borrower reads them where no city does (the console alone, a halted city), in the
+ * standard shape: a pad with the standard mapping as it is; a pad without it that has a stick and four buttons
+ * (gamepad.ts isUsablePad: a controller its browser has no map for) by position, as the city reads one
+ * (GenericPads), from the read one of its first four buttons is first seen held. That is the wake hal.ts asks of
+ * such a pad too: a wheel, a flight stick or a throttle left on the desk moves no highlight and types nothing. The
+ * press that wakes it is held when the pad first shows here, so by the borrowers' edge rule it does nothing more.
+ * A slot whose pad went away, or holds another pad now, starts again.
+ */
+export function loosePads(raw: ArrayLike<GamepadLike | null | undefined>, at: number, state: LooseState): ReadPad[] {
+  const out: ReadPad[] = []
+  const seen = new Set<number>()
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i]
+    if (!p || !p.connected) continue
+    if (p.mapping === 'standard') { out.push(p); continue }
+    if (!isUsablePad(p)) continue
+    seen.add(p.index)
+    if (state.woken.get(p.index) !== p.id) {
+      if (!pressesFaceButton(p)) { state.woken.delete(p.index); continue }
+      state.generic.forget(p.index)
+      state.woken.set(p.index, p.id)
+    }
+    out.push(state.generic.view(p, at))
+  }
+  for (const slot of [...state.woken.keys()]) if (!seen.has(slot)) { state.woken.delete(slot); state.generic.forget(slot) }
+  return out
+}
+
+const LOOSE = looseState()
+
 /**
  * The pads a borrower reads (the on-screen keys, the pad's menu): player 1's as the running city's last poll read
  * them, remapped to the standard shape (Input.padViews), while that poll is fresh; else the browser's own pads in the
- * standard shape (the rest cannot be read by position). `fresh` says which: where it is true, the city also reads
- * the pads' menu and keys buttons itself (App.tsx), so a borrower does not act on them twice.
+ * standard shape (loosePads: one without the standard mapping is read by position once a face button wakes it).
+ * `fresh` says which: where it is true, the city also reads the pads' menu and keys buttons itself (App.tsx), so a
+ * borrower does not act on them twice.
  */
 export function playerPads(now: number = typeof performance !== 'undefined' ? performance.now() : 0): { readonly pads: readonly ReadPad[]; readonly fresh: boolean } {
   const host = keysHost.get()
   if (host !== null && now - host.polledAt() < HOST_FRESH_MS) return { pads: host.pads(), fresh: true }
-  const out: ReadPad[] = []
-  for (const p of readPadsNow()) if (p && p.connected && p.mapping === 'standard') out.push(p)
-  return { pads: out, fresh: false }
+  return { pads: loosePads(readPadsNow() as ArrayLike<GamepadLike | null>, now, LOOSE), fresh: false }
 }
 
 /**

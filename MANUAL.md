@@ -88,7 +88,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Hide HUD | H | menu button, then Hide HUD | Menu: Hide HUD |
 | Ring-0 console | `~` (Backquote) | menu button, then Console | Menu: Console (Close shuts it) |
 | The pad's menu | | menu button (start) | |
-| On-screen keys (see below) | not shown | select button, or the pad's menu: Keyboard | a tap on the console's prompt; the keys' chip |
+| On-screen keys (see below) | not shown | up by themselves on the console's prompt while a controller is attached; on any other field the select button, or the pad's menu: Keyboard | a tap on the console's prompt; the keys' chip |
 | A model file for the model in this page | `ask file` in the console, or drop the file on the city | | Menu: Model file |
 | Allow / refuse a city action an agent proposed | Y / N with the console closed; act ok / act no, or y / n, in it | d-pad and the south face button on the card | tap Allow / Refuse |
 
@@ -212,12 +212,33 @@ and moved with no button held, and as a drag with the mouse free.
   that turns the letter before the caret into its next accented form, Shift and caps lock), which types into the field
   with the caret as a real key would (the key down, the edit, the field's input event, the key up after the page has
   had its turn), so the console's history, Tab completion and Ctrl+C work from it. No browser says whether a keyboard
-  is plugged in, so the page goes by the device last used instead. After a pad's button the keys are offered on any
-  text field as a chip at the foot of the screen (the panels and the console's prompt stand above it), and open when
-  asked for: the select button, the pad's menu's Keyboard or Console, a pad press that opened the console, or the chip.
+  is plugged in, so the page goes by two things it can see: the device last used, and whether a controller that is no
+  keyboard is attached.
+  *A controller attached.* While the browser lists a controller to the page (a pad, a wheel, a flight or an arcade
+  stick; any make, with the browser's standard mapping or without it) and no real keyboard has been typed on in the
+  last ten minutes, the keys turn themselves on: they serve every text field, whichever of the mouse, a finger or the
+  controller acted last. On the console's prompt they stand open by themselves, when the prompt takes the caret
+  (however the console was opened) and when the controller is first attached with the caret already there. On any
+  other field (a chat line, a name) they are offered as a chip at the foot of the screen (the panels and the console's
+  prompt stand above it) and open when asked for: a click or a tap on the field, the select button, the pad's menu's
+  Keyboard, or the chip. A card that puts the caret in its own field is only offered them, so Sloane asking a question
+  is never covered by a keyboard nobody asked for. Put away (east on a pad, or the key that puts them down), they stay
+  away while the controller stays attached, until they are asked for again or the prompt is focused afresh; a prompt
+  swapped inside its card, or given the caret back as the pad's menu closes, stays as the player left it. A browser
+  shows a page a controller only once one of its buttons has been pressed with the page in front (every browser's
+  rule, against a page reading a visitor's devices unasked), so for the page a controller is attached from its first
+  press; that press types nothing, and the keys it raises show the pad's highlight from the start. A headset's
+  controllers are in no such list: they are offered the keys after their own press, as before. Where no city is
+  running (the console alone, a halted city), a controller the browser gives no standard mapping is read by position,
+  as the city reads one, once one of its first four buttons is pressed (so a wheel or a stick left on the desk types
+  nothing): its stick moves the highlight and its first six buttons type, hide, delete, give a space and move the
+  caret, and Enter is the key on the board. Keys that stood open under a finger or a mouse show no highlight; a pad's
+  first press there only brings the highlight, and the press after it types.
   On a phone or tablet (a coarse main pointer and a touch screen) they open on a tap on the console's prompt (a tap, not
   a swipe across it), keeping the phone's own keyboard down, since a phone's keyboard has no Esc, Tab, Ctrl or arrows; a
-  chat line or a name keeps the phone's own keyboard, which has the languages and the dictation the page's keys lack.
+  chat line or a name keeps the phone's own keyboard, which has the languages and the dictation the page's keys lack,
+  unless a controller is attached to the phone, when the page's keys serve those too (the keyboard key on the editing
+  board hands a field back to the phone's own).
   A key pressed on a real keyboard (a key down the browser made, with a board key's code, not a key in the middle of
   composing) puts them away; on a phone or tablet a key typed into a field the phone's own keyboard may be serving is
   not counted (a phone's keyboard can send the same codes), and after a counted key they stay away for ten minutes,
@@ -259,18 +280,23 @@ and moved with no button held, and as a drag with the mouse free.
   buzz. The city's `haptics on|off` (the guardrails' feel, a check's tap) is a separate switch. In the console alone
   (`?boot=tty`) the `access` command is not there, so the buzz is set by `?buzz=` or by what was kept from the city.
   On a phone the keyboard key (on the editing board) hands the field to the phone's own keyboard until the field loses
-  the caret (a pad's select takes it back). In the console shell with the caret at the prompt, a pad's south button presses nothing, so a letter is never
-  taken for Back to the city: the d-pad reaches the shell's buttons first. While the keys are open they have player 1's
+  the caret (a pad's select takes it back). In the console shell the keys stand open on the prompt for an attached
+  controller and have its buttons; east puts them away, and then, with the caret still at the prompt, a pad's south
+  button presses nothing, so a letter is never taken for Back to the city: the d-pad reaches the shell's buttons first. While the keys are open they have player 1's
   pads, Sloane's card and the console stand above them and the field with the caret is scrolled into view above them,
   and a card that must be answered first (the action card, the way-out card, the halted city's lock screen) or a
   headset session folds them to the chip and closes the pad's menu. A finger on a key never counts as a press outside
   Sloane's card or the first walk's. With the system's forced colours (a Windows contrast theme) the lit keys and the
   highlight are drawn in its colours. Checked in CI and emulation only: unit suites for each part, and the browser
-  smoke test (headless Chrome with a simulated standard pad on the console alone, and the console alone on an emulated
+  smoke test (headless Chrome with a simulated standard pad on the console alone; a simulated pad without the standard
+  mapping attached to a console where no key was typed, which raises the keys by itself, types by position, puts them
+  away, and raises nothing once a real key is typed; and the console alone on an emulated
   Android phone, where emulated touches tap the keys: typing, a held key's bubble, the space bar's slide, the editing
   board's All, Copy, Select, Cut and Paste, and Enter). There the buzz is checked as what the page asks of the browser
   (18 ms a letter, 31 as a bubble opens, 11 a step, nothing when off), not as a motor turning, and Paste put back the
-  keys' own copy because that browser gave the page no read of its clipboard. Not yet tried with a real pad, on a real
+  keys' own copy because that browser gave the page no read of its clipboard. Not yet tried with a real pad (no
+  DualSense Edge or any other controller has been in a hand here, and which mapping a browser gives a given controller
+  is the browser's own), on a real
   phone or tablet (so no buzz has been felt and no phone's clipboard read), on an iPhone, or with a screen reader.
   Headset controllers are not counted as a device for the keys: the page's own panels are not shown inside a headset
   session, where the keys fold to their chip.

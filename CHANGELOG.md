@@ -15,6 +15,40 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The on-screen keys turn themselves on when a controller is attached.** (`04_Connect_Hardware/keyboardSense.ts`,
+  `keysDesk.ts`, `ScreenKeys.tsx`, `07_Execute_Actions/padNav.ts`.) Until now the keys went by the device last used
+  alone: they were offered only after a controller's own button, only to a controller the browser gives its standard
+  mapping where no city runs, and a mouse or a finger beside a controller got none. Now, while the browser lists any
+  controller to the page (a pad, a wheel, a stick; any make, mapped or not) and no real keyboard has been typed on in
+  the last ten minutes, the keys serve every text field whichever of the mouse, a finger or the controller acted last.
+  On the console's prompt they stand open by themselves, when the prompt takes the caret and when the controller is
+  first attached with the caret already there; on a chat line or a name they are offered on the chip and open at a
+  click, a tap, the select button or the pad's menu, so a card that asks a question is not covered by a keyboard
+  nobody asked for. Put away, they stay away while the controller stays attached. A real key still puts them away,
+  `access keys off` is still off, and a card that must be answered first still comes first.
+  *A controller the browser does not map.* Where no city runs (the console alone, a halted city) such a controller
+  is now read by position once one of its first four buttons is pressed, as the city already reads one: its stick
+  moves the highlight and its first six buttons type, hide, delete, give a space and move the caret.
+  *Two faults found on the way.* The button that shows a controller to the page, still held, could type a letter on
+  keys that already stood open; and a pad's first press on keys a finger or a mouse had opened acted before any
+  highlight was on screen. A controller that arrives is now learned as it is held, and that first press only brings
+  the highlight.
+  *The limit that is the browser's.* A browser shows a page a controller only after one of its buttons has been
+  pressed with the page in front, so "attached" begins at that press: a controller plugged in and never touched is
+  invisible to every page. Firefox for Android has been reported to show pages no controllers at all.
+  What was checked: 20 new unit tests (the rule 4, the keys' state 7, a controller the browser does not map 6, the
+  wiring 3), the whole suite (5,945 passed, 11 skipped as before, none failed), the type check, the lint and the
+  page's size; in the browser job's
+  `tty` scenario 8 new checks on a fresh console with a simulated controller the browser gives no standard mapping (no
+  keys before it; attached and unpressed it raises them on the prompt; its first press wakes it and types nothing; its
+  south button and stick type `gh` by position; its east button puts them away and they stay away; a mouse's click
+  raises them again; a real key puts them away and the next click raises nothing), and in the `fail` scenario the
+  pad's way back from the console shell, now with the keys up: A types on them, B puts them away, the d-pad and A
+  reach Back to the city. The seven scenarios that attach a controller (`tty`, `fail`, `phone`, `desktop`,
+  `controls`, `split`, `quiet`) were run in headless Chromium before the push: 297 checks, none failed. Not tried with
+  a real controller of any make (no DualSense Edge has been in a hand here), nor in Firefox or Safari, whose lists of
+  controllers the simulated one stands in for. Known and left: the keys' legend still names the triggers and the centre
+  buttons for a controller read by position, whose best-guess reading may not have them.
 - **The on-screen keys are a whole keyboard now: a buzz under the finger, copy and paste, selection, and the
   characters a console needs under a held key.** (`04_Connect_Hardware/keyLayout.ts`, `keysDesk.ts`, `textEntry.ts`,
   `ScreenKeys.tsx`, new `keysBuzz.ts`.)

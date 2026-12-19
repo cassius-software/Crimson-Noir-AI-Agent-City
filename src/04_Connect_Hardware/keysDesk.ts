@@ -18,6 +18,9 @@
  * shelf's latest instead, so what was copied here can always be pasted here. And it is the wait behind a held key: a
  * key that offers other characters opens them after a moment, a finger slid along them picks one, and lifting types
  * it. Each of those is answered on the hand where the device can (keysBuzz.ts).
+ * And it is where a controller being attached turns the keys on by themselves: the console's prompt gets them open,
+ * when it takes the caret with a controller attached and when a controller is first attached with the caret already
+ * there; every other field is offered them and gets them when asked. Put away, they stay away.
  * What breaks if it is removed? The keys have nothing behind them: no field to type into, no rule for when to show,
  * no pad to type with, nothing copied or pasted.
  */
@@ -95,6 +98,8 @@ export interface DeskEnv {
 export interface SenseLike {
   readonly last: LastDevice | null
   readonly pointerAt: number
+  /** A controller that is no keyboard is attached (keyboardSense.ts `attach`). */
+  readonly padAttached?: boolean
   facts(setting: KeysSetting, codeField: boolean, hands: { scan?: boolean; dwell?: boolean }): KeysFacts
 }
 
@@ -151,6 +156,8 @@ export class KeysDesk {
   private summonedFor: FieldLike | null = null
   /** When a pad's button (or a headset's controller) last went down, on the env's clock; -Infinity before any. */
   private padAt = -Infinity
+  /** A controller was attached at the last look (deviceChanged): the look it first is, the prompt gets the keys. */
+  private padThere = false
   private summonAt = -Infinity
   private readonly yielded = new WeakSet<object>()
   private left: Left | null = null
@@ -239,8 +246,12 @@ export class KeysDesk {
     const back = field === this.lastField && now - this.lastAt <= DESK.returnMs
     const padOpened = !back && (this.sense.last === 'gamepad' || this.sense.last === 'headset') && now - this.padAt <= DESK.summonMs
       && isCodeField(field as { getAttribute?(n: string): string | null })
+    // A controller is attached and the prompt takes the caret: the keys come by themselves, however the console was
+    // opened (a click, a card's button, the page itself where the console is all there is). A field swapped inside its
+    // card or given the focus back stays as the player left it, put away included.
+    const padPrompt = !back && !sticky && this.sense.padAttached === true && isCodeField(field as { getAttribute?(n: string): string | null })
     // Asked for: a press on the page just before (a tap on the console), the keys summoned, a dwell resting on the field.
-    const asked = now - this.sense.pointerAt <= DESK.solicitMs || summoned || padOpened || (this.hands.dwell && this.env.hovered(field))
+    const asked = now - this.sense.pointerAt <= DESK.solicitMs || summoned || padOpened || padPrompt || (this.hands.dwell && this.env.hovered(field))
     this.summonedFor = summoned || (sticky && was.summoned) ? field : null
     // Asked for a field the keys do not serve (a mouse's click, a tap on a chat line) is not kept: a pad picked up
     // later offers them on the chip, as for any field.
@@ -315,10 +326,18 @@ export class KeysDesk {
 
   /**
    * The device in use changed (the watcher's onChange). A real keyboard's key puts the keys away even where they were
-   * asked for: the player has a keyboard under their hands, and a pad's select asks again.
+   * asked for: the player has a keyboard under their hands, and a pad's select asks again. A controller that has just
+   * been attached (a browser shows a page one at the first press of its buttons: the player picking it up) with the
+   * caret in the prompt gets the keys open there by themselves, as a prompt focused with one attached does (focusIn);
+   * a field handed to the device's own keyboard stays handed over.
    */
   deviceChanged(): void {
     if (this.sense.last === 'keyboard') { this.wanted = false; this.summonedFor = null; this.left = null }
+    const pad = this.sense.padAttached === true
+    const came = pad && !this.padThere
+    this.padThere = pad
+    const f = this.field
+    if (came && f !== null && !this.wanted && isLiveField(f) && isCodeField(f as { getAttribute?(n: string): string | null }) && this.serves(f)) this.wanted = true
     this.refresh()
   }
 

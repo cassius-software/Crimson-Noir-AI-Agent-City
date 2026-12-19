@@ -12,7 +12,8 @@
  * open (keysPad.ts), and when they are only offered a small chip says how to open them. A finger on a key is answered
  * on the hand (keysBuzz.ts) and by a bubble above it that shows the key the finger hides; a key held offers its other
  * characters in that bubble, and the finger slides to one and lifts; a finger slid along the space bar walks the
- * caret. The keys publish their height
+ * caret. Once a frame it tells the watcher whether a controller that is no keyboard is attached (anything the
+ * browser lists, or a pad the city reads), which is what turns the keys on by themselves. The keys publish their height
  * (`--keys-height`, `data-keys-room` on <html>; the chip's while only it shows, `data-keys-open` while they stand) so
  * the cards and the console stand clear of them (index.css), and what
  * they are doing (keysHost.ts keysView) so Sloane's card does not fold while its line is typed. Every key is drawn
@@ -23,13 +24,13 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { BOARD_COLUMNS, type KeyIcon, type PlacedKey } from './keyLayout.ts'
 import { buzz, buzzLevelOf } from './keysBuzz.ts'
 import { browserEntryEnv, isLiveField, isTextField, type FieldLike } from './textEntry.ts'
-import { KeyboardSense, KEYS_ROOT, KEYS_SETTINGS, type KeysSetting } from './keyboardSense.ts'
+import { anyController, KeyboardSense, KEYS_ROOT, KEYS_SETTINGS, type KeysSetting } from './keyboardSense.ts'
 import { DESK_HANDS, KeysDesk, type DeskEnv, type DeskHands, type DeskView } from './keysDesk.ts'
 import { KeysPad, keysLegend } from './keysPad.ts'
 import { keysBlocked, keysHost, keysView, onExpectKeys, onSummonKeys, type KeysHost, type KeysView } from './keysHost.ts'
 import { padFamilyOf, PAD } from './gamepad.ts'
 import { SCAN } from './scanning.ts'
-import { borrowPads, pageHand, playerPads } from '../07_Execute_Actions/padNav.ts'
+import { borrowPads, pageHand, playerPads, readPadsNow } from '../07_Execute_Actions/padNav.ts'
 import { padButtonName, type PadFamily } from '../07_Execute_Actions/glyphs.ts'
 
 /** A click with no press of a pointer this close before it came from a screen reader, a switch or the dwell, ms. */
@@ -249,7 +250,9 @@ export function ScreenKeys(): JSX.Element {
     if (document.activeElement && isTextField(document.activeElement)) d.focusIn(document.activeElement)
 
     // The pads, read once a frame: a button going down says a pad is in use; the select button summons the keys where no
-    // city reads it (the city's own read hands it over: App.tsx); while the keys stand open, the pad types.
+    // city reads it (the city's own read hands it over: App.tsx); while the keys stand open, the pad types. A controller
+    // the browser lists at all, whatever its make or mapping, is one attached: the keys serve every field then, and
+    // stand open on the prompt by themselves (keyboardSense.ts keysServe, keysDesk.ts).
     const pad = new KeysPad()
     const was = new Map<number, number>()
     let open = false
@@ -258,18 +261,20 @@ export function ScreenKeys(): JSX.Element {
     const frame = (t: number): void => {
       raf = requestAnimationFrame(frame)
       const { pads, fresh } = playerPads()
-      let edge = false, select = false
+      const drove = sense.last === 'gamepad' || sense.last === 'headset'
+      let edge = false, select = false, came = false, arrived = false
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i]
         if (!p) continue
         let mask = 0
         for (let b = 0; b < Math.min(17, p.buttons.length); b++) if (p.buttons[b]?.pressed) mask |= 1 << b
         // By the pad's own slot (the list can skip one), and a pad first seen only teaches what it holds: a button held
-        // into the page (the press that opened it) is no press here.
+        // into the page (the press that opened it) is no press here. It is still a hand on a pad: a browser shows a
+        // page a pad at the first press of its buttons, so a pad that arrives holding one is the device in use.
         const slot = (p as { readonly index?: number }).index ?? i
         const held = was.get(slot)
         was.set(slot, mask)
-        if (held === undefined) continue
+        if (held === undefined) { arrived = true; if (mask !== 0) came = true; continue }
         const fresh_ = mask & ~held
         if (fresh_ !== 0) {
           edge = true
@@ -278,12 +283,20 @@ export function ScreenKeys(): JSX.Element {
           if (fam !== seenFamily) { seenFamily = fam; setFamily(fam) }
         }
       }
-      if (edge) { d.padPressed(); sense.note('gamepad') }
+      if (edge) d.padPressed()
+      if (edge || came) sense.note('gamepad')
+      // A controller that is no keyboard is attached: anything the browser lists (mapped or not, whichever was used
+      // last), or a pad the city reads for player 1. Told after the press, so the keys that open for it show the
+      // pad's highlight from the start.
+      sense.attach(pads.length > 0 || anyController(readPadsNow()))
       // A city that came up while the keys stood open lends its pads too.
       if (lentOn && keysHost.get() !== lentTo) { lentTo?.lend('keys', false); lentTo = keysHost.get(); lentTo?.lend('keys', true) }
       const v = d.get()
       const nowOpen = v.mode === 'open'
-      if (nowOpen !== open) { pad.reset(); open = nowOpen }
+      // The keys stood open under a finger or a mouse, with no highlight to see: a pad's first press there only brings
+      // the highlight (the reader learns the button as held), and the press after it types. A pad that arrives while
+      // they stand open is learned the same way: the button that showed it to the page, still down, types nothing.
+      if (nowOpen !== open || (nowOpen && (arrived || (edge && !drove)))) { pad.reset(); open = nowOpen }
       if (nowOpen) { for (const ask of pad.read(pads, t, pageHand())) d.padAsk(ask) }
       else if (select && !fresh) d.summon()
       if (v.mode !== 'hidden') d.refresh()

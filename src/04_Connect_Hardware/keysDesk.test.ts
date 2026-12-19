@@ -13,6 +13,8 @@
  * a shelf of the keys' own; Paste falls back to that shelf where the browser keeps its clipboard; a cut never loses
  * text that is kept nowhere. And the finger: a key held offers its other characters, a slide picks one, a lift types
  * it; a slide along the space bar walks the caret; each is answered with a buzz, and a mouse or a pad with none.
+ * And a controller attached: the prompt gets the keys open by itself, at the focus or at the attaching; any other
+ * field is offered them and gets them at a press; put away they stay away; a keyboard typed on keeps them down.
  * What breaks if it is removed? A change to when the keys show, or to where their strokes go, would reach a player
  * holding a pad or a phone before anything noticed.
  */
@@ -92,7 +94,7 @@ const AROUND = { closest: () => null }
 interface Rig {
   clock: Clock
   desk: KeysDesk
-  sense: { last: LastDevice | null; pointerAt: number; touchFirst: boolean; keyboardLately: boolean }
+  sense: { last: LastDevice | null; pointerAt: number; touchFirst: boolean; keyboardLately: boolean; padAttached: boolean }
   marks: Map<FieldLike, boolean>
   lends: boolean[]
   said: string[]
@@ -120,12 +122,13 @@ function rig(opts: { touchFirst?: boolean; hands?: Partial<DeskHands>; console?:
   const clip = { text: 'pasted', reads: 0, writes: [] as string[] }
   const buzzes: string[] = []
   const page = { selection: '' }
-  const s = { last: null as LastDevice | null, pointerAt: -Infinity, touchFirst: opts.touchFirst === true, keyboardLately: false }
+  const s = { last: null as LastDevice | null, pointerAt: -Infinity, touchFirst: opts.touchFirst === true, keyboardLately: false, padAttached: false }
   const sense: SenseLike = {
     get last() { return s.last },
     get pointerAt() { return s.pointerAt },
+    get padAttached() { return s.padAttached },
     facts: (setting: KeysSetting, codeField: boolean, hands: { scan?: boolean; dwell?: boolean }): KeysFacts =>
-      ({ setting, last: s.last, keyboardLately: s.keyboardLately, touchFirst: s.touchFirst, codeField, scan: hands.scan === true, dwell: hands.dwell === true }),
+      ({ setting, last: s.last, keyboardLately: s.keyboardLately, touchFirst: s.touchFirst, codeField, scan: hands.scan === true, dwell: hands.dwell === true, padAttached: s.padAttached }),
   }
   const entry: EntryEnv = {
     key: (type, st, repeat) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { key: st.key, code: st.code, shiftKey: st.shift === true, ctrlKey: st.ctrl === true, repeat }),
@@ -217,7 +220,180 @@ test('a pad\'s press that opens the console opens the keys on its prompt; a card
   const q = prompt()
   r.clock.advance(DESK.summonMs + 1)
   focusOn(r, q)
-  assert.equal(r.desk.get().mode, 'peek', 'long after the press, a prompt that takes the focus is only offered')
+  assert.equal(r.desk.get().mode, 'peek', 'long after the press, with no controller the browser lists (a headset\'s), a prompt that takes the focus is only offered')
+})
+
+/** A controller the browser lists comes to the page (the frame loop tells the watcher, the watcher the desk). */
+function attach(r: Rig, on = true): void {
+  r.sense.padAttached = on
+  r.desk.deviceChanged()
+}
+
+test('a controller attached: the prompt gets the keys open by itself, however it took the focus; a chat line is offered and opens at a click', () => {
+  for (const last of ['mouse', 'touch', 'pen', 'gamepad', null] as const) {
+    const r = rig()
+    r.sense.last = last
+    attach(r)
+    assert.equal(r.desk.get().mode, 'hidden', `${last}: no field, nothing on screen`)
+    const p = prompt()
+    focusOn(r, p)
+    assert.equal(r.desk.get().mode, 'open', `${last}: no press on the page, no pad's press, no summon: the controller being attached is the asking`)
+    assert.deepEqual(r.lends, [true], `${last}: the pads are the keys' while they stand open`)
+    assert.equal(r.marks.get(p), true)
+    // A chat line a card focused by itself, in another card, long after: offered on the chip.
+    const f = new Field()
+    r.scopes.set(f, 'chat')
+    r.clock.advance(5000)
+    focusOn(r, f)
+    assert.equal(r.desk.get().mode, 'peek', `${last}: a chat line that took the focus by itself is offered, not covered`)
+    assert.deepEqual(r.lends, [true, false])
+    r.sense.pointerAt = r.clock.now
+    r.desk.pointerDown(f)
+    assert.equal(r.desk.get().mode, 'open', `${last}: a press on it opens them`)
+  }
+})
+
+test('a controller first attached with the caret in the prompt opens the keys there; put away, they stay away while it stays', () => {
+  const r = rig()
+  const p = prompt()
+  focusOn(r, p)
+  assert.equal(r.desk.get().mode, 'hidden', 'a desktop, nothing used yet: no keys')
+  // The press that showed the page the pad: it is the device in use, and it is attached.
+  r.sense.last = 'gamepad'
+  attach(r)
+  assert.equal(r.desk.get().mode, 'open')
+  assert.equal(r.desk.get().at, 'g', 'with the pad\'s highlight from the start')
+  assert.equal(r.desk.get().pad, true)
+  assert.deepEqual(r.lends, [true])
+  r.desk.padAsk({ control: 'press', repeat: false })
+  assert.equal(p.value, 'g')
+  r.desk.padAsk({ control: 'close', repeat: false })
+  assert.equal(r.desk.get().mode, 'peek', 'B puts them away to the chip')
+  r.desk.deviceChanged()
+  r.desk.refresh()
+  assert.equal(r.desk.get().mode, 'peek', 'and nothing brings them back while the controller stays attached')
+  assert.equal(r.focus.el, p)
+  // Asleep and awake again (a wireless pad): attached anew, with the caret still in the prompt.
+  attach(r, false)
+  assert.equal(r.desk.get().mode, 'peek', 'gone: the pad was the last thing used, the chip stays')
+  attach(r)
+  assert.equal(r.desk.get().mode, 'open', 'picked up again')
+})
+
+test('a controller attached with the caret in a chat line is offered the keys there, not covered by them', () => {
+  const r = rig()
+  const f = new Field()
+  focusOn(r, f)
+  assert.equal(r.desk.get().mode, 'hidden')
+  attach(r)
+  assert.equal(r.desk.get().mode, 'peek', 'the chip: Sloane\'s question is not covered because a pad woke')
+  assert.deepEqual(r.lends, [], 'and the pads stay the game\'s')
+  r.desk.summon()
+  assert.equal(r.desk.get().mode, 'open', 'the pad\'s select opens them')
+})
+
+test('a controller attached beside a keyboard that is typed on raises nothing; the mouse after the keyboard neither', () => {
+  const r = rig()
+  r.sense.last = 'keyboard'
+  r.sense.keyboardLately = true
+  const p = prompt()
+  focusOn(r, p)
+  attach(r)
+  assert.equal(r.desk.get().mode, 'hidden', 'typing in the console when a pad is plugged in')
+  r.sense.last = 'mouse'
+  r.desk.deviceChanged()
+  assert.equal(r.desk.get().mode, 'hidden')
+  const q = prompt()
+  r.scopes.set(q, 'another console')
+  r.clock.advance(5000)
+  focusOn(r, q, true)
+  assert.equal(r.desk.get().mode, 'hidden', 'a click into a prompt, the keyboard typed on a minute ago')
+  assert.deepEqual(r.lends, [])
+  // Ten minutes after the last key the keyboard is no longer taken to be there: the prompt in the caret is offered,
+  // and one focused from then on opens.
+  r.sense.keyboardLately = false
+  r.desk.refresh()
+  assert.equal(r.desk.get().mode, 'peek')
+  const t = prompt()
+  r.scopes.set(t, 'a third console')
+  r.clock.advance(5000)
+  focusOn(r, t)
+  assert.equal(r.desk.get().mode, 'open')
+})
+
+test('with a controller attached a real key still puts the keys away, off is still off, and an OK card still comes first', () => {
+  const r = rig()
+  attach(r)
+  const p = prompt()
+  focusOn(r, p)
+  assert.equal(r.desk.get().mode, 'open')
+  r.sense.last = 'keyboard'
+  r.sense.keyboardLately = true
+  r.desk.deviceChanged()
+  assert.equal(r.desk.get().mode, 'hidden', 'a real keyboard under the hands')
+  assert.deepEqual(r.lends, [true, false])
+
+  const off = rig({ hands: { setting: 'off' } })
+  attach(off)
+  focusOn(off, prompt())
+  assert.equal(off.desk.get().mode, 'hidden', 'access keys off')
+  const late = rig({ hands: { setting: 'off' } })
+  focusOn(late, prompt())
+  attach(late)
+  assert.equal(late.desk.get().mode, 'hidden', 'attached later, still off')
+
+  const b = rig()
+  b.desk.setBlocked(true)
+  attach(b)
+  focusOn(b, prompt())
+  assert.equal(b.desk.get().mode, 'peek', 'a card that must be answered first keeps the screen and the pads')
+  assert.deepEqual(b.lends, [])
+  b.desk.setBlocked(false)
+  assert.equal(b.desk.get().mode, 'open', 'answered, the keys the prompt was owed stand open')
+})
+
+test('with a controller attached, a prompt swapped inside its card or given the focus back stays as the player left it', () => {
+  const r = rig()
+  r.sense.last = 'gamepad'
+  attach(r)
+  const p = prompt()
+  focusOn(r, p)
+  assert.equal(r.desk.get().mode, 'open')
+  r.desk.padAsk({ control: 'close', repeat: false })
+  assert.equal(r.desk.get().mode, 'peek')
+  // The card swaps the prompt for another (the same card, at once): put away stays put away.
+  const q = prompt()
+  r.focus.el = q
+  r.desk.focusOut(p, q)
+  r.desk.focusIn(q)
+  assert.equal(r.desk.get().mode, 'peek', 'not thrown open again under the thumb that closed them')
+  // The pad's menu takes the focus and gives it back: as it was.
+  r.focus.el = null
+  r.desk.focusOut(q, PAGE_BUTTON)
+  r.desk.focusIn(PAGE_BUTTON)
+  r.clock.advance(2000)
+  focusOn(r, q)
+  assert.equal(r.desk.get().mode, 'peek', 'the menu closing does not open them either')
+  // Long after (the console closed and opened again): a prompt focused afresh gets them.
+  r.focus.el = null
+  r.desk.focusOut(q, PAGE_BUTTON)
+  r.desk.focusIn(PAGE_BUTTON)
+  r.clock.advance(DESK.graceMs + DESK.returnMs + 1)
+  focusOn(r, q)
+  assert.equal(r.desk.get().mode, 'open')
+})
+
+test('a field handed to the device\'s own keyboard stays handed over when a controller is attached', () => {
+  const r = rig({ touchFirst: true })
+  r.sense.last = 'touch'
+  const p = prompt()
+  focusOn(r, p, true)
+  r.desk.press('edit')
+  r.desk.press('system')
+  assert.equal(r.desk.get().mode, 'hidden')
+  attach(r)
+  assert.equal(r.desk.get().mode, 'hidden', 'the player chose the phone\'s keyboard for this field')
+  assert.equal(r.marks.get(p), false)
 })
 
 function focusOn(r: Rig, f: Field, pointer = false): void {
@@ -1026,17 +1202,36 @@ test('off is never on screen, even summoned; a card that must be answered first 
   assert.equal(b.consoles, 0, 'no console opened under the card')
 })
 
-test('asked for a field the keys do not serve is not kept: a pad picked up later only offers them', () => {
+test('asked for a field the keys do not serve is not kept: a pad picked up later offers them on a chat line, and opens them on the prompt', () => {
   const r = rig()
   r.sense.last = 'mouse'
-  const p = prompt()
-  focusOn(r, p, true)
-  assert.equal(r.desk.get().mode, 'hidden', 'a desktop\'s click into the console: no keys')
+  const f = new Field()
+  focusOn(r, f, true)
+  assert.equal(r.desk.get().mode, 'hidden', 'a desktop\'s click into a chat line: no keys')
   r.clock.advance(3000)
   r.sense.last = 'gamepad'
-  r.desk.deviceChanged()
-  assert.equal(r.desk.get().mode, 'peek', 'the chip, not the keys thrown open')
+  attach(r)
+  assert.equal(r.desk.get().mode, 'peek', 'the chip, not the keys thrown open: the click was not kept as an asking')
   assert.deepEqual(r.lends, [])
+
+  const c = rig()
+  c.sense.last = 'mouse'
+  const p = prompt()
+  focusOn(c, p, true)
+  assert.equal(c.desk.get().mode, 'hidden', 'a desktop\'s click into the console: no keys')
+  c.clock.advance(3000)
+  c.sense.last = 'gamepad'
+  attach(c)
+  assert.equal(c.desk.get().mode, 'open', 'the prompt is what a pad picked up there is for')
+  // A headset\'s controller is in no list the browser gives the page: in use without being attached, it is offered.
+  const h = rig()
+  h.sense.last = 'mouse'
+  const hp = prompt()
+  focusOn(h, hp, true)
+  h.clock.advance(3000)
+  h.sense.last = 'headset'
+  h.desk.deviceChanged()
+  assert.equal(h.desk.get().mode, 'peek')
 })
 
 test('reopened on another board, the pad\'s highlight is on its first key and the pad types', () => {
@@ -1153,13 +1348,15 @@ test('summoned with no field: the first field shown, else the console, whose pro
 })
 
 test('the keys serve under the policy keyboardSense.ts sets (the desk adds no rule of its own)', () => {
-  for (const last of ['keyboard', 'mouse', 'touch', 'pen', 'gamepad', 'headset', null] as const) for (const touchFirst of [true, false]) for (const code of [true, false]) {
+  for (const last of ['keyboard', 'mouse', 'touch', 'pen', 'gamepad', 'headset', null] as const) for (const touchFirst of [true, false]) for (const code of [true, false]) for (const padAttached of [true, false]) for (const keyboardLately of [true, false]) {
     const r = rig({ touchFirst })
     r.sense.last = last
+    r.sense.padAttached = padAttached
+    r.sense.keyboardLately = keyboardLately
     const f = code ? prompt() : new Field()
     focusOn(r, f, true)
-    const served = keysServe({ setting: 'auto', last, keyboardLately: false, touchFirst, codeField: code, scan: false, dwell: false })
-    assert.equal(r.desk.get().mode !== 'hidden', served, `${last} touch=${touchFirst} code=${code}`)
+    const served = keysServe({ setting: 'auto', last, keyboardLately, touchFirst, codeField: code, scan: false, dwell: false, padAttached })
+    assert.equal(r.desk.get().mode !== 'hidden', served, `${last} touch=${touchFirst} code=${code} pad=${padAttached} keyboard lately=${keyboardLately}`)
   }
 })
 
