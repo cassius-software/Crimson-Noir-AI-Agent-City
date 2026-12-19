@@ -47,8 +47,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   language or a stray Latin letter; and by an independent review
   that wrote ordinary and abusive lines in every language, whose findings were fixed and are pinned among the
   1,356 ordinary lines and 1,065 abusive lines `conductScripts.test.ts` reads. Every reading stays linear in the length
-  of a line (the timing test in `conduct.test.ts` holds long lines of each script). The lists make `dist/index.html`
-  13,252,935 bytes; the limit in `tools/verify/page_dist.mjs` is unchanged. Pinned by `conductScripts.test.ts`,
+  of a line (the timing test in `conduct.test.ts` holds long lines of each script). With the lists, `dist/index.html`
+  is 13,303,660 bytes on main as of 19 December; the limit in `tools/verify/page_dist.mjs` is unchanged. Pinned by `conductScripts.test.ts`,
   `conduct.test.ts`, `operator.test.ts`, `chat.test.ts` and `replication.test.ts`.
 
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
