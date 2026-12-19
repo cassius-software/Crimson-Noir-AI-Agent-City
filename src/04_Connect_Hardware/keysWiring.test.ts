@@ -62,7 +62,7 @@ test('the pads are lent per lender and the game has them back once every lender 
 test('a card that must be answered first closes the pad\'s menu and folds the keys', () => {
   assert.match(APP, /keysBlocked\.set\(blocked\)\n\s+if \(blocked\) setPadMenu\(false\)/)
   assert.match(APP, /<PadMenu open=\{padMenu && !blocked\} items=\{padItems\} onClose=\{closePadMenu\} \/>/)
-  assert.match(APP, /\.\.\.\(access\.keys === 'off' \? \[\] : \[\{ label: 'Keyboard', run: \(\) => \{ summonKeys\(\) \} \}\]\),/)
+  assert.match(APP, /\.\.\.\(access\.keys === 'off' \? \[\] : \[\{ id: 'keyboard', label: tr\('menu\.keyboard'\), run: \(\) => \{ summonKeys\(\) \} \}\]\),/)
   assert.match(APP, /const blocked = \(act !== null && veilDone && locked === null && bridge !== null\) \|\| failure !== null \|\| locked !== null \|\| inHeadset/)
   // The pad's Console raises the keys on the prompt it focuses (the first walk says they rise with it).
   assert.match(APP, /\.\.\.menuItems\(\{ \.\.\.menuHost, onConsole: \(\) => \{ expectKeys\(\); menuHost\.onConsole\(\) \} \}, engine\.input\),/)
