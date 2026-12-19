@@ -1481,30 +1481,41 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
       let answer = r.text
       let act: AskResult['act'] | undefined
       let unread: string | undefined
+      let refused = false
       // The console's ask only, and only a whole answer a model gave (never cut, stopped or failed, never the script
       // standing in, never an agent who did not engage): on an ask for a change its ACTION line, if any, is read now,
       // inside the ask's own settlement, so the proposal binds the tethers the answer had; the text goes on without
       // the line. On any other ask the line was not taught and is not read: wherever it stands it is taken out of the
       // text and kept as `unread`, and nothing is proposed. Everything else keeps its text as it came: a swarm step's
-      // line is text.
+      // line is text. Either way the text the line leaves is screened by 14A again on its own (the keeper does it on
+      // an ask for a change): the whole answer passed, but a word at the end of a line taken out may have shielded
+      // the first word of the next (`ACTION: time 22:00 Maine`, then `coon cats are big.`).
       if (acting && r.state === 'Authorized' && taskOutcome(r) === 'answered' && !r.disengaged && r.standIn === undefined) {
         if (taught) {
           try {
             const o = await acts.onAnswer(a, r, skills)
             answer = o.text
             act = o.act
+            refused = o.disengaged === true
           } catch (e) {
             // The result never rejects: a keeper that could not read or submit refuses with its reason instead.
             act = { kind: 'refused', reason: text(e) }
           }
         } else {
           const p = parseAction(r.text)
-          answer = p.text
-          // Quoted in a console line of its own, so screened again on its own (AskResult.unread): the whole answer
-          // passed, but a phrase across the line break may have shielded a word the line holds alone.
-          if (p.kind !== 'none' && p.line !== undefined) unread = screen(p.line).admissible ? p.line : 'an action line'
+          if (!screen(p.text).admissible) refused = true
+          else {
+            answer = p.text
+            // Quoted in a console line of its own, so screened again on its own (AskResult.unread): the whole answer
+            // passed, but a phrase across the line break may have shielded a word the line holds alone.
+            if (p.kind !== 'none' && p.line !== undefined) unread = screen(p.line).admissible ? p.line : 'an action line'
+          }
         }
       }
+      // A text the screen refuses once the line is out: refused as gatedAsk refuses an answer that fails the screen
+      // (the same result: no text, nothing read or proposed, the agent did not engage), so it is never shown, written
+      // in the diary, remembered or said, and the console says `-- no reply --`.
+      if (refused) return { state: 'Authorized', text: '', thinking: r.thinking, done: DISENGAGED.reason, tokens: 0, ms: r.ms, disengaged: true, ...(r.tries !== undefined && { tries: r.tries }) }
       const proposed = act === undefined ? '' : act.kind === 'proposed' ? ` (proposed: ${act.sentence})` : ' (proposed a line the city could not read)'
       // A prompt the agent did not engage with is not acknowledged: nothing of it is remembered either. Nor are the
       // script's words when it stood in for a model that did not answer: canned lines would come back in the next

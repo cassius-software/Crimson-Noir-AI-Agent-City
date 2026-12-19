@@ -2731,17 +2731,22 @@ Ring-0 elite tier above it, below). While unlocked:
 - **City actions, asked each time.** An agent's answer to an ask for a change may end with one action from a fixed
   catalogue, and nothing happens until you allow it. One deterministic gate decides whether an ask asks for a change
   (`06_Make_Decisions/actions.ts asksForChange`): its first line does not open as a question or a request for words
-  (`what`, `how`, `when`, `where`, `is`, `will it`, `can you see`, `say`, `tell`, `name`, `describe` and the like),
-  after any quote mark and any of these in front: a greeting or filler (hi, hello, hey, good morning, good afternoon,
-  good evening, good night, good day, morning, afternoon, evening, please, ok, so, well, um and the like) with a
-  space, a comma, a full stop or an exclamation mark after it, or one word and a comma (`Sloane,`, `Agent 72,`); and
-  the scripted provider would propose a line for it, or it names the rain or a light dial, or the goal planner's
-  classifier reads a control the catalogue can change (the time, the quality, the sound, the crowd, the cars). So
-  `make it night`, `thin the crowd` and `more haze please` ask for a change; `hi`, `what time is it?`, `When is
-  sunset?`, `Good evening, what time is it?`, `Sloane, is it raining?` and `Say good evening in one short sentence.`
-  do not (the classifier alone reads that last one as 20:00). Only on such an ask is every provider told these four
-  lines, after what the agent remembers and before the here and now (`ACTION_RULES`, through `systemFor`; the prompt
-  of every other ask carries no word of them, so every tethered prompt hash moved with this):
+  (`what`, `how`, `is`, `will it`, `can you see`, `say`, `tell`, `name`, `describe` and the like, and `when` or
+  `where` only as a question: followed by is, are, was, were, will, would, do, does, did, can or should, or as when's,
+  whens, where's or wheres), after any quote mark and any of these in front: a greeting or filler (hi, hello, hey,
+  good morning, good afternoon, good evening, good night, good day, morning, afternoon, evening, please, ok, so, well,
+  um and the like) with a space, a comma, a full stop or an exclamation mark after it, or one word and a comma
+  (`Sloane,`, `Agent 72,`); and the scripted provider would propose a line for it, or it names the rain or a light
+  dial, or the goal planner's classifier reads a control the catalogue can change (the time, the quality, the sound,
+  the crowd, the cars). So `make it night`, `thin the crowd`, `more haze please` and a request after a when- or
+  where-clause (`When you can, turn the rain on`, `Where the crowd is, make it rain`) ask for a change; `hi`, `what
+  time is it?`, `When is sunset?`, `Good evening, what time is it?`, `Sloane, is it raining?` and `Say good evening
+  in one short sentence.` do not (the classifier alone reads that last one as 20:00). The gate skips what stands in
+  front one greeting or name at a time, in a single pass, so its time grows with the line's length and no faster,
+  however many there are (`actions.test.ts` times runs of them up to the console's 8,192 characters against 250 ms).
+  Only on such an ask is every provider told these four lines, after what the agent remembers and before the here
+  and now (`ACTION_RULES`, through `systemFor`; the prompt of every other ask carries no word of them, so every
+  tethered prompt hash moved with this):
 
   ```
   City actions: you may ask the operator for one change to the city, from this list: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.
@@ -2755,8 +2760,14 @@ Ring-0 elite tier above it, below). While unlocked:
   told, and the console says so before the closing note (`(not read: the answer had ACTION: time 22:00, but the ask
   asked for no change)`; with two or more lines, all are taken out and the parser's one is named; a line the 14A
   screen refuses when it stands alone in that sentence is named `an action line`); one glued to prose stays in the
-  text as prose. The scripted provider chosen on purpose writes its line only on an ask for a change, as a taught
-  model would. The gate reads words, so it can misread: `Good night, agent`, `Design a sun shader` and a question that
+  text as prose. On either kind of ask the text the line leaves is screened by 14A again on its own
+  (`07_Execute_Actions/operator.ts askThrough`, and `acts.ts onAnswer` on an ask for a change, before the line is
+  read): the whole answer passed, but a word at the end of a line taken out may have shielded the first word of the
+  next (`ACTION: time 22:00 Maine`, then `coon cats are big.`). Such an answer is refused as one that fails the screen
+  on its way out: nothing of it is shown, read, proposed, put on the trail, written in the diary, remembered or said,
+  and the console says `-- no reply --`. The scripted provider chosen on purpose writes its line only on an ask for a
+  change, as a taught model would. The gate reads words, so it can misread: `Good night, agent`,
+  `Design a sun shader` and a question that
   opens with could, can or might it (`Could it be night already?`, as often a request) are taught the lines (what they
   propose still waits for your OK), and a request shaped as a question (`Is it possible to make it night?`, `how about
   rain?`) is not, so it gets words and no proposal. The swarm's steps and Sloane's conversation are never taught the
@@ -2776,7 +2787,10 @@ Ring-0 elite tier above it, below). While unlocked:
   no longer vouches for the air gap ends the tries; the same wordless text twice does not end them early, as every try
   counts toward the three. An answer cut at the token limit, one the 14A screen refused or the model declined, and the
   script standing in for a model are never asked again, nor is any swarm step; a cut answer with no words shows
-  nothing, and the console says `(no answer in words before the token limit)` before its closing note. Before the
+  nothing. When it wrote text (only an `ACTION:` line, say), the console says
+  `(no answer in words before the token limit)` before its closing note; when it wrote none (every token went on
+  thinking, or nothing came), it says `(no answer: the model spent its tokens thinking)` or
+  `(the model returned no text)`, as it does for any answer with no text. Before the
   answer the console prints a line for each try set aside, with its first line cut at 60 characters and only when the
   14A screen passes it (`(asked again: answer 1 had no words, only ACTION: time 22:00)`), and the closing note says
   the try (`-- answered in 98.1 s, on the second try --`). When no try had words the ask fails after those lines (the
@@ -3472,8 +3486,9 @@ the OS media carry none. The city works exactly the same without any of them.
   agent stored past the twelve the list reads, so a change to the screen's words never deletes them. A model's own refusal is the same no reply. The screen is
   applied once, in the operator tier, for every provider; the router has no lexicon.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
-  second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
-  catalogue's own words, never the model's.
+  second layer. An `ACTION:` line is screened with the rest of the answer as it streams, and on the console's ask the
+  text the line leaves is screened again on its own once the line is taken out (a refusal there is the same no reply:
+  City actions, asked each time, above); the sentence shown is the catalogue's own words, never the model's.
 - **Setting it up.** `ask` alone shows the provider, the server, the model, and what the server has; for the Claude
   provider also the key, masked (its first six and last four characters, never the whole) and the effort. `ask
   provider auto|claude|ollama|llamacpp|openai|native|inpage|scripted` swaps, and `ask connect <provider> [<url>]
@@ -7527,9 +7542,11 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   `ask think on` an answer must bring thinking and words (a letter or a digit) with no template tag, ended by the
   model or at the token limit; an answer whose tokens all went on thinking fails, and its info row says so. Last on
   the desktop, a question that asks for a change to the city ("Make it night, please.") must be answered in words too,
-  as the tier's guard reads them (a letter or a digit outside its ACTION line, so an answer the tier keeps on its
-  first try never fails the check), in at most three tries; the city action it proposed is recorded, not checked (the
-  smoke refuses it right after, so the city stays as it was). Each ask waits up to 20 minutes for each try. After
+  as the tier's guard reads them (a letter or a digit outside its ACTION line: an answer the tier keeps without words
+  is one it never asks again, cut at the token limit with its text then empty, refused by 14A or the model, or the
+  script's, and the check fails each of those), in at most three tries; the city action it proposed is recorded, not
+  checked (the smoke refuses it right after, so the city stays as it was). Each ask waits up to 20 minutes for each
+  try. After
   every answer an info row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on
   the 53 answers CI's runs printed before it, texts the logs cut at about 160 characters): no words (no letter or
   digit), an unasked line (a city action line, proposed or not read, on a question that asked for no change), the

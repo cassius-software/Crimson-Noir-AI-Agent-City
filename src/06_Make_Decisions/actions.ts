@@ -472,22 +472,53 @@ export function scriptedAction(prompt: string): string | null {
   return m ? `ACTION: rain ${m[1].toLowerCase()}` : null
 }
 
+/** The quote marks and brackets an ask may open with, skipped once before anything else is read (asksForWords). */
+const OPENING_MARKS = /["'([]*/y
+/** A greeting or filler in front of an ask, with the spaces, commas, full stops and `!` after it (asksForWords). */
+const FILLER = /(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|good (?:morning|afternoon|evening|night|day)|morning|afternoon|evening|um+|uh+)[\s,!.]+/iuy
+/** One word, or a word and a number (a name, `Agent 72`), with a comma and white space after it (asksForWords). */
+const VOCATIVE = /\p{L}+(?: \d+)?,\s+/iuy
 /**
- * The words an ask opens with when it asks for words, not a change: a question (`what`, `when`, `where`, `will it`
- * and the like), or a request to say, tell, name or explain something, after any quote mark or bracket it opens with
- * and any number of these in front: a greeting or filler (please, ok, so, well, and, but, hey, hi, hello, good
- * morning, good afternoon, good evening, good night, good day, morning, afternoon, evening, um, uh) with a space, a
- * comma, a full stop or `!` after it, or one word (a name, `Agent 72`) and a comma (`Good evening! What time is
- * it?`, `Sloane, is it raining?`, `please say good evening`). Any other greeting is not skipped.
+ * The words that open a question or a request for words (asksForWords). `when` and `where` open one only as a
+ * question: followed by is, are, was, were, will, would, do, does, did, can or should, or as when's, whens, where's
+ * or wheres; a when- or where-clause in front of a request (`When you can, turn the rain on`) leaves it a request.
  */
-const ASKS_FOR_WORDS = /^["'([]*(?:(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|good (?:morning|afternoon|evening|night|day)|morning|afternoon|evening|um+|uh+)[\s,!.]+|(?:agent \d+|\p{L}+(?: \d+)?),\s+)*(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|when|when'?s|where|where'?s|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|will (?:it|there|the|they|we|i)|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/iu
+const OPENER = /(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|(?:when|where)(?:'?s| (?:is|are|was|were|will|would|do|does|did|can|should))|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|will (?:it|there|the|they|we|i)|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/iuy
+
+/** How many characters a sticky pattern matches at `at` (0 when it does not match there). */
+function matchAt(pattern: RegExp, text: string, at: number): number {
+  pattern.lastIndex = at
+  return pattern.test(text) ? pattern.lastIndex - at : 0
+}
+
+/**
+ * Whether an ask's first line opens as a question or a request for words, not a change: a question (`what`, `who`,
+ * `is`, `will it`, `when is`, `where's` and the like; OPENER), or a request to say, tell, name or explain something,
+ * after any quote mark or bracket it opens with and any number of these in front: a greeting or filler (please, ok,
+ * so, well, and, but, hey, hi, hello, good morning, good afternoon, good evening, good night, good day, morning,
+ * afternoon, evening, um, uh) with a space, a comma, a full stop or `!` after it, or one word (a name, `Agent 72`)
+ * and a comma (`Good evening! What time is it?`, `Sloane, is it raining?`, `please say good evening`). Any other
+ * greeting is not skipped. Linear in the line's length, whatever it holds: a single pass, each step trying three
+ * anchored patterns (none of them repeats a group) where the last step ended, then skipping one greeting or name of
+ * two characters or more. Where a greeting and a name both match (`hi, `), the longer is skipped: the shorter leaves
+ * a comma, a stop, a `!` or a number in front, which nothing reads, so any other way of skipping them reads the same.
+ */
+function asksForWords(said: string): boolean {
+  let at = matchAt(OPENING_MARKS, said, 0)
+  for (;;) {
+    if (matchAt(OPENER, said, at) > 0) return true
+    const skip = Math.max(matchAt(FILLER, said, at), matchAt(VOCATIVE, said, at))
+    if (skip === 0) return false
+    at += skip
+  }
+}
 /** Words of the catalogue the goal planner's classifier does not read as a control: the rain and the light dials. */
 const CATALOGUE_WORDS = /\b(?:rain(?:s|ing|y)?|haze|hazy|exposure|sun|sunlight|fill light)\b/i
 /** The classifier's controls (intent.ts classify) that an action of the catalogue can change. */
 const CHANGEABLE: ReadonlySet<string> = new Set(['time','quality','audio','crowd','cars'])
 /**
  * Whether an ask reads as a request for a change to the city: its first line does not open as a question or a
- * request for words (ASKS_FOR_WORDS), and the scripted provider would propose a line for it, or it names the rain or
+ * request for words (asksForWords), and the scripted provider would propose a line for it, or it names the rain or
  * a light dial, or the classifier reads a control the catalogue can change. Pure and deterministic. The operator tier
  * (07_Execute_Actions/operator.ts askThrough) tells the model ACTION_RULES only when it holds, and reads the line
  * only then: on any other ask a line nobody asked for is never proposed. The classifier alone cannot decide this: it
@@ -495,6 +526,6 @@ const CHANGEABLE: ReadonlySet<string> = new Set(['time','quality','audio','crowd
  */
 export function asksForChange(prompt: string): boolean {
   const said = String(prompt).split('\n')[0].normalize('NFKC').replace(/[’‘`´ʼ′]/g, "'").trim()
-  if (!said || ASKS_FOR_WORDS.test(said)) return false
+  if (!said || asksForWords(said)) return false
   return scriptedAction(said) !== null || CATALOGUE_WORDS.test(said) || classify(said).some((c) => CHANGEABLE.has(c.control))
 }

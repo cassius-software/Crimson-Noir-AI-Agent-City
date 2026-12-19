@@ -16,6 +16,7 @@
  */
 import type { ActBy, ActEnd, ActEvent, ActsBridge, AskResult, Awareness, GatedAsk, GateLease, GateTether, PendingAct, RunState, ScriptApi, SkillGate } from './operator.ts'
 import { catalogueLines, parseAction, perform, sentence, type Action, type CityKnobs } from '../06_Make_Decisions/actions.ts'
+import { screen } from '../02_Define_The_Rules/conduct.ts'
 import { AuditChain, tetherVerdict, type AuditKind, type Invariant } from '../02_Define_The_Rules/guardrails.ts'
 import { sha256 } from '../02_Define_The_Rules/integrity.ts'
 import { admitProposal, admitRun, invariantsOf, REASONS, sentence as lawSentence, type GateVerdict, type Vouched } from '../02_Define_The_Rules/ring0Gate.ts'
@@ -38,8 +39,13 @@ export interface ActsDeps {
 
 /** The keeper as the tier uses it: the bridge surface plus the two calls only operator.ts makes. */
 export interface Acts extends ActsBridge {
-  /** After a console ask settles as answered: reads the answer and proposes, refuses or does nothing; the text is the answer with the line stripped. */
-  onAnswer(a: GatedAsk, r: AskResult, skills: readonly string[]): Promise<{ text: string; act?: AskResult['act'] }>
+  /**
+   * After a console ask settles as answered: reads the answer and proposes, refuses or does nothing; the text is the
+   * answer with the line stripped. `disengaged`: the text left fails the 14A screen on its own, so nothing is read,
+   * proposed or written and the text is empty; the tier then refuses the answer as gatedAsk refuses one
+   * (operator.ts askThrough).
+   */
+  onAnswer(a: GatedAsk, r: AskResult, skills: readonly string[]): Promise<{ text: string; act?: AskResult['act']; disengaged?: true }>
   /** `ask stop` or `operator lock` ends a waiting proposal; the proposal it withdrew, or null when none waited. */
   withdraw(why: 'ask stop' | 'operator lock'): PendingAct | null
 }
@@ -208,8 +214,13 @@ export function createActs(deps: ActsDeps): Acts {
     w.decide({ kind: 'aborted' })
   }
 
-  const onAnswer = async (a: GatedAsk, r: AskResult, skills: readonly string[]): Promise<{ text: string; act?: AskResult['act'] }> => {
+  const onAnswer = async (a: GatedAsk, r: AskResult, skills: readonly string[]): Promise<{ text: string; act?: AskResult['act']; disengaged?: true }> => {
     const p = parseAction(r.text)
+    // 14A again, on the text the line leaves, before anything is read: the whole answer passed, but a word at the end
+    // of a line taken out may have shielded the first word of the next (`ACTION: time 22:00 Maine`, then `coon cats
+    // are big.`). Nothing of such an answer is read, proposed, put on the trail or remembered here, and its text is
+    // empty: the tier refuses it as gatedAsk refuses an answer that fails the screen (operator.ts askThrough).
+    if (!screen(p.text).admissible) return { text: '', disengaged: true }
     if (p.kind === 'none') return { text: p.text }
     const first = a.bound[0]
     // An Authorized ask is bound to someone (the gateway never authorizes an empty requirement); nothing to propose for otherwise.

@@ -4,7 +4,8 @@
 /**
  * Why does this file exist? It proves the keeper of proposed city actions (acts.ts) one row of its state machine at a
  * time: a proposal is read only from the console's ask and only from a whole answer (a cut, stopped or failed answer,
- * the script standing in, an agent who did not engage and a swarm step keep their text); a line that cannot be read, a
+ * the script standing in, an agent who did not engage and a swarm step keep their text); a text the line leaves that
+ * fails the 14A screen alone disengages the answer before anything is read; a line that cannot be read, a
  * lock typed during the stream, the gateway's Rejected and a binding that is not the proposer's are refusals with the
  * right tag and no proposal; a valid line bound as the answer was waits, and nothing runs before the OK; allow runs it
  * once through the lease and notes a run episode, a second allow runs nothing; refuse, `ask stop` and `operator lock`
@@ -275,6 +276,22 @@ test('no line, or ACTION: none: nothing is proposed, nothing is written, nothing
   assert.equal(x.acts.pending(), null)
   assert.deepEqual([x.acts.log(), x.events, x.notes, x.moments, x.gate.requests], [[], [], [], [], []])
   assert.deepEqual(x.acts.verify(), { ok: true, length: 0, head: AUDIT_GENESIS })
+})
+
+test('the text a line leaves is screened by 14A again: a word at the end of the line that shielded the first word of the next disengages the answer, and nothing is read, proposed, written or remembered', async () => {
+  const x = rig()
+  // A line the catalogue cannot read, a line it can (a trailing word does not read as the time), and `ACTION: none`:
+  // each leaves `coon` at the start of a line, which the screen refuses once `Maine` is gone.
+  const shielded = ['ACTION: time 22:00 Maine\ncoon cats are big.', 'Sure.\nACTION: rain on Maine\ncoon cats are big.', 'ACTION: none Maine\ncoon cats are big.']
+  for (const text of shielded) {
+    assert.equal(screen(text).admissible, true, `${text}: the whole answer passes`)
+    assert.deepEqual(await x.propose(text), { text: '', disengaged: true }, text)
+  }
+  assert.equal(x.acts.pending(), null)
+  assert.deepEqual([x.acts.log(), x.events, x.notes, x.moments, x.gate.requests], [[], [], [], [], []])
+  // With the shield whole, the line is read as before.
+  const fine = await x.propose('A Maine coon is a big cat.\nACTION: time 22:00')
+  assert.deepEqual([fine.text, fine.act?.kind, fine.disengaged], ['A Maine coon is a big cat.', 'proposed', undefined])
 })
 
 test('a parse refusal: one untagged refusal entry under the Zeroth Law, the agent is told next time (a moment from the city, in the catalogue\'s words), nothing is submitted', async () => {

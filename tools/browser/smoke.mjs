@@ -1537,7 +1537,8 @@ const STEP_WATCH = `(() => { const seen = window.__smokeSteps = [], hud = window
  * Whether `r` is a whole answer in words: Authorized, no error, no stand-in, engaged, words as `inWords` reads them
  * (a letter, by default) and no template tag, how it ended and its tokens. The change question's check reads words as
  * the console's ask sets an answer aside by (actions.ts hasWords: a letter or a digit outside its ACTION line), so
- * an answer the tier keeps on the first try is never one the check fails for want of words.
+ * an answer the tier keeps without words is one it never asks again (cut at the token limit, its text then empty;
+ * refused by 14A or the model; or the script's: operator.ts gatedAsk), and the check fails each of those.
  */
 const spoke = (r, inWords = (t) => /\p{L}/u.test(t)) => r.state === 'Authorized' && r.error === undefined && r.standIn === undefined && !r.disengaged
   && inWords(r.text ?? '') && !TEMPLATE_TAG.test(r.text ?? '') && (r.done === 'stop' || r.done === 'length') && r.tokens > 0

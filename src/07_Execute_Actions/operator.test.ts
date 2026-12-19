@@ -14,8 +14,9 @@
  * surface refuses everything while locked and runs every script, prompt and utterance through the gate, and a model
  * running in this page gives the swarm no endpoint to check (and its own words when no file is kept); the console's
  * ask holds its text until it has words and sets aside an answer with none, asking the same request again in the same
- * gate request, ASK_TRIES times at most, and nothing set aside is shown, said, noted, remembered or proposed. (The
- * real gateway, 08_Swarm/taskRouter.ts, is proven against this tier in 08_Swarm/taskRouter.test.ts.)
+ * gate request, ASK_TRIES times at most, and nothing set aside is shown, said, noted, remembered or proposed; the
+ * text an ACTION line leaves is screened by 14A again, and an answer it fails is refused as one that fails on the way
+ * out. (The real gateway, 08_Swarm/taskRouter.ts, is proven against this tier in 08_Swarm/taskRouter.test.ts.)
  * What breaks if it is removed? A member leaking an engine reference, or a script escaping the sandbox's
  * shape or its tether, would only be found by an operator.
  */
@@ -1865,6 +1866,46 @@ test('on an ask for no change a line is taken out wherever it stands: a leading 
   assert.equal(screen('ACTION: homo').admissible, false, 'the line alone does not')
   assert.deepEqual(unreadOf(await answer(shielded)), ['Good evening.\nsapiens are us.', 'an action line', undefined, undefined])
   assert.deepEqual([op.acts.pending(), op.acts.log(), mind.asked.length], [null, [], 4], 'nothing proposed or on the trail, each asked once')
+})
+
+test('14A on the text an ACTION line leaves: a word at the end of the line that shielded the first word of the next refuses the answer as gatedAsk refuses one, on an ask for no change and on an ask for a change', async () => {
+  const gate = new FakeGate()
+  const mind = new FakeMind()
+  const voice = new FakeVoice()
+  voice.auto = true
+  const out = new FakeOut()
+  const notes: string[] = []
+  const diary: Diary = { recall: () => [], note: (_b, kind, _s, text) => notes.push(`${kind} ${text}`) }
+  const remembered: string[] = []
+  const awareness: Awareness = { context: () => null, remember: (agent, who, what) => { remembered.push(`${agent} ${who}: ${what}`) } }
+  const op = operatorBridge(fakeSim(), gate, mind, undefined, { voice, speech: out, diary, awareness, contained: () => true })
+  op.unlock()
+  // The whole answer passes (an ordinary phrase shields the word across the line break); the text without the line
+  // does not.
+  const SHIELDED = 'ACTION: time 22:00 Maine\ncoon cats are big.'
+  assert.equal(screen(SHIELDED).admissible, true, 'the whole answer passes')
+  assert.equal(screen('coon cats are big.').admissible, false, 'the text the line leaves does not')
+  // The untaught path (`hi` asks for no change: the line is taken out and never read) and the taught one (`make it
+  // night`: the keeper reads it): the same result as an answer the screen refused on the way out.
+  for (const prompt of ['hi', 'make it night']) {
+    const a = op.ask(['Design'], prompt)
+    mind.say('text', SHIELDED)
+    mind.finish(SHIELDED)
+    const r = await within(a.result)
+    assert.deepEqual(r, { state: 'Authorized', text: '', thinking: 0, done: 'disengaged', tokens: 0, ms: r.ms, disengaged: true }, prompt)
+  }
+  assert.deepEqual(mind.taught, [undefined, true], 'one ask for no change, one for a change')
+  await ticks()
+  assert.deepEqual([notes, remembered, voice.sent, op.acts.pending(), op.acts.log()], [[], [], [], null, []], 'never noted, remembered, said, proposed or put on the trail')
+  assert.equal(gate.requests.length, 2, 'the two asks: no proposal, no speech')
+  // The same words with the shield whole after the line: an answer, as before.
+  const whole = op.ask(['Design'], 'hi')
+  mind.say('text', 'Good evening.\nACTION: time 22:00\nA Maine coon is a big cat.')
+  mind.finish('Good evening.\nACTION: time 22:00\nA Maine coon is a big cat.')
+  const w = await within(whole.result)
+  assert.deepEqual([w.text, w.unread, w.disengaged], ['Good evening.\nA Maine coon is a big cat.', 'ACTION: time 22:00', undefined])
+  assert.deepEqual(notes, ['ask hi → Good evening.\nA Maine coon is a big cat.'])
+  op.sayStop()
 })
 
 // ---------------------------------------------------------------- an answer in words (gatedAsk with a guard)

@@ -9,7 +9,8 @@
  * verb's synonyms and values at both ends of their range; a clock reading never wraps; every sentence, done line and
  * hint passes the 14A screen, the card's content rules and has no exclamation mark; the four prompt lines name every
  * verb; the gate that says which asks are taught the line (asksForChange), over a table and over the questions the
- * browser smoke's realmodel asks; whether an answer has words besides its ACTION line (hasWords, what the console's
+ * browser smoke's realmodel asks, and its time, linear up to the console's longest line however many greetings and
+ * names stand in front; whether an answer has words besides its ACTION line (hasWords, what the console's
  * ask sets aside without), over a table; the light ranges equal world.ts by its source text (world.ts itself is never
  * imported: it needs the GPU);
  * `perform` makes exactly one facade call per verb (one setMode per car not driven, 64 at most) and reaches rain mode
@@ -376,9 +377,10 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
   // Why the classifier alone cannot be the gate: it reads these questions as a time, and the script would propose it.
   assert.equal(scriptedAction('Say good evening in one short sentence.'), 'ACTION: time 20:00')
   assert.equal(scriptedAction('Name one colour you can see in the city at night, in a few words.'), 'ACTION: time 22:00')
-  // Questions that open with when, where or will it, after a greeting (hi, hello, hey, good morning, afternoon,
-  // evening, night or day, or morning, afternoon or evening alone, with a space, comma, full stop or `!` after it), a
-  // name and a comma, or a quote mark: never taught the line.
+  // Questions that open with will it, or with when or where as a question (followed by is, are, was, were, will,
+  // would, do, does, did, can or should, or when's, whens, where's, wheres), after a greeting (hi, hello, hey, good
+  // morning, afternoon, evening, night or day, or morning, afternoon or evening alone, with a space, comma, full stop
+  // or `!` after it), a name and a comma, or a quote mark: never taught the line.
   const questions = [
     'When does the crowd thin out?', 'When is sunset?', 'When will it be night?', 'Where\'s the sun?', 'Where’s the rain?',
     'Where are the cars going?', 'Will it rain tonight?', 'Will the crowd thin out?', 'Will there be rain?',
@@ -386,10 +388,16 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
     'Morning, how is the build going?', 'Morning, can you tell me the time?', 'Good night, what is the weather like?',
     'Evening, what time is it?', 'Sloane, is it raining?', 'Hey Sloane, what time is it?', 'Agent 72, what time is it?',
     'Good evening agent 72, what time is it?', '"Is it raining?"',
+    'When\'s sunset?', 'Whens the rain due?', 'Wheres the rain?', 'Where were the cars going?', 'When would it be night?',
+    'Hi 5, what time is it?', 'Hi,. what time is it?', 'Say, make it night',
   ]
   for (const prompt of questions) assert.equal(asksForChange(prompt), false, prompt)
-  // A name, a greeting or a quote mark in front of a request leaves it a request.
-  for (const prompt of ['Agent 72, make it night', 'Hey Sloane, make it night', 'Good evening! Make it night.', 'Rain, please', 'Morning!', '"Make it night"', 'Will you make it night?', 'Evening light please']) {
+  // A name, a greeting or a quote mark in front of a request leaves it a request; so does a when- or where-clause.
+  for (const prompt of [
+    'Agent 72, make it night', 'Hey Sloane, make it night', 'Good evening! Make it night.', 'Rain, please', 'Morning!', '"Make it night"',
+    'Will you make it night?', 'Evening light please', 'When you can, turn the rain on', 'When you are ready, make it night',
+    'When it gets dark, turn the sound off', 'Where the crowd is, make it rain',
+  ]) {
     assert.equal(asksForChange(prompt), true, prompt)
   }
   // It reads words, so it can misread, pinned as it reads today: an ask that only names the night or the sun is
@@ -402,6 +410,39 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
   assert.equal(asksForChange('what time is it?\nmake it night'), false)
   assert.equal(asksForChange('what’s the time'), false)
   assert.equal(asksForChange('make it night'), asksForChange('make it night'))
+})
+
+test('asksForChange runs in linear time: any run of greetings, fillers and names in front of an ask, up to the console\'s 8,192 characters, is read well within 250 ms', () => {
+  // The console's longest line (Terminal.tsx MAX_CHARS), and a bound no linear read of it comes near on a slow
+  // runner: a gate that tried every way of splitting the front into greetings and names doubled its time with each
+  // one, and took seconds at 25 of them and hours at 35.
+  const MAX_CHARS = 8192
+  const BOUND_MS = 250
+  const fronts = [
+    'please, ', 'ok, ', 'hi, ', 'hey, ', 'so, ', 'morning, ', 'um, ', 'Agent 7, ', 'Sloane, ', 'good evening! ', 'hi 5, ',
+    'please, ok, Agent 7, hi, Sloane, good evening! um, ', 'hey Sloane, so, Agent 72, morning, ',
+  ]
+  const tails: readonly (readonly [string, boolean | null])[] = [['make it rain', true], ['what time is it?', false], ['the city is quiet', null]]
+  for (const front of fronts) {
+    for (const [tail, verdict] of tails) {
+      const most = Math.floor((MAX_CHARS - tail.length) / front.length)
+      // One more each time while a doubling time would still be short (so a gate that doubles fails here, in about
+      // a second, and does not hang the run), then doubling, and the longest that fits last.
+      const counts = new Set<number>()
+      for (let n = 0; n <= Math.min(most, 40); n++) counts.add(n)
+      for (let n = 64; n < most; n *= 2) counts.add(n)
+      counts.add(most)
+      for (const n of counts) {
+        const prompt = front.repeat(n) + tail
+        assert.ok(prompt.length <= MAX_CHARS)
+        const began = performance.now()
+        const said = asksForChange(prompt)
+        const ms = performance.now() - began
+        assert.ok(ms < BOUND_MS, `${JSON.stringify(front)} × ${n} + ${JSON.stringify(tail)}: ${ms.toFixed(0)} ms`)
+        if (verdict !== null) assert.equal(said, verdict, `${JSON.stringify(front)} × ${n} + ${JSON.stringify(tail)}`)
+      }
+    }
+  }
 })
 
 test('source pin against the browser smoke: realmodel\'s four questions for words are never taught the line, and its change question is', () => {
