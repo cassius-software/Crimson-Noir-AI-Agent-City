@@ -31,7 +31,7 @@ import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
 import { HUSHED_DETAIL, isOpen as micIsOpen, Microphone, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
-import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, highContrast, keepAccess, loadAccess, saveAccess, toggleContrast, type AccessSettings } from './07_Execute_Actions/access.ts'
+import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
 import { mountIdleFade, type IdleFadeHost } from './07_Execute_Actions/idleFadeHost.ts'
@@ -845,6 +845,33 @@ const PREFERS_MORE = (() => {
   }
 })()
 
+/** A media query as a store for useSyncExternalStore, its list made on first read. */
+function mediaStore(query: string) {
+  let list: MediaQueryList | null = null
+  const media = () => (list ??= window.matchMedia(query))
+  return {
+    subscribe(onChange: () => void) {
+      const m = media()
+      m.addEventListener('change', onChange)
+      return () => m.removeEventListener('change', onChange)
+    },
+    matches: () => media().matches,
+    server: () => false,
+  }
+}
+
+/**
+ * The operating system's ask for less transparency (`prefers-reduced-transparency: reduce`), which the glass's 'auto'
+ * follows, and its forced colours (`forced-colors: active`), which draw every panel flat: tokens.css answers both;
+ * these are for the console's line and the Menu's item. Safari passes on no reduced-transparency switch.
+ */
+const PREFERS_LESS_CLEAR = mediaStore('(prefers-reduced-transparency: reduce)')
+const FORCED_COLOURS = mediaStore('(forced-colors: active)')
+
+/** Whether this browser can blur what lies behind a panel at all (tokens.css's other fallback): read once. */
+let canBlur: boolean | null = null
+const blurs = (): boolean => (canBlur ??= typeof CSS !== 'undefined' && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')))
+
 /**
  * The window's size as the factor that fits the overlays to it (screenFit.ts): 1 up to a 1920 by 1080 window, more
  * on a larger one. Followed on every resize, so a window dragged to a larger screen, made full screen or zoomed by
@@ -1009,10 +1036,17 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // The overlays' zoom, for the cards that work out their room from it: the text size times the screen's factor,
   // the same number App writes onto --ui-zoom.
   const zoom = uiZoom(access.scale, useSyncExternalStore(SCREEN.subscribe, SCREEN.factor, SCREEN.server))
-  // The glass (brand/tokens.css html[data-glass='solid']): solid on the lite profile, which has no frame to spare for
-  // the blur, and solid while there is no city. The page starts solid (index.html), so the onboarding and the probe's
-  // way out, drawn before this shell, are solid too: nothing lies behind them to blur.
-  useEffect(() => { applyGlass(engine ? glassOf(engine.profile) : 'solid', document.documentElement) }, [engine])
+  // The glass (brand/tokens.css html[data-glass]): the player's setting (access.ts glass), with 'auto' solid on the lite
+  // profile, which has no frame to spare for the blur; solid while there is no city whatever the setting. The page
+  // starts solid (index.html), so the onboarding and the probe's way out, drawn before this shell, are solid too:
+  // nothing lies behind them to blur. What it rests on besides (the system's switches, a browser that cannot blur, high
+  // contrast) is for the console's line and the Menu's item.
+  useEffect(() => { applyGlass(glassOf(access.glass, engine ? engine.profile : null), document.documentElement) }, [engine, access.glass])
+  const lessClear = useSyncExternalStore(PREFERS_LESS_CLEAR.subscribe, PREFERS_LESS_CLEAR.matches, PREFERS_LESS_CLEAR.server)
+  const forced = useSyncExternalStore(FORCED_COLOURS.subscribe, FORCED_COLOURS.matches, FORCED_COLOURS.server)
+  const glassMachine = useMemo<GlassMachine>(() => ({ lite: engine ? engine.profile.lite : null, lessClear, blur: blurs(), forced }), [engine, lessClear, forced])
+  const glassMachineRef = useRef(glassMachine)
+  useEffect(() => { glassMachineRef.current = glassMachine }, [glassMachine])
   const [bridge, setBridge] = useState<TerminalBridge | null>(null)
   // The pad's own menu (PadMenu.tsx), opened and closed by the pad's menu button (the engine's onPadUi).
   const [padMenu, setPadMenu] = useState(false)
@@ -2441,7 +2475,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               return mic.listen().then((st) => { if (micIsOpen(st.phase)) void speech.start(true); return `${st.phase}${st.detail ? ` · ${st.detail}` : ''}` })
             },
           }),
-          access: accessBridge(() => accessRef.current, () => prefersRef.current, onAccess, () => engineRef.current?.visionBlocked() ?? null),
+          access: accessBridge(() => accessRef.current, () => prefersRef.current, onAccess, () => engineRef.current?.visionBlocked() ?? null, () => glassMachineRef.current),
           goal: (text: string) => goalPlan(text, { ...engineBridge, lanes }),
           lanes,
           // The operator's level, credits and skills (progress.ts): the page's one keeper, which the console earns into.
@@ -2622,9 +2656,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onHeadset: hud.supplier.xr.state === 'unsupported' ? undefined : () => engine.toggleXr(),
     headset: hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar',
     mic: hud.supplier.voice ? micIsOpen(hud.supplier.voice.phase) : false,
-    // Accessibility (access.ts): the two settings most wanted on a phone; the rest is the console's `access`.
+    // Accessibility (access.ts): the three settings most wanted on a phone; the rest is the console's `access`. No
+    // Solid glass item where switching it changes nothing drawn (glassTurns): a browser that cannot blur, or every
+    // panel flat under high contrast or forced colours.
     contrast: high,
     onContrast: () => onAccess(toggleContrast(access, prefersMore)),
+    solidGlass: solidGlass(access, prefersMore, glassMachine),
+    onSolidGlass: glassTurns(access, prefersMore, glassMachine) ? () => onAccess(toggleGlass(access, prefersMore, glassMachine)) : undefined,
     textScale: access.scale,
     onTextScale: () => onAccess(cycleScale(access)),
     // The quiet screen's switch (access fade). Left out while high contrast, scanning or the dwell click holds the
