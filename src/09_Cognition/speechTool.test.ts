@@ -254,8 +254,11 @@ test(OVERLAY_TEST, () => {
   const want = Object.fromEntries(tool.LICENCE_FILES.map(([name, src]) => [from(src), `licenses/speech/${name}`]))
   assert.deepEqual(conf.bundle.resources, want, 'the six the pack carries inside, under the names it serves them by')
   for (const src of Object.keys(conf.bundle.resources)) assert.ok(existsSync(join(ROOT, 'src-tauri', src)), src)
-  // Ignored by git, skipped by the licence gate (a build's output, not source), left out of the self-heal sandbox.
+  // Ignored by git, skipped by the licence gate (a build's output, not source), left out of the self-heal sandbox, of
+  // its image's build context and of the NixOS page's source (each list mirrors .gitignore's build folders).
   assert.ok(read('../../.gitignore').split('\n').includes('dist-app'))
+  assert.ok(read('../../tools/selfheal/Dockerfile.sandbox.dockerignore').split('\n').includes('dist-app'))
+  assert.match(read('../../tools/nix/page.nix'), /\n\s+"dist-web"\n\s+"dist-app"\n/)
   assert.match(read('../../tools/license/gate.mjs'), /const SKIP_DIRS = new Set\(\[[^\]]*'dist-web', 'dist-app'/)
   assert.match(read('../../tools/selfheal/sandbox.mjs'), /export const EXCLUDE = \[[^\]]*'dist-web', 'dist-app'/)
   // Both records beside the licences say the pack is carried inside the apps too, how, and when it is not.

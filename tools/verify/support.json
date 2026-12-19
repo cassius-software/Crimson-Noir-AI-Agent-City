@@ -1301,7 +1301,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: cross-compiled on an x64 Windows runner.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for windows-arm64 it cross-compiles the installer, the .msi and the bare .exe; the page goes in with the speech pack, checked against its pin.",
+              "what": "The build job runs the build script for its target; for windows-arm64 it cross-compiles the installer, the .msi and the bare .exe; its page folder holds the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1411,7 +1411,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: .deb, .rpm and .AppImage built on an x64 Linux runner.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for linux-x64 it builds the .deb, the .AppImage and the .rpm with the model inside; the page goes in with the speech pack, checked against its pin.",
+              "what": "The build job runs the build script for its target; for linux-x64 it builds the .deb, the .AppImage and the .rpm with the model inside; its page folder holds the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1597,7 +1597,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: built natively on an arm64 Linux runner.",
           "proofs": [
             {
-              "what": "The build job runs the build script; for linux-arm64 it builds the .deb, the .AppImage and the .rpm with the model inside; the page goes in with the speech pack, checked against its pin.",
+              "what": "The build job runs the build script; for linux-arm64 it builds the .deb, the .AppImage and the .rpm with the model inside; its page folder holds the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1712,7 +1712,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: both slices built on a macOS runner into one .app and .dmg.",
           "proofs": [
             {
-              "what": "The build job runs the build script; for macos-universal it builds both slices into one .app and a .dmg with the model inside; the page goes in with the speech pack, checked against its pin.",
+              "what": "The build job runs the build script; for macos-universal it builds both slices into one .app and a .dmg with the model inside; its page folder holds the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1840,7 +1840,7 @@
           "note": "On main after ci passes, and on pull requests that touch the shell or build tools: an arm64 .apk, cross-compiled and signed with a debug key.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for android-apk it cross-compiles an arm64 .apk and signs it with a debug key; the page goes in with the speech pack, checked against its pin.",
+              "what": "The build job runs the build script for its target; for android-apk it cross-compiles an arm64 .apk and signs it with a debug key; its page folder holds the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
@@ -1943,7 +1943,7 @@
           "needs": "The iOS job made required, so a broken build turns the run red.",
           "proofs": [
             {
-              "what": "The build job runs the build script for its target; for ios-ipa it archives the app with signing off into an unsigned .ipa; the page goes in with the speech pack, checked against its pin.",
+              "what": "The build job runs the build script for its target; for ios-ipa it archives the app with signing off into an unsigned .ipa; its page folder holds the speech pack, checked against its pin.",
               "file": ".github/workflows/build-matrix.yml",
               "text": "Build the target (the page once, then the shell)",
               "job": "build"
