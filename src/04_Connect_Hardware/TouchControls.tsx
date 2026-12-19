@@ -23,7 +23,10 @@
  */
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import type { Input, TouchButton } from './input.ts'
-import { menuItems } from './menuItems.ts'
+import { menuItems, menuText } from './menuItems.ts'
+import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
+import { tr } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
 import { layoutAttribute, PointerOwner, stickCentreBounds, TOUCH, validateTouchLayout, type ControlKind, type ControlRect, type Viewport } from './touchLayout.ts'
 
 const STICK = { zone: 184, base: 116, knob: 52, travel: 42, deadPx: 5 } as const
@@ -117,6 +120,8 @@ export interface TouchMenuHost {
   onFade?: () => void
   /** The overlays' zoom (the text size times the screen's fit, 07_Execute_Actions/screenFit.ts), which the Menu's sheet is drawn at. */
   zoom?: number
+  /** The step to the next language (src/lang/browser.ts cycleLanguage); without it there is no item. */
+  onLanguage?: () => void
 }
 
 interface Props { input: Input; driving: boolean; nearVehicle: boolean; menu?: TouchMenuHost }
@@ -382,12 +387,13 @@ function Stick({ input }: { input: Input }) {
  * toggles it.
  */
 function MenuButton({ open, onToggle }: { open: boolean; onToggle: (at: DOMRect) => void }) {
+  useLang()
   const pointerAt = useRef(-1e9)
   const stamp = (e: PointerEvent<HTMLButtonElement>) => { pointerAt.current = e.timeStamp }
   return (
     <button
       type="button"
-      aria-label="Menu"
+      aria-label={tr('menu.label')}
       aria-expanded={open}
       aria-haspopup="menu"
       data-touch="menu"
@@ -434,6 +440,8 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
     fn()
     if (close) onClose()
   }
+  // Its words come from the catalogs: drawn again when the player switches language.
+  useLang()
   const items = menuItems(host, input)
   // The sheet takes the text size like every card (its layer is in .ui-zoom: a list of words, unlike the thumb-sized
   // buttons), so the window's pixels it is placed by are divided by the zoom, and it is that much wider. The zoom is
@@ -464,19 +472,20 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
         onClick={() => { if (pressed.current) onClose() }}
         onContextMenu={noMenu}
       />
-      <div role="menu" aria-label="Menu" style={sheet} className="noir-glass-card pointer-events-auto absolute flex touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2 select-none">
+      <div role="menu" aria-label={tr('menu.label')} style={sheet} className="noir-glass-card pointer-events-auto absolute flex touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2 select-none">
         {items.map((it) => (
           <button
-            key={it.id ?? it.label}
+            key={it.id}
             type="button"
             role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
             aria-checked={it.on}
-            data-menu-item={it.label === 'Console' ? 'console' : undefined}
+            data-menu-item={it.id}
             onClick={act(it.run, !it.keep)}
             onContextMenu={noMenu}
             className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-left text-[13px] font-semibold tracking-tight select-none"
           >
-            {it.on === undefined ? it.label : `${it.label} · ${it.on ? 'On' : 'Off'}`}
+            {it.icon === 'language' && <LanguageGlyph />}
+            {menuText(it)}
           </button>
         ))}
       </div>

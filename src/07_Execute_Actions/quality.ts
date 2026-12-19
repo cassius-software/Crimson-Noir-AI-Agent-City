@@ -27,12 +27,12 @@
  *   between FBM textures uploaded (with mips) at startup. Each draw's texture binding notices the new
  *   texture and gets a bind group for it (cached per texture); material cache keys ignore node values and
  *   the layout depends only on format and dimension, so nothing recompiles and nothing uploads (fbmTexture.ts).
- * - Post and crowd culling (the GPU density lottery and draw distance) are delegated to the engine
- *   (render path switch, compute uniform).
+ * - Post and crowd culling (the GPU density lottery, draw distance): the engine's (render path switch, compute uniform).
  * - Not here: the scene's multisampling, in every scene pipeline's key, so the boot decides it (msaaCandidate).
- * - Lit street lamps and prop reach: World.setLampLights, the lamps nearest the player with a real PointLight (clustered,
- *   cityLights.ts: a uniform count, an unlit lamp's light simply not visible), and World.setPropReach, how far a region's
- *   tiles of street furniture are drawn (meshes shown or hidden, the edge's fold a uniform). Neither recompiles.
+ * - Lit street lamps, prop reach, rain mode's streams: World.setLampLights (the lamps nearest the player with a real
+ *   PointLight; clustered, cityLights.ts: a uniform count), World.setPropReach (how far a region's tiles of street
+ *   furniture are drawn: meshes shown or hidden, the edge's fold a uniform), World.setRainStreams (how many streams of
+ *   particles fall round the eye, rainParticles.ts: an instance count and a uniform). None of them recompiles.
  * - Golden-hour volumetrics and ambient occlusion (Ultra and Peak): the rays' strength uniform (volumetrics.ts) and the
  *   occlusion's tap count, strength and pass switch (postfx.ts GatedSSAO), which the engine writes; each shader compiles
  *   once with the chain, so a tier change writes numbers and a flag: no recompile either way.
@@ -67,6 +67,8 @@ export interface QualityTargets {
   setPropReach(metres: number): void
   /** The sun shadow filter's taps per fragment: World.setShadowTaps (a uniform loop bound; nothing recompiles). */
   setShadowTaps(count: number): void
+  /** Streams of falling code rain mode draws: World.setRainStreams (an instance count and a uniform; nothing recompiles). */
+  setRainStreams(streams: number): void
   /** The drawing buffer's limit: its longer edge stays within maxEdge texels (the device's maxTextureDimension2D) for a
    *  canvas cssEdge() CSS pixels on its longer side. Absent: no limit (the tests' mock). */
   fit?: { maxEdge: number; cssEdge(): number }
@@ -111,6 +113,7 @@ export function applyQuality(k: QualityKnobs, t: QualityTargets, prev?: QualityK
   if (!prev || prev.textureSize !== k.textureSize) t.setTextureSize(k.textureSize)
   if (!prev || prev.lampLights !== k.lampLights) t.setLampLights(k.lampLights)
   if (!prev || prev.propReach !== k.propReach) t.setPropReach(k.propReach)
+  if (!prev || prev.rainStreams !== k.rainStreams) t.setRainStreams(k.rainStreams)
   if (!prev || prev.crowdDensity !== k.crowdDensity || prev.lodDistance !== k.lodDistance ||
     prev.nearRadius !== k.nearRadius || prev.maxDistance !== k.maxDistance) {
     t.setCrowd({ lodDistance: k.lodDistance, nearRadius: k.nearRadius, density: k.crowdDensity, maxDistance: k.maxDistance })
