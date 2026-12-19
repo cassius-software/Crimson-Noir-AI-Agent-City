@@ -606,8 +606,14 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                 <span className="tabular-nums">{c.signalRemaining.toFixed(0)}s</span>
               </div>
             )}
-            {/* The quality column carries a label plus the Auto badge ("Medium Auto"), so it gets the room. */}
-            <div className={`mt-3 grid grid-cols-[1.6fr_1fr_1fr] gap-x-2 border-t pt-3 ${rule}`}>
+            {/* The quality column carries a label plus the Auto badge ("Medium Auto"), so it gets the room. The first
+                and the last column are their share or the width of what stands in them, whichever is more, and the
+                middle one gives way. In DejaVu Sans, the default of many Linux systems, both stood at the edge of
+                their share: "Minimal" with the badge is 0.4 px wider than the first's and read "Mini…", and "Sensor
+                flips" is a 64th of a pixel wider than the last's (63.906 px of text in 63.891), which the browser
+                lets stand on one line, and two 64ths wider under a zoom of 2, where it broke in two: on a 3840x2160
+                screen the panel had a line it does not have at 1920x1080. */}
+            <div className={`mt-3 grid grid-cols-[minmax(max-content,1.6fr)_1fr_minmax(max-content,1fr)] gap-x-2 border-t pt-3 ${rule}`}>
               <div className="min-w-0">
                 <div className={`text-[11px] ${muted}`}>Quality</div>
                 <div className="flex items-center gap-1.5 text-[13px] leading-tight font-semibold">

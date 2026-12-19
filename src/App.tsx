@@ -35,6 +35,7 @@ import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cyc
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
 import { mountIdleFade, type IdleFadeHost } from './07_Execute_Actions/idleFadeHost.ts'
+import { screenFactor, uiZoom } from './07_Execute_Actions/screenFit.ts'
 import { browserDwellEnv, DwellClicker } from './04_Connect_Hardware/dwell.ts'
 import { browserScanEnv, Scanner } from './04_Connect_Hardware/scanning.ts'
 import { Announcer } from './07_Execute_Actions/announcer.ts'
@@ -844,6 +845,20 @@ const PREFERS_MORE = (() => {
   }
 })()
 
+/**
+ * The window's size as the factor that fits the overlays to it (screenFit.ts): 1 up to a 1920 by 1080 window, more
+ * on a larger one. Followed on every resize, so a window dragged to a larger screen, made full screen or zoomed by
+ * the browser is fitted again.
+ */
+const SCREEN = {
+  subscribe(onChange: () => void) {
+    window.addEventListener('resize', onChange)
+    return () => window.removeEventListener('resize', onChange)
+  },
+  factor: () => screenFactor(window.innerWidth, window.innerHeight),
+  server: () => 1,
+}
+
 function App() {
   // Read once: the boot track decides which shell mounts, so the hooks of each shell live in that shell.
   const [options] = useState(readOptions)
@@ -863,7 +878,9 @@ function App() {
     setAccessState(next)
     saveAccess(keptRef.current)
   }, [])
-  useEffect(() => { applyAccess(access, prefersMore, document.documentElement) }, [access, prefersMore])
+  // The text size is a share of the size that fits this screen (screenFit.ts): the two are written as one zoom.
+  const fit = useSyncExternalStore(SCREEN.subscribe, SCREEN.factor, SCREEN.server)
+  useEffect(() => { applyAccess(access, prefersMore, document.documentElement, fit) }, [access, prefersMore, fit])
   // The hands (access.ts dwell, scan): a pointer resting on a control presses it; the controls offered in turn, Space
   // pressing the one offered. Here above every shell, so the onboarding and the console alone have them too.
   useEffect(() => {
@@ -989,6 +1006,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const termOpenRef = useRef(false)
   const termRef = useRef<TerminalHandle>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
+  // The overlays' zoom, for the cards that work out their room from it: the text size times the screen's factor,
+  // the same number App writes onto --ui-zoom.
+  const zoom = uiZoom(access.scale, useSyncExternalStore(SCREEN.subscribe, SCREEN.factor, SCREEN.server))
   // The glass (brand/tokens.css html[data-glass='solid']): solid on the lite profile, which has no frame to spare for
   // the blur, and solid while there is no city. The page starts solid (index.html), so the onboarding and the probe's
   // way out, drawn before this shell, are solid too: nothing lies behind them to blur.
@@ -2592,6 +2612,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     // quiet screen off: there it would change nothing on screen (the console's `access` says what holds it).
     fade: access.fade,
     onFade: fadeHeldBy(access, high) === '' ? () => onAccess(toggleFade(access)) : undefined,
+    zoom,
   } : null
   // A card that must be answered first (the action card, the way-out card, the halted city's lock screen) has the pad
   // and the screen, and a headset shows no page at all: the pad's menu closes and the on-screen keys fold to their chip
@@ -2687,7 +2708,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           siteModel={siteModel}
           appModel={appModel}
           beside={walking && fw.card !== null}
-          zoom={access.scale / 100}
+          zoom={zoom}
           onOpen={setSloaneOpen}
         />
       )}
@@ -2701,7 +2722,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           overlay={hud.supplier.touch}
           dark={hud.customer.daylight < 0.35}
           beside={walking && fw.card !== null}
-          zoom={access.scale / 100}
+          zoom={zoom}
           voice={hud.supplier.voice ?? null}
         />
       )}
@@ -2722,7 +2743,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onSay={onSay}
           crowded={sloaneOpen || talking}
           driving={hud.input.mode === 'vehicle'}
-          zoom={access.scale / 100}
+          zoom={zoom}
           travelled={hud.experience.distanceWalked + hud.experience.distanceDriven}
         />
       )}
