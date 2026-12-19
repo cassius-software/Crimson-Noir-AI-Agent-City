@@ -4100,6 +4100,28 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
+  job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
+  comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's
+  first line, each 40 px too high. Twenty seconds into a stage Sloane says the how again
+  (`09_Cognition/firstWalk.ts` `WALK.hintMs`), and her hint takes the place of the card's first line: five lines of
+  text where the first was six. The scenario reads both sizes again when the view changed in between (the walk lends
+  a hand after 8 s), but its signature of a view took words only from elements without children, and the line stands
+  in a paragraph's own text beside a span with her name: a hint that came between two readings went unseen and two
+  different texts were compared. The job logs stamp the rows, not the readings: this row came 20.5 s after the one
+  before it, against 3.8 and 4.3 s on the two runs before. The signature now takes every element's own text, beside
+  child elements or not, read as it stands (`FIT_BOXES` in `tools/browser/smoke.mjs`); a box names those words; and
+  a comparison that still has two views after four tries says what changed (`fitChanged`). One more change of the
+  kind is closed that no run has shown: a text in tabular figures is known by the lines it is drawn on, so the HUD's
+  line of frame rate, frame time and people drawn taking a second line when a figure gains a digit is another view
+  too (read from `Hud.tsx`, where that line may wrap). Nothing in the page changes: its layout was right both times.
+  Shown here in the cloud container's Chromium, in the font CI draws with (DejaVu Sans): with the hint made to fall
+  between the two readings (a wait added for the trial only), the scenario as it stood on main failed with the same
+  row as main's run, and the changed one passed 18 of 18; plain runs passed 18 of 18 in DejaVu Sans and in Inter.
+  `src/bigscreenSmoke.test.ts` (9 tests) now runs `FIT_BOXES` itself on a page made up there: the test of the line
+  fails on main's version (one signature for both lines), and each of 23 altered copies of the expression and of
+  `fitChanged` fails a test.
+
 - **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
   6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
   right into people crossing with the walk signal, its nose closing on them at up to 2.7 m/s), and every step of a
