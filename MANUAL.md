@@ -7459,9 +7459,10 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   picked from the Menu loads on the processor with the lite profile's row, the tier lowered to Lite while it loads
   and back after. `pwa`: a file kept on the installed copy's second visit answers with the host gone. `file`: the
   page opened from disk opens no picker for `ask file`, keeps nothing, and its runtime row gives the reason.
-- **With the real models, in CI (`site-model.yml`, on a pull request that touches a pin, the in-page runtime or the
-  browser check, and by hand):** after each pin's fetch and check (the checked file is saved to the cache right after
-  its check, so a browser check that fails still leaves it cached for a re-run), the job builds the page and runs the
+- **With the real models, in CI (`site-model.yml`, on a pull request that touches a pin, the in-page runtime, the city
+  actions' rules or the operator tier's ask (`actions.ts`, `operator.ts`), or the browser check, and by hand):**
+  after each pin's fetch and check (the checked file is saved to the cache right after its check, so a browser check
+  that fails still leaves it cached for a re-run), the job builds the page and runs the
   smoke's `realmodel` scenario on the pinned file (`--model`, `--expect-arch qwen35`, `--expect-think`) in the
   runner's Chrome on the software adapter. The file is kept with `ask file` (the line naming its size as the page
   counts it) and loaded on the processor (`ask gpu off`) with two threads and the plan's context, no more than its
@@ -7471,7 +7472,16 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   tag (`<think>`, `</think>`, `<|im_`); their times are recorded, with whether the log says a context checkpoint was
   restored or the whole prompt read again. With `ask think on` an answer must bring thinking and words (a letter or a
   digit) with no template tag, ended by the model or at the token limit; an answer whose tokens all went on thinking
-  fails, and its info row says so. Then the lite scenario's Android handset keeps it from the Menu, loads it with
+  fails, and its info row says so. Last on the desktop, a question that asks for a change to the city ("Make it night,
+  please.") is recorded, not checked: whether it was answered in words, and the city action it proposed (the smoke
+  refuses it right after, so the city stays as it was). After every answer an info row says what it is
+  (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on the 53 answers CI's runs printed before
+  it, texts the logs cut at about 160 characters): no words (no letter or digit), an unasked line (a city action line
+  on a question that asked for no change), the catalogue (the list of city actions read out), the prompt (other words
+  of the system prompt), the question said back, a label in front, and a repeat (an earlier answer's first words on
+  the same page); recorded, never checked. One more row lists the file's own sampling keys (`general.sampling.*`), as
+  the runtime's loader lists the file's keys in the page's console, or says it has none. Then the lite scenario's
+  Android handset keeps it from the Menu, loads it with
   4,096 tokens of context and answers once, the time between the prompt's steps recorded against the 120 s stall limit
   (the runner's processor, not a phone's), and both browsers are audited as `inpage` is. Each browser's page console
   and transcript are written to the uploaded folder as they grow, so a run cut off by the job's time limit (45 minutes
@@ -7479,7 +7489,18 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   a job of their own; with no `--model` the scenario writes one row and returns, so the browser job pays nothing. Its
   first run is the pull request that adds it. In the container that wrote it, with the tiny model in the real one's
   place and `--expect-think`, every check passed but the thinking one, which a model with no thinking mode cannot
-  pass.
+  pass. Run by hand with the `rounds` input above 0 (the smoke's `REALMODEL_ROUNDS`; a whole number up to 20, or a
+  check fails and none is run), each job then asks the first, the second, the phone's and the change question that
+  many more times on the desktop page, after every check there, the swarm's moments forgotten before each round. It
+  prints one info row for each answer (its text cut at 300 characters, its city action line, its tokens, time and
+  prompt hash, and its classes) and, for each question, each class as a count with its Wilson 95% interval, and
+  writes every answer whole to `realmodel-rounds.json` in the uploaded folder; nothing in a round is checked, and the
+  jobs' limits are then 200 and 240 minutes (an expression on `inputs.rounds`; on a pull request the input is empty,
+  so 45 and 60). In the container that wrote these rows, with the tiny model and no `--expect-think`, every check
+  passed and the new rows printed (the tiny model's answers are one letter repeated, so each was flagged with
+  nothing), with no rounds and with one. Not yet seen: any of these rows from a real model, a run by hand of this
+  workflow (every run so far was a pull request's), and GitHub taking an expression for a job's time limit, which the
+  first run shows.
 - **Checked by hand in a headless Chromium 141** (a harness outside the repository), what the smoke does not do:
   the adapter over the real runtime, not isolated on one thread as well as isolated on two. A prompt longer than the
   context was refused and the next answer worked; a file that is not a GGUF and a truncated one failed with

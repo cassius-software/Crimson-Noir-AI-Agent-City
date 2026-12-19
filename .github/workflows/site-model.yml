@@ -6,9 +6,12 @@
 # wrong pin would be found only once it had already stopped the live copy following main. This workflow fetches the
 # pinned file the same way on a pull request that touches the pin, the tool or the model's record, and checks it with
 # the same tool (tools/web/siteModel.mjs check, then place into a stand-in web copy), so a wrong pin is red before it
-# can be merged. Run by hand, it checks the pin as main has it. The app's pin (APP_MODEL, the model the Windows
-# installer carries) is checked the same way in a job of its own, on Linux, so a wrong one is red here in minutes and
-# not only after the Windows build has fetched it. Each job then builds the page and runs its pinned file through the
+# can be merged. Run by hand, it checks the pin as the branch it is run on has it; with its `rounds` input above 0 (20
+# at most), realmodel then asks its four short questions that many more times on the desktop page and counts each kind
+# of answer (smoke.mjs REALMODEL_ROUNDS, tools/browser/realAnswers.mjs), recorded and never checked, and each job's
+# time limit rises to fit them. The app's pin (APP_MODEL, the model the Windows installer carries) is checked the same
+# way in a job of its own, on Linux, so a wrong one is red here in minutes and not only after the Windows build has
+# fetched it. Each job then builds the page and runs its pinned file through the
 # model in the page in the runner's Chrome (tools/browser/smoke.mjs realmodel): kept in the page's storage, loaded by
 # the in-page runtime (wllama) on the processor, its architecture read from the runtime's log, and asked as the city
 # asks it, with thinking off and on. Every other browser check runs a tiny stand-in model, so this is the only one
@@ -44,7 +47,17 @@ on:
       - tools/browser/cdp.mjs
       - package-lock.json
       - vite.config.ts
+      # What the model is told and how its answer is read (actions.ts: the city actions' rules; operator.ts: the
+      # tier's ask), and how realmodel reads what each answer is.
+      - src/06_Make_Decisions/actions.ts
+      - src/07_Execute_Actions/operator.ts
+      - tools/browser/realAnswers.mjs
   workflow_dispatch:
+    inputs:
+      rounds:
+        description: 'realmodel: after its checks, ask its four short questions this many more times on the desktop page and count each kind of answer (0: none; 20 at most)'
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -56,12 +69,14 @@ concurrency:
 jobs:
   pin:
     runs-on: ubuntu-24.04
-    # The fetch and its checks took minutes; the build and the browser check add the city booted twice on the
-    # software adapter, the model copied into the page's storage and loaded twice, and four answers on the runner's
-    # processor, one thought over (up to 2,048 tokens). Not yet measured on CI, so this limit is a guess, to be
-    # checked against the first runs. A run it cuts off still leaves the page consoles and transcripts the browser
-    # check wrote as they grew, for the upload below.
-    timeout-minutes: 45
+    # The fetch and its checks took minutes; the build and the browser check add the city booted twice on the software
+    # adapter, the model copied into the page's storage and loaded twice, and four answers on the runner's processor,
+    # one thought over (up to 2,048 tokens). Not yet measured on CI, so this limit is a guess, to be checked against
+    # the first runs. A run it cuts off still leaves the page consoles and transcripts the browser check wrote as they
+    # grew, for the upload below. With the `rounds` input above 0 (a run by hand), 200: each round is four more
+    # answers, 35 to 65 s each on this model in CI's runs so far, so 20 rounds take under 90 minutes. On a pull
+    # request the input is empty, so 45.
+    timeout-minutes: ${{ inputs.rounds > 0 && 200 || 45 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,6 +125,7 @@ jobs:
       - name: The site's model in the page itself, in Chrome (smoke.mjs realmodel)
         env:
           FILE: ${{ steps.model.outputs.file }}
+          REALMODEL_ROUNDS: ${{ inputs.rounds }}
         run: node tools/browser/smoke.mjs --only realmodel --model "$RUNNER_TEMP/site-model/$FILE" --expect-arch qwen35 --expect-think --out "$RUNNER_TEMP/real-smoke"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -121,8 +137,10 @@ jobs:
 
   app:
     runs-on: ubuntu-24.04
-    # As the pin job, with a model more than twice the size to copy, load and ask; its limit is a guess too.
-    timeout-minutes: 60
+    # As the pin job, with a model more than twice the size to copy, load and ask; its limit is a guess too. With the
+    # `rounds` input above 0, 240: 65 to 155 s an answer on this model in CI's runs so far, so 20 rounds take up to
+    # about 210 minutes.
+    timeout-minutes: ${{ inputs.rounds > 0 && 240 || 60 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -169,6 +187,7 @@ jobs:
       - name: The app's model in the page itself, in Chrome (smoke.mjs realmodel)
         env:
           FILE: ${{ steps.model.outputs.file }}
+          REALMODEL_ROUNDS: ${{ inputs.rounds }}
         run: node tools/browser/smoke.mjs --only realmodel --model "$RUNNER_TEMP/app-model/$FILE" --expect-arch qwen35 --expect-think --out "$RUNNER_TEMP/real-smoke"
       - uses: actions/upload-artifact@v4
         if: always()

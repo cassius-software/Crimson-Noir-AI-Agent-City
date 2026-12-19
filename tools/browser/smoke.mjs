@@ -152,13 +152,19 @@
  *   the whole prompt read again; with `--expect-think`, after `ask think on` a third question must come back
  *   Authorized with no error and no stand-in, with pieces of thinking and with words (a letter or a digit) holding no
  *   template tag, ended by the model or at the token limit, its token count above zero (an answer whose tokens all
- *   went on thinking fails, and its info row says so), then `ask think off`. Then the lite scenario's Android handset
- *   keeps it from the Menu, loads it with a phone's 4,096 tokens of context and answers once, the time between the
- *   prompt's steps (as the HUD shows them) recorded against the runtime's 120 s stall limit (the runner's processor,
- *   not a phone's). Both browsers are audited as inpage is: every request in blob:, data: or this origin, no socket,
- *   no security message, every worker attached. Each browser's page console (a line at a time) and console transcript
- *   (each command as it is typed, and its output when its wait ends) are written to --out as they grow, so a run cut
- *   off before its end still leaves them;
+ *   went on thinking fails, and its info row says so), then `ask think off`. Last on the desktop, a question that
+ *   asks for a change to the city is recorded, not checked: whether it was answered in words and what it proposed
+ *   (refused right after). Every answer is followed by an info row of what it is (realAnswers.mjs answerFlags), and
+ *   the load by a row of the file's own sampling keys (general.sampling.*) as the loader listed them. With
+ *   REALMODEL_ROUNDS set to N (1 to 20; site-model.yml's `rounds` input), the desktop then asks its four short
+ *   questions N more times, the swarm's moments forgotten before each round, and records each answer and how often
+ *   each class came (with its Wilson interval), to the log and to <out>/realmodel-rounds.json; nothing in a round is
+ *   checked. Then the lite scenario's Android handset keeps it from the Menu, loads it with a phone's 4,096 tokens of
+ *   context and answers once, the time between the prompt's steps (as the HUD shows them) recorded against the
+ *   runtime's 120 s stall limit (the runner's processor, not a phone's). Both browsers are audited as inpage is:
+ *   every request in blob:, data: or this origin, no socket, no security message, every worker attached. Each
+ *   browser's page console (a line at a time) and console transcript (each command as it is typed, and its output
+ *   when its wait ends) are written to --out as they grow, so a run cut off before its end still leaves them;
  * - walk: the first walk (?tutorial=1) end to end on its accessible path: the machine rows (Sloane's as the brain
  *   readout has her), the card's five W's answered one at a time, the console opened early
  *   passing nothing, the lent hand and its rings, the markers, the look stage through the wardrobe card, the console
@@ -239,7 +245,7 @@
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do. `--model <file.gguf>` gives realmodel its model, `--expect-arch <name>` the architecture its
  * runtime log must name, and `--expect-think` asks it to think and answer in words (an answer whose tokens all went
- * on thinking fails).
+ * on thinking fails); the environment's REALMODEL_ROUNDS (unset or empty: 0) gives it its measuring rounds.
  * Needs `npm run build`.
  * What breaks if it is removed? Nothing at runtime; the page loses its only end-to-end check in a browser, and with it
  * the proof that the city renders and that every control reaches the avatar.
@@ -256,6 +262,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Browser, findChrome, loopbackOnly, SOFTWARE_WEBGPU, watchTargets } from './cdp.mjs'
 import { HPARAMS, tinyGguf } from './tinyGguf.mjs'
 import { parseShard, shardOf } from './shard.mjs'
+import { answerFlags, roundsSummary, samplingKeys } from './realAnswers.mjs'
 import { APP_NAME, build as buildWeb, CACHED, ICONS } from '../web/pwa.mjs'
 import { APP_LICENCE_DIR, placeModel } from '../web/siteModel.mjs'
 import { MODEL_MANIFEST, readModels, respond } from '../web/launch.mjs'
@@ -1396,13 +1403,24 @@ const REAL_KEEP_MS = 600_000
 const REAL_LOAD_MS = LOAD_MS + 60_000
 /** And one answer on a runner's processor: up to a desktop's 2,048 tokens, thinking among them, at a few a second. */
 const REAL_ASK_MS = 1_200_000
-/** What realmodel asks: two short questions in different words, one to think over, and the phone's one. */
+/**
+ * What realmodel asks: two short questions in different words, one to think over, the phone's one, and one that asks
+ * for a change to the city (asked last on the desktop, so the others' prompts stay as they were; recorded, not
+ * checked).
+ */
 const REAL_ASKS = Object.freeze({
   first: 'Say hello to the city in one short sentence.',
   second: 'Name one colour you can see in the city at night, in a few words.',
   think: 'What is 17 plus 25? Answer with the number.',
   phone: 'Say good evening in one short sentence.',
+  change: 'Make it night, please.',
 })
+/**
+ * How many more times realmodel asks its four short questions (first, second, phone's, change) on the desktop after
+ * its checks, to count each kind of answer: the environment's REALMODEL_ROUNDS, which site-model.yml sets from its
+ * `rounds` input on a run by hand (unset or empty, as on a pull request: 0, none). A whole number up to 20.
+ */
+const REAL_ROUNDS = Number(process.env.REALMODEL_ROUNDS || 0)
 /** A size as the page writes it in its lines ("1.3 GB", "553 MB", "153 KB"), as App.tsx sizeText does. */
 const pageSize = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 /** llama.cpp's words when the page's memory could not hold what it needed (wllamaRuntime.ts NO_ROOM, which that file keeps to itself). */
@@ -1469,9 +1487,12 @@ const askReal = (skill, prompt) => `(() => { window.__smokeReal = null; const t0
   return true })()`
 
 /**
- * One of realmodel's answers: what every recruit remembers forgotten first (each question goes with the same system
- * prompt), then `prompt` asked (askReal). A city action the answer proposes is refused, so the next ask is not held
- * behind it. Returns the result and what the runtime's log said while it ran.
+ * One of realmodel's answers: the diary of what every recruit remembers forgotten first (`memory forget all`), then
+ * `prompt` asked (askReal). Only the diary is forgotten: the swarm's moments (engine.ts engine.moments) keep each
+ * exchange, and askThrough (operator.ts) notes what was asked and answered there, so the next question's system
+ * prompt carries the earlier ones' (realRounds forgets the moments too, before each of its rounds). A city action the
+ * answer proposes is refused, so the next ask is not held behind it. Returns the result and what the runtime's log
+ * said while it ran.
  */
 async function realAsk(p, skill, prompt) {
   await forgetAll(p)
@@ -1526,6 +1547,81 @@ const timingLine = (r, log) => {
 /** Writes a page's console, the runtime's log among it (?debug), to <out>/<name>-page-console.txt: the evidence for the rows read from it. */
 const saveConsole = (p, name) => {
   try { writeFileSync(join(OUT, `${name}-page-console.txt`), p.console.join('\n')) } catch { /* the report still has the rows */ }
+}
+/** An answer's city action line as a row says it: proposed (as what), refused (and why), set aside unread or none. */
+const actText = (r) => (r.act?.kind === 'proposed' ? `proposed ${r.act.line} (${r.act.sentence})`
+  : r.act?.kind === 'refused' ? `refused ${r.act.line ?? 'its line'}: ${r.act.reason}`
+  : r.unread ? `not read: ${r.unread}` : 'no city action line')
+/** Flags (realAnswers.mjs answerFlags) as a row says them. */
+const flagsText = (flags) => (flags.length > 0 ? flags.join(', ') : 'none')
+
+/**
+ * An info row of what one of realmodel's answers is (realAnswers.mjs answerFlags), recorded, never checked.
+ * `earlier`: the answers given before it on the same page, whose moments its system prompt carried; this one's text
+ * is added to it. Returns the flags.
+ */
+function flagsRow(label, ask, r, earlier) {
+  const flags = answerFlags(r.text, REAL_ASKS[ask], earlier, ask === 'change', r)
+  earlier.push(String(r.text ?? ''))
+  info(`${label}'s flags`, `${flagsText(flags)}; ${actText(r)}`)
+  return flags
+}
+
+/** One of realmodel's measuring answers as an info row: its text cut at 300 characters, and what came with it. */
+const roundRow = (r, words, flags) => {
+  if (r.thrown !== undefined) return `no answer: ${r.thrown}; flags: ${flagsText(flags)}`
+  const text = String(r.text ?? '')
+  return [
+    `${JSON.stringify(text.slice(0, 300))}${text.length > 300 ? ` (cut at 300 of ${text.length} characters)` : ''}`,
+    words ? 'in words' : 'not in words', actText(r), `tries ${r.tries ?? 1}`,
+    `${r.tokens ?? '?'} tokens`, `${typeof r.ms === 'number' ? Math.round(r.ms) : '?'} ms`, `ended ${r.done ?? '?'}`,
+    ...(r.thinking > 0 ? [`${r.thinking} pieces of thinking`] : []),
+    ...(r.state !== 'Authorized' ? [`${r.state}${r.reason ? `: ${r.reason}` : ''}`] : []),
+    ...(r.error !== undefined ? [`error: ${r.error}`] : []),
+    ...(r.standIn !== undefined ? [`the script stood in: ${r.standIn}`] : []),
+    `prompt ${String(r.promptHash ?? '?').slice(0, 16)}`, `flags: ${flagsText(flags)}`,
+  ].join('; ')
+}
+
+/**
+ * realmodel's measuring rounds (REAL_ROUNDS), on the desktop page `p` after its checks. Each round forgets the
+ * swarm's moments (engine.moments, a TS-private field read from plain JS as the debug handle allows; realAsk forgets
+ * the diary), so no round's answers come from what the last one said, then asks the first, the second, the phone's
+ * and the change question on this page as realAsk does (a proposal refused right after). One info row for each
+ * answer, its text cut at 300 characters (the job's log is where these are read), then for each question how often
+ * each class came, with its Wilson interval (realAnswers.mjs roundsSummary). Every answer, its whole text among it,
+ * is written to <out>/realmodel-rounds.json after each one, so a run cut off by the job's limit still leaves those it
+ * had. Nothing here is checked: the model samples afresh every time, and these rows are a measurement.
+ */
+async function realRounds(p, model, rounds) {
+  const asks = ['first', 'second', 'phone', 'change']
+  const questions = Object.fromEntries(asks.map((a) => [a, REAL_ASKS[a]]))
+  const answers = []
+  const write = (summary) => {
+    try { writeFileSync(join(OUT, 'realmodel-rounds.json'), `${JSON.stringify({ model, rounds, questions, answers, summary }, null, 2)}\n`) } catch { /* the rows are in the log */ }
+  }
+  info('realmodel rounds', `${rounds} round${rounds === 1 ? '' : 's'} of ${asks.length} questions on this page after its checks, recorded, not checked`)
+  for (let round = 1; round <= rounds; round++) {
+    const at = `realmodel round ${round}/${rounds}`
+    const t = await tether(p, 'Design')
+    if (!t.ok) info(`${at}: no one who knows Design is tethered`, t.notes.join('; '))
+    const forgot = await p.eval('(window.__SIM__.engine.moments.forget(), true)').catch((e) => String(e?.message ?? e))
+    if (forgot !== true) info(`${at}: the swarm's moments were not forgotten`, String(forgot))
+    const earlier = []
+    for (const ask of asks) {
+      const { r } = await realAsk(p, 'Design', REAL_ASKS[ask])
+      const flags = answerFlags(r.text, REAL_ASKS[ask], earlier, ask === 'change', r)
+      earlier.push(String(r.text ?? ''))
+      const answered = r.thrown === undefined && r.state === 'Authorized' && r.error === undefined && r.standIn === undefined
+      const words = answered && spoke(r) && r.thinking === 0
+      answers.push({ round, ask, answered, words, flags, ...r })
+      info(`${at}: ${ask}`, roundRow(r, words, flags))
+      write(null)
+    }
+  }
+  const summary = roundsSummary(answers.map((x) => ({ ask: x.ask, answered: x.answered, words: x.words, flags: x.flags, act: x.act?.kind, line: x.act?.line })))
+  for (const s of summary) info(`realmodel rounds: ${s.ask} ("${REAL_ASKS[s.ask]}")`, s.line)
+  write(summary)
 }
 
 /** inpage's audit of a realmodel browser: every request from the page and its workers in blob:, data: or `origin`, no socket, no security message, every worker attached. */
@@ -4276,6 +4372,10 @@ const SCENARIOS = {
     }
     const model = resolvePath(REAL.model)
     if (!check(existsSync(model) && statSync(model).isFile(), 'realmodel: the model file is there', model)) return
+    const given = process.env.REALMODEL_ROUNDS
+    const rounds = check(Number.isInteger(REAL_ROUNDS) && REAL_ROUNDS >= 0 && REAL_ROUNDS <= 20,
+      'realmodel: its measuring rounds (REALMODEL_ROUNDS) are a whole number from 0 to 20',
+      given ? `REALMODEL_ROUNDS ${JSON.stringify(given)} reads as ${REAL_ROUNDS}` : 'REALMODEL_ROUNDS unset or empty: 0') ? REAL_ROUNDS : 0
     const name = basename(model)
     const bytes = statSync(model).size
     const size = pageSize(bytes)
@@ -4320,20 +4420,29 @@ const SCENARIOS = {
       info('realmodel: the load\'s buffers', load.buffers.join(', ') || 'none in the log')
       info('realmodel: context checkpoints at the load', load.checkpoints ?? 'no line of the runtime\'s says they are enabled')
       if (load.thinking !== null) info('realmodel: the chat template', load.thinking)
+      // The sampler settings the file's maker wrote into it, if any: llama.cpp lists every key of the file as it
+      // loads it, and the page's console echoes the list (?debug).
+      const sampling = samplingKeys(p.console)
+      info('realmodel: the file\'s own sampling keys', sampling === null ? 'the loader\'s list of the file\'s keys is not in the page\'s console'
+        : sampling.length > 0 ? sampling.map((x) => `${x.key} = ${x.value}`).join(', ') : 'none: no general.sampling.* key among those the loader listed')
 
       // One short question through the operator tier, as inpage's whole answer is asked, with thinking off (the
       // page's default), then a second one in other words.
       const t = await tether(p, 'Design')
       check(t.ok, 'realmodel: someone who knows Design is recruited from the crowd and tethered', t.notes.join('; '))
+      // What each answer is, recorded after it (flagsRow): `earlier` holds this page's answers so far.
+      const earlier = []
       const first = await realAsk(p, 'Design', REAL_ASKS.first)
       check(spoke(first.r) && first.r.thinking === 0, `realmodel: "${REAL_ASKS.first}" is answered in words by the model in this page: no thinking, no template tag, no stand-in`, realLine(first.r))
       info('realmodel: the first answer', timingLine(first.r, first.log))
       info('realmodel: context checkpoints in the first answer', first.log.created ? `${first.log.created} created (at most ${first.log.kept} kept)` : 'no line says one was created')
+      flagsRow('realmodel: the first answer', 'first', first.r, earlier)
       const second = await realAsk(p, 'Design', REAL_ASKS.second)
       check(spoke(second.r) && second.r.thinking === 0, `realmodel: a second question ("${REAL_ASKS.second}") is answered in words too`, realLine(second.r))
       const reuse = [second.log.restored && 'a context checkpoint was restored', second.log.reread && 'the whole prompt was read again (forcing full prompt re-processing)', second.log.created && `${second.log.created} checkpoints were created`].filter(Boolean).join(', ')
       info('realmodel: the second answer', `${timingLine(second.r, second.log)}; against the first: ${Math.round(second.r.ms)} ms to ${Math.round(first.r.ms)} ms, the first piece after ${second.r.firstText} ms to ${first.r.firstText} ms; `
         + `the log says ${reuse || 'nothing of a context checkpoint or of the prompt read again'}; the same system prompt as the first: ${second.r.promptHash === first.r.promptHash ? 'yes' : 'no'}`)
+      flagsRow('realmodel: the second answer', 'second', second.r, earlier)
 
       // Thinking, where the model has it: on for one answer, then off again.
       if (REAL.think) {
@@ -4354,13 +4463,23 @@ const SCENARIOS = {
           : '; no words'
         info('realmodel: the answer thought over', `${r.thinking} pieces of thinking, the first after `
           + `${r.firstThinking} ms; ${timingLine(r, thought.log)}${wordless}`)
+        flagsRow('realmodel: the answer thought over', 'think', r, earlier)
         const back = await p.command('ask think off', /think\s+o(?:n|ff): |ask: /)
         check(/off: the model answers without reasoning first/.test(back ?? ''), 'realmodel: ask think off', lastLine(back))
       } else info('realmodel: thinking', 'not asked for (no --expect-think)')
 
+      // A question that asks for a change to the city, last, so the questions above keep their prompts: recorded, not
+      // checked. What it proposed is refused right after (realAsk), so the city stays as it was.
+      const change = await realAsk(p, 'Design', REAL_ASKS.change)
+      info('realmodel: the change question (recorded, not checked)', `"${REAL_ASKS.change}": ${spoke(change.r) && change.r.thinking === 0 ? 'answered in words' : 'not answered in words'}; `
+        + `${actText(change.r)}; ${timingLine(change.r, change.log)}; ${realLine(change.r)}`)
+      flagsRow('realmodel: the change answer', 'change', change.r, earlier)
+
       await realAudit(watch, origin, 'realmodel')
       await p.shot('realmodel')
       p.health('realmodel')
+      // The measuring rounds, after every check of this page (none by default; site-model.yml's `rounds` input).
+      if (rounds > 0) await realRounds(p, name, rounds)
     } finally {
       p.saveTranscript('realmodel')
       saveConsole(p, 'realmodel')
@@ -4396,6 +4515,7 @@ const SCENARIOS = {
       const one = await realAsk(q, 'Design', REAL_ASKS.phone)
       check(spoke(one.r) && one.r.thinking === 0, `realmodel phone: "${REAL_ASKS.phone}" is answered in words: no thinking, no template tag, no stand-in`, realLine(one.r))
       info('realmodel phone: the answer', timingLine(one.r, one.log))
+      flagsRow('realmodel phone: the answer', 'phone', one.r, [])
       // The runtime gives an answer up when nothing arrives for FIRST_PIECE_MS before its first chunk, or for STALL_MS
       // after one (wllamaRuntime.ts); the prompt's progress arrives once a step. The ask, each step the HUD showed and
       // the first piece of text are the marks: the first gap is held against the first limit, the longest after it

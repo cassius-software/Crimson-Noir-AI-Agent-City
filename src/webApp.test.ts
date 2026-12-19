@@ -1271,21 +1271,41 @@ test('site-model.yml runs each pinned file through the model in the page in Chro
     assert.match(job, /uses: actions\/setup-node@v4\n {8}with:\n {10}node-version: '22'\n {10}cache: npm\n/, `${name}: npm ci reads setup-node's cache`)
     // The fetched file itself, whether the fetch ran or the cache held it, and a failure fails the job.
     const step = job.slice(job.lastIndexOf('- name:', smoke), job.indexOf('\n      - ', smoke))
-    assert.match(step, /\n {8}env:\n {10}FILE: \$\{\{ steps\.model\.outputs\.file \}\}\n/, `${name}: the browser check takes the fetched file`)
+    // And the rounds asked for on a run by hand (empty on a pull request, which the smoke reads as none).
+    assert.match(step, /\n {8}env:\n {10}FILE: \$\{\{ steps\.model\.outputs\.file \}\}\n {10}REALMODEL_ROUNDS: \$\{\{ inputs\.rounds \}\}\n {8}run: /,
+      `${name}: the browser check takes the fetched file, and the rounds asked for`)
     assert.doesNotMatch(step, /\bif:|continue-on-error|\|\|/, `${name}: the browser check runs on every run, and nothing lets it fail quietly`)
     const keep = job.slice(job.lastIndexOf('- uses:', upload))
     assert.match(keep, /\n {8}if: always\(\)\n/, `${name}: its screenshots and transcripts are kept when it fails too`)
     assert.match(keep, /\n {10}path: \$\{\{ runner\.temp \}\}\/real-smoke\/\n/, `${name}: the folder the smoke wrote`)
     assert.equal(job.match(/\bif: always\(\)/g)?.length, 1, `${name}: the upload alone runs after a failure`)
+    // A run by hand with rounds gets a longer limit; a pull request (no input) the usual one.
+    const [usual, rounds] = name === 'pin' ? [45, 200] : [60, 240]
+    assert.match(job, new RegExp(`\\n {4}timeout-minutes: \\$\\{\\{ inputs\\.rounds > 0 && ${rounds} \\|\\| ${usual} \\}\\}\\n`), `${name}: its limits`)
+  }
+  // The rounds: a number, none unless asked for, read only by the jobs' limits and the smoke steps' env, never in a
+  // run: line, where an input would be pasted into the shell's text.
+  assert.match(yml, /\n {2}workflow_dispatch:\n {4}inputs:\n {6}rounds:\n {8}description: '[^'\n]+'\n {8}type: number\n {8}default: 0\n\n/)
+  const reads = yml.split('\n').filter((l) => /\$\{\{\s*inputs\b/.test(l))
+  assert.deepEqual(reads.map((l) => l.trim()), [
+    'timeout-minutes: ${{ inputs.rounds > 0 && 200 || 45 }}', 'REALMODEL_ROUNDS: ${{ inputs.rounds }}',
+    'timeout-minutes: ${{ inputs.rounds > 0 && 240 || 60 }}', 'REALMODEL_ROUNDS: ${{ inputs.rounds }}',
+  ])
+  for (const name of ['pin', 'app']) {
+    for (const step of jobOf(name).split('\n      - ').slice(1)) {
+      const run = step.indexOf('run:')
+      if (run >= 0) assert.doesNotMatch(step.slice(run), /\$\{\{\s*inputs/, `${name}: no input inside a run: line`)
+    }
   }
   // A change to the in-page runtime, or to what builds it and drives it in the browser, runs it too.
   const paths = yml.slice(yml.indexOf('\n  pull_request:\n'), yml.indexOf('\n  workflow_dispatch:') + 1)
   // inPageCaps.ts is the runtime's caps probe (whether this browser can run the runtime at all, which realmodel's
   // keep and every load need); localCompute.ts holds the system prompt every answer reads and the runtime's
-  // first-piece and stall limits.
+  // first-piece and stall limits; actions.ts the city actions' rules the model is told, and operator.ts the ask that
+  // reads its answer; realAnswers.mjs how realmodel reads what each answer is.
   for (const p of ['src/09_Cognition/wllamaRuntime.ts', 'src/09_Cognition/inPage.ts', 'src/09_Cognition/inPagePlan.ts', 'src/09_Cognition/gguf.ts', 'third_party/wllama/**',
-    'src/09_Cognition/inPageCaps.ts', 'src/09_Cognition/localCompute.ts',
-    'tools/browser/smoke.mjs', 'tools/browser/shard.mjs', 'package-lock.json', 'vite.config.ts']) assert.ok(paths.includes(`\n      - ${p}\n`), `pull_request paths: ${p}`)
+    'src/09_Cognition/inPageCaps.ts', 'src/09_Cognition/localCompute.ts', 'src/06_Make_Decisions/actions.ts', 'src/07_Execute_Actions/operator.ts',
+    'tools/browser/smoke.mjs', 'tools/browser/shard.mjs', 'tools/browser/realAnswers.mjs', 'package-lock.json', 'vite.config.ts']) assert.ok(paths.includes(`\n      - ${p}\n`), `pull_request paths: ${p}`)
   // ci.yml's browser jobs run every scenario with no --model: there it writes one row and returns, opening no browser.
   const smoke = readFileSync(new URL('../tools/browser/smoke.mjs', import.meta.url), 'utf8')
   assert.match(smoke, /\nconst REAL = Object\.freeze\(\{ model: arg\('model'\), arch: arg\('expect-arch'\), think: process\.argv\.includes\('--expect-think'\) \}\)\n/)
