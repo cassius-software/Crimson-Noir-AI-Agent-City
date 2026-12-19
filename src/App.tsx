@@ -133,6 +133,9 @@ import type { GoalPlan } from './07_Execute_Actions/terminal/bridge.ts'
 import type { Voice as SpeechVoice } from './07_Execute_Actions/operator.ts'
 import type { Event as MentorEvent } from './09_Cognition/tutorial.ts'
 import { WALK, assistTargetOf, passedBanner, type WalkEvent } from './09_Cognition/firstWalk.ts'
+import { cycleLanguage, langBridge } from './lang/browser.ts'
+import { tr } from './lang/store.ts'
+import { useLang } from './lang/useLang.ts'
 
 const HUD_INTERVAL_MS = 100
 /**
@@ -640,6 +643,7 @@ function ttyBridge(vram: string | null): TerminalBridge {
   return consoleBridge({ ...BRAND, track: 'tty' }, {
     contained: () => airgapInstalled(globalThis),
     lessons: pageStore(LESSONS_KEY),
+    lang: langBridge(),
     mind: () => PAGE_MIND().then((m) => m.createPageMind({
       fetch: pageFetch,
       store: pageStore(COGNITION_KEY),
@@ -1022,6 +1026,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   options: Options; plan: MapPlan; mentored: boolean; restarted?: boolean; walk: boolean; voice: Voice; speaker: ConciergeSpeaker; link: SpeakerLink
   access: AccessSettings; prefersMore: boolean; onAccess: (next: AccessSettings, whole?: boolean) => void; adapterHint?: string
 }) {
+  // The words of the Menu, the pad's menu and Sloane's card come from the catalogs (src/lang): a switch draws them again.
+  useLang()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // The city's element (a model file dropped on it is kept, on a desktop) and the hidden file input the picker opens.
   const mainRef = useRef<HTMLElement>(null)
@@ -2476,6 +2482,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             },
           }),
           access: accessBridge(() => accessRef.current, () => prefersRef.current, onAccess, () => engineRef.current?.visionBlocked() ?? null, () => glassMachineRef.current),
+          lang: langBridge(),
           goal: (text: string) => goalPlan(text, { ...engineBridge, lanes }),
           lanes,
           // The operator's level, credits and skills (progress.ts): the page's one keeper, which the console earns into.
@@ -2672,6 +2679,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     zoom,
     // The progress card. No item under the console (a pad's menu opens there too): the card never shows there.
     onProgress: termOpen ? undefined : openProgress,
+    // The language (src/lang/browser.ts): Auto, then each language in turn, kept between visits.
+    onLanguage: () => { cycleLanguage() },
   } : null
   // A card that must be answered first (the action card, the way-out card, the halted city's lock screen) has the pad
   // and the screen, and a headset shows no page at all: the pad's menu closes and the on-screen keys fold to their chip
@@ -2708,8 +2717,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const sloaneShown = hud !== null && veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null
   const padItems: MenuItem[] = menuHost && engine ? [
     // With the keys set off (access keys off: never on screen) the menu offers none.
-    ...(access.keys === 'off' ? [] : [{ label: 'Keyboard', run: () => { summonKeys() } }]),
+    ...(access.keys === 'off' ? [] : [{ id: 'keyboard', label: tr('menu.keyboard'), run: () => { summonKeys() } }]),
     ...(sloaneShown ? [{
+      id: 'sloane',
       label: CONCIERGE_NAME,
       run: () => {
         const chip = document.querySelector<HTMLElement>('[data-concierge="chip"]')
@@ -2754,6 +2764,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           dark={hud.customer.daylight < 0.35}
           onIntent={applyIntent}
           onLook={openLook}
+          onLanguage={cycleLanguage}
           nudge={nudge}
           onGoal={onGoal}
           onGoalSent={onGoalSent}

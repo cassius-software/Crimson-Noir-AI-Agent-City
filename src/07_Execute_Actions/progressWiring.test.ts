@@ -311,7 +311,7 @@ test('the progress card opens from the chip, a phone\'s header and the Menu, and
   assert.ok(CSS.includes(`html[data-rest~='status'] [data-fade='status']${lit} {\n  --noir-rest-ms: var(--noir-rest-out);`), 'the same condition as the fade\'s own rule')
   assert.match(APP, /<Hud [^\n]* onMic=\{onMic\} onProgress=\{openProgress\} onBrowse=\{openStore\} [^\n]* onHome=\{openHome\} onTalkChip=\{onTalkChip\} \/>/)
   // The Menu (a phone's sheet and a pad's menu read the same list): after Console, and absent without a host.
-  assert.match(MENU_ITEMS, /\{ label: 'Console', run: host\.onConsole \},\n(?:\s*\/\/[^\n]*\n)*\s*\.\.\.\(host\.onProgress \? \[\{ label: 'Progress', run: host\.onProgress \}\] : \[\]\),/)
+  assert.match(MENU_ITEMS, /\{ id: 'console', label: tr\('menu\.console'\), run: host\.onConsole \},\n(?:\s*\/\/[^\n]*\n)*\s*\.\.\.\(host\.onProgress \? \[\{ id: 'progress', label: tr\('menu\.progress'\), run: host\.onProgress \}\] : \[\]\),/)
   assert.match(TOUCH, /^ {2}onProgress\?: \(\) => void$/m)
   assert.match(APP, /^ {4}onProgress: termOpen \? undefined : openProgress,$/m, 'no item under the console, where the card never shows')
 })

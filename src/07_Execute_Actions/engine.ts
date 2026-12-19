@@ -46,7 +46,8 @@ import { buildWorld, createRenderer, FULL_WORLD, gpuBufferOf, LIGHT_TUNE_RANGE, 
 import { CITY, CITY_SIZE, districtName, type Box } from '../01_Initialize_World/city.ts'
 import { RegionPlaces, SURFACE, hollowLots, layoutOf, regionPhysics, regionStart } from '../01_Initialize_World/region/regionWorld.ts'
 import { regionPlacement } from '../01_Initialize_World/region/placement.ts'
-import { doorDir, doorFront, drawRooms, stationTable, toLocal, toWorld, WORKPLACE_KINDS, workplaceTable, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
+import { doorDir, doorFront, drawRooms, insideRoom, stationTable, toLocal, toWorld, WORKPLACE_KINDS, workplaceTable, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
+import type { RainShelter } from '../01_Initialize_World/rainField.ts'
 import { craftBoxesOf, regionTransit, windowNetwork } from '../01_Initialize_World/region/transit.ts'
 import { drawShops, orbitEye, shopAt, shops as cityShops, SHOP, SHOP_ORBIT, type Shop } from '../01_Initialize_World/storefronts.ts'
 import { cityHomes, DEED_BASE, drawHomes, homeAt, type Home } from '../01_Initialize_World/properties.ts'
@@ -610,6 +611,8 @@ export class Engine {
   private readonly ghost: GhostView
   /** Rain mode (01_Initialize_World/matrixMode.ts): on or off as last asked (M, or the console's matrix). */
   private matrixOn = false
+  /** The room rain mode's falling code keeps out of this frame (roomOver): the one the avatar stands in on foot, or null. */
+  private rainRoom: RainShelter | null = null
   /** When the last frame was drawn, ms (the ghost view's fade runs on drawn frames). */
   private lastDrawnMs = Number.NaN
   /** The region being walked (?region), its places (street names, the minimap), or null in the procedural city. */
@@ -1382,6 +1385,7 @@ export class Engine {
         setLampLights: (count) => world.setLampLights(count),
         setPropReach: (metres) => world.setPropReach(metres),
         setShadowTaps: (count) => world.setShadowTaps(count),
+        setRainStreams: (streams) => world.setRainStreams(streams),
       }
       const applied = first
       applyQuality(applied, targets)
@@ -1665,16 +1669,27 @@ export class Engine {
   }
 
   /**
-   * Rain mode on or off (01_Initialize_World/matrixMode.ts): falling code on every surface, drawn in world space by
-   * the surfaces' own materials (the sky untouched), and in the physics realm the pedestrians' mask reduced to the
-   * static world, so people and cars pass through each other while the ground still holds them. The page's uniform
-   * and the realm's crowd take the same global state (the uniform is set every frame; the realm is told now).
-   * Returns the status line the toast and the console print.
+   * Rain mode on or off (01_Initialize_World/matrixMode.ts): binary code falling through the city as particles
+   * (rainParticles.ts: streams of 0s and 1s in the air round the eye, as many as the tier's budget), every surface gone
+   * dark and gridded in world space by its own material (the sky untouched), and in the physics realm the
+   * pedestrians' mask reduced to the static world, so people and cars pass through each other while the ground still
+   * holds them. The page's uniform and the realm's crowd take the same global state (the uniform is set every frame;
+   * the realm is told now). Returns the status line the toast and the console print.
    */
   setMatrix(on: boolean): string {
     this.matrixOn = on
     this.sim.send({ c: 'matrix', on })
-    return on ? 'on: falling code on every surface; people and cars pass through each other (M to leave)' : 'off'
+    return on ? 'on: binary code falling through the city; people and cars pass through each other (M to leave)' : 'off'
+  }
+
+  /**
+   * The room the rain keeps out of (rainField.ts RainShelter): the lot of the shop, home or workplace that (x, z) stands
+   * inside, or null out of doors. A room is a lot (interiors.ts insideRoom), so the lot's own square stays dry and the
+   * rain still falls in the street past its doorway.
+   */
+  private roomOver(x: number, z: number): RainShelter | null {
+    const room = (this.shopHere >= 0 ? this.shops[this.shopHere] : undefined) ?? this.homes.find((h) => insideRoom(h, x, z)) ?? this.rooms.find((r) => insideRoom(r, x, z))
+    return room ? { x: room.cx, z: room.cz, halfX: CITY.lotHalf, halfZ: CITY.lotHalf } : null
   }
 
   /**
@@ -3246,6 +3261,8 @@ export class Engine {
     // Which home the avatar stands in on foot; out of the home with its card open (a teleport, the console's moves),
     // the hold ends here and the host puts the card away at its next look.
     this.homeHere = driving >= 0 ? -1 : this.homeRoomAt(av.x, av.feetY, av.z)
+    // The room the rain keeps out of while rain mode is on: the one the avatar stands in on foot (none at a wheel).
+    this.rainRoom = this.matrixOn && driving < 0 ? this.roomOver(av.x, av.z) : null
     if (this.homeCard !== null && (this.homeHere !== this.homeCard || this.rig.headset)) this.homeCard = null
     // Furnishing ends with its card, and as soon as it is refused (a network room, a headset, the deed gone).
     if (this.furnishHome !== null && (this.homeCard !== this.furnishHome || this.furnishRefusal(this.furnishHome) !== null)) this.endFurnish()
@@ -3326,6 +3343,8 @@ export class Engine {
     // Rain mode's global state for this frame: the realm's clock (the one its crowd packs), the mode, and the
     // floating origin anchored to this camera. Every surface's uniform and the cull's Params take it from here.
     this.world.matrixMode.set(st.simTime, this.matrixOn, cam.position.x, cam.position.z)
+    // Its falling code: the same clock and mode, and the room the avatar stands in, kept dry (rainParticles.ts).
+    this.world.rain.set(st.simTime, this.matrixOn, this.rainRoom)
     // Who is drawn for this camera, over the newest pedestrian frame from the worker.
     this.crowd.step({ camera: { x: cam.position.x, y: cam.position.y, z: cam.position.z }, planes: this.planes, global: this.world.matrixMode.state })
     // The signal lights run on the worker's clock: the same one its cars and its pedestrians obey.

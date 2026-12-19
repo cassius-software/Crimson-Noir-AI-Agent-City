@@ -151,6 +151,21 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   conversation's check in a browser at all (its wiring is pinned in `progressWiring.test.ts`, and no scenario opens a
   conversation with a real partner near).
 
+- **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
+  in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
+  dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source
+  and reads word for word as before. French, Spanish, Brazilian Portuguese and German are previews: offered, never
+  chosen for a device by themselves. A visit's language is `?lang=`, else the one kept (`civic-simulation:lang:v1`),
+  else the device's own where a catalog is complete for it, else English; `<html lang dir>` follows it. The touch
+  Menu, the pad's menu and Sloane's card (Help) have a **Language** item that steps through them, each named in its
+  own language, and the console has `lang [list|auto|<tag>]`. This slice translates the two menus and that item; the
+  HUD, the cards, the onboarding, the first walk and the console's own lines stay English for now. Each translated
+  line carries a fingerprint of its English, so a line whose English changes shows in English until translated
+  again. `src/lang/catalogs.test.ts` holds every line of every language to the grammar, English's values and choices,
+  the language's own plural forms, no direction or hidden characters, no markup or web address, and the 14A screen;
+  a language in a script that screen cannot read is not offered. The translations were written by Claude and have not
+  been read by native speakers. `docs/translating.md` is the translators' guide.
+
 - **The player chooses the glass: Solid glass in the Menu, `access glass auto|on|off` in the console.** The black glass
   over the city (`src/brand/tokens.css`) was blurred or solid by the machine alone; now the player chooses too
   (`07_Execute_Actions/access.ts` `glass`, kept with the other accessibility settings, `?glass=auto|on|off` for one
@@ -3456,6 +3471,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
+- **Rain mode's falling code is a particle effect.** Until now rain mode painted a pattern of falling green bars on
+  every surface of the city and nothing fell through the air; the bars held no digits. Now streams of `0`s and `1`s
+  fall between the buildings as particles: each glyph is a small quad that faces you, with a bright head, a trail
+  that dims above it and, from Low up, a splash where it reaches the street. Nothing is stored or simulated for a
+  particle: the vertex shader places it from its number and the clock (`01_Initialize_World/rainParticles.wgsl`,
+  bound by `rainParticles.ts`; `rainField.ts` is the same arithmetic on the processor), so the mesh is one quad and
+  an instance count. The streams stand at fixed places in the world, in a field wrapped round the camera, and fade
+  at its edge and close to the eye. The digits are the product's own two-glyph alphabet (the code dissolve's
+  strokes), drawn in the fragment shader: no font and no texture. The tier sets the budget (governor.ts
+  `rainStreams`): 256 streams and 2,048 particles on Lite, up through 3,072 streams on High and 6,144 on Ultra to
+  12,288 streams and 233,472 particles on Peak; a tier change writes a count and a uniform, and with the mode off no
+  instance is drawn. The surfaces change with it: they no longer carry falling columns, and take a dark tint with a
+  thin green one-metre grid instead (`matrixMesh.wgsl`); they still shine as they did, so by day glass reflects the
+  sky. The rain keeps out of the lot of the room you stand in.
+  The mode's physics (people and cars pass through each other) is as it was. Tests: `rainField.test.ts` (14: the
+  budgets, the clock, the shader's constants and branch order against the processor's copy, streams anchored to the
+  world, nothing shown where it could pop), `rainParticles.test.ts` (7: the mesh, its instance counts, its uniforms
+  and the shader calls' arguments), and the shader test now builds the rain's stages with every other draw and
+  holds the surface call outside every branch (its grid takes a derivative). The browser job reads the mesh in two
+  scenarios: `ultra` at four samples a pixel (none drawn with the mode off, 116,736 with it on, no render pipeline
+  compiled by the switch) and `lite` on the faked phone (2,048, no error, no pipeline). `tools/browser/shot.mjs`
+  takes `--rain` to photograph it. What it is not: the look was judged on a software adapter's pictures alone, and
+  no frame rate was measured on a real phone or graphics card; split screen and a headset were not looked at with
+  the rain on; from inside a room the rain in other buildings shows through their glass.
+
 - **On a screen larger than 1920 by 1080 the interface keeps its share of the picture.** Every overlay of the page is
   laid out in CSS pixels, so in a window larger than that (a 1440p, ultrawide, 4K or 5K monitor the system does not
   scale, a wall display) the HUD and the cards kept their pixel size and shrank into the corners: at 3840x2160 each was
@@ -4195,6 +4235,28 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
+  job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
+  comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's
+  first line, each 40 px too high. Twenty seconds into a stage Sloane says the how again
+  (`09_Cognition/firstWalk.ts` `WALK.hintMs`), and her hint takes the place of the card's first line: five lines of
+  text where the first was six. The scenario reads both sizes again when the view changed in between (the walk lends
+  a hand after 8 s), but its signature of a view took words only from elements without children, and the line stands
+  in a paragraph's own text beside a span with her name: a hint that came between two readings went unseen and two
+  different texts were compared. The job logs stamp the rows, not the readings: this row came 20.5 s after the one
+  before it, against 3.8 and 4.3 s on the two runs before. The signature now takes every element's own text, beside
+  child elements or not, read as it stands (`FIT_BOXES` in `tools/browser/smoke.mjs`); a box names those words; and
+  a comparison that still has two views after four tries says what changed (`fitChanged`). One more change of the
+  kind is closed that no run has shown: a text in tabular figures is known by the lines it is drawn on, so the HUD's
+  line of frame rate, frame time and people drawn taking a second line when a figure gains a digit is another view
+  too (read from `Hud.tsx`, where that line may wrap). Nothing in the page changes: its layout was right both times.
+  Shown here in the cloud container's Chromium, in the font CI draws with (DejaVu Sans): with the hint made to fall
+  between the two readings (a wait added for the trial only), the scenario as it stood on main failed with the same
+  row as main's run, and the changed one passed 18 of 18; plain runs passed 18 of 18 in DejaVu Sans and in Inter.
+  `src/bigscreenSmoke.test.ts` (9 tests) now runs `FIT_BOXES` itself on a page made up there: the test of the line
+  fails on main's version (one signature for both lines), and each of 23 altered copies of the expression and of
+  `fitChanged` fails a test.
 
 - **A car no longer pushes the people it meets on the street.** With 48 AI cars on their rings and 500 pedestrians,
   6,000 steps of the city held 63 in which a car's contact margin pushed a pedestrian (most of them a car turning
