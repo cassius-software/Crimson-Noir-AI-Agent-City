@@ -22,6 +22,15 @@
  * It asserts:
  * - the web view has no JSPI (WebAssembly.Suspending and promising), so this is the path the product takes on Linux,
  *   and the page's CSP is in force and its air gap refuses the ipc:// fetch Tauri tries first;
+ * - the web view, recorded: its WebKitGTK release (dpkg-query -W libwebkit2gtk-4.1-0, which must say), the page's
+ *   origin, whether it is a secure context, and whether it offers navigator.mediaDevices, which it must from
+ *   WebKitGTK 2.46 on (the release that turns media devices on for GTK); getUserMedia is not tried (under tauri-driver
+ *   the view is automation-controlled, and the runner has no device);
+ * - the speech pack inside the app (dist-app/speech/, built in with src-tauri/tauri.speech.conf.json), read as the
+ *   page reads it on this system (its page is served from tauri://localhost, so through the shell's app_speech_read)
+ *   with the page's own shellSpeechFetch, speechOffered and fetchSpeechFile, bundled from their sources: the manifest
+ *   offers the page's pin (speechPack.ts SPEECH_PACK), and each file comes whole with the pin's size and SHA-256
+ *   (crypto.subtle), the time each took recorded;
  * - native_model (shellRunner's model()) answers exactly { file: "tiny-a.gguf", bytes: 156992, status }, its status
  *   reaching ready (the model is loaded at the first answer, not before); the mind lists tiny-a.gguf and says the
  *   model is still to be loaded (cold), and no longer once the first answer has run;
@@ -58,23 +67,24 @@
  * recovery card (risk K1: no WebGPU in WebKitGTK).
  * With --packaged it drives an installed app instead (build-matrix.yml installs its .deb and passes /usr/bin/<binary>),
  * with the model the package carries, named by --file and --bytes (the pin, so CI passes the real model's), and asserts
- * only what holds for any model: the same web view checks; native_model answers exactly { file, bytes, status } with
- * that file and size, its status reaching ready; and one answer of at most PACKAGED_TOKENS (16) tokens, asked through
- * the mind, arrives as text events (after the load and the prompt read) and ends with a reason, the model's own end or
- * the cap, the mind naming the carried file; then the same console steps with one short `ask hello`, stopped with
- * `ask stop` once its first words have streamed (or ended by the model first), whose answer is text, whatever words.
+ * only what holds for any model: the same web view and speech pack checks (every app is built with the pack
+ * inside); native_model answers exactly { file, bytes, status } with that file and size, its status reaching ready;
+ * and one answer of at most PACKAGED_TOKENS (16) tokens, asked through the mind, arrives as text events (after the load
+ * and the prompt read) and ends with a reason, the model's own end or the cap, the mind naming the carried file; then
+ * the same console steps with one short `ask hello`, stopped with `ask stop` once its first words have streamed (or
+ * ended by the model first), whose answer is text, whatever words.
  *   node tools/browser/nativeE2e.mjs --app src-tauri/target/debug/crimson-noir-app [--driver tauri-driver]
  *                                    [--port 4444] [--out report.json]
  *   node tools/browser/nativeE2e.mjs --packaged --app /usr/bin/crimson-noir-app --file <model file> --bytes <size>
  *                                    [--driver tauri-driver] [--port 4444] [--out report.json]
  * It needs the repository's node_modules (vite), a display (xvfb-run in .github/workflows/native-e2e.yml), tauri-driver
  * and WebKitWebDriver. The exit code is 1 when any check fails; the report (--out) holds every check, the bundled
- * modules and the K1 observation.
+ * modules, the K1 observation, the web view and the speech pack's reads with their times.
  * What breaks if it is removed? The shell's commands and the page's own runner path are proved against fakes only,
  * and a channel that loses the answer's tail, a stop that does not stop, or a reload that leaves the old page's answer
  * running reaches users.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
@@ -100,6 +110,13 @@ const ROOT = resolve(import.meta.dirname, '..', '..')
 /** The page's own modules the run asks through. */
 const SHELL = 'src/07_Execute_Actions/desktopShell.ts'
 const MIND = 'src/09_Cognition/nativeMind.ts'
+const SPEECH = 'src/09_Cognition/speechPack.ts'
+/**
+ * The web view's own package (WebKitGTK for GTK 4.1, as Ubuntu names it), and the release from which WebKitGTK turns
+ * media devices on for GTK by default (MediaDevicesEnabled), so the page has navigator.mediaDevices from it on.
+ */
+const WEBKIT_PACKAGE = 'libwebkit2gtk-4.1-0'
+const MEDIA_FROM = Object.freeze({ major: 2, minor: 46 })
 /** The carried model (src-tauri/src/model_file.rs TINY_*). */
 const TINY = Object.freeze({ file: 'tiny-a.gguf', bytes: 156_992 })
 /** The runner's plan on a computer (src-tauri/src/runner.rs): the context is lowered to what the model was trained on. */
@@ -126,7 +143,10 @@ const ENTER = '\uE007'
 /** The recovery card's line where the console still talks to Sloane (src/07_Execute_Actions/bootFailure.ts CONSOLE_TALKS_LINE). */
 const CONSOLE_TALKS_LINE = "This app carries Sloane's model, and the console talks to her without the city: open it, type operator unlock, then ask and your question."
 
-const report = { app: resolve(APP), packaged: CARRIED, checks: [], bundle: null, k1: null, env: null, rate: null, races: null }
+const report = {
+  app: resolve(APP), packaged: CARRIED, checks: [], bundle: null, k1: null, env: null, webview: null, speech: null,
+  rate: null, races: null,
+}
 let failed = 0
 function check(ok, what, detail) {
   report.checks.push({ ok: !!ok, what, ...(detail === undefined ? {} : { detail }) })
@@ -139,7 +159,8 @@ function check(ok, what, detail) {
 /**
  * shellRunner and createNativeMind as one script (an IIFE that sets window.__nativeE2e), built by vite from an entry
  * written to a temporary folder; with them the two phase lines the checks compare (nativeMind.ts LOADING_APP,
- * inPage.ts WAITING).
+ * inPage.ts WAITING), and the page's own way to the speech pack inside an app: shellSpeechFetch, with speechOffered,
+ * fetchSpeechFile and the pin, SPEECH_PACK (speechPack.ts).
  */
 async function bundle() {
   const dir = mkdtempSync(join(tmpdir(), 'native-e2e-'))
@@ -147,10 +168,14 @@ async function bundle() {
     const entry = join(dir, 'entry.ts')
     const from = (p) => JSON.stringify(resolve(ROOT, p))
     writeFileSync(entry, [
-      `import { shellRunner } from ${from(SHELL)}`,
+      `import { shellRunner, shellSpeechFetch } from ${from(SHELL)}`,
       `import { createNativeMind, LOADING_APP } from ${from(MIND)}`,
       `import { WAITING } from ${from('src/09_Cognition/inPage.ts')}`,
-      ';(globalThis as Record<string, unknown>).__nativeE2e = Object.freeze({ shellRunner, createNativeMind, LOADING_APP, WAITING })',
+      `import { SPEECH_PACK, fetchSpeechFile, speechOffered } from ${from(SPEECH)}`,
+      ';(globalThis as Record<string, unknown>).__nativeE2e = Object.freeze({',
+      '  shellRunner, createNativeMind, LOADING_APP, WAITING,',
+      '  shellSpeechFetch, SPEECH_PACK, speechOffered, fetchSpeechFile,',
+      '})',
       '',
     ].join('\n'))
     const built = await build({
@@ -340,7 +365,9 @@ if (!Array.isArray(window.__nativeE2eEnds)) {
 const own = window.__nativeE2e
 const accessor = (name) => typeof (Object.getOwnPropertyDescriptor(C.prototype, name) || {}).set === 'function'
 return {
-  bundled: typeof own === 'object' && own !== null && typeof own.shellRunner === 'function' && typeof own.createNativeMind === 'function',
+  bundled: typeof own === 'object' && own !== null
+    && ['shellRunner', 'createNativeMind', 'shellSpeechFetch', 'speechOffered', 'fetchSpeechFile']
+      .every((f) => typeof own[f] === 'function'),
   host: !!own && own.shellRunner() !== null,
   ends: Array.isArray(window.__nativeE2eEnds) && C.prototype.cleanupCallback.toString().includes('ends.push'),
   holds: Array.isArray(window.__nativeE2eHeld) && accessor('onmessage') && accessor('cleanupCallback'),
@@ -362,6 +389,8 @@ return {
   refusal,
   shell: !!core && typeof core.invoke === 'function' && typeof core.Channel === 'function',
   origin: location.origin,
+  secure: self.isSecureContext === true,
+  mediaDevices: typeof navigator.mediaDevices,
   isolated: self.crossOriginIsolated === true,
   agent: navigator.userAgent,
 }`
@@ -604,12 +633,115 @@ const seen = plain(w)
 const again = await own.shellRunner().generate({ id: oldId, messages, maxTokens: 8, think: false }, () => {}).then((done) => ({ done }), (error) => ({ error: said(error) }))
 return { at, doneAt, old, booted, installed, cold, ...r, ...seen, again, WAITING: own.WAITING }`
 
+/**
+ * The speech pack inside the app, as the page finds it: the page's own shellSpeechFetch (null outside a shell), and
+ * the manifest read through it (app_speech_read) held to the page's pin by speechOffered, with the time it took.
+ */
+const SPEECH_OFFER = String.raw`
+const read = own.shellSpeechFetch()
+const pin = own.SPEECH_PACK
+if (read === null) return { shell: false, pin }
+const t0 = performance.now()
+let offered = null
+let error = null
+try { offered = await own.speechOffered(read) } catch (e) { error = said(e) }
+return { shell: true, pin, offered, error, ms: Math.round(performance.now() - t0) }`
+
+/**
+ * One file of the pack read whole through the shell by the page's own fetchSpeechFile (each piece app_speech_read
+ * lends, by offset), then hashed with crypto.subtle: its size, SHA-256, pieces and the time each part took.
+ */
+const SPEECH_FILE = String.raw`
+const [name] = args
+const f = own.SPEECH_PACK.files.find((x) => x.file === name)
+const read = own.shellSpeechFetch()
+const t0 = performance.now()
+let pieces = 0
+try {
+  const bytes = await own.fetchSpeechFile(read, f, () => { pieces++ })
+  const readMs = Math.round(performance.now() - t0)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const sha256 = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
+  const hashMs = Math.round(performance.now() - t0) - readMs
+  return { file: name, bytes: bytes.byteLength, sha256, pieces, readMs, hashMs }
+} catch (e) { return { file: name, error: said(e), pieces, readMs: Math.round(performance.now() - t0) } }`
+
 // ---- The checks on what came back -------------------------------------------------------------------------------
 
 const kinds = (events) => events.map((e) => e && e.kind)
 const textOf = (events) => events.filter((e) => e && e.kind === 'text').map((e) => e.text).join('')
 const sentence = (s) => typeof s === 'string' && /^[a-z]/.test(s) && !/[{}]|Err\(|Some\(/.test(s) && !s.endsWith('.')
 const readPct = (p) => Number(/^reading the prompt (\d+)%$/.exec(typeof p === 'string' ? p : '')?.[1] ?? NaN)
+
+/**
+ * The WebKitGTK the web view runs, as dpkg says it is installed (dpkg-query -W libwebkit2gtk-4.1-0): the package's
+ * version and its upstream release, or null where dpkg cannot say.
+ */
+function webkitgtk() {
+  let out
+  try {
+    out = execFileSync('dpkg-query', ['-W', '-f=${Version}\\n', WEBKIT_PACKAGE],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch { return null }
+  const installed = out.split('\n')[0].trim()
+  const m = /^(?:\d+:)?(\d+)\.(\d+)\.(\d+)/.exec(installed)
+  if (!m) return { package: installed, version: null }
+  return { package: installed, version: `${m[1]}.${m[2]}.${m[3]}`, major: Number(m[1]), minor: Number(m[2]) }
+}
+
+/**
+ * The web view, recorded: its WebKitGTK, the page's origin, whether it is a secure context and offers
+ * navigator.mediaDevices; from WebKitGTK 2.46 on, which turns media devices on for GTK, it must offer them.
+ * getUserMedia itself is not tried: under tauri-driver the view is automation-controlled, and the runner has no device.
+ */
+function webView(what, env) {
+  const gtk = webkitgtk()
+  report.webview = { webkitgtk: gtk, origin: env.origin, secure: env.secure, mediaDevices: env.mediaDevices }
+  console.log(`${what}: WebKitGTK ${gtk?.package ?? 'unknown'}; origin ${env.origin}; secure context ${env.secure}; `
+    + `navigator.mediaDevices ${env.mediaDevices}`)
+  check(gtk !== null && gtk.version !== null,
+    `${what}: the web view's WebKitGTK release is known (dpkg-query -W ${WEBKIT_PACKAGE})`, gtk)
+  if (gtk === null || gtk.version === null) return
+  const floor = `${MEDIA_FROM.major}.${MEDIA_FROM.minor}`
+  if (gtk.major > MEDIA_FROM.major || (gtk.major === MEDIA_FROM.major && gtk.minor >= MEDIA_FROM.minor)) {
+    check(env.mediaDevices === 'object',
+      `${what}: WebKitGTK ${gtk.version} (${floor} or later) offers the page navigator.mediaDevices`, report.webview)
+  } else {
+    console.log(`${what}: WebKitGTK ${gtk.version} is older than ${floor}: navigator.mediaDevices is recorded only`)
+  }
+}
+
+/**
+ * The speech pack inside the app, read as the page reads it there (the shell's app_speech_read, through the page's own
+ * shellSpeechFetch): the manifest offers the page's pin, and each file comes whole with the pin's size and SHA-256.
+ * The times are recorded, not asserted. A failure here is a failed check, and the run goes on.
+ */
+async function speechThroughShell(what) {
+  try {
+    const offer = await page(SPEECH_OFFER)
+    const pin = offer.pin
+    check(offer.shell, `${what}: the page's own shellSpeechFetch (${SHELL}) finds the shell`, offer)
+    if (!offer.shell) return
+    check(offer.offered === true && offer.error === null,
+      `${what}: the speech pack's manifest, read through the shell (app_speech_read), offers the page's pin, ${pin.id}`,
+      offer)
+    const files = []
+    for (const f of pin.files) {
+      const r = await page(SPEECH_FILE, f.file)
+      files.push(r)
+      check(!r.error && r.bytes === f.bytes && r.sha256 === f.sha256,
+        `${what}: ${f.file} comes whole through the shell, ${f.bytes} bytes with the pin's SHA-256`,
+        { ...r, want: { bytes: f.bytes, sha256: f.sha256 } })
+    }
+    const total = files.reduce((n, r) => n + (r.bytes ?? 0), 0)
+    const ms = files.reduce((n, r) => n + r.readMs, offer.ms)
+    report.speech = { id: pin.id, manifestMs: offer.ms, files, bytes: total, readMs: ms }
+    const each = files.map((r) => `${r.file} ${r.readMs} ms in ${r.pieces} pieces, hashed in ${r.hashMs} ms`)
+    console.log(`${what}: the speech pack through the shell: ${total} bytes in ${ms} ms (${each.join('; ')})`)
+  } catch (e) {
+    check(false, `${what}: the speech pack is read through the shell`, e instanceof Error ? e.message : String(e))
+  }
+}
 
 /** The bundle, the end recorder and the hold are in the page. */
 async function inject(when) {
@@ -728,6 +860,7 @@ async function packaged() {
   const env = report.env
   console.log(`web view: ${env.agent}; origin ${env.origin}; webgpu ${env.webgpu}; memory64 ${env.memory64}`)
   check(env.bootDone, 'the installed app\'s page ran its module (window.__bootDone, main.tsx)', env)
+  webView('the installed app\'s web view', env)
   check(env.shell, 'the page has Tauri\'s core.invoke and core.Channel (withGlobalTauri)')
   check(env.jspi === false, 'WebKitGTK reports no JSPI: the app takes the native runner, not the model in the page', env)
   check(env.fetchFixed && /is not on this machine/.test(env.refusal ?? ''), 'the air gap holds: fetch is fixed and refuses Tauri\'s ipc:// address, so commands take the message path', env.refusal)
@@ -736,6 +869,7 @@ async function packaged() {
   console.log(`K1 (recorded, not asserted): ${JSON.stringify(report.k1)}`)
 
   await inject('the installed app\'s page')
+  await speechThroughShell('the installed app')
 
   const model = await page(MODEL, PACKAGED_MODEL_MS)
   const m = model.m
@@ -777,6 +911,7 @@ async function run() {
   const env = report.env
   console.log(`web view: ${env.agent}; origin ${env.origin}; webgpu ${env.webgpu}; memory64 ${env.memory64}`)
   check(env.bootDone, 'the scripts run in the page\'s own world, after its module ran (window.__bootDone, main.tsx)', env)
+  webView('the web view', env)
   check(env.shell, 'the page has Tauri\'s core.invoke and core.Channel (withGlobalTauri)')
   check(env.jspi === false, 'WebKitGTK reports no JSPI: the app takes the native runner, not the model in the page', env)
   check(typeof env.csp === 'string' && /connect-src 'self'/.test(env.csp) && !/ipc:/.test(env.csp), 'the page\'s CSP is in force and admits no ipc: address', env.csp)
@@ -786,6 +921,7 @@ async function run() {
   console.log(`K1 (recorded, not asserted): ${JSON.stringify(report.k1)}`)
 
   await inject('the first page')
+  await speechThroughShell('the app')
 
   const model = await page(MODEL)
   const m = model.m
