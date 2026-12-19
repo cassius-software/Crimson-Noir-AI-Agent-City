@@ -850,10 +850,11 @@ away; everything else dims behind the code. `G` again, or `ghost off`, fades it 
 `M`, or `rain on` in the console, sends binary code falling through the city: streams of green `0`s and `1`s in the
 air, each with a bright head and a trail that dims above it, splashing where it reaches the street. The rain is a
 particle effect (`01_Initialize_World/rainParticles.ts` and `rainParticles.wgsl`): every glyph is one small quad
-that turns to face you, drawn behind a wall and in front of the sky. Under it the city goes dark: every surface takes
-a dark tint and a thin green one-metre grid from its own material (`matrixMesh.wgsl`, bound by `matrixMode.ts`), on
-the facades, the streets, the lake, the props, the cars and the people, and nothing falls on a surface any more. The
-sky is never touched: it is drawn as ever. `M` again, or `rain off`, stops the rain and restores every surface at
+that turns to face you, drawn behind a wall and in front of the sky. Under it the city goes dark: every surface
+gives up its own colour for a dark tint and a thin green one-metre grid from its own material (`matrixMesh.wgsl`,
+bound by `matrixMode.ts`), on the facades, the streets, the lake, the props, the cars and the people, and nothing
+falls on a surface any more. A surface still shines as it did, so by day glass reflects the sky. The sky is never
+touched: it is drawn as ever. `M` again, or `rain off`, stops the rain and restores every surface at
 once.
 
 - **Particles with no memory.** Nothing is stored for a particle and nothing simulates it: the vertex shader works

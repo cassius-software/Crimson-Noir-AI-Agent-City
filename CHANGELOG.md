@@ -3307,7 +3307,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `rainStreams`): 256 streams and 2,048 particles on Lite, up through 3,072 streams on High and 6,144 on Ultra to
   12,288 streams and 233,472 particles on Peak; a tier change writes a count and a uniform, and with the mode off no
   instance is drawn. The surfaces change with it: they no longer carry falling columns, and take a dark tint with a
-  thin green one-metre grid instead (`matrixMesh.wgsl`). The rain keeps out of the lot of the room you stand in.
+  thin green one-metre grid instead (`matrixMesh.wgsl`); they still shine as they did, so by day glass reflects the
+  sky. The rain keeps out of the lot of the room you stand in.
   The mode's physics (people and cars pass through each other) is as it was. Tests: `rainField.test.ts` (14: the
   budgets, the clock, the shader's constants and branch order against the processor's copy, streams anchored to the
   world, nothing shown where it could pop), `rainParticles.test.ts` (7: the mesh, its instance counts, its uniforms
