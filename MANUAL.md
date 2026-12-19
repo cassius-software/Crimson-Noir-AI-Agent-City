@@ -3790,6 +3790,24 @@ macOS app's model, below).
   ask. From the Menu or a drop, what happened is a toast titled "Model file"; from the console, a `file` row. Where
   this page cannot run the model (Which browsers, below), nothing is kept: the Menu has no Model file item, and `ask
   file` or a drop says why without opening the picker or copying anything.
+
+  A model file's header can state its licence (the keys `general.license` and, for a licence with a name of its own,
+  `general.license.name`, which a converter copies from the model's card). When you keep a file of your own, the line
+  that says it is kept ends with what its header states (`09_Cognition/gguf.ts` `licenceLine`), one of four:
+  - "its file states its licence as apache-2.0";
+  - "its file states no licence, so ask whoever published it for its terms";
+  - "its file states a licence of its own without naming it, so read its terms where you got the file";
+  - "its file states its licence as cc-by-nc-4.0, which by its name limits commercial use: read its terms before you
+    use it for anything you sell", where the name alone says so: a Creative Commons NonCommercial licence, or a name
+    with non-commercial, research or non-production in it.
+
+  `ask` shows the same in a `licence` row for the chosen file. It is the file's own statement, read and repeated: the
+  page does not check that it is true and does not read the licence's terms, and a licence whose limits its name does
+  not show is not marked, so the line is a prompt to read the terms, never a clearance. Only a short plain name is
+  printed (letters, digits, spaces and `. _ + -`, 48 characters at most); anything else under those keys counts as a
+  licence stated without a name. A file kept by a build before this one has no `licence` row until you forget it and
+  keep it again. The model the page gets for itself (below) has none either: its licence is this repository's own
+  record (`third_party/`), not a line read from its header.
 - **The site's model** (`09_Cognition/siteModel.ts`, `tools/web/siteModel.mjs`). The web copy serves one model beside
   its page, so a visitor with no model server and no model file can still talk to Sloane: Qwen2.5 0.5B Instruct at
   Q4_K_M (`Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`, 397,808,192 bytes, about 0.4 GB), a GGUF file quantized with an
@@ -4185,7 +4203,8 @@ macOS app's model, below).
   Unlocked, `ask` alone shows the provider, a server row reading `none: the model runs in this page`, the file
   chosen, `think`, a `runtime` row (whether this browser runs it and on how many threads, then where it runs or would,
   its context and how long the load took, and any warning) and a `storage` row (`kept in this page`, `copying 42%`, or
-  `this visit only:` and why), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
+  `this visit only:` and why), for a file of your own a `licence` row (what its header states as its licence:
+  Choosing the file, above), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
   the model's thinking on or off for each answer (off unless you turn it on; a model whose template has no switch for
   it ignores it). `ask connect inpage` takes no address and no key.
 - **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has

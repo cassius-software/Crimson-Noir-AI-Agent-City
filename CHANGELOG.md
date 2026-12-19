@@ -15,6 +15,21 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **A model file of your own says what licence it states.** A GGUF file's header can carry its licence
+  (`general.license`, and `general.license.name` for a licence with a name of its own). The page now reads both when
+  you keep a file of your own (Menu › Model file, a drop, `ask file`), and the line that says the file is kept ends
+  with what the header states: its licence by name, that it states none ("ask whoever published it for its terms"),
+  that it states one without a name, or, where the name alone says so (a Creative Commons NonCommercial licence, or
+  a name with non-commercial, research or non-production in it), that it "by its name limits commercial use: read its
+  terms before you use it for anything you sell". `ask` shows the same in a `licence` row, kept with the model
+  (`meta.json`), so it is there on the next visit. It is the file's own statement, repeated: the page checks neither
+  that it is true nor what the licence asks, and marks no limit a name does not show. Only a short plain name is
+  ever printed from a file; anything else counts as a licence stated without a name. The model the page gets for
+  itself is unchanged and shows no such row (its licence is the repository's record in `third_party/`), and a file
+  kept by an earlier build shows the row once it is forgotten and kept again. Unit tests hold the reading, the four
+  sentences, the kept record and the console row; the browser smoke's `inpage` scenario checks the kept line and the
+  row after a reload, and `lite` and `pwa` the phone's toast.
+
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source

@@ -44,6 +44,7 @@ import { TaskRouter } from './08_Swarm/taskRouter.ts'
 import { deferredLedger, followRecruiter, indexedDbLedger, memoryBridge, SwarmMemory } from './08_Swarm/memory.ts'
 import { airgapInstalled, loopbackFetch } from './02_Define_The_Rules/airgap.ts'
 import { shellGpuMemory, shellModel, shellModelFetch, shellRunner } from './07_Execute_Actions/desktopShell.ts'
+import { licenceLine } from './09_Cognition/gguf.ts'
 import type { InPageMind } from './09_Cognition/inPage.ts'
 import type { PageDevice } from './09_Cognition/pageMind.ts'
 import { runtimeMode } from './09_Cognition/inPageCaps.ts'
@@ -2021,9 +2022,21 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           const answers = provider || local.settings().provider === 'inpage' ? 'the inpage provider answers with it now' : 'it answers whenever no model server on this machine does'
           return `${kept.name} is kept in this page (${sizeText(kept.bytes)}${kept.durable ? '' : ', for this visit only'}): ${answers}${warm ? ', and it is loading' : ''}`
         }
+        // A person's own file (the Menu, a drop, the console's ask file), kept as keepPicked keeps it, and the line goes
+        // on to say what the file's own header states as its licence (09_Cognition/gguf.ts licenceLine): the file's
+        // statement, which the page does not check. The model this page gets for itself is not said so: its licence is
+        // this repository's own record (third_party/), whatever its header holds.
+        const keepOwn = (files: readonly File[]): Promise<string> => {
+          let stated: string | null | undefined
+          return keepWith(async (progress) => {
+            const kept = await inPage.keep(files, progress)
+            stated = kept.licence
+            return kept
+          }).then((line) => `${line}; ${licenceLine(stated ?? undefined)}`)
+        }
         /** A pick from the Menu or a drop: what was kept, or why not, as a toast (the console prints its own). */
         const keepAndSay = (chosen: Promise<File[] | null>): void => {
-          void chosen.then((files) => (files ? keepPicked(files) : null)).then((line) => { if (line) e.toast(MODEL_FILE, line) }, (err: unknown) => e.toast(MODEL_FILE, plain(err)))
+          void chosen.then((files) => (files ? keepOwn(files) : null)).then((line) => { if (line) e.toast(MODEL_FILE, line) }, (err: unknown) => e.toast(MODEL_FILE, plain(err)))
         }
         const input = fileRef.current
         const picker = input ? filePicker(input, (files) => keepAndSay(Promise.resolve(files))) : null
@@ -2323,7 +2336,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         }
         // The console's `ask file` and `ask gpu` (terminal/bridge.ts ModelBridge).
         const modelBridge: ModelBridge = Object.freeze({
-          pick: () => pickFiles().then((files) => (files ? keepPicked(files) : 'no model file was chosen')),
+          pick: () => pickFiles().then((files) => (files ? keepOwn(files) : 'no model file was chosen')),
           // The brain readout hears a forget at once, and again once whether the site's model is still kept is read.
           forget: (name?: string) => inPage.forget(name).finally(() => {
             brainHeard()

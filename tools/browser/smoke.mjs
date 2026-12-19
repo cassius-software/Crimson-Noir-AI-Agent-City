@@ -1010,8 +1010,10 @@ async function menuPick(p) {
   const toast = await p.waitFor(`window.__SIM__.engine.toasts.find((t) => t.title === ${JSON.stringify(MODEL_FILE)} && !/^keeping/.test(t.body))?.body`, 120_000).catch(() => null)
   return { tapped, toast }
 }
-/** The toast a phone shows once the tiny model is kept (no load on a phone until something asks). */
-const KEPT_ON_A_PHONE = new RegExp(`^${TINY.replace('.', '\\.')} is kept in this page \\(153 KB\\): the inpage provider answers with it now$`)
+/** What the page says of the tiny model's licence once a person keeps it: its header states none (src/09_Cognition/gguf.ts licenceLine). */
+const NO_LICENCE_STATED = 'its file states no licence, so ask whoever published it for its terms'
+/** The toast a phone shows once the tiny model is kept (no load on a phone until something asks), ending with what its file states as its licence. */
+const KEPT_ON_A_PHONE = new RegExp(`^${TINY.replace('.', '\\.')} is kept in this page \\(153 KB\\): the inpage provider answers with it now; ${NO_LICENCE_STATED}$`)
 
 /** What the sitemodel scenario says to Sloane: talk (intent.ts Brief.chat), which only a model answers. */
 const SMALL_TALK = "how's it going"
@@ -3641,7 +3643,7 @@ const SCENARIOS = {
       // Picked through the console's own Enter: the picker opens inside that keydown, the file is kept, the provider
       // switches to inpage, and a desktop starts loading it at once.
       const kept = await p.command('ask file', KEPT, 60_000)
-      check(p.choosers === 1 && new RegExp(`${TINY.replace('.', '\\.')} is kept in this page \\(153 KB\\): the inpage provider answers with it now, and it is loading`).test(kept ?? ''),
+      check(p.choosers === 1 && new RegExp(`${TINY.replace('.', '\\.')} is kept in this page \\(153 KB\\): the inpage provider answers with it now, and it is loading; ${NO_LICENCE_STATED}`).test(kept ?? ''),
         'inpage: ask file opens the browser\'s picker from the Enter key, keeps the file in this page and answers with it', `${p.choosers} picker(s); ${lastLine(kept)}`)
       const loaded = await p.command('ask file load', LOADED, 180_000)
       check(new RegExp(`is loaded in this page \\(CPU, 2 threads, ${DESKTOP_CTX} tokens of context, in [\\d.]+ s\\)`).test(loaded ?? ''),
@@ -3692,6 +3694,9 @@ const SCENARIOS = {
       const status = await p.command('ask', /installed|ask: /, 60_000)
       check(/inpage: a model file kept in this page/.test(status ?? '') && new RegExp(`${TINY.replace('.', '\\.')}\\s+\\(chosen\\)`).test(status ?? '') && /storage\s+kept in this page/.test(status ?? ''),
         'inpage: after a reload the file is still kept in this page, and chosen', (status ?? '').split('\n').filter((l) => /provider|storage|installed|runtime/.test(l)).join(' | ').slice(0, 400))
+      // What the file's header states as its licence was read when it was kept and is kept with it: the row is there after the reload.
+      check(new RegExp(`^\\s*licence\\s+${NO_LICENCE_STATED}$`, 'm').test(status ?? ''), 'inpage: after the reload ask still says what the kept file states as its licence (the tiny model states none)',
+        (status ?? '').split('\n').filter((l) => /^\s*licence/.test(l)).join(' | ').slice(0, 300) || 'no licence row')
       const t2 = await tether(p, 'Design')
       check(t2.ok, 'inpage: someone who knows Design is tethered again', t2.notes.join('; '))
       await forgetAll(p)
@@ -3879,6 +3884,8 @@ const SCENARIOS = {
         const status = await p.command('ask', /installed|ask: /, 60_000)
         check(/inpage: a model file kept in this page/.test(status ?? '') && new RegExp(`${literal(TINY)}\\s+\\(chosen\\)`).test(status ?? '') && /storage\s+kept in this page/.test(status ?? ''),
           'sitemodel: ask says the inpage provider answers with the file kept in this page, and it is chosen', (status ?? '').split('\n').filter((l) => /provider|storage|installed|runtime/.test(l)).join(' | ').slice(0, 400))
+        // The licence row is for a file a person chose: the model the page gets for itself has none (its licence is the repository's record).
+        check(!/^\s*licence\s/m.test(status ?? ''), 'sitemodel: ask shows no licence row for the model the page got for itself', (status ?? '').split('\n').filter((l) => /^\s*licence/.test(l)).join(' | ').slice(0, 300) || 'no licence row')
         check(new RegExp(`brain\\s+Sloane answers with the model kept in this page \\(${literal(TINY)}\\), run on this device`).test(status ?? ''), 'sitemodel: ask\'s brain row says what the brain readout says: the model kept in this page, the pinned file',
           (status ?? '').split('\n').filter((l) => /^brain/.test(l.trim())).join(' | ').slice(0, 300) || 'no brain row')
         const kept = await p.eval(KEPT_IN_STORE)

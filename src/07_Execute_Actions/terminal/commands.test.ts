@@ -122,7 +122,7 @@ interface FakeOp extends OperatorBridge {
   /** The answered text (the ACTION line already stripped, as the tier hands it over). */
   text: string
   acts: FakeActs
-  mind: { server: string; model: string | null; think?: boolean; api?: string; provider?: string; key?: string | null; effort?: string; found?: string; runtime?: string; storage?: string; fit?: string }
+  mind: { server: string; model: string | null; think?: boolean; api?: string; provider?: string; key?: string | null; effort?: string; found?: string; runtime?: string; storage?: string; licence?: string; fit?: string }
   /** How a `say` ends: said, rejected, cut off by the tether, the server failing, the operator's stop. */
   speech: 'ok' | 'reject' | 'abort' | 'fail' | 'stopped'
   /** The ask's answer is said aloud as well (say auto on): how that ends. */
@@ -2731,6 +2731,10 @@ test('ask alone over a model running in this page: no server, the runtime and st
     { kind: 'out', text: 'installed small.gguf' },
     { kind: 'out', text: '          tiny.gguf  (chosen)' },
   ])
+  // A file whose header the page read when it was kept: what it states as its licence, under the storage row.
+  const stated = 'its file states its licence as cc-by-nc-4.0, which by its name limits commercial use: read its terms before you use it for anything you sell'
+  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, licence: stated, installed: ['tiny.gguf'] })
+  assert.deepEqual(texts({ lines: (await run('ask', b, []).pending) ?? [] }).slice(5), ['storage   kept in this page', `licence   ${stated}`, 'installed tiny.gguf  (chosen)'])
   // Found by auto: auto's own provider line, then the same rows as the provider's.
   b.operator.mind = { ...b.operator.mind, provider: 'auto', found: 'inpage' }
   b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, auto: 'inpage: the model file kept in this page, found ready to run on this device (ask provider inpage keeps it)', installed: ['tiny.gguf'] })
