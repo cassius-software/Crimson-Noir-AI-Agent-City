@@ -30,15 +30,17 @@ export interface Analog {
   steer: number
   run: boolean
   handbrake: boolean
+  /** The nitrous valve held open (07_Execute_Actions/car.ts NITROUS): a hold, read only at the wheel. */
+  nitrous: boolean
 }
 
 export function createAnalog(): Analog {
-  return { moveX: 0, moveY: 0, lookX: 0, lookY: 0, throttle: 0, brake: 0, steer: 0, run: false, handbrake: false }
+  return { moveX: 0, moveY: 0, lookX: 0, lookY: 0, throttle: 0, brake: 0, steer: 0, run: false, handbrake: false, nitrous: false }
 }
 
 export function zeroAnalog(a: Analog): void {
   a.moveX = 0; a.moveY = 0; a.lookX = 0; a.lookY = 0; a.throttle = 0; a.brake = 0; a.steer = 0
-  a.run = false; a.handbrake = false
+  a.run = false; a.handbrake = false; a.nitrous = false
 }
 
 export const PAD = {
@@ -63,6 +65,11 @@ export const PAD_TUNING = {
  * face buttons (south enters, north resets, east is the handbrake, west talks) and has no clock keys. Up and west are
  * that hand's pedal only at the wheel, where the engine never takes a talk; on foot they are the talk button. A left
  * hand on a pad read without its d-pad has no talk button: the HUD's chip and a spoken greeting still start one.
+ * The nitrous valve (07_Execute_Actions/car.ts NITROUS; only the wheel reads it) is the left shoulder held with both
+ * hands, the one button the game otherwise leaves unused there; with one hand the shoulder is the glance, so the valve
+ * is select held without it (the run latch's button: at the wheel a run means nothing, and the latch it flips is let
+ * go as ever once the stick has moved and come to rest). A pad read by position without its centre buttons opens the
+ * page's menu with its left shoulder and has no valve.
  */
 export type PadHand = 'both' | 'left' | 'right'
 
@@ -536,6 +543,8 @@ export class PadMapper {
         // The west face button: a word with the person near you, a thumb's roll from south (which enters a car).
         if (rising & (1 << PAD.west)) edges |= PAD_EDGE.talk
         if (bits & (1 << PAD.east)) out.handbrake = true
+        // The left shoulder held: the nitrous valve (only the wheel reads it). Not on a pad whose left shoulder is its menu.
+        if (!partial && bits & (1 << PAD.l1)) out.nitrous = true
         // The centre buttons are the page's (PAD_UI); a pad read by position without them asks for the menu with its left shoulder.
         if (rising & (1 << PAD.start)) ui |= PAD_UI.menu
         if (rising & (1 << PAD.select)) ui |= PAD_UI.keys
@@ -550,6 +559,8 @@ export class PadMapper {
         if (rising & (1 << PAD.start)) edges |= PAD_EDGE.ping
         // Select with the hand's shoulder held asks for the page's menu (PAD_UI) and latches no run.
         if (rising & (1 << PAD.select)) { if (lookHeld) ui |= PAD_UI.menu; else l3 = true }
+        // Select held without the glance: the nitrous valve (only the wheel reads it, where the run it latches means nothing).
+        if (!lookHeld && bits & (1 << PAD.select)) out.nitrous = true
         // While the pads are lent this hand's stick steps a highlight: its click is the mute only with the stick at rest.
         if (rising & (1 << (hand === 'left' ? PAD.l3 : PAD.r3)) && !(this.lent && stick > 0)) edges |= PAD_EDGE.mute
         // Talk: the d-pad's up for the left hand, west for the right (that hand's pedal only at the wheel).

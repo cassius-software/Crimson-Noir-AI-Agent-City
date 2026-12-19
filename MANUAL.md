@@ -78,6 +78,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Browse a shop (on foot inside a storefront) | E (a car in reach keeps E for its door), or B | south face button | tap the Browse chip |
 | Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door), or B | south face button (with no car near) | tap the For sale or Furnish chip |
 | Handbrake | Space | east face button | Handbrake |
+| Nitrous (at the wheel, held with the throttle) | Shift (either) | left shoulder button; the select button with one hand on the pad | Nitrous |
 | Right the car | R | north face button | Reset |
 | Ping (mark a spot or a person where you look) | Q, or the middle mouse button | right shoulder button | Ping |
 | Talk to the person near you (on foot) | T (Enter sends, Esc finishes) | west face button; d-pad up held left-handed | tap the Talk chip |
@@ -97,12 +98,12 @@ Recruitment). With `?players=2`…`4` the keyboard, the mouse and touch stay pla
 drives a player of its own, entering, leaving and righting its own car (see Split screen).
 
 **What a check presses.** On every change the browser job's `controls` scenario (`tools/browser/smoke.mjs`) presses each
-of the fifteen control actions the glyph tables name (walk, look, run, the car's door, handbrake, reset, throttle,
-brake, the clock, the console, the HUD, ghost view, a ping, the microphone, talk) four times over, and after each press
+of the sixteen control actions the glyph tables name (walk, look, run, the car's door, handbrake, reset, throttle,
+the nitrous, brake, the clock, the console, the HUD, ghost view, a ping, the microphone, talk) four times over, and after each press
 reads from the city what it did: with the keyboard and the mouse, with a gamepad, by touch as an iPhone lying down,
 and by touch as an Android phone held upright. The walk must cover ground and the run outpace it, the clock must move an
-hour, the handbrake must hold the car through a second of full throttle, the reset must lift the car, and so on for
-each; `src/controlsSmoke.test.ts` fails when a control action is added to the city and not to the scenario's list.
+hour, the handbrake must hold the car through a second of full throttle, the nitrous must burn while its control is
+held with the throttle and shut when it is let go, the reset must lift the car, and so on for each; `src/controlsSmoke.test.ts` fails when a control action is added to the city and not to the scenario's list.
 All four are one Chrome on Linux with injected events: the gamepad is a script in place of the browser's gamepad list,
 each phone is a user agent, a screen size and touch emulation, and the person the Talk control speaks to is a stand-in
 that a debug hook offers. So it shows the page answering each control, not a real pad, Safari or an Android system (see
@@ -119,7 +120,11 @@ and moved with no button held, and as a drag with the mouse free.
   below), and shows a Close button on a touch screen. Every text field reads at 16 px on a touch screen, so Safari does not zoom the page when one
   takes focus. Held upright while driving, Ping, Reset and Exit car stand in a column, clear of the stick (on a phone
   under 376 px across, Reset and Exit car share a row above the brakes, which stand one over the other). On a short
-  screen (under 500 px tall) the Brake and Handbrake buttons are a size smaller. Sloane's card stands clear of the
+  screen (under 500 px tall) the Brake and Handbrake buttons are a size smaller. The Nitrous button stands left of
+  the Handbrake, the same size; on a short screen under 640 px across, where the speedometer stands between the
+  thumbs, it is the 48 px a finger needs, and under 600 px the Handbrake is too. On a phone held upright (under
+  480 px across), where a third brake would reach over the stick, it is a 48 px button beside Exit car, over the
+  Brake, and under 376 px across beside Ping. Sloane's card stands clear of the
   buttons: on foot in the band between the stick and the buttons (on a phone under 600 px across it gives up the
   stick's inner edge rather than grow too narrow), at the wheel over the buttons, and it scrolls inside itself when a
   short screen cannot hold it. Her chip stands under the minimap and the HUD's panels, above the buttons; held
@@ -1298,7 +1303,7 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   clock so a phone drawing five frames a second still counts it: everything, the way a video's controls come back;
   a click with the mouse captured is the same tap, and the captured mouse's way to glance at everything);
   and a mouse that moves while it is not captured (everything, and what the cursor rests on stays up while it rests
-  there). **Held up for as long as they last:** the speedometer over the posted limit, and everything while the pad's
+  there). **Held up for as long as they last:** the speedometer over the posted limit and while the nitrous burns (its gauge is the line at the speedometer's foot), and everything while the pad's
   menu is open (a pad cannot press a panel, so its menu button is its way to see them all). A control under a finger
   is lit while held and 1.2 s more, alone: a thumb on the stick does not bring the buttons up. A latch that is on
   (Run), the open Menu's button and whatever holds the keyboard's focus stay lit. Walking, looking and steering are
@@ -4568,7 +4573,8 @@ run `hal pair …` in the console.
   - The throttle trigger stiffens while the kernel holds your car and snaps (a 30 Hz Vibration effect) at a thump,
     the instant the First Law takes the car or you stand on the brake; the motors rumble at the same moments, in the
     2.21-firmware vibration mode where the controller has it.
-  - The lightbar is crimson on the road, amber while the kernel holds the car and white for the thump's instant; the
+  - The lightbar is crimson on the road, amber while the kernel holds the car and white for the thump's instant, and
+    blue while the nitrous burns with neither of those showing (the motors shake with it; see Vehicles); the
     player LEDs show the seat the controller drives (see Split screen; player 1 is the middle light), faded in as the
     console does it. A seat is kept when another controller unplugs; with one seat in play every controller is
     player 1; a controller whose pad the table has not seated shows no light. Over Bluetooth the seat is the
@@ -4898,6 +4904,13 @@ HRTF-panned sources:
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
 - **Driving:** inside a car, the exterior is muffled.
+- **Nitrous:** each car whose tank burns is a voice of its own, placed behind and below its tail through the same
+  head-related panners as the engines: a broadband jet that rises in pitch as the tank empties, a low fluttering roar,
+  a thin rising whine, a crack as the valve opens and a falling hush with two exhaust pops as it shuts, with a send
+  into the street's reverb. The engine under it runs at full load and a fifth louder. The driver also hears the line
+  hiss inside the cabin, unmuffled. Two cars can burn at once for one listener (one each in split screen); the
+  captions read `[nitrous burning]` and `[car burning nitrous]`. All of it is synthesised in the page; no part of it
+  has been heard by a person yet, only measured (`audio.test.ts`).
 - **Recruits:** a short two-note cue plays where someone you asked over stands.
 - **Pings:** a short two-note cue (C6, G6) plays where a ping landed, on the recruitment cue's voices.
 - **Speech:** what a tethered person says (`say`) comes from their head, and follows them as they walk.
@@ -5281,6 +5294,33 @@ The realm's `meta` carries `kind` beside `suv`; the HUD names the kind when you 
 - **Resistance:** aerodynamic drag and rolling resistance. Coast-down from 50 km/h is about
   0.3 m/s².
 - **Powertrain and brakes:** a power limit, brakes scaled to mass, and engine braking.
+- **Nitrous:** every car carries a tank (`car.ts` `NITROUS`). Held open together with the throttle, its valve
+  multiplies the engine's pull (1.8 times the peak force, 3 times the power limit) for the four seconds a full tank
+  lasts; the tank then refills in eighteen, and a burn lights only on a fifth of a tank or more. In the
+  physics realm the sedan reaches 100 km/h in about 4 s with the tank lit, against 8.3 s without
+  (`vehicles.test.ts`). It adds acceleration and nothing else: the kernel's limit of 50 m/s and the Ring-0 audit
+  stand as they were, and a burn that meets the limit runs on as one burn instead of lighting again each time the
+  limiter closes the throttle (the rule rides through a quarter of a second of closed throttle). The valve opens only
+  for a person at the wheel of their own car with the Sanctuary on: traffic, a scripted car and a parked car never
+  burn, and nothing lights against the brake or the handbrake, or while the car rolls backwards. In a network room
+  the valve stays shut and the gauge is hidden, because the room replays a command that carries no valve. It is plain
+  nitrous oxide injection under its own plain name: the page, this manual and the spoken line use no maker's name.
+  - **The gauge** stands under the speed at the wheel: full and ready, burning, or refilling.
+  - **From the seat** (`rush.ts`), while it burns: the lens opens by 11°, quickly (a time constant of 0.16 s), and
+    closes more slowly after (0.7 s); the cinema camera's shutter stays open half as long again, so the frame streaks
+    from its middle as the lens opens; the vignette closes in; the frame trembles by at most 7 mm and an eighth of a
+    degree, laid on the camera for the draw alone (the head, the listener and the ping keep still, and there is never
+    a roll); the first instant is three tenths brighter; and a dim blue lamp washes the cowl at night. A headset gets
+    none of the camera's part, and a system set to reduce motion gets the vignette, the first instant and the lamp
+    alone. The Minimal tier draws without the post chain, so there the lens, the tremor and the first instant show and
+    the longer shutter and the vignette do not.
+  - **From outside** (`burnView.ts`): a blue-white flame at each of the two tailpipes, shorter as the tank empties,
+    and its light in a soft pool on the road behind, strong at night and faint by day. Neither is drawn in rain mode.
+  - **In the hands:** the grips shake and a DualSense's lightbar turns blue while it burns, wherever the limiter's hum
+    and the First Law's thump leave them free.
+  - **Sloane** says "Nitrous system online." as a burn lights, at most once in twenty seconds and never over another
+    line of hers or a conversation in the street; her words also show as a toast (`nitrousVoice.ts`).
+  - Not built: a headset's controller has no nitrous control yet, and a network room does not carry a burn.
 - **Wheels:** visual wheel spin comes from Rapier.
 
 AI drivers keep the right-hand lane, turn on Bézier paths, brake feed-forward to the stop line
@@ -6582,7 +6622,7 @@ plain yes.
 - Started: yes. Every change. Linux Chrome only, headless, on a software adapter with a light load (512 people, no
   onboarding, no sound). Never Edge, Brave, Windows or macOS. Still to show: The desktop scenario on Windows and
   macOS runners and in Edge and Brave; one run with the default load; one run of the published address.
-- Keys and mouse: yes. Every change. In Linux Chrome injected keys and the mouse press each of the 15 control
+- Keys and mouse: yes. Every change. In Linux Chrome injected keys and the mouse press each of the 16 control
   actions, each effect read back; the look both captured and as a drag. Still to show: A, S, D and the arrow keys on
   foot, the [ key and steering at the wheel; then a real keyboard and mouse.
 - Touch: in part. Every change: this Chrome as Windows with touch points. A touch brings the buttons at 1080p, judged
@@ -6595,7 +6635,7 @@ plain yes.
   mouse moving again puts it away` (run by `ci.yml`, job `page`, `tsc, oxlint, the test suite, the build, the smoke
   test, the agent`).
 - Gamepad: in part. A script stands in for the browser's gamepad list: no real pad, no browser mapping. Through it
-  each of the 15 control actions is pressed and its effect read. Still to show: A virtual pad device under a headed
+  each of the 16 control actions is pressed and its effect read. Still to show: A virtual pad device under a headed
   Chrome, or a real pad: a browser's own reading of a pad's buttons and sticks is never exercised. Shown by:
   `tools/browser/smoke.mjs`, `every control action was pressed`, `controls: pad: Hide HUD in the pad menu hides the
   HUD, and Show HUD shows it again`, `split: a pad without the standard mapping walks player 1 (read by position)`,
@@ -6704,7 +6744,7 @@ plain yes.
   names the phone class, the lite profile and its 2,500 lanes`, `prompt is served by the on-screen keys, the phone`
   (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra and Peak, lite, the
   console alone`).
-- Touch: in part. Under the Android profile, held upright, injected touches tap, hold or drag each of the 15 control
+- Touch: in part. Under the Android profile, held upright, injected touches tap, hold or drag each of the 16 control
   actions and each effect is read back. No Android system. Still to show: An Android emulator or a real phone: Chrome
   on Linux with an Android user agent is not Android's own touch handling. Shown by: `tools/browser/smoke.mjs`,
   `every control action was pressed`, `touch: the Run button runs, faster than the walk`, `touch: the Reset button
@@ -6756,7 +6796,7 @@ plain yes.
   moving over a touch-first screen keeps the touch controls`, `walkphone: the exit program typed in the console ends
   the walk from stage` (all run by `ci.yml`, job `browser`, `scenarios in Chrome (a desktop, an iPhone, a file, Ultra
   and Peak, lite, the console alone`).
-- Touch: in part. Stand-in: Chrome as an iPhone, injected touches. Each of the 15 control actions is tapped, held or
+- Touch: in part. Stand-in: Chrome as an iPhone, injected touches. Each of the 16 control actions is tapped, held or
   dragged and its effect read. Not Safari's touch handling. Still to show: Safari's own touch handling on a real
   iPhone: no city runs in the Simulator, so no check can touch it there. Shown by: `tools/browser/smoke.mjs`, `every
   control action was pressed`, `touch: the Handbrake button holds the car against a full throttle`, `touch: the Talk

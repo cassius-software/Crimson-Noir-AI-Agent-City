@@ -18,13 +18,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Euler, Vector3 } from 'three'
 import {
+  BURN, assignBurns, burnCloseLength, burnJetHz, burnOpenLength, burnRoarLength, burnWhineHz, burning, renderBurnClose, renderBurnOpen, renderBurnRoar,
   APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
   dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, engineWave, listenerBasis, muffle, murmurLayout, murmurLevel,
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
-import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
+import { CaptionTrack, captionText, soundText, type CaptionEvent } from './captions.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { AUDIBLE_RADIUS } from '../03_Spawn_Agents/skills.ts'
@@ -40,6 +41,10 @@ function power(x: Float32Array, rate: number, f: number, from = 0, to = x.length
 }
 
 const car = (x: number, z: number, speed = 0, heading = 0, player = false): CarSample => ({ x, z, heading, speed, player })
+/** A car burning its nitrous with `tank` of it left. */
+const lit = (c: CarSample, tank: number): CarSample => ({ ...c, burn: tank })
+/** The buffer sources a soundscape's burn voices run from the start: each one's jet and roar, and the cabin's line. */
+const burnLoops = (burns: number = BURN.slots) => burns * 2 + 1
 
 // ---------------------------------------------------------------------------------------------- maths
 
@@ -663,23 +668,24 @@ test('nothing is created before the gesture; unlock builds one HRTF graph and is
   assert.deepEqual(ctx.options, { latencyHint: 'balanced' })
   assert.deepEqual(s.status(), { state: 'running', voices: 0, hrtf: true, volume: 0.8 })
   const panners = ctx.of(FakePanner)
-  assert.equal(panners.length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'cars, beds, walk tones, cues, speech')
+  assert.equal(panners.length, VOICE.count + BURN.slots + MURMUR.sources + 1 + CUE.slots + 1, 'cars, burns, beds, walk tones, cues, speech')
   for (const p of panners) { assert.equal(p.panningModel, 'HRTF'); assert.equal(p.distanceModel, 'inverse') }
-  assert.equal(ctx.of(FakeOsc).length, VOICE.count)
-  for (const o of ctx.of(FakeOsc)) assert.ok(o.started >= 0 && o.wave !== null)
-  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'the babble renders after the gesture, not inside it')
+  assert.equal(ctx.of(FakeOsc).length, VOICE.count + BURN.slots, 'an engine per car voice, a whine per burn voice')
+  for (const o of ctx.of(FakeOsc)) assert.ok(o.started >= 0)
+  for (const o of ctx.of(FakeOsc).slice(0, VOICE.count)) assert.ok(o.wave !== null, 'the engines run their own wave')
+  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + burnLoops(), 'the babble renders after the gesture, not inside it')
   // One babble chunk per control pass, then the beds start looping the finished buffer.
   let passes = 0
   while (graphOf(s).babbleJob) {
-    assert.equal(ctx.of(FakeBufferSource).length, VOICE.count)
+    assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + burnLoops())
     tick(s, frame())
     passes++
     assert.ok(passes < 1000, 'babble never finished')
   }
   assert.ok(passes > 20, `spread over ${passes} frames`)
   const loops = ctx.of(FakeBufferSource)
-  assert.equal(loops.length, VOICE.count + MURMUR.sources, 'tone sources are made per walk phase, not up front')
-  const beds = loops.slice(VOICE.count)
+  assert.equal(loops.length, VOICE.count + burnLoops() + MURMUR.sources, 'tone sources are made per walk phase, not up front')
+  const beds = loops.slice(VOICE.count + burnLoops())
   const expected = new Float32Array(SYNTH_RATE * MURMUR.seconds)
   renderBabble(expected, SYNTH_RATE, 0xb4bb1e)
   for (const b of beds) assert.deepEqual(b.buffer!.data, expected)
@@ -702,7 +708,7 @@ test('murmur beds swell in from silence when their loops start (no click at mid-
   // The crowd is busy from the first frame, so the bed gains follow it while the babble still renders.
   while (graphOf(s).babbleJob) tick(s, frame())
   const gv = graphOf(s)
-  const loops = ctx.of(FakeBufferSource).slice(VOICE.count)
+  const loops = ctx.of(FakeBufferSource).slice(VOICE.count + burnLoops())
   assert.equal(loops.length, MURMUR.sources)
   for (let i = 0; i < MURMUR.sources; i++) {
     const events = gv.beds[i].gain.param.events
@@ -907,7 +913,7 @@ test('legacy panners (no position AudioParams) are placed through setPosition()'
   s.unlock()
   const ctx = ctxOf()
   const panners = ctx.of(LegacyPanner)
-  assert.equal(panners.length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'cars, beds, walk tones, cues, speech')
+  assert.equal(panners.length, VOICE.count + BURN.slots + MURMUR.sources + 1 + CUE.slots + 1, 'cars, burns, beds, walk tones, cues, speech')
   const cars = [car(210, 205, 8, Math.PI / 2)]
   for (let i = 0; i < 5; i++) tick(s, frame({ cars, walk: { ew: true, ns: false }, intersection: { x: 240, z: 200 } }))
   const gv = graphOf(s) as unknown as { voices: { car: number; pan: { node: LegacyPanner } }[]; beds: { pan: { node: LegacyPanner } }[]; tonePan: { node: LegacyPanner } }
@@ -1219,9 +1225,9 @@ test('check chime: head-locked into the master, one fresh source per play, only 
     assert.equal(ch[kind].sampleRate, SYNTH_RATE)
     assert.deepEqual(ch[kind].data, expected)
   }
-  const panners = VOICE.count + MURMUR.sources + 1 + CUE.slots + 1
+  const panners = VOICE.count + BURN.slots + MURMUR.sources + 1 + CUE.slots + 1
   assert.equal(ctx.of(FakePanner).length, panners, 'the chime adds no panner')
-  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'and no source up front')
+  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + burnLoops(), 'and no source up front')
   // Its gain joins the master (the gain that feeds the limiter): not the cabin's low-pass, a panner or a reverb send.
   const limiter = ctx.of(FakeCompressor)[0]
   const master = ctx.of(FakeGain).find((gn) => gn.outputs.includes(limiter))!
@@ -1233,12 +1239,12 @@ test('check chime: head-locked into the master, one fresh source per play, only 
   assert.equal(ch.gain.gain.value, CHIME.level)
   assert.equal(ch.gain.gain.automationRate, 'a-rate')
   const convolver = ctx.of(FakeConvolver)[0]
-  assert.equal(ctx.of(FakeGain).filter((gn) => gn.outputs.includes(convolver)).length, VOICE.count + 1 + 1 + 1 + 1, 'no reverb send of its own')
+  assert.equal(ctx.of(FakeGain).filter((gn) => gn.outputs.includes(convolver)).length, VOICE.count + BURN.slots + 1 + 1 + 1 + 1, 'no reverb send of its own')
   // A play: one fresh, unlooped source on the chime's gain, starting 10 ms ahead like the cues.
   ctx.currentTime = 1
   assert.equal(s.chime('success', 'Piloting'), true)
   const first = ctx.of(FakeBufferSource).at(-1)!
-  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + 1)
+  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + burnLoops() + 1)
   assert.equal(first.buffer, ch.success)
   assert.ok(!first.loop)
   near(first.started, 1.01, 1e-9)
@@ -1249,7 +1255,7 @@ test('check chime: head-locked into the master, one fresh source per play, only 
   assert.equal(s.chime('critical'), true)
   const second = ctx.of(FakeBufferSource).at(-1)!
   assert.notEqual(second, first)
-  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + 2, 'one source per play')
+  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + burnLoops() + 2, 'one source per play')
   assert.equal(second.buffer, ch.critical)
   assert.equal(first.stopped, -1, 'overlapping chimes mix')
   assert.deepEqual(ch.playing.map((p) => p === first ? 'first' : p === second ? 'second' : '?'), ['first', 'second'])
@@ -1563,12 +1569,12 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   const rv = reverbOf(s)!
   assert.ok(rv, 'a reverb where the engine has a convolver')
   assert.equal(ctx.of(FakeConvolver).length, 1, 'one convolver per soundscape: the sends fan in')
-  assert.equal(ctx.of(FakePanner).length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'the reverb adds no panner')
-  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'and no source')
+  assert.equal(ctx.of(FakePanner).length, VOICE.count + BURN.slots + MURMUR.sources + 1 + CUE.slots + 1, 'the reverb adds no panner')
+  assert.equal(ctx.of(FakeBufferSource).length, VOICE.count + burnLoops(), 'and no source')
   assert.equal(rv.convolver.normalize, false, 'the rendered impulse has unit energy: the sends alone set the wetness')
   assert.ok(reachesDestination(ctx, rv.convolver), 'the tail returns to the bus')
   const sends = ctx.of(FakeGain).filter((gn) => gn.outputs.includes(rv.convolver))
-  assert.equal(sends.length, VOICE.count + 1 + 1 + 1 + 1, 'a send per car voice, one for the beds, the tones, the cues and the speech voice')
+  assert.equal(sends.length, VOICE.count + BURN.slots + 1 + 1 + 1 + 1, 'a send per car voice and per burn voice, one for the beds, the tones, the cues and the speech voice')
   for (const gn of sends) { assert.equal(gn.gain.value, 0, 'born silent'); assert.equal(gn.gain.automationRate, 'a-rate') }
   assert.equal(CANYON.kind, 'canyon')
   assert.equal(OPEN.kind, 'open')
@@ -1861,8 +1867,8 @@ test('every sound start, change and stop is reported once with its position; a l
 
 // Local split screen (Design B): several soundscapes over one shared context, each in head space
 
-/** The number of panners one soundscape builds: car voices, murmur beds, the walk tones, the cues, speech. */
-const pannersOf = (voices: number, beds: number) => voices + beds + 1 + CUE.slots + 1
+/** The number of panners one soundscape builds: car voices, burn voices, murmur beds, the walk tones, the cues, speech. */
+const pannersOf = (voices: number, beds: number, burns: number = BURN.slots) => voices + burns + beds + 1 + CUE.slots + 1
 
 test('toHeadSpace: a rigid move into the head frame, the inverse of listenerBasis, right of the head to +x and ahead to −z', () => {
   const rng = createRng(0x5ea7)
@@ -1964,13 +1970,14 @@ test('a shared context in head space: one context, the listener left at the iden
   assert.equal(FakeContext.instances.length, 2)
 }))
 
-test('four players: panners = 4 × (voices + beds + 1 + CUE.slots + 1) with the per-player pools; each reports its own voices', withFakes(() => {
+test('four players: panners = 4 × (voices + burns + beds + 1 + CUE.slots + 1) with the per-player pools; each reports its own voices', withFakes(() => {
   const share = sharedAudioContext()
-  const players = [0, 1, 2, 3].map(() => new Soundscape({ context: share, space: 'head', voices: 3, beds: 2 }))
+  const players = [0, 1, 2, 3].map(() => new Soundscape({ context: share, space: 'head', voices: 3, beds: 2, burns: 1 }))
   for (const p of players) p.unlock()
   assert.equal(FakeContext.instances.length, 1)
   const ctx = ctxOf()
-  assert.equal(ctx.of(FakePanner).length, 4 * pannersOf(3, 2))
+  assert.equal(ctx.of(FakePanner).length, 4 * pannersOf(3, 2, 1))
+  assert.equal(4 * pannersOf(3, 2, 1), 40, 'forty HRTF panners for four players')
   assert.equal(ctx.of(FakeCompressor).length, 4, 'a limiter each, into the one destination')
   for (const c of ctx.of(FakeCompressor)) assert.ok(c.outputs.includes(ctx.destination))
   for (const p of players) while (graphOf(p).babbleJob) tick(p, frame({ crowd: { near: 0, waiting: 0, crossing: 0 } }))
@@ -2049,4 +2056,358 @@ test('the refusal chime plays its own buffer on the chime\'s gain, captioned as 
   assert.equal(src.buffer, ch.refused)
   assert.equal(src.outputs[0], ch.gain)
   assert.deepEqual(heard, [{ detail: 'refused', label: 'step out' }])
+}))
+
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+// Nitrous: the burn's voice (BURN)
+
+test('burn curves: the jet and the whine climb as the tank empties, between their two ends, whatever the reading', () => {
+  assert.equal(burnJetHz(1), BURN.jet.low)
+  near(burnJetHz(0), BURN.jet.high, 1e-9)
+  assert.equal(burnWhineHz(1), BURN.whine.low)
+  near(burnWhineHz(0), BURN.whine.high, 1e-9)
+  for (let i = 1; i <= 100; i++) {
+    const a = 1 - (i - 1) / 100, b = 1 - i / 100
+    assert.ok(burnJetHz(b) > burnJetHz(a), `the jet climbs at ${b}`)
+    assert.ok(burnWhineHz(b) > burnWhineHz(a), `the whine climbs at ${b}`)
+  }
+  // The whine rises by the same ratio for every tenth of a tank: an even glide on a musical scale.
+  near(burnWhineHz(0.6) / burnWhineHz(0.7), burnWhineHz(0.1) / burnWhineHz(0.2), 1e-9)
+  // The jet climbs fastest on a full tank, as the pressure falls.
+  assert.ok(burnJetHz(0.9) - burnJetHz(1) > burnJetHz(0) - burnJetHz(0.1))
+  for (const bad of [Number.NaN, -1, undefined, -Infinity]) {
+    near(burnJetHz(bad), BURN.jet.high, 1e-9, 'no reading is an empty tank')
+    near(burnWhineHz(bad), BURN.whine.high, 1e-9)
+  }
+  assert.equal(burnJetHz(7), BURN.jet.low, 'more than full is full')
+  assert.equal(burnJetHz(Infinity), BURN.jet.low)
+  assert.equal(burning(car(0, 0)), false)
+  assert.equal(burning(lit(car(0, 0), 0)), true, 'a tank on its last drop still burns')
+  assert.equal(burning(lit(car(0, 0), -1)), false)
+  assert.equal(burning(lit(car(0, 0), Number.NaN)), false)
+})
+
+test('burn voices: the driven car first, then the nearest, a voice stays with its car, none for a car out of reach or without a place', () => {
+  const slots = new Int32Array(2).fill(-1)
+  const L = { x: 200, z: 200 }
+  // Nothing burning: nothing voiced.
+  assignBurns([car(200, 210, 10), car(210, 200, 10)], L.x, L.z, slots)
+  assert.deepEqual([...slots], [-1, -1])
+  // Three burn; the pool is two: the driven car's, wherever it is in the list, then the nearest other.
+  const cars = [lit(car(200, 260, 20), 0.5), lit(car(200, 215, 20), 0.5), lit(car(200, 400, 20, 0, true), 0.9), car(200, 205, 5)]
+  assignBurns(cars, L.x, L.z, slots)
+  assert.deepEqual([...slots], [2, 1])
+  // A nearer burn does not take a voice from a car still burning.
+  const nearer = [...cars.slice(0, 3), car(200, 205, 5), lit(car(200, 203, 20), 1)]
+  assignBurns(nearer, L.x, L.z, slots)
+  assert.deepEqual([...slots], [2, 1])
+  // The second car's burn ends: its voice goes to the nearest burning car that has none.
+  nearer[1] = car(200, 215, 20)
+  assignBurns(nearer, L.x, L.z, slots)
+  assert.deepEqual([...slots], [2, 4])
+  // Out of reach: lights only within BURN.maxDistance, held until maxDistance · VOICE.release.
+  const far = new Int32Array(1).fill(-1)
+  assignBurns([lit(car(200, 200 + BURN.maxDistance + 1, 30), 1)], L.x, L.z, far)
+  assert.deepEqual([...far], [-1])
+  assignBurns([lit(car(200, 200 + BURN.maxDistance - 1, 30), 1)], L.x, L.z, far)
+  assert.deepEqual([...far], [0])
+  assignBurns([lit(car(200, 200 + BURN.maxDistance * VOICE.release - 1, 30), 1)], L.x, L.z, far)
+  assert.deepEqual([...far], [0], 'held a little further than it would light')
+  assignBurns([lit(car(200, 200 + BURN.maxDistance * VOICE.release + 1, 30), 1)], L.x, L.z, far)
+  assert.deepEqual([...far], [-1])
+  // A car with no place is never voiced; a slot naming a car that is gone, or one car twice, is put right.
+  assignBurns([lit(car(Number.NaN, 200, 30), 1), lit(car(200, Infinity, 30), 1)], L.x, L.z, far)
+  assert.deepEqual([...far], [-1])
+  const stale = Int32Array.of(9, 9)
+  assignBurns([lit(car(200, 210, 20), 1)], L.x, L.z, stale)
+  assert.deepEqual([...stale], [0, -1])
+  const twice = Int32Array.of(0, 0)
+  assignBurns([lit(car(200, 210, 20), 1), lit(car(200, 220, 20), 1)], L.x, L.z, twice)
+  assert.deepEqual([...twice], [0, 1])
+})
+
+/** The share of a signal's energy under `hz`, by a one-pole low-pass run twice (12 dB an octave). */
+function lowShare(x: Float32Array, rate: number, hz: number): number {
+  const a = 1 - Math.exp((-2 * Math.PI * hz) / rate)
+  let y1 = 0, y2 = 0, low = 0, all = 0
+  for (let i = 0; i < x.length; i++) {
+    y1 += a * (x[i] - y1)
+    y2 += a * (y1 - y2)
+    low += y2 * y2
+    all += x[i] * x[i]
+  }
+  return low / all
+}
+const rms = (x: Float32Array, from = 0, to = x.length): number => {
+  let sum = 0
+  for (let i = from; i < to; i++) sum += x[i] * x[i]
+  return Math.sqrt(sum / Math.max(1, to - from))
+}
+const peakOf = (x: Float32Array): number => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+
+test('burn roar: a low, fluttering loop that closes on itself, bounded and deterministic', () => {
+  const n = burnRoarLength(SYNTH_RATE)
+  assert.equal(n, BURN.roar.seconds * SYNTH_RATE)
+  const a = new Float32Array(n), b = new Float32Array(n), c = new Float32Array(n)
+  renderBurnRoar(a, SYNTH_RATE, 7)
+  renderBurnRoar(b, SYNTH_RATE, 7)
+  renderBurnRoar(c, SYNTH_RATE, 8)
+  assert.deepEqual(a, b, 'the same seed renders the same loop')
+  assert.notDeepEqual(a, c)
+  near(peakOf(a), 0.9, 1e-6)
+  for (const v of a) assert.ok(Number.isFinite(v))
+  let mean = 0
+  for (const v of a) mean += v
+  assert.ok(Math.abs(mean / n) < 0.03, `no DC to speak of (${mean / n})`)
+  assert.ok(rms(a) > 0.15, `a body, not a tick (${rms(a)})`)
+  // Low, but not rumble: most of it sits under 1 kHz, and little of it under BURN.roar.floor, where a small speaker has nothing.
+  assert.ok(lowShare(a, SYNTH_RATE, 1000) > 0.8, `${lowShare(a, SYNTH_RATE, 1000)} under 1 kHz`)
+  assert.ok(lowShare(a, SYNTH_RATE, BURN.roar.floor / 2) < 0.1, `${lowShare(a, SYNTH_RATE, BURN.roar.floor / 2)} under ${BURN.roar.floor / 2} Hz`)
+  // The loop closes: the step across the seam is no bigger than the steps inside it.
+  let step = 0
+  for (let i = 1; i < n; i++) step = Math.max(step, Math.abs(a[i] - a[i - 1]))
+  assert.ok(Math.abs(a[0] - a[n - 1]) <= step, `the seam steps ${Math.abs(a[0] - a[n - 1])}, the loop at most ${step}`)
+  // It flutters: the level over 10 ms windows swings, and comes round about BURN.roar.flutter times a second.
+  const win = Math.round(0.004 * SYNTH_RATE)
+  const env: number[] = []
+  for (let i = 0; i + win <= n; i += win) env.push(rms(a, i, i + win))
+  const avg = env.reduce((x, y) => x + y, 0) / env.length
+  let crossings = 0
+  for (let i = 1; i < env.length; i++) if ((env[i - 1] < avg) !== (env[i] < avg)) crossings++
+  assert.ok(Math.max(...env) > 1.5 * Math.min(...env), 'its level swings')
+  assert.ok(crossings >= BURN.roar.flutter * BURN.roar.seconds, `${crossings} crossings of its mean level in ${BURN.roar.seconds} s`)
+  // Nothing to render: no throw.
+  renderBurnRoar(new Float32Array(0), SYNTH_RATE, 1)
+})
+
+test('burn shots: the valve opens on a click and a burst of gas and shuts on a breath and two low pops; both start and end on nothing', () => {
+  const open = new Float32Array(burnOpenLength(SYNTH_RATE)), again = new Float32Array(open.length)
+  renderBurnOpen(SYNTH_RATE, open)
+  renderBurnOpen(SYNTH_RATE, again)
+  assert.deepEqual(open, again, 'deterministic')
+  assert.equal(open.length, Math.round(BURN.open.seconds * SYNTH_RATE))
+  near(peakOf(open), 0.9, 1e-6)
+  assert.ok(Math.abs(open[0]) < 0.05 && Math.abs(open[open.length - 1]) < 1e-6, 'silent at both ends')
+  const ms = (t: number) => Math.round((t / 1000) * SYNTH_RATE)
+  assert.ok(rms(open, 0, ms(100)) > 4 * rms(open, ms(250), open.length), 'the burst is at the front and falls away')
+  assert.ok(lowShare(open, SYNTH_RATE, 500) < 0.1, `gas and a click, no thump (${lowShare(open, SYNTH_RATE, 500)} under 500 Hz)`)
+
+  const close = new Float32Array(burnCloseLength(SYNTH_RATE)), twice = new Float32Array(close.length)
+  renderBurnClose(SYNTH_RATE, close)
+  renderBurnClose(SYNTH_RATE, twice)
+  assert.deepEqual(close, twice, 'deterministic')
+  assert.equal(close.length, Math.round(BURN.close.seconds * SYNTH_RATE))
+  near(peakOf(close), 0.9, 1e-6)
+  assert.ok(Math.abs(close[0]) < 0.05 && Math.abs(close[close.length - 1]) < 1e-6, 'silent at both ends')
+  // Each pop lands where BURN.close.pops puts it: louder just after its start than just before, and low.
+  for (const [start] of BURN.close.pops) {
+    const at = Math.round(start * SYNTH_RATE)
+    assert.ok(rms(close, at, at + ms(30)) > 2 * rms(close, at - ms(30), at), `a pop at ${start} s`)
+    assert.ok(lowShare(close.subarray(at, at + ms(60)), SYNTH_RATE, 500) > 0.5, 'a low thump')
+  }
+  for (const [start] of BURN.close.pops) assert.ok(start + 0.2 < BURN.close.seconds, 'the pop has rung out before the fade')
+  // The whole of both fits the limiter's headroom at their level on the panner.
+  assert.ok(BURN.shot * 0.9 < 1 && BURN.inside.shot * 0.9 < 1)
+})
+
+interface BurnView {
+  pan: { node: FakePanner }
+  jetCut: { param: FakeParam }; jetGain: { param: FakeParam }; roarGain: { param: FakeParam }
+  whineFreq: { param: FakeParam }; whineCut: { param: FakeParam }; whineGain: { param: FakeParam }
+  shot: FakeGain; sources: FakeSource[]; shots: FakeBufferSource[]
+  car: number; lit: boolean; own: boolean
+  send: SendView | null
+}
+interface InsideView { hiss: { param: FakeParam }; shot: FakeGain; source: FakeBufferSource; shots: FakeBufferSource[] }
+const burnsOf = (s: Soundscape) => (graphOf(s) as unknown as { burns: BurnView[]; burnOpen: FakeBuffer; burnClose: FakeBuffer; inside: InsideView })
+/** Where a param is heading: its last scheduled value. */
+const heading = (p: FakeParam): number => p.target
+
+test('a burn of the driven car: the valve opens in the cabin and behind the seat, the layers come up, climb as the tank empties and fall away with a pop', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const events: CaptionEvent[] = []
+  /** Read through a call, so an assertion on one reading narrows nothing for the next. */
+  const heard = (): CaptionEvent[] => events
+  s.onSound = (e) => { if (e.kind === 'nitrous') events.push(e) }
+  const gb = burnsOf(s)
+  assert.equal(gb.burns.length, BURN.slots)
+  // Born silent: every layer and the cabin's line at nothing, the shots' buffers rendered, all three loops running.
+  for (const b of gb.burns) {
+    for (const p of [b.jetGain, b.roarGain, b.whineGain]) assert.equal(p.param.value, 0)
+    assert.equal(b.sources.length, 3)
+    for (const src of b.sources) assert.ok(src.started >= 0)
+    assert.equal(b.shot.gain.value, BURN.shot)
+    assert.deepEqual(b.shot.outputs, [b.pan.node])
+    assert.equal(b.pan.node.refDistance, BURN.refDistance)
+    assert.equal(b.pan.node.rolloffFactor, BURN.rolloff)
+  }
+  assert.equal(gb.inside.hiss.param.value, 0)
+  const expected = new Float32Array(burnOpenLength(SYNTH_RATE))
+  renderBurnOpen(SYNTH_RATE, expected)
+  assert.deepEqual(gb.burnOpen.data, expected)
+  // The cabin's hiss and opening shot join the master past the cabin's low-pass, like the chime.
+  const limiter = ctx.of(FakeCompressor)[0]
+  const master = ctx.of(FakeGain).find((gn) => gn.outputs.includes(limiter))!
+  assert.deepEqual(gb.inside.shot.outputs, [master])
+  assert.equal(gb.inside.shot.gain.value, BURN.inside.shot)
+
+  const listener = { x: 200, y: 1.2, z: 205, yaw: 0, pitch: 0 }
+  const drive = (speed: number, tank?: number) => [tank === undefined ? car(200, 205, speed, 0, true) : lit(car(200, 205, speed, 0, true), tank), car(230, 205, 6, Math.PI / 2)]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars: drive(20), listener, interior: true }))
+  assert.equal(s.status().voices, 2 + MURMUR.sources - (graphOf(s).babbleJob ? MURMUR.sources : 0), 'two cars voiced, nothing burning')
+  const quietEngine = heading(graphOf(s).voices.find((v) => v.car === 0)!.engineGain.param)
+  const before = ctx.of(FakeBufferSource).length
+  assert.equal(heard().length, 0)
+
+  // The valve opens.
+  tick(s, frame({ cars: drive(20, 1), listener, interior: true }))
+  const b = gb.burns.find((v) => v.car === 0)!
+  assert.ok(b && b.lit && b.own)
+  assert.equal(gb.burns.filter((v) => v.car >= 0).length, 1)
+  const made = ctx.of(FakeBufferSource).slice(before)
+  assert.equal(made.length, 2, 'the opening, at the exhaust and in the cabin')
+  for (const src of made) { assert.equal(src.buffer, gb.burnOpen); assert.ok(!src.loop); near(src.started, ctx.currentTime, 1e-9) }
+  assert.deepEqual(made.map((src) => src.outputs[0]), [b.shot, gb.inside.shot])
+  // Behind the seat and below the ears, wherever the car's origin is (heading 0: forward is +z).
+  near(b.pan.node.positionX.value, listener.x, 1e-6)
+  near(b.pan.node.positionY.value, listener.y - BURN.below, 1e-6)
+  near(b.pan.node.positionZ.value, listener.z - BURN.behind, 1e-6)
+  near(heading(b.jetGain.param), BURN.jet.level, 1e-6, 'the driver hears their own burn whole: the cabin filter is the muffle')
+  near(heading(b.roarGain.param), BURN.roar.level, 1e-6)
+  near(heading(b.whineGain.param), BURN.whine.level * BURN.inside.whine, 1e-6)
+  near(heading(b.jetCut.param), BURN.jet.low, 1e-6)
+  near(heading(b.whineFreq.param), BURN.whine.low, 1e-6)
+  near(heading(gb.inside.hiss.param), BURN.inside.level, 1e-6)
+  assert.equal(s.status().voices, 3 + MURMUR.sources - (graphOf(s).babbleJob ? MURMUR.sources : 0), 'the burn counts as a voice')
+  assert.equal(heard().length, 1)
+  assert.equal(heard()[0].phase, 'start')
+  assert.equal(heard()[0].source, 0)
+  assert.equal(heard()[0].detail, 'own')
+  assert.ok(Number.isNaN(heard()[0].x) && Number.isNaN(heard()[0].z), 'the driver\'s own burn has no place on the street')
+  assert.equal(soundText(heard()[0]), '[nitrous burning]')
+  // The engine with it: at full load and louder.
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars: drive(20, 0.95), listener, interior: true }))
+  const engine = heading(graphOf(s).voices.find((v) => v.car === 0)!.engineGain.param)
+  assert.ok(engine > quietEngine * 1.2, `${engine} against ${quietEngine} at a steady 20 m/s`)
+
+  // The tank empties: the jet and the whine climb; no more shots.
+  let jet = heading(b.jetCut.param), whine = heading(b.whineFreq.param)
+  for (let tank = 0.9; tank > 0.05; tank -= 0.1) {
+    for (let i = 0; i < 5; i++) tick(s, frame({ cars: drive(24, tank), listener, interior: true }))
+    assert.ok(heading(b.jetCut.param) > jet && heading(b.whineFreq.param) > whine, `climbing at ${tank.toFixed(1)}`)
+    near(heading(b.whineCut.param), heading(b.whineFreq.param), 1e-9, 'the whine\'s band follows its pitch')
+    jet = heading(b.jetCut.param); whine = heading(b.whineFreq.param)
+  }
+  assert.equal(ctx.of(FakeBufferSource).length, before + 2)
+  assert.equal(heard().length, 1, 'one line for the whole burn within the refresh time')
+
+  // The valve shuts: the layers fall away, the shutting shot plays behind the seat, the line ends.
+  tick(s, frame({ cars: drive(30), listener, interior: true }))
+  assert.equal(b.car, -1)
+  assert.equal(b.lit, false)
+  for (const p of [b.jetGain, b.roarGain, b.whineGain]) assert.equal(heading(p.param), 0)
+  assert.equal(heading(gb.inside.hiss.param), 0)
+  const shut = ctx.of(FakeBufferSource).at(-1)!
+  assert.equal(ctx.of(FakeBufferSource).length, before + 3)
+  assert.equal(shut.buffer, gb.burnClose)
+  assert.equal(shut.outputs[0], b.shot)
+  assert.deepEqual(heard().map((e) => e.phase), ['start', 'stop'])
+  assert.equal(soundText(heard()[1]), '')
+
+  // The same car lights again at once: its voice does not wait for the shutting shot to end.
+  tick(s, frame({ cars: drive(30, 0.5), listener, interior: true }))
+  assert.equal(gb.burns.filter((v) => v.car === 0 && v.lit).length, 1)
+  assert.equal(shut.stopped, -1, 'and the shot still sounding is not cut')
+  // A shot that ends leaves the list; dispose stops what still sounds and every loop.
+  const playing = gb.burns.flatMap((v) => v.shots).length + gb.inside.shots.length
+  assert.equal(playing, 5)
+  shut.onended?.()
+  assert.equal(gb.burns.flatMap((v) => v.shots).length + gb.inside.shots.length, 4)
+  s.dispose()
+  for (const src of [...ctx.of(FakeOsc), ...ctx.of(FakeBufferSource)]) if (src !== shut) assert.ok(src.stopped >= 0, `${src.constructor.name} left running`)
+}))
+
+test('another car\'s burn is placed at its exhaust, Doppler-shifted as it passes, sent to the street\'s room, and quieter from inside a cabin', withFakes(() => {
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  const events: CaptionEvent[] = []
+  /** Read through a call, so an assertion on one reading narrows nothing for the next. */
+  const heard = (): CaptionEvent[] => events
+  s.onSound = (e) => { if (e.kind === 'nitrous') events.push(e) }
+  const gb = burnsOf(s)
+  const listener = { x: 200, y: 1.7, z: 205, yaw: 0, pitch: 0 }
+  // A car 40 m up the street, coming straight at the listener (heading π: forward is −z) at 30 m/s.
+  const coming = lit(car(200, 245, 30, Math.PI), 0.8)
+  for (let i = 0; i < 40; i++) tick(s, frame({ cars: [coming], listener, room: CANYON }))
+  const b = gb.burns.find((v) => v.car === 0)!
+  assert.ok(b.lit && !b.own)
+  // Its exhaust: BURN.tail behind its origin (further up the street), at BURN.height.
+  near(b.pan.node.positionX.value, 200, 1e-4)
+  near(b.pan.node.positionY.value, BURN.height, 1e-6)
+  near(heading(b.pan.node.positionZ), 245 + BURN.tail, 1e-4)
+  assert.ok(heading(b.jetCut.param) > burnJetHz(0.8) * 1.05, 'approaching: sharper')
+  assert.ok(heading(b.whineFreq.param) > burnWhineHz(0.8) * 1.05)
+  near(heading(b.jetGain.param), BURN.jet.level, 1e-6)
+  near(heading(b.whineGain.param), BURN.whine.level, 1e-6)
+  assert.equal(heading(gb.inside.hiss.param), 0, 'no hiss in the ears for another car\'s line')
+  assert.equal(gb.inside.shots.length, 0)
+  const send = b.send!
+  assert.ok(send && heading(send.param) > 0, 'the street answers')
+  near(heading(send.param), eavesdrop(40 + BURN.tail, 0).reverbSend, 1e-6)
+  assert.equal(heard()[0].detail, 'near')
+  near(heard()[0].x, 200, 1e-4)
+  near(heard()[0].z, 245 + BURN.tail, 1e-4)
+  assert.equal(soundText(heard()[0]), '[car burning nitrous]')
+  // Gone past and pulling away: flatter.
+  const going = lit(car(200, 165, 30, Math.PI), 0.4)
+  for (let i = 0; i < 40; i++) tick(s, frame({ cars: [going], listener, room: CANYON }))
+  assert.ok(heading(b.jetCut.param) < burnJetHz(0.4) * 0.97, 'receding: flatter')
+  // Heard from the cabin of a car the listener drives: the street's level, through the cabin's filter.
+  const mine = car(200, 205, 0, 0, true)
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars: [going, mine], listener, room: CANYON, interior: true }))
+  near(heading(b.jetGain.param), BURN.jet.level * CABIN.outside, 1e-6)
+  near(heading(b.roarGain.param), BURN.roar.level * CABIN.outside, 1e-6)
+  near(heading(b.whineGain.param), BURN.whine.level * CABIN.outside, 1e-6)
+  // The street refreshes a long burn's line; a burn that ends while another car lights does not drag its pop there.
+  const before = heard().length
+  for (let i = 0; i < Math.ceil(CAPTION_REFRESH * 60) + 2; i++) tick(s, frame({ cars: [going, mine], listener, room: CANYON, interior: true }))
+  assert.ok(heard().length > before && heard().at(-1)!.phase === 'start', 'refreshed')
+  const one = new Soundscape({ context: sharedAudioContext(), space: 'head', burns: 1 })
+  one.unlock()
+  const ob = burnsOf(one)
+  assert.equal(ob.burns.length, 1)
+  const other = lit(car(210, 215, 20, 0), 1)
+  tick(one, frame({ cars: [going, car(210, 215, 20)], listener }))
+  assert.equal(ob.burns[0].car, 0)
+  const z = ob.burns[0].pan.node.positionZ.target
+  tick(one, frame({ cars: [car(200, 165, 30, Math.PI), other], listener }))
+  assert.equal(ob.burns[0].car, -1, 'the first car\'s valve is still shutting: the second waits')
+  assert.equal(ob.burns[0].pan.node.positionZ.target, z, 'and the pop stays where the first car was')
+  ctxOf().currentTime += BURN.close.seconds + 0.01
+  one.update(frame({ cars: [car(200, 165, 30, Math.PI), other], listener }))
+  assert.equal(ob.burns[0].car, 1, 'then it is voiced')
+  assert.ok(ob.burns[0].lit)
+  one.dispose()
+  s.dispose()
+}))
+
+test('a burn with broken numbers makes no sound and throws nothing; the pool option is clamped', withFakes(() => {
+  const s = new Soundscape({ burns: 99 })
+  s.unlock()
+  const gb = burnsOf(s)
+  assert.equal(gb.burns.length, BURN.slots, 'no more than BURN.slots')
+  const listener = { x: 200, y: 1.7, z: 205, yaw: 0, pitch: 0 }
+  for (const bad of [lit(car(Number.NaN, 205, 20), 1), lit(car(200, 205, Number.NaN), 1), lit(car(200, 205, 20, Infinity), 1), lit(car(200, 205, 20), Number.NaN)]) {
+    tick(s, frame({ cars: [bad], listener }))
+    for (const b of gb.burns) assert.ok(!b.lit, 'nothing lights on a broken reading')
+  }
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+  const none = new Soundscape({ burns: 0 })
+  none.unlock()
+  assert.equal(burnsOf(none).burns.length, 1, 'at least one')
+  none.dispose()
 }))

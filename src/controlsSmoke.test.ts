@@ -50,7 +50,7 @@ function tableOf(header: string): [string, string][] {
 const sorted = (list: readonly string[]) => [...list].sort()
 
 test('the scenario\'s list of actions is the city\'s own ControlAction, each once', () => {
-  assert.ok(ACTIONS.length >= 15, `${ACTIONS.length} control actions in glyphs.ts`)
+  assert.ok(ACTIONS.length >= 16, `${ACTIONS.length} control actions in glyphs.ts`)
   assert.equal(new Set(ACTIONS).size, ACTIONS.length)
   assert.equal(new Set(PRESSED).size, PRESSED.length, 'no action twice in CONTROL_ACTIONS')
   assert.deepEqual(sorted(PRESSED), sorted(ACTIONS), 'a new control action is added to CONTROL_ACTIONS, to pressEveryControl and to each family')
@@ -77,7 +77,7 @@ test('each family\'s table has one labelled check for every action, in the famil
     assert.equal(new Set(table.map(([, label]) => label)).size, table.length, `${header} no label twice`)
   }
   // How each entry is pressed is what the routine calls: held (down and up), pressed once (tap), or a look (sweep).
-  const HELD = ['move', 'run', 'handbrake', 'throttle', 'brake'], ONCE = ['clock', 'ghost', 'hud', 'ping', 'mic', 'console', 'talk', 'interact', 'reset']
+  const HELD = ['move', 'run', 'handbrake', 'throttle', 'nitrous', 'brake'], ONCE = ['clock', 'ghost', 'hud', 'ping', 'mic', 'console', 'talk', 'interact', 'reset']
   assert.deepEqual(sorted([...HELD, ...ONCE, 'look']), sorted(PRESSED))
   const routine = bodyOf('async function pressEveryControl(p, family, d) {')
   for (const action of HELD) assert.ok(routine.includes(`d.${action}.down()`) && routine.includes(`d.${action}.up()`), `${action} is held and let go`)
@@ -90,8 +90,12 @@ test('the routine checks every action, and counts them at the end', () => {
   for (const action of PRESSED) {
     assert.ok(new RegExp(`\\bsay\\('${action}', `).test(routine), `pressEveryControl has a check of its own for ${action}`)
   }
-  // The four actions at the wheel are failed by name when the door did not open, never passed over.
-  assert.ok(routine.includes(`for (const action of ['handbrake', 'throttle', 'brake', 'reset']) say(action, false, 'not at the wheel')`))
+  // The five actions at the wheel are failed by name when the door did not open, never passed over.
+  assert.ok(routine.includes(`for (const action of ['handbrake', 'throttle', 'nitrous', 'brake', 'reset']) say(action, false, 'not at the wheel')`))
+  // The nitrous is read from what the HUD's gauge is told, and waited for by that reading: shut before, burning and
+  // the tank going down while held, shut again once let go. The brake's check then reads the speed afresh.
+  assert.ok(routine.includes('await until(`${CTL.nitrous}?.burning === true`, 20_000)') && routine.includes('await until(`${CTL.nitrous}?.burning === false`, 20_000)'), 'the burn is waited for by the gauge\'s reading, on and off')
+  assert.ok(routine.includes("say('brake', b1.speed < t2.speed - 0.3,"), 'the brake slows the car from the speed the burn left it at')
   // Only a check that passed is counted: an action failed without a press (no car reached, a touch button not found, a
   // menu item never stepped to) is then missing from the count, and the last line fails for it as it says.
   assert.ok(routine.includes('if (check(ok, d[action].label, detail)) pressed.push(action)'), 'a check carries its family\'s label, and is counted only when it passed')

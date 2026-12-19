@@ -13,7 +13,10 @@
  * connection is opened here) is placed in the same space. One sound is head-locked: the chime, a short arpeggio or
  * chord that confirms a successful check (02_Define_The_Rules/progression.ts), or two falling notes when a headset's
  * step out of a moving car is refused, joined straight to the master so the volume and the limiter apply but the
- * street's panners, the cabin and the room do not. Every sound's
+ * street's panners, the cabin and the room do not. A car's nitrous burning (car.ts NITROUS; BURN below) is a voice of
+ * its own at that car's exhaust: a jet, a fluttering roar and a rising whine through one HRTF panner with its own send
+ * to the street's room, the valve's opening and its shutting as two rendered shots, and, for the car the listener
+ * drives, the line's hiss in the cabin beside them. Every sound's
  * start, change and stop is reported to one listener (`onSound`, a plain event with the sound's world point, NaN for
  * the cabin and the chime) so the HUD can caption it (captions.ts). The maths
  * (gearbox, gain curves, voice assignment, Doppler, synthesis) is exported as pure functions and unit-tested; the
@@ -32,7 +35,11 @@ import { CAPTIONS, type CaptionEvent, type SoundKind, type SoundPhase } from './
 export interface AudioFrame {
   dt: number
   listener: { x: number; y: number; z: number; yaw: number; pitch: number } // camera; forward = (-sin yaw·cos pitch, sin pitch, -cos yaw·cos pitch)
-  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean }[] // forward = (sin h, 0, cos h)
+  /**
+   * forward = (sin h, 0, cos h). `burn`: the car's nitrous tank while it burns, 1 (full) down to 0 (car.ts NITROUS);
+   * absent or negative while nothing burns.
+   */
+  cars: readonly { x: number; z: number; heading: number; speed: number; player: boolean; burn?: number }[]
   crowd: { near: number; waiting: number; crossing: number }   // agents drawn near the camera, waiting, crossing
   daylight: number                                              // 0 night … 1 day
   walk: { ew: boolean; ns: boolean }                            // walk signal active per axis
@@ -80,6 +87,8 @@ export interface SoundscapeOptions {
   voices?: number
   /** Murmur beds, 1..MURMUR.sources (default MURMUR.sources). */
   beds?: number
+  /** Nitrous burn voices, 1..BURN.slots (default BURN.slots). */
+  burns?: number
   /** Where the limiter goes (default: the context's destination). */
   output?: AudioNode
 }
@@ -192,6 +201,64 @@ export const CABIN = {
   ownTyres: 0.6,
   /** Own engine sits this far ahead of the listener, m. */
   engineBay: 1.8,
+} as const
+
+/**
+ * A nitrous burn (car.ts NITROUS), heard where it happens: at the burning car's exhaust, behind its bumper, through an
+ * HRTF panner of its own, so a car burning past is heard to come, pass and go, Doppler and all, and the driver's own
+ * burn roars from behind their seat. Three layers run for as long as the tank burns: the jet (band-passed noise whose
+ * centre climbs as the tank empties and the engine winds up), the roar under it (low noise that flutters like a flame
+ * in a pipe) and a thin whine rising over the whole tank, which is what tells the ear how much is left. Two shots
+ * mark its ends: the valve opening (a solenoid's click and a burst of gas) and shutting (a breath out, then two pops
+ * in the pipe). Outside the car all of it is on the panner, with a send to the street's room, so buildings throw it
+ * back. For the car the listener drives the exhaust is behind them and outside, so it comes through the cabin's
+ * low-pass like everything else out there; what is in the cabin with them, the line's hiss and the valve's click and
+ * burst, is heard past that filter, head-locked like the chime. Levels sit under the limiter with the engine at full
+ * load: the burn is the loudest thing the car does, not louder than the mix can carry.
+ */
+export const BURN = {
+  /** Burn voices per soundscape (SoundscapeOptions.burns): the driven car's, and another burning car's near the listener. */
+  slots: 2,
+  /** A burning car further than this is not voiced, m; a voiced one is let go beyond maxDistance · VOICE.release. */
+  maxDistance: 150,
+  /** The exhaust: metres behind the car's origin, and its height, m. */
+  tail: 2.4,
+  height: 0.35,
+  /** Inside the driven car the exhaust is this far behind the listener and this far below their ears, m. */
+  behind: 2.6,
+  below: 0.8,
+  /** The panners' inverse distance model: a burn carries further than an engine. */
+  refDistance: 5,
+  rolloff: 1.1,
+  /** Time constants of the layers' fade in and out, s. */
+  attack: 0.03,
+  release: 0.12,
+  /** The jet: band-passed noise, its centre `low` Hz on a full tank and `high` on an empty one. */
+  jet: { low: 820, high: 2200, q: 0.8, level: 0.3 },
+  /**
+   * The roar: noise between `floor` and `cutoff` Hz (a small speaker has nothing under the floor, and rumble there
+   * only costs the mix its headroom) that flutters `flutter` times a second by `depth` of its level, in a loop of
+   * `seconds`.
+   */
+  roar: { floor: 90, cutoff: 300, level: 0.4, flutter: 27, depth: 0.32, seconds: 2 },
+  /** The whine: a sawtooth through a band-pass at its own pitch, `low` Hz on a full tank and `high` on an empty one. */
+  whine: { low: 340, high: 1080, q: 3, level: 0.035 },
+  /** A burning car's engine, times its level: the tank is the engine's too. */
+  engine: 1.2,
+  /** The valve opening: a click at `click` Hz, then gas that falls away in `fall` s; `seconds` in all. */
+  open: { seconds: 0.42, click: 2100, fall: 0.07 },
+  /** The valve shutting: a breath out that falls away in `fall` s, then pops in the pipe as [start s, Hz]; `seconds` in all. */
+  close: { seconds: 0.62, fall: 0.06, pops: [[0.11, 96], [0.25, 78]] as readonly (readonly [number, number])[] },
+  /** The two shots' level on the panner. */
+  shot: 0.8,
+  /**
+   * In the cabin of the driven car: the line's hiss above `highpass` Hz and its level, the opening shot's level there,
+   * and the whine's level times `whine` (it comes through the firewall with the engine, where the street's is lost to
+   * the cabin's low-pass).
+   */
+  inside: { highpass: 3600, level: 0.03, shot: 0.35, whine: 3 },
+  /** The driven car's burn in the street's room (its reverb send, with a room): the exhaust is outside the cabin. */
+  ownSend: 0.5,
 } as const
 
 /**
@@ -728,6 +795,161 @@ export function renderSignalTone(axis: 'ew' | 'ns', sampleRate: number, out: Flo
   renderNotes(APS[axis], sampleRate, out)
 }
 
+/** A tank reading held to 0..1; anything that is not a number is an empty tank. */
+const tankOf = (tank: number | undefined): number => (tank !== undefined && tank >= 0 ? Math.min(1, tank) : 0)
+
+/** True while `c`'s nitrous burns (AudioFrame.cars `burn`: a tank reading of 0 or more). */
+export function burning(c: CarSample): boolean {
+  return c.burn !== undefined && c.burn >= 0
+}
+
+/** The jet's centre, Hz: BURN.jet.low on a full tank, climbing to BURN.jet.high as it empties (fastest at the start, as pressure falls). */
+export function burnJetHz(tank: number | undefined): number {
+  return BURN.jet.low + (BURN.jet.high - BURN.jet.low) * Math.pow(1 - tankOf(tank), 0.7)
+}
+
+/** The whine's pitch, Hz: BURN.whine.low on a full tank, rising evenly on a musical scale (a constant ratio per second) to BURN.whine.high. */
+export function burnWhineHz(tank: number | undefined): number {
+  return BURN.whine.low * Math.pow(BURN.whine.high / BURN.whine.low, 1 - tankOf(tank))
+}
+
+/**
+ * Which burning car each burn voice sounds, into `slots` (a car index, or −1: idle), from the slots as the last pass
+ * left them. A voice stays on its car for as long as that car burns within BURN.maxDistance · VOICE.release of the
+ * listener, so a burn is never cut by a nearer one; a free voice then takes the driven car's burn first, and after it
+ * the nearest burning car within BURN.maxDistance that no voice has. A car whose place is not a number is never voiced.
+ */
+export function assignBurns(cars: readonly CarSample[], lx: number, lz: number, slots: Int32Array): void {
+  const far = BURN.maxDistance * VOICE.release
+  const reach = (c: CarSample, max: number): boolean => burning(c) && (c.player || Math.hypot(c.x - lx, c.z - lz) <= max)
+  for (let j = 0; j < slots.length; j++) {
+    const i = slots[j]
+    if (i < 0) continue
+    // A slot naming a car that is gone, no longer burning, too far, or held by an earlier slot already is free again.
+    let twice = false
+    for (let k = 0; k < j; k++) if (slots[k] === i) twice = true
+    if (i >= cars.length || twice || !reach(cars[i], far)) slots[j] = -1
+  }
+  for (let j = 0; j < slots.length; j++) {
+    if (slots[j] >= 0) continue
+    let best = -1, bestD = Infinity
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i]
+      if (!reach(c, BURN.maxDistance)) continue
+      let held = false
+      for (let k = 0; k < slots.length; k++) if (slots[k] === i) held = true
+      if (held) continue
+      const d = c.player ? -1 : Math.hypot(c.x - lx, c.z - lz)
+      if (d < bestD) { bestD = d; best = i }
+    }
+    if (best < 0) break
+    slots[j] = best
+  }
+}
+
+/** Samples in the roar's loop. */
+export function burnRoarLength(sampleRate: number): number {
+  return Math.round(BURN.roar.seconds * sampleRate)
+}
+
+/**
+ * The roar's loop: white noise through two one-pole low-passes at BURN.roar.cutoff (12 dB an octave above it) and a
+ * one-pole high-pass at BURN.roar.floor, its level fluttering BURN.roar.flutter times a second by BURN.roar.depth, the flutter's own pace wandering a little so
+ * it never reads as a tone. The flutter runs a whole number of beats over the loop and the last 20 ms are the lead-in
+ * of the first, so `out` loops without a click. Peak 0.9. Deterministic for a seed.
+ */
+export function renderBurnRoar(out: Float32Array, sampleRate: number, seed: number): void {
+  const rng = createRng(seed)
+  const n = out.length
+  if (n === 0) return
+  const lead = Math.min(n, Math.round(0.02 * sampleRate))
+  const a = 1 - Math.exp((-2 * Math.PI * BURN.roar.cutoff) / sampleRate)
+  const under = 1 - Math.exp((-2 * Math.PI * BURN.roar.floor) / sampleRate)
+  const beats = Math.max(1, Math.round((BURN.roar.flutter * n) / sampleRate))
+  const head = new Float32Array(lead)
+  let y1 = 0, y2 = 0, rumble = 0
+  // n + lead samples of one stream: the last `lead` of them, which follow sample n − 1, are folded into the first.
+  for (let i = 0; i < n + lead; i++) {
+    y1 += a * (rng() * 2 - 1 - y1)
+    y2 += a * (y1 - y2)
+    rumble += under * (y2 - rumble)
+    const u = (i % n) / n
+    const flutter = 1 - BURN.roar.depth * (0.5 + 0.5 * Math.sin(2 * Math.PI * (beats * u + 0.35 * Math.sin(2 * Math.PI * 3 * u))))
+    const v = (y2 - rumble) * flutter
+    if (i < n) out[i] = v
+    else head[i - n] = v
+  }
+  for (let k = 0; k < lead; k++) {
+    const w = k / lead
+    out[k] = out[k] * w + head[k] * (1 - w)
+  }
+  let peak = 0
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]))
+  if (peak > 0) for (let i = 0; i < n; i++) out[i] *= 0.9 / peak
+}
+
+/** Samples in the valve's opening shot. */
+export function burnOpenLength(sampleRate: number): number {
+  return Math.round(BURN.open.seconds * sampleRate)
+}
+
+/**
+ * The valve opening: a solenoid's click (a few milliseconds of a damped tone at BURN.open.click Hz), then the gas, noise
+ * with its lows taken out, that bursts in 3 ms and falls away in BURN.open.fall s over a thinner tail. Starts and ends
+ * on nothing (the last 15 ms fade), peak 0.9. Deterministic.
+ */
+export function renderBurnOpen(sampleRate: number, out: Float32Array): void {
+  const rng = createRng(0xb0771e)
+  const n = out.length
+  const a = 1 - Math.exp((-2 * Math.PI * 2400) / sampleRate)
+  const fade = Math.max(1, Math.round(0.015 * sampleRate))
+  let low = 0, peak = 0
+  for (let i = 0; i < n; i++) {
+    const t = i / sampleRate
+    const white = rng() * 2 - 1
+    low += a * (white - low)
+    const gas = (white - low) * (1 - Math.exp(-t / 0.003)) * (Math.exp(-t / BURN.open.fall) + 0.22 * Math.exp(-t / 0.16))
+    const click = 0.8 * Math.sin(2 * Math.PI * BURN.open.click * t) * Math.exp(-t / 0.004)
+    const end = i >= n - fade ? (n - 1 - i) / fade : 1
+    out[i] = (click + gas) * end
+    peak = Math.max(peak, Math.abs(out[i]))
+  }
+  if (peak > 0) for (let i = 0; i < n; i++) out[i] *= 0.9 / peak
+}
+
+/** Samples in the valve's shutting shot. */
+export function burnCloseLength(sampleRate: number): number {
+  return Math.round(BURN.close.seconds * sampleRate)
+}
+
+/**
+ * The valve shutting: a breath out (noise through a low-pass that closes from 6 kHz to 500 Hz as it falls away in
+ * BURN.close.fall s), then the pops of BURN.close.pops in the pipe, each a low damped thump, a shorter one two and a
+ * half times higher (what a small speaker carries of it) and a few milliseconds of crackle. Starts and ends on nothing, peak 0.9. Deterministic.
+ */
+export function renderBurnClose(sampleRate: number, out: Float32Array): void {
+  const rng = createRng(0xc105ed)
+  const n = out.length
+  const fade = Math.max(1, Math.round(0.015 * sampleRate))
+  let low = 0, peak = 0
+  for (let i = 0; i < n; i++) {
+    const t = i / sampleRate
+    const white = rng() * 2 - 1
+    const cutoff = 500 + 5500 * Math.exp(-t / 0.08)
+    low += (1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate)) * (white - low)
+    let v = 0.8 * low * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / BURN.close.fall)
+    for (const [start, hz] of BURN.close.pops) {
+      const d = t - start
+      if (d < 0) continue
+      v += Math.sin(2 * Math.PI * hz * d) * Math.exp(-d / 0.035) + 0.5 * Math.sin(2 * Math.PI * 2.5 * hz * d) * Math.exp(-d / 0.02) + 0.45 * white * Math.exp(-d / 0.005)
+    }
+    const end = i >= n - fade ? (n - 1 - i) / fade : 1
+    out[i] = v * end
+    peak = Math.max(peak, Math.abs(out[i]))
+  }
+  if (peak > 0) for (let i = 0; i < n; i++) out[i] *= 0.9 / peak
+}
+
 /** Samples in the recruitment cue: its last note, and a little silence so it ends on nothing. */
 export function cueLength(sampleRate: number): number {
   const end = Math.max(...CUE.notes.map(([start, length]) => start + length))
@@ -959,6 +1181,37 @@ interface CarVoice {
   captionAt: number
 }
 
+/**
+ * One nitrous burn voice (BURN): its panner at the burning car's exhaust, the three layers' knobs, the gain its two
+ * shots play through, the sources that run for the graph's life (silent while it is idle) and the shots still
+ * sounding.
+ */
+interface BurnVoice {
+  pan: Spatial
+  jetCut: Knob
+  jetGain: Knob
+  roarGain: Knob
+  whineFreq: Knob
+  whineCut: Knob
+  whineGain: Knob
+  shot: GainNode
+  sources: AudioScheduledSourceNode[]
+  shots: AudioBufferSourceNode[]
+  /** Car index burning on this voice (−1: idle); the pool's assignment is in Soundscape.burnSlots. */
+  car: number
+  /** Lit: the opening shot has been played and the layers are up. */
+  lit: boolean
+  /** The burn is the driven car's, heard from its cabin. */
+  own: boolean
+  /** When the shutting shot it last played is over, and the car it played for: the voice takes no other car before. */
+  coolUntil: number
+  last: number
+  send: Knob | null
+  x: number
+  z: number
+  captionAt: number
+}
+
 interface Bed {
   pan: Spatial
   input: GainNode
@@ -1056,6 +1309,11 @@ interface Graph {
   bus: AudioNode
   limiter: DynamicsCompressorNode
   voices: CarVoice[]
+  /** The nitrous burn voices, their two shots, and what the driver hears of their own burn in the cabin (BURN.inside). */
+  burns: BurnVoice[]
+  burnOpen: AudioBuffer
+  burnClose: AudioBuffer
+  inside: { hiss: Knob; shot: GainNode; source: AudioScheduledSourceNode; shots: AudioBufferSourceNode[] }
   beds: Bed[]
   babble: AudioBuffer
   /** Babble still rendering (one ~1 ms chunk per control pass); null once the beds play. */
@@ -1103,6 +1361,9 @@ export class Soundscape {
   private held = false
   private readonly voiceCount: number
   private readonly bedCount: number
+  private readonly burnCount: number
+  /** Per burn voice: the burning car it sounds, or −1 (assignBurns). */
+  private readonly burnSlots: Int32Array
   private readonly output: AudioNode | null
   private murmur = 0
   /**
@@ -1131,6 +1392,8 @@ export class Soundscape {
     this.share = opts.context ?? null
     this.voiceCount = poolSize(opts.voices, VOICE.count, MAX_VOICES)
     this.bedCount = poolSize(opts.beds, MURMUR.sources, MURMUR.sources)
+    this.burnCount = poolSize(opts.burns, BURN.slots, BURN.slots)
+    this.burnSlots = new Int32Array(this.burnCount).fill(-1)
     this.output = opts.output ?? null
     this.slots = new Int32Array(this.voiceCount).fill(-1)
     this.age = new Float32Array(this.voiceCount)
@@ -1225,7 +1488,9 @@ export class Soundscape {
       const shift = gear > v.gear ? 'up' : gear < v.gear ? 'down' : null
       v.gear = gear
       const rpm = engineRpm(speed, v.gear, v.scale)
-      const load = engineLoad(v.accel)
+      // A car burning its nitrous is at full load whatever its speed is doing, and louder for it (BURN.engine).
+      const lit = burning(c)
+      const load = lit ? 1 : engineLoad(v.accel)
       const fx = Math.sin(c.heading), fz = Math.cos(c.heading)
       const own = interior && v.car === player
       let x: number, y: number, z: number, doppler = 1
@@ -1239,13 +1504,15 @@ export class Soundscape {
       v.freq.glide(rpm * ENGINE.fundamental * v.scale * doppler * wobble, now, 0.05)
       v.engineCut.glide(engineCutoff(rpm, load), now, 0.1)
       v.tyreCut.glide(tyreCutoff(speed) * doppler, now, 0.1)
-      const engine = engineLevel(rpm, load), tyres = tyreLevel(speed)
+      const engine = engineLevel(rpm, load) * (lit ? BURN.engine : 1), tyres = tyreLevel(speed)
       v.engineGain.glide(engine * (own ? CABIN.ownEngine : outside), now, 0.08)
       v.tyreGain.glide(tyres * (own ? CABIN.ownTyres : outside), now, 0.08)
       v.send?.glide(own ? 0 : wet * eavesdrop(Math.hypot(x - L.x, z - L.z), 0).reverbSend, now, REVERB.glide)
       v.x = x; v.z = z
       this.captionVoice(v, own, speed, doppler, shift, tyres > engine, now)
     }
+
+    this.burn(cars, ctx, g, L, now, interior, player, lvx, lvz, outside, wet)
 
     const level = murmurLevel(f.crowd.near, f.crowd.waiting, f.crowd.crossing, f.daylight)
     this.murmur = level * MURMUR.level * outside
@@ -1301,6 +1568,97 @@ export class Soundscape {
     for (let i = g.fading.length - 1; i >= 0; i--) {
       if (now >= g.fading[i].detachAt) { releasePeer(g.fading[i]); g.fading.splice(i, 1) }
     }
+  }
+
+  /**
+   * The nitrous burn voices (BURN) for one control pass: each follows the burning car assignBurns gives it. A voice
+   * taking a car jumps to its exhaust, plays the valve's opening and brings its three layers up; while the car burns it
+   * stays at the exhaust (behind the listener's seat for the car they drive), its jet and whine climbing as the tank
+   * empties, Doppler-shifted for a car passing; when the car stops burning (or goes out of reach) the layers fall away
+   * and the valve's shutting plays where the exhaust was, and the voice takes no other car until that shot is over.
+   * The cabin's own hiss runs while the driven car burns.
+   */
+  private burn(cars: readonly CarSample[], ctx: AudioContext, g: Graph, L: AudioFrame['listener'], now: number, interior: boolean, player: number, lvx: number, lvz: number, outside: number, wet: number): void {
+    assignBurns(cars, L.x, L.z, this.burnSlots)
+    let ownLit = false
+    for (let j = 0; j < g.burns.length; j++) {
+      const b = g.burns[j]
+      let next = this.burnSlots[j]
+      if (b.car !== next) {
+        if (b.car >= 0) this.quench(ctx, g, b, now)
+        // Still sounding another car's shutting valve where that car was: this one waits (assignBurns offers it again
+        // every pass). The same car lighting again has the same exhaust, and waits for nothing.
+        if (next >= 0 && next !== b.last && now < b.coolUntil) { this.burnSlots[j] = -1; next = -1 }
+        b.car = next
+        b.lit = false
+      }
+      if (b.car < 0) { b.send?.glide(0, now, REVERB.glide); continue }
+      const c = cars[b.car]
+      if (!Number.isFinite(c.x + c.z + c.heading + c.speed)) continue
+      const own = interior && b.car === player
+      const fx = Math.sin(c.heading), fz = Math.cos(c.heading)
+      let x: number, y: number, z: number, doppler = 1
+      if (own) { x = L.x - fx * BURN.behind; y = L.y - BURN.below; z = L.z - fz * BURN.behind }
+      else {
+        x = c.x - fx * BURN.tail; y = BURN.height; z = c.z - fz * BURN.tail
+        doppler = dopplerFactor(x, z, fx * c.speed, fz * c.speed, L.x, L.z, lvx, lvz)
+      }
+      b.own = own
+      b.x = x; b.z = z
+      if (!b.lit) {
+        b.lit = true
+        b.pan.jump(x, y, z, now)
+        this.burnShot(ctx, b.shots, g.burnOpen, b.shot, now)
+        if (own) this.burnShot(ctx, g.inside.shots, g.burnOpen, g.inside.shot, now)
+        b.captionAt = now
+        this.emit('nitrous', 'start', b.car, own ? Number.NaN : x, own ? Number.NaN : z, now, { detail: own ? 'own' : 'near' })
+      } else {
+        b.pan.place(x, y, z, now, 0.03)
+        if (now - b.captionAt >= CAPTION_REFRESH) {
+          b.captionAt = now
+          this.emit('nitrous', 'start', b.car, own ? Number.NaN : x, own ? Number.NaN : z, now, { detail: own ? 'own' : 'near' })
+        }
+      }
+      const level = own ? 1 : outside
+      const whine = burnWhineHz(c.burn) * doppler
+      b.jetCut.glide(burnJetHz(c.burn) * doppler, now, 0.08)
+      b.jetGain.glide(BURN.jet.level * level, now, BURN.attack)
+      b.roarGain.glide(BURN.roar.level * level, now, BURN.attack)
+      b.whineFreq.glide(whine, now, 0.08)
+      b.whineCut.glide(whine, now, 0.08)
+      b.whineGain.glide(BURN.whine.level * (own ? BURN.inside.whine : outside), now, BURN.attack)
+      b.send?.glide(wet * (own ? BURN.ownSend : eavesdrop(Math.hypot(x - L.x, z - L.z), 0).reverbSend), now, REVERB.glide)
+      if (own) ownLit = true
+    }
+    g.inside.hiss.glide(ownLit ? BURN.inside.level : 0, now, ownLit ? BURN.attack : BURN.release)
+  }
+
+  /** A burn voice's burn is over: its layers fall away, the valve's shutting plays where the exhaust was, its caption ends. */
+  private quench(ctx: AudioContext, g: Graph, b: BurnVoice, now: number): void {
+    b.jetGain.glide(0, now, BURN.release)
+    b.roarGain.glide(0, now, BURN.release)
+    b.whineGain.glide(0, now, BURN.release)
+    if (b.lit) {
+      this.burnShot(ctx, b.shots, g.burnClose, b.shot, now)
+      b.coolUntil = now + g.burnClose.length / g.burnClose.sampleRate
+      b.last = b.car
+      this.emit('nitrous', 'stop', b.car, b.own ? Number.NaN : b.x, b.own ? Number.NaN : b.z, now)
+    }
+    b.lit = false
+  }
+
+  /** One of the valve's two shots into `to`, kept in `playing` until it ends (teardown stops what still sounds). */
+  private burnShot(ctx: AudioContext, playing: AudioBufferSourceNode[], buffer: AudioBuffer, to: AudioNode, now: number): void {
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    src.connect(to)
+    src.onended = () => {
+      src.disconnect()
+      const i = playing.indexOf(src)
+      if (i >= 0) playing.splice(i, 1)
+    }
+    src.start(now)
+    playing.push(src)
   }
 
   /**
@@ -1742,6 +2100,7 @@ export class Soundscape {
     let voices = 0
     if (g && state === 'running') {
       for (const v of g.voices) if (v.car >= 0 && !v.fading) voices++
+      for (const b of g.burns) if (b.car >= 0 && b.lit) voices++
       if (this.murmur > 1e-3 && !g.babbleJob) voices += g.beds.length
       if (g.tones.ew.on) voices++
       if (g.tones.ns.on) voices++
@@ -1777,6 +2136,14 @@ export class Soundscape {
     if (g) {
       g.babbleJob = null
       for (const v of g.voices) for (const s of v.sources) stopQuietly(s)
+      for (const b of g.burns) {
+        for (const s of b.sources) stopQuietly(s)
+        for (const s of b.shots) stopQuietly(s)
+        b.shots.length = 0
+      }
+      stopQuietly(g.inside.source)
+      for (const s of g.inside.shots) stopQuietly(s)
+      g.inside.shots.length = 0
       for (const b of g.beds) if (b.source) stopQuietly(b.source)
       if (g.tones.ew.source) stopQuietly(g.tones.ew.source)
       if (g.tones.ns.source) stopQuietly(g.tones.ns.source)
@@ -1883,6 +2250,82 @@ export class Soundscape {
       })
     }
 
+    // The nitrous burn voices (BURN): the jet (the shared noise through a band-pass), the roar (its own fluttering
+    // loop through a low-pass that takes the last of its highs) and the whine (a sawtooth through a band-pass at its
+    // own pitch), each behind a gain at nothing, into one panner; the valve's two shots play through `shot`.
+    const roar = ctx.createBuffer(1, burnRoarLength(SYNTH_RATE), SYNTH_RATE)
+    renderBurnRoar(roar.getChannelData(0), SYNTH_RATE, 0xf1a3e)
+    const burnOpen = ctx.createBuffer(1, burnOpenLength(SYNTH_RATE), SYNTH_RATE)
+    renderBurnOpen(SYNTH_RATE, burnOpen.getChannelData(0))
+    const burnClose = ctx.createBuffer(1, burnCloseLength(SYNTH_RATE), SYNTH_RATE)
+    renderBurnClose(SYNTH_RATE, burnClose.getChannelData(0))
+    const burns: BurnVoice[] = []
+    for (let j = 0; j < this.burnCount; j++) {
+      const pan = new Spatial(ctx, BURN.refDistance, BURN.rolloff, this.head)
+      hrtf &&= pan.hrtf
+      pan.node.connect(bus)
+      const layer = (from: AudioNode, type: BiquadFilterType, hz: number, q: number): { filter: BiquadFilterNode; gain: GainNode } => {
+        const filter = ctx.createBiquadFilter()
+        filter.type = type
+        kRate(filter.frequency).value = hz
+        filter.Q.value = q
+        const gain = ctx.createGain()
+        gain.gain.value = 0
+        from.connect(filter)
+        filter.connect(gain)
+        gain.connect(pan.node)
+        return { filter, gain }
+      }
+      const jetNoise = ctx.createBufferSource()
+      jetNoise.buffer = noise
+      jetNoise.loop = true
+      const jet = layer(jetNoise, 'bandpass', BURN.jet.low, BURN.jet.q)
+      const roarLoop = ctx.createBufferSource()
+      roarLoop.buffer = roar
+      roarLoop.loop = true
+      const low = layer(roarLoop, 'lowpass', BURN.roar.cutoff * 2, 0.707)
+      const saw = ctx.createOscillator()
+      saw.type = 'sawtooth'
+      saw.frequency.value = BURN.whine.low
+      const whine = layer(saw, 'bandpass', BURN.whine.low, BURN.whine.q)
+      const shot = ctx.createGain()
+      shot.gain.value = BURN.shot
+      shot.connect(pan.node)
+      jetNoise.start(now, (0.5 + j * 0.61) % 2)
+      roarLoop.start(now, (j * 0.83) % BURN.roar.seconds)
+      saw.start(now)
+      burns.push({
+        pan,
+        jetCut: new Knob(jet.filter.frequency, 0, 0.01),
+        jetGain: new Knob(jet.gain.gain, 0.002),
+        roarGain: new Knob(low.gain.gain, 0.002),
+        whineFreq: new Knob(kRate(saw.frequency), 0, 0.002),
+        whineCut: new Knob(whine.filter.frequency, 0, 0.01),
+        whineGain: new Knob(whine.gain.gain, 0.0005),
+        shot, sources: [jetNoise, roarLoop, saw], shots: [],
+        car: -1, lit: false, own: false, coolUntil: -Infinity, last: -1, send: send(pan.node), x: Number.NaN, z: Number.NaN, captionAt: -Infinity,
+      })
+    }
+    // In the cabin of the driven car (BURN.inside): the line's hiss and the valve's opening, joined to the master past
+    // the cabin's low-pass, as the chime is: they are in the car with the driver, not out on the street.
+    const line = ctx.createBufferSource()
+    line.buffer = noise
+    line.loop = true
+    const lineFilter = ctx.createBiquadFilter()
+    lineFilter.type = 'highpass'
+    kRate(lineFilter.frequency).value = BURN.inside.highpass
+    lineFilter.Q.value = 0.707
+    const lineGain = ctx.createGain()
+    lineGain.gain.value = 0
+    line.connect(lineFilter)
+    lineFilter.connect(lineGain)
+    lineGain.connect(master)
+    const insideShot = ctx.createGain()
+    insideShot.gain.value = BURN.inside.shot
+    insideShot.connect(master)
+    line.start(now, 1.13)
+    const inside: Graph['inside'] = { hiss: new Knob(lineGain.gain, 0.0005), shot: insideShot, source: line, shots: [] }
+
     const babble = ctx.createBuffer(1, SYNTH_RATE * MURMUR.seconds, SYNTH_RATE)
     const babbleJob = new BabbleRender(babble.getChannelData(0), SYNTH_RATE, 0xb4bb1e)
     const beds: Bed[] = []
@@ -1962,7 +2405,7 @@ export class Soundscape {
       ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
       : null
     return {
-      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, voices, beds, babble, babbleJob,
+      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, voices, burns, burnOpen, burnClose, inside, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
     }
   }

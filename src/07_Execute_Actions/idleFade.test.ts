@@ -24,7 +24,7 @@ import type { SipocSnapshot } from '../05_Observe_Environment/telemetry.ts'
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
 
-const FOOT: FadeFacts = Object.freeze({ shown: true, mode: 'foot', near: false, district: 'Financial District', speeding: false, ping: 0, beacon: false, minute: 17 * 60, family: 'touch', menu: false, guideOpen: false })
+const FOOT: FadeFacts = Object.freeze({ shown: true, mode: 'foot', near: false, district: 'Financial District', speeding: false, burning: false, ping: 0, beacon: false, minute: 17 * 60, family: 'touch', menu: false, guideOpen: false })
 const ALL = [...FADE_GROUPS]
 
 /** A rule book that has shown the city at 0 and come to rest: every group at rest from `FADE.arriveMs` on. */
@@ -96,6 +96,16 @@ test('what lasts holds its group up, and lets it linger when it ends', () => {
   fade.facts(drive, t + 61_000)
   assert.deepEqual(fade.resting(t + 61_000 + FADE.lingerMs - 1), ALL.filter((g) => g !== 'speed'), 'back under it, it lingers')
   assert.deepEqual(fade.resting(t + 61_000 + FADE.lingerMs), ALL)
+  // A nitrous tank that burns: its gauge rides the speedometer, which stays for the burn under the limit too, and
+  // lingers after it; speeding on after the burn keeps it up without a gap.
+  const lit = t + 65_000
+  fade.facts({ ...drive, burning: true }, lit)
+  assert.deepEqual(fade.resting(lit + 60_000), ALL.filter((g) => g !== 'speed'), 'the speedometer stays while the tank burns')
+  fade.facts({ ...drive, speeding: true }, lit + 4000)
+  assert.deepEqual(fade.resting(lit + 4000 + FADE.lingerMs * 4), ALL.filter((g) => g !== 'speed'), 'the burn over, the car still over the limit')
+  fade.facts(drive, lit + 5000)
+  assert.deepEqual(fade.resting(lit + 5000 + FADE.lingerMs - 1), ALL.filter((g) => g !== 'speed'), 'it lingers')
+  assert.deepEqual(fade.resting(lit + 5000 + FADE.lingerMs), ALL)
   // The pad's menu: everything, since a pad has no way to press a panel.
   fade.facts({ ...drive, menu: true }, t + 70_000)
   assert.deepEqual(fade.resting(t + 170_000), [])
@@ -195,14 +205,14 @@ test('waking never shortens what a group already has, and the attribute lists th
 })
 
 test('the facts of a snapshot: the district without its corner, speeding by the posted limit, the newest ping, the clock', () => {
-  const snap = (over: { mode?: string; near?: boolean; district?: string; speed?: number; pings?: { id: number }[]; beacon?: object; clock?: string; glyphs?: string }): SipocSnapshot => ({
+  const snap = (over: { mode?: string; near?: boolean; district?: string; speed?: number; pings?: { id: number }[]; beacon?: object; clock?: string; glyphs?: string; nitrous?: { burning: boolean } }): SipocSnapshot => ({
     input: { mode: over.mode ?? 'foot', nearVehicle: over.near ?? false },
-    customer: { district: over.district ?? 'Financial District · 9th Ave & 9th St', speedKmh: over.speed ?? 0, clock: over.clock ?? '17:05' },
+    customer: { district: over.district ?? 'Financial District · 9th Ave & 9th St', speedKmh: over.speed ?? 0, clock: over.clock ?? '17:05', nitrous: over.nitrous },
     output: { pings: over.pings, beacon: over.beacon },
     supplier: { glyphs: over.glyphs ?? 'keyboard' },
   }) as unknown as SipocSnapshot
   const host = { shown: true, menu: false, guideOpen: true }
-  assert.deepEqual(fadeFacts(snap({}), host), { shown: true, mode: 'foot', near: false, district: 'Financial District', speeding: false, ping: 0, beacon: false, minute: 17 * 60 + 5, family: 'keyboard', menu: false, guideOpen: true })
+  assert.deepEqual(fadeFacts(snap({}), host), { shown: true, mode: 'foot', near: false, district: 'Financial District', speeding: false, burning: false, ping: 0, beacon: false, minute: 17 * 60 + 5, family: 'keyboard', menu: false, guideOpen: true })
   assert.equal(fadeFacts(snap({ district: 'Lakeshore' }), host).district, 'Lakeshore', 'a place with no corner is itself')
   assert.equal(fadeFacts(snap({ near: true }), host).near, true)
   assert.equal(fadeFacts(snap({ near: true, mode: 'vehicle' }), host).near, false, 'at the wheel no Enter car button is drawn')
@@ -210,6 +220,10 @@ test('the facts of a snapshot: the district without its corner, speeding by the 
   assert.equal(fadeFacts(snap({ mode: 'vehicle', speed: FADE_LIMIT_KMH + FADE.speedingKmh }), host).speeding, false, 'at the limit, and the needle wavering on it, is not speeding')
   assert.equal(fadeFacts(snap({ mode: 'vehicle', speed: FADE_LIMIT_KMH + FADE.speedingKmh + 0.5 }), host).speeding, true)
   assert.equal(fadeFacts(snap({ mode: 'foot', speed: 90 }), host).speeding, false, 'on foot there is no speedometer to hold')
+  assert.equal(fadeFacts(snap({ mode: 'vehicle', nitrous: { burning: true } }), host).burning, true, 'a tank that burns at any speed')
+  assert.equal(fadeFacts(snap({ mode: 'vehicle', nitrous: { burning: false } }), host).burning, false, 'a tank that refills is not news')
+  assert.equal(fadeFacts(snap({ mode: 'vehicle' }), host).burning, false, 'a car in a room carries no gauge')
+  assert.equal(fadeFacts(snap({ mode: 'foot', nitrous: { burning: true } }), host).burning, false)
   assert.equal(fadeFacts(snap({ pings: [{ id: 3 }, { id: 9 }] }), host).ping, 9)
   assert.equal(fadeFacts(snap({ beacon: {} }), host).beacon, true)
   assert.equal(clockMinute('00:00'), 0)

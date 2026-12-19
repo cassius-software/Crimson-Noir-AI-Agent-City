@@ -210,7 +210,7 @@ function publishCaptions(el: HTMLDivElement | null) {
 const HINT_UNTIL_METRES = 30
 /** The chip's second line: what the Concierge's three tips and the in-context prompt do not cover. */
 const CHIP_FOOT: ReadonlySet<ControlAction> = new Set(['run', 'clock', 'console', 'hud'])
-const CHIP_DRIVE: ReadonlySet<ControlAction> = new Set(['handbrake', 'reset', 'console', 'hud'])
+const CHIP_DRIVE: ReadonlySet<ControlAction> = new Set(['handbrake', 'nitrous', 'reset', 'console', 'hud'])
 
 /** A media query as a stable external store for useSyncExternalStore (one MediaQueryList, created lazily). */
 function mediaStore(query: string) {
@@ -536,13 +536,16 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       <div className={`text-xs ${muted} ${tight || stacked || lifted ? 'truncate' : ''}`}>{t.body}</div>
     </div>
   ))
+  // The nitrous tank rides the chip's foot as a hairline, so the chip measures what it measured without it (the touch
+  // layout is judged around it at every phone size).
   const speedChip = (
-    <div className={`flex items-center gap-2.5 py-2 pr-2.5 pl-3.5 ${panel}`} data-hud="speed" data-fade="speed">
+    <div className={`relative flex items-center gap-2.5 overflow-hidden py-2 pr-2.5 pl-3.5 ${panel}`} data-hud="speed" data-fade="speed">
       <div className="text-right">
         <div className="text-2xl leading-none font-semibold tabular-nums tracking-tight">{c.speedKmh.toFixed(0)}</div>
         <div className={`mt-0.5 text-[10px] ${muted}`}>km/h · {c.gear}</div>
       </div>
       <LimitSign small />
+      {c.nitrous && <NitrousGauge n={c.nitrous} className="absolute inset-x-0 bottom-0 h-[3px]" />}
     </div>
   )
 
@@ -653,6 +656,12 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                 <div className="text-right">
                   <div className="text-5xl leading-none font-semibold tabular-nums tracking-tight">{c.speedKmh.toFixed(0)}</div>
                   <div className={`mt-1 text-xs ${muted}`}>km/h · {c.gear}</div>
+                  {c.nitrous && (
+                    <div className="mt-2 flex items-center justify-end gap-2" data-hud="nitrous">
+                      <span className={`text-[10px] font-semibold tracking-[0.14em] uppercase ${c.nitrous.burning ? 'text-white' : muted}`}>Nitrous</span>
+                      <NitrousGauge n={c.nitrous} className="h-1.5 w-24 rounded-full" />
+                    </div>
+                  )}
                 </div>
                 <LimitSign small={false} />
               </>
@@ -1055,6 +1064,24 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
 }
 
 /** Posted-limit sign: the regulatory plate drawn on the glass, white numerals inside a titanium edge. */
+/**
+ * The nitrous tank as a bar (car.ts NITROUS): crimson while it stands, white while it burns, dim below the fifth of a
+ * tank a burn lights on. A meter for a reader, in whole percent. The fill's width is the only thing that moves.
+ */
+function NitrousGauge({ n, className }: { n: { level: number; burning: boolean; ready: boolean }; className: string }) {
+  const pct = Math.round(Math.min(1, Math.max(0, Number.isFinite(n.level) ? n.level : 0)) * 100)
+  return (
+    <div
+      role="meter" aria-label="Nitrous" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+      aria-valuetext={n.burning ? `burning, ${pct} percent left` : n.ready ? `${pct} percent` : `${pct} percent, refilling`}
+      data-nitrous={n.burning ? 'burning' : n.ready ? 'ready' : 'refilling'}
+      className={`overflow-hidden bg-white/15 ${className}`}
+    >
+      <div className={`h-full ${n.burning ? 'bg-white' : n.ready ? 'bg-noir-crimson' : 'bg-noir-crimson/50'}`} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
 function LimitSign({ small }: { small: boolean }) {
   return (
     <div className={`flex flex-col items-center justify-center rounded-noir-hairline border-2 border-noir-titanium-200 bg-noir-control text-white ${small ? 'h-10 w-8' : 'h-14 w-11'}`}>

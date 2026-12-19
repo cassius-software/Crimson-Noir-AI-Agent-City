@@ -13,7 +13,9 @@
  * with a person seated at its wheel (drive with `seated`) is the one car not held for people: it passes through
  * them, and the Fleet tells the crowd and the Sanctuary which car that is (`passage`, on crowdStates and footprints)
  * so that neither moves anybody for it, until its driver has left it parked, it stands, and nobody stands in or
- * against it (any other driver, an AI's or a script's, takes it ordinary at once).
+ * against it (any other driver, an AI's or a script's, takes it ordinary at once). That seated person is also the only
+ * one who can open a car's nitrous valve (car.ts NITROUS): the burn scales the drive the bouncer has already let
+ * through, so it adds nothing to a command the laws closed, and no AI's, script's or parked car ever burns.
  * It adds what the raycast model lacks — Ackermann steering, aerodynamic drag, rolling resistance, engine
  * braking, a power limit. It runs inside the physics worker (simCore.ts): the page only ever receives the
  * packed poses writePoses() produces, and draws them (fleetView.ts).
@@ -22,7 +24,7 @@
  */
 import type { CarBodyState } from './simProtocol.ts'
 import { RAPIER, type Physics } from './physics.ts'
-import { CAR, CAR_TUNE_RANGE, clampTuning, RIDE_HEIGHT, type CarTuning, type DriveMode } from './car.ts'
+import { CAR, CAR_TUNE_RANGE, clampTuning, NITROUS, RIDE_HEIGHT, type CarTuning, type DriveMode } from './car.ts'
 import {
   ackermann, buildCarRig, carState, carSubstep, clampSpeed, forwardSpeedOf, headingOf, NOT_PEOPLE, planFleet, rebuildCarRig, yawQuat, type CarRig, type FleetBays,
 } from './carRig.ts'
@@ -35,7 +37,7 @@ import { KERNEL } from '../02_Define_The_Rules/civic.ts'
 import { Bouncer, type Intent, type Situation } from '../02_Define_The_Rules/laws.ts'
 import type { CarState } from '../03_Spawn_Agents/crowdCompute.ts'
 
-export { ackermann, CAR, CAR_TUNE_RANGE, type CarTuning, type DriveMode }
+export { ackermann, CAR, CAR_TUNE_RANGE, NITROUS, type CarTuning, type DriveMode }
 
 const TAU = Math.PI * 2
 /** Lateral offsets of the obstacle rays across the bonnet. */
@@ -294,6 +296,13 @@ export class Fleet {
   readonly #left: Float64Array
   /** Per vehicle: 1 while the crowd's last reading for it was not a number (no reading): a passage does not end on it. */
   readonly #crowdUnsure: Uint8Array
+  /**
+   * Per vehicle: 1 while its nitrous valve is held open: its last drive() came from a person seated at its wheel and
+   * asked for it. Written by every drive() and shut by the next think() that finds the car not driven since (or no
+   * longer a person's), exactly as the seat is, so a valve nobody holds shuts within a frame. Private on purpose (a
+   * field on the Vehicle could be written from outside): updateControllers reads only this.
+   */
+  readonly #valve: Uint8Array
   // Scratch, so the per-frame and per-substep paths do not allocate.
   readonly #pose: DriverPose = { x: 0, z: 0, heading: 0, speed: 0 }
   readonly #intent: Intent = { throttle: 0, brake: 0, steer: 0 }
@@ -327,6 +336,7 @@ export class Fleet {
     this.#passage = new Uint8Array(count)
     this.#left = new Float64Array(count).fill(-1)
     this.#crowdUnsure = new Uint8Array(count)
+    this.#valve = new Uint8Array(count)
 
     const paint: number[] = []
     for (let i = 0; i < count; i++) {
@@ -640,8 +650,11 @@ export class Fleet {
    * passes through them (laws.ts, source 'seated'). It holds for this one command and only on a car in mode 'player';
    * without it (a script's or the console's intent for a car nobody sits in) the First Law holds the car as it holds
    * every other, and the car is ordinary to the crowd and the Sanctuary too (its passage, if it had one, ends).
+   * `nitrous`: the seated person holds the nitrous valve open (car.ts NITROUS). It counts only with the seat: a car
+   * the First Law may hold for people (nobody seated, or the Sanctuary off) never burns, so the stopping envelope the
+   * laws assume is the engine's own. The valve only scales the drive of the vetted command (carRig.ts nitrousStep).
    */
-  drive(v: Vehicle, intent: Intent, handbrake: boolean, seated = false): void {
+  drive(v: Vehicle, intent: Intent, handbrake: boolean, seated = false, nitrous = false): void {
     const clean = sanitize(intent, this.#clean)
     const i = v.index
     this.#aim[i] = clean.steer
@@ -649,8 +662,27 @@ export class Fleet {
     const sits = seated === true && v.mode === 'player'
     this.#seated[i] = sits ? 1 : 0
     this.#passage[i] = sits ? 1 : 0
+    this.#valve[i] = sits && nitrous === true ? 1 : 0
     this.#left[i] = -1
     this.#apply(v, this.#vet(v, clean, sits ? 'seated' : 'player', this.gapAhead(v)), handbrake)
+  }
+
+  /**
+   * True while `v`'s nitrous valve is held open by the person seated at its wheel (their last drive() asked for it and
+   * no think() has since found the car without one): what the substeps run with, and what a network room replays.
+   */
+  valve(v: Vehicle): boolean {
+    return this.#valve[v.index] === 1
+  }
+
+  /** `v`'s nitrous tank, 0 (empty) to 1 (full). */
+  nitrous(v: Vehicle): number {
+    return this.#rigs[v.index].nitrous
+  }
+
+  /** True while `v`'s nitrous burnt in the last substep it ran. */
+  burning(v: Vehicle): boolean {
+    return this.#rigs[v.index].burning
   }
 
   /**
@@ -684,7 +716,7 @@ export class Fleet {
       const i = v.index
       const fresh = this.#driven[i] === 1
       this.#driven[i] = 0
-      if (!fresh || v.mode !== 'player') this.#seated[i] = 0
+      if (!fresh || v.mode !== 'player') { this.#seated[i] = 0; this.#valve[i] = 0 }
       if (this.#passage[i] !== 0 && this.#seated[i] === 0) this.#leave(v, dt)
       if (v.mode === 'parked') {
         intent.throttle = 0; intent.brake = 4; intent.steer = 0
@@ -737,7 +769,7 @@ export class Fleet {
   updateControllers(h: number): void {
     // carRig.ts carSubstep: the same substep the room's authority replays. The wheel rays skip people (flags) and other
     // chassis (groups): a car never rides up on a car it passes through.
-    for (const v of this.vehicles) carSubstep(this.#rigs[v.index], this.#commands[v.index], v.handbrake, v.mode, this.#tuning, h)
+    for (const v of this.vehicles) carSubstep(this.#rigs[v.index], this.#commands[v.index], v.handbrake, v.mode, this.#tuning, h, this.#valve[v.index] === 1)
   }
 
   /** Vehicle footprints for the GPU crowd (yielding, hazard sensing and the safety nudge). */
@@ -787,8 +819,9 @@ export class Fleet {
 
   /**
    * Packs every vehicle into `out` (POSE layout, simProtocol.ts): chassis position, orientation, heading, speed,
-   * curvature, the vetted throttle and brake, the drive mode, the velocity and each wheel's suspension, rolling
-   * and steering angles. Plain numbers only: this is all the page ever learns of a car.
+   * curvature, the vetted throttle and brake, the drive mode, the velocity, each wheel's suspension, rolling
+   * and steering angles, the nitrous tank and whether it burns. Plain numbers only: this is all the page ever learns
+   * of a car.
    */
   writePoses(out: Float32Array): Float32Array {
     for (const v of this.vehicles) {

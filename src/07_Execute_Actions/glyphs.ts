@@ -12,12 +12,14 @@
  * Concierge's tips and its control list.
  *
  * Positions follow the W3C standard gamepad mapping the driver reads (gamepad.ts): interact = south
- * button, handbrake = east, reset = north, talk = west, ping = right shoulder, run = left-stick click, mic = right-stick
- * click, throttle/brake = right/left trigger, clock = d-pad left/right. Labels are position-true, so on the 'bayx'
+ * button, handbrake = east, reset = north, talk = west, ping = right shoulder, nitrous = left shoulder, run = left-stick
+ * click, mic = right-stick click, throttle/brake = right/left trigger, clock = d-pad left/right. Labels are position-true, so on the 'bayx'
  * layout the south button reads 'B' and the west one 'Y'. Talk follows the player's hand (access.ts `pad`): a left hand
  * talks with the d-pad's up (gamepad.ts PadHand), so glyph() given that hand names the d-pad's up as the pad prints it,
  * and every talk hint (the label over the person, the HUD's Talk chip, the conversation's Done, the screen reader's
- * line and the all-controls list) names the button that works. The mic is not hand-aware yet.
+ * line and the all-controls list) names the button that works. The nitrous follows the hand too: one hand holds select
+ * for it (its shoulder is the glance), so glyph() given a hand names select as the pad prints it. The mic is not
+ * hand-aware yet.
  */
 import type { GlyphFamily } from '../05_Observe_Environment/telemetry.ts'
 import { PAD, type PadHand } from '../04_Connect_Hardware/gamepad.ts'
@@ -26,7 +28,7 @@ export type { GlyphFamily } from '../05_Observe_Environment/telemetry.ts'
 
 export type ControlAction =
   | 'move' | 'look' | 'run' | 'interact' | 'handbrake' | 'reset' | 'throttle' | 'brake' | 'clock' | 'console' | 'hud' | 'ghost' | 'ping' | 'mic'
-  | 'talk'
+  | 'talk' | 'nitrous'
 
 /**
  * A pad's layout: 'abxy' prints A B X Y at south, east, west, north; 'bayx' prints B A Y X there; 'numbered'
@@ -49,27 +51,27 @@ export interface Hint { action: ControlAction; glyph: string; kind: GlyphKind; l
 const GLYPHS = {
   keyboard: {
     move: 'W A S D', look: 'Mouse', run: 'Shift', interact: 'E', handbrake: 'Space', reset: 'R',
-    throttle: 'W', brake: 'S', clock: '[ ]', console: '~', hud: 'H', ghost: 'G', ping: 'Q', mic: 'V', talk: 'T',
+    throttle: 'W', brake: 'S', clock: '[ ]', console: '~', hud: 'H', ghost: 'G', ping: 'Q', mic: 'V', talk: 'T', nitrous: 'Shift',
   },
   abxy: {
     move: 'L', look: 'R', run: 'LS', interact: 'A', handbrake: 'B', reset: 'Y',
-    throttle: 'RT', brake: 'LT', clock: 'D-pad ◀ ▶', console: 'Menu', hud: 'Menu', ghost: 'Menu', ping: 'RB', mic: 'RS', talk: 'X',
+    throttle: 'RT', brake: 'LT', clock: 'D-pad ◀ ▶', console: 'Menu', hud: 'Menu', ghost: 'Menu', ping: 'RB', mic: 'RS', talk: 'X', nitrous: 'LB',
   },
   bayx: {
     move: 'L', look: 'R', run: 'LS', interact: 'B', handbrake: 'A', reset: 'X',
-    throttle: 'ZR', brake: 'ZL', clock: 'D-pad ◀ ▶', console: '+', hud: '+', ghost: '+', ping: 'R', mic: 'RS', talk: 'Y',
+    throttle: 'ZR', brake: 'ZL', clock: 'D-pad ◀ ▶', console: '+', hud: '+', ghost: '+', ping: 'R', mic: 'RS', talk: 'Y', nitrous: 'L',
   },
   numbered: {
     move: 'L', look: 'R', run: 'L3', interact: 'South', handbrake: 'East', reset: 'North',
-    throttle: 'R2', brake: 'L2', clock: 'D-pad ◀ ▶', console: 'Start', hud: 'Start', ghost: 'Start', ping: 'R1', mic: 'R3', talk: 'West',
+    throttle: 'R2', brake: 'L2', clock: 'D-pad ◀ ▶', console: 'Start', hud: 'Start', ghost: 'Start', ping: 'R1', mic: 'R3', talk: 'West', nitrous: 'L1',
   },
   generic: {
     move: 'L', look: 'R', run: 'LS', interact: 'South', handbrake: 'East', reset: 'North',
-    throttle: 'RT', brake: 'LT', clock: 'D-pad ◀ ▶', console: 'Start', hud: 'Start', ghost: 'Start', ping: 'RB', mic: 'RS', talk: 'West',
+    throttle: 'RT', brake: 'LT', clock: 'D-pad ◀ ▶', console: 'Start', hud: 'Start', ghost: 'Start', ping: 'RB', mic: 'RS', talk: 'West', nitrous: 'LB',
   },
   touch: {
     move: 'Stick', look: 'Drag', run: 'Run', interact: 'Enter car', handbrake: 'Handbrake', reset: 'Reset',
-    throttle: 'Stick ▲', brake: 'Brake', clock: 'Menu', console: 'Menu', hud: 'Menu', ghost: 'Menu', ping: 'Ping', mic: 'Menu', talk: '',
+    throttle: 'Stick ▲', brake: 'Brake', clock: 'Menu', console: 'Menu', hud: 'Menu', ghost: 'Menu', ping: 'Ping', mic: 'Menu', talk: '', nitrous: 'Nitrous',
   },
 } as const satisfies Record<GlyphFamily, Record<ControlAction, string>>
 
@@ -77,10 +79,12 @@ const FACE: ReadonlySet<ControlAction> = new Set(['interact', 'handbrake', 'rese
 
 /**
  * The glyph for an action in a family ('' when the family has no such control). With one hand on a pad, `hand` left,
- * talk is the d-pad's up (gamepad.ts reads no west button for that hand), named as the pad prints it.
+ * talk is the d-pad's up (gamepad.ts reads no west button for that hand), named as the pad prints it; and either one
+ * hand holds select for the nitrous (its shoulder is the glance).
  */
 export function glyph(action: ControlAction, family: GlyphFamily, hand: PadHand = 'both'): string {
   if (action === 'talk' && hand === 'left' && isPadFamily(family)) return padButtonName(family, PAD.up)
+  if (action === 'nitrous' && hand !== 'both' && isPadFamily(family)) return padButtonName(family, PAD.select)
   return GLYPHS[family]?.[action] ?? ''
 }
 
@@ -145,7 +149,7 @@ const FOOT_ALL: readonly Row[] = [
   ['hud', 'Hide the HUD'], ['ghost', 'Ghost view'],
 ]
 const DRIVE_ALL: readonly Row[] = [
-  ['move', 'Steer'], ['throttle', 'Accelerate'], ['brake', 'Brake · reverse'], ['handbrake', 'Handbrake'],
+  ['move', 'Steer'], ['throttle', 'Accelerate'], ['brake', 'Brake · reverse'], ['handbrake', 'Handbrake'], ['nitrous', 'Nitrous (hold)'],
   ['reset', 'Right the car'], ['interact', 'Leave the car'], ['ping', 'Ping a spot or a person'], ['look', 'Look around'],
   ['mic', 'Microphone on · mute'], ['clock', 'Clock −1 h / +1 h'], ['console', 'Ring-0 console'], ['hud', 'Hide the HUD'], ['ghost', 'Ghost view'],
 ]
@@ -207,8 +211,9 @@ export function controlHints(family: GlyphFamily, driving: boolean, scope: 'tips
       if (!out.some((h) => h.label === PAD_MENU_LABEL)) out.push({ action, glyph: hand === 'both' ? g : padMenuWord(family, hand), kind: glyphKind(action, family), label: PAD_MENU_LABEL })
       continue
     }
-    // A left hand talks with the d-pad's up (gamepad.ts PadHand), so its row names that button as the pad prints it.
-    if (action === 'talk') {
+    // A left hand talks with the d-pad's up (gamepad.ts PadHand), and one hand holds select for the nitrous, so those
+    // rows name the button that works as the pad prints it.
+    if (action === 'talk' || action === 'nitrous') {
       out.push({ action, glyph: glyph(action, family, hand), kind: glyphKind(action, family, hand), label })
       continue
     }

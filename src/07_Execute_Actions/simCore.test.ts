@@ -26,13 +26,13 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CAR } from './car.ts'
+import { CAR, NITROUS } from './car.ts'
 import { BAYS } from './parking.ts'
 import { SimCore, type StepInput } from './simCore.ts'
 import { createSimHost } from './simHost.ts'
 import { bridgeBytes, PhysicsBridge, SLOT } from './sharedBridge.ts'
 import { PERSON, POSE, RUN, TRACK_KINDS, TRACK_POSE, WALK, type FromWorker, type SimInit } from './simProtocol.ts'
-import { auditCraft } from '../02_Define_The_Rules/ring0.ts'
+import { auditCraft, RING0 } from '../02_Define_The_Rules/ring0.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
 import { TrackFleet } from './trackFleet.ts'
 import { KERNEL, signalFor } from '../02_Define_The_Rules/civic.ts'
@@ -509,6 +509,80 @@ function seat(step: (o?: Partial<StepInput>) => ReturnType<SimCore['step']>, i: 
   assert.equal(s.driving, i)
 }
 const REVERSE = { steer: 0, fwd: 0, back: 1, handbrake: false }
+
+test('nitrous through the realm: the seated driver\'s valve burns the tank, the step says so, the limiter holds the cap, and a network room keeps the valve shut', async () => {
+  const { sim, poses, step } = await core(true)
+  // On foot: nothing to report, whatever the page asks.
+  let s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: true } })
+  assert.deepEqual(s.nitrous, [null])
+  assert.equal(s.wheels, null)
+  seat(step, 0)
+  s = step({ drive: IDLE })
+  assert.deepEqual(s.nitrous, [{ tank: 1, burning: false }], 'a full tank, shut')
+  assert.equal(s.wheels?.nitrous, false)
+  // Throttle alone burns nothing; the valve with it does, and the step reports the tank going down.
+  for (let k = 0; k < 30; k++) s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false } })
+  assert.deepEqual(s.nitrous, [{ tank: 1, burning: false }])
+  const before = poses[POSE.speed]
+  for (let k = 0; k < 60; k++) s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: true } })
+  assert.equal(s.nitrous[0]?.burning, true)
+  assert.equal(s.wheels?.nitrous, true)
+  assert.ok(Math.abs(s.nitrous[0]!.tank - (1 - 1 / NITROUS.burn)) < 0.02, `a second of the tank gone (${s.nitrous[0]!.tank.toFixed(3)})`)
+  assert.ok(poses[POSE.speed] - before > 6, `and a second of it gained ${(poses[POSE.speed] - before).toFixed(1)} m/s`)
+  plain(s)
+  // Anything but `true` from the page is a shut valve.
+  for (const odd of [1, 'yes', {}, null] as unknown[]) {
+    s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: odd as boolean } })
+    assert.equal(s.wheels?.nitrous, false, JSON.stringify(odd))
+  }
+  // At the cap: the limiter withholds the throttle, the car never passes it, the audit caps nothing and never panics,
+  // and the burn is one burn to the end of the tank.
+  for (let k = 0; k < 60 * NITROUS.refill; k++) s = step({ drive: IDLE })
+  assert.equal(s.nitrous[0]?.tank, 1)
+  const h = poses[POSE.heading]
+  step({ cmds: [{ c: 'recover', i: 0, x: OPEN.x, z: -1200, heading: 0 }] })
+  for (let k = 0; k < 60; k++) step({ drive: IDLE })
+  step({ cmds: [{ c: 'dbgVelocity', i: 0, x: 0, y: 0, z: RING0.maxVelocity - 1.5 }] })
+  assert.ok(Number.isFinite(h))
+  let top = 0, burns = 0, was = false, limited = 0
+  for (let k = 0; k < 60 * (NITROUS.burn + 2); k++) {
+    s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: true } })
+    top = Math.max(top, Math.abs(poses[POSE.speed]))
+    const lit = s.nitrous[0]?.burning === true
+    if (lit && !was) burns++
+    was = lit
+    if (s.haptics.limited) limited++
+  }
+  assert.ok(top <= RING0.maxVelocity, `top speed ${top.toFixed(2)} m/s under the cap of ${RING0.maxVelocity}`)
+  assert.ok(top > RING0.maxVelocity - 0.6, `at the limiter (${top.toFixed(2)} m/s)`)
+  assert.ok(limited > 30, `the limiter cut in on ${limited} steps`)
+  assert.equal(burns, 1, 'one burn through every turn of the limiter')
+  assert.equal(s.kernel.audit.panic, null)
+  assert.equal(sim.halted, false)
+  // In a network room the room's authority replays the wheel's command, which carries no valve: the realm keeps it shut.
+  for (let k = 0; k < 900 && poses[POSE.speed] > 0.2; k++) s = step({ drive: { steer: 0, fwd: 0, back: 1, handbrake: false } })
+  for (let k = 0; k < 60 * NITROUS.refill; k++) s = step({ drive: IDLE })
+  assert.equal(s.driving, 0)
+  assert.equal(s.nitrous[0]?.tank, 1)
+  // (Rolling backwards under the reverse the brake pedal becomes, forward throttle is a brake, and nothing burns.)
+  for (let k = 0; k < 240; k++) s = step({ drive: { steer: 0, fwd: 0, back: 1, handbrake: false } })
+  assert.ok(poses[POSE.speed] < -1, `reversing at ${poses[POSE.speed].toFixed(1)} m/s`)
+  s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: true } })
+  assert.equal(s.wheels?.nitrous, true, 'the valve is open')
+  assert.deepEqual(s.nitrous, [{ tank: 1, burning: false }], 'and lights nothing against the roll')
+  for (let k = 0; k < 900 && poses[POSE.speed] < -0.2; k++) s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false } })
+  for (let k = 0; k < 30; k++) s = step({ drive: { steer: 0, fwd: 0, back: 0, handbrake: true } })
+  s = step({ cmds: [{ c: 'room', on: true }] })
+  for (let k = 0; k < 30; k++) s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: true } })
+  assert.equal(s.driving, 0, 'still at the wheel in the room')
+  assert.ok(poses[POSE.speed] > 1, `driving in it (${poses[POSE.speed].toFixed(1)} m/s)`)
+  assert.equal(s.wheels?.nitrous, false, 'shut in a room')
+  assert.deepEqual(s.nitrous, [{ tank: 1, burning: false }])
+  s = step({ cmds: [{ c: 'room', on: false }] })
+  assert.equal(s.driving, 0)
+  for (let k = 0; k < 30; k++) s = step({ drive: { steer: 0, fwd: 1, back: 0, handbrake: false, nitrous: true } })
+  assert.equal(s.nitrous[0]?.burning, true, 'and the driver\'s again outside it')
+})
 
 test('boot waits for the crowd\'s first reading even when it lands in a later task, as the GPU\'s does', async () => {
   const crowd = new FakeCrowd()

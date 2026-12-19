@@ -17,7 +17,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GROUND_COLLIDERS, Physics, RAPIER } from './physics.ts'
-import { ackermann, CAR, corridorDistance, Fleet, PASSAGE_SETTLE, ROUTE_AHEAD, type Vehicle, CAR_TUNE_RANGE } from './vehicles.ts'
+import { ackermann, CAR, corridorDistance, Fleet, NITROUS, PASSAGE_SETTLE, ROUTE_AHEAD, type Vehicle, CAR_TUNE_RANGE } from './vehicles.ts'
+import { nitrousStep, type CarRig } from './carRig.ts'
+import { nitrousReading } from './car.ts'
+import { RING0 } from '../02_Define_The_Rules/ring0.ts'
 import { CROWD_STALE_S } from './simCore.ts'
 import { MODES, POSE } from './simProtocol.ts'
 import { Driver } from '../06_Make_Decisions/traffic.ts'
@@ -1135,4 +1138,253 @@ test('a fleet on tracks: zero jams behind a parked car on the lane: a follower q
   assert.equal(b.mode, 'parked', 'the parked car stays where it was left')
   assert.equal(fleet.bouncer.counts[1], 0)
   assert.equal(fleet.bouncer.counts[3], 0)
+})
+
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+// Nitrous (car.ts NITROUS): a tank the seated driver burns for a few seconds of far more drive
+
+test('nitrous, one substep\'s rule: lights on a fifth of a tank or more, burns NITROUS.burn seconds, refills in NITROUS.refill, and only a driver pulling forward burns', () => {
+  const tank = (nitrous: number, burning = false) => ({ nitrous, burning, lull: 0 }) as unknown as CarRig
+  const go = { throttle: 1, brake: 0, steer: 0 }
+  // A full tank burns for NITROUS.burn seconds of substeps, then is empty and no longer burning.
+  const r = tank(1)
+  let burnt = 0
+  for (let k = 0; k < 60 * 10 && nitrousStep(r, true, go, false, 'player', 10, H); k++) burnt++
+  assert.ok(Math.abs(burnt * H - NITROUS.burn) <= 2 * H, `${(burnt * H).toFixed(2)} s`)
+  assert.ok(r.nitrous <= H / NITROUS.refill + 1e-12, `spent (${r.nitrous})`)
+  assert.equal(r.burning, false)
+  // The valve held open on the empty tank lights nothing until NITROUS.ready of it is back, then burns that away.
+  let waited = 0
+  while (!nitrousStep(r, true, go, false, 'player', 10, H)) { waited++; assert.ok(waited < 60 * 30, 'never lit again') }
+  assert.ok(Math.abs(waited * H - NITROUS.ready * NITROUS.refill) <= 2 * H, `${(waited * H).toFixed(2)} s to the first relight`)
+  // Shut, an empty tank is full in NITROUS.refill seconds, and never more than full.
+  const e = tank(0)
+  for (let t = 0; t < NITROUS.refill + 1; t += H) assert.equal(nitrousStep(e, false, go, false, 'player', 10, H), false)
+  assert.equal(e.nitrous, 1)
+  // A burn that is running goes on under the relight level; one that was shut does not start there.
+  const low = tank(NITROUS.ready / 2, true)
+  assert.equal(nitrousStep(low, true, go, false, 'player', 10, H), true)
+  const shut = tank(NITROUS.ready / 2, false)
+  assert.equal(nitrousStep(shut, true, go, false, 'player', 10, H), false)
+  // Who and when: only mode 'player', only with the throttle open and the brakes off, never rolling backwards.
+  for (const [what, args] of [
+    ['an AI car', [true, go, false, 'ai', 10]],
+    ['a parked car', [true, go, false, 'parked', 0]],
+    ['no throttle for longer than the lull', [true, { throttle: 0, brake: 0, steer: 0 }, false, 'player', 10]],
+    ['reverse', [true, { throttle: -1, brake: 0, steer: 0 }, false, 'player', 0]],
+    ['braking', [true, { throttle: 1, brake: 0.2, steer: 0 }, false, 'player', 10]],
+    ['the handbrake', [true, go, true, 'player', 10]],
+    ['rolling backwards', [true, go, false, 'player', -2]],
+    ['the valve shut', [false, go, false, 'player', 10]],
+    ['a valve that is not a boolean', [1 as unknown as boolean, go, false, 'player', 10]],
+  ] as const) {
+    const c = tank(1, true)
+    c.lull = NITROUS.lull
+    assert.equal(nitrousStep(c, args[0], args[1], args[2], args[3], args[4], H), false, what)
+    assert.equal(c.burning, false, what)
+    assert.equal(c.nitrous, 1, `${what}: nothing burnt`)
+    assert.equal(c.lull, 0)
+  }
+  // A lull: a running burn outlasts a throttle closed for NITROUS.lull seconds (the limiter at the cap), emptying the
+  // tank all the while; a longer one puts it out, and no burn starts on a closed throttle.
+  const coast = { throttle: 0, brake: 0, steer: 0 }
+  const l = tank(1)
+  assert.equal(nitrousStep(l, true, coast, false, 'player', 10, H), false, 'nothing lights without throttle')
+  assert.equal(nitrousStep(l, true, go, false, 'player', 10, H), true)
+  let through = 0
+  while (nitrousStep(l, true, coast, false, 'player', 10, H)) { through++; assert.ok(through < 600) }
+  assert.ok(Math.abs(through * H - NITROUS.lull) <= 2 * H, `${(through * H).toFixed(3)} s of lull`)
+  assert.ok(l.nitrous < 1 - (through * H) / NITROUS.burn + 2 * H, 'the tank emptied through it')
+  // Throttle back inside the lull: the same burn, and the lull starts again from nothing.
+  const m = tank(1)
+  nitrousStep(m, true, go, false, 'player', 10, H)
+  let turns = 0
+  while (m.nitrous > 0) {
+    assert.equal(nitrousStep(m, true, turns % 6 < 3 ? coast : go, false, 'player', 10, H), true, `substep ${turns}: three closed in every six, as at the cap, and one burn to the end of the tank`)
+    assert.ok(++turns < 600)
+  }
+  assert.ok(Math.abs(turns * H - NITROUS.burn) <= 2 * H, `the whole tank in ${(turns * H).toFixed(2)} s, throttle or none`)
+  // A brake, the handbrake, reverse or the valve let go inside a lull ends it at once.
+  for (const [what, args] of [
+    ['a brake', [true, { throttle: 0, brake: 1, steer: 0 }, false]],
+    ['the handbrake', [true, coast, true]],
+    ['reverse', [true, { throttle: -0.2, brake: 0, steer: 0 }, false]],
+    ['the valve let go', [false, coast, false]],
+    ['a throttle that is not a number', [true, { throttle: Number.NaN, brake: 0, steer: 0 }, false]],
+  ] as const) {
+    const c = tank(1)
+    nitrousStep(c, true, go, false, 'player', 10, H)
+    assert.equal(nitrousStep(c, true, coast, false, 'player', 10, H), true)
+    assert.equal(nitrousStep(c, args[0], args[1], args[2], 'player', 10, H), false, what)
+  }
+  // Broken numbers: a tank that is not a number is empty, more than full is full, and a step of no time changes nothing.
+  for (const bad of [Number.NaN, -3, -Infinity]) {
+    const c = tank(bad)
+    assert.equal(nitrousStep(c, true, go, false, 'player', 10, H), false)
+    assert.ok(c.nitrous >= 0 && c.nitrous <= H / NITROUS.refill + 1e-12)
+  }
+  const over = tank(40)
+  nitrousStep(over, false, go, false, 'player', 10, H)
+  assert.equal(over.nitrous, 1)
+  for (const h of [0, -H, Number.NaN, Infinity]) {
+    const c = tank(0.5, true)
+    assert.equal(nitrousStep(c, true, go, false, 'player', 10, h), false, `h = ${h}`)
+    assert.equal(c.nitrous, 0.5)
+  }
+  // The page's reading of it (the HUD's gauge).
+  assert.deepEqual(nitrousReading(1, false), { level: 1, burning: false, ready: true })
+  assert.deepEqual(nitrousReading(NITROUS.ready / 2, false), { level: NITROUS.ready / 2, burning: false, ready: false })
+  assert.deepEqual(nitrousReading(NITROUS.ready / 2, true), { level: NITROUS.ready / 2, burning: true, ready: true })
+  assert.deepEqual(nitrousReading(Number.NaN, false), { level: 0, burning: false, ready: false })
+  assert.deepEqual(nitrousReading(9, false), { level: 1, burning: false, ready: true })
+  assert.ok(Object.isFrozen(NITROUS))
+})
+
+/** A full tank with nothing burning, written straight into the rig (the tests' Fleet exposes it): a car as it is built. */
+function refill(fleet: Fleet, v: Vehicle): void {
+  const r = fleet.rig(v) as { nitrous: number; burning: boolean; lull: number }
+  r.nitrous = 1; r.burning = false; r.lull = 0
+}
+
+/**
+ * Drives `v` flat out for `seconds` with a person seated, the valve as given, under the kernel's own limiter (simCore.ts
+ * #control: no throttle within 0.5 m/s of the cap; a bare Fleet has none). Returns the speed at each second, the top
+ * speed, the seconds burnt and how many separate burns that was.
+ */
+function flatOut(fleet: Fleet, step: (frames?: number) => void, v: Vehicle, seconds: number, valve: boolean, steer = 0): { each: number[]; top: number; burnt: number; burns: number } {
+  const each: number[] = []
+  let top = 0, burnt = 0, burns = 0, was = false
+  for (let k = 0; k < Math.round(seconds / H); k++) {
+    fleet.drive(v, { throttle: fleet.speed(v) >= RING0.maxVelocity - 0.5 ? 0 : 1, brake: 0, steer }, false, true, valve)
+    fleet.think(H, 0)
+    step()
+    const lit = fleet.burning(v)
+    if (lit) burnt++
+    if (lit && !was) burns++
+    was = lit
+    top = Math.max(top, Math.abs(fleet.speed(v)))
+    if (k % 60 === 59) each.push(fleet.speed(v))
+  }
+  return { each, top, burnt: burnt * H, burns }
+}
+
+for (const [name, suv] of kinds) {
+  test(`nitrous, ${name}: a burn from rest nearly doubles the first four seconds, empties the tank in NITROUS.burn seconds and adds no slip; the Ring-0 cap stands`, async () => {
+    const { fleet, step } = await rig()
+    const plain = pick(fleet, suv)
+    /** Sets the car down again near the south edge of the ground (physics.ts: 1.6 km either side of the city centre), 3 km of it ahead, with a full tank. */
+    const again = (speed = 0) => {
+      plain.mode = 'parked'
+      fleet.think(H, 0)
+      place(fleet, step, plain, TRACK_X, -1200, 0, speed)
+      plain.mode = 'player'
+      refill(fleet, plain)
+    }
+    again()
+    const without = flatOut(fleet, step, plain, 4, false)
+    assert.equal(fleet.nitrous(plain), 1, 'the valve shut: the tank untouched')
+    assert.equal(without.burnt, 0)
+
+    // The same car, set down again with a full tank, the valve open.
+    again()
+    const lit = flatOut(fleet, step, plain, 4, true)
+    assert.ok(Math.abs(lit.burnt - NITROUS.burn) <= 3 * H, `burnt for ${lit.burnt.toFixed(2)} s`)
+    assert.equal(lit.burns, 1, 'one burn')
+    assert.ok(fleet.nitrous(plain) < 0.02, `the tank is spent (${fleet.nitrous(plain).toFixed(3)})`)
+    const kmh = (v: number) => (v * 3.6).toFixed(0)
+    assert.ok(lit.each[3] > without.each[3] * 1.6, `${kmh(lit.each[3])} km/h after four seconds against ${kmh(without.each[3])}`)
+    assert.ok(lit.each[3] * 3.6 > 85, `about a hundred after four seconds (${kmh(lit.each[3])} km/h)`)
+    for (let i = 0; i < 4; i++) assert.ok(lit.each[i] > without.each[i], `faster at ${i + 1} s`)
+    assert.equal(fleet.flipped(plain), false)
+    // Held open for half a minute more: it relights each time NITROUS.ready of the tank is back, and under the kernel's
+    // limiter the car rides the cap without passing it, each burn one burn (no stutter as the limiter cuts in and out).
+    const long = flatOut(fleet, step, plain, 22, true)
+    assert.ok(long.top <= RING0.maxVelocity, `top speed ${long.top.toFixed(2)} m/s under the cap of ${RING0.maxVelocity}`)
+    assert.ok(long.top > RING0.maxVelocity - 1, `and it does reach it (${long.top.toFixed(2)} m/s)`)
+    const cycle = NITROUS.ready * (NITROUS.refill + NITROUS.burn)
+    assert.ok(long.burns >= Math.floor(22 / cycle) - 1 && long.burns <= Math.ceil(22 / cycle) + 1, `${long.burns} burns in 22 s, one every ${cycle.toFixed(1)} s`)
+    assert.ok(Math.abs(long.burnt - long.burns * NITROUS.ready * NITROUS.burn) < 1.5, `${long.burnt.toFixed(2)} s burnt in ${long.burns} burns`)
+    assert.equal(fleet.flipped(plain), false)
+    // From a full tank at the cap: the limiter closes the throttle in short turns and the burn runs through them, once.
+    again(RING0.maxVelocity - 1)
+    flatOut(fleet, step, plain, 4, false)
+    assert.equal(fleet.nitrous(plain), 1)
+    assert.ok(fleet.speed(plain) > RING0.maxVelocity - 1, `at the cap on the engine alone (${fleet.speed(plain).toFixed(2)} m/s)`)
+    const capped = flatOut(fleet, step, plain, NITROUS.burn + 1, true)
+    assert.equal(capped.burns, 1, 'one burn at the cap, not one for every turn of the limiter')
+    assert.ok(Math.abs(capped.burnt - NITROUS.burn) <= 0.1, `${capped.burnt.toFixed(2)} s`)
+    assert.ok(capped.top <= RING0.maxVelocity, `${capped.top.toFixed(2)} m/s`)
+  })
+}
+
+test('nitrous at full lock from rest and from a roll: the rear slips no more than the engine alone makes it, and the car stays on its wheels', async () => {
+  const { fleet, step } = await rig()
+  const v = pick(fleet, false)
+  /** The widest angle between where the car points and where it goes, over `seconds` flat out at `steer`, rad. */
+  const slipOf = (speed: number, valve: boolean, seconds: number): number => {
+    v.mode = 'parked'
+    fleet.think(H, 0)
+    place(fleet, step, v, TRACK_X, -900, 0, speed)
+    v.mode = 'player'
+    refill(fleet, v)
+    let worst = 0
+    for (let k = 0; k < Math.round(seconds / H); k++) {
+      fleet.drive(v, { throttle: 1, brake: 0, steer: CAR.maxSteer }, false, true, valve)
+      fleet.think(H, 0)
+      step()
+      const vel = fleet.velocity(v), hd = fleet.heading(v)
+      const lateral = vel.x * Math.cos(hd) - vel.z * Math.sin(hd)
+      worst = Math.max(worst, Math.abs(Math.atan2(lateral, Math.max(1, Math.abs(fleet.speed(v))))))
+    }
+    assert.equal(fleet.flipped(v), false, `on its wheels (from ${speed} m/s, valve ${valve})`)
+    return worst
+  }
+  for (const speed of [0, 22]) {
+    const plain = slipOf(speed, false, 4), lit = slipOf(speed, true, 4)
+    assert.ok(lit <= plain + 0.05, `from ${speed} m/s: ${(lit * 57.3).toFixed(1)}° with the tank lit, ${(plain * 57.3).toFixed(1)}° without`)
+  }
+})
+
+test('only a person seated at the wheel opens the valve: not a script, not an AI, not a parked car; it shuts with the first think() that finds no drive()', async () => {
+  const { fleet, step } = await rig()
+  const v = pick(fleet, false)
+  const ai = fleet.vehicles.find((c) => c !== v)!
+  v.mode = 'player'
+  place(fleet, step, v, TRACK_X, 0, 0)
+  const go = { throttle: 1, brake: 0, steer: 0 }
+  // A script's command (nobody seated) asks for it: refused, and nothing burns.
+  for (let k = 0; k < 30; k++) { fleet.drive(v, go, false, false, true); fleet.think(H, 0); step() }
+  assert.equal(fleet.valve(v), false)
+  assert.equal(fleet.burning(v), false)
+  assert.equal(fleet.nitrous(v), 1)
+  // An AI's car and a parked one, asked the same way with a seat claimed: the seat is a player car's alone.
+  ai.mode = 'ai'
+  fleet.drive(ai, go, false, true, true)
+  assert.equal(fleet.valve(ai), false)
+  ai.mode = 'parked'
+  fleet.drive(ai, go, false, true, true)
+  assert.equal(fleet.valve(ai), false)
+  // Seated: it opens and burns.
+  for (let k = 0; k < 30; k++) { fleet.drive(v, go, false, true, true); fleet.think(H, 0); step() }
+  assert.equal(fleet.valve(v), true)
+  assert.equal(fleet.burning(v), true)
+  assert.ok(fleet.nitrous(v) < 1)
+  // Anything but `true` is shut.
+  fleet.drive(v, go, false, true, 1 as unknown as boolean)
+  assert.equal(fleet.valve(v), false)
+  fleet.drive(v, go, false, true, true)
+  assert.equal(fleet.valve(v), true)
+  // The driver is gone (a frame with no drive()): the valve shuts with the seat, and the burn stops with the next substep.
+  fleet.think(H, 0)
+  assert.equal(fleet.valve(v), true, 'this frame had its drive()')
+  fleet.think(H, 0)
+  assert.equal(fleet.valve(v), false)
+  step()
+  assert.equal(fleet.burning(v), false)
+  const left = fleet.nitrous(v)
+  // Left alone it refills, and is full again in no more than NITROUS.refill seconds.
+  for (let t = 0; t < NITROUS.refill; t += H) { fleet.think(H, 0); step() }
+  assert.ok(left < 1 && fleet.nitrous(v) === 1, `from ${left.toFixed(2)} to ${fleet.nitrous(v)}`)
+  // The pose buffer's stride is what it was: a driven car's nitrous travels in the step state, not here.
+  assert.equal(POSE.stride, 28)
 })
