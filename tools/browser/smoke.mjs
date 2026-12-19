@@ -520,10 +520,13 @@ class Page {
         crowdFrames: s.process.crowdFrames, fps: s.output.fps, ghost: s.output.ghost, matrix: s.output.matrix,
         x: a.x, z: a.z, yaw: e.input.yaw, pitch: e.input.pitch, driving: e.sim.state.driving, errors: S.errors().slice(0, 5) } })()`)
   }
-  /** Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. */
-  async frames(n) {
+  /**
+   * Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. `ms`
+   * is how long they may take: a minute, unless the caller knows the frames it waits for are slow ones.
+   */
+  async frames(n, ms = 60_000) {
     const start = await this.eval('window.__smokeFrames')
-    await this.waitFor(`window.__smokeFrames >= ${start + n}`, 60_000)
+    await this.waitFor(`window.__smokeFrames >= ${start + n}`, ms)
   }
   key(type, code, key, vk) {
     return this.b.send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text: type === 'keyDown' && key.length === 1 ? key : undefined })
@@ -3248,7 +3251,14 @@ const SCENARIOS = {
         check(held.tier === 4 && held.reason === 'held' && held.held === 4 && held.mapSize === 4096 && held.far === 240 && held.radius === 2.5 && Math.abs(held.ratio - 0.5) < 1e-9,
           'peak: the in-page model\'s hold on the GPU brings Peak down to Ultra and gives the penumbra and the pixels back', JSON.stringify(held))
         await p.eval('window.__SIM__.engine.holdQuality(null)')
-        await p.frames(10)
+        // The frames straight after a stretch at Peak are the slowest of the whole run on the software adapter (it is
+        // still working through Peak's 8192-wide shadow atlas): ten of them took 23 to 29 s on the runners that passed,
+        // and over the old minute on the slower runners GitHub also hands out, where every scenario runs about 1.7 times
+        // as long (main's own first run on bb6ce91 failed here, as did the first branch merged onto it). They are given
+        // four minutes, and the time they took is printed, so a log says how near a runner came.
+        const waited = Date.now()
+        await p.frames(10, 240_000)
+        info('peak: the ten frames after the hold is released', `${((Date.now() - waited) / 1000).toFixed(1)} s`)
         const released = await p.eval(PEAK_STATE)
         check(released.tier === 4 && released.held === null && released.mapSize === 4096, 'peak: the release keeps Ultra: Peak is not allocated again at the end of an answer', JSON.stringify(released))
         await p.command('quality 5', /tier 5 Peak \(fixed\)/)

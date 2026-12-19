@@ -4200,6 +4200,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **The Peak check waits long enough for a slow runner.** The browser job's `peak` scenario failed with "timed out
+  after 60000 ms waiting for window.__smokeFrames" on main's own first run of bb6ce91, which passed when run again,
+  and on the first branch merged onto it. Both failures were on a runner where every scenario of the job took about
+  1.7 times as long as on the runs that passed (the other half of the job, on another runner, kept its usual
+  times), and both stopped at the same line: the ten animation frames the scenario waits for after the in-page
+  model's hold on the GPU is released. Those are the slowest frames of the run on the software adapter, which is
+  still working through Peak's 8192-wide shadow atlas: about 23 and 29 s by the log's stamps on two runs that
+  passed, 39 and 49 s in the cloud container's Chromium, against a limit of a minute. `frames()` in `tools/browser/smoke.mjs` now takes how long
+  its frames may take, that one wait is given four minutes, and the scenario prints how long the ten frames took, so
+  a log says how near a runner came. Nothing in the page changes. Not shown: the scenario passing on one of the slow
+  runners, which no one can ask for.
+
 - **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
   job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
   comparison at 3840x2160 named six boxes of the first walk's card (the most its row lists), all under the card's
