@@ -38,6 +38,8 @@ export interface ConsoleDeps {
   contained: () => boolean
   /** Where the console lessons' finished marks are kept (App.tsx: the page's local storage under LESSONS_KEY). */
   lessons?: TerminalBridge['lessons']
+  /** The page's language settings for `lang` (App.tsx: src/lang/browser.ts langBridge), as the city's console has them. */
+  lang?: TerminalBridge['lang']
   now?: () => number
 }
 
@@ -168,5 +170,5 @@ export function consoleBridge(brand: TerminalBridge['brand'], deps: ConsoleDeps)
     forget: (name?: string) => kept().then((f) => f.forget(name)),
     log: () => (file ? file.log() : []),
   }
-  return { ...base, operator, model, ...(deps.lessons && { lessons: deps.lessons }) }
+  return { ...base, operator, model, ...(deps.lessons && { lessons: deps.lessons }), ...(deps.lang && { lang: deps.lang }) }
 }
