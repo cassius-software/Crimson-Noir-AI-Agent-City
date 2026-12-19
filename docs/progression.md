@@ -300,7 +300,8 @@ console's own `train` and `reroll`, and a refusal is said on the card's one poli
 - **Ways in.** The HUD's chip is a button on a wide screen, a phone's whole header panel is one (a clear button over
   the panel, so the target is the panel and not a thin line), and the Menu has a Progress item after Console
   (`04_Connect_Hardware/menuItems.ts`, the one list the touch Menu and the pad's menu both read). The Menu offers
-  none under the console, where the card never shows.
+  none under the console, where the card never shows. The item's word comes from the language catalogs
+  (`menu.progress` in `src/lang/en/menu.ts`); the card itself, like the HUD, is English for now.
 - **With the quiet screen** (`idleFade.ts`). The standing rests with the `status` group, on the wide chip and in a
   phone's header alike, and a fresh check holds the glass that shows it out of the rest (`data-fade` is left off
   while `cue` is set), so a payout is never read at 0.3. A phone's header stays a panel first: at rest its button

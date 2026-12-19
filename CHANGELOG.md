@@ -24,7 +24,9 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   not; the surprises' odds, the count to the sure bonus and the bonuses and finds so far; and what pays in the city.
   Every line is the keeper's (`progress.ts` `cardOf`), and the buttons are the console's own `train` and `reroll`.
   - **Ways in:** a click on the HUD's chip (a button now), a tap on a phone's header panel (the whole panel is the
-    target), and a Progress item after Console in the Menu, which the touch Menu and a pad's menu both read.
+    target), and a Progress item after Console in the Menu, which the touch Menu and a pad's menu both read. Its
+    word comes from the language catalogs (`menu.progress`), in English and the four preview languages (those four
+    written by Claude, not read by a native speaker); the card's own words are English for now.
   - **One card at a time:** opening it puts the wardrobe, a shop's card or a home's doorstep card away; the console,
     any of those opening, or a halt puts it away. Under the console the Menu offers no Progress item.
   - **Input:** the city's keys and mouse are held under it as under the other cards, by an effect of its own in
