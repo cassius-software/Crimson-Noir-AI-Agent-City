@@ -640,12 +640,12 @@ return { at, doneAt, old, booted, installed, cold, ...r, ...seen, again, WAITING
 const SPEECH_OFFER = String.raw`
 const read = own.shellSpeechFetch()
 const pin = own.SPEECH_PACK
-if (read === null) return { shell: false, pin }
+if (read === null) return { lent: false, pin }
 const t0 = performance.now()
 let offered = null
 let error = null
 try { offered = await own.speechOffered(read) } catch (e) { error = said(e) }
-return { shell: true, pin, offered, error, ms: Math.round(performance.now() - t0) }`
+return { lent: true, pin, offered, error, ms: Math.round(performance.now() - t0) }`
 
 /**
  * One file of the pack read whole through the shell by the page's own fetchSpeechFile (each piece app_speech_read
@@ -720,8 +720,8 @@ async function speechThroughShell(what) {
   try {
     const offer = await page(SPEECH_OFFER)
     const pin = offer.pin
-    check(offer.shell, `${what}: the page's own shellSpeechFetch (${SHELL}) finds the shell`, offer)
-    if (!offer.shell) return
+    check(offer.lent, `${what}: the page's own shellSpeechFetch (${SHELL}) finds the shell`, offer)
+    if (!offer.lent) return
     check(offer.offered === true && offer.error === null,
       `${what}: the speech pack's manifest, read through the shell (app_speech_read), offers the page's pin, ${pin.id}`,
       offer)

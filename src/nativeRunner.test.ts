@@ -479,7 +479,7 @@ test(SPEECH_E2E_TEST, async () => {
     return await f(win, args) as Record<string, unknown>
   }
   const offer = await inPage(raw('SPEECH_OFFER'), {})
-  assert.deepEqual([offer.shell, offer.offered, offer.error, offer.pin], [true, true, null, pin])
+  assert.deepEqual([offer.lent, offer.offered, offer.error, offer.pin], [true, true, null, pin])
   assert.ok(Number.isInteger(offer.ms))
   for (const f of pin.files) {
     const r = await inPage(raw('SPEECH_FILE'), {}, f.file)
@@ -495,7 +495,7 @@ test(SPEECH_E2E_TEST, async () => {
   assert.deepEqual([(await inPage(raw('SPEECH_OFFER'), { none: true })).offered], [false])
   const missing = await inPage(raw('SPEECH_FILE'), { none: true }, pin.files[0].file)
   assert.match((missing.error as { message: string }).message, /did not send .* \(HTTP 404\)/)
-  assert.deepEqual(await inPage(raw('SPEECH_OFFER'), null), { shell: false, pin })
+  assert.deepEqual(await inPage(raw('SPEECH_OFFER'), null), { lent: false, pin })
 })
 
 test('main sets GGML_NO_BACKTRACE first, where the runner is compiled, so llama.cpp never starts a debugger on the app', () => {
