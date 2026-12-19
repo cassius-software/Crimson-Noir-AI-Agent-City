@@ -188,6 +188,6 @@ test('the HUD shows the way in only at the wheel of a stopped car; the Menu has 
   assert.ok(app.includes('const askGarage = useCallback(() => { engineRef.current?.openGarage() }, [])'), 'the chip and the Menu ask the engine, which checks')
   assert.match(app, /onBrowse=\{openStore\} onGarage=\{askGarage\}/)
   const menu = read('../04_Connect_Hardware/menuItems.ts')
-  assert.ok(menu.includes("...(host.onGarage ? [{ label: 'Garage', run: host.onGarage }] : []),"))
+  assert.ok(menu.includes("...(host.onGarage ? [{ id: 'garage', label: tr('menu.garage'), run: host.onGarage }] : []),"))
   assert.ok(read('../04_Connect_Hardware/TouchControls.tsx').includes('onGarage?: () => void'))
 })

@@ -35,7 +35,7 @@
  * What breaks if it is removed? The terminal cannot interpret a single line.
  */
 import type {
-  AccessBridge, ActEnd, ActEvent, ActsBridge, AgentBridge, AskResult, ConciergeBridge, EliteWrites, ExecResult, GateTether, GoalPlan, HalDevice, HardwareReport, HarnessReport, LanesBridge, LookBridge, LookChange, MemoryBridge, MicBridge, MindStatus, ModelBridge,
+  AccessBridge, ActEnd, ActEvent, ActsBridge, AgentBridge, AskResult, ConciergeBridge, EliteWrites, ExecResult, GateTether, GoalPlan, HalDevice, HardwareReport, HarnessReport, LangBridge, LanesBridge, LookBridge, LookChange, MemoryBridge, MicBridge, MindStatus, ModelBridge,
   NetBridge, NetReport, OperatorBridge, PendingAct, Piece, PingKind, PingPick, ProgressBridge, RecordBridge, RecruitBridge, Ring0Stats, RobotConsole, RobotRow, RunResult, SayResult, TerminalBridge, TopicBridge, VoiceStatus,
 } from './bridge.ts'
 import { offlineBridge } from './bridge.ts'
@@ -109,7 +109,7 @@ const CORE = [
   { name: 'time', usage: 'time [HH[:MM]]', summary: 'show or set the city clock' },
   { name: 'audio', usage: 'audio [on|off|0-100]', summary: 'show or set the soundscape' },
   { name: 'ghost', usage: 'ghost [on|off]', summary: 'ghost view: the physics shapes as code over the frame (view-only; G)' },
-  { name: 'rain', usage: 'rain [on|off]', summary: 'falling code on every surface, in world space; people and cars pass through each other (M)' },
+  { name: 'rain', usage: 'rain [on|off]', summary: 'binary code falling through the city as particles; people and cars pass through each other (M)' },
   { name: 'xr', usage: 'xr [vr|ar|off]', summary: 'the headset (WebXR over WebGPU): the status, enter VR or AR, or leave' },
   { name: 'render', usage: 'render [on|off]', summary: 'draw the city, or stop drawing it (physics, audio and this console keep running)' },
   { name: 'captions', usage: 'captions [on|off]', summary: 'closed captions for every sound: engines, signals, speech, pings (view-only)' },
@@ -121,6 +121,7 @@ const CORE = [
   { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
   { name: 'mic', usage: 'mic [on|off]', summary: "the microphone: the HUD's pill, the on-device voice detector and barge-in over Sloane; open as the city starts unless you muted it, and mute releases the device (V, the right stick's click, the pill, the touch Menu)" },
   { name: 'access', usage: 'access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|fade on|off|glass auto|on|off|reset]', summary: 'accessibility: high contrast for every card, a colour-vision filter over the frame (protan, deutan, tritan), the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad layout, the screen reader\'s lines, the on-screen keys, the interface resting while nothing needs it, the glass blurred or solid; kept between visits (?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade= ?glass= for one visit)' },
+  { name: 'lang', usage: 'lang [list|auto|<tag>]', summary: "the language of the page's words: the device's own by default, or one you pick (kept between visits; ?lang= for one visit); list shows each with how much of it is translated" },
   { name: 'goal', usage: 'goal <words...>', summary: 'tell the city a goal in plain words, as you would tell Sloane: what can be done now is done, the rest is explained' },
   { name: 'lanes', usage: 'lanes [ledger [verify]|stop]', summary: 'the team at work (Sloane\'s for a goal, or the first walk\'s swarm): each sub-agent\'s lane, its word, its reading or why it was isolated; ledger prints the fault chain; stop closes the lanes' },
   { name: 'progress', usage: 'progress [table|train <skill>|reroll|reset [--yes]]', summary: 'your level, XP, credits, hero points and skills; what a check pays; spend a skill increase or a hero point' },
@@ -1041,6 +1042,9 @@ export const CAR_PRESET_ARGS = ['stock', 'executive', 'crimson-noir', 'track', '
 export const CAR_STYLE_ARGS = ['sedan', 'pod', 'van', 'coach', 'courier', 'suv', 'coupe', 'utility', 'truck', 'agv', 'forklift'] as const
 /** `car`'s own first words; a slot's name is the other first word it takes. */
 const CAR_ACTIONS = ['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'] as const
+/** The words `lang` completes: auto, list and every offered language's tag (src/lang/locales.ts offered()), sorted by
+ *  code unit. The console does not import the catalogs; commands.test.ts pins this list to them. */
+export const LANG_ARGS = ['auto', 'de', 'en', 'es', 'fr', 'list', 'pt-BR'] as const
 
 /** Tab-completion candidates for arguments, keyed by the words before the one being completed. */
 const ARGS: Record<string, readonly string[]> = {
@@ -1075,6 +1079,7 @@ const ARGS: Record<string, readonly string[]> = {
   'access captions': ['huge', 'large', 'normal'],
   'access keys': ['auto', 'off', 'on'],
   'access glass': ['auto', 'off', 'on'],
+  lang: LANG_ARGS,
   'look body': LOOK_BODY_ARGS,
   'look hairStyle': [
     'afro', 'afro puff', 'bald', 'bob', 'box braids', 'braided bun', 'braided ponytail', 'braided updo', 'bun', 'bun with fade', 'buzz cut',
@@ -1311,6 +1316,12 @@ function accessOf(b: TerminalBridge): AccessBridge {
   const a = b.access
   if (!a) throw new Error('the accessibility settings are not available on this bridge')
   return a
+}
+
+function langOf(b: TerminalBridge): LangBridge {
+  const l = b.lang
+  if (!l) throw new Error('the language settings are not available on this bridge')
+  return l
 }
 
 function lanesOf(b: TerminalBridge): LanesBridge {
@@ -2153,6 +2164,21 @@ const HANDLERS: Record<Name, Handler> = {
     if (args.length !== 2) return fail(usage('access'))
     const r = a.set(args[0], args[1])
     return 'error' in r ? fail(r.error, usage('access')) : { lines: [sys(`access: ${r.line}`)] }
+  },
+
+  /** The page's language (src/lang/browser.ts): where it stands, the list with each one's coverage, or a switch (its line back). */
+  lang(args, b) {
+    let l: LangBridge
+    try {
+      l = langOf(b)
+    } catch (e) {
+      return fail(`lang: ${message(e)}`)
+    }
+    if (args.length === 0) return { lines: l.status().map(out) }
+    if (args.length !== 1) return fail(usage('lang'))
+    if (args[0] === 'list') return { lines: l.list().map(out) }
+    const r = l.set(args[0])
+    return 'error' in r ? fail(`lang: ${r.error}`, usage('lang')) : { lines: [sys(`lang: ${r.line}`)] }
   },
 
   /** A goal in plain words: the host plans it as Sloane would (06_Make_Decisions/intent.ts) and applies what it can now. */
