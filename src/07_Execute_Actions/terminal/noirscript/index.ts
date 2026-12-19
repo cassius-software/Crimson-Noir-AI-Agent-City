@@ -38,7 +38,7 @@ export { KEYWORDS, TYPE_NAMES } from './lexer.ts'
 export { INTRINSIC_NAMES } from './intrinsics.ts'
 export { f32Text } from './format.ts'
 export { FILE_LIMITS, MAX_SOURCE, compileProgram } from './program.ts'
-export type { NoirCompiled, NoirOut, NoirProgram, NoirRun, NoirStart, NoirStop } from './program.ts'
+export type { NoirCompiled, NoirListing, NoirOut, NoirProgram, NoirRun, NoirStart, NoirStop } from './program.ts'
 
 /**
  * What one line gave: the lines printed, the first error if any, the instructions it took, the names it declared,

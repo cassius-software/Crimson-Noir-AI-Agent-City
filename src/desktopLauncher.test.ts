@@ -17,7 +17,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import type { Server } from 'node:http'
 import { hostname, tmpdir } from 'node:os'
@@ -326,6 +326,14 @@ test('a browser already running on the profile is found by its SingletonLock, an
   const browser = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', `--user-data-dir=${profile}`], { stdio: 'ignore' })
   try {
     assert.equal(launcher.profileOwner(profile), null, 'no lock')
+    // It stands in for one only once /proc shows its command line. spawn() returns while the kernel is still starting
+    // the program, and Linux reads a command line as empty until the program's memory is laid out; a real browser has
+    // run a while before it writes its lock. So wait for it, and say what /proc held if it never comes.
+    const shown = (): string => { try { return readFileSync(`/proc/${browser.pid}/cmdline`, 'utf8') } catch (e) { return String(e) } }
+    for (const until = Date.now() + 10_000; existsSync('/proc/self') && !shown().includes(profile);) {
+      assert.ok(Date.now() < until, `the stand-in's command line never named its profile: /proc/${browser.pid}/cmdline holds ${JSON.stringify(shown().slice(0, 200))}`)
+      await new Promise((ok) => setTimeout(ok, 5))
+    }
     relock(`${hostname()}-${browser.pid}`)
     assert.equal(launcher.profileOwner(profile), browser.pid)
     relock(`another-host-${browser.pid}`)

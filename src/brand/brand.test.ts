@@ -10,7 +10,7 @@
  * glass of the fallbacks, on a control lying on either and on the filled crimson button. The test composites the
  * layers the way the browser does (the backdrop dimmed, the ink over it, the crimson light over that at its
  * strongest, a control's fill over that) and measures. It also pins that the fallbacks exist: no backdrop-filter,
- * reduced transparency, data-glass="solid", forced colours and reduced motion.
+ * reduced transparency (unless data-glass="clear"), data-glass="solid", forced colours and reduced motion.
  * What breaks if it is removed? A token could drift between the two files, a new text colour could go onto the glass
  * too dim to read against a bright sky, or a fallback could be dropped, and nothing would say so until a player could
  * not read a card at noon.
@@ -254,9 +254,12 @@ test('the solid glass is never lighter than the blurred glass, so a fallback can
 test('the fallbacks: no backdrop-filter, reduced transparency, the page\'s own switch, forced colours, reduced motion', () => {
   const swap = '--noir-glass-panel-alpha: var\\(--noir-glass-panel-solid\\);\\s*--noir-glass-card-alpha: var\\(--noir-glass-card-solid\\);\\s*--noir-glass-panel-filter: none;\\s*--noir-glass-card-filter: none;'
   assert.match(CSS, new RegExp(`@supports not \\(\\(backdrop-filter: blur\\(1px\\)\\) or \\(-webkit-backdrop-filter: blur\\(1px\\)\\)\\) \\{\\s*:root \\{\\s*${swap}`), 'a browser that cannot blur what is behind')
-  assert.match(CSS, new RegExp(`@media \\(prefers-reduced-transparency: reduce\\) \\{\\s*:root \\{\\s*${swap}`), 'a person who asked for less transparency')
+  assert.match(CSS, new RegExp(`@media \\(prefers-reduced-transparency: reduce\\) \\{\\s*:root:not\\(\\[data-glass='clear'\\]\\) \\{\\s*${swap}`), 'a person who asked for less transparency, unless the player asked for the glass (access glass on)')
+  // The player's glass on beats the system's switch, never a browser that cannot blur: no rule but that one names it.
+  assert.equal(CSS.match(/data-glass='clear'/g)?.length, 1, 'clear is named once, in the reduced-transparency rule')
   assert.match(CSS, new RegExp(`html\\[data-glass='solid'\\] \\{\\s*${swap}`), 'the lite profile, and the page until a city runs')
   assert.match(CSS, /@media \(forced-colors: active\) \{\s*\.noir-glass,\s*\.noir-glass-card,\s*\.noir-panel \{[^}]*backdrop-filter: none;[^}]*border-color: CanvasText;/)
+  assert.match(CSS, /@media \(forced-colors: active\) \{\s*\.noir-glass,\s*\.noir-glass-card,\s*\.noir-panel \{\s*background-color: Canvas;/, 'forced colours: an opaque fill, not the glass\'s alpha over a city no longer blurred')
   assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{\s*\.noir-button,\s*\.noir-button-primary,\s*\.noir-control \{\s*transition: none;/)
   // Both spellings of the filter, the prefixed one first, wherever the glass is made.
   const made = [...CSS.matchAll(/-webkit-backdrop-filter: (var\(--noir-glass-(?:panel|card)-filter\));\s*backdrop-filter: (var\(--noir-glass-(?:panel|card)-filter\));/g)]

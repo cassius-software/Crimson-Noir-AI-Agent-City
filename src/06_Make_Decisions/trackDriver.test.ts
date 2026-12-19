@@ -391,6 +391,27 @@ test('a recovered car rejoins its ring: set down 12 m off the track it is back i
   }
 })
 
+test('turn: the corner ahead of where the driver last projected the car, and none while it steers back to its ring', () => {
+  const track = carTracks[5]
+  const corner = track.pieces.find((p) => p.kind === 'corner')!
+  const s0 = corner.s0 - 9
+  const driver = new TrackDriver(track, s0, createRng(3))
+  const out = { lead: -1, curvature: -1, length: -1 }
+  assert.equal(driver.turn(20, out), true)
+  assert.ok(Math.abs(out.lead - 9) < 1e-9 && Math.abs(out.length - corner.length) < 1e-9 && Math.abs(out.curvature * out.length + Math.PI / 2) < 1e-6, JSON.stringify(out))
+  assert.equal(driver.turn(5, out), false, 'farther off than asked')
+  // Driven on a tick from on the track, it reads from where the car now is.
+  const q = poseAt(track, s0 + 2)
+  driver.command({ x: q.x, z: q.z, heading: q.heading, speed: 0 }, 0, Infinity, DT)
+  assert.equal(driver.turn(20, out), true)
+  assert.ok(Math.abs(out.lead - 7) < 1e-3, `lead ${out.lead}`)
+  // Set down 12 m off the track, it is steering back: the ring's corner is not the way it is going.
+  driver.command({ x: q.x - q.tangentZ * 12, z: q.z + q.tangentX * 12, heading: q.heading, speed: 0 }, 0, Infinity, DT)
+  assert.equal(driver.rejoining, true)
+  assert.equal(driver.turn(20, out), false)
+  assert.deepEqual(out, { lead: 0, curvature: 0, length: 0 })
+})
+
 test('locate re-projects a standing car without driving it', () => {
   const track = carTracks[3]
   const s0 = seatOn(track, 2)

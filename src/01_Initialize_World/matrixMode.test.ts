@@ -6,8 +6,10 @@
  * state's layout and packer (the one word both pipelines read), the floating origin's snap and bounds, the physics
  * mask and its layers (the CPU twin of crowd.wgsl physicsMaskFor), the WGSL surface's shape (the three triplanar
  * planes, the camera-relative grid, the early return with the mode off, the shared uniform read as the shaders of
- * both pipelines read it) and the material graph applyMatrixMode builds (colour dimmed by the surface's alpha, the
- * glow into the emissive, nothing else touched). The crowd's own binding of the same word is crowdCompute.test.ts's.
+ * both pipelines read it, and nothing falling on it: the falling code is rainParticles.wgsl's, held by
+ * rainField.test.ts and rainParticles.test.ts) and the material graph applyMatrixMode builds (colour dimmed by the
+ * surface's alpha, the glow into the emissive, nothing else touched). The crowd's own binding of the same word is
+ * crowdCompute.test.ts's.
  * What breaks if it is removed? The two pipelines could drift apart in what the word means, and a mode that stopped
  * reaching a material would only show in the browser.
  */
@@ -84,24 +86,31 @@ test('createMatrixMode: the uniform and the state follow set(); the origin is th
 
 // ---------------------------------------------------------------- the WGSL surface
 
-test('matrixMesh.wgsl: one surface function over the shared word, triplanar by the normal, camera-relative, off below 0.5', () => {
+test('matrixMesh.wgsl: one surface function over the shared word, triplanar by the normal, camera-relative, off below 0.5, and nothing falling on it', () => {
   const code = uncomment(SOURCE)
   assert.match(code, /fn matrixSurface\(world_position: vec3<f32>, normal: vec3<f32>, base_color: vec3<f32>, global_state: vec4<f32>\) -> vec4<f32>/)
-  assert.match(code, /fn matrixRandom\(st: vec2<f32>\) -> f32/)
+  assert.equal((code.match(/\bfn\s+\w+\s*\(/g) ?? []).length, 1, 'the one function: three reads the file as it stands')
   assert.ok(code.includes('if (global_state.y < 0.5) { return vec4<f32>(base_color, 0.0); }'), 'off: the base colour, alpha 0')
-  assert.ok(code.includes('let time = global_state.x * 1.5;'))
   assert.ok(code.includes('let origin = global_state.zw;'))
   // The three planes, chosen by the dominant axis of the normal.
   assert.ok(code.includes('if (abs(normal.y) > 0.5) {'))
-  assert.ok(code.includes('rain_uv = vec2<f32>(world_position.x, world_position.z);'))
+  assert.ok(code.includes('grid_at = vec2<f32>(world_position.x, world_position.z);'))
   assert.ok(code.includes('} else if (abs(normal.x) > 0.5) {'))
-  assert.ok(code.includes('rain_uv = vec2<f32>(world_position.z, world_position.y);'))
-  assert.ok(code.includes('rain_uv = vec2<f32>(world_position.x, world_position.y);'))
-  // The grid is computed relative to the origin and the id gets the origin back, times ten, as a whole number.
-  assert.ok(code.includes('let grid_uv = (rain_uv - origin_uv) * 10.0;'))
-  assert.ok(code.includes('let id = floor(grid_uv) + origin_uv * 10.0;'))
-  assert.ok(code.includes('let matrix_color = vec3<f32>(0.05, 0.8, 0.15) * glow;'))
-  assert.ok(code.includes('return vec4<f32>(final_color + (base_color * 0.1), 1.0);'))
+  assert.ok(code.includes('grid_at = vec2<f32>(world_position.z, world_position.y);'))
+  assert.ok(code.includes('grid_at = vec2<f32>(world_position.x, world_position.y);'))
+  // The grid is computed relative to the origin: a metre a cell, and the origin a whole number of metres (floatingOrigin),
+  // so the lines stand where they would without it.
+  assert.ok(code.includes('let grid_uv = grid_at - origin_at;'))
+  assert.ok(code.includes('let to_line = 0.5 - abs(fract(grid_uv) - 0.5);'))
+  assert.equal(MATRIX_MODE.originSnap % 1, 0, 'the origin steps by whole cells')
+  // A line is a pixel and a half wide wherever it is, and fades out where a cell is only a few pixels across.
+  assert.ok(code.includes('let pixel = max(fwidth(grid_uv), vec2<f32>(0.00001));'))
+  assert.ok(code.includes('let lines = 1.0 - smoothstep(vec2<f32>(0.0), pixel * 1.5, to_line);'))
+  assert.ok(code.includes('let calm = 1.0 - smoothstep(0.08, 0.3, max(pixel.x, pixel.y));'))
+  assert.ok(code.includes('return vec4<f32>(final_color + (base_color * 0.05), 1.0);'))
+  // Nothing falls on a surface: the surface reads no clock (the falling code is particles, rainParticles.wgsl).
+  assert.doesNotMatch(code, /global_state\.x\b/)
+  assert.doesNotMatch(code, /\btime\b/)
   // No bind group of its own: the host supplies every input (three's pipeline binds the uniform).
   assert.doesNotMatch(code, /@group|@binding|@fragment|@vertex|textureSample/)
 })
@@ -112,17 +121,19 @@ test('both pipelines read the one word the same way: y is the mode in the surfac
   assert.ok(crowd.includes('if (global_state.y > 0.5) { physics_mask = 0x00000001u; } else { physics_mask = 0xFFFFFFFFu; }'))
   assert.ok(crowd.includes('let physicsMask = physicsMaskFor(P.global);'))
   assert.ok(uncomment(SOURCE).includes('if (global_state.y < 0.5) { return vec4<f32>(base_color, 0.0); }'))
-  // The mask gates the contacts: the neighbours (body layer) and the cars' push and save (vehicle layer).
+  // The mask gates the contacts: the neighbours (body layer) and the cars' push, save and wait (vehicle layer).
   assert.ok(crowd.includes('let bodies = layerOn(physicsMask, PHYSICS_BODY);'))
   assert.ok(crowd.includes('let vehicles = layerOn(physicsMask, PHYSICS_VEHICLE);'))
   assert.ok(crowd.includes('if (d2 < SEP_R2) { sep += d / d2 * bodies; }'))
-  assert.ok(crowd.includes('let hw = (car.b.x + BODY_PAD) * vehicles;'))
+  assert.ok(crowd.includes('if (vehicles > 0.5 && depth > 0.0) {'))
+  assert.ok(crowd.includes('if (vehicles > 0.5 && stride > 1e-3) {'))
   assert.ok(crowd.includes('} else if (road && vehicles > 0.5 &&'))
   // Grounded in every mode: the written position's y is 0, and the lot and city containment take no mask.
   assert.ok(crowd.includes('pos[i] = vec4f(me.x, 0.0, me.y, p.w);'))
   assert.ok(crowd.includes('let held = contain(me, next, 0.35, mayEnter || asked);') && crowd.includes('me = clampCity(held);'))
   // The First-Law sensing is not gated: a car still sees whoever is in its path.
-  assert.ok(crowd.includes('if (ahead >= 0.0) { atomicMin(&hazards[j], u32(ahead * 100.0)); }'))
+  const sensed = crowd.indexOf('atomicMin(&hazards[select(j, MAX_CARS + j, e < 0.0)], u32((gap + lead) * 100.0));')
+  assert.ok(sensed >= 0 && sensed < crowd.indexOf('if (vehicles > 0.5 && depth > 0.0) {') && !crowd.slice(crowd.indexOf('let road = onRoad(me);'), sensed).includes('vehicles'))
 })
 
 // ---------------------------------------------------------------- the material graph

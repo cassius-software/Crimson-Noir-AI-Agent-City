@@ -6,12 +6,13 @@
  * import from outside the folder (the tests may use node's assert, test runner and file system, nothing else), no
  * door to the host (no dynamic code, no global object, no clock, no randomness, no timers, no network, no DOM, no
  * storage, nothing asynchronous), none of the words the repository bans from its console sources, no other graphics
- * interface's name or identifiers in the folder or its specification, and the licence header with its two questions
- * at the head of every file. The scan reads the files with node:fs, this one included, which is why the names it
- * looks for are spelled here with a mark in the middle.
+ * interface's name or identifiers in the folder or its specification, the licence header with its two questions at
+ * the head of every file, and the specification's table of the folder naming every source file in it. The scan reads
+ * the files with node:fs, this one included, which is why the names it looks for are spelled here with a mark in the
+ * middle.
  * What breaks if it is removed? A door to the host or an outside import could creep into the layer the console's
- * apps draw through, its results could stop being the same on every machine, and another interface's marks could
- * slip into a product that must be safe to sell.
+ * apps draw through, its results could stop being the same on every machine, another interface's marks could slip
+ * into a product that must be safe to sell, and a file could join the folder that its specification never mentions.
  */
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -36,6 +37,18 @@ test('the folder holds only TypeScript, each file named by one lower-case word',
   assert.ok(FILES.length >= 6, FILES.join(', '))
   for (const name of FILES) assert.match(name, /^[a-z]+(\.test)?\.ts$/, name)
   for (const name of ['api.ts', 'fault.ts', 'formats.ts', 'lens.ts', 'airgap.test.ts']) assert.ok(FILES.includes(name), name)
+})
+
+test('the specification\'s table of the folder names every source file in it, and no file that is not there', () => {
+  const spec = readFileSync(SPEC, 'utf8')
+  const from = spec.indexOf('\n## The folder\n')
+  assert.ok(from >= 0, 'the specification has a section on the folder')
+  // The files a row is about stand in its first cell; the second says what they hold, and may name others in passing.
+  const cells = spec.slice(from, spec.indexOf('\n## ', from + 1)).split('\n').filter((l) => l.startsWith('| ')).map((l) => l.split('|')[1])
+  const named = cells.flatMap((c) => [...c.matchAll(/`([a-z]+\.ts)`/g)].map((m) => m[1]))
+  assert.equal(new Set(named).size, named.length, `a file named in two rows: ${named.join(', ')}`)
+  assert.deepEqual(named.slice().sort(), FILES.filter((name) => !isTest(name)).sort())
+  assert.ok(cells.some((c) => c.trim() === '`*.test.ts`'), 'the tests are one row')
 })
 
 test('no file imports from outside the folder; the tests may use node:assert, node:test and node:fs only', () => {

@@ -107,6 +107,8 @@ const SIDEWAYS = mediaStore('(orientation: landscape) and (max-height: 499px)')
  * At 100 % it is SMALL itself. One store per zoom.
  */
 const SQUEEZED = new Map<number, ReturnType<typeof mediaStore>>()
+/** How many zooms' stores are kept at once. */
+const ZOOMS_KEPT = 16
 /**
  * Sloane's row on the machine card: the brain readout (brainReadout.ts), read from memory where the row is drawn, so a
  * change there (a model found, her default model's bytes arriving) renders this row alone. Reading it starts no look
@@ -133,7 +135,12 @@ export function squeezedQuery(zoom: number): string {
 }
 function squeezedAt(zoom: number): ReturnType<typeof mediaStore> {
   let store = SQUEEZED.get(zoom)
-  if (!store) SQUEEZED.set(zoom, (store = mediaStore(squeezedQuery(zoom))))
+  if (!store) {
+    SQUEEZED.set(zoom, (store = mediaStore(squeezedQuery(zoom))))
+    // The zoom carries the screen's fit (screenFit.ts), which takes a new value for every thousandth while a window
+    // larger than 1920 by 1080 is dragged: the newest few are kept (one dropped while in use is only made again).
+    if (SQUEEZED.size > ZOOMS_KEPT) for (const oldest of SQUEEZED.keys()) { SQUEEZED.delete(oldest); break }
+  }
   return store
 }
 

@@ -65,7 +65,7 @@ html[data-contrast='high'] .noir-titlebar {
 
 /* Accessibility (07_Execute_Actions/access.ts writes these onto <html>). --ui-zoom scales every overlay that carries
    .ui-zoom (the HUD, Sloane's card and chip, the wardrobe, the action card, the way-out card, the shops' card, a home's doorstep card, the
-   first walk's card, the onboarding, the touch Menu's sheet, the conversation's label and panel) without the canvas or the touch buttons, 100 % to 200 %. data-contrast="high" flattens every glass surface (matched by the glass's own classes, brand/tokens.css, so every
+   first walk's card, the onboarding, the touch Menu's sheet, the conversation's label and panel) without the canvas or the touch buttons: the text size, 100 % to 200 %, times the screen's fit (07_Execute_Actions/screenFit.ts, 1 to 4). data-contrast="high" flattens every glass surface (matched by the glass's own classes, brand/tokens.css, so every
    panel holds without each file knowing) to white on black with a solid border and no blur, light or shadow, lifts
    every control on one to black on white, and gives keyboard focus a thick ring; pulsing dots hold still. */
 :root {
@@ -393,6 +393,58 @@ html[data-keys-room] .r0-root[data-open]:not([data-full]) {
 }
 html[data-keys-room] .r0-root[data-full] {
   height: calc(100% - var(--keys-height, 0px));
+}
+
+/* The quiet screen (07_Execute_Actions/idleFade.ts is its rule book, idleFadeHost.ts writes the page). Every piece of
+   the interface that can rest carries data-fade with its group; while <html>'s data-rest names that group the piece
+   fades to the group's level (brand/tokens.css --noir-rest-*), slowly, and comes back at once when the group wakes.
+   It keeps its place, its size and its press: only the opacity changes, on the glass itself and never on a wrapper
+   round it (an ancestor under 1 would cut the glass off from the city it blurs). A piece is never at rest while a
+   finger is on it or just left it (data-woke, on it or on the stick's zone round it), while the keyboard's focus is
+   on or in it, while it is latched on or its menu is open, or while the first walk rings a control to be found
+   (data-walk-assist). One transition serves every piece: a piece that also eases its colours or slides in says for how
+   long (--fade-tint, --fade-move), and one that says nothing changes those at once, as before. */
+[data-fade] {
+  --noir-rest-ms: var(--noir-rest-in);
+  transition-property: opacity, translate, color, background-color, border-color;
+  transition-duration: var(--noir-rest-ms), var(--fade-move, 0s), var(--fade-tint, 0s), var(--fade-tint, 0s), var(--fade-tint, 0s);
+  transition-timing-function: var(--noir-ease);
+}
+html[data-rest~='status'] [data-fade='status']:not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true']) {
+  --noir-rest-ms: var(--noir-rest-out);
+  opacity: var(--noir-rest-status);
+}
+html[data-rest~='map'] [data-fade='map']:not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true']) {
+  --noir-rest-ms: var(--noir-rest-out);
+  opacity: var(--noir-rest-map);
+}
+html[data-rest~='speed'] [data-fade='speed']:not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true']) {
+  --noir-rest-ms: var(--noir-rest-out);
+  opacity: var(--noir-rest-speed);
+}
+html[data-rest~='controls']:not([data-walk-assist]) [data-fade='controls']:not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true']) {
+  --noir-rest-ms: var(--noir-rest-out);
+  opacity: var(--noir-rest-controls);
+}
+html[data-rest~='guide']:not([data-walk-assist]) [data-fade='guide']:not([data-woke], [data-woke] *, :focus-visible, :has(:focus-visible), [aria-pressed='true'], [aria-expanded='true']) {
+  --noir-rest-ms: var(--noir-rest-out);
+  opacity: var(--noir-rest-guide);
+}
+/* Less motion: a piece is at rest or back at once. Less transparency and the system's forced colours: nothing rests
+   (high contrast, scanning and the dwell click never start the quiet screen: access.ts, idleFade.ts fadeInForce). */
+@media (prefers-reduced-motion: reduce) {
+  [data-fade] {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root {
+    --noir-rest-status: 1;
+    --noir-rest-map: 1;
+    --noir-rest-speed: 1;
+    --noir-rest-controls: 1;
+    --noir-rest-guide: 1;
+  }
 }
 
 /* The first walk's lent hand (App.tsx data-walk-assist, 09_Cognition/firstWalk.ts assistTargetOf): after a few seconds

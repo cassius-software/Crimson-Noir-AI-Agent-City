@@ -9,7 +9,10 @@
  * button beside them opens what a keyboard reaches with one key and a phone has no key for: the Ring-0 console (and
  * through it `ask`, the agents and every setting), the model file kept in this page (the browser's file picker), the
  * clock an hour back or on, ghost view, rain mode, the microphone, and hiding the HUD. Only its own controls take pointer events, so
- * the rest of the HUD stays click-through. After every layout it measures what it drew and judges it by the rule book
+ * the rest of the HUD stays click-through. The stick and the buttons rest with the quiet screen (its `controls` group;
+ * 07_Execute_Actions/idleFade.ts, index.css): faded while no finger is on them, each lit while it is pressed and a
+ * moment after, all of them when the buttons change (into or out of a car, a car in reach) or the city is tapped, and
+ * pressed at rest exactly as when lit. After every layout it measures what it drew and judges it by the rule book
  * (touchLayout.ts: finger-sized, on the size ladder, clear of each other and of the system's swipe bands), and says
  * so in its `data-touch-layout` attribute, which the browser smoke test reads at every phone size.
  * What breaks if it is removed? Touch devices can neither move, look nor drive.
@@ -20,7 +23,10 @@
  */
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import type { Input, TouchButton } from './input.ts'
-import { menuItems } from './menuItems.ts'
+import { menuItems, menuText } from './menuItems.ts'
+import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
+import { tr } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
 import { layoutAttribute, PointerOwner, stickCentreBounds, TOUCH, validateTouchLayout, type ControlKind, type ControlRect, type Viewport } from './touchLayout.ts'
 
 const STICK = { zone: 184, base: 116, knob: 52, travel: 42, deadPx: 5 } as const
@@ -103,9 +109,19 @@ export interface TouchMenuHost {
   /** High contrast (07_Execute_Actions/access.ts) in force now, and its switch; without the switch there is no item. */
   contrast?: boolean
   onContrast?: () => void
+  /** The glass solid now (07_Execute_Actions/access.ts solidGlass), and its switch; without the switch there is no item. */
+  solidGlass?: boolean
+  onSolidGlass?: () => void
   /** The text size of every card, percent, and the step to the next size; without the step there is no item. */
   textScale?: number
   onTextScale?: () => void
+  /** The quiet screen's switch as it is set (07_Execute_Actions/access.ts `fade`), and the switch; without it there is no item. */
+  fade?: boolean
+  onFade?: () => void
+  /** The overlays' zoom (the text size times the screen's fit, 07_Execute_Actions/screenFit.ts), which the Menu's sheet is drawn at. */
+  zoom?: number
+  /** The step to the next language (src/lang/browser.ts cycleLanguage); without it there is no item. */
+  onLanguage?: () => void
 }
 
 interface Props { input: Input; driving: boolean; nearVehicle: boolean; menu?: TouchMenuHost }
@@ -347,13 +363,17 @@ function Stick({ input }: { input: Input }) {
       onLostPointerCapture={end}
       onContextMenu={noMenu}
     >
+      {/* The base and the knob rest each on its own (data-fade, index.css): the zone round them is no glass, and an
+          opacity on it would cut the base off from the city it blurs. */}
       <div
         ref={base}
+        data-fade="controls"
         className={`absolute rounded-full ${GLASS}`}
         style={{ left: half - r, top: half - r, width: STICK.base, height: STICK.base }}
       />
       <div
         ref={knob}
+        data-fade="controls"
         className="absolute rounded-full border border-noir-titanium-600 bg-noir-titanium-100"
         style={{ left: half - STICK.knob / 2, top: half - STICK.knob / 2, width: STICK.knob, height: STICK.knob }}
       />
@@ -367,15 +387,17 @@ function Stick({ input }: { input: Input }) {
  * toggles it.
  */
 function MenuButton({ open, onToggle }: { open: boolean; onToggle: (at: DOMRect) => void }) {
+  useLang()
   const pointerAt = useRef(-1e9)
   const stamp = (e: PointerEvent<HTMLButtonElement>) => { pointerAt.current = e.timeStamp }
   return (
     <button
       type="button"
-      aria-label="Menu"
+      aria-label={tr('menu.label')}
       aria-expanded={open}
       aria-haspopup="menu"
       data-touch="menu"
+      data-fade="controls"
       onPointerDown={(e) => {
         stamp(e)
         if (e.pointerType !== 'mouse' || e.button === 0) onToggle(e.currentTarget.getBoundingClientRect())
@@ -418,10 +440,13 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
     fn()
     if (close) onClose()
   }
+  // Its words come from the catalogs: drawn again when the player switches language.
+  useLang()
   const items = menuItems(host, input)
   // The sheet takes the text size like every card (its layer is in .ui-zoom: a list of words, unlike the thumb-sized
-  // buttons), so the window's pixels it is placed by are divided by the zoom, and it is that much wider.
-  const zoom = Math.max(1, (host.textScale ?? 100) / 100)
+  // buttons), so the window's pixels it is placed by are divided by the zoom, and it is that much wider. The zoom is
+  // the page's own (on a screen larger than 1920 by 1080 more than the text size alone).
+  const zoom = Math.max(1, host.zoom ?? (host.textScale ?? 100) / 100)
   const beside = at.left - 12 - SHEET_W * zoom >= 8
   const unzoom = (px: number): string => `calc(${px}px / var(--ui-zoom, 1))`
   const sheet: CSSProperties = beside
@@ -447,19 +472,20 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
         onClick={() => { if (pressed.current) onClose() }}
         onContextMenu={noMenu}
       />
-      <div role="menu" aria-label="Menu" style={sheet} className="noir-glass-card pointer-events-auto absolute flex touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2 select-none">
+      <div role="menu" aria-label={tr('menu.label')} style={sheet} className="noir-glass-card pointer-events-auto absolute flex touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-noir-panel p-2 select-none">
         {items.map((it) => (
           <button
-            key={it.id ?? it.label}
+            key={it.id}
             type="button"
             role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
             aria-checked={it.on}
-            data-menu-item={it.label === 'Console' ? 'console' : undefined}
+            data-menu-item={it.id}
             onClick={act(it.run, !it.keep)}
             onContextMenu={noMenu}
             className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-left text-[13px] font-semibold tracking-tight select-none"
           >
-            {it.on === undefined ? it.label : `${it.label} · ${it.on ? 'On' : 'Off'}`}
+            {it.icon === 'language' && <LanguageGlyph />}
+            {menuText(it)}
           </button>
         ))}
       </div>
@@ -476,7 +502,7 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
   const pointerAt = useRef(-1e9)
   const stamp = (e: PointerEvent<HTMLButtonElement>) => { pointerAt.current = e.timeStamp }
   const shape = round
-    ? 'flex h-[76px] w-[76px] items-center justify-center transition-colors duration-[250ms] ease-noir motion-reduce:transition-none'
+    ? 'flex h-[76px] w-[76px] items-center justify-center [--fade-tint:250ms]'
     : 'h-12 min-w-[88px] px-5 motion-safe:active:scale-95'
   return (
     <button
@@ -484,6 +510,7 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
       aria-pressed={pressed}
       data-touch="tap"
       data-touch-tap={tap}
+      data-fade="controls"
       onPointerDown={(e) => {
         stamp(e)
         if (e.pointerType !== 'mouse' || e.button === 0) onTap()
@@ -528,6 +555,7 @@ function HoldButton({ label, size, button, input }: { label: string; size: strin
       type="button"
       aria-pressed={down}
       data-touch="hold"
+      data-fade="controls"
       onPointerDown={(e) => {
         const o = own()
         // A finger whose capture was never taken or silently lost would hold the button for good: it is taken over.

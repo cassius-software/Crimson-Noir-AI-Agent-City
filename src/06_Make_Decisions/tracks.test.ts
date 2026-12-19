@@ -20,7 +20,7 @@ import { test } from 'node:test'
 import {
   TRACKS, assignSlots, buildTrackNetwork, capacity, cornerAhead, guideway, hullGap, lapSeconds, nextStop, pieceAt, poseAt, projectOnto,
   ringGaps, roomToClear, scheduledCount, scheduledPose, seatable, seats, slotCount, slotStart, speedLimitAt, tangentAt, turnBezier, vtolPads,
-  vtolSchedule, wrap, type Track,
+  turnAhead, vtolSchedule, wrap, type Track,
 } from './tracks.ts'
 import { Driver, followSpeed } from './traffic.ts'
 import { CITY, LAKE, POLES, generateBuildings, streetFurniture, type Box } from '../01_Initialize_World/city.ts'
@@ -395,6 +395,36 @@ function boxDistance(x: number, z: number, b: Box): number {
   const dx = Math.max(b[0] - x, 0, x - b[3]), dz = Math.max(b[2] - z, 0, z - b[5])
   return Math.hypot(dx, dz)
 }
+
+test('turnAhead: the corner a ring takes next, from the straight before it and from inside it, and none farther off than asked', () => {
+  const out = { lead: -1, curvature: -1, length: -1 }
+  for (const t of carTracks) {
+    for (const p of t.pieces) {
+      if (p.kind !== 'corner') continue
+      // From 12 m before it: 12 m of straight, the whole corner, a quarter turn to the right over its length.
+      assert.equal(turnAhead(t, p.s0 - 12, 20, out), true)
+      assert.ok(Math.abs(out.lead - 12) < 1e-9 && Math.abs(out.length - p.length) < 1e-9, `${t.id}: lead ${out.lead}, length ${out.length}`)
+      assert.ok(Math.abs(out.curvature * out.length + Math.PI / 2) < 1e-6, `${t.id}: turns ${out.curvature * out.length}`)
+      // A lap on, the same.
+      assert.equal(turnAhead(t, p.s0 - 12 + 3 * t.length, 20, out), true)
+      assert.ok(Math.abs(out.lead - 12) < 1e-6)
+      // Not from farther off than the horizon: no turn, and one of no length written.
+      assert.equal(turnAhead(t, p.s0 - 12, 10, out), false)
+      assert.deepEqual(out, { lead: 0, curvature: 0, length: 0 })
+      // Inside it: no straight before it, what is left of it, and the heading still to turn over that length.
+      const s = p.s0 + p.length * 0.4
+      const a = poseAt(t, s), b = poseAt(t, p.s0 + p.length - 1e-9)
+      const left = Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading))
+      assert.equal(turnAhead(t, s, 20, out), true)
+      assert.ok(out.lead === 0 && Math.abs(out.length - p.length * 0.6) < 1e-9 && Math.abs(out.curvature * out.length - left) < 1e-6, `${t.id}: ${JSON.stringify(out)} with ${left} left to turn`)
+      assert.ok(left < 0 && left > -Math.PI / 2)
+    }
+  }
+  // A track with no curved piece has no turn at any distance.
+  const straight = { ...carTracks[0], pieces: carTracks[0].pieces.filter((p) => p.kind === 'line') } as Track
+  assert.equal(turnAhead(straight, 1, 1e6, out), false)
+  assert.deepEqual(out, { lead: 0, curvature: 0, length: 0 })
+})
 
 test('INV-1 separation: car rings never come within 4 m of each other; trains, drones and planes clear every box and the cars', () => {
   const carSamples = samplesOf(carTracks, 0.5)

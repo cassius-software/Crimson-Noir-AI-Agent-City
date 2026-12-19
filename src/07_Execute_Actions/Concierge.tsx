@@ -44,6 +44,9 @@ import { CONCIERGE_NAME } from './onboarding/script.ts'
 import { heardGoal } from './onboarding/heard.ts'
 import { insideKeys } from '../04_Connect_Hardware/keyboardSense.ts'
 import { keysView } from '../04_Connect_Hardware/keysHost.ts'
+import { languageName, tr } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
+import { LanguageGlyph } from '../lang/LanguageGlyph.tsx'
 
 /** The Concierge's name (onboarding/script.ts), for any other surface that mentions them. */
 export { CONCIERGE_NAME }
@@ -234,9 +237,16 @@ export function besideRoomQuery(zoom: number): string {
   return `(min-width: ${Math.round(BESIDE_ROOM_PX * Math.max(1, zoom))}px)`
 }
 const ROOM_STORES = new Map<string, ReturnType<typeof mediaStore>>()
+/** How many queries' stores are kept at once: a zoom asks three (room beside, across and tall), so some twenty zooms' worth. */
+const ROOMS_KEPT = 64
 function roomStore(query: string): ReturnType<typeof mediaStore> {
   let store = ROOM_STORES.get(query)
-  if (!store) ROOM_STORES.set(query, (store = mediaStore(query)))
+  if (!store) {
+    ROOM_STORES.set(query, (store = mediaStore(query)))
+    // The zoom carries the screen's fit (screenFit.ts), which takes a new value for every thousandth while a window
+    // larger than 1920 by 1080 is dragged: the newest are kept (one dropped while in use is only made again).
+    if (ROOM_STORES.size > ROOMS_KEPT) for (const oldest of ROOM_STORES.keys()) { ROOM_STORES.delete(oldest); break }
+  }
   return store
 }
 export function besideRoom(zoom: number): ReturnType<typeof mediaStore> {
@@ -304,6 +314,9 @@ export interface ConciergeProps {
   goal?: { text: string; answers?: readonly string[] }
   /** Optional: the host opens the wardrobe (Customizer.tsx); the chip and the full list then offer it. */
   onLook?(): void
+  /** Optional: the host steps the language (src/lang/browser.ts cycleLanguage); the full list then offers it, named
+   *  in the language it switches to, so a player who cannot read the current one can still find their own. */
+  onLanguage?(): void
   /**
    * Optional: a line Sloane says unasked (the mentor's nudge, 09_Cognition/tutorial.ts): shown as the card when it is a
    * new one (its id changed) and no question or goal is open, then settled into the chip like a greeting. Its text may
@@ -362,7 +375,8 @@ export interface ConciergeProps {
   onOpen?(open: boolean): void
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+  useLang()
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
   const roomy = useSyncExternalStore(room.subscribe, room.matches, room.server)
@@ -876,7 +890,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     const at = layout === 'wide' ? CHIP_AT.wide : chipTop ? CHIP_AT.compact : CHIP_AT.shortTouch
     // The pill (data-concierge-pill) is tucked away, still mounted and still taking heard lines, while a conversation's
     // panel stands where no band is clear of it (TalkLayer.tsx sets data-chip-tucked on <html>; index.css hides it).
-    const pill = `noir-glass pointer-events-auto absolute ${at} flex items-center rounded-full text-[12px] ${enter}`
+    // The pill rests with the quiet screen (data-fade, index.css; idleFade.ts group `guide`): its slide in keeps its
+    // quarter second (--fade-move), its opacity is the quiet screen's to ease.
+    const pill = `noir-glass pointer-events-auto absolute ${at} flex items-center rounded-full text-[12px] [--fade-move:250ms] ${enter}`
     // shortTouch's other measures read --chip-top, so the walk's top replaces that, not `top`.
     const style: CSSProperties | undefined = chipTop ? { top: chipTop } : walkTop ? ({ '--chip-top': walkTop } as CSSProperties) : undefined
     // While the site's model is got the chip carries a hairline of its progress along its foot, drawn over the pill so
@@ -921,12 +937,12 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     return (
       <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text antialiased select-none">
         {pending ? (
-          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-concierge-pill>
+          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-fade="guide" data-concierge-pill>
             {ask}
             {bar}
           </button>
         ) : (
-          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`} data-concierge-pill>
+          <div ref={chipRef} className={pill} style={style} role="group" aria-label={`${SLOANE.name}, your concierge`} data-fade="guide" data-concierge-pill>
             {buttons}
             {bar}
           </div>
@@ -1185,6 +1201,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 {onLook && (
                   <button type="button" onClick={onLook} className={link} data-action="look">
                     Change my look
+                  </button>
+                )}
+                {onLanguage && (
+                  <button type="button" onClick={onLanguage} className={link} data-action="language">
+                    <LanguageGlyph />{tr('menu.language', { name: languageName() })}
                   </button>
                 )}
               </div>
