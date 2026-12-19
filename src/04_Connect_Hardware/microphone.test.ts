@@ -9,19 +9,23 @@
  * worklet path taken where the browser has one and the page's analyser poll where it has not, a refusal read in the
  * browser's own words, speech from the detector turning the pill and a barge-in raised only while the page speaks, an
  * open() overtaken by a mute() leaving nothing open, a device unplugged reading as an error, the pill's words and its
- * accessible name, and the console's lines. Nothing here is a browser: every object is a fake handed in.
+ * accessible name, and the console's lines. In an app (the shells in src-tauri): a first launch that waits for a press
+ * (MIC_OPEN_IN_APPS false) and later launches that follow the kept switch, and words that name the app and the
+ * system's settings, never the browser. Nothing here is a browser: every object is a fake handed in.
  * What breaks if it is removed? A hot microphone at boot, a mute that keeps the device, or a pill that lies, with
  * every other test green.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  LEVELS, MIC_CONSTRAINTS, MIC_KEY, MIC_OPEN_BY_DEFAULT, Microphone, VOICE_DEFAULTS, isOpen, loadVoiceSettings, micEnv, opensAtBoot, phaseWord,
+  APP_LISTED_AS, LEVELS, MIC_CONSTRAINTS, MIC_KEY, MIC_OPEN_BY_DEFAULT, MIC_OPEN_IN_APPS, Microphone, VOICE_DEFAULTS, isOpen, loadVoiceSettings, micDefault, micEnv, micPlace, micWords, opensAtBoot, phaseWord, type MicPlace,
   HUSHED_DETAIL, HUSHED_WORD, SILENT_DETAIL, SILENT_MS, SILENT_WORD, pillLabel, pillWord, refusal, saveVoiceSettings, tapMeans, voiceStatus, type AnalyserLike, type MicUtterance, type ContextLike, type KeyStore, type MicEnv, type MicState,
   type NodeLike, type StreamLike, type TrackLike, type WorkletNodeLike,
 } from './microphone.ts'
 import { UTTERANCE, utteranceOptions } from './utterance.ts'
 import { VAD, VAD_PROCESSOR, VadCore, type VadMessage } from './vad.ts'
+import { platformOf } from '../07_Execute_Actions/bootFailure.ts'
 
 function memoryStore(): KeyStore & { map: Map<string, string> } {
   const map = new Map<string, string>()
@@ -618,4 +622,120 @@ test('Mic silent and No sound yet: an open device that sends no level at all, or
   assert.match(s.detail, /could not read the microphone \(different sample-rate\)/)
   assert.equal(o.word(), SILENT_WORD)
   assert.match(o.label(), /: silent \(the page could not read the microphone/)
+})
+
+// ---- In an app ----------------------------------------------------------------------------------------------------
+
+/** Every app place, and the one browser. */
+const APPS: readonly MicPlace[] = ['windows', 'mac', 'linux', 'android', 'ios', 'app']
+
+test('the place: a browser, or an app on the system its user agent names (each shell\'s own web view), from the Tauri globals and platformOf', () => {
+  assert.equal(micPlace(false, 'windows'), 'browser', 'no app: a browser, whatever the system')
+  for (const os of ['windows', 'mac', 'linux', 'android', 'ios']) assert.equal(micPlace(true, os), os)
+  assert.equal(micPlace(true, 'chromeos'), 'app', 'a system none of the words name')
+  assert.equal(micPlace(true, 'other'), 'app')
+  // The user agents the shells' web views send (WebView2, WKWebView, WebKitGTK, the Android System WebView), as
+  // bootFailure.ts reads them.
+  const os = (ua: string, touch = 0) => micPlace(true, platformOf(ua, touch).os)
+  assert.equal(os('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0'), 'windows')
+  assert.equal(os('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'), 'mac')
+  assert.equal(os('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)'), 'linux')
+  assert.equal(os('Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36'), 'android')
+  assert.equal(os('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'), 'ios')
+  assert.equal(new Microphone(fake().env, memoryStore()).place, 'browser', 'a microphone told nothing is a browser\'s')
+  assert.equal(new Microphone(fake().env, memoryStore(), undefined, 'mac').place, 'mac')
+  // The app's name as the systems list it is the shell's product name.
+  const conf = JSON.parse(readFileSync(new URL('../../src-tauri/tauri.conf.json', import.meta.url), 'utf8')) as { productName: string }
+  assert.equal(APP_LISTED_AS, conf.productName)
+})
+
+test('in an app the first launch waits for a press (MIC_OPEN_IN_APPS false); a press opens it and keeps the switch, so the next launch opens at boot; a mute or a refusal holds; a browser still opens at boot', async () => {
+  assert.equal(MIC_OPEN_IN_APPS, false)
+  assert.equal(micDefault('browser'), MIC_OPEN_BY_DEFAULT)
+  for (const place of APPS) {
+    assert.equal(micDefault(place), false, place)
+    assert.equal(new Microphone(fake().env, memoryStore(), undefined, place).opensAtBoot(), false, `${place}: a first launch opens nothing`)
+  }
+  assert.equal(new Microphone(fake().env, memoryStore()).opensAtBoot(), true, 'a browser\'s first visit opens it, as before')
+  // The press opens it and keeps the switch: the app's next launch opens it at boot.
+  const store = memoryStore()
+  let now = 0
+  const f = fake()
+  const first = new Microphone(f.env, store, () => now, 'windows')
+  assert.equal(first.phase, 'off')
+  assert.equal(f.asked.length, 0, 'nothing asked before the press')
+  await first.toggle()
+  assert.equal(first.phase, 'listening')
+  assert.deepEqual(loadVoiceSettings(store), { on: true, kept: true })
+  assert.equal(new Microphone(fake().env, store, undefined, 'windows').opensAtBoot(), true, 'left on: the next launch opens it')
+  now += 500
+  first.toggle()
+  assert.equal(first.phase, 'muted')
+  assert.equal(new Microphone(fake().env, store, undefined, 'windows').opensAtBoot(), false, 'muted: the next launch waits')
+  // A refusal by the system is kept like a mute, as a browser's no is.
+  const refused = memoryStore()
+  saveVoiceSettings({ on: true, kept: true }, refused)
+  const r = new Microphone(fake({ media: 'refuse' }).env, refused, undefined, 'mac')
+  assert.equal(r.opensAtBoot(), true, 'left on before')
+  assert.equal((await r.listen()).phase, 'blocked')
+  assert.deepEqual(loadVoiceSettings(refused), { on: false, kept: true })
+  assert.equal(new Microphone(fake().env, refused, undefined, 'mac').opensAtBoot(), false, 'refused: the next launch waits for a press')
+  // The console's lines say which line decides.
+  const lines = voiceStatus(new Microphone(fake().env, memoryStore(), undefined, 'linux'), false, '')
+  assert.match(lines[3], /^boot {6}off until pressed {2}\(kept switch none; the app's default off\)$/)
+  assert.match(voiceStatus(new Microphone(fake().env, memoryStore()), false, '')[3], /\(kept switch none; the default open\)$/)
+})
+
+test('in an app a refusal, a missing microphone or none at all name the app and the system\'s settings, never the browser; a browser\'s words are as they were', async () => {
+  // The browser's, unchanged.
+  assert.deepEqual(micWords('browser'), {
+    opening: 'waiting for the microphone (the browser may ask for permission)',
+    none: 'this browser has no microphone access (a secure page, https or localhost, is needed)',
+    blocked: 'microphone permission was refused; allow it in the browser and press the pill again',
+    absent: 'no microphone found',
+    insecure: 'this page may not use the microphone (a secure page, https or localhost, is needed)',
+    silent: SILENT_DETAIL,
+    hushed: HUSHED_DETAIL,
+  })
+  assert.deepEqual(refusal({ name: 'NotAllowedError' }), ['blocked', micWords('browser').blocked], 'the browser is the default place')
+  // Each system's settings, by their own names; the app by the name they list it under.
+  assert.equal(micWords('windows').blocked, 'microphone permission was refused; allow microphone access for desktop apps, Crimson Noir Agent City among them, in Settings > Privacy & security > Microphone, then press the pill again')
+  assert.equal(micWords('mac').blocked, 'microphone permission was refused; allow Crimson Noir Agent City in System Settings > Privacy & Security > Microphone, then press the pill again')
+  assert.equal(micWords('android').blocked, 'microphone permission was refused; allow it in the system settings, under Apps > Crimson Noir Agent City > Permissions, then press the pill again')
+  assert.equal(micWords('linux').blocked, 'microphone permission was refused; check the desktop\'s sound settings for Crimson Noir Agent City, then press the pill again')
+  assert.equal(micWords('ios').blocked, 'microphone permission was refused; allow Crimson Noir Agent City in Settings > Privacy & Security > Microphone, then press the pill again')
+  assert.equal(micWords('app').blocked, 'microphone permission was refused; allow Crimson Noir Agent City in the system settings, then press the pill again')
+  assert.equal(micWords('linux').none, 'this app\'s system web view offers no microphone')
+  assert.equal(micWords('mac').absent, 'no microphone found for Crimson Noir Agent City; connect one, or check System Settings > Privacy & Security > Microphone')
+  for (const place of APPS) {
+    const w = micWords(place)
+    for (const [k, v] of Object.entries(w)) assert.doesNotMatch(v, /browser|https|localhost|secure page/i, `${place}.${k}: ${v}`)
+    assert.ok(w.blocked.includes(APP_LISTED_AS) && w.absent.includes(APP_LISTED_AS), `${place}: names the app`)
+    assert.match(w.blocked, /settings|Settings/, `${place}: names the system's settings`)
+    assert.match(w.blocked, /, then press the pill again$/, `${place}: and what to do after`)
+    assert.doesNotMatch(Object.values(w).join(' '), /Chrome|Edge|WebView2|WebKit|Safari|Google|Microsoft|Apple/, `${place}: no other company's names`)
+    assert.deepEqual(refusal({ name: 'NotAllowedError' }, place), ['blocked', w.blocked])
+    assert.deepEqual(refusal({ name: 'NotFoundError' }, place), ['unavailable', w.absent])
+    assert.deepEqual(refusal({ name: 'SecurityError' }, place), ['unavailable', w.insecure])
+    assert.deepEqual(refusal({ name: 'NotReadableError' }, place), ['error', 'the microphone is in use by another program'])
+  }
+  // Through the microphone itself: the opening line, a refusal and its pill, no access at all, no device.
+  const m = new Microphone(fake({ media: 'refuse' }).env, memoryStore(), undefined, 'mac')
+  const p = m.listen()
+  assert.deepEqual(m.state, { phase: 'opening', detail: 'waiting for the microphone (the system may ask for permission)' })
+  const s = await p
+  assert.deepEqual(s, { phase: 'blocked', detail: micWords('mac').blocked })
+  assert.equal(m.label(), `Microphone: blocked (${micWords('mac').blocked}). Press to listen. Key V.`)
+  const dry = memoryStore()
+  const none = await new Microphone(fake({ media: 'missing' }).env, dry, undefined, 'linux').listen()
+  assert.deepEqual(none, { phase: 'unavailable', detail: 'this app\'s system web view offers no microphone' })
+  const gone = await new Microphone(fake({ media: 'nodevice' }).env, dry, undefined, 'android').listen()
+  assert.deepEqual(gone, { phase: 'unavailable', detail: micWords('android').absent })
+  assert.equal(dry.map.size, 0, 'no access, or no device, is not the player\'s choice: nothing kept')
+  // An open device that sends nothing: the system, not a browser.
+  const quiet = new Microphone(fake().env, memoryStore(), undefined, 'windows')
+  assert.equal(quiet.silentDetail, micWords('windows').silent)
+  assert.equal(quiet.hushedDetail, micWords('windows').hushed)
+  assert.doesNotMatch(quiet.silentDetail + quiet.hushedDetail, /browser/)
+  assert.equal(new Microphone(fake().env, memoryStore()).hushedDetail, HUSHED_DETAIL, 'a browser\'s as before')
 })
