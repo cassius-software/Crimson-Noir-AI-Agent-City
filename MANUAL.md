@@ -874,7 +874,9 @@ once.
 - **Scaled by the tier** (Autoscaling), as an instance count and one uniform, so a tier change compiles nothing: 256
   streams of 8 glyphs within 14 m of you on Lite (2,048 particles), 384 on Minimal, 768 on Low, 1,536 on Medium,
   3,072 on High (16 glyphs and 3 splash bits each, out to 49 m) and 6,144 on Ultra; Peak's 12,288 (233,472
-  particles) fall twice as dense as Ultra's over the same 64 m. With rain mode off the mesh draws no instance at all.
+  particles) fall twice as dense as Ultra's over the same 64 m. With rain mode off the mesh is hidden and draws no
+  instance at all; the boot neither compiles nor draws it, and its one pipeline is built the first time the mode is
+  switched on.
 - **The two digits** are the product's own two-glyph alphabet, the strokes the code dissolve draws
   (`codeDissolve.ts BINARY_GLYPHS`), evaluated in the fragment shader and softened over a pixel: no font and no
   texture is loaded. The rain is unlit and takes no haze; under the cinema camera a glyph writes only the camera's
@@ -893,9 +895,10 @@ once.
   world's origin. The page anchors an origin at the camera, snapped to whole metres, and the shader lays its grid
   relative to it, so the lines stay where they are as the origin steps.
 - **What has been seen.** The browser job draws the rain on a software graphics adapter at Lite (a faked phone) and
-  at Ultra with four samples a pixel, and checks that it validates, draws only while the mode is on and compiles no
-  pipeline when switched. Its speed and its look on a real phone or graphics card have not been measured, and split
-  screen and a headset have not been looked at with the rain on.
+  at Ultra with four samples a pixel, and checks that it validates, draws only while the mode is on, and builds its
+  pipeline at the first switch and nothing at a second. Its speed and its look on a real phone or graphics card have
+  not been measured (nor how long that first switch takes there), and split screen and a headset have not been
+  looked at with the rain on.
 
 ## Ghost-mode collision
 
