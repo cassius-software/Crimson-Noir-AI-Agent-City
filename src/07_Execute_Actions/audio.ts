@@ -2930,7 +2930,12 @@ const SQUEAL = Object.freeze({ detail: 'squeal' })
 /** A crackle's bangs (carSound.ts crackleOf): up to twelve pairs of a time and a strength. */
 const BANGS = new Float32Array(24)
 
-/** Disconnects a detached peer's nodes once its fade is inaudible (the stream itself stays the host's; its send, fed by nothing, is inert). */
+/**
+ * Disconnects a detached peer's nodes once its fade is inaudible (the stream itself stays the host's; its send, fed by
+ * nothing, is inert). Both ends of its place: on two channels they are one node, on six speakers the six channels
+ * that join the bus are another than the one its voice joins.
+ */
 function releasePeer(p: Peer): void {
-  try { p.source.disconnect(); p.gain.disconnect(); p.wall.disconnect(); p.pan.node.disconnect() } catch { /* already gone */ }
+  try { p.source.disconnect(); p.gain.disconnect(); p.wall.disconnect(); p.pan.out.disconnect() } catch { /* already gone */ }
+  if (p.pan.node !== p.pan.out) try { p.pan.node.disconnect() } catch { /* already gone */ }
 }

@@ -135,7 +135,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   listener goes round all five speakers with no step and no click, a turned head moves an idling car round within
   4°, the tail in a street is 17.0 and 23.0 ms later in the surrounds and 2 dB lower, the subwoofer's channel is 30
   dB or more down above 250 Hz, and the six channels together carry 0.1 to 3.5 dB less than the two headphone
-  channels of the same scene, none peaking higher. 13 new tests hold it. What it is not: heard by anyone or run on
+  channels of the same scene, none peaking higher. 14 new tests hold it. What it is not: heard by anyone or run on
   a real six-speaker output (no machine it was built on has one); chosen again when the output device changes
   (load the page again); a limiter over all six at once.
 - **The interface rests while nothing needs it, and comes back when it does (the quiet screen).** On a phone 360 px

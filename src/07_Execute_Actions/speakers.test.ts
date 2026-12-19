@@ -176,6 +176,12 @@ test('wiring: two channels can be asked for in the address, and the ask reaches 
   // The one decision is speakers.ts's, taken on the output's own word, and never for a host's own output node.
   assert.ok(audio.includes('const six = !this.output && surroundOutput(ctx, this.want)'))
   assert.ok(audio.includes('speakerCount(out.maxChannelCount, want) !== SPEAKERS.channels'))
+  // A place has two ends (audio.ts Spatial): a source joins `node`, and whatever a place sounds through takes `out`.
+  // On two channels they are one node, so a slip would show on six speakers alone, as a sound from no direction: no
+  // place's `node` is ever connected onward or sent to the room.
+  const slips = [...audio.matchAll(/\b[\w.]+\.node\.connect\(|\bsend(?:For)?\([^)\n]*\.node\b[^)\n]*\)/g)].map((m) => m[0])
+  assert.deepEqual(slips, [], 'take a place\'s output from `.out`, not `.node`')
+  assert.ok((audio.match(/\.out\.connect\(/g) ?? []).length >= 9, 'every place joins the bus by its `out`')
   // speakers.ts is pure numbers: it imports nothing.
   assert.doesNotMatch(read('./speakers.ts'), /^import /m)
   const manual = read('../../MANUAL.md')

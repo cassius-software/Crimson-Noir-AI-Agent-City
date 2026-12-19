@@ -3253,3 +3253,33 @@ test('six speakers in split screen: each player\'s sounds round their own head, 
   assert.equal(hosted.status().hrtf, true)
   hosted.dispose()
 }))
+
+test('six speakers: a peer\'s voice has its place among them, and both ends of the place are let go when the peer leaves', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  FakeContext.streams = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const p = s.attachPeer({ id: 'remote' } as unknown as MediaStream, 1, 'Mara')!
+  assert.ok(p)
+  assert.equal(ctx.of(FakePanner).length, 0)
+  const pv = peersOf(s).peers.get(1)! as unknown as { gain: FakeGain; wall: FakeBiquad; pan: unknown }
+  const place = ringOf(pv.pan)
+  assert.deepEqual(outs(pv.wall), [place.node], 'the voice joins the place\'s one-channel end')
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
+  assert.equal(outs(place.out).length, 2, 'the six channels join the bus and the room\'s send')
+  assert.ok(outs(place.out).includes(cabin))
+  assert.ok(reachesDestination(ctx, place.out))
+  // To the listener's left (who looks down −z from x 200): the left speaker and the left surround.
+  tick(s, frame())
+  p.place(190, 205, 0)
+  const got = sharesOf(pv.pan)
+  assert.ok(got[SIX_L] > 0.05 && got[SIX_SL] > got[SIX_L] && got[SIX_R] + got[SIX_SR] + got[SIX_C] < 1e-3, `to the left: ${got}`)
+  p.detach()
+  tick(s, frame(), SPEECH.fade * 6 + 0.01)
+  assert.deepEqual(outs(place.out), [], 'the six channels leave the bus')
+  assert.deepEqual(outs(place.node), [], 'and the voice\'s end leaves its speakers')
+  s.dispose()
+}))

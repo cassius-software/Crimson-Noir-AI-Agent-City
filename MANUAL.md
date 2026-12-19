@@ -4928,7 +4928,7 @@ HRTF-panned sources:
   centre. The tail of a burst of noise in a street is 2 dB lower in the surround than in the front speaker and 17.0
   and 23.0 ms behind it. The subwoofer's channel is 30 dB or more down above 250 Hz. The six channels together
   carry 0.1 to 3.5 dB less than the two headphone channels of the same scene, and none peaks higher than a
-  headphone channel does. Checked by `speakers.test.ts` (9 tests) and four of `audio.test.ts`, which build the
+  headphone channel does. Checked by `speakers.test.ts` (9 tests) and five of `audio.test.ts`, which build the
   six-speaker graph on a fake audio context and follow every channel to the output.
 - **Closed captions** (`07_Execute_Actions/captions.ts`). Every sound's start, change and stop is reported by the
   soundscape as a plain event (`onSound`), and `CaptionTrack` turns the stream into at most a few lines: one line
