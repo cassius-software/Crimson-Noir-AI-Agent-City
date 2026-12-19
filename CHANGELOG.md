@@ -15,6 +15,40 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, second slice: the control hints.** What each control does, beside the key, button or touch control
+  that does it, on the HUD's capture chip and in the list of controls on Sloane's card, comes from the catalogs
+  (`src/lang/en/controls.ts`, 21 lines; `07_Execute_Actions/glyphs.ts` looks each one up as the hints are built). The
+  glyphs (W A S D, South, L1, Stick) stay as the keyboard, the pad or the screen prints them. English is unchanged
+  (`glyphs.test.ts` still holds every hint to the letter). French, Spanish, Brazilian Portuguese and German have the
+  new lines, still previews, written by Claude and not yet read by a native speaker.
+- **Languages, second slice, cards: a home's card.** The deed, the sky floor's row and the whole furnishing view
+  (tabs, furniture strip, finishes, floor plan, toolbar, the reason line and every line a visit says after a press,
+  the Staff tab's included) come from the catalogs (`src/lang/en/home.ts`, 108 lines; the purse, the prices, Buy and
+  Done are the shop card's). The furniture's short names and the floor and wall finishes are translated; the
+  catalogue's names, a home's name and address and the agents' names stay as they are. What the city hands the card
+  ready made (a rest's words, why the engine waits, another home's name) is still English. `homeWords.test.ts` holds
+  every line to the English the card said before, to the letter, over a spread of names, numbers and states; English
+  is unchanged. French, Spanish, Brazilian Portuguese and German have the new lines, still previews, written by Claude
+  and not yet read by a native speaker.
+- **Languages, second slice, cards: the city action card and a shop's card.** Their words come from the catalogs
+  (`src/lang/en/act.ts`, 8 lines; `src/lang/en/shop.ts`, 29 lines). A clamped number on the action card keeps every
+  digit it has, in the language's own. A shop's sentences are built in `07_Execute_Actions/shopWords.ts` and held to
+  the shopkeeper's English to the letter (`shopWords.test.ts`: every line of the catalogue, every verdict, a spread of
+  balances), since the console still shows that English. `storeCatalog.ts` now says "needs 1 more credit" (it said
+  "1 more credits"). Names of shops, sections, lines and homes stay as they are. French, Spanish, Brazilian Portuguese
+  and German have the new lines, still previews, written by Claude and not yet read by a native speaker.
+- **Languages, second slice: the HUD.** The HUD's own words come from the catalogs (`src/lang/en/hud.ts`, 54
+  lines): the enter, shop, home and Talk chips, the capture hint, REC, the ping and first-walk markers, the ghost and
+  render chips, the panels' labels and readouts, the speed panel, the speed-limit sign, the microphone's pill, its
+  accessible name and what a screen reader is told of it. Its numbers are written in the language's own digits and
+  separators (`{n, number, ::.0}` and `::.00`, ICU's skeletons for fixed decimals, join the grammar). A name in a
+  chip keeps its bold `<bdi>` wherever a language puts it (`src/lang/Tr.tsx`). The microphone's words are built in
+  `07_Execute_Actions/hudWords.ts` and held to `microphone.ts`'s English to the letter in every state
+  (`hudWords.test.ts`), since the console still shows that English. English reads as before, with its plurals made
+  right: "1 frame", "1 safety nudge", "1 flip", "1 topic" and "1 hold" (they read "1 frames" and so on), and
+  counts over 999 now grouped ("1,234 m"). French, Spanish, Brazilian Portuguese and German have the new lines, still
+  previews, written by Claude and not yet read by a native speaker. Words the city hands the HUD ready made (a
+  district, a toast, a caption, a tier's name) stay English for now.
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
   in `src/lang`, written in a small part of the ICU message format and formatted by the browser's own `Intl` (no new
   dependency): values, numbers in each language's digits, plurals by each language's own forms. English is the source

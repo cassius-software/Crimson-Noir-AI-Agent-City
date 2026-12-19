@@ -12,7 +12,8 @@
  * the player's own agents at the workstation under the cursor through the host (StaffHooks), or stands them down; that
  * is no furniture edit and not on Undo. A home with a sky floor in this map has a sixth, Tower: Place there rides between
  * the hall and the sky floor through the host (FurnishHooks.tower), and edits nothing. A visit is to a room: a hall, or
- * a sky floor (rooms 7 and 8), whose plan, arrival and windows the words follow.
+ * a sky floor (rooms 7 and 8), whose plan, arrival and windows the words follow. Every word comes from the catalogs
+ * (../lang/en/home.ts) at the moment it is said, never at load, so a language chosen mid-visit takes the next line.
  * Every committed edit (a piece placed, picked up, moved, removed, a finish, Clear, Undo) goes to the host as the whole
  * record (homeStore.ts withHome and layoutOf: the placed pieces first, then those not placed here). A piece picked up
  * leaves the home until it is placed again; Undo, switching line or closing the card puts it back at its place in the
@@ -25,6 +26,8 @@ import {
 } from '../02_Define_The_Rules/homeLayout.ts'
 import { finishOf, layoutOf, withHome, type HomeLayout, type HomeRecord } from '../05_Observe_Environment/homeStore.ts'
 import type { Draft, FloorWhere } from './homeView.ts'
+import { tr, type MsgKey } from '../lang/store.ts'
+import { buyWords, cr } from './shopWords.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
 import { GATE, itemById } from './storeCatalog.ts'
 
@@ -84,10 +87,16 @@ export const TOWER_TAB = 5
 export const REST_TAB = 3
 /** The Staff tab: Place there posts the agent chosen at the workstation under the cursor, Remove stands them down. */
 export const STAFF_TAB = 4
-const NO_AGENTS = "No agents of your own yet: name one in the wardrobe's Agents tab, or type agent new and a name in the console"
-const NOT_STAFFED = 'Staffing is not offered here'
+/** Each tab's branch of the catalog's tab line (home.tab), in TABS order; the Tower tab is the line's other. */
+const TAB_KEYS = Object.freeze(['furniture', 'floor', 'walls', 'rest', 'staff'] as const)
+/** Tab `i`'s name in the language in use (TABS stays the English, the tabs' order and count). */
+export function tabWord(i: number): string {
+  return tr('home.tab', { tab: TAB_KEYS[i] ?? 'tower' })
+}
 /** What the Walls tab says on a sky floor, whose walls are its clear glass. */
-export const SKY_WALLS = "The sky floor's walls are its windows: there is nothing to finish here"
+export function skyWalls(): string {
+  return tr('home.skyWalls')
+}
 
 /** How many committed edits Undo can take back in one visit. */
 export const UNDO_STEPS = 20
@@ -98,44 +107,46 @@ export const UNDO_STEPS = 20
  */
 export const STICK = Object.freeze({ dead: 0.5, first: 300, repeat: 120, turn: 0.15 })
 
-/** What canPlace's verdicts say under the plan (N: the line's cap in one room). */
-const VERDICT_WORDS: Readonly<Record<Verdict, string>> = Object.freeze({
-  ok: 'Fits',
-  outside: 'Outside the room',
-  overlap: 'Something is already there',
-  doorway: 'Keeps the doorway clear',
-  wall: 'Goes against a wall',
-  copies: 'N of these is the most for one room',
-  full: '16 pieces is the most a room holds',
-  you: 'You are standing there',
-  sealed: 'Would cut off part of the room',
-  seat: 'Would block a workstation\'s seat',
-  unowned: 'Not yours yet: Order it',
+/** Each verdict's line in the catalogs (home.verdict*); a sky floor's doorway verdict is the arrival's line. */
+const VERDICT_KEYS: Readonly<Record<Verdict | 'arrival', MsgKey>> = Object.freeze({
+  ok: 'home.verdictOk', outside: 'home.verdictOutside', overlap: 'home.verdictOverlap', doorway: 'home.verdictDoorway',
+  arrival: 'home.verdictArrival', wall: 'home.verdictWall', copies: 'home.verdictCopies', full: 'home.verdictFull',
+  you: 'home.verdictYou', sealed: 'home.verdictSealed', seat: 'home.verdictSeat', unowned: 'home.verdictUnowned',
 })
 
-/** Each furniture line's short name on the plan, the strip and the reason line; its first letter is its initial on the plan. */
+/**
+ * Each furniture line's branch of the catalog's short names (home.piece): on the plan (its first letter is the piece's
+ * initial there), the strip and the reason line.
+ */
 const SHORT: Readonly<Record<number, string>> = Object.freeze({
-  160: 'Desk',
-  161: 'Console',
-  162: 'Holo table',
-  163: 'Sofa',
-  164: 'Bookcase',
-  165: 'Espresso bar',
-  166: 'Piano',
-  167: 'Green wall',
-  168: 'Workstation',
+  160: 'desk',
+  161: 'console',
+  162: 'holo-table',
+  163: 'sofa',
+  164: 'bookcase',
+  165: 'espresso-bar',
+  166: 'piano',
+  167: 'green-wall',
+  168: 'workstation',
 })
 
-export const nameOf = (id: number): string => SHORT[id] ?? itemById(id)?.name ?? `line ${id}`
-/** The doorway verdict on a sky floor, whose kept block is the arrival. */
-const SKY_DOORWAY = 'Keeps the arrival clear'
-export const verdictWords = (v: Verdict, id: number, room = 0): string => (v === 'doorway' && room >= DEPTH.length ? SKY_DOORWAY : VERDICT_WORDS[v].replace(/^N\b/, String(shapeOf(id)?.cap ?? '')))
+/** Line `id`'s short name in the language in use; a line with none, its catalogue name (or its number, unknown). */
+export const nameOf = (id: number): string => {
+  const name = itemById(id)?.name ?? `line ${id}`
+  return SHORT[id] ? tr('home.piece', { piece: SHORT[id], name }) : name
+}
+/** What canPlace's verdict says under the plan; on a sky floor the doorway's kept block is the arrival. */
+export const verdictWords = (v: Verdict, id: number, room = 0): string =>
+  tr(VERDICT_KEYS[v === 'doorway' && room >= DEPTH.length ? 'arrival' : v], { cap: shapeOf(id)?.cap ?? 0 })
 export const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x))
 /** Where the cursor is, in words: columns from the room's left as seen from the doorway, rows from its back (wall or glass), from 1. */
 export const placeWords = (home: number, at: { c: number; r: number }): string => {
   const p = planOf(home)!
-  return `column ${at.c - p.c0 + 1}, row ${at.r - p.r0 + 1}`
+  return tr('home.where', { c: at.c - p.c0 + 1, r: at.r - p.r0 + 1 })
 }
+/** A floor's or walls' finish line's name in the language in use (the home's rules name it in English). */
+export const finishWords = (line: { readonly name: string }): string =>
+  tr('home.finish', { finish: line.name.toLowerCase().replaceAll(' ', '-'), name: line.name })
 
 /** One thing the keys, the pad, a pointer or a button asks of the furnishing view. */
 export type Act =
@@ -160,7 +171,7 @@ interface Step { layout: HomeLayout | null; lifted: Piece | null; at: number; ro
 
 /** What a visit reaches the page through: this render's shopkeeper, host and engine hooks, and the redraw. */
 export interface VisitIo {
-  keeper: Pick<Shopkeeper, 'owns' | 'buy'>
+  keeper: Pick<Shopkeeper, 'owns' | 'buy' | 'purse'>
   onRecord: (next: HomeRecord) => void
   hooks: FurnishHooks
   onClose: () => void
@@ -323,7 +334,7 @@ export class Visit {
     this.rot = p.rot
     this.cursor = { c: p.c, r: p.r }
     const w = shapeOf(p.id)?.station ? this.who(p) : null
-    this.say(`${nameOf(p.id)} picked up: Place puts it down, Undo puts it back${w ? `; ${w.name} waits until it is back in its place` : ''}`)
+    this.say(tr('home.pickedUp', { piece: nameOf(p.id), waits: w ? 'yes' : 'no', name: w?.name ?? '' }))
   }
   /** Place the piece in hand where it fits; else pick up the piece under the cursor; else say why not. */
   place(): void {
@@ -334,20 +345,20 @@ export class Visit {
     if (hand && verdict === 'ok') {
       const moved = this.lifted !== null
       this.commit({ placed: [...fit.placed, hand], stored: fit.stored }, null)
-      this.say(`${nameOf(hand.id)} ${moved ? 'moved' : 'placed'} at ${placeWords(this.home, this.cursor)}`)
+      this.say(tr('home.placed', { piece: nameOf(hand.id), moved: moved ? 'yes' : 'no', where: placeWords(this.home, this.cursor) }))
       return
     }
     const under = this.lifted ? null : this.pieceAt(fit.placed, this.cursor.c, this.cursor.r)
     if (under) { this.pickUp(under); return }
-    this.say(hand && verdict ? verdictWords(verdict, hand.id, this.home) : 'Nothing here to pick up: choose a piece in the strip')
+    this.say(hand && verdict ? verdictWords(verdict, hand.id, this.home) : tr('home.nothingToPick'))
   }
   /** Rest here (the Rest tab's Place): the host rests and says what it gave, or why not; nothing in the home changes. */
   rest(): void {
-    this.say(this.io.hooks.rest?.take(this.home) ?? 'Resting is not offered here')
+    this.say(this.io.hooks.rest?.take(this.home) ?? tr('home.noRest'))
   }
   /** Ride up or down (the Tower tab's Place): the host rides, closing the card, or says why not; nothing in the home changes. */
   ride(): void {
-    const why = this.io.hooks.tower ? this.io.hooks.tower.ride(this.home) : 'This home has no sky floor in this map'
+    const why = this.io.hooks.tower ? this.io.hooks.tower.ride(this.home) : tr('home.noSkyFloor')
     if (why) this.say(why)
   }
   /** The workstations standing here (pieces with a station), in reading order: back row first, then left to right. */
@@ -374,22 +385,22 @@ export class Visit {
     return list.find((a) => a.name === this.agent)?.name ?? list.find((a) => !a.post)?.name ?? list[0]?.name ?? null
   }
   /**
-   * Where post `p` stands, in words, `w` being "Workstation" or "workstation": another home's name (hooks.staff), or
-   * workstation N here; null for none, and for one here whose workstation is moved or put away.
+   * Where post `p` stands, in words, `start` at the start of a line (Workstation N, else workstation N): another home's
+   * name (hooks.staff), or workstation N here; null for none, and for one here whose workstation is moved or put away.
    */
-  private postWords(p: StaffAgent['post'], w: string): string | null {
+  private postWords(p: StaffAgent['post'], start: boolean): string | null {
     if (!p) return null
     if (p.home !== this.home) return this.io.hooks.staff!.homeName(p.home)
     const n = this.stations().findIndex((s) => s.c === p.c && s.r === p.r)
-    return n < 0 ? null : `${w} ${n + 1}`
+    return n < 0 ? null : tr('home.station', { start: start ? 'yes' : 'no', n: n + 1 })
   }
   /**
    * Where agent `a` is, as the strip says under the name: Free, Workstation N, another home's name, or Workstation
    * moved or put away; then " · out with you" while hired.
    */
   whereIs(a: StaffAgent): string {
-    const at = this.postWords(a.post, 'Workstation') ?? (a.post ? 'Workstation moved or put away' : 'Free')
-    return a.out ? `${at} · out with you` : at
+    const at = this.postWords(a.post, true) ?? (a.post ? tr('home.stationGone') : tr('home.stationFree'))
+    return a.out ? tr('home.outWithYou', { where: at }) : at
   }
   /** The next or previous agent (Q, E, the shoulders), or one by name (a tap in the strip). */
   pickAgent(d: 1 | -1 | string): void {
@@ -398,40 +409,46 @@ export class Visit {
     else if (list.length > 0) { const i = list.findIndex((a) => a.name === this.inHand()); this.agent = list[(i + d + list.length) % list.length].name }
     this.quiet()
   }
+  /** Why the Staff tab cannot act off a workstation; `name`, the agent chosen, is said where the line is the reason line's. */
+  private offStation(name: string | null = null): string {
+    return tr('home.nothingToStaff', { where: placeWords(this.home, this.cursor), post: name ? 'yes' : 'no', name: name ?? '' })
+  }
   /** The workstation under the cursor and its number, or why the Staff tab cannot act there (no hooks, no workstation). */
   private staffAt(fit = this.fit()): { p: Piece; n: number } | string {
-    return !this.io.hooks.staff ? NOT_STAFFED : this.station(fit) ?? `Nothing to staff at ${placeWords(this.home, this.cursor)}: move onto a workstation`
+    return !this.io.hooks.staff ? tr('home.notStaffed') : this.station(fit) ?? this.offStation()
   }
   /** Post the agent chosen at the workstation under the cursor (the Staff tab's Place), through the host. */
   post(): void {
     const d = this.staffAt(), name = this.inHand()
     if (typeof d === 'string') { this.say(d); return }
-    if (!name) { this.say(NO_AGENTS); return }
+    if (!name) { this.say(tr('home.noAgents')); return }
     const me = this.staffAgents().find((a) => a.name === name)!, was = this.who(d.p)
-    if (was?.name === name) { this.say(`${name} is already at workstation ${d.n}`); return }
-    const from = this.postWords(me.post, 'workstation')
+    if (was?.name === name) { this.say(tr('home.alreadyAt', { name, n: d.n })); return }
+    const from = this.postWords(me.post, false)
     this.say(this.io.hooks.staff!.post(this.home, d.p.c, d.p.r, name)
-      ?? `${name} is at workstation ${d.n} now${from ? ` (moved from ${from})` : ''}${was ? `; ${was.name} is free` : ''}${me.out ? '; out with you until you part' : ''}`)
+      ?? tr('home.posted', { name, n: d.n, moved: from ? 'yes' : 'no', from: from ?? '', freed: was ? 'yes' : 'no', was: was?.name ?? '', out: me.out ? 'yes' : 'no' }))
   }
   /** Stand down whoever is at the workstation under the cursor (the Staff tab's Remove), through the host. */
   standDown(): void {
     const d = this.staffAt()
     if (typeof d === 'string') { this.say(d); return }
     const was = this.who(d.p)
-    if (!was) { this.say(`Nobody is at workstation ${d.n}`); return }
-    this.say(this.io.hooks.staff!.standDown(this.home, d.p.c, d.p.r) ?? `${was.name} left workstation ${d.n}`)
+    if (!was) { this.say(tr('home.nobodyAt', { n: d.n })); return }
+    this.say(this.io.hooks.staff!.standDown(this.home, d.p.c, d.p.r) ?? tr('home.left', { name: was.name, n: d.n }))
   }
   /** What the reason line says in the Staff tab while nothing was just said. */
   staffLine(): string {
-    const fit = this.fit(), d = this.staffAt(fit)
-    if (d === NOT_STAFFED) return d
+    if (!this.io.hooks.staff) return tr('home.notStaffed')
+    const fit = this.fit(), d = this.station(fit)
     // Off a workstation the line still names the agent chosen, so Q and E are heard wherever the cursor is.
-    const name = this.inHand(), to = name ? ` to post ${name}` : ''
-    if (this.stations(fit).length === 0) return `No workstation stands here yet: place one in the Furniture tab${to}`
-    if (typeof d === 'string') return d + to
+    const name = this.inHand()
+    if (this.stations(fit).length === 0) return tr('home.noStation', { post: name ? 'yes' : 'no', name: name ?? '' })
+    if (!d) return this.offStation(name)
     const who = this.who(d.p)?.name ?? null
-    if (!name) return NO_AGENTS
-    return `Workstation ${d.n} at ${placeWords(this.home, d.p)}: ${who ? `${who} is here` : 'free'}; ${who === name ? 'Stand down frees it' : `Post puts ${name} here`}`
+    if (!name) return tr('home.noAgents')
+    return tr('home.stationLine', {
+      n: d.n, where: placeWords(this.home, d.p), here: who ? 'yes' : 'no', who: who ?? '', mine: who === name ? 'yes' : 'no', name,
+    })
   }
   /** Each agent posted here as the plan marks them: the station's point in cells, their initial, and whether out with the player. */
   staffMarks(): { x: number; y: number; initial: string; out: boolean }[] {
@@ -448,18 +465,18 @@ export class Visit {
     if (this.lifted) {
       const p = this.lifted
       this.commit(null, null)
-      this.say(`${nameOf(p.id)} taken out of the home`)
+      this.say(tr('home.takenOut', { piece: nameOf(p.id) }))
       return
     }
     const fit = this.fit()
     const under = this.pieceAt(fit.placed, this.cursor.c, this.cursor.r)
-    if (!under) { this.say('Nothing here to remove'); return }
+    if (!under) { this.say(tr('home.nothingToRemove')); return }
     this.commit({ placed: fit.placed.filter((x) => x !== under), stored: fit.stored }, null)
-    this.say(`${nameOf(under.id)} removed`)
+    this.say(tr('home.removed', { piece: nameOf(under.id) }))
   }
   rotate(): void {
-    if (this.tab === STAFF_TAB) { this.say('Workstations turn in the Furniture tab'); return }
-    if (!this.hand()) { this.say('Nothing in hand to turn: choose a piece in the strip'); return }
+    if (this.tab === STAFF_TAB) { this.say(tr('home.turnInFurniture')); return }
+    if (!this.hand()) { this.say(tr('home.nothingToTurn')); return }
     this.rot = (this.rot + 1) & 3
     this.quiet()
   }
@@ -473,12 +490,12 @@ export class Visit {
     if ((floor ?? f.floor) === f.floor && (wall ?? f.wall) === f.wall) return
     const fit = this.fit()
     this.commit({ placed: fit.placed, stored: fit.stored, floor, wall }, this.lifted)
-    this.say(floor !== undefined ? `Floor: ${FLOORS[floor].name}` : `Walls: ${WALLS[wall ?? 0].name}`)
+    this.say(tr('home.finishSet', floor !== undefined ? { part: 'floor', finish: finishWords(FLOORS[floor]) } : { part: 'walls', finish: finishWords(WALLS[wall ?? 0]) }))
   }
   /** The next or previous piece (the lines owned, in catalogue order; all nine while none is), or finish in its tab. */
   cycle(d: 1 | -1): void {
     if (this.tab === STAFF_TAB) { this.pickAgent(d); return }
-    if (this.tab === 2 && this.home >= DEPTH.length) { this.say(SKY_WALLS); return }
+    if (this.tab === 2 && this.home >= DEPTH.length) { this.say(skyWalls()); return }
     const f = finishOf(this.record, this.home)
     if (this.tab === 1) { this.setFinish((f.floor + d + FLOORS.length) % FLOORS.length, undefined); return }
     if (this.tab === 2) { this.setFinish(undefined, (f.wall + d + WALLS.length) % WALLS.length); return }
@@ -489,25 +506,29 @@ export class Visit {
   }
   undo(): void {
     const step = this.undoSteps.pop()
-    if (!step) { this.say('Nothing to undo'); return }
+    if (!step) { this.say(tr('home.nothingToUndo')); return }
     this.lifted = step.lifted
     this.liftedAt = step.at
     this.rot = step.rot
     if ((this.record[this.home] ?? null) !== step.layout) this.send(step.layout)
-    this.say('Undone')
+    this.say(tr('home.undone'))
   }
-  /** Buy line `id` through the shopkeeper's gate (the same as the design house's), and take it in hand. */
+  /**
+   * Buy line `id` through the shopkeeper's gate (the same as the design house's), and take it in hand. What it says is
+   * the shopkeeper's message (shopWords.ts buyWords for a refusal; for a purchase its price and what is left, then where
+   * it goes), in the language in use.
+   */
   order(id: number): void {
-    const r = this.io.keeper.buy(id)
-    if (r.verdict !== GATE.bought) { this.say(r.message); return }
+    const r = this.io.keeper.buy(id), item = itemById(id), left = this.io.keeper.purse.credits()
+    if (!item || r.verdict !== GATE.bought) { this.say(item ? buyWords(item, r.verdict, left) : r.message); return }
     this.choose(id)
-    this.say(`${r.message}: move it into place and press Place`)
+    this.say(tr('home.ordered', { item: item.name, price: cr(item.price), left: cr(left) }))
   }
   clear(): void {
     const fit = this.fit()
     if (fit.stored.length === 0) return
     this.commit({ placed: fit.placed, stored: [] }, this.lifted)
-    this.say('The pieces not placed here are cleared')
+    this.say(tr('home.cleared'))
   }
   turnView(d: 1 | -1): void {
     this.view = ((this.view + d + 4) & 3) as 0 | 1 | 2 | 3

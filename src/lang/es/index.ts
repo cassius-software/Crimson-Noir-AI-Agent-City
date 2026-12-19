@@ -6,7 +6,12 @@
  * What breaks if it is removed? Spanish (written for Latin America) would not be offered.
  */
 import type { Catalog } from '../catalog.ts'
+import { act } from './act.ts'
+import { controls } from './controls.ts'
+import { home } from './home.ts'
+import { hud } from './hud.ts'
 import { lang } from './lang.ts'
 import { menu } from './menu.ts'
+import { shop } from './shop.ts'
 
-export const ES = { lang, menu } as const satisfies Catalog
+export const ES = { act, controls, home, hud, lang, menu, shop } as const satisfies Catalog
