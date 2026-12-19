@@ -3335,6 +3335,31 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Changed
 
+- **Rain mode's falling code is a particle effect.** Until now rain mode painted a pattern of falling green bars on
+  every surface of the city and nothing fell through the air; the bars held no digits. Now streams of `0`s and `1`s
+  fall between the buildings as particles: each glyph is a small quad that faces you, with a bright head, a trail
+  that dims above it and, from Low up, a splash where it reaches the street. Nothing is stored or simulated for a
+  particle: the vertex shader places it from its number and the clock (`01_Initialize_World/rainParticles.wgsl`,
+  bound by `rainParticles.ts`; `rainField.ts` is the same arithmetic on the processor), so the mesh is one quad and
+  an instance count. The streams stand at fixed places in the world, in a field wrapped round the camera, and fade
+  at its edge and close to the eye. The digits are the product's own two-glyph alphabet (the code dissolve's
+  strokes), drawn in the fragment shader: no font and no texture. The tier sets the budget (governor.ts
+  `rainStreams`): 256 streams and 2,048 particles on Lite, up through 3,072 streams on High and 6,144 on Ultra to
+  12,288 streams and 233,472 particles on Peak; a tier change writes a count and a uniform, and with the mode off no
+  instance is drawn. The surfaces change with it: they no longer carry falling columns, and take a dark tint with a
+  thin green one-metre grid instead (`matrixMesh.wgsl`); they still shine as they did, so by day glass reflects the
+  sky. The rain keeps out of the lot of the room you stand in.
+  The mode's physics (people and cars pass through each other) is as it was. Tests: `rainField.test.ts` (14: the
+  budgets, the clock, the shader's constants and branch order against the processor's copy, streams anchored to the
+  world, nothing shown where it could pop), `rainParticles.test.ts` (7: the mesh, its instance counts, its uniforms
+  and the shader calls' arguments), and the shader test now builds the rain's stages with every other draw and
+  holds the surface call outside every branch (its grid takes a derivative). The browser job reads the mesh in two
+  scenarios: `ultra` at four samples a pixel (none drawn with the mode off, 116,736 with it on, no render pipeline
+  compiled by the switch) and `lite` on the faked phone (2,048, no error, no pipeline). `tools/browser/shot.mjs`
+  takes `--rain` to photograph it. What it is not: the look was judged on a software adapter's pictures alone, and
+  no frame rate was measured on a real phone or graphics card; split screen and a headset were not looked at with
+  the rain on; from inside a room the rain in other buildings shows through their glass.
+
 - **On a screen larger than 1920 by 1080 the interface keeps its share of the picture.** Every overlay of the page is
   laid out in CSS pixels, so in a window larger than that (a 1440p, ultrawide, 4K or 5K monitor the system does not
   scale, a wall display) the HUD and the cards kept their pixel size and shrank into the corners: at 3840x2160 each was

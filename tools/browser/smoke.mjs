@@ -54,7 +54,8 @@
  *   taps (sixteen at Peak); then Ultra again with ?msaa=1 under the cinema camera: the scene pass's colour and velocity
  *   at 4 samples (the sun shafts and the ambient occlusion reading its multisampled depth), nothing of it compiled at
  *   one sample through Low, Peak and Ultra, the occlusion skipped at Low and in rain mode and never compiled again, and
- *   ghost view and rain mode validating over it; the Nix job runs this one too;
+ *   ghost view and rain mode validating over it, rain mode's particles drawn only while it is on (the tier's budget of
+ *   them, no pipeline compiled by the switch); the Nix job runs this one too;
  * - peak: a big desktop faked in full (16 threads, 8 GB, a WebGPU adapter reading 'nvidia / blackwell / NVIDIA GeForce
  *   RTX 5090'), at ?fps=1 without the camera so only Peak's GPU rule can move the tier, with three's timing resolve
  *   replaced, before the page's first frame, by one that counts and gives nothing. It starts on Ultra, never above,
@@ -71,7 +72,8 @@
  *   Lite tier, 2,500 pedestrians, 12 cars, frames drawn, the post chain never compiled and nothing multisampled
  *   and no ambient occlusion built (with ?lite=0, the post chain compiled, and ?msaa=1 still refused to a phone, which
  *   never builds the occlusion either), and the page's glass solid: nothing blurs the city behind a panel (with
- *   ?lite=0 the glass blurs). SwiftShader still draws
+ *   ?lite=0 the glass blurs). Rain mode switched on drops the lite budget of particles (2,048, no splash) with no
+ *   error and no pipeline compiled, and none once it is off. SwiftShader still draws
  *   it: this proves the path from the profile to the boot, not a Mali's speed. A model file picked from the Menu's
  *   Model file loads on the processor with the lite profile's row (4,096 tokens of context, at most two threads),
  *   the city's automatic tier (set to Minimal first) lowered to Lite while it loads and Minimal back after; the
@@ -444,6 +446,12 @@ const AA_STATE = `(() => { const S = window.__SIM__, e = S.engine
 /** An AA_STATE as a log line. */
 const aaLine = (a) => `scene ${a.scene}x, renderer ${a.renderer}, ${a.pipelines ? `${a.pipelines.render} pipelines, ${a.pipelines.msaa4} at 4x, ${a.pipelines.twoTargets} with two targets (${a.pipelines.twoTargets1x} at 1x)` : 'not counted'}; ` +
   `ao ${a.ao ? (a.ao.on ? `${a.ao.taps} taps at ${a.ao.strength}` : 'built, off') : 'not built'}${a.pipelines ? ` (${a.pipelines.ao} pipelines, ${a.pipelines.aoDraws} draws)` : ''}`
+
+/** Rain mode's particles (rainParticles.ts): what the mesh draws now, and the tier's budget. */
+const RAIN_STATE = `(() => { const S = window.__SIM__, r = S.engine.world.rain
+  return { on: S.snapshot().output.matrix, drawn: r.drawn, instances: r.mesh.geometry.instanceCount, streams: r.budget.streams, trail: r.budget.trail,
+    splash: r.budget.splash, budget: r.budget.instances, inScene: r.mesh.parent !== null && r.mesh.visible } })()`
+const rainLine = (r) => `rain mode ${r.on ? 'on' : 'off'}: ${r.instances} instances drawn of a budget of ${r.budget} (${r.streams} streams, ${r.trail} glyphs and ${r.splash} splash bits each)`
 
 const FRAME_COUNTER = `(() => { window.__smokeFrames = 0; const tick = () => { window.__smokeFrames++; requestAnimationFrame(tick) }; requestAnimationFrame(tick) })()`
 
@@ -3147,10 +3155,19 @@ const SCENARIOS = {
       await m.eval('window.__SIM__.engine.setGhost(true)')
       await m.frames(3)
       await m.eval('window.__SIM__.engine.setGhost(false)')
+      await m.frames(2)
+      const dry = await m.eval(RAIN_STATE), dryLooks = await m.eval(AA_STATE)
       await m.eval('window.__SIM__.engine.setMatrix(true)')
       await m.frames(3)
       const rain = await drawsOver(2)
       const looks = rain.state
+      // The falling code is particles (rainParticles.ts): one mesh, in the scene from the boot, which draws nothing
+      // with the mode off and the tier's budget with it on, through the pipelines the boot compiled.
+      const wet = await m.eval(RAIN_STATE)
+      check(dry.inScene && dry.on === false && dry.instances === 0 && dry.drawn === 0 && wet.on === true && wet.streams === 6144 && wet.trail === 16 && wet.splash === 3 &&
+        wet.budget === 6144 * 19 && wet.instances === wet.budget && wet.drawn === wet.budget,
+        'ultra: the falling code of rain mode is particles: none drawn with the mode off, the budget of the tier with it on', `${rainLine(dry)}; ${rainLine(wet)}`)
+      check(looks.pipelines.render === dryLooks.pipelines.render, 'ultra: turning rain mode on compiles no render pipeline', `${dryLooks.pipelines.render} before, ${looks.pipelines.render} after`)
       check(looks.errors.length === 0 && looks.pipelines.twoTargets1x === 0, 'ultra: ghost view and rain mode validate over the multisampled scene', aaLine(looks))
       check(rain.draws === 0 && looks.ao.on === false && looks.ao.strength === 0, 'ultra: rain mode turns the ambient occlusion off', `${aaLine(looks)}; ${rain.draws} draws in 2 frames`)
       await m.shot('ultra-msaa-rain')
@@ -3263,6 +3280,19 @@ const SCENARIOS = {
       check(liteAo.ao === null && liteAo.pipelines.ao === 0, 'lite: no ambient occlusion built or compiled', aaLine(liteAo))
       const ran = await p.waitFor(`window.__SIM__.snapshot().process.crowdFrames > ${s.crowdFrames + 2} && window.__SIM__.snapshot().output.fps > 0`, 60_000).then(() => true, () => false)
       check(ran, 'lite: frames are drawn and the crowd runs')
+      // Rain mode on the lite profile: the lightest budget of particles (no splash), drawn by the forward pass alone.
+      const dryLooks = await p.eval(AA_STATE)
+      await p.eval('window.__SIM__.engine.setMatrix(true)')
+      await p.frames(3)
+      const wet = await p.eval(RAIN_STATE), wetLooks = await p.eval(AA_STATE)
+      await p.shot('lite-rain')
+      await p.eval('window.__SIM__.engine.setMatrix(false)')
+      await p.frames(2)
+      const dry = await p.eval(RAIN_STATE)
+      check(wet.on === true && wet.inScene && wet.streams === 256 && wet.splash === 0 && wet.budget === 2048 && wet.instances === 2048 && dry.on === false && dry.instances === 0 &&
+        wetLooks.errors.length === 0 && wetLooks.pipelines.render === dryLooks.pipelines.render,
+        'lite: rain mode on the lite profile drops its 2,048 particles with no error and no pipeline compiled, and none once it is off',
+        `${rainLine(wet)}; ${rainLine(dry)}; ${dryLooks.pipelines.render} render pipelines before, ${wetLooks.pipelines.render} with it on`)
       const hud = await p.eval(`document.body.innerText.includes('Lite')`)
       check(hud, 'lite: the HUD shows the tier as Lite')
       check(q.hardware === 'phone', 'lite: the hardware class is phone (a lite profile sizes as a phone)', JSON.stringify(q))
