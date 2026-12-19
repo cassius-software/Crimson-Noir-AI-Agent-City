@@ -377,10 +377,12 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
   // Why the classifier alone cannot be the gate: it reads these questions as a time, and the script would propose it.
   assert.equal(scriptedAction('Say good evening in one short sentence.'), 'ACTION: time 20:00')
   assert.equal(scriptedAction('Name one colour you can see in the city at night, in a few words.'), 'ACTION: time 22:00')
-  // Questions that open with will it, or with when or where as a question (followed by is, are, was, were, will,
-  // would, do, does, did, can or should, or when's, whens, where's, wheres), after a greeting (hi, hello, hey, good
-  // morning, afternoon, evening, night or day, or morning, afternoon or evening alone, with a space, comma, full stop
-  // or `!` after it), a name and a comma, or a quote mark: never taught the line.
+  // Questions that open with will it, or with when or where as a question (followed by a verb such as is, has,
+  // might or won't, or when's, when'll, where'd and the like, or a clause with no comma, or one whose comma leads to
+  // a question, to nothing or to the name it is put to), after a greeting (hi, hello, hey, good morning, afternoon,
+  // evening, night or day, or morning, afternoon or evening alone, with a space, comma, full stop or `!` after it), a
+  // name, a comma and a space, or quote marks at the start (straight, curly, low, angle, corner): never taught the
+  // line.
   const questions = [
     'When does the crowd thin out?', 'When is sunset?', 'When will it be night?', 'Where\'s the sun?', 'Where’s the rain?',
     'Where are the cars going?', 'Will it rain tonight?', 'Will the crowd thin out?', 'Will there be rain?',
@@ -390,6 +392,14 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
     'Good evening agent 72, what time is it?', '"Is it raining?"',
     'When\'s sunset?', 'Whens the rain due?', 'Wheres the rain?', 'Where were the cars going?', 'When would it be night?',
     'Hi 5, what time is it?', 'Hi,. what time is it?', 'Say, make it night',
+    'When exactly is sunset?', 'When  is sunset?', 'When\'ll it be night?', 'When might it rain?',
+    'When doesn\'t the crowd thin out?', 'When won\'t it rain?', 'When could it be night?', 'Where has the sun gone?',
+    'Where have the cars gone?', 'Where\'d the cars go?', 'Where\'re the cars?', 'Where else is it raining?',
+    'Where in the city is it raining?', 'Where on the map are the cars parked?', 'Where am I?',
+    'When it rains, where do the people go?', 'When the sun sets, what colour is the sky?',
+    'When it rains, do the cars park?', 'Where the crowd is thickest, how many cars are there?',
+    'When is sunset, Sloane?', 'When, exactly, is sunset?', 'When it rains, Sloane?', 'Sloane, when is sunset?',
+    '“Is it raining?”', '«Is it raining?»', '„Is it raining?“', '「Is it raining?」',
   ]
   for (const prompt of questions) assert.equal(asksForChange(prompt), false, prompt)
   // A name, a greeting or a quote mark in front of a request leaves it a request; so does a when- or where-clause.
@@ -397,13 +407,18 @@ test('asksForChange: an ask that reads as a request for a change, and not a ques
     'Agent 72, make it night', 'Hey Sloane, make it night', 'Good evening! Make it night.', 'Rain, please', 'Morning!', '"Make it night"',
     'Will you make it night?', 'Evening light please', 'When you can, turn the rain on', 'When you are ready, make it night',
     'When it gets dark, turn the sound off', 'Where the crowd is, make it rain',
+    'When you get a chance, make it rain', 'Where possible, lower the quality', 'When it\'s dark, turn the sound off',
+    'When the clock hits ten, make it rain', 'When you can, Sloane, make it night', 'Whenever you can, make it night',
+    '“Make it rain”',
   ]) {
     assert.equal(asksForChange(prompt), true, prompt)
   }
   // It reads words, so it can misread, pinned as it reads today: an ask that only names the night or the sun is
   // taught the line (a proposal still waits for the operator's OK), and so is a question that opens with could, can
   // or might it, which reads as a request as often; a request shaped as a question is not.
-  for (const prompt of ['Good night, agent', 'Design a sun shader', 'Could it be night already?']) assert.equal(asksForChange(prompt), true, prompt)
+  for (const prompt of ['Good night, agent', 'Design a sun shader', 'Could it be night already?', 'When it rains, could it be night?']) {
+    assert.equal(asksForChange(prompt), true, prompt)
+  }
   for (const prompt of ['Is it possible to make it night?', 'how about rain?']) assert.equal(asksForChange(prompt), false, prompt)
   // Only the first line is read; a curly apostrophe reads as a straight one; pure and deterministic.
   assert.equal(asksForChange('make it night\nwhat time is it?'), true)
@@ -421,6 +436,8 @@ test('asksForChange runs in linear time: any run of greetings, fillers and names
   const fronts = [
     'please, ', 'ok, ', 'hi, ', 'hey, ', 'so, ', 'morning, ', 'um, ', 'Agent 7, ', 'Sloane, ', 'good evening! ', 'hi 5, ',
     'please, ok, Agent 7, hi, Sloane, good evening! um, ', 'hey Sloane, so, Agent 72, morning, ',
+    // when- and where-clauses, each read past its comma
+    'when, ', 'When it rains, ', 'where, when, ', 'Sloane, when it rains, ',
   ]
   const tails: readonly (readonly [string, boolean | null])[] = [['make it rain', true], ['what time is it?', false], ['the city is quiet', null]]
   for (const front of fronts) {
@@ -442,6 +459,13 @@ test('asksForChange runs in linear time: any run of greetings, fillers and names
         if (verdict !== null) assert.equal(said, verdict, `${JSON.stringify(front)} × ${n} + ${JSON.stringify(tail)}`)
       }
     }
+  }
+  // A clause with no comma is the question itself, read once to the end of the line however long it is.
+  for (const front of ['when ', 'where when ', 'When it rains and ']) {
+    const prompt = front.repeat(Math.floor((MAX_CHARS - 12) / front.length)) + 'make it rain'
+    const began = performance.now()
+    assert.equal(asksForChange(prompt), false, front)
+    assert.ok(performance.now() - began < BOUND_MS, front)
   }
 })
 

@@ -1512,9 +1512,11 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
           }
         }
       }
-      // A text the screen refuses once the line is out: refused as gatedAsk refuses an answer that fails the screen
-      // (the same result: no text, nothing read or proposed, the agent did not engage), so it is never shown, written
-      // in the diary, remembered or said, and the console says `-- no reply --`.
+      // A text the screen refuses once the line is out: the settled answer is refused as gatedAsk refuses one that
+      // fails the screen (the same result: no text, nothing read or proposed, the agent did not engage), so it is
+      // never printed, written in the diary, remembered or said, and the console says `-- no reply --`. Its
+      // followers (the console's live view) saw it stream whole, line and all, which passed the screen; unlike
+      // gatedAsk's own refusal, the model was not stopped.
       if (refused) return { state: 'Authorized', text: '', thinking: r.thinking, done: DISENGAGED.reason, tokens: 0, ms: r.ms, disengaged: true, ...(r.tries !== undefined && { tries: r.tries }) }
       const proposed = act === undefined ? '' : act.kind === 'proposed' ? ` (proposed: ${act.sentence})` : ' (proposed a line the city could not read)'
       // A prompt the agent did not engage with is not acknowledged: nothing of it is remembered either. Nor are the

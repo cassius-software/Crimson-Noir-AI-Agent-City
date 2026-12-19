@@ -472,18 +472,37 @@ export function scriptedAction(prompt: string): string | null {
   return m ? `ACTION: rain ${m[1].toLowerCase()}` : null
 }
 
-/** The quote marks and brackets an ask may open with, skipped once before anything else is read (asksForWords). */
-const OPENING_MARKS = /["'([]*/y
+/**
+ * The quote marks and brackets an ask may open with, skipped only at the very start of the line, before anything else
+ * is read (asksForWords): straight, curly, low and angle quotes, corner brackets, `(` and `[`. A curly single quote
+ * reads as a straight one already (asksForChange).
+ */
+const OPENING_MARKS = /["'([“”„‟‚‛«»‹›「『]*/uy
 /** A greeting or filler in front of an ask, with the spaces, commas, full stops and `!` after it (asksForWords). */
 const FILLER = /(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|good (?:morning|afternoon|evening|night|day)|morning|afternoon|evening|um+|uh+)[\s,!.]+/iuy
 /** One word, or a word and a number (a name, `Agent 72`), with a comma and white space after it (asksForWords). */
 const VOCATIVE = /\p{L}+(?: \d+)?,\s+/iuy
 /**
- * The words that open a question or a request for words (asksForWords). `when` and `where` open one only as a
- * question: followed by is, are, was, were, will, would, do, does, did, can or should, or as when's, whens, where's
- * or wheres; a when- or where-clause in front of a request (`When you can, turn the rain on`) leaves it a request.
+ * The words that open a question or a request for words (asksForWords). `when` and `where` open one here only
+ * followed by a verb that makes them a question (is, are, was, were, will, would, do, does, did, can, cannot, could,
+ * should, has, have, had, might, may, shall or must, after any white space, with or without n't, or won't, can't,
+ * shan't or ain't), or as when's, whens, when'll, when'd, when're, when've and the same of where; any other `when` or
+ * `where` opens a clause (CLAUSE).
  */
-const OPENER = /(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|(?:when|where)(?:'?s| (?:is|are|was|were|will|would|do|does|did|can|should))|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|will (?:it|there|the|they|we|i)|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/iuy
+const OPENER = /(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|(?:when|where)(?:'?s|'(?:ll|d|re|ve)|\s+(?:(?:is|are|was|were|will|would|do|does|did|can|cannot|could|should|has|have|had|might|may|shall|must)(?:n'?t)?|(?:won|can|shan|ain)'?t))|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|will (?:it|there|the|they|we|i)|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/iuy
+/**
+ * `when` or `where` as a word of its own that OPENER did not read as a question: it opens a clause (`When it rains,`,
+ * `Where in the city`, `When exactly`), and what follows the clause's first comma is read in its place
+ * (asksForWords).
+ */
+const CLAUSE = /(?:when|where)(?![\p{L}\p{N}_])/iuy
+/** White space, any or none (asksForWords). */
+const SPACE = /\s*/y
+/**
+ * All that follows a when- or where-clause's comma when it is only one word, or a word and a number, and a question
+ * mark: the name the question is put to (`When exactly is sunset, Sloane?`), never a request (asksForWords).
+ */
+const PUT_TO = /\p{L}+(?: \d+)?\s*\?+$/uy
 
 /** How many characters a sticky pattern matches at `at` (0 when it does not match there). */
 function matchAt(pattern: RegExp, text: string, at: number): number {
@@ -494,19 +513,32 @@ function matchAt(pattern: RegExp, text: string, at: number): number {
 /**
  * Whether an ask's first line opens as a question or a request for words, not a change: a question (`what`, `who`,
  * `is`, `will it`, `when is`, `where's` and the like; OPENER), or a request to say, tell, name or explain something,
- * after any quote mark or bracket it opens with and any number of these in front: a greeting or filler (please, ok,
- * so, well, and, but, hey, hi, hello, good morning, good afternoon, good evening, good night, good day, morning,
- * afternoon, evening, um, uh) with a space, a comma, a full stop or `!` after it, or one word (a name, `Agent 72`)
- * and a comma (`Good evening! What time is it?`, `Sloane, is it raining?`, `please say good evening`). Any other
- * greeting is not skipped. Linear in the line's length, whatever it holds: a single pass, each step trying three
- * anchored patterns (none of them repeats a group) where the last step ended, then skipping one greeting or name of
- * two characters or more. Where a greeting and a name both match (`hi, `), the longer is skipped: the shorter leaves
- * a comma, a stop, a `!` or a number in front, which nothing reads, so any other way of skipping them reads the same.
+ * after the quote marks and brackets it opens with (OPENING_MARKS, at the very start of the line only) and any number
+ * of these in front: a greeting or filler (please, ok, so, well, and, but, hey, hi, hello, good morning, good
+ * afternoon, good evening, good night, good day, morning, afternoon, evening, um, uh) with a space, a comma, a full
+ * stop or `!` after it, one word (a name, `Agent 72`) and a comma with white space after it (`Good evening! What
+ * time is it?`, `Sloane, is it raining?`, `please say good evening`), or a when- or where-clause and its comma
+ * (CLAUSE: `When it rains, where do the people go?`; `When you can, turn the rain on` stays a request). A clause with
+ * no comma after it is the question itself (`When exactly is sunset?`), and so is one whose comma is followed by
+ * nothing or only by the name it is put to (PUT_TO). Any other greeting is not skipped. Linear in the line's
+ * length, whatever it holds: a single pass, each step trying anchored patterns (none of them repeats a group) where
+ * the last step ended, then skipping one greeting or name of two characters or more, or a clause up to and past its
+ * comma. Where a greeting and a name both match (`hi, `), the longer is skipped: the shorter leaves a comma, a stop,
+ * a `!` or a number in front, which nothing reads, so any other way of skipping them reads the same.
  */
 function asksForWords(said: string): boolean {
   let at = matchAt(OPENING_MARKS, said, 0)
   for (;;) {
     if (matchAt(OPENER, said, at) > 0) return true
+    if (matchAt(CLAUSE, said, at) > 0) {
+      // With no comma, nothing after it, or only the name it is put to, the clause is the question itself. Each
+      // clause moves the read past a comma, so the line is still read once.
+      const comma = said.indexOf(',', at)
+      if (comma < 0) return true
+      at = comma + 1 + matchAt(SPACE, said, comma + 1)
+      if (at === said.length || matchAt(PUT_TO, said, at) > 0) return true
+      continue
+    }
     const skip = Math.max(matchAt(FILLER, said, at), matchAt(VOCATIVE, said, at))
     if (skip === 0) return false
     at += skip

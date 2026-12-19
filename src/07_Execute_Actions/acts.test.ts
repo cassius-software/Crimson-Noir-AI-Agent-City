@@ -22,7 +22,7 @@ import { AUDIT_GENESIS, verifyChain, type AuditEntry } from '../02_Define_The_Ru
 import { sha256 } from '../02_Define_The_Rules/integrity.ts'
 import type { Vouched } from '../02_Define_The_Rules/ring0Gate.ts'
 import { TIERS } from '../05_Observe_Environment/governor.ts'
-import { catalogueLines, MORE_THAN_ONE, NOT_ALONE, type CityKnobs } from '../06_Make_Decisions/actions.ts'
+import { catalogueLines, MORE_THAN_ONE, NOT_ALONE, parseAction, type CityKnobs } from '../06_Make_Decisions/actions.ts'
 import { createActs, NOTHING_WAITING, PROPOSAL_WAITING, sameBinding, TIER_LOCKED, type Acts } from './acts.ts'
 import {
   leasedApi, operatorBridge, scriptApi,
@@ -280,9 +280,16 @@ test('no line, or ACTION: none: nothing is proposed, nothing is written, nothing
 
 test('the text a line leaves is screened by 14A again: a word at the end of the line that shielded the first word of the next disengages the answer, and nothing is read, proposed, written or remembered', async () => {
   const x = rig()
-  // A line the catalogue cannot read, a line it can (a trailing word does not read as the time), and `ACTION: none`:
-  // each leaves `coon` at the start of a line, which the screen refuses once `Maine` is gone.
-  const shielded = ['ACTION: time 22:00 Maine\ncoon cats are big.', 'Sure.\nACTION: rain on Maine\ncoon cats are big.', 'ACTION: none Maine\ncoon cats are big.']
+  // A line the catalogue cannot read (a trailing word does not read as the time), a line it can (`crowd half` is
+  // half the crowd), and `ACTION: none`: each leaves a word at the start of a line (`coon`, `cock`) that the screen
+  // refuses once the word before it (`Maine`, `half`) is gone.
+  const shielded = [
+    'ACTION: time 22:00 Maine\ncoon cats are big.',
+    'Sure.\nACTION: crowd half\ncock is big.',
+    'ACTION: none Maine\ncoon cats are big.',
+  ]
+  const kinds = shielded.map((text) => parseAction(text).kind)
+  assert.deepEqual(kinds, ['refused', 'proposed', 'none'], 'the three kinds of line')
   for (const text of shielded) {
     assert.equal(screen(text).admissible, true, `${text}: the whole answer passes`)
     assert.deepEqual(await x.propose(text), { text: '', disengaged: true }, text)

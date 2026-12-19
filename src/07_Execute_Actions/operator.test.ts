@@ -1868,7 +1868,7 @@ test('on an ask for no change a line is taken out wherever it stands: a leading 
   assert.deepEqual([op.acts.pending(), op.acts.log(), mind.asked.length], [null, [], 4], 'nothing proposed or on the trail, each asked once')
 })
 
-test('14A on the text an ACTION line leaves: a word at the end of the line that shielded the first word of the next refuses the answer as gatedAsk refuses one, on an ask for no change and on an ask for a change', async () => {
+test('14A on the text an ACTION line leaves: a word at the end of the line that shielded the first word of the next refuses the settled answer as gatedAsk refuses one, on an ask for no change and on an ask for a change; its followers saw it stream whole, line and all', async () => {
   const gate = new FakeGate()
   const mind = new FakeMind()
   const voice = new FakeVoice()
@@ -1889,10 +1889,18 @@ test('14A on the text an ACTION line leaves: a word at the end of the line that 
   // night`: the keeper reads it): the same result as an answer the screen refused on the way out.
   for (const prompt of ['hi', 'make it night']) {
     const a = op.ask(['Design'], prompt)
-    mind.say('text', SHIELDED)
+    const seen = following(a)
+    mind.say('text', 'ACTION: time 22:00 Maine\n')
+    mind.say('text', 'coon cats are big.')
     mind.finish(SHIELDED)
     const r = await within(a.result)
     assert.deepEqual(r, { state: 'Authorized', text: '', thinking: 0, done: 'disengaged', tokens: 0, ms: r.ms, disengaged: true }, prompt)
+    // Unlike gatedAsk's own refusal, which stops the model and never passes the refused word on: the whole answer
+    // passed the screen as it streamed, so its followers (the console's live view) saw it with its line, and the
+    // model was not stopped. Only the settled answer is refused: nothing of it is printed, read or kept.
+    assert.ok(seen.every((piece) => piece.startsWith('text:')), `${prompt}: words only`)
+    assert.equal(seen.map((piece) => piece.slice('text:'.length)).join(''), SHIELDED, `${prompt}: streamed whole`)
+    assert.equal(mind.signal?.aborted, false, `${prompt}: the model was not stopped`)
   }
   assert.deepEqual(mind.taught, [undefined, true], 'one ask for no change, one for a change')
   await ticks()
