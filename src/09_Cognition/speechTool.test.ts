@@ -259,7 +259,8 @@ test(OVERLAY_TEST, () => {
   assert.match(read('../../tools/license/gate.mjs'), /const SKIP_DIRS = new Set\(\[[^\]]*'dist-web', 'dist-app'/)
   assert.match(read('../../tools/selfheal/sandbox.mjs'), /export const EXCLUDE = \[[^\]]*'dist-web', 'dist-app'/)
   // Both records beside the licences say the pack is carried inside the apps too, how, and when it is not.
-  for (const notice of ['../../third_party/moonshine-tiny-en/NOTICE', '../../third_party/onnxruntime-web/1.31.1/NOTICE']) {
+  const notices = ['../../third_party/moonshine-tiny-en/NOTICE', '../../third_party/onnxruntime-web/1.31.1/NOTICE']
+  for (const notice of notices) {
     const text = read(notice).replace(/\s+/g, ' ')
     assert.ok(text.includes('carried inside the apps as part of their page: tools/web/speechPack.mjs app'), notice)
     assert.ok(text.includes('src-tauri/tauri.speech.conf.json builds the app from that folder'), notice)
