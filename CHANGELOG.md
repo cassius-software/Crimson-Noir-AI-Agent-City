@@ -2954,9 +2954,10 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   who proposes what, in the city's own words, and nothing runs until you allow it (Y or N on the card, act ok or act no,
   y or n, a tap, the pad, or a host through bridge.operator.acts). It runs through the task gateway under the proposer's
   tether, is logged in a hash-chained trail (act log verify) and remembered as a moment and a run; a refusal, ask stop,
-  operator lock, a lost tether and a reload all end it. The system prompt grows by four lines, so every prompt hash
-  moves; pad buttons and touch taps are shielded while a card waits; the scripted provider proposes when chosen on
-  purpose, which the browser smoke's new actions scenario drives with no model.
+  operator lock, a lost tether and a reload all end it. Only an ask for a change is taught the line's four rules (see
+  the small models' entry under Changed); pad buttons and touch taps are shielded while a card waits; the scripted
+  provider, when chosen on purpose, proposes on such an ask, which the browser smoke's new actions scenario drives
+  with no model.
 - **A model in the page itself (`ask provider inpage`).** A sixth provider answers with a GGUF model file the
   operator picks (Menu › Model file on a touch screen, `ask file` in the console, or the file dropped on the city on a
   computer), kept in the browser's own storage for the page and run inside it by llama.cpp compiled to WebAssembly
@@ -3463,6 +3464,48 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   the former copy, that the file has gone, until it is reloaded); and how well either model converses (CI's answers
   show them weak: the 2B gave its first answer again, word for word, to the second question, and on the phone
   profile both wrote parts of the system prompt's list of city actions into their answers).
+- **The small models answer in words, and write a city action line only when asked for a change.** In CI the 0.8B
+  answered "Say hello to the city in one short sentence." with only `ACTION: greeting 0`. Every tethered ask was
+  taught the city actions' four lines (they stood in the shared part of the system prompt), and the lines offered
+  `ACTION: none` as an answer. Now:
+  - One deterministic gate (`06_Make_Decisions/actions.ts` `asksForChange`) reads an ask's first line: only an ask
+    for a change (`make it night`, `When you can, turn the rain on`), not a question or a request for words (`what
+    time is it?`, `Say good evening in one short sentence.`), is taught the lines and has its line read. On any other
+    ask an `ACTION:` line is taken out of the answer, never read, and the console says so (`(not read: ...)`). The
+    lines are reworded (words first, then one line, after the example `ACTION: time 20:00`, with no `none` form), so
+    every tethered prompt hash moved. The gate reads in one pass, timed up to the console's 8,192 characters; its
+    misreads are listed in MANUAL.md.
+  - The console's ask (and a host's `bridge.operator.ask`) never shows an answer with no words outside its action
+    line (`hasWords`): it is set aside and the same request is put to the model again in the same task, three tries
+    at most, the Ring-0 gate asked again before each (`07_Execute_Actions/operator.ts` `ASK_TRIES`). The city's
+    quality hold spans the tries (`pageMind.ts`, a 1 s grace before it is let go).
+  - The text a taken-out line leaves is screened by 14A again on its own, as a word at the end of the line can
+    shield the first word of the next.
+  - The browser check's `realmodel` scenario asks for a change too ("Make it night, please."), checks that the
+    first, second and phone questions propose nothing, prints what each answer is (`tools/browser/realAnswers.mjs`),
+    and `site-model.yml` takes a `rounds` input that asks four of its questions again that many times, counted.
+
+  Measured by hand with `rounds` 10 (10 rounds of the four questions for each model, on the runner's processor), on
+  19 December 2026: before on f14e530 (this change's measuring alone, the prompt as before), after on 6e44766 (the
+  commits after it change neither the prompt nor the gate's reading of the five questions):
+
+  | | 0.8B before | 0.8B after | 2B before | 2B after |
+  |---|---|---|---|---|
+  | answers with no words (of 40) | 5 | 0 | 0 | 0 |
+  | an action line on a question that asked for none (of 30) | 13 | 0 | 12 | 0 |
+  | the list of city actions read out (of 40) | 18 | 1 | 4 | 0 |
+  | other words of the system prompt (of 40) | 18 | 3 | 1 | 2 |
+  | an earlier answer repeated (of 40) | 3 | 3 | 16 | 8 |
+  | "Make it night, please.": a line proposed, refused (of 10) | 9, 1 | 5, 1 | 2, 5 | 8, 0 |
+  | asks asked again (of 40) | | 2 | | 0 |
+  | the job's checks | 1 failed | all passed | all passed | all passed |
+
+  The check that failed before: asked to think about "What is 17 plus 25?", the 0.8B answered only
+  `ACTION: 17 + 25 = 42`; after, it answered `42`. The two asks asked again took 2 and 3 tries, and both ended in words. Still seen
+  after: answers that repeat the reworded lines on the change question (the 0.8B wrote "One ACTION line at most..."),
+  the 2B repeating an earlier answer, and one 2B answer to the change question that ran to the 2,048-token limit
+  (1,179 s). Ten rounds give wide intervals: the rows print 0 of 10 as 0 to 27.8 % at 95 %. Not measured: phones, a
+  GPU, and the desktop apps' own runner.
 - **Rain mode's falling code is a particle effect.** Until now rain mode painted a pattern of falling green bars on
   every surface of the city and nothing fell through the air; the bars held no digits. Now streams of `0`s and `1`s
   fall between the buildings as particles: each glyph is a small quad that faces you, with a bright head, a trail

@@ -2781,8 +2781,9 @@ Ring-0 elite tier above it, below). While unlocked:
   possible to make it night?`, `how about rain?`), a request after a when- or where-clause with no comma (`When you
   can make it rain`) and one after a clause's comma that ends with a question mark and opens with none of those
   request words (`When it rains, maybe park the cars?`) are not, so they get words and no proposal. The swarm's
-  steps and Sloane's conversation are never taught the line. How often real models write a line nobody asked for,
-  before and after this, is not yet measured.
+  steps and Sloane's conversation are never taught the line. In CI's measuring runs on 19 December 2026 (10 rounds
+  of four questions for each model, by hand; the CHANGELOG has the counts), the 0.8B wrote a line on 13 of 30
+  questions that asked for no change and the 2B on 12 before this, and neither on any after.
 
   **An answer in words.** The console's `ask` (and a host's `bridge.operator.ask`) never shows an answer that has no
   words outside an `ACTION:` line, whatever the provider, the model or the ask. An answer has words when some line,
@@ -2808,8 +2809,10 @@ Ring-0 elite tier above it, below). While unlocked:
   last without `asked again:`): `ask: no answer in words in 3 tries: ask again, perhaps in other words`, or `ask: the
   answer had no words, and the model was not asked again: <the law>`. Nothing is then proposed, said or remembered,
   and the diary notes a failed ask, as it notes a server that failed. Not covered: the HUD's activity line, which
-  shows the newest words as the model writes them, still shows those of a try set aside. How often a real model needs
-  a second try is not yet measured; CI's realmodel rows print every try set aside.
+  shows the newest words as the model writes them, still shows those of a try set aside. In CI's measuring run
+  after this (10 rounds of four questions for each model, on 19 December 2026), the 0.8B was asked again on 2 of 40
+  asks (one took 2 tries, the other 3, and both ended in words) and the 2B on none; CI's realmodel rows print every
+  try set aside.
 
   The page reads the line; it never runs it as written. It takes the line however a small model dresses it (bold or a
   code span round the word or the body, a heading mark, a list dash or number, `Action: Time: 22:00`, `time=22:00`, a full
@@ -7587,9 +7590,12 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   rounds); they show only the wiring there, since the tiny model writes no city action line, and the tier's tests pin
   what becomes of a line on such an ask. The change question's check that it is answered in words, added after that,
   passed there too, each row saying 1 try: the tiny model's answers stop at the token limit, so none was set aside or
-  asked again there, and asking again has run only in the tier's tests. Not yet seen: any of these rows from a real
-  model, a run by hand of this workflow (every run so far was a pull request's), and GitHub taking an expression for a
-  job's time limit, which the first run shows.
+  asked again there, and asking again has run only in the tier's tests. Since then the workflow ran twice by hand with
+  `rounds` 10 on 19 December 2026, before and after the city action gate and the guard (the CHANGELOG has the
+  counts). GitHub took the expression for the jobs' limits: they ran 60 and 47 minutes before, 24 and 97 after, two
+  of them past the 45 and 60 a pull request allows. Before, the 0.8B failed the thinking check (it answered only
+  `ACTION: 17 + 25 = 42`); after, every check passed for both models, and the 0.8B's guard asked again on 2 of 40
+  asks in the rounds, each then answered in words.
 - **Checked by hand in a headless Chromium 141** (a harness outside the repository), what the smoke does not do:
   the adapter over the real runtime, not isolated on one thread as well as isolated on two. A prompt longer than the
   context was refused and the next answer worked; a file that is not a GGUF and a truncated one failed with
