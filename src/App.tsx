@@ -113,6 +113,7 @@ import { screenNames } from './01_Initialize_World/assets/cc0.ts'
 import { Onboarding, type Outcome } from './07_Execute_Actions/onboarding/Onboarding.tsx'
 import { CONCIERGE_NAME, loadMapChoice, loadOnboarding, mapWanted, needsOnboarding, onboardingPackFor, placeWanted, saveMapChoice, type MapChoice, type SavedOnboarding } from './07_Execute_Actions/onboarding/script.ts'
 import { personChat, SLOANE_REWORD_MS, scriptedVoice, sloaneChat, sloaneVoice, type Chat, type Voice } from './07_Execute_Actions/onboarding/voice.ts'
+import { screenNow, type ScreenNow } from './07_Execute_Actions/onboarding/screenNow.ts'
 import { ConciergeSpeaker, conciergeBridge, synthEnv, type ConciergeOut } from './07_Execute_Actions/onboarding/speaker.ts'
 import { heardNow } from './07_Execute_Actions/onboarding/heard.ts'
 import { familyOf, useMentor } from './07_Execute_Actions/onboarding/useMentor.ts'
@@ -1059,6 +1060,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const closePadMenu = useCallback(() => setPadMenu(false), [])
   const [termOpen, setTermOpen] = useState(false)
   const [hud, setHud] = useState<SipocSnapshot | null>(null)
+  /** The snapshot the HUD last drew from, for what reads the screen outside a render (Sloane's chat: onboarding/screenNow.ts). */
+  const hudRef = useRef<SipocSnapshot | null>(null)
   const [hudVisible, setHudVisible] = useState(true)
   // The adapter's line: the first visit's probe (adapterHint) until the engine's own device names it (onStage, Engine.create).
   const [adapter, setAdapter] = useState(adapterHint)
@@ -1648,6 +1651,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           // A city action waiting for the operator's OK takes the activity line (the MIC chip reads it, console open or closed).
           if (recruiter && actRef.current) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, `Waiting for your OK: ${actRef.current.who} proposes: ${actRef.current.sentence}`)
           setHud(s)
+          hudRef.current = s
           // Out of the open shop (a teleport, the console's own moves) or into a headset (the card is not drawn there, and
           // the game's input must not stay suspended): its card goes.
           if (storeOpenRef.current !== null && ((s.customer.shop?.index ?? -1) !== storeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeStore()
@@ -2405,7 +2409,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         setSloane(sloaneVoice(mind, SLOANE_REWORD_MS, () => local.settings().provider !== 'scripted' && !pageCold()))
         // Sloane in conversation, in the same order: talk on the card gets the model's reply, with no deadline of its own
         // (the router's waits bound it, a load in this page among them); none with the scripted provider.
-        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted'))
+        // In the city she is shown what the screen shows at each ask (the snapshot the HUD last drew from, so nothing is
+        // read from the engine for it, and the brain readout) and held to it (onboarding/screenNow.ts): a reply that
+        // states a figure the screen does not show is not said. Before the HUD's first snapshot there is no screen to
+        // read, and the reply goes as it did.
+        const onScreen = (): ScreenNow | null => (hudRef.current ? screenNow(hudRef.current, readBrain()) : null)
+        setSloaneTalk(sloaneChat(mind, () => local.settings().provider !== 'scripted', 'city', onScreen))
         // Whether a passer-by's reply may ask the model at all (onboarding/voice.ts personChat): a model server on this
         // machine answers people on any device; the model in this page or the app's only once warm (never the answer that
         // loads it), and only on a desktop with a discrete GPU, so a passer-by never holds a phone's or a laptop's tier down;

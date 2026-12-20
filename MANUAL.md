@@ -1448,7 +1448,33 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   are not kept, and Sloane only steers back to the city. The model is given Sloane's framing and the last eight turns;
   its reply streams onto the card in whole words, each step through the 14A screen (a refused word stops the model and
   shows nothing of the reply), and everything from the first action line on, read exactly as the action parser reads
-  one (`actions.ts` actionCut), is cut and stops the model, because a conversation never acts. The field stays open for
+  one (`actions.ts` actionCut), is cut and stops the model, because a conversation never acts.
+
+  In the city the model is also shown what your screen shows at the moment you ask
+  (`onboarding/screenNow.ts`): the city's clock, where you stand (on foot, or at the wheel with your speed), the
+  people and vehicles in the streets, the people at work indoors, the picture quality and frame rate, and which model
+  is answering, in one short paragraph set just before your last message. It is read from the snapshot the HUD last
+  drew from and from the brain readout, so it is what the HUD itself shows. The reply is then held to it. As it
+  streams, each step is read for figures, and a reply that states one the screen does not show is not said: the
+  model is stopped at that word and the card answers instead with the page's own line ("I would rather not guess at
+  numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at …, with 1,204 people and 96
+  vehicles in the streets"). The rules, all arithmetic over the text:
+  - a clock time ("21:45", "3 pm") must be the clock's: the same minute, or the hour alone (the next hour too once
+    the half is past), in 24-hour or 12-hour form with the right am or pm;
+  - in a sentence about the city (it names people, vehicles, traffic, frames, workplaces and the like, or your
+    question did), a number of ten or more must be one the screen shows, exactly or rounded to one or two figures
+    ("about 1,200"), and "dozens", "hundreds" or "thousands" must be borne out by a count at least twice that size;
+  - when you ask how many or how fast of something in the city, or the time, every number in the answer is held to
+    it, however small.
+
+  A figure you said yourself, one Sloane was let say earlier in the conversation, the numbers in your place's own
+  name and the sixteen workplaces are hers to repeat. Numbers under ten outside a direct question, numbers in a
+  sentence that names nothing of the city ("seven days in a week") and digits inside a name (14A, a model file's
+  name) are left alone. The check reads digits and plain number words; it cannot tell a true sentence from a false
+  one that uses the screen's own numbers for the wrong thing, and how much the block changes what a small model says
+  has not been measured. A model's name is put into the block only when it is a plain file or tag name, since a
+  person may have named the file. The console alone has no screen to read: there she is shown no block and her
+  reply is not checked. The field stays open for
   the next turn: anything that maps to the city ("make it night") is a goal again, a wish to send someone ("send
   scouts") sends them, and what maps to nothing else is the conversation's next turn. While a reply is on its way the
   next message waits in the field (a heard one too) and **Stop** ends the ask; a reply that lands while the card is put

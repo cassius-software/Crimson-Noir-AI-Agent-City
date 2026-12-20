@@ -15,6 +15,22 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Sloane is shown what your screen shows, and is held to it.** In conversation Sloane was a small model with her
+  framing and the last eight turns and nothing of the city, so a question such as the time or how many people are
+  about could only be answered with a guess. In the city her prompt now carries one short paragraph of what the
+  screen shows at the moment of the ask (`onboarding/screenNow.ts`: the clock, where you stand, the people and
+  vehicles in the streets with their units, the people at work indoors, the picture quality and frame rate, which
+  model answers), read from the snapshot the HUD last drew from and set just before your last message, so the
+  framing and the older turns stay a prefix a runtime has already read. Her reply is then checked against it as it
+  streams: a clock time that is not the clock's, a count of ten or more in a sentence about the city that the
+  screen does not show (exact, or rounded to one or two figures), a "thousands" no count bears out, or, to a
+  question that asks how many or how fast, any number at all, stops the model and the card answers with the page's
+  own line of what the screen shows. Ordinary talk, the person's own figures and names with digits in them pass.
+  The check is arithmetic over text: it does not know whether a sentence that uses the right numbers is true, and
+  the block's effect on what a small model says is not measured. The console alone, which runs no city, is
+  unchanged. Unit tests hold the block, the reading of figures, the rules and the stop; no browser check asks a real
+  model a question about the city.
+
 - **A model file of your own says what licence it states.** A GGUF file's header can carry its licence
   (`general.license`, and `general.license.name` for a licence with a name of its own). The page now reads both when
   you keep a file of your own (Menu › Model file, a drop, `ask file`), and the line that says the file is kept ends
