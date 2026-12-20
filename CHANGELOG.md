@@ -30,9 +30,11 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   and in the cloud container the process dies at about 6 GiB, which reads in the check as a start that never comes.
   Measured there on 2026-12-19, the Lakefront check's start in The Grand Ravine: 4.53 GiB before rain mode's
   particles (#210), and on main with them hidden at the start; 6.0 GiB and a dead process with them, on main and
-  with #216. CI's own runs of that check on the same commit passed and said nothing of how near they were: what the
-  peak is there is not known until this row prints it. Nothing in the page changes. `src/gpuPeak.test.ts` (13
-  tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
+  with #216 as it stood that day (as merged, #216 keeps them hidden until rain mode is on: 4.53 GiB). CI's own runs
+  of that check on the same commit passed and said nothing of how near they were, until this row printed there: in
+  this change's own two CI runs, 1.27 GiB at most over the 25 scenarios (`ultra`) and 0.85 to 0.92 GiB in the
+  Lakefront check. So the 6 GiB edge is that container's browser's, not CI's. Nothing in the page changes.
+  `src/gpuPeak.test.ts` (13 tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
   was started again does not lower the mark), the browser's latch, and the smoke's wiring.
 
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
