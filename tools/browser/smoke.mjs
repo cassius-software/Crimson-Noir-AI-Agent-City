@@ -266,6 +266,14 @@ const ONLY = arg('only')?.split(',').map((s) => s.trim()).filter(Boolean)
 const SHARD = arg('shard') === undefined ? null : parseShard(arg('shard'))
 /** The software adapter renders a few frames a second: everything here waits on the page's own state, never on time. */
 const BOOT_MS = Number(arg('boot-ms') ?? 240_000)
+/**
+ * How long the boot veil may stay once the first frame is drawn. It goes half a second after that frame and then
+ * fades, a handful of frames in all, and on the software adapter a frame of the big desktop takes three to six
+ * seconds. The wait had 30 s: it took 22.7 of them in ci on 2026-12-19 (`ultra`, a runner of middling speed) and 25.1
+ * in the cloud container under load, so on the slowest runner it was the next red row. Two minutes is eighteen
+ * frames at the slowest pace seen.
+ */
+const VEIL_MS = 120_000
 
 let failed = 0
 const check = (ok, what, detail = '') => {
@@ -275,6 +283,37 @@ const check = (ok, what, detail = '') => {
 }
 /** What is recorded, not asserted (an outcome that differs by browser or platform). */
 const info = (what, detail = '') => console.log(`info  ${what}${detail ? `  (${detail})` : ''}`)
+
+/**
+ * The longest the page may go without one animation frame while frames are waited for (Page.frames). A limit on each
+ * frame, not on the frames asked for together: the software adapter draws the big desktop's city once in about three
+ * seconds on a fast runner and once in six on a slow one, so sixty seconds for ten frames was a limit on the runner
+ * (main's red run of 2026-12-19, and the same wait at 26 to 57 s in seven green runs that day).
+ */
+const FRAME_STALL_MS = 60_000
+
+/** The share of its limit above which a wait that was met is listed (nearLimit): past it, a slower runner fails it. */
+const NEAR_LIMIT = 0.5
+/** The met waits of the scenario that is running, each as { expression, ms, took }; `open` hears them from every browser. */
+let waits = []
+const heardWait = (expression, ms, took, met) => { if (met) waits.push({ expression, ms, took }) }
+/**
+ * The browsers the scenario running now has opened. After it, the most memory any of their GPU processes held at one
+ * time is printed (cdp.mjs gpuPeakBytes): on the software adapter the first frame draws every material for the first
+ * time inside that process, and the process dies when it holds too much, which reads here as a start that never comes.
+ * The row says how far each scenario's starts are from that edge while the run is still green.
+ */
+let opened = []
+const gpuLine = (bytes) => `the GPU process held at most ${(bytes / 2 ** 30).toFixed(2)} GiB at one time`
+/**
+ * The waits among `list` that took more than NEAR_LIMIT of their limit, the nearest to it first, one line each for
+ * the log: what it waited for, how long, and of what limit. A wait that passes at nine tenths of its limit is a
+ * failure on the next slower runner; this says so while the run is still green.
+ */
+function nearLimit(list, share = NEAR_LIMIT) {
+  return list.filter((w) => w.took > share * w.ms).sort((a, b) => b.took / b.ms - a.took / a.ms)
+    .map((w) => `${Math.round(100 * w.took / w.ms)} % of its limit (${(w.took / 1000).toFixed(1)} of ${(w.ms / 1000).toFixed(0)} s): ${w.expression.replace(/\s+/g, ' ').slice(0, 160)}`)
+}
 
 /**
  * The page's light load for a software rasterizer: a small crowd and fleet, half-resolution, the cinema camera off (its
@@ -529,7 +568,9 @@ class Page {
    */
   async booted() {
     await this.waitFor('!!window.__SIM__ && window.__SIM__.snapshot().output.fps > 0', BOOT_MS)
-    await this.waitFor(`!document.querySelector('.boot-veil')`, 30_000)
+    await this.waitFor(`!document.querySelector('.boot-veil')`, VEIL_MS)
+    // The first frame is behind it: the GPU process's mark is read now, in case the process does not live to the end.
+    this.b.gpuPeak()
   }
   snap() {
     // On foot the avatar's capsule; at the wheel the driven car's pose (POSE: x at 0, z at 2, 28 floats a body).
@@ -539,10 +580,20 @@ class Page {
         crowdFrames: s.process.crowdFrames, fps: s.output.fps, ghost: s.output.ghost, matrix: s.output.matrix,
         x: a.x, z: a.z, yaw: e.input.yaw, pitch: e.input.pitch, driving: e.sim.state.driving, errors: S.errors().slice(0, 5) } })()`)
   }
-  /** Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. */
+  /**
+   * Waits until at least `n` more animation frames have run (FRAME_COUNTER's count): input is read once a frame. It
+   * fails when the page draws no frame for FRAME_STALL_MS, and says how many of the `n` had come; a page that is
+   * still drawing is waited for, however slow the runner.
+   */
   async frames(n) {
     const start = await this.eval('window.__smokeFrames')
-    await this.waitFor(`window.__smokeFrames >= ${start + n}`, 60_000)
+    if (!Number.isFinite(start)) throw new Error(`the page counts no animation frames (window.__smokeFrames is ${start})`)
+    for (let seen = start; seen < start + n;) {
+      const from = seen
+      seen = await this.waitFor(`window.__smokeFrames > ${from} && window.__smokeFrames`, FRAME_STALL_MS).catch((e) => {
+        throw /^timed out/.test(e?.message ?? '') ? new Error(`no animation frame in ${FRAME_STALL_MS} ms, after ${from - start} of the ${n} frames waited for`) : e
+      })
+    }
   }
   key(type, code, key, vk) {
     return this.b.send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text: type === 'keyDown' && key.length === 1 ? key : undefined })
@@ -633,6 +684,8 @@ async function open(chrome, { mobile = false, width = 960, height = 540, args = 
   // Nothing but this machine: one resolver switch (a scenario's own rules merged in), no proxy, no proxy variables.
   const net = loopbackOnly([...SOFTWARE_WEBGPU, `--window-size=${width},${height}`, ...args])
   const b = await Browser.launch(chrome, net.args, { env: net.env })
+  b.onWait = heardWait
+  opened.push(b)
   const page = new Page(b)
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: PAD_SHIM })
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: FRAME_COUNTER })
@@ -1759,6 +1812,13 @@ const QUIET_PIECES = `[...document.querySelectorAll('[data-fade]')].map((e) => (
   opacity: Number(getComputedStyle(e).opacity), box: [r.x, r.y, r.width, r.height].map((v) => Math.round(v)).join(' ') }))`
 /** How long the quiet scenario's tap on the city keeps its finger down, ms, by the two events' own stamps (well inside FADE.tapMs). */
 const QUIET_TAP_MS = 60
+/**
+ * How long the quiet scenario gives a fade to end, ms. The fade itself is most of a second, but the page shows it a
+ * frame at a time, and a frame is a second or more here: the wait had 8 s and took 5.8 of them in ci on 2026-12-19 on a
+ * runner of usual speed, where the slow ones take 1.7 times as long. Its checks read the levels; this is only how long
+ * they are waited for.
+ */
+const QUIET_SETTLE_MS = 20_000
 /**
  * A page script: keeps how long the last press was down by its two events' own stamps, which is what the rule book
  * times a tap by (idleFade.ts press, lift); null before any. A check that rests on a tap says it in its row.
@@ -5460,7 +5520,7 @@ const SCENARIOS = {
        * Waits until every piece drawn stands at `level` (a page expression over a piece `x` and the levels `want`; null
        * leaves a piece out), a fade taking most of a second, and names the pieces that do not.
        */
-      const off = async (level, ms = 8_000) => {
+      const off = async (level, ms = QUIET_SETTLE_MS) => {
         const wrong = `(() => { const want = ${JSON.stringify(QUIET_LEVEL)}; return ${QUIET_PIECES}.filter((x) => { const l = ${level}; return l !== null && Math.abs(x.opacity - l) > 0.011 }).map((x) => x.group + ' ' + x.name + ' at ' + x.opacity.toFixed(2)) })()`
         await p.waitFor(`${wrong}.length === 0`, ms).catch(() => {})
         return p.eval(wrong)
@@ -5528,7 +5588,7 @@ const SCENARIOS = {
       wrong = await q.off(RUN_LIT, 3_000)
       if (runAt) await tapAt(p, runAt, 53)
       const unlatched = await p.waitFor(`${worded('Run')}?.getAttribute('aria-pressed') !== 'true'`, 10_000).then(() => true, () => false)
-      const back = await q.off(q.AT_REST, FADE.touchLingerMs + 8_000)
+      const back = await q.off(q.AT_REST, FADE.touchLingerMs + QUIET_SETTLE_MS)
       check(latched && wrong.length === 0 && unlatched && back.length === 0, q.label('Run latches when pressed at rest, stays lit while it is on, and rests again once it is off'),
         `latched ${latched}, unlatched ${unlatched}${wrong.length ? `; while on: ${wrong.join(', ')}` : ''}${back.length ? `; after: ${back.join(', ')}` : ''}`)
 
@@ -6044,7 +6104,12 @@ async function main() {
     for (const name of chosen) {
       const run = SCENARIOS[name]
       const t0 = Date.now()
+      waits = []
+      opened = []
       try { await run(chrome, origin, port) } catch (e) { check(false, `${name}: ran to the end`, e instanceof Error ? e.message.slice(0, 400) : String(e)) }
+      for (const line of nearLimit(waits)) info(`${name}: a wait passed at ${line}`)
+      const held = opened.map((b) => b.gpuPeak()).filter((bytes) => bytes !== null)
+      if (held.length > 0) info(`${name}: ${gpuLine(Math.max(...held))}`)
       console.log(`      ${name}: ${((Date.now() - t0) / 1000).toFixed(0)} s`)
     }
   } finally {

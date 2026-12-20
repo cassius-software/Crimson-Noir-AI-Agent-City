@@ -15,6 +15,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
+  prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
+  browser's GPU process (`tools/browser/cdp.mjs`, `gpuPeakBytes`, read from `/proc`; no row where there is none).
+  On the software adapter the first frame of a start draws every material for the first time inside that process,
+  and in the cloud container the process dies at about 6 GiB, which reads in the check as a start that never comes.
+  Measured there on 2026-12-19, the Lakefront check's start in The Grand Ravine: 4.53 GiB before rain mode's
+  particles (#210), and on main with them hidden at the start; 6.0 GiB and a dead process with them, on main and
+  with #216. CI's own runs of that check on the same commit passed and said nothing of how near they were: what the
+  peak is there is not known until this row prints it. Nothing in the page changes. `src/gpuPeak.test.ts` (13
+  tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
+  was started again does not lower the mark), the browser's latch, and the smoke's wiring.
+
 - **Every app asks for the microphone the way its system expects.** The shell now answers its web view's question
   about the microphone itself (`src-tauri/src/mic.rs`, registered in `src-tauri/src/lib.rs` with
   `on_permission_request`): yes for the app's one window (`main`), no for any other web view, and the web view's own
@@ -4204,6 +4216,37 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   envelope, which nothing draws.
 
 ### Fixed
+
+- **The browser check's wait for frames is a limit on the page, not on the runner.** Main's browser job failed on
+  bb6ce91 with one row, `peak: ran to the end (timed out after 60000 ms waiting for window.__smokeFrames >= 3539)`:
+  the wait for ten animation frames after the in-page model's hold on the GPU is released
+  (`tools/browser/smoke.mjs`, `Page.frames`). The page had not stopped. On the software adapter the big desktop's
+  city is drawn about once in three seconds, whatever the tier (measured in the cloud container: 2.84 s a frame on
+  ff099f5, 2.90 s on bb6ce91, so the day's merges are not the cause), and the wait had one limit of sixty seconds
+  for all its frames together: a limit on the runner. The job logs of 19 December stamp the same wait at 26, 29,
+  37, 41, 44, 53 and 57 s in seven green runs, and among the 34 failed runs of ci from 16 to 19 December it is the
+  failed row five times, on five branches. `frames(n)` now fails when the page draws no frame for sixty seconds
+  (`FRAME_STALL_MS`) and says how many of the frames had come; a page that is still drawing is waited for. A page
+  that counts no frames fails at once, where it took a minute. So that a thin margin shows while a run is still
+  green, the driver tells of every wait that ends (`tools/browser/cdp.mjs`, `Browser.onWait`), and after each
+  scenario the smoke lists as `info` rows the waits that were met after more than half their limit, the nearest to
+  it first. `src/smokeWaits.test.ts` (13 tests) runs `frames` itself, built from the smoke's source, on a page with
+  a clock of its own: ten frames at six and a half seconds each pass, a page that stops after three fails within
+  one limit and says three of ten, frames that come fifteen to a poll are counted together; it runs `nearLimit` on
+  waits made up there, and the driver's `waitFor` over its own pipe with no browser. Nothing in the page changes.
+
+- **Two more waits of the browser check have room for a slow runner.** The first green run with the new report (ci
+  on this change, 2026-12-19) listed the waits nearest their limits: the boot veil in `ultra` went after 22.7 s of
+  its 30, on a runner of middling speed, and a fade of the quiet screen ended after 5.8 s of its 8, on a runner of
+  usual speed, where the slow ones take 1.7 times as long. Both are waits for frames the software adapter draws
+  slowly, not for anything the page does late. The veil now has two minutes (`VEIL_MS`) and the quiet scenario's
+  fades twenty seconds (`QUIET_SETTLE_MS`); what the rows check is as it was. Neither had failed a run yet.
+
+- **The sandbox image's build is tried three times.** Among the same 34 failed runs, ci's `sandbox` job was red
+  once for nothing in the tree: Docker Hub answered the runner's address with 429 when the build asked for its base
+  image. The build reads from six registries and had one try. In `ci.yml` and `selfheal.yml` it is now tried up to
+  three times, 30 s and then 60 s apart, with the layers already built kept between tries. Not shown by a run: no
+  429 can be asked for.
 
 - **The big-screen check compares a view with itself, also when Sloane's line changes in between.** Main's browser
   job failed on c86646c though the page was the one the run before it had passed: the `bigscreen` scenario's
