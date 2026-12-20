@@ -248,7 +248,7 @@ const fades = (src: string): string[] => [...src.matchAll(/data-fade=(?:"([a-z]+
 
 test('every resting piece carries its group, and what must never rest carries none', () => {
   assert.deepEqual(fades(HUD).sort(), [
-    "driving ? 'speed' : 'status'", "open ? undefined : 'status'", "open || slot ? undefined : 'map'", "p.cue ? undefined : 'status'",
+    "driving ? 'speed' : 'status'", "open ? undefined : 'status'", "open || head ? undefined : 'map'", "p.cue ? undefined : 'status'",
     // A phone's header holds the standing (WalletLine), so a fresh check lights it as it lights the wide chip.
     "pr?.cue ? undefined : 'status'",
     'map', 'speed', 'status', 'status', 'status', 'status',

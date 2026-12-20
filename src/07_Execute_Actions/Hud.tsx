@@ -29,7 +29,7 @@
  * open microphone's light, a fresh progress cue.
  * What breaks if it is removed? The player loses location, time, speed, signals and control hints.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { isOpen, phaseWord, pillLabel, pillWord, type MicMeter } from '../04_Connect_Hardware/microphone.ts'
 import { CITY, CITY_SIZE, LAKE, districtOfLot } from '../01_Initialize_World/city.ts'
@@ -43,6 +43,7 @@ import { MonolithLogo } from '../MonolithLogo.tsx'
 import { controlHints, glyph, glyphKind, spokenGlyph, type ControlAction, type GlyphKind } from './glyphs.ts'
 import { nextFootPeak, type FootPeak } from './footPeak.ts'
 import { noHeaderPress, ownHeaderClick } from './headerPress.ts'
+import { noTalkMicSlot, talkMicSlot, talkMicSubscribe } from './talkMicSlot.ts'
 import { pageHand } from './padNav.ts'
 import { credits, itemById } from './storeCatalog.ts'
 import { holdWalkSlot } from './walkSlot.ts'
@@ -159,29 +160,39 @@ function publishFoot(el: HTMLDivElement | null) {
 }
 
 /** The wide layout's caption strip while a conversation is open: its top over the frame's foot in window pixels, as it
- *  stands (--hud-captions) and the highest since the window took its size and the text size its zoom
- *  (--hud-captions-peak, latched like the compact foot), which the conversation's panel stands above while 11 rem is
- *  left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked again as
- *  the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
+ *  stands (--hud-captions) and the highest since the window took its size, the text size its zoom and the captions
+ *  their size (--hud-captions-peak, latched like the compact foot), which the conversation's panel stands above while
+ *  11 rem is left over it (TalkLayer.tsx): read live, the panel would jump with every sound that comes and goes. Asked
+ *  again as the strip grows or shrinks, moves (a chip in the row under it comes or goes) or the window changes size. */
 let captionsPeak: FootPeak | null = null
-/** Lets the captions' latch go when the window changes size or the text size its zoom, with a conversation open or not
- *  (installed once, ahead of any strip's own): a peak measured at another size would place the next conversation's
- *  panel too high over empty space, and it would drop to its real place as the first caption came. */
+/** Lets the captions' latch go when the window changes size, the text size its zoom or the captions their size, with a
+ *  conversation open or not (installed once, ahead of any strip's own): a peak measured at another size would place the
+ *  next conversation's panel too high over empty space, and it would drop to its real place as the first caption came
+ *  (huge captions latched 392 px at 1920 x 1080 and 150 %, and with that peak kept for normal ones the next
+ *  conversation opened at 403..646 px, where a fresh latch opens it at 603..846). */
 let captionsSized = false
-function captionsKey(root: CSSStyleDeclaration): string { return `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'}` }
+/** The captions' size in px (Hud's captionPx, set by captionsSize): the latch's key holds it too. */
+let captionsPx = 13
+function captionsKey(root: CSSStyleDeclaration): string { return `${sizeOf()} ${root.getPropertyValue('--ui-zoom') || '1'} ${captionsPx}` }
+function captionsLetGo(): void {
+  const root = document.documentElement.style
+  if (captionsPeak === null || captionsPeak.size === captionsKey(root)) return
+  captionsPeak = null
+  root.removeProperty('--hud-captions-peak')
+}
+/** A new caption size (the Hud's layout effect on captionPx, before the strip is measured at it): the latch lets go. */
+function captionsSize(px: number): void {
+  captionsPx = px
+  captionsLetGo()
+}
 function publishCaptions(el: HTMLDivElement | null) {
   if (!el) return
   const root = document.documentElement.style
   if (!captionsSized) {
     captionsSized = true
-    const letGo = () => {
-      if (captionsPeak === null || captionsPeak.size === captionsKey(root)) return
-      captionsPeak = null
-      root.removeProperty('--hud-captions-peak')
-    }
-    window.addEventListener('resize', letGo)
+    window.addEventListener('resize', captionsLetGo)
     // The text size is written onto <html>'s style (access.ts applyAccess), which no resize reports.
-    if (typeof MutationObserver === 'function') new MutationObserver(letGo).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    if (typeof MutationObserver === 'function') new MutationObserver(captionsLetGo).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   }
   const publish = () => {
     const frame = el.offsetParent?.getBoundingClientRect()
@@ -297,6 +308,9 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // The pointer on the compact header's button, for the rule that tells its own click from a waking tap's (headerPress.ts).
   const headerPress = useRef(noHeaderPress())
   const endHeaderPress = (e: { timeStamp: number }) => { headerPress.current.endAt = e.timeStamp }
+  // The captions' size is part of their latch's key (publishCaptions): a new one lets it go, before the strip is
+  // measured at that size.
+  useLayoutEffect(() => captionsSize(captionPx), [captionPx])
   if (!s) return null
   const c = s.customer
   const touch = s.supplier.touch
@@ -425,7 +439,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const micBadge = micShown && visible && compact && <MicBadge voice={voice} onMic={onMic} panel={panel} />
   // Wherever the pill is what shows (a wide screen, or the HUD hidden), the badge stands in for it in a conversation's
   // head while the panel lies over the pill (TalkLayer.tsx data-talk-mic; index.css hides the pill meanwhile, keeping its
-  // place): nothing at all otherwise.
+  // place): out of the layout otherwise, and nothing at all with no conversation open.
   const micStandIn = micShown && !(visible && compact) && <MicBadge voice={voice} onMic={onMic} panel={panel} slotOnly />
   // The badge has no room for words: on a compact layout the sentence last understood, or where the page's own
   // recogniser stands while nothing reads words yet ("words 40%", "no words"), stands in a small chip beside the badge,
@@ -922,14 +936,17 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
  * and the pill's coloured dot at its shoulder (go while it hears speech, amber while Sloane speaks, titanium-100 while
  * it listens, crimson when it could not open or sends nothing); no meter. A device that is open and sends nothing has a
  * dashed stroke the other way. A tap does what the pill's does, and its accessible name is the pill's. The words the
- * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation's panel lies
- * over the minimap (a small phone at a large text size: TalkLayer.tsx sets data-talk-mic on <html>), the badge stands in
- * the panel's head instead (its mic slot), the same button, so its switch and light are never under the panel; it
- * comes back to the minimap's corner as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the
- * HUD hidden) and the panel lies over it (a window too narrow for the panel beside Sloane's chip, at a large text size,
- * or a sentence heard widening the pill under it), the badge stands in the head the same way while the pill is hidden,
- * until the panel goes (TalkLayer.tsx holds the answer, so a sentence's words fading never send it back), and is
- * nothing at all otherwise.
+ * pill shows after its meter stand in a chip beside it instead (Hud's micWordsChip). While a conversation is open a
+ * second one stands in its panel's head (the slot TalkLayer.tsx hands over by talkMicSlotRef, talkMicSlot.ts), out of
+ * the layout until the panel lies over the minimap (a small phone at a large text size: TalkLayer.tsx sets
+ * data-talk-mic on <html>);
+ * then the one in the head shows and the corner's is hidden, keeping its place, so its switch and light are never under
+ * the panel, and back as the panel goes. Where the pill shows instead (`slotOnly`: a wide screen, or the HUD hidden),
+ * only the one in the head, shown the same way while the panel lies over the pill (a window too narrow for the panel
+ * beside Sloane's chip, at a large text size, or a sentence heard widening the pill under it) and the pill is hidden,
+ * until the panel goes (TalkLayer.tsx holds the answer, so a sentence's words fading never send it back). The swap is
+ * that attribute and these classes alone, never a render: TalkLayer.tsx sets it wherever it asks, a ResizeObserver's
+ * callback among them, and it shows in the next paint.
  */
 function MicBadge({ voice, onMic, panel, slotOnly = false }: {
   voice: NonNullable<SipocSnapshot['supplier']['voice']>; onMic?: () => void; panel: string; slotOnly?: boolean
@@ -940,17 +957,19 @@ function MicBadge({ voice, onMic, panel, slotOnly = false }: {
   const hushed = !quiet && voice.hushed === true && voice.phase === 'listening' && !voice.speaking
   const dot = voice.phase === 'speech' ? 'bg-noir-go' : quiet ? 'bg-noir-crimson' : open && voice.speaking ? 'bg-noir-amber' : open ? 'bg-noir-titanium-100' : failed ? 'bg-noir-crimson' : 'bg-noir-titanium-400'
   const slot = useSyncExternalStore(talkMicSubscribe, talkMicSlot, noTalkMicSlot)
-  const badge = (
+  // `head`: the one in the panel's head, out of the layout unless <html> has data-talk-mic; the corner's is hidden then.
+  // The one in the head is the panel's and never rests; the corner's rests with the minimap while the microphone is shut.
+  const badge = (head: boolean) => (
     <button
       type="button"
       onClick={onMic}
       aria-label={pillLabel(voice.phase, voice.speaking, failed || quiet || hushed ? voice.detail : '', 'V', quiet, hushed)}
       aria-pressed={open}
       title={[voice.detail, voice.speech].filter(Boolean).join(' · ') || undefined}
-      className={`pointer-events-auto relative flex h-7 w-7 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
+      className={`pointer-events-auto relative flex h-7 w-7 ${head ? 'shrink-0 [html:not([data-talk-mic])_&]:hidden' : '[html[data-talk-mic]_&]:invisible'} cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
       data-hint="voice"
       data-mic={voice.phase}
-      data-fade={open || slot ? undefined : 'map'}
+      data-fade={open || head ? undefined : 'map'}
     >
       <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden="true">
         <rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" />
@@ -961,22 +980,7 @@ function MicBadge({ voice, onMic, panel, slotOnly = false }: {
       <span className={`absolute top-0 right-0 h-2 w-2 rounded-full ${dot} ${voice.phase === 'speech' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
     </button>
   )
-  return slot ? createPortal(badge, slot) : slotOnly ? null : badge
-}
-
-/** The conversation panel's slot for the badge while it lies over the minimap (TalkLayer.tsx: data-talk-mic on <html>,
- *  and the slot in its head), or null: an external store on <html>'s attribute. */
-function talkMicSubscribe(onChange: () => void): () => void {
-  if (typeof MutationObserver !== 'function') return () => {}
-  const watch = new MutationObserver(onChange)
-  watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-talk-mic'] })
-  return () => watch.disconnect()
-}
-function talkMicSlot(): HTMLElement | null {
-  return document.documentElement.hasAttribute('data-talk-mic') ? document.querySelector<HTMLElement>('[data-talk="mic-slot"]') : null
-}
-function noTalkMicSlot(): HTMLElement | null {
-  return null
+  return <>{!slotOnly && badge(false)}{slot && createPortal(badge(true), slot)}</>
 }
 
 /**
