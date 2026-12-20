@@ -4,8 +4,8 @@
 /**
  * Why does this file exist? Rain mode's particles on the page (rainParticles.ts), as far as Node can hold them: the
  * one mesh and what it must never do (write depth, cast a shadow, take the haze or the lamps, be culled by a box it
- * does not have), how many instances it draws (the whole budget before the first frame so the boot judges its
- * pipeline, none with the mode off, the tier's with it on, and a new tier's at once), its three uniforms (the clock
+ * does not have), when it is shown and how many instances it draws (hidden until the mode is on, so the boot neither
+ * compiles nor draws it; the tier's budget with it on, and a new tier's at once), its three uniforms (the clock
  * wrapped, the budget, the room kept dry), and the graph the shader's two functions are called with: the instance's
  * index, the quad's corner, the camera that draws, and the one word every pipeline reads the mode from. Its place in
  * the world (in the scene from the start, its budget from the tier, set every frame by the engine) is read from the
@@ -64,6 +64,7 @@ test('the mesh: one quad drawn many times, unlit, blended, read against depth an
   const rain = createRainParticles(mode.globalState, TIERS[3].rainStreams)
   const { mesh } = rain
   assert.equal(mesh.name, 'Rain')
+  assert.equal(mesh.visible, false, 'hidden until rain mode is on')
   assert.equal(mesh.frustumCulled, false, 'the shader places it round whichever camera draws')
   assert.equal(mesh.castShadow, false)
   assert.equal(mesh.receiveShadow, false)
@@ -83,27 +84,32 @@ test('the mesh: one quad drawn many times, unlit, blended, read against depth an
   assert.equal(m.fog, false, 'the haze does not take the rain')
   assert.equal(m.lights, false, 'nor the lamps: a basic material would still run every clustered light, to light nothing')
   assert.equal(m.side, DoubleSide)
+  assert.equal(m.forceSinglePass, true, 'one pass for both faces: three would draw a blended two-sided mesh twice, every particle placed twice')
   assert.equal(m.alphaTest, RAIN_INK.cut)
   assert.ok(m.alphaTest > 0 && m.alphaTest < 0.1, 'a quad\'s empty part is discarded: it leaves the velocity buffer alone')
 })
 
-test('how many are drawn: the whole budget before the first frame, none with the mode off, the tier\'s with it on', () => {
+test('how many are drawn: hidden and none until the mode is on, the tier\'s budget with it on, hidden again with it off', () => {
   const mode = createMatrixMode()
   const rain = createRainParticles(mode.globalState)
   const count = (): number => rain.mesh.geometry.instanceCount
   assert.equal(count(), 0, 'no budget yet')
+  assert.equal(rain.mesh.visible, false)
   assert.equal(rain.drawn, 0)
   rain.setStreams(TIERS[3].rainStreams)
   const high = rainBudget(TIERS[3].rainStreams)
   assert.deepEqual(rain.budget, high)
-  // Before a frame has set the mode: every instance goes through the pipeline once (the shader folds them, the mode's
-  // word being 0), so the boot's validated draw has run it.
-  assert.equal(count(), high.instances)
-  assert.equal(rain.drawn, 0, 'none of them shows')
+  // Before a frame has set the mode, and with the mode off: the mesh is hidden, so three leaves it out of what the
+  // boot compiles and out of the boot's frames. Its pipeline is built the first time the mode is switched on.
+  assert.equal(rain.mesh.visible, false, 'the boot neither compiles nor draws it')
+  assert.equal(count(), 0)
+  assert.equal(rain.drawn, 0)
   assert.deepEqual(rain.field.value.toArray(), [high.streams, high.trail, high.splash, high.side])
   rain.set(1, false)
-  assert.equal(count(), 0, 'off: not one instance')
+  assert.equal(rain.mesh.visible, false, 'off: hidden')
+  assert.equal(count(), 0, 'and not one instance')
   rain.set(1.5, true)
+  assert.equal(rain.mesh.visible, true)
   assert.equal(count(), high.instances)
   assert.equal(rain.drawn, high.instances)
   // A tier step while it rains: the count and the uniform at once, the same mesh, the same material.
@@ -113,15 +119,25 @@ test('how many are drawn: the whole budget before the first frame, none with the
     rain.setStreams(k.rainStreams)
     const b = rainBudget(k.rainStreams)
     assert.equal(count(), b.instances, k.label)
+    assert.equal(rain.mesh.visible, true, k.label)
     assert.deepEqual(rain.field.value.toArray(), [b.streams, b.trail, b.splash, b.side], k.label)
     assert.equal(rain.mesh.material, material)
     assert.equal(material.version, compiled, 'nothing asks the material to compile again')
   }
+  // A budget of none while it rains: nothing to show.
+  rain.setStreams(0)
+  assert.equal(rain.mesh.visible, false)
+  assert.equal(count(), 0)
+  rain.setStreams(TIERS[2].rainStreams)
+  assert.equal(rain.mesh.visible, true)
   rain.set(2, false)
+  assert.equal(rain.mesh.visible, false, 'off again: hidden again')
   assert.equal(count(), 0)
   rain.setStreams(PEAK.rainStreams)
-  assert.equal(count(), 0, 'a tier step with the mode off still draws nothing')
+  assert.equal(rain.mesh.visible, false, 'a tier step with the mode off shows nothing')
+  assert.equal(count(), 0)
   rain.set(2, true)
+  assert.equal(rain.mesh.visible, true)
   assert.equal(count(), rainBudget(PEAK.rainStreams).instances)
 })
 
@@ -224,7 +240,7 @@ test('the ink\'s look: the alphabet is the product\'s own two glyphs, a stroke f
 test('its place in the page: in the scene from the start, its budget the tier\'s, set every frame beside the mode\'s word', () => {
   const world = read('./world.ts')
   assert.ok(world.includes('const rain = createRainParticles(matrixMode.globalState)'), 'it reads the world\'s own rain-mode uniform')
-  assert.ok(world.includes('scene.add(rain.mesh)'), 'in the scene before the boot compiles it')
+  assert.ok(world.includes('scene.add(rain.mesh)'), 'in the scene from the start, hidden: every camera that draws the scene draws the rain once it is on')
   assert.ok(world.includes('const setRainStreams = (streams: number) => { rain.setStreams(streams) }'))
   const quality = read('../07_Execute_Actions/quality.ts')
   assert.ok(quality.includes('if (!prev || prev.rainStreams !== k.rainStreams) t.setRainStreams(k.rainStreams)'), 'a tier step writes the budget, and only when it moved')
