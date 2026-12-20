@@ -15,6 +15,25 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Sloane remembers you between visits.** Until now she kept her voice settings and nothing else, so every visit
+  began with a stranger. She now keeps a small ledger on this device (`onboarding/acquaintance.ts`, in the page's
+  local storage under `civic-simulation:sloane-memory:v1`): that you visited (one visit at most in half an hour, the
+  last twelve kept, older ones counted), and what you ask her to keep. "Remember that I like the city at night" keeps
+  the words as a note (120 characters, the newest eight), "what do you remember about me?" reads everything back,
+  and "forget everything", or **Forget what you remember** in her Help list, erases it and drops the visit's earlier
+  turns from her prompt. Those sentences are fixed patterns (`06_Make_Decisions/keepsake.ts`) that the planner
+  reads as talk and the conversation answers in the
+  page's own words with no model asked, so they work where no model answers and nothing kept or erased depends on a
+  model's reading; "remember to make it night" stays an errand and "forget it" erases nothing. A note passes the 14A
+  screen before it is kept and at every read. In a conversation her prompt carries one line after her framing: your
+  name, which visit this is and when the one before was, and the newest four notes. Notes are hash-chained, and a
+  ledger edited or planted in storage is read only as far as it verifies; the chain holds no secret, so it catches
+  damage, not someone able to rewrite the page's storage. The line goes wherever her conversation goes (the model in
+  this page, a server on this machine, or the Claude gateway if one is set up); the console alone keeps and reads
+  nothing. Unit tests hold the ledger, the patterns, the planner's reading and the chat; the browser smoke's
+  site-model scenario keeps a note, reads it back after a reload and erases it from her Help. What the line does to
+  a small model's replies is not measured.
+
 - **Sloane is shown what your screen shows, and is held to it.** In conversation Sloane was a small model with her
   framing and the last eight turns and nothing of the city, so a question such as the time or how many people are
   about could only be answered with a guess. In the city her prompt now carries one short paragraph of what the

@@ -1191,13 +1191,14 @@ const CARD_TRAIL = `(() => { if (window.__cardTrail) return true; const t = wind
   return true })()`
 
 /**
- * A visit to `url` (null: the page as it is, booted already) as far as Sloane's answer to SMALL_TALK (sitemodel): the
+ * A visit to `url` (null: the page as it is, booted already) as far as Sloane's answer to `words` (SMALL_TALK unless
+ * given; sitemodel): the
  * city booted, the name question skipped with Esc and the greeting put away with Esc, the chip clicked (again, should
  * a line of Sloane's own have taken its place), the words typed into the goal field and sent with Enter. Returns the card (SLOANE_TALK) once
  * `until` (a page expression) holds, by default once it offers the site's model in a conversation no model answered,
  * or as it is after two minutes, and what went wrong on the way there.
  */
-async function talkToSloane(p, url, until = `(() => { const t = ${SLOANE_TALK}; return t.state === 'none' && t.offer !== null && t })()`) {
+async function talkToSloane(p, url, until = `(() => { const t = ${SLOANE_TALK}; return t.state === 'none' && t.offer !== null && t })()`, words = SMALL_TALK) {
   const notes = []
   if (url !== null) {
     await p.goto(url)
@@ -1223,11 +1224,32 @@ async function talkToSloane(p, url, until = `(() => { const t = ${SLOANE_TALK}; 
     const trail = await p.eval('window.__cardTrail ?? []').catch(() => [])
     return { card: await p.eval(SLOANE_TALK), notes: [...notes, 'the goal field never took the keyboard', `the card's trail: ${trail.join(' | ')}`] }
   }
-  await p.type(SMALL_TALK)
+  await p.type(words)
   await p.b.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' })
   await p.b.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
   const card = await p.waitFor(until, 120_000).catch(() => p.eval(SLOANE_TALK))
   return { card, notes }
+}
+
+/** A page expression: what Sloane keeps of the person in this page's storage (onboarding/acquaintance.ts ACQUAINTANCE_KEY): the words of each note she was asked to keep, or null when nothing is stored. */
+const SLOANE_NOTES = `(() => { const t = localStorage.getItem('civic-simulation:sloane-memory:v1'); if (t === null) return null
+  try { return JSON.parse(t).notes.filter((n) => n.kind === 'told').map((n) => n.text) } catch { return ['not a ledger: ' + t.slice(0, 60)] } })()`
+/** The note the memory checks ask Sloane to keep, and the sentence that asks it. */
+const SLOANE_NOTE = 'I like the city at night'
+
+/**
+ * The next turn of the conversation open on Sloane's card: its field (Concierge.tsx "Your words to Sloane") clicked
+ * into, `words` typed and sent with Enter. Returns the card (SLOANE_TALK) once its line holds `expect`, or as it is
+ * after half a minute.
+ */
+async function nextTurn(p, words, expect) {
+  const box = await clickOn(p, 'aside[data-concierge] [aria-label="Your words to Sloane"]', 10_000)
+  const field = !!box && await p.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Your words to Sloane'`, 5_000).then(() => true, () => false)
+  if (!field) return { ...(await p.eval(SLOANE_TALK)), note: `the conversation's field never took the keyboard (${await p.eval(WHERE_KEYS)})` }
+  await p.type(words)
+  await p.b.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' })
+  await p.b.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+  return p.waitFor(`(() => { const t = ${SLOANE_TALK}; return t.line.includes(${JSON.stringify(expect)}) && t })()`, 30_000).catch(() => p.eval(SLOANE_TALK))
 }
 
 /** The conversation's text field (TalkLayer.tsx TalkPanel). */
@@ -3944,6 +3966,27 @@ const SCENARIOS = {
         check(brainNow?.brain === 'page' && brainNow.model === TINY && brainNow.local === true && brainNow.default?.state === 'kept' && brainNow.default.file === TINY && brainNow.downloading === null,
           'sitemodel: once Sloane has answered, the brain readout says the model kept in this page answers, the pinned file', JSON.stringify(brainNow).slice(0, 400))
         await r.shot('sitemodel-auto')
+
+        // What she remembers between visits (onboarding/acquaintance.ts), in a real browser's storage. The answers are
+        // the page's own lines: the tiny model here says nothing but the letter a, so a line of words is not its.
+        const keptLine = await nextTurn(r, `remember that ${SLOANE_NOTE}`, 'I will remember that')
+        const notesKept = await r.eval(SLOANE_NOTES)
+        check(keptLine?.state === 'said' && keptLine.line === `I will remember that: "${SLOANE_NOTE}". It is kept on this device, and "forget everything" erases it.` && JSON.stringify(notesKept) === JSON.stringify([SLOANE_NOTE]),
+          `sitemodel: "remember that ..." to Sloane keeps the note in this page's storage, and her card says so in the page's own words`, `${keptLine?.state}: ${(keptLine?.line ?? '').slice(0, 120)}; stored ${JSON.stringify(notesKept)}${keptLine?.note ? `; ${keptLine.note}` : ''}`)
+        // The page loaded again: she reads it back from storage.
+        const recalled = await talkToSloane(r, url, `(() => { const t = ${SLOANE_TALK}; return t.state !== null && t.state !== 'waiting' && t })()`, 'what do you remember about me?')
+        check(recalled.card?.state === 'said' && recalled.card.line.includes(`You asked me to remember: "${SLOANE_NOTE}".`) && recalled.card.line.endsWith('say "forget everything" and it is gone.'),
+          'sitemodel: after a reload "what do you remember about me?" is answered from the kept note', `${recalled.card?.state}: ${(recalled.card?.line ?? '').slice(0, 200)}${recalled.notes.length ? `; ${recalled.notes.join('; ')}` : ''}`)
+        // Her Help offers to erase it: one click, the note is gone from storage and she says so.
+        await r.tap('Escape', 'Escape', 27)
+        const helpChip = await clickOn(r, '[data-concierge="chip-controls"]', 15_000)
+        const forgetLink = !!helpChip && await r.waitFor(`!!document.querySelector('aside[data-concierge="help"] [data-action="forget"]')`, 10_000).then(() => true, () => false)
+        const clicked = forgetLink && await clickOn(r, 'aside[data-concierge="help"] [data-action="forget"]', 10_000)
+        const forgot = clicked ? await r.waitFor(`(() => { const t = ${SLOANE_TALK}; return t.line.startsWith('Done: I have forgotten everything') && t })()`, 30_000).catch(() => r.eval(SLOANE_TALK)) : await r.eval(SLOANE_TALK)
+        const notesAfter = await r.eval(SLOANE_NOTES)
+        check(!!clicked && forgot?.state === 'said' && forgot.line.startsWith('Done: I have forgotten everything I had kept about you.') && notesAfter === null,
+          'sitemodel: "Forget what you remember" in her Help erases the note from storage, and she says it is done',
+          `${helpChip ? (forgetLink ? (clicked ? 'clicked' : 'the link could not be clicked') : 'her Help showed no such link') : 'no Help chip to click'}; ${forgot?.state}: ${(forgot?.line ?? '').slice(0, 100)}; stored ${JSON.stringify(notesAfter)} (${await r.eval(WHERE_KEYS)})`)
         r.health('sitemodel (got by the page)')
       } finally {
         await r.b.close()

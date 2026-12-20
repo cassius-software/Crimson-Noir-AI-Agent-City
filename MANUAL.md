@@ -1474,7 +1474,37 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   one that uses the screen's own numbers for the wrong thing, and how much the block changes what a small model says
   has not been measured. A model's name is put into the block only when it is a plain file or tag name, since a
   person may have named the file. The console alone has no screen to read: there she is shown no block and her
-  reply is not checked. The field stays open for
+  reply is not checked.
+
+  Sloane also remembers you between visits (`onboarding/acquaintance.ts`). She keeps two kinds of note, on this
+  device only, in this page's local storage (key `civic-simulation:sloane-memory:v1`), and nothing a model wrote:
+  that you visited (at most one visit in half an hour, so a reload is not a visit; the last twelve are kept and
+  older ones only counted), and what you ask her to keep. Say "remember that I like the city at night" (or "keep in
+  mind that …", "don't forget that …", "note that …"; without the "that", a note that opens with I, my, we or our,
+  as in "remember my cat is called Miso") and the words after the request are kept as one line of at most 120
+  characters, the newest eight of them. "What do you remember about me?" reads
+  everything back. "Forget everything" (or "forget me", "delete my notes", "wipe your memory") erases it all, and so
+  does **Forget what you remember** in her Help list, which shows once she keeps something; the turns of this
+  visit's conversation before it are dropped with it, so nothing you told her earlier rides in a later prompt. These are fixed sentence
+  patterns (`06_Make_Decisions/keepsake.ts`), read the same way in two places: the planner calls them talk, so
+  nobody is sent and "remember that I like the rain" changes no weather, and the conversation answers them in the
+  page's own words without asking any model. They work with no model at all, and what is kept or erased never
+  depends on what a model made of your sentence. "Remember to make it night" is still an errand, "don't forget peak graphics"
+  is still a wish for the city, and "forget it" erases nothing. A note passes the 14A screen before it is kept and again each time it is read; erasing and
+  reading back are never refused. In a conversation the model is shown one line after Sloane's framing: your name
+  (from your profile), which visit this is and how long ago the one before was, and the newest four notes in
+  quotes, with the instruction to use it only where it helps; its figures are then hers to say under the check
+  above. Every note is hash-chained (SHA-256 over the note and the hash before it, `integrity.ts`): a ledger that
+  was edited, cut or planted in storage is read only as far as it verifies, the rest is left out, and her
+  read-back says that something did not check out. The chain holds no secret, so it catches damage and careless
+  edits, not someone who can write this page's storage and redo it; the 14A screen at every read is what keeps a
+  planted note's words out of a prompt. What to know before you tell her something: the line goes wherever her
+  conversation goes, which is the model in this page or a server on this machine, or the Claude gateway if you
+  have set one up; your name stays with your avatar (**Change my name** on her card) and "forget everything" does
+  not erase it; where the browser refuses storage she says the note lasts for this visit only; the console alone
+  keeps nothing and reads none of it; and how much the line changes what a small model says has not been measured.
+
+  The field stays open for
   the next turn: anything that maps to the city ("make it night") is a goal again, a wish to send someone ("send
   scouts") sends them, and what maps to nothing else is the conversation's next turn. While a reply is on its way the
   next message waits in the field (a heard one too) and **Stop** ends the ask; a reply that lands while the card is put

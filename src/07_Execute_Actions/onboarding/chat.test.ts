@@ -27,9 +27,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { memoryAsk } from '../../06_Make_Decisions/keepsake.ts'
 import type { FetchLike } from '../../09_Cognition/localCompute.ts'
 import { createMindRouter, type RouterRequest } from '../../09_Cognition/router.ts'
 import type { AnswerRequest, Mind, Piece } from '../operator.ts'
+import { ACQUAINTANCE_KEY, createAcquaintance, readBook, recollect, type NoteStore } from './acquaintance.ts'
 import { groundedLine, nowLine, type ScreenNow } from './screenNow.ts'
 import {
   CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
@@ -139,14 +141,14 @@ test('sloaneChat with the screen: she is shown it, a reply that keeps to it is s
   let reads = 0
   const screen = (): ScreenNow => { reads++; return NIGHT }
   const honest = mindOf('There are 1,204 people out tonight, and 96 vehicles. Lovely evening for it.')
-  assert.deepEqual(await sloaneChat(honest.mind, () => true, 'city', screen).reply(turns, live()), { kind: 'said', text: 'There are 1,204 people out tonight, and 96 vehicles. Lovely evening for it.' })
+  assert.deepEqual(await sloaneChat(honest.mind, () => true, 'city', { screen }).reply(turns, live()), { kind: 'said', text: 'There are 1,204 people out tonight, and 96 vehicles. Lovely evening for it.' })
   assert.equal(honest.asked[0]!.prompt, chatPrompt(turns, 'city', NIGHT))
   assert.equal(reads, 1)
 
   // A made-up count: the model is stopped at that word, nothing from it on is shown, and the reply is the screen's facts.
   const guess = mindOf('Oh, plenty! There are about 5,000 people out tonight, and it only gets busier from here on in.')
   const parts: string[] = []
-  const r = await sloaneChat(guess.mind, () => true, 'city', screen).reply(turns, live(), (t) => parts.push(t))
+  const r = await sloaneChat(guess.mind, () => true, 'city', { screen }).reply(turns, live(), (t) => parts.push(t))
   assert.deepEqual(r, { kind: 'said', text: groundedLine(NIGHT), stray: 'the number 5000' })
   assert.equal(guess.seen.stopped, true, 'the model is stopped, not left to run on')
   assert.ok(guess.seen.pieces < 10, `stopped at the figure (${guess.seen.pieces} pieces)`)
@@ -155,34 +157,34 @@ test('sloaneChat with the screen: she is shown it, a reply that keeps to it is s
 
   // The last word of a reply is still arriving at the last step: the whole reply is read once more at the end.
   const last = mindOf('It is 3 pm')
-  assert.deepEqual(await sloaneChat(last.mind, () => true, 'city', screen).reply([you('what time is it?')], live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the time 3pm' })
+  assert.deepEqual(await sloaneChat(last.mind, () => true, 'city', { screen }).reply([you('what time is it?')], live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the time 3pm' })
   const right = mindOf('It is 9:40 pm')
-  assert.deepEqual(await sloaneChat(right.mind, () => true, 'city', screen).reply([you('what time is it?')], live()), { kind: 'said', text: 'It is 9:40 pm' })
+  assert.deepEqual(await sloaneChat(right.mind, () => true, 'city', { screen }).reply([you('what time is it?')], live()), { kind: 'said', text: 'It is 9:40 pm' })
   // A number still growing is neither judged nor shown until the next word says what it is: "three hundred" is on
   // its way to the screen's own 320, and never stops her halfway.
   const spelled = mindOf('Three hundred and twenty people are at their desks tonight.')
   const steps: string[] = []
-  assert.deepEqual(await sloaneChat(spelled.mind, () => true, 'city', screen).reply([you('who is working?')], live(), (t) => steps.push(t)), { kind: 'said', text: 'Three hundred and twenty people are at their desks tonight.' })
+  assert.deepEqual(await sloaneChat(spelled.mind, () => true, 'city', { screen }).reply([you('who is working?')], live(), (t) => steps.push(t)), { kind: 'said', text: 'Three hundred and twenty people are at their desks tonight.' })
   assert.equal(steps[0], 'Three hundred and twenty people', 'the count is first shown once it is whole')
   assert.ok(steps.every((t) => t.startsWith('Three hundred and twenty people')), 'and never a part of it')
 
   // The 14A screen comes first: a refused word is held, whatever its figures.
   const both = mindOf('fuck, there are 5,000 people here')
-  assert.deepEqual(await sloaneChat(both.mind, () => true, 'city', screen).reply(turns, live()), { kind: 'held' })
+  assert.deepEqual(await sloaneChat(both.mind, () => true, 'city', { screen }).reply(turns, live()), { kind: 'held' })
 
   // Ordinary talk with a number in it passes, and so does the person's own figure.
-  assert.deepEqual(await sloaneChat(mindOf('A week has 7 days, last I checked.').mind, () => true, 'city', screen).reply([you('how many days in a week?')], live()), { kind: 'said', text: 'A week has 7 days, last I checked.' })
-  assert.deepEqual(await sloaneChat(mindOf('Twenty-five agents it is: just ask me to send them.').mind, () => true, 'city', screen).reply([you('could you send 25 agents to the lab?')], live()), { kind: 'said', text: 'Twenty-five agents it is: just ask me to send them.' })
+  assert.deepEqual(await sloaneChat(mindOf('A week has 7 days, last I checked.').mind, () => true, 'city', { screen }).reply([you('how many days in a week?')], live()), { kind: 'said', text: 'A week has 7 days, last I checked.' })
+  assert.deepEqual(await sloaneChat(mindOf('Twenty-five agents it is: just ask me to send them.').mind, () => true, 'city', { screen }).reply([you('could you send 25 agents to the lab?')], live()), { kind: 'said', text: 'Twenty-five agents it is: just ask me to send them.' })
 
   // No screen to read (none handed in, one that reads nothing yet, or one that throws): the reply goes unchecked, as before.
   for (const none of [undefined, () => null, () => { throw new Error('no HUD yet') }]) {
     const m = mindOf('There are about 5,000 people out tonight.')
-    assert.deepEqual(await sloaneChat(m.mind, () => true, 'city', none).reply(turns, live()), { kind: 'said', text: 'There are about 5,000 people out tonight.' })
+    assert.deepEqual(await sloaneChat(m.mind, () => true, 'city', { screen: none }).reply(turns, live()), { kind: 'said', text: 'There are about 5,000 people out tonight.' })
     assert.equal(m.asked[0]!.prompt, chatPrompt(turns))
   }
   // The console alone runs no city: no block and no check, even handed a screen.
   const alone = mindOf('There are about 5,000 people out tonight.')
-  assert.deepEqual(await sloaneChat(alone.mind, () => true, 'console', screen).reply(turns, live()), { kind: 'said', text: 'There are about 5,000 people out tonight.' })
+  assert.deepEqual(await sloaneChat(alone.mind, () => true, 'console', { screen }).reply(turns, live()), { kind: 'said', text: 'There are about 5,000 people out tonight.' })
   assert.equal(alone.asked[0]!.prompt, chatPrompt(turns, 'console'))
 })
 
@@ -190,6 +192,154 @@ test('the people of the street are not held to the screen: only Sloane is shown 
   const voice = read('07_Execute_Actions/onboarding/voice.ts')
   assert.equal((voice.match(/grounding\(/g) ?? []).length, 2, 'made in sloaneChat, defined once')
   assert.match(voice, /converse\(mind, live, prompt, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by\'s converse takes no ground')
+})
+
+/** A stand-in for the page's local storage. */
+function notesOf(): NoteStore & { readonly kept: Map<string, string> } {
+  const kept = new Map<string, string>()
+  return { kept, getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v) }, removeItem: (k) => { kept.delete(k) } }
+}
+const DAY = 86_400_000
+const MONDAY = Date.UTC(2026, 11, 14, 9, 0, 0)
+
+test('chatPrompt with what she remembers: the block follows her framing, the same at every turn, and only in the city', () => {
+  const turns: ChatTurn[] = [you('hi'), { who: 'sloane', text: 'Hello there.' }, you('what time is it?')]
+  const known = '(What you know of this person from earlier: their name is Sam; this is visit 3, and the one before was 2 days ago. Use it only where it helps, and never recite it.)'
+  const plain = chatPrompt(turns)
+  const shown = chatPrompt(turns, 'city', null, known)
+  // After the framing, before the conversation: the one line more, and nothing else moved.
+  assert.match(shown, /tell them what to ask for instead\.[^\n]*\n\(What you know of this person from earlier: [^\n]+\)\n\nThe conversation so far:\nPerson: hi\n/)
+  assert.equal(shown.replace(`${known}\n`, ''), plain)
+  // It is part of the prefix a runtime has read: the next turn's prompt shares everything up to the new turn.
+  const next = chatPrompt([...turns, { who: 'sloane', text: 'It is 21:40.' }, you('thanks')], 'city', null, known)
+  const until = shown.lastIndexOf('\nSloane:')
+  assert.equal(next.slice(0, until), shown.slice(0, until))
+  // With the screen too: what she remembers leads, and what the screen shows still sits just before the last turn.
+  const both = chatPrompt(turns, 'city', NIGHT, known)
+  assert.ok(both.indexOf(known) < both.indexOf('The conversation so far:'))
+  assert.ok(both.endsWith(`Sloane: Hello there.\n${nowLine(NIGHT)}\nPerson: what time is it?\nSloane:`))
+  // Nothing known, or the console alone: no block.
+  assert.equal(chatPrompt(turns, 'city', null, ''), plain)
+  assert.equal(chatPrompt(turns, 'console', null, known), chatPrompt(turns, 'console'))
+})
+
+test('sloaneChat with her memory: "remember that", "forget everything" and "what do you remember" are answered from her notes, and no model is asked', async () => {
+  let clock = MONDAY
+  const store = notesOf()
+  const memory = createAcquaintance(store, () => clock)
+  memory.visit()
+  const m = mindOf('I will make something up about that.')
+  const chat = sloaneChat(m.mind, () => true, 'city', { memory, name: () => 'Sam' })
+
+  // A note: kept in the ledger in the person's own words, and said back by the page.
+  const parts: string[] = []
+  assert.deepEqual(await chat.reply([you('Sloane, please remember that I like the city at night.')], live(), (t) => parts.push(t)),
+    { kind: 'said', text: 'I will remember that: "I like the city at night". It is kept on this device, and "forget everything" erases it.' })
+  assert.deepEqual(recollect(readBook(store.kept.get(ACQUAINTANCE_KEY)!).book).notes, ['I like the city at night'])
+  assert.deepEqual(parts, [], 'nothing streams: the line is whole at once')
+  // What is kept, read back with the name the host gives now.
+  assert.deepEqual(await chat.reply([you('what do you remember about me?')], live()),
+    { kind: 'said', text: 'I remember your name, Sam, and that this is our first visit. You asked me to remember: "I like the city at night". It is all kept on this device; say "forget everything" and it is gone.' })
+  // Erased: gone from storage, and she says what stays.
+  assert.deepEqual(await chat.reply([you('forget everything')], live()),
+    { kind: 'said', text: 'Done: I have forgotten everything I had kept about you. Your name stays with your avatar; you can change it from my Help.', fresh: true })
+  assert.equal(store.kept.has(ACQUAINTANCE_KEY), false)
+  assert.equal(m.asked.length, 0, 'no model was asked for any of the three')
+
+  // With no model answering at all (the scripted provider), her memory still works.
+  const off = sloaneChat(mindOf(failure('no-runtime', 'none')).mind, () => false, 'city', { memory })
+  assert.equal((await off.reply([you('remember that my cat is called Miso')], live())).kind, 'said')
+  assert.deepEqual(await off.reply([you('hello')], live()), { kind: 'none', why: SCRIPTED_CHOSEN })
+  assert.match(memory.remembered(''), /"my cat is called Miso"/)
+
+  // A note the 14A screen refuses is refused like any turn, and never kept.
+  assert.deepEqual(await chat.reply([you('remember that fuck the rain')], live()), { kind: 'refused' })
+  assert.doesNotMatch(memory.remembered(''), /rain/)
+  // Erasing and reading back are never refused for what an earlier turn said.
+  const rude: ChatTurn[] = [you('fuck'), { who: 'sloane', text: '...' }]
+  assert.equal((await chat.reply([...rude, you('what do you remember about me?')], live())).kind, 'said')
+  assert.equal((await chat.reply([...rude, you('forget everything')], live())).kind, 'said')
+  assert.equal(memory.remembered(''), '')
+  // A stop that came first is a stop: nothing is kept after it.
+  const stopped = new AbortController()
+  stopped.abort()
+  assert.deepEqual(await chat.reply([you('remember that I like jazz')], stopped.signal), { kind: 'failed', why: 'stopped' })
+  assert.equal(memory.remembered(''), '')
+  assert.equal(m.asked.length, 0)
+
+  // Only the person's last turn is read for it: what sounds like one in passing goes to the model as talk.
+  assert.deepEqual(await chat.reply([you('remember to bring an umbrella, they say')], live()), { kind: 'said', text: 'I will make something up about that.' })
+  assert.equal(m.asked.length, 1)
+  // The console alone keeps nothing: the same words are talk there.
+  const alone = mindOf('Nothing is kept from here.')
+  assert.deepEqual(await sloaneChat(alone.mind, () => true, 'console', { memory }).reply([you('remember that I like jazz')], live()), { kind: 'said', text: 'Nothing is kept from here.' })
+  assert.equal(alone.asked.length, 1)
+  assert.equal(memory.remembered(''), '')
+  // And with no memory handed in, they are talk in the city too.
+  const bare = mindOf('Noted, in spirit.')
+  assert.deepEqual(await sloaneChat(bare.mind).reply([you('remember that I like jazz')], live()), { kind: 'said', text: 'Noted, in spirit.' })
+  clock += DAY
+})
+
+test('sloaneChat with her memory: an ordinary turn carries what she remembers to the model, and its figures are hers to say', async () => {
+  let clock = MONDAY
+  const store = notesOf()
+  for (let i = 0; i < 7; i++) {
+    createAcquaintance(store, () => clock).visit()
+    clock += 2 * DAY
+  }
+  clock -= 2 * DAY
+  const memory = createAcquaintance(store, () => clock)
+  memory.visit()
+  memory.keep('I like the city at night')
+  let name = 'Sam'
+  const known = memory.remembered('Sam')
+  assert.equal(known, '(What you know of this person from earlier: their name is Sam; this is visit 7, and the one before was 2 days ago; they asked you to remember: "I like the city at night". Use it only where it helps, and never recite it.)')
+
+  const turns: ChatTurn[] = [you('hello again')]
+  const m = mindOf('Welcome back, Sam. The city is at its best after dark, as you like it.')
+  const chat = sloaneChat(m.mind, () => true, 'city', { screen: () => NIGHT, memory, name: () => name })
+  assert.deepEqual(await chat.reply(turns, live()), { kind: 'said', text: 'Welcome back, Sam. The city is at its best after dark, as you like it.' })
+  assert.equal(m.asked[0]!.prompt, chatPrompt(turns, 'city', NIGHT, known))
+  // The name is read at every ask: one changed on her card is the one the next prompt carries.
+  name = 'Alex'
+  await chat.reply(turns, live())
+  assert.match(m.asked[1]!.prompt, /their name is Alex;/)
+  assert.doesNotMatch(m.asked[1]!.prompt, /Sam/)
+
+  // A figure from what she remembers is hers to give, even to a question that asks the city for a number (7 is on
+  // no part of the screen: the place's own 3rd and 5th would pass anyway).
+  const asked: ChatTurn[] = [you('how many times have I walked these streets?')]
+  const right = mindOf('You have visited 7 times, counting today.')
+  assert.deepEqual(await sloaneChat(right.mind, () => true, 'city', { screen: () => NIGHT, memory, name: () => name }).reply(asked, live()), { kind: 'said', text: 'You have visited 7 times, counting today.' })
+  // Without the memory the same reply states a figure nothing shows, and the screen's facts are said instead.
+  const guess = mindOf('You have visited 7 times, counting today.')
+  assert.deepEqual(await sloaneChat(guess.mind, () => true, 'city', { screen: () => NIGHT }).reply(asked, live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the number 7' })
+  // A count she was not shown is still stopped with the memory in hand.
+  const wrong = mindOf('You have visited 40 times, counting today.')
+  assert.deepEqual(await sloaneChat(wrong.mind, () => true, 'city', { screen: () => NIGHT, memory, name: () => name }).reply(asked, live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the number 40' })
+
+  // A memory or a name that cannot be read is no memory: the reply goes as it did.
+  const broken = { ...memory, remembered: () => { throw new Error('storage gone') } }
+  const b = mindOf('Hello!')
+  assert.deepEqual(await sloaneChat(b.mind, () => true, 'city', { memory: broken, name: () => { throw new Error('no profile') } }).reply(turns, live()), { kind: 'said', text: 'Hello!' })
+  assert.equal(b.asked[0]!.prompt, chatPrompt(turns))
+})
+
+test('the card: her Help offers to erase what she keeps, in the words a person would say, and a forgetting drops the visit\'s earlier turns', () => {
+  const card = read('07_Execute_Actions/Concierge.tsx')
+  // The link shows only while something is kept, and says the same words a person would: the planner reads them as talk
+  // and the conversation as the ask to erase, so the link has no road of its own.
+  assert.match(card, /\{remembers\?\.\(\) && \(\n\s*<button type="button" onClick=\{forgetMe\} className=\{link\} data-action="forget">\n\s*Forget what you remember\n/)
+  assert.match(card, /const FORGET_WORDS = 'forget everything'\n/)
+  assert.deepEqual(memoryAsk('forget everything'), { kind: 'forget' })
+  // A reply still on its way is not cut short: the words wait in the field, as any next turn does.
+  assert.match(card, /const forgetMe = \(\) => \{\n\s*openGoal\(\)\n\s*if \(dialogue\.brief\?\.chat && replying\) setDraft\(FORGET_WORDS\)\n\s*else startGoal\(FORGET_WORDS\)\n\s*\}/)
+  // Her line that it is done comes marked `fresh`: the turns before the ask are dropped, so a note said earlier in the
+  // visit is in no later prompt.
+  assert.match(card, /const before = r\.fresh \? turnsRef\.current\.slice\(-1\) : turnsRef\.current\n\s*turnsRef\.current = \[\.\.\.before, \{ who: 'sloane' as const, text: r\.text \}\]\.slice\(-TALK_KEPT\)/)
+  const voice = read('07_Execute_Actions/onboarding/voice.ts')
+  assert.match(voice, /if \(wants\.kind === 'forget'\) return \{ kind: 'said', text: memory\.forget\(\), fresh: true \}/)
 })
 
 test('sloaneChat: an action line is cut and the model stopped, a long reply is cut at a sentence, an echoed name is dropped', async () => {
@@ -558,7 +708,7 @@ test('voice.ts: Sloane and the people of the street share one road (converse), a
   assert.ok(at('export function sloaneChat(') > 0 && at('export function sloaneChat(') < at('async function converse(') && at('async function converse(') < at('export function personChat('), 'converse after sloaneChat, personChat after converse')
   assert.equal((voice.match(/\.answer\(/g) ?? []).length, 2, 'the rewording\'s ask and the conversation\'s, one each')
   // Sloane: any provider, her prompt with what the screen shows where one was read, and the reply held to it (screenNow.ts).
-  assert.match(voice, /return converse\(mind, live, chatPrompt\(turns, where, now\), chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null \? undefined : grounding\(now, turns\)\)/, 'Sloane: any provider')
+  assert.match(voice, /return converse\(mind, live, chatPrompt\(turns, where, now, remembered\), chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null \? undefined : grounding\(now, turns, remembered\)\)/, 'Sloane: any provider')
   assert.match(voice, /converse\(mind, live, prompt, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by: kept on this device')
   assert.match(voice, /const ask: RouterRequest = \{ tethers: \[\], signal: ctl\.signal, prompt, talk: true, cloud, onPhase: /)
   assert.match(voice, /await mind\.answer\(ask, /)
@@ -620,7 +770,13 @@ test('App: the card gets Sloane\'s conversation, the picker, the browser\'s refu
   const src = read('App.tsx')
   // In the city, with what the screen shows: the snapshot the HUD last drew from (never a fresh read of the engine,
   // which would publish one) and the brain readout; null until the HUD has drawn once.
-  assert.match(src, /const onScreen = \(\): ScreenNow \| null => \(hudRef\.current \? screenNow\(hudRef\.current, readBrain\(\)\) : null\)\n\s*setSloaneTalk\(sloaneChat\(mind, \(\) => local\.settings\(\)\.provider !== 'scripted', 'city', onScreen\)\)/)
+  assert.match(src, /const onScreen = \(\): ScreenNow \| null => \(hudRef\.current \? screenNow\(hudRef\.current, readBrain\(\)\) : null\)\n/)
+  // What she keeps of the person between visits: one ledger for the page, this visit noted once the mind stands, and
+  // her chat handed the screen, the ledger and the name the profile holds now (never a name read at boot).
+  assert.match(src, /const \[sloaneMemory\] = useState\(\(\) => createAcquaintance\(\)\)/)
+  assert.match(src, /sloaneMemory\.visit\(\)\n\s*setSloaneTalk\(sloaneChat\(mind, \(\) => local\.settings\(\)\.provider !== 'scripted', 'city', \{ screen: onScreen, memory: sloaneMemory, name: \(\) => profileRef\.current\?\.name \?\? '' \}\)\)/)
+  assert.match(src, /useEffect\(\(\) => \{\n\s*profileRef\.current = profile\n\s*\}, \[profile\]\)/)
+  assert.match(src, /remembers=\{sloaneMemory\.holds\}/, 'her card offers to erase it')
   assert.match(src, /setHud\(s\)\n\s*hudRef\.current = s\n/, 'the same snapshot React sees')
   assert.match(src, /chat=\{sloaneTalk\}\s*onPickModel=\{onModelFile\}\s*noPageModel=\{PAGE_MODEL_REFUSAL\(\)\}/)
   // Why the app's own model couldn't start, as its mind hears it (09_Cognition/nativeMind.ts onFailed): blamed only

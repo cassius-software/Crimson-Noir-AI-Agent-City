@@ -86,6 +86,8 @@ type TalkState = 'waiting' | 'said' | 'none' | 'slow' | 'held' | 'refused' | 'fa
 interface Talk { readonly id: number; readonly state: TalkState; readonly text: string; readonly why: string; readonly phase: string }
 /** Turns of the conversation kept for the visit (the model is shown the last of them, voice.ts CHAT_TURNS). */
 const TALK_KEPT = 16
+/** What the full list's "Forget what you remember" says to her (06_Make_Decisions/keepsake.ts reads it as the ask to erase). */
+const FORGET_WORDS = 'forget everything'
 /** What Sloane says when no model answers this page: plainly that none does, and what they can still do. */
 const NO_MODEL_LINE = 'No language model is answering this page yet, so I can’t chat. I can still change the city for you: try “make it night”.'
 /** A model file small enough for a first visit, named in the hint beside the picker (it runs on a processor alone). */
@@ -317,6 +319,9 @@ export interface ConciergeProps {
   /** Optional: the host steps the language (src/lang/browser.ts cycleLanguage); the full list then offers it, named
    *  in the language it switches to, so a player who cannot read the current one can still find their own. */
   onLanguage?(): void
+  /** Optional: whether Sloane keeps anything of the person from earlier (onboarding/acquaintance.ts holds): the full
+   *  list then offers to erase it, which says "forget everything" to her as the person's own turn would. */
+  remembers?(): boolean
   /**
    * Optional: a line Sloane says unasked (the mentor's nudge, 09_Cognition/tutorial.ts): shown as the card when it is a
    * new one (its id changed) and no question or goal is open, then settled into the chip like a greeting. Its text may
@@ -375,7 +380,7 @@ export interface ConciergeProps {
   onOpen?(open: boolean): void
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, remembers, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
   useLang()
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
@@ -420,7 +425,10 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     chat.reply(asking.turns, ctl.signal, (soFar) => put({ text: soFar }), (phase) => put({ phase: phase ?? '' })).then((r) => {
       if (ctl.signal.aborted) return
       if (r.kind === 'said') {
-        turnsRef.current = [...turnsRef.current, { who: 'sloane' as const, text: r.text }].slice(-TALK_KEPT)
+        // "Forget everything" (r.fresh): the turns before the ask go too, so nothing she was told earlier in the visit
+        // rides in a later prompt; the ask itself and her line that it is done stay.
+        const before = r.fresh ? turnsRef.current.slice(-1) : turnsRef.current
+        turnsRef.current = [...before, { who: 'sloane' as const, text: r.text }].slice(-TALK_KEPT)
         put({ state: 'said', text: r.text, why: '', phase: '' })
         return
       }
@@ -705,6 +713,13 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     setCopied('no')
     open('goal')
     onGoal?.()
+  }
+  /** "Forget what you remember" in the full list: the words go to her as the person's own turn would (keepsake.ts reads
+   *  them, her notes are erased and her line says so); while a reply is still on its way they wait in the field. */
+  const forgetMe = () => {
+    openGoal()
+    if (dialogue.brief?.chat && replying) setDraft(FORGET_WORDS)
+    else startGoal(FORGET_WORDS)
   }
   // Words the visitor said (heard.ts decides what of them is Sloane's): an open question or goal prompt takes the line,
   // else a line that names Sloane first opens the goal dialogue with the rest. After the render, so the host's hooks
@@ -1206,6 +1221,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 {onLanguage && (
                   <button type="button" onClick={onLanguage} className={link} data-action="language">
                     <LanguageGlyph />{tr('menu.language', { name: languageName() })}
+                  </button>
+                )}
+                {remembers?.() && (
+                  <button type="button" onClick={forgetMe} className={link} data-action="forget">
+                    Forget what you remember
                   </button>
                 )}
               </div>

@@ -190,7 +190,7 @@ test('a setting changed never rebuilds the city: the shell pins what it booted w
   assert.match(APP, /const \{ options, plan \} = boot\n/)
   // Exactly these: each is made once per shell (useState, a [] callback, the pinned boot; the first walk's switch is
   // App's own useState), so no setting renews one.
-  assert.match(APP, /\}, \[boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer\]\)/, 'no options or plan object among the deps: App renders them anew on every setting')
+  assert.match(APP, /\}, \[boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer, sloaneMemory\]\)/, 'no options or plan object among the deps: App renders them anew on every setting')
   assert.doesNotMatch(APP, /\}, \[options, plan, wearLook/)
 })
 
