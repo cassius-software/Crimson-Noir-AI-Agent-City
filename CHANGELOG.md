@@ -6,12 +6,20 @@ requests and claim only what their CI showed; what needs real hardware (a GPU, a
 said to be unverified where that is so.
 
 Version numbers: the product version lives in `package.json`, `src/brand.ts` and `src-tauri/Cargo.toml`, and the
-release tag carries it with a `v` prefix. The directive for the stable beta set that version to `1.0.0-stable-beta`
-from `1.4.0`, so this release sorts below the three before it (`v1.1.0-stable-release`, `v1.0.1-stable-release`,
-`v1.0.0-stable-release`) under npm, cargo and GitHub ordering. Crimson Noir OS keeps its own crate and containment
+release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
+`1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
+`v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
+choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
+
+## [1.2.0-stable-beta] - 2026-12-21
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
 
 ### Added
 
@@ -2414,7 +2422,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   call it back, and the .ipa from `tauri ios build --no-sign`). None of the files has been opened on a device yet
   except the Windows app.
 - **The .msi and the .rpm, with the version's numbers as the installers' own.** WiX takes no pre-release tag and rpm
-  no hyphen in a version, and the version is `1.0.0-stable-beta`. The Windows targets now also make an .msi, with
+  no hyphen in a version, and the version then was `1.0.0-stable-beta` (this entry's numbers are that version's).
+  The Windows targets now also make an .msi, with
   WiX's own version set to the numbers (`bundle.windows.wix.version`: 1.0.0), and windows-app.yml packages one from
   the same binary with `tauri bundle` on every change (artifact `windows-msi-<version>`, and onto a tag's release).
   The Linux targets make an .rpm with `tauri bundle` from the binary the build made: Version 1.0.0, Release
@@ -5133,6 +5142,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release
 [1.0.1-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.1-stable-release
