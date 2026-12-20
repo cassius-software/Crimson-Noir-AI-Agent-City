@@ -3346,16 +3346,23 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   strokes), drawn in the fragment shader: no font and no texture. The tier sets the budget (governor.ts
   `rainStreams`): 256 streams and 2,048 particles on Lite, up through 3,072 streams on High and 6,144 on Ultra to
   12,288 streams and 233,472 particles on Peak; a tier change writes a count and a uniform, and with the mode off no
-  instance is drawn. The surfaces change with it: they no longer carry falling columns, and take a dark tint with a
-  thin green one-metre grid instead (`matrixMesh.wgsl`); they still shine as they did, so by day glass reflects the
+  instance is drawn. The mesh is drawn in a single pass (three draws a blended two-sided mesh twice, its backs then
+  its fronts, which placed every particle twice to throw one away), and it is hidden until the mode is on, so the
+  boot neither compiles nor draws it: its one pipeline is built the first time the mode is switched on. Drawn at
+  boot, as it first was, its material cost a software adapter's first frame well over a gigabyte: in the cloud
+  container the GPU process of one Lakefront start (`?map=lakefront&place=the-grand-ravine`, the light load) peaked
+  at 5.9 GiB and died, and peaks at 4.5 GiB and starts with the mesh hidden (one run each here; the release thread
+  read 6.0 and 4.5 over more). The surfaces change with it: they no longer carry falling columns, and take a dark
+  tint with a thin green one-metre grid instead (`matrixMesh.wgsl`); they still shine as they did, so by day glass reflects the
   sky. The rain keeps out of the lot of the room you stand in.
   The mode's physics (people and cars pass through each other) is as it was. Tests: `rainField.test.ts` (14: the
   budgets, the clock, the shader's constants and branch order against the processor's copy, streams anchored to the
   world, nothing shown where it could pop), `rainParticles.test.ts` (7: the mesh, its instance counts, its uniforms
   and the shader calls' arguments), and the shader test now builds the rain's stages with every other draw and
   holds the surface call outside every branch (its grid takes a derivative). The browser job reads the mesh in two
-  scenarios: `ultra` at four samples a pixel (none drawn with the mode off, 116,736 with it on, no render pipeline
-  compiled by the switch) and `lite` on the faked phone (2,048, no error, no pipeline). `tools/browser/shot.mjs`
+  scenarios: `ultra` at four samples a pixel (hidden and none drawn with the mode off, 116,736 with it on, its
+  pipeline built by the first switch and nothing compiled by a second) and `lite` on the faked phone (2,048, no
+  error, one pipeline built by the switch). `tools/browser/shot.mjs`
   takes `--rain` to photograph it. What it is not: the look was judged on a software adapter's pictures alone, and
   no frame rate was measured on a real phone or graphics card; split screen and a headset were not looked at with
   the rain on; from inside a room the rain in other buildings shows through their glass.
