@@ -279,15 +279,16 @@ function meet(car: Driven, at: { x: number; z: number }, steps = 1, walk?: { x: 
   host.place(1, at.x, at.z, Math.PI)
   const s = host.state
   if (walk) s.vel.set([walk.x, walk.z, 0, Math.hypot(walk.x, walk.z)], 4)
-  let kick = 0, now = car
+  let kick = 0, tilt = 0, now = car
   for (let n = 1; n <= steps; n++) {
     now = after(car, (n - 1) / 60)
     host.step({ ...input(n, 1 / 60, n / 60), cars: [packed(now)] })
     kick = Math.max(kick, Math.hypot(s.brain[16 + 4], s.brain[16 + 5]))
+    tilt = Math.max(tilt, Math.abs(s.brain[16 + 4]))
   }
   const r = host.readout!
   return {
-    moved: Math.hypot(s.pos[4] - at.x, s.pos[6] - at.z), kick, back: s.brain[16 + 10], nudges: r.stats.nudges,
+    moved: Math.hypot(s.pos[4] - at.x, s.pos[6] - at.z), kick, tilt, back: s.brain[16 + 10], nudges: r.stats.nudges,
     ahead: r.hazardsAhead[0], behind: r.hazardsBehind[0], clear: clearOf(now, s.pos[4], s.pos[6]),
   }
 }
@@ -324,6 +325,9 @@ test('a touch is the car\'s doing only where its body closes on the person: then
   }
   const struck = (name: string, m: ReturnType<typeof meet>, ticks = 1) => {
     assert.ok(m.kick > 1, `${name}: a stagger (kick ${m.kick.toFixed(2)})`)
+    // Every stagger tilts the body as well as bending it. crowdSoak.test.ts rests on that: a person leaning to a desk
+    // bends and never tilts, so the soak reads a tilt as a push wherever the person is.
+    assert.ok(m.tilt > 0.5, `${name}: the stagger tilts (the tilt spring at ${m.tilt.toFixed(2)})`)
     assert.equal(m.nudges, ticks, `${name}: every tick of it counted`)
   }
   const still: Driven = { x: 122, z: 140, heading: 0, speed: 0 }
