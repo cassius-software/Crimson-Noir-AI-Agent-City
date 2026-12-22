@@ -6,12 +6,54 @@ requests and claim only what their CI showed; what needs real hardware (a GPU, a
 said to be unverified where that is so.
 
 Version numbers: the product version lives in `package.json`, `src/brand.ts` and `src-tauri/Cargo.toml`, and the
-release tag carries it with a `v` prefix. The directive for the stable beta set that version to `1.0.0-stable-beta`
-from `1.4.0`, so this release sorts below the three before it (`v1.1.0-stable-release`, `v1.0.1-stable-release`,
-`v1.0.0-stable-release`) under npm, cargo and GitHub ordering. Crimson Noir OS keeps its own crate and containment
+release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
+`1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
+`v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
+choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
+
+### Added
+
+- **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
+  join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
+  another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
+  to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
+  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture),
+  `sampling` (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips,
+  sRGB decoded before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of
+  change), `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept
+  and none after) and `limits` (the device's limits equal to the reference renderer's, and eight vertex buffers,
+  sixteen attributes, sixteen values between stages (or fifteen and the facing), eight colour attachments at 32 bytes,
+  256 invocations in a workgroup, variables of exactly `varBytes` in loops nested 32 deep, and blocks nested eight
+  deep, each met exactly). The corpus grows from 256 to 289 entries. `docs/nightglass.md` gains "The GPU back end":
+  how the host hands Nightglass a device, the ledger (the rules kept exactly, A1 to A26 with the tolerance the check
+  uses for each, and what is not pinned), where WebGPU is stricter or looser than the core, and the browser check;
+  `nightglassLedger.test.ts` holds the ledger to the scenes. The `depth` scene's two unclipped pictures need
+  `depth-unclipped`. The page opens the device with every such feature the adapter offers, and the check leaves a
+  picture out only where the adapter does not offer its feature. SwiftShader offers it, so all six of depth's pictures
+  are compared there. The deferral is unchanged: only words 18 and 19 of `texel-extent`, on SwiftShader. Locally, an
+  independent review confirmed 9 findings, all fixed: a page that stopped asking for unclipped depth let depth's
+  unclipped pictures drop out without a failure; `msaa` could not fail a GPU that shaded per sample or at the centroid
+  (planted in the lowering, they now fail it by 1689 and 329 pixels); `discard-deriv` held rates of interpolated
+  values tighter than A2 allows (now 2^-15, twice A2's bound for one value below 1); the ledger's account of clears,
+  and of A23 and A24, contradicted itself; three tests read fewer pictures, or a wider stretch of text, than their
+  titles promised; and this entry was missing. A second round on those fixes confirmed four more. Three are fixed: no
+  test showed that the page reports the features the adapter offers rather than those the device came back with;
+  self-heal pointed a feature the page did not open at the scenes instead of the page; and this entry's account of
+  `limits`. The fourth is kept as it is: the rates bound holds for any value below 1, and is about 4 % above the
+  tightest bound for this scene's values. Every other fault the first round planted in the back end and the lowering
+  was caught by a browser scene or a Node test. 1010 tests across the folder and the Nightglass test files, and the
+  full browser check ends "22 scenes, 0 failed, 1 deferred, ... corpus ok". Not verified on a real GPU or a phone, and
+  nothing in the page uses Nightglass yet.
+
+## [1.2.0-stable-beta] - 2026-12-23
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
 
 ### Added
 
@@ -22,9 +64,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   and in the cloud container the process dies at about 6 GiB, which reads in the check as a start that never comes.
   Measured there on 2026-12-19, the Lakefront check's start in The Grand Ravine: 4.53 GiB before rain mode's
   particles (#210), and on main with them hidden at the start; 6.0 GiB and a dead process with them, on main and
-  with #216. CI's own runs of that check on the same commit passed and said nothing of how near they were: what the
-  peak is there is not known until this row prints it. Nothing in the page changes. `src/gpuPeak.test.ts` (13
-  tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
+  with #216 as it stood that day (as merged, #216 keeps them hidden until rain mode is on: 4.53 GiB). CI's own runs
+  of that check on the same commit passed and said nothing of how near they were, until this row printed there: in
+  this change's own two CI runs, 1.27 GiB at most over the 25 scenarios (`ultra`) and 0.85 to 0.92 GiB in the
+  Lakefront check. So the 6 GiB edge is that container's browser's, not CI's. Nothing in the page changes.
+  `src/gpuPeak.test.ts` (13 tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
   was started again does not lower the mark), the browser's latch, and the smoke's wiring.
 
 - **Languages, first slice: the page can speak more than English.** The page's words now come from typed catalogs
@@ -308,38 +352,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   none of the official repositories is gated, which the tool does not check; every number in the rule on real
   hardware; that the runtimes the builds carry load these files (their llama.cpp has the `qwen35` architecture, but
   none of these files was run); the working-memory and fixed-state estimates.
-- **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
-  join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
-  another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
-  to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
-  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture),
-  `sampling` (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips,
-  sRGB decoded before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of
-  change), `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept
-  and none after) and `limits` (the device's limits equal to the reference renderer's, and eight vertex buffers,
-  sixteen attributes, sixteen values between stages (or fifteen and the facing), eight colour attachments at 32 bytes,
-  256 invocations in a workgroup, variables of exactly `varBytes` in loops nested 32 deep, and blocks nested eight
-  deep, each met exactly). The corpus grows from 256 to 289 entries. `docs/nightglass.md` gains "The GPU back end":
-  how the host hands Nightglass a device, the ledger (the rules kept exactly, A1 to A26 with the tolerance the check
-  uses for each, and what is not pinned), where WebGPU is stricter or looser than the core, and the browser check;
-  `nightglassLedger.test.ts` holds the ledger to the scenes. The `depth` scene's two unclipped pictures need
-  `depth-unclipped`. The page opens the device with every such feature the adapter offers, and the check leaves a
-  picture out only where the adapter does not offer its feature. SwiftShader offers it, so all six of depth's pictures
-  are compared there. The deferral is unchanged: only words 18 and 19 of `texel-extent`, on SwiftShader. Locally, an
-  independent review confirmed 9 findings, all fixed: a page that stopped asking for unclipped depth let depth's
-  unclipped pictures drop out without a failure; `msaa` could not fail a GPU that shaded per sample or at the centroid
-  (planted in the lowering, they now fail it by 1689 and 329 pixels); `discard-deriv` held rates of interpolated
-  values tighter than A2 allows (now 2^-15, twice A2's bound for one value below 1); the ledger's account of clears,
-  and of A23 and A24, contradicted itself; three tests read fewer pictures, or a wider stretch of text, than their
-  titles promised; and this entry was missing. A second round on those fixes confirmed four more. Three are fixed: no
-  test showed that the page reports the features the adapter offers rather than those the device came back with;
-  self-heal pointed a feature the page did not open at the scenes instead of the page; and this entry's account of
-  `limits`. The fourth is kept as it is: the rates bound holds for any value below 1, and is about 4 % above the
-  tightest bound for this scene's values. Every other fault the first round planted in the back end and the lowering
-  was caught by a browser scene or a Node test. 1010 tests across the folder and the Nightglass test files, and the
-  full browser check ends "22 scenes, 0 failed, 1 deferred, ... corpus ok". Not verified on a real GPU or a phone, and
-  nothing in the page uses Nightglass yet.
-
 - **Nightglass slice 2: indirect draws and dispatches, and copies within one buffer or one image, on the GPU.** The
   WebGPU back end no longer refuses these with code `device`. Before a render pass with indirect draws, a compute pass
   runs the draw check kernel (`nightglassKernels.ts`) over the app's numbers and writes checked ones into a page of
@@ -2446,7 +2458,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   call it back, and the .ipa from `tauri ios build --no-sign`). None of the files has been opened on a device yet
   except the Windows app.
 - **The .msi and the .rpm, with the version's numbers as the installers' own.** WiX takes no pre-release tag and rpm
-  no hyphen in a version, and the version is `1.0.0-stable-beta`. The Windows targets now also make an .msi, with
+  no hyphen in a version, and the version then was `1.0.0-stable-beta` (this entry's numbers are that version's).
+  The Windows targets now also make an .msi, with
   WiX's own version set to the numbers (`bundle.windows.wix.version`: 1.0.0), and windows-app.yml packages one from
   the same binary with `tauri bundle` on every change (artifact `windows-msi-<version>`, and onto a tag's release).
   The Linux targets make an .rpm with `tauri bundle` from the binary the build made: Version 1.0.0, Release
@@ -4217,6 +4230,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Removed
 
+- **Two working files in the repository's root.** `context engineered system prompt` (a 22-line prompt for a
+  research assistant) and `day_run_report.md` (one day's work report, of 29 September 2026) were no part of the
+  product, its tools or its documents. Nothing read them: one line of `src/compliance.test.ts` named the prompt as a
+  root file the engine-name scan must reach, and `LICENSE` stays there as the root file without an extension;
+  `docs/ip-audit.md` now says the prompt stood there. Removed on the owner's word before the tag. Both remain in
+  the repository's history, and `v1.0.0-stable-beta` has both.
+
 - **The full-screen contact wipe.** The iris of code that opened from the centre of the frame on every contact
   (ghost view's composite, `contact.ts`) is gone: a passage shows on the mesh passed through alone, and the post chain
   no longer turns on for one. `output.contact.wipe` in the telemetry is now `output.contact.passage`, the same
@@ -5177,6 +5197,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release
 [1.0.1-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.1-stable-release
