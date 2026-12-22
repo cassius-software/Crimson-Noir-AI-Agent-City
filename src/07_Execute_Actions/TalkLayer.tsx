@@ -27,9 +27,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { isOpen } from '../04_Connect_Hardware/microphone.ts'
 import type { SipocSnapshot } from '../05_Observe_Environment/telemetry.ts'
+import { intentOf } from '../08_Swarm/talkLines.ts'
 import { besideRoom, roomAcross, SHORT, SMALL, WIDE_COLUMN } from './Concierge.tsx'
 import { glyph, glyphKind, type GlyphFamily } from './glyphs.ts'
 import { GlyphKey } from './Hud.tsx'
+import { talkMicSlotRef } from './talkMicSlot.ts'
 import { HEARD_MAX } from './onboarding/heard.ts'
 import { pageHand } from './padNav.ts'
 import type { TalkController, TalkTurn, TalkUi } from './talk.ts'
@@ -160,7 +162,11 @@ export interface TalkPanelProps {
  * Where a place lies over the minimap all the same (the whole height, or a phone held sideways at a large text size), the
  * microphone's badge stands in the panel's head (Conversation's mic slot), so its switch and light are never under it; so
  * does it for the HUD's pill where the wide column lies over that (a window under WIDE_CLEAR_REM across at the zoom, or
- * a sentence heard widening the pill under it), and there it stays until the panel goes.
+ * a sentence heard widening the pill under it), and there it stays until the panel goes or moves to another place, the
+ * window changes size or the text size changes. Where the pill or the minimap changes size, or the panel's own lines or a
+ * length it reads from <html> (the HUD's foot, her chip's) change its size or place, it moves in the paint that shows that
+ * change (a window that changes size, or a text size that changes its zoom, asks afresh a frame later, once the new place
+ * is drawn).
  * On a wide screen the captions stay at the foot and the card stands above them while 11 rem is left (WIDE_SPACER_TALK).
  * The panel is a column whose head (name and Done) and field (and Send) never give way: the transcript, the status and
  * microphone lines do, and only where even the head and field outrun the band does the panel scroll.
@@ -224,11 +230,16 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', beside =
     document.addEventListener('visibilitychange', hidden)
     return () => document.removeEventListener('visibilitychange', hidden)
   }, [talk])
+  // The line reader warmed while the page is idle (warmLines), once a page.
+  useEffect(() => warmLines(), [])
   // Concierge.tsx's rule for her card (no driving place: a conversation never stays open at the wheel).
   const compact = small || overlay
   const layout = !compact ? 'wide' : short ? 'short' : 'tall'
   const wide = layout === 'wide'
-  // Whether the band under her chip is too short (PROBE_AT): measured while open, from a probe whose height is 0 then.
+  // Whether the band under her chip is too short (PROBE_AT): from a probe whose height is 0 then, measured with no
+  // conversation open too, so a conversation's first render already has its place. Mounted only while open, the probes
+  // kept the last conversation's answer, and the next one was drawn once in that place (the whole height, after a
+  // 200 % one), which put the microphone's badge in its head for good though it stood clear of the minimap.
   const [cramped, setCramped] = useState(false)
   const probeAt = layout === 'tall' ? (overlay ? PROBE_AT.tallTouch : PROBE_AT.tall) : layout === 'short' && !overlay ? PROBE_AT.shortRaised : null
   const probe = useCallback((el: HTMLDivElement | null) => {
@@ -266,15 +277,54 @@ export function TalkPanel({ talk, family, overlay = family === 'touch', beside =
       : (!tucked ? PANEL_AT.tall : crampedMap ? PANEL_AT.tallTucked : PANEL_AT.tallMap))
     : overlay ? PANEL_AT.short : tucked ? PANEL_AT.shortRaisedTucked : PANEL_AT.shortRaised
   const at = wide ? `relative ${WIDE_CARD}` : `absolute ${place}`
-  const card = open && <Conversation talk={talk} ui={ui} family={family} at={at} tight={!wide} compact={compact} voice={voice} />
+  const column = !clear ? WIDE_COLUMN : beside && roomy ? PANEL_AT.wideBeside : PANEL_AT.wide
+  // `spot` names the place it stands in (the wide column, or the compact place): a new one asks afresh where the
+  // microphone's switch belongs.
+  const card = open && <Conversation talk={talk} ui={ui} family={family} at={at} spot={wide ? column : place} tight={!wide} compact={compact} voice={voice} />
   return (
     <div className="ui-zoom pointer-events-none absolute inset-0 z-[31] font-noir-text text-[13px] antialiased">
       <p className="sr-only" role="status" aria-live="polite" data-talk="said">{open && <span key={ui.saidId}>{ui.said}</span>}</p>
-      {open && probeAt && <div ref={probe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${probeAt}`} data-talk="probe" />}
-      {open && mapAt && <div ref={mapProbe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${mapAt}`} data-talk="probe-map" />}
-      {card && (wide ? <div className={!clear ? WIDE_COLUMN : beside && roomy ? PANEL_AT.wideBeside : PANEL_AT.wide}>{card}<div aria-hidden className={WIDE_SPACER_TALK} /></div> : card)}
+      {probeAt && <div ref={probe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${probeAt}`} data-talk="probe" />}
+      {mapAt && <div ref={mapProbe} aria-hidden className={`invisible absolute top-0 left-0 w-px ${mapAt}`} data-talk="probe-map" />}
+      {card && (wide ? <div className={column}>{card}<div aria-hidden className={WIDE_SPACER_TALK} /></div> : card)}
     </div>
   )
+}
+
+/** Lines read through the line reader while the page is idle (warmLines): short, admitted, and no question. */
+const WARM_LINES = ['hello there', 'ok, see you later'] as const
+/** The longest an idle moment is waited for before a line is read all the same (a phone kept busy by the city). */
+const WARM_WAIT_MS = 4000
+/** Where the browser has no idle callback (Safari), how long after the layer mounts, and between the lines. */
+const WARM_AFTER_MS = 2000
+/** How many of WARM_LINES this page has read. */
+let warmed = 0
+/**
+ * The line reader (talkLines.ts intentOf) compiles the goodbye rule's large patterns on its first read and tiers them up
+ * on its second, tens of milliseconds on a desktop and more on a phone, which would otherwise land on the first line the
+ * player sends. So WARM_LINES are read first, each in an idle moment of its own (or after a timer, where the browser has
+ * no idle callback), once a page. The returned function cancels the line still to come (the layer unmounted), and the
+ * next mount reads what is left.
+ */
+function warmLines(): () => void {
+  let cancel = () => {}
+  const next = () => {
+    if (warmed >= WARM_LINES.length) return
+    const read = () => {
+      const line = WARM_LINES[warmed++]
+      intentOf(line)
+      next()
+    }
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(read, { timeout: WARM_WAIT_MS })
+      cancel = () => cancelIdleCallback(id)
+    } else {
+      const id = setTimeout(read, WARM_AFTER_MS)
+      cancel = () => clearTimeout(id)
+    }
+  }
+  next()
+  return () => cancel()
 }
 
 /** The focus requests (TalkUi.focus) already handled, per controller, so a panel mounted on an opening sees its own. */
@@ -291,8 +341,8 @@ function micLine(voice: TalkMic | null, family: GlyphFamily): string {
 }
 
 /** The open panel. Mounted for each conversation, so its field starts empty every time. */
-function Conversation({ talk, ui, family, at, tight, compact, voice }: {
-  talk: TalkController; ui: TalkUi; family: GlyphFamily; at: string; tight: boolean; compact: boolean; voice: TalkMic | null
+function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
+  talk: TalkController; ui: TalkUi; family: GlyphFamily; at: string; spot: string; tight: boolean; compact: boolean; voice: TalkMic | null
 }) {
   const [draft, setDraft] = useState('')
   // The field's text as the controller hears it, kept at once (talkField.ts): a blur inside the send handler reads it.
@@ -341,60 +391,92 @@ function Conversation({ talk, ui, family, at, tight, compact, voice }: {
   // window too narrow for the panel beside her chip, at a large text size, centres it over the HUD's left column). And
   // whether it lies over a line of the HUD's captions: at the foot of a compact screen where 11 rem is not left above
   // them, or a wide screen's strip where the panel cannot stand above it. No box moves when the badge leaves the
-  // minimap's corner or the pill and the captions are hidden, so no answer flips back on that. Once the panel has lain
-  // over the switch, that answer holds until the panel goes (or the screen turns from wide to compact or back, which asks
-  // afresh): the pill widens with each sentence heard and narrows as its words go, and the switch hopped between the
-  // HUD's pill and the panel's head with every sentence.
-  const [overMap, setOverMap] = useState(false)
-  const [overCaptions, setOverCaptions] = useState(false)
+  // minimap's corner or the pill and the captions are hidden, so no answer flips back on that. An overlap still there
+  // once the panel has come to rest (two frames on, its entrance over) holds until the panel goes or moves to another
+  // place (`spot`, a window that changes size, or a text size that changes its zoom): the pill widens with each sentence
+  // heard and narrows as its words go, and the switch hopped between the HUD's pill and the panel's head with every
+  // sentence. Anything sooner is followed as it is, never held: a box read before React drew the place it stands in (a
+  // window turned, read at its resize) lies where the panel never rests, and held, it kept the switch in the head of a
+  // panel clear of the minimap.
+  // The answer is written straight onto <html> (data-talk-mic, data-talk-captions), never through React, so wherever it
+  // is asked it shows in the next paint: index.css hides the pill and the words beside the badge, the badge's own classes
+  // (Hud.tsx MicBadge) swap its corner for the panel's head, and the captions step aside, all by visibility or inside the
+  // head, so no box anyone measures changes size. React drawing it at once from a ResizeObserver also drew every
+  // update waiting then, the HUD's newest snapshot among them: on an iPhone page upright at 200 % text a conversation's
+  // opening took the Talk chip off the HUD's foot inside that callback, the panel grew as its foot went, and the browser
+  // reported a ResizeObserver loop (its notifications undelivered) on every opening.
+  // Its asks: as it opens or stands anew; after each of its renders (a line, the status, and the HUD's snapshot, which
+  // draws the pill's words in the same commit as this panel); as the minimap or the pill changes size by itself (their
+  // ResizeObserver); as <html>'s style changes (the HUD's published foot and captions, her chip's foot, the touch
+  // layer's edges, the on-screen keys, the text size: every length that places the panel); at the end of its entrance;
+  // and a frame after the window changes size. Never the panel's own ResizeObserver: the HUD publishes its foot from an
+  // observer of its own, and a panel that changed size with it (a caption coming at the foot of an upright phone at 200 %)
+  // was a box observed shallower than the one that moved it, its notification left undelivered (a loop, reported).
+  const ask = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     const el = panel.current
     if (!el) return
     const meets = (a: DOMRect, b: DOMRect) => b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
     const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => check()) : null
     let held = false
-    const check = () => {
+    let settling = 0
+    let turned = 0
+    const root = document.documentElement
+    let zoom = root.style.getPropertyValue('--ui-zoom')
+    const check = (rested = false) => {
       const a = el.getBoundingClientRect()
       const mics = document.querySelectorAll('[data-hud="minimap"], [data-mic-pill]')
       // Asked again as one of them changes size, too: the pill widens with its words (a sentence heard, as one talks).
       for (const m of mics) sized?.observe(m)
-      held = held || Array.from(mics, (e) => e.getBoundingClientRect()).some((m) => meets(a, m))
-      setOverMap(held)
-      setOverCaptions(Array.from(document.querySelectorAll('[data-hud="foot"] [data-hint="captions"] > *, [data-hud="captions"] [data-hint="captions"] > *'), (line) => line.getBoundingClientRect()).some((line) => meets(a, line)))
+      const over = Array.from(mics, (e) => e.getBoundingClientRect()).some((m) => meets(a, m))
+      if (over && rested && !el.getAnimations?.().length) held = true
+      else if (over && !held && !settling) settling = requestAnimationFrame(() => { settling = requestAnimationFrame(() => { settling = 0; check(true) }) })
+      root.toggleAttribute('data-talk-mic', held || over)
+      root.toggleAttribute('data-talk-captions', Array.from(document.querySelectorAll('[data-hud="foot"] [data-hint="captions"] > *, [data-hud="captions"] [data-hint="captions"] > *'), (line) => line.getBoundingClientRect()).some((line) => meets(a, line)))
     }
-    sized?.observe(el)
+    ask.current = () => check()
     check()
-    // A change of the text size or of the HUD's published edges (written onto <html>'s style, a wide strip's among them),
-    // and where its entrance comes to rest.
-    const restyled = typeof MutationObserver === 'function' ? new MutationObserver(check) : null
-    restyled?.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
-    el.addEventListener('transitionend', check)
-    window.addEventListener('resize', check)
+    // A window that changes size asks afresh, its hold let go, once React has drawn the place it has there (the next
+    // frame).
+    const anew = () => {
+      held = false
+      cancelAnimationFrame(turned)
+      turned = requestAnimationFrame(() => check())
+    }
+    // A change of the HUD's published edges (written onto <html>'s style, a wide strip's among them) asks again, and a
+    // change of the text size (its zoom, written there by access.ts) asks afresh like a window that changes size: held
+    // sideways on a phone the panel keeps its place's name at any text size, and at 200 % it lay over the minimap, so the
+    // switch stayed in the head of a panel the Menu's Text size had moved clear of it at 100 %.
+    const restyled = typeof MutationObserver === 'function' ? new MutationObserver(() => {
+      const now = root.style.getPropertyValue('--ui-zoom')
+      if (now === zoom) {
+        check()
+        return
+      }
+      zoom = now
+      anew()
+    }) : null
+    restyled?.observe(root, { attributes: true, attributeFilter: ['style'] })
+    // And where its entrance comes to rest.
+    const ended = () => check()
+    el.addEventListener('transitionend', ended)
+    window.addEventListener('resize', anew)
     return () => {
+      ask.current = null
       sized?.disconnect()
       restyled?.disconnect()
-      el.removeEventListener('transitionend', check)
-      window.removeEventListener('resize', check)
-      setOverMap(false)
-      setOverCaptions(false)
+      el.removeEventListener('transitionend', ended)
+      window.removeEventListener('resize', anew)
+      cancelAnimationFrame(settling)
+      cancelAnimationFrame(turned)
+      root.removeAttribute('data-talk-mic')
+      root.removeAttribute('data-talk-captions')
     }
-  }, [compact])
-  // Meanwhile the microphone's badge (Hud.tsx MicBadge) stands in the head's slot rather than under the panel: its switch
-  // and its light stay in view and take a tap. And the captions it lies over step aside (index.css data-talk-captions)
-  // rather than show cut through by its edge: the transcript has the person's words. Set before paint, let go as the
-  // panel goes.
+  }, [spot])
+  // After each render, before its paint.
   useLayoutEffect(() => {
-    if (!overMap) return
-    const root = document.documentElement
-    root.setAttribute('data-talk-mic', '')
-    return () => root.removeAttribute('data-talk-mic')
-  }, [overMap])
-  useLayoutEffect(() => {
-    if (!overCaptions) return
-    const root = document.documentElement
-    root.setAttribute('data-talk-captions', '')
-    return () => root.removeAttribute('data-talk-captions')
-  }, [overCaptions])
+    ask.current?.()
+  })
   // The newest line in view.
   useLayoutEffect(() => {
     const el = list.current
@@ -456,8 +538,9 @@ function Conversation({ talk, ui, family, at, tight, compact, voice }: {
             {far && <> · <span aria-hidden>{far.arrow} </span>{far.metres} m<span className="sr-only"> {far.word}</span></>}
           </span>
         </div>
-        {/* The microphone's badge, while the panel lies over the minimap (Hud.tsx MicBadge): no box of its own when empty. */}
-        <span className="contents" data-talk="mic-slot" />
+        {/* The microphone's badge, shown while the panel lies over the minimap or the pill (Hud.tsx MicBadge): no box of
+            its own, and a badge that never makes the head taller (the name's two lines are), so the panel keeps its size. */}
+        <span ref={talkMicSlotRef} className="contents" data-talk="mic-slot" />
         <button type="button" onClick={() => talk.end('done')} className={`noir-control relative flex shrink-0 items-center gap-1.5 rounded-full py-1 text-[12px] font-medium after:absolute after:-inset-2 after:content-[''] ${done ? 'pr-1 pl-3' : 'px-3'}`} data-talk="done">
           Done{done && <GlyphKey glyph={done} kind={family === 'keyboard' ? 'key' : glyphKind('talk', family, hand)} />}
         </button>
