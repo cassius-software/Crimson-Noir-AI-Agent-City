@@ -41,7 +41,7 @@ import { PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity,
 import { fitLook, heldBy, wornFromShops, type Owns } from './lookLock.ts'
 import type { StoreItem } from './storeCatalog.ts'
 import { cr } from './shopWords.ts'
-import { coverWord, heightWord, heldLine, keptOnLine, lockSentence, slotWord, soldAtLine } from './wardrobeWords.ts'
+import { coverWord, heightWord, heldLine, keptOnLine, lockSentence, optionWord, pillCase, pillWord, slotOptionWord, slotWord, soldAtLine, voiceBlurb } from './wardrobeWords.ts'
 import { tr } from '../lang/store.ts'
 import { Tr } from '../lang/Tr.tsx'
 import { useLang } from '../lang/useLang.ts'
@@ -336,7 +336,7 @@ const CARD_ZONES = TATTOO_ZONES.filter((z) => (LOOK_SLOTS as readonly string[]).
 const isTattooSlot = (slot: LookSlot): boolean => slot === 'tattooInk' || CARD_ZONES.some((z) => z.slot === slot)
 /** A design's name by its id (the zone slot's value; 0 is none). */
 function designName(id: number): string {
-  return id > 0 ? TATTOO_MOTIFS[id - 1].name : tr('wardrobe.none')
+  return id > 0 ? optionWord('tattoo', TATTOO_MOTIFS[id - 1].name) : tr('wardrobe.none')
 }
 
 /**
@@ -398,7 +398,7 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
           <button type="button" role="radio" aria-checked={family === null} onClick={() => set(zone, 0)} className={pill(family === null)}>{tr('wardrobe.none')}</button>
           {TATTOO_FAMILIES.map((name, f) => (
             <button key={name} type="button" role="radio" aria-checked={family === f} onClick={() => { if (family !== f) set(zone, firstOpen(f)) }} className={pill(family === f)}>
-              {name}
+              {optionWord('family', name)}
             </button>
           ))}
         </div>
@@ -489,6 +489,8 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
               const line = locks[i]
               // A colour is a swatch; a named option is a pill (the matching trousers' carries the jacket's cloth, the matching trim's the outer layer's).
               const hex = o.hex ?? ((slot === 'bottom' || slot === 'trim') && o.name === 'matching' ? matchingSwatch(worn, slot) : null)
+              // Shown in the player's language; the name itself (what is stored and the console reads) stays as it is.
+              const said = slotOptionWord(slot, body, o.name)
               if (o.hex !== null) {
                 return (
                   <button
@@ -496,9 +498,9 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    aria-label={line ? tr('wardrobe.lockedLabel', { option: o.name, lock: lockSentence(line) }) : o.name}
+                    aria-label={line ? tr('wardrobe.lockedLabel', { option: said, lock: lockSentence(line) }) : said}
                     aria-disabled={line ? true : undefined}
-                    title={line ? tr('wardrobe.lockedTitle', { option: o.name, lock: lockSentence(line) }) : o.name}
+                    title={line ? tr('wardrobe.lockedTitle', { option: said, lock: lockSentence(line) }) : said}
                     onClick={() => set(slot, i)}
                     style={{ backgroundColor: hex6(o.hex) }}
                     className={`${SWATCH}${line ? ' border-dashed' : ''}${on ? ` ring-2 ring-offset-2 ${t.ring}` : ''}`}
@@ -517,14 +519,14 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   aria-disabled={line ? true : undefined}
                   title={line ? lockSentence(line) : undefined}
                   onClick={() => set(slot, i)}
-                  className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${on ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
+                  className={`rounded-full px-2.5 py-0.5 text-[12px] ${pillCase()} ${on ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
                   data-locked={line ? line.id : undefined}
                 >
                   {line && <><LockGlyph />{' '}</>}
                   {hex !== null && (
                     <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-noir-control-edge align-middle" style={{ backgroundColor: hex6(hex) }} />
                   )}
-                  {o.name}
+                  {pillWord(said)}
                   {line && <span className="ml-1 normal-case">· {cr(line.price)}</span>}
                 </button>
               )
@@ -554,9 +556,9 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
             type="button"
             onClick={() => wearAll(p.look)}
             aria-pressed={formatLookCode(p.look) === code6}
-            className={`rounded-full px-2.5 py-1 text-[12px] capitalize ${formatLookCode(p.look) === code6 ? t.pillOn : t.pill}`}
+            className={`rounded-full px-2.5 py-1 text-[12px] ${pillCase()} ${formatLookCode(p.look) === code6 ? t.pillOn : t.pill}`}
           >
-            {p.name}
+            {pillWord(optionWord('preset', p.name))}
           </button>
         ))}
         <button type="button" onClick={() => wearAll(lookFromSeed(randomSeed()))} className={`rounded-full px-2.5 py-1 text-[12px] ${t.pill}`} data-action="randomise">
@@ -632,9 +634,9 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                           role="radio"
                           aria-checked={on?.name === b.name}
                           onClick={() => choose(withBuild(worn, b.name), 'build')}
-                          className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${on?.name === b.name ? t.pillOn : t.pill}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[12px] ${pillCase()} ${on?.name === b.name ? t.pillOn : t.pill}`}
                         >
-                          {b.name}
+                          {pillWord(optionWord('build', b.name))}
                         </button>
                       ))}
                     </div>
@@ -659,9 +661,9 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                           role="radio"
                           aria-checked={shape?.name === f.name}
                           onClick={() => choose(withFaceShape(worn, f.name), 'face-shape')}
-                          className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${shape?.name === f.name ? t.pillOn : t.pill}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[12px] ${pillCase()} ${shape?.name === f.name ? t.pillOn : t.pill}`}
                         >
-                          {f.name}
+                          {pillWord(optionWord('face', f.name))}
                         </button>
                       ))}
                     </div>
@@ -698,7 +700,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                         className={`rounded-full px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
                         data-locked={line ? line.id : undefined}
                       >
-                        {line && <><LockGlyph />{' '}</>}{g.name}{line && <span className="ml-1">· {cr(line.price)}</span>}
+                        {line && <><LockGlyph />{' '}</>}{optionWord('garment', g.name)}{line && <span className="ml-1">· {cr(line.price)}</span>}
                       </button>
                     ))}
                   </div>
@@ -726,7 +728,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                         onClick={() => choose(withGarment(worn, g.name), 'lowerGarment')}
                         className={`rounded-full px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}`}
                       >
-                        {g.name}
+                        {optionWord('lower', g.name)}
                       </button>
                     ))}
                   </div>
@@ -798,7 +800,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
         <div className={`${LABEL} ${label}`}>{tr('wardrobe.pronouns')}</div>
         <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" role="radiogroup" aria-label={tr('wardrobe.pronouns')}>
           {PRONOUNS.map((p) => (
-            <button key={p} type="button" role="radio" aria-checked={id.pronouns === p} onClick={() => change('pronouns', p)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.pronouns === p ? t.pillOn : t.pill}`}>{p}</button>
+            <button key={p} type="button" role="radio" aria-checked={id.pronouns === p} onClick={() => change('pronouns', p)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.pronouns === p ? t.pillOn : t.pill}`}>{optionWord('pronoun', p)}</button>
           ))}
         </div>
       </div>
@@ -821,7 +823,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={tr('wardrobe.voiceGroup')}>
             {VOICE_PROFILES.map((p) => (
-              <button key={p.name} type="button" role="radio" aria-checked={id.voice === p.name} title={p.blurb} onClick={() => change('voice', p.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${id.voice === p.name ? t.pillOn : t.pill}`}>{p.name}</button>
+              <button key={p.name} type="button" role="radio" aria-checked={id.voice === p.name} title={voiceBlurb(p.name, p.blurb)} onClick={() => change('voice', p.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${pillCase()} ${id.voice === p.name ? t.pillOn : t.pill}`}>{pillWord(optionWord('voice', p.name))}</button>
             ))}
           </div>
           <form onSubmit={(e) => { e.preventDefault(); if (voiceText.trim()) change('voice', voiceText) }} className="flex items-center gap-1.5">

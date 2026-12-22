@@ -11,9 +11,10 @@ import { controls } from './controls.ts'
 import { home } from './home.ts'
 import { hud } from './hud.ts'
 import { lang } from './lang.ts'
+import { looks } from './looks.ts'
 import { menu } from './menu.ts'
 import { shop } from './shop.ts'
 import { sloane } from './sloane.ts'
 import { wardrobe } from './wardrobe.ts'
 
-export const ES = { act, controls, home, hud, lang, menu, shop, sloane, wardrobe } as const satisfies Catalog
+export const ES = { act, controls, home, hud, lang, looks, menu, shop, sloane, wardrobe } as const satisfies Catalog

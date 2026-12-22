@@ -19,11 +19,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **Languages, fourth slice: the wardrobe's own words.** The wardrobe's tabs, slot names (a coat's cut, a skirt's
   weave, a blouse), views and their notes, buttons, tattoo zones and what covers each, the shop lock lines, the look
   code row and an agent's frame, pronoun, role and voice rows come from the catalogs (`src/lang/en/wardrobe.ts`); its
-  sentences are made in `wardrobeWords.ts`. The choices themselves (garments, colours, builds, face shapes, designs,
-  voices) still read in English, as do the voice sample and a refused agent name or field (the console's own words),
-  and the console's `look set` vocabulary is unchanged. `wardrobeWords.test.ts`
+  sentences are made in `wardrobeWords.ts`. The choices are shown in the player's language too: every garment, cut,
+  weave, accessory, build, face shape, ready look, tattoo design and family, pronoun and voice (`src/lang/en/looks.ts`,
+  443 lines, one per name); a colour stays its swatch and a hair-typing code stays as printed. Only what the card shows
+  changes: the stored names, a look code, what the agents are told and the console's `look set` vocabulary stay the
+  English names. In English the pills are titled as before; another language writes its names as they are, with the
+  first letter up. The voice sample and a refused agent name or field (the console's own words) stay English. `wardrobeWords.test.ts`
   holds every line to the English the card said before, the lock lines to what `lookLock.ts` still tells the console,
-  and each reason `look.ts` gives for a covered tattoo to a line of its own. French, Spanish, Brazilian Portuguese and
+  each reason `look.ts` gives for a covered tattoo to a line of its own, and every name in `look.ts`, `tattoo.ts` and
+  `roster.ts` to its line (a name added there without one fails, and shows in English until it has one). French, Spanish, Brazilian Portuguese and
   German have the new lines, still previews, written by Claude and not yet read by a native speaker.
 - **Languages, third slice: Sloane's card.** The name question, the greetings, the goal dialogue's frame, the
   conversation's waits and refusals, the ways to get a model and their progress, the brief's buttons and the chip come

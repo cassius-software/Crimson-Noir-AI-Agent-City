@@ -6,12 +6,16 @@
  * catalogs (../lang/en/wardrobe.ts): what each slot is called for a body and a layer, what hides a tattoo, a locked
  * option in full, the shops that sell a row's options, what a look was worn without and what it kept on. The console
  * says the same things in English through lookLock.ts and look.ts, which stay as they are; wardrobeWords.test.ts holds
- * every English line here to theirs, to the letter. Each word is made when it is asked for, never at load.
+ * every English line here to theirs, to the letter. The wardrobe's choices (../lang/en/looks.ts) are shown here too,
+ * by name: what the card stores, the console reads and a look code carries stays the English name. Each word is made
+ * when it is asked for, never at load.
  * What breaks if it is removed? The wardrobe's card would lose its words in every language.
  */
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
 import { LAYER, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
-import { tr, type MsgKey } from '../lang/store.ts'
+import { looks } from '../lang/en/looks.ts'
+import { PSEUDO, SOURCE } from '../lang/locales.ts'
+import { activeLang, tr, type MsgKey } from '../lang/store.ts'
 import { cr } from './shopWords.ts'
 import type { StoreItem } from './storeCatalog.ts'
 
@@ -86,4 +90,67 @@ export function keptOnLine(names: readonly string[]): string {
 /** A height step's words (look.ts statureOf gives the metres): "1.75 m" in English, in the language's own digits. */
 export function heightWord(metres: number): string {
   return tr('wardrobe.height', { m: metres })
+}
+
+/** The lists the wardrobe's choices are named from (../lang/en/looks.ts groups its lines by these). */
+export type OptionList =
+  | 'body' | 'undertone' | 'vitiligo' | 'freckles' | 'hairStyle' | 'curl' | 'headwear' | 'facialHair' | 'hearing' | 'prosthetic'
+  | 'prostheticFinish' | 'weave' | 'layer' | 'cut' | 'trouserCut' | 'skirtCut' | 'tie' | 'eyewear' | 'bag' | 'cup' | 'footwear'
+  | 'frames' | 'watch' | 'lapelPin' | 'shoeFinish' | 'tieStyle' | 'bagStyle' | 'umbrella' | 'headphones' | 'heel' | 'tattoo'
+  | 'tattooInk' | 'sleeves' | 'legwear' | 'trim' | 'scarf' | 'bottom' | 'hairColour' | 'preset' | 'build' | 'face' | 'garment'
+  | 'lower' | 'family' | 'pronoun' | 'voice'
+
+/** A name run together as a key's tail: 'notch lapel' is NotchLapel, 'A-line' ALine, 'they/them' TheyThem. */
+function tail(name: string): string {
+  return name.split(/[^A-Za-z0-9]+/).filter(Boolean).map((p) => `${p.charAt(0).toUpperCase()}${p.slice(1)}`).join('')
+}
+
+/**
+ * A choice's name in the player's language: its line in ../lang/en/looks.ts by list and name. A name with no line (a
+ * colour's hex, a slider's step, a hair-typing code, or a name a list gained since) is shown as it is.
+ */
+export function optionWord(list: OptionList, name: string): string {
+  const leaf = `${list}${tail(name)}`
+  return Object.hasOwn(looks, leaf) ? tr(`looks.${leaf}` as MsgKey) : name
+}
+/** A voice profile's line under its name (roster.ts blurb), by the voice's name. */
+export function voiceBlurb(name: string, blurb: string): string {
+  const leaf = `voice${tail(name)}Blurb`
+  return Object.hasOwn(looks, leaf) ? tr(`looks.${leaf}` as MsgKey) : blurb
+}
+
+/** The list a slot's options are named from, for a body; null where the options are colours or numbers. */
+export function slotList(slot: LookSlot, body: LookBody): OptionList | null {
+  switch (slot) {
+    case 'body': return 'body'
+    case 'topWeave': case 'bottomWeave': return 'weave'
+    case 'bottomCut': return body === 3 ? 'skirtCut' : 'trouserCut'
+    case 'tattooHand': case 'tattooHandR': case 'tattooNeck': case 'tattooNape':
+    case 'tattooForearm': case 'tattooForearmR': case 'tattooCalf': case 'tattooAnkleR': return 'tattoo'
+    case 'undertone': case 'vitiligo': case 'freckles': case 'hairStyle': case 'curl': case 'headwear': case 'facialHair':
+    case 'hearing': case 'prosthetic': case 'prostheticFinish': case 'layer': case 'cut': case 'tie': case 'eyewear': case 'bag':
+    case 'cup': case 'footwear': case 'frames': case 'watch': case 'lapelPin': case 'shoeFinish': case 'tieStyle': case 'bagStyle':
+    case 'umbrella': case 'headphones': case 'heel': case 'tattooInk': case 'sleeves': case 'legwear': case 'trim': case 'scarf':
+    case 'bottom': case 'hairColour':
+      return slot
+    default: return null
+  }
+}
+/** A slot's option as the card shows it (see optionWord). */
+export function slotOptionWord(slot: LookSlot, body: LookBody, name: string): string {
+  const list = slotList(slot, body)
+  return list === null ? name : optionWord(list, name)
+}
+
+/** English names are lower case and the card's pills title them ("Notch Lapel"); another language is written as it is. */
+const titled = (): boolean => activeLang().tag === SOURCE || activeLang().tag === PSEUDO
+/** The case class of a pill that names a choice: titled in English, as written (its first letter up) in another language. */
+export function pillCase(): string {
+  return titled() ? 'capitalize' : 'normal-case'
+}
+/** A titled pill's words: as they are in English (the class titles them); another language's with its first letter up. */
+export function pillWord(text: string): string {
+  if (titled() || text === '') return text
+  const first = String.fromCodePoint(text.codePointAt(0) ?? 0)
+  return `${first.toLocaleUpperCase(activeLang().intl)}${text.slice(first.length)}`
 }

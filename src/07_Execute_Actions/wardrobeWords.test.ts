@@ -5,19 +5,24 @@
  * Why does this file exist? It holds the wardrobe's card (Customizer.tsx, its sentences in wardrobeWords.ts) to the
  * English it said before its words moved into the catalogs (../lang/en/wardrobe.ts): the slot names as the card's old
  * switch named them (copied here as it was), the lock lines as lookLock.ts still says them to the console, what hides a
- * tattoo as look.ts says it, the heights, and the card's own lines, to the letter. Then a few come out in French and
- * German with the names left as they are.
- * What breaks if it is removed? A word of the wardrobe could change in English, or a translation lose a value, unseen.
+ * tattoo as look.ts says it, the heights, and the card's own lines, to the letter; and every choice's name in look.ts,
+ * tattoo.ts and roster.ts to its line in ../lang/en/looks.ts, both ways. Then a few come out in French and German with
+ * the names left as they are.
+ * What breaks if it is removed? A word of the wardrobe could change in English, a translation lose a value, or a new
+ * choice go untranslated, unseen.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
-import { LAYER, LOOK_SLOTS, WARDROBE, statureOf, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LAYER, LOOK_BODIES, LOOK_BUILDS, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_PRESETS, LOOK_SLOTS, WARDROBE, lookOptions, statureOf, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { TATTOO_FAMILIES, TATTOO_MOTIFS } from '../03_Spawn_Agents/tattoo.ts'
+import { PRONOUNS, VOICE_PROFILES } from '../08_Swarm/roster.ts'
+import { looks } from '../lang/en/looks.ts'
 import { setLang, stateFor, tr } from '../lang/store.ts'
 import { heldWords, lockWords } from './lookLock.ts'
 import { CATALOGUE, credits, type StoreItem } from './storeCatalog.ts'
-import { andList, coverWord, heightWord, heldLine, keptOnLine, lockSentence, slotWord, soldAtLine } from './wardrobeWords.ts'
+import { andList, coverWord, heightWord, heldLine, keptOnLine, lockSentence, optionWord, pillCase, pillWord, slotList, slotOptionWord, slotWord, soldAtLine, voiceBlurb, type OptionList } from './wardrobeWords.ts'
 
 const english = (): void => setLang(stateFor('en', 'default'))
 const NBSP = String.fromCodePoint(0xa0)
@@ -175,6 +180,71 @@ test('the heights, and the card\'s own lines, to the letter', () => {
   assert.equal(tr('wardrobe.lockedTitle', swatch), `${swatch.option}: ${swatch.lock}`)
 })
 
+/** Every name the card shows by list, from where the city keeps it (a new name in any of these needs its line in looks.ts). */
+function shownNames(): Map<OptionList, Set<string>> {
+  const out = new Map<OptionList, Set<string>>()
+  const add = (list: OptionList, names: Iterable<string>): void => {
+    const set = out.get(list) ?? new Set<string>()
+    for (const n of names) set.add(n)
+    out.set(list, set)
+  }
+  // The slots' own options, for every body and layer: the names, never a colour's hex, a step's number or a curl's code.
+  for (const slot of LOOK_SLOTS) {
+    for (const body of [0, 1, 2, 3] as const) {
+      const list = slotList(slot, body)
+      for (const layer of [LAYER.jacket, LAYER.shirt, LAYER.coat]) {
+        const names = lookOptions(body, slot, layer).map((o) => o.name).filter((n) => !/^#[0-9a-f]{6}$|^mst-\d\d$|^\d+$|^\d\.\d\d m$|^[1-4][A-C]$/.test(n))
+        if (list === null) assert.deepEqual(names, [], `${slot}: no list, so no names`)
+        else add(list, names)
+      }
+    }
+  }
+  add('preset', LOOK_PRESETS.map((p) => p.name))
+  add('build', LOOK_BUILDS.map((b) => b.name))
+  add('face', LOOK_FACE_SHAPES.map((f) => f.name))
+  add('garment', LOOK_GARMENTS.map((g) => g.name))
+  add('lower', LOOK_LOWER_GARMENTS.map((g) => g.name))
+  add('family', TATTOO_FAMILIES)
+  add('pronoun', PRONOUNS)
+  add('voice', VOICE_PROFILES.map((v) => v.name))
+  return out
+}
+
+test('every choice the card names has its line in looks.ts, word for word, and every line there names one', () => {
+  english()
+  const lines = new Map(Object.entries(looks))
+  const used = new Set<string>()
+  const tail = (name: string): string => name.split(/[^A-Za-z0-9]+/).filter(Boolean).map((p) => `${p.charAt(0).toUpperCase()}${p.slice(1)}`).join('')
+  for (const [list, names] of shownNames()) {
+    for (const name of names) {
+      const leaf = `${list}${tail(name)}`
+      assert.equal(lines.get(leaf), name, `${list} '${name}': add ${leaf}: '${name}' to src/lang/en/looks.ts (the card shows the name in English until then)`)
+      used.add(leaf)
+      assert.equal(optionWord(list, name), name)
+    }
+  }
+  for (const v of VOICE_PROFILES) {
+    assert.equal(lines.get(`voice${tail(v.name)}Blurb`), v.blurb, v.name)
+    assert.equal(voiceBlurb(v.name, v.blurb), v.blurb)
+    used.add(`voice${tail(v.name)}Blurb`)
+  }
+  assert.deepEqual([...lines.keys()].filter((k) => !used.has(k)), [], 'a line in looks.ts that no list names any more')
+  assert.equal(WARDROBE.tattoo.length, TATTOO_MOTIFS.length + 1)
+  assert.equal(LOOK_BODIES.length, 4)
+})
+
+test('in English every slot\'s options read as their names, titled by the pill\'s class as before', () => {
+  english()
+  for (const slot of LOOK_SLOTS) {
+    for (const body of [0, 1, 2, 3] as const) {
+      for (const o of lookOptions(body, slot, LAYER.coat)) assert.equal(slotOptionWord(slot, body, o.name), o.name, `${slot} ${o.name}`)
+    }
+  }
+  assert.equal(pillCase(), 'capitalize')
+  assert.equal(pillWord('notch lapel'), 'notch lapel')
+  assert.equal(optionWord('garment', 'a garment added since'), 'a garment added since', 'a name with no line yet is shown as it is')
+})
+
 test('French and German: the same lines in their words, shop names, prices and names kept', () => {
   try {
     const line = CATALOGUE.find((i) => i.price >= 1000) ?? CATALOGUE[0]
@@ -183,7 +253,19 @@ test('French and German: the same lines in their words, shop names, prices and n
     assert.equal(heightWord(1.75), `1,75${NBSP}m`)
     assert.ok(lockSentence(line).startsWith(`${line.name}${NBSP}: `), lockSentence(line))
     assert.ok(lockSentence(line).includes(SHOP_INFO[line.shop].name))
+    assert.equal(slotOptionWord('cut', 0, 'notch lapel'), 'revers cranté')
+    assert.equal(slotOptionWord('bottomCut', 3, 'pleated'), 'plissée', 'a skirt\'s cut agrees with the skirt')
+    assert.equal(slotOptionWord('bottomCut', 0, 'pleated'), 'à pinces', 'a trouser cut is its own word')
+    assert.equal(slotOptionWord('top', 0, '#1f2a44'), '#1f2a44', 'a colour is its swatch')
+    assert.equal(slotOptionWord('curl', 0, '3A'), '3A', 'a hair-typing code is as printed')
+    assert.equal(optionWord('voice', 'velvet'), 'velours')
+    assert.equal(voiceBlurb('velvet', 'smooth and unhurried; Sloane\'s own'), `douce et posée${NBSP}; celle de Sloane`)
+    assert.equal(pillCase(), 'normal-case')
+    assert.equal(pillWord('revers cranté'), 'Revers cranté')
+    assert.equal(pillWord('écaille'), 'Écaille')
     setLang(stateFor('de', 'kept'))
+    assert.equal(optionWord('garment', 'belted trench coat'), 'gegürteter Trenchcoat')
+    assert.equal(pillWord(optionWord('build', 'slight')), 'Zierlich')
     assert.equal(slotWord('top', 1), 'Blazer')
     assert.equal(slotWord('top', 0, LAYER.coat), 'Mantel')
     assert.equal(andList(['A', 'B']), 'A und B')
