@@ -43,6 +43,8 @@ const SHOP_WORDS = read('../07_Execute_Actions/shopWords.ts')
 const HOME_CARD = read('../07_Execute_Actions/HomeCard.tsx')
 const FURNISH_VISIT = read('../07_Execute_Actions/furnishVisit.ts')
 const GLYPHS = read('../07_Execute_Actions/glyphs.ts')
+const CUSTOMIZER = read('../07_Execute_Actions/Customizer.tsx')
+const WARDROBE_WORDS = read('../07_Execute_Actions/wardrobeWords.ts')
 const MENU_ITEMS = read('../04_Connect_Hardware/menuItems.ts')
 const COMMANDS = read('../07_Execute_Actions/terminal/commands.ts')
 const CONSOLE_BRIDGE = read('../07_Execute_Actions/terminal/consoleBridge.ts')
@@ -89,8 +91,11 @@ test('every surface with catalog words subscribes and makes its words while draw
   assert.match(between(ACT_CARD, 'export function ActCard(', '// One decision'), /\n {2}useLang\(\)\n/)
   assert.match(between(STORE_CARD, 'export function StoreCard(', 'if (!visible || !shop) return null'), /\n {2}useLang\(\)\n/)
   assert.match(between(HOME_CARD, 'export function HomeCard(', 'if (!open || home === null || room === null || !item) return null'), /\n {2}useLang\(\)\n/)
+  // The wardrobe: before its early return, with no part memoised past a switch (its memos hold shapes, not words).
+  assert.match(between(CUSTOMIZER, 'export function Customizer(', '  if (!visible) return null'), /\n {2}useLang\(\)\n/)
+  assert.ok(!/\bmemo\(/.test(CUSTOMIZER), 'no part of the wardrobe is memoised past a switch of language')
   // A word made at load would stay in the language of the moment the page started.
-  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS], ['HomeCard.tsx', HOME_CARD], ['furnishVisit.ts', FURNISH_VISIT], ['glyphs.ts', GLYPHS]] as const) {
+  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS], ['HomeCard.tsx', HOME_CARD], ['furnishVisit.ts', FURNISH_VISIT], ['glyphs.ts', GLYPHS], ['Customizer.tsx', CUSTOMIZER], ['wardrobeWords.ts', WARDROBE_WORDS]] as const) {
     assert.doesNotMatch(code(src), /^(?:export )?(?:const|let|var) [^\n]*\btr(?:Parts)?\(/m, `${name}: no catalog word at load`)
   }
 })
