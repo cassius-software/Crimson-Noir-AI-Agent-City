@@ -466,8 +466,8 @@ test('the card\'s Tattoos section: headed where the left hand\'s row was, the zo
   assert.ok(section.includes("aria-label={cover ? tr('wardrobe.zoneCovered', { zone: name, design: designName(worn[z.slot]), cover }) : tr('wardrobe.zoneLabel', { zone: name, design: designName(worn[z.slot]) })}"))
   assert.deepEqual([WORDS.zoneLabel, WORDS.zoneCovered], ['{zone}, {design}', '{zone}, {design}, {cover}'])
   assert.ok(section.includes('const said = tattooCover(worn, z.slot)\n            const cover = said === null ? null : coverWord(said)'), 'look.ts tattooCover (look.test.ts holds its rules), in the player\'s words (wardrobeWords.test.ts)')
-  assert.ok(section.includes('{inked && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
-  assert.ok(section.includes('{cover && <span className="ml-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
+  assert.ok(section.includes('{inked && <span aria-hidden className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}'))
+  assert.ok(section.includes('{cover && <span className="ms-1 text-[11px] opacity-70" data-hint>· {cover}</span>}'))
   assert.ok(section.includes("const [zone, setZone] = useState<LookSlot>(() => CARD_ZONES.find((z) => worn[z.slot] > 0)?.slot ?? 'tattooHand')"), 'it starts on the first zone that holds a design')
   // None clears the zone; another family wears its first design at once; a design is worn as picked.
   assert.ok(section.includes('onClick={() => set(zone, 0)}'))

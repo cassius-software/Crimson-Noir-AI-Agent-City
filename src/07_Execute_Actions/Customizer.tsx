@@ -325,7 +325,7 @@ function LockGlyph() {
 function LockLine({ lines, note, t }: { lines: readonly StoreItem[]; note: string | null; t: Theme }) {
   if (!lines.length && note === null) return null
   return (
-    <p className={`mb-2 ml-[92px] text-[11px] leading-snug ${t.muted}`} role="status" data-lock-line>
+    <p className={`mb-2 ms-[92px] text-[11px] leading-snug ${t.muted}`} role="status" data-lock-line>
       <LockGlyph /> {note ?? soldAtLine(lines)}
     </p>
   )
@@ -384,9 +384,9 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
                 className={pill(on)}
                 data-zone={z.slot}
               >
-                {inked && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}
+                {inked && <span aria-hidden className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" data-inked />}
                 {name}
-                {cover && <span className="ml-1 text-[11px] opacity-70" data-hint>· {cover}</span>}
+                {cover && <span className="ms-1 text-[11px] opacity-70" data-hint>· {cover}</span>}
               </button>
             )
           })}
@@ -411,7 +411,7 @@ function TattooSection({ worn, set, ink, lockOf, note, t }: {
               const line = designLocks[k]
               return (
                 <button key={id} type="button" role="radio" aria-checked={id === design} aria-disabled={line ? true : undefined} title={line ? lockSentence(line) : undefined} onClick={() => set(zone, id)} className={`${pill(id === design)}${line ? ` ${t.locked}` : ''}`} data-locked={line ? line.id : undefined}>
-                  {line && <><LockGlyph />{' '}</>}{designName(id)}{line && <span className="ml-1">· {cr(line.price)}</span>}
+                  {line && <><LockGlyph />{' '}</>}{designName(id)}{line && <span className="ms-1">· {cr(line.price)}</span>}
                 </button>
               )
             })}
@@ -524,10 +524,10 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                 >
                   {line && <><LockGlyph />{' '}</>}
                   {hex !== null && (
-                    <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-noir-control-edge align-middle" style={{ backgroundColor: hex6(hex) }} />
+                    <span aria-hidden className="me-1 inline-block h-2.5 w-2.5 rounded-full border border-noir-control-edge align-middle" style={{ backgroundColor: hex6(hex) }} />
                   )}
                   {pillWord(said)}
-                  {line && <span className="ml-1 normal-case">· {cr(line.price)}</span>}
+                  {line && <span className="ms-1 normal-case">· {cr(line.price)}</span>}
                 </button>
               )
             })}
@@ -616,7 +616,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                   aria-valuetext={value}
                   className="min-h-[var(--noir-hit)] min-w-0 flex-1 accent-noir-crimson focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint"
                 />
-                <span className={`w-14 shrink-0 text-right font-noir-mono text-[12px] ${t.muted}`} data-slider-value>{shown}</span>
+                <span className={`w-14 shrink-0 text-end font-noir-mono text-[12px] ${t.muted}`} data-slider-value>{shown}</span>
               </div>
             )
             // The builds head the body sliders (each sets the frame's four; any moved after is the person's own).
@@ -700,7 +700,7 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
                         className={`rounded-full px-2.5 py-0.5 text-[12px] ${wearing?.name === g.name ? t.pillOn : t.pill}${line ? ` ${t.locked}` : ''}`}
                         data-locked={line ? line.id : undefined}
                       >
-                        {line && <><LockGlyph />{' '}</>}{optionWord('garment', g.name)}{line && <span className="ml-1">· {cr(line.price)}</span>}
+                        {line && <><LockGlyph />{' '}</>}{optionWord('garment', g.name)}{line && <span className="ms-1">· {cr(line.price)}</span>}
                       </button>
                     ))}
                   </div>
@@ -744,10 +744,11 @@ function LookEditor({ worn, seed, onChange, owns = null, t }: { worn: Look; seed
       <div className={`mt-2 border-t pt-3 ${t.rule}`} data-row="code">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-[11px] font-semibold tracking-wider uppercase ${t.muted}`}>{tr('wardrobe.code')}</span>
-          <code className="break-all rounded-noir-control border border-noir-control-edge bg-noir-control px-2 py-0.5 font-noir-mono text-[12px]" data-look-code>{code6}</code>
+          <code dir="ltr" className="break-all rounded-noir-control border border-noir-control-edge bg-noir-control px-2 py-0.5 font-noir-mono text-[12px]" data-look-code>{code6}</code>
           <button type="button" onClick={copy} className={`rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`}>{tr(copied === code6 ? 'wardrobe.copied' : 'wardrobe.copy')}</button>
           <form onSubmit={wearCode} className="flex min-w-0 items-center gap-1.5">
             <input
+              dir="ltr"
               value={code}
               onChange={(e) => { setCode(e.target.value); setRefused(false) }}
               placeholder={tr('wardrobe.pasteCode')}
@@ -807,6 +808,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       <div className="mt-2 flex items-start gap-3">
         <div className={`${LABEL} ${label}`}>{tr('wardrobe.role')}</div>
         <input
+          dir="auto"
           value={role}
           onChange={(e) => setRole(e.target.value)}
           onBlur={() => { if (role.trim() !== id.role) change('role', role) }}
@@ -828,6 +830,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
           </div>
           <form onSubmit={(e) => { e.preventDefault(); if (voiceText.trim()) change('voice', voiceText) }} className="flex items-center gap-1.5">
             <input
+              dir="auto"
               value={voiceText}
               onChange={(e) => setVoiceText(e.target.value)}
               placeholder={tr('wardrobe.providerVoice')}
@@ -847,7 +850,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       <div className={`mt-3 flex flex-wrap items-center gap-2 border-t pt-3 ${t.rule}`}>
         <span className={label}>{tr('wardrobe.look')}</span>
         <button type="button" onClick={() => wear(null)} aria-pressed={id.look === null} className={`rounded-full px-2.5 py-0.5 text-[12px] ${id.look === null ? t.pillOn : t.pill}`} data-action="agent-hash">{tr('wardrobe.asCity')}</button>
-        <button type="button" onClick={onForget} className={`ml-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">{tr('wardrobe.forget', { name: id.name })}</button>
+        <button type="button" onClick={onForget} className={`ms-auto rounded-full px-2.5 py-0.5 text-[12px] ${t.pill}`} data-action="agent-forget">{tr('wardrobe.forget', { name: id.name })}</button>
       </div>
       <LookEditor worn={worn} seed={seed} onChange={wear} t={t} />
     </div>
@@ -940,6 +943,7 @@ export function Customizer({ visible, look, seed, onChange, onClose, dark = fals
             {agents.length < ROSTER_MAX && (
               <form onSubmit={addAgent} className="flex items-center gap-1.5">
                 <input
+                  dir="auto"
                   value={newName}
                   onChange={(e) => { setNewName(e.target.value); setNewRefused(null) }}
                   maxLength={24}

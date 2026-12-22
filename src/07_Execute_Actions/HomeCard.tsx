@@ -715,7 +715,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                     onClick={() => visit.run({ pick: item.id })}
                     aria-pressed={chosen}
                     aria-label={tr('home.pickLabel', { owned: owned ? 'yes' : 'no', item: item.name, n, cap, price: cr(item.price) })}
-                    className={`${BUTTON} flex items-center gap-2 px-3 text-left ${chosen ? t.pillOn : t.pill}`}
+                    className={`${BUTTON} flex items-center gap-2 px-3 text-start ${chosen ? t.pillOn : t.pill}`}
                     data-action="pick"
                     data-touch
                   >
@@ -758,7 +758,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                   role="radio"
                   aria-checked={on}
                   onClick={() => visit.run(visit.tab === 1 ? { floor: i } : { wall: i })}
-                  className={`${BUTTON} flex items-center gap-2 px-3 text-left ${on ? t.pillOn : t.pill}`}
+                  className={`${BUTTON} flex items-center gap-2 px-3 text-start ${on ? t.pillOn : t.pill}`}
                   data-action={visit.tab === 1 ? 'floor' : 'wall'}
                   data-finish={i}
                   data-touch
@@ -792,7 +792,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                     onClick={() => visit.run({ agent: a.name })}
                     aria-pressed={inHandName === a.name}
                     aria-label={tr('home.agentLabel', { name: a.name, where: at })}
-                    className={`${BUTTON} shrink-0 px-3 text-left leading-tight ${inHandName === a.name ? t.pillOn : t.pill}`}
+                    className={`${BUTTON} shrink-0 px-3 text-start leading-tight ${inHandName === a.name ? t.pillOn : t.pill}`}
                     data-action="agent"
                     data-name={a.name}
                     data-touch
@@ -813,7 +813,7 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
                     onClick={() => visit.run({ press: { c: p.c, r: p.r } })}
                     aria-pressed={seat?.n === i + 1}
                     aria-label={tr('home.stationLabel', { n: i + 1, where: placeWords(home, p), who })}
-                    className={`${BUTTON} min-w-0 break-words border px-3 text-left leading-tight ${seat?.n === i + 1 ? t.pillOn : t.pill}`}
+                    className={`${BUTTON} min-w-0 break-words border px-3 text-start leading-tight ${seat?.n === i + 1 ? t.pillOn : t.pill}`}
                     data-action="station"
                     data-seat={`${p.c},${p.r}`}
                     data-touch
@@ -851,8 +851,8 @@ function Furnisher({ home, keeper, record, onRecord, hooks, pad, padFrom, width,
       </div>
 
       <div role="toolbar" aria-label={tr('home.toolbar')} className={`flex flex-wrap items-center border-t px-5 pt-3 ${t.rule}`} style={GAP}>
-        <button type="button" onClick={() => visit.run('prev')} aria-label={keyed(tr('home.prevLabel', { what: cycles }), 'Q')} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="prev" data-touch>◀</button>
-        <button type="button" onClick={() => visit.run('next')} aria-label={keyed(tr('home.nextLabel', { what: cycles }), 'E')} className={`${BUTTON} ${t.pill}`} style={TARGET} data-action="next" data-touch>▶</button>
+        <button type="button" onClick={() => visit.run('prev')} aria-label={keyed(tr('home.prevLabel', { what: cycles }), 'Q')} className={`${BUTTON} rtl:-scale-x-100 ${t.pill}`} style={TARGET} data-action="prev" data-touch>◀</button>
+        <button type="button" onClick={() => visit.run('next')} aria-label={keyed(tr('home.nextLabel', { what: cycles }), 'E')} className={`${BUTTON} rtl:-scale-x-100 ${t.pill}`} style={TARGET} data-action="next" data-touch>▶</button>
         <button type="button" onClick={() => visit.run('rotate')} aria-label={keyed(tr('home.rotateLabel'), 'R')} className={`${BUTTON} px-3 ${t.pill}`} style={TARGET} data-action="rotate" data-touch>{tr('home.rotate')}</button>
         {visit.tab === REST_TAB ? (
           <button type="button" onClick={() => visit.run('place')} aria-label={keyed(tr('home.restLabel'), 'Enter')} aria-describedby={restId} className={`${BUTTON} px-4 font-semibold ${t.buy}`} style={TARGET} data-action="rest" data-touch>{tr('home.restButton')}</button>

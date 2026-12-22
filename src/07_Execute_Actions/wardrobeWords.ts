@@ -14,7 +14,7 @@
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
 import { LAYER, type LookBody, type LookSlot } from '../03_Spawn_Agents/look.ts'
 import { looks } from '../lang/en/looks.ts'
-import { PSEUDO, SOURCE } from '../lang/locales.ts'
+import { PSEUDO, PSEUDO_RTL, SOURCE } from '../lang/locales.ts'
 import { activeLang, tr, type MsgKey } from '../lang/store.ts'
 import { cr } from './shopWords.ts'
 import type { StoreItem } from './storeCatalog.ts'
@@ -143,7 +143,7 @@ export function slotOptionWord(slot: LookSlot, body: LookBody, name: string): st
 }
 
 /** English names are lower case and the card's pills title them ("Notch Lapel"); another language is written as it is. */
-const titled = (): boolean => activeLang().tag === SOURCE || activeLang().tag === PSEUDO
+const titled = (): boolean => activeLang().tag === SOURCE || activeLang().tag === PSEUDO || activeLang().tag === PSEUDO_RTL
 /** The case class of a pill that names a choice: titled in English, as written (its first letter up) in another language. */
 export function pillCase(): string {
   return titled() ? 'capitalize' : 'normal-case'

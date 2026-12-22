@@ -130,7 +130,7 @@ function Panel({ items, onClose }: { items: readonly MenuItem[]; onClose: () => 
             aria-checked={it.on}
             data-at={i === here ? '' : undefined}
             onClick={() => { setAt(i); choose(i) }}
-            className={`noir-control h-11 shrink-0 rounded-noir-control px-4 text-left text-[14px] font-semibold tracking-tight ${i === here ? 'outline-4 outline-offset-0 outline-[#ffd400]' : ''}`}
+            className={`noir-control h-11 shrink-0 rounded-noir-control px-4 text-start text-[14px] font-semibold tracking-tight ${i === here ? 'outline-4 outline-offset-0 outline-[#ffd400]' : ''}`}
           >
             {it.icon === 'language' && <LanguageGlyph />}
             {menuText(it)}

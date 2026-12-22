@@ -10,8 +10,9 @@
  *   auto     complete and reviewed: a device that asks for it gets it with no choice made.
  *   preview  partly translated: offered in the Menu, the console's `lang` and `?lang=`, marked as a preview, and never
  *            picked for a device on its own (a half-translated page the player did not ask for would read as broken).
- *   hidden   a check for the people building the page (the pseudo-language that shows every line not yet translated);
- *            reached only by `?lang=` or the console, never offered.
+ *   hidden   a check for the people building the page (the pseudo-language that shows every line not yet translated,
+ *            and the mirrored one that lays the page out right to left in English); reached only by `?lang=` or the
+ *            console, never offered.
  *
  * Every endonym and stage here is ours. The languages that read right to left are named by hand (RTL) rather than
  * asked of Intl.Locale's text info, which not every engine has.
@@ -40,6 +41,13 @@ export const SOURCE = 'en'
 export const PSEUDO = 'en-XA'
 
 /**
+ * The mirrored pseudo-language: English words on a page laid out right to left (<html dir="rtl">), numbers formatted
+ * as the engine formats an Arabic locale's, to show what does not yet turn round before a right-to-left language is
+ * written. Its tag is Arabic's in a private-use region (XB), as browsers name the same check; it has no catalog.
+ */
+export const PSEUDO_RTL = 'ar-XB'
+
+/**
  * The languages, in the order the Menu offers them. French first after English as Canada's other official language;
  * Spanish (written for Latin America), Brazilian Portuguese and German after it. Every one of these is written in
  * Latin letters, which the 14A screen reads (02_Define_The_Rules/conduct.ts); a language in another script joins once
@@ -52,6 +60,7 @@ export const LOCALES: readonly LocaleRow[] = Object.freeze([
   { tag: 'pt-BR', endonym: 'Português (Brasil)', english: 'Portuguese (Brazil)', dir: 'ltr', stage: 'preview' },
   { tag: 'de', endonym: 'Deutsch', english: 'German', dir: 'ltr', stage: 'preview' },
   { tag: PSEUDO, endonym: 'Ëñĝļîšĥ (pseudo)', english: 'Pseudo-English', dir: 'ltr', stage: 'hidden' },
+  { tag: PSEUDO_RTL, endonym: 'English, mirrored (pseudo)', english: 'Pseudo right-to-left', dir: 'rtl', stage: 'hidden' },
 ] satisfies LocaleRow[])
 
 /** The languages written right to left, by their language subtag (for the rows to come, and for a device's tag). */

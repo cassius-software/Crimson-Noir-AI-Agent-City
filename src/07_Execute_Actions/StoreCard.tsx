@@ -76,7 +76,7 @@ function themeOf(_dark: boolean) {
     off: 'noir-control min-h-[var(--noir-hit)] min-w-[var(--noir-hit)]',
     primary: 'noir-button-primary',
     warn: 'text-noir-amber',
-    owned: "text-noir-titanium-100 before:mr-1 before:inline-block before:h-1.5 before:w-1.5 before:rounded-full before:bg-noir-go before:align-middle before:content-['']",
+    owned: "text-noir-titanium-100 before:me-1 before:inline-block before:h-1.5 before:w-1.5 before:rounded-full before:bg-noir-go before:align-middle before:content-['']",
   }
 }
 type Theme = ReturnType<typeof themeOf>

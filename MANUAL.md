@@ -6450,7 +6450,14 @@ Sloane's voice, the onboarding, the first walk and the console still speak Engli
   markup, a web address or anything the 14A screen refuses (`src/lang/catalogs.test.ts`). A language written in a
   script other than Latin is not offered until the 14A screen reads that script. The translations in this slice
   were written by Claude and have not yet been read by a native speaker of each language.
-- **Not yet.** Right-to-left languages, fonts for other scripts, speech in other languages (the page's own
+- **Right to left.** The page writes the language's direction onto `<html dir>`. The wardrobe, the shop's and the
+  home's cards, the pad's menu, the onboarding, the title bar and the recovery card are laid out by start and end
+  rather than left and right, so they turn round for a right-to-left language; an arrow along a row turns with it, a
+  look code stays left to right, and a field a player types in follows the text typed. `?lang=ar-XB` (hidden, never
+  offered) shows the page so turned with its words in English, to see what has not turned yet: the HUD, Sloane's
+  card, the talk layer, the first walk and the touch controls still sit as they do left to right
+  (`src/lang/rtlWiring.test.ts` keeps the turned cards turned).
+- **Not yet.** A right-to-left language itself, fonts for other scripts, speech in other languages (the page's own
   recogniser and the voices are English), Sloane's model answering in the player's language, and the installers'
   and operating systems' own language settings.
 
