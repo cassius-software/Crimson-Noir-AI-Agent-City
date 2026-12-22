@@ -14,7 +14,7 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ## [Unreleased]
 
-## [1.2.0-stable-beta] - 2026-12-22
+## [1.2.0-stable-beta] - 2026-12-23
 
 Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
 follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
