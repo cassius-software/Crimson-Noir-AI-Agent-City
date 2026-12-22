@@ -351,7 +351,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const shop = c.shop
   const shopGlyph = touch || family === 'touch' ? null : !s.input.nearVehicle ? glyph('interact', family) : family === 'keyboard' ? 'B' : null
   const shopChip = shop && !shop.showroom && !driving && !terminalOpen && (
-    <button type="button" onClick={() => onBrowse?.(shop.index)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="shop">
+    <button type="button" onClick={() => onBrowse?.(shop.index)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="shop">
       {shopGlyph && <><GlyphKey glyph={shopGlyph} kind={glyphKind('interact', family)} />{' '}</>}
       <span><Tr k="hud.browse" args={{ shop: shop.name }} wrap={{ shop: boldName }} /></span>
     </button>
@@ -362,7 +362,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const home = c.home
   const deed = home ? itemById(DEED_BASE + home.index) : null
   const homeChip = home && !home.card && !driving && !terminalOpen && (
-    <button type="button" onClick={() => onHome?.(home.room)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="home" data-owned={home.owned || undefined}>
+    <button type="button" onClick={() => onHome?.(home.room)} className={`pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`} data-hint="home" data-owned={home.owned || undefined}>
       {shopGlyph && <><GlyphKey glyph={shopGlyph} kind={glyphKind('interact', family)} />{' '}</>}
       {home.owned
         ? <span><Tr k="hud.furnish" args={{ home: home.name }} wrap={{ home: boldName }} /></span>
@@ -407,7 +407,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const talkGlyph = touch || family === 'touch' ? '' : glyph('talk', family, hand)
   const talkWhere = talk && talk.word !== '' && Number.isFinite(talk.metres)
   const talkChip = talk && talk.state === 'near' && !driving && !terminalOpen && (
-    <button type="button" onClick={() => onTalkChip?.(talk.serial)} className={`pointer-events-auto flex max-w-full items-center gap-2 px-4 py-2 text-left ${panel}`} data-hint="talk"
+    <button type="button" onClick={() => onTalkChip?.(talk.serial)} className={`pointer-events-auto flex max-w-full items-center gap-2 px-4 py-2 text-start ${panel}`} data-hint="talk"
       aria-label={talkWhere ? tr('hud.talkToWhere', { name: talk.label, metres: talk.metres, direction: bearingKey(talk.word) }) : tr('hud.talkTo', { name: talk.label })} aria-keyshortcuts={family === 'keyboard' && !touch ? talkGlyph : undefined}>
       {talkGlyph && <><GlyphKey glyph={talkGlyph} kind={glyphKind('talk', family, hand)} />{' '}</>}
       <span className="min-w-0"><Tr k="hud.talkTo" args={{ name: talk.label }} wrap={{ name: boldName }} /></span>
@@ -417,7 +417,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   /** The chips in the wide layout's row above the speed panel's line (each about 2.5 rem tall, 0.5 rem apart). */
   const wideRow = [shopChip, homeChip, talkChip, enterPrompt].filter(Boolean).length
   const nameTag = name && (
-    <span className="ml-2 inline-block max-w-[9rem] truncate rounded-full border border-noir-control-edge px-2 py-px align-[1px] text-[11px] font-medium tracking-normal text-noir-titanium-100">
+    <span className="ms-2 inline-block max-w-[9rem] truncate rounded-full border border-noir-control-edge px-2 py-px align-[1px] text-[11px] font-medium tracking-normal text-noir-titanium-100">
       <bdi>{name}</bdi>
     </span>
   )
@@ -481,7 +481,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   const captionStrip = captions && captions.length > 0 && (
     <div role="status" aria-live="polite" className={`flex max-w-full flex-col font-medium ${lifted ? 'items-start gap-0.5 px-3 py-1.5' : 'items-center gap-1 px-4 py-2'} ${panel}`} style={{ fontSize: `${captionPx}px` }} data-hint="captions">
       {captions.map((line, i) => (
-        <div key={`${i}:${line}`} className={lifted ? 'line-clamp-2 max-w-full text-left leading-tight' : 'max-w-full truncate text-center'}>{line}</div>
+        <div key={`${i}:${line}`} className={lifted ? 'line-clamp-2 max-w-full text-start leading-tight' : 'max-w-full truncate text-center'}>{line}</div>
       ))}
     </div>
   )
@@ -563,8 +563,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
     </div>
   ))
   const speedChip = (
-    <div className={`flex items-center gap-2.5 py-2 pr-2.5 pl-3.5 ${panel}`} data-hud="speed" data-fade="speed">
-      <div className="text-right">
+    <div className={`flex items-center gap-2.5 py-2 pe-2.5 ps-3.5 ${panel}`} data-hud="speed" data-fade="speed">
+      <div className="text-end">
         <div className="text-2xl leading-none font-semibold tabular-nums tracking-tight">{num(c.speedKmh, 'integer')}</div>
         <div className={`mt-0.5 text-[10px] ${muted}`}>{tr('hud.kmh', { gear: c.gear })}</div>
       </div>
@@ -589,15 +589,15 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
       {micStandIn}
       {visible && !compact && (
         <div className={FRAME_WIDE}>
-          <div className="absolute top-0 left-0 flex flex-col items-start gap-2">
-            <div className={`flex items-center gap-4 py-3 pr-5 pl-3.5 ${panel}`} data-fade="status">
+          <div className="absolute top-0 left-0 flex flex-col items-start gap-2 rtl:items-end">
+            <div className={`flex items-center gap-4 py-3 pe-5 ps-3.5 ${panel}`} data-fade="status">
               <MonolithLogo size={36} title="" />
               <div className="min-w-0">
                 <div className="flex items-center text-[15px] font-semibold tracking-tight">{BRAND.name}{nameTag}</div>
                 <div className={`text-xs ${muted}`}>{c.district}</div>
               </div>
               <div className={divider} />
-              <div className="text-right">
+              <div className="text-end">
                 <div className="text-xl font-semibold tabular-nums tracking-tight">{c.clock}</div>
                 <div className={`text-[11px] ${muted}`}>{skyWord(c.daylight)}</div>
               </div>
@@ -678,7 +678,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
           <div className={`absolute right-0 bottom-0 flex items-end gap-4 px-5 py-4 ${panel}`} data-fade={driving ? 'speed' : 'status'}>
             {driving ? (
               <>
-                <div className="text-right">
+                <div className="text-end">
                   <div className="text-5xl leading-none font-semibold tabular-nums tracking-tight">{num(c.speedKmh, 'integer')}</div>
                   <div className={`mt-1 text-xs ${muted}`}>{tr('hud.kmh', { gear: c.gear })}</div>
                 </div>
@@ -710,8 +710,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
 
       {visible && compact && (
         <div className={FRAME_COMPACT}>
-          <div className="absolute top-0 left-0 flex max-w-[calc(100%_-_7.75rem)] flex-col items-start gap-2">
-            <div ref={publishPanels} className="flex max-w-full flex-col items-start gap-2">
+          <div className="absolute top-0 left-0 flex max-w-[calc(100%_-_7.75rem)] flex-col items-start gap-2 rtl:items-end">
+            <div ref={publishPanels} className="flex max-w-full flex-col items-start gap-2 rtl:items-end">
               {/* Landscape phone: header and readout side by side (wrapping if narrow), and a toast takes the
                   readout's place while it shows, so nothing reaches down to the touch stick or the buttons.
                   Otherwise `contents` keeps them in the column. */}
@@ -721,7 +721,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                     First Law's count, the sensor flips, the input rate beside the camera's, the Auto mark) are the
                     console's there: with the minimap 7 rem tall beside it, the header and the first walk's strip are
                     all that column holds before Sloane's chip must start lower. */}
-                <div className={`max-w-full py-2 pr-3.5 pl-2.5 ${panel}`} data-hud="panel" data-fade="status">
+                <div className={`max-w-full py-2 pe-3.5 ps-2.5 ${panel}`} data-hud="panel" data-fade="status">
                   <div className="flex max-w-full items-center gap-2.5">
                     <MonolithLogo size={28} title="" />
                     <div className="min-w-0">
@@ -729,7 +729,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                       <div className={`truncate text-[11px] ${muted}`}>{c.district}</div>
                     </div>
                     <div className={divider} />
-                    <div className="text-right">
+                    <div className="text-end">
                       <div className="text-[15px] font-semibold tabular-nums tracking-tight">{c.clock}</div>
                       {upright && <div className={`text-[10px] leading-tight whitespace-nowrap tabular-nums ${muted}`} data-hud="rate">{tr('hud.fps', { fps: s.output.camera ? s.output.camera.fps : s.output.fps })}</div>}
                     </div>
@@ -743,7 +743,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
                           <span className={`tabular-nums ${muted}`}>{tr('hud.seconds', { n: c.signalRemaining })}</span>
                         </>
                       )}
-                      <span className={`ml-auto min-w-0 truncate ${muted}`}>{q.label}</span>
+                      <span className={`ms-auto min-w-0 truncate ${muted}`}>{q.label}</span>
                     </div>
                   )}
                   {upright && s.supplier.hal && <div className={`truncate text-[11px] ${muted}`}>{s.supplier.hal}</div>}
@@ -790,7 +790,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
             {!stacked && !short && <div className="mt-[max(0px,calc(var(--chip-bottom,0px)_-_var(--hud-bottom,0px)_/_var(--ui-zoom,1)))] flex w-68 max-w-full flex-col gap-2">{toasts}</div>}
           </div>
 
-          <div className="absolute top-0 right-0 flex flex-col items-end gap-2" data-hud="minimap">
+          <div className="absolute top-0 right-0 flex flex-col items-end gap-2 rtl:items-start" data-hud="minimap">
             {/* The microphone's badge stands in the minimap's lower-left corner, inside its box, so it moves nothing. */}
             <div className="relative">
               <Minimap s={s} dark={dark} ui={208 / 112} layer={mapLayer} homes={homes} className={`h-28 w-28 overflow-hidden rounded-full border-2 ${mapRing}`} />
@@ -823,7 +823,7 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
 
       {!visible && (recChip || micPill || rc?.listening || captionStrip) && (
         <div className={compact ? FRAME_COMPACT : FRAME_WIDE}>
-          <div className="absolute top-0 left-0 flex max-w-full flex-col items-start gap-2">
+          <div className="absolute top-0 left-0 flex max-w-full flex-col items-start gap-2 rtl:items-end">
             {recChip}
             {micPill}
             {rc?.listening && micChip}
@@ -896,7 +896,7 @@ function MicPill({ voice, mic, onMic, contrast, panel, muted, dark }: {
       aria-label={micLabel(voice.phase, voice.speaking, failed || quiet || hushed ? voice.detail : '', 'V', quiet, hushed)}
       aria-pressed={open}
       title={[voice.detail, voice.speech].filter(Boolean).join(' · ') || undefined}
-      className={`pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
+      className={`pointer-events-auto flex max-w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-start text-[11px] font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint ${panel}`}
       data-fade={open ? undefined : 'status'}
       data-hint="voice"
       data-mic={voice.phase}
@@ -1035,7 +1035,7 @@ function ProgressChip({ p, panel, muted }: { p: HudProgress; panel: string; mute
         <span className="h-2 w-2 shrink-0 rounded-full bg-noir-crimson" />
         <span className="truncate">{p.text}</span>
       </span>
-      {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${muted}`}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
+      {p.cue && <span aria-hidden className={`max-w-full truncate ps-4 font-medium ${muted}`}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
       <span className="sr-only">{p.label}</span>
     </div>
   )

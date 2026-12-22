@@ -933,15 +933,15 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     const part = 'noir-control border-0 bg-transparent hover:bg-noir-control-hover active:bg-noir-control-press focus-visible:-outline-offset-3'
     const buttons = (
       <>
-        <button type="button" onClick={openGoal} className={`${part} flex min-w-[1.875rem] shrink-[1000] items-center gap-2 rounded-l-full py-1 pr-2.5 pl-1`} data-concierge="chip">
+        <button type="button" onClick={openGoal} className={`${part} flex min-w-[1.875rem] shrink-[1000] items-center gap-2 rounded-s-full py-1 pe-2.5 ps-1`} data-concierge="chip">
           <SloaneMark size={24} />
           <span className="truncate font-semibold">{tr('sloane.tellGoal', { name: SLOANE.name })}</span>
         </button>
-        <button type="button" onClick={() => open('help')} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-controls">
+        <button type="button" onClick={() => open('help')} className={`${part} min-w-0 overflow-hidden border-s py-1.5 pe-3.5 ps-2.5 last-of-type:rounded-e-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-controls">
           {tr('sloane.controls')}
         </button>
         {onLook && (
-          <button type="button" onClick={onLook} className={`${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 last-of-type:rounded-r-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-look">
+          <button type="button" onClick={onLook} className={`${part} min-w-0 overflow-hidden border-s py-1.5 pe-3.5 ps-2.5 last-of-type:rounded-e-full ${rule} ${muted} hover:text-noir-titanium-100 active:text-noir-titanium-100`} data-concierge="chip-look">
             {tr('sloane.look')}
           </button>
         )}
@@ -950,7 +950,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     return (
       <div className="ui-zoom pointer-events-none absolute inset-0 z-30 font-noir-text antialiased select-none">
         {pending ? (
-          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pr-3.5 pl-1`} style={style} data-concierge="chip" data-fade="guide" data-concierge-pill>
+          <button ref={chipRef} type="button" onClick={askForName} className={`${pill} ${ring} gap-2 py-1 pe-3.5 ps-1`} style={style} data-concierge="chip" data-fade="guide" data-concierge-pill>
             {ask}
             {bar}
           </button>
@@ -1000,7 +1000,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   const primary = 'noir-button-primary px-3.5 py-2'
   const second = `noir-button min-w-[var(--noir-hit)] shrink-0 py-2 text-[12px] ${compact ? 'px-1' : 'px-3'}`
   const chip = 'noir-control min-h-[var(--noir-hit)] rounded-full px-3 py-1.5 text-[12px] font-medium'
-  const link = `min-h-[var(--noir-hit)] min-w-[var(--noir-hit)] text-left text-[12px] font-medium text-noir-crimson-bright underline-offset-2 hover:underline ${ring}`
+  const link = `min-h-[var(--noir-hit)] min-w-[var(--noir-hit)] text-start text-[12px] font-medium text-noir-crimson-bright underline-offset-2 hover:underline ${ring}`
   const done = brief ? brief.plan.filter((s) => dialogue.applied.includes(s.control)) : []
   const later = brief ? brief.plan.filter((s) => !dialogue.applied.includes(s.control)) : []
   // Why the app's own model couldn't start, said only with no model answering and while that model is what answers.
@@ -1032,7 +1032,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 type="button"
                 onClick={settle}
                 aria-label={tr('sloane.close')}
-                className="noir-control relative -my-1 -mr-2 ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
+                className="noir-control relative -my-1 -me-2 ms-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none after:absolute after:-inset-2 after:content-['']"
               >
                 ×
               </button>
@@ -1245,7 +1245,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" className={`${primary} shrink-0`}>
-                {tr('sloane.continue')}{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+                {tr('sloane.continue')}{family === 'keyboard' && <span aria-hidden className="ms-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={cancelAsk} className={second}>
                 {tr(name ? 'sloane.cancel' : 'sloane.skip')}
@@ -1271,7 +1271,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" className={`${primary} shrink-0`}>
-                {tr('sloane.continue')}{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+                {tr('sloane.continue')}{family === 'keyboard' && <span aria-hidden className="ms-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={backOut} className={second}>
                 {tr(step ? 'sloane.back' : 'sloane.cancel')}
@@ -1297,7 +1297,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
                 className={field}
               />
               <button type="submit" disabled={replying} className={`${offered ? 'noir-button px-3.5 py-2' : primary} shrink-0`}>
-                {tr('sloane.send')}{family === 'keyboard' && <span aria-hidden className="ml-1.5 font-normal">↵</span>}
+                {tr('sloane.send')}{family === 'keyboard' && <span aria-hidden className="ms-1.5 font-normal">↵</span>}
               </button>
               <button type="button" onClick={backOut} className={second}>
                 {tr('sloane.done')}

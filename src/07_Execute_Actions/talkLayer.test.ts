@@ -381,10 +381,10 @@ test('her chip never runs off a narrow frame: at most the frame less its insets,
   // Narrowed, the goal button gives way first (all but alone), down to its padding and her 24 px mark, and the words of
   // Controls and Look only after, into their padding first, clipped rather than over a neighbour.
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-l-full py-1 pr-2\.5 pl-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
+  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-s-full py-1 pe-2\.5 ps-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>\n\s+<span className="truncate font-semibold">/)
   for (const which of ['controls', 'look']) {
     const button = new RegExp(`className=\\{\`([^\`]*)\`\\} data-concierge="chip-${which}"`).exec(chip)?.[1] ?? ''
-    assert.ok(button.startsWith('${part} min-w-0 overflow-hidden border-l py-1.5 pr-3.5 pl-2.5 '), `${which}: narrows, clipped`)
+    assert.ok(button.startsWith('${part} min-w-0 overflow-hidden border-s py-1.5 pe-3.5 ps-2.5 '), `${which}: narrows, clipped`)
     assert.ok(!button.includes('shrink-0'), `${which}: no longer holds the chip wider than the frame`)
   }
   // Her chip's parts are the glass's bare control (brand/tokens.css .noir-control), which sets no height of its own.
@@ -439,8 +439,8 @@ test('her wide chip never runs past the frame\'s top: above the minimap where th
   assert.ok(wide.endsWith(' left-[max(1.25rem,env(safe-area-inset-left))] max-w-[18rem]'), 'at the left, up to 18 rem: the panel\'s column right of it still clears it')
   // 2.125 rem is the pill's height: her 24 px mark with 4 px over and under it (py-1) and its border (the glass's hairline).
   const chip = between(CONCIERGE, "if (view === 'chip') {", '\n  }\n')
-  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-l-full py-1 pr-2\.5 pl-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
-  assert.match(chip, /className=\{`\$\{pill\} \$\{ring\} gap-2 py-1 pr-3\.5 pl-1`\}/, 'the pill that asks a name: the same height')
+  assert.match(chip, /className=\{`\$\{part\} flex min-w-\[1\.875rem\] shrink-\[1000\] items-center gap-2 rounded-s-full py-1 pe-2\.5 ps-1`\} data-concierge="chip">\n\s+<SloaneMark size=\{24\} \/>/)
+  assert.match(chip, /className=\{`\$\{pill\} \$\{ring\} gap-2 py-1 pe-3\.5 ps-1`\}/, 'the pill that asks a name: the same height')
   assert.match(chip, /const pill = `noir-glass pointer-events-auto absolute \$\{at\} flex items-center rounded-full text-\[12px\] /)
 })
 

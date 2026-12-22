@@ -541,7 +541,7 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
         {/* The microphone's badge, shown while the panel lies over the minimap or the pill (Hud.tsx MicBadge): no box of
             its own, and a badge that never makes the head taller (the name's two lines are), so the panel keeps its size. */}
         <span ref={talkMicSlotRef} className="contents" data-talk="mic-slot" />
-        <button type="button" onClick={() => talk.end('done')} className={`noir-control relative flex shrink-0 items-center gap-1.5 rounded-full py-1 text-[12px] font-medium after:absolute after:-inset-2 after:content-[''] ${done ? 'pr-1 pl-3' : 'px-3'}`} data-talk="done">
+        <button type="button" onClick={() => talk.end('done')} className={`noir-control relative flex shrink-0 items-center gap-1.5 rounded-full py-1 text-[12px] font-medium after:absolute after:-inset-2 after:content-[''] ${done ? 'pe-1 ps-3' : 'px-3'}`} data-talk="done">
           Done{done && <GlyphKey glyph={done} kind={family === 'keyboard' ? 'key' : glyphKind('talk', family, hand)} />}
         </button>
       </div>

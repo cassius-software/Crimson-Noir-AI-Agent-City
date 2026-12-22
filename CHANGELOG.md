@@ -21,10 +21,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   `ps-`, `pe-`, `text-start`, `text-end`), which reads the same left to right and turns round under `<html
   dir="rtl">`; the home card's previous and next arrows turn with their row, the look code stays left to right and
   the wardrobe's typed fields follow their own text. A hidden check language, `?lang=ar-XB`, lays the page out right
-  to left with English words, never offered and never picked for a device. `src/lang/rtlWiring.test.ts` keeps those
-  cards turned and names what is still laid out left to right (the HUD, Sloane's card, the talk layer, the first walk,
-  the shell and the touch controls, whose panels sit against the screen's physical edges). No right-to-left language
-  is offered yet.
+  to left with English words, never offered and never picked for a device. The screens over the city (the HUD,
+  Sloane's card and chip, the talk layer, the first walk and the touch Menu) turn inside their panels the same way,
+  while each panel keeps its corner as a game's HUD does: the minimap, the readouts, Sloane's card and the talk labels
+  stay where they are, a corner's stack of chips hugs its corner, and the touch controls run left to right in every
+  language, so the stick stays under the left thumb and Run, Ping and the Menu button under the right.
+  `src/lang/rtlWiring.test.ts` keeps all of it so. No right-to-left language is offered yet.
 - **Languages, fourth slice: the wardrobe's own words.** The wardrobe's tabs, slot names (a coat's cut, a skirt's
   weave, a blouse), views and their notes, buttons, tattoo zones and what covers each, the shop lock lines, the look
   code row and an agent's frame, pronoun, role and voice rows come from the catalogs (`src/lang/en/wardrobe.ts`); its
