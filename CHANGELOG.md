@@ -4196,6 +4196,13 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
 
 ### Removed
 
+- **Two working files in the repository's root.** `context engineered system prompt` (a 22-line prompt for a
+  research assistant) and `day_run_report.md` (one day's work report, of 29 September 2026) were no part of the
+  product, its tools or its documents. Nothing read them: one line of `src/compliance.test.ts` named the prompt as a
+  root file the engine-name scan must reach, and `LICENSE` stays there as the root file without an extension;
+  `docs/ip-audit.md` now says the prompt stood there. Removed on the owner's word before the tag. Both remain in
+  the repository's history, and `v1.0.0-stable-beta` has both.
+
 - **The full-screen contact wipe.** The iris of code that opened from the centre of the frame on every contact
   (ghost view's composite, `contact.ts`) is gone: a passage shows on the mesh passed through alone, and the post chain
   no longer turns on for one. `output.contact.wipe` in the telemetry is now `output.contact.passage`, the same
