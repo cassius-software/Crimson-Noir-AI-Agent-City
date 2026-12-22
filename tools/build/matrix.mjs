@@ -10,8 +10,8 @@
  * .app and .dmg), the Android .apk, the iOS .ipa, and Crimson Noir OS's UEFI application for x86-64, for aarch64 and
  * for riscv64 (and their bootable media where the media tools are installed). The page (dist/index.html) is built once, for the
  * targets that carry it (the UEFI application does not), and every app is a Tauri 2 shell around it (src-tauri). The
- * version 1.0.0-stable-beta carries a pre-release tag, which WiX and rpm refuse in a version: the .msi takes the
- * numbers alone (1.0.0) and the .rpm the numbers as its Version with the tag in its Release (0.stable.beta), while
+ * version 1.2.0-stable-beta carries a pre-release tag, which WiX and rpm refuse in a version: the .msi takes the
+ * numbers alone (1.2.0) and the .rpm the numbers as its Version with the tag in its Release (0.stable.beta), while
  * the app inside each says its full version (installerVersion, rpmRelease). Nothing here is signed: the Windows and Linux
  * files run as they are; the macOS app is unsigned (Gatekeeper refuses it at first: `xattr -dr
  * com.apple.quarantine` on the .app, or Privacy & Security › Open Anyway on macOS 15 and later, right-click › Open up
@@ -62,7 +62,7 @@ export const TRIPLES = Object.freeze({
 
 /**
  * The installers' own version for an app version: its three numbers alone. WiX takes major.minor.patch (an optional
- * fourth number) and nothing else, and rpm refuses a hyphen in its Version tag, so 1.0.0-stable-beta is 1.0.0 to
+ * fourth number) and nothing else, and rpm refuses a hyphen in its Version tag, so 1.2.0-stable-beta is 1.2.0 to
  * both; the app inside keeps its full version (the Tauri build is never given this one).
  */
 export function installerVersion(version) {
@@ -73,7 +73,7 @@ export function installerVersion(version) {
 
 /**
  * The .rpm's Release for an app version: `1` for a plain release; for a pre-release, `0.` and its tag with dots
- * (1.0.0-stable-beta: Version 1.0.0, Release 0.stable.beta), so the final 1.0.0 (Release 1) sorts after it, as
+ * (1.2.0-stable-beta: Version 1.2.0, Release 0.stable.beta), so the final 1.2.0 (Release 1) sorts after it, as
  * Fedora's packaging guidelines number pre-releases.
  */
 export function rpmRelease(version) {
@@ -83,7 +83,7 @@ export function rpmRelease(version) {
 
 /**
  * The bare Windows executable's published name: its own name with the version and the architecture
- * (crimson-noir-app_1.0.0-stable-beta_x64.exe), as the installers carry them, so the x64 and arm64 builds never share a
+ * (crimson-noir-app_1.2.0-stable-beta_x64.exe), as the installers carry them, so the x64 and arm64 builds never share a
  * name on a release that carries both (one would replace the other there).
  */
 export function portableName(exe, version, arch) {

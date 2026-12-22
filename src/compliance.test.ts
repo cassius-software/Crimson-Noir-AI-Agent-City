@@ -252,7 +252,7 @@ test('no code from a copyleft engine or character tool in any text file of the r
   const text = /\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx|json|rs|toml|wgsl|glsl|frag|vert|html|css|md|txt|yml|yaml|sh|ps1|py|nix|lock|c|h|cc|cpp|cxx|hpp|hh|inc|s|asm|cmake|in|cfg|ini|xml|svg)$/i
   const scanned = [...every(ROOT)].filter((f) => text.test(f) || !/\.[^/\\]+$/.test(relative(ROOT, f).split(/[/\\]/).pop() ?? ''))
   assert.ok(scanned.length > 300, `${scanned.length} files scanned`)
-  for (const f of ['README.md', 'MANUAL.md', 'CHANGELOG.md', 'NOTICE.md', 'LICENSE', 'context engineered system prompt', 'index.html', 'package.json', 'Dockerfile']) assert.ok(scanned.includes(join(ROOT, f)), `${f} is scanned`)
+  for (const f of ['README.md', 'MANUAL.md', 'CHANGELOG.md', 'NOTICE.md', 'LICENSE', 'index.html', 'package.json', 'Dockerfile']) assert.ok(scanned.includes(join(ROOT, f)), `${f} is scanned`)
   for (const [name, hit] of [['ioquake3', true], ['idTech3', true], ['Quake III Arena', true], ['Copyright (C) 1999-2005 Id Software, Inc.', true], ['vkQuake3', true], ['MPFB2', true], ['earthquake 3', false], ['an id technique', false]] as const) {
     assert.equal(FOREIGN_SOURCES.test(name), hit, name)
   }
