@@ -6,12 +6,20 @@ requests and claim only what their CI showed; what needs real hardware (a GPU, a
 said to be unverified where that is so.
 
 Version numbers: the product version lives in `package.json`, `src/brand.ts` and `src-tauri/Cargo.toml`, and the
-release tag carries it with a `v` prefix. The directive for the stable beta set that version to `1.0.0-stable-beta`
-from `1.4.0`, so this release sorts below the three before it (`v1.1.0-stable-release`, `v1.0.1-stable-release`,
-`v1.0.0-stable-release`) under npm, cargo and GitHub ordering. Crimson Noir OS keeps its own crate and containment
+release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
+`1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
+`v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
+choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
+
+## [1.2.0-stable-beta] - 2026-12-23
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
 
 ### Added
 
@@ -53,9 +61,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   and in the cloud container the process dies at about 6 GiB, which reads in the check as a start that never comes.
   Measured there on 2026-12-19, the Lakefront check's start in The Grand Ravine: 4.53 GiB before rain mode's
   particles (#210), and on main with them hidden at the start; 6.0 GiB and a dead process with them, on main and
-  with #216. CI's own runs of that check on the same commit passed and said nothing of how near they were: what the
-  peak is there is not known until this row prints it. Nothing in the page changes. `src/gpuPeak.test.ts` (13
-  tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
+  with #216 as it stood that day (as merged, #216 keeps them hidden until rain mode is on: 4.53 GiB). CI's own runs
+  of that check on the same commit passed and said nothing of how near they were, until this row printed there: in
+  this change's own two CI runs, 1.27 GiB at most over the 25 scenarios (`ultra`) and 0.85 to 0.92 GiB in the
+  Lakefront check. So the 6 GiB edge is that container's browser's, not CI's. Nothing in the page changes.
+  `src/gpuPeak.test.ts` (13 tests) holds the reading on a `/proc` of its own (another browser's process is not counted, a process that died and
   was started again does not lower the mark), the browser's latch, and the smoke's wiring.
 
 
@@ -2448,7 +2458,8 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   call it back, and the .ipa from `tauri ios build --no-sign`). None of the files has been opened on a device yet
   except the Windows app.
 - **The .msi and the .rpm, with the version's numbers as the installers' own.** WiX takes no pre-release tag and rpm
-  no hyphen in a version, and the version is `1.0.0-stable-beta`. The Windows targets now also make an .msi, with
+  no hyphen in a version, and the version then was `1.0.0-stable-beta` (this entry's numbers are that version's).
+  The Windows targets now also make an .msi, with
   WiX's own version set to the numbers (`bundle.windows.wix.version`: 1.0.0), and windows-app.yml packages one from
   the same binary with `tauri bundle` on every change (artifact `windows-msi-<version>`, and onto a tag's release).
   The Linux targets make an .rpm with `tauri bundle` from the binary the build made: Version 1.0.0, Release
@@ -4219,6 +4230,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Removed
 
+- **Two working files in the repository's root.** `context engineered system prompt` (a 22-line prompt for a
+  research assistant) and `day_run_report.md` (one day's work report, of 29 September 2026) were no part of the
+  product, its tools or its documents. Nothing read them: one line of `src/compliance.test.ts` named the prompt as a
+  root file the engine-name scan must reach, and `LICENSE` stays there as the root file without an extension;
+  `docs/ip-audit.md` now says the prompt stood there. Removed on the owner's word before the tag. Both remain in
+  the repository's history, and `v1.0.0-stable-beta` has both.
+
 - **The full-screen contact wipe.** The iris of code that opened from the centre of the frame on every contact
   (ghost view's composite, `contact.ts`) is gone: a passage shows on the mesh passed through alone, and the post chain
   no longer turns on for one. `output.contact.wipe` in the telemetry is now `output.contact.passage`, the same
@@ -5179,6 +5197,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release
 [1.0.1-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.1-stable-release
