@@ -14,13 +14,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ## [Unreleased]
 
-## [1.2.0-stable-beta] - 2026-12-23
-
-Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
-follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
-the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
-an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
-
 ### Added
 
 - **Sloane remembers you between visits.** Until now she kept her voice settings and nothing else, so every visit
@@ -72,6 +65,15 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   kept by an earlier build shows the row once it is forgotten and kept again. Unit tests hold the reading, the four
   sentences, the kept record and the console row; the browser smoke's `inpage` scenario checks the kept line and the
   row after a reload, and `lite` and `pwa` the phone's toast.
+
+## [1.2.0-stable-beta] - 2026-12-23
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
+
+### Added
 
 - **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
   prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
