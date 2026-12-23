@@ -131,6 +131,45 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   a real six-speaker output (no machine it was built on has one); chosen again when the output device changes
   (load the page again); a limiter over all six at once.
 
+- **Every app carries the speech pack inside it, and its page reads it there.** The page's own recogniser (Moonshine
+  Tiny and ONNX Runtime's WebAssembly module, the same four files and 41 MB the web copy serves) now goes inside the
+  apps as part of their page: `tools/web/speechPack.mjs app` writes the app's page folder, `dist-app/` (the plain page
+  and `speech/`, every file checked against the page's pin, refusing a page that links a web app manifest), and the
+  new `src-tauri/tauri.speech.conf.json` builds the app from that folder and puts the pack's six licence texts beside
+  it (`licenses/speech/`). `tools/build/matrix.mjs --speech <dir>` does both for every app target (none for the UEFI
+  ones); without `--speech` a build is as before and carries none. `build-matrix.yml`, `windows-app.yml` and
+  `native-e2e.yml` fetch the pack by its pin, cached under `web.yml`'s key, and build with it; `native-e2e.yml` merges
+  the tiny model's overlay and the speech one into the one JSON `TAURI_CONFIG` takes (`speechPack.mjs config`). Where
+  the page cannot fetch its own folder (`tauri://localhost`: macOS, Linux, iOS) a new read-only shell command lends it
+  the manifest and the pin's four files by offset and nothing else (`src-tauri/src/speech.rs` over the pure
+  `speech_pack.rs`, registered in `lib.rs`, named in the capabilities' description), and the page reads it with
+  `shellSpeechFetch` in `desktopShell.ts`, which shares the model's chunk reader; on Windows and Android
+  (`http://tauri.localhost`) the page fetches its own folder. `App.tsx` picks the way by the page's protocol
+  (`speechPack.ts` `speechFrom`), holds nothing back for mobile data in an app, and an app without the pack says "this
+  build of the app carries no speech pack" (`speechEngine.ts`); the console's `mic` names the system web view's
+  recognition in an app. The two `third_party` notices and `NOTICE.md` say the files are carried inside the apps: the
+  notice's shipped paragraph on the pack, which every page embeds and which had said the Windows app and the Linux
+  packages carry no speech model, names every app built with it, its two sentences on what carries no model now say no
+  language model, and operator note 15 says the weights are in every app the workflows build, so its open points hold
+  back the apps' release too. Pinned by `speech_pack.rs`'s Rust tests (run here with `rustc --test`, five passed; in
+  CI by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the Rust read as text, and the page's reader against
+  a stand-in shell), `speechPack.test.ts`, `speechEngine.test.ts`, `microphone.test.ts`, `speechTool.test.ts`,
+  `buildMatrix.test.ts`, `webApp.test.ts`, `licenceNotices.test.ts`, `nativeRunner.test.ts` and `compliance.test.ts`
+  (the notice's paragraph held to the apps `matrix.mjs` and `windows-app.yml` build with the pack, and note 15 to the
+  apps). `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and
+  `navigator.mediaDevices` (required from 2.46), and reads every file of the pack through the shell with the page's
+  own code, each held to the pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed
+  `.deb`. The build matrix's package audits (`tools/build/linuxAudit.mjs packages`, `macAudit.mjs package`) fail a
+  Linux package, or a macOS app, its `.dmg` or its zip, that lacks one of the six texts in `licenses/speech/` or holds
+  one at another size than its `third_party/` file, and the unpacked `.deb` or the `.app` whose copy is not that file
+  byte for byte (`linuxAudit.test.ts`, `macAudit.test.ts`, on packages and apps made in the test). In this change's CI
+  every app target was built with the pack and the Linux and macOS package audits passed; `native-e2e.yml` compiled
+  the shell with `speech.rs`, ran its Rust tests and clippy, and read the manifest and all four files through the
+  shell in the Linux app's WebKitGTK 2.52.6 web view, each whole with the pin's SHA-256 (43 MB in 2.4 s), as the build
+  matrix's installed `.deb` did too. Not verified: the Windows and Android apps' own fetch, the macOS and iOS reads,
+  the model running in any app's web view, whether the Windows, Android and iOS apps carry the six texts beside them
+  (no check reads them there), and how much each app grows (the macOS universal app may carry the pack twice).
+
 ### Fixed
 
 - **The street's echo switched the whole city's sound off in a real browser.** The room's impulse response
@@ -146,44 +185,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   that refuses one costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser
   does. What it is not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no
   other browser, and no speaker, has played it.
-
-- **Every app carries the speech pack inside it, and its page reads it there.** The page's own recogniser (Moonshine
-  Tiny and ONNX Runtime's WebAssembly module, the same four files and 41 MB the web copy serves) now goes inside the
-  apps as part of their page: `tools/web/speechPack.mjs app` writes the app's page folder, `dist-app/` (the plain page
-  and `speech/`, every file checked against the page's pin, refusing a page that links a web app manifest), and the new
-  `src-tauri/tauri.speech.conf.json` builds the app from that folder and puts the pack's six licence texts beside it
-  (`licenses/speech/`). `tools/build/matrix.mjs --speech <dir>` does both for every app target (none for the UEFI ones);
-  without `--speech` a build is as before and carries none. `build-matrix.yml`, `windows-app.yml` and `native-e2e.yml`
-  fetch the pack by its pin, cached under `web.yml`'s key, and build with it; `native-e2e.yml` merges the tiny model's
-  overlay and the speech one into the one JSON `TAURI_CONFIG` takes (`speechPack.mjs config`). Where the page cannot
-  fetch its own folder (`tauri://localhost`: macOS, Linux, iOS) a new read-only shell command lends it the manifest and
-  the pin's four files by offset and nothing else (`src-tauri/src/speech.rs` over the pure `speech_pack.rs`, registered
-  in `lib.rs`, named in the capabilities' description), and the page reads it with `shellSpeechFetch` in
-  `desktopShell.ts`, which shares the model's chunk reader; on Windows and Android (`http://tauri.localhost`) the page
-  fetches its own folder. `App.tsx` picks the way by the page's protocol (`speechPack.ts` `speechFrom`), holds nothing
-  back for mobile data in an app, and an app without the pack says "this build of the app carries no speech pack"
-  (`speechEngine.ts`); the console's `mic` names the system web view's recognition in an app. The two `third_party`
-  notices and `NOTICE.md` say the files are carried inside the apps: the notice's shipped paragraph on the pack, which
-  every page embeds and which had said the Windows app and the Linux packages carry no speech model, names every app
-  built with it, its two sentences on what carries no model now say no language model, and operator note 15 says the
-  weights are in every app the workflows build, so its open points hold back the apps' release too. Pinned by
-  `speech_pack.rs`'s Rust tests (run here with `rustc --test`, five passed; in CI by `native-e2e.yml`'s `cargo test`),
-  `desktopShell.test.ts` (the Rust read as text, and the page's reader against a stand-in shell), `speechPack.test.ts`,
-  `speechEngine.test.ts`, `microphone.test.ts`, `speechTool.test.ts`, `buildMatrix.test.ts`, `webApp.test.ts`,
-  `licenceNotices.test.ts`, `nativeRunner.test.ts` and `compliance.test.ts` (the notice's paragraph held to the apps
-  `matrix.mjs` and `windows-app.yml` build with the pack, and note 15 to the apps).
-  `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and `navigator.mediaDevices`
-  (required from 2.46), and reads every file of the pack through the shell with the page's own code, each held to the
-  pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed `.deb`. The build matrix's
-  package audits (`tools/build/linuxAudit.mjs packages`, `macAudit.mjs package`) fail a Linux package, or a macOS app,
-  its `.dmg` or its zip, that lacks one of the six texts in `licenses/speech/` or holds one at another size than its
-  `third_party/` file, and the unpacked `.deb` or the `.app` whose copy is not that file byte for byte
-  (`linuxAudit.test.ts`, `macAudit.test.ts`, on packages and apps made in the test). None of these workflows had run
-  when this was written, and `speech.rs` and the `lib.rs` wiring could not be compiled where they were written (no
-  WebKitGTK there). Not verified: any app built with the pack, the Windows and Android apps' own fetch, the macOS and
-  iOS reads, the model running in any app's web view, whether the Windows, Android and iOS apps carry the six texts
-  beside them (no check reads them there), and how much each app grows (the macOS universal app may carry the pack
-  twice).
 
 ## [1.2.0-stable-beta] - 2026-12-23
 
