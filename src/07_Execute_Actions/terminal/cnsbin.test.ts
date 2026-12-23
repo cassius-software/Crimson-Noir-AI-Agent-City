@@ -2,26 +2,35 @@
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
- * Why does this file exist? It checks /bin/cns and /bin/cnslist (cnsbin.ts) end to end, through the console with its
- * operating layer on: the names and their three manual pages; a program run from a file, from the input, and by name as
- * a #!/bin/cns script; every status and every message cns gives, to the letter; bytes, the order of its two outputs,
- * and turns of QUANTUM steps that leave the rest of the system running; Ctrl+C, stop and a closed pipe; one snapshot of
- * the city per run within the console's share of the city per turn, and no write to the city or the first walk's exam
- * from a file even with the elite tier open; a run that never shares anything with the console's noir lines; a noir
- * line typed alone that gives exactly what it gave before cns existed; cnslist's listing of a file (plain, exactly what
- * noir asm prints for the same source), each refusal it shares with cns, its own wrong calls, a write that fails, its
- * pieces and its turns, and its ends by Ctrl+C, stop and a closed pipe; and every example of "Programs in files" in
- * docs/crimson-noir-script.md, typed in order into one console, showing what that section says it shows. The helpers
- * city(), host() and osOf() are copied from oslayer.test.ts (city() counts its table reads here).
+ * Why does this file exist? It checks /bin/cns, /bin/cnslist and /bin/cnsdebug (cnsbin.ts) end to end, through the
+ * console with its operating layer on: the names and their four manual pages; a program run from a file, from the
+ * input, and by name as a #!/bin/cns script; every status and every message cns gives, to the letter; bytes, the order
+ * of its two outputs, and turns of QUANTUM steps that leave the rest of the system running; Ctrl+C, stop and a closed
+ * pipe; one snapshot of the city per run within the console's share of the city per turn, and no write to the city or
+ * the first walk's exam from a file even with the elite tier open; a run that never shares anything with the console's
+ * noir lines; a noir line typed alone that gives exactly what it gave before cns existed; cnslist's listing of a file
+ * (plain, exactly what noir asm prints for the same source), each refusal it shares with cns, its own wrong calls, a
+ * write that fails, its pieces and its turns, and its ends by Ctrl+C, stop and a closed pipe; cnsdebug's prompt at the
+ * terminal, its echo away from it (CR LF line ends read as LF, only a space, tab or CR dropped from a line's end, and a
+ * line with no end in WORD_LINE_READ bytes ending it, a CR among them, while at the terminal a typed line is read whole
+ * and refused), words from a file as from a pipe, read a byte at a time so that
+ * nothing past the line of its last word is taken, a line of WORD_LINE bytes taken and a longer one refused, its
+ * refusals (cns's, its own and -i's), its input, its statuses (a write that fails and words that cannot be read among
+ * them), a part-written line ended where its two outputs reach one place (the terminal, one file, one pipe) and
+ * elsewhere, its turns, its ends by Ctrl+C, stop and a closed pipe, its one snapshot of the city kept for every
+ * restart, and a console command typed alone after it that is still the console's own; and every example of "Programs
+ * in files" in docs/crimson-noir-script.md, typed in order into one console, showing what that section says it shows.
+ * The helpers city(), host() and osOf() are copied from oslayer.test.ts (city() counts its table reads here).
  * What breaks if it is removed? A message, a status, the pacing of the city or the console's own noir lines could
- * change without a test noticing, cnslist could drift from noir asm or hold the page with a long listing, and the
- * language's own page could show output that cns and cnslist no longer give.
+ * change without a test noticing, cnslist could drift from noir asm or hold the page with a long listing, cnsdebug
+ * could answer something else or hold the page with a long run, and the language's own page could show output that cns,
+ * cnslist and cnsdebug no longer give.
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { offlineBridge, type TerminalBridge } from './bridge.ts'
-import { CNS_MANUAL, LIST_CHARS, LIST_LINES, QUANTUM, cnsPrograms, listPieces } from './cnsbin.ts'
+import { CNS_MANUAL, DEBUG_INPUT_MAX, DEBUG_PROMPT, LIST_CHARS, LIST_LINES, QUANTUM, WORD_LINE, WORD_LINE_READ, cnsPrograms, listPieces } from './cnsbin.ts'
 import { CITY_TURN_MAX, LINE_MS, complete, completeLine, replSession, run, type CommandResult, type OsHost, type OsSession, type ReplSession } from './commands.ts'
 import { CITY_MANUAL } from './cityfs.ts'
 import { EMPTY_TABLES, compileProgram } from './noirscript/index.ts'
@@ -147,7 +156,7 @@ test('names: /bin/cns runs the native cns, which and type find it there, and no 
   assert.deepEqual(all('which cns', b, s), ['/bin/cns'])
   assert.deepEqual(all('type cns', b, s), ['cns is /bin/cns'])
   const names = Object.keys(cnsPrograms({ tables: () => EMPTY_TABLES, paced: (job) => job() }))
-  assert.deepEqual(names, ['cns', 'cnslist'])
+  assert.deepEqual(names, ['cns', 'cnslist', 'cnsdebug'])
   const own = complete('').map((n) => n.trim())
   assert.ok(own.includes('noir') && own.includes('stats'), 'the console lists its names')
   for (const name of names) {
@@ -164,7 +173,7 @@ test('pages: man finds cns and noir by their summary lines, both have the shape 
   const s = replSession(host())
   assert.deepEqual(all('man cns | head -n 2', b, s), ['NAME', '    cns - run a program written in Crimson Noir Script'])
   assert.deepEqual(all('man noir | head -n 2', b, s), ['NAME', '    noir - Crimson Noir Script, typed at the prompt or kept in a file'])
-  assert.deepEqual(Object.keys(CNS_MANUAL).sort(), ['cns', 'cnslist', 'noir'])
+  assert.deepEqual(Object.keys(CNS_MANUAL).sort(), ['cns', 'cnsdebug', 'cnslist', 'noir'])
   // commands.ts spreads these pages after the layer's and the city's, so a name one of those had would hide its page.
   for (const name of Object.keys(CNS_MANUAL)) assert.ok(!Object.hasOwn(MANUAL, name) && !Object.hasOwn(CITY_MANUAL, name), `${name} is already a page`)
   // The shape rules of os/programs.test.ts.
@@ -527,13 +536,13 @@ test('cnslist: /bin/cnslist runs the native cnslist, which, type and Tab find it
   assert.deepEqual(all('type cnslist', b, s), ['cnslist is /bin/cnslist'])
   assert.deepEqual(all('man cnslist | head -n 2', b, s), ['NAME', '    cnslist - list the orders a Crimson Noir Script file compiles to'])
   assert.deepEqual(all('man -k orders', b, s), ['cnslist  list the orders a Crimson Noir Script file compiles to'])
-  // Tab after cns now offers both names (the cns* names share a start); after cnsl it completes cnslist.
-  assert.deepEqual(completeLine('cns', s), ['cns', 'cnslist'])
+  // Tab after cns offers each of the cns* names (they share a start); after cnsl it completes cnslist.
+  assert.deepEqual(completeLine('cns', s), ['cns', 'cnsdebug', 'cnslist'])
   assert.deepEqual(completeLine('cnsl', s), ['cnslist'])
   const page = CNS_MANUAL.cnslist.split('\n')
   assert.deepEqual(all(page[page.indexOf('EXAMPLE') + 1].trim(), b, s), ['fn <main>() -> void  frame 0 stack 2', '; 1  print(1 + 2);', '0000  PUSH 1', '0002  PUSH 2', '0004  ADD_I32', '0006  PRINT 1 i32', '0009  RET 0'])
   const seeAlso = (name: string): string => { const l = CNS_MANUAL[name].split('\n'); return l[l.indexOf('SEE ALSO') + 1] }
-  assert.deepEqual(['cns', 'cnslist', 'noir'].map(seeAlso), ['    cnslist, noir, sh', '    cns, noir, sh', '    cns, cnslist, sh'])
+  assert.deepEqual(['cns', 'cnslist', 'noir'].map(seeAlso), ['    cnsdebug, cnslist, noir, sh', '    cns, cnsdebug, noir, sh', '    cns, cnsdebug, cnslist, sh'])
   assert.deepEqual(texts(run('cnslist x', b, [], replSession())), ['!ash: cnslist: not found'])
 })
 
@@ -707,8 +716,386 @@ test('cnslist: a control character inside a source line reaches the screen as a 
   assert.deepEqual(all('cns cr.cns; cns mac.cns; cns bs.cns; cns esc.cns', b, s), ['1', '2', '1', '2', '7', '1'])
 })
 
+const DEBUG_USAGE = '!usage: cnsdebug [-i input] [-s steps] file [argument ...]'
+
+test('cnsdebug: /bin/cnsdebug runs the native cnsdebug, which, type and Tab find it, man finds its page, its example shows what the page says, the page lists the words it lists, and without the layer it is not found', () => {
+  const b = city()
+  const s = replSession(host())
+  assert.deepEqual(all('cat /bin/cnsdebug', b, s), ['#!native cnsdebug'])
+  assert.deepEqual(all('which cnsdebug', b, s), ['/bin/cnsdebug'])
+  assert.deepEqual(all('type cnsdebug', b, s), ['cnsdebug is /bin/cnsdebug'])
+  assert.deepEqual(completeLine('cnsd', s), ['cnsdebug'])
+  assert.deepEqual(all('man cnsdebug | head -n 2', b, s), ['NAME', '    cnsdebug - step through a run of a Crimson Noir Script file'])
+  assert.deepEqual(all('man -k step', b, s).filter((l) => l.startsWith('cnsdebug')), ['cnsdebug  step through a run of a Crimson Noir Script file'])
+  const page = CNS_MANUAL.cnsdebug.split('\n')
+  const from = page.indexOf('EXAMPLE') + 1
+  const example = page.slice(from, page.indexOf('', from)).map((l) => l.trim())
+  assert.equal(example.length, 2)
+  assert.deepEqual(all(example[0], b, s), [])
+  assert.deepEqual(all(example[1], b, s), ['six.cns: stopped before its first order (words lists what you can type)', 'line 1 of <main>: let x = 6;', 'cnsdebug> step', 'line 2 of <main>: print(x * 7);', 'cnsdebug> show x', 'x: i32 = 6', 'cnsdebug> quit'])
+  // The words on the page are the words cnsdebug lists, in the same words.
+  const listed = all("echo words | cnsdebug six.cns | sed -n '4,20p'", b, s)
+  assert.equal(listed.length, 17)
+  const at = page.indexOf('      mark LINE|FN  stop before the code of a line, or the start of a fn')
+  assert.deepEqual(page.slice(at, at + 17), listed.map((l) => `      ${l}`))
+  // The page's numbers are the program's.
+  for (const n of [QUANTUM, QUANTUM >> 3, WORD_LINE, WORD_LINE_READ, DEBUG_INPUT_MAX, 1_000_000]) assert.ok(CNS_MANUAL.cnsdebug.includes(String(n)), String(n))
+  assert.deepEqual(texts(run('cnsdebug x', b, [], replSession())), ['!ash: cnsdebug: not found'])
+})
+
+test('cnsdebug: at the terminal the console shows cnsdebug> while it reads and a typed line is a word, never a command; away from it each line of words is shown after the prompt; an empty line repeats; a line over WORD_LINE bytes is refused; quit or the end of the words ends it', () => {
+  const b = city()
+  const s = replSession(host())
+  const os = osOf(s)
+  put('squares.cns', SQUARES, b, s)
+  assert.deepEqual(all('cnsdebug squares.cns', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;'])
+  assert.equal(os.prompt, DEBUG_PROMPT)
+  assert.deepEqual(all('mark 7', b, s), ['mark 1 on line 7: total += square(i);'])
+  assert.deepEqual(all('go', b, s), ['1 1', 'mark 1: line 7 of <main>: total += square(i);'])
+  assert.deepEqual(all('', b, s), [], 'go is not repeated')
+  assert.deepEqual(all('step', b, s), ['line 2 of fn square: n * n'])
+  assert.deepEqual(all('', b, s), ['line 3 of fn square: }'])
+  // A line that would be a command at the prompt is a word here.
+  assert.deepEqual(all('ls /', b, s), ["no word 'ls': words lists them"])
+  assert.deepEqual(all('stats', b, s), ["no word 'stats': words lists them"])
+  assert.deepEqual(all('x'.repeat(WORD_LINE + 1), b, s), [`a line of words holds at most ${WORD_LINE} bytes`])
+  assert.deepEqual(all('quit', b, s), [])
+  assert.equal(os.prompt, 'testhost:~# ')
+  assert.deepEqual(all('echo $?', b, s), ['0'])
+  // In the background its group does not hold the terminal: its words end at once, and the prompt stays the shell's
+  // (seventh review: it was left blank until the next typed line).
+  const job = all('cnsdebug squares.cns < /dev/tty &', b, s)
+  assert.deepEqual(job.slice(1), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;'])
+  assert.match(job[0]!, /^\[1\] \d+$/)
+  assert.equal(os.prompt, 'testhost:~# ')
+  assert.deepEqual(all('wait; echo $?', b, s), ['0'])
+  assert.equal(os.prompt, 'testhost:~# ')
+  // Away from the terminal: each line after the prompt, then its answer; the end of the words ends it.
+  assert.deepEqual(all(`printf 'mark 7\\ngo\\n\\nstep\\n\\n%s\\nhere\\n' ${'y'.repeat(WORD_LINE + 5)} | cnsdebug squares.cns; echo $?`, b, s), [
+    'squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;',
+    'cnsdebug> mark 7', 'mark 1 on line 7: total += square(i);',
+    'cnsdebug> go', '1 1', 'mark 1: line 7 of <main>: total += square(i);',
+    'cnsdebug>',
+    'cnsdebug> step', 'line 2 of fn square: n * n',
+    'cnsdebug>', 'line 3 of fn square: }',
+    `cnsdebug> ${'y'.repeat(WORD_LINE)}`, `a line of words holds at most ${WORD_LINE} bytes`,
+    'cnsdebug> here', 'line 3 of fn square: }', 'next order: 0008  RET 1', 'steps so far: 24',
+    '0',
+  ])
+  // Words read a byte at a time: what follows quit is left for the shell.
+  assert.deepEqual(all("sh -c 'cnsdebug squares.cns > /dev/null; cat' << 'END'\nquit\nleft for cat\nEND", b, s), ['left for cat'])
+  // A last line with no line end is a line.
+  assert.deepEqual(all("printf 'go' | cnsdebug squares.cns | tail -n 2", b, s), ['14', 'the run ended with status 0 after 91 steps'])
+  // A words file with CR LF line ends reads as one with LF: the echo drops the CR with the blanks at its end.
+  assert.deepEqual(all("printf 'mark 7\\r\\ngo\\r\\nquit\\r\\n' | cnsdebug squares.cns | tail -n 5; echo $?", b, s), ['mark 1 on line 7: total += square(i);', 'cnsdebug> go', '1 1', 'mark 1: line 7 of <main>: total += square(i);', 'cnsdebug> quit', '0'])
+  // The echo drops only the blanks the words are split on (space, tab, CR): a word that ends in another white space
+  // character (a no-break space, an ideographic space, a form feed) is echoed with it, as its answer names it.
+  assert.deepEqual(all("printf 'here \\t\\r\\nhere\\302\\240\\nquit\\343\\200\\200\\nquit\\n' | cnsdebug squares.cns | tail -n 9", b, s), [
+    'cnsdebug> here', 'line 4 of <main>: let mut total = 0;', 'next order: 0000  PUSH 0', 'steps so far: 0',
+    'cnsdebug> here\u00a0', "no word 'here\u00a0': words lists them",
+    'cnsdebug> quit\u3000', "no word 'quit\u3000': words lists them",
+    'cnsdebug> quit',
+  ])
+  assert.deepEqual(all("printf 'here\\f\\nquit\\n' | cnsdebug squares.cns | head -n 3 | tail -n 1 | wc -c", b, s), ['16'], 'cnsdebug> here, the form feed and the line end')
+  // A line with no line end in its first WORD_LINE_READ bytes ends cnsdebug: the words never come.
+  assert.deepEqual(all('cnsdebug squares.cns < /dev/zero; echo $?', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;', `!cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes`, '2'])
+  // A carriage return at a line's end is not counted against WORD_LINE, but it is one of those WORD_LINE_READ bytes: a
+  // line of WORD_LINE_READ - 1 bytes then LF is read and refused as too long, and the words go on; the same line then
+  // CR LF has no line end in its first WORD_LINE_READ bytes, and ends cnsdebug.
+  put('fill.cns', 'for i in 0..arg_i32(0) { put_byte(120); }\nif arg_i32(1) == 1 { put_byte(13); }\nput_byte(10);\nprint(1234);\n', b, s)
+  const filled = (cr: number): string[] => all(`cns fill.cns ${WORD_LINE_READ - 1} ${cr} > w.txt; cnsdebug squares.cns < w.txt > out.txt; echo $?; tail -n 3 out.txt | cut -c 1-40`, b, s)
+  assert.deepEqual(filled(0), ['0', `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> 1234', "no word '1234': words lists them"])
+  assert.deepEqual(filled(1), [`!cnsdebug: a line of words with no line end in its first ${WORD_LINE_READ} bytes`, '2', 'squares.cns: stopped before its first or', 'line 4 of <main>: let mut total = 0;'])
+})
+
+test('cnsdebug: each refusal cns gives for the same file, with cnsdebug\'s name; its own wrong calls; and -i\'s refusals; each with status 2', () => {
+  const b = city()
+  const s = replSession(host())
+  put('bad.cns', BAD, b, s)
+  put('w.cns', 'tune("physics.gravity", 2.0);\n', b, s)
+  put('fill.cns', 'for i in 0..arg_i32(0) { put_byte(32); }\n', b, s)
+  put('squares.cns', SQUARES, b, s)
+  assert.deepEqual(all(`cns fill.cns 32769 > big.cns; printf 'print(1);\\377\\n' > ff.cns; cns fill.cns ${DEBUG_INPUT_MAX + 1} > big.txt; cns fill.cns ${DEBUG_INPUT_MAX} > edge.txt`, b, s), [])
+  for (const file of ['nope.cns', '/tmp', '/dev/zero', '/dev/null', 'big.cns', 'ff.cns', 'bad.cns', 'w.cns']) {
+    const said = all(`cns ${file}; echo $?`, b, s)
+    assert.equal(said[said.length - 1], '2', file)
+    assert.deepEqual(all(`cnsdebug ${file} < /dev/null; echo $?`, b, s), said.map((l) => l.replace(/^!cns: /, '!cnsdebug: ')), file)
+  }
+  assert.deepEqual(all('cnsdebug big.cns; echo $?', b, s), ['!cnsdebug: big.cns: source too large (32769 bytes; the most is 32768)', '2'])
+  assert.deepEqual(all('cnsdebug; echo $?', b, s), [DEBUG_USAGE, '2'])
+  assert.deepEqual(all('cnsdebug -x squares.cns; echo $?', b, s), ["!cnsdebug: unknown option '-x'", DEBUG_USAGE, '2'])
+  assert.deepEqual(all('cnsdebug --go squares.cns; echo $?', b, s), ["!cnsdebug: unknown option '--go'", DEBUG_USAGE, '2'])
+  assert.deepEqual(all('cnsdebug -s; echo $?', b, s), ["!cnsdebug: option '-s' needs a value", DEBUG_USAGE, '2'])
+  assert.deepEqual(all('cnsdebug -i; echo $?', b, s), ["!cnsdebug: option '-i' needs a value", DEBUG_USAGE, '2'])
+  for (const bad of ['abc', '0', '1000000001', '+5', '-1']) {
+    assert.deepEqual(all(`cnsdebug -s ${bad} squares.cns; echo $?`, b, s), [`!cnsdebug: -s takes a whole number from 1 to 1000000000, not '${bad}'`, '2'], bad)
+  }
+  assert.deepEqual(all('cnsdebug - < squares.cns; echo $?', b, s), ['!cnsdebug: the program must be a file: the input holds the words', '2'])
+  assert.deepEqual(all('cnsdebug -i - squares.cns; echo $?', b, s), ['!cnsdebug: -i must name a file: the input holds the words', '2'])
+  assert.deepEqual(all('cnsdebug -i nope.txt squares.cns; echo $?', b, s), ['!cnsdebug: nope.txt: no such file or directory', '2'])
+  assert.deepEqual(all('cnsdebug -i /dev/zero squares.cns; echo $?', b, s), ['!cnsdebug: /dev/zero: a device, not a file', '2'])
+  assert.deepEqual(all('cnsdebug -i /tmp squares.cns; echo $?', b, s), ['!cnsdebug: /tmp: is a directory', '2'])
+  assert.deepEqual(all('cnsdebug -i big.txt squares.cns; echo $?', b, s), [`!cnsdebug: big.txt: input too large (${DEBUG_INPUT_MAX + 1} bytes; the most is ${DEBUG_INPUT_MAX})`, '2'])
+  assert.deepEqual(all('echo quit | cnsdebug -i edge.txt squares.cns | head -n 1; echo $?', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', '0'])
+  // Options stop at the file: the program's own arguments may start with '-'.
+  put('args.cns', 'print(arg_count(), arg_i32(0));\n', b, s)
+  assert.deepEqual(all("echo go | cnsdebug -s5000 -- args.cns -7 -i | sed -n '4p'", b, s), ['2 -7'])
+})
+
+test('cnsdebug: -i gives the program its whole input, -s its budget, and the status is the program\'s once it ended, 1 once it failed, 0 before', () => {
+  const b = city()
+  const s = replSession(host())
+  put('sum.cns', SUM, b, s)
+  put('walls.cns', WALLS, b, s)
+  put('squares.cns', SQUARES, b, s)
+  assert.deepEqual(all('seq 100 > nums.txt; echo go | cnsdebug -i nums.txt sum.cns | tail -n 2; echo go | cnsdebug -i nums.txt sum.cns > /dev/null; echo $?', b, s), ['5050', 'the run ended with status 3 after 716 steps', '3'])
+  assert.deepEqual(all('cns -t sum.cns < nums.txt 2>&1 >/dev/null', b, s), ['-- 716 steps --'])
+  assert.deepEqual(all('echo go | cnsdebug sum.cns 4 5 | tail -n 1; echo $?', b, s), ['the run ended with status 0 after 50 steps', '0'])
+  assert.deepEqual(all('echo go | cnsdebug walls.cns > /dev/null; echo $?', b, s), ['!walls.cns:3: index 3 out of bounds (len 3)', '!      xs[i]', '!  in fn third, called from walls.cns:7', '1'])
+  assert.deepEqual(all("printf 'go 5\\nquit\\n' | cnsdebug squares.cns > /dev/null; echo $?", b, s), ['0'])
+  // exit(n) gives n & 255. A restart's new run is the one counted: a run that failed or ended, started again and then
+  // left, gives 0.
+  put('exits.cns', 'print(1);\nexit(arg_i32(0));\nprint(2);\n', b, s)
+  assert.deepEqual(all('echo go | cnsdebug exits.cns 256 > /dev/null; echo $?; echo go | cnsdebug exits.cns -1 > /dev/null; echo $?', b, s), ['0', '255'])
+  assert.deepEqual(all("printf 'go\\nrestart\\nquit\\n' | cnsdebug walls.cns > /dev/null 2>&1; echo $?; printf 'go\\nrestart\\n' | cnsdebug exits.cns 7 > /dev/null; echo $?", b, s), ['0', '0'])
+  // -i joined to its value, as -s may be.
+  assert.deepEqual(all('echo go | cnsdebug -inums.txt sum.cns | tail -n 1', b, s), ['the run ended with status 3 after 716 steps'])
+  // The budget's failure: what cns -s 50 shows, then how the run stands; the words ended before a quit, so 1.
+  const cns50 = ['squares.cns:3: step budget exhausted (50)', '    }', '  in fn square, called from squares.cns:7']
+  assert.deepEqual(all('cns -s 50 squares.cns 2>&1 | tail -n 3', b, s), cns50)
+  assert.deepEqual(all('echo go | cnsdebug -s 50 squares.cns 2>&1 | tail -n 4; echo go | cnsdebug -s 50 squares.cns > /dev/null 2>&1; echo $?', b, s), [...cns50, 'the run failed after 50 steps: calls, locals and show say how it stood', '1'])
+})
+
+test('cnsdebug: go runs in turns of QUANTUM steps and the rest of the system runs between them; Ctrl+C, stop and a closed pipe end it with 130, 143 and 141', () => {
+  const b = city()
+  const h = host()
+  moving(h)
+  const s = replSession(h)
+  const os = osOf(s)
+  put('spin.cns', 'let mut i = 0;\nloop {\n  i += 1;\n}\n', b, s)
+  put('yes.cns', 'loop {\n  print(1);\n}\n', b, s)
+  all('cnsdebug -s 1000000000 spin.cns', b, s)
+  assert.equal(os.prompt, DEBUG_PROMPT)
+  assert.deepEqual(all('go', b, s), [])
+  assert.equal(os.prompt, '', 'go still runs')
+  // A clock that stands still, and one call into the kernel each time: each is one turn of cnsdebug.
+  h.clock = () => h.t
+  const own = (): { steps: number } | undefined => os.system.kernel.ps().find((p) => p.name === 'cnsdebug')
+  for (let i = 0; i < 12; i++) os.system.run(1, Number.POSITIVE_INFINITY)
+  assert.ok(own(), 'still going')
+  moving(h)
+  os.system.interrupt()
+  os.pump(LINE_MS)
+  drained(os)
+  assert.equal(os.prompt, 'testhost:~# ')
+  assert.deepEqual(all('echo $?', b, s), ['130'])
+  // Ctrl+C while it waits for a word.
+  all('cnsdebug spin.cns', b, s)
+  assert.equal(os.prompt, DEBUG_PROMPT)
+  os.system.interrupt()
+  os.pump(LINE_MS)
+  drained(os)
+  assert.deepEqual(all('echo $?', b, s), ['130'])
+  assert.match(all('echo go | cnsdebug -s 1000000000 spin.cns > /dev/null &', b, s).join('\n'), /^\[1\] \d+$/)
+  assert.deepEqual(all('echo hi', b, s), ['hi'])
+  assert.deepEqual(all('stop %1; wait %1; echo $?', b, s), ['143'])
+  assert.deepEqual(all("sh -c 'echo go | cnsdebug yes.cns; echo $? >&2' | head -n 1", b, s), ['yes.cns: stopped before its first order (words lists what you can type)', '!141'])
+})
+
+test('cnsdebug: at the console go runs at most QUANTUM steps a turn and over at most an eighth of that, a turn of cnsdebug to each turn of the system', () => {
+  const b = city()
+  const h = host()
+  moving(h)
+  const s = replSession(h)
+  const os = osOf(s)
+  // A line a pass, inside a fn, so over from <main> runs it through without arriving.
+  put('count.cns', 'fn count(n: i32) {\n  let mut i = 0;\n  while i < n {\n    print(i);\n    i += 1;\n  }\n}\ncount(arg_i32(0));\n', b, s)
+  // Its steps a pass, measured: what 1000 more passes cost.
+  const stepsOf = (n: number): number => Number(/^-- (\d+) steps --$/.exec(all(`cns -t count.cns ${n} 2>&1 >/dev/null`, b, s).join('\n'))?.[1])
+  const k = (stepsOf(2000) - stepsOf(1000)) / 1000
+  assert.ok(k > 0, String(k))
+  for (const [word, per] of [['go', QUANTUM], ['over', QUANTUM >> 3]] as const) {
+    moving(h)
+    all('cnsdebug -s 1000000000 count.cns 100000000', b, s)
+    assert.equal(os.prompt, DEBUG_PROMPT)
+    all(word, b, s)
+    assert.equal(os.prompt, '', `${word} still runs`)
+    // A clock that stands still, and one call into the kernel each time: each is one turn of cnsdebug, whose lines
+    // are its passes: at most a turn's steps of them, and at least half that many.
+    h.clock = () => h.t
+    const shown: number[] = []
+    for (let i = 0; i < 12; i++) shown.push(os.system.run(1, Number.POSITIVE_INFINITY).filter((e) => e.kind === 'out').length)
+    const most = Math.ceil(per / k) + 1
+    assert.ok(shown.every((n) => n <= most && n >= per / k / 2), `${word}: ${shown.join(' ')} lines a turn; at most ${most}`)
+    moving(h)
+    os.system.interrupt()
+    os.pump(LINE_MS)
+    drained(os)
+    assert.deepEqual(all('echo $?', b, s), ['130'])
+  }
+})
+
+test('cnsdebug: a line the program left part written ends before cnsdebug\'s own, whether the error output goes elsewhere, to the same file or to the terminal; the echo of a line too long ends on a whole character; the marks stop the run again after restart', () => {
+  const b = city()
+  const s = replSession(host())
+  put('mixed.cns', 'put_byte(65); eprintln(2);\nprint(3);\n', b, s)
+  put('squares.cns', SQUARES, b, s)
+  const begun = ['mixed.cns: stopped before its first order (words lists what you can type)', 'line 1 of <main>: put_byte(65); eprintln(2);', 'cnsdebug> step']
+  assert.deepEqual(all("printf 'step\\nquit\\n' | cnsdebug mixed.cns > out.txt 2> err.txt; cat out.txt; cat err.txt", b, s), [...begun, 'A', 'line 2 of <main>: print(3);', 'cnsdebug> quit', '2'])
+  assert.deepEqual(all("printf 'step\\nquit\\n' | cnsdebug mixed.cns > both.txt 2>&1; cat both.txt", b, s), [...begun, 'A2', 'line 2 of <main>: print(3);', 'cnsdebug> quit'])
+  assert.deepEqual(all('cnsdebug mixed.cns', b, s), begun.slice(0, 2))
+  assert.deepEqual(all('step', b, s), ['A', '!2', 'line 2 of <main>: print(3);'])
+  assert.deepEqual(all('quit', b, s), [])
+  // 1,023 bytes and then a character of two: the cut at WORD_LINE bytes falls inside it, and the echo drops its start.
+  const a = 'a'.repeat(WORD_LINE - 1)
+  assert.deepEqual(all(`printf '%s\\303\\251bc\\nquit\\n' ${a} | cnsdebug squares.cns | tail -n 3`, b, s), [`cnsdebug> ${a}`, `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> quit'])
+  assert.deepEqual(all(`printf '%s\\303\\251\\nquit\\n' ${'a'.repeat(WORD_LINE - 2)} | cnsdebug squares.cns | tail -n 3`, b, s), [`cnsdebug> ${'a'.repeat(WORD_LINE - 2)}é`, "no word '" + 'a'.repeat(40) + "...': words lists them", 'cnsdebug> quit'])
+  assert.deepEqual(all("printf 'mark 6\\ngo\\nrestart\\ngo\\n' | cnsdebug squares.cns | tail -n 4", b, s), ['the run starts again', 'line 4 of <main>: let mut total = 0;', 'cnsdebug> go', 'mark 1: line 6 of <main>: print(i, square(i));'])
+})
+
+test('cnsdebug: through one pipe (2>&1 | cat) a part-written line ends at the program\'s error line, as at the terminal, and through two pipes it does not; an error output that takes no writes (2<&0 at the terminal) ends no line, so cnsdebug ends it; and a write that fails or words that cannot be read end it with the system\'s message and 1, as its page says', () => {
+  const b = city()
+  const s = replSession(host())
+  put('mixed.cns', 'put_byte(65); eprintln(2);\nprint(3);\n', b, s)
+  const begun = ['mixed.cns: stopped before its first order (words lists what you can type)', 'line 1 of <main>: put_byte(65); eprintln(2);', 'cnsdebug> step']
+  const words = "printf 'step\\nquit\\n' | "
+  assert.deepEqual(all(`${words}cnsdebug mixed.cns 2>&1 | cat`, b, s), [...begun, 'A2', 'line 2 of <main>: print(3);', 'cnsdebug> quit'])
+  assert.deepEqual(all(`${words}cnsdebug mixed.cns 2>&1 | tee both.txt > /dev/null; cat both.txt`, b, s), [...begun, 'A2', 'line 2 of <main>: print(3);', 'cnsdebug> quit'])
+  // The error output into a pipe of its own, or a file, is a place of its own.
+  assert.deepEqual(all(`{ ${words}cnsdebug mixed.cns 2>&1 >&3 | cat > err.txt; } 3>&1 | cat; cat err.txt`, b, s), [...begun, 'A', 'line 2 of <main>: print(3);', 'cnsdebug> quit', '2'])
+  assert.deepEqual(all(`${words}cnsdebug mixed.cns 2> err.txt | cat; cat err.txt`, b, s), [...begun, 'A', 'line 2 of <main>: print(3);', 'cnsdebug> quit', '2'])
+  // The keyboard's end takes no writes: the program's error line is lost, and the line it left part written is ended.
+  assert.deepEqual(all('cnsdebug mixed.cns 2<&0', b, s), begun.slice(0, 2))
+  assert.deepEqual(all('step', b, s), ['A', 'line 2 of <main>: print(3);'])
+  assert.deepEqual(all('quit', b, s), [])
+  // A write that fails, or words that cannot be read, end it as the kernel ends any program.
+  assert.deepEqual(all("printf 'quit\\n' | cnsdebug mixed.cns > /dev/full; echo $?", b, s), ['!cnsdebug: no space left on device', '1'])
+  assert.deepEqual(all('cnsdebug mixed.cns <&-; echo $?', b, s), [...begun.slice(0, 2), '!cnsdebug: bad file descriptor', '1'])
+  assert.ok(CNS_MANUAL.cnsdebug.replace(/\s+/g, ' ').includes("1, with the system's message, when what it writes could not be written or its words could not be read (a full disk, a closed descriptor)."))
+})
+
+test('cnsdebug: its page and the language\'s page say what it does: which words say where the run stands, what an answer repeats, how the run comes to a loop\'s line, and when a line of words gives status 2 (only away from the terminal)', () => {
+  const b = city()
+  const s = replSession(host())
+  put('squares.cns', SQUARES, b, s)
+  put('walls.cns', WALLS, b, s)
+  const page = CNS_MANUAL.cnsdebug.replace(/\s+/g, ' ')
+  const doc = readFileSync(DOC, 'utf8').replace(/\s+/g, ' ')
+  assert.ok(page.includes('After each word that runs the program, and after here and restart, cnsdebug says where the run stands.'), 'the page')
+  assert.ok(doc.includes('After each word that runs the program (`go`, `step`, `over`, `out`, `order`, and an empty line that repeats one) and after `here` and `restart`, it says where the run stands'), 'the language\'s page')
+  assert.ok(doc.includes('an answer repeats at most 40 characters of a word, a number or a name it does not know, and shows a name, a type, an order or a source line cut after 120 characters'))
+  assert.ok(doc.includes('at a line of words with no line end in its first 65,536 bytes, and after an internal error'))
+  // Only away from the terminal: there a typed line is read whole, however long, and refused (sixth review).
+  assert.ok(page.includes('A line of words holds at most 1024 bytes, and away from the terminal one with no line end in its first 65536 bytes ends cnsdebug.'))
+  assert.ok(page.includes('2 away from the terminal at a line of words with no line end in its first 65536 bytes, and after an internal error.'))
+  assert.ok(doc.includes('away from the terminal at a line of words with no line end in its first 65,536 bytes, and after an internal error'))
+  assert.deepEqual(all('cnsdebug squares.cns', b, s), ['squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;'])
+  assert.deepEqual(all('x'.repeat(WORD_LINE_READ + 1), b, s), [`a line of words holds at most ${WORD_LINE} bytes`])
+  assert.deepEqual(all('here', b, s), ['line 4 of <main>: let mut total = 0;', 'next order: 0000  PUSH 0', 'steps so far: 0'])
+  assert.deepEqual(all('quit', b, s), [])
+  assert.deepEqual(all('echo $?', b, s), ['0'])
+  assert.ok(doc.includes("So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of its own."))
+  // Seventh review: a break whose loop's block ends on its line comes to the code after the loop there a second time;
+  // a loop inside a query's where comes to its line on each pass (stepper.test.ts holds both); locals shows each name
+  // once; and a way that gave up begins again where the run stands.
+  assert.ok(doc.includes("(not after a `return;` or `continue;` in it, nor after a `break;` but in the layout below)"))
+  assert.ok(!doc.includes("(not after a `return;`, `break;` or `continue;` in it)"))
+  assert.ok(doc.includes("the jump past the `if`'s block lands on the loop's step or jump back instead, and the run comes to the loop's line."))
+  assert.ok(doc.includes("a loop that ends by a `break;` on that line (`break; } print(n);`, or `break; } } print(n);` from an `if`'s block) has come to the line already, so the run comes to it a second time there, answered `line N` (the start of a stretch), not `part way through`, and `step` and a mark on the line stop at both."))
+  assert.ok(doc.includes('only a loop written inside the `where` comes to its own line again, on each pass, as any loop does.'))
+  assert.ok(doc.includes('| `locals` | each parameter and local of the running fn that holds a value where the run stands, each name once: where a block or a `for` inside the fn names one again, only the inner one, which `show` reads too |'))
+  assert.ok(page.includes('locals each name once: where a block or a for names one again, only the inner one, which show reads too.'))
+  assert.ok(doc.includes('Each begins where the run stands, a repeat too: after `over` or `out` gives up inside a call (`still on line 3 of fn spin after 1000000 steps: ...`), another `over` starts inside that call and stops at its next line, and `out` runs until the fn the run stands in returns.'))
+  assert.ok(page.includes('say where the run still is; the next one begins there, so after over gives up inside a call, the next over stops inside it, and out runs until the fn the run stands in returns.'))
+  // Eighth review: a mark stops out on the way, as it stops go and over (stepper.test.ts holds it); the CHANGELOG says a
+  // `loop {` line is come to only after a pass that runs to the end of its body, as the language's page does; and
+  // WORD_LINE's comment says what readWords does with a longer line away from the terminal.
+  assert.ok(doc.includes('| `out` | run until the running fn has returned (a mark still stops it, in that fn or in a call it makes); refused in `<main>` |'))
+  assert.ok(page.includes('over and out stop at a mark on the way, as go does, so out can stop before the running fn returns.'))
+  const changelog = readFileSync(CHANGELOG, 'utf8').replace(/\s+/g, ' ')
+  assert.ok(changelog.includes('a `loop {` line with its body below it at its jump back, after each pass that runs to the end of its body, a statement before the loop on that line or not;'))
+  assert.ok(doc.includes('after each pass that runs to the end of the body'))
+  const source = readFileSync(new URL('./cnsbin.ts', import.meta.url), 'utf8').replace(/\n \* /g, ' ')
+  assert.ok(source.includes('The most bytes a line of words may hold; a longer line is refused, but away from the terminal one that runs on for WORD_LINE_READ bytes with no line end ends cnsdebug instead.'))
+  assert.ok(!source.includes('a longer line is read to its end and refused'))
+  // The words that neither run the program nor are here or restart say nothing of where it stands.
+  const said = all("printf 'mark 7\\nmarks\\nshow total\\nlocals\\nglobals\\ncalls\\nlines 1\\nunmark 1\\nwords quit\\nquit\\n' | cnsdebug squares.cns", b, s)
+  assert.deepEqual(said.slice(2).filter((l) => /^(part way through )?line \d+ of /.test(l)), ['line 4 of <main>: let mut total = 0;'], 'only calls names the line, as its answer')
+  // A last line of words with no line end is read: the status is the run's own.
+  assert.deepEqual(all("printf 'go' | cnsdebug walls.cns > /dev/null 2>&1; echo $?; printf 'quit' | cnsdebug walls.cns > /dev/null; echo $?", b, s), ['1', '0'])
+})
+
+test('cnsdebug: one snapshot of the city for a program that reads it, taken at the start and kept for every restart; none for one that does not', () => {
+  const b = city()
+  const s = replSession(host())
+  put('city.cns', CITY, b, s)
+  put('squares.cns', SQUARES, b, s)
+  b.tabled = 0
+  assert.deepEqual(all("printf 'go\\nrestart\\ngo\\nrestart\\ngo\\n' | cnsdebug city.cns | grep -v '^cnsdebug> '", b, s), [
+    'city.cns: stopped before its first order (words lists what you can type)', 'line 1 of <main>: print(query cars where speed > 5.0);',
+    '1', 'the run ended with status 0 after 14 steps',
+    'the run starts again', 'line 1 of <main>: print(query cars where speed > 5.0);',
+    '1', 'the run ended with status 0 after 14 steps',
+    'the run starts again', 'line 1 of <main>: print(query cars where speed > 5.0);',
+    '1', 'the run ended with status 0 after 14 steps',
+  ])
+  assert.equal(b.tabled, 1, 'one read of the city')
+  all('echo go | cnsdebug squares.cns', b, s)
+  assert.equal(b.tabled, 1, 'none for a program that does not read it')
+  // A read that fails is the run's error, as for cns: nothing ran, 1, and no word was read.
+  b.soa = { tables: () => { throw new Error('the columns are being rebuilt') } }
+  assert.deepEqual(all("printf 'go\\nleft for cat\\n' | sh -c 'cnsdebug city.cns; echo $?; cat'", b, s), ["!city.cns: the city's tables could not be read: the columns are being rebuilt", '1', 'go', 'left for cat'])
+})
+
+test('cnsdebug: words from a file read as words from a pipe; nothing past the line of the last word it took is read from the input; a line of exactly WORD_LINE bytes is a word; and a console command typed alone is still the console\'s own', () => {
+  const b = city()
+  const s = replSession(host())
+  const os = osOf(s)
+  put('squares.cns', SQUARES, b, s)
+  put('words.txt', 'mark square\ngo\n\nlocals\nstep\n\ncalls\nquit\n', b, s)
+  const piped = all('cat words.txt | cnsdebug squares.cns; echo $?', b, s)
+  assert.deepEqual(piped, [
+    'squares.cns: stopped before its first order (words lists what you can type)', 'line 4 of <main>: let mut total = 0;',
+    'cnsdebug> mark square', 'mark 1 on fn square, line 2: n * n',
+    'cnsdebug> go', 'mark 1: line 2 of fn square: n * n',
+    'cnsdebug>',
+    'cnsdebug> locals', 'n: i32 = 1',
+    'cnsdebug> step', 'line 3 of fn square: }',
+    'cnsdebug>', '1 1', 'line 7 of <main>: total += square(i);',
+    'cnsdebug> calls', 'line 7 of <main>: total += square(i);',
+    'cnsdebug> quit',
+    '0',
+  ])
+  assert.deepEqual(all('cnsdebug squares.cns < words.txt; echo $?', b, s), piped)
+  // Read a byte at a time: what follows the line of quit is left for the next reader, after a long line too, and a
+  // refusal before the first word reads none.
+  put('rest.txt', 'quit\nleft for cat\n', b, s)
+  assert.deepEqual(all("sh -c 'cnsdebug squares.cns > /dev/null; cat' < rest.txt", b, s), ['left for cat'])
+  assert.deepEqual(all(`printf 'go 5\\n%s\\nstep\\nquit\\nleft in the pipe\\n' ${'y'.repeat(WORD_LINE + 5)} | sh -c 'cnsdebug squares.cns > /dev/null; cat'`, b, s), ['left in the pipe'])
+  assert.deepEqual(all("printf 'quit\\n' | sh -c 'cnsdebug nope.cns; cat'", b, s), ['!cnsdebug: nope.cns: no such file or directory', 'quit'])
+  // WORD_LINE bytes are a word (an unknown one, its echo cut); one more is refused whole.
+  const z = 'z'.repeat(WORD_LINE)
+  assert.deepEqual(all(`printf '%s\\n%sz\\n' ${z} ${z} | cnsdebug squares.cns | tail -n 4`, b, s), [`cnsdebug> ${z}`, `no word '${'z'.repeat(40)}...': words lists them`, `cnsdebug> ${z}`, `a line of words holds at most ${WORD_LINE} bytes`])
+  // With CR LF line ends the same: the carriage return before a line end is a blank and no byte of the words, so
+  // WORD_LINE bytes and a CR LF are a word, one more byte is refused, and so is a CR with a byte after it.
+  assert.deepEqual(all(`printf '%s\\r\\n%sz\\r\\n%s\\rz\\r\\nquit\\r\\n' ${z} ${z} ${z} | cnsdebug squares.cns | tail -n 7`, b, s), [`cnsdebug> ${z}`, `no word '${'z'.repeat(40)}...': words lists them`, `cnsdebug> ${z}`, `a line of words holds at most ${WORD_LINE} bytes`, `cnsdebug> ${z}`, `a line of words holds at most ${WORD_LINE} bytes`, 'cnsdebug> quit'])
+  put('here.txt', `here${' '.repeat(WORD_LINE - 4)}\r\nquit\r\n`, b, s)
+  assert.deepEqual(all('cnsdebug squares.cns < here.txt | tail -n 5', b, s), ['cnsdebug> here', 'line 4 of <main>: let mut total = 0;', 'next order: 0000  PUSH 0', 'steps so far: 0', 'cnsdebug> quit'])
+  all('cnsdebug squares.cns', b, s)
+  assert.deepEqual(all(z, b, s), [`no word '${'z'.repeat(40)}...': words lists them`])
+  assert.deepEqual(all('stats', b, s), ["no word 'stats': words lists them"])
+  assert.deepEqual(all('quit', b, s), [])
+  // Inside cnsdebug a console command is a word; typed alone at the prompt it is the console's own, as without the layer.
+  const bare = replSession()
+  for (const line of ['stats', 'laws', 'noir', 'noir words', 'noir asm print(1 + 2);', 'noir print(1);']) {
+    assert.deepEqual(run(line, b, [], s), run(line, b, [], bare), line)
+  }
+  assert.equal(os.next(), null, 'each was the console\'s own: nothing went to the shell')
+})
+
 /** The language's page, whose section "Programs in files" the last test runs. */
 const DOC = new URL('../../../docs/crimson-noir-script.md', import.meta.url)
+const CHANGELOG = new URL('../../../CHANGELOG.md', import.meta.url)
 
 /** What a line put on the screen, both outputs together as the terminal shows them: its result, then what the layer had queued. */
 function screen(line: string, b: TerminalBridge, s: ReplSession): string[] {
@@ -731,6 +1118,8 @@ test('docs are tests: every example of "Programs in files" in docs/crimson-noir-
   let typed = 0
   /** Typed lines that run cnslist: the part "Listing one: cnslist" is typed into this console after the parts above. */
   let listed = 0
+  /** Typed lines that run cnsdebug: the part "Stepping through one: cnsdebug" comes after the listing. */
+  let debugged = 0
   for (let i = 0; i < lines.length; i++) {
     const open = /^```(.*)$/.exec(lines[i])
     if (open === null) continue
@@ -752,6 +1141,7 @@ test('docs are tests: every example of "Programs in files" in docs/crimson-noir-
         assert.deepEqual(screen(body[k].slice(2), b, s), body.slice(k + 1, next), body[k])
         typed++
         if (/\bcnslist\b/.test(body[k])) listed++
+        if (/\bcnsdebug\b/.test(body[k])) debugged++
         k = next
       }
     }
@@ -759,4 +1149,5 @@ test('docs are tests: every example of "Programs in files" in docs/crimson-noir-
   }
   assert.ok(files >= 8 && typed >= 15, `${files} files written and ${typed} lines typed`)
   assert.ok(listed >= 6, `${listed} typed lines run cnslist`)
+  assert.ok(debugged >= 4, `${debugged} typed lines run cnsdebug`)
 })

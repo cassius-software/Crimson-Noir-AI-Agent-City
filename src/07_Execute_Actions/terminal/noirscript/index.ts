@@ -17,7 +17,8 @@
  * that re-enters `run` on the same session gets "session busy" instead of corrupting the run in progress. The directory
  * imports nothing from outside itself (the air gap), and nothing in it reaches a clock, a random source, the network or
  * the DOM. A program kept in a file is the language's other surface (program.ts: `compileProgram`, then a run of its own
- * per start, in turns); it shares the language and never a session.
+ * per start, in turns); it shares the language and never a session. `startStepper` steps through a run of such a
+ * program by words (stepper.ts, over debug.ts's run with its own copy of the code), which cnsdebug types into it.
  * What breaks if it is removed? The console's `noir` command has no language behind it.
  */
 import type { Decl, FnSig, NoirFault } from './ast.ts'
@@ -39,6 +40,8 @@ export { INTRINSIC_NAMES } from './intrinsics.ts'
 export { f32Text } from './format.ts'
 export { FILE_LIMITS, MAX_SOURCE, compileProgram } from './program.ts'
 export type { NoirCompiled, NoirListing, NoirOut, NoirProgram, NoirRun, NoirStart, NoirStop } from './program.ts'
+export { startStepper } from './stepper.ts'
+export type { NoirDebugStart, NoirStepper, NoirStepperTurn } from './stepper.ts'
 
 /**
  * What one line gave: the lines printed, the first error if any, the instructions it took, the names it declared,

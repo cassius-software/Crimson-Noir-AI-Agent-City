@@ -2,10 +2,10 @@
 
 This is the language the console's `noir` command runs (`MANUAL.md` says how to reach it). The implementation is
 `src/07_Execute_Actions/terminal/noirscript/`: `lexer.ts`, `ast.ts`, `parser.ts`, `types.ts`, `compiler.ts`, `vm.ts`,
-`intrinsics.ts`, `disasm.ts`, `format.ts`, `program.ts` and `input.ts` (a program kept in a file: "Programs in files"
-below), and `index.ts` (the public face), with the tests `lexer.test.ts`, `parser.test.ts`, `types.test.ts`,
-`vm.test.ts`, `session.test.ts`, `fuzz.test.ts`, `airgap.test.ts`, `resume.test.ts`, `lines.test.ts`,
-`program.test.ts` and `listing.test.ts` beside them.
+`intrinsics.ts`, `disasm.ts`, `format.ts`, `program.ts`, `input.ts`, `debug.ts` and `stepper.ts` (a program kept in a
+file, and a run of one stepped through: "Programs in files" below), and `index.ts` (the public face), with the tests
+`lexer.test.ts`, `parser.test.ts`, `types.test.ts`, `vm.test.ts`, `session.test.ts`, `fuzz.test.ts`, `airgap.test.ts`,
+`resume.test.ts`, `lines.test.ts`, `program.test.ts`, `listing.test.ts` and `stepper.test.ts` beside them.
 Nothing in that directory imports from outside it (the air gap the console keeps), and every type is defined there.
 Where this text said less than the implementation had to decide, the decision is marked **pinned** here and held by
 a test.
@@ -78,6 +78,10 @@ export const FILE_LIMITS: NoirLimits   // { steps: 100_000_000, out: Number.MAX_
 export function compileProgram(source: string, name: string): NoirCompiled   // the whole file, or its first error
 export type { NoirCompiled, NoirListing, NoirOut, NoirProgram, NoirRun, NoirStart, NoirStop } from './program.ts'
 // NoirProgram.listing(plain): the orders it compiled to as lines, `noir asm`'s when plain ("Listing one: cnslist")
+// Stepping through a run (stepper.ts and debug.ts; see "Stepping through one: cnsdebug"):
+export function startStepper(program: NoirProgram, opts: NoirDebugStart): NoirStepper   // never throws
+export type { NoirDebugStart, NoirStepper, NoirStepperTurn } from './stepper.ts'
+// NoirStepper: start(), word(line), more() -> NoirStepperTurn { out, going, done }; status; steps
 ```
 
 ## Lexical structure (`lexer.ts`)
@@ -246,7 +250,8 @@ Overload resolution is by argument types; a mismatch names the signatures: "min:
 - The compiler emits straight-line code for `select`/`mask` (no branch); `&& ||` branch (short-circuit by definition).
 - `disasm.ts`: one line per instruction `0012  ADD_F32X4` / `0013  CALL fib 1` / `0007  JMP_IF_NOT 0021`, plus a header
   per function; `asm()` returns these lines as `out`. `annotate` lists a program file's function with its line table
-  read out, a note before each stretch of a line's code (`cnslist`: "Listing one: cnslist").
+  read out, a note before each stretch of a line's code (`cnslist`: "Listing one: cnslist"). `orderAt` gives the one
+  line of the order at a pc, as the listing reads it (`cnsdebug`'s `here`).
 
 ## Printing (`format.ts`)
 - i32/u32 decimal; bool `true`/`false`; f32 via `f32Text`: the shortest `toPrecision(p)` for p in 1..9 whose
@@ -277,11 +282,12 @@ Overload resolution is by argument types; a mismatch names the signatures: "min:
 A program can also be kept in a file and run by `cns`, a program in `/bin` of the console's operating layer
 (`docs/console-operating-layer.md`). `program.ts` compiles and runs it, `input.ts` holds its input and the number
 grammar its arguments share, and `src/07_Execute_Actions/terminal/cnsbin.ts` is `cns` itself, which joins the language
-to the layer's programs: neither folder imports the other. `cnslist`, beside it, lists the orders a file compiles to.
-`man cns`, `man cnslist` and `man noir` are the pages. In the examples, `$ ` starts a line typed at the prompt and the
-lines under it are what the terminal shows, both outputs in the order they come. `cnsbin.test.ts` types every example
-of this section, in order, into one console with the layer and no city (every table empty, as in the console alone),
-and compares what it shows with what is written here.
+to the layer's programs: neither folder imports the other. `cnslist`, beside it, lists the orders a file compiles to,
+and `cnsdebug` steps through a run of one (`debug.ts` and `stepper.ts` hold its runs and its words). `man cns`,
+`man cnslist`, `man cnsdebug` and `man noir` are the pages. In the examples, `$ ` starts a line typed at the prompt and
+the lines under it are what the terminal shows, both outputs in the order they come. `cnsbin.test.ts` types every
+example of this section, in order, into one console with the layer and no city (every table empty, as in the console
+alone), and compares what it shows with what is written here.
 
 ### Two surfaces, one language
 A `noir` line is compiled on the *line surface*, and a file on the *file surface*: the same language with the words
@@ -611,6 +617,235 @@ fn <main>() -> void  frame 0 stack 2
 0005  LOAD_GLOBAL 0 1
 0008  PUSH 1
 ```
+
+### Stepping through one: `cnsdebug`
+`cnsdebug [-i input] [-s steps] file [argument ...]` reads a file and checks and compiles all of it as `cns` does, then
+starts the program stopped before its first order and reads words from its input, a line at a time, at the prompt
+`cnsdebug> `. The words after the file are the program's arguments, `-s` sets the step budget as for `cns`, and the
+program's input is the whole file `-i` names, read before the run starts (at most 1,048,576 bytes), or empty. The input
+of `cnsdebug` holds the words, so neither the program nor its input can be `-`. After each word that runs the program
+(`go`, `step`, `over`, `out`, `order`, and an empty line that repeats one) and after `here` and `restart`, it says where
+the run stands: `line 5 of <main>: TEXT` before the first order of a stretch of the line table, `part way through line 6
+of <main>: TEXT` anywhere else in one, `the end of <main>` where no line is (an empty file), a fn by `fn NAME`, and each
+source line as `cnslist` notes it. What the program writes comes out as it runs, among the lines of `cnsdebug`; when the
+program has written part of a line, `cnsdebug` ends that line before it says anything; where the two outputs reach one
+place (the terminal, one file, or one pipe, as in `2>&1 | tee log.txt`), a line the program ends on its error output
+ends it too. One file opened twice for them (`> out.txt 2>> out.txt`) is taken as one place as well, and there each
+output writes over the other whatever `cnsdebug` does. Away from the terminal each line of words is shown after the
+prompt, before its answer, so a transcript reads as it would at the terminal; a carriage return before a line end is a
+blank, so a words file with CR LF line ends reads as one with LF. A line of words holds at most 1,024 bytes, its line
+end and a carriage return before it not counted (a longer one is refused), and away from the terminal a line with no
+line end in its first 65,536 bytes ends `cnsdebug` with status 2.
+
+| word | what it does |
+|---|---|
+| `mark LINE`, `mark FN` | stop each time the run comes to that line, in every fn; or each time a call enters fn FN, before its first order |
+| `unmark N`, `unmark all` | take mark N off, or every mark; a mark's number is never given to another |
+| `marks` | list the marks |
+| `go`, `go STEPS` | run on to a mark, the end of the run or a failure; with STEPS, stop once that many more steps have run |
+| `step` | run until the run comes to a line, in any fn: the next line, a call's first line, or the same line on a loop's next pass |
+| `over` | as `step`, but never stopping inside a call made since it began, even once its fn has returned (a mark still stops it) |
+| `out` | run until the running fn has returned (a mark still stops it, in that fn or in a call it makes); refused in `<main>` |
+| `order` | run one order, as `cnslist` lists them |
+| `here` | where the run stands, the order it runs next and the steps it has taken |
+| `lines`, `lines LINE` | nine lines of the source around where the run stands, or around LINE, with `<- here` and each mark |
+| `show NAME`, `show NAME[i]`, `show NAME[i][j]` | a variable of the running fn, or a global, as `print` shows it; or one element of an array, a vector or a column; or an element of that element, as deep as the indexes go; inside a query's `where`, where a column of its table goes by its bare name, the column at the row the `where` reads |
+| `locals` | each parameter and local of the running fn that holds a value where the run stands, each name once: where a block or a `for` inside the fn names one again, only the inner one, which `show` reads too |
+| `globals` | each global, in the order written (one whose `let` has not run yet holds zeros) |
+| `calls` | the running fn and its line, then each fn that called it and the line of the call |
+| `restart` | the run again from the start, with the same arguments, input and city; the marks stay |
+| `words`, `words WORD` | the list of words, or more about one |
+| `quit` | leave `cnsdebug`; the end of its input does the same |
+
+An empty line repeats the last `step`, `over`, `out` or `order`. Each begins where the run stands, a repeat too: after
+`over` or `out` gives up inside a call (`still on line 3 of fn spin after 1000000 steps: ...`), another `over` starts
+inside that call and stops at its next line, and `out` runs until the fn the run stands in returns. A failure shows
+what `cns` shows for it, on the error
+output, and the run stays as it stood: `here`, `calls`, `locals` and `show` read the frames and the variables of the
+failed run, each variable that held a value at the order that failed (the last order of a block too). A run whose
+setup failed (an arena too small to start) ran no order, and `cnsdebug` says so instead of reading it. `marks`,
+`locals`, `globals` and `calls` show at most 64 and count the rest, and `lines` names at most 64 marks on a line; an
+answer repeats at most 40 characters of a word, a number or a name it does not know, and shows a name, a type, an order
+or a source line cut after 120 characters. A value and its type are worked out only as far as they are shown, so a
+value thousands of arrays deep costs `locals` what one of 1,024 characters does.
+
+```console
+$ printf 'mark third\ngo\nlocals\ngo\nstep\ncalls\nshow i\nshow xs[2]\n' | cnsdebug walls.cns; echo $?
+walls.cns: stopped before its first order (words lists what you can type)
+line 5 of <main>: let xs = [10, 20, 30];
+cnsdebug> mark third
+mark 1 on fn third, line 3: xs[i]
+cnsdebug> go
+mark 1: line 3 of fn third: xs[i]
+cnsdebug> locals
+xs: [i32; 3] = [10, 20, 30]
+i: i32 = 2
+cnsdebug> go
+30
+mark 1: line 3 of fn third: xs[i]
+cnsdebug> step
+walls.cns:3: index 3 out of bounds (len 3)
+      xs[i]
+  in fn third, called from walls.cns:7
+the run failed after 16 steps: calls, locals and show say how it stood
+cnsdebug> calls
+line 3 of fn third: xs[i]
+  called from line 7 of <main>: print(third(xs, 3));
+cnsdebug> show i
+i: i32 = 3
+cnsdebug> show xs[2]
+xs[2]: i32 = 30
+1
+$ printf 'mark 6\ngo\nstep\n\n\nover\nhere\nlines\nunmark all\ngo\n' | cnsdebug squares.cns
+squares.cns: stopped before its first order (words lists what you can type)
+line 4 of <main>: let mut total = 0;
+cnsdebug> mark 6
+mark 1 on line 6: print(i, square(i));
+cnsdebug> go
+mark 1: line 6 of <main>: print(i, square(i));
+cnsdebug> step
+line 2 of fn square: n * n
+cnsdebug>
+line 3 of fn square: }
+cnsdebug>
+1 1
+line 7 of <main>: total += square(i);
+cnsdebug> over
+line 5 of <main>: for i in 1..4 {
+cnsdebug> here
+line 5 of <main>: for i in 1..4 {
+next order: 0050  LOAD_LOCAL 0 1
+steps so far: 27
+cnsdebug> lines
+    1  fn square(n: i32) -> i32 {
+    2    n * n
+    3  }
+    4  let mut total = 0;
+    5  for i in 1..4 {  <- here
+    6    print(i, square(i));  <- mark 1
+    7    total += square(i);
+    8  }
+    9  print(total);
+cnsdebug> unmark all
+mark 1 taken off
+cnsdebug> go
+2 4
+3 9
+14
+the run ended with status 0 after 91 steps
+$ seq 3 > three.txt; printf 'mark 7\ngo\nshow total\nunmark 1\ngo\nquit\n' | cnsdebug -i three.txt sum.cns
+sum.cns: stopped before its first order (words lists what you can type)
+line 3 of <main>: let mut total = 0;
+cnsdebug> mark 7
+mark 1 on line 7: while has_input() { total += read_i32(); }
+cnsdebug> go
+mark 1: line 7 of <main>: while has_input() { total += read_i32(); }
+cnsdebug> show total
+total: i32 = 0
+cnsdebug> unmark 1
+mark 1 taken off
+cnsdebug> go
+6
+the run ended with status 0 after 36 steps
+cnsdebug> quit
+$ cnsdebug - < walls.cns; cnsdebug -i - walls.cns; echo $?
+cnsdebug: the program must be a file: the input holds the words
+cnsdebug: -i must name a file: the input holds the words
+2
+```
+
+The run comes to a line, for a mark on it, `step` and `over`, where the line table starts a stretch of the line's code,
+except at a stretch that only leaves a line it has a stretch of already: a `while`'s jump back after its body and an
+`if`'s jump past its `else`, which the compiler puts under the statement's line again after a block on later lines.
+There it comes to the line the jump lands on, or leaves the fn. Where two blocks end on one line (`} }`, the statements
+around them begun on one line too), the outer statement's code follows the inner one's jump in that stretch, and is
+taken as a stretch of its own: an outer `for`'s step is where the run comes to the line after each pass (as it is with
+one statement a line), and an outer jump only leaves the line as well, so a `break;` out of the inner loop that lands
+on it comes to the line it goes on to. A `return;`,
+`break;` or `continue;` that starts a later stretch of a line (`print(n); } else { return; }`) is that line's own code,
+and the run comes to the line there.
+`<main>`'s return after its last statement is never where the run comes to a line: after it the run has ended. And
+where a loop's jump back lands inside the stretch it jumps from (a loop written on one line), it comes to the line there
+on each pass; a `query` loops over its table's rows as well, but it is one expression, and its line is come to once,
+even where its `where` holds an `if` over several lines (each row comes to the lines of the branch it runs); only a
+loop written inside the `where` comes to its own line again, on each pass, as any loop does.
+So a mark on a loop's line stops at a `while`'s compare each time it runs; and before a `for` starts, then at its
+compare each time it runs when it is written on one line, or at its step after each pass when its body has lines of
+its own. A `loop {` whose body is on the lines below it has no code of its own on its line but its jump back, where
+the run comes to the line even when a statement comes before the loop on it: a mark there stops at the jump back after
+each pass that runs to the end of the body, so never before the loop's first pass (the statement before it stops it
+once), nor after a pass that ends in `continue;` or `break;` (a loop that leaves in its first pass never stops it
+there); written on one line, a `loop` is come to before each pass. Where a block of an `if` ends part way through a later line than the `if`'s own
+and a statement follows it there (`print(2); } print(3);`), that statement is where the jump past the block lands: the
+run comes to the line there on the path that jumps past the block (when the condition skips a `then` block with no
+`else`, or after the `then` block, past an `else` block), and on the path through the block, already on that line, it
+comes to it a second time when the block runs to its end (not after a `return;` or `continue;` in it, nor after a
+`break;` but in the layout below). So does an `if` used as a value whose
+`then` block is on the statement's line and whose `else` block goes on over later lines
+(`let label = if n == 0 { 1 } else {`, then `0` and `};`): the compiler puts the rest of the statement after it (here
+the store into `label`) under the statement's line again, so the run comes back to the line there after the `else`
+block, and on the `then` path, which never left the line, it comes to it a second time. Where the block of a loop
+around an `if` ends on the line where the `if`'s block does, right after it (`break; } } print(n);`), the jump past
+the `if`'s block lands on the loop's step or jump back instead, and the run comes to the loop's line. And the code
+after a loop on the line where the loop's block ends, a later line than the loop's own (`} print(n);`), starts a
+stretch of that line, where the run comes to the line when the loop ends; a loop that ends by a `break;` on that line
+(`break; } print(n);`, or `break; } } print(n);` from an `if`'s block) has come to the line already, so the run comes
+to it a second time there, answered `line N` (the start of a stretch), not `part way through`, and `step` and a mark
+on the line stop at both.
+
+```cns passes.cns
+let mut total = 0;
+for i in 0..3 { total += i; }
+print(total);
+```
+
+```console
+$ printf 'mark 2\ngo\ngo\nshow i\ngo\ngo\ngo\ngo\n' | cnsdebug passes.cns
+passes.cns: stopped before its first order (words lists what you can type)
+line 1 of <main>: let mut total = 0;
+cnsdebug> mark 2
+mark 1 on line 2: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> show i
+i: i32 = 0
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+mark 1: part way through line 2 of <main>: for i in 0..3 { total += i; }
+cnsdebug> go
+3
+the run ended with status 0 after 52 steps
+```
+
+A mark changes no step. `cnsdebug` writes a mark into its run's own copy of a function's code, never into the program's
+(vm.ts `BREAK`, an order the compiler never emits); the VM meets it only in its switch's default case and stops before
+it without taking a step, and `cnsdebug` runs the order the mark covers alone before writing the mark again. So a run
+stopped at marks takes the steps it takes without them, the steps `cns -t` counts: `stepper.test.ts` holds that over a
+corpus with a mark on every line, and `fuzz.test.ts` holds that every stop, with marks on every order or by each word
+that runs, stands where a plain run stands after as many steps, over hundreds of seeded programs. A mark on a fn is
+written over each call of the fn and stops the run once the call has entered it, before its first order, so a loop that
+opens the fn's body stops it once a call, not on each pass (a mark on the loop's line stops it there); `fuzz.test.ts`
+holds that a mark on every fn stops the run where each call enters its fn and nowhere else. The variables come
+from each function's locals table, which `compileProgram` asks the compiler for beside the line table: each parameter
+and local with its type, its cells in the frame and the orders where it holds its value (a local of a fn's body itself
+up to the fn's closing brace, where `step` stops before the fn returns); the code is the same with the table as without
+it, and a noir line is compiled with neither. `go` runs in turns of 16,384 steps, as `cns` does, and
+`step`, `over`, `out` and `order`, which run one order at a time, in turns of 2,048; each turn queues at most 65,536
+characters of the program's output and the characters of its last order, its bytes handed on in one piece, and gives
+the program at most 65,536 bytes of its input, 8,192 at a time as it asks for more (as `cns` reads it), and `step`,
+`over` and `out` give up after 1,000,000 steps and say where the run still is, so a word never holds the page, and
+Ctrl+C ends `cnsdebug` (130) at the end of a turn. A program that reads the city gets one snapshot when `cnsdebug`
+starts, kept for every `restart`. The status is the program's own once it ended, 1 once it failed, and 0 when the words
+ended before the run did; 2 when nothing ran (a wrong call, a file or an input that could not be read, a file that did
+not compile), away from the terminal at a line of words with no line end in its first 65,536 bytes, and after an
+internal error, which `cnsdebug` answers as `NAME: internal error: MESSAGE` instead of throwing. It is 1 as well when
+the city's tables could not be read for the program, and, with the system's message, when what `cnsdebug` writes
+cannot be written (a disk that fills, or `/dev/full`) or its words cannot be read (a closed input), as for `cns`.
 
 ### Limits
 - `FILE_LIMITS`: 100,000,000 steps unless `-s` gives another budget (from 1 to 1,000,000,000); 262,144 cells (1 MiB,

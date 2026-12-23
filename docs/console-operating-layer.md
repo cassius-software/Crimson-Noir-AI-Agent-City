@@ -26,7 +26,7 @@ this page was written.
 The console's prompt is two things at once. It is the city's console, as it always was: `help` lists its commands
 (`stats`, `time`, `quality` and the rest), and each of them, typed alone, runs exactly as it did before the layer
 existed. It is also a small operating system of its own: a tree of directories with a disk that is kept between
-visits, 69 programs in `/bin` that read and write files, and a shell that joins them with pipes, redirections,
+visits, 70 programs in `/bin` that read and write files, and a shell that joins them with pipes, redirections,
 variables, loops and scripts. The city's commands take part in that shell, so `stats --once | grep fps` works, and
 the city can be read as files under `/proc/city` and set by writing to files under `/sys/city`.
 
@@ -484,11 +484,11 @@ reading is made when it is read, so two reads can differ. `man city` is the user
 
 ## The programs
 
-`/bin` holds 69 programs: the 66 of the six program files below, `sh`, the shell itself, and `cns` and `cnslist`,
-which the console adds (`terminal/cnsbin.ts`: one runs a program written in Crimson Noir Script, the other lists the
-orders it compiles to). The console's manual holds 73 pages: one for each of those 66, the three topic pages of
-`manual.ts` (`intro`, `sh`, `files`), and `city`, `cns`, `cnslist` and `noir`, which the console adds. Each line below
-says what the programs do and the gaps their own pages admit.
+`/bin` holds 70 programs: the 66 of the six program files below, `sh`, the shell itself, and `cns`, `cnslist` and
+`cnsdebug`, which the console adds (`terminal/cnsbin.ts`: one runs a program written in Crimson Noir Script, one lists
+the orders it compiles to, and one steps through a run of it). The console's manual holds 74 pages: one for each of
+those 66, the three topic pages of `manual.ts` (`intro`, `sh`, `files`), and `city`, `cns`, `cnslist`, `cnsdebug` and
+`noir`, which the console adds. Each line below says what the programs do and the gaps their own pages admit.
 
 **Files** (`fileutils.ts`, 19):
 
@@ -733,10 +733,11 @@ and 643 with the three around it. The browser's real IndexedDB is not exercised 
   program can print lines and nothing else. `/usr/apps` is on the path and empty.
 - **No networking.** Nothing in the folder can reach the network, by rule.
 - **Programs written in Crimson Noir Script are still small.** `cns` (`terminal/cnsbin.ts`) runs one from a file,
-  with its arguments, its input, its two outputs and an exit status, and `cnslist` lists the orders it compiles to
+  with its arguments, its input, its two outputs and an exit status, `cnslist` lists the orders it compiles to, and
+  `cnsdebug` steps through a run of it, with marks by line or fn, the open calls and the running fn's variables
   (`docs/crimson-noir-script.md`, "Programs in files"). Still missing: integer types smaller than a cell (bytes,
   16-bit) and structs, pointers, calls that open, read and write files (a program has its arguments, its input and its
-  two outputs only), a tool that steps through a run, and compiled files, so each run compiles its source again.
+  two outputs only), and compiled files, so each run compiles its source again.
 - **A secret the shell builds from parts is in no typed line.** `"ask" key sk-$(cat part)` or `"${P}..."` hands the
   command a key that appears in no history entry as such, so the entry stays as typed (the expression, not the key),
   as the scrollback above already shows it.
