@@ -122,6 +122,7 @@ import { Onboarding, type Outcome } from './07_Execute_Actions/onboarding/Onboar
 import { CONCIERGE_NAME, loadMapChoice, loadOnboarding, mapWanted, needsOnboarding, onboardingPackFor, placeWanted, saveMapChoice, type MapChoice, type SavedOnboarding } from './07_Execute_Actions/onboarding/script.ts'
 import { personChat, SLOANE_REWORD_MS, scriptedVoice, sloaneChat, sloaneVoice, type Chat, type Voice } from './07_Execute_Actions/onboarding/voice.ts'
 import { ConciergeSpeaker, conciergeBridge, synthEnv, type ConciergeOut } from './07_Execute_Actions/onboarding/speaker.ts'
+import { NitrousVoice } from './07_Execute_Actions/nitrousVoice.ts'
 import { heardNow } from './07_Execute_Actions/onboarding/heard.ts'
 import { familyOf, useMentor } from './07_Execute_Actions/onboarding/useMentor.ts'
 import { FirstWalkCard } from './07_Execute_Actions/onboarding/FirstWalk.tsx'
@@ -1687,6 +1688,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     /** Whether the HUD has had its first snapshot (the veil lifts on it), and how many frames in a row have thrown. */
     let shown = false
     let throws = 0
+    /** When Sloane says the nitrous is on (nitrousVoice.ts): asked at each HUD reading. */
+    const nitrousVoice = new NitrousVoice()
     /** Stops watching for the page's return after a graphics reset in the background (reloadWhenVisible). */
     let unwatch = noop
 
@@ -1725,6 +1728,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           if (storeOpenRef.current !== null && ((s.customer.shop?.index ?? -1) !== storeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeStore()
           // Out of the home whose card is open, or into a headset, the doorstep card goes the same way.
           if (homeOpenRef.current !== null && ((s.customer.home?.room ?? -1) !== homeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeHome()
+          // Sloane says the nitrous is on as a burn lights, never over a line of hers or a conversation in the street;
+          // the toast shows her words where no voice can be heard (on the next reading).
+          const lit = nitrousVoice.next(s.customer.nitrous?.burning === true, now, speaker.speaking || talkingRef.current)
+          if (lit) { void speaker.speak(lit); engine.toast('Sloane', lit) }
           shown = true
         }
         throws = 0

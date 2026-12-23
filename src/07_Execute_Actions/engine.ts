@@ -90,13 +90,15 @@ import {
   readDeviceHints, tierRange,
   type DeviceHints, type DeviceProfile, type HardwareClass, type QualityKnobs,
 } from '../05_Observe_Environment/governor.ts'
-import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, type CarTuning, type VehicleKind } from './car.ts'
+import { CAR_TUNE_RANGE, chassisBox, clampTuning, kindOf, nitrousReading, type CarTuning, type VehicleKind } from './car.ts'
 import { itemById } from './storeCatalog.ts'
 import { floorRefusal, furnishEye, homeInstances, homePlaced, homeSeats, homeSolids, roomName, staffFigures, type Draft, type FloorWhere, type HomeSeat, type StaffPost } from './homeView.ts'
 import { FleetView } from './fleetView.ts'
 import { BuiltCars } from './builtCar.ts'
 import type { Build } from './carBuild.ts'
 import { EMPTY_GARAGE, type Garage } from '../05_Observe_Environment/garageStore.ts'
+import { BurnView } from './burnView.ts'
+import { flashStep, rushExposure, rushFov, rushShutter, rushStep, rushTremor, rushVignette, type RushMode, type Tremor } from './rush.ts'
 import { CraftView } from './craftView.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
 import { RigView } from './rigView.ts'
@@ -133,7 +135,7 @@ import { CAPTION_REFRESH, SPEECH, Soundscape, VOICE, sharedAudioContext, wallsBe
 import { bounces, boxGrid, roomAt, shadowOf, type BoxGrid, type Room } from './acoustics.ts'
 import { CaptionTrack, captionText } from './captions.ts'
 import { ring0Stats, type HardwareReport, type TerminalBridge } from './terminal/bridge.ts'
-import { familyOf, modeGlyph, type glyph } from './glyphs.ts'
+import { familyOf, glyph, modeGlyph } from './glyphs.ts'
 import { OFF_SCREEN, screenPoint, type ScreenPoint } from './screenPoint.ts'
 import { PING_KINDS, PING_WORDS, PingBoard, pickPing, pingLine, rallyPlan, type Ping, type Pick, type PingKind, type RallyRequest } from '../08_Swarm/ping.ts'
 import { blankScan, CHEST_AT, HEAD_AT, LABEL_ABOVE, nearestPeople, TALK_JUMP, TALK_POOL, TALK_WALL_CHECKS, talkScore, type TalkEye } from '../08_Swarm/talkLink.ts'
@@ -263,14 +265,16 @@ export type EngineConfig = EngineOptions & {
 /**
  * Guardrail haptics (rumble 0..1, sent through the HAL bus, which picks WebHID or the Gamepad API and never
  * awaits the device): a steady low hum while the L2 limiter withholds throttle, and a short strong thump on
- * the rising edge of a First-Law hold or a full manual brake (both decided in the physics realm).
+ * the rising edge of a First-Law hold or a full manual brake (both decided in the physics realm). `burn` is no
+ * guardrail's: the grips shake while the nitrous burns, wherever the guardrails leave the motors still.
  */
-const HAPTICS = { limiter: 0.2, pulse: 1, pulseMs: 180, hold: 0.6 } as const
+const HAPTICS = { limiter: 0.2, pulse: 1, pulseMs: 180, hold: 0.6, burn: 0.4 } as const
 /**
  * The lightbar's words (brand/tokens.json): crimson at rest, amber while the limiter leans on the wheels (caution,
- * the swarm's second role), white for the thump (the First Law taking the car, or a full brake).
+ * the swarm's second role), white for the thump (the First Law taking the car, or a full brake), and the flame's own
+ * blue while the nitrous burns and no guardrail speaks.
  */
-const LIGHTBAR = { rest: 0xe8203a, limited: 0xd89a2a, thump: 0xffffff } as const
+const LIGHTBAR = { rest: 0xe8203a, limited: 0xd89a2a, thump: 0xffffff, burn: 0x3a9cff } as const
 /**
  * How soon after player 1 pressed the door key a car they sat down in counts as their own boarding, ms. The realm
  * answers within a few steps; a seat taken later than this, or one no key press asked for (a room's correction, a
@@ -309,7 +313,7 @@ const RIG_SLOT_WORD = 3
  * Split screen: how far apart players 1..3 spawn along the sidewalk beside player 0, m, and each player's audio pools
  * (audio.ts Design B: smaller car-voice and murmur pools per head keep the panner count near forty for four players).
  */
-const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2 } as const
+const SPLIT = { spawnGap: 1.5, voices: 3, beds: 2, burns: 1 } as const
 /**
  * Whether three's WebGPU canvas viewport is measured from the bottom-left corner (viewports.ts originBottomLeft). The
  * WebGPU backend hands setViewport/setScissor straight to the pass, whose origin is the top-left corner: no flip.
@@ -349,12 +353,16 @@ interface PlayerView {
   readonly audio: Soundscape
   /** The 2 m cell this head was last found in (its room). */
   listenerCell: number
+  /** A nitrous burn's hold on this head's picture (rush.ts): its level, the flash of its first instant, and whether the tank burned last frame. */
+  rush: number
+  flash: number
+  lit: boolean
 }
 
 /** One soundscape's frame, mutated in place every tick; car slots keep fleet order (voice hysteresis is by index). */
 function audioFrameOf(cars: number): AudioFrame {
   const list = []
-  for (let i = 0; i < cars; i++) list.push({ x: 0, z: 0, heading: 0, speed: 0, player: false })
+  for (let i = 0; i < cars; i++) list.push({ x: 0, z: 0, heading: 0, speed: 0, player: false, burn: -1 })
   return {
     dt: 0,
     listener: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
@@ -569,6 +577,8 @@ export class Engine {
   /** The page's end of the physics realm: numbers in, numbers out. */
   private readonly sim: SimClient
   private readonly view: FleetView
+  /** A nitrous burn seen from outside (burnView.ts): the flames at the tailpipes and their light on the road. */
+  private readonly burnView: BurnView
   /** The scheduled craft of the realm's craft stream and the loop's structure (craftView.ts); null without craft (a lite boot, a region). */
   private readonly craftView: CraftView | null
   /** The promoted pedestrians' rigs from the realm's rig stream: who wears which slot, and the capsules on ?rigs=capsules. */
@@ -755,6 +765,17 @@ export class Engine {
   /** The head's pose while the mirror camera draws a frame (present() alone sees the orbit; the listener keeps the head). */
   private readonly headPos = new Vector3()
   private readonly headRot = new Quaternion()
+  /**
+   * A nitrous burn's hold on the picture (rush.ts): the post chain's vignette level, the lens each camera was built
+   * with, the tremor's scratch and the head's pose it is laid over (put back after the draw), the system's word on
+   * reduced motion, and the direct path's exposure before the burn's flash.
+   */
+  private readonly rushLevel: UniformNode<'float', number>
+  private readonly lensFov: number
+  private readonly tremor: Tremor = { x: 0, y: 0, yaw: 0, pitch: 0 }
+  private readonly steady = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 }
+  private readonly calm: MediaQueryList | null = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
+  private exposureBase = 1
   /** The swarm's short-term memory (08_Swarm/shortTerm.ts): the last few moments between each recruit and the player, this visit only. */
   private readonly moments = new ShortTermMemory()
   /** Ghost-mode collision's passages (contact.ts): the city's poles, the passage pulse, and the nearest pedestrian's
@@ -1025,7 +1046,7 @@ export class Engine {
   readonly ao: AmbientOcclusion | null
 
   private constructor(p: {
-    canvas: HTMLCanvasElement; gpu: Gpu; world: World; crowd: CrowdCull; sim: SimClient; view: FleetView; built: BuiltCars; craftView: CraftView | null; rigView: RigView; profile: DeviceProfile
+    canvas: HTMLCanvasElement; gpu: Gpu; world: World; crowd: CrowdCull; sim: SimClient; view: FleetView; built: BuiltCars; burnView: BurnView; rush: UniformNode<'float', number>; craftView: CraftView | null; rigView: RigView; profile: DeviceProfile
     hardware: HardwareClass; hints: DeviceHints; kernelWhy: 'refused' | 'lost' | 'asked' | 'family' | null; kernelKept: boolean
     post: RenderPipeline; volumetrics: Volumetrics; cinema: CinemaPost | null; vision: VisionUniform; sceneSamples: 0 | 4; ao: AmbientOcclusion | null; crowdFrameSeconds: UniformNode<'float', number>; crowdGaze: UniformNode<'vec4', Vector4>; crowdRigs: (stream: Float32Array | null) => void; crowdTalk: (who: Float32Array, weight: Float32Array) => void; ghost: GhostView
     options: EngineConfig; quality: QualityRig; places: RegionPlaces | null; landmark: Landmark | null; streets: StreetGrid | null; rooms: readonly Workplace[]; shops: readonly Shop[]
@@ -1058,6 +1079,9 @@ export class Engine {
     this.sim = p.sim
     this.view = p.view
     this.built = p.built
+    this.burnView = p.burnView
+    this.rushLevel = p.rush
+    this.lensFov = p.world.camera.fov
     this.craftView = p.craftView
     this.rigView = p.rigView
     this.post = p.post
@@ -1111,7 +1135,7 @@ export class Engine {
     // per context); alone, player 1's soundscape owns its context and its listener is the head, as ever.
     const players = p.options.players
     const share = players > 1 ? sharedAudioContext() : null
-    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds }) : new Soundscape())
+    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, burns: SPLIT.burns }) : new Soundscape())
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
@@ -1439,6 +1463,9 @@ export class Engine {
       if (sim.meta.agents !== options.agents) throw new Error(`the physics worker simulates ${sim.meta.agents} pedestrians, the page draws ${options.agents}`)
       const view = new FleetView(sim.meta.kind, sim.meta.paint, world.night, world.matrixMode.globalState)
       view.sync(sim.state.poses)
+      // A nitrous burn from outside (burnView.ts): in the scene from the start and hidden until a wheel is first taken,
+      // so its two materials are built then and the boot's first frame does not carry them.
+      const burnView = new BurnView(world.night)
       // The scheduled craft (the realm's craft stream; craftView.ts): the page builds the realm's own network again, from
       // the same seed and boxes (in a region with a street window, the window's network from the same seed, window, craft
       // boxes and bounds: transit.ts windowNetwork), for the loop's deck, the pads and the cars of a set; the view throws
@@ -1457,6 +1484,7 @@ export class Engine {
       const rigShapes = sim.meta.rigSlots > 0 ? rigView.meshes : []
       const rigMeshes = options.rigCapsules ? rigShapes : []
       world.scene.add(...view0.meshes, ...view.bodies, view.wheels, ...rigMeshes)
+      world.scene.add(...burnView.meshes)
       // The cars that wear a build (builtCar.ts): an empty group until the operator takes a car whose body style has one.
       const built = new BuiltCars(view, sim.meta.paint, world.night, world.matrixMode.globalState)
       world.scene.add(built.group)
@@ -1465,9 +1493,11 @@ export class Engine {
       const netView = new NetView()
       world.scene.add(netView.people, netView.cars)
       const ghost = createGhost({ boxes: world.boxes, furniture: world.sensors, suv: sim.meta.suv, crowdPos: view0.pos, agents: options.agents, rigs: rigShapes })
+      // The camera's motion alone for the re-ordered buildings, and for a burn's light on the road: the road under the
+      // pool does not move with the car.
       const chainOf = (samples: 0 | 4): ReturnType<typeof buildPost> =>
-        buildPost(gpu.renderer, world.scene, world.camera, options.cinema === false ? null : { resorted: world.resorted }, ghost, { sceneSamples: samples, ao: aoBuilt })
-      let { pipeline: post, volumetrics, cinema, vision, ao, release } = chainOf(sceneSamples)
+        buildPost(gpu.renderer, world.scene, world.camera, options.cinema === false ? null : { resorted: [...world.resorted, burnView.pool] }, ghost, { sceneSamples: samples, ao: aoBuilt })
+      let { pipeline: post, volumetrics, cinema, vision, ao, rush, release } = chainOf(sceneSamples)
 
       const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight)
       gpu.renderer.setSize(w, h, false)
@@ -1502,7 +1532,7 @@ export class Engine {
           console.warn(`[aa] the 4x scene pass failed WebGPU validation (${refused.message}); the chain is rebuilt at 1x`)
           release()
           sceneSamples = 0
-          ;({ pipeline: post, volumetrics, cinema, vision, ao, release } = chainOf(sceneSamples))
+          ;({ pipeline: post, volumetrics, cinema, vision, ao, rush, release } = chainOf(sceneSamples))
           gpu.device.pushErrorScope('validation')
           post.render()
           const retry = await gpu.device.popErrorScope()
@@ -1542,7 +1572,7 @@ export class Engine {
             : kernels.plan.by === 'family' && ran === kernels.plan.from ? 'family' : 'refused'
       const kernelKept = kernels.plan.by === 'address' && remembered
       const engine = new Engine({
-        canvas, gpu, world, crowd, sim, view, rigView, profile, hardware, hints, post, volumetrics, cinema, vision, sceneSamples, ao, crowdFrameSeconds: view0.frameSeconds, crowdGaze: view0.gazeTarget, crowdRigs: (stream) => view0.rigs(stream), crowdTalk: (who, weight) => view0.talk(who, weight), ghost, options, kernelWhy, kernelKept,
+        canvas, gpu, world, crowd, sim, view, rigView, profile, hardware, hints, post, volumetrics, cinema, vision, sceneSamples, ao, crowdFrameSeconds: view0.frameSeconds, crowdGaze: view0.gazeTarget, crowdRigs: (stream) => view0.rigs(stream), crowdTalk: (who, weight) => view0.talk(who, weight), ghost, options, kernelWhy, kernelKept, burnView, rush,
         quality: { governor, targets, applied, mask, live }, places, landmark, streets, start: spawn,
         // What hides a person for talking: a generated region's window buildings (the craft boxes, the plan among them)
         // as well as the world's boxes, which in a region are the plan alone; the city's boxes are its buildings.
@@ -1632,7 +1662,7 @@ export class Engine {
     const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight)
     return {
       seat, camera, rig, frustum, projScreen, planes, eye: { x: 0, y: 0, z: 0 }, rect: { x: 0, y: 0, width: w, height: h },
-      carHeading: 0, foot, drive, sound, audio, listenerCell: Number.NaN,
+      carHeading: 0, foot, drive, sound, audio, listenerCell: Number.NaN, rush: 0, flash: 0, lit: false,
     }
   }
 
@@ -2806,7 +2836,7 @@ export class Engine {
         // Touch names its buttons in words, so "Handbrake handbrake" would read twice: it says what each one does.
         this.toast(kindOf(ev.kind).name, this.glyphs === 'touch'
           ? `${g('throttle')} to drive · ${g('brake')} to brake or reverse · ${g('interact')} to leave`
-          : `${g('throttle')} / ${g('brake')} throttle and brake · ${g('handbrake')} handbrake · ${g('interact')} to leave`)
+          : `${g('throttle')} / ${g('brake')} throttle and brake · ${g('handbrake')} handbrake · ${glyph('nitrous', this.glyphs, this.input.hand)} nitrous · ${g('interact')} to leave`)
         // Piloting, for a car the player boarded with the door key (stamped where frame() takes it). A room's
         // correction, a script's or a harness's interact() and the debug hook never stamp it, so they earn nothing.
         if (!ev.room && performance.now() - this.doorPressedAt < DOOR_DEED_MS) {
@@ -3368,6 +3398,8 @@ export class Engine {
       hold = st.haptics.limited ? HAPTICS.hold : 0
       snap = thump ? HAPTICS.pulse : 0
       lightbar = thump ? LIGHTBAR.thump : st.haptics.limited ? LIGHTBAR.limited : LIGHTBAR.rest
+      // The nitrous burning, where no guardrail speaks: the grips shake and the bar shows the flame's blue.
+      if (rumble === 0 && st.nitrous?.[0]?.burning === true) { rumble = HAPTICS.burn; lightbar = LIGHTBAR.burn }
     }
     // A check's taps (checkCue) on the motors alone, and only while no guardrail signal holds them: the limiter's hum
     // and the thump win, and the hold, the snap and the lightbar never carry a cue. Haptics off stills every
@@ -3392,6 +3424,15 @@ export class Engine {
     // Hardware hears only audited states: the worker sends a state after its Ring-0 audit, a panic instead of one.
     this.trigger.set(trigger)
     this.rumble(rumble, hold, snap, lightbar)
+    // A burn's hold on each head's picture (rush.ts): up while that player's tank burns, away after it; the flash on
+    // the frame it lights. Stepped every animation frame, drawn or not, like the head.
+    for (let k = 0; k < this.views.length; k++) {
+      const v = this.views[k]
+      const lit = (st.drivings[k] ?? -1) >= 0 && st.nitrous?.[k]?.burning === true
+      v.flash = flashStep(v.flash, lit && !v.lit, dt)
+      v.lit = lit
+      v.rush = rushStep(v.rush, lit, dt)
+    }
 
     // First person only: the camera is the avatar's head (eye level on foot, the driver's seat in a car). Posed on
     // every animation frame, drawn or not: recruitment reads it, the audio listener is it, and the car carries it.
@@ -3497,6 +3538,10 @@ export class Engine {
       cam.lookAt(mirror.at.x, mirror.at.y, mirror.at.z)
       cam.updateMatrixWorld()
     }
+    // A nitrous burn's lens and tremor (rush.ts), before anything reads the camera for this draw; never under the
+    // mirror or the draft camera, whose eye is not the head's.
+    const rushMode = this.rushMode()
+    const trembling = this.rushOn(this.views[0], nowMs, rushMode, !mirror)
     this.projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     // The camera's own conventions: WebGPU's [0, 1] clip depth, reversed since the renderer asked for it (world.ts
     // createRenderer); without them the near and far planes come out as WebGL's and, reversed, swap.
@@ -3511,6 +3556,12 @@ export class Engine {
       this.view.sync(st.poses)
       // After the fleet's: each built car to its pose, and its vehicle out of the fleet's meshes.
       this.built.sync(st.poses)
+      // The flames of the cars whose nitrous burns, out of the pipes each came with or the tips its build wears, and
+      // each one's lamp in its cabin, the fleet's car or the built one; none of it in rain mode, whose light is the
+      // falling code's alone.
+      this.burnView.sync(st.poses, this.sim.meta.kind, st.drivings, st.nitrous, st.simTime, !this.matrixOn, this.built)
+      this.view.cabinLamps(st.drivings, this.burnView)
+      this.built.cabinLamps(st.drivings, this.burnView)
       if (st.craft) this.craftView?.sync(st.craft)
       this.fresh = false
     }
@@ -3523,6 +3574,11 @@ export class Engine {
     this.crowd.step({ camera: { x: cam.position.x, y: cam.position.y, z: cam.position.z }, planes: this.planes, global: this.world.matrixMode.state })
     // The signal lights run on the worker's clock: the same one its cars and its pedestrians obey.
     this.sun = this.world.update(this.hours, st.simTime, focusX, focusZ)
+    // The exposure the world just set for the direct path, and a burn's first instant over it (the cinema chain's own
+    // is expose()'s); the vignette's level for the post chain.
+    this.exposureBase = this.gpu.renderer.toneMappingExposure
+    this.gpu.renderer.toneMappingExposure = this.exposureBase * rushExposure(this.views[0].flash, rushMode)
+    this.rushLevel.value = rushVignette(this.views[0].rush, rushMode)
     // Sun shafts: the camera matrices are final (head rig) and the sun colour is this frame's.
     updateVolumetrics(this.volumetrics, cam, this.sun, this.world.sun.color)
     this.volumetrics.strength.value = this.quality.live.volumetrics ? this.volumetricsScale : 0
@@ -3555,6 +3611,7 @@ export class Engine {
     }
     if (post) this.post.render()
     else this.gpu.renderer.render(this.world.scene, cam)
+    if (trembling) this.rushOff(this.views[0])
     if (mirror) {
       // The draft camera as drawn, for pickCell: its world transform and inverse projection, before the head goes back.
       if (!this.showroom && this.furnishHome !== null) {
@@ -3587,6 +3644,11 @@ export class Engine {
   /** One split-screen viewport after player 1's: the crowd cull for its camera, the sky on its head, its scissored draw. */
   private presentView(v: PlayerView): void {
     const cam = v.camera
+    // This head's own burn (rush.ts), on the clock of the frame being drawn: its lens and tremor before its cull, its
+    // flash on the exposure of its draw.
+    const rushMode = this.rushMode()
+    const trembling = this.rushOn(v, this.lastDrawnMs, rushMode, true)
+    this.gpu.renderer.toneMappingExposure = this.exposureBase * rushExposure(v.flash, rushMode)
     v.projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     v.frustum.setFromProjectionMatrix(v.projScreen, cam.coordinateSystem, cam.reversedDepth)
     packFrustumPlanes(v.frustum.planes, v.planes)
@@ -3595,6 +3657,7 @@ export class Engine {
     this.world.follow(cam)
     this.frameView(v)
     this.gpu.renderer.render(this.world.scene, cam)
+    if (trembling) this.rushOff(v)
   }
 
   /**
@@ -3748,16 +3811,57 @@ export class Engine {
     mark.x = cam.position.x; mark.y = cam.position.y; mark.z = cam.position.z; mark.seat = seat
     const scale = exposureFor(this.marked ? this.lastMark : null, mark, interval, post)
     const cut = scale === 0
-    c.shutter.exposure.value = scale
+    // A burn holds the shutter open longer (rush.ts), never past the whole interval.
+    const rushMode = this.rushMode()
+    c.shutter.exposure.value = Math.min(1, scale * rushShutter(this.views[0].rush, rushMode))
     this.crowdFrameSeconds.value = cut ? 0 : interval / 1000
     c.previousViewProjection.value.copy(this.lastViewProjection)
     c.nd.value = ndStopsFor(this.sun.daylight)
-    c.exposure.value = this.world.tuning.exposure
+    c.exposure.value = this.world.tuning.exposure * rushExposure(this.views[0].flash, rushMode)
     this.lastViewProjection.copy(this.projScreen)
     this.lastPresentMs = nowMs
     Object.assign(this.lastMark, mark)
     this.marked = post
     if (cut) this.cuts++
+  }
+
+  /** What a burn may ask of the cameras now: nothing of them under a headset, no motion where the system asks for less, else all of it. */
+  private rushMode(): RushMode {
+    return this.rig.headset ? 'headset' : this.calm?.matches ? 'calm' : 'full'
+  }
+
+  /**
+   * A nitrous burn's hold on one head's camera for the draw about to happen (rush.ts). The lens opens to the level's
+   * field of view and stays as set until the level moves it (so every reader of the projection sees the lens the
+   * frame was drawn through). The tremor is laid on the camera for this draw alone, across and up in the camera's own
+   * frame and about its yaw and pitch (never a roll): rushOff() takes it off after the draw, so the listener, the gaze
+   * and the ping keep the head. Returns whether a tremor was laid on. Under a headset the camera is the wearer's: nothing.
+   */
+  private rushOn(v: PlayerView, nowMs: number, mode: RushMode, tremble: boolean): boolean {
+    if (mode === 'headset') return false
+    const cam = v.camera
+    const fov = rushFov(this.lensFov, v.rush, mode)
+    if (cam.fov !== fov) {
+      cam.fov = fov
+      cam.updateProjectionMatrix()
+    }
+    const t = this.tremor
+    if (!tremble || !rushTremor(nowMs / 1000, v.rush, t, mode)) return false
+    const s = this.steady, e = cam.matrixWorld.elements
+    s.x = cam.position.x; s.y = cam.position.y; s.z = cam.position.z
+    s.pitch = cam.rotation.x; s.yaw = cam.rotation.y; s.roll = cam.rotation.z
+    cam.position.set(s.x + e[0] * t.x + e[4] * t.y, s.y + e[1] * t.x + e[5] * t.y, s.z + e[2] * t.x + e[6] * t.y)
+    cam.rotation.set(s.pitch + t.pitch, s.yaw + t.yaw, s.roll)
+    cam.updateMatrixWorld()
+    return true
+  }
+
+  /** The head's own pose back on its camera after a draw rushOn() trembled. */
+  private rushOff(v: PlayerView): void {
+    const cam = v.camera, s = this.steady
+    cam.position.set(s.x, s.y, s.z)
+    cam.rotation.set(s.pitch, s.yaw, s.roll)
+    cam.updateMatrixWorld()
   }
 
   /**
@@ -3785,6 +3889,12 @@ export class Engine {
       // given a voice. Nothing hides a car from its own driver, wherever the camera behind it has got to.
       const dx = c.x - ex, dz = c.z - ez
       c.shade = i === driving || !(dx * dx + dz * dz <= EARSHOT * EARSHOT) ? 0 : shadowOf(this.shadows, ex, ey, ez, c.x, VOICE.height, c.z)
+      c.burn = -1
+    }
+    // The tank of each car whose nitrous burns (audio.ts BURN): a driven car's, this player's or another's at the table.
+    for (let k = 0; k < st.drivings.length; k++) {
+      const n = st.nitrous?.[k], c = f.cars[st.drivings[k]]
+      if (c && n?.burning) c.burn = n.tank
     }
     f.crowd.near = this.crowd.stats.drawnNear; f.crowd.waiting = st.crowd.stats.waiting; f.crowd.crossing = st.crowd.stats.crossing
     f.daylight = this.sun.daylight
@@ -4065,6 +4175,7 @@ export class Engine {
     const z = driving ? p[o + POSE.z] : st.avatar.z
     const heading = driving ? p[o + POSE.heading] : this.avatarHeading
     const speed = driving ? p[o + POSE.speed] : 0
+    const nitrous = driving ? st.nitrous?.[0] ?? null : null
     const phase = ((st.simTime % SIGNAL.cycle) + SIGNAL.cycle) % SIGNAL.cycle
     const next = [SIGNAL.ewGreen, SIGNAL.ewAmber, SIGNAL.nsGreen, SIGNAL.cycle].find((b) => b > phase) ?? SIGNAL.cycle
     const kernel = this.kernelStats()
@@ -4127,6 +4238,8 @@ export class Engine {
         clock, daylight: this.sun.daylight, viewYaw: this.input.yaw,
         district: this.places ? this.regionPlace(x, z) : `${districtName(x, z)} · ${ordinal(Math.round(x / CITY.pitch) + 1)} Ave & ${ordinal(Math.round(z / CITY.pitch) + 1)} St`,
         speedKmh, gear,
+        // The driven car's nitrous tank; in a network room the realm keeps the valve shut (simCore.ts), so it is not shown.
+        ...(nitrous && !this.netRoom && { nitrous: nitrousReading(nitrous.tank, nitrous.burning) }),
         x, z, heading, signalEW: signalFor('ew', st.simTime), signalNS: signalFor('ns', st.simTime), signalRemaining: next - phase,
         region: this.regionName,
         streets: this.streets !== null,

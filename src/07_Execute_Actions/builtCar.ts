@@ -34,7 +34,7 @@ import { CABIN_GLOWS, GLOWS, PAINTS, STOCK, accentHex, fitBuild, isStock, paintH
 import { WHEEL_TUCK, archOf, kitShapes, kitTriangles, stanceOf, wheelSpec, type Stance, type WheelSpec } from './carKit.ts'
 import { PROFILES } from './carProfile.ts'
 import { DISSOLVE_COLOR } from './dissolve.ts'
-import { beaconOf, beaconPulse, bodyRegions, carBodyGeometry, type FleetView } from './fleetView.ts'
+import { beaconOf, beaconPulse, bodyRegions, cabinLampLight, carBodyGeometry, type FleetView } from './fleetView.ts'
 import { POSE } from './simProtocol.ts'
 
 type F = Node<'float'>
@@ -370,6 +370,8 @@ export interface BuildUniforms {
   /** rgb and the mode: 0 steady, 1 breathing, 2 pulse, 3 chase. */
   glow: UniformNode<'vec4', Vector4>
   brake: UniformNode<'float', number>
+  /** The nitrous lamp in the cabin, 0..1 (fleetView.ts cabinLampLight; BuiltCars.cabinLamps sets it each frame). */
+  burn: UniformNode<'float', number>
   /** The code dissolve's amounts: the body's, and the wheels'. */
   dissolve: UniformNode<'float', number>; wheelDissolve: UniformNode<'float', number>
 }
@@ -383,7 +385,7 @@ export function createBuildUniforms(): BuildUniforms {
     paint: v3(), accent: v3(), surface: v4(), shift: v2(), twoTone: f(), roofLine: f(), trim: v4(), trimSurface: v2(), glass: v3(), glassSurface: v2(), cabin: v4(), cabinGlow: v3(),
     head: v3(), tailMode: f(), running: v4(), vinyl: v3(), vinylColour: v3(), vinyl2: v3(), vinyl2Colour: v3(), kit: v4(), kitSurface: v3(),
     rimA: v4(), rimB: v4(), rimC: v4(), rimColour: v3(), rimSurface: v2(), rimLip: v4(), wall: v4(), cap: f(), rimRadius: v2(), caliper: v4(), glow: v4(),
-    brake: f(), dissolve: f(), wheelDissolve: f(),
+    brake: f(), burn: f(), dissolve: f(), wheelDissolve: f(),
   }
 }
 
@@ -522,7 +524,8 @@ export function builtBodyMaterial(kind: VehicleKind, u: BuildUniforms, night: Ni
   let lamps: V3 = select(head, u.head.mul(nightGlow.mul(6)), select(tailOn, tailGlow, select(brow, u.running.xyz.mul(2.5), vec3(0))))
   if (kind.lights === 'interior') lamps = select(glass, vec3(1.0, 0.75, 0.45).mul(night.mul(0.6)), lamps)
   else if (kind.lights === 'beacon') lamps = select(beaconOf(kind.id, p, y), vec3(1.0, 0.45, 0.05).mul(beaconPulse().mul(5).add(0.5)), lamps)
-  mat.emissiveNode = select(frontFacing, lamps, u.cabinGlow.mul(night.mul(0.3).add(0.04)))
+  // Inside: the lining's own light, and over it the nitrous lamp while the tank burns, as in a car the fleet draws.
+  mat.emissiveNode = select(frontFacing, lamps, u.cabinGlow.mul(night.mul(0.3).add(0.04)).add(cabinLampLight(p, y, u.burn)))
   if (matrixMode) applyMatrixMode(mat, matrixMode)
   applyCodeDissolve(mat, u.dissolve as unknown as F, positionLocal.mul(0), DISSOLVE_COLOR.cars)
   return mat
@@ -851,6 +854,19 @@ export class BuiltCars {
       car.uniforms.dissolve.value = bodies[car.index] ?? 0
       const w = car.index * 4
       car.uniforms.wheelDissolve.value = Math.max(wheels[w] ?? 0, wheels[w + 1] ?? 0, wheels[w + 2] ?? 0, wheels[w + 3] ?? 0)
+    }
+  }
+
+  /**
+   * The nitrous lamps of the built cars (fleetView.ts cabinLamps lights the fleet's own instances, which a built car
+   * is not drawn by): a built car that local player k drives (`drivings[k]`) takes slot k's level from `of`
+   * (burnView.ts heat), and one nobody drives is dark.
+   */
+  cabinLamps(drivings: readonly number[], of: { heat(k: number): number }): void {
+    for (const car of this.cars) {
+      if (!car) continue
+      const k = car.index >= 0 ? drivings.indexOf(car.index) : -1
+      car.uniforms.burn.value = k >= 0 ? of.heat(k) : 0
     }
   }
 

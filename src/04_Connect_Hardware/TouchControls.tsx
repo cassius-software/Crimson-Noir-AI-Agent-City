@@ -5,7 +5,7 @@
  * Why does this file exist? It is the touch Supplier for phones and tablets: a smoked-glass, thumb-sized
  * overlay with a floating virtual stick on the left (walk, or steer + throttle), drag on the right half to
  * turn the first-person head (yaw and pitch), and context buttons — Enter/Exit car when relevant, Run on
- * foot, Brake, Handbrake and Reset while driving, and Ping (a mark where the head looks) in both modes. A Menu
+ * foot, Brake, Handbrake, Nitrous and Reset while driving, and Ping (a mark where the head looks) in both modes. A Menu
  * button beside them opens what a keyboard reaches with one key and a phone has no key for: the Ring-0 console (and
  * through it `ask`, the agents and every setting), the model file kept in this page (the browser's file picker), the
  * clock an hour back or on, ghost view, rain mode, the microphone, and hiding the HUD. Only its own controls take pointer events, so
@@ -152,6 +152,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
   useEffect(() => () => {
     input.setTouchButton('brake', false)
     input.setTouchButton('handbrake', false)
+    input.setTouchButton('nitrous', false)
   }, [input, driving])
   useEffect(() => () => input.setTouchStick(0, 0), [input])
 
@@ -161,6 +162,7 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
       input.setTouchStick(0, 0)
       input.setTouchButton('brake', false)
       input.setTouchButton('handbrake', false)
+      input.setTouchButton('nitrous', false)
       reset()
     }
     const onVisibility = () => { if (document.visibilityState === 'hidden') release() }
@@ -230,19 +232,26 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
               {/* A column in portrait: as a row, Ping would sit over the stick's zone on a phone held upright. Under
                   376 px across, Reset and Exit car share a row above the brakes, which stand one over the other. In
                   landscape under 600 px across (a 568 px phone) the row closes up to 8 px gaps, the least two targets may
-                  keep (touchLayout.ts), so it ends clear of the stick's zone with the cluster 24 px in from the edge. */}
+                  keep (touchLayout.ts), so it ends clear of the stick's zone with the cluster 24 px in from the edge.
+                  The Nitrous button is written three times and drawn once (NITROUS_AT): left of the handbrake, and
+                  on a phone held upright beside Exit car or, under 376 px across, beside Ping. */}
               <div className="flex gap-3 portrait:flex-col portrait:items-end landscape:max-[600px]:gap-2">
-                <div className="flex items-center gap-3 landscape:max-[600px]:gap-2">
+                <div className="flex items-center gap-3 portrait:max-[376px]:gap-2 landscape:max-[600px]:gap-2">
                   {menuButton}
                   <TapButton label="Ping" onTap={press(() => input.press('ping'))} />
+                  <HoldButton label="Nitrous" size={NITROUS_AT.ping} button="nitrous" input={input} />
                 </div>
                 <div className="flex gap-3 portrait:flex-col portrait:items-end portrait:max-[376px]:flex-row landscape:max-[600px]:gap-2">
                   <TapButton label="Reset" onTap={press(() => input.press('reset'))} />
-                  <TapButton label="Exit car" onTap={press(() => input.press('interact'))} />
+                  <div className="flex items-center gap-3">
+                    <TapButton label="Exit car" onTap={press(() => input.press('interact'))} />
+                    <HoldButton label="Nitrous" size={NITROUS_AT.exit} button="nitrous" input={input} />
+                  </div>
                 </div>
               </div>
-              <div className="flex items-end gap-3 portrait:max-[376px]:flex-col">
-                <HoldButton label="Handbrake" size={BRAKE_SIZE.handbrake} button="handbrake" input={input} />
+              <div className={`flex items-end gap-3 portrait:max-[376px]:flex-col ${BRAKE_ROW_TIGHT}`}>
+                <HoldButton label="Nitrous" size={NITROUS_AT.row} button="nitrous" input={input} />
+                <HoldButton label="Handbrake" soft={4} size={BRAKE_SIZE.handbrake} button="handbrake" input={input} />
                 <HoldButton label="Brake" size={BRAKE_SIZE.brake} button="brake" input={input} />
               </div>
             </div>
@@ -423,8 +432,9 @@ const SHEET_W = 172
 /**
  * The keyboard's one-key actions for a phone, in a sheet that opens upward from the Menu button's foot, to its left, or,
  * where there is no room to its left (a narrow phone held upright), upward from the button's top with their right edges
- * aligned: it never runs off the screen (its height is capped to the room above, and it scrolls past that; its items
- * keep their height), and it leaves the button showing. Its items act on `click`, a whole tap: the console's has to,
+ * aligned, or 8 px in from the screen's left edge where the button stands too far left for that: it never runs off the
+ * screen (its height is capped to the room above, and it scrolls past that; its items keep their height), and it leaves
+ * the button showing. Its items act on `click`, a whole tap: the console's has to,
  * since iOS raises the keyboard only for a focus made while the tap is handled, and the model file's too, since a
  * browser opens its file picker only while a tap is handled. The clock items leave the sheet open
  * for another hour; the rest close it, as does a tap anywhere else (that tap lands on a backdrop and does nothing more;
@@ -458,7 +468,10 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
         maxHeight: `calc((${Math.round(at.bottom)}px - max(12px, env(safe-area-inset-top, 0px))) / var(--ui-zoom, 1))`,
       }
     : {
-        right: unzoom(Math.max(8, window.innerWidth - at.right)),
+        // Above the button, its right edge on the button's, unless the button stands so far left that the sheet would
+        // run past the screen's left edge (the Menu of a narrow phone at the wheel, with Ping and Nitrous to its
+        // right): then it stands 8 px in from that edge.
+        right: unzoom(Math.max(8, Math.min(window.innerWidth - at.right, window.innerWidth - 8 - SHEET_W * zoom))),
         bottom: unzoom(Math.max(8, window.innerHeight - at.top + 12)),
         maxHeight: `calc((${Math.round(at.top - 12)}px - max(12px, env(safe-area-inset-top, 0px))) / var(--ui-zoom, 1))`,
       }
@@ -529,13 +542,32 @@ function TapButton({ label, onTap, pressed, round, tap }: { label: string; onTap
 }
 
 /**
- * The brakes' sizes (full class strings, so Tailwind sees them): 72 and 84 px, and 64 and 72 px on a short screen (the
- * HUD's and Sloane's short query), where the row above them would otherwise reach up to Sloane's chip under the
- * minimap on a phone in landscape.
+ * The brakes' sizes, their words' size and whether they are drawn (full class strings, so Tailwind sees them): 72 and
+ * 84 px, and 64 and 72 px on a short screen (the HUD's and Sloane's short query), where the row above them would
+ * otherwise reach up to Sloane's chip under the minimap on a phone in landscape. On a short screen under 600 px across
+ * the handbrake is the 48 px a finger needs, its word on two lines: with the Nitrous button beside it, the row still
+ * ends clear of the speedometer, which stands between the thumbs there (Hud.tsx FOOT_CENTRE).
  */
 const BRAKE_SIZE = {
-  handbrake: 'size-[72px] [@media(max-height:499px)]:size-16',
-  brake: 'size-[84px] [@media(max-height:499px)]:size-[72px]',
+  handbrake: 'flex size-[72px] text-[11px] [@media(max-height:499px)_and_(min-width:600px)]:size-16 [@media(max-height:499px)_and_(max-width:599.98px)]:size-12 [@media(max-height:499px)_and_(max-width:599.98px)]:text-[10px]',
+  brake: 'flex size-[84px] text-[13px] [@media(max-height:499px)]:size-[72px]',
+} as const
+/** On a short screen under 640 px across the brakes' row closes up to 8 px gaps, the least two targets may keep. */
+const BRAKE_ROW_TIGHT = '[@media(max-height:499px)_and_(max-width:639.98px)]:gap-2'
+
+/**
+ * The Nitrous button's three places, of which one is drawn at any size (the other two take no room, so the judge and
+ * a finger meet one button). `row`: left of the handbrake, 72 px, 64 on a short screen, and 48 on a short screen
+ * under 640 px across, where the speedometer stands between the thumbs. Held upright under 480 px across, three
+ * brakes in a row would reach over the stick's zone, and a third in their column would lift the cluster into
+ * Sloane's chip on a short phone: there the button is 48 px and rides with the pills, widening and lifting nothing
+ * that was tuned without it. `exit`: beside Exit car, over the brake. `ping`: under 376 px across, where Reset shares
+ * Exit car's row, beside Ping. At 48 px its word is 10 px, so it stays inside the ring in a wide typeface.
+ */
+const NITROUS_AT = {
+  row: 'flex size-[72px] text-[11px] portrait:max-[480px]:hidden [@media(max-height:499px)_and_(min-width:640px)]:size-16 [@media(max-height:499px)_and_(max-width:639.98px)]:size-12 [@media(max-height:499px)_and_(max-width:639.98px)]:text-[10px]',
+  exit: 'hidden size-12 text-[10px] portrait:min-[376px]:max-[480px]:flex',
+  ping: 'hidden size-12 text-[10px] portrait:max-[376px]:flex',
 } as const
 
 /**
@@ -543,7 +575,7 @@ const BRAKE_SIZE = {
  * The pressing pointer owns it (PointerOwner): a second finger landing on it is ignored, and its lifting lets nothing
  * go, so two thumbs never cancel each other's holds; the owner's lift, cancel or lost capture releases it.
  */
-function HoldButton({ label, size, button, input }: { label: string; size: string; button: TouchButton; input: Input }) {
+function HoldButton({ label, size, button, input, soft }: { label: string; /** Its size, its words' size and its display (flex, or hidden where it is not drawn). */ size: string; button: TouchButton; input: Input; /** Where the word may break when the button is narrower than it (a count of letters). */ soft?: number }) {
   const [down, setDown] = useState(false)
   const owner = useRef<PointerOwner | null>(null)
   const own = () => (owner.current ??= new PointerOwner())
@@ -570,9 +602,9 @@ function HoldButton({ label, size, button, input }: { label: string; size: strin
       onPointerCancel={release}
       onLostPointerCapture={release}
       onContextMenu={noMenu}
-      className={`${CONTROL} ${size} flex items-center justify-center rounded-full font-semibold tracking-tight ${label.length > 6 ? 'text-[11px]' : 'text-[13px]'} ${GLASS} ${HELD}`}
+      className={`${CONTROL} ${size} items-center justify-center rounded-full text-center leading-tight font-semibold tracking-tight ${GLASS} ${HELD}`}
     >
-      {label}
+      <span>{soft ? <>{label.slice(0, soft)}<wbr />{label.slice(soft)}</> : label}</span>
     </button>
   )
 }

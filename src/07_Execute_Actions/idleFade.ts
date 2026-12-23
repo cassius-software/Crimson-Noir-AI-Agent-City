@@ -26,11 +26,11 @@
  * - a mouse that moves while it is not captured (`hover`): everything, and whatever lies under the cursor stays up
  *   while the cursor rests on it.
  *
- * Some things hold a group up for as long as they last: driving over the posted limit (speed), the pad's menu
- * (everything: a pad has no way to press a panel, so its menu button is its way to see them all), the cursor resting
- * on a panel. A control that is pressed is lit by the host for as long as it is held and a moment
- * more (FADE.touchLingerMs), alone: holding the stick does not light the buttons. Walking, looking and steering are not
- * news, so the interface rests while the city is played, which is when it was in the way.
+ * Some things hold a group up for as long as they last: driving over the posted limit and a nitrous tank that burns
+ * (speed: the tank's gauge rides the speedometer's foot), the pad's menu (everything: a pad has no way to press a
+ * panel, so its menu button is its way to see them all), the cursor resting on a panel. A control that is pressed is
+ * lit by the host for as long as it is held and a moment more (FADE.touchLingerMs), alone: holding the stick does not
+ * light the buttons. Walking, looking and steering are not news, so the interface rests while the city is played.
  *
  * What never rests is not in a group at all: a card that is read, a prompt that is there because it applies now (Enter
  * vehicle, Browse, Talk), a toast, the captions, the recording's chip, an open microphone's light, ghost view's and
@@ -80,6 +80,8 @@ export interface FadeFacts {
   readonly district: string
   /** Over the posted limit. */
   readonly speeding: boolean
+  /** The driven car's nitrous burns: its gauge on the speedometer is being read. */
+  readonly burning: boolean
   /** The newest ping's id (0 without one), and whether the first walk's marker is up. */
   readonly ping: number
   readonly beacon: boolean
@@ -110,6 +112,7 @@ export function fadeFacts(s: SipocSnapshot, host: { shown: boolean; menu: boolea
     near: !driving && Boolean(s.input.nearVehicle),
     district: s.customer.district.split(' · ')[0],
     speeding: driving && s.customer.speedKmh > FADE_LIMIT_KMH + FADE.speedingKmh,
+    burning: driving && s.customer.nitrous?.burning === true,
     ping: s.output.pings?.at(-1)?.id ?? 0,
     beacon: s.output.beacon !== undefined,
     minute: clockMinute(s.customer.clock),
@@ -179,6 +182,8 @@ export class IdleFade {
     }
     if (f.speeding) this.hold('speeding', ['speed'])
     else this.release('speeding', now)
+    if (f.burning) this.hold('burning', ['speed'])
+    else this.release('burning', now)
     if (f.menu) this.hold('menu', ALL)
     else this.release('menu', now)
   }

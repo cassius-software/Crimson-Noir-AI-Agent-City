@@ -23,7 +23,7 @@
  * Every kind of sound the city makes; the walk signal's axis, a car's state and the chime's degree ride in `detail`.
  * The cabin and the chime have no place of their own.
  */
-export type SoundKind = 'engine' | 'tyres' | 'murmur' | 'walk-signal' | 'cue' | 'speech' | 'cabin' | 'peer' | 'ping' | 'chime'
+export type SoundKind = 'engine' | 'tyres' | 'murmur' | 'walk-signal' | 'cue' | 'speech' | 'cabin' | 'peer' | 'ping' | 'chime' | 'nitrous'
 export type SoundPhase = 'start' | 'change' | 'stop'
 
 /**
@@ -34,7 +34,8 @@ export type SoundPhase = 'start' | 'change' | 'stop'
  * label, a peer's name, a ping's label, the title of the skill a chime confirms or what it refused), `agent` the
  * speaker's number, and `detail` the kind's own word: engine 'approaching' | 'passing' | 'up' | 'down' | 'idle' |
  * 'starting' | 'door' | 'crackle' | 'air', tyres 'squeal' (their roll has none), murmur
- * 'quiet' | 'busy', walk-signal 'ns' | 'ew', speech 'muffled' | 'clear', chime 'success' | 'critical' | 'refused'.
+ * 'quiet' | 'busy', walk-signal 'ns' | 'ew', speech 'muffled' | 'clear', chime 'success' | 'critical' | 'refused',
+ * nitrous 'own' (the car the listener drives, which has no place: it is the car they sit in) | 'near' (another car's).
  */
 export interface CaptionEvent {
   kind: SoundKind
@@ -127,7 +128,7 @@ export interface CaptionLine {
  * already shows, or a refused step out the headset's wearer just asked for, so it never pushes a cue off the strip.
  */
 const PRIORITY: Readonly<Record<SoundKind, number>> = Object.freeze({
-  speech: 10, peer: 9, ping: 8, cue: 7, 'walk-signal': 6, cabin: 5, chime: 4, engine: 3, tyres: 2, murmur: 1,
+  speech: 10, peer: 9, ping: 8, cue: 7, 'walk-signal': 6, cabin: 5, chime: 4, nitrous: 3.5, engine: 3, tyres: 2, murmur: 1,
 })
 
 const TAU = Math.PI * 2
@@ -226,6 +227,9 @@ export function soundText(e: CaptionEvent): string {
     case 'ping':
       if (e.phase === 'stop') return ''
       return e.label ? `[ping: ${e.label}]` : '[ping]'
+    case 'nitrous':
+      if (e.phase === 'stop') return ''
+      return e.detail === 'own' ? '[nitrous burning]' : '[car burning nitrous]'
     case 'chime': {
       if (e.phase === 'stop') return ''
       const degree = e.detail === 'critical' ? 'critical success' : e.detail === 'refused' ? 'refused' : 'success'

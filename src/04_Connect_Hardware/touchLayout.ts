@@ -34,10 +34,11 @@ export const TOUCH = Object.freeze({
 
 /**
  * The eight sizes the overlay is drawn with, CSS px, each one a rule: a control's shorter side is one of them (the
- * Menu button and the text pills 48, the handbrake on a short screen 64, the handbrake and the brake on a short
- * screen 72, the round Ping and Run 76, the brake 84, the stick's zone 184), a text pill is at least 88 wide, and
- * the stick's base is 116 (STICK_BASE: the zone is at least that, and the base at rest is judged by it). A size
- * that drifts (a Tailwind class lost, a padding change) is caught, not eyeballed.
+ * Menu button, the text pills and, on a small phone, the Nitrous button and the handbrake 48, the handbrake and the
+ * Nitrous button on a short screen 64, both of them and the brake on a short screen 72, the round Ping and Run 76,
+ * the brake 84, the stick's zone 184), a text pill is at least 88 wide, and the stick's base is 116 (STICK_BASE: the
+ * zone is at least that, and the base at rest is judged by it). A size that drifts (a Tailwind class lost, a padding
+ * change) is caught, not eyeballed.
  */
 export const SIZE_LADDER: readonly number[] = Object.freeze([48, 64, 72, 76, 84, 88, 116, 184])
 /** The stick's base, a rung of the ladder. */

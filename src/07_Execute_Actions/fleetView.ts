@@ -5,8 +5,9 @@
  * Why does this file exist? It draws the fleet on the page: the procedural bodies (one extruded side profile per kind
  * of vehicle, car.ts VEHICLE_KINDS: a sedan, a transit pod, a van, a coach, a courier robot, an SUV, a coupe, a
  * utility rig, a box truck, an automated guided vehicle and a forklift; shader-painted glass and lamps, metallic
- * paint, a dark cabin shell seen from the driver's seat, brake lights that follow the brake demand, a warm interior
- * glow or an amber beacon where the kind has one) and the wheels, from the pose buffer the physics worker sends
+ * paint, a dark cabin shell seen from the driver's seat, brake lights that follow the brake demand, a blue lamp on
+ * the cowl while the car's nitrous burns, a warm interior glow or an amber beacon where the kind has one) and the
+ * wheels, from the pose buffer the physics worker sends
  * every step (simProtocol.ts POSE). One InstancedMesh per kind holds that kind's cars in compact slots (slotOf maps a
  * vehicle to its mesh and slot), and one InstancedMesh holds every wheel, four per vehicle. It holds no physics:
  * numbers in, matrices out. (The crowd reads the cars in the worker, from the fleet itself.) Every silhouette stays
@@ -17,7 +18,7 @@ import {
   CylinderGeometry, DoubleSide, ExtrudeGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardNodeMaterial,
   Quaternion, Shape, Vector3, type UniformNode, type Vector4,
 } from 'three/webgpu'
-import { abs, attribute, float, frontFacing, length, normalGeometry, positionGeometry, positionLocal, select, sin, time, vec2, vec3 } from 'three/tsl'
+import { abs, attribute, float, frontFacing, length, normalGeometry, positionGeometry, positionLocal, select, sin, smoothstep, time, vec2, vec3 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import { applyCodeDissolve } from '../01_Initialize_World/codeDissolve.ts'
 import { applyMatrixMode } from '../01_Initialize_World/matrixMode.ts'
@@ -77,6 +78,29 @@ export function beaconOf(id: VehicleKind['id'], p: Node<'vec3'>, y: Node<'float'
   }
 }
 
+/**
+ * The nitrous lamp in the cabin (car.ts NITROUS): its light on the inside of the shell at full level, scene-linear, a
+ * dim blue that reads on the dark trim at night and not at all by day (a telltale's spill, a hundredth of a head
+ * lamp); where it falls (it comes up a little ahead of the driver, is gone before the bonnet's far end, and fades out
+ * up the pillars towards the roof lining), and how far it wavers.
+ */
+export const CABIN_LAMP = Object.freeze({
+  light: Object.freeze([0.004, 0.018, 0.05] as const), ahead: Object.freeze([0.15, 0.6] as const), gone: Object.freeze([0.9, 1.9] as const),
+  under: Object.freeze([0.75, 1.4] as const), waver: 0.08,
+})
+
+/**
+ * The nitrous lamp's light on the inside of a shell, for a lamp at `level` (0..1): CABIN_LAMP's wash over the point `p`
+ * of the body at height `y` (bodyRegions), wavering. The fleet's material lights its own cars with it, and a built
+ * car's (builtCar.ts) the car the workshop has changed, so the lamp is the same in both.
+ */
+export function cabinLampLight(p: Node<'vec3'>, y: Node<'float'>, level: Node<'float'>): Node<'vec3'> {
+  const washed = smoothstep(CABIN_LAMP.ahead[0], CABIN_LAMP.ahead[1], p.x).mul(float(1).sub(smoothstep(CABIN_LAMP.gone[0], CABIN_LAMP.gone[1], p.x)))
+    .mul(float(1).sub(smoothstep(CABIN_LAMP.under[0], CABIN_LAMP.under[1], y)))
+  const wavering = sin(time.mul(43.7)).mul(sin(time.mul(29.3))).mul(CABIN_LAMP.waver).add(1 - CABIN_LAMP.waver)
+  return vec3(...CABIN_LAMP.light).mul(level).mul(washed).mul(wavering)
+}
+
 /** The brightness of the amber beacon over time: a double flash a second. */
 export const beaconPulse = (): Node<'float'> => sin(time.mul(12.57)).mul(0.5).add(0.5).mul(sin(time.mul(1.57)).mul(0.5).add(0.5))
 
@@ -124,6 +148,9 @@ export class FleetView {
   readonly slotOf: Int32Array
   private readonly kindDissolve: InstancedBufferAttribute[]
   private readonly brake: InstancedBufferAttribute[]
+  /** The nitrous lamp's level per slot of each kind (0..1), and the vehicles whose lamp is lit now. */
+  private readonly lamp: InstancedBufferAttribute[]
+  private readonly lampLit: number[] = []
   private readonly m = new Matrix4()
   private readonly q = new Quaternion()
   private readonly q2 = new Quaternion()
@@ -154,6 +181,7 @@ export class FleetView {
     this.dissolve = { bodies: new InstancedBufferAttribute(new Float32Array(slots), 1), wheels: new InstancedBufferAttribute(new Float32Array(slots * 4), 1) }
     this.kindDissolve = []
     this.brake = []
+    this.lamp = []
     const bodies: InstancedMesh[] = []
     for (let k = 0; k < VEHICLE_KINDS.length; k++) {
       const kind = VEHICLE_KINDS[k]
@@ -174,6 +202,9 @@ export class FleetView {
       const brake = new InstancedBufferAttribute(new Float32Array(kslots), 1)
       geo.setAttribute('brake', brake)
       this.brake.push(brake)
+      const lamp = new InstancedBufferAttribute(new Float32Array(kslots), 1)
+      geo.setAttribute('burn', lamp)
+      this.lamp.push(lamp)
       const mesh = new InstancedMesh(geo, this.bodyMaterial(kind, night, matrixMode), kslots)
       mesh.count = n
       mesh.name = `Cars:${kind.id}`
@@ -229,7 +260,10 @@ export class FleetView {
       const beacon = beaconOf(kind.id, p, y)
       lamps = select(beacon, vec3(1.0, 0.45, 0.05).mul(beaconPulse().mul(5).add(0.5)), lamps)
     }
-    mat.emissiveNode = select(frontFacing, lamps, vec3(0))
+    // The nitrous lamp, on the inside of the shell alone: the driver sees it wash the cowl while the tank burns
+    // (cabinLamps() sets the level per instance; nothing shows from outside, where the flames do: burnView.ts).
+    const cabinLamp = cabinLampLight(p, y, attribute('burn', 'float'))
+    mat.emissiveNode = select(frontFacing, lamps, cabinLamp)
     // Rain mode (matrixMode.ts) over the shell's own colour, under the dissolve.
     if (matrixMode) applyMatrixMode(mat, matrixMode)
     // The code dissolve, over everything above: the amount per instance, the origin the instance's own (positionLocal
@@ -243,6 +277,35 @@ export class FleetView {
     const staged = this.dissolve.bodies.array as Float32Array
     for (let i = 0; i < this.count; i++) (this.kindDissolve[this.kindOf[i]].array as Float32Array)[this.slotOf[i]] = staged[i]
     for (const a of this.kindDissolve) a.needsUpdate = true
+  }
+
+  /**
+   * The nitrous lamps: the car each local player drives (`drivings[k]`, −1 on foot) takes slot k's level from `of`
+   * (burnView.ts heat: up fast when the tank lights, away when it shuts), and every car lit before and not driven now
+   * goes dark. Uploads only what changed.
+   */
+  cabinLamps(drivings: readonly number[], of: { heat(k: number): number }): void {
+    const lit = this.lampLit
+    for (let n = lit.length - 1; n >= 0; n--) {
+      const i = lit[n]
+      if (drivings.includes(i)) continue
+      this.setLamp(i, 0)
+      lit.splice(n, 1)
+    }
+    for (let k = 0; k < drivings.length; k++) {
+      const i = drivings[k]
+      if (!(i >= 0 && i < this.count)) continue
+      const level = of.heat(k)
+      this.setLamp(i, level)
+      if (level > 0 && !lit.includes(i)) lit.push(i)
+    }
+  }
+
+  private setLamp(i: number, level: number): void {
+    const a = this.lamp[this.kindOf[i]], lamp = a.array as Float32Array, slot = this.slotOf[i]
+    if (lamp[slot] === level) return
+    lamp[slot] = level
+    a.needsUpdate = true
   }
 
   /** Instance matrices from one step's poses: the chassis, then each wheel steered, rolled and on its suspension; the brake lights. */

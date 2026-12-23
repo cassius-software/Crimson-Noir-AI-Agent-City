@@ -94,7 +94,7 @@ test('on foot: stand, walk, run, the normalised diagonal and the half-pushed sti
   // Standing: both sets at rest, the drive set zeroed too.
   readControls(intent(), false, f, d)
   assert.deepEqual([f.x, f.z], [0, 0])
-  assert.deepEqual(d, { steer: 0, fwd: 0, back: 0, handbrake: false })
+  assert.deepEqual(d, { steer: 0, fwd: 0, back: 0, handbrake: false, nitrous: false })
   // W walks forward: forward at yaw 0 is −z.
   readControls(intent({ keys: ['KeyW'] }), false, f, d)
   assert.ok(close(f.x, 0) && close(f.z, -WALK), `W: ${f.x}, ${f.z}`)
@@ -145,7 +145,7 @@ test('at the wheel: steer, throttle, brake and handbrake from keys, triggers and
   const f = foot(), d = drive()
   // At rest: everything zero, and the foot set is at rest too.
   readControls(intent(), true, f, d)
-  assert.deepEqual(d, { steer: 0, fwd: 0, back: 0, handbrake: false })
+  assert.deepEqual(d, { steer: 0, fwd: 0, back: 0, handbrake: false, nitrous: false })
   assert.deepEqual([f.x, f.z], [0, 0])
   // A steers left (+1), D right (−1), both cancel; the stick adds and the sum is clamped.
   readControls(intent({ keys: ['KeyA'] }), true, f, d)
@@ -184,7 +184,7 @@ test('at the wheel: steer, throttle, brake and handbrake from keys, triggers and
   readControls(intent({ analog: { handbrake: true } }), true, f, d)
   assert.equal(d.handbrake, true)
   readControls(intent({ keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'] }), true, f, d)
-  assert.deepEqual(d, { steer: 0, fwd: 1, back: 1, handbrake: false })
+  assert.deepEqual(d, { steer: 0, fwd: 1, back: 1, handbrake: false, nitrous: false })
   // Walking keys at the wheel do not fill the foot set.
   readControls(intent({ keys: ['KeyW', 'ShiftLeft'], analog: { moveY: 1 } }), true, f, d)
   assert.deepEqual([f.x, f.z], [0, 0])
@@ -257,7 +257,7 @@ test('NaN never leaks: a non-finite yaw or axis reads as centred, in both sets',
   assert.ok(close(f.z, -WALK), 'the keys still walk beside a broken stick')
   readControls(intent({ analog: bad }), true, f, d)
   assert.ok(finite(f, d))
-  assert.deepEqual(d, { steer: 0, fwd: 0, back: 0, handbrake: false }, 'a broken pad does not drive')
+  assert.deepEqual(d, { steer: 0, fwd: 0, back: 0, handbrake: false, nitrous: false }, 'a broken pad does not drive')
   readControls(intent({ keys: ['KeyA'], analog: bad }), true, f, d)
   assert.equal(d.steer, 1, 'the keys still steer beside a broken stick')
   // Booleans that are not booleans (a hostile frame) read as off.
@@ -266,6 +266,38 @@ test('NaN never leaks: a non-finite yaw or axis reads as centred, in both sets',
   assert.deepEqual([f.x, f.z], [0, 0])
   readControls({ yaw: 0, analog: odd, down: () => false }, true, f, d)
   assert.equal(d.handbrake, false)
+  readControls({ yaw: 0, analog: { ...createAnalog(), nitrous: 1 as unknown as boolean }, down: () => false }, true, f, d)
+  assert.equal(d.nitrous, false, 'a valve that is not a boolean stays shut')
+})
+
+test('nitrous: at the wheel either Shift or the pad\'s nitrous opens the valve; on foot nothing does, and Shift still runs', () => {
+  const f = foot(), d = drive()
+  // At the wheel: the key that runs on foot, either one, or the frame's nitrous.
+  for (const keys of [['ShiftLeft'], ['ShiftRight'], ['KeyW', 'ShiftLeft'], ['KeyW', 'KeyA', 'ShiftRight']]) {
+    readControls(intent({ keys }), true, f, d)
+    assert.equal(d.nitrous, true, keys.join('+'))
+  }
+  readControls(intent({ analog: { nitrous: true } }), true, f, d)
+  assert.equal(d.nitrous, true, 'the pad')
+  readControls(intent({ keys: ['KeyW'], analog: { throttle: 1 } }), true, f, d)
+  assert.equal(d.nitrous, false, 'throttle alone burns nothing')
+  // The valve is its own control: it changes no other number of the set (the throttle is the driver's to hold).
+  const plain = drive(), valved = drive()
+  readControls(intent({ keys: ['KeyW', 'KeyA'], analog: { brake: 0.3 } }), true, f, plain)
+  readControls(intent({ keys: ['KeyW', 'KeyA', 'ShiftLeft'], analog: { brake: 0.3 } }), true, f, valved)
+  assert.deepEqual({ ...valved, nitrous: false }, plain)
+  // The pad's run latch (the left stick's click) is running, not the valve.
+  readControls(intent({ analog: { run: true } }), true, f, d)
+  assert.equal(d.nitrous, false)
+  // On foot the set is at rest whatever is held, and Shift runs as it did.
+  readControls(intent({ keys: ['KeyW', 'ShiftLeft'], analog: { nitrous: true } }), false, f, d)
+  assert.equal(d.nitrous, false)
+  assert.ok(close(f.z, -RUN))
+  // A set left with the valve open is shut by the next reading.
+  readControls(intent({ keys: ['ShiftLeft'] }), true, f, d)
+  assert.equal(d.nitrous, true)
+  readControls(intent(), true, f, d)
+  assert.equal(d.nitrous, false)
 })
 
 test('allocation-free and idempotent: the same intent fills the same objects with the same numbers', () => {

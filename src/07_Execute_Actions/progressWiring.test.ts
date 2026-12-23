@@ -64,7 +64,10 @@ test('engine: a check\'s tap joins the rumble alone, after the guardrails, and o
     assert.doesNotMatch(line, /\b(?:hold|snap|lightbar|trigger)\s*=(?!=)/, `a cue never reaches the hold, the snap, the lightbar or the trigger: ${line.trim()}`)
   }
   assert.deepEqual(body.match(/\bsnap = [^\n;}]+/g)?.map((m) => m.trim()), ['snap = thump ? HAPTICS.pulse : 0', 'snap = 0'], 'the thump and the haptics-off zeroing, nothing else')
-  assert.deepEqual(body.match(/\blightbar = [^\n;}]+/g)?.map((m) => m.trim()), ['lightbar = thump ? LIGHTBAR.thump : st.haptics.limited ? LIGHTBAR.limited : LIGHTBAR.rest'])
+  // The guardrails' colours, then the nitrous burn's (rush.ts) only where they left the motors still: no cue's.
+  assert.deepEqual(body.match(/\blightbar = [^\n;}]+/g)?.map((m) => m.trim()), ['lightbar = thump ? LIGHTBAR.thump : st.haptics.limited ? LIGHTBAR.limited : LIGHTBAR.rest', 'lightbar = LIGHTBAR.burn'])
+  assert.match(motors, /\n {6}if \(rumble === 0 && st\.nitrous\?\.\[0\]\?\.burning === true\) \{ rumble = HAPTICS\.burn; lightbar = LIGHTBAR\.burn \}\n/, 'a burn shakes the grips only under no thump and no limiter')
+  before(motors, 'if (rumble === 0 && st.nitrous?.[0]?.burning === true)', 'if (rumble === 0) rumble = pulseLevel(', 'a burn\'s shake stands before a check\'s tap, which then finds the motors busy')
   assert.deepEqual(body.match(/\bhold = [^\n;}]+/g)?.map((m) => m.trim()), ['hold = st.haptics.limited ? HAPTICS.hold : 0'])
   // The guardrails' own resets leave the cue's fields alone.
   for (const reset of [FRAME, RECEIVED]) assert.doesNotMatch(code(reset), /this\.reward(?:At|Taps) = /, 'only checkCue and setHaptics write the cue')

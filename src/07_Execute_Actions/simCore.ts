@@ -501,7 +501,7 @@ export class SimCore {
       fleet.think(dt, signalTime)
       // What player 0's car runs this step's substeps with (the bouncer has vetted it, think() has re-vetted a stale one).
       const v0 = driving[0]
-      wheels = v0 ? { throttle: v0.lastCommand.throttle, brake: v0.lastCommand.brake, steer: v0.lastCommand.steer, handbrake: v0.handbrake } : null
+      wheels = v0 ? { throttle: v0.lastCommand.throttle, brake: v0.lastCommand.brake, steer: v0.lastCommand.steer, handbrake: v0.handbrake, nitrous: fleet.valve(v0) } : null
       // The ragdoll realm reads this realm's own crowd readout: a shove, a kerb trip or a slip near the operator (on
       // foot or at the wheel) is offered to the pool; the next substep builds the rig. Never a vehicle.
       if (this.#realm) {
@@ -566,6 +566,7 @@ export class SimCore {
     const st = this.#physics.stats
     const avatars = this.#avatars.map((_, k) => this.#avatarState(k))
     const drivings = this.#driving.map((v) => (v ? v.index : -1))
+    const nitrous = this.#driving.map((v) => (v ? { tank: this.#fleet.nitrous(v), burning: this.#fleet.burning(v) } : null))
     return {
       simTime: this.#simTime,
       poses,
@@ -574,6 +575,7 @@ export class SimCore {
       wheels,
       avatars,
       drivings,
+      nitrous,
       kernel: this.#kernelStats(),
       physics: { stepMs: st.stepMs, steps: st.steps, bodies: st.bodies, colliders: st.colliders, ccd: st.ccd, workerMs: this.#workerMs },
       tuning: { ...this.#fleet.tuning },
@@ -647,8 +649,11 @@ export class SimCore {
       // The bouncer vets the driver's intent; what reaches the wheels is what the trigger should feel. A person is
       // seated at this wheel, so the car passes through people instead of being held for them (laws.ts, source
       // 'seated'), for as long as the Sanctuary stands: with it switched off (a debug command) nothing would shield a
-      // person from the car, and the First Law holds it like any other.
-      fleet.drive(v, { throttle, brake, steer: v.steer }, d?.handbrake === true, this.#sanctuaryOn)
+      // person from the car, and the First Law holds it like any other. The nitrous valve is theirs to hold open on the
+      // same terms (the Fleet lets it through only with the seat), outside a network room: a room's authority replays
+      // the wheel command it is sent (10_Network/garage.node.ts), which carries no valve, so a burn here would be
+      // driving the room never saw, corrected every step.
+      fleet.drive(v, { throttle, brake, steer: v.steer }, d?.handbrake === true, this.#sanctuaryOn, d?.nitrous === true && !this.#room)
       trigger = Math.min(1, v.lastCommand.brake / KERNEL.maxBrake)
       // A thump when the First Law takes the car (only with the Sanctuary off: a seated car is otherwise not held), or
       // when the driver stands on the brake.
