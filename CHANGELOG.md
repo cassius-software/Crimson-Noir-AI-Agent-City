@@ -200,11 +200,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   page draws no frame for a minute. On a machine that draws fast the seconds are the limit, as before. Counted with
   the new wait on four processors and on one alike, the realm's second is 20 or 21 frames on the desktop page, the
   car's half metre 9 to 12, the avatar's on foot 6 and a button of the pad 1 or 2: each wait has two and a half times
-  its count or more. The changed check passed all 77 rows on the one processor (in 1,278 s; eight waits were met past
-  their seconds, the longest the realm's second at 38.2 s) and on the four (in 527 s), with no wait listed near its
-  limit either time. The list of waits near their limit counts such a wait by its seconds, or by what would end it
-  past them if that is less, and names what it counted. A pad menu whose d-pad moves nothing is left after two
-  presses, not after twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
+  its count or more. The changed check passed all 77 rows on the one processor (in 1,060 s) and on the four (in
+  465 s), with no wait listed near its limit either time; a run of an earlier copy, which also printed the waits it
+  met past their seconds, met eight of them on the one processor, the longest the realm's second at 38.2 s. The list
+  of waits near their limit counts such a wait by its seconds, or by what would end it past them if that is less,
+  and names what it counted. A pad menu whose d-pad moves nothing is left after two presses, not after
+  twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
   scenario's desktop page at 1.6 to 3.7 frames a second in those 32 runs, so there a control that is really broken
   is reported in up to about twice the time it was; every other scenario's waits are as they were.
 
