@@ -46,7 +46,7 @@ import { buildWorld, createRenderer, FULL_WORLD, gpuBufferOf, LIGHT_TUNE_RANGE, 
 import { CITY, CITY_SIZE, districtName, type Box } from '../01_Initialize_World/city.ts'
 import { RegionPlaces, SURFACE, hollowLots, layoutOf, regionPhysics, regionStart } from '../01_Initialize_World/region/regionWorld.ts'
 import { regionPlacement } from '../01_Initialize_World/region/placement.ts'
-import { doorDir, doorFront, drawRooms, insideRoom, stationTable, toLocal, toWorld, WORKPLACE_KINDS, workplaceTable, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
+import { acrossDir, doorDir, doorFront, drawRooms, insideRoom, stationTable, toLocal, toWorld, WORKPLACE_KINDS, workplaceTable, workplaces, type Workplace } from '../01_Initialize_World/interiors.ts'
 import type { RainShelter } from '../01_Initialize_World/rainField.ts'
 import { craftBoxesOf, regionTransit, windowNetwork } from '../01_Initialize_World/region/transit.ts'
 import { drawShops, orbitEye, shopAt, shops as cityShops, SHOP, SHOP_ORBIT, type Shop } from '../01_Initialize_World/storefronts.ts'
@@ -77,6 +77,8 @@ import { CrowdCull } from '../03_Spawn_Agents/crowdCull.ts'
 import { ACTIVITY } from '../03_Spawn_Agents/skills.ts'
 import { TalkGaze, withinTalk } from '../03_Spawn_Agents/talkGaze.ts'
 import { AGENTS_RANGE } from '../03_Spawn_Agents/crowdSensor.ts'
+import { placedTables, rowPlace, unplacedAtRest } from '../03_Spawn_Agents/crowdRows.ts'
+import { REGION_REACH, REGION_REACH_SPLIT } from '../03_Spawn_Agents/crowdReseat.ts'
 import { PULSE, pulseLevel, type HalOutputs } from '../04_Connect_Hardware/hal.ts'
 import { Input, TriggerFeedback } from '../04_Connect_Hardware/input.ts'
 import { KEYBOARD_SEAT, type Seat } from '../04_Connect_Hardware/seats.ts'
@@ -795,6 +797,8 @@ export class Engine {
    */
   private talkRow = -1
   private readonly talkAt = { x: Number.NaN, y: Number.NaN, z: Number.NaN }
+  /** Where a caption's speaker stands (talkCaptionPush), reused. */
+  private readonly talkCaptionAt = { x: Number.NaN, y: Number.NaN, z: Number.NaN }
   private readonly talkLast = { row: -1, x: Number.NaN, z: Number.NaN, at: 0 }
   private talkSpot: ScreenPoint = OFF_SCREEN
   /** A partner's own provider voice is the one speaking (talkOut): it follows them, from row talkVoiceRow. */
@@ -1299,6 +1303,8 @@ export class Engine {
         ragdoll: options.ragdoll !== false && !pack && !lite, craft: !lite,
         ...(spawns.length > 0 && { spawns }),
         ...(lots.length > 0 && { workplaces: lots }),
+        // The whole map's grid, over which the crowd's window travels with the players (crowdTravel.ts).
+        ...(propMap && { crowdMap: propMap }),
         ...(craftBoxes && craftBoxes.length > 0 && { craftBoxes }),
         ...(shopLots.length > 0 && { shops: shopLots }),
         ...(homeLots.length > 0 && { homes: homeLots }),
@@ -1353,8 +1359,11 @@ export class Engine {
       const mask = (k: QualityKnobs): QualityKnobs => ({ ...(lite ? liteCrowd(k) : k), shadows: k.shadows && options.shadows, post: k.post && options.post, lampLights: lite ? 0 : k.lampLights })
       const first = mask(governor.knobs())
       // In a region without a street window nobody of the procedural crowd is drawn (they walk the procedural grid,
-      // kilometres from the region).
-      const hidden = (c: CullSettings): CullSettings => (empty ? { ...c, maxDistance: 0 } : c)
+      // kilometres from the region). In a generated one the crowd's window travels with the players, and the people it
+      // sets down or rests are kept out of their sight (crowdReseat.ts HIDE): nobody is drawn further off than that
+      // allows (REGION_REACH, REGION_REACH_SPLIT on a shared screen), whatever the tier.
+      const reach = players > 1 ? REGION_REACH_SPLIT : REGION_REACH
+      const hidden = (c: CullSettings): CullSettings => (empty ? { ...c, maxDistance: 0 } : propMap ? { ...c, maxDistance: Math.min(c.maxDistance, reach) } : c)
       const live: QualityRig['live'] = {
         post: true,
         volumetrics: false,
@@ -2183,14 +2192,20 @@ export class Engine {
 
   /**
    * Takes the avatar to home `home` (its property index): onto its arrival spot on the sidewalk in front of the doorway,
-   * looking in through it (avatarHeading = yaw + π). Refused when the city has stopped, at the wheel, when the home is
-   * not in this map, and in a network room, where the room replays only the steps it saw and would put the player back.
-   * Returns whether it went.
+   * looking in through it (avatarHeading = yaw + π). On a shared screen everyone goes together, the other players
+   * beside player 1 along the frontage, SPLIT.spawnGap apart (a region's crowd is set down round them all, out of their
+   * sight: crowdTravel.ts). Refused when the city has stopped, at the wheel, when the home is not in this map, and in a
+   * network room, where the room replays only the steps it saw and would put the player back. Returns whether it went.
    */
   goHome(home: number): boolean {
     const h = this.homes.find((x) => x.home === home)
     if (!h || this.halted || this.disposed || this.netRoom || this.sim.state.driving >= 0) return false
-    this.sim.send({ c: 'teleport', x: h.arrival.x, z: h.arrival.z })
+    const across = acrossDir(h.side)
+    const party = Array.from({ length: this.players - 1 }, (_, j) => {
+      const step = SPLIT.spawnGap * Math.ceil((j + 1) / 2) * (j % 2 === 0 ? 1 : -1)
+      return { x: h.arrival.x + across.x * step, z: h.arrival.z + across.z * step }
+    })
+    this.sim.send({ c: 'teleport', x: h.arrival.x, z: h.arrival.z, ...(party.length > 0 && { party }) })
     const d = doorDir(h.side)
     this.input.yaw = Math.atan2(d.x, d.z)
     this.input.pitch = 0
@@ -2801,11 +2816,8 @@ export class Engine {
         this.talkRow = r
         this.talkSpot = OFF_SCREEN
         if (r < 0) return
-        // Seeded from the pose copy, so the label has a place before the next state is read.
-        const o = 4 * r, pose = this.crowdPose, at = this.talkAt, ok = o + 2 < pose.length
-        at.x = ok ? pose[o] : Number.NaN
-        at.y = ok ? pose[o + 1] : Number.NaN
-        at.z = ok ? pose[o + 2] : Number.NaN
+        // Seeded from the pose copy, so the label has a place before the next state is read (none for someone at rest).
+        rowPlace(this.crowdPose, r, this.talkAt)
       },
       // Off while nothing is drawn (setRendering): the check lives here, never in frame().
       place: () => (this.rendering && !this.halted && !this.disposed ? this.talkSpot : OFF_SCREEN),
@@ -2930,12 +2942,12 @@ export class Engine {
     return wallsBetween(this.talkBoxes, this.world.camera.position, m, limit)
   }
 
-  /** The followed row out of a state's crowd frame (received(), before the upload hands it back): x, feet y, z. */
+  /**
+   * The followed row out of a state's crowd frame (received(), before the upload hands it back): x, feet y, z; not a
+   * number once they are at rest (a travelling window's cut rested them), which the scan reads as gone.
+   */
   private talkFollow(frame: Float32Array): void {
-    const o = 4 * this.talkRow, at = this.talkAt, ok = o + 2 < frame.length
-    at.x = ok ? frame[o] : Number.NaN
-    at.y = ok ? frame[o + 1] : Number.NaN
-    at.z = ok ? frame[o + 2] : Number.NaN
+    rowPlace(frame, this.talkRow, this.talkAt)
   }
 
   /**
@@ -3007,14 +3019,16 @@ export class Engine {
     this.talkCaptionPush(c.row, c.label, 'start')
   }
 
-  /** One speech caption event for row `row` where it stands (followed: as the newest state has it; else the pose copy). */
+  /**
+   * One speech caption event for row `row` where it stands (followed: as the newest state has it; else the pose copy),
+   * or with no place (words alone) where it has none: a person at rest is kept far off every map.
+   */
   private talkCaptionPush(row: number, label: string, phase: 'start' | 'stop'): void {
     if (!this.captionsOn || this.halted || this.disposed) return
-    const pose = this.crowdPose, o = 4 * row
-    const mine = row === this.talkRow, known = row > 0 && o + 2 < pose.length
-    const x = mine ? this.talkAt.x : known ? pose[o] : Number.NaN
-    const z = mine ? this.talkAt.z : known ? pose[o + 2] : Number.NaN
-    this.captions.push({ kind: 'speech', phase, source: row, x, z, t: this.audio.clock, label, agent: row }, this.rig.pose)
+    const at = this.talkCaptionAt
+    if (row === this.talkRow) { at.x = this.talkAt.x; at.z = this.talkAt.z } else if (row > 0) rowPlace(this.crowdPose, row, at)
+    else { at.x = Number.NaN; at.z = Number.NaN }
+    this.captions.push({ kind: 'speech', phase, source: row, x: at.x, z: at.z, t: this.audio.clock, label, agent: row }, this.rig.pose)
   }
 
   /** Rumble, the throttle trigger's hold and snap, and the lightbar's colour, in one output call. */
@@ -3730,8 +3744,10 @@ export class Engine {
   /**
    * The city's structure-of-arrays columns for Crimson Noir Script (terminal/noirscript): every array a copy taken now,
    * so a run reads one consistent moment and nothing of the realm is handed out by reference. The crowd straight off
-   * the zero-copy bridge (as crowd.positions above), split into x and z; the cars from the newest poses (mode 0 ai, 1
-   * player, 2 parked, as simProtocol.ts MODES orders them); the kernel's counters; the frame clock.
+   * the zero-copy bridge (as crowd.positions above), split into x and z, the people in the world only (row 0 your own
+   * body, then each pedestrian in turn, those a travelling window has at rest out of sight left out: crowd.n counts the
+   * people the city has); the cars from the newest poses (mode 0 ai, 1 player, 2 parked, as simProtocol.ts MODES
+   * orders them); the kernel's counters; the frame clock.
    */
   private soaTables(): NoirTables {
     const b = this.sim.bridge
@@ -3740,9 +3756,10 @@ export class Engine {
       const n = b.counts.agents
       if (this.crowdXZ.length !== 2 * n) this.crowdXZ = new Float32Array(2 * n)
       b.agentXZ(this.crowdXZ)
-      crowdX = new Float32Array(n)
-      crowdZ = new Float32Array(n)
-      for (let i = 0; i < n; i++) { crowdX[i] = this.crowdXZ[2 * i]; crowdZ[i] = this.crowdXZ[2 * i + 1] }
+      // The people with a place alone: nobody at rest, no row that is not a number (crowdRows.ts placedTables).
+      const people = placedTables(this.crowdXZ, n)
+      crowdX = people.x
+      crowdZ = people.z
     }
     const p = this.sim.state.poses, cars = this.sim.meta.count
     const x = new Float32Array(cars), z = new Float32Array(cars), heading = new Float32Array(cars), speed = new Float32Array(cars), mode = new Int32Array(cars)
@@ -3846,7 +3863,8 @@ export class Engine {
       process: {
         // A surveyed region has no pedestrians of its own (the procedural crowd it keeps is hidden, kilometres away); a
         // generated one walks its street window.
-        pedestrians: this.places && !this.streets ? 0 : this.options.agents - 1, vehicles: this.options.cars, drawnNear: s.drawnNear, drawnFar: s.drawnFar,
+        // Over a travelling window, those it has at rest out of sight are not counted (CrowdState.about).
+        pedestrians: this.places && !this.streets ? 0 : st.crowd.about ?? this.options.agents - 1, vehicles: this.options.cars, drawnNear: s.drawnNear, drawnFar: s.drawnFar,
         waiting: this.places && !this.streets ? 0 : s.waiting, crossing: this.places && !this.streets ? 0 : s.crossing, yielding: s.retreating, safetyNudges: s.nudges, gpu: this.gpu.adapterInfo,
         sensingAgeMs: st.crowd.ageMs, sensingLagMs: st.crowd.lagMs, crowdFrames: this.crowdFrames, seed: this.options.seed, host: this.options.host,
         // The indoor workplaces (interiors.ts): the city's, a generated region's; a surveyed region has none.
@@ -4244,8 +4262,9 @@ export class Engine {
           if (b.counts.agents === 0) return new Float32Array(0)
           if (this.crowdXZ.length !== 2 * b.counts.agents) this.crowdXZ = new Float32Array(2 * b.counts.agents)
           if (b.seq === 0) return new Float32Array(0)
+          // Someone a travelling window has at rest reads as nobody, on a copy (crowdRows.ts unplacedAtRest).
           b.agentXZ(this.crowdXZ)
-          return this.crowdXZ.slice()
+          return unplacedAtRest(this.crowdXZ)
         },
         cull: (c) => {
           const cur = this.quality.live.cull

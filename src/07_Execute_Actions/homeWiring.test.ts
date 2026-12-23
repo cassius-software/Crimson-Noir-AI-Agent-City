@@ -111,11 +111,15 @@ test('the engine: the homes kept with their names and addresses; E (unless a car
   assert.ok(read('../04_Connect_Hardware/input.ts').includes('  drain(): void {\n    this.queued.clear()\n  }'), 'the drain drops the queue and nothing else')
 })
 
-test('the engine: Go home is refused in a network room, at the wheel and for a home not in this map; the snapshot and the region\'s minimap know the homes', () => {
+test('the engine: Go home takes a shared screen\'s players together, and is refused in a network room, at the wheel and for a home not in this map; the snapshot and the region\'s minimap know the homes', () => {
   const src = flat(read('./engine.ts'))
   const go = between(src, ' goHome(home: number): boolean {', ' homeWhere(')
   assert.ok(go.includes('if (!h || this.halted || this.disposed || this.netRoom || this.sim.state.driving >= 0) return false'), 'a network room replays only the steps it saw and would put the player back')
-  assert.ok(go.includes("this.sim.send({ c: 'teleport', x: h.arrival.x, z: h.arrival.z })"), 'onto the sidewalk in front of the doorway, never inside')
+  assert.ok(go.includes("this.sim.send({ c: 'teleport', x: h.arrival.x, z: h.arrival.z, ...(party.length > 0 && { party }) })"), 'onto the sidewalk in front of the doorway, never inside')
+  // On a shared screen everyone goes together, along the frontage beside player 1 (simCore.ts takes them all at once).
+  assert.ok(go.includes('const party = Array.from({ length: this.players - 1 }, (_, j) => {'), 'a spot for each other player')
+  assert.ok(go.includes('const step = SPLIT.spawnGap * Math.ceil((j + 1) / 2) * (j % 2 === 0 ? 1 : -1)'), 'either side of player 1, a spawn gap apart')
+  assert.ok(go.includes('return { x: h.arrival.x + across.x * step, z: h.arrival.z + across.z * step }'), 'along the frontage, on the sidewalk')
   assert.ok(go.includes('this.input.yaw = Math.atan2(d.x, d.z)'), 'looking in through the doorway')
   const where = between(src, ' homeWhere(home: number)', ' /** Enter the nearest car')
   assert.ok(where.includes("if (!h) return { line: '', why: 'stands in the city, not in this map' }"))
