@@ -74,7 +74,7 @@ export function TitleBar() {
       className="noir-titlebar fixed inset-x-0 top-0 z-[20000] flex items-center justify-between select-none"
       style={{ height: TITLE_BAR_HEIGHT }}
     >
-      <div data-tauri-drag-region className="flex h-full items-center gap-3 pl-3">
+      <div data-tauri-drag-region className="flex h-full items-center gap-3 ps-3">
         <span className="pointer-events-none flex"><MonolithLogo size={16} title="" /></span>
         <span data-tauri-drag-region className="noir-label text-noir-titanium-200">{BRAND.short}</span>
         <span data-tauri-drag-region className="noir-label hidden text-noir-titanium-300 sm:inline">Agent City</span>

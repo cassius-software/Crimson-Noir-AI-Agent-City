@@ -12,20 +12,16 @@
  * line path (act ok, act no, y, n) is the way, so the card only shows, except that a Y or N typed while one of its own
  * buttons has focus (a click or a d-pad press moved it there) answers, since the prompt is not getting that key. It is
  * drawn by the page, independent of the canvas, so it shows with drawing off; it is never mounted on Track B (no
- * engine). Esc is the console's, not the card's.
+ * engine). Esc is the console's, not the card's. Its words are the language in use's (lang/en/act.ts).
  * What breaks if it is removed? With the console closed a proposal has nothing to press: it waits until the console
  * opens, and a player with only a pad or a touch screen cannot answer it at all.
  */
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { isEditableTarget } from '../04_Connect_Hardware/input.ts'
+import { num, tr } from '../lang/store.ts'
+import { useLang } from '../lang/useLang.ts'
 import type { PendingAct } from './operator.ts'
 import { usePadNav } from './padNav.ts'
-
-/** The card's fixed words (every one passes the 14A screen; no exclamation mark, no syntax: actWiring.test.ts). */
-const HEADING = 'City action'
-const PROMISE = 'Nothing changes until you allow it. It runs only while they stay with you.'
-const HINT_KEYS = 'Y allows · N refuses · the south face button presses'
-const HINT_CONSOLE = 'Type y or n in the console'
 
 const BUTTON = 'min-h-11 pointer-coarse:min-h-[var(--noir-hit)] text-sm focus:outline-2 focus:outline-offset-2 focus:outline-noir-crimson-tint'
 /** Clear of an iPhone's notch, island and home bar (RecoveryCard.tsx has the same; the page is viewport-fit=cover). */
@@ -35,14 +31,15 @@ const SAFE_PADDING = {
 
 /**
  * The clamp note in plain words: `clamped from 9` on `light haze 4` reads `(the model asked for 9; the most it goes is
- * 4)`, and a value raised to a dial's floor reads `the least it goes is`. Any other note is shown as it came.
+ * 4)`, and a value raised to a dial's floor reads `the least it goes is`; each number with every digit it has, in the
+ * language's own. Any other note is shown as it came.
  */
 function noteWords(act: PendingAct): string | null {
   if (!act.note) return null
   const asked = Number(act.note.match(/^clamped from (-?\d+(?:\.\d+)?)$/)?.[1])
   const got = Number(act.canonical.slice(act.canonical.lastIndexOf(' ') + 1))
   if (!Number.isFinite(asked) || !Number.isFinite(got)) return `(${act.note})`
-  return `(the model asked for ${asked}; the ${asked > got ? 'most' : 'least'} it goes is ${got})`
+  return tr('act.clamped', { asked: num(asked, 'exact'), got: num(got, 'exact'), way: asked > got ? 'most' : 'least' })
 }
 
 /**
@@ -54,6 +51,7 @@ export function ActCard({ act, termOpen, onAllow, onRefuse }: { act: PendingAct;
   const root = useRef<HTMLDivElement>(null)
   const refuseRef = useRef<HTMLButtonElement>(null)
   const title = useId(), body = useId()
+  useLang()
   // One decision per proposal: the buttons and the keys are dead after the first press, until the next proposal.
   const [decidedFor, setDecidedFor] = useState<number | null>(null)
   const decided = decidedFor === act.seq
@@ -111,20 +109,20 @@ export function ActCard({ act, termOpen, onAllow, onRefuse }: { act: PendingAct;
       {/* The root lets the pointer through to the city (a drag still looks around, the touch stick still walks); only
           the card itself takes taps and clicks. No scrim: the city goes on, and E or a walk-off still ends the proposal. */}
       <div className="pointer-events-auto w-full max-w-sm noir-glass-card rounded-noir-panel p-5">
-        <h2 id={title} className="text-base font-semibold leading-snug text-white">{HEADING}</h2>
+        <h2 id={title} className="text-base font-semibold leading-snug text-white">{tr('act.heading')}</h2>
         <div id={body} className="mt-2 space-y-2 leading-relaxed">
-          <p className="text-noir-titanium-200">{act.who} proposes:</p>
+          <p className="text-noir-titanium-200">{tr('act.proposes', { who: act.who })}</p>
           <p className="break-words">
             <span className="font-semibold text-white">{act.sentence}</span>
             {note && <span className="text-noir-titanium-300"> {note}</span>}
           </p>
-          <p className="text-noir-titanium-200">{PROMISE}</p>
+          <p className="text-noir-titanium-200">{tr('act.promise')}</p>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button ref={refuseRef} type="button" disabled={decided} onClick={() => decide(onRefuse)} className={`${BUTTON} noir-button`}>Refuse</button>
-          <button type="button" disabled={decided} onClick={() => decide(onAllow)} className={`${BUTTON} noir-button-primary`}>Allow</button>
+          <button ref={refuseRef} type="button" disabled={decided} onClick={() => decide(onRefuse)} className={`${BUTTON} noir-button`}>{tr('act.refuse')}</button>
+          <button type="button" disabled={decided} onClick={() => decide(onAllow)} className={`${BUTTON} noir-button-primary`}>{tr('act.allow')}</button>
         </div>
-        <p className="mt-3 text-xs text-noir-titanium-300">{termOpen ? HINT_CONSOLE : HINT_KEYS}</p>
+        <p className="mt-3 text-xs text-noir-titanium-300">{termOpen ? tr('act.hintConsole', { yes: 'y', no: 'n' }) : tr('act.hintKeys', { yes: 'Y', no: 'N' })}</p>
       </div>
     </div>
   )

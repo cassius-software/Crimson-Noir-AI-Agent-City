@@ -214,7 +214,9 @@ function TouchLayer({ input, driving, nearVehicle, menu }: Props) {
 
   return (
     <>
-      <div ref={layer} className="pointer-events-none absolute inset-0 z-10 select-none" style={ROOT_STYLE}>
+      {/* Left to right in every language: the stick stays under the left thumb and the buttons under the right, where
+          a player's hands expect them (the Menu's sheet, outside this layer, reads in the language's direction). */}
+      <div ref={layer} dir="ltr" className="pointer-events-none absolute inset-0 z-10 select-none" style={ROOT_STYLE}>
         <LookZone key={`look-${epoch}`} input={input} />
         <Stick key={`stick-${epoch}`} input={input} />
         <div
@@ -482,7 +484,7 @@ function MenuSheet({ input, host, at, onClose }: { input: Input; host: TouchMenu
             data-menu-item={it.id}
             onClick={act(it.run, !it.keep)}
             onContextMenu={noMenu}
-            className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-left text-[13px] font-semibold tracking-tight select-none"
+            className="noir-control pointer-events-auto h-11 min-w-[148px] shrink-0 touch-pan-y rounded-noir-control px-[15px] text-start text-[13px] font-semibold tracking-tight select-none"
           >
             {it.icon === 'language' && <LanguageGlyph />}
             {menuText(it)}

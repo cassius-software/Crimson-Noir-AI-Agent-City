@@ -6417,8 +6417,23 @@ reset and a real pad.
 ## Languages
 
 The page's words come from catalogs in `src/lang` (English is the source; `docs/translating.md` is the guide for
-translators). This first slice translates the touch Menu, the pad's menu and the Language item on Sloane's card;
-the HUD, the cards, the onboarding, the first walk and the console still speak English, and are next.
+translators). Translated so far: the touch Menu, the pad's menu, the Language item on Sloane's card, the HUD's own
+words (its chips, its panels, the microphone's pill and what a screen reader is told of it), the city action card,
+a shop's card (its purse, each line's terms and why it waits, its buttons and what a purchase did) and a home's card
+(the deed, the sky floor's row, the furnishing view's tabs, strip, finishes, plan, toolbar and every line it says
+after a press, the Staff tab's words among them) and the control hints (what each key, button or touch control does,
+on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as printed) and Sloane's card (the name
+question, the greetings, the goal dialogue's frame, the conversation's waits, the ways to get a model and the chip)
+and the wardrobe's own words (its tabs, slot names, views, buttons, tattoo zones and what covers one, the shop locks,
+the look code row and an agent's frame and voice rows), with numbers in the language's own digits and separators. The
+wardrobe's choices are shown translated too (garments, cuts, accessories, designs, pronouns, voices), while what is
+stored, a look code and the console's `look set` keep the English names, so a code or a command works in every
+language. Sloane's goal chips are shown translated and send the English
+goal the engine reads; a goal typed in another language is not understood yet, and the card says so. Names
+stay as they are (a shop's, its lines', a home's, a person's). Words the city hands them ready made (a district's
+name, a toast, a caption, a quality tier's name, Sloane's team line, what an agent proposes, where a home stands, a
+rest's words, why a home waits, the goal engine's questions and plan, a mentor's nudge, the model's own words),
+Sloane's voice, the onboarding, the first walk and the console still speak English, and are next.
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's
@@ -6435,7 +6450,15 @@ the HUD, the cards, the onboarding, the first walk and the console still speak E
   markup, a web address or anything the 14A screen refuses (`src/lang/catalogs.test.ts`). A language written in a
   script other than Latin is not offered until the 14A screen reads that script. The translations in this slice
   were written by Claude and have not yet been read by a native speaker of each language.
-- **Not yet.** Right-to-left languages, fonts for other scripts, speech in other languages (the page's own
+- **Right to left.** The page writes the language's direction onto `<html dir>`. The wardrobe, the shop's and the
+  home's cards, the pad's menu, the onboarding, the title bar and the recovery card are laid out by start and end
+  rather than left and right, so they turn round for a right-to-left language; an arrow along a row turns with it, a
+  look code stays left to right, and a field a player types in follows the text typed. `?lang=ar-XB` (hidden, never
+  offered) shows the page so turned with its words in English. Over the city, the HUD, Sloane's card, the talk layer
+  and the first walk turn inside their panels, but every panel keeps its corner, as in a game: the minimap, the
+  readouts and Sloane's card stay where a player's eyes expect them, and the touch controls stay left to right (the
+  stick under the left thumb, the buttons under the right) in every language (`src/lang/rtlWiring.test.ts`).
+- **Not yet.** A right-to-left language itself, fonts for other scripts, speech in other languages (the page's own
   recogniser and the voices are English), Sloane's model answering in the player's language, and the installers'
   and operating systems' own language settings.
 

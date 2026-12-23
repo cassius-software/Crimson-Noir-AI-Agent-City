@@ -14,7 +14,8 @@ import { test } from 'node:test'
 import { browserLangEnv, chooseLanguage, cycleLanguage, LANG_KEY, langBridge, langFromQuery, loadLang, resolveLang, saveLang, startLanguage, type KeyStore, type LangEnv, type RootLike } from './browser.ts'
 import { englishLines } from './catalog.ts'
 import { EN } from './en/index.ts'
-import { activeLang } from './store.ts'
+import { offered } from './locales.ts'
+import { activeLang, tr } from './store.ts'
 
 class MemoryStore implements KeyStore {
   readonly map = new Map<string, string>()
@@ -124,6 +125,18 @@ test('the Menu\'s step: Auto, then each offered language, then Auto again; the h
   assert.equal(e.store.getItem(LANG_KEY), null, 'back to the device: nothing kept')
   startLanguage(env('?lang=en-XA', []))
   assert.equal(cycleLanguage().auto, true)
+})
+
+test('the mirrored pseudo-language: right to left on the root, English words, never offered', () => {
+  const e = env('?lang=ar-XB', ['en-CA'])
+  const s = startLanguage(e)
+  assert.equal(s.tag, 'ar-XB')
+  assert.equal(s.dir, 'rtl')
+  assert.deepEqual([e.root.lang, e.root.dir], ['ar-XB', 'rtl'])
+  assert.equal(tr('menu.console'), EN.menu.console, 'its words are English')
+  assert.ok(!offered().some((r) => r.tag === 'ar-XB'), 'a check, never offered')
+  assert.equal(resolveLang(null, null, ['ar-SA', 'ar']).tag, 'en', 'a device asking for Arabic is not given the check')
+  startLanguage(env('', ['en-CA']))
 })
 
 test('the browser\'s environment: every read guarded, so a bare webview or a refusing document still starts', () => {

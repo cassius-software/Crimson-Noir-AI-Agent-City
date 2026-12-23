@@ -14,6 +14,75 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ## [Unreleased]
 
+### Added
+
+- **Languages, fifth slice: right-to-left groundwork.** The wardrobe, the shop's and the home's cards, the pad's
+  menu, the onboarding, the title bar and the recovery card now name their sides as start and end (`ms-`, `me-`,
+  `ps-`, `pe-`, `text-start`, `text-end`), which reads the same left to right and turns round under `<html
+  dir="rtl">`; the home card's previous and next arrows turn with their row, the look code stays left to right and
+  the wardrobe's typed fields follow their own text. A hidden check language, `?lang=ar-XB`, lays the page out right
+  to left with English words, never offered and never picked for a device. The screens over the city (the HUD,
+  Sloane's card and chip, the talk layer, the first walk and the touch Menu) turn inside their panels the same way,
+  while each panel keeps its corner as a game's HUD does: the minimap, the readouts, Sloane's card and the talk labels
+  stay where they are, a corner's stack of chips hugs its corner, and the touch controls run left to right in every
+  language, so the stick stays under the left thumb and Run, Ping and the Menu button under the right.
+  `src/lang/rtlWiring.test.ts` keeps all of it so. No right-to-left language is offered yet.
+- **Languages, fourth slice: the wardrobe's own words.** The wardrobe's tabs, slot names (a coat's cut, a skirt's
+  weave, a blouse), views and their notes, buttons, tattoo zones and what covers each, the shop lock lines, the look
+  code row and an agent's frame, pronoun, role and voice rows come from the catalogs (`src/lang/en/wardrobe.ts`); its
+  sentences are made in `wardrobeWords.ts`. The choices are shown in the player's language too: every garment, cut,
+  weave, accessory, build, face shape, ready look, tattoo design and family, pronoun and voice (`src/lang/en/looks.ts`,
+  443 lines, one per name); a colour stays its swatch and a hair-typing code stays as printed. Only what the card shows
+  changes: the stored names, a look code, what the agents are told and the console's `look set` vocabulary stay the
+  English names. In English the pills are titled as before; another language writes its names as they are, with the
+  first letter up. The voice sample and a refused agent name or field (the console's own words) stay English. `wardrobeWords.test.ts`
+  holds every line to the English the card said before, the lock lines to what `lookLock.ts` still tells the console,
+  each reason `look.ts` gives for a covered tattoo to a line of its own, and every name in `look.ts`, `tattoo.ts` and
+  `roster.ts` to its line (a name added there without one fails, and shows in English until it has one). French, Spanish, Brazilian Portuguese and
+  German have the new lines, still previews, written by Claude and not yet read by a native speaker.
+- **Languages, third slice: Sloane's card.** The name question, the greetings, the goal dialogue's frame, the
+  conversation's waits and refusals, the ways to get a model and their progress, the brief's buttons and the chip come
+  from the catalogs (`src/lang/en/sloane.ts`, 90 lines). The goal chips are shown in the player's language and still
+  send the English goal the engine maps; the goal engine itself (its questions, answers and plan), a mentor's nudge, the
+  model's own words, a router's reason, the ORC Notice and Sloane's spoken voice stay English, and a translation says
+  that goals are read in English for now. `sloaneWords.test.ts` holds every line to the English the card said before;
+  a download's size over 999 MB is now grouped ("1,100 of 4,096 MB"). French, Spanish, Brazilian Portuguese and German
+  have the new lines, still previews, written by Claude and not yet read by a native speaker.
+- **Languages, second slice: the control hints.** What each control does, beside the key, button or touch control
+  that does it, on the HUD's capture chip and in the list of controls on Sloane's card, comes from the catalogs
+  (`src/lang/en/controls.ts`, 21 lines; `07_Execute_Actions/glyphs.ts` looks each one up as the hints are built). The
+  glyphs (W A S D, South, L1, Stick) stay as the keyboard, the pad or the screen prints them. English is unchanged
+  (`glyphs.test.ts` still holds every hint to the letter). French, Spanish, Brazilian Portuguese and German have the
+  new lines, still previews, written by Claude and not yet read by a native speaker.
+- **Languages, second slice, cards: a home's card.** The deed, the sky floor's row and the whole furnishing view
+  (tabs, furniture strip, finishes, floor plan, toolbar, the reason line and every line a visit says after a press,
+  the Staff tab's included) come from the catalogs (`src/lang/en/home.ts`, 108 lines; the purse, the prices, Buy and
+  Done are the shop card's). The furniture's short names and the floor and wall finishes are translated; the
+  catalogue's names, a home's name and address and the agents' names stay as they are. What the city hands the card
+  ready made (a rest's words, why the engine waits, another home's name) is still English. `homeWords.test.ts` holds
+  every line to the English the card said before, to the letter, over a spread of names, numbers and states; English
+  is unchanged. French, Spanish, Brazilian Portuguese and German have the new lines, still previews, written by Claude
+  and not yet read by a native speaker.
+- **Languages, second slice, cards: the city action card and a shop's card.** Their words come from the catalogs
+  (`src/lang/en/act.ts`, 8 lines; `src/lang/en/shop.ts`, 29 lines). A clamped number on the action card keeps every
+  digit it has, in the language's own. A shop's sentences are built in `07_Execute_Actions/shopWords.ts` and held to
+  the shopkeeper's English to the letter (`shopWords.test.ts`: every line of the catalogue, every verdict, a spread of
+  balances), since the console still shows that English. `storeCatalog.ts` now says "needs 1 more credit" (it said
+  "1 more credits"). Names of shops, sections, lines and homes stay as they are. French, Spanish, Brazilian Portuguese
+  and German have the new lines, still previews, written by Claude and not yet read by a native speaker.
+- **Languages, second slice: the HUD.** The HUD's own words come from the catalogs (`src/lang/en/hud.ts`, 54
+  lines): the enter, shop, home and Talk chips, the capture hint, REC, the ping and first-walk markers, the ghost and
+  render chips, the panels' labels and readouts, the speed panel, the speed-limit sign, the microphone's pill, its
+  accessible name and what a screen reader is told of it. Its numbers are written in the language's own digits and
+  separators (`{n, number, ::.0}` and `::.00`, ICU's skeletons for fixed decimals, join the grammar). A name in a
+  chip keeps its bold `<bdi>` wherever a language puts it (`src/lang/Tr.tsx`). The microphone's words are built in
+  `07_Execute_Actions/hudWords.ts` and held to `microphone.ts`'s English to the letter in every state
+  (`hudWords.test.ts`), since the console still shows that English. English reads as before, with its plurals made
+  right: "1 frame", "1 safety nudge", "1 flip", "1 topic" and "1 hold" (they read "1 frames" and so on), and
+  counts over 999 now grouped ("1,234 m"). French, Spanish, Brazilian Portuguese and German have the new lines, still
+  previews, written by Claude and not yet read by a native speaker. Words the city hands the HUD ready made (a
+  district, a toast, a caption, a tier's name) stay English for now.
+
 ## [1.2.0-stable-beta] - 2026-12-23
 
 Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries

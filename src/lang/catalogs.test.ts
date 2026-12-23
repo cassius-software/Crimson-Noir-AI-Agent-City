@@ -22,7 +22,7 @@ import { CONDUCT_LEXICON, screen } from '../02_Define_The_Rules/conduct.ts'
 import { englishLines, fingerprint, type Catalog, type MsgKey, type Namespace } from './catalog.ts'
 import { TRANSLATIONS } from './catalogs.ts'
 import { EN } from './en/index.ts'
-import { LOCALES, PSEUDO, RTL, SOURCE, offered } from './locales.ts'
+import { LOCALES, PSEUDO, PSEUDO_RTL, RTL, SOURCE, offered } from './locales.ts'
 import { argsOf, parse, pluralsOf, wordsOf, type Piece } from './message.ts'
 import { canonical, partsOf } from './negotiate.ts'
 
@@ -112,7 +112,7 @@ test('the rows and the catalogs agree: each language offered has a catalog, each
     assert.equal(r.dir, RTL.has(partsOf(r.tag).language) ? 'rtl' : 'ltr', `${r.tag}'s direction`)
     assert.ok(r.endonym.trim() === r.endonym && r.endonym.length > 0 && r.english.length > 0, r.tag)
     if (r.tag === SOURCE) assert.equal(r.stage, 'source')
-    else if (r.tag === PSEUDO) assert.equal(r.stage, 'hidden')
+    else if (r.tag === PSEUDO || r.tag === PSEUDO_RTL) assert.equal(r.stage, 'hidden')
     else assert.ok(TRANSLATIONS[r.tag], `${r.tag} has a catalog`)
     if (r.stage === 'auto') {
       const lines = entries(TRANSLATIONS[r.tag])

@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { argsOf, compiled, format, formatParts, MAX_DEPTH, MessageError, parse, pluralsOf, wordsOf } from './message.ts'
+import { argsOf, compiled, format, formatNumber, formatParts, MAX_DEPTH, MessageError, parse, pluralsOf, wordsOf } from './message.ts'
 
 test('text and values: a string as it is, a number in the language\'s digits, a missing value shown by its name', () => {
   assert.equal(format('en', 'Console'), 'Console')
@@ -32,6 +32,18 @@ test('numbers: integer rounds, percent multiplies, a value that is not a number 
   assert.equal(format('en', '{n, number}', { n: '' }), '')
   assert.equal(format('en', '{n, number}', { n: Number.NaN }), 'NaN')
   assert.equal(format('en', '{n, number}', {}), '{n}')
+})
+
+test('fixed decimals: ICU\'s ::.0 and ::.00 keep exactly one or two, in the language\'s digits; exact keeps every digit', () => {
+  assert.equal(format('en', '{d, number, ::.00} km', { d: 2.5 }), '2.50 km')
+  assert.equal(format('en', '{d, number, ::.00} km', { d: 1234.567 }), '1,234.57 km')
+  assert.equal(format('en', '{ms, number, ::.0} ms', { ms: 16.66 }), '16.7 ms')
+  assert.equal(format('de', '{d, number, ::.00}', { d: 0.5 }), '0,50')
+  assert.equal(format('en', '{d, number,  ::.0 }', { d: 3 }), '3.0', 'blanks around the skeleton')
+  assert.equal(formatNumber('en', 0.0625, 'exact'), '0.0625')
+  assert.equal(formatNumber('fr', 0.0625, 'exact'), '0,0625')
+  assert.equal(formatNumber('en', 0.1, 'exact'), '0.1', 'the shortest digits that are the number')
+  assert.equal(formatNumber('en', Number.NaN), 'NaN', 'not a number: written as it came')
 })
 
 test('plurals take the language\'s own forms; =N first; # is the number; a missing or odd value takes other', () => {
@@ -90,6 +102,8 @@ test('a broken line throws MessageError with where it broke; formatting a value 
     ['{n, plural, one {x} one {y} other {z}}', /given twice/],
     ['{n, date}', /unknown type 'date'/],
     ['{n, number, currency}', /unknown number style 'currency'/],
+    ['{n, number, ::.000}', /unknown number skeleton '::\.000'/],
+    ['{n, number, ::percent}', /unknown number skeleton/],
     ['{n, plural, other {x}', /unclosed|expected/],
     ['{}', /expected/],
     ['{a b}', /expected/],

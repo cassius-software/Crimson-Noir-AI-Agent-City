@@ -143,7 +143,7 @@ test('app: ?boot=tty mounts the full-screen terminal alone over the console brid
 test('hud: the black canvas is explained by a chip that outlives the H key', () => {
   const hud = read('./Hud.tsx')
   assert.match(hud, /const renderChip = s\.output\.rendering === false && \(/)
-  assert.match(hud, /RENDER OFF · console only/)
+  assert.match(hud, /\{tr\('hud\.renderOff', \{ command: 'render on' \}\)\}/, 'the words and the command to type (lang/en/hud.ts: RENDER OFF · console only · render on)')
   assert.equal(hud.match(/\{renderChip\}/g)?.length, 3, 'beside the ghost chip in both layouts, and with the HUD hidden')
   assert.ok(hud.includes('{!visible && renderChip && ('), 'shown with the HUD hidden')
   assert.ok(hud.includes('{!visible && (recChip || micPill || rc?.listening || captionStrip) && ('), 'the captions pin is untouched')
