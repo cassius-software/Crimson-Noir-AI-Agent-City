@@ -9,10 +9,20 @@ Version numbers: the product version lives in `package.json`, `src/brand.ts` and
 release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
 `1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
 `v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
-choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
+choice, 2026-12-20) sorts above all four, and `1.3.0-stable-beta` follows it. The `1.1.0` to `1.4.0` in `MANUAL.md`'s
+History are the earlier numbers that directive replaced. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
+
+## [1.3.0-stable-beta] - 2026-12-24
+
+Everything merged into main since `v1.2.0-stable-beta` (2026-12-23): five pull requests, #202, #208, #218, #220 and
+#221, whose entries follow. It exists because `v1.2.0-stable-beta` is silent in a browser: the first entry under Fixed
+says why, and the owner asked for a fixed beta the same day. The release's tag is `v1.3.0-stable-beta`, made by
+`build-release.yml` on the owner's word; what CI showed on the tagged commit is in the release's notes. As before, what
+needs real hardware (a GPU, a Windows desktop, a Mac, an iPhone, a UEFI machine) is unverified from the cloud, and each
+entry says so where that is so.
 
 ### Added
 
@@ -5392,6 +5402,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.3.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.3.0-stable-beta
 [1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release
