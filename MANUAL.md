@@ -7558,7 +7558,12 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   page's device was lost within five seconds, and the Mac's kernel log names the cause: the virtual GPU hung, was
   restarted, and the kernel then took no more GPU work from Safari. The check reads that from the kernel's own lines
   and reports the city as NOT JUDGED, a warning on the run: not passed, and not the page's failure. With the GPU gone
-  the page must still show its card or its still-starting line, with Restart, and that is checked.
+  the page must still show its card or its still-starting line, with Restart, and that is checked. The hang has a
+  second shape, met in one run of thirty up to 20 December 2026: a command times out, the kernel begins a restart of
+  the GPU thousands of times a minute and refuses nobody, and Safari stops answering its driver. The check reads
+  those lines as a hang too. What the driver could then not read of that page (its words, its script's end, its
+  errors) and a Safari that would not start for the next page are NOT JUDGED as well; a page that was read is judged
+  on what was read, and the run's first Safari session is never excused.
 - **Not verified:** a real iPhone, iPad or Mac, and any Safari older than the one the older leg opens: this
   workflow opens none, so whether Safari 15, 16 or 17 reads the page's script (and shows the page's own card) or
   cannot (and is left with the watchdog's) is not known; the unit tests pin only what each card says to such a user
