@@ -94,8 +94,8 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Build the default package with Sloane's model (tools/nix/model.nix): Qwen2.5 1.5B Instruct at Q4_K_M
-        (Apache-2.0, about 940 MB), fetched once from Hugging Face at a pinned revision and checked by its SHA-256. The
+        Build the default package with Sloane's model (tools/nix/model.nix): Qwen3.5 2B at Q4_K_M
+        (Apache-2.0, about 1.4 GB), fetched once from Hugging Face at a pinned revision and checked by its SHA-256. The
         launcher serves it beside the page, and the page keeps a copy in the browser profile's storage, so Sloane
         talks from the first launch with nothing to download. false builds the package without it. A package of
         your own (`package`) is used as it is.

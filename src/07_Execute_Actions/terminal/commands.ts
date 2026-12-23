@@ -1470,23 +1470,50 @@ function textLines(text: string): Line[] {
 }
 
 /**
- * An ask's outcome: the answer (or as much as arrived), then how it ended: Rejected or Aborted in the gateway's words,
- * the server's failure or the operator's stop, or a closing note with the time taken.
+ * The tries an ask set aside for want of words (AskResult.tries, operator.ts gatedAsk), one line each with the first
+ * line it gave as the tier quotes it: each was asked again, but the last when it ended the ask (an error, and how the
+ * model ended, both set: no try was left, or the gate refused another).
+ */
+function asideLines(r: AskResult): Line[] {
+  const tries = r.tries ?? []
+  const last = r.error !== undefined && r.done !== undefined ? tries.length - 1 : -1
+  return tries.map((t, i) => sys(`(${i === last ? '' : 'asked again: '}answer ${i + 1} had no words${t.line ? `, only ${t.line}` : ''})`))
+}
+
+/** Which try an answer came on, for the closing note: nothing on the first, `, on the second try` after one aside. */
+function onTry(r: AskResult): string {
+  const n = (r.tries?.length ?? 0) + 1
+  return n === 1 ? '' : `, on the ${n === 2 ? 'second' : n === 3 ? 'third' : `${n}th`} try`
+}
+
+/**
+ * An ask's outcome: the tries set aside, if any, the answer (or as much as arrived), then how it ended: Rejected or
+ * Aborted in the gateway's words, the server's failure, the operator's stop or no answer in words, or a closing note
+ * with the time taken (and the try it came on).
  */
 function askLines(r: AskResult): Line[] {
   if (r.state === 'Rejected') return [err(`ask: Rejected (Insufficient Capabilities): ${r.reason ?? ''}`)]
-  const answer = textLines(r.text)
+  const text = textLines(r.text)
+  const answer = [...asideLines(r), ...text]
   if (r.state === 'Aborted') return [...answer, err(`ask: Aborted (Spatial Tether Lost): ${r.reason ?? ''}`)]
   if (r.error !== undefined) return [...answer, err(`ask: ${r.error}`)]
   // 14A: the agent did not engage (the conduct screen, or the model's own refusal): no reply, and nothing about it.
   if (r.disengaged) return [sys('-- no reply --')]
   // The script stood in for a model that did not answer: said plainly, so its words are never taken for a model's.
   if (r.standIn !== undefined) return [...answer, err(`ask: no model answered, so the script spoke instead: ${r.standIn}`)]
-  // An answer that was only its ACTION line (stripped, acts.ts) is not "no text": the act line below says what became of it.
-  const none = answer.length || r.act ? [] : [sys(r.thinking > 0 ? '(no answer: the model spent its tokens thinking)' : '(the model returned no text)')]
+  // An answer that was only its ACTION line (stripped, acts.ts) is not "no text": the act line below says what became
+  // of it, or, on an ask that asked for no change, the line that says it was not read. (The console's ask sets such
+  // a whole answer aside and asks again, operator.ts gatedAsk, so it comes here only from a tier that does not.) Nor
+  // is a try the console's ask held for want of words and did not ask again, cut at the token limit
+  // (AskResult.withheld): the model wrote, only no words.
+  const none = text.length || r.act || r.unread ? [] : [sys(r.withheld ? '(no answer in words before the token limit)'
+    : r.thinking > 0 ? '(no answer: the model spent its tokens thinking)' : '(the model returned no text)')]
+  // A line an answer had, wherever it stood, on an ask that asked for no change: taken out and never read
+  // (operator.ts askThrough).
+  const unread = r.unread === undefined ? [] : [sys(`(not read: the answer had ${r.unread}, but the ask asked for no change)`)]
   const thought = r.thinking > 0 ? `, after ${r.thinking} tokens of thinking` : ''
   const cut = r.done === 'length' ? ' (cut at the token limit)' : ''
-  return [...answer, ...none, sys(`-- answered in ${(r.ms / 1000).toFixed(1)} s${thought}${cut} --`), ...actAskLines(r.act)]
+  return [...answer, ...none, ...unread, sys(`-- answered in ${(r.ms / 1000).toFixed(1)} s${onTry(r)}${thought}${cut} --`), ...actAskLines(r.act)]
 }
 
 /** A proposal's clamp note as the console shows it: ' (clamped from 9)', or nothing. */

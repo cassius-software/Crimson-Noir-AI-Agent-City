@@ -114,7 +114,7 @@ export async function shellCarried(g: object = globalThis, waitMs = APP_MODEL_AS
 /**
  * The most the page asks the shell for in one read, bytes (src-tauri/src/model_file.rs MAX_READ is the same): 4 MiB,
  * sent as base64 text, because the shell's answers reach this page as text (its binary path is a request the page's
- * air gap refuses, so Tauri falls back to one that carries text only). About 240 reads for the 1.5B model.
+ * air gap refuses, so Tauri falls back to one that carries text only). About 333 reads for the 2B model.
  */
 export const APP_READ_BYTES = 4 * 1024 * 1024
 

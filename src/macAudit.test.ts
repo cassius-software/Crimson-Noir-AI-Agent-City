@@ -35,8 +35,8 @@ const SCRIPT = join(ROOT, 'tools', 'build', 'macAudit.mjs')
 
 interface Entry { path: string; size: number; dir: boolean }
 
-const FILE = 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf'
-const BYTES = 986048768
+const FILE = 'Qwen_Qwen3.5-2B-Q4_K_M.gguf'
+const BYTES = 1396198496
 const APP = 'Crimson Noir Agent City.app'
 
 /** The .app's entries as the real one would hold them, with `change` applied. */
@@ -46,7 +46,7 @@ function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
     { path: 'Contents/Info.plist', size: 1400, dir: false },
     { path: 'Contents/MacOS/crimson-noir-app', size: 31_000_000, dir: false },
     { path: `${a.MODEL_DIR}${FILE}`, size: BYTES, dir: false },
-    { path: `${a.MODEL_DIR}LICENSE`, size: 11343, dir: false },
+    { path: `${a.MODEL_DIR}LICENSE`, size: 11544, dir: false },
     { path: `${a.MODEL_DIR}NOTICE`, size: 2200, dir: false },
     ...a.MAC_FILES.map((p: string) => ({ path: p, size: 1078, dir: false })),
     { path: a.NOTICES.path, size: a.NOTICES.bytes, dir: false },
@@ -73,8 +73,8 @@ test('the settings it checks against are the app\'s own: llama.cpp\'s texts from
 
 test('the package: a whole .app passes, and each missing, empty, wrong-sized or stray file is named; the zip\'s listing reads in both date forms', () => {
   assert.deepEqual(appProblems(entries()), [])
-  assert.match(appProblems(entries((e) => e.filter((x) => !x.path.endsWith(FILE)))).join('\n'), /app: no Contents\/Resources\/models\/Qwen2\.5-1\.5B-Instruct-Q4_K_M\.gguf/)
-  assert.match(appProblems(entries((e) => e.map((x) => (x.path.endsWith(FILE) ? { ...x, size: BYTES - 1 } : x)))).join('\n'), /is 986048767 bytes; the pin says 986048768/)
+  assert.match(appProblems(entries((e) => e.filter((x) => !x.path.endsWith(FILE)))).join('\n'), /app: no Contents\/Resources\/models\/Qwen_Qwen3\.5-2B-Q4_K_M\.gguf/)
+  assert.match(appProblems(entries((e) => e.map((x) => (x.path.endsWith(FILE) ? { ...x, size: BYTES - 1 } : x)))).join('\n'), /is 1396198495 bytes; the pin says 1396198496/)
   assert.match(appProblems(entries((e) => e.filter((x) => x.path !== `${a.MODEL_DIR}LICENSE`))).join('\n'), /no Contents\/Resources\/models\/LICENSE beside the model/)
   assert.match(appProblems(entries((e) => e.map((x) => (x.path === `${a.MODEL_DIR}NOTICE` ? { ...x, size: 0 } : x)))).join('\n'), /Contents\/Resources\/models\/NOTICE is empty/)
   assert.match(appProblems(entries((e) => e.filter((x) => !x.path.endsWith('llama.cpp/NOTICE')))).join('\n'), /no Contents\/Resources\/licenses\/llama\.cpp\/NOTICE \(llama\.cpp, compiled into the app, travels with its licence\)/)
@@ -99,7 +99,7 @@ test('the package: a whole .app passes, and each missing, empty, wrong-sized or 
   assert.deepEqual(a.appProblems('app', tiny, { file: 'tiny-a.gguf', bytes: 9000 }), [])
   // Each file to publish: more than nine tenths of the model, less than GitHub's limit for one asset.
   assert.deepEqual(a.assetProblems('x.dmg', BYTES + 5_000_000, BYTES), [])
-  assert.match(a.assetProblems('x.dmg', 40_000_000, BYTES).join('\n'), /x\.dmg is 40000000 bytes: it cannot carry the 986048768-byte model/)
+  assert.match(a.assetProblems('x.dmg', 40_000_000, BYTES).join('\n'), /x\.dmg is 40000000 bytes: it cannot carry the 1396198496-byte model/)
   assert.match(a.assetProblems('x.zip', 2 ** 31, BYTES).join('\n'), /GitHub takes no release asset of 2 GiB \(2147483648 bytes\) or more/)
   // unzip -l prints MM-DD-YYYY on macOS and YYYY-MM-DD on Linux; names keep their spaces; folders end in /.
   const mac = [
@@ -107,15 +107,15 @@ test('the package: a whole .app passes, and each missing, empty, wrong-sized or 
     '  Length      Date    Time    Name',
     '---------  ---------- -----   ----',
     `        0  11-14-2026 16:28   ${APP}/`,
-    `986048768  11-14-2026 16:28   ${APP}/Contents/Resources/models/${FILE}`,
-    `    11343  11-14-2026 16:28   ${APP}/Contents/Resources/models/LICENSE`,
+    `1396198496  11-14-2026 16:28   ${APP}/Contents/Resources/models/${FILE}`,
+    `    11544  11-14-2026 16:28   ${APP}/Contents/Resources/models/LICENSE`,
     '---------                     -------',
-    '986060111                     3 files',
+    '1396210040                    3 files',
   ].join('\n')
   const linux = mac.replace(/11-14-2026/g, '2026-11-14')
   for (const listing of [mac, linux]) {
     const z = a.parseZipListing(listing)
-    assert.deepEqual(z.map((e: Entry) => [e.path, e.size, e.dir]), [[APP, 0, true], [`${APP}/Contents/Resources/models/${FILE}`, BYTES, false], [`${APP}/Contents/Resources/models/LICENSE`, 11343, false]])
+    assert.deepEqual(z.map((e: Entry) => [e.path, e.size, e.dir]), [[APP, 0, true], [`${APP}/Contents/Resources/models/${FILE}`, BYTES, false], [`${APP}/Contents/Resources/models/LICENSE`, 11544, false]])
     assert.deepEqual(a.insideApp(z, APP).map((e: Entry) => e.path), [`Contents/Resources/models/${FILE}`, 'Contents/Resources/models/LICENSE'])
   }
   const plist = '<dict>\n\t<key>CFBundleExecutable</key>\n\t<string>crimson-noir-app</string>\n\t<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>\n</dict>'
@@ -505,7 +505,7 @@ test('the commands end to end: each passes a good universal app and fails, namin
     const noModelApp = app('nomodel', good.bin, (root) => rmSync(join(root, a.MODEL_DIR, FILE)))
     const nomodel = audit('package', '--app', goodApp, '--file', FILE, '--bytes', String(MODEL.length), '--zip', zip('nomodel', noModelApp))
     assert.equal(nomodel.status, 1)
-    assert.match(nomodel.stderr, /::error::nomodel\.zip: no Contents\/Resources\/models\/Qwen2\.5-1\.5B-Instruct-Q4_K_M\.gguf/)
+    assert.match(nomodel.stderr, /::error::nomodel\.zip: no Contents\/Resources\/models\/Qwen_Qwen3\.5-2B-Q4_K_M\.gguf/)
     const nonotice = audit('package', '--app', app('nonotice', good.bin, (root) => rmSync(join(root, a.MODEL_DIR, 'NOTICE'))), '--file', FILE, '--bytes', String(MODEL.length))
     assert.equal(nonotice.status, 1)
     assert.match(nonotice.stderr, /::error::Crimson Noir Agent City\.app: no Contents\/Resources\/models\/NOTICE beside the model/)

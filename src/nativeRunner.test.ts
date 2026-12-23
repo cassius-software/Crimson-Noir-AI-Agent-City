@@ -3,20 +3,21 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It pins the native model runner's crate (native/llm: llama.cpp in the app's own process,
- * for the macOS, Linux, Android and iOS apps) and the workflow that tests it, from the page's side of the repository:
- * the binding at one exact version with its default features off (no OpenMP library at run time), the lockfile
- * holding exactly that version and the build crates (cc, cmake, bindgen) at the app lockfile's versions, Rust sources
- * that reach no network and start no process, the wire file (tests/wire.json) with every key of every event, ending,
- * error, status and carried model the page will read, and native-llm.yml running the crate's tests and the real
- * model's on x86-64 Linux, Arm Linux and Apple Silicon, with GitHub's own actions alone, outside ci.yml, with no step
- * it must run skipped or allowed to fail. It pins native-e2e.yml too: the shell's own Rust tests and clippy, with the
- * runner and with the feature off, then the shell's commands driven in WebKitGTK on ubuntu-24.04 with the tiny model
- * (tools/browser/nativeE2e.mjs, which asks through the page's own shellRunner and createNativeMind, bundled from their
- * sources, one answer with its channel held back, then the console alone opened from the recovery card and an ask
- * typed into it), on the paths that can change them (every module those two and the page's router import among them,
- * and the console's own files), its steps in order, GitHub's own actions alone, outside ci.yml and the self-healing
- * checks. The crate's
- * behaviour is tested by its own Rust tests (native/llm/tests); this file keeps their frame.
+ * for the macOS, Linux, Android and iOS apps) and the workflow that tests it, from the page's side of the
+ * repository: the binding at one exact version with its default features off (no OpenMP library at run time), the
+ * lockfile holding exactly that version and the build crates (cc, cmake, bindgen) at the app lockfile's versions,
+ * Rust sources that reach no network and start no process, the wire file (tests/wire.json) with every key of every
+ * event, ending, error, status and carried model the page will read, and native-llm.yml running the crate's tests
+ * and the real model's on x86-64 Linux, Arm Linux and Apple Silicon, with GitHub's own actions alone, outside
+ * ci.yml, with no step it must run skipped or allowed to fail, and the runner closing Qwen3.5's thinking block as
+ * the model's own template does, with real-model tests that check no think tag reaches the page. It pins
+ * native-e2e.yml too: the shell's own Rust tests and clippy, with the runner and with the feature off, then the
+ * shell's commands driven in WebKitGTK on ubuntu-24.04 with the tiny model (tools/browser/nativeE2e.mjs, which asks
+ * through the page's own shellRunner and createNativeMind, bundled from their sources, one answer with its channel
+ * held back, then the console alone opened from the recovery card and an ask typed into it), on the paths that can
+ * change them (every module those two and the page's router import among them, and the console's own files), its
+ * steps in order, GitHub's own actions alone, outside ci.yml and the self-healing checks. The crate's behaviour is
+ * tested by its own Rust tests (native/llm/tests); this file keeps their frame.
  * What breaks if it is removed? A floating binding version, an OpenMP dependency, a network call in the runner, or a
  * workflow that silently skips the real model could all land unseen.
  */
@@ -28,6 +29,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DRAIN_MS } from './07_Execute_Actions/desktopShell.ts'
 import { CONSOLE_TALKS_LINE } from './07_Execute_Actions/bootFailure.ts'
+import { SITE_MODEL } from './09_Cognition/siteModel.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const CRATE = join(ROOT, 'native', 'llm')
@@ -138,15 +140,16 @@ test('native-llm.yml tests the crate and the real model on Linux, Arm Linux and 
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `in order: ${order}`)
   // Nothing that must run is skipped or allowed to fail: the apt step (Linux only), the Hugging Face fetches (cache
   // miss only), the desktop's model (the jobs marked desktop: x86-64 Linux, whose plan is the processor alone, and
-  // Apple silicon, whose plan is Metal; the Arm Linux job skips the gigabyte) and the cache trim (always) are the only
-  // conditions, and no job or step may fail without failing the run.
+  // Apple silicon, whose plan is Metal; the Arm Linux job skips the 1.4 GB download) and the cache trim (always) are
+  // the only conditions, and no job or step may fail without failing the run.
   assert.doesNotMatch(WORKFLOW, /continue-on-error/, 'a failing step fails the job')
   const conditions = [...WORKFLOW.matchAll(/^[ \t]*(?:- )?if:\s*(.*)$/gm)].map((m) => m[1])
   const desk = 'matrix.desktop'
   assert.deepEqual(conditions, ["runner.os == 'Linux'", "steps.model-cache.outputs.cache-hit != 'true'", desk, desk, `${desk} && steps.app-model-cache.outputs.cache-hit != 'true'`, desk, desk, 'always()'])
   assert.match(WORKFLOW, /^ {8}include:\n {10}- runner: ubuntu-24\.04\n {12}desktop: true\n {10}- runner: macos-15\n {12}desktop: true\n/m, 'x86-64 Linux and Apple silicon, nothing else')
   assert.equal((WORKFLOW.match(/desktop: true/g) ?? []).length, 2)
-  for (const path of ['third_party/qwen2.5-1.5b-instruct/**']) assert.equal(WORKFLOW.split(`- ${path}`).length - 1, 2, `${path} under both pull_request and push`)
+  // The two models' licence folders (the site's, which real.rs runs, and the desktop's, which desktop.rs runs).
+  for (const path of ['third_party/qwen3.5-0.8b/**', 'third_party/qwen3.5-2b/**']) assert.equal(WORKFLOW.split(`- ${path}`).length - 1, 2, `${path} under both pull_request and push`)
   // The test reads a few greedy tokens of the desktop's model with the desktop app's own plan for the computer it runs
   // on (src-tauri/src/runner.rs): the same numbers, and the GPU by the same expression (Metal on Apple silicon alone).
   const desktop = read(ROOT, 'native', 'llm', 'tests', 'desktop.rs')
@@ -180,6 +183,59 @@ test('native-llm.yml tests the crate and the real model on Linux, Arm Linux and 
   // Not in ci.yml: it runs on every change and wakes the self-healing workflow, whose sandbox cannot build llama.cpp.
   assert.ok(!read(ROOT, '.github', 'workflows', 'ci.yml').includes('native/llm'))
   assert.ok(!read(ROOT, 'tools', 'selfheal', 'checks.sh').includes('native/llm'))
+})
+
+test('the runner closes Qwen3.5\'s thinking block as its own template does, and every real-model answer is checked for think tags', () => {
+  const template = read(CRATE, 'src', 'template.rs')
+  // The two forms of the official template's generation prompt (enable_thinking false, then true), as Rust writes them.
+  assert.ok(template.includes('pub const THINK_OFF: &str = "<think>\\n\\n</think>\\n\\n";'), 'the empty block, thinking off')
+  assert.ok(template.includes('pub const THINK_ON: &str = "<think>\\n";'), 'the open block, thinking on')
+  assert.ok(template.includes('template.contains("<think>")'), 'a thinking mode is a template that writes the tag')
+  const gen = read(CRATE, 'src', 'gen.rs')
+  assert.ok(gen.includes('template::render(model, &req.messages, req.think)'), 'the request\'s think reaches the template')
+  assert.ok(gen.includes('vocab.is_eog(token) || (vocab.is_control(token) && !tag)'), 'a think tag never ends the turn')
+  assert.ok(gen.includes('AnswerText::new(template::opens_thinking(&prompt))'), 'the text filters drop the thinking')
+  assert.ok(gen.includes('text.push(&vocab.token_to_piece(token, tag, None))'), 'a think tag is spelled out for them')
+  assert.ok(gen.includes('self.ctx.state_seq_get(0, LlamaStateSeqFlags::PARTIAL_ONLY)'), 'a hybrid model keeps its context through snapshots')
+  // The page never asks the runner to think.
+  assert.match(read(ROOT, 'src', '09_Cognition', 'nativeMind.ts'), /maxTokens: [^\n]*, think: false \}/)
+  // real.rs runs the site's file and checks its architecture, the GGUF's own template source, the exact prompt with the
+  // closed block, and that no think tag reaches the page in any answer it asks for.
+  const real = read(CRATE, 'tests', 'real.rs')
+  assert.ok(real.includes(`const SITE_FILE: &str = "${SITE_MODEL.file}";`), 'REAL_GGUF is the site\'s file (SITE_MODEL)')
+  assert.ok(real.includes('assert_eq!(arch, "qwen35"'))
+  assert.ok(real.includes('assert!(model.is_hybrid()'))
+  assert.ok(real.includes('ends_a_jinja_string(&source, form)'), 'as the GGUF\'s own template source writes them')
+  assert.ok(real.includes('source.contains("enable_thinking")'))
+  assert.ok(real.includes('<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n"'), 'the exact prompt ends with the closed block')
+  const asks = real.split('#[test]').filter((t) => t.includes('ask(&'))
+  assert.equal(asks.length, 3, 'the answer, the answer asked to think, the kept context')
+  for (const t of asks) assert.match(t, /assert!\(no_think_tag\(&/, t.slice(0, 200))
+  assert.ok(real.includes('req_thinking(1, messages, 256)'), 'one answer asked to think')
+  const thinking = asks.find((t) => t.includes('req_thinking(')) ?? ''
+  assert.match(thinking, /\n {4}assert!\(!text\.trim\(\)\.is_empty\(\), /, 'words after the thinking, ended by itself or at the cap')
+  assert.match(thinking, /Reason::Eog => assert!\(text\.len\(\) < 300, /, 'a loose bound on its end')
+  // A thinking block that reaches half the cap is closed by the runner: an answer asked to think comes to its words.
+  assert.ok(gen.includes('if text.thinking() && thought >= budget && forced.is_empty() {'), 'the block closed at its budget')
+  assert.ok(gen.includes('let close = format!("{THINK_BUDGET_MESSAGE}{}\\n\\n", THINK_TAGS[1]);'), 'with the runner\'s words and the close tag')
+  // The kept context goes back exactly to the snapshot after the assistant's opening, counted as gen.rs counts.
+  assert.ok(gen.includes('let tokens = vocab.tokenize(prompt.as_bytes(), true, true);'))
+  assert.ok(real.includes('model.vocab().tokenize(text.as_bytes(), true, true).len() as u32'), 'as gen.rs counts')
+  assert.ok(real.includes('count(prompt.strip_suffix(template::THINK_OFF).unwrap())'), 'up to that opening')
+  assert.ok(real.includes('with.reused, opened,'), 'the kept context back to exactly that snapshot')
+  const desktop = read(CRATE, 'tests', 'desktop.rs')
+  assert.ok(desktop.includes('!text.contains("<think>") && !text.contains("</think>")'), 'none in the desktop model\'s answer')
+  // A tiny qwen35 model, written by the test itself, checks the snapshots and a control think tag with every cargo test.
+  const hybrid = read(CRATE, 'tests', 'hybrid.rs')
+  assert.ok(hybrid.includes('("general.architecture", Kv::Str("qwen35"))'))
+  assert.doesNotMatch(hybrid, /#\[ignore/, 'run by the workflow\'s plain cargo test')
+  for (const name of [
+    'a_hybrid_models_kept_context_comes_back_through_a_snapshot_and_changes_nothing',
+    'a_think_tag_that_is_a_control_token_never_ends_the_answer_and_never_reaches_the_page',
+    'an_answer_asked_to_think_has_its_block_closed_at_half_its_cap_and_comes_to_its_words',
+  ]) {
+    assert.ok(hybrid.includes(`#[test]\nfn ${name}()`), name)
+  }
 })
 
 /**
@@ -298,9 +354,10 @@ test('the installed Linux app is asked through nativeE2e.mjs --packaged: the car
   assert.doesNotMatch(body, /TINY|tiny-a|156[_,]?992/)
   assert.match(body, /m\.file === CARRIED\.file && m\.bytes === CARRIED\.bytes && Object\.keys\(m\)\.sort\(\)\.join\(' '\) === 'bytes file status'/)
   assert.match(body, /m\.status\.state === 'ready'/)
-  // A gigabyte's check takes longer than the tiny model's, and the in-page wait ends well before WebDriver's script
-  // timeout, so a run whose model never settles still reports what native_model answered and the states it went
-  // through, instead of an opaque script timeout; the script timeout stays below Node fetch's 300 s headers timeout.
+  // A 1.4 GB file's check takes longer than the tiny model's, and the in-page wait ends well before WebDriver's
+  // script timeout, so a run whose model never settles still reports what native_model answered and the states it
+  // went through, instead of an opaque script timeout; the script timeout stays below Node fetch's 300 s headers
+  // timeout.
   assert.match(body, /await page\(MODEL, PACKAGED_MODEL_MS\)/)
   const constant = (name: string): number => Number(new RegExp(`^const ${name} = ([\\d_]+)$`, 'm').exec(script)?.[1].replaceAll('_', '') ?? NaN)
   const wait = constant('PACKAGED_MODEL_MS')

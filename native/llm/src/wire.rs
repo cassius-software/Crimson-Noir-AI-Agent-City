@@ -44,7 +44,10 @@ pub struct Message {
 }
 
 /// The page's request for an answer. `id` is the page's own (random) number for it, used to stop it; `max_tokens` 0
-/// means the plan's cap. `think` is accepted and ignored: the models carried have no thinking mode.
+/// means the plan's cap. `think` asks a model with a thinking mode (Qwen3.5) to think before it answers: false (the
+/// page's choice, and the default) closes the thinking block as the model's own template does with enable_thinking
+/// false; true leaves it open. Either way no thinking and no think tag reach the page as text, and thinking tokens
+/// count toward the caps. A model without a thinking mode ignores it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GenRequest {

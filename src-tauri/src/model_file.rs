@@ -20,18 +20,18 @@ use std::path::Path;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 /// The model the Windows installer puts beside the app, under `models/` in its resource folder.
-pub const FILE: &str = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf";
+pub const FILE: &str = "Qwen_Qwen3.5-2B-Q4_K_M.gguf";
 /// Its exact size in bytes.
-pub const BYTES: u64 = 986_048_768;
+pub const BYTES: u64 = 1_396_198_496;
 /// Its SHA-256 (the page's APP_MODEL), which the runner checks once before it first loads the file.
-pub const APP_SHA256: &str = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370";
+pub const APP_SHA256: &str = "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8";
 /// The most one read gives, bytes (src/07_Execute_Actions/desktopShell.ts APP_READ_BYTES asks for exactly this).
 pub const MAX_READ: u64 = 4 * 1024 * 1024;
 
 /// The phones' model (the page's SITE_MODEL), for the Android and iOS runners: its file, exact size and SHA-256.
-pub const PHONE_FILE: &str = "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf";
-pub const PHONE_BYTES: u64 = 397_808_192;
-pub const PHONE_SHA256: &str = "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653";
+pub const PHONE_FILE: &str = "Qwen_Qwen3.5-0.8B-Q4_K_M.gguf";
+pub const PHONE_BYTES: u64 = 579_615_840;
+pub const PHONE_SHA256: &str = "fb044e93939a70469c905781334f5de1e6c8b608ced6cbc8c9249bd4127d9526";
 
 /// The tiny test model (tools/browser/tinyGguf.mjs tiny-a.gguf), carried only by the end-to-end test's build
 /// (feature tiny-model, .github/workflows/native-e2e.yml): it writes "aaaa..." whatever it is asked.

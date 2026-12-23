@@ -30,7 +30,7 @@ import type { CrowdStats } from '../03_Spawn_Agents/crowdCompute.ts'
 import type { KernelStats, QualityState, SipocSnapshot } from '../05_Observe_Environment/telemetry.ts'
 import type { EliteWrites, OperatorBridge } from './terminal/bridge.ts'
 import { sha256 } from '../02_Define_The_Rules/integrity.ts'
-import type { CityKnobs } from '../06_Make_Decisions/actions.ts'
+import { asksForChange, hasWords, parseAction, type CityKnobs } from '../06_Make_Decisions/actions.ts'
 import type { AuditEntry, verifyChain } from '../02_Define_The_Rules/guardrails.ts'
 import { createActs, PROPOSAL_WAITING } from './acts.ts'
 import { harnesses, runHarness, type HarnessReport } from './harness.ts'
@@ -231,6 +231,13 @@ export interface AnswerRequest {
    * bound to no one, carries no steering and never acts. Absent or false: the prompt is as it was.
    */
   talk?: boolean
+  /**
+   * The console's ask, and one that reads as a request for a change to the city (06_Make_Decisions/actions.ts
+   * asksForChange): every provider then tells the model the city action rules (ACTION_RULES, through systemFor), and
+   * the scripted provider ends its answer with its line. Absent or false: no prompt teaches the line, and the
+   * operator tier does not read one.
+   */
+  act?: boolean
   /**
    * This request's own phase until its first word, as the model in this page reports it (09_Cognition/inPage.ts: its
    * turn behind another answer, its load, the share of the prompt read), and null once the first word comes or the
@@ -436,6 +443,25 @@ export interface VoiceStatus {
 /** Longest text said at once, characters (09_Cognition/localSpeech.ts SPEECH_CHARS; operator.test.ts pins them). */
 export const SAY_CHARS = 1200
 
+/**
+ * The most times the console's ask puts its one request to the model (gatedAsk with a guard): a whole answer with no
+ * words outside its ACTION line is set aside and the same request asked again, inside the same task and lease.
+ */
+export const ASK_TRIES = 3
+
+/** Longest first line of a try set aside that the console quotes, characters (AsideTry.line). */
+export const ASIDE_QUOTE = 60
+
+/** One try of the console's ask set aside for want of words (AskResult.tries). */
+export interface AsideTry {
+  readonly text: string
+  readonly tokens: number
+  /** From the request to the answer's end, ms. */
+  readonly ms: number
+  /** Its first line that holds anything, as the console quotes it: cut at ASIDE_QUOTE, screened by 14A, or empty. */
+  readonly line: string
+}
+
 /** What an ask ended as. */
 export interface AskResult {
   readonly state: RunState
@@ -460,6 +486,29 @@ export interface AskResult {
   /** Authorized and answered by the script in place of a model that did not (Answer.standIn): why the model did not. */
   readonly standIn?: string
   readonly ms: number
+  /**
+   * The console's ask only, on an ask that asked for no change (06_Make_Decisions/actions.ts asksForChange false):
+   * the ACTION line the answer had anyway, wherever it stood, taken out of the text and never read, so nothing was
+   * proposed. With two or more, the one the parser names (all of them are taken out). The console quotes it in a
+   * line of its own, so it is screened by 14A again on its own: a line the screen refuses there (a phrase that
+   * shielded a word across the line break is cut in two) is `an action line`, never quoted.
+   */
+  readonly unread?: string
+  /**
+   * The console's ask only: the tries set aside before the answer came, in order, each one a whole answer with no
+   * words outside its ACTION line (06_Make_Decisions/actions.ts hasWords; gatedAsk with a guard): its text, tokens
+   * and time, and `line`, its first line as the console quotes it (cut at ASIDE_QUOTE characters and screened by 14A;
+   * empty when nothing can be quoted). None of it was shown, said, remembered or read. Absent when the first try had
+   * words. With `error` and `done` both set, the last of them ended the ask: no try was left, or the gate refused
+   * another.
+   */
+  readonly tries?: readonly AsideTry[]
+  /**
+   * The console's ask only: the try that answered wrote text with no words and was not asked again (cut at the
+   * token limit, declined, or the script's), so that text was held and never shown: `text` is empty, though the
+   * model wrote.
+   */
+  readonly withheld?: true
   /** The console's ask only: the city action the answer proposed (now waiting for the operator's OK), or the line refused and why. */
   readonly act?:
     | { readonly kind: 'proposed'; readonly seq: number; readonly who: string; readonly sentence: string; readonly note?: string; readonly line: string }
@@ -813,14 +862,51 @@ export function gatedExec(gate: SkillGate, skills: readonly string[], script: st
 }
 
 /**
+ * What the console's ask hands gatedAsk (operator.ts askThrough; a swarm step hands nothing). `act`: the ask reads as
+ * a request for a change (06_Make_Decisions/actions.ts asksForChange), so the request carries AnswerRequest.act and
+ * the model is told the city action rules. `again`: the gate asked once more (admitAsk, as before the first ask),
+ * null when it still admits the ask, else the law's sentence; for an answer asked again.
+ */
+export interface AskGuard {
+  readonly act: boolean
+  readonly again: () => string | null
+}
+
+/**
+ * The start of a line that more text may still make an ACTION line (06_Make_Decisions/actions.ts reads `action` or
+ * `city action` after a list number and any decoration, as its CANDIDATE does): a guarded stream holds it until the
+ * next word says, so `City ` or `ACTION ` is never shown ahead of a line that turns out to be all the answer had. A
+ * separator or a catalogue word after the word makes the line one already, and any other word means it never will be.
+ */
+const MAYBE_ACTION = /^\s*(?:\d+[.)]\s+)?[\x60*_>"#\-\s]*(?:(?:city\s+)?action[\x60*_"]*\s*|(?:city\s+)?(?:a|ac|act|acti|actio)|c|ci|cit|city\s*)?$/i
+
+/**
+ * A try set aside as the console quotes it: its first line that holds anything, cut (never inside a character: a cut
+ * that would split a surrogate pair drops its first half, as 06_Make_Decisions/intent.ts clean does), and only if
+ * 14A passes it.
+ */
+const asideQuote = (text: string): string => {
+  const first = text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? ''
+  const q = first.length > ASIDE_QUOTE ? `${first.slice(0, ASIDE_QUOTE).replace(/[\uD800-\uDBFF]$/, '')}…` : first
+  return q && screen(q).admissible ? q : ''
+}
+
+/**
  * A prompt through the capability gateway, answered by the local model for the people it is bound to: decided at once.
  * Rejected, the model is never asked. Authorized, the request starts in that same step, under a signal that aborts
  * when the tether breaks or when `stop` is called; each piece of the answer reaches the followers only through the
  * lease (checked and shown in one step), so nothing arrives once the tether is gone. Aborted keeps the text that came
  * before; a stop or a server failure is Authorized with the reason (the tether held). With a diary, the answer carries
- * what each bound person remembers.
+ * what each bound person remembers; with a guard whose `act` holds, the request carries `act` (AskGuard).
+ * With a guard (the console's ask), the text waits until it has words (`show`; thinking still flows at once),
+ * and a whole answer with none outside its ACTION line is set aside, never shown, and the identical request put to
+ * the model again under the same lease and stop, ASK_TRIES times at most, while the gate still admits the ask
+ * (AskGuard.again); a cut, refused, disengaged or stand-in answer is never asked again. Every try set aside is in the
+ * result (AskResult.tries); when no try had words, the result is an error that says so. The same wordless text
+ * twice does not end the tries early: a runtime that samples (the page's and the app's) draws each try afresh, and
+ * an empty answer is always the same text.
  */
-export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[], prompt: string, diary?: Diary, awareness?: Awareness, steering?: readonly string[]): GatedAsk & { stop(): void } {
+export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[], prompt: string, diary?: Diary, awareness?: Awareness, steering?: readonly string[], guard?: AskGuard): GatedAsk & { stop(): void } {
   const followers = new Set<(p: Piece) => void>()
   const stopper = new AbortController()
   const t0 = now()
@@ -832,6 +918,14 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
   let thinking = 0
   /** The answer itself failed the 14A screen: the model was stopped, and the agent does not engage. */
   let refused = false
+  /**
+   * A guarded ask's text shown so far but not yet passed to the followers, for want of words (null: passed, as with
+   * no guard, where every piece goes on at once).
+   */
+  let held: Piece[] | null = guard ? [] : null
+  /** The tries set aside for want of words, and why the tries ended with no answer in words (null: they did not). */
+  const aside: AsideTry[] = []
+  let wordless: string | null = null
   const remembered = (bound: readonly GateTether[]): Memories[] =>
     diary ? bound.map((t) => ({ agent: t.agent, lines: [...diary.recall(t.agent)] })).filter((m) => m.lines.length > 0) : []
   // The here and now of each bound person, read in the step the request starts (where they stand this moment).
@@ -852,6 +946,28 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
         // a follower's own failure does not stop the answer
       }
     }
+  }
+  // Text the 14A screen passed, on its way to the followers: at once, unless a guarded ask's answer has no words yet
+  // that more text cannot take away; then held, and passed on in the pieces it came in once it has (an answer that
+  // opens with words is passed on piece for piece as it comes, as with no guard).
+  const flush = () => {
+    const out = held ?? []
+    held = null
+    for (const p of out) tell(p)
+  }
+  // Words no more text can take away (06_Make_Decisions/actions.ts hasWords reads each line on its own): a whole line
+  // with words, or a last line with words that can no longer become an ACTION line (MAYBE_ACTION). Each whole line is
+  // read once: `judged` is where the lines not yet found without words begin.
+  let judged = 0
+  const show = (p: Piece) => {
+    if (held === null) return tell(p)
+    held.push(p)
+    const sofar = said.slice(0, shown)
+    const whole = sofar.lastIndexOf('\n') + 1
+    if (whole > judged && hasWords(sofar.slice(judged, whole))) return flush()
+    judged = Math.max(judged, whole)
+    const last = sofar.slice(whole)
+    if (!MAYBE_ACTION.test(last) && hasWords(last)) flush()
   }
   // 14A on the way out: the answer is screened as it streams, before any of it is shown (and so before it can be said
   // or remembered). Only settled words are judged: the word still arriving may be the start of a longer one ("Cock"
@@ -890,14 +1006,17 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
       return
     }
     if (settled > shown) {
-      tell({ kind: 'text', text: text.slice(shown, settled) })
+      const piece = text.slice(shown, settled)
       shown = settled
+      show({ kind: 'text', text: piece })
     }
   }
-  // 14A: an inadmissible prompt (any category of the conduct screen, or text it cannot read) is not engaged with: it reaches no model, whichever
-  // provider answers, nothing streams, and the answer is nothing at once.
-  const handle = gate.submit(skills, (lease) => screen(prompt).admissible ? mind.answer(
-    { tethers: lease.bound, prompt, signal: AbortSignal.any([lease.signal, stopper.signal]), memories: remembered(lease.bound), ...(awareness && { context: aware(lease.bound) }), ...(steering && steering.length > 0 ? { steering } : {}) },
+  // One request, built in the step the first try starts and put to the model as it is on every try: the same people,
+  // memories, here and now, steering and prompt (so the same system prompt and hash), under the same lease and stop.
+  let req: AnswerRequest | undefined
+  let began = t0
+  const tryAnswer = (lease: GateLease): Promise<Answer> => mind.answer(
+    req ??= { tethers: lease.bound, prompt, signal: AbortSignal.any([lease.signal, stopper.signal]), memories: remembered(lease.bound), ...(awareness && { context: aware(lease.bound) }), ...(steering && steering.length > 0 ? { steering } : {}), ...(guard?.act ? { act: true as const } : {}) },
     (p) => lease.use(() => {
       if (p.kind === 'text') pass(p.text, false)
       else if (!refused) {
@@ -906,30 +1025,68 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
       }
     }),
   ).then((answer) => {
-    // The last word, held back until the answer ended, is shown once the whole answer passes.
-    lease.use(() => pass('', true))
-    return answer
-  }) : Promise.resolve(DISENGAGED))
+    // The last word, held back until the answer ended, is shown once the whole answer passes; a guarded answer held
+    // for want of words goes on now if, whole, it has them.
+    lease.use(() => {
+      pass('', true)
+      if (held !== null && !refused && hasWords(said)) flush()
+    })
+    // A whole answer with no words outside its ACTION line, on the console's ask: set aside (never shown, so never
+    // said, remembered or read), and the same request put to the model again, unless no try is left or the gate no
+    // longer admits the ask. An answer cut at the token limit, refused by 14A, not engaged with or given by the
+    // script standing in stays as it was.
+    if (!guard || refused || answer.reason === 'length' || disengaged(answer.reason) || answer.standIn !== undefined || hasWords(said)) return answer
+    aside.push({ text: said, tokens: answer.tokens, ms: now() - began, line: asideQuote(said) })
+    if (aside.length >= ASK_TRIES) {
+      wordless = `no answer in words in ${aside.length} tries: ask again, perhaps in other words`
+      return answer
+    }
+    const law = guard.again()
+    if (law !== null) {
+      wordless = `the answer had no words, and the model was not asked again: ${law}`
+      return answer
+    }
+    // The operator's stop in the same step ends the ask here, as it would end the next try.
+    stopper.signal.throwIfAborted()
+    said = ''
+    shown = 0
+    white = 0
+    held = []
+    judged = 0
+    began = now()
+    return tryAnswer(lease)
+  })
+  // 14A: an inadmissible prompt (any category of the conduct screen, or text it cannot read) is not engaged with: it reaches no model, whichever
+  // provider answers, nothing streams, and the answer is nothing at once.
+  const handle = gate.submit(skills, (lease) => screen(prompt).admissible ? tryAnswer(lease) : Promise.resolve(DISENGAGED))
   const result = handle.verdict.then((v): AskResult => {
     const ms = now() - t0
-    if (refused) return { state: 'Authorized', text: '', thinking, done: DISENGAGED.reason, tokens: 0, ms, disengaged: true }
+    const tries = aside.length > 0 ? { tries: Object.freeze([...aside]) } : {}
+    if (refused) return { state: 'Authorized', text: '', thinking, done: DISENGAGED.reason, tokens: 0, ms, disengaged: true, ...tries }
     // Only what was shown is the answer: a stop, a broken tether or a failed server leaves the last word and any words
     // held back unjudged, and they are never printed, written in the diary or remembered. A whole answer was read whole
     // at its end; one cut short is read whole here, and if it fails (the stream judges a bounded window, so a word spelled
-    // out a letter at a time past its reach can pass it) its text is nothing.
-    const shownText = said.slice(0, shown)
+    // out a letter at a time past its reach can pass it) its text is nothing. Text a guarded ask held for want of
+    // words was never shown, so it is nothing too.
+    const shownText = held === null ? said.slice(0, shown) : ''
     const text = (v.state === 'Authorized' && v.outcome.ok) || screen(shownText).admissible ? shownText : ''
-    if (v.state !== 'Authorized') return { state: v.state, text, thinking, reason: v.message, ms }
+    if (v.state !== 'Authorized') return { state: v.state, text, thinking, reason: v.message, ms, ...tries }
     if (v.outcome.ok) {
       const { reason, tokens, promptHash, standIn } = v.outcome.value
+      // No try had words: an error (so the ask failed, and nothing is proposed, said, remembered or learned), with
+      // how the last try ended.
+      if (wordless !== null) return { state: 'Authorized', text: '', thinking, done: reason, tokens, error: wordless, ms, ...(promptHash !== undefined && { promptHash }), ...tries }
+      // Text a guarded ask held for want of words, from a try not asked again (cut, declined, the script's): the
+      // model wrote, so the console does not say it returned no text (AskResult.withheld).
+      const withheld = held !== null && said !== '' ? { withheld: true as const } : {}
       return {
         state: 'Authorized', text, thinking, done: reason, tokens, ms,
-        ...(promptHash !== undefined && { promptHash }), ...(disengaged(reason) && { disengaged: true as const }), ...(standIn !== undefined && { standIn }),
+        ...(promptHash !== undefined && { promptHash }), ...(disengaged(reason) && { disengaged: true as const }), ...(standIn !== undefined && { standIn }), ...tries, ...withheld,
       }
     }
-    if (stopper.signal.aborted) return { state: 'Authorized', text, thinking, error: 'stopped by the operator', stopped: true, ms }
+    if (stopper.signal.aborted) return { state: 'Authorized', text, thinking, error: 'stopped by the operator', stopped: true, ms, ...tries }
     const e = v.outcome.error
-    return { state: 'Authorized', text, thinking, error: e instanceof Error ? e.message : String(e), ms }
+    return { state: 'Authorized', text, thinking, error: e instanceof Error ? e.message : String(e), ms, ...tries }
   })
   return Object.freeze({
     state: handle.state,
@@ -1291,7 +1448,8 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
   })
   /**
    * One prompt through the gate, with its stop: `ask` hands it out without the stop, the swarm keeps it. `acting`: the
-   * console's ask, whose answer may end with one ACTION line the keeper reads (a swarm step's line is text).
+   * console's ask, whose answer may end with one ACTION line the keeper reads when the ask asks for a change
+   * (06_Make_Decisions/actions.ts asksForChange; a swarm step's line is text).
    */
   const askThrough = (skills: readonly string[], prompt: string, acting = false): GatedAsk & { stop(): void } => {
     if (!unlocked) throw locked('ask')
@@ -1305,7 +1463,16 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
     if (mind.settings().model === null) throw new Error(answeringProvider(mind) === 'inpage' ? 'choose a model first: Menu › Model file, or ask file (or ask model <name> for a file already kept: type ask to list them)' : 'choose a model first: ask model <name> (type ask to list them)')
     const words = String(prompt)
     const began = Date.now()
-    const a = gatedAsk(gate, mind, skills, words, diary, awareness, steeringLines(steering))
+    // One answer to whether the console's ask asks for a change: the model is taught the ACTION line
+    // (AnswerRequest.act) and the line is read only then, so on any other ask a line nobody asked for can never be
+    // proposed.
+    const taught = acting && asksForChange(words)
+    // The gate asked again, in the same words as above: null while it still admits the ask, else the law's sentence.
+    const again = (): string | null => {
+      const v = admitAsk({ contained: contained(), endpoint: endpoint(), unlocked })
+      return v.admitted ? null : lawSentence(v)
+    }
+    const a = gatedAsk(gate, mind, skills, words, diary, awareness, steeringLines(steering), acting ? { act: taught, again } : undefined)
     if (a.state === 'Authorized') {
       asking = a
       void a.result.then(() => { if (asking === a) asking = null })
@@ -1313,20 +1480,44 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
     const result = a.result.then(async (r): Promise<AskResult> => {
       let answer = r.text
       let act: AskResult['act'] | undefined
+      let unread: string | undefined
+      let refused = false
       // The console's ask only, and only a whole answer a model gave (never cut, stopped or failed, never the script
-      // standing in, never an agent who did not engage): its ACTION line, if any, is read now, inside the ask's own
-      // settlement, so the proposal binds the tethers the answer had; the text goes on without the line. Everything
-      // else keeps its text as it came: a swarm step's line is text.
+      // standing in, never an agent who did not engage): on an ask for a change its ACTION line, if any, is read now,
+      // inside the ask's own settlement, so the proposal binds the tethers the answer had; the text goes on without
+      // the line. On any other ask the line was not taught and is not read: wherever it stands it is taken out of the
+      // text and kept as `unread`, and nothing is proposed. Everything else keeps its text as it came: a swarm step's
+      // line is text. Either way the text the line leaves is screened by 14A again on its own (the keeper does it on
+      // an ask for a change): the whole answer passed, but a word at the end of a line taken out may have shielded
+      // the first word of the next (`ACTION: time 22:00 Maine`, then `coon cats are big.`).
       if (acting && r.state === 'Authorized' && taskOutcome(r) === 'answered' && !r.disengaged && r.standIn === undefined) {
-        try {
-          const o = await acts.onAnswer(a, r, skills)
-          answer = o.text
-          act = o.act
-        } catch (e) {
-          // The result never rejects: a keeper that could not read or submit refuses with its reason instead.
-          act = { kind: 'refused', reason: text(e) }
+        if (taught) {
+          try {
+            const o = await acts.onAnswer(a, r, skills)
+            answer = o.text
+            act = o.act
+            refused = o.disengaged === true
+          } catch (e) {
+            // The result never rejects: a keeper that could not read or submit refuses with its reason instead.
+            act = { kind: 'refused', reason: text(e) }
+          }
+        } else {
+          const p = parseAction(r.text)
+          if (!screen(p.text).admissible) refused = true
+          else {
+            answer = p.text
+            // Quoted in a console line of its own, so screened again on its own (AskResult.unread): the whole answer
+            // passed, but a phrase across the line break may have shielded a word the line holds alone.
+            if (p.kind !== 'none' && p.line !== undefined) unread = screen(p.line).admissible ? p.line : 'an action line'
+          }
         }
       }
+      // A text the screen refuses once the line is out: the settled answer is refused as gatedAsk refuses one that
+      // fails the screen (the same result: no text, nothing read or proposed, the agent did not engage), so it is
+      // never printed, written in the diary, remembered or said, and the console says `-- no reply --`. Its
+      // followers (the console's live view) saw it stream whole, line and all, which passed the screen; unlike
+      // gatedAsk's own refusal, the model was not stopped.
+      if (refused) return { state: 'Authorized', text: '', thinking: r.thinking, done: DISENGAGED.reason, tokens: 0, ms: r.ms, disengaged: true, ...(r.tries !== undefined && { tries: r.tries }) }
       const proposed = act === undefined ? '' : act.kind === 'proposed' ? ` (proposed: ${act.sentence})` : ' (proposed a line the city could not read)'
       // A prompt the agent did not engage with is not acknowledged: nothing of it is remembered either. Nor are the
       // script's words when it stood in for a model that did not answer: canned lines would come back in the next
@@ -1336,7 +1527,7 @@ export function operatorBridge(sim: SimControls, gate: SkillGate, mind: Mind, sl
         // The moment itself, for the next few prompts: what the player asked and what was answered (and proposed).
         if (r.state === 'Authorized' && (answer.trim() || proposed)) for (const t of a.bound) awareness?.remember(t.agent, 'the player', `asked "${words.split('\n')[0]}" and you answered "${answer}${proposed}"`)
       }
-      const out: AskResult = { ...r, text: answer, ...(act !== undefined && { act }) }
+      const out: AskResult = { ...r, text: answer, ...(act !== undefined && { act }), ...(unread !== undefined && { unread }) }
       // Said aloud as well (say auto on): a whole answer, through the gate again, while nothing else is being said. Not
       // the script standing in: said aloud, it would be noted and remembered as the person's own words.
       const v = voice?.settings()

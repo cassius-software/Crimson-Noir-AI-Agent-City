@@ -35,8 +35,8 @@ interface Sym { weak: boolean; section: string; version: string | null; name: st
 interface Need { version: string; symbols: string[] }
 interface Ref { file: string; flags: number; version: string }
 
-const FILE = 'Qwen2.5-1.5B-Instruct-Q4_K_M.gguf'
-const BYTES = 986048768
+const FILE = 'Qwen_Qwen3.5-2B-Q4_K_M.gguf'
+const BYTES = 1396198496
 const DIR = `usr/lib/${a.PRODUCT}/models/`
 /** Where a package holds the Rust crates' notices: the resource folder, under the path tauri.conf.json gives. */
 const CRATES = `usr/lib/${a.PRODUCT}/${a.NOTICES.path}`
@@ -47,7 +47,7 @@ function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
     { path: 'usr', size: 0, dir: true },
     { path: 'usr/bin/crimson-noir-app', size: 15758464, dir: false },
     { path: `${DIR}${FILE}`, size: BYTES, dir: false },
-    { path: `${DIR}LICENSE`, size: 11343, dir: false },
+    { path: `${DIR}LICENSE`, size: 11544, dir: false },
     { path: `${DIR}NOTICE`, size: 2200, dir: false },
     ...a.LINUX_FILES.map((p: string) => ({ path: p, size: 1078, dir: false })),
     { path: CRATES, size: a.NOTICES.bytes, dir: false },
@@ -129,8 +129,8 @@ test('the package check: a whole package passes, and each missing, empty, wrong-
   }
   const drop = (p: string) => (e: Entry[]) => e.filter((x) => x.path !== p)
   const resize = (p: string, size: number) => (e: Entry[]) => e.map((x) => (x.path === p ? { ...x, size } : x))
-  one(drop(`${DIR}${FILE}`), /^pkg\.deb: no usr\/lib\/.+\/models\/Qwen2\.5-1\.5B-Instruct-Q4_K_M\.gguf \(the runner looks/)
-  one(resize(`${DIR}${FILE}`, BYTES - 1), /is 986048767 bytes; the pin says 986048768/)
+  one(drop(`${DIR}${FILE}`), /^pkg\.deb: no usr\/lib\/.+\/models\/Qwen_Qwen3\.5-2B-Q4_K_M\.gguf \(the runner looks/)
+  one(resize(`${DIR}${FILE}`, BYTES - 1), /is 1396198495 bytes; the pin says 1396198496/)
   one(drop(`${DIR}LICENSE`), /no usr\/lib\/.+\/models\/LICENSE beside the model/)
   one(resize(`${DIR}NOTICE`, 0), /models\/NOTICE is empty/)
   one(drop(a.LINUX_FILES[0]), /no usr\/share\/doc\/crimson-noir-agent-city\/llama\.cpp\/LICENSE \(llama\.cpp, compiled into the app/)
@@ -139,7 +139,7 @@ test('the package check: a whole package passes, and each missing, empty, wrong-
   one(resize(CRATES, a.NOTICES.bytes - 1), new RegExp(`licenses/RUST-CRATES\\.txt is ${a.NOTICES.bytes - 1} bytes; the committed notices are ${a.NOTICES.bytes}`))
   one(resize(CRATES, a.NOTICES.bytes + 1), new RegExp(`licenses/RUST-CRATES\\.txt is ${a.NOTICES.bytes + 1} bytes; the committed notices are ${a.NOTICES.bytes}`))
   one((e) => [...e, { path: `${DIR}tiny-a.gguf`, size: 600000, dir: false }], /holds the tiny test model/)
-  one((e) => e, /is 887443891 bytes: it cannot carry the 986048768-byte model/, { size: Math.floor((BYTES / 10) * 9) })
+  one((e) => e, /is 1256578646 bytes: it cannot carry the 1396198496-byte model/, { size: Math.floor((BYTES / 10) * 9) })
   assert.deepEqual(problems(entries(), { size: Math.floor((BYTES / 10) * 9) + 1 }), [], 'one byte over nine tenths')
   // The rehearsal's build carries the tiny model on purpose.
   const tiny = entries((e) => e.map((x) => (x.path === `${DIR}${FILE}` ? { ...x, path: `${DIR}tiny-a.gguf`, size: 600000 } : x)))

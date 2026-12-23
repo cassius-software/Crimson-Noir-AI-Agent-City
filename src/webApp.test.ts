@@ -23,7 +23,9 @@
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -1040,7 +1042,7 @@ test('the model goes beside the web copy, checked while copied, with its manifes
     assert.deepEqual(files, ['models/tiny-a.gguf', 'models/manifest.json', 'models/LICENSE', 'models/NOTICE'])
     assert.deepEqual(readFileSync(join(s.out, 'models', 'tiny-a.gguf')), s.model)
     assert.equal(readFileSync(join(s.out, 'models', 'manifest.json'), 'utf8'), manifestText(s.pin))
-    for (const f of siteTool.LICENCE_FILES) assert.equal(readFileSync(join(s.out, 'models', f), 'utf8'), readFileSync(new URL(`../third_party/qwen2.5-0.5b-instruct/${f}`, import.meta.url), 'utf8'))
+    for (const f of siteTool.LICENCE_FILES) assert.deepEqual(readFileSync(join(s.out, 'models', f)), readFileSync(new URL(`../third_party/qwen3.5-0.8b/${f}`, import.meta.url)), `${f}, byte for byte (the LICENSE keeps its CRLF line ends)`)
     assert.deepEqual(readdirSync(join(s.out, 'models')).sort(), ['LICENSE', 'NOTICE', 'manifest.json', 'tiny-a.gguf'], 'no .part file left')
   } finally {
     s.done()
@@ -1165,7 +1167,8 @@ test('the app\'s pin is the page\'s too: its own cache key, its own licence, fet
   assert.deepEqual(Object.keys(siteTool.PINS), ['site', 'app'])
   assert.equal(siteTool.PINS.site.pin, SITE_MODEL)
   assert.equal(siteTool.PINS.app.pin, APP_MODEL)
-  assert.match(siteTool.PINS.app.licence, /third_party[\\/]qwen2\.5-1\.5b-instruct$/)
+  assert.match(siteTool.PINS.site.licence, /third_party[\\/]qwen3\.5-0\.8b$/)
+  assert.match(siteTool.PINS.app.licence, /third_party[\\/]qwen3\.5-2b$/)
   const where = createHash('sha256').update(`${APP_MODEL.repo}\n${APP_MODEL.revision}\n${APP_MODEL.file}\n${APP_MODEL.bytes}`).digest('hex').slice(0, 16)
   assert.deepEqual(siteTool.pinLines(APP_MODEL, siteTool.PINS.app.prefix), [
     `key=app-model-${APP_MODEL.sha256}-${where}`,
@@ -1187,7 +1190,7 @@ test('the app\'s model goes into the app\'s models/ folder, checked while copied
     const files = await siteTool.placeApp({ from: s.from, out: app, pin: s.pin })
     assert.deepEqual(files, ['models/tiny-a.gguf', 'models/LICENSE', 'models/NOTICE'])
     assert.deepEqual(readFileSync(join(app, 'models', 'tiny-a.gguf')), s.model)
-    for (const f of siteTool.LICENCE_FILES) assert.equal(readFileSync(join(app, 'models', f), 'utf8'), readFileSync(new URL(`../third_party/qwen2.5-1.5b-instruct/${f}`, import.meta.url), 'utf8'))
+    for (const f of siteTool.LICENCE_FILES) assert.deepEqual(readFileSync(join(app, 'models', f)), readFileSync(new URL(`../third_party/qwen3.5-2b/${f}`, import.meta.url)), `${f}, byte for byte (the LICENSE keeps its CRLF line ends)`)
     assert.deepEqual(readdirSync(join(app, 'models')).sort(), ['LICENSE', 'NOTICE', 'tiny-a.gguf'], 'no manifest, no .part file, nothing stale')
     await assert.rejects(siteTool.placeApp({ from: s.from, out: app, pin: { ...s.pin, sha256: '0'.repeat(64) } }), /the pin says/)
     assert.ok(!existsSync(join(app, 'models')), 'a mismatch leaves no model behind')
@@ -1237,6 +1240,212 @@ test('the Windows workflow fetches the app\'s model by its pin, checks it on eve
   assert.doesNotMatch(yml, /models[^\n]*out\/portable|out\/portable[^\n]*models/, 'the bare .exe carries no model')
   // site-model.yml checks the app's pin on Linux too, on a pull request that touches it.
   const check = readFileSync(new URL('../.github/workflows/site-model.yml', import.meta.url), 'utf8')
-  assert.match(check, /pull_request:\s+paths:[\s\S]*third_party\/qwen2\.5-1\.5b-instruct\/\*\*[\s\S]*src-tauri\/tauri\.model\.conf\.json/)
+  assert.match(check, /pull_request:\s+paths:[\s\S]*third_party\/qwen3\.5-2b\/\*\*[\s\S]*src-tauri\/tauri\.model\.conf\.json/)
   assert.match(check, /\n {2}app:\n[\s\S]*node tools\/web\/siteModel\.mjs check --pin app --from "\$RUNNER_TEMP\/app-model"/)
+})
+
+/** One job of a workflow's text, from its name's line to the next job's (or the end). */
+function jobIn(yml: string, name: string): string {
+  const from = yml.indexOf(`\n  ${name}:\n`)
+  assert.ok(from > 0, `the workflow has its ${name} job`)
+  const next = yml.slice(from + 1).search(/\n {2}[a-z][\w-]*:\n/)
+  return next < 0 ? yml.slice(from) : yml.slice(from, from + 1 + next)
+}
+
+test('site-model.yml runs each pinned file through the model in the page in Chrome after its check, on every run, and keeps what the smoke wrote', () => {
+  const yml = readFileSync(new URL('../.github/workflows/site-model.yml', import.meta.url), 'utf8')
+  const jobOf = (name: string): string => jobIn(yml, name)
+  for (const [name, dir, check] of [['pin', 'site-model', 'check --from'], ['app', 'app-model', 'check --pin app --from']] as const) {
+    const job = jobOf(name)
+    const at = (needle: string): number => {
+      const i = job.indexOf(needle)
+      assert.ok(i >= 0, `${name}: ${needle}`)
+      return i
+    }
+    const checked = at(`run: node tools/web/siteModel.mjs ${check} "$RUNNER_TEMP/${dir}"`)
+    const install = at('run: npm ci --no-audit --no-fund\n')
+    const build = at('run: npm run build\n')
+    const smoke = at(`run: node tools/browser/smoke.mjs --only realmodel --model "$RUNNER_TEMP/${dir}/$FILE" --expect-arch qwen35 --expect-think --out "$RUNNER_TEMP/real-smoke"\n`)
+    const upload = at('uses: actions/upload-artifact@')
+    assert.ok(checked < install && install < build && build < smoke && smoke < upload, `${name}: the file checked, the page built, the browser check, then its output kept`)
+    assert.match(job, /uses: actions\/setup-node@v4\n {8}with:\n {10}node-version: '22'\n {10}cache: npm\n/, `${name}: npm ci reads setup-node's cache`)
+    // The fetched file itself, whether the fetch ran or the cache held it, and a failure fails the job.
+    const step = job.slice(job.lastIndexOf('- name:', smoke), job.indexOf('\n      - ', smoke))
+    // And the rounds asked for on a run by hand (empty on a pull request, which the smoke reads as none).
+    assert.match(step, /\n {8}env:\n {10}FILE: \$\{\{ steps\.model\.outputs\.file \}\}\n {10}REALMODEL_ROUNDS: \$\{\{ inputs\.rounds \}\}\n {8}run: /,
+      `${name}: the browser check takes the fetched file, and the rounds asked for`)
+    assert.doesNotMatch(step, /\bif:|continue-on-error|\|\|/, `${name}: the browser check runs on every run, and nothing lets it fail quietly`)
+    const keep = job.slice(job.lastIndexOf('- uses:', upload))
+    assert.match(keep, /\n {8}if: always\(\)\n/, `${name}: its screenshots and transcripts are kept when it fails too`)
+    assert.match(keep, /\n {10}path: \$\{\{ runner\.temp \}\}\/real-smoke\/\n/, `${name}: the folder the smoke wrote`)
+    assert.equal(job.match(/\bif: always\(\)/g)?.length, 1, `${name}: the upload alone runs after a failure`)
+    // A run by hand with rounds gets a longer limit; a pull request (no input) the usual one.
+    const [usual, rounds] = name === 'pin' ? [45, 200] : [60, 240]
+    assert.match(job, new RegExp(`\\n {4}timeout-minutes: \\$\\{\\{ inputs\\.rounds > 0 && ${rounds} \\|\\| ${usual} \\}\\}\\n`), `${name}: its limits`)
+  }
+  // The rounds: a number, none unless asked for, read only by the jobs' limits and the smoke steps' env, never in a
+  // run: line, where an input would be pasted into the shell's text.
+  assert.match(yml, /\n {2}workflow_dispatch:\n {4}inputs:\n {6}rounds:\n {8}description: '[^'\n]+'\n {8}type: number\n {8}default: 0\n\n/)
+  const reads = yml.split('\n').filter((l) => /\$\{\{\s*inputs\b/.test(l))
+  assert.deepEqual(reads.map((l) => l.trim()), [
+    'timeout-minutes: ${{ inputs.rounds > 0 && 200 || 45 }}', 'REALMODEL_ROUNDS: ${{ inputs.rounds }}',
+    'timeout-minutes: ${{ inputs.rounds > 0 && 240 || 60 }}', 'REALMODEL_ROUNDS: ${{ inputs.rounds }}',
+  ])
+  for (const name of ['pin', 'app']) {
+    for (const step of jobOf(name).split('\n      - ').slice(1)) {
+      const run = step.indexOf('run:')
+      if (run >= 0) assert.doesNotMatch(step.slice(run), /\$\{\{\s*inputs/, `${name}: no input inside a run: line`)
+    }
+  }
+  // A change to the in-page runtime, or to what builds it and drives it in the browser, runs it too.
+  const paths = yml.slice(yml.indexOf('\n  pull_request:\n'), yml.indexOf('\n  workflow_dispatch:') + 1)
+  // inPageCaps.ts is the runtime's caps probe (whether this browser can run the runtime at all, which realmodel's
+  // keep and every load need); localCompute.ts holds the system prompt every answer reads and the runtime's
+  // first-piece and stall limits; actions.ts the city actions' rules the model is told, and operator.ts the ask that
+  // reads its answer; realAnswers.mjs how realmodel reads what each answer is.
+  for (const p of ['src/09_Cognition/wllamaRuntime.ts', 'src/09_Cognition/inPage.ts', 'src/09_Cognition/inPagePlan.ts', 'src/09_Cognition/gguf.ts', 'third_party/wllama/**',
+    'src/09_Cognition/inPageCaps.ts', 'src/09_Cognition/localCompute.ts', 'src/06_Make_Decisions/actions.ts', 'src/07_Execute_Actions/operator.ts',
+    'tools/browser/smoke.mjs', 'tools/browser/shard.mjs', 'tools/browser/realAnswers.mjs', 'package-lock.json', 'vite.config.ts']) assert.ok(paths.includes(`\n      - ${p}\n`), `pull_request paths: ${p}`)
+  // ci.yml's browser jobs run every scenario with no --model: there it writes one row and returns, opening no browser.
+  const smoke = readFileSync(new URL('../tools/browser/smoke.mjs', import.meta.url), 'utf8')
+  assert.match(smoke, /\nconst REAL = Object\.freeze\(\{ model: arg\('model'\), arch: arg\('expect-arch'\), think: process\.argv\.includes\('--expect-think'\) \}\)\n/)
+  assert.match(smoke, /\n {2}async realmodel\(chrome, origin\) \{\n {4}if \(REAL\.model === undefined\) \{\n {6}info\([^\n]*\)\n {6}return\n {4}\}\n/)
+})
+
+test('site-model.yml caches each model by its pin once it passes its check, whatever the browser check does', () => {
+  // actions/cache@v4 saves in its post step at the job's end, and only when the whole job passed: a browser check
+  // that failed (or ran out of time) after the fetch left the checked file unsaved by this job, so a re-run fetched
+  // it again unless another workflow had already cached it under the same key.
+  const yml = readFileSync(new URL('../.github/workflows/site-model.yml', import.meta.url), 'utf8')
+  for (const [name, dir] of [['pin', 'site-model'], ['app', 'app-model']] as const) {
+    const job = jobIn(yml, name)
+    const steps = job.split('\n      - ').slice(1)
+    const stepOf = (what: string, re: RegExp): number => {
+      const found = steps.flatMap((s, i) => (re.test(s) ? [i] : []))
+      assert.equal(found.length, 1, `${name}: one ${what} step`)
+      return found[0]
+    }
+    const restore = stepOf('restore', /^id: model-cache\n {8}uses: actions\/cache\/restore@v4\n/)
+    const fetched = stepOf('fetch', /\n {10}curl /)
+    const checked = stepOf('check', /\n {8}run: node tools\/web\/siteModel\.mjs check /)
+    const save = stepOf('save', /\n {8}uses: actions\/cache\/save@v4\n/)
+    assert.deepEqual([fetched, checked, save], [restore + 1, restore + 2, restore + 3],
+      `${name}: restore, fetch, check, then save`)
+    // The same folder and the pin's key, and nothing more: no restore-keys, so a new pin never restores an old file.
+    const keyed = `\n        with:\n          path: \${{ runner.temp }}/${dir}\n`
+      + '          key: ${{ steps.model.outputs.key }}'
+    for (const [what, at] of [['restore', restore], ['save', save]] as const) {
+      const step = steps[at]
+      assert.equal(step.slice(step.indexOf('\n        with:\n')), keyed, `${name}: the ${what} step's folder and key`)
+    }
+    const guard = "\n        if: steps.model-cache.outputs.cache-hit != 'true'\n"
+    assert.ok(steps[fetched].includes(guard), `${name}: the fetch runs only when the cache did not hold the file`)
+    assert.ok(steps[save].includes(guard), `${name}: the save runs only when the file was fetched`)
+    assert.doesNotMatch(job, /restore-keys/, `${name}: no restore-keys`)
+    assert.doesNotMatch(job, /uses: actions\/cache@/, `${name}: no cache step saving only after a job that passed`)
+  }
+})
+
+test('realmodel\'s thinking check needs words: an answer whose tokens all went on thinking fails it', () => {
+  const smoke = readFileSync(new URL('../tools/browser/smoke.mjs', import.meta.url), 'utf8')
+  const from = smoke.indexOf("const thought = await realAsk(p, 'Design', REAL_ASKS.think)")
+  const to = smoke.indexOf("const back = await p.command('ask think off'", from)
+  assert.ok(from > 0 && to > from, 'smoke.mjs asks its thinking question')
+  const think = smoke.slice(from, to)
+  const tag = /\nconst TEMPLATE_TAG = (\/.+\/)\n/.exec(smoke)
+  const worded = /\n {8}const worded = (.+)\n/.exec(think)
+  const over = /\n {8}const thoughtOver = ([\s\S]+?)\n {8}check\(thoughtOver, /.exec(think)
+  assert.ok(tag && worded && over, 'the check is the thoughtOver test, with worded and TEMPLATE_TAG')
+  // The check's own expression, run on answers as gatedAsk returns them (operator.ts AskResult).
+  const body = `const TEMPLATE_TAG = ${tag[1]}; const worded = ${worded[1]}; return ${over[1]}`
+  const passes = new Function('r', body) as (r: object) => boolean
+  const answer = { state: 'Authorized', text: '42', thinking: 120, done: 'stop', tokens: 140, ms: 9000 }
+  assert.equal(passes(answer), true, 'thinking and words')
+  assert.equal(passes({ ...answer, done: 'length', tokens: 2048 }), true, 'thinking and words, cut at the limit')
+  assert.equal(passes({ ...answer, text: '', done: 'length', tokens: 2048 }), false, 'every token went on thinking')
+  assert.equal(passes({ ...answer, text: ' ... ' }), false, 'no letter or digit')
+  assert.equal(passes({ ...answer, text: '<think>42' }), false, 'a template tag')
+  assert.equal(passes({ ...answer, thinking: 0 }), false, 'no thinking')
+  assert.equal(passes({ ...answer, tokens: 0 }), false, 'no tokens')
+  assert.equal(passes({ ...answer, done: 'disengaged' }), false, 'ended neither by the model nor at the limit')
+  assert.equal(passes({ ...answer, standIn: 'the model did not answer' }), false, 'a stand-in')
+  assert.equal(passes({ ...answer, error: 'stopped by the operator' }), false, 'an error')
+  assert.equal(passes({ ...answer, state: 'Rejected' }), false, 'not Authorized')
+})
+
+test('realmodel writes each page\'s console and transcript as they grow, and no other page does', async () => {
+  // smoke.mjs runs a browser when imported, so its Page class is read from the source and run on a stand-in browser.
+  const smoke = readFileSync(new URL('../tools/browser/smoke.mjs', import.meta.url), 'utf8')
+  const from = smoke.indexOf('\nclass Page {\n')
+  const to = smoke.indexOf('\n}\n', from)
+  assert.ok(from > 0 && to > from, 'smoke.mjs has its Page class')
+  const real = smoke.slice(smoke.indexOf('\n  async realmodel(chrome, origin) {\n'))
+  assert.match(real, /\n {4}const p = await open\(chrome\)\n {4}p\.writeAsItGrows\('realmodel'\)\n/,
+    'the desktop writes as it goes from its start')
+  assert.match(real, /\n {4}const q = await androidPhone\(chrome\)\n {4}q\.writeAsItGrows\('realmodel-phone'\)\n/,
+    'and so does the phone')
+  const out = mkdtempSync(join(tmpdir(), 'smoke-grow-'))
+  try {
+    const source = `${smoke.slice(from, to + 2)}\nreturn Page`
+    const Page = new Function('OUT', 'join', 'writeFileSync', 'appendFileSync', 'CONSOLE_LOG', source)(
+      out, join, writeFileSync, appendFileSync, 'LOG') as new (b: object) => {
+      console: string[]; transcript: string[]; writeAsItGrows(name: string): void; saveTranscript(name: string): void
+      command(line: string, done: RegExp, ms?: number): Promise<string | null>
+    }
+    const stand = () => {
+      const on: Record<string, (p: unknown) => void> = {}
+      let answer: (t: string | null) => void = () => {}
+      return {
+        on: (ev: string, fn: (p: unknown) => void) => { on[ev] = fn },
+        send: async () => ({}),
+        eval: async () => 'what the console showed',
+        // The wait for the cleared console ends at once; a command's own wait ends when the test says.
+        waitFor: (x: string) => (x.includes(".trim() === ''")
+          ? Promise.resolve(true)
+          : new Promise((r) => { answer = r })),
+        log: (text: string) => on['Runtime.consoleAPICalled']?.({ type: 'log', args: [{ value: text }] }),
+        answer: (t: string | null) => answer(t),
+      }
+    }
+    const file = (name: string): string => readFileSync(join(out, name), 'utf8')
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    // Any other scenario's page: nothing is written as it goes.
+    const b0 = stand()
+    const other = new Page(b0)
+    b0.log('a line')
+    const typed = other.command('ask', /ok/)
+    await settle()
+    b0.answer('ask ok')
+    await typed
+    assert.deepEqual(readdirSync(out), [], 'a page not told to write as it grows writes nothing')
+    // realmodel's: every line as it comes, and a command from the moment it is typed.
+    const b = stand()
+    const p = new Page(b)
+    b.log('before')
+    p.writeAsItGrows('realmodel')
+    assert.equal(file('realmodel-page-console.txt'), '[log] before')
+    b.log('llama: arch = qwen35')
+    b.log('a second line')
+    assert.equal(file('realmodel-page-console.txt'), p.console.join('\n'))
+    assert.equal(p.console.length, 3)
+    const kept = p.command('ask file', /kept/)
+    await settle()
+    assert.equal(file('realmodel-console.txt'), '$ ask file\n', 'a command still waiting is there already')
+    b.answer('file kept')
+    await kept
+    const load = p.command('ask file load', /loaded/)
+    await settle()
+    assert.equal(file('realmodel-console.txt'), '$ ask file\nfile kept\n\n$ ask file load\n')
+    b.answer(null)
+    await load
+    assert.equal(file('realmodel-console.txt'), p.transcript.join('\n\n'))
+    assert.match(file('realmodel-console.txt'),
+      /\$ ask file load\n\(nothing matching \/loaded\/ after 60000 ms\)\nwhat the console showed$/)
+    // What the end writes whole is what was written as it grew.
+    const grown = file('realmodel-console.txt')
+    p.saveTranscript('realmodel')
+    assert.equal(file('realmodel-console.txt'), grown)
+  } finally {
+    rmSync(out, { recursive: true, force: true })
+  }
 })

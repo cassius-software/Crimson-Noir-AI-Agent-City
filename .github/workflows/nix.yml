@@ -6,7 +6,7 @@
 # hash pinned inside it), then
 # - Sloane's model put in Nix's store first, at the path tools/nix/model.nix's fetch gives it: from the cache keyed by
 #   its pin (src/09_Cognition/siteModel.ts APP_MODEL, the Windows workflow's pin too), else from Hugging Face at the
-#   pinned revision, and checked by its SHA-256 either way, so a run does not fetch 0.9 GB each time;
+#   pinned revision, and checked by its SHA-256 either way, so a run does not fetch 1.4 GB each time;
 # - `nix flake check`: the page built from source in Nix's sandbox, the launcher package around it with that model,
 #   and the NixOS module evaluated on a minimal system;
 # - the page Nix built compared byte for byte with `npm run build`, so the city a Nix user gets is the one the ci

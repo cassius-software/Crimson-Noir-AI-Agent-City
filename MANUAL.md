@@ -48,15 +48,15 @@ used only when the gateway stops answering or `ask` alone looks again. The local
 to a model server and a speech server on this same machine, and only when asked (see The model providers, Speech and
 Networking). A model file you keep in the page itself (`ask provider inpage`) runs inside the page and talks to
 nothing at all, on a page that is served rather than opened from a file (see A model in this page). The web copy on
-GitHub Pages also asks the site it came from for one thing, the small model it serves beside the page, to keep in
-this browser: once the city is on screen it gets it by itself, its progress on Sloane's chip and card and a **Stop**
-on the card, unless this browser could not run or keep it, another model or provider is chosen, the browser says it
-saves data or is on mobile data, or you stopped it before; then only when Sloane's card says no model answers and you
-tap **Get the model** (A model in this page, The site's model). The Windows app's installer carries a model beside the
-app, which the page copies into its own storage the same way, with nothing downloaded (The app's model); so does the
-NixOS package (`nix run` and its module), whose launcher serves the same model beside the page it opens (The
-launcher's model). `dist/index.html` itself carries no model and asks for none.
-The city needs WebGPU:
+GitHub Pages also asks the site it came from for one thing, the small model it serves beside the page, to keep in this
+browser: once the city is on screen it gets it by itself, its progress on Sloane's chip and card and a **Stop** on the
+card, unless this browser could not run or keep it, another model or provider is chosen, the browser says it saves
+data or is on mobile data, or you stopped it before; then only when you tap **Get the model** on Sloane's card,
+offered when no model answers or, while the page still has the model the site served before chosen or loaded, under
+her reply (A model in this page, The site's model). The Windows app's installer carries a model beside the app, which
+the page copies into its own storage the same way, with nothing downloaded (The app's model); so does the NixOS
+package (`nix run` and its module), whose launcher serves the same model beside the page it opens (The launcher's
+model). `dist/index.html` itself carries no model and asks for none. The city needs WebGPU:
 
 - **Desktop and Android:** a current Chrome, Edge or Brave.
 - **iPhone and iPad:** iOS 26 or iPadOS 26, or newer. Every browser there is Safari's engine, so Chrome or Firefox on
@@ -1467,8 +1467,9 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   ways to get one. On the web copy the page has usually started getting the model that site serves beside it by
   itself once the city was on screen (The site's model), and the card shows that download's line, bar and **Stop**
   (Sloane's chip shows its progress as a hairline along its foot);
-  otherwise the first way is that model in one tap: **Get the model · 379 MB** (the size is on the button before
-  anything is downloaded), or **Use the model kept here** once this browser keeps it. The tap downloads Qwen2.5 0.5B Instruct once from the site the page came from, checks it against
+  otherwise the first way is that model in one tap: **Get the model · 553 MB** (the size is on the button before
+  anything is downloaded), or **Use the model kept here** once this browser keeps it. The tap downloads Qwen3.5 0.8B
+  once from the site the page came from, checks it against
   the size and SHA-256 the page was built with, keeps it in this browser exactly as a picked file is kept, and chooses
   it (A model in this page, The site's model). While it comes, a line and a bar on the card show the megabytes and then
   the copy into the page (a hairline on Sloane's chip shows the same), and **Stop** ends the download and keeps
@@ -1477,9 +1478,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   wait reads "Starting the model…
   the first answer takes longer". Where nothing serves that model beside the page (the bare Windows .exe, `dist/index.html`
   opened from a file or from a local server, the NixOS launcher and the flake), or where this browser cannot run a
-  model in the page, no such button shows; the Windows app's installer offers its own instead, **Get the model · 940
-  MB**, copied from beside the app rather than downloaded (The app's model). Then **Choose a model file** (the same picker as Menu › Model file; a small
-  `.gguf` such as Qwen2.5 0.5B Instruct at Q4_K_M, about 0.4 GB, runs on a processor alone), or a server on this
+  model in the page, no such button shows; the Windows app's installer offers its own instead, **Get the model · 1.3
+  GB**, copied from beside the app rather than downloaded (The app's model). Then **Choose a model file** (the same
+  picker as Menu › Model file; a small `.gguf` such as Qwen3.5 0.8B at Q4_K_M, about 550 MB, runs on a processor
+  alone), or a server on this
   computer (Ollama, LM Studio, llama.cpp), with the `OLLAMA_ORIGINS` note on a page Ollama refuses by default
   (anything but localhost, 127.0.0.1 or 0.0.0.0), and **Ask again** once one is there. Where this browser cannot run a
   model file, the picker gives way to its reason. "Where I looked" opens the router's own list of what it tried. How
@@ -2726,19 +2728,95 @@ Ring-0 elite tier above it, below). While unlocked:
   `ask stop` stops an answer. `ask file [forget <name>|load|unload|log]` and `ask gpu auto|on|off` keep and run a
   model file in this page (A model in this page);
   they send no prompt, so they need no unlock. An inadmissible prompt gets `-- no reply --` and reaches no model. The
-  answer may end with one `ACTION:` line; what it proposes is shown as `act N: … proposes: …` and waits for your OK;
-  `ask stop` withdraws it. The console alone (`?boot=tty`) keeps the same gate: there too `ask` answers `ask: locked;
-  type 'operator unlock' first` until the tier is open, and then `ask <words>` talks to Sloane (Track B, above).
-- **City actions, asked each time.** An agent's answer may end with one action from a fixed catalogue, and nothing
-  happens until you allow it. Every provider is told the same four lines, at the end of the system prompt
-  (`06_Make_Decisions/actions.ts ACTION_RULES`, so every prompt hash moved with them):
+  answer to an ask for a change may end with one `ACTION:` line; what it proposes is shown as `act N: … proposes: …`
+  and waits for your OK; `ask stop` withdraws it. The console alone (`?boot=tty`) keeps the same gate: there too
+  `ask` answers `ask: locked; type 'operator unlock' first` until the tier is open, and then `ask <words>` talks to
+  Sloane (Track B, above).
+- **City actions, asked each time.** An agent's answer to an ask for a change may end with one action from a fixed
+  catalogue, and nothing happens until you allow it. One deterministic gate decides whether an ask asks for a change
+  (`06_Make_Decisions/actions.ts asksForChange`): its first line does not open as a question or a request for words
+  (`what`, `how`, `is`, `will it`, `can you see`, `say`, `tell`, `name`, `describe` and the like, and `when` or
+  `where` as a question: followed by a verb such as is, has, could, might or won't, or as when's, when'll, where'd
+  and the like, or opening a clause with no comma after it, `When exactly is sunset?`), after the quote marks and
+  brackets it opens with (straight, curly, low, angle or corner quotes, `(` or `[`, at the very start of the line
+  only) and any of these in front: a greeting or filler (hi, hello, hey, good morning, good afternoon, good evening,
+  good night, good day, morning, afternoon, evening, please, ok, so, well, um and the like) with a space, a comma, a
+  full stop or an exclamation mark after it, one word and a comma with a space after it (`Sloane, `, `Agent 72, `),
+  or a clause and its comma, opened by when, where, whenever, wherever, if, once, while, after, before or at (what
+  follows the comma is read in its place; after a when- or where-clause, a comma followed by nothing, or only by a
+  name and a question mark, leaves the clause the question; after any clause, words that end the line with a question
+  mark ask a question, unless they open as a request does, with please, can you, could you, make, turn, set, park,
+  stop and the like); and the scripted provider would propose a line for it, or it names the rain or a light dial, or
+  the goal planner's classifier reads a control the catalogue can change (the time, the quality, the sound, the
+  crowd, the cars). So `make it night`, `thin the crowd`, `more haze please` and a request after a clause and its
+  comma (`When you can, turn the rain on`, `Where the crowd is, make it rain`, `If it rains, park the cars`) ask for a
+  change; `hi`, `what time is it?`, `When is sunset?`, `Where has the sun gone?`, `When it rains, where do the people
+  go?`, `If it rains, where do the people go?`, `Where exactly do the cars park, near the river?`, `Good evening,
+  what time is it?`, `Sloane, is it raining?`, `“Is it raining?”` and `Say good evening in one short sentence.` do
+  not (the classifier alone reads that last one as 20:00). The gate skips what stands in front one greeting, name or
+  clause at a time, in a single pass, so its time grows with the line's length and no faster, however many there are
+  (`actions.test.ts` times runs of them up to the console's 8,192 characters against 250 ms).
+  Only on such an ask is every provider told these four lines, after what the agent remembers and before the here
+  and now (`ACTION_RULES`, through `systemFor`; the prompt of every other ask carries no word of them, so every
+  tethered prompt hash moved with this):
 
   ```
-  City actions: to ask the operator for one change to the city, write your answer, then the action alone on the last line, exactly like this example:
+  City actions: you may ask the operator for one change to the city, from this list: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.
+  Answer in words first, then put the one action alone on the last line, exactly like this example:
   ACTION: time 20:00
-  The actions: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.
-  One ACTION line at most, and none when nothing needs changing (ACTION: none also means none). The operator sees it and allows or refuses it before anything happens, so never say that it happened.
+  One ACTION line at most, never without words before it, and none when no action fits. The operator allows or refuses it before anything happens, so never say that it happened.
   ```
+
+  The gate's one answer also decides whether the line is read. On any other ask an `ACTION:` line of its own anywhere
+  in an answer is taken out of its text and never read: nothing is proposed, nothing goes on the trail, nobody is
+  told, and the console says so before the closing note (`(not read: the answer had ACTION: time 22:00, but the ask
+  asked for no change)`; with two or more lines, all are taken out and the parser's one is named; a line the 14A
+  screen refuses when it stands alone in that sentence is named `an action line`); one glued to prose stays in the
+  text as prose. On either kind of ask the text the line leaves is screened by 14A again on its own
+  (`07_Execute_Actions/operator.ts askThrough`, and `acts.ts onAnswer` on an ask for a change, before the line is
+  read): the whole answer passed, but a word at the end of a line taken out may have shielded the first word of the
+  next (`ACTION: time 22:00 Maine`, then `coon cats are big.`). Such an answer is refused once it settles, as one
+  that fails the screen: the console's live view, which showed it stream with its line (the whole passed the
+  screen), gives way to `-- no reply --`, and nothing of it is printed, read, proposed, put on the trail, written in
+  the diary, remembered or said. The scripted provider chosen on purpose writes its line only on an ask for a
+  change, as a taught model would. The gate reads words, so it can misread: `Good night, agent`, `Design a sun
+  shader` and a question that opens with could, can or might it (`Could it be night already?`, as often a request)
+  are taught the lines (what they propose still waits for your OK), and a request shaped as a question (`Is it
+  possible to make it night?`, `how about rain?`), a request after a when- or where-clause with no comma (`When you
+  can make it rain`) and one after a clause's comma that ends with a question mark and opens with none of those
+  request words (`When it rains, maybe park the cars?`) are not, so they get words and no proposal. The swarm's
+  steps and Sloane's conversation are never taught the line. In CI's measuring runs on 19 December 2026 (10 rounds
+  of four questions for each model, by hand; the CHANGELOG has the counts), the 0.8B wrote a line on 13 of 30
+  questions that asked for no change and the 2B on 12 before this, and neither on any after.
+
+  **An answer in words.** The console's `ask` (and a host's `bridge.operator.ask`) never shows an answer that has no
+  words outside an `ACTION:` line, whatever the provider, the model or the ask. An answer has words when some line,
+  once the parser has taken out its `ACTION:` lines and cut a list number or list mark from its start, holds a letter
+  or a digit (`06_Make_Decisions/actions.ts hasWords`): `42` has words; `1.`, `**` and `ACTION: greeting 0` have none.
+  The answer's text waits until it has words that more text cannot take away (a line that may still become an
+  `ACTION:` line, such as `City ` or `ACTION `, waits for the word after it); the model's thinking still shows at
+  once, and an answer that opens with words streams piece for piece as it comes. A whole answer with none is set
+  aside: never shown, said, written in the diary, remembered or read for a line. The same request (the same people,
+  memories, steering and prompt) is then put to the model again, inside the same task, under the same tether and the
+  same `ask stop`, three tries at most (`07_Execute_Actions/operator.ts ASK_TRIES`). Before each further try the
+  Ring-0 gate is asked again in the same words as before the first (`admitAsk`), so an `operator lock` or a host that
+  no longer vouches for the air gap ends the tries; the same wordless text twice does not end them early, as every try
+  counts toward the three. An answer cut at the token limit, one the 14A screen refused or the model declined, and the
+  script standing in for a model are never asked again, nor is any swarm step; a cut answer with no words shows
+  nothing. When it wrote text (only an `ACTION:` line, say), the console says
+  `(no answer in words before the token limit)` before its closing note; when it wrote none (every token went on
+  thinking, or nothing came), it says `(no answer: the model spent its tokens thinking)` or
+  `(the model returned no text)`, as it does for any answer with no text. Before the
+  answer the console prints a line for each try set aside, with its first line cut at 60 characters and only when the
+  14A screen passes it (`(asked again: answer 1 had no words, only ACTION: time 22:00)`), and the closing note says
+  the try (`-- answered in 98.1 s, on the second try --`). When no try had words the ask fails after those lines (the
+  last without `asked again:`): `ask: no answer in words in 3 tries: ask again, perhaps in other words`, or `ask: the
+  answer had no words, and the model was not asked again: <the law>`. Nothing is then proposed, said or remembered,
+  and the diary notes a failed ask, as it notes a server that failed. Not covered: the HUD's activity line, which
+  shows the newest words as the model writes them, still shows those of a try set aside. In CI's measuring run
+  after this (10 rounds of four questions for each model, on 19 December 2026), the 0.8B was asked again on 2 of 40
+  asks (one took 2 tries, the other 3, and both ended in words) and the 2B on none; CI's realmodel rows print every
+  try set aside.
 
   The page reads the line; it never runs it as written. It takes the line however a small model dresses it (bold or a
   code span round the word or the body, a heading mark, a list dash or number, `Action: Time: 22:00`, `time=22:00`, a full
@@ -2805,12 +2883,12 @@ Ring-0 elite tier above it, below). While unlocked:
   `act log`, `act list`, `act gate`) work while locked. **The gate.** Before any of this, every ask passes the gate
   (the page contained as the host vouches and the model on this machine or none: `ask: Zeroth Law: …` otherwise;
   the lock, which `ask: locked` has refused already, is held again), every `ACTION:` line passes it as it is read,
-  readable or not, and an allowed action passes it once more the moment before it runs, inside the lease: the realm
-  standing, the verb kinetic-free, the tier still unlocked, a person's OK, the proposer still tethered (the lease
-  holds this already; the gate holds it again), the trail whole. A refusal there ends the action as `act 1: refused:
-  Second Law: the operator tier is locked` (a toast says the same with the console closed), goes on the trail as a
-  `refusal` under its law, and the proposer is told. The swarm's roles never
-  propose: an `ACTION:` line in a role's answer is text.
+  readable or not (a line on an ask for no change is never read, so it never reaches it), and an allowed action
+  passes it once more the moment before it runs, inside the lease: the realm standing, the verb kinetic-free, the tier
+  still unlocked, a person's OK, the proposer still tethered (the lease holds this already; the gate holds it again),
+  the trail whole. A refusal there ends the action as `act 1: refused: Second Law: the operator tier is locked` (a
+  toast says the same with the console closed), goes on the trail as a `refusal` under its law, and the proposer is
+  told. The swarm's roles never propose: an `ACTION:` line in a role's answer is text.
 - `swarm run [--agents <1-5>] <goal>` splits a goal over up to five roles (the Prime Architect, who needs someone
   tethered with Design; the Systems Coder, TypeScript; the Sim-to-Real Tester, Testing; the Mechanistic Auditor,
   Security; the Legal/IP Verifier, Writing) and asks them one after another, each one prompt through the same gate
@@ -3512,7 +3590,8 @@ them that answers (`auto`):
   whose web view cannot run a model inside the page. No server, no address and no request leave the app: the shell
   answers three commands (`native_model`, `native_generate` with a channel for the answer's words, `native_stop`), and
   what the runner says (the model it carries and how that stands, the events, endings and errors) is in the words
-  `native/llm/tests/wire.json` holds. It has one model and no think switch, and takes no server and no key. `ask`
+  `native/llm/tests/wire.json` holds. It has one model and no think switch (the page always asks it not to think;
+  Qwen3.5 in the apps' own runner, below), and takes no server and no key. `ask`
   alone shows the file it carries and, after an answer, a `runtime` row with how the device ran it (threads, context,
   the prompt's tokens and how many were kept from the answer before, the time to read it, the tokens written and how
   fast). An answer that fills the context is cut, as one at the token cap is. Sloane's card shows its first-run check
@@ -3529,8 +3608,8 @@ them that answers (`auto`):
   model inside this app is never moved to the gateway`). Where the page has no such app around it (a browser), or the
   app runs no model (the Windows app answers the runner's commands with none), it lists nothing and an answer is told
   there is none, so the script stands in. The Linux app (its `.deb`, `.rpm` and `.AppImage`) and the macOS app (its
-  `.dmg` and zipped `.app`) have the runner and carry Qwen2.5 1.5B Instruct for it (The Linux app's model, The macOS
-  app's model, below).
+  `.dmg` and zipped `.app`) have the runner and carry Qwen3.5 2B for it (The Linux app's model, The macOS app's
+  model, below).
 - **`inpage`**: a model file you keep in this page, run by the page itself on this device (`09_Cognition/inPage.ts`,
   llama.cpp compiled to WebAssembly). No server, no address and no request: see A model in this page, below. It takes
   no server and no key (`ask connect inpage` alone chooses it), and picking a file switches to it.
@@ -3540,9 +3619,10 @@ them that answers (`auto`):
   when it cannot run here), and then says so: under its words the console prints `ask: no model answered, so the
   script spoke instead:` and the reason; neither the swarm's memory nor the person's short-term memory keeps those
   words, and `say auto` does not say them aloud, so canned lines never come back in a later prompt as if someone had
-  said them. Chosen on purpose, it also proposes one city action when the prompt plainly asks for one (the goal
-  planner's classifier, `06_Make_Decisions/intent.ts`), so the browser smoke drives the whole path with no model;
-  standing in for another provider it never proposes, and a stand-in's line is refused besides.
+  said them. Chosen on purpose, on an ask the tier reads as a request for a change
+  (`06_Make_Decisions/actions.ts asksForChange`) it also proposes the one city action the goal planner's classifier
+  (`06_Make_Decisions/intent.ts`) reads in it, so the browser smoke drives the whole path with no model; standing in
+  for another provider it never proposes, and a stand-in's line is refused besides.
 
 No model server ships with the product, and the page file carries no model: you run your own server, bring your own
 key, or keep a model file in the page (the page carries the runtime for one, never a model). The one exception is the
@@ -3596,8 +3676,9 @@ the OS media carry none. The city works exactly the same without any of them.
   agent stored past the twelve the list reads, so a change to the screen's words never deletes them. A model's own refusal is the same no reply. The screen is
   applied once, in the operator tier, for every provider; the router has no lexicon.
   Ordinary words that only sometimes mean harm ("fight for the deal") are left to the model under the core, the
-  second layer. An `ACTION:` line is screened with the rest of the answer as it streams; the sentence shown is the
-  catalogue's own words, never the model's.
+  second layer. An `ACTION:` line is screened with the rest of the answer as it streams, and on the console's ask the
+  text the line leaves is screened again on its own once the line is taken out (a refusal there is the same no reply:
+  City actions, asked each time, above); the sentence shown is the catalogue's own words, never the model's.
 - **Setting it up.** `ask` alone shows the provider, the server, the model, and what the server has; for the Claude
   provider also the key, masked (its first six and last four characters, never the whole) and the effort. `ask
   provider auto|claude|ollama|llamacpp|openai|native|inpage|scripted` swaps, and `ask connect <provider> [<url>]
@@ -3935,9 +4016,9 @@ browser's own storage for this page on this device, and run inside the page by l
 It needs no model server and no address, and once the file is kept nothing it does leaves the page. It is how a
 phone, which runs no model server, gets a model of its own. The page file carries the runtime, never a model: a file
 you choose is yours, under its own licence. The web copy on GitHub Pages also serves one small model beside its page,
-Qwen2.5 0.5B Instruct, which the page gets by itself unless another provider or a model file of your own is chosen or
+Qwen3.5 0.8B, which the page gets by itself unless another provider or a model file of your own is chosen or
 kept (a model server on this machine still answers first), or in one tap on Sloane's card (The site's model, below).
-The Windows app's installer carries Qwen2.5 1.5B Instruct beside the app, and the NixOS package's launcher serves it
+The Windows app's installer carries Qwen3.5 2B beside the app, and the NixOS package's launcher serves it
 beside its page; the page gets it the same way (The app's model, The launcher's model, below). The Linux app's packages
 and the macOS app carry the same file, but there the app runs it itself (`native`, above; The Linux app's model, The
 macOS app's model, below).
@@ -3952,9 +4033,9 @@ macOS app's model, below).
   - on a computer, drop the `.gguf` file, or every part of a split one, on the city;
   - from Sloane's card, **Choose a model file**, offered when you talk to Sloane and no model answers (Talk to Sloane,
     above);
-  - on the web copy, by itself once the city is on screen, or from Sloane's card, **Get the model · 379 MB**: the
+  - on the web copy, by itself once the city is on screen, or from Sloane's card, **Get the model · 553 MB**: the
     site's model (below), downloaded rather than picked, then kept and chosen as a picked file is (the tap also makes
-    `inpage` the provider); in the Windows app from its installer, the same way, **Get the model · 940 MB**: the app's
+    `inpage` the provider); in the Windows app from its installer, the same way, **Get the model · 1.3 GB**: the app's
     model (below), copied from beside the app rather than downloaded.
 
   The picker has no file-type filter, since a phone greys out a `.gguf` it has no type for: choose the model file
@@ -3967,10 +4048,12 @@ macOS app's model, below).
   this page cannot run the model (Which browsers, below), nothing is kept: the Menu has no Model file item, and `ask
   file` or a drop says why without opening the picker or copying anything.
 - **The site's model** (`09_Cognition/siteModel.ts`, `tools/web/siteModel.mjs`). The web copy serves one model beside
-  its page, so a visitor with no model server and no model file can still talk to Sloane: Qwen2.5 0.5B Instruct at
-  Q4_K_M (`Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`, 397,808,192 bytes, about 0.4 GB), a GGUF file quantized with an
-  importance matrix by bartowski from the Qwen team's own weights (Apache-2.0, Copyright 2024 Alibaba Cloud;
-  `third_party/qwen2.5-0.5b-instruct/` holds its licence, its notice and its SHA-256). The page is built with its pin
+  its page, so a visitor with no model server and no model file can still talk to Sloane: Qwen3.5 0.8B at Q4_K_M
+  (`Qwen_Qwen3.5-0.8B-Q4_K_M.gguf`, 579,615,840 bytes, about 0.6 GB; the card says 553 MB, counting a MB as 1,024²
+  bytes), a GGUF file quantized by bartowski from the Qwen team's own weights (Apache-2.0, Copyright 2026 Alibaba
+  Cloud; `third_party/qwen3.5-0.8b/` holds its licence, its notice and its SHA-256). It is the model ladder's smallest
+  rung, `q0.8b` (The model ladder, below; `siteLadder.test.ts` holds the pin equal to it). It replaces Qwen2.5 0.5B
+  Instruct, which the site served before (a visitor who kept that one: below). The page is built with its pin
   (`SITE_MODEL`: the file's name, its size and its SHA-256). The web workflow (`.github/workflows/web.yml`) fetches
   that file from Hugging Face at a pinned revision whenever its cache, keyed by the whole pin, does not hold it
   (GitHub drops a cache entry unused for 7 days), checks its size and
@@ -3982,39 +4065,45 @@ macOS app's model, below).
     view) the page decides, once a city, whether to get the model by itself (`09_Cognition/siteAuto.ts`
     `createSiteAuto`), and says why or why not in one line of the browser's console ("Sloane's model: …"). It does not
     when this browser cannot run a model in the page; when a provider other than `auto` or `inpage` is chosen (the
-    scripted one, or a model server's); when a model file of your own is chosen, or kept in the page at all; when a
-    file is being kept just then (a pick, a drop); when this browser keeps the model already; when this browser's
-    storage for the page does not answer (the model would come again on every visit) or its local storage refuses a
-    write (a Stop could not be remembered); when the browser says it saves data, is on mobile data, or has a 2G
-    connection; when another tab of the page is getting it (by itself or from a tap); when you stopped it before; or
-    after a try that ended short, for an hour after the first and a day after the second, and for good after three in
-    a row or after the system ended the page twice while it was getting it (a reload or a tab you close does not
-    count). Only Chrome on an Android phone says whether it is on mobile data: a computer's browser, Firefox, Safari
-    and Brave say nothing of it, so there it goes ahead. Otherwise it asks for the manifest and, when the manifest names
-    the page's pin and the device's limits and the page's storage admit the model (below), takes the one lock a
-    browser has for it and reads all of the above again (what changed while it asked, a connection, a pick, a
-    provider, another tab's copy, a halt, holds it back), then downloads it exactly as the tap does, with the same line,
-    bar and **Stop** on the card and a hairline on Sloane's chip. A connection that turns to mobile data or data saver
-    on the way stops it, and a download the connection cut (the browser offline, or now on mobile data) counts as a
-    pause, not a try that ended short: a toast says it waits ("Sloane's model waits: this device is on mobile data; the
-    page gets it on a later visit, or now with the button on Sloane's card"). A provider or a model of your own chosen
-    while it comes ends it too, keeping no model (what arrived waits as a part, below). It keeps and chooses the model
-    without changing the provider, so under `auto` a model server on this machine (Ollama, llama.cpp, an
-    OpenAI-compatible server) still answers first, and a toast says so ("… is kept in this page (379 MB): it answers
-    whenever no model server on this machine does", and on a computer "and it is loading"); the Claude gateway, which
-    `auto` asks after a model kept in the page, no longer answers under `auto` once it is kept, so choose it by name
-    (`ask provider claude`) to keep it first, which also holds the page back. A try that ends short says why in a toast
-    too, and the card still offers the tap. A **Stop** is remembered in this browser
+    scripted one, or a model server's); when a model file of your own is chosen, or kept in the page at all (the model
+    this site served before, kept under its own name and size, is not yours: below); when a file is being kept just
+    then (a pick, a drop); when this browser keeps the model already; when this browser's storage for the page does
+    not answer (the model would come again on every visit) or its local storage refuses a write (a Stop could not be
+    remembered); when the browser says it saves data, is on mobile data, or has a 2G connection; when another tab of
+    the page is getting it (by itself or from a tap); when you stopped it before; or after a try that ended short, for
+    an hour after the first and a day after the second, and for good after three in a row or after the system ended
+    the page twice while it was getting it (a reload or a tab you close does not count). Only Chrome on an Android
+    phone says whether it is on mobile data: a computer's browser, Firefox, Safari and Brave say nothing of it, so
+    there it goes ahead. Otherwise it asks for the manifest and, when the manifest names the page's pin and the
+    device's limits and the page's storage admit the model (below), takes the one lock a browser has for it and reads
+    all of the above again (what changed while it asked, a connection, a pick, a provider, another tab's copy, a halt,
+    holds it back), then downloads it exactly as the tap does, with the same line, bar and **Stop** on the card and a
+    hairline on Sloane's chip. A connection that turns to mobile data or data saver on the way stops it, and a
+    download the connection cut (the browser offline, or now on mobile data) counts as a pause, not a try that ended
+    short: a toast says it waits ("Sloane's model waits: this device is on mobile data; the page gets it on a later
+    visit, or now with the button on Sloane's card"). A provider or a model of your own chosen while it comes ends it
+    too, keeping no model (what arrived waits as a part, below). It keeps and chooses the model without changing the
+    provider, so under `auto` a model server on this machine (Ollama, llama.cpp, an OpenAI-compatible server) still
+    answers first, and a toast says so ("… is kept in this page (553 MB): it answers whenever no model server on this
+    machine does", and on a computer "and it is loading"). Where an answer or a load in the page is under way at that
+    moment, the model is chosen (and kept chosen) at once, but the model in use stays until that has ended, so nothing
+    you are reading is cut off, and the toast says "… once the answer or load under way in this page has ended" (on a
+    computer "and it loads then"); a keep you tapped for unloads the model in use at once, as a pick does; the Claude
+    gateway, which `auto` asks after a model kept in the page, no longer answers under `auto` once it is kept, so
+    choose it by name (`ask provider claude`) to keep it first, which also holds the page back. A try that ends short
+    says why in a toast too, and the card still offers the tap. A **Stop** is remembered in this browser
     (`civic-simulation:sitemodel:auto:v1`), and from then on the page waits for the tap; a halt of the city stops a
     download under way;
-  - otherwise, when Sloane's card first says no model answers, the page asks for `models/manifest.json` once a visit
+  - otherwise, when Sloane's card first says no model answers, or first shows a reply while the model this site served
+    before is the page's model file (chosen or in use: below), the page asks for `models/manifest.json` once a visit
     (again later only if the site could not be reached or answered with an error), and offers the model only when the
     manifest names exactly the pin the page was built with. Only the web copy asks (the page that names a web app
     manifest): there is no download, no offer and no request where this browser cannot run a model in the page (an
     iPhone today), on `dist/index.html` however it is opened or served, or on a page not served over http or https;
   - the tap checks, in this order: that this browser can run a model in the page, that no file is being kept already,
     whether this browser keeps the model already (then it is only chosen, and nothing is downloaded), that the device's
-    limits admit it (How large a model, below), and that the page's storage has room for it with 64 MB spare (for what
+    limits admit it (How large a model, below: a phone whose browser reports 1 GB of memory does not take this model),
+    and that the page's storage has room for it with 64 MB spare (for what
     is left of it, when part of it is there to pick up). Only then is it downloaded, so nothing comes that could not be
     kept or run here. While it downloads, a pick from the Menu, a drop or `ask file` is refused (it says to wait for the
     download or stop it on Sloane's card) and keeps nothing, so neither copy throws the other away;
@@ -4041,7 +4130,7 @@ macOS app's model, below).
     so do a 416 and a 206 that does not fit, asked once more without a range. A note is trusted only when everything
     agrees: the same pin, a validator, saved within 7 days, a part at least that long, and the part's bytes up to
     there, read back and hashed again from the first, coming to exactly the hash state the note saved, so a byte
-    changed on disk anywhere since starts the download over (a part of this model near its end is about 398 MB read
+    changed on disk anywhere since starts the download over (a part of this model near its end is about 580 MB read
     and hashed once, before the rest is asked for). The hash goes on from that state over the bytes that come after,
     hashed as they arrive (they are not read back), so the check at the end covers every byte of the file, and only it
     writes `meta.json`: the part is renamed to the model's name (where the browser cannot rename a file of its
@@ -4066,17 +4155,69 @@ macOS app's model, below).
     private window, for one), the page downloads as before: into a file held in memory, then copied into the page's
     storage as a picked file is, with nothing to pick up if it stops (the browser smoke no longer runs this way);
   - it is then kept and chosen as a picked file is (the header check; then the part committed where it lies, or, with
-    no part, the copy into the page's storage; a computer's load at once), with the provider `inpage` when you tapped
-    for it, and the card asks the last turn again if the conversation on it found no model (a reply on its way,
-    stopped or held is left as it is). **Stop** ends the download and leaves what arrived to be picked up; the keep,
-    once begun, runs to its end;
+    no part, the copy into the page's storage; a computer's load at once, or, for the page's own keep while an answer
+    or load is under way, once that has ended), with the provider `inpage` when you tapped for it, and the card asks
+    the last turn again if the conversation on it found no model (a reply on its way, stopped or held is left as it
+    is). **Stop** ends the download and leaves what arrived to be picked up; the keep, once begun, runs to its end;
   - the service worker leaves `models/` to the network (On an iPhone, below), so its cache holds no second copy: the
-    page's storage keeps the one.
+    page's storage keeps the one;
+  - a visitor who kept the model this site served before, Qwen2.5 0.5B Instruct (`Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`,
+    397,808,192 bytes), gets the new one as a fresh visitor does. The page knows each source's former model by its
+    file's name and size (`siteModel.ts` `RETIRED`, which also records its SHA-256; nothing hashes a kept file again
+    to tell), and a kept file that is one of them is the page's own former copy, not a model file of the visitor's
+    (`siteAuto.ts` `ownModel`), so it does not hold the page's own start back, chosen or not. A record of a Stop or of
+    failed tries left under the model the page served before holds nothing back either: the record names the pin it
+    was written under (`createAutoRecord`), and the next one written names the new pin. The start then meets every
+    check a fresh visitor meets, the room among them: the former copy still takes its room in the page's storage, so
+    the new model needs room of its own beside it. The page's own keep chooses the new model at once and keeps that
+    choice, so a page closed, or a city halted, right after still has it chosen next time. Where the former model is
+    answering at that moment, it stays loaded until that answer (or a load under way) has ended, so nothing you are
+    reading is cut off, and an answer asked meanwhile waits for it and then loads the new model (`inPage.ts`
+    `chooseWhenIdle`). The former copy is forgotten only when four things hold. The new one is kept to last
+    (`keepReplacing`; a copy kept for this visit only leaves it where it is). It has loaded in this page once on this
+    device (`createLoadedMark`, `civic-simulation:sitemodel:loaded:v1`: a computer loads it right after the keep, or,
+    where the page's own keep found an answer or load under way, once that has ended; a phone at the first ask). The
+    former one is neither the file chosen nor the model this tab is still running. No other tab of this version has it
+    chosen or loaded, as the browser's Web Locks tell (each tab's in-page mind holds a shared Web Lock named after
+    each file it has chosen or loaded, `inPage.ts` `IN_USE_LOCK`; where the browser's list of locks cannot be read, it
+    counts as in use). It is forgotten by its name, through the in-page mind. The page's own keep says so at the end
+    of its toast ("…; Qwen2.5-0.5B-Instruct-Q4_K_M.gguf, the model it replaces, is no longer kept in this page"), and
+    a load of the new one in the city, or a start, in a toast of its own ("Qwen2.5-0.5B-Instruct-Q4_K_M.gguf, the
+    model Qwen_Qwen3.5-0.8B-Q4_K_M.gguf replaces, is no longer kept in this page"). The line a tap ends with is shown
+    nowhere, so a forget at a keep you tapped for, or at **Use the model kept here**, is not said (it happens there
+    only where the new one had loaded here by then). A download that fails or is stopped forgets nothing, so the
+    former copy stays kept, and chosen where it was, for the next try. A file of that name at another size is the
+    visitor's own and is never forgotten, nor is the former model while it is the file chosen (the keep chooses the
+    new one, so the former one is the file chosen again only where a visitor chose it again or a tab wrote its choice
+    of it back, below). It goes at the keep, at any later load of the new one in the city (the console alone,
+    `?boot=tty`, only notes that it has loaded), or at a later start (`tidyFormer`), whichever finds those rules met
+    first, and two that overlap say it once. A tab still running the version from before this change holds no such
+    lock, and a browser without Web Locks tells of none, so neither is seen: a tab of the version before that still
+    chooses the former model says at its next answer that the kept model file has gone, until it is reloaded. A tab of
+    this version whose choice still names the former file after that file is no longer kept (another tab forgot it: in
+    a browser without Web Locks, that tab could not see this one; or the choice was written back after the forget, as
+    below) chooses the new model instead, where a file of its name and size is kept (`healChoice`), at its first list
+    of the kept files or at its next answer. Every tab writes all of the page's model settings at its next change of
+    any of them, so a tab opened before the keep that changes one afterwards (`ask think`, `ask gpu`, `ask provider`,
+    or the GPU left off after a reset) writes its choice of the former file back: the next visit then finds the new
+    one kept with the former one chosen and, where the former one is still kept, keeps both and waits for **Use the
+    model kept here** (or `ask model`). While the former model is the page's model file (chosen or in use), Sloane's
+    card offers **Get the model** (or **Use the model kept here**) under her replies too, with why a try on this visit
+    ended short where one did, so a page that waits for the button shows it while the former model answers. It does
+    not, where this device cannot run the new model at all. The tap chooses the new model as a pick does: **Use the
+    model kept here** stops what the former model is answering and unloads it (an answer asked of the new one
+    meanwhile runs on, and loads it), and **Get the model** does so once the download is kept. While the new one
+    comes, the brain readout says the former one stays kept at least until the new one is kept and has loaded here.
+    While both are kept, it says the former one still is, and, where the new one has not loaded here yet, at least
+    until it has. The Windows app and the NixOS launcher do the same with Qwen2.5 1.5B Instruct
+    (`Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`, 986,048,768 bytes), the model they carried before (The app's model, The
+    launcher's model). A part left of a former model's download is swept like any part for a pin the page is not built
+    with.
 
   A `dist-web/` you build and serve yourself (the Tailscale way) has no model beside it unless you put one there the
   same way, after `npm run build:web`: `node tools/web/siteModel.mjs place --from <folder holding the file> --out
   dist-web` (`check --from <folder>` only checks it). Every full download counts against the site's bandwidth: GitHub
-  Pages has a soft limit of 100 GB a month, about 250 full downloads of this model, so after a publish the web
+  Pages has a soft limit of 100 GB a month, about 170 full downloads of this model, so after a publish the web
   workflow only reads the served manifest and the size the site reports for the model, and never downloads the model
   itself. It also asks for the model's first byte, and its second under `If-Range` with the ETag the site gave, and
   warns (never fails) when either is not a 206 of that byte, when the ETag is weak or missing, or when the deploy
@@ -4084,46 +4225,72 @@ macOS app's model, below).
   look at the ETag before the publish and the range looks after it have a time limit each, and every call the workflow
   makes to the site has one, the look at the manifest and the size included (20 s a call, the manifest asked six times
   at most; that look has no limit of its own), so a slow site holds the publish 2 minutes at most and cannot hold the
-  workflow after it without end.
-  What is verified: the pin, the manifest, the address rule, the checked download (a flipped byte, a short
-  body, a long one, a broken connection, an HTTP error, a stop) and the placing, in `siteModel.test.ts`,
-  `integrity.test.ts`, `webApp.test.ts` and `chat.test.ts`; the page's own start in `siteAuto.test.ts` (each reason it
-  holds back, in order, before the site is asked for anything; the wait until the page is seen; the facts read again
-  once the lock is held; the record of a Stop, of tries that ended short and of pages the system ended, counted once
-  however many tabs look; one try across tabs, a tapped download among them; how each try ends and what the toast
-  says), the one job the tap and the page share in `siteJob.test.ts`, and the page's own facts and wiring in
-  `chat.test.ts`; the browser smoke's `sitemodel` scenario drives, in Chrome against a web copy served from this
-  machine with a tiny model standing in under a swapped pin, the page getting it by itself with no click, asking
-  nothing off its site until Sloane is spoken to, its Stop and that the Stop is remembered on the next visit, a fresh
-  browser keeping it by itself and Sloane answering with it, a flipped byte ending the page's own try with a toast and
-  the card's tap still offered, and the tap. The part path is verified in `modelPart.test.ts` (8 MiB writes, each
-  flushed before its note; what a stop leaves, and a kill between writes; every way a note is refused, a byte changed
-  on disk anywhere in a part among them, at the real 8 MiB write too), `siteModel.test.ts` against a server on this
-  machine that answers a range with a 206, ignores it, changes its ETag, gives only `Last-Modified`, a weak ETag or a
-  compressed body, answers 416 or another range, or cuts off partway through a write (and a whole part with a byte
-  changed on disk, asked again whole), and `modelStore.test.ts` (the worker's writes, the hold and the pick-up, the
-  sweep, forget, the commit with and without a rename, the old path where no handle opens, and two tabs: the same
-  download started in both at once, a model kept by one as the other opens its part, and the worker refusing a kept
-  model's directory); the browser smoke's `sitemodel` scenario stops the page's own download at a fifth and finds the
-  part and the readout's held, picks it up on the next visit with a 206, has the server drop the connection two fifths
-  in, and finishes on the next click with each byte the part lacked sent once. Not verified: a real download from
-  GitHub Pages (its compression, the type it serves the file as, its rate limits, whether it answers a range with a
-  206 and keeps a model's ETag from one deploy to the next, which the web workflow only warns about), the web
-  workflow's range and ETag looks themselves, and the new time limits on the calls of its look at the manifest and the
-  size, until CI runs them (they ran only against a fake site and a fake `gh`, and `webApp.test.ts` reads only their
-  time limits), the part path in Firefox, Safari, the Windows app's WebView2 and Chrome on Android, a full-size
-  (397,808,192-byte) download and resume and how long the read-back hash takes in a browser, the rename fallback
+  workflow after it without end. What is verified: the pin, the manifest, the address rule, the checked download (a
+  flipped byte, a short body, a long one, a broken connection, an HTTP error, a stop) and the placing, in
+  `siteModel.test.ts`, `integrity.test.ts`, `webApp.test.ts` and `chat.test.ts`; the page's own start in
+  `siteAuto.test.ts` (each reason it holds back, in order, before the site is asked for anything; the wait until the
+  page is seen; the facts read again once the lock is held; the record of a Stop, of tries that ended short and of
+  pages the system ended, counted once however many tabs look; one try across tabs, a tapped download among them; how
+  each try ends and what the toast says; and a returning visitor's former model: which kept files are one, by name and
+  size, the start for such a visitor through every check a fresh one meets, the room among them, and the forget only
+  once the new one is kept to last and has loaded on this device, never after a download that failed or was stopped,
+  never of a file that only shares the name, of the file chosen, of the one this tab holds or of one another tab marks
+  as in use, two tidies at once saying it once, and the tidy at the pin's load and at the next start),
+  `formerModel.test.ts` (the record tied to the pin, the rule for the card's offer under a reply, the page's own keep
+  choosing and keeping the pin at once while the answer in flight runs to its end, a tap meanwhile stopping what runs
+  on the former model but not an answer asked of the new one, a page closed or a city halted meanwhile still having
+  the pin chosen, the console's unload making no switch, an answer whose list of kept files was read across the keep
+  running on the new one, a choice of the former model meanwhile stopping what was asked of the new one, a forget of
+  it stopping only what runs on it, a forget of the new one meanwhile stopping what was asked of it, a load of the new
+  one that failed meanwhile not tried again on its own, a load of the former model that failed meanwhile refusing
+  nothing asked of the new one and never shown in the runtime row while the new one is chosen, a forget of a file
+  asked of that is neither in use nor switched to stopping what was asked of it, a phone's unload in the background or
+  a runtime that stops meanwhile saying the next ask loads the new one, the former copy not forgotten while this tab
+  answers with it, the loaded mark, two tabs over one store with fake Web Locks, and the heal of a stale choice), the
+  brain readout's line for it in `brainReadout.test.ts`, the in-page mind handed the in-use locks, the heal and the
+  load's hearer in `pageMind.test.ts`, the pin held to the ladder's rung, the licence copy to the official text byte
+  for byte and the in-page plan's verdicts (a phone that reports 1 GB refused it) in `siteLadder.test.ts`, the one job
+  the tap and the page share in `siteJob.test.ts`, and the page's own facts and wiring in `chat.test.ts`; the browser
+  smoke's `sitemodel` scenario drives, in Chrome against a web copy served from this machine with a tiny model
+  standing in under a swapped pin, the page getting it by itself with no click, asking nothing off its site until
+  Sloane is spoken to, its Stop and that the Stop is remembered on the next visit, a fresh browser keeping it by
+  itself and Sloane answering with it, a flipped byte ending the page's own try with a toast and the card's tap still
+  offered, and the tap. The part path is verified in `modelPart.test.ts` (8 MiB writes, each flushed before its note;
+  what a stop leaves, and a kill between writes; every way a note is refused, a byte changed on disk anywhere in a
+  part among them, at the real 8 MiB write too), `siteModel.test.ts` against a server on this machine that answers a
+  range with a 206, ignores it, changes its ETag, gives only `Last-Modified`, a weak ETag or a compressed body,
+  answers 416 or another range, or cuts off partway through a write (and a whole part with a byte changed on disk,
+  asked again whole), and `modelStore.test.ts` (the worker's writes, the hold and the pick-up, the sweep, forget, the
+  commit with and without a rename, the old path where no handle opens, and two tabs: the same download started in
+  both at once, a model kept by one as the other opens its part, and the worker refusing a kept model's directory);
+  the browser smoke's `sitemodel` scenario stops the page's own download at a fifth and finds the part and the
+  readout's held, picks it up on the next visit with a 206, has the server drop the connection two fifths in, and
+  finishes on the next click with each byte the part lacked sent once. Run by CI, and not counted as verified above:
+  `site-model.yml` now also builds the page and runs the pinned file through the model in this page in the runner's
+  Chrome (the browser smoke's `realmodel` scenario; Browser support and what is verified, below), the only check that
+  loads a real model into the in-page runtime; its first run is the pull request that adds it. Not verified: a real
+  download from GitHub Pages (its compression, the type it serves the file as, its rate limits, whether it answers a
+  range with a 206 and keeps a model's ETag from one deploy to the next, which the web workflow only warns about), the
+  web workflow's range and ETag looks themselves, and the new time limits on the calls of its look at the manifest and
+  the size, until CI runs them (they ran only against a fake site and a fake `gh`, and `webApp.test.ts` reads only
+  their time limits), the part path in Firefox, Safari, the Windows app's WebView2 and Chrome on Android, a full-size
+  (579,615,840-byte) download and resume and how long the read-back hash takes in a browser, the rename fallback
   (`meta.json` naming the part file) and handles whose calls return promises anywhere but the Node tests' fakes, the
   storage running out partway and two tabs contending for a part in a real browser, a tab killed while it writes, the
   download where no synchronous handle opens (now run only by `modelStore.test.ts` and `siteModel.test.ts`, no longer
-  by the browser smoke), how well and how fast this model converses, and any real phone or GPU.
+  by the browser smoke), a former model forgotten in a real browser, the in-use Web Locks across real tabs, the card's
+  offer under a reply, and the page's own keep letting an answer in flight end (only the Node tests run them, the
+  card's offer by its rule and its source), a tab of the version before beside a newer one (it holds no in-use lock,
+  and nothing runs it), how well and how fast this model converses, and any real phone or GPU.
 - **The app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/model.rs`, `07_Execute_Actions/desktopShell.ts`).
   The Windows app's installer and its .msi carry one model beside the app, so Sloane talks from the first launch with
-  no model server and nothing to download: Qwen2.5 1.5B Instruct at Q4_K_M (`Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`,
-  986,048,768 bytes, about 0.9 GB), the same quantization by bartowski of the Qwen team's own weights (Apache-2.0,
-  Copyright 2024 Alibaba Cloud; `third_party/qwen2.5-1.5b-instruct/` holds its licence, its notice and its SHA-256).
-  It is larger than the site's model because a computer's in-page limits take it (How large a model, below) and it
-  answers better. The Windows workflow (`.github/workflows/windows-app.yml`) fetches it from Hugging Face at a pinned
+  no model server and nothing to download: Qwen3.5 2B at Q4_K_M (`Qwen_Qwen3.5-2B-Q4_K_M.gguf`, 1,396,198,496
+  bytes, about 1.4 GB; the card says 1.3 GB, counting a GB as 1,024³ bytes), the same quantization by bartowski of
+  the Qwen team's own weights (Apache-2.0, Copyright 2026 Alibaba Cloud; `third_party/qwen3.5-2b/` holds its licence,
+  its notice and its SHA-256). It is the model ladder's second rung, `q2b` (`siteLadder.test.ts` holds the pin equal
+  to it), and replaces Qwen2.5 1.5B Instruct, which the apps carried before. It is larger than the site's model
+  because a computer's in-page limits take it (How large a model, below). The Windows workflow
+  (`.github/workflows/windows-app.yml`) fetches it from Hugging Face at a pinned
   revision whenever its cache, keyed by the whole pin, does not hold it, checks its size and SHA-256 against the pin on
   every build (`node tools/web/siteModel.mjs app`, which puts it in `src-tauri/models/` with its `LICENSE` and
   `NOTICE`), and builds both installers with `src-tauri/tauri.model.conf.json`, which bundles those three files into
@@ -4139,11 +4306,13 @@ macOS app's model, below).
     anything is read (the device's limits, the page's storage with 64 MB spare); the size and SHA-256 checked on every
     byte as it is read (`desktopShell.ts` `shellModelFetch` hands `fetchSiteModel` the reads in place of a download);
     the same keep, choice and toasts, and the same **Stop**. The card and the HUD say it is copied from the app rather
-    than downloaded ("Copying from the app · 120 of 940 MB", "copying the app's model into the page 13%");
-  - the page keeps its own copy in its storage, as it keeps any model file, so the model takes about 0.9 GB twice on
-    the disk: once beside the app, once in the page's storage. `ask file forget Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`
-    frees the page's copy (the page copies it again on a later launch unless you chose otherwise); uninstalling the
-    app removes the one beside it.
+    than downloaded ("Copying from the app · 120 of 1332 MB", "copying the app's model into the page 13%");
+  - the page keeps its own copy in its storage, as it keeps any model file, so the model takes about 1.4 GB twice on
+    the disk: once beside the app, once in the page's storage. `ask file forget Qwen_Qwen3.5-2B-Q4_K_M.gguf` frees the
+    page's copy (the page copies it again on a later launch unless you chose otherwise); uninstalling the app removes
+    the one beside it. A copy of the 1.5B the app carried before, kept in the page's storage, is the page's former
+    copy and goes once the 2B is kept and has loaded in the page, by the same rules as on the web copy (The site's
+    model, above).
 
   What is verified: the pin against its record and the shell's file name and size, the installer config naming
   exactly the model, its licence and its notice (`siteModel.test.ts`), the offer only for exactly the pin, the reads
@@ -4153,16 +4322,17 @@ macOS app's model, below).
   shell's reads (`model_file.rs`'s own tests, run in the container that wrote them, not by CI). Run by CI, and not
   counted as verified above: `windows-app.yml` building the NSIS installer and the .msi with the model and checking
   each is at least nine tenths of its size, whose first runs are the pull request that adds it. Not verified: the
-  installed app on a physical Windows machine, the copy's speed over the shell's text answers (about 240 reads), and
-  how well and how fast the 1.5B model converses. The Windows arm64 app (from the build matrix) and the Android and
+  installed app on a physical Windows machine, the copy's speed over the shell's text answers (about 333 reads), and
+  how well and how fast the 2B model converses. The Windows arm64 app (from the build matrix) and the Android and
   iPhone apps carry no model yet; the Linux and macOS apps carry the same file and run it themselves (the next two
   entries).
 - **The Linux app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/runner.rs` over `native/llm`,
   `tools/build/linuxAudit.mjs`). The Linux app's `.deb`, `.rpm` and `.AppImage` (the build matrix's `linux-x64` and
-  `linux-arm64`) carry the same file, `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` (986,048,768 bytes, about 0.9 GB; each
-  package is about 1 GB), and the app runs it in its own process: its shell is built with the `native-runner` feature,
+  `linux-arm64`) carry the same file, `Qwen_Qwen3.5-2B-Q4_K_M.gguf` (1,396,198,496 bytes, about 1.4 GB; each
+  package about 1.4 to 1.5 GB, estimated from the model's size, not yet measured), and the app runs it in its own
+  process (Qwen3.5 in the apps' own runner, below): its shell is built with the `native-runner` feature,
   so llama.cpp is compiled into it, and the page asks it through `native` (above) instead of copying the file in.
-  - Installed, the file is `/usr/lib/Crimson Noir Agent City/models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`, with its
+  - Installed, the file is `/usr/lib/Crimson Noir Agent City/models/Qwen_Qwen3.5-2B-Q4_K_M.gguf`, with its
     `LICENSE` and `NOTICE` beside it, and llama.cpp's licence and notice are in
     `/usr/share/doc/crimson-noir-agent-city/llama.cpp/`; the AppImage keeps the same files inside its own image. The
     disk holds the model once: the app checks its size and SHA-256 once and stamps the check in its data folder, and
@@ -4206,19 +4376,22 @@ macOS app's model, below).
   checks; with the model moved away, 15 checks naming `native_model`'s null answer); with the console's ask added, a
   tiny-model `.deb` passed 24 of 24 (the tiny model ends before any word streams, so `ask stop` was forced once, typed
   after the answer had ended). The console alone's ask through the app's own runner is also run in the tiny-model
-  debug app under WebKitGTK (`native-e2e.yml`). CI has run the rest on its Ubuntu 22.04 runners: the packages carry the
-  real model and need GLIBC_2.34 at most, and the installed x86-64 app answered with the real model, in its console
-  too, where `ask stop` typed after the first words stopped the answer (24 of 24 checks). Not verified: the app on a
-  real Linux desktop, how fast it answers there, and how fast it answers on Arm.
+  debug app under WebKitGTK (`native-e2e.yml`). CI has run the rest on its Ubuntu 22.04 runners with the model the
+  packages carried before, Qwen2.5 1.5B Instruct: the packages carried it and needed GLIBC_2.34 at most, and the
+  installed x86-64 app answered with it, in its console too, where `ask stop` typed after the first words stopped the
+  answer (24 of 24 checks). With the 2B, none of that had run when this was written. Not verified: the 2B in the
+  packages until CI runs it, the app on a real Linux desktop, how fast it answers there, and how fast it answers on
+  Arm.
 - **The macOS app's model** (`siteModel.ts` `APP_MODEL`, `src-tauri/src/runner.rs` over `native/llm`,
   `tools/build/macAudit.mjs`, `tools/build/macos-slices.cmake`). The macOS app (the build matrix's `macos-universal`:
   one universal `.app` for Apple silicon and Intel, published as a `.dmg` and as a zipped `.app`) carries the same
-  file, `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`, and runs it in its own process as the Linux app does: both slices of its
+  file, `Qwen_Qwen3.5-2B-Q4_K_M.gguf`, and runs it in its own process as the Linux app does: both slices of its
   shell are built with the `native-runner` feature, and the page asks it through `native` (above).
-  - In the app the file is `Crimson Noir Agent City.app/Contents/Resources/models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`,
+  - In the app the file is `Crimson Noir Agent City.app/Contents/Resources/models/Qwen_Qwen3.5-2B-Q4_K_M.gguf`,
     with its `LICENSE` and `NOTICE` beside it, and llama.cpp's licence and notice are in
     `Contents/Resources/licenses/llama.cpp/`. The app checks the file's size and SHA-256 once and stamps the check in
-    its data folder; nothing is copied into the page's storage. The `.dmg` and the zip are about 1 GB each.
+    its data folder; nothing is copied into the page's storage. The `.dmg` and the zip are about 1.4 to 1.5 GB each
+    (estimated from the model's size, not yet measured), under GitHub's 2 GiB for one file.
   - It needs macOS 11 (Big Sur) or later: both slices are built for it (`bundle.macOS.minimumSystemVersion` in
     `src-tauri/tauri.conf.json`, and the same `MACOSX_DEPLOYMENT_TARGET` for Rust, cc and CMake).
   - On Apple silicon the plan puts every layer on the GPU through Metal (`GPU` in `runner.rs`; ggml's Metal backend is
@@ -4242,7 +4415,7 @@ macOS app's model, below).
     llama.cpp's common library, the binary holds none of its strings, and neither slice imports a network call
     (`nm -u -m`). `slices`: llama.cpp's build output shows Metal and no x86 flag for arm64, no Metal and the six x86
     flags for x86_64, and only the arm64 slice holds Metal's shader strings.
-  - `native-llm.yml`'s Apple silicon job reads a few greedy tokens of the 1.5B model with the macOS plan (every layer on
+  - `native-llm.yml`'s Apple silicon job reads a few greedy tokens of the 2B model with the macOS plan (every layer on
     the GPU) and prints the devices llama.cpp found and where the model's weights went, read from llama.cpp's own log of
     its weight buffers (the GPU only when a buffer that is not the processor's holds some, so a listed GPU is not taken
     as proof); a runner without Metal does not fail it, an answer without a token, or with no such log line, does.
@@ -4260,10 +4433,59 @@ macOS app's model, below).
   runner compiled for Linux and macOS alone, the plan's GPU on Apple silicon alone, the desktop test's plan, and how it
   reads where the weights went from llama.cpp's log lines (Rust tests, `desktopShell.test.ts`, `nativeRunner.test.ts`).
   llama.cpp's CMake configuration was run in the container for each slice as Darwin with `macos-slices.cmake`: the
-  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the six
-  checks and runs the 1.5B model on Apple silicon; none of that had run when this was written. Not verified: the macOS
-  build itself, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper with this unsigned
-  app.
+  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI built the app, ran the six
+  checks and ran the model it carried then (Qwen2.5 1.5B Instruct) on Apple silicon on 21 November 2026 (#165); with
+  the 2B, neither the build nor the Apple silicon run had happened when this was written. Not verified: the 2B in the
+  macOS build until CI runs it, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper
+  with this unsigned app.
+- **Qwen3.5 in the apps' own runner** (`native/llm`: `template.rs`, `text.rs`, `gen.rs`). The Linux and macOS apps
+  run their model with llama.cpp in their own process, and Qwen3.5 differs from the Qwen2.5 they ran before in two
+  ways the runner now handles:
+  - **Thinking.** Qwen3.5's chat template has a thinking mode. llama.cpp's built-in template engine, which the runner
+    uses, reads that template as ChatML and has no switch for thinking, so the runner opens the assistant's turn the
+    way the template itself does: with an empty thinking block (`<think>`, two newlines, `</think>`, two newlines)
+    when the model is not to think, and with `<think>` and a newline when it is. The page always asks it not to think
+    (the request's `think` is false), so the apps send the first form. Whatever the model still writes between
+    `<think>` and `</think>` is dropped, with the tags and the newlines after the close, and so is a stray tag, so no
+    thinking and no think tag reach Sloane's card; a think tag never ends the answer, even where the model's
+    vocabulary marks it a control token. Thinking tokens count toward the answer's cap, so a thinking block that
+    reaches half the cap is closed by the runner: it feeds the model the page's closing line and the close tag, and
+    the answer goes on to its words (`gen.rs` `think_budget`, the page's rule). A template that writes no `<think>`
+    (Qwen2.5's, the tiny test model's) gets nothing added.
+  - **The kept context.** In llama.cpp Qwen3.5 is a hybrid model (`qwen35`): three layers in four keep a running
+    state instead of a key-value cache, and llama.cpp cannot cut that state back to any place it likes. The runner
+    used to keep what the last prompt shared with the next and cut the rest; with Qwen3.5 that cut is refused. So
+    while it reads a prompt the runner keeps at most two snapshots of the running state (about 19 MiB each, by the
+    model ladder's estimate): one at the start of the final message's turn, and one just after the assistant's turn
+    opens. The next answer goes back to the latest snapshot its prompt still shares: a new question under the same
+    system prompt, which is what the page sends, reads only the question again, and a continuation of the same
+    conversation reads only what follows the assistant's opening. With no snapshot to go back to, or on any failure,
+    it reads the whole prompt again, as it did before after a failed cut. `ask`'s `runtime` row says how many tokens
+    were kept from the answer before.
+
+  What is verified, with any `cargo test` and no model: the turn's opening and the thinking filter (`template.rs`,
+  `text.rs`: an empty block, one started inside, a stray close, a tail that never became a tag, at every byte split),
+  where the snapshots go and which one an answer goes back to (`gen.rs`), and a tiny Qwen3.5-shaped model the tests
+  write themselves (`native/llm/tests/hybrid.rs`: four layers, the last with attention, the think tags as control
+  tokens): llama.cpp loads it as hybrid; the next question reuses everything before the user's turn and a
+  continuation everything before the closed thinking block, each giving the same greedy text as reading everything
+  again; another system prompt is read again in full; a model that writes nothing but a control `<think>` shows
+  nothing and is not ended by it; and a random tiny model asked to think, which never closes its block, has it closed
+  at half its cap and writes words after it (this test fails with the budget taken out). All of these passed in the
+  container that wrote this (`cargo test --release`: 26 unit tests, 4 in `hybrid.rs`, 18 in `tiny.rs`). Also run by
+  CI, and not counted as verified above: `native-llm.yml` on
+  the real files, the 0.8B on each of its runners (`tests/real.rs`: the architecture `qwen35` and hybrid, the four
+  markers one token each, the template's own source writing both thinking forms exactly as the runner does, the
+  rendered prompt, an answer that ends by itself with no think tag, one asked to think that shows no think tag or turn
+  marker and comes to its words, staying under a loose bound of 300 bytes when it ends by itself, and the kept
+  context going back exactly to the snapshot taken as the assistant's turn opened, giving the same greedy text as a
+  fresh read) and the 2B on its x86-64 Linux and Apple silicon jobs (`tests/desktop.rs`: a few tokens with no think
+  tag). On the pull request that adds them, on 16 December 2026, all passed on x86-64 Linux, arm64 Linux and Apple
+  silicon. The 0.8B's think tags are plain tokens there, neither control tokens nor an end of turn, which the filter
+  handles as it handles a control one. Asked to think at a 256-token cap, the 0.8B answered "yes" and ended its turn
+  after 142 tokens on all three runners; before the budget it ended after about 155 tokens on two runners and used
+  all 256 with no word on the third, so its thinking runs past the budget's 128 and the budget closed it. Not
+  verified: how long a snapshot takes on a real machine, and how well and how fast either model converses on one.
 - **The launcher's model** (`siteModel.ts` `APP_MODEL` and `launcherServes`, `tools/nix/model.nix`,
   `tools/web/launch.mjs`, App.tsx's `launcherSource`). The NixOS package, the one `nix run` starts and the module
   installs, carries the app's model too, so Sloane talks from the first launch on a Linux desktop as well: the same
@@ -4278,11 +4500,13 @@ macOS app's model, below).
   - The page takes `models=1` on `http://127.0.0.1` as the sign that its launcher serves a model, and from there it is
     the app's path: the same start once the city is on screen, the connection with no say (the copy never leaves the
     machine), the same checks, the size and SHA-256 on every byte, the same keep and toasts. Its manifest must name
-    exactly the app's pin. The card and the HUD say it is copied from the launcher ("Copying from the launcher · 120 of
-    940 MB", "copying the launcher's model into the page 13%"). Any other page, the web copy, the Windows app, a
-    preview or a file, never asks for it.
-  - The browser profile keeps its own copy, so the model takes about 0.9 GB twice on the disk: in the Nix store and in
-    the profile's storage. `ask file forget Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` frees the profile's copy;
+    exactly the app's pin. The card and the HUD say it is copied from the launcher ("Copying from the launcher · 120
+    of 1332 MB", "copying the launcher's model into the page 13%"). Any other page, the web copy, the Windows app, a
+    preview or a file, never asks for it. A copy of the 1.5B the package carried before, kept in the profile's
+    storage, goes once the 2B is kept and has loaded in the page, by the same rules as on the web copy (The site's
+    model, above).
+  - The browser profile keeps its own copy, so the model takes about 1.4 GB twice on the disk: in the Nix store and in
+    the profile's storage. `ask file forget Qwen_Qwen3.5-2B-Q4_K_M.gguf` frees the profile's copy;
     `programs.crimson-noir-agent-city.model = false;` builds the module's package without it. The store's copy is
     freed once no system generation still holds it: `sudo nix-collect-garbage -d` (or `--delete-older-than`) deletes
     the older generations and then collects it (standard Nix behaviour, not tried here).
@@ -4300,8 +4524,8 @@ macOS app's model, below).
   not counted as verified above: the `nix` workflow putting the real model in the Nix store by its pin, building the
   package with it and running `crimson-noir-agent-city --check`, which reads the manifest and the model's size beside
   the page from the page itself, and the `launcher` scenario in the package's own Chromium; their first runs are the
-  pull request that adds them. Not verified: a real NixOS desktop, the copy of the real 0.9 GB file into a profile, and
-  how well and how fast the model converses there.
+  pull request that adds them. Not verified: a real NixOS desktop, the copy of the real 1.4 GB file into a profile,
+  and how well and how fast the model converses there.
 - **Which browsers.** The runtime needs four things of the browser's WebAssembly: JSPI (it pauses while it reads the
   file), a shared memory with 64-bit addresses, SIMD and exception handling. Today that means Chrome or Edge 137 or
   later, on a computer or on Android, the Windows app (WebView2 is Edge's engine) and the NixOS launcher's Chromium.
@@ -4328,11 +4552,16 @@ macOS app's model, below).
   for the 120 s stall wait on a slow processor) and skip the warm-up. A warning shows on the
   runtime row and in the line that says the model loaded. The context is a ceiling: a model trained on less (its
   header says how much) loads with what it was trained on, which the runtime row and the load line then show.
+  By these rows the site's model (0.54 GB as the page counts) loads with no warning on a phone that reports 2 GB of
+  memory or more, or says nothing, and on the lite profile; a phone that reports 1 GB may give a model 0.4 GB of it,
+  so it is refused the site's model, which the 0.5B the site served before still fitted. That is a decision, pinned
+  by `siteLadder.test.ts`. The apps' model (1.3 GB) loads with no warning on a computer's processor or GPU, and with a
+  warning under `?lite=1`.
 - **Which file.** An instruct (chat) model: llama.cpp writes the prompt with the chat template the file carries.
   Q4_K_M is the place to start, and Q5_K_M or Q6_K are better where they fit. Avoid the IQ quantizations (IQ1 to IQ4
   in the file's name): wllama's own advice is that they run slowly and lose quality in this build. As a
-  rough guide, a Q4_K_M file takes about 0.6 GB for each billion parameters: a 0.5B or 1.5B model (about 0.4 GB and
-  1 GB) for a phone, a model of 3B or 4B for a computer's processor.
+  rough guide, a Q4_K_M file takes about 0.6 GB for each billion parameters: a model under 1B, such as the site's
+  0.8B (about 0.6 GB), for a phone, and the apps' 2B (about 1.4 GB) or a model of 3B or 4B for a computer's processor.
 - **Split files.** A model can come in parts named `<name>-00001-of-0000N.gguf` to `<name>-0000N-of-0000N.gguf`.
   Choose or drop every part at once: the page orders them by their names, checks each part's header against the
   others, and keeps and lists the model under the first part's name without the part number. llama.cpp's own tool
@@ -4363,7 +4592,15 @@ macOS app's model, below).
   its context and how long the load took, and any warning) and a `storage` row (`kept in this page`, `copying 42%`, or
   `this visit only:` and why), then the files kept. `ask model <name>` chooses among them, and `ask think on|off` turns
   the model's thinking on or off for each answer (off unless you turn it on; a model whose template has no switch for
-  it ignores it). `ask connect inpage` takes no address and no key.
+  it ignores it, as Qwen2.5 did; Qwen3.5, the site's and the apps' model, has one, so on asks it to think first; the
+  page shows what the runtime hands back as thinking apart from the answer's words). A thinking block may take half
+  the answer's cap (1,024 tokens on a desktop, 256 on a phone: `inPagePlan.ts` `thinkBudget`); the runtime then
+  closes it itself, with a line of the page's own and the close tag (llama.cpp's reasoning budget), so the answer
+  comes to its words. CI's browser check showed why on its first run, on 16 December 2026: asked to think, before the
+  budget, Qwen3.5 0.8B and 2B each thought through all 2,048 tokens of a desktop's cap and wrote no word (597 s and
+  1,155 s on the runner's processor). With the budget, the same day, the check passed: each wrote 1,035 pieces of
+  thinking (the 1,024-token budget and the closing line) and then the answer in words, "17 plus 25 is 42" and "17
+  plus 25 equals 42." (294 s and 392 s). `ask connect inpage` takes no address and no key.
 - **Where it runs (`ask gpu`).** `auto`, the start, runs it on the GPU on a computer whose GPU device has
   shader-f16, and on the processor everywhere else, phones included, so the model never takes the GPU a phone draws
   the city with. `on` asks for the GPU on any device and `off` keeps it on the processor; the choice holds from the
@@ -4392,14 +4629,16 @@ macOS app's model, below).
   pinned with `quality` is left as it is. On a slow device, `render off` stops drawing the city while the model works
   (the physics, the audio and the console keep running), and `render on` brings it back.
 - **When it cannot answer**, one sentence says why:
-  - this browser cannot run it, the page closed while it was loading a model last time, a load failed this visit, or
-    the kept file has gone: the script stands in with the reason, and `auto` moves on;
+  - this browser cannot run it, the page closed while it was loading a model last time, a load of it failed this visit
+    (the console's runtime row says so while it is the file the next ask loads), or the kept file has gone: the script
+    stands in with the reason, and `auto` moves on;
   - no file kept: `choose a model first: Menu › Model file, or ask file`;
   - a model too large for this device (by the size of its files, or because llama.cpp found no room in the page's
     memory for it and its context, which is said as such with the size it asked for), a file llama.cpp cannot read,
     or a prompt longer than the model's context: the error, and no second try (a load that failed is not tried again
     this visit until `ask file load`);
-  - the runtime stopped, or was unloaded mid-answer: the next ask loads it again;
+  - the runtime stopped, or was unloaded mid-answer: the next ask loads it again (or the file chosen, where that is
+    another one: Unloading, below);
   - a load that takes more than 10 minutes, a runtime that has not started within 30 s, an answer that sends nothing
     for 5 minutes or goes quiet for 2 minutes once it has begun: the wait that ran out is named, and the model is let
     go.
@@ -4418,31 +4657,36 @@ macOS app's model, below).
   counts as a crash.
 - **Unloading.** A loaded model is unloaded after 10 minutes with no ask, everywhere, and on a phone after a minute
   with the page in the background, since a hidden tab holding a large heap is the first one the system closes. An
-  answer in flight then ends with that reason, and the next ask loads the model again. `ask file unload` frees it at
-  once.
+  answer in flight then ends with that reason, and the next ask loads the model again, or the file chosen where
+  that is another one (as while the page's own keep of the site's model waits for an answer under way), which the
+  reason then names. `ask file unload` frees it at once, and its line says what the next ask loads the same way.
 - **Privacy.** Nothing about the model leaves the page. The runtime is inside the page file and is checked against its
   pinned sha256 in the page before it runs; the model is read from the page's own storage; wllama's download paths and
   its compatibility build, which would come from a CDN, are switched off and never called, which
   `10_Network/airgap.test.ts` pins. On the web copy the page makes two requests of its own for the site's model, both
   GETs to the site the page came from and neither carrying anything of yours (no prompt, no key, no file): the
-  manifest, once a visit, once the city is on screen or when Sloane's card first says no model answers, and the model
-  itself, by the page once the city is on screen or when you tap for it (The site's model, above), or only the rest
-  of it, with `Range` and `If-Range`, when a download of it stopped (a third request only when the site sends a range
-  that does not fit, asking it again whole). The runtime's workers are made from `blob:` URLs and live under the page's
-  Content-Security-Policy, which admits no host but the page's own and this machine. The kept files and their settings
-  stay in this browser's storage for the page's origin, readable by whatever can read that origin's storage: on the
-  public web copy that origin, `cassius-software.github.io`, is shared by every Pages site of the organization (On an
-  iPhone, The shared address), and that applies to models kept there too, the site's model included (its SHA-256 is
-  checked as it arrives, not each time it is loaded from storage). The cloud fallback never moves this model's
-  prompts to the gateway: its row reads `off: the model in this page is never moved to the gateway`.
+  manifest, once a visit, once the city is on screen, when Sloane's card first says no model answers, or when it first
+  shows a reply while the model the site served before is the page's model file (chosen or in use), and the model
+  itself, by the page once the city is on screen or when you tap for it (The site's model, above), or only the rest of
+  it, with `Range` and `If-Range`, when a download of it stopped (a third request only when the site sends a range
+  that does not fit, asking it again whole). The runtime's workers are made from `blob:` URLs and live under the
+  page's Content-Security-Policy, which admits no host but the page's own and this machine. The kept files and their
+  settings stay in this browser's storage for the page's origin, readable by whatever can read that origin's storage:
+  on the public web copy that origin, `cassius-software.github.io`, is shared by every Pages site of the organization
+  (On an iPhone, The shared address), and that applies to models kept there too, the site's model included (its
+  SHA-256 is checked as it arrives, not each time it is loaded from storage). The cloud fallback never moves this
+  model's prompts to the gateway: its row reads `off: the model in this page is never moved to the gateway`.
 
 ### The model ladder (the biggest model each machine can run)
 
 Every build is to choose its local model by the machine it runs on: the biggest one the machine can just about run,
 from a phone to a server of several big GPUs. This change records the ladder it chooses from and the rule that picks a
-rung (`src/09_Cognition/modelLadder.ts`); **no build uses either yet**. The web copy still serves Qwen2.5 0.5B
-Instruct, and the desktop apps and the NixOS package still carry Qwen2.5 1.5B Instruct, as above. The slices after
-this one read each machine's memory, fetch the picked rung, and move each build onto it.
+rung (`src/09_Cognition/modelLadder.ts`). **The builds use its two smallest rungs; no build picks a rung yet.** The
+web copy serves the 0.8B (`q0.8b`, The site's model, above), and the desktop apps and the NixOS package carry the 2B
+(`q2b`, The app's model and the next entries, above), each pinned in `siteModel.ts` with its licence and notice in a
+folder of its own (`third_party/qwen3.5-0.8b/`, `third_party/qwen3.5-2b/`), and `siteLadder.test.ts` holds both pins
+and both licence copies equal to the ladder's. No build fetches any other rung or reads the machine to choose one: the
+slices after this one read each machine's memory, fetch the picked rung, and move each build onto it.
 
 **The ladder.** Eight rungs, smallest first, every one Alibaba Cloud's Qwen team's model under the Apache License 2.0
 (Copyright 2026 Alibaba Cloud, none gated), each at Q4_K_M as bartowski quantized it, used unchanged:
@@ -4515,16 +4759,22 @@ defaults above unless given):
 - It passed on its first run in CI, on 28 November 2026: all 63 checks (every revision, size, SHA-256, licence blob
   id and licence text above, and those three statements) held against Hugging Face, and the 0.8B and the 2B, fetched
   whole, matched their pins.
+- `siteLadder.test.ts` holds the builds' two pins to the two smallest rungs (file, size, SHA-256, repository, revision
+  and name) and each pin's licence copy to the ladder's text byte for byte, with the blob id the rung records.
 
 **Not verified:**
 
 - That none of Qwen's repositories is gated, as the ladder above says: `tools/web/modelLadder.mjs check` does not
   test it.
 - Every number in the rule against real hardware.
-- That the runtimes the builds carry load these models. The architecture (`qwen35`) is in the llama.cpp that both
-  carry, but none of these files has been run by them yet.
-- The working-memory and fixed-state figures. They are estimates from each model's configuration, to check against
-  what llama.cpp prints when it loads one.
+- That the runtimes the builds carry load the other six rungs. The two the builds use were run by CI on 16 December
+  2026: the apps' runner (`native-llm.yml`) loaded the 0.8B on x86-64 Linux, arm64 Linux and Apple silicon and the 2B
+  on x86-64 Linux and Apple silicon (its weights on the Metal GPU there), and the page's runtime (`site-model.yml`)
+  loaded both in Chrome on the runner's processor, each answering in words.
+- The working-memory and fixed-state figures, but for the two smallest rungs on the processor. When the page's
+  runtime loaded them with 8,192 tokens of context, llama.cpp sized the cache at 96.00 MiB, as `kvBytes` gives, the
+  fixed state at 19.27 MiB against the 19 MiB estimated, and its working memory at 25 to 28 MiB, far under the 512 MiB
+  the rule sets aside (on a GPU it differs).
 
 ### The swarm orchestrator (`swarm`)
 
@@ -4912,7 +5162,10 @@ are no toasts and no settings menu, and the console's `quality` command is the o
   drops to it at once, probes stop at it (and never go into Peak under a hold), and a step down under the hold is
   taken but not remembered against the tier (the device is busy with the model, not too slow for the tier). The
   release returns the tier from before with the usual cooldown, except where the hold took Peak away: then it returns
-  Ultra, and Peak is earned back after a quiet spell. A manual tier is left alone; the snapshot's quality carries
+  Ultra, and Peak is earned back after a quiet spell. The release comes a second after the model lets go
+  (`09_Cognition/pageMind.ts HOLD_GRACE_MS`, for the model in this page and the one the app runs), and a model that
+  takes the hold again within it keeps it: the console's ask that puts a try set aside to the model again (An answer
+  in words) holds the city once and lets it go once. A manual tier is left alone; the snapshot's quality carries
   `held` while the cap is on.
 - **Under the cinema camera:** the governor still reads every animation frame, so it keeps input and physics
   at the display's rate. Only 24 of those frames a second are drawn, so each drawn frame gets more GPU time, and
@@ -5754,8 +6007,9 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
   `windows-app.yml` building the commit `current.yml` passes them), it is read from a sparse checkout of the
   workflow's commit in `.size-check/`, so a commit older than the tool is still checked. A web copy built in the
   container on 21 November 2026 measured 12,416,491 bytes without its model and speech pack, and 453,986,789 with
-  stand-ins of both at their exact sizes. Not verified: the steps on CI until CI runs them; GitHub's own limits can
-  change.
+  stand-ins of both at their exact sizes; that was with the 0.5B the site served then. With the 0.8B in its place the
+  same copy comes to about 636 MB (the 0.8B swapped in for the 0.5B in that measurement, not measured again), under
+  the 950,000,000-byte budget. Not verified: the steps on CI until CI runs them; GitHub's own limits can change.
 - **Which browser engine each app gets.** WebView2 (Chromium) on Windows, WebKitGTK on Linux, WKWebView on macOS and
   iOS, the Android System WebView. The city needs WebGPU from it: Windows has it; the others are untested on a device,
   and where an engine lacks it the app shows the recovery card, which names the app's own web view (WebView2,
@@ -5894,7 +6148,7 @@ by `tools/web/pwa.mjs`:
 - a service worker (`sw.js`) that keeps a copy of every file on the phone after the first visit, except anything
   under `models/` (the site's model, its manifest and its licence, which the web workflow adds beside the page and
   which it leaves to the network: the page keeps a model it downloads in its own storage, so the cache holds no
-  second 0.4 GB copy, and a load of `models/LICENSE` is the licence, not the city) or under `speech/` (the speech
+  second 0.6 GB copy, and a load of `models/LICENSE` is the licence, not the city) or under `speech/` (the speech
   pack, the same way: the page keeps it in a cache of its own name, `speech-pack:<id>`, which no new build's worker
   clears, so the 41 MB are downloaded once a browser and not once a publish). From then on the city starts with
   no network at all, airplane mode included. **The host decides which build runs, and the copy delivers
@@ -5964,7 +6218,7 @@ from its icon, with the touch controls (Controls). Two ways to serve it:
   dist-web`): a copy over 950,000,000 bytes (a margin under the 1 GB GitHub Pages publishes for a site) fails the
   publish the same way. After the deploy the workflow reads the served manifest and the model's size as the site
   reports it, as a note only, and never downloads the model (GitHub Pages has a soft limit of 100 GB a month, about
-  250 full downloads). Each publish puts the speech pack in `speech/` the same way (The microphone pill, Words): the
+  170 full downloads). Each publish puts the speech pack in `speech/` the same way (The microphone pill, Words): the
   model's two files from the npm registry's tarball of the pinned package, kept in the workflow's cache by the pin,
   the runtime's module from the installed dependency and the vocabulary from the repository, each checked against the
   pin's size and SHA-256 before every upload (`tools/web/speechPack.mjs`), with a manifest and the licences and
@@ -6053,8 +6307,8 @@ turns on
 `hardware.graphics.enable` (the Vulkan driver WebGPU needs; a configuration that sets it keeps its own value); and,
 unless `programs.crimson-noir-agent-city.dualsense = false;`, gives the signed-in user a DualSense's or DualSense
 Edge's raw HID node, over USB and Bluetooth, so the browser's WebHID can drive its trigger resistance, rumble and light
-bar (Hardware); the plain gamepad needs none of that. Its package carries Sloane's model, Qwen2.5 1.5B Instruct
-(Apache-2.0, about 940 MB, fetched once from Hugging Face at a pinned revision and checked by its SHA-256), which the
+bar (Hardware); the plain gamepad needs none of that. Its package carries Sloane's model, Qwen3.5 2B
+(Apache-2.0, about 1.4 GB, fetched once from Hugging Face at a pinned revision and checked by its SHA-256), which the
 launcher serves beside the page (The launcher's model); `programs.crimson-noir-agent-city.model = false;` builds it
 without one. The page is the proprietary core (LICENSE, section 1) and its
 package says so (`meta.license` is unfree), so a configuration allows it by name, as above; one that already has an
@@ -6075,7 +6329,7 @@ Flakes are still an experimental Nix feature: a stock NixOS needs
 flakes"` on the command). In a checkout, `nix run .` does the same. The first run builds the page from source in Nix's
 sandbox (`tools/nix/page.nix`: npm installs the lockfile's packages for this platform, each fetched by its integrity
 hash, about 89 MB on x86-64, then `npm run build`; the result is byte for byte the page `npm run build` writes),
-fetches Chromium from the NixOS binary cache, and fetches Sloane's model, about 940 MB, from Hugging Face
+fetches Chromium from the NixOS binary cache, and fetches Sloane's model, about 1.4 GB, from Hugging Face
 (`tools/nix/model.nix`; later runs find it in the store). Its nixpkgs is the NixOS 26.05 release pinned in `flake.lock`, and
 Chromium from it can fail to load the GPU driver of a newer NixOS (today's nixos-unstable driver needs a newer glibc
 than 26.05's): the city then starts without a GPU adapter. On such a system the module avoids it for good, or build
@@ -7140,8 +7394,8 @@ plain yes.
   answers in the arm64 app; the carried model is not run on arm64. Still to show: The install-and-ask steps on the
   arm64 runner, or a person with an arm64 Linux machine. Shown by: `build-matrix.yml`, job `build`, `The Linux
   packages carry the model, its LICENSE and NOTICE where the runner looks`; `native-llm.yml`, job `test`, `The
-  real-model tests (turn markers, template, an answer that ends by itself, the kept context)`; `native-llm.yml`, job
-  `test`, `runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]`.
+  real-model tests (hybrid, turn and think markers, the thinking block closed, an answer with no thinking, one asked
+  to think, the kept context)`; `native-llm.yml`, job `test`, `runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]`.
 - Real device: no. No record of a run on a real machine. What would show it: An arm64 Linux machine or board with a
   display; the manual says the packages are checked, not run on a device.
 
@@ -7462,6 +7716,62 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   picked from the Menu loads on the processor with the lite profile's row, the tier lowered to Lite while it loads
   and back after. `pwa`: a file kept on the installed copy's second visit answers with the host gone. `file`: the
   page opened from disk opens no picker for `ask file`, keeps nothing, and its runtime row gives the reason.
+- **With the real models, in CI (`site-model.yml`, on a pull request that touches a pin, the in-page runtime, the city
+  actions' rules or the operator tier's ask (`actions.ts`, `operator.ts`), or the browser check, and by hand):** after
+  each pin's fetch and check (the checked file is saved to the cache right after its check, so a browser check that
+  fails still leaves it cached for a re-run), the job builds the page and runs the smoke's `realmodel` scenario on the
+  pinned file (`--model`, `--expect-arch qwen35`, `--expect-think`) in the runner's Chrome on the software adapter.
+  The file is kept with `ask file` (the line naming its size as the page counts it) and loaded on the processor (`ask
+  gpu off`) with two threads and the plan's context, no more than its header's; the runtime's log must name the
+  architecture and the trained context the page's header reader read, and no allocation that failed (the buffer sizes,
+  and anything it says of context checkpoints, are recorded). Two short questions go through the operator tier and
+  must be answered in words (a letter) with no thinking, no stand-in and no template tag (`<think>`, `</think>`,
+  `<|im_`), in at most three tries (An answer in words, above), and must propose nothing (they ask for no change, so
+  the city action line is neither taught nor read: a check that holds whatever the model writes); their times and
+  tries are recorded, with whether the log says a context checkpoint was restored or the whole prompt read again. With
+  `ask think on` an answer must bring thinking and words (a letter or a digit) with no template tag, ended by the
+  model or at the token limit; an answer whose tokens all went on thinking fails, and its info row says so. Last on
+  the desktop, a question that asks for a change to the city ("Make it night, please.") must be answered in words too,
+  as the tier's guard reads them (a letter or a digit outside its ACTION line: an answer the tier keeps without words
+  is one it never asks again, cut at the token limit with its text then empty, refused by 14A or the model, or the
+  script's, and the check fails each of those), in at most three tries; the city action it proposed is recorded, not
+  checked (the smoke refuses it right after, so the city stays as it was). Each ask waits up to 20 minutes for each
+  try. After
+  every answer an info row says what it is (`tools/browser/realAnswers.mjs`; `realAnswers.test.ts` pins its classes on
+  the 53 answers CI's runs printed before it, texts the logs cut at about 160 characters): no words (no letter or
+  digit), an unasked line (a city action line, proposed or not read, on a question that asked for no change), the
+  catalogue (the list of city actions read out), the prompt (other words of the system prompt), the question said
+  back, a label in front, and a repeat (an earlier answer's first words on the same page); recorded, never checked.
+  One more row lists the file's own sampling keys (`general.sampling.*`), as the runtime's loader lists the file's
+  keys in the page's console, or says it has none. Then the lite scenario's Android handset keeps it from the Menu,
+  loads it with 4,096 tokens of context and answers once (in words, proposing nothing), the time between the prompt's
+  steps recorded against the 120 s stall limit (the runner's processor, not a phone's), and both browsers are audited
+  as `inpage` is.
+  Each browser's page console and transcript are written to the uploaded folder as they grow, so a run cut off by the
+  job's time limit (45 minutes for the site's, 60 for the apps', neither measured) still leaves them. The site's 0.8B
+  and the apps' 2B each run in a job of their own; with no `--model` the scenario writes one row and returns, so the
+  browser job pays nothing. Its first run is the pull request that adds it. In the container that wrote it, with the
+  tiny model in the real one's place and `--expect-think`, every check passed but the thinking one, which a model with
+  no thinking mode cannot pass. Run by hand with the `rounds` input above 0 (the smoke's `REALMODEL_ROUNDS`; a whole
+  number up to 20, or a check fails and none is run), each job then asks the first, the second, the phone's and the
+  change question that many more times on the desktop page, after every check there, the swarm's moments forgotten
+  before each round. It prints one info row for each answer (its text cut at 300 characters, its city action line, its
+  tries with the text of each set aside, its tokens, time and prompt hash, and its classes; an ask whose tries all had
+  no words counts as an answer with none) and, for each question, each class as a count with its Wilson 95% interval,
+  and writes every answer whole to `realmodel-rounds.json` in the uploaded folder; nothing in a round is checked, and
+  the jobs' limits are then 200 and 240 minutes (an expression on `inputs.rounds`; on a pull request the input is
+  empty, so 45 and 60). In the container that wrote these rows, with the tiny model and no `--expect-think`, every
+  check passed and the new rows printed (the tiny model's answers are one letter repeated, so each was flagged with
+  nothing), with no rounds and with one. The three checks that nothing is proposed, added after, passed there too (no
+  rounds); they show only the wiring there, since the tiny model writes no city action line, and the tier's tests pin
+  what becomes of a line on such an ask. The change question's check that it is answered in words, added after that,
+  passed there too, each row saying 1 try: the tiny model's answers stop at the token limit, so none was set aside or
+  asked again there, and asking again has run only in the tier's tests. Since then the workflow ran twice by hand with
+  `rounds` 10 on 19 December 2026, before and after the city action gate and the guard (the CHANGELOG has the
+  counts). GitHub took the expression for the jobs' limits: they ran 60 and 47 minutes before, 24 and 97 after, two
+  of them past the 45 and 60 a pull request allows. Before, the 0.8B failed the thinking check (it answered only
+  `ACTION: 17 + 25 = 42`); after, every check passed for both models, and the 0.8B's guard asked again on 2 of 40
+  asks in the rounds, each then answered in words.
 - **Checked by hand in a headless Chromium 141** (a harness outside the repository), what the smoke does not do:
   the adapter over the real runtime, not isolated on one thread as well as isolated on two. A prompt longer than the
   context was refused and the next answer worked; a file that is not a GGUF and a truncated one failed with
@@ -7472,7 +7782,21 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
 - **Known:** a page opened from a file cannot run the model. wllama always starts its worker as a module worker from
   a `blob:` URL, and Chromium refuses that on a page whose origin is opaque, so the page refuses first and says to
   open the city from a server (`npm run preview`, the launcher, the Windows app or the web copy).
-- **Not verified, and needing the device:** a real model (its template, thinking, speed and answers), Android Chrome
+- **What CI's check above showed on its first run** (16 December 2026, the 0.8B and the 2B): each kept, loaded on the
+  processor with two threads and 8,192 tokens of context (4.5 s and 6.3 s), its architecture and trained context read
+  from the runtime's log, no allocation failed; both short questions answered in words with no thinking and no
+  template tag (the first after 55 s and 142 s, most of it reading the city's system prompt); the lite phone profile
+  loading it with 4,096 tokens and answering once (the longest gap between the prompt's steps 8 s and 19 s, against
+  the 120 s limit); and both browsers audited clean. Asked to think, before the budget, each thought to the token
+  limit and wrote no word, which failed the check (see `ask think` above). The answers also showed how far these
+  small models are from good talk: the 2B gave its first answer again, word for word, to the second question, and on
+  the phone profile both models wrote parts of the system prompt's list of city actions into their answers.
+- **With the thinking budget** (the next run, the same day): every check passed for both models. Asked to think, each
+  wrote 1,035 pieces of thinking and then the sum in words (294 s and 392 s). The 2B again began its second answer
+  with its first answer's sentence; on the phone profile the 2B answered "Good evening." and the 0.8B wrote about its
+  own instructions instead of a greeting.
+- **Not verified, and needing the device:** a real model on a real device (its speed and answers; CI's check above
+  runs on a runner's processor), Android Chrome
   (the Lite tier on a Mali-G52 phone, keeping a 1 GB file, the unloading in the background, the crash guard after a
   real kill, the picker and the Menu tap), a real GPU (WebGPU's speed, the frame rate under the hold, a device
   reset), the Windows app's WebView2, the NixOS launcher, a file over 2 GB, and what an iPhone's runtime row says.
@@ -7508,7 +7832,8 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   between the OK and the run, a facade that throws, a new serial, the gateway's refusal, the chain verifying after
   every path and failing on a replaced entry, every `step` with one follower); the wiring (`actWiring.test.ts`: the
   card mounted and the shield set from one state, the HUD line, the follow effects, the suspend expression byte for
-  byte, the engine's senses, the four prompt lines in the base reality, the scripted branch, nothing of the swarm
+  byte, the engine's senses, the four prompt lines spread only into a tethered prompt on an ask for a change, after
+  the memories and before the here and now, never into the base reality, the scripted branch, nothing of the swarm
   importing the catalogue); and the updated `operator`, `commands`, `input`, `router`, `scripted`, `taskRouter`
   and `localCompute` tests (the stripped text and the moment, `ask` and `swarm run` refused while a proposal waits, the
   withdrawals, every new console line and the `y`/`n` aliases, the shield on a pad edge and a tap with the keys live,

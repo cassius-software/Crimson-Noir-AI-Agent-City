@@ -9,7 +9,8 @@
  * expression byte-identical, and toasts only while the console is closed; the card is an alertdialog with Refuse before
  * Allow, Y and N only with the console closed, and no Escape; the engine hands the operator tier rain mode and the
  * sound as senses with the pinned voiceOf before the elite vault, and lifts the sound loop into one place; the console follows every act
- * event; the base reality carries the four prompt lines; the scripted provider proposes; the swarm never imports the
+ * event; a tethered prompt carries the four prompt lines only on an ask for a change, after the memories, and the
+ * tier reads the line only then; the scripted provider proposes; the swarm never imports the
  * catalogue; and everything the card, the HUD line and the toasts show passes 14A with no exclamation mark and no syntax.
  * What breaks if it is removed? A later edit could mount the card without the shield (a pad's OK would open a car door
  * and break the proposer's tether), take Escape from the console, put Allow first under a pad's south face button, toast
@@ -206,8 +207,19 @@ test('the console follows every act event the console did not cause, so the card
   assert.match(term, /\(bridge \?\? OFFLINE\)\.operator\.acts\.follow\(\(ev\) => append\(actEventLines\(ev\)\)\)/)
 })
 
-test('the base reality carries the four prompt lines, spread from the catalogue', () => {
-  assert.match(read('../09_Cognition/localCompute.ts'), /\.\.\.ACTION_RULES/)
+test('the four prompt lines are spread from the catalogue into a tethered prompt only on an ask for a change, never into the base reality', () => {
+  const local = read('../09_Cognition/localCompute.ts')
+  const base = local.slice(local.indexOf('export const BASE_REALITY = ['), local.indexOf("].join('\\n')", local.indexOf('export const BASE_REALITY = [')))
+  assert.ok(base.length > 100, 'the base reality is read')
+  assert.doesNotMatch(base, /ACTION_RULES/, 'the shared prefix never teaches the line')
+  const prompt = local.slice(local.indexOf('export function systemPrompt('), local.indexOf('export const promptHash'))
+  assert.match(prompt, /\n {4}\.\.\.history,\n {4}\/\/[^\n]*\n {4}\.\.\.\(act \? ACTION_RULES : \[\]\),\n {4}\.\.\.now,\n/, 'after the memories, before the here and now')
+  assert.equal(local.match(/\bACTION_RULES\b/g)?.length, 2, 'the import and the one spread')
+  // The operator tier decides it with the one gate, and the same answer decides whether the line is read.
+  const op = read('./operator.ts')
+  assert.match(op, /const taught = acting && asksForChange\(words\)/)
+  assert.match(op, /if \(taught\) \{\n\s+try \{\n\s+const o = await acts\.onAnswer\(a, r, skills\)/)
+  assert.equal(op.match(/acts\.onAnswer\(/g)?.length, 1, 'the one call to the keeper')
 })
 
 test('the scripted provider proposes from its own branch alone, never as the stand-in', () => {

@@ -5,8 +5,10 @@
  * Why does this file exist? It pins the one place the page's cognition router and its providers are built
  * (pageMind.ts createPageMind), and that the city and the console alone both build it there: the router it makes looks
  * in the auto order (the servers on this machine before the model the app carries), hands the app's runner its
- * answer cap from the device, holds the host's tier while that model answers and lets it go after, forwards the phase
- * and why the app's model cannot start, and asks the shell's GPU reading once; the console's device is the browser's
+ * answer cap from the device, holds the host's tier while that model answers and lets it go HOLD_GRACE_MS after
+ * (so an ask the console puts to the model again, a try set aside for want of words, holds it once and lets it go
+ * once, whichever model answers), forwards the phase and why the app's model cannot start, and asks the shell's GPU
+ * reading once; the console's device is the browser's
  * own (no adapter, no shader-f16); the onboarding's voice is the script under auto and asks nothing. App.tsx calls
  * createPageMind twice (the city's engine effect and the console's bridge) and builds no router, runner mind or in-page
  * mind of its own; it reaches pageMind.ts by a dynamic import only, so the page's static module graph (what the
@@ -19,11 +21,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { browserDevice, createPageMind, onboardingVoice, type PageDevice } from './pageMind.ts'
+import { browserDevice, createPageMind, HOLD_GRACE_MS, onboardingVoice, type PageDevice } from './pageMind.ts'
+import { gatedAsk, type GateHandle, type GateLease, type SkillGate } from '../07_Execute_Actions/operator.ts'
 import { holdTier, placement } from './inPagePlan.ts'
 import type { GenRequest, NativeHost } from './nativeMind.ts'
-import type { InPageRuntime } from './inPage.ts'
-import type { ModelStore } from './modelStore.ts'
+import type { InPageRuntime, InUseLocks } from './inPage.ts'
+import type { KeptModel, ModelStore } from './modelStore.ts'
 import type { FetchLike } from './localCompute.ts'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -36,6 +39,9 @@ const between = (src: string, from: string, to: string): string => {
 /** The code without its comments (a line comment starts at // not preceded by a colon, as in URLs; JSX comments too). */
 const code = (text: string): string => text.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
+/** Lines of code in this order, each the next line's start apart (any indent), matched literally. */
+const lines = (...l: string[]): RegExp =>
+  new RegExp(l.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\n\\s+'))
 const PHONE: PageDevice = { mobile: true, lite: false, gpuClass: 'mobile', cores: 8, memoryGb: 6, isolated: false, f16: false }
 const store: ModelStore = {
   keep: async () => { throw new Error('nothing kept') }, list: async () => [], open: async () => { throw new Error('nothing opened') },
@@ -65,7 +71,8 @@ function runner(status: unknown = { state: 'ready' }) {
   return { host, sent, order }
 }
 
-test('createPageMind: the auto order looks at the servers on this machine before the app\'s own model, which answers capped by the device and holds the tier meanwhile', async () => {
+test('createPageMind: the auto order looks at the servers on this machine before the app\'s own model, which answers capped by the device and holds the tier meanwhile', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const app = runner()
   const holds: (number | null)[] = []
   const phases: (string | null)[] = []
@@ -90,10 +97,86 @@ test('createPageMind: the auto order looks at the servers on this machine before
   for (const u of fetched) assert.match(u, /^http:\/\/(127\.0\.0\.1|localhost):\d+\//)
   assert.equal(m.router.settings().found, 'native')
   assert.equal(app.sent[0].maxTokens, placement({ ...PHONE, gpuMode: 'auto', gpuFailed: false }).maxTokens, 'capped as the model in this page would be on this device')
-  assert.deepEqual(holds, [holdTier(PHONE, false), null], 'held while it answered, let go after')
+  assert.deepEqual(holds, [holdTier(PHONE, false)], 'held while it answered, and still held as it ends')
+  t.mock.timers.tick(HOLD_GRACE_MS - 1)
+  assert.deepEqual(holds, [holdTier(PHONE, false)], 'still held just short of HOLD_GRACE_MS')
+  t.mock.timers.tick(1)
+  assert.deepEqual(holds, [holdTier(PHONE, false), null], 'let go HOLD_GRACE_MS after')
   assert.equal(m.native.settings().server, 'this app', 'the mind handed back is the router\'s own')
   assert.equal(m.inPage.settings().model, null)
   void phases
+})
+
+/**
+ * A gate that authorizes every request for agent 7 and starts its task in the same step (as operator.test.ts
+ * FakeGate does).
+ */
+const openGate: SkillGate = {
+  submit<T>(requires: readonly string[], task: (lease: GateLease) => T | PromiseLike<T>): GateHandle<T> {
+    const lease: GateLease = { signal: new AbortController().signal, bound: [{ agent: 7, serial: 1, skills: [...requires] }], held: true, use: (act) => act() }
+    let started: T | PromiseLike<T>
+    try { started = task(lease) } catch (error) { started = Promise.reject(error) }
+    const verdict = Promise.resolve(started).then(
+      (value) => ({ state: 'Authorized' as const, outcome: { ok: true as const, value } }),
+      (error: unknown) => ({ state: 'Authorized' as const, outcome: { ok: false as const, error } }),
+    )
+    return { state: 'Authorized', lease, verdict }
+  },
+}
+
+test('createPageMind: a console ask whose first try has no words holds the city once and lets it go once, HOLD_GRACE_MS after its last try, with the app\'s model', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const said = ['ACTION: time 22:00', 'Night it is.']
+  const app = runner()
+  app.host.generate = async (req, send) => {
+    app.sent.push(req)
+    send({ kind: 'text', text: said.shift() ?? 'x' })
+    return { id: req.id, reason: 'eog', tokens: 3, promptTokens: 9, reused: 0, prefillMs: 1, genMs: 1, threads: 1, nCtx: 4096, nBatch: 256, gpu: false }
+  }
+  const holds: (number | null)[] = []
+  const m = createPageMind({
+    fetch: async () => { throw new TypeError('fetch failed') }, store: memoryStore(), runtime: () => runtime, models: () => store, device: () => PHONE,
+    runner: app.host, gpuMemory: async () => null, vram: null, hold: (h) => holds.push(h),
+  })
+  const r = await gatedAsk(openGate, m.router, ['Design'], 'make it night', undefined, undefined, undefined, { act: true, again: () => null }).result
+  assert.deepEqual([r.text, r.tries?.length, app.sent.length], ['Night it is.', 1, 2], 'the first try set aside, the second answered')
+  assert.deepEqual(holds, [holdTier(PHONE, false)], 'held once for both tries, not let go between them')
+  t.mock.timers.tick(HOLD_GRACE_MS)
+  assert.deepEqual(holds, [holdTier(PHONE, false), null], 'let go once, HOLD_GRACE_MS after the last try')
+})
+
+test('createPageMind: a console ask whose first try has no words holds the city once and lets it go once with the model kept in this page too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const KEPT: KeptModel = { id: 'k', name: 'kept.gguf', files: [{ name: 'kept.gguf', bytes: 20 }], bytes: 20, keptAt: 1, durable: true }
+  const models: ModelStore = { ...store, list: async () => [KEPT], open: async () => [new File([], KEPT.name)] }
+  const settings = memoryStore()
+  settings.save(JSON.stringify({ v: 3, provider: 'inpage', inpage: JSON.stringify({ model: KEPT.name, think: false, gpu: 'auto' }) }))
+  const said = ['ACTION: time 22:00', 'Night it is.']
+  let chats = 0
+  let loaded = false
+  const page: InPageRuntime = {
+    ...runtime,
+    load: async () => { loaded = true; return { gpu: false, ms: 1 } },
+    loaded: () => loaded,
+    unload: async () => { loaded = false },
+    chat: async (_m, o) => { chats++; o.onChunk({ text: said.shift() ?? 'x' }); return { reason: 'stop', tokens: 3 } },
+  }
+  const desktop: PageDevice = { ...PHONE, mobile: false, gpuClass: 'integrated', memoryGb: 16 }
+  const holds: (number | null)[] = []
+  const m = createPageMind({
+    fetch: async () => { throw new TypeError('fetch failed') }, store: settings, runtime: () => page, models: () => models,
+    device: () => desktop, runner: null, gpuMemory: async () => null, vram: null, inUseLocks: null, hold: (h) => holds.push(h),
+  })
+  try {
+    const r = await gatedAsk(openGate, m.router, ['Design'], 'make it night', undefined, undefined, undefined, { act: true, again: () => null }).result
+    assert.deepEqual([r.text, r.tries?.length, chats], ['Night it is.', 1, 2], 'the first try set aside, the second answered')
+    assert.equal(holds.length, 1, `held once for both tries, not let go between them (${JSON.stringify(holds)})`)
+    assert.notEqual(holds[0], null)
+    t.mock.timers.tick(HOLD_GRACE_MS)
+    assert.deepEqual(holds, [holds[0], null], 'let go once, HOLD_GRACE_MS after the last try')
+  } finally {
+    await m.inPage.dispose()
+  }
 })
 
 test('createPageMind: why the app\'s model cannot start reaches the host; with no runner and no host hooks nothing is held or told', async () => {
@@ -108,6 +191,43 @@ test('createPageMind: why the app\'s model cannot start reaches the host; with n
   // The console's call: no hold, no phase, no card, no runner (a browser).
   const bare = createPageMind({ fetch: async () => { throw new TypeError('fetch failed') }, store: memoryStore(), runtime: () => runtime, models: () => store, device: browserDevice, runner: null, gpuMemory: async () => null, vram: null })
   await assert.rejects(bare.router.answer({ tethers: [], prompt: 'hi', signal: new AbortController().signal, talk: true }, () => {}), /no model is answering on this machine/)
+})
+
+test('createPageMind: the in-page mind gets the page\'s in-use locks, its heal and a hearer of loads', async () => {
+  const NEW: KeptModel = {
+    id: 'n', name: 'new.gguf', files: [{ name: 'new.gguf', bytes: 20 }], bytes: 20, keptAt: 1, durable: true,
+  }
+  const models: ModelStore = { ...store, list: async () => [NEW], open: async () => [new File([], NEW.name)] }
+  // An earlier visit chose a file no longer kept (another tab forgot it).
+  const settings = memoryStore()
+  const chosen = JSON.stringify({ model: 'old.gguf', think: false, gpu: 'auto' })
+  settings.save(JSON.stringify({ v: 3, provider: 'inpage', inpage: chosen }))
+  const locked: string[] = []
+  const inUseLocks: InUseLocks = {
+    request: (name, _o, granted) => { locked.push(name); return granted() },
+    query: async () => ({ held: [], pending: [] }),
+  }
+  const healed: string[] = []
+  const heard: string[] = []
+  const loads: InPageRuntime = { ...runtime, load: async () => ({ gpu: false, ms: 1 }), loaded: () => true }
+  const desktop: PageDevice = { ...PHONE, mobile: false, gpuClass: 'discrete', memoryGb: 16 }
+  const m = createPageMind({
+    fetch: async () => { throw new TypeError('fetch failed') }, store: settings, runtime: () => loads,
+    models: () => models, device: () => desktop, runner: null, gpuMemory: async () => null, vram: null, inUseLocks,
+    heal: (name, kept) => { healed.push(name); return kept.some((k) => k.name === NEW.name) ? NEW.name : null },
+    onLoaded: (k) => heard.push(k.name),
+  })
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+  assert.deepEqual(healed, ['old.gguf'], 'asked at the mind\'s first list')
+  assert.equal(m.inPage.settings().model, NEW.name, 'healed to the file the host named')
+  assert.ok(locked.some((n) => n.endsWith(`:${NEW.name}`)), `its in-use lock, of the page's (${locked.join(', ')})`)
+  try {
+    await m.inPage.load()
+    assert.deepEqual(heard, [NEW.name], 'its load heard')
+  } finally {
+    // The loaded model's idle timer is a real one here: the mind is shut down so the test can end.
+    await m.inPage.dispose()
+  }
 })
 
 test('browserDevice: the browser\'s own hints, no adapter and no shader-f16, so the console never asks for a GPU', () => {
@@ -137,7 +257,43 @@ test('App: the city and the console alone both build the router with createPageM
   assert.match(city, /const \{ router: local, inPage, native: appMind \} = minds\.createPageMind\(\{/, 'the city\'s call, once its engine is up')
   assert.match(app, /const minded = PAGE_MIND\(\)\n\s+minded\.catch\(noop\)\n\s+loadMap\(plan\)\.then\(\(region\) => Engine\.create\(canvas, \{ \.\.\.options, region \}, onStage\)\)\.then\(\(e\) => minded\.then\(\(m\) => \(\{ e, minds: m \}\), \(err: unknown\) => \{\n\s+e\.dispose\(\)\n\s+throw err\n\s+\}\)\)\.then\(/, 'loaded beside the engine; an engine whose router could not load is let go')
   const tty = between(app, 'function ttyBridge(vram: string | null): TerminalBridge {', '\n}\n')
-  assert.match(tty, /mind: \(\) => PAGE_MIND\(\)\.then\(\(m\) => m\.createPageMind\(\{\n\s+fetch: pageFetch,\n\s+store: pageStore\(COGNITION_KEY\),\n\s+runtime: PAGE_RUNTIME,\n\s+models: PAGE_MODELS,\n\s+device: m\.browserDevice,\n\s+runner: shellRunner\(\),\n\s+gpuMemory: shellGpuMemory,\n\s+vram,\n\s+\}\)\)\.then\(\(\{ router, inPage, native \}\) => \{\n(?:\s*\/\/[^\n]*\n)*\s+const brain = createBrainReadout\(\{ router, native, page: inPage \}\)\n\s+bindBrain\(brain\)\n\s+const file = \{\n\s+load: \(\) => inPage\.load\(\),\n\s+unload: \(\) => inPage\.unload\(\),\n\s+forget: \(name\?: string\) => inPage\.forget\(name\)\.finally\(\(\) => brain\.refresh\(\)\),\n\s+log: \(\) => inPage\.log\(\),\n\s+\}\n\s+return \{ router, inPage: file \}\n\s+\}\),/, 'the console\'s call: the same fetch, store, runtime, models, runner and reading; the router and its in-page mind (ask file load|unload|forget|log, a forget told to the readout), and the brain readout over the router, the app\'s model and the in-page mind (ask\'s brain row)')
+  // The console's call: the same fetch, store, runtime, models, runner and reading, and the same in-page mind's
+  // in-use locks, heal and load mark as the city's (formerMind, for this build's source); the router and its in-page
+  // mind (ask file load|unload|forget|log, a forget told to the readout), and the brain readout over the router, the
+  // app's model and the in-page mind (ask's brain row).
+  assert.match(tty, lines(
+    'mind: () => PAGE_MIND().then((m) => m.createPageMind({',
+    'fetch: pageFetch,', 'store: pageStore(COGNITION_KEY),', 'runtime: PAGE_RUNTIME,', 'models: PAGE_MODELS,',
+    'device: m.browserDevice,', 'runner: shellRunner(),', 'gpuMemory: shellGpuMemory,', 'vram,',
+    '// The console alone runs no start of its own: its in-page mind heals a stale choice and notes the pin\'s load.',
+    '...formerMind(modelSource()),',
+    '})).then(({ router, inPage, native }) => {',
+  ))
+  assert.match(tty, /\}\)\)\.then\(\(\{ router, inPage, native \}\) => \{\n(?:\s*\/\/[^\n]*\n)*\s+const brain = /)
+  assert.match(tty, lines(
+    'const brain = createBrainReadout({ router, native, page: inPage })',
+    'bindBrain(brain)',
+    'const file = {',
+    'load: () => inPage.load(),',
+    'unload: () => inPage.unload(),',
+    'forget: (name?: string) => inPage.forget(name).finally(() => brain.refresh()),',
+    'log: () => inPage.log(),',
+    '}',
+    'return { router, inPage: file }',
+    '}),',
+  ))
+  // formerMind: the page's Web Locks, the heal for this source's former pins, and the pin's load noted in its mark
+  // (another model's load notes nothing).
+  const former = between(app, 'const formerMind = (', '\n})\n')
+  assert.ok(former.includes('\n  inUseLocks: inUseLocks(),\n  heal: (chosen: string, kept: readonly KeptName[]) => '
+    + 'healChoice(chosen, kept, source.pin, RETIRED[source.from]),\n'), 'the heal for this source\'s former pins')
+  assert.match(former, lines(
+    'onLoaded: (m: KeptModel) => {',
+    'if (m.name !== source.pin.file || m.bytes !== source.pin.bytes) return',
+    'mark.note()',
+    'loaded(m)',
+  ))
+  assert.match(city, /\.\.\.formerMind\(source, loadedMark, \(m\) => onPageLoaded\(m\)\),\n/, 'the city\'s, one mark')
   // The same fetch, store, runtime, models and reading in the city's call.
   assert.match(city, /fetch: pageFetch,\n\s+store: pageStore\(COGNITION_KEY\),\n\s+runtime: PAGE_RUNTIME,\n\s+models: PAGE_MODELS,\n\s+device,\n/)
   assert.match(city, /runner: shellRunner\(\),/)

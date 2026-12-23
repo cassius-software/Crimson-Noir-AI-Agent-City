@@ -4,10 +4,12 @@
 /**
  * Why does this file exist? It is the bounded catalogue of city actions an agent may propose at the end of an answer
  * (one `ACTION: <verb> <value>` line: the clock, rain mode, the light dials, the quality tier, the cars, the crowd,
- * the sound), the rules that teach a model the line, the parser that reads it (pure, total, never the model's
- * words), the sentence the operator is shown and the one call per verb that runs it over the script facade once the
- * operator has allowed it. Nothing here runs anything by itself: 07_Execute_Actions/acts.ts proposes, waits for the
- * OK and runs `perform` under the proposer's lease. The scripted provider's deterministic line lives here too, so the
+ * the sound), the rules that teach a model the line and the gate that says which asks are taught it (asksForChange:
+ * only one that asks for a change), the parser that reads it (pure, total, never the model's words), whether an
+ * answer has words besides the line (hasWords: one without is asked again), the sentence
+ * the operator is shown and the one call per verb that runs it over the script facade once the operator has allowed
+ * it. Nothing here runs anything by itself: 07_Execute_Actions/acts.ts proposes, waits for the OK and runs `perform`
+ * under the proposer's lease. The scripted provider's deterministic line lives here too, so the
  * browser smoke drives the whole path with no model.
  * What breaks if it is removed? An answer's ACTION line is text again: nothing an agent says can change the city.
  */
@@ -39,12 +41,17 @@ export interface CityKnobs {
   audio(level: 'on' | 'off' | number): void
 }
 
-/** The four lines appended to the base reality (09_Cognition/localCompute.ts BASE_REALITY) that teach the line. */
+/**
+ * The four lines that teach the line: the list of actions, words first, the one example and the limits. They are told
+ * only on an ask that reads as a request for a change (asksForChange; 09_Cognition/localCompute.ts systemPrompt puts
+ * them after the memories), and the operator tier reads the line only on such an ask. The example stays fixed; the
+ * parser still takes `ACTION: none` as nothing, but no line offers it as an answer.
+ */
 export const ACTION_RULES: readonly string[] = Object.freeze([
-  'City actions: to ask the operator for one change to the city, write your answer, then the action alone on the last line, exactly like this example:',
+  'City actions: you may ask the operator for one change to the city, from this list: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.',
+  'Answer in words first, then put the one action alone on the last line, exactly like this example:',
   'ACTION: time 20:00',
-  'The actions: time HH:MM (or midnight, dawn, morning, noon, afternoon, golden hour, sunset, dusk, evening, night); rain on or off; light haze, exposure, sun or fill and a number (1 is the city as authored); quality auto, lite, minimal, low, medium, high or ultra; cars park or drive; crowd 0 to 100; sound on, off or 0 to 100.',
-  'One ACTION line at most, and none when nothing needs changing (ACTION: none also means none). The operator sees it and allows or refuses it before anything happens, so never say that it happened.',
+  'One ACTION line at most, never without words before it, and none when no action fits. The operator allows or refuses it before anything happens, so never say that it happened.',
 ])
 
 /** The light dials' ranges, mirrored from 01_Initialize_World/world.ts (pinned there by actions.test.ts). */
@@ -338,6 +345,16 @@ export function parseAction(text: string): Parsed {
   return { kind: 'proposed', text: stripped, action: first.action, line: first.line, ...(first.note && { note: first.note }) }
 }
 
+/**
+ * Whether an answer has words outside its ACTION lines: some line, once the parser has taken the lines out and a
+ * list number or list mark is cut from its start, holds a letter or a digit. So "42" has words; "", "1.", "**",
+ * "ACTION: greeting 0" and "\nACTION: none" have none. Pure. The operator tier (07_Execute_Actions/operator.ts
+ * gatedAsk) sets aside a console answer without words and asks the model again.
+ */
+export function hasWords(text: string): boolean {
+  return parseAction(text).text.split('\n').some((l) => /[\p{L}\p{N}]/u.test(l.replace(/^\s*(?:\d+[.)]|[-*•>#]+)\s*/u, '')))
+}
+
 /** The sentence the operator is shown for an action, in the city's own words (`set the clock to 22:00`). */
 export function sentence(action: Action): string {
   const d = decode(action)
@@ -453,4 +470,124 @@ export function scriptedAction(prompt: string): string | null {
   }
   const m = RAIN_WORD.exec(prompt)
   return m ? `ACTION: rain ${m[1].toLowerCase()}` : null
+}
+
+/**
+ * The quote marks and brackets an ask may open with, skipped only at the very start of the line, before anything else
+ * is read (asksForWords): straight, curly, low and angle quotes, corner brackets, `(` and `[`. A curly single quote
+ * reads as a straight one already (asksForChange).
+ */
+const OPENING_MARKS = /["'([“”„‟‚‛«»‹›「『]*/uy
+/** A greeting or filler in front of an ask, with the spaces, commas, full stops and `!` after it (asksForWords). */
+const FILLER = /(?:please|pls|plz|so|ok|okay|well|and|but|hey|hi|hello|good (?:morning|afternoon|evening|night|day)|morning|afternoon|evening|um+|uh+)[\s,!.]+/iuy
+/** One word, or a word and a number (a name, `Agent 72`), with a comma and white space after it (asksForWords). */
+const VOCATIVE = /\p{L}+(?: \d+)?,\s+/iuy
+/**
+ * The words that open a question or a request for words (asksForWords). `when` and `where` open one here only
+ * followed by a verb that makes them a question (is, are, was, were, will, would, do, does, did, can, cannot, could,
+ * should, has, have, had, might, may, shall or must, after any white space, with or without n't, or won't, can't,
+ * shan't or ain't), or as when's, whens, when'll, when'd, when're, when've and the same of where; any other `when` or
+ * `where` opens a clause (CLAUSE).
+ */
+const OPENER = /(?:say|tell|name|describe|explain|list|answer|repeat|spell|count|write|translate|summari[sz]e|what|what'?s|whats|which|who|who'?s|whose|why|how|how'?s|(?:when|where)(?:'?s|'(?:ll|d|re|ve)|\s+(?:(?:is|are|was|were|will|would|do|does|did|can|cannot|could|should|has|have|had|might|may|shall|must)(?:n'?t)?|(?:won|can|shan|ain)'?t))|is|isn'?t|are|aren'?t|was|were|do|does|did|have (?:you|we|i|they)|has (?:it|the|anyone)|should|will (?:it|there|the|they|we|i)|(?:can|could|would|will) (?:you|u) (?:tell|explain|talk|chat|hear|see|understand|speak|say|be|name|describe|list))\b/iuy
+/**
+ * `when` or `where` as a word of its own that OPENER did not read as a question: it opens a clause (`When it rains,`,
+ * `Where in the city`, `When exactly`), and what follows the clause's first comma is read in its place
+ * (asksForWords).
+ */
+const CLAUSE = /(?:when|where)(?![\p{L}\p{N}_])/iuy
+/** White space, any or none (asksForWords). */
+const SPACE = /\s*/y
+/**
+ * All that follows a when- or where-clause's comma when it is only one word, or a word and a number, and a question
+ * mark: the name the question is put to (`When exactly is sunset, Sloane?`), never a request (asksForWords).
+ */
+const PUT_TO = /\p{L}+(?: \d+)?\s*\?+$/uy
+/**
+ * Another word that opens a clause (whenever, wherever, if, once, while, after, before or at): read past its first
+ * comma when it has one, as a when- or where-clause is (`If it rains, where do the people go?`); with no comma it is
+ * not skipped (`If possible make it night` stays a request) (asksForWords).
+ */
+const LEAD = /(?:whenever|wherever|if|once|while|after|before|at)(?![\p{L}\p{N}_])/iuy
+/**
+ * The words a request opens with after a clause's comma (please, pls, plz, can, could, would or will you, make, turn,
+ * set, switch, put, park, drive, mute, unmute, lower, raise, thin, add, stop, start, let, give): what follows the
+ * comma and ends the line with a question mark is a request when it opens with one of them (`When you can, could you
+ * turn the rain on?`), and a question when it opens with none of them or of the patterns above (asksForWords).
+ */
+const ASKS_AFTER = /(?:please|pls|plz|(?:can|could|would|will) (?:you|u)|make|turn|set|switch|put|park|drive|mute|unmute|lower|raise|thin|add|stop|start|let|give)(?![\p{L}\p{N}_])/iuy
+
+/** How many characters a sticky pattern matches at `at` (0 when it does not match there). */
+function matchAt(pattern: RegExp, text: string, at: number): number {
+  pattern.lastIndex = at
+  return pattern.test(text) ? pattern.lastIndex - at : 0
+}
+
+/**
+ * Whether an ask's first line opens as a question or a request for words, not a change: a question (`what`, `who`,
+ * `is`, `will it`, `when is`, `where's` and the like; OPENER), or a request to say, tell, name or explain something,
+ * after the quote marks and brackets it opens with (OPENING_MARKS, at the very start of the line only) and any number
+ * of these in front: a greeting or filler (please, ok, so, well, and, but, hey, hi, hello, good morning, good
+ * afternoon, good evening, good night, good day, morning, afternoon, evening, um, uh) with a space, a comma, a full
+ * stop or `!` after it, one word (a name, `Agent 72`) and a comma with white space after it (`Good evening! What
+ * time is it?`, `Sloane, is it raining?`, `please say good evening`), or a clause and its comma: a when- or
+ * where-clause (CLAUSE: `When it rains, where do the people go?`; `When you can, turn the rain on` stays a request)
+ * or one opened by whenever, wherever, if, once, while, after, before or at (LEAD: `If it rains, where do the people
+ * go?`). A when- or where-clause with no comma after it is the question itself (`When exactly is sunset?`), and so
+ * is one whose comma is followed by nothing or only by the name it is put to (PUT_TO); any other lead with no comma
+ * is not skipped. After a clause's comma, words that end the line with a question mark and open nothing above ask a
+ * question too (`Where exactly do the cars park, near the river?`, `When it rains, the crowd thins, right?`), unless
+ * they open as a request does (ASKS_AFTER). Any other greeting is not skipped. Linear in the line's length, whatever
+ * it holds: a single pass, each step trying anchored patterns (none of them repeats a group) where the last step
+ * ended, then skipping one greeting or name of two characters or more, or a clause up to and past its comma. Where
+ * a greeting and a name both match (`hi, `), the longer is skipped: the shorter leaves a comma, a stop, a `!` or a
+ * number in front, which nothing reads, so any other way of skipping them reads the same.
+ */
+function asksForWords(said: string): boolean {
+  let at = matchAt(OPENING_MARKS, said, 0)
+  // Whether a clause has been read past its comma: then words that end the line with a question mark ask one.
+  let clause = false
+  for (;;) {
+    if (matchAt(OPENER, said, at) > 0) return true
+    if (matchAt(CLAUSE, said, at) > 0) {
+      // With no comma, nothing after it, or only the name it is put to, the clause is the question itself. Each
+      // clause moves the read past a comma, so the line is still read once.
+      const comma = said.indexOf(',', at)
+      if (comma < 0) return true
+      at = comma + 1 + matchAt(SPACE, said, comma + 1)
+      if (at === said.length || matchAt(PUT_TO, said, at) > 0) return true
+      clause = true
+      continue
+    }
+    if (matchAt(LEAD, said, at) > 0) {
+      // Read past its comma like a when-clause. With no comma nothing below can skip it (no filler is a lead, and a
+      // name needs a comma), so the read ends here and looks to the end of the line at most once.
+      const comma = said.indexOf(',', at)
+      if (comma >= 0) {
+        at = comma + 1 + matchAt(SPACE, said, comma + 1)
+        clause = true
+        continue
+      }
+    }
+    const skip = Math.max(matchAt(FILLER, said, at), matchAt(VOCATIVE, said, at))
+    if (skip === 0) return clause && said.endsWith('?') && matchAt(ASKS_AFTER, said, at) === 0
+    at += skip
+  }
+}
+/** Words of the catalogue the goal planner's classifier does not read as a control: the rain and the light dials. */
+const CATALOGUE_WORDS = /\b(?:rain(?:s|ing|y)?|haze|hazy|exposure|sun|sunlight|fill light)\b/i
+/** The classifier's controls (intent.ts classify) that an action of the catalogue can change. */
+const CHANGEABLE: ReadonlySet<string> = new Set(['time','quality','audio','crowd','cars'])
+/**
+ * Whether an ask reads as a request for a change to the city: its first line does not open as a question or a
+ * request for words (asksForWords), and the scripted provider would propose a line for it, or it names the rain or
+ * a light dial, or the classifier reads a control the catalogue can change. Pure and deterministic. The operator tier
+ * (07_Execute_Actions/operator.ts askThrough) tells the model ACTION_RULES only when it holds, and reads the line
+ * only then: on any other ask a line nobody asked for is never proposed. The classifier alone cannot decide this: it
+ * reads "Say good evening in one short sentence." as the time 20:00.
+ */
+export function asksForChange(prompt: string): boolean {
+  const said = String(prompt).split('\n')[0].normalize('NFKC').replace(/[’‘`´ʼ′]/g, "'").trim()
+  if (!said || asksForWords(said)) return false
+  return scriptedAction(said) !== null || CATALOGUE_WORDS.test(said) || classify(said).some((c) => CHANGEABLE.has(c.control))
 }

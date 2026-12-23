@@ -15,8 +15,9 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import {
-  HIDDEN_UNLOAD_MS, IDLE_UNLOAD_MS, LOAD_MS, PHONE_BATCH, START_MS, fits, holdTier, placement,
+  HIDDEN_UNLOAD_MS, IDLE_UNLOAD_MS, LOAD_MS, PHONE_BATCH, START_MS, THINK_BUDGET_MESSAGE, fits, holdTier, placement, thinkBudget,
   type FileSize, type GpuMode, type Placement, type PlanEnv,
 } from './inPagePlan.ts'
 import { Governor, LITE_TIER, PEAK_TIER, TIERS } from '../05_Observe_Environment/governor.ts'
@@ -145,6 +146,20 @@ test('thinking only when the operator asks, on every profile', () => {
     assert.equal(placement(e, false).think, false, `${row}, off`)
     assert.equal(placement(e, true).think, true, `${row}, on`)
   }
+})
+
+test('a thinking block may take half of every profile\'s answer cap, and the apps\' runner closes it the same way', () => {
+  assert.deepEqual([2048, 512, 256, 1, 0].map(thinkBudget), [1024, 256, 128, 0, 0])
+  for (const [row, e] of Object.entries(ROWS)) {
+    const p = placement(e, true)
+    assert.ok(thinkBudget(p.maxTokens) > 0 && thinkBudget(p.maxTokens) <= p.maxTokens - 128, `${row}: room for the words after the block`)
+  }
+  // The runner in the apps (native/llm/src/gen.rs) has the same rule and writes the same words before the close tag.
+  const gen = readFileSync(new URL('../../native/llm/src/gen.rs', import.meta.url), 'utf8')
+  assert.match(gen, /^pub fn think_budget\(cap: u32\) -> u32 \{\n    cap \/ 2\n\}$/m)
+  const rust = /^pub const THINK_BUDGET_MESSAGE: &str = "(.*)";$/m.exec(gen)?.[1]
+  assert.equal(rust?.replaceAll('\\n', '\n'), THINK_BUDGET_MESSAGE)
+  assert.match(THINK_BUDGET_MESSAGE, /^\n\n[^<>\n]+\n$/, 'plain words on a line of their own, no tag')
 })
 
 test('a desktop: on the processor warns above 3 GB and refuses above 3.75 GB (the 4 GB heap); on the GPU warns above 4 GB and never refuses', () => {

@@ -180,31 +180,31 @@ text and a notice of what is compiled in are installed with the Linux app as
 app compiles them.
 
 **The model the web copy serves.** The page file, the bare Windows .exe and the OS media carry no model. The
-published web copy of the page serves one model beside it, Qwen2.5 0.5B Instruct (the file
-`Qwen2.5-0.5B-Instruct-Q4_K_M.gguf`), which the page downloads from its own site, by itself once the city is on
+published web copy of the page serves one model beside it, Qwen3.5 0.8B (the file
+`Qwen_Qwen3.5-0.8B-Q4_K_M.gguf`), which the page downloads from its own site, by itself once the city is on
 screen in a browser that can run it (not on mobile data or data saver, and not once the visitor has stopped it) or when
-a visitor taps for it, and keeps in that visitor's browser. The model is the Qwen team's, Copyright 2024 Alibaba Cloud, licensed under the Apache
-License 2.0; the file is a GGUF conversion of its weights quantized to Q4_K_M by bartowski, served unchanged. It
-remains under its own licence, not under this product's licence: the full text of the Apache License 2.0 with that
-copyright line, and a notice of where the file comes from, are served beside it as `models/LICENSE` and
-`models/NOTICE`, from `third_party/qwen2.5-0.5b-instruct/`.
+a visitor taps for it, and keeps in that visitor's browser. The model is the Qwen team's, Copyright 2026 Alibaba
+Cloud, licensed under the Apache License 2.0; the file is a GGUF conversion of its weights quantized to Q4_K_M by
+bartowski, served unchanged. It remains under its own licence, not under this product's licence: the full text of the
+Apache License 2.0 with that copyright line, as the Qwen team's own repository carries it, and a notice of where the
+file comes from, are served beside it as `models/LICENSE` and `models/NOTICE`, from `third_party/qwen3.5-0.8b/`.
 
 **The model the desktop apps carry.** The Windows app's installer and its .msi, the Linux app's .deb, .rpm and
-AppImage, and the macOS app (its .dmg and its zipped .app) carry one model beside the app, Qwen2.5 1.5B Instruct (the
-file `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf`). The Windows app's page copies it into its own storage once the city is on
-screen, or when the person taps for it; the Linux and macOS apps run it in their own process (the native model runner
-above). The model is the Qwen team's, Copyright 2024
-Alibaba Cloud, licensed under the Apache License 2.0; the file is a GGUF conversion of its weights quantized to Q4_K_M
-by bartowski, shipped unchanged. It remains under its own licence, not under this product's licence: the full text of
-the Apache License 2.0 with that copyright line, and a notice of where the file comes from, are installed beside it as
+AppImage, and the macOS app (its .dmg and its zipped .app) carry one model beside the app, Qwen3.5 2B (the file
+`Qwen_Qwen3.5-2B-Q4_K_M.gguf`). The Windows app's page copies it into its own storage once the city is on screen, or
+when the person taps for it; the Linux and macOS apps run it in their own process (the native model runner above).
+The model is the Qwen team's, Copyright 2026 Alibaba Cloud, licensed under the Apache License 2.0; the file is a GGUF
+conversion of its weights quantized to Q4_K_M by bartowski, shipped unchanged. It remains under its own licence, not
+under this product's licence: the full text of the Apache License 2.0 with that copyright line, as the Qwen team's own
+repository carries it, and a notice of where the file comes from, are installed beside it as
 `models/LICENSE` and `models/NOTICE` in the app's folder (on Linux, `/usr/lib/Crimson Noir Agent City/models/`; in the
 macOS app, `Contents/Resources/models/`), from
-`third_party/qwen2.5-1.5b-instruct/`.
+`third_party/qwen3.5-2b/`.
 
 **The model the NixOS package carries.** The NixOS package (the flake's `nix run` and its NixOS module) carries the
 same file: `tools/nix/model.nix` fetches it from Hugging Face at the pinned revision with Nix's fetchurl, which refuses
 any other bytes, and keeps it in the Nix store beside the same `LICENSE` and `NOTICE` from
-`third_party/qwen2.5-1.5b-instruct/`. The package's launcher serves that folder beside the page on this machine
+`third_party/qwen3.5-2b/`. The package's launcher serves that folder beside the page on this machine
 (`127.0.0.1`) as `models/`, and the page copies the model into the browser profile's storage once the city is on screen,
 or when the person taps for it. A configuration that sets `programs.crimson-noir-agent-city.model = false` builds the
 package without it.
@@ -240,18 +240,20 @@ that format (`ask provider llamacpp`) and the engine compiled into the in-page m
 and into the Linux and macOS apps' native model runner,
 Claude and Anthropic only to identify the network model API the operator can choose with a key of their own
 (`ask provider claude`, `09_Cognition/claudeApi.ts`), and Qwen3-VL only as the model `ask` asks the local server for
-unless the operator chooses another (`09_Cognition/localCompute.ts`), and Qwen2.5 only as the models the web copy
+unless the operator chooses another (`09_Cognition/localCompute.ts`), and Qwen3.5 only as the models the web copy
 serves beside its page and the Windows installer, the Linux packages, the macOS app and the NixOS package carry, for
-the in-page runtime and the Linux and macOS apps' own runner (`09_Cognition/siteModel.ts`). No model server ships
+the in-page runtime and the Linux and macOS apps' own runner (`09_Cognition/siteModel.ts`), and Qwen2.5 only as the
+models the web copy served and the Windows app and the NixOS package carried before, which the page names to say
+which copy kept earlier it replaces and forgets (`09_Cognition/siteModel.ts` RETIRED). No model server ships
 with the product, and the page file, the bare Windows .exe and the OS media carry no model: the operator's server, a
 model file kept in their
 browser for the in-page runtime, or the file a desktop app carries, holds the model under the model's own licence.
-The two models the product offers are Qwen2.5 0.5B Instruct, which the web copy serves beside its page and fetches by
-itself once the city is on screen, or when the visitor taps for it (`third_party/qwen2.5-0.5b-instruct/`, served beside
-it as `models/LICENSE` and `models/NOTICE`), and Qwen2.5 1.5B Instruct, which the Windows installer, the Linux
-packages and the macOS app carry beside the app and the NixOS package's launcher serves beside its page
-(`third_party/qwen2.5-1.5b-instruct/`, beside it as `models/LICENSE` and `models/NOTICE`); both Apache-2.0, Copyright
-2024 Alibaba Cloud, the files quantized by bartowski, each under its own licence. The network provider
+The two models the product offers are Qwen3.5 0.8B, which the web copy serves beside its page and fetches by itself
+once the city is on screen, or when the visitor taps for it (`third_party/qwen3.5-0.8b/`, served beside it as
+`models/LICENSE` and `models/NOTICE`), and Qwen3.5 2B, which the Windows installer, the Linux packages and the macOS
+app carry beside the app and the NixOS package's launcher serves beside its page (`third_party/qwen3.5-2b/`, beside it
+as `models/LICENSE` and `models/NOTICE`); both Apache-2.0, Copyright 2026 Alibaba Cloud, the files quantized by
+bartowski, each under its own licence. The network provider
 answers only with the operator's own key, which stays in their browser. No speech synthesis engine and no voice
 ships: the operator's `say` talks to a speech server the operator runs on the same machine
 (`09_Cognition/localSpeech.ts`). The one speech recognition model the product offers is Moonshine Tiny (English), which
@@ -343,49 +345,54 @@ release; each one is something the release engineering could not confirm.
       Copyright protection for AI-assisted work is unsettled (the US Copyright Office's 2025 guidance protects only
       human-authored expression; Canada has no ruling). Ask counsel what records of human authorship to keep.
 
-14. **The model the web copy serves.** The web copy on GitHub Pages serves Qwen2.5 0.5B Instruct beside its page
-    (`src/09_Cognition/siteModel.ts` pins it; `third_party/qwen2.5-0.5b-instruct/` and `docs/ip-audit.md` section 1
-    record it): the Qwen team's weights, Apache-2.0, Copyright 2024 Alibaba Cloud, as a Q4_K_M GGUF file quantized with
-    an importance matrix by bartowski, fetched by the web workflow from Hugging Face at a pinned revision, checked
-    against its size and SHA-256 and served unchanged, with the licence and a notice beside it. The weights are not in
-    this repository, in `dist/index.html`, in the Windows app or in any release build. Before a public release:
-    - **The licence text.** `third_party/qwen2.5-0.5b-instruct/LICENSE` is the Apache License 2.0 with Qwen's copyright
-      line, rebuilt from the canonical text; it was not compared byte for byte with the LICENSE file in Qwen's own
-      repository, because Hugging Face was not reachable from the container that wrote it. Compare it once.
+14. **The model the web copy serves.** The web copy on GitHub Pages serves Qwen3.5 0.8B beside its page
+    (`src/09_Cognition/siteModel.ts` pins it; `third_party/qwen3.5-0.8b/` and `docs/ip-audit.md` section 1 record it;
+    it is the model ladder's smallest rung, `q0.8b`): the Qwen team's weights, Apache-2.0, Copyright 2026 Alibaba
+    Cloud, as a Q4_K_M GGUF file quantized by bartowski, fetched by the web workflow from Hugging Face at a pinned
+    revision, checked against its size and SHA-256 and served unchanged, with the licence and a notice beside it. It
+    replaces Qwen2.5 0.5B Instruct, which the web copy served before. The weights are not in this repository, in
+    `dist/index.html`, in the Windows app or in any release build. Before a public release:
+    - **The licence text.** `third_party/qwen3.5-0.8b/LICENSE` is the LICENSE file of Qwen's own repository
+      (`Qwen/Qwen3.5-0.8B`, at the revision the model ladder names) byte for byte: the same file as
+      `third_party/model-ladder/LICENSE` (CRLF line ends, git blob f938136e3adacfd92be087f6e113b5d6d97f678f), which
+      `siteLadder.test.ts` holds equal, and which the `model-ladder` workflow compares with Hugging Face's. That
+      workflow passed on its first run in CI, on 28 November 2026, so nothing is left to compare by hand.
     - **A third party's quantization.** The file served is bartowski's conversion of Qwen's weights (format and numeric
       precision changed), not Qwen's own file, and bartowski's repository names its licence as apache-2.0 without a
       licence file of its own. The NOTICE beside the model says so, as section 4(b) of the licence asks of a modified
       file. Confirm that this is enough, or serve Qwen's own GGUF file instead.
-    - **Privacy and bandwidth.** The web copy downloads about 0.4 GB from its own site, by itself on a first visit from
-      a browser that can run the model (not on mobile data or data saver, and not once the visitor has stopped it), or
-      when a visitor taps for it, and nothing of the visitor's goes with the request. Say so in a privacy notice if the
-      web copy gets one. GitHub Pages has a soft bandwidth limit of 100 GB a month, about 250 full downloads of the
-      model, so about 250 new visitors a month from such browsers.
-    - **The Windows installer's model.** The installer and the .msi carry Qwen2.5 1.5B Instruct
-      (`third_party/qwen2.5-1.5b-instruct/`, pinned as `APP_MODEL` in the same file) the same way: bartowski's Q4_K_M
-      file, fetched at a pinned revision, checked and shipped unchanged with the Apache License 2.0 and a notice
-      installed beside it. The same two points apply to it: compare its LICENSE once with the one in
-      `Qwen/Qwen2.5-1.5B-Instruct`, and confirm the NOTICE is enough for a third party's quantization. Every installer
-      download is about 0.9 GB from GitHub's release storage.
+    - **Privacy and bandwidth.** The web copy downloads about 0.6 GB from its own site, by itself on a first visit
+      from a browser that can run the model (not on mobile data or data saver, and not once the visitor has stopped
+      it), or when a visitor taps for it, and nothing of the visitor's goes with the request. Say so in a privacy
+      notice if the web copy gets one. GitHub Pages has a soft bandwidth limit of 100 GB a month, about 170 full
+      downloads of the model, so about 170 new visitors a month from such browsers (about 250 with the 0.5B before).
+    - **The Windows installer's model.** The installer and the .msi carry Qwen3.5 2B (`third_party/qwen3.5-2b/`,
+      pinned as `APP_MODEL` in the same file; the ladder's `q2b`) the same way: bartowski's Q4_K_M file, fetched at a
+      pinned revision, checked and shipped unchanged with the Apache License 2.0 and a notice installed beside it. It
+      replaces Qwen2.5 1.5B Instruct. Its LICENSE is the same official file byte for byte (`Qwen/Qwen3.5-2B` carries
+      it), checked the same way; confirm the NOTICE is enough for a third party's quantization. Every installer
+      download is about 1.4 GB from GitHub's release storage.
     - **The Linux packages' model.** The .deb, the .rpm and the AppImage carry the same file the same way
       (`build-matrix.yml`, the same pin and checks), installed under `/usr/lib/Crimson Noir Agent City/models/` with the
       same LICENSE and NOTICE, and the Linux app runs it in its own process with llama.cpp compiled in
       (`third_party/llama.cpp/`, its MIT text and a notice installed under
-      `/usr/share/doc/crimson-noir-agent-city/llama.cpp/`). The same two points apply, and each package is about 1 GB
-      on GitHub's release storage (six files on a numbered release, six on the `current` pre-release).
+      `/usr/share/doc/crimson-noir-agent-city/llama.cpp/`). The same applies to the licence and the notice, and each
+      package is about 1.5 GB on GitHub's release storage (estimated from the model's size; six files on a numbered
+      release, six on the `current` pre-release).
     - **The macOS app's model.** The universal .app carries the same file the same way (`build-matrix.yml`'s macOS
       job, the same pin and checks), as `Contents/Resources/models/` with the same LICENSE and NOTICE, and runs it in
       its own process with llama.cpp compiled in (its MIT text and notice under
-      `Contents/Resources/licenses/llama.cpp/`). The same two points apply. The .dmg and the zipped .app each hold the
-      whole .app, so each is about 1 GB on GitHub's release storage (two files on a numbered release, two on the
-      `current` pre-release), under GitHub's 2 GiB limit for one file, which `tools/build/macAudit.mjs package`
-      checks before the upload.
+      `Contents/Resources/licenses/llama.cpp/`). The same applies to the licence and the notice. The .dmg and the
+      zipped .app each hold the whole .app, so each is about 1.5 GB on GitHub's release storage (estimated; two files
+      on a numbered release, two on the `current` pre-release), under GitHub's 2 GiB limit for one file, which
+      `tools/build/macAudit.mjs package` checks before the upload.
     - **The NixOS package's model.** The same file again (`tools/nix/model.nix`, the same pin), fetched by each
-      machine that builds the package straight from Hugging Face at the pinned revision (about 0.9 GB, once a machine),
-      so the product does not redistribute it there; the Nix store keeps it beside the same LICENSE and NOTICE. The
-      same two points apply. A binary cache that serves the built package would redistribute it: the file is its own
-      store path, and the LICENSE and NOTICE sit in the package's model folder that links to it, so a cache serving
-      the package's closure serves them together but could serve the file's path alone.
+      machine that builds the package straight from Hugging Face at the pinned revision (about 1.4 GB, once a
+      machine), so the product does not redistribute it there; the Nix store keeps it beside the same LICENSE and
+      NOTICE. The same applies to the licence and the notice. A binary cache that serves the built package would
+      redistribute it: the file is its own store path, and the LICENSE and NOTICE sit in the package's model folder
+      that links to it, so a cache serving the package's closure serves them together but could serve the file's path
+      alone.
 
 15. **The speech pack the web copy serves.** The web copy serves Moonshine Tiny (English) and ONNX Runtime's
     WebAssembly module beside its page (`src/09_Cognition/speechPack.ts` pins the four files;
@@ -418,7 +425,7 @@ release; each one is something the release engineering could not confirm.
       visit, and the pack is then downloaded again). Speech is turned into words
       on the visitor's device and nothing of it is sent anywhere; say so in a privacy notice if the web copy gets one,
       and say that the microphone is used. Each new visitor's pack counts against GitHub Pages' soft limit of 100 GB
-      a month, with the 0.4 GB model of item 14.
+      a month, with the 0.6 GB model of item 14.
     - **What it can and cannot do.** A small English-only model: it mishears, more so with an accent, a far
       microphone or noise, and it understands no other language. What was checked is in the CHANGELOG entry that
       added it: a synthetic voice in one desktop Chromium on CI. A real microphone, a phone, Safari and Firefox were

@@ -34,6 +34,7 @@ import { createSwarm } from '../../08_Swarm/orchestrator.ts'
 import { AuditChain, INVARIANT_LAW, INVARIANTS, INVARIANT_TEXT, verifyChain, type AuditBody } from '../../02_Define_The_Rules/guardrails.ts'
 import { LAW_NAMES } from '../../02_Define_The_Rules/laws.ts'
 import { CHECKS } from '../../02_Define_The_Rules/ring0Gate.ts'
+import { screen } from '../../02_Define_The_Rules/conduct.ts'
 import { sha256 } from '../../02_Define_The_Rules/integrity.ts'
 import { PROVIDERS } from '../../09_Cognition/router.ts'
 import { harnesses } from '../harness.ts'
@@ -119,6 +120,10 @@ interface FakeOp extends OperatorBridge {
   answer: 'ok' | 'reject' | 'abort' | 'fail' | 'thinking' | 'length'
   /** What an answered ask reports of its ACTION line (AskResult.act): a proposal now waiting, a refused line, or nothing. */
   proposal: AskResult['act']
+  /** The ACTION line an answer had on an ask that asked for no change (AskResult.unread), never read. */
+  unread?: string
+  /** What else an answered ask's result carries, put over the rest: tries set aside (AskResult.tries), an error. */
+  extra?: Partial<AskResult>
   /** The answered text (the ACTION line already stripped, as the tier hands it over). */
   text: string
   acts: FakeActs
@@ -287,7 +292,7 @@ function fakeOperator(): FakeOp {
         if (how === 'abort') resolve({ state: 'Aborted', text, thinking: 1, reason: 'agent 7 (Rust, Python): no longer tethered to the operator', ms: 900 })
         else if (how === 'fail') resolve({ state: 'Authorized', text: '', thinking: 0, error: 'no local model server is answering at http://localhost:11434: start it, or point ask at the right address (ask server <url>)', ms: 5 })
         else if (how === 'thinking') resolve({ state: 'Authorized', text: '', thinking: 24, done: 'length', tokens: 24, ms: 2700 })
-        else resolve({ state: 'Authorized', text, thinking: 1, done: how === 'length' ? 'length' : 'stop', tokens: 9, ms: 1234, ...(f.speakAnswer && { speech: Promise.resolve(f.speakAnswer) }), ...(f.proposal && { act: f.proposal }) })
+        else resolve({ state: 'Authorized', text, thinking: 1, done: how === 'length' ? 'length' : 'stop', tokens: 9, ms: 1234, ...(f.speakAnswer && { speech: Promise.resolve(f.speakAnswer) }), ...(f.proposal && { act: f.proposal }), ...(f.unread !== undefined && { unread: f.unread }), ...f.extra })
       }, 0))
       return { state: 'Authorized', bound: [TETHER], follow: (fn) => { followers.add(fn); return () => { followers.delete(fn) } }, result }
     },
@@ -2751,13 +2756,13 @@ test('ask alone over a model running in this page: no server, the runtime and st
 test('ask alone over the model the app runs itself: no server, the file it carries, how it ran the last answer; chosen or found by auto', async () => {
   const b = unlocked()
   const runtime = 'the app itself, on the processor, 4 threads, 4096 tokens of context; last answer: 187 prompt tokens (120 kept from the one before) read in 0.3 s, 9 written in 0.8 s (11.0 a second)'
-  b.operator.mind = { server: 'this app', model: 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf', provider: 'native', runtime }
-  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, installed: ['Qwen2.5-0.5B-Instruct-Q4_K_M.gguf'] })
+  b.operator.mind = { server: 'this app', model: 'Qwen_Qwen3.5-0.8B-Q4_K_M.gguf', provider: 'native', runtime }
+  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, installed: ['Qwen_Qwen3.5-0.8B-Q4_K_M.gguf'] })
   const rows = [
     { kind: 'out', text: 'server    none: the app runs the model' },
-    { kind: 'out', text: 'model     Qwen2.5-0.5B-Instruct-Q4_K_M.gguf' },
+    { kind: 'out', text: 'model     Qwen_Qwen3.5-0.8B-Q4_K_M.gguf' },
     { kind: 'out', text: `runtime   ${runtime}` },
-    { kind: 'out', text: 'installed Qwen2.5-0.5B-Instruct-Q4_K_M.gguf  (chosen)' },
+    { kind: 'out', text: 'installed Qwen_Qwen3.5-0.8B-Q4_K_M.gguf  (chosen)' },
   ]
   assert.deepEqual(await run('ask', b, []).pending, [
     { kind: 'out', text: 'provider  native: the model this app carries, run by the app itself on this device; nothing is addressed (ask provider ollama|llamacpp|openai|claude for another)' },
@@ -2765,12 +2770,12 @@ test('ask alone over the model the app runs itself: no server, the file it carri
   ])
   // Found by auto: auto's own provider line and the found line, then the same rows (its runtime row never read as the page's).
   b.operator.mind = { ...b.operator.mind, provider: 'auto' }
-  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, auto: 'native: the model this app carries, found ready to run on this device (ask provider native keeps it)', installed: ['Qwen2.5-0.5B-Instruct-Q4_K_M.gguf'] })
+  b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, auto: 'native: the model this app carries, found ready to run on this device (ask provider native keeps it)', installed: ['Qwen_Qwen3.5-0.8B-Q4_K_M.gguf'] })
   const found = (await run('ask', b, []).pending) ?? []
   assert.match(found[0]?.text ?? '', /^provider {2}auto: /)
   assert.deepEqual(found.slice(1), [{ kind: 'out', text: 'found     native: the model this app carries, found ready to run on this device (ask provider native keeps it)' }, ...rows])
   // It cannot start: the reason, as the runner gives it.
-  b.operator.mind = { server: 'this app', model: 'Qwen2.5-0.5B-Instruct-Q4_K_M.gguf', provider: 'native' }
+  b.operator.mind = { server: 'this app', model: 'Qwen_Qwen3.5-0.8B-Q4_K_M.gguf', provider: 'native' }
   b.operator.askStatus = () => Promise.resolve({ ...b.operator.mind, installed: null, error: "this computer's processor is older than the app's model needs (it lacks AVX2)" })
   assert.deepEqual((await run('ask', b, []).pending)?.at(-1), { kind: 'err', text: "ask: this computer's processor is older than the app's model needs (it lacks AVX2)" })
 })
@@ -2949,6 +2954,97 @@ test('ask: an answer that proposes a city action prints who proposes what after 
   b.operator.proposal = { kind: 'refused', reason: 'the operator tier is locked', line: 'ACTION: time 22:00' }
   assert.deepEqual((await run('ask rust: night', b, []).pending)?.at(-1), { kind: 'err', text: 'act: not run: the operator tier is locked' })
   assert.deepEqual(b.calls, [], 'no engine knob was touched')
+})
+
+test('ask: on an ask that asked for no change, an ACTION line the answer had anyway, wherever it stood, is not read, and the console says so before the closing note; an answer that was only that line is not "no text"', async () => {
+  const b = unlocked()
+  b.operator.unread = 'ACTION: time 22:00'
+  const lines = await run('ask rust: hi', b, []).pending
+  assert.deepEqual(lines, [
+    { kind: 'out', text: 'Grip scales' },
+    { kind: 'out', text: 'tyre friction.' },
+    { kind: 'sys', text: '(not read: the answer had ACTION: time 22:00, but the ask asked for no change)' },
+    { kind: 'sys', text: '-- answered in 1.2 s, after 1 tokens of thinking --' },
+  ])
+  const said = lines?.[2]?.text ?? ''
+  assert.equal(screen(said).admissible, true, said)
+  assert.doesNotMatch(said, /!/)
+  // Only the line came: the not-read line says what became of it, so there is no "no text" line.
+  b.operator.text = ''
+  assert.deepEqual((await run('ask rust: Say good evening in one short sentence.', b, []).pending)?.map((l) => l.text), [
+    '(not read: the answer had ACTION: time 22:00, but the ask asked for no change)',
+    '-- answered in 1.2 s, after 1 tokens of thinking --',
+  ])
+  // A line the 14A screen refuses on its own is named, never quoted (operator.ts askThrough).
+  b.operator.unread = 'an action line'
+  const named = (await run('ask rust: hi', b, []).pending)?.map((l) => l.text)
+  assert.deepEqual(named, ['(not read: the answer had an action line, but the ask asked for no change)', '-- answered in 1.2 s, after 1 tokens of thinking --'])
+  for (const l of named ?? []) assert.equal(screen(l).admissible, true, l)
+  // Nothing unread: as before.
+  b.operator.unread = undefined
+  assert.deepEqual((await run('ask rust: hi', b, []).pending)?.map((l) => l.text), ['(no answer: the model spent its tokens thinking)', '-- answered in 1.2 s, after 1 tokens of thinking --'])
+})
+
+test('ask: the tries set aside for want of words, one line each before the answer (each asked again, but the last when it ended the ask), the try the answer came on in the closing note, and no answer in words as an error', async () => {
+  const b = unlocked()
+  const aside = (text: string, line = text) => ({ text, tokens: 7, ms: 40_000, line })
+  b.operator.extra = { tries: [aside('ACTION: time 22:00')] }
+  const second = await run('ask rust: make it night', b, []).pending
+  assert.deepEqual(second, [
+    { kind: 'sys', text: '(asked again: answer 1 had no words, only ACTION: time 22:00)' },
+    { kind: 'out', text: 'Grip scales' },
+    { kind: 'out', text: 'tyre friction.' },
+    { kind: 'sys', text: '-- answered in 1.2 s, on the second try, after 1 tokens of thinking --' },
+  ])
+  // A first line the tier could not quote (none, or one 14A refused) is not quoted.
+  b.operator.extra = { tries: [aside('**'), aside('', '')] }
+  const third = await run('ask rust: hi', b, []).pending
+  assert.deepEqual(third?.map((l) => l.text), [
+    '(asked again: answer 1 had no words, only **)', '(asked again: answer 2 had no words)', 'Grip scales', 'tyre friction.',
+    '-- answered in 1.2 s, on the third try, after 1 tokens of thinking --',
+  ])
+  // No try had words: an error, after the tries (the last was not asked again).
+  const tries = [aside('ACTION: greeting 0'), aside('**'), aside('1.\nACTION: time 22:00', '1.')]
+  b.operator.text = ''
+  b.operator.extra = { tries, error: 'no answer in words in 3 tries: ask again, perhaps in other words', done: 'stop' }
+  const none = await run('ask rust: make it night', b, []).pending
+  assert.deepEqual(none, [
+    { kind: 'sys', text: '(asked again: answer 1 had no words, only ACTION: greeting 0)' },
+    { kind: 'sys', text: '(asked again: answer 2 had no words, only **)' },
+    { kind: 'sys', text: '(answer 3 had no words, only 1.)' },
+    { kind: 'err', text: 'ask: no answer in words in 3 tries: ask again, perhaps in other words' },
+  ])
+  b.operator.extra = { tries: [aside('ACTION: time 22:00')], error: 'the answer had no words, and the model was not asked again: Second Law: the operator tier is locked', done: 'stop' }
+  const law = await run('ask rust: make it night', b, []).pending
+  assert.deepEqual(law?.map((l) => l.text), ['(answer 1 had no words, only ACTION: time 22:00)', 'ask: the answer had no words, and the model was not asked again: Second Law: the operator tier is locked'])
+  // Stopped during the second try (the tier's stop carries no `done`): the first was asked again; the stop is the
+  // error.
+  b.operator.extra = { tries: [aside('ACTION: time 22:00')], error: 'stopped by the operator', stopped: true, done: undefined }
+  assert.deepEqual((await run('ask rust: hi', b, []).pending)?.map((l) => l.text), ['(asked again: answer 1 had no words, only ACTION: time 22:00)', 'ask: stopped by the operator'])
+  // Every line of the tier's own is held to 14A and has no exclamation mark.
+  for (const l of [...(second ?? []), ...(third ?? []), ...(none ?? []), ...(law ?? [])]) {
+    assert.equal(screen(l.text).admissible, true, l.text)
+    assert.doesNotMatch(l.text, /!/, l.text)
+  }
+  // A try cut at the token limit with no words is not asked again, and its text was held, never shown
+  // (AskResult.withheld): the model wrote, so the console does not say it returned no text, even after thinking.
+  b.operator.text = ''
+  b.operator.answer = 'length'
+  b.operator.extra = { withheld: true }
+  const cut = (await run('ask rust: make it night', b, []).pending)?.map((l) => l.text)
+  assert.deepEqual(cut, ['(no answer in words before the token limit)', '-- answered in 1.2 s, after 1 tokens of thinking (cut at the token limit) --'])
+  for (const l of cut ?? []) {
+    assert.equal(screen(l).admissible, true, l)
+    assert.doesNotMatch(l, /!/, l)
+  }
+  // A cut answer with no text at all, and nothing held: as before.
+  b.operator.extra = undefined
+  assert.deepEqual((await run('ask rust: make it night', b, []).pending)?.[0]?.text, '(no answer: the model spent its tokens thinking)')
+  b.operator.answer = 'ok'
+  // Nothing set aside: as before.
+  b.operator.text = 'Grip scales\ntyre friction.'
+  b.operator.extra = undefined
+  assert.deepEqual((await run('ask rust: hi', b, []).pending)?.at(-1)?.text, '-- answered in 1.2 s, after 1 tokens of thinking --')
 })
 
 test('act: alone it says what waits for the OK, or that nothing does; act ok allows it and prints how it ended (done, failed, aborted at the lease); act no refuses it and says who is told; nothing waiting is said so', async () => {

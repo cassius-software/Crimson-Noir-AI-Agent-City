@@ -1,17 +1,17 @@
 // Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
-//! Why does this file exist? The desktop apps (Linux and macOS) carry a bigger model than the phones (Qwen2.5 1.5B
-//! Instruct, Q4_K_M: APP_GGUF names it, src/09_Cognition/siteModel.ts APP_MODEL pins it) and run it with their own
-//! plan (src-tauri/src/runner.rs: an 8192-token context, 512-token batches, half the threads up to eight, the GPU on
-//! Apple silicon alone, through Metal, and the processor alone everywhere else). This test loads that file with the
-//! plan of the computer it runs on, greedy instead of the app's sampling so the run is the same each time, and reads a
-//! few tokens of its answer: text that arrives, no turn marker in it, and an end with a reason. It prints the devices
-//! llama.cpp found and where the model's weights went, read from llama.cpp's own log of its weight buffers (the GPU
-//! only when a buffer that is not the processor's holds some), and does not fail because there is no GPU (a virtual
-//! Mac may show Metal none), only when no token comes or llama.cpp logs no weight buffer. It is ignored by a plain
-//! `cargo test` (the file is 0.99 GB); the native-llm workflow runs it on its x86-64 Linux job and its Apple silicon
-//! macOS job. How those log lines are read is tested on its own, with no model.
+//! Why does this file exist? The desktop apps (Linux and macOS) carry a bigger model than the phones (Qwen3.5 2B,
+//! Q4_K_M, the model ladder's q2b: APP_GGUF names it, src/09_Cognition/siteModel.ts APP_MODEL pins it) and run it with
+//! their own plan (src-tauri/src/runner.rs: an 8192-token context, 512-token batches, half the threads up to eight,
+//! the GPU on Apple silicon alone, through Metal, and the processor alone everywhere else). This test loads that file
+//! with the plan of the computer it runs on, greedy instead of the app's sampling so the run is the same each time,
+//! and reads a few tokens of its answer: text that arrives, no turn marker and no thinking or think tag in it, and an
+//! end with a reason. It prints the devices llama.cpp found and where the model's weights went, read from llama.cpp's
+//! own log of its weight buffers (the GPU only when a buffer that is not the processor's holds some), and does not
+//! fail because there is no GPU (a virtual Mac may show Metal none), only when no token comes or llama.cpp logs no
+//! weight buffer. It is ignored by a plain `cargo test` (the file is 1.40 GB); the native-llm workflow runs it on its
+//! x86-64 Linux job and its Apple silicon macOS job. How those log lines are read is tested on its own, with no model.
 //! What breaks if it is removed? Nothing loads the desktop's model through the runner before a package carries it.
 
 mod common;
@@ -26,7 +26,7 @@ use crimson_noir_llm::{backend, half_the_threads, Engine, Gpu, Plan, Reason, Rol
 use llama_cpp_2::{list_llama_ggml_backend_devices, LlamaBackendDeviceType};
 
 /// The file the Linux packages and the macOS app carry (APP_MODEL's name).
-const APP_FILE: &str = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf";
+const APP_FILE: &str = "Qwen_Qwen3.5-2B-Q4_K_M.gguf";
 
 fn app_model() -> PathBuf {
     let path = std::env::var_os("APP_GGUF").map(PathBuf::from).unwrap_or_default();
@@ -125,7 +125,7 @@ fn where_the_weights_went_is_read_from_llama_cpps_buffer_lines_not_from_the_devi
 }
 
 #[test]
-#[ignore = "needs APP_GGUF: the desktop's Qwen2.5 1.5B, 0.99 GB"]
+#[ignore = "needs APP_GGUF: the desktop's Qwen3.5 2B, 1.40 GB"]
 fn desktop_model_answers_a_few_greedy_tokens_with_the_desktop_plan() {
     let path = app_model();
     let plan = desktop_plan();
@@ -164,6 +164,7 @@ fn desktop_model_answers_a_few_greedy_tokens_with_the_desktop_plan() {
     assert!(buffers.iter().any(|l| weight_buffer(l).is_some()), "llama.cpp logged where the weights went: {buffers:?}");
     assert!(!text.trim().is_empty(), "{text:?}");
     assert!(!text.contains("<|im"), "no turn marker reaches the page: {text:?}");
+    assert!(!text.contains("<think>") && !text.contains("</think>"), "no thinking or think tag reaches the page: {text:?}");
     assert!((1..=8).contains(&done.tokens), "a few tokens, at most the request's cap: {done:?}");
     assert!(matches!(done.reason, Reason::Eog | Reason::MaxTokens), "it ends by itself or at the cap: {done:?}");
     assert_eq!(done.threads, plan.threads, "the desktop plan's threads: {done:?}");
