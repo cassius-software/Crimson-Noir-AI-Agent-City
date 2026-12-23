@@ -185,6 +185,28 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   that refuses one costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser
   does. What it is not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no
   other browser, and no speaker, has played it.
+- **The controls check waits on the page's frames, not on the runner's speed.** The `controls` browser scenario
+  (#199) waited in seconds for things the page does a frame at a time: it reads its controls once a frame and steps
+  the realm by the frame's own time, a twentieth of a second at the most. ci listed one such wait at 2.8 s of its 3 on
+  main (`189f17d`: a button of the pad, held until the pad menu's highlight moves). Read against 32 green runs of ci
+  and run slowed down on the cloud machine, that wait is not the weak one. On one of the machine's four processors
+  (the scenario in 1,154 s, against 319 to 601 s in those runs) it never ran out, and when it does the menu's loop
+  reads the menu and presses again. What failed there were 3 of the 77 rows, all in the gamepad's family and on a
+  page with nothing wrong: the wait for the car's first half metre ran out at its 10 s with the car at 0.19 m and
+  gathering speed. (In the keyboard's family the same wait ran out, and so did the wait for one second of the realm
+  at its 30 s, and its rows passed with the car at 0.33 m, 0.03 m over the bar.) Those waits now have a limit of two
+  parts (`Page.shown` in `tools/browser/smoke.mjs`): they give up only when their seconds are up and the page has
+  also drawn the frames those seconds hold at three frames a second (`SHOWN_FPS`), and past their seconds when the
+  page draws no frame for a minute. On a machine that draws fast the seconds are the limit, as before. Counted with
+  the new wait on four processors and on one alike, the realm's second is 20 or 21 frames on the desktop page, the
+  car's half metre 9 to 12, the avatar's on foot 6 and a button of the pad 1 or 2: each wait has two and a half times
+  its count or more. The changed check passed all 77 rows on the one processor (in 1,278 s; eight waits were met past
+  their seconds, the longest the realm's second at 38.2 s) and on the four (in 527 s), with no wait listed near its
+  limit either time. The list of waits near their limit counts such a wait by its seconds, or by what would end it
+  past them if that is less, and names what it counted. A pad menu whose d-pad moves nothing is left after two
+  presses, not after twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
+  scenario's desktop page at 1.6 to 3.7 frames a second in those 32 runs, so there a control that is really broken
+  is reported in up to about twice the time it was; every other scenario's waits are as they were.
 
 ## [1.2.0-stable-beta] - 2026-12-23
 
