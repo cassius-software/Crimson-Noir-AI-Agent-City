@@ -19,8 +19,9 @@
  *   conversation never changes partner: it closes when the partner is gone, past TALK_RELEASE, past TALK_KEEP while
  *   nothing is in progress, off the floor (TALK_FLOOR, once the scan gives the partner's rise), or behind a wall for
  *   TALK_WALLED_MS. TALK_RELEASE and TALK_FLOOR sit inside the reach and the floor the partner's gaze keeps to
- *   (talkGaze.ts), by more than a run away can open between two scans at 30 frames a second or more, so a
- *   conversation closes before the engine stops the partner's head turning to the player.
+ *   (talkGaze.ts), by more than a run away can open between two scans at 30 frames a second or more. With a fresh
+ *   state each frame, as talkLink.test.ts models it, a conversation so closes before the engine stops the partner's
+ *   head turning to the player; a physics state that arrives late is not covered by that test.
  * Pure: no three, no DOM, no clock of its own (a scan carries the caller's `now`), no randomness, and the scan
  * allocates nothing. The controller (07_Execute_Actions/talk.ts) drives it; the engine fills the scans.
  * What breaks if it is removed? Nobody can be talked to.
@@ -63,7 +64,10 @@ const SLOWEST_FRAME_MS = 1000 / 30
 const COPY_MS = 250
 /** The longest two scans can stand apart, ms: TALK_SCAN_MS and the slowest frame. */
 const GAP_MS = TALK_SCAN_MS + SLOWEST_FRAME_MS
-/** The oldest the crowd copy can be when the gaze reads it, ms: COPY_MS, a frame's wait for the state and a frame's read. */
+/**
+ * The oldest the crowd copy can be when the gaze reads it, ms: COPY_MS, a frame's wait for the state and a frame's
+ * read, with a fresh state each frame. A state that arrives later than that makes the copy older than this.
+ */
 const COPY_AGE_MS = COPY_MS + 2 * SLOWEST_FRAME_MS
 /**
  * How far inside the gaze's reach an open conversation closes, m. The engine stops the person a conversation names
@@ -75,8 +79,10 @@ const COPY_AGE_MS = COPY_MS + 2 * SLOWEST_FRAME_MS
  * copy: one taken since that scan has had them walking the other way at PEDESTRIAN_MAX_SPEED (crowdSensor.ts) for as
  * long; one taken before it, at most COPY_AGE_MS old, has them where they stood before the scan by up to that age less
  * the time since the scan. The player being the faster, the worst at 30 frames a second is
- * 5.2 × 0.283 + 3 × max(0.283, 0.317 − 0.283) = 2.32 m, rounded up to the next 0.1 m: 2.4 m. Below 30 frames a second
- * the head may let go a frame before the conversation closes.
+ * 5.2 × 0.283 + 3 × max(0.283, 0.317 − 0.283) = 2.32 m, rounded up to the next 0.1 m: 2.4 m. With a fresh state each
+ * frame at 30 frames a second and more, a conversation so closes before the head lets go (the race test in
+ * talkLink.test.ts runs that model). Below 30 frames a second the head may let go a frame before the conversation
+ * closes, and a physics state that arrives late, leaving the copy older than COPY_AGE_MS, is not covered by that test.
  */
 export const TALK_GAZE_MARGIN = Math.ceil((RUN * GAP_MS + PEDESTRIAN_MAX_SPEED * Math.max(GAP_MS, COPY_AGE_MS - GAP_MS)) / 100) / 10
 /**

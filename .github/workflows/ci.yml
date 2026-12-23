@@ -230,7 +230,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the sandbox image (the toolchains, the dependencies from the lockfiles, the sandbox user)
-        run: docker build -q -t crimson-noir-selfheal-sandbox -f tools/selfheal/Dockerfile.sandbox .
+        # The build reads from Docker Hub, Debian, NodeSource, PyPI, npm and crates.io. Docker Hub answered a shared
+        # runner's address with 429 on 2026-12-16 and the job was red for it, so a build that fails is tried again,
+        # three times in all and a little later each time; the layers already built are kept between tries.
+        run: |
+          for try in 1 2 3; do
+            if docker build -q -t crimson-noir-selfheal-sandbox -f tools/selfheal/Dockerfile.sandbox .; then exit 0; fi
+            if [ "$try" -lt 3 ]; then
+              echo "::warning::the sandbox image did not build (try $try of 3): trying again in $((try * 30)) s"
+              sleep $((try * 30))
+            fi
+          done
+          echo "::error::the sandbox image did not build in 3 tries"
+          exit 1
       - name: The escape probes contained, the control, and a page build and the native tests run contained
         run: node tools/sandbox/verify.mjs --no-build --out "$RUNNER_TEMP/sandbox"
       - uses: actions/upload-artifact@v4

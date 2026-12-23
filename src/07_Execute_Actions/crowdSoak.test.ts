@@ -21,6 +21,12 @@
  * 6,000 (a car turning right into people crossing with the walk signal, closing at up to 2.7 m/s), with a stagger added on
  * every tick of each touch. A car a person drives is the one car that may be in people: it passes through them, and
  * the last test drives one along a sidewalk, leaves it rolling, and watches it become an ordinary car again.
+ *
+ * A stagger is read from the springs a push kicks (`stagger` below), and a lean to a desk is not one: the first
+ * nightly runs of this measure failed at 10,000 ticks with no car in it, on the one person who had reached their
+ * desk (tick 8,904 of seed 11), 41 m from the nearest car, their bend spring pulling against the lean the shader
+ * gives someone at work. The per-change run is too short for anyone to reach a desk, so the measure has a test of
+ * its own.
  * What breaks if it is removed? A pedestrian pinned on a car, a car held by one, or a car pushing a pedestrian, is
  * found by a player again.
  */
@@ -32,6 +38,7 @@ import { fileURLToPath } from 'node:url'
 import { CAR } from './car.ts'
 import { POSE } from './simProtocol.ts'
 import { CITY, generateCity, streetFurniture } from '../01_Initialize_World/city.ts'
+import { ACTIVITY } from '../03_Spawn_Agents/skills.ts'
 import type { StepInput } from './simCore.ts'
 
 // Vite's `?raw` import, for Node: the file as a default-exported string.
@@ -73,7 +80,11 @@ const NEAR_TICKS = 60
 const SPAWN = { x: CITY.pitch * 8 + 20, z: CITY.pitch * 8 - CITY.lane }
 
 type Core = Awaited<ReturnType<typeof SimCore.create>>
-interface Realm { core: Core; host: InstanceType<typeof CrowdHost>; poses: Float32Array; cars: number }
+interface Realm {
+  core: Core; host: InstanceType<typeof CrowdHost>; poses: Float32Array; cars: number
+  /** Per pedestrian, 1 once they have been at a desk since the realm began (`stagger` keeps it). */
+  desk: Uint8Array
+}
 
 async function realm(cars: number, latency = 1, furniture = true): Promise<Realm> {
   let host: InstanceType<typeof CrowdHost> | null = null
@@ -84,7 +95,21 @@ async function realm(cars: number, latency = 1, furniture = true): Promise<Realm
     },
     async (agents, grid, streets, rooms) => (host = new CrowdHost(agents, grid, streets, rooms, { latency })),
   )
-  return { core, host: host!, poses: new Float32Array(cars * POSE.stride), cars }
+  return { core, host: host!, poses: new Float32Array(cars * POSE.stride), cars, desk: new Uint8Array(AGENTS) }
+}
+
+/**
+ * The stagger pedestrian `i` carries where a tick left them: how fast the springs a push kicks are moving the body
+ * (crowd.wgsl Brain b.x the tilt's, b.y the bend's; the one impulse a car gives is tilt 1.2 and bend 4, and a body
+ * nobody pushed has neither). Nothing but a push tilts a body, so the tilt counts for everyone, always. The bend has
+ * one other cause: someone at work leans to their desk, the shader sets that lean on every tick, and the bend spring
+ * pulls against it for as long as they sit there (up to 70 x 0.14 / 9 = 1.09) and while they straighten up after the
+ * shift. So the bend counts for everyone who has not been at a desk since the realm began; `desk` remembers who has.
+ * A person's first tick at work is marked here before their spring has moved (it pulls from the tick after).
+ */
+function stagger(brain: ArrayLike<number>, pose: ArrayLike<number>, i: number, desk: Uint8Array): number {
+  if (pose[4 * i + 3] === ACTIVITY.working) desk[i] = 1
+  return Math.hypot(brain[16 * i + 4], desk[i] ? 0 : brain[16 * i + 5])
 }
 
 /** Whether (x, z) is within `pad` of car `j`'s chassis box, in the car's own frame. */
@@ -110,8 +135,10 @@ interface Watch {
   /** Ticks an ordinary car's body was closing on a pedestrian inside their reach, and the first of them in words. */
   struck: number
   first: string
-  /** The largest stagger impulse any pedestrian carried (crowd.wgsl Brain b.x, b.y: the tilt and bend springs' kicks). */
+  /** The largest stagger any pedestrian carried (`stagger`: a lean to a desk is not one). */
   kick: number
+  /** Pedestrians who have been at a desk since the realm began. */
+  desks: number
   /** Ticks in which car 0 was packed for the crowd as one that passes through people. */
   passing: number
   /** Ticks a pedestrian was within NEAR m of the body of an ordinary car under way (faster than 1 m/s): how much the run tried. */
@@ -123,7 +150,7 @@ interface Watch {
  * the step's input by tick (nobody at the controls when absent).
  */
 function soak(r: Realm, ticks: number, watch: (j: number) => boolean = () => true, input: (tick: number) => StepInput = () => IDLE): Watch {
-  const { core, host, poses, cars } = r
+  const { core, host, poses, cars, desk } = r
   const pinned = new Float64Array(AGENTS), streak = new Float64Array(AGENTS), speedSum = new Float64Array(AGENTS)
   const last = new Float64Array(AGENTS * 2)
   const held = new Float64Array(cars), heldSince = new Float64Array(cars).fill(-1)
@@ -137,7 +164,7 @@ function soak(r: Realm, ticks: number, watch: (j: number) => boolean = () => tru
     const time = st.simTime
     const read = host.readout!
     nudges = read.stats.nudges
-    for (let i = 1; i < AGENTS; i++) kick = Math.max(kick, Math.hypot(s.brain[16 * i + 4], s.brain[16 * i + 5]))
+    for (let i = 1; i < AGENTS; i++) kick = Math.max(kick, stagger(s.brain, s.pose, i, desk))
     for (let j = 0; j < cars; j++) {
       if (!watch(j)) continue
       const o = j * POSE.stride
@@ -191,7 +218,7 @@ function soak(r: Realm, ticks: number, watch: (j: number) => boolean = () => tru
       speedSum.fill(0)
     }
   }
-  return { pinned, met, held, nudges, ticks, inside, through, struck, first, kick, passing, near }
+  return { pinned, met, held, nudges, ticks, inside, through, struck, first, kick, desks: desk.reduce((n, d) => n + d, 0), passing, near }
 }
 
 /** Nobody touched by an ordinary car: no centre inside a body, no body closing on a person in their reach, no nudge counted, no stagger. */
@@ -203,6 +230,28 @@ function untouched(w: Watch, what: string): void {
 }
 
 const worst = (a: Float64Array): { at: number; value: number } => a.reduce((w, value, at) => (value > w.value ? { at, value } : w), { at: -1, value: 0 })
+
+test('the stagger this file reads: a push tilts and bends a body, and a lean to a desk is no stagger while they sit there or straighten up after', () => {
+  const brain = new Float32Array(16 * 4), pose = new Float32Array(4 * 4), desk = new Uint8Array(4)
+  const near = (got: number, want: number, what: string) => assert.ok(Math.abs(got - want) < 1e-6, `${what}: ${got}, not ${want}`)
+  // Person 1, pushed in the street: the one impulse the shader gives.
+  brain.set([1.2, 4], 16 + 4)
+  near(stagger(brain, pose, 1, desk), Math.hypot(1.2, 4), 'a push')
+  // Person 2 at a desk, their bend spring pulling against the lean as the nightly run met it: no stagger, and none
+  // while they straighten up once the shift is over. A tilt is a push all the same, at a desk or after it.
+  pose[4 * 2 + 3] = ACTIVITY.working
+  near(stagger(brain, pose, 2, desk), 0, 'the first tick at a desk')
+  brain[16 * 2 + 5] = -1.0791633129119873
+  near(stagger(brain, pose, 2, desk), 0, 'leaning to a desk')
+  pose[4 * 2 + 3] = ACTIVITY.routine
+  near(stagger(brain, pose, 2, desk), 0, 'straightening up after the shift')
+  brain[16 * 2 + 4] = 0.9
+  near(stagger(brain, pose, 2, desk), 0.9, 'tilted, after a desk')
+  // Person 3 has been at no desk: a bend alone is a stagger.
+  brain[16 * 3 + 5] = -0.3
+  near(stagger(brain, pose, 3, desk), 0.3, 'bent, with no desk')
+  assert.deepEqual([...desk], [0, 0, 1, 0], 'who has been at a desk')
+})
 
 test('cars parked across the sidewalks: nobody is pinned on one, and none is held by someone pinned on it', async (t) => {
   const r = await realm(8)
@@ -240,7 +289,7 @@ test(`traffic: 48 cars on their rings and 500 people for ${SOAK_TICKS} ticks nev
   const w = soak(r, SOAK_TICKS)
   const pin = worst(w.pinned), hold = worst(w.held)
   const st = r.core.step(IDLE, r.poses)
-  t.diagnostic(`traffic: ${SOAK_TICKS} ticks (${(SOAK_TICKS * DT).toFixed(0)} s); ${w.met.size} pedestrians came within a metre of a car; longest pin ${pin.value} s (agent ${pin.at}); longest hold at 0 m ${hold.value.toFixed(1)} s (car ${hold.at}); ${w.near} ticks of a pedestrian within ${NEAR} m of a car under way, ${w.struck} of a car pushing one, ${w.nudges} nudges counted, largest stagger ${w.kick.toFixed(2)}; First-Law holds ${st.kernel.law1}; perimeter breaches ${st.kernel.audit.perimeterBreaches}`)
+  t.diagnostic(`traffic: ${SOAK_TICKS} ticks (${(SOAK_TICKS * DT).toFixed(0)} s); ${w.met.size} pedestrians came within a metre of a car; longest pin ${pin.value} s (agent ${pin.at}); longest hold at 0 m ${hold.value.toFixed(1)} s (car ${hold.at}); ${w.near} ticks of a pedestrian within ${NEAR} m of a car under way, ${w.struck} of a car pushing one, ${w.nudges} nudges counted, largest stagger ${w.kick.toFixed(2)} (${w.desks} at a desk, whose lean is not one); First-Law holds ${st.kernel.law1}; perimeter breaches ${st.kernel.audit.perimeterBreaches}`)
   assert.ok(w.near >= NEAR_TICKS, `a pedestrian was within ${NEAR} m of a car under way on only ${w.near} ticks: the scene proves nothing`)
   assert.ok(pin.value < PIN_LIMIT, `pedestrian ${pin.at} was pinned on a car for ${pin.value} s`)
   assert.ok(hold.value < HOLD_LIMIT, `car ${hold.at} read a person at 0 m for ${hold.value.toFixed(1)} s`)

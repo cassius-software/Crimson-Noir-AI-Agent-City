@@ -682,8 +682,8 @@ export function buildWorld(renderer: WebGPURenderer, seed: number, region: { pac
   // Where the real lamp light reaches (below): the focus and the farthest lit lamp's distance, for the ground's pools.
   const realLight: RealLight = { focus: uniform(new Vector2()), radius: uniform(0) }
   // Rain mode's one uniform: every surface below takes it; the sky (next) does not. Its falling code is particles in
-  // the air (rainParticles.ts), one mesh that reads the same word: in the scene from the start, so its pipeline is
-  // compiled with the city's, and drawn only while the mode is on.
+  // the air (rainParticles.ts), one mesh that reads the same word: in the scene from the start and hidden until
+  // the mode is on, so the boot neither compiles nor draws it (its pipeline is built when the mode is first used).
   const matrixMode = createMatrixMode()
   const rain = createRainParticles(matrixMode.globalState)
   scene.add(rain.mesh)
