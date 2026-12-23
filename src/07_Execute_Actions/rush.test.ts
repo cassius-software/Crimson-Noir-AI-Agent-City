@@ -162,8 +162,10 @@ test('wiring: the level is stepped every animation frame from the realm\'s own w
   // The flash on the direct path's exposure, over what the world set this frame (so it never compounds), and the vignette's level.
   before(present, 'this.sun = this.world.update(', 'this.exposureBase = this.gpu.renderer.toneMappingExposure', 'the world sets the exposure first')
   assert.match(present, /this\.gpu\.renderer\.toneMappingExposure = this\.exposureBase \* rushExposure\(this\.views\[0\]\.flash, rushMode\)\n\s+this\.rushLevel\.value = rushVignette\(this\.views\[0\]\.rush, rushMode\)/)
-  // The flames and the cabin's lamp with each fresh step; none of it in rain mode.
-  assert.match(present, /this\.burnView\.sync\(st\.poses, this\.sim\.meta\.kind, st\.drivings, st\.nitrous, st\.simTime, !this\.matrixOn\)\n\s+this\.view\.cabinLamps\(st\.drivings, this\.burnView\)/)
+  // The flames and the cabin's lamp with each fresh step, after the built cars are set (the flames come out of what a
+  // car wears, and a built car's cabin has the lamp too); none of it in rain mode.
+  assert.match(present, /this\.burnView\.sync\(st\.poses, this\.sim\.meta\.kind, st\.drivings, st\.nitrous, st\.simTime, !this\.matrixOn, this\.built\)\n\s+this\.view\.cabinLamps\(st\.drivings, this\.burnView\)\n\s+this\.built\.cabinLamps\(st\.drivings, this\.burnView\)/)
+  before(present, 'this.built.sync(st.poses)', 'this.burnView.sync(st.poses', 'the built cars first')
   // Every other viewport: its own level, on and off round its own draw.
   const view = between(engine, '  private presentView(', '  /**\n   * Player k')
   before(view, 'const trembling = this.rushOn(v, this.lastDrawnMs, rushMode, true)', 'v.projScreen.multiplyMatrices(', 'before its cull')

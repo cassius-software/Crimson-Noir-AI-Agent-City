@@ -23,58 +23,11 @@ import type { Node } from 'three/webgpu'
 import { applyCodeDissolve } from '../01_Initialize_World/codeDissolve.ts'
 import { applyMatrixMode } from '../01_Initialize_World/matrixMode.ts'
 import { CAR, RIDE_HEIGHT, VEHICLE_KINDS, WHEELS, kindOf, type VehicleKind } from './car.ts'
+import { PROFILES, lampEdges } from './carProfile.ts'
 import { DISSOLVE_COLOR } from './dissolve.ts'
 import { POSE } from './simProtocol.ts'
 
-/** A side profile: x along the length (front = +x), y height above the road, closed in order. */
-export type Profile = readonly (readonly [number, number])[]
-
-/**
- * The side profiles, one per kind, authored at the sedan's scale (the kind's scale in car.ts stretches them about the
- * chassis origin). Every one stays inside x ±2.34 (the sedan's bumpers) but the forklift's fork tips (2.46, which its
- * 0.62 scale along the car brings inside the box), and above the road by at least 0.3 m.
- */
-export const PROFILES: Readonly<Record<VehicleKind['id'], Profile>> = Object.freeze({
-  sedan: [
-    [-2.3, 0.3], [-2.33, 0.56], [-2.22, 0.84], [-1.3, 0.92], [-0.82, 1.38], [0.42, 1.42], [1.12, 0.98],
-    [2.18, 0.8], [2.34, 0.56], [2.3, 0.3],
-  ],
-  // Bi-directional: the same nose at both ends, a glass canopy over the whole cabin.
-  pod: [[-2.0, 0.3], [-2.1, 0.6], [-1.9, 1.1], [-1.4, 1.4], [1.4, 1.4], [1.9, 1.1], [2.1, 0.6], [2.0, 0.3]],
-  // A short bonnet under a high cargo box.
-  van: [[-2.3, 0.36], [-2.33, 0.6], [-2.3, 1.42], [-2.2, 1.5], [0.9, 1.5], [1.2, 1.42], [1.6, 1.0], [2.2, 0.85], [2.34, 0.56], [2.3, 0.36]],
-  // A box on wheels, windows all along.
-  coach: [[-2.3, 0.42], [-2.34, 0.7], [-2.3, 1.46], [-2.15, 1.55], [2.15, 1.55], [2.3, 1.46], [2.34, 0.7], [2.3, 0.42]],
-  // A low rounded box: the sidewalk courier.
-  courier: [[-2.0, 0.4], [-2.05, 0.7], [-1.9, 1.2], [-1.6, 1.3], [1.6, 1.3], [1.9, 1.2], [2.05, 0.7], [2.0, 0.4]],
-  // The sedan with a squared tailgate and a longer roof.
-  suv: [[-2.3, 0.3], [-2.33, 0.6], [-2.25, 1.0], [-2.1, 1.42], [-1.6, 1.46], [0.4, 1.44], [1.1, 1.02], [2.18, 0.84], [2.34, 0.56], [2.3, 0.3]],
-  // Low roof, long bonnet.
-  coupe: [[-2.3, 0.3], [-2.33, 0.56], [-2.2, 0.84], [-1.5, 0.9], [-0.9, 1.26], [0.1, 1.3], [0.9, 1.0], [1.4, 0.84], [2.2, 0.74], [2.34, 0.52], [2.3, 0.3]],
-  // A cab forward of a flat bed. The cab's back wall stands behind the driver's eye (head.ts DRIVER_EYE), so they
-  // sit under its roof.
-  utility: [
-    [-2.3, 0.4], [-2.33, 0.7], [-2.3, 1.0], [-2.25, 1.05], [-0.9, 1.05], [-0.9, 0.95], [-0.6, 0.95], [-0.5, 1.52], [-0.3, 1.56],
-    [1.5, 1.52], [1.9, 1.1], [2.2, 0.9], [2.34, 0.6], [2.3, 0.4],
-  ],
-  // Cab-over: a flat, tall front with the windscreen high, a cargo box behind the cab to the tail. The driver's eye
-  // sits in the box as in the van and the coach.
-  truck: [
-    [-2.3, 0.4], [-2.34, 0.7], [-2.3, 2.28], [-2.2, 2.36], [0.75, 2.36], [0.85, 2.2], [0.9, 2.02], [1.05, 1.98],
-    [1.95, 1.94], [2.18, 1.6], [2.3, 1.0], [2.34, 0.56], [2.3, 0.4],
-  ],
-  // Bi-directional and cab-less: a tall box with the same bevelled end both ways and a sensor dome amidships.
-  agv: [
-    [-2.0, 0.34], [-2.08, 0.72], [-2.04, 1.52], [-1.88, 1.74], [-0.42, 1.78], [-0.26, 1.96], [0.26, 1.96], [0.42, 1.78],
-    [1.88, 1.74], [2.04, 1.52], [2.08, 0.72], [2.0, 0.34],
-  ],
-  // Drawn at 0.62 of the length: a counterweight at the tail, the seat under an overhead guard, the mast at the nose
-  // with the fork tips just under it (the head lamps sit on the mast's face, within lampEdges of the tips).
-  forklift: [
-    [-2.3, 0.4], [-2.34, 0.7], [-2.26, 1.08], [-1.4, 1.16], [-1.0, 1.28], [-0.62, 2.1], [-0.5, 2.18], [1.3, 2.18],
-    [1.42, 2.1], [1.6, 2.3], [2.22, 2.3], [2.3, 1.2], [2.3, 0.44], [2.46, 0.44], [2.46, 0.3], [2.0, 0.3],
-  ],
-})
+export { PROFILES, lampEdges, type Profile } from './carProfile.ts'
 
 /** The car body's geometry for `kind`: the chassis centre at the origin (RIDE_HEIGHT below its floor), the front along +x. The sedan's is also the network ghosts' car (netView.ts). */
 export function carBodyGeometry(kind: VehicleKind['id'] = 'sedan'): ExtrudeGeometry {
@@ -88,15 +41,6 @@ export function carBodyGeometry(kind: VehicleKind['id'] = 'sedan'): ExtrudeGeome
   g.translate(0, -RIDE_HEIGHT, -width / 2)
   g.computeVertexNormals()
   return g
-}
-
-/**
- * Where a kind's lamps begin, along its length: 0.19 m in from its nose and 0.18 m in from its tail (the sedan's ±2.15),
- * so a shorter body (the pod, the courier) still has head lamps, tail lamps and brake lights.
- */
-export function lampEdges(kind: VehicleKind['id']): { nose: number; tail: number } {
-  const xs = PROFILES[kind].map(([x]) => x)
-  return { nose: Math.max(...xs) - 0.19, tail: Math.min(...xs) + 0.18 }
 }
 
 type B = Node<'bool'>
@@ -126,7 +70,7 @@ function glassOf(id: VehicleKind['id'], p: Node<'vec3'>, n: Node<'vec3'>, y: Nod
 }
 
 /** Where a kind with a beacon (VehicleKind.lights) carries it, from the vertex's geometry position and height above the road. */
-function beaconOf(id: VehicleKind['id'], p: Node<'vec3'>, y: Node<'float'>): B {
+export function beaconOf(id: VehicleKind['id'], p: Node<'vec3'>, y: Node<'float'>): B {
   switch (id) {
     case 'agv': return y.greaterThan(1.85).and(abs(p.x).lessThan(0.5))
     case 'forklift': return y.greaterThan(2.1).and(abs(p.x.sub(0.2)).lessThan(0.2))
@@ -145,8 +89,46 @@ export const CABIN_LAMP = Object.freeze({
   under: Object.freeze([0.75, 1.4] as const), waver: 0.08,
 })
 
+/**
+ * The nitrous lamp's light on the inside of a shell, for a lamp at `level` (0..1): CABIN_LAMP's wash over the point `p`
+ * of the body at height `y` (bodyRegions), wavering. The fleet's material lights its own cars with it, and a built
+ * car's (builtCar.ts) the car the workshop has changed, so the lamp is the same in both.
+ */
+export function cabinLampLight(p: Node<'vec3'>, y: Node<'float'>, level: Node<'float'>): Node<'vec3'> {
+  const washed = smoothstep(CABIN_LAMP.ahead[0], CABIN_LAMP.ahead[1], p.x).mul(float(1).sub(smoothstep(CABIN_LAMP.gone[0], CABIN_LAMP.gone[1], p.x)))
+    .mul(float(1).sub(smoothstep(CABIN_LAMP.under[0], CABIN_LAMP.under[1], y)))
+  const wavering = sin(time.mul(43.7)).mul(sin(time.mul(29.3))).mul(CABIN_LAMP.waver).add(1 - CABIN_LAMP.waver)
+  return vec3(...CABIN_LAMP.light).mul(level).mul(washed).mul(wavering)
+}
+
 /** The brightness of the amber beacon over time: a double flash a second. */
-const beaconPulse = (): Node<'float'> => sin(time.mul(12.57)).mul(0.5).add(0.5).mul(sin(time.mul(1.57)).mul(0.5).add(0.5))
+export const beaconPulse = (): Node<'float'> => sin(time.mul(12.57)).mul(0.5).add(0.5).mul(sin(time.mul(1.57)).mul(0.5).add(0.5))
+
+/**
+ * Where a kind's body is what, from the vertex's geometry position and normal: its height above the road, its glass,
+ * its nose and tail faces, the head and tail lamps on them, the grille, the bumper band and (the utility rig) the bare
+ * bed. The fleet's own material paints from these, and so does a built car's (builtCar.ts), so a lamp or a pane is in
+ * the same place whoever draws the body.
+ */
+export function bodyRegions(kind: VehicleKind): {
+  p: Node<'vec3'>; n: Node<'vec3'>; y: Node<'float'>; glass: B; front: B; rear: B; head: B; tail: B; grille: B; bumper: B; bed: B | null
+} {
+  const p = positionGeometry
+  const n = normalGeometry
+  const y = p.y.add(RIDE_HEIGHT)
+  const glass = glassOf(kind.id, p, n, y)
+  const edges = lampEdges(kind.id)
+  const front = p.x.greaterThan(edges.nose).and(n.x.greaterThan(0.4))
+  const rear = p.x.lessThan(edges.tail).and(n.x.lessThan(-0.4))
+  const lampBand = y.greaterThan(0.6).and(y.lessThan(0.8))
+  const head = front.and(lampBand).and(abs(p.z).greaterThan(0.42))
+  const tail = rear.and(lampBand).and(abs(p.z).greaterThan(0.38))
+  const grille = front.and(y.lessThan(0.6)).and(y.greaterThan(0.36)).and(abs(p.z).lessThan(0.55))
+  const bumper = y.lessThan(0.42)
+  // The utility rig's bed is bare dark steel.
+  const bed = kind.id === 'utility' ? p.x.lessThan(-0.9).and(y.greaterThanEqual(0.94)) : null
+  return { p, n, y, glass, front, rear, head, tail, grille, bumper, bed }
+}
 
 export class FleetView {
   /** One mesh per kind, in VEHICLE_KINDS order (an empty kind keeps one slot: WebGPU refuses a zero-sized binding). */
@@ -253,20 +235,7 @@ export class FleetView {
   /** The body material of one kind: its glass, lamps, cabin shell and extra lights, then rain mode and the dissolve over all of it. */
   private bodyMaterial(kind: VehicleKind, night: UniformNode<'float', number>, matrixMode: UniformNode<'vec4', Vector4> | null): MeshStandardNodeMaterial {
     const mat = new MeshStandardNodeMaterial()
-    const p = positionGeometry
-    const n = normalGeometry
-    const y = p.y.add(RIDE_HEIGHT)
-    const glass = glassOf(kind.id, p, n, y)
-    const edges = lampEdges(kind.id)
-    const front = p.x.greaterThan(edges.nose).and(n.x.greaterThan(0.4))
-    const rear = p.x.lessThan(edges.tail).and(n.x.lessThan(-0.4))
-    const lampBand = y.greaterThan(0.6).and(y.lessThan(0.8))
-    const head = front.and(lampBand).and(abs(p.z).greaterThan(0.42))
-    const tail = rear.and(lampBand).and(abs(p.z).greaterThan(0.38))
-    const grille = front.and(y.lessThan(0.6)).and(y.greaterThan(0.36)).and(abs(p.z).lessThan(0.55))
-    const bumper = y.lessThan(0.42)
-    // The utility rig's bed is bare dark steel; the courier's shell is matte.
-    const bed = kind.id === 'utility' ? p.x.lessThan(-0.9).and(y.greaterThanEqual(0.94)) : null
+    const { p, y, glass, head, tail, grille, bumper, bed } = bodyRegions(kind)
     const body = attribute('paint', 'vec3')
     let exterior = select(glass, vec3(0.02, 0.025, 0.03), select(head, vec3(0.9, 0.9, 0.88), select(tail, vec3(0.5, 0.03, 0.03), select(grille.or(bumper), vec3(0.03, 0.03, 0.035), body))))
     if (bed) exterior = select(bed, vec3(0.06, 0.06, 0.062), exterior)
@@ -293,11 +262,7 @@ export class FleetView {
     }
     // The nitrous lamp, on the inside of the shell alone: the driver sees it wash the cowl while the tank burns
     // (cabinLamps() sets the level per instance; nothing shows from outside, where the flames do: burnView.ts).
-    const lampOn = attribute('burn', 'float')
-    const washed = smoothstep(CABIN_LAMP.ahead[0], CABIN_LAMP.ahead[1], p.x).mul(float(1).sub(smoothstep(CABIN_LAMP.gone[0], CABIN_LAMP.gone[1], p.x)))
-      .mul(float(1).sub(smoothstep(CABIN_LAMP.under[0], CABIN_LAMP.under[1], y)))
-    const wavering = sin(time.mul(43.7)).mul(sin(time.mul(29.3))).mul(CABIN_LAMP.waver).add(1 - CABIN_LAMP.waver)
-    const cabinLamp = vec3(...CABIN_LAMP.light).mul(lampOn).mul(washed).mul(wavering)
+    const cabinLamp = cabinLampLight(p, y, attribute('burn', 'float'))
     mat.emissiveNode = select(frontFacing, lamps, cabinLamp)
     // Rain mode (matrixMode.ts) over the shell's own colour, under the dissolve.
     if (matrixMode) applyMatrixMode(mat, matrixMode)

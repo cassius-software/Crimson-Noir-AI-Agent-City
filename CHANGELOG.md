@@ -41,6 +41,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     the 48 px a finger needs: on a short screen under 640 px across (the speedometer stands between the thumbs there;
     under 600 px the Handbrake is 48 px too), and on a phone held upright, where it rides beside Exit car, or beside
     Ping under 376 px across, so the buttons stand no taller than before and Sloane's chip keeps its place.
+  - **On a car the Garage has built:** the flames come out of the exhaust tips the build wears, read from the kit as
+    it is drawn (`burnView.ts` `flamesOf`): one flame at a single tip, one each at twin and centre tips, one to each
+    side's pair of four, one that blows out from under the sill at a side exit and one up out of each stack; they sit
+    down or up with the body's stance, and the light on the road lies where they blow. The built car's own cabin has
+    the lamp, the same light as the fleet's (`fleetView.ts` `cabinLampLight`). In the sound each kind now has, a
+    burning car's engine and exhaust are at full load and a fifth louder, and another car's burn is dulled by the
+    buildings between as its engine is, out to an engine's reach (beyond it a burn is heard in the open). Every kind
+    keeps its tank, the electric ones too. Tested in `burnView.test.ts` and `audio.test.ts`; seen in a cloud
+    container's browser on the software adapter at night, on a lowered sedan with twin, quad and side-exit tips and a
+    utility rig with stacks.
   - **Built when a wheel is first taken, not at boot:** the flames and their light on the road stay hidden until a
     player first sits at a wheel (`burnView.ts`), so three builds their two materials then, well before a tank can
     light. The boot draws every material for the first time in one frame, and with these two in it beside rain mode's
@@ -61,6 +71,232 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   - **Not checked:** nobody has heard the sound or seen the picture on a real GPU; the pictures looked at were the
     software adapter's at its Minimal and High tiers. No real pad, phone or headset. A headset's controller has no
     nitrous control yet, and a network room does not carry a burn.
+- **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
+  join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
+  another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
+  to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
+  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture),
+  `sampling` (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips,
+  sRGB decoded before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of
+  change), `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept
+  and none after) and `limits` (the device's limits equal to the reference renderer's, and eight vertex buffers,
+  sixteen attributes, sixteen values between stages (or fifteen and the facing), eight colour attachments at 32 bytes,
+  256 invocations in a workgroup, variables of exactly `varBytes` in loops nested 32 deep, and blocks nested eight
+  deep, each met exactly). The corpus grows from 256 to 289 entries. `docs/nightglass.md` gains "The GPU back end":
+  how the host hands Nightglass a device, the ledger (the rules kept exactly, A1 to A26 with the tolerance the check
+  uses for each, and what is not pinned), where WebGPU is stricter or looser than the core, and the browser check;
+  `nightglassLedger.test.ts` holds the ledger to the scenes. The `depth` scene's two unclipped pictures need
+  `depth-unclipped`. The page opens the device with every such feature the adapter offers, and the check leaves a
+  picture out only where the adapter does not offer its feature. SwiftShader offers it, so all six of depth's pictures
+  are compared there. The deferral is unchanged: only words 18 and 19 of `texel-extent`, on SwiftShader. Locally, an
+  independent review confirmed 9 findings, all fixed: a page that stopped asking for unclipped depth let depth's
+  unclipped pictures drop out without a failure; `msaa` could not fail a GPU that shaded per sample or at the centroid
+  (planted in the lowering, they now fail it by 1689 and 329 pixels); `discard-deriv` held rates of interpolated
+  values tighter than A2 allows (now 2^-15, twice A2's bound for one value below 1); the ledger's account of clears,
+  and of A23 and A24, contradicted itself; three tests read fewer pictures, or a wider stretch of text, than their
+  titles promised; and this entry was missing. A second round on those fixes confirmed four more. Three are fixed: no
+  test showed that the page reports the features the adapter offers rather than those the device came back with;
+  self-heal pointed a feature the page did not open at the scenes instead of the page; and this entry's account of
+  `limits`. The fourth is kept as it is: the rates bound holds for any value below 1, and is about 4 % above the
+  tightest bound for this scene's values. Every other fault the first round planted in the back end and the lowering
+  was caught by a browser scene or a Node test. 1010 tests across the folder and the Nightglass test files, and the
+  full browser check ends "22 scenes, 0 failed, 1 deferred, ... corpus ok". Not verified on a real GPU or a phone, and
+  nothing in the page uses Nightglass yet.
+- **Every app asks for the microphone the way its system expects.** The shell now answers its web view's question
+  about the microphone itself (`src-tauri/src/mic.rs`, registered in `src-tauri/src/lib.rs` with
+  `on_permission_request`): yes for the app's one window (`main`), no for any other web view, and the web view's own
+  default for every other request, read from the window's name and never from the page's address. On Windows that
+  stands in for WebView2's own prompt; on Linux WebKitGTK's default turned the microphone down until now; on macOS and
+  iOS, where a web view with no answer said yes to every request, the shell's answer for the camera and the rest is
+  now WebKit's own prompt (read in the pinned web view's source; what a player sees there has not been tried). A new
+  `src-tauri/Info.plist` gives the macOS and iOS apps the sentence the system shows when it asks
+  (`NSMicrophoneUsageDescription`), which the built apps lacked. The Android build adds `RECORD_AUDIO` and
+  `MODIFY_AUDIO_SETTINGS` to the manifest after `tauri android init` (`tools/build/matrix.mjs` `withMicPermissions`,
+  anchored on the template's INTERNET line and failing if that line is gone); the `.apk` built before declared
+  neither. In an app the pill now names the app and the system's settings, never the browser (Windows, macOS, iOS,
+  Android and Linux each get their own place), says "this app's system web view offers no microphone" where there is
+  none, and an app's first launch opens the microphone as it starts, as the web copy does (`MIC_OPEN_IN_APPS`, true,
+  the owner's choice); on Windows and Linux no question comes first, since the app itself says yes, so the pill reading
+  Listening is what tells the player, and a press mutes it; later launches follow the kept switch. The console's
+  `help` line for `mic` now says so. Pinned by `mic.rs`'s Rust tests (run by `native-e2e.yml`'s `cargo test`),
+  `desktopShell.test.ts` (the wiring and the plist, read as text), `microphone.test.ts`, `voiceWiring.test.ts`,
+  `buildMatrix.test.ts` and `macAudit.test.ts`. The build matrix gains three checks: `macAudit.mjs microphone` on the
+  built macOS app, the same on the iOS `.ipa` (best effort), and `aapt2 dump permissions` on the signed `.apk`; in
+  this change's CI all three passed (the `.apk` lists both permissions), and `native-e2e.yml` built the shell with
+  the `lib.rs` wiring, linted it and ran `mic.rs`'s tests. CI starts no Windows, macOS, iOS or Android app and has
+  no microphone, so these are static checks. Not verified: the microphone in any app on real hardware, Windows'
+  privacy switch with WebView2, macOS's question for an unsigned app, Android's dialog, and sound through WebKitGTK.
+- **The Garage: every car you can take can be built into your own.** At the wheel of a car that stands still, B, the
+  HUD's Garage chip or the Menu's Garage item opens a card where the car is rebuilt while the city's camera circles
+  it. A build is 38 slots in six sections, every name the city's own and none a maker's: paint (47 colours, eight
+  finishes from gloss to candy, chrome and a colour shift, six two-tones, trim, eight kinds of glass, eight cabin
+  linings), wheels (16 rims drawn spoke by spoke in seven sizes and eight finishes, rim lips, tyre walls, coloured
+  calipers, spinner and floating caps), stance (ride height from slammed to lifted, camber, track), body (front and
+  rear bumpers, side skirts, bonnets, 11 spoilers and wings, roof pieces, arches up to a wide body, exhaust layouts,
+  the kit's finish), lights (head-lamp tints, tail lamps, running lights, underglow in 15 colours and four modes, a
+  cabin light) and two layers of vinyl in 19 designs. A body style takes what its family can carry (a saloon's wings
+  do not fit the box truck; the courier robot takes paint, wheels, lights and vinyl). Colours are free; the other 189
+  options are bought once with civic credits (150 cr to 12,000 cr, levels 1 to 11) through the purse every shop uses,
+  and then fit every car that can carry them; an option not owned can be tried on and waits in the card with its
+  price. Eight presets, a drawn build and a build code (`CN-…`, copy and paste) work on a whole build. One build a
+  body style is kept in this browser; the car you take wears it, and a car you leave keeps it where it stands. The
+  console's new `car` command reads and edits the same builds (`car rim mesh`, `car buy spoiler high wing`,
+  `car preset track`, `car code CN-…`). A build changes how a car looks and nothing about how it drives; performance
+  parts and a drive-in workshop are later work. While the card is open the HUD and Sloane's chip step aside, and on
+  a phone held upright the camera stands back until the whole car fits the room above the card. A built car's body has open wheel arches with a dark well
+  behind each wheel, and its kit is fitted to each body's own outline. 58 new tests in eight files hold the build's
+  packing and codes, the kit's shapes on every body (convex, clear of the arches, above the road at the lowest
+  stance, inside the dissolve's reach), the price list and its purchases, the saved garage, the console's command,
+  the side drawing, the built car's meshes and the wiring; `shadowShaders.test.ts` builds every built-car material
+  to WGSL in both passes and now fails when any material of the city first sets a view variable inside a branch (a
+  built car's lining drew black from the driver's seat that way while it was being made). What it is not: the card
+  and five built bodies (sedan, coupe, SUV, van, utility rig) were looked at in Chrome on a software WebGPU adapter
+  in a cloud container, at desktop sizes and at a phone's size held upright and on its side;
+  no real GPU, phone, pad or headset has drawn a built car, the other cars of the city stay as they came, and a
+  network room does not yet show another player's build.
+- **Every vehicle sounds like what it is.** The city played one four-cylinder note for every vehicle, the coach and
+  the courier robot alike. Each kind now has a powertrain of its own (`carSound.ts`): an in-line four, a six, a
+  cross-plane eight, a diesel four and six, and two electric motors. Nothing is recorded; a piston engine's wave is
+  worked out from where in its cycle each cylinder fires and which pipe its pulse leaves by, so the four hums at
+  twice its crank's rate, the six growls at one and a half times, and the eight lopes. A car voice is the engine's
+  note at its nose and the exhaust at its tips (two HRTF panners for a car close by; in the driver's seat the engine
+  is ahead and the exhaust behind), a turbocharger's or a motor's whine, a diesel's knock, and tyres that squeal
+  when the car slides or the handbrake locks them. Each powertrain has its own gearbox: a floored throttle holds a
+  gear towards the redline and kicks down, an upshift under load cuts the torque for a moment, and the revs rise
+  against the converter at a standstill. An electric vehicle plays a soft alert tone at low speed. The Garage's
+  seven exhausts are seven pipes, each louder and brighter; one chosen there is fitted at once and the engine revved
+  once to hear it. Tyre noise sits lower and nearer 1 kHz, so a drive's dynamics are the engine's: rendered offline
+  through the real sound graph, a sedan at 50 km/h is 4 dB louder floored than cruising (it was the same before).
+  27 new tests in two files hold the firing orders, spectra, gearboxes, pipes and the wiring. What it is not: the
+  balance was set by measuring offline renders of fifteen scenes in Chrome, not by ear; nobody has listened to it on
+  a speaker or a headset, and a build's exhaust is heard only on the car you take.
+- **A car is started and switched off, crackles when you lift, and a coach hisses to a stop.** Every car idled,
+  the parked ones with nobody in them too. A parked car is now silent and holds no voice. Taking its wheel shuts the
+  door (a click and a low thud), the starter turns the engine over with each compression in it, and the engine
+  catches, flares and settles; pulling away first is not made to wait for it. Leaving a car, its engine runs down
+  and the door shuts behind you. A throttle shut after a hard pull crackles at the tips of the pipe (a factory four
+  once in a long while, the eight through a side exit on most lifts, then smaller bangs trailing off), which the
+  Garage's rev after a change of exhaust often sets off too; the sedan's turbocharger lets its boost go with a short
+  sigh; a coach's or a box truck's air brakes exhaust as it comes to rest. Captions read `[car door]`,
+  `[car starting]`, `[exhaust crackling]`, `[air brakes]` and `[tyres squealing]`. 10 new tests hold it. What it is
+  not: tuned on eight more offline renders, still not by ear; at speed the crackle shares a band with the tyres and
+  the master limiter, so how well it stands out there is unjudged; the cars the city parks never start by
+  themselves.
+- **A car behind a building sounds like it.** Every car was heard as if nothing stood between it and you. Now the
+  buildings between throw a shadow on its sound: when the straight line from your head to the car is stopped, the
+  city looks for the nearest way round (the car, then your own head, moved 2, 6 and 14 m to either side) and the
+  shadow is as deep as that way is far, so a car turning behind a block dulls and fades by degrees instead of at a
+  stroke, and one behind a single-storey shop, whose roof sound also comes over, is never as hidden as one behind
+  a tower. Deep in shadow the car keeps its low rumble, loses its highs (a low-pass at 650 Hz) and about two thirds
+  of its level, and more of what is left is the street's echo. Rendered offline, a coupe driving behind a tower
+  block 40 m off falls 7 dB overall, 15 dB between 800 Hz and 2 kHz and some 30 dB above that, over a second and a
+  half. Your own car is never hidden from you. The buildings are indexed by block, so asking costs about three
+  millionths of a second a car. 5 new tests hold it. What it is not: heard by nobody yet, and a region's buildings
+  count only where the page knows them.
+- **A street answers a car.** Between the facades of a street a car is now heard again off each of them: its voice
+  through a delay line to the car's mirror image in that wall, so the echo comes from behind the wall, later by the
+  longer way and quieter by it. A bounce counts only where the sound would strike a wall (a cross street's mouth
+  throws nothing back) with nothing in the way. Everything under 160 Hz is kept out of it: thrown back a few metres
+  late, an engine's lowest notes cancelled and swelled with every step (a first render lost 1 dB of idle that way),
+  and it is the bark, the crackle and the door that a street is heard to answer. Rendered offline between two
+  facades 14 m apart, a coupe revved and driven on side pipes gains 2 to 3 dB above 800 Hz and moves a decibel or
+  two either way below it. The driver in the cabin hears none; from the camera behind your own car you do. 4 new tests hold it. What it is not:
+  heard by nobody yet; one bounce a wall and no more; a browser without a delay line gets the voice alone.
+- **Six speakers.** A sound output with six channels or more (a receiver, a surround sound card) is now driven as
+  six speakers instead of two headphone channels: every sound gets a share of itself in each of the five speakers
+  round the listener (`07_Execute_Actions/speakers.ts`: the two its direction lies between, by the vector law, at
+  constant power; all five for a sound overhead or inside the head), the room's tail comes from the front and, a
+  little later, from behind, the chime is the centre's, the subwoofer gets the bottom of everything, quietly, and
+  the limiter is one per pair of speakers. `?speakers=2` keeps two channels (headphones on a surround sound card);
+  `audio` in the console says which it is, and a toast says so once. An output with two channels gets the graph it always had, node for node
+  (a test compares them). Rendered offline in Chrome in six channels, twenty-five scenes: a coupe driven round the
+  listener goes round all five speakers with no step and no click, a turned head moves an idling car round within
+  4°, the tail in a street is 17.0 and 23.0 ms later in the surrounds and 2 dB lower, the subwoofer's channel is 30
+  dB or more down above 250 Hz, and the six channels together carry 0.1 to 3.5 dB less than the two headphone
+  channels of the same scene, none peaking higher. 14 new tests hold it. What it is not: heard by anyone or run on
+  a real six-speaker output (no machine it was built on has one); chosen again when the output device changes
+  (load the page again); a limiter over all six at once.
+
+- **Every app carries the speech pack inside it, and its page reads it there.** The page's own recogniser (Moonshine
+  Tiny and ONNX Runtime's WebAssembly module, the same four files and 41 MB the web copy serves) now goes inside the
+  apps as part of their page: `tools/web/speechPack.mjs app` writes the app's page folder, `dist-app/` (the plain page
+  and `speech/`, every file checked against the page's pin, refusing a page that links a web app manifest), and the
+  new `src-tauri/tauri.speech.conf.json` builds the app from that folder and puts the pack's six licence texts beside
+  it (`licenses/speech/`). `tools/build/matrix.mjs --speech <dir>` does both for every app target (none for the UEFI
+  ones); without `--speech` a build is as before and carries none. `build-matrix.yml`, `windows-app.yml` and
+  `native-e2e.yml` fetch the pack by its pin, cached under `web.yml`'s key, and build with it; `native-e2e.yml` merges
+  the tiny model's overlay and the speech one into the one JSON `TAURI_CONFIG` takes (`speechPack.mjs config`). Where
+  the page cannot fetch its own folder (`tauri://localhost`: macOS, Linux, iOS) a new read-only shell command lends it
+  the manifest and the pin's four files by offset and nothing else (`src-tauri/src/speech.rs` over the pure
+  `speech_pack.rs`, registered in `lib.rs`, named in the capabilities' description), and the page reads it with
+  `shellSpeechFetch` in `desktopShell.ts`, which shares the model's chunk reader; on Windows and Android
+  (`http://tauri.localhost`) the page fetches its own folder. `App.tsx` picks the way by the page's protocol
+  (`speechPack.ts` `speechFrom`), holds nothing back for mobile data in an app, and an app without the pack says "this
+  build of the app carries no speech pack" (`speechEngine.ts`); the console's `mic` names the system web view's
+  recognition in an app. The two `third_party` notices and `NOTICE.md` say the files are carried inside the apps: the
+  notice's shipped paragraph on the pack, which every page embeds and which had said the Windows app and the Linux
+  packages carry no speech model, names every app built with it, its two sentences on what carries no model now say no
+  language model, and operator note 15 says the weights are in every app the workflows build, so its open points hold
+  back the apps' release too. Pinned by `speech_pack.rs`'s Rust tests (run here with `rustc --test`, five passed; in
+  CI by `native-e2e.yml`'s `cargo test`), `desktopShell.test.ts` (the Rust read as text, and the page's reader against
+  a stand-in shell), `speechPack.test.ts`, `speechEngine.test.ts`, `microphone.test.ts`, `speechTool.test.ts`,
+  `buildMatrix.test.ts`, `webApp.test.ts`, `licenceNotices.test.ts`, `nativeRunner.test.ts` and `compliance.test.ts`
+  (the notice's paragraph held to the apps `matrix.mjs` and `windows-app.yml` build with the pack, and note 15 to the
+  apps). `nativeE2e.mjs` now records the Linux app's WebKitGTK release, origin, secure context and
+  `navigator.mediaDevices` (required from 2.46), and reads every file of the pack through the shell with the page's
+  own code, each held to the pin's size and SHA-256, in `native-e2e.yml`'s debug app and the build matrix's installed
+  `.deb`. The build matrix's package audits (`tools/build/linuxAudit.mjs packages`, `macAudit.mjs package`) fail a
+  Linux package, or a macOS app, its `.dmg` or its zip, that lacks one of the six texts in `licenses/speech/` or holds
+  one at another size than its `third_party/` file, and the unpacked `.deb` or the `.app` whose copy is not that file
+  byte for byte (`linuxAudit.test.ts`, `macAudit.test.ts`, on packages and apps made in the test). In this change's CI
+  every app target was built with the pack and the Linux and macOS package audits passed; `native-e2e.yml` compiled
+  the shell with `speech.rs`, ran its Rust tests and clippy, and read the manifest and all four files through the
+  shell in the Linux app's WebKitGTK 2.52.6 web view, each whole with the pin's SHA-256 (43 MB in 2.4 s), as the build
+  matrix's installed `.deb` did too. Not verified: the Windows and Android apps' own fetch, the macOS and iOS reads,
+  the model running in any app's web view, whether the Windows, Android and iOS apps carry the six texts beside them
+  (no check reads them there), and how much each app grows (the macOS universal app may carry the pack twice).
+
+### Fixed
+
+- **The street's echo switched the whole city's sound off in a real browser.** The room's impulse response
+  was created at 24 kHz, the rate every looped sound here is made at. A source resamples its buffer; a
+  `ConvolverNode` takes a buffer at its context's own rate and no other, and throws for the rest. That throw ended
+  the sound pass, and a sound pass that throws switches the soundscape off for good, so on the first frame with a
+  room (every frame on the procedural city) the page reported its sound as unsupported and stayed silent: cars, the
+  crowd, walk signals, speech and the check chime alike. It went unseen because the browser checks run with sound
+  off and the unit tests' stand-in convolver took any buffer. Found by running the built page with its sound on in
+  Chrome while checking car sound. It has been on main since #121 (11 November 2026) and is in `v1.2.0-stable-beta`
+  as released: the tagged commit, built and opened in the cloud container's Chromium with sound on, runs its sound
+  for two passes and then reports it unsupported. The impulse is now rendered at the context's rate, a convolver
+  that refuses one costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser
+  does. What it is not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no
+  other browser, and no speaker, has played it.
+- **The Safari check took a second shape of the hosted Mac's GPU hang for the page's failure.** On GitHub's Macs the
+  virtual GPU hangs at every start of the city; `tools/browser/safari.mjs` reads the kernel's own lines for it and
+  reports the city as NOT JUDGED. It knew one shape: the restarts the kernel signalled (`GPURestartSignaled`) and the
+  app it then refused. On 20 December 2026 (`safari (macos-26)` on pull request 219, one `iphone` run of thirty) the
+  hang came another way: a command timed out, the kernel's progress timer began a restart of the GPU 37,968 times in
+  three and a half minutes (`progressTimerCheckInterrupt(): GPURestartBegin`), refused nobody, and Safari stopped
+  answering its driver. The check found no hang and failed three checks that were the Mac's: the city, the page's
+  script (which the driver could no longer read) and the next page's Safari session, which never started. Now
+  `hangOf` takes those lines as a hang too (`begun`, beside the restarts signalled; the restarts the first shape
+  begins from `hardware_error_interrupt` are not counted a second time), and the first reading of the log asks for
+  them. With a hang known, what the driver could not read of a page is not judged: its words and Restart, its
+  script's end, and its errors, where the error check used to pass on a page nobody had read. A Safari that will
+  not start for a page after the GPU was given work is not judged either. Nothing else is excused: the run's first
+  session, a page that was read, a Mac that is no virtual machine and a run without `--virtual-gpu` are judged as
+  before. `safariCheck.test.ts` holds the second shape in that run's own kernel messages. Not verified: the change
+  on a Mac in that hang, which cannot be called up; the next run that meets it is the proof.
+- **The sandbox's escape probe left a tmpfs on `/mnt` where it ran as root.** `tools/sandbox/probe.sh` tries to
+  mount a tmpfs as one of its escapes (`priv.mount`). On an unconfined host where it runs as root, which a cloud
+  container is and GitHub's runners are not, the mount succeeded and stayed: an empty file system covered `/mnt` and
+  whatever that host kept there until someone unmounted it. The probe now tries the mount on a directory of its own
+  under `/tmp`, takes the mount off again and removes the directory. The verdict is still the mount's alone: the
+  unmount cannot turn an escape into a denial. `tools/selfheal/sandbox.test.mjs` compares the host's mounts of that
+  kind before and after the probe, and that the directory is gone.
+- **`docs/ip-audit.md` still called the old `stable-beta` release published.** Julian deleted that release on
+  20 December 2026; its boot file carried a retired name. The audit's first finding now says so, with what GitHub
+  lists on 23 December, and the release is off the list of what is left for the owner. Its tag remains.
 
 ## [1.2.0-stable-beta] - 2026-12-23
 

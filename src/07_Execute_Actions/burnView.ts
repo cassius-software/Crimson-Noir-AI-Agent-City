@@ -3,7 +3,9 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It draws a nitrous burn (car.ts NITROUS) from outside the car: a blue-white flame at each
- * of the two tailpipes and the light it lays on the road behind. Only a car a person drives can burn, so the view
+ * of the two tailpipes and the light it lays on the road behind; on a car the workshop has built (builtCar.ts) the
+ * flames come out of the exhaust tips its build wears, wherever the kit draws them (flamesOf: under the tail, out of
+ * the sill, up out of the stacks), and sit down with its stance. Only a car a person drives can burn, so the view
  * holds one slot per local player (four at the most), and the engine tells it each step which cars those are and
  * whose tank is lit (simProtocol.ts StepState.nitrous). The flame is a tapered shell of light, solid at the pipe and
  * thinned to nothing at its tip by a screen-door mask, bright enough at its core for the bloom to catch it; it draws
@@ -23,6 +25,9 @@ import {
 import { abs, attribute, cos, dot, float, fract, length, mix, normalView, positionGeometry, screenCoordinate, sin, smoothstep, time, uv, vec2, vec3 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import { CAR, RIDE_HEIGHT, VEHICLE_KINDS, WHEELS, kindOf, type VehicleKind } from './car.ts'
+import { STOCK, fitBuild, type Build } from './carBuild.ts'
+import { kitShapes, type KitShape } from './carKit.ts'
+import { pipeOf } from './carSound.ts'
 import { PROFILES } from './fleetView.ts'
 import { POSE, type NitrousState } from './simProtocol.ts'
 
@@ -35,6 +40,8 @@ export const FLAME = Object.freeze({
    * inside the shell, where the driver would see it from the seat.
    */
   pipe: Object.freeze({ across: 0.42, height: 0.37, out: 0.1 }),
+  /** How far out of the mouth of a build's exhaust tip a flame starts, m (the tips end where the body's bevel does). */
+  tip: 0.04,
   /** The flame at full heat: its length with a full tank and with the tank's last, and its widest radius, m. */
   length: Object.freeze([1.3, 0.85] as const),
   radius: 0.08,
@@ -59,6 +66,84 @@ export function pipesOf(kind: VehicleKind): { x: number; y: number; z: number } 
   const tail = Math.min(...PROFILES[kind.id].map(([x]) => x))
   return { x: tail * sx - FLAME.pipe.out, y: (FLAME.pipe.height - RIDE_HEIGHT) * sy, z: FLAME.pipe.across * sz }
 }
+
+/** Which way a flame blows in its car's own frame: back out of a pipe under the tail, out to the side of a side exit, up out of a stack. */
+export type FlameWay = 'back' | 'side' | 'up'
+
+/**
+ * Where a car's flames come out, one mouth or two, in its chassis frame as drawn (x ahead, y up, z to the right; the
+ * kind's scale applied), and which way they blow. A flame at a side exit blows out to the side its mouth is on.
+ */
+export interface Flames {
+  readonly way: FlameWay
+  readonly mouths: readonly { readonly x: number; readonly y: number; readonly z: number }[]
+}
+
+const FLAMES = new Map<string, Flames>()
+
+/**
+ * Where `kind`'s flames come out with the exhaust tips a build wears (carBuild.ts `exhaust`; 0, and every car the
+ * fleet draws: the two pipes it came with, pipesOf). The tips are read from the kit as it is drawn (carKit.ts
+ * kitShapes), so a flame stands at a tip's mouth wherever the kit puts it: a single tip has one flame, two tips one
+ * each, four tips one to each side's pair, a side exit one that blows out from under the sill, and stacks one each
+ * that blows up. A kind that cannot wear the option keeps the pipes it came with. Worked out once per kind and option.
+ */
+export function flamesOf(kind: VehicleKind, exhaust = 0): Flames {
+  const key = `${kind.id}:${exhaust}`
+  let flames = FLAMES.get(key)
+  if (!flames) {
+    flames = tipFlames(kind, exhaust)
+    FLAMES.set(key, flames)
+  }
+  return flames
+}
+
+function tipFlames(kind: VehicleKind, exhaust: number): Flames {
+  const [sx, sy, sz] = kind.scale
+  const pipes = pipesOf(kind)
+  const came: Flames = Object.freeze({ way: 'back', mouths: Object.freeze([Object.freeze({ x: pipes.x, y: pipes.y, z: pipes.z }), Object.freeze({ x: pipes.x, y: pipes.y, z: -pipes.z })]) })
+  if (!Number.isInteger(exhaust) || exhaust <= 0) return came
+  const fitted = fitBuild({ ...STOCK, exhaust }, kind.id)
+  if (fitted.exhaust !== exhaust) return came
+  const tips = kitShapes(kind.id, fitted).filter((shape) => shape.part === 'exhaust')
+  // A shape's outline is drawn in the two axes it is not pushed along: its middle in each, and its top.
+  const middle = (shape: KitShape, c: 0 | 1): number => shape.poly.reduce((sum, point) => sum + point[c], 0) / shape.poly.length
+  const mean = (of: readonly number[]): number => of.reduce((sum, v) => sum + v, 0) / of.length
+  const height = (y: number): number => (y - RIDE_HEIGHT) * sy
+  const at = pipeOf(exhaust).at
+  const across = tips.filter((shape) => shape.axis === 'z'), along = tips.filter((shape) => shape.axis === 'x')
+  let mouths: { x: number; y: number; z: number }[] = []
+  if (at === 'side') {
+    // A tube across the car under the sill: its mouth is the end further from the middle of the car.
+    mouths = across.slice(0, 1).map((shape) => {
+      const out = Math.abs(shape.a1) >= Math.abs(shape.a0) ? shape.a1 : shape.a0
+      return { x: middle(shape, 0) * sx, y: height(middle(shape, 1)), z: out * sz + Math.sign(out) * FLAME.tip }
+    })
+  } else if (at === 'stack') {
+    // A column to each side behind the cab: its mouth is its top.
+    mouths = across.slice(0, 2).map((shape) => ({ x: middle(shape, 0) * sx, y: height(Math.max(...shape.poly.map(([, y]) => y))) + FLAME.tip, z: ((shape.a0 + shape.a1) / 2) * sz }))
+  } else {
+    // Tubes along the car under its tail: a mouth is a tube's aft end. Over two of them, one flame to each side's.
+    const mouth = (group: readonly KitShape[]): { x: number; y: number; z: number } => ({
+      x: Math.min(...group.map((shape) => shape.a0)) * sx - FLAME.tip, y: height(mean(group.map((shape) => middle(shape, 1)))), z: mean(group.map((shape) => middle(shape, 0))) * sz,
+    })
+    const groups = along.length <= 2 ? along.map((shape) => [shape]) : [along.filter((shape) => middle(shape, 0) < 0), along.filter((shape) => middle(shape, 0) >= 0)]
+    mouths = groups.filter((group) => group.length > 0).map(mouth)
+  }
+  if (mouths.length === 0 || mouths.some((m) => !Number.isFinite(m.x + m.y + m.z))) return came
+  return Object.freeze({ way: at === 'side' ? 'side' : at === 'stack' ? 'up' : 'back', mouths: Object.freeze(mouths.map((m) => Object.freeze(m))) })
+}
+
+/** What the driven cars wear, as the flames need it (builtCar.ts BuiltCars): a vehicle's build, or null when the fleet draws it, and how far its body sits down, m. */
+export interface WornBuilds {
+  buildOf(index: number): Pick<Build, 'exhaust'> | null
+  dropOf(index: number): number
+}
+
+/** A flame is modelled blowing back (along −x): the turn that makes it blow to the right, to the left, and up. */
+const TO_RIGHT = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
+const TO_LEFT = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2)
+const TO_UP = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -Math.PI / 2)
 
 /**
  * A slot's heat after `dt` seconds: towards 1 while its tank burns, towards 0 otherwise, each on its own time
@@ -117,6 +202,7 @@ export class BurnView {
   private seconds = Number.NaN
   private readonly m = new Matrix4()
   private readonly q = new Quaternion()
+  private readonly turned = new Quaternion()
   private readonly level = new Quaternion()
   private readonly v = new Vector3()
   private readonly w = new Vector3()
@@ -192,8 +278,10 @@ export class BurnView {
    * the kind index per vehicle (SimMeta.kind). With `show` false (rain mode: its light is the falling code's alone)
    * every slot is put out at once and nothing is drawn. Both meshes are drawn while anyone is seated, at no size
    * until a tank lights, so three builds their pipelines when the wheel is first taken and not when the valve opens.
+   * `worn` says what a driven car wears (builtCar.ts): its flames then come out of its build's exhaust tips
+   * (flamesOf) and sit down with its body; without it every car has the pipes it came with.
    */
-  sync(poses: Float32Array, kinds: ArrayLike<number>, drivings: readonly number[], nitrous: readonly (NitrousState | null)[] | undefined, seconds: number, show = true): void {
+  sync(poses: Float32Array, kinds: ArrayLike<number>, drivings: readonly number[], nitrous: readonly (NitrousState | null)[] | undefined, seconds: number, show = true, worn: WornBuilds | null = null): void {
     const dt = seconds - this.seconds
     this.seconds = seconds
     const fh = this.flameHeat.array as Float32Array, ph = this.poolHeat.array as Float32Array
@@ -218,13 +306,24 @@ export class BurnView {
       const x = poses[o + POSE.x], y = poses[o + POSE.y], z = poses[o + POSE.z]
       const q = this.q.set(poses[o + POSE.qx], poses[o + POSE.qy], poses[o + POSE.qz], poses[o + POSE.qw])
       const kind = kindOf(kinds[car])
-      const pipes = pipesOf(kind)
-      // The flames: in the chassis's frame, so they pitch and roll with the body they come out of. At no heat, no size.
+      const flames = flamesOf(kind, worn?.buildOf(car)?.exhaust ?? 0)
+      const drop = worn?.dropOf(car) ?? 0
+      // The flames: in the chassis's frame, so they pitch and roll with the body they come out of, each at its mouth
+      // and blowing its way. At no heat, no size; a car with one mouth has one flame.
       const long = heat > 0 ? flameLength(n?.tank ?? 0) * (0.55 + 0.45 * heat) * (1 + FLAME.waver * Math.sin(seconds * 71.3 + k)) : 0
+      let mx = 0, mz = 0
       for (let side = 0; side < 2; side++) {
+        const mouth = flames.mouths[side]
+        if (!mouth) {
+          this.m.makeScale(0, 0, 0)
+          this.flames.setMatrixAt(2 * k + side, this.m)
+          continue
+        }
+        mx += mouth.x / flames.mouths.length; mz += mouth.z / flames.mouths.length
         const wide = heat > 0 ? FLAME.radius * Math.sqrt(heat) * (1 + FLAME.waver * Math.sin(seconds * 57.9 + k + side * 2.1)) : 0
-        this.v.set(pipes.x, pipes.y, side === 0 ? pipes.z : -pipes.z).applyQuaternion(q)
-        this.m.compose(this.v.set(this.v.x + x, this.v.y + y, this.v.z + z), q, this.s.set(long, wide, wide))
+        const turned = flames.way === 'back' ? q : this.turned.copy(q).multiply(flames.way === 'up' ? TO_UP : mouth.z < 0 ? TO_LEFT : TO_RIGHT)
+        this.v.set(mouth.x, mouth.y - drop, mouth.z).applyQuaternion(q)
+        this.m.compose(this.v.set(this.v.x + x, this.v.y + y, this.v.z + z), turned, this.s.set(long, wide, wide))
         this.flames.setMatrixAt(2 * k + side, this.m)
       }
       // The pool: level, on the road under the rear wheels (the mean of where the two meet it), turned the car's way.
@@ -235,9 +334,13 @@ export class BurnView {
       }
       const ahead = this.w.set(1, 0, 0).applyQuaternion(q)
       const yaw = Math.atan2(-ahead.z, ahead.x)
-      const back = pipes.x - FLAME.pool.behind
-      this.level.setFromAxisAngle(this.up, yaw)
-      this.v.set(x + back * Math.cos(yaw), y + road + FLAME.pool.lift, z - back * Math.sin(yaw))
+      // Where the flames blow: behind the mouths under a tail, out beside a side exit and lying that way, and round
+      // the car under its stacks. (px ahead and pz to the right of the car's origin, over the road.)
+      const out = flames.way === 'side' ? (mz < 0 ? -1 : 1) : 0
+      const px = flames.way === 'back' ? mx - FLAME.pool.behind : mx
+      const pz = flames.way === 'back' ? mz : out !== 0 ? mz + out * FLAME.pool.behind : 0
+      this.level.setFromAxisAngle(this.up, yaw - out * (Math.PI / 2))
+      this.v.set(x + px * Math.cos(yaw) + pz * Math.sin(yaw), y + road + FLAME.pool.lift, z - px * Math.sin(yaw) + pz * Math.cos(yaw))
       this.m.compose(this.v, this.level, heat > 0 ? this.s.set(FLAME.pool.length, 1, FLAME.pool.width) : this.s.set(0, 0, 0))
       this.pool.setMatrixAt(k, this.m)
     }

@@ -5,7 +5,9 @@
  * Why does this file exist? It pins tools/build/linuxAudit.mjs, the three checks the Linux jobs of the build matrix
  * run on the packages before anything is uploaded, and shows that each one can fail: the package check (the model at
  * the resource path at exactly the pin's size, its licence and notice beside it, llama.cpp's texts where the overlay
- * puts them in every package, each package bigger than nine tenths of the model, no tiny test model), the glibc gate
+ * puts them in every package, the speech pack's six licence texts where its overlay puts them, at their committed
+ * files' sizes and, in the unpacked .deb, byte for byte, each package bigger than nine tenths of the model, no tiny
+ * test model), the glibc gate
  * (the highest GLIBC_, GLIBCXX_ and CXXABI_ version each file's version-needs table requires, weak references
  * included, against Ubuntu 22.04's floor), and the symbol audit (the linker map's kept sections of llama.cpp's archive
  * against its download, HTTP and subprocess symbols; the binary's strings, network imports and needed libraries). The
@@ -40,6 +42,10 @@ const BYTES = 986048768
 const DIR = `usr/lib/${a.PRODUCT}/models/`
 /** Where a package holds the Rust crates' notices: the resource folder, under the path tauri.conf.json gives. */
 const CRATES = `usr/lib/${a.PRODUCT}/${a.NOTICES.path}`
+/** The resource folder, where the speech overlay puts the speech pack's licence texts (licenses/speech/). */
+const RES = `usr/lib/${a.PRODUCT}/`
+interface Text { path: string; from: string; bytes: number }
+const SPEECH: Text[] = a.SPEECH_TEXTS
 
 /** A package's entries as the real one lists them, with `change` applied. */
 function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
@@ -51,6 +57,7 @@ function entries(change: (e: Entry[]) => Entry[] = (e) => e): Entry[] {
     { path: `${DIR}NOTICE`, size: 2200, dir: false },
     ...a.LINUX_FILES.map((p: string) => ({ path: p, size: 1078, dir: false })),
     { path: CRATES, size: a.NOTICES.bytes, dir: false },
+    ...SPEECH.map((t) => ({ path: `${RES}${t.path}`, size: t.bytes, dir: false })),
   ]
   return change(base)
 }
@@ -138,6 +145,15 @@ test('the package check: a whole package passes, and each missing, empty, wrong-
   one(drop(CRATES), /no usr\/lib\/.+\/licenses\/RUST-CRATES\.txt \(the Rust crates the app is built with travel with their notices\)/)
   one(resize(CRATES, a.NOTICES.bytes - 1), new RegExp(`licenses/RUST-CRATES\\.txt is ${a.NOTICES.bytes - 1} bytes; the committed notices are ${a.NOTICES.bytes}`))
   one(resize(CRATES, a.NOTICES.bytes + 1), new RegExp(`licenses/RUST-CRATES\\.txt is ${a.NOTICES.bytes + 1} bytes; the committed notices are ${a.NOTICES.bytes}`))
+  const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  for (const t of SPEECH) {
+    const at = `${RES}${t.path}`
+    const why = '\\(the speech pack inside the app travels with its licences\\)'
+    one(drop(at), new RegExp(`^pkg\\.deb: no ${esc(at)} ${why}$`))
+    for (const size of [0, t.bytes - 1, t.bytes + 1]) {
+      one(resize(at, size), new RegExp(`^pkg\\.deb: ${esc(at)} is ${size} bytes; ${esc(t.from)} is ${t.bytes}$`))
+    }
+  }
   one((e) => [...e, { path: `${DIR}tiny-a.gguf`, size: 600000, dir: false }], /holds the tiny test model/)
   one((e) => e, /is 887443891 bytes: it cannot carry the 986048768-byte model/, { size: Math.floor((BYTES / 10) * 9) })
   assert.deepEqual(problems(entries(), { size: Math.floor((BYTES / 10) * 9) + 1 }), [], 'one byte over nine tenths')
@@ -145,7 +161,8 @@ test('the package check: a whole package passes, and each missing, empty, wrong-
   const tiny = entries((e) => e.map((x) => (x.path === `${DIR}${FILE}` ? { ...x, path: `${DIR}tiny-a.gguf`, size: 600000 } : x)))
   assert.deepEqual(a.packageProblems('pkg.deb', tiny, { file: 'tiny-a.gguf', bytes: 600000, size: 10_680_036 }), [])
   assert.equal(problems(tiny).length, 2, 'with the real pin, the tiny build fails twice: no model, and the tiny one')
-  assert.equal(problems([], { size: 0 }).length, 7, 'an empty package: no model, no LICENSE, no NOTICE, no llama.cpp texts, no crates\' notices, too small')
+  assert.equal(problems([], { size: 0 }).length, 13, 'an empty package: no model, no LICENSE, no NOTICE, no '
+    + 'llama.cpp texts, no crates\' notices, no speech texts, too small')
   assert.deepEqual(a.NOTICES, { path: 'licenses/RUST-CRATES.txt', bytes: statSync(join(ROOT, 'src-tauri', 'notices', 'RUST-CRATES.txt')).size }, 'the resource tauri.conf.json names, at the committed file\'s size')
 })
 
@@ -158,6 +175,43 @@ test('the model overlay puts llama.cpp\'s texts at one path in every Linux packa
       assert.ok(readFileSync(join(ROOT, 'src-tauri', src)).length > 500, src)
     }
   }
+})
+
+const SPEECH_TEXTS_TEST = 'the speech pack\'s six licence texts are the speech overlay\'s, from third_party/ at the '
+  + 'committed files\' sizes; on disk each must be its file byte for byte'
+test(SPEECH_TEXTS_TEST, () => {
+  const overlay = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.speech.conf.json'), 'utf8')).bundle.resources
+  assert.deepEqual(SPEECH.map((t) => t.path), Object.values(overlay).sort(), 'every resource the overlay names')
+  assert.equal(SPEECH.length, 6)
+  for (const t of SPEECH) {
+    assert.match(t.path, /^licenses\/speech\/(?:MODEL|RUNTIME)-/)
+    assert.match(t.from, /^third_party\/(?:moonshine-tiny-en|onnxruntime-web\/1\.31\.1)\//)
+    assert.equal(overlay[`../${t.from}`], t.path, `${t.from}: the overlay's source, relative to src-tauri`)
+    assert.equal(t.bytes, statSync(join(ROOT, t.from)).size, t.from)
+    assert.ok(t.bytes > 500, `${t.from} is a whole text`)
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'linux-audit-speech-'))
+  try {
+    for (const t of SPEECH) {
+      mkdirSync(join(dir, RES, 'licenses', 'speech'), { recursive: true })
+      copyFileSync(join(ROOT, t.from), join(dir, RES, t.path))
+    }
+    assert.deepEqual(a.speechBytesProblems('pkg.deb', dir, RES), [], 'the committed texts, copied')
+    // The same size with one byte changed: the listing's check cannot see it, the bytes can.
+    const [first] = SPEECH
+    const changed = readFileSync(join(ROOT, first.from))
+    changed[0] ^= 1
+    writeFileSync(join(dir, RES, first.path), changed)
+    assert.deepEqual(a.speechBytesProblems('pkg.deb', dir, RES),
+      [`pkg.deb: ${RES}${first.path} is not ${first.from} byte for byte`])
+    // One that is missing is the listing's to name, not named twice.
+    rmSync(join(dir, RES, first.path))
+    assert.deepEqual(a.speechBytesProblems('pkg.deb', dir, RES), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  // The command runs it on the unpacked .deb, after the listing's check of every package.
+  const src = readFileSync(SCRIPT, 'utf8')
+  assert.ok(src.includes('      args.cleanup.push(unpacked)\n'
+    + '      problems.push(...speechBytesProblems(found[0], unpacked, `usr/lib/${PRODUCT}/`))\n'))
 })
 
 test('the glibc gate: the highest need of each family, weak references included, against Ubuntu 22.04\'s floor', () => {
@@ -409,6 +463,7 @@ test('the three commands end to end: each passes a good .deb and fails, naming t
     put(`${DIR}x.gguf`, Buffer.alloc(1000, 1)); put(`${DIR}LICENSE`, 'licence'); put(`${DIR}NOTICE`, 'notice')
     for (const f of a.LINUX_FILES) put(f, 'llama.cpp')
     put(CRATES, readFileSync(join(ROOT, 'src-tauri', 'notices', 'RUST-CRATES.txt')))
+    for (const t of SPEECH) put(`${RES}${t.path}`, readFileSync(join(ROOT, t.from)))
     const out = join(dir, 'out'); mkdirSync(out)
     const deb = join(out, 't.deb')
     ok('dpkg-deb', '--build', '--root-owner-group', tree, deb)
@@ -419,6 +474,19 @@ test('the three commands end to end: each passes a good .deb and fails, naming t
     const bad = run('packages', '--dir', out, '--kinds', 'deb', '--file', 'y.gguf', '--bytes', '1000')
     assert.equal(bad.status, 1)
     assert.match(bad.stderr, /::error::t\.deb: no usr\/lib\/.+\/models\/y\.gguf/)
+    // A speech text at its right size with one byte changed: the listing passes it, the unpacked .deb does not.
+    const [first] = SPEECH
+    const changed = readFileSync(join(ROOT, first.from))
+    changed[0] ^= 1
+    put(`${RES}${first.path}`, changed)
+    const texts = join(dir, 'texts'); mkdirSync(texts)
+    ok('dpkg-deb', '--build', '--root-owner-group', tree, join(texts, 's.deb'))
+    put(`${RES}${first.path}`, readFileSync(join(ROOT, first.from)))
+    const altered = run('packages', '--dir', texts, '--kinds', 'deb', '--file', 'x.gguf', '--bytes', '1000')
+    assert.equal(altered.status, 1)
+    const named = `::error::s.deb: ${RES}${first.path} is not ${first.from} byte for byte`
+    assert.ok(altered.stderr.includes(named), altered.stderr)
+    assert.equal(altered.stderr.split('::error::').length - 1, 1, 'the one problem: its size is right')
 
     // glibc: the floor, over every ELF file the .deb installs.
     assert.equal(run('glibc', '--deb', deb).status, 0)

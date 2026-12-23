@@ -49,8 +49,11 @@
  * hung, restart it and refuse the browser's GPU process everything after, and WebKit turns that into a lost device
  * with no words. hangOf reads the kernel's own lines for it from the system log, and what such a hang took, the
  * drawing or the city, is then reported as NOT JUDGED: never as passed, never as the page's failure, with when the
- * hang came and during what. The page must still be left with words and a way on. It excuses nothing on a Mac that
- * says it is no virtual machine (kern.hv_vmm_present), and nothing the kernel did not write down.
+ * hang came and during what. The page must still be left with words and a way on. The hang has a second shape there:
+ * a command times out, the kernel restarts the GPU thousands of times a minute and refuses nobody, and Safari stops
+ * answering its driver. Then the page cannot be read at all, and the next Safari may not start: what the driver could
+ * not read of that page, and a session that would not start after it, are NOT JUDGED too. It excuses nothing on a Mac
+ * that says it is no virtual machine (kern.hv_vmm_present), and nothing the kernel did not write down.
  * On a Mac, a run with a failed check ends with the system's own account (evidence): the crash reports WebKit's
  * processes left since the run began, and what the system logged about Safari's GPU process, each kind of line once
  * and in the order it first came (a failed Metal command buffer, an exit, a crash, memory pressure).
@@ -806,13 +809,17 @@ export function judge(target, probe, page, hang = null) {
   // A GPU the Mac's own kernel found hung took this start with it: the Mac's, not the page's, and not a pass either.
   const hungHere = hang !== null && !runs
   const lost = hungHere ? `not seen: ${hangWords(hang)}; the page: ${got}` : got
+  // With such a hang a Safari can stop answering its driver: the last asking threw, and nothing of the page was read.
+  // What the page then held (its words, its script's end, its errors) was not seen, which is not the same as wrong.
+  const unread = hungHere && typeof end.threw === 'string'
+  const blind = unread ? `not seen: the driver could not read the page (${end.threw}); ${hangWords(hang)}` : ''
   if (want.outcome === 'running') {
     check(runs, `${name}: the city runs (${want.why})`, runs
       ? `${Math.round((r?.fps ?? 0) * 10) / 10} fps, ${r?.pedestrians ?? '?'} people, ${r?.vehicles ?? '?'} cars, ${r?.device ?? '?'} input, GPU ${JSON.stringify(r?.gpu ?? null)}, quality ${JSON.stringify(r?.quality ?? null).slice(0, 300)}, ${after}`
       : lost, hungHere)
     if (runs) check((r?.errors ?? []).length === 0, `${name}: no engine error`, (r?.errors ?? []).join(' | '))
     // What the page does owe a visitor whose GPU went: words, and a way on. Its card and its veil both carry Restart.
-    if (hungHere) check(/\bRestart\b/.test(card?.text ?? end.veil ?? end.body ?? ''), `${name}: with its GPU gone, the page is left with words and a way on (Restart)`, got)
+    if (hungHere) check(/\bRestart\b/.test(card?.text ?? end.veil ?? end.body ?? ''), `${name}: with its GPU gone, the page is left with words and a way on (Restart)`, unread ? blind : got, unread)
   } else {
     const right = page?.outcome === 'card' && (want.kind === null || card?.kind === want.kind)
     check(right, `${name}: the ${want.kind ?? 'recovery'} card, since ${want.why}`, right ? got : lost, hungHere)
@@ -830,8 +837,9 @@ export function judge(target, probe, page, hang = null) {
       check(/Safari turns WebGPU on from macOS 26|the Safari that comes with macOS 26 does/.test(card.text) && !/turned off in Safari/.test(card.text), `${name}: a Mac with no WebGPU in Safari is told macOS 26 brings it`, card.text)
     }
   }
-  check(end.bootDone === true, `${name}: the page’s script ran to its end`, `__bootDone ${end.bootDone}`)
-  check((end.pageErrors ?? []).length === 0, `${name}: no uncaught error on the page`, (end.pageErrors ?? []).join(' | '))
+  check(end.bootDone === true, `${name}: the page’s script ran to its end`, unread ? blind : `__bootDone ${end.bootDone}`, unread)
+  // A page nobody read has no error on record, which is no proof that it had none.
+  check(!unread && (end.pageErrors ?? []).length === 0, `${name}: no uncaught error on the page`, unread ? blind : (end.pageErrors ?? []).join(' | '), unread)
   return checks
 }
 
@@ -972,33 +980,45 @@ export function stamp(ms) {
 
 /**
  * Pure. What a Mac's kernel wrote down of a GPU that hung, from `log show --style compact` lines: when it first
- * signalled a restart of the GPU, how many it signalled, the GPU its hang report names (AppleParavirtGPU is a virtual
- * Mac's), and the app it then stopped taking GPU work from. Null when the kernel wrote down none of it: a device lost
- * on a GPU that did not hang is something else, and stays the page's to answer for.
+ * signalled or began a restart of the GPU, how many it signalled (`restarts`: signalHardwareError's
+ * GPURestartSignaled), how many its progress timer began after a command that timed out (`begun`:
+ * progressTimerCheckInterrupt's GPURestartBegin, the hang's second shape, where nothing is signalled and nobody is
+ * refused; the restarts hardware_error_interrupt begins belong to the signalled ones and are not counted again), the
+ * GPU its hang report names (AppleParavirtGPU is a virtual Mac's), and the app it then stopped taking GPU work from.
+ * Null when the kernel wrote down none of it: a device lost on a GPU that did not hang is something else, and stays
+ * the page's to answer for.
  */
 export function hangOf(text) {
   let at = null
   let restarts = 0
+  let begun = 0
   let gpu = null
   let refused = null
   for (const line of text.split('\n')) {
     const m = LOG_LINE.exec(line)
     if (!m || m[3] !== 'kernel') continue
     const signalled = /\bGPURestartSignaled\b/.test(m[5])
+    const timedOut = /\bprogressTimerCheckInterrupt\(\): GPURestartBegin\b/.test(m[5])
     const named = /\bGPU hang: (\w+)/.exec(m[5])
     const deny = /Deny submissions\/ignore app\[([^\]]+)\]/.exec(m[5])
-    if (!signalled && !named && !deny) continue
+    if (!signalled && !timedOut && !named && !deny) continue
     if (at === null) at = m[1]
     if (signalled) restarts++
+    if (timedOut) begun++
     if (named && gpu === null) gpu = named[1]
     if (deny && refused === null) refused = deny[1]
   }
-  return at === null ? null : { at, atMs: clockOf(at), restarts, gpu, refused }
+  return at === null ? null : { at, atMs: clockOf(at), restarts, begun, gpu, refused }
 }
 
 /** Pure. A hang (hangOf) in words. */
 export function hangWords(hang) {
-  return `this Mac's kernel found its GPU${hang.gpu ? ` (${hang.gpu})` : ''} hung at ${String(hang.at).slice(11)}${hang.restarts ? ` and signalled ${hang.restarts} restart${hang.restarts === 1 ? '' : 's'} of it` : ''}${hang.refused ? `, then took no more GPU work from ${hang.refused}` : ''}`
+  const s = (n) => (n === 1 ? '' : 's')
+  const did = [
+    hang.restarts ? `signalled ${hang.restarts} restart${s(hang.restarts)} of it` : '',
+    hang.begun ? `began ${hang.begun} restart${s(hang.begun)} of it after a command that timed out` : '',
+  ].filter(Boolean).join(' and ')
+  return `this Mac's kernel found its GPU${hang.gpu ? ` (${hang.gpu})` : ''} hung at ${String(hang.at).slice(11)}${did ? ` and ${did}` : ''}${hang.refused ? `, then took no more GPU work from ${hang.refused}` : ''}`
 }
 
 /**
@@ -1050,13 +1070,15 @@ export function verdictOf(target, checks, hang = null) {
 
 /**
  * On a Mac: what the kernel wrote down since `since` of a GPU that hung (hangOf), or null. Two readings of the system
- * log, each narrow, since a hung GPU fills the log with thousands of lines a minute: the restarts it signalled and
- * the app it refused, then the few seconds around the first for the hang report that names the GPU.
+ * log, each narrow, since a hung GPU fills the log with thousands of lines a minute: the restarts it signalled, the
+ * app it refused and the restarts its progress timer began after a command that timed out (one line each; the run
+ * of 2026-12-20 had 37,968 of the last in three and a half minutes, some 7 MB, where the wider reading for evidence
+ * overran its buffer), then the few seconds around the first for the hang report that names the GPU.
  */
 function kernelHang(since) {
   if (process.platform !== 'darwin') return null
   const show = (window, predicate) => run('log', ['show', ...window, '--style', 'compact', '--predicate', predicate], { ms: 180_000 }).out
-  const hang = hangOf(show(['--start', stamp(since)], 'process == "kernel" AND (eventMessage CONTAINS "GPURestartSignaled" OR eventMessage CONTAINS "Deny submissions/ignore app")'))
+  const hang = hangOf(show(['--start', stamp(since)], 'process == "kernel" AND (eventMessage CONTAINS "GPURestartSignaled" OR eventMessage CONTAINS "Deny submissions/ignore app" OR eventMessage CONTAINS "progressTimerCheckInterrupt(): GPURestartBegin")'))
   if (!hang) return null
   const named = hangOf(show(['--start', stamp(hang.atMs - 2000), '--end', stamp(hang.atMs + 3000)], 'process == "kernel" AND eventMessage CONTAINS "GPU hang"'))
   return { ...hang, gpu: named?.gpu ?? hang.gpu }
@@ -1200,8 +1222,13 @@ async function main() {
   const cutHost = flag('cut') ? await serve(web, { record: true, cut: true }) : null
   const driver = new Driver(`http://127.0.0.1:${port}`)
   let driverProcess = null
-  /** Starts safaridriver and a Safari session with it; `label` names the checks. The session's capabilities, or null. */
-  const start = async (label) => {
+  /**
+   * Starts safaridriver and a Safari session with it; `label` names the checks. The session's capabilities, or null.
+   * `afterWork` is a session asked for once this run has given the GPU work (--fresh-safari's, one per page): on a
+   * GPU the kernel found hung a Safari may never come up again, and that session is then not judged. The run's first
+   * session is never excused: nothing of this run has touched the GPU by then.
+   */
+  const start = async (label, afterWork = false) => {
     const proc = spawn('safaridriver', ['--port', String(port)], { stdio: ['ignore', 'inherit', 'inherit'] })
     driverProcess = proc
     let driverGone = null
@@ -1234,7 +1261,8 @@ async function main() {
     }
     const asking = `${tries} ${tries === 1 ? 'try' : 'tries'} over ${Math.round((Date.now() - wanted) / 1000)} s`
     if (!session && target === 'iphone') console.log(`${label}: Safari in the simulator, as pgrep sees it on this Mac: ${run('pgrep', ['-fl', 'MobileSafari'], { ms: 10_000 }).out.trim().split('\n').map((l) => l.slice(0, 160)).join(' | ') || 'no such process'}`)
-    if (!check(Boolean(session), `${label}: a Safari session`, session ? `${`${session.browserName ?? 'safari'} ${session.browserVersion ?? ''} on ${session.platformName ?? '?'}`.trim()}, ${asking}` : `${driverGone === null ? '' : `safaridriver stopped (${driverGone}); `}${asking}: ${why.slice(0, 500)}`)) return null
+    const excused = !session && afterWork && hung() !== null
+    if (!check(Boolean(session), `${label}: a Safari session`, session ? `${`${session.browserName ?? 'safari'} ${session.browserVersion ?? ''} on ${session.platformName ?? '?'}`.trim()}, ${asking}` : `${excused ? `not seen: ${hangWords(report.hang)}; ` : ''}${driverGone === null ? '' : `safaridriver stopped (${driverGone}); `}${asking}: ${why.slice(0, 500)}`, excused)) return null
     await driver.timeouts(120_000)
     if (target === 'mac') await driver.rect(1280, 800).catch(() => {})
     return session
@@ -1253,7 +1281,7 @@ async function main() {
     run('pkill', ['-x', 'Safari'], { ms: 10_000 })
     for (let i = 0; i < 60 && (run('pgrep', ['-x', 'Safari'], { ms: 5_000 }).ok || run('pgrep', ['-f', 'com.apple.WebKit.GPU'], { ms: 5_000 }).ok); i++) await sleep(250)
     await sleep(1000)
-    const session = await start(label)
+    const session = await start(label, true)
     if (session) console.log(`${label}: a Safari started for this page (its GPU process: ${gpuProcesses()} so far)`)
     return session
   }

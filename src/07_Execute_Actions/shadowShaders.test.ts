@@ -54,6 +54,8 @@ const { validatePack } = await import('../01_Initialize_World/region/pack.ts')
 const { CrowdView } = await import('../03_Spawn_Agents/crowd.ts')
 const { FleetView } = await import('./fleetView.ts')
 const { BurnView } = await import('./burnView.ts')
+const { BuiltCars } = await import('./builtCar.ts')
+const { BUILD_PRESETS, fitBuild } = await import('./carBuild.ts')
 const { CraftView } = await import('./craftView.ts')
 const { TrackFleet } = await import('./trackFleet.ts')
 const { buildTrackNetwork } = await import('../06_Make_Decisions/tracks.ts')
@@ -166,6 +168,21 @@ function environmentOf(): Node {
 
 interface Stages { vertex: string; fragment: string }
 
+/**
+ * The variables of a fragment stage that three sets where the stage first reads them (the view normal, the view
+ * direction and their kin) and that are first set inside a branch: for every fragment that does not take that branch
+ * they are unset where the lighting reads them. A built car's paint read the view normal inside its own branch, and
+ * its glass, lamps, trim and lining were lit with no normal: the cabin drew black from the driver's seat.
+ */
+function firstSetInBranch(fragment: string): string[] {
+  const out: string[] = []
+  for (const name of ['normalView', 'normalViewGeometry', 'normalWorld', 'normalWorldGeometry', 'positionViewDirection']) {
+    const first = new RegExp(`^(\\t+)${name} = `, 'm').exec(fragment)
+    if (first && first[1].length > 1) out.push(name)
+  }
+  return out
+}
+
 /** Runs `fn` with three's console caught: what three says that is not a plain log line (a warning, an error). */
 function caught<T>(fn: () => T): { value: T; logged: string[] } {
   const logged: string[] = []
@@ -253,7 +270,9 @@ const drawKey = (m: Mesh): string =>
  * flames and their light on the road (burnView.ts), which the engine does not draw in rain mode at all.
  */
 const NO_RAIN_MODE = (name: string): boolean =>
-  name === 'Mesh' || name === 'NetPeople' || name === 'NetCars' || name === 'StaffPerson' || name === 'NitrousFlames' || name === 'NitrousGlow' || name === 'Rain'
+  name === 'Mesh' || name === 'NetPeople' || name === 'NetCars' || name === 'StaffPerson' || name === 'NitrousFlames' || name === 'NitrousGlow' || name === 'Rain' || BUILT_GLOW.test(name)
+/** A built car's underglow (builtCar.ts): light on the road, which rain mode puts out; it is no surface to draw the code on. */
+const BUILT_GLOW = /^Built:\w+:glow$/
 
 interface Report { name: string; pass: 'main' | 'shadow'; vertex: number; fragment: number; surface: number; uniforms: number; storage: number }
 
@@ -278,6 +297,7 @@ function buildScene(label: string, renderer: WebGPURenderer, scene: Scene, camer
     assert.equal(built.length, 1, `${name}: one material built for the draw`)
     for (const s of built) {
       assert.ok(s.vertex.length > 0 && s.fragment.length > 0, `${name}: both stages built`)
+      if (pass === 'main') assert.deepEqual(firstSetInBranch(s.fragment), [], `${name}: every view variable three sets on first read is first set at the top of the stage, not inside a branch`)
       assert.ok(s.vertex.length <= STAGE_BUDGET, `${name}: vertex stage ${s.vertex.length} characters, budget ${STAGE_BUDGET}`)
       assert.ok(s.fragment.length <= STAGE_BUDGET, `${name}: fragment stage ${s.fragment.length} characters, budget ${STAGE_BUDGET}`)
       if (pass === 'main' && NEAR_BODY.test(draw)) {
@@ -340,6 +360,14 @@ function embeddedRegion(renderer: WebGPURenderer) {
 
 const tiles = (scene: Scene): Mesh[] => scene.children.filter((o): o is Mesh => o.name.startsWith('RegionBuildings '))
 
+
+test('a view variable first set inside a branch is found, one set at the top of the stage is not', () => {
+  const top = 'fn main() {\n\tnormalView = a;\n\tif ( x ) {\n\t\tnormalView = a;\n\t}\n}'
+  const branch = 'fn main() {\n\tif ( x ) {\n\t\tnormalView = a;\n\t\tpositionViewDirection = b;\n\t}\n\tnormalView = a;\n\tc = dot( normalView, positionViewDirection );\n}'
+  assert.deepEqual(firstSetInBranch(top), [])
+  assert.deepEqual(firstSetInBranch(branch), ['normalView', 'positionViewDirection'])
+})
+
 test('the procedural city, its crowd, fleet, rigs and network ghosts: every material builds in both passes, inside the budget, rain mode once', () => {
   const renderer = offlineRenderer()
   const world = buildWorld(renderer, SEED)
@@ -357,13 +385,25 @@ test('the procedural city, its crowd, fleet, rigs and network ghosts: every mate
   // A posted agent at a workstation (staffView.ts), as the page draws one.
   const staff = new StaffView()
   staff.set([{ x: 0, y: 0, z: 0, yaw: 0, body: 1, ink: 0x3f4652, scale: 1 }])
-  world.scene.add(...crowd.meshes, ...fleet.bodies, fleet.wheels, ...burn.meshes, ...rigs.meshes, net.people, net.cars, ...craft.meshes, staff.group)
+  // A built car of every body style (builtCar.ts), each in the fullest preset it can carry: the body, its kit, its
+  // wheel wells, the wheels and their hubs, and the glow under it.
+  const builtCars = new BuiltCars(fleet, kinds.map(() => 0x808080), world.night, world.matrixMode.globalState)
+  const show = BUILD_PRESETS.find((p) => p.id === 'show')!.build
+  kinds.forEach((_k, i) => assert.equal(builtCars.dress(i, fitBuild(show, VEHICLE_KINDS[i].id)), true, `${VEHICLE_KINDS[i].id} is dressed`))
+  world.scene.add(...crowd.meshes, ...fleet.bodies, fleet.wheels, ...burn.meshes, ...rigs.meshes, net.people, net.cars, ...craft.meshes, staff.group, builtCars.group)
   const built = buildScene('city', renderer, world.scene, world.camera)
   const shadowed = new Set(built.filter((b) => b.pass === 'shadow').map((b) => b.name))
+  for (const kind of VEHICLE_KINDS) {
+    for (const part of ['', ':kit', ':wells', ':wheels', ':hubs']) assert.ok(shadowed.has(`Built:${kind.id}${part}`), `city: Built:${kind.id}${part} was built for the shadow pass`)
+  }
   // The guideway's beams share the columns' material, geometry attributes and instancing: one draw, built once as the columns.
   for (const name of ['Buildings', 'StreetLamps', 'StreetTrees', 'TrafficSignals', 'Wheels', 'Trains', 'VTOLs', 'VTOLPads', 'Guideway', 'GuidewayColumns']) assert.ok(shadowed.has(name), `city: ${name} was built for the shadow pass`)
   const mains = new Set(built.filter((b) => b.pass === 'main').map((b) => b.name))
   for (const name of ['Drones', 'Planes']) assert.ok(mains.has(name) && !shadowed.has(name), `city: ${name} is drawn and casts no shadow`)
+  for (const kind of VEHICLE_KINDS) {
+    for (const part of ['', ':kit', ':wells', ':wheels', ':hubs']) assert.ok(mains.has(`Built:${kind.id}${part}`), `city: Built:${kind.id}${part} is drawn`)
+    assert.ok(mains.has(`Built:${kind.id}:glow`) && !shadowed.has(`Built:${kind.id}:glow`), `city: Built:${kind.id}:glow is drawn and casts no shadow`)
+  }
   // The homes' finishes and furniture: the buildings' material read through a uniform buffer of transforms (its 512
   // slots fit one), a draw of its own beside the buildings' instanced attributes, indoors under the slab, no shadow.
   assert.ok(mains.has('HomeFurniture') && !shadowed.has('HomeFurniture'), 'city: HomeFurniture is drawn and casts no shadow')

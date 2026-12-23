@@ -7,7 +7,9 @@
  * the pipes of the car its player drives, at no size until that player's tank burns, growing and falling away on
  * their time constants; the light on the road lies level under the rear wheels, behind the car whichever way it
  * faces; nothing is drawn while nobody drives or in rain mode; a slot moved to another car starts cold; and the
- * cabin's lamp follows the slot's heat on the driven car alone.
+ * cabin's lamp follows the slot's heat on the driven car alone. On a car the workshop has built (builtCar.ts) the
+ * flames come out of the exhaust tips its build wears, where the kit draws them, blowing the way the tip points and
+ * sitting down with the body, and the built car's own cabin has the lamp.
  * What breaks if it is removed? A flame could hang in the air where a car was, light from inside a body, or stay lit
  * on a car its driver left.
  */
@@ -18,7 +20,10 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { uniform } from 'three/tsl'
 import { Quaternion, Vector3 } from 'three/webgpu'
-import { CAR, RIDE_HEIGHT, VEHICLE_KINDS, WHEELS } from './car.ts'
+import { CAR, KIND, RIDE_HEIGHT, VEHICLE_KINDS, WHEELS } from './car.ts'
+import { BUILD_SLOTS, STOCK, fitBuild } from './carBuild.ts'
+import { kitShapes } from './carKit.ts'
+import { PIPES as SOUND_PIPES } from './carSound.ts'
 import { POSE, type NitrousState } from './simProtocol.ts'
 
 // Vite's `?raw` import, for Node: fleetView.ts takes rain mode, whose WGSL is imported that way.
@@ -30,7 +35,8 @@ registerHooks({
   },
 })
 const { FleetView, PROFILES } = await import('./fleetView.ts')
-const { BurnView, FLAME, PIPES, flameLength, heatStep, pipesOf } = await import('./burnView.ts')
+const { BurnView, FLAME, PIPES, flameLength, flamesOf, heatStep, pipesOf } = await import('./burnView.ts')
+const { BuiltCars } = await import('./builtCar.ts')
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
 
@@ -202,4 +208,142 @@ test('the cabin lamp follows its slot on the driven car alone, and goes dark on 
   // Out of range and non-numbers are nobody's car.
   fleet.cabinLamps([99, Number.NaN], of)
   assert.deepEqual(lamp(0), [0, 0])
+})
+
+test('flamesOf: a car as it came has its two pipes; a build\'s flames stand at the mouths of the tips its kit draws, blowing the way they point', () => {
+  const BEVEL = 0.06
+  for (const kind of VEHICLE_KINDS) {
+    const [sx, sy, sz] = kind.scale
+    const pipes = pipesOf(kind)
+    const came = flamesOf(kind)
+    assert.equal(came.way, 'back')
+    assert.deepEqual(came.mouths, [{ x: pipes.x, y: pipes.y, z: pipes.z }, { x: pipes.x, y: pipes.y, z: -pipes.z }], `${kind.id}: the pipes it came with`)
+    assert.equal(flamesOf(kind, 0), came, 'worked out once')
+    for (const odd of [-1, 1.5, Number.NaN, 99]) assert.equal(flamesOf(kind, odd).mouths.length, 2, `${kind.id}: no such tip (${odd}) is the pipes it came with`)
+    const tail = Math.min(...PROFILES[kind.id].map(([x]) => x))
+    for (let option = 1; option < SOUND_PIPES.length; option++) {
+      const fitted = fitBuild({ ...STOCK, exhaust: option }, kind.id)
+      const flames = flamesOf(kind, option)
+      const where = `${kind.id}, tips ${option}`
+      // A kind that cannot wear the tips (an electric pod has no exhaust) keeps the pipes it came with.
+      if (fitted.exhaust !== option) { assert.deepEqual(flames, came, where); continue }
+      const tips = kitShapes(kind.id, fitted).filter((shape) => shape.part === 'exhaust')
+      assert.ok(tips.length > 0, where)
+      assert.ok(flames.mouths.length >= 1 && flames.mouths.length <= 2, `${where}: one flame or two (the view has two to a slot)`)
+      const at = SOUND_PIPES[option].at
+      assert.equal(flames.way, at === 'side' ? 'side' : at === 'stack' ? 'up' : 'back', `${where}: the flame blows where the sound says the pipe is`)
+      for (const m of flames.mouths) {
+        if (flames.way === 'back') {
+          // Behind everything the body and its kit draw, level with the tips, and within the car's width.
+          assert.ok(m.x < (tail - BEVEL) * sx - 1e-9, `${where}: behind the tail's bevel (${m.x})`)
+          assert.ok(Math.abs(m.z) < CAR.halfWidth * sz, where)
+          const level = tips.some((shape) => shape.axis === 'x' && Math.min(...shape.poly.map(([, y]) => y)) <= m.y / sy + RIDE_HEIGHT && m.y / sy + RIDE_HEIGHT <= Math.max(...shape.poly.map(([, y]) => y)))
+          assert.ok(level, `${where}: at the height of a tip`)
+        } else if (flames.way === 'side') {
+          // Out past the body's skin and its bevel, on the side the tube ends, under the sill.
+          assert.ok(Math.abs(m.z) > (CAR.halfWidth + BEVEL) * sz - 0.03, `${where}: outside the skin (${m.z})`)
+          assert.ok(tips.some((shape) => shape.axis === 'z' && Math.sign(shape.a1) === Math.sign(m.z)), `${where}: on the tube's side`)
+          assert.ok(m.y + RIDE_HEIGHT > 0.05 && m.y + RIDE_HEIGHT < 0.6, `${where}: under the sill, above the road`)
+        } else {
+          // Over the top of a stack, above the driver's eye.
+          const top = Math.max(...tips.flatMap((shape) => shape.poly.map(([, y]) => y)))
+          near(m.y, (top - RIDE_HEIGHT) * sy + FLAME.tip, 1e-9, `${where}: at the stack's top`)
+          assert.ok(m.y + RIDE_HEIGHT > 1.6, `${where}: above the cab's glass (${m.y + RIDE_HEIGHT})`)
+        }
+      }
+    }
+  }
+  // The sedan's, by its numbers: one tip to the right, two side by side, four as a flame to each side, two at the middle.
+  const sedan = VEHICLE_KINDS[KIND.sedan]
+  const names = BUILD_SLOTS.exhaust.options
+  const tips = (name: string) => flamesOf(sedan, names.indexOf(name))
+  assert.deepEqual(tips('single').mouths.map((m) => +m.z.toFixed(3)), [0.52])
+  assert.deepEqual(tips('twin').mouths.map((m) => +m.z.toFixed(3)), [0.44, 0.57])
+  assert.deepEqual(tips('quad').mouths.map((m) => +m.z.toFixed(3)), [-0.505, 0.505])
+  assert.deepEqual(tips('centre twin').mouths.map((m) => +m.z.toFixed(3)), [-0.065, 0.065])
+  near(tips('single').mouths[0].x, pipesOf(sedan).x, 1e-9, 'as far behind the tail as the pipes it came with')
+  assert.ok(tips('single').mouths[0].y < pipesOf(sedan).y - 0.05, 'and lower: the tips hang under the bumper')
+  assert.equal(tips('side exit').mouths.length, 1)
+  assert.ok(tips('side exit').mouths[0].z > 0 && tips('side exit').mouths[0].x > -CAR.wheelbase / 2, 'out of the right sill, ahead of the rear wheel')
+  assert.deepEqual(flamesOf(VEHICLE_KINDS[KIND.truck], names.indexOf('stacks')).mouths.map((m) => Math.sign(m.z)), [1, -1])
+})
+
+test('BurnView on a built car: the flames at its tips, set down with its stance, blowing their way; the pool where they blow; the lamp in its own cabin', () => {
+  const kinds = [KIND.sedan, KIND.sedan, KIND.truck]
+  const view = new BurnView(uniform(1))
+  const poses = new Float32Array(kinds.length * POSE.stride)
+  setPose(poses, 0, 10, RIDE_HEIGHT, 0)
+  setPose(poses, 1, 40, RIDE_HEIGHT, -5, Math.PI / 2)
+  setPose(poses, 2, 80, RIDE_HEIGHT, 0)
+  const names = BUILD_SLOTS.exhaust.options
+  const wears: ({ exhaust: number; drop: number } | null)[] = [{ exhaust: names.indexOf('single'), drop: 0.09 }, { exhaust: names.indexOf('side exit'), drop: 0.03 }, { exhaust: names.indexOf('stacks'), drop: -0.04 }]
+  const worn = { buildOf: (i: number) => wears[i] ?? null, dropOf: (i: number) => wears[i]?.drop ?? 0 }
+  const burn = (drivings: number[], from: number): void => { for (let t = from; t <= from + 0.5; t += 1 / 60) view.sync(poses, kinds, drivings, drivings.map(() => BURNING), t, true, worn) }
+
+  // One tip under the tail to the right: one flame there, lowered with the body; the slot's other flame has no size.
+  burn([0], 0)
+  const single = flamesOf(VEHICLE_KINDS[KIND.sedan], wears[0]!.exhaust).mouths[0]
+  const one = instance(view.flames, 0)
+  near(one.at.x, 10 + single.x, 1e-5); near(one.at.y, RIDE_HEIGHT + single.y - 0.09, 1e-5); near(one.at.z, single.z, 1e-5)
+  assert.ok(one.scale.x > 0.5)
+  near(one.x.x, 1, 1e-6, 'blowing back')
+  assert.equal(instance(view.flames, 1).scale.length(), 0, 'one mouth, one flame')
+  const pool = instance(view.pool, 0)
+  near(pool.at.x, 10 + single.x - FLAME.pool.behind, 1e-5, 'the light behind the tip')
+  near(pool.at.z, single.z, 1e-5, 'and to its side of the car')
+
+  // The same car as the fleet draws it (no build): the two pipes it came with, at their own height.
+  view.sync(poses, kinds, [0], [BURNING], 0.6, true, { buildOf: () => null, dropOf: () => 0 })
+  const stock = pipesOf(VEHICLE_KINDS[KIND.sedan])
+  near(instance(view.flames, 0).at.y, RIDE_HEIGHT + stock.y, 1e-5)
+  assert.ok(instance(view.flames, 1).scale.x > 0.5, 'two flames again')
+
+  // A side exit on a car turned a quarter turn (its right is the world's −x): the flame blows out to its right, from
+  // under the sill, and the pool lies beside the car on that side, lengthways across it.
+  burn([1], 1)
+  const side = flamesOf(VEHICLE_KINDS[KIND.sedan], wears[1]!.exhaust).mouths[0]
+  const out = instance(view.flames, 0)
+  near(out.at.x, 40 + side.z, 1e-4); near(out.at.z, -5 - side.x, 1e-4); near(out.at.y, RIDE_HEIGHT + side.y - 0.03, 1e-5)
+  // The flame's own −x is the way it blows: the car's right.
+  near(-out.x.x, 1, 1e-6, 'out to the car\'s right (the world\'s +x after a quarter turn)')
+  near(out.x.z, 0, 1e-6)
+  assert.equal(instance(view.flames, 1).scale.length(), 0)
+  const beside = instance(view.pool, 0)
+  near(beside.at.x, 40 + side.z + FLAME.pool.behind, 1e-4, 'beside the car, where the flame blows')
+  near(beside.at.z, -5 - side.x, 1e-4)
+  near(Math.abs(beside.x.x), 1, 1e-6, 'lying the flame\'s way')
+  near(beside.scale.x, FLAME.pool.length, 1e-5)
+
+  // Stacks on the truck, its body raised: a flame up out of each, above the cab; the light round the car beneath.
+  burn([2], 2)
+  const stacks = flamesOf(VEHICLE_KINDS[KIND.truck], wears[2]!.exhaust).mouths
+  for (const [i, m] of stacks.entries()) {
+    const up = instance(view.flames, i)
+    near(up.at.x, 80 + m.x, 1e-5); near(up.at.y, RIDE_HEIGHT + m.y + 0.04, 1e-5); near(up.at.z, m.z, 1e-5)
+    near(-up.x.y, 1, 1e-6, 'blowing up')
+    assert.ok(up.scale.x > 0.5)
+  }
+  const under = instance(view.pool, 0)
+  near(under.at.x, 80 + stacks[0].x, 1e-5); near(under.at.z, 0, 1e-5); near(under.at.y, FLAME.pool.lift, 1e-5)
+
+  // The lamp: a built car is not the fleet's instance, so its own material carries it (the same light, cabinLampLight).
+  const fleet = new FleetView(kinds, kinds.map(() => 0x808080), uniform(0))
+  const built = new BuiltCars(fleet, kinds.map(() => 0x808080), uniform(0))
+  assert.equal(built.dress(1, { ...STOCK, exhaust: names.indexOf('twin'), ride: 2 }), true)
+  const lampOf = (index: number): number => (built as unknown as { cars: ({ index: number; uniforms: { burn: { value: number } } } | null)[] }).cars.find((c) => c?.index === index)!.uniforms.burn.value
+  assert.equal(lampOf(1), 0)
+  const heat = [0.25, 0.75]
+  const of = { heat: (k: number) => heat[k] ?? 0 }
+  built.cabinLamps([0, 1], of)
+  assert.equal(lampOf(1), 0.75, 'the second player drives the built sedan: their slot\'s level')
+  built.cabinLamps([1, -1], of)
+  assert.equal(lampOf(1), 0.25, 'whichever player drives it')
+  built.cabinLamps([0, 2], of)
+  assert.equal(lampOf(1), 0, 'dark once nobody drives it')
+  // The flames read what the built cars hold, as the engine hands it over: the tips and the drop of the car dressed.
+  view.sync(poses, kinds, [1], [BURNING], 3, true, built)
+  const twin = flamesOf(VEHICLE_KINDS[KIND.sedan], names.indexOf('twin')).mouths
+  near(instance(view.flames, 0).at.y, RIDE_HEIGHT + twin[0].y - built.dropOf(1), 1e-5)
+  assert.ok(built.dropOf(1) > 0)
+  built.dispose()
 })
