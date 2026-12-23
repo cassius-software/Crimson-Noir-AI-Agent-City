@@ -108,6 +108,9 @@ test('where each file comes from is what the notices say, and the installed runt
   assert.ok(!(SOURCES.model.package in pkg.dependencies) && !(SOURCES.model.package in (pkg.devDependencies ?? {})))
   assert.ok(!existsSync(new URL(`../../node_modules/${SOURCES.model.package}`, import.meta.url)))
   assert.equal(readFileSync(SOURCES.tokens).length, speechFile('tokens').bytes)
+  // Every app build checks the vocabulary against the pin, on Windows runners too, so git converts no line end in it.
+  assert.match(read('../../.gitattributes'), /^third_party\/moonshine-tiny-en\/tokens\.json -text$/m)
+  assert.equal(readFileSync(SOURCES.tokens).includes(0x0d), false)
   // Every licence it places exists, and they are the six the notices promise beside the pack.
   assert.deepEqual(tool.LICENCE_FILES.map(([name]) => name), ['MODEL-LICENSE', 'MODEL-NOTICE', 'RUNTIME-LICENSE', 'RUNTIME-NOTICE', 'RUNTIME-ThirdPartyNotices.txt', 'RUNTIME-EMSCRIPTEN-NOTICES.txt'])
   for (const [name, src] of tool.LICENCE_FILES) assert.ok(readFileSync(src).length > 500, `${name} is there`)
