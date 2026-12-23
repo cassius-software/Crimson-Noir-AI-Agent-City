@@ -12,7 +12,7 @@ export const BRAND = {
   /** The name where the full one does not fit: the phone HUD, the home-screen label, the HAL handshake. */
   short: 'Crimson Noir',
   tagline: 'An enterprise in the palm of your hands.',
-  version: '1.0.0-stable-beta',
+  version: '1.2.0-stable-beta',
   /** Host name in the terminal prompt and `uname`, and the start of a recording's file name. */
   host: 'crimson-noir',
 } as const

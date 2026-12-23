@@ -5,6 +5,10 @@ Written under the operator's Phase 13 protocol ("if you approach limits, write y
 
 ## Where things stand (updated as work lands)
 
+- The second stable beta (2026-12): the product version is 1.2.0-stable-beta, for the release tag
+  `v1.2.0-stable-beta` (the owner's choice, 2026-12-20; it sorts above every earlier tag). `CHANGELOG.md` lists what it
+  holds under that heading, and the release's notes say what CI showed on the tagged commit. The tag is made by
+  `build-release.yml` ("Run workflow" with the tag as its input) on the owner's word, never by an agent on its own.
 - The Ring-0 action gate (`02_Define_The_Rules/ring0Gate.ts`, 2026-10-29): every ask, every `ACTION:` line and every
   allowed action passes one deterministic gate ranked under the Zeroth Law and the kernel's three; the engine vouches
   for the air gap, the keeper and the operator tier call it, the onboarding voice screens a rewording with it, and
@@ -15,7 +19,7 @@ Written under the operator's Phase 13 protocol ("if you approach limits, write y
   memory, long-task telemetry, the version and the changelog; PRs #20 to #23) is merged into main and released as
   `v1.0.0-stable-beta` on 2026-10-12 from 6a6b3ff (run 38195437087: proofs, two identical bakes, both QEMU boots, the
   eight OS files; `BOOTX64.EFI` is byte for byte v1.1.0's, SHA-256 74bbd347…, since no OS source changed). The product
-  version is 1.0.0-stable-beta (from 1.4.0, as directed; it sorts below the earlier tags) and `CHANGELOG.md` records
+  version was then 1.0.0-stable-beta (from 1.4.0, as directed; it sorts below the earlier tags) and `CHANGELOG.md` records
   every release. The Windows app did not reach that release on its own: the release workflow made the tag with its
   own token, for which GitHub starts no tag-push run; windows-app.yml now takes the tag as an input and
   build-release.yml dispatches it. Phase 21 (the V2 overhaul: rain mode, Lakefront Metro, the zero-copy bridge;
