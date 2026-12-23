@@ -21,6 +21,25 @@ import { micDefault, type MicPlace } from '../04_Connect_Hardware/microphone.ts'
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
 const APP = read('../App.tsx')
+/** The page's one speech engine (App.tsx PAGE_SPEECH): where its pack comes from is speechPack.ts speechFrom's. */
+const PAGE_SPEECH_RE = new RegExp([
+  /const PAGE_SPEECH = once\(\(\) => \{\n/,
+  /\s+const linked = document\.querySelector\('link\[rel="manifest"\]'\) !== null\n/,
+  /\s+const from = speechFrom\(pageEnv\(\)\.native, window\.location\.protocol, linked\)\n/,
+  /\s+const app = from === 'app' \|\| from === 'shell'\n/,
+  /\s+return new SpeechEngine\(\{\n/,
+  /\s+fetch: \(from === 'shell' \? shellSpeechFetch\(\) : null\) \?\? siteFetch,\n/,
+  /\s+worker: speechWorker,\n/,
+  /\s+served: \(\) => from !== null,\n/,
+  /\s+\.\.\.\(app \? \{ none: APP_NO_SPEECH \} : \{\n/,
+  /\s+link: \(\) => readLink\(navigator\),\n/,
+  /\s+unknown: \(\) => \(typeof matchMedia === 'function' && matchMedia\('\(pointer: coarse\)'\)\.matches\n/,
+  /\s+\? 'this browser does not say whether this device is on mobile data'\n/,
+  /\s+: null\),\n/,
+  /\s+\}\),\n/,
+  /\s+store: speechStore\(typeof caches === 'undefined' \? null : caches\),\n/,
+  /\s+\}\)\n\}\)/,
+].map((r) => r.source).join(''))
 const HUD = read('./Hud.tsx')
 const CONCIERGE = read('./Concierge.tsx')
 const ENGINE = read('./engine.ts')
@@ -128,7 +147,8 @@ test('the console\'s help for mic is true in a browser and in every app: a first
 
 test('the page\'s own recogniser: one per page over the site\'s own fetch; sentences reach it only while it reads and only when Sloane is not speaking; what it reads goes the recruiter\'s way, vouched for', () => {
   assert.match(APP, /^import SpeechWorker from '\.\/09_Cognition\/speech\.worker\.ts\?worker&inline'$/m, 'the worker is bundled into the page')
-  assert.match(APP, /const PAGE_SPEECH = once\(\(\) => new SpeechEngine\(\{\n\s+fetch: siteFetch,\n\s+worker: speechWorker,\n\s+served: \(\) => \/\^https\?:\$\/\.test\(window\.location\.protocol\) && document\.querySelector\('link\[rel="manifest"\]'\) !== null,\n\s+link: \(\) => readLink\(navigator\),\n\s+unknown: \(\) => \(typeof matchMedia === 'function' && matchMedia\('\(pointer: coarse\)'\)\.matches \? 'this browser does not say whether this device is on mobile data' : null\),\n\s+store: speechStore\(typeof caches === 'undefined' \? null : caches\),\n\}\)\)/, 'one engine, fetching only through siteFetch (the page\'s own site)')
+  assert.match(APP, PAGE_SPEECH_RE,
+    'one engine, fetching only through siteFetch (the page\'s own site) or, in an app on tauri:, the shell\'s read')
   assert.equal(APP.match(/new SpeechEngine\(/g)?.length, 1)
   assert.equal(APP.match(/new SpeechWorker\(/g)?.length, 1)
   assert.match(APP, /const hearing = \(\): void => mic\.hear\(speech\.ready && !browserLive\(\)\)/, 'the microphone hands sentences over only while the page\'s own recogniser is the one reading')
