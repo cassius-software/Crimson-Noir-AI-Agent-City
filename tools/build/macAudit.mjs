@@ -8,7 +8,7 @@
  * notice, and the binary inside, which runs that model in the app's own process (src-tauri/src/runner.rs over
  * native/llm: llama.cpp, statically linked into both slices). It is linuxAudit.mjs's twin for Mach-O, and takes that
  * file's lists of what must not be inside (download, Hugging Face cache, HTTP and subprocess code of llama.cpp's common
- * library, cpp-httplib, OpenSSL, curl, network calls), so the two platforms are held to the same list. Six commands,
+ * library, cpp-httplib, OpenSSL, curl, network calls), so the two platforms are held to the same list. Seven commands,
  * each exiting 1 with every problem named; `--app` takes the .app or the folder that holds it, and the binary is the
  * one its Info.plist names (CFBundleExecutable), or `--binary`:
  *   package --app <app> --file <model file> --bytes <n> [--dmg <file>] [--zip <file>]
@@ -43,15 +43,23 @@
  *     flag, and the x86_64 build includes no Metal and compiles ggml's CPU code with SSE4.2, AVX, AVX2, FMA, F16C and
  *     BMI2; in the binary (lipo -thin), the arm64 slice carries Metal's embedded shader library and the x86_64 slice
  *     carries none of it.
- * The tools are macOS's own (otool, lipo, nm, hdiutil, unzip), run with argument vectors, never a shell; OTOOL, LIPO and
- * NM name others (LLVM's llvm-otool, llvm-lipo and llvm-nm print as Apple's do), which src/macAudit.test.ts uses on
- * Linux. The map is read in both of Apple's forms of an archive member: classic ld64's `lib.rlib(member.o)`, which
- * ld64.lld also writes, and ld-prime's `lib.rlib[N](member.o)` (Xcode 15 on, the linker of the CI runner), which
- * only a fixture and ld64.lld's maps rewritten to it show here: no real ld-prime map has been read.
- * .github/workflows/build-matrix.yml runs every command in the macOS job after the build, before any upload.
+ *   microphone --app <app> | --ipa <file> | --plist <file>
+ *     The app's Info.plist gives NSMicrophoneUsageDescription, the sentence the system shows when the app first asks
+ *     for the microphone, word for word as src-tauri/Info.plist gives it (Tauri merges that file into the macOS and
+ *     iOS apps' own). The plist is Contents/Info.plist in a macOS .app, Info.plist at the top of an iOS one,
+ *     Payload/<name>.app/Info.plist inside an .ipa, or the file named; a binary plist (the .ipa's is one) is read
+ *     through plutil -convert xml1.
+ * The tools are macOS's own (otool, lipo, nm, hdiutil, unzip, plutil), run with argument vectors, never a shell;
+ * OTOOL, LIPO, NM and PLUTIL name others (LLVM's llvm-otool, llvm-lipo and llvm-nm print as Apple's do), which
+ * src/macAudit.test.ts uses on Linux. The map is read in both of Apple's forms of an archive member: classic ld64's
+ * `lib.rlib(member.o)`, which ld64.lld also writes, and ld-prime's `lib.rlib[N](member.o)` (Xcode 15 on, the linker
+ * of the CI runner), which only a fixture and ld64.lld's maps rewritten to it show here: no real ld-prime map has
+ * been read.
+ * .github/workflows/build-matrix.yml runs every command in the macOS job after the build, before any upload, and
+ * `microphone --ipa` in the iOS job, which is best effort.
  * What breaks if it is removed? A macOS app without the model, its licence or its notice, with one slice missing, a
- * Homebrew library, a newer macOS than promised, Metal in the Intel slice, or the download, HTTP or subprocess code of
- * llama.cpp's common library inside, would reach the release unseen.
+ * Homebrew library, a newer macOS than promised, Metal in the Intel slice, the download, HTTP or subprocess code of
+ * llama.cpp's common library inside, or no sentence for the microphone, would reach the release unseen.
  */
 import { spawnSync } from 'node:child_process'
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
@@ -153,6 +161,43 @@ export function assetProblems(name, size, bytes) {
   if (!(size > Math.floor((bytes / 10) * 9))) problems.push(`${name} is ${size} bytes: it cannot carry the ${bytes}-byte model`)
   if (size >= ASSET_LIMIT) problems.push(`${name} is ${size} bytes: GitHub takes no release asset of 2 GiB (${ASSET_LIMIT} bytes) or more`)
   return problems
+}
+
+/** The Info.plist key whose sentence the system shows when the app first asks for the microphone. */
+export const USAGE_KEY = 'NSMicrophoneUsageDescription'
+
+/** Pure. XML's five named entities and its numeric ones, as the text they stand for. */
+function xmlText(s) {
+  const named = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
+  return s.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(lt|gt|amp|quot|apos));/g, (_, hex, dec, name) => (name ? named[name] : String.fromCodePoint(parseInt(hex ?? dec, hex ? 16 : 10))))
+}
+
+/**
+ * Pure. The string an XML plist gives `key`: its text (entities read), '' for an empty <string/>, or null where the
+ * plist does not give the key a string. Comments are skipped.
+ */
+export function plistString(xml, key) {
+  const body = xml.replace(/<!--[\s\S]*?-->/g, '')
+  const m = new RegExp(`<key>${key}</key>\\s*(?:<string>([^<]*)</string>|<string\\s*/>)`).exec(body)
+  return m ? xmlText(m[1] ?? '') : null
+}
+
+/** The microphone's sentence as the app gives it: src-tauri/Info.plist's, which Tauri merges into the built apps. */
+export const MIC_SENTENCE = plistString(readFileSync(join(ROOT, 'src-tauri', 'Info.plist'), 'utf8'), USAGE_KEY)
+
+/** Pure. What is wrong with the microphone's sentence a built app's Info.plist gives (`found`, plistString's). */
+export function usageProblems(name, found, want = MIC_SENTENCE) {
+  if (found === null) return [`${name} has no ${USAGE_KEY}: src-tauri/Info.plist was not merged into it, and the system has no sentence to show when the app asks for the microphone`]
+  if (found.trim() === '') return [`${name} gives an empty ${USAGE_KEY}`]
+  if (found !== want) return [`${name} gives ${USAGE_KEY} ${JSON.stringify(found)}, not src-tauri/Info.plist's ${JSON.stringify(want)}`]
+  return []
+}
+
+/** Pure. The app's own Info.plist among an .ipa's entries (`unzip -Z1`): Payload/<name>.app/Info.plist, exactly one. */
+export function ipaPlistEntry(entries) {
+  const found = entries.filter((e) => /^Payload\/[^/]+\.app\/Info\.plist$/.test(e))
+  if (found.length !== 1) throw new Error(`expected one Payload/<name>.app/Info.plist in the .ipa, found ${found.length}`)
+  return found[0]
 }
 
 /** Pure. The executable an Info.plist names (CFBundleExecutable), or null. */
@@ -347,7 +392,7 @@ export function detachArgs(mount) {
 
 // ---- Running the tools --------------------------------------------------------------------------------------------
 
-const TOOL = { otool: process.env.OTOOL || 'otool', lipo: process.env.LIPO || 'lipo', nm: process.env.NM || 'nm' }
+const TOOL = { otool: process.env.OTOOL || 'otool', lipo: process.env.LIPO || 'lipo', nm: process.env.NM || 'nm', plutil: process.env.PLUTIL || 'plutil' }
 
 function run(cmd, argv) {
   const r = spawnSync(cmd, argv, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
@@ -530,6 +575,38 @@ async function slicesCmd(args) {
   return problems
 }
 
+/** An Info.plist's text as XML: as it is, or through plutil where it is a binary plist. */
+function plistText(file) {
+  const bytes = readFileSync(file)
+  if (bytes.subarray(0, 8).toString('latin1') !== 'bplist00') return bytes.toString('utf8')
+  return run(TOOL.plutil, ['-convert', 'xml1', '-o', '-', file])
+}
+
+/** The Info.plist `microphone` reads: --plist, the one inside --ipa (unzipped into a folder of its own), or --app's. */
+function micPlist(args) {
+  if (args.one('plist')) return resolve(args.one('plist'))
+  if (args.one('ipa')) {
+    const ipa = resolve(args.one('ipa'))
+    const entry = ipaPlistEntry(run('unzip', ['-Z1', ipa]).split('\n').map((l) => l.trim()).filter(Boolean))
+    const dir = mkdtempSync(join(tmpdir(), 'mac-audit-ipa-'))
+    args.cleanup.push(dir)
+    // unzip reads a name as a pattern: [, * and ? are written as classes of one, so they match only themselves.
+    run('unzip', ['-q', '-o', ipa, entry.replace(/[[*?]/g, '[$&]'), '-d', dir])
+    return join(dir, entry)
+  }
+  if (!args.one('app')) throw new Error('microphone needs --app, --ipa or --plist')
+  const app = findApp(args.one('app'))
+  for (const p of [join(app, 'Contents', 'Info.plist'), join(app, 'Info.plist')]) if (statSync(p, { throwIfNoEntry: false })?.isFile()) return p
+  throw new Error(`${app} has no Contents/Info.plist (a macOS app) or Info.plist (an iOS app)`)
+}
+
+async function microphoneCmd(args) {
+  const plist = micPlist(args)
+  const found = plistString(plistText(plist), USAGE_KEY)
+  console.log(`${plist}: ${USAGE_KEY} ${found === null ? 'missing' : JSON.stringify(found)}`)
+  return usageProblems(plist, found)
+}
+
 /** The command line: repeated flags kept in order. */
 function parseArgs(argv) {
   const flags = new Map()
@@ -542,12 +619,12 @@ function parseArgs(argv) {
   return { get: (k) => flags.get(k) ?? [], one: (k) => flags.get(k)?.[0], cleanup: [] }
 }
 
-export const USAGE = 'usage: node tools/build/macAudit.mjs package --app <app> --file <model> --bytes <n> [--dmg <file>] [--zip <file>] | archs --app <app> | libraries --app <app> | minos --app <app> [--max 11.0] | symbols --app <app> --map <file> --map <file> | slices --app <app> --target <dir>'
+export const USAGE = 'usage: node tools/build/macAudit.mjs package --app <app> --file <model> --bytes <n> [--dmg <file>] [--zip <file>] | archs --app <app> | libraries --app <app> | minos --app <app> [--max 11.0] | symbols --app <app> --map <file> --map <file> | slices --app <app> --target <dir> | microphone --app <app>|--ipa <file>|--plist <file>'
 
 export async function main(argv) {
   const [command, ...rest] = argv
   const args = parseArgs(rest)
-  const commands = { package: packageCmd, archs: archsCmd, libraries: librariesCmd, minos: minosCmd, symbols: symbolsCmd, slices: slicesCmd }
+  const commands = { package: packageCmd, archs: archsCmd, libraries: librariesCmd, minos: minosCmd, symbols: symbolsCmd, slices: slicesCmd, microphone: microphoneCmd }
   if (!Object.hasOwn(commands, command)) {
     console.error(USAGE)
     return 2

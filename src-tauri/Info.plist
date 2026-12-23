@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+  SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+  Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+  Why does this file exist? It is what the macOS app and the iOS app add to the Info.plist Tauri writes for them: the
+  sentence the system shows when the app first asks for the microphone. Tauri's command line merges this file into
+  both (the macOS bundle when built on a Mac, and the Xcode project of `tauri ios build`); only the keys written here
+  are added, so the bundle's name, identifier and versions stay Tauri's. tools/build/macAudit.mjs `microphone`
+  checks the built macOS app and the .ipa for the sentence (.github/workflows/build-matrix.yml).
+  What breaks if it is removed? The macOS and iOS apps ask for the microphone without the sentence those systems
+  want shown first (what they then do, a refusal or the app stopped, has not been tried here).
+-->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The city hears what you say to the people in it, and only while its microphone switch is on.</string>
+</dict>
+</plist>

@@ -30,7 +30,7 @@ import type { LookBridge, ModelBridge, NetBridge, PendingAct, TerminalBridge } f
 import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
-import { HUSHED_DETAIL, isOpen as micIsOpen, Microphone, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
+import { isOpen as micIsOpen, Microphone, micEnv, micPlace, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
@@ -76,7 +76,7 @@ import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
-import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
+import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -1076,11 +1076,16 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [roster] = useState(() => new Roster())
   const [agents, setAgents] = useState(() => roster.list())
   useEffect(() => roster.onChange(() => setAgents(roster.list())), [roster])
-  // The microphone (04_Connect_Hardware/microphone.ts): opened as the city starts (MIC_OPEN_BY_DEFAULT, the one line)
-  // unless the visitor muted it or said no at the browser's prompt on an earlier visit; the pill, V, the right stick's
-  // click and the Menu's item mute and unmute it, the switch kept between visits; one per shell, disposed with it. The
-  // engine hands the presses here and never opens one itself.
-  const [mic] = useState(() => new Microphone())
+  // The microphone (04_Connect_Hardware/microphone.ts): in a browser, opened as the city starts (MIC_OPEN_BY_DEFAULT,
+  // the one line) unless the visitor muted it or said no at the browser's prompt on an earlier visit; in an app (Tauri,
+  // as pageEnv's `native` tells), opened as it starts too (MIC_OPEN_IN_APPS), and its words name the app and the
+  // settings of the system the user agent names. The pill, V, the right stick's click and the Menu's item mute and
+  // unmute it, the switch kept between visits; one per shell, disposed with it. The engine hands the presses here and
+  // never opens one itself.
+  const [mic] = useState(() => {
+    const env = pageEnv()
+    return new Microphone(micEnv(), undefined, undefined, micPlace(env.native, platformOf(env.ua, env.touchPoints, env.standalone).os))
+  })
   const onMic = useCallback(() => { void mic.toggle() }, [mic])
   // Closed, not disposed, on unmount: React's development double mount runs this cleanup and then the shell again with
   // the same microphone, which must still open; close() drops any open still in flight and releases the device.
@@ -1640,7 +1645,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           // The screen reader's line (announcer.ts): the district, a vehicle beside you, a seat taken or left, a toast.
           if (accessRef.current.announce) { const said = announcer.next(s, now); if (said) s.customer.announce = said }
           // The microphone's pill: its phase, Sloane speaking over it, which detector, and whether words are recognised.
-          s.supplier.voice = { phase: mic.phase, detail: mic.silent ? mic.silentDetail : mic.hushed ? HUSHED_DETAIL : mic.state.detail, speaking: speaker.speaking, path: mic.path, words: (recruiter !== null && recruiter.mic.state === 'listening') || (mic.hearing && PAGE_SPEECH().ready), silent: mic.silent, hushed: mic.hushed, note: speechNote(PAGE_SPEECH().state), speech: PAGE_SPEECH().word(), said: performance.now() - said.at < SAID_MS ? said.text : '', heard: said.n, heardText: said.text }
+          s.supplier.voice = { phase: mic.phase, detail: mic.silent ? mic.silentDetail : mic.hushed ? mic.hushedDetail : mic.state.detail, speaking: speaker.speaking, path: mic.path, words: (recruiter !== null && recruiter.mic.state === 'listening') || (mic.hearing && PAGE_SPEECH().ready), silent: mic.silent, hushed: mic.hushed, note: speechNote(PAGE_SPEECH().state), speech: PAGE_SPEECH().word(), said: performance.now() - said.at < SAID_MS ? said.text : '', heard: said.n, heardText: said.text }
           // The team at work (08_Swarm/team.ts; Sloane's, or the first walk's swarm): its lanes for the Concierge, its one line for the MIC chip.
           if (crew) { s.supplier.lanes = crew.lines(); s.supplier.team = crew.line() }
           if (recruiter) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, activityText(answering, engine.speaking, modelPhase ?? keepLine))
@@ -1922,7 +1927,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           talk = null
           e.onTalk = null
         }
-        // The microphone opens as the city starts: on a first visit (the one line), or as the visitor left it (on, not muted).
+        // The microphone opens as the city starts: on a first visit in a browser (the one line) or an app's first
+        // launch (its own line, MIC_OPEN_IN_APPS), or as the visitor left it (on, not muted).
         if (mic.opensAtBoot()) { unasked = true; void mic.listen() }
         // The operator's progression (progress.ts, the page's one keeper). The city's own deeds earn into it: the engine
         // says which (a boarding, the clock, ghost and rain keys), someone recruited arriving, a spoken request understood.
