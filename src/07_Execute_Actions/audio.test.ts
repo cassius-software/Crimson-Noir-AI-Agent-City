@@ -18,13 +18,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Euler, Vector3 } from 'three'
 import {
-  APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
-  dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, engineWave, listenerBasis, muffle, murmurLayout, murmurLevel,
+  APS, BabbleRender, CABIN, CAPTION_REFRESH, CHIME, CUE, ENGINE, MURMUR, OCCLUSION, PING, REVERB, SPEECH, SYNTH_RATE, TRAIN, VOICE, Soundscape, assignVoices, carLoudness, carTimbre, distanceGain,
+  dopplerFactor, engineCutoff, engineLevel, engineLoad, engineRpm, listenerBasis, muffle, murmurLayout, murmurLevel,
   murmurSwell, pingLength, renderBabble, renderNoise, renderPing, renderSignalTone, selectGear, signalToneLength, tyreCutoff, tyreLevel,
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
+  BEHIND, ECHO, behindCutoff, behindLevel, echoDelay, shadeOf,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
+import { CAR, KIND } from './car.ts'
+import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
+import { SPEAKERS, ringGains } from './speakers.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { AUDIBLE_RADIUS } from '../03_Spawn_Agents/skills.ts'
@@ -314,19 +318,6 @@ test('voice assignment over a busy minute: stable slots, min hold honoured, few 
   assert.ok(changes / 60 < 2, `${(changes / 60).toFixed(2)} voice changes per second`)
 })
 
-test('engine wave: the firing order dominates; phases spread; no DC', () => {
-  const { real, imag } = engineWave()
-  assert.equal(real.length, ENGINE.harmonics + 1)
-  assert.equal(real[0], 0)
-  assert.equal(imag[0], 0)
-  const amp = (k: number) => Math.hypot(real[k], imag[k])
-  for (let k = 1; k <= ENGINE.harmonics; k++) if (k !== 4) assert.ok(amp(4) > amp(k), `harmonic ${k}`)
-  assert.ok(amp(8) > amp(6) && amp(8) > amp(7), 'second firing harmonic above its neighbours')
-  let aligned = 0
-  for (let k = 1; k <= 16; k++) if (Math.abs(real[k]) < 1e-9) aligned++
-  assert.ok(aligned < 4, 'phases are spread, not all sines')
-})
-
 test('noise buffer: bounded, zero-mean, deterministic', () => {
   const a = new Float32Array(48000), b = new Float32Array(48000)
   renderNoise(a, 9)
@@ -465,15 +456,46 @@ class FakeParam {
 class FakeNode {
   readonly ctx: FakeContext
   readonly outputs: FakeNode[] = []
+  /** Every connection to a node again, with the output it leaves by and the input it joins (0 where none was named). */
+  readonly links: { to: FakeNode; output: number; input: number }[] = []
   constructor(ctx: FakeContext) { this.ctx = ctx; ctx.nodes.push(this) }
-  connect(n: FakeNode): undefined {
-    this.outputs.push(n)
+  /** What this node modulates (a connection to an AudioParam, not to a node). */
+  readonly drives: FakeParam[] = []
+  connect(n: FakeNode | FakeParam, output = 0, input = 0): undefined {
+    if (n instanceof FakeParam) this.drives.push(n)
+    else { this.outputs.push(n); this.links.push({ to: n, output, input }) }
     return undefined // older WebKit returns nothing: chains must not be relied on
   }
-  disconnect() { this.outputs.length = 0 }
+  disconnect() { this.outputs.length = 0; this.links.length = 0 }
+}
+/** A node's channel settings, where the graph set any (every real node has them; the fakes keep only what was set). */
+const channelsOf = (n: FakeNode) => { const c = n as unknown as { channelCount?: number; channelCountMode?: string; channelInterpretation?: string }; return [c.channelCount, c.channelCountMode, c.channelInterpretation] }
+/**
+ * The context's output. It says how many channels it has only when FakeContext.six is set (an older engine says
+ * nothing), takes no more than it has, and takes none at all when `stubborn`.
+ */
+class FakeOutput extends FakeNode {
+  static stubborn = false
+  maxChannelCount?: number
+  channelInterpretation = 'speakers'
+  #count = 2
+  get channelCount(): number { return this.#count }
+  set channelCount(n: number) {
+    if (FakeOutput.stubborn || !(n >= 1 && n <= (this.maxChannelCount ?? 2))) throw new Error('IndexSizeError: the channel count is outside the output\'s own')
+    this.#count = n
+  }
+}
+/** Channels joined into one stream and split out of one (a surround output), present only when FakeContext.six is set. */
+class FakeMerger extends FakeNode {
+  readonly ways: number
+  constructor(ctx: FakeContext, ways: number) { super(ctx); this.ways = ways }
+}
+class FakeSplitter extends FakeNode {
+  readonly ways: number
+  constructor(ctx: FakeContext, ways: number) { super(ctx); this.ways = ways }
 }
 class FakeGain extends FakeNode { gain = new FakeParam(1) }
-class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); Q = new FakeParam(1) }
+class FakeBiquad extends FakeNode { type = 'lowpass'; frequency = new FakeParam(350); Q = new FakeParam(1); gain = new FakeParam(0) }
 class FakeCompressor extends FakeNode { threshold = new FakeParam(-24); knee = new FakeParam(30); ratio = new FakeParam(12) }
 class FakePanner extends FakeNode {
   panningModel = 'equalpower'; distanceModel = 'inverse'; refDistance = 1; rolloffFactor = 1; maxDistance = 10000
@@ -521,7 +543,24 @@ class LegacyPanner extends FakeNode {
 }
 
 /** A convolver (the room's tail), present only when FakeContext.reverb is set: the default graph stays dry. */
-class FakeConvolver extends FakeNode { buffer: FakeBuffer | null = null; normalize = true }
+class FakeConvolver extends FakeNode {
+  normalize = true
+  /** Set to refuse every impulse, as an engine with a rule of its own might. */
+  static refuse = false
+  #buffer: FakeBuffer | null = null
+  get buffer(): FakeBuffer | null { return this.#buffer }
+  /** As every browser does: an impulse at any rate but the context's own is refused outright (a source would resample). */
+  set buffer(b: FakeBuffer | null) {
+    if (b && (FakeConvolver.refuse || b.sampleRate !== this.ctx.sampleRate)) throw new Error(`NotSupportedError: the buffer sample rate of ${b.sampleRate} does not match the context rate of ${this.ctx.sampleRate} Hz`)
+    this.#buffer = b
+  }
+}
+/** A delay line (a car's echo off a facade), present only when FakeContext.delays is set. */
+class FakeDelay extends FakeNode {
+  delayTime = new FakeParam(0)
+  readonly max: number
+  constructor(ctx: FakeContext, max: number) { super(ctx); this.max = max }
+}
 /** A MediaStream source (a peer's voice), present only when FakeContext.streams is set. */
 class FakeStreamSource extends FakeNode {
   readonly stream: unknown
@@ -535,6 +574,10 @@ class FakeContext {
   /** Newer engines only: a ConvolverNode, a MediaStreamAudioSourceNode. Off by default, so every existing count is exact. */
   static reverb = false
   static streams = false
+  static delays = false
+  /** The output's channels, 0: it does not say (two, as ever). `bare`: it has them, but no node to join or split them. */
+  static six = 0
+  static bare = false
   state: 'suspended' | 'running' | 'closed' | 'interrupted' = 'suspended'
   currentTime = 0
   readonly sampleRate = 48000
@@ -545,13 +588,23 @@ class FakeContext {
   readonly options: unknown
   createConvolver?: () => FakeConvolver
   createMediaStreamSource?: (stream: unknown) => FakeStreamSource
+  createDelay?: (max?: number) => FakeDelay
+  createChannelMerger?: (ways?: number) => FakeMerger
+  createChannelSplitter?: (ways?: number) => FakeSplitter
   constructor(options?: unknown) {
     FakeContext.instances.push(this)
     this.options = options
-    this.destination = new FakeNode(this)
+    const output = new FakeOutput(this)
+    this.destination = output
+    if (FakeContext.six) output.maxChannelCount = FakeContext.six
+    if (FakeContext.six && !FakeContext.bare) {
+      this.createChannelMerger = (ways = 6) => new FakeMerger(this, ways)
+      this.createChannelSplitter = (ways = 6) => new FakeSplitter(this, ways)
+    }
     this.listener = FakeContext.legacy ? new LegacyListener() : new ParamListener()
     if (FakeContext.reverb) this.createConvolver = () => new FakeConvolver(this)
     if (FakeContext.streams) this.createMediaStreamSource = (stream: unknown) => new FakeStreamSource(this, stream)
+    if (FakeContext.delays) this.createDelay = (max = 1) => new FakeDelay(this, max)
   }
   resume() { this.calls.push('resume'); if (this.state !== 'closed') this.state = 'running'; return Promise.resolve() }
   suspend() { this.calls.push('suspend'); if (this.state !== 'closed') this.state = 'suspended'; return Promise.resolve() }
@@ -600,6 +653,10 @@ function withFakes(fn: (doc: FakeDocument) => void | Promise<void>, legacy = fal
       FakeContext.legacyPanners = false
       FakeContext.reverb = false
       FakeContext.streams = false
+      FakeContext.delays = false
+      FakeContext.six = 0
+      FakeContext.bare = false
+      FakeOutput.stubborn = false
     }
   }
 }
@@ -663,9 +720,9 @@ test('nothing is created before the gesture; unlock builds one HRTF graph and is
   assert.deepEqual(ctx.options, { latencyHint: 'balanced' })
   assert.deepEqual(s.status(), { state: 'running', voices: 0, hrtf: true, volume: 0.8 })
   const panners = ctx.of(FakePanner)
-  assert.equal(panners.length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'cars, beds, walk tones, cues, speech')
+  assert.equal(panners.length, pannersOf(VOICE.count, MURMUR.sources), 'cars (the engine and the exhaust of each), beds, walk tones, cues, speech')
   for (const p of panners) { assert.equal(p.panningModel, 'HRTF'); assert.equal(p.distanceModel, 'inverse') }
-  assert.equal(ctx.of(FakeOsc).length, VOICE.count)
+  assert.equal(ctx.of(FakeOsc).length, VOICE.count * 3, 'an engine, an exhaust and a whine a voice')
   for (const o of ctx.of(FakeOsc)) assert.ok(o.started >= 0 && o.wave !== null)
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'the babble renders after the gesture, not inside it')
   // One babble chunk per control pass, then the beds start looping the finished buffer.
@@ -907,7 +964,7 @@ test('legacy panners (no position AudioParams) are placed through setPosition()'
   s.unlock()
   const ctx = ctxOf()
   const panners = ctx.of(LegacyPanner)
-  assert.equal(panners.length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'cars, beds, walk tones, cues, speech')
+  assert.equal(panners.length, pannersOf(VOICE.count, MURMUR.sources), 'cars, beds, walk tones, cues, speech')
   const cars = [car(210, 205, 8, Math.PI / 2)]
   for (let i = 0; i < 5; i++) tick(s, frame({ cars, walk: { ew: true, ns: false }, intersection: { x: 240, z: 200 } }))
   const gv = graphOf(s) as unknown as { voices: { car: number; pan: { node: LegacyPanner } }[]; beds: { pan: { node: LegacyPanner } }[]; tonePan: { node: LegacyPanner } }
@@ -1219,7 +1276,7 @@ test('check chime: head-locked into the master, one fresh source per play, only 
     assert.equal(ch[kind].sampleRate, SYNTH_RATE)
     assert.deepEqual(ch[kind].data, expected)
   }
-  const panners = VOICE.count + MURMUR.sources + 1 + CUE.slots + 1
+  const panners = pannersOf(VOICE.count, MURMUR.sources)
   assert.equal(ctx.of(FakePanner).length, panners, 'the chime adds no panner')
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'and no source up front')
   // Its gain joins the master (the gain that feeds the limiter): not the cabin's low-pass, a panner or a reverb send.
@@ -1563,7 +1620,7 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   const rv = reverbOf(s)!
   assert.ok(rv, 'a reverb where the engine has a convolver')
   assert.equal(ctx.of(FakeConvolver).length, 1, 'one convolver per soundscape: the sends fan in')
-  assert.equal(ctx.of(FakePanner).length, VOICE.count + MURMUR.sources + 1 + CUE.slots + 1, 'the reverb adds no panner')
+  assert.equal(ctx.of(FakePanner).length, pannersOf(VOICE.count, MURMUR.sources), 'the reverb adds no panner')
   assert.equal(ctx.of(FakeBufferSource).length, VOICE.count, 'and no source')
   assert.equal(rv.convolver.normalize, false, 'the rendered impulse has unit energy: the sends alone set the wetness')
   assert.ok(reachesDestination(ctx, rv.convolver), 'the tail returns to the bus')
@@ -1578,14 +1635,16 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   tick(s, frame())
   assert.equal(bufferOf(), null)
   assert.equal(rv.key, '')
-  // The first room: set at once (nothing is wet yet), the impulse exactly acoustics.ts's at the synthesis rate.
+  // The first room: set at once (nothing is wet yet), the impulse exactly acoustics.ts's at the context's own rate
+  // (the only rate a convolver takes: the fake refuses any other, as a browser does).
   tick(s, frame({ room: CANYON }))
   const first = bufferOf()!
   assert.ok(first)
-  assert.equal(first.sampleRate, SYNTH_RATE)
-  assert.equal(first.length, impulseLength(sabineRt60(CANYON), SYNTH_RATE))
+  assert.notEqual(ctx.sampleRate, SYNTH_RATE, 'the test would prove nothing at the synthesis rate')
+  assert.equal(first.sampleRate, ctx.sampleRate)
+  assert.equal(first.length, impulseLength(sabineRt60(CANYON), ctx.sampleRate))
   const expected = new Float32Array(first.length)
-  renderImpulse(sabineRt60(CANYON), SYNTH_RATE, REVERB.seed, expected)
+  renderImpulse(sabineRt60(CANYON), ctx.sampleRate, REVERB.seed, expected)
   assert.deepEqual(first.data, expected)
   assert.equal(rv.key, roomKey(CANYON))
   // The same bucket: nothing rendered, the same buffer.
@@ -1599,7 +1658,7 @@ test('rooms: with a convolver the impulse is set once per room bucket, swapped b
   tick(s, frame({ room: OPEN }), REVERB.swap + 0.01)
   const open = bufferOf()!
   assert.ok(open !== first, 'swapped')
-  assert.equal(open.length, impulseLength(sabineRt60(OPEN), SYNTH_RATE))
+  assert.equal(open.length, impulseLength(sabineRt60(OPEN), ctx.sampleRate))
   assert.equal(rv.pendingKey, null)
   // Back in the canyon: the cached impulse, by identity.
   tick(s, frame({ room: CANYON }))
@@ -1861,8 +1920,8 @@ test('every sound start, change and stop is reported once with its position; a l
 
 // Local split screen (Design B): several soundscapes over one shared context, each in head space
 
-/** The number of panners one soundscape builds: car voices, murmur beds, the walk tones, the cues, speech. */
-const pannersOf = (voices: number, beds: number) => voices + beds + 1 + CUE.slots + 1
+/** The number of panners one soundscape builds: car voices (the engine's place and the exhaust's tips of each), murmur beds, the walk tones, the cues, speech. */
+const pannersOf = (voices: number, beds: number) => voices * 2 + beds + 1 + CUE.slots + 1
 
 test('toHeadSpace: a rigid move into the head frame, the inverse of listenerBasis, right of the head to +x and ahead to −z', () => {
   const rng = createRng(0x5ea7)
@@ -2049,4 +2108,1178 @@ test('the refusal chime plays its own buffer on the chime\'s gain, captioned as 
   assert.equal(src.buffer, ch.refused)
   assert.equal(src.outputs[0], ch.gain)
   assert.deepEqual(heard, [{ detail: 'refused', label: 'step out' }])
+}))
+
+// ---------------------------------------------------------------------------- each vehicle's own powertrain
+
+interface TrainVoice {
+  car: number; fading: boolean; gear: number; rpm: number; waves: string; pipe: number
+  pan: { node: FakePanner }; tail: { node: FakePanner }
+  freq: { param: FakeParam }; pipeFreq: { param: FakeParam }; whineFreq: { param: FakeParam }; pipeCut: { param: FakeParam }; squealCut: { param: FakeParam }
+  engineGain: { param: FakeParam }; tyreGain: { param: FakeParam }; pipeNear: { param: FakeParam }; pipeFar: { param: FakeParam }
+  raspGain: { param: FakeParam }; raspDepth: { param: FakeParam }; whineGain: { param: FakeParam }; squealGain: { param: FakeParam }
+  formants: [FakeBiquad, FakeBiquad]; raspBand: FakeBiquad; oscs: [FakeOsc, FakeOsc, FakeOsc]
+  popGain: { param: FakeParam }; popBand: FakeBiquad; airGain: { param: FakeParam }; airBand: FakeBiquad
+  wallCut: { param: FakeParam }; wallGain: { param: FakeParam }
+  echoes: [EchoView, EchoView] | null; echoIn: FakeGain | null
+}
+interface EchoView { pan: { node: FakePanner }; delay: { param: FakeParam }; gain: { param: FakeParam } }
+const trainsOf = (s: Soundscape) => (s as unknown as { graph: { voices: TrainVoice[]; waves: Record<string, [unknown, unknown, unknown]> } }).graph
+const voiceOf = (s: Soundscape, index: number): TrainVoice => trainsOf(s).voices.find((v) => v.car === index)!
+const LEVELS = ['engineGain', 'tyreGain', 'pipeNear', 'pipeFar', 'raspGain', 'raspDepth', 'whineGain', 'squealGain'] as const
+
+test('the pool\'s own numbers agree with the powertrains\': the sedan\'s engine sits where the voice always sat', () => {
+  const out = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
+  emittersOf(KIND.sedan, pipeOf(0), out)
+  assert.deepEqual(out.engine, [VOICE.nose, VOICE.height, 0])
+  assert.equal(ENGINE.fundamental, 1 / 120, 'the oscillators run at the cycle\'s rate: half the crank\'s')
+  assert.ok(VOICE.tail[0] < VOICE.tail[1] && VOICE.tail[1] < VOICE.maxDistance)
+  assert.equal(carLoudness(12), carLoudness(12, 1))
+  assert.ok(carLoudness(12, loudnessOf(POWERTRAINS.dieselSix)) > carLoudness(12) && carLoudness(12, loudnessOf(POWERTRAINS.motor)) < carLoudness(12))
+  near(carLoudness(30, 0), tyreLevel(30), 1e-12, 'a silent engine still has its tyres')
+  // The loudest pipe on the loudest engine at full voice, as the pool plays it: under the tyres' own ceiling.
+  const loudest = Math.max(...Object.values(POWERTRAINS).map((p) => exhaustLevel(p, p.redlineRpm, 1))) * Math.max(...PIPES.map((p) => p.gain)) * TRAIN.pipe
+  assert.ok(loudest > 0.5 && loudest < 0.8, `${loudest}`)
+  assert.ok(TRAIN.rasp > 0 && TRAIN.raspDepth > 0 && TRAIN.squeal > 1 && TRAIN.squealQ > 10 && TRAIN.shiftCut > 0.05 && TRAIN.shiftLoad < 0.5 && TRAIN.blip > 0.4 && TRAIN.blipTo < 0.7)
+})
+
+test('a voice takes its car\'s powertrain: the waves, the pipe\'s resonances, the engine and the exhaust in step', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const g = trainsOf(s)
+  assert.deepEqual(Object.keys(g.waves).sort(), Object.keys(POWERTRAINS).sort())
+  for (const p of Object.values(POWERTRAINS)) assert.equal(g.waves[p.id][1] === null, p.fuel === 'electric', `${p.id}: only a motor has no exhaust wave`)
+  const cars: CarSample[] = [{ ...car(206, 205, 9, 0), kind: KIND.coupe, throttle: 0.4 }, { ...car(196, 205, 0, 0), kind: KIND.coach }, car(200, 212, 9, 0)]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const coupe = voiceOf(s, 0), coach = voiceOf(s, 1), sedan = voiceOf(s, 2)
+  assert.deepEqual([coupe.waves, coach.waves, sedan.waves], ['eight', 'dieselSix', 'four'])
+  for (const [v, id] of [[coupe, 'eight'], [coach, 'dieselSix'], [sedan, 'four']] as const) {
+    assert.deepEqual(v.oscs.map((o) => o.wave), [...g.waves[id]], `${id}: the three oscillators play its waves`)
+    const p = POWERTRAINS[id]
+    for (let i = 0; i < 2; i++) {
+      assert.equal(v.formants[i].type, 'peaking')
+      assert.equal(v.formants[i].frequency.target, p.formants[i][0])
+      assert.equal(v.formants[i].gain.target, p.formants[i][1], 'the factory pipe adds no ring')
+      assert.equal(v.formants[i].Q.target, p.formants[i][2])
+    }
+    assert.equal(v.raspBand.frequency.target, p.rasp[0])
+    assert.equal(v.pipeFreq.param.target, v.freq.param.target, `${id}: one engine, two voices, one rate`)
+    assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0 && v.raspGain.param.target > 0 && v.raspDepth.param.target > 0, id)
+  }
+  // The coupe's own gearbox and revs, not the sedan's; the coach idles at its own idle.
+  const scale = carTimbre(0), eight = POWERTRAINS.eight
+  const gear = gearOf(eight, 9, 0, wheelRadiusOf(KIND.coupe), scale, 0.4)
+  assert.equal(coupe.gear, gear)
+  const doppler = dopplerFactor(206, 205 + VOICE.nose, 0, 9, 200, 205, 0, 0)
+  near(coupe.freq.param.target, rpmOf(eight, 9, gear, 0.4, wheelRadiusOf(KIND.coupe), scale) * ENGINE.fundamental * scale * doppler, coupe.freq.param.target * 0.01)
+  near(coach.freq.param.target, POWERTRAINS.dieselSix.idleRpm * ENGINE.fundamental * carTimbre(1), coach.freq.param.target * 0.012)
+  // The roughness rides the engine's own pulses: its oscillator drives the noise's gain.
+  const drives = ctxOf().of(FakeGain).filter((gn) => gn.drives.length > 0)
+  assert.equal(drives.length, VOICE.count, 'one modulator a voice')
+  for (const v of g.voices) assert.ok(v.oscs[0].outputs.some((o) => o instanceof FakeGain && o.drives.includes(v.raspGain.param as FakeParam)), 'the engine oscillator, through its depth, into the roughness gain')
+  s.dispose()
+}))
+
+test('the exhaust sounds from the tips of a car close by, and from the engine\'s place for one far off', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const out = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
+  // Heading π/2: forward is +x, so the tail is towards −x and the car's right towards +z.
+  const cars: CarSample[] = [{ ...car(204, 205, 0, Math.PI / 2), kind: KIND.sedan }, { ...car(200 + (VOICE.tail[0] + VOICE.tail[1]) / 2, 205, 0, Math.PI / 2), kind: KIND.sedan }, { ...car(200 + VOICE.tail[1] + 8, 205, 0, Math.PI / 2), kind: KIND.sedan }]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars }))
+  const close = voiceOf(s, 0), mid = voiceOf(s, 1), far = voiceOf(s, 2)
+  emittersOf(KIND.sedan, pipeOf(0), out)
+  near(close.tail.node.positionX.target, 204 + out.exhaust[0], 0.02)
+  near(close.tail.node.positionY.target, out.exhaust[1], 1e-6)
+  near(close.tail.node.positionZ.target, 205 + out.exhaust[2], 0.02)
+  assert.ok(close.tail.node.positionX.target < 204 - 2 && close.pan.node.positionX.target > 204 + 1, 'the pipe behind, the engine ahead')
+  assert.ok(close.pipeNear.param.target > 0)
+  near(close.pipeFar.param.target, 0, 1e-9)
+  assert.ok(mid.pipeNear.param.target > 0 && mid.pipeFar.param.target > 0, 'between the two, both')
+  near(mid.pipeNear.param.target, mid.pipeFar.param.target, 1e-6)
+  near(far.pipeNear.param.target, 0, 1e-9)
+  assert.ok(far.pipeFar.param.target > 0)
+  // Equal power across the hand-over: the same exhaust, whichever panner carries it.
+  near(Math.hypot(mid.pipeNear.param.target, mid.pipeFar.param.target), close.pipeNear.param.target, close.pipeNear.param.target * 0.02)
+  // A side exit is at the sill on the car's right; stacks stand up behind the cab. (A car's kind never changes under
+  // a voice: only the pipe its build wears does.)
+  cars[0] = { ...cars[0], pipe: 5 }
+  for (let i = 0; i < 40; i++) tick(s, frame({ cars }))
+  emittersOf(KIND.sedan, pipeOf(5), out)
+  near(close.tail.node.positionZ.target, 205 + out.exhaust[2], 0.02)
+  assert.ok(close.tail.node.positionZ.target > 205 + 0.5)
+  cars[0] = { ...cars[0], pipe: 6 }
+  for (let i = 0; i < 40; i++) tick(s, frame({ cars }))
+  assert.ok(close.tail.node.positionY.target > 1.5, 'stacks end up high')
+  s.dispose()
+}))
+
+test('throttle is heard: the revs flare against the converter, the exhaust opens up, an upshift cuts the torque for a moment', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const cars: CarSample[] = [{ ...car(204, 205, 0, 0), kind: KIND.suv, throttle: 0 }]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const v = voiceOf(s, 0), six = POWERTRAINS.six
+  const idleHz = v.freq.param.target, idleExhaust = v.pipeNear.param.target, idleCut = v.pipeCut.param.target
+  near(v.rpm, six.idleRpm, 1)
+  cars[0] = { ...cars[0], throttle: 1 }
+  tick(s, frame({ cars }))
+  assert.ok(v.rpm > six.idleRpm && v.rpm < six.stallRpm, `one pass on the revs are on their way up, not there: ${v.rpm}`)
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  near(v.rpm, six.stallRpm, 2)
+  assert.ok(v.freq.param.target > idleHz * 2.5 && v.pipeNear.param.target > idleExhaust * 2.5 && v.pipeCut.param.target > idleCut * 2)
+  // A reversing throttle is the same load: the sign is only the direction.
+  cars[0] = { ...cars[0], throttle: -1 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.rpm, six.stallRpm, 2)
+  // Flat out through first: the gear is held far past the light-driving shift point, and the upshift dips the exhaust.
+  let dipped = false, peak = 0, before = 0
+  for (let speed = 0; speed <= 24; speed += 0.05) {
+    cars[0] = { ...cars[0], speed, throttle: 1 }
+    const gear = v.gear
+    before = v.pipeNear.param.target
+    tick(s, frame({ cars }))
+    if (v.gear > gear && !dipped) { dipped = v.pipeNear.param.target < before * 0.6; assert.ok(peak > six.upshiftRpm * 1.5, `first was held to ${Math.round(peak)} rpm`) }
+    peak = Math.max(peak, v.rpm)
+  }
+  assert.ok(dipped, 'the torque cut of the first upshift')
+  assert.ok(peak < six.redlineRpm)
+  // An unreadable throttle is a closed one.
+  cars[0] = { ...cars[0], speed: 0, throttle: Number.NaN }
+  for (let i = 0; i < 120; i++) tick(s, frame({ cars }))
+  near(v.rpm, six.idleRpm, 2)
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+}))
+
+test('a pod has no engine note: an alert tone at low speed, a whine with its turns, nothing from a pipe', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const cars: CarSample[] = [{ ...car(204, 205, 3, 0), kind: KIND.pod, throttle: 0.5 }]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const v = voiceOf(s, 0), motor = POWERTRAINS.motor
+  assert.equal(v.waves, 'motor')
+  const doppler = dopplerFactor(204, 205, 0, 3, 200, 205, 0, 0), scale = carTimbre(0)
+  near(v.freq.param.target, alertHz(3) * scale * doppler, 0.5)
+  near(v.pipeNear.param.target, 0, 1e-12); near(v.pipeFar.param.target, 0, 1e-12); near(v.raspGain.param.target, 0, 1e-12); near(v.raspDepth.param.target, 0, 1e-12)
+  assert.ok(v.engineGain.param.target > 0 && v.whineGain.param.target > 0)
+  const out = { hz: 0, level: 0 }
+  whineOf(motor, 3, 0.55, 0, wheelRadiusOf(KIND.pod), out)
+  near(v.whineFreq.param.target, out.hz * scale * doppler, out.hz * 0.01)
+  const slow = v.whineFreq.param.target
+  // At speed the alert is gone and the whine is an octave and more up.
+  cars[0] = { ...cars[0], speed: 12 }
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  near(v.engineGain.param.target, 0, 1e-9)
+  assert.ok(v.whineFreq.param.target > slow * 3)
+  // Standing still it is silent but for nothing at all.
+  cars[0] = { ...cars[0], speed: 0, throttle: 0 }
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  for (const k of LEVELS) near(v[k].param.target, 0, 1e-9, k)
+  // A diesel's turbocharger: no whistle at idle, one under load once the boost has built.
+  cars.push({ ...car(196, 205, 12, 0), kind: KIND.van, throttle: 0 })
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const van = voiceOf(s, 1)
+  near(van.whineGain.param.target, 0, 1e-9)
+  cars[1] = { ...cars[1], throttle: 1 }
+  tick(s, frame({ cars }))
+  const early = van.whineGain.param.target
+  for (let i = 0; i < 90; i++) tick(s, frame({ cars }))
+  assert.ok(van.whineGain.param.target > 0.01 && van.whineGain.param.target > early * 5, 'the whistle trails the throttle')
+  s.dispose()
+}))
+
+test('a tyre squeals when the car slides sideways or the handbrake locks it, and only then', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  // Heading 0: forward is +z. Straight ahead at 12 m/s: no squeal.
+  const cars: CarSample[] = [{ ...car(204, 205, 12, 0), vx: 0, vz: 12 }]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars }))
+  const v = voiceOf(s, 0)
+  near(v.squealGain.param.target, 0, 1e-12)
+  const calm = v.squealCut.param.target
+  // The tail steps out: 4 m/s across its own heading.
+  cars[0] = { ...cars[0], vx: 4 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.ok(v.squealGain.param.target > 1, `a sliding tyre is heard over the engine: ${v.squealGain.param.target}`)
+  assert.ok(v.squealCut.param.target > calm, 'and sings higher the harder it slides')
+  cars[0] = { ...cars[0], vx: 0 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.squealGain.param.target, 0, 1e-12)
+  cars[0] = { ...cars[0], handbrake: true }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.ok(v.squealGain.param.target > 1, 'locked wheels at speed')
+  cars[0] = { ...cars[0], speed: 0, vz: 0 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.squealGain.param.target, 0, 1e-12, 'a parked car with its handbrake on is silent')
+  // A velocity that cannot be read is no slide.
+  cars[0] = { ...cars[0], speed: 12, handbrake: false, vx: Number.NaN, vz: 12 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  near(v.squealGain.param.target, 0, 1e-12)
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+}))
+
+test('the Garage: a changed exhaust is fitted at once and the engine is revved once to hear it', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const listener = { x: 300, y: 1.9, z: 294, yaw: 0, pitch: 0 }
+  const cars: CarSample[] = [{ ...car(300, 300, 0, 0, true), kind: KIND.coupe, throttle: 0, pipe: 0 }]
+  // The Garage looks at the car from outside: not the cabin.
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars, listener, interior: false }))
+  const v = voiceOf(s, 0), eight = POWERTRAINS.eight
+  near(v.rpm, eight.idleRpm, 1)
+  const stock = v.pipeNear.param.target, stockCut = v.pipeCut.param.target
+  near(v.tail.node.positionZ.target, 300 - CAR.halfLength, 0.02)
+  cars[0] = { ...cars[0], pipe: 3 }
+  tick(s, frame({ cars, listener, interior: false }))
+  assert.equal(v.pipe, 3)
+  for (let i = 0; i < 2; i++) assert.equal(v.formants[i].gain.target, eight.formants[i][1] + pipeOf(3).ring)
+  let peak = 0
+  for (let i = 0; i < 20; i++) { tick(s, frame({ cars, listener, interior: false })); peak = Math.max(peak, v.rpm) }
+  assert.ok(peak > eight.idleRpm * 3 && peak < eight.redlineRpm * 0.7, `the rev reached ${Math.round(peak)} rpm`)
+  for (let i = 0; i < 120; i++) tick(s, frame({ cars, listener, interior: false }))
+  near(v.rpm, eight.idleRpm, 2, 'and settles back to its idle')
+  near(v.pipeNear.param.target, stock * pipeOf(3).gain, stock * 0.02, 'the same idle through a louder pipe')
+  near(v.pipeCut.param.target, stockCut * pipeOf(3).bright, stockCut * 0.02, 'and a brighter one')
+  // The same pipe again is no change: no second rev. Nor is one given to a car that is moving, or to another's car.
+  for (let i = 0; i < 30; i++) { tick(s, frame({ cars, listener, interior: false })); assert.ok(v.rpm < eight.idleRpm + 3) }
+  cars[0] = { ...cars[0], speed: 6, pipe: 4 }
+  for (let i = 0; i < 120; i++) tick(s, frame({ cars, listener, interior: false }))
+  assert.equal(v.pipe, 4)
+  near(v.rpm, rpmOf(eight, 6, v.gear, 0, wheelRadiusOf(KIND.coupe), carTimbre(0)), 3)
+  // An exhaust number that is none is the factory pipe.
+  cars[0] = { ...cars[0], speed: 0, pipe: 99 }
+  for (let i = 0; i < 200; i++) tick(s, frame({ cars, listener, interior: false }))
+  near(v.pipeNear.param.target, stock, stock * 0.02)
+  s.dispose()
+}))
+
+test('inside the car the driver\'s own exhaust is behind them, and every level of a voice fades before it changes car', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const listener = { x: 300, y: 1.2, z: 300, yaw: Math.PI, pitch: 0 }
+  const cars: CarSample[] = [{ ...car(300, 300.5, 9, 0, true), kind: KIND.sedan, throttle: 0.3, vx: 0, vz: 9 }]
+  for (let i = 0; i < 20; i++) tick(s, frame({ cars, listener, interior: true }))
+  const own = voiceOf(s, 0)
+  near(own.pan.node.positionZ.target, 300 + CABIN.engineBay, 0.02)
+  near(own.pan.node.positionY.target, 1.2 - CABIN.drop, 1e-6)
+  assert.ok(own.tail.node.positionZ.target < 300 - 1.5, `the pipe is behind the seat: ${own.tail.node.positionZ.target}`)
+  assert.ok(own.tail.node.positionY.target < 1.2 - 0.5, 'and low')
+  assert.ok(own.pipeNear.param.target > 0)
+  near(own.pipeFar.param.target, 0, 1e-12, 'always from its own place for the driver')
+  near(own.pipeFreq.param.target, own.freq.param.target, 1e-9, 'no Doppler between a driver and their own car')
+  // A pool of one, and a louder car arrives: the voice fades whole, switches silent, and comes back as the other car.
+  const one = new Soundscape({ voices: 1 })
+  one.unlock()
+  const street: CarSample[] = [{ ...car(204, 205, 8, 0), kind: KIND.van, throttle: 0.6, vx: 3, vz: 8 }]
+  for (let i = 0; i < 80; i++) tick(one, frame({ cars: street }))
+  const v = trainsOf(one).voices[0]
+  assert.equal(v.car, 0)
+  for (const k of ['engineGain', 'tyreGain', 'pipeNear', 'raspGain', 'raspDepth', 'squealGain'] as const) assert.ok(v[k].param.target > 0, k)
+  street[0] = { ...street[0], x: 260 }
+  street.push({ ...car(201, 205, 12, 0), kind: KIND.coupe, throttle: 1 })
+  tick(one, frame({ cars: street }))
+  assert.ok(v.fading)
+  for (const k of LEVELS) near(v[k].param.target, 0, 1e-12, `${k} fades`)
+  tick(one, frame({ cars: street }), 0.3)
+  assert.equal(v.car, 1)
+  assert.equal(v.waves, 'eight')
+  for (let i = 0; i < 30; i++) tick(one, frame({ cars: street }))
+  for (const k of LEVELS) {
+    let lastTarget: Ev | null = null
+    for (const e of v[k].param.events) {
+      if (e.kind === 'set') {
+        assert.equal(e.v, 0, `${k} only jumps to silence`)
+        if (lastTarget && lastTarget.v !== 0) assert.fail(`${k} jumped while audible`)
+        if (lastTarget) assert.ok(e.t - lastTarget.t >= 5 * VOICE.fade - 1e-9, `${k} jumped before the fade finished`)
+      }
+      if (e.kind === 'target') lastTarget = e
+    }
+  }
+  // The filters a new car resets are set while the voice is silent: after the fade, never during it.
+  s.dispose()
+  one.dispose()
+}))
+
+test('rooms: a convolver that refuses its impulse costs the room, never the sound', withFakes(() => {
+  FakeContext.reverb = true
+  FakeConvolver.refuse = true
+  try {
+    const s = new Soundscape()
+    s.unlock()
+    const rv = reverbOf(s)!
+    const room: Room = { x0: 190, z0: 0, x1: 210, z1: 400, height: 30, kind: 'canyon' }
+    const cars: CarSample[] = [{ ...car(204, 205, 8, 0), kind: KIND.sedan, throttle: 0.4 }]
+    for (let i = 0; i < 20; i++) tick(s, frame({ cars, room }))
+    assert.equal(s.status().state, 'running', 'the city still sounds')
+    assert.equal(rv.convolver.buffer, null)
+    const v = voiceOf(s, 0)
+    assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0, 'the car is heard, dry')
+    near(sendOf(v as unknown as VoiceView)!.param.target, 0, 1e-12, 'and nothing is sent to a room that is not there')
+    near(rv.beds.param.target, 0, 1e-12)
+    s.dispose()
+  } finally { FakeConvolver.refuse = false }
+}))
+
+// ---------------------------------------------------------------------------- starting, stopping, crackle, air
+
+/** The bursts struck on a knob since `from`: each 'set' above nothing, with the decay that follows it. */
+const strikesOf = (p: FakeParam, from = 0): { v: number; t: number; tau: number }[] => {
+  const out: { v: number; t: number; tau: number }[] = []
+  for (let i = from; i < p.events.length; i++) {
+    const e = p.events[i]
+    if (e.kind !== 'set' || !(e.v > 0)) continue
+    const decay = p.events[i + 1]
+    assert.ok(decay && decay.kind === 'target' && decay.v === 0, 'every strike dies away')
+    out.push({ v: e.v, t: e.t, tau: (decay as { tau: number }).tau })
+  }
+  return out
+}
+
+/** The doors shut at a voice's car so far: each a fresh source of the rendered door, through a gain of its own, into the voice's panner. */
+const doorsOf = (s: Soundscape, v: TrainVoice): { level: number; at: number }[] => {
+  const door = (trainsOf(s) as unknown as { door: FakeBuffer }).door
+  const out: { level: number; at: number }[] = []
+  for (const src of ctxOf().of(FakeBufferSource)) {
+    if (src.buffer !== door) continue
+    assert.equal(src.loop, false)
+    assert.equal(src.outputs.length, 1)
+    const gain = src.outputs[0] as FakeGain
+    if (gain.outputs[0] === v.pan.node) out.push({ level: gain.gain.value, at: src.started })
+  }
+  return out
+}
+
+test('a parked car is silent and holds no voice; taking it shuts the door, turns the starter and the engine catches; leaving it lets it run down', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => events.push(e)
+  const words = (source: number) => events.filter((e) => e.kind === 'engine' && e.source === source).map((e) => (e.phase === 'stop' ? 'stop' : e.detail))
+  const cars: CarSample[] = [
+    { ...car(203, 205, 0, 0), kind: KIND.coupe, throttle: 0, running: false },
+    { ...car(206, 205, 0, 0), kind: KIND.sedan, throttle: 0 },
+  ]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  assert.equal(voiceOf(s, 0), undefined, 'a parked car takes no voice')
+  assert.ok(voiceOf(s, 1), 'a car that idles beside it does')
+  assert.deepEqual(words(0), [], 'and is not captioned')
+  assert.equal(doorsOf(s, voiceOf(s, 1)).length, 0, 'a car found running was not started in front of the listener')
+  near(voiceOf(s, 1).rpm, POWERTRAINS.four.idleRpm, 1)
+  const doorBuffer = (trainsOf(s) as unknown as { door: FakeBuffer }).door
+  assert.equal(doorBuffer.length, doorLength(SYNTH_RATE))
+
+  // Somebody takes its wheel: the door first.
+  cars[0] = { ...cars[0], running: true }
+  tick(s, frame({ cars }))
+  const v = voiceOf(s, 0), eight = POWERTRAINS.eight, scale = carTimbre(0)
+  assert.ok(v, 'the voice comes with the turn of the key')
+  let thuds = doorsOf(s, v)
+  assert.equal(thuds.length, 1, 'the door, at the car')
+  near(thuds[0].level, DOOR.level, 1e-9)
+  near(thuds[0].at, ctxOf().currentTime, 1e-9)
+  assert.equal(strikesOf(v.airGain.param).length, 0, 'no air is let go for it')
+  const starter = (trainsOf(s) as unknown as { starter: unknown }).starter
+  assert.ok(starter && v.oscs[2].wave === starter, 'the starter motor\'s wave is on the whine\'s oscillator while nothing is heard from it')
+  for (const k of ['engineGain', 'pipeNear', 'pipeFar', 'raspGain', 'whineGain'] as const) near(v[k].param.target, 0, 1e-12, `${k} before the key is turned`)
+  assert.deepEqual(words(0), ['door'], 'the door is the first thing read')
+  // The starter turns it: slow, dragged down by each compression, whirring.
+  let low = Infinity, high = 0
+  const until = ctxOf().currentTime + STARTER.key + STARTER.crank.petrol - 0.05
+  while (ctxOf().currentTime < until - 0.2) tick(s, frame({ cars }))
+  while (ctxOf().currentTime < until) { tick(s, frame({ cars })); low = Math.min(low, v.rpm); high = Math.max(high, v.rpm) }
+  assert.ok(low > STARTER.crankRpm * (1 - STARTER.drag) - 10 && high < STARTER.crankRpm + 5, `cranking between ${Math.round(low)} and ${Math.round(high)} rpm`)
+  assert.ok(high - low > 5, 'and the compressions are heard in it')
+  near(v.whineGain.param.target, STARTER.whir, 1e-9, 'the starter motor')
+  assert.ok(v.whineFreq.param.target > STARTER.whirHz * (1 - STARTER.drag) * scale - 1 && v.whineFreq.param.target < STARTER.whirHz * scale + 1)
+  assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0, 'the engine is heard turning')
+  assert.equal(words(0).at(-1), 'starting')
+  // It catches, flares past its idle, and settles there; the starter lets go.
+  let peak = 0
+  for (let i = 0; i < 40; i++) { tick(s, frame({ cars })); peak = Math.max(peak, v.rpm) }
+  assert.ok(peak > eight.idleRpm * 1.4 && peak < eight.idleRpm * STARTER.flare + 1, `flared to ${Math.round(peak)} rpm`)
+  for (let i = 0; i < 150; i++) tick(s, frame({ cars }))
+  near(v.rpm, eight.idleRpm, 2)
+  near(v.whineGain.param.target, 0, 1e-12)
+  assert.equal(v.oscs[2].wave, trainsOf(s).waves.eight[2], 'and the oscillator has its own wave back')
+  assert.equal(words(0).at(-1), 'idle')
+  assert.equal(doorsOf(s, v).length, 1, 'one door for one turn of the key')
+  const idle = v.pipeNear.param.target
+  assert.ok(idle > 0)
+
+  // They leave it: the engine runs down to nothing, the door shuts behind them, and then it gives its voice up.
+  cars[0] = { ...cars[0], running: false }
+  tick(s, frame({ cars }))
+  const off = ctxOf().currentTime
+  for (const k of ['engineGain', 'pipeNear', 'pipeFar', 'raspGain', 'raspDepth', 'whineGain'] as const) near(v[k].param.target, 0, 1e-12, `${k} once switched off`)
+  assert.equal(v.car, 0, 'the voice stays for the run-down')
+  for (let i = 0; i < 12; i++) tick(s, frame({ cars }))
+  assert.ok(v.rpm < eight.idleRpm * 0.7 && v.rpm >= STARTER.stopRpm, `running down: ${Math.round(v.rpm)} rpm`)
+  assert.equal(doorsOf(s, v).length, 1, 'the door waits for the engine to stop')
+  assert.equal(words(0).at(-1), 'idle', 'and its line is still up')
+  while (ctxOf().currentTime < off + STARTER.runDown + 0.05) tick(s, frame({ cars }))
+  thuds = doorsOf(s, v)
+  assert.equal(thuds.length, 2, 'the door')
+  assert.ok(thuds[1].at >= off + STARTER.runDown - 1e-9 && thuds[1].at < off + STARTER.runDown + 0.03)
+  assert.equal(v.car, 0)
+  assert.deepEqual(words(0).filter((w, i, a) => w !== a[i - 1]), ['door', 'starting', 'idle', 'door', 'stop'], 'the whole of it, as a deaf player reads it')
+  while (ctxOf().currentTime < off + STARTER.runDown + STARTER.leave + 0.3) tick(s, frame({ cars }))
+  assert.equal(voiceOf(s, 0), undefined, 'and then it is a parked car again')
+  assert.equal(doorsOf(s, v).length, 2)
+  assert.equal(doorsOf(s, voiceOf(s, 1)).length, 0, 'none of it touched the car beside it')
+  // A finished door lets its nodes go.
+  const played = ctxOf().of(FakeBufferSource).filter((x) => x.buffer === doorBuffer)
+  assert.equal(played.length, 2)
+  for (const src of played) { const gain = src.outputs[0]; src.onended?.(); assert.equal(src.outputs.length, 0); assert.equal(gain.outputs.length, 0) }
+  assert.equal(s.status().state, 'running')
+  s.dispose()
+}))
+
+test('a driver who pulls away before the engine has caught is not made to wait for it', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const listener = { x: 300, y: 1.2, z: 300, yaw: Math.PI, pitch: 0 }
+  const cars: CarSample[] = [{ ...car(300, 300.5, 0, 0), kind: KIND.sedan, throttle: 0, running: false }]
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars, listener }))
+  // Taken, and the pedal goes down while the starter would still be turning.
+  cars[0] = { ...cars[0], player: true, running: true }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars, listener, interior: true }))
+  const v = voiceOf(s, 0), four = POWERTRAINS.four
+  assert.ok(v.rpm < four.idleRpm * 0.5, `still being turned over: ${Math.round(v.rpm)} rpm`)
+  assert.equal(doorsOf(s, v).length, 1, 'the door, heard from the seat')
+  near(doorsOf(s, v)[0].level, DOOR.level * CABIN.ownEngine, 1e-9)
+  cars[0] = { ...cars[0], throttle: 1 }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars, listener, interior: true }))
+  assert.ok(v.rpm > four.idleRpm * 1.5, `the engine answers the pedal at once: ${Math.round(v.rpm)} rpm`)
+  near(v.whineGain.param.target, 0, 0.01, 'the starter has let go')
+  assert.ok(v.engineGain.param.target > 0 && v.pipeNear.param.target > 0)
+  // Lifting again inside what would have been the starter's time does not bring the starter back.
+  cars[0] = { ...cars[0], throttle: 0 }
+  for (let i = 0; i < 6; i++) { tick(s, frame({ cars, listener, interior: true })); assert.ok(v.rpm > four.idleRpm * 0.9, 'no second cranking') }
+  assert.equal(doorsOf(s, v).length, 1, 'and no second door')
+  s.dispose()
+}))
+
+test('a pod has nothing to turn over, and a parked car shoved along is heard by its tyres alone', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const cars: CarSample[] = [{ ...car(203, 205, 0, 0), kind: KIND.pod, throttle: 0, running: false }]
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.equal(voiceOf(s, 0), undefined)
+  cars[0] = { ...cars[0], running: true }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const pod = voiceOf(s, 0)
+  assert.equal(doorsOf(s, pod).length, 1, 'its door all the same')
+  near(pod.whineGain.param.target, 0, 1e-12, 'no starter')
+  assert.equal(pod.rpm, 0)
+  s.dispose()
+
+  const t = new Soundscape()
+  t.unlock()
+  const street: CarSample[] = [{ ...car(203, 205, 6, 0), kind: KIND.sedan, throttle: 0, vx: 0, vz: 6, running: false }]
+  for (let i = 0; i < 20; i++) tick(t, frame({ cars: street }))
+  const v = voiceOf(t, 0)
+  assert.ok(v, 'rolling, it is heard')
+  assert.ok(v.tyreGain.param.target > 0)
+  for (const k of ['engineGain', 'pipeNear', 'pipeFar', 'raspGain', 'whineGain'] as const) near(v[k].param.target, 0, 1e-12, k)
+  t.dispose()
+}))
+
+test('voice assignment leaves out a car whose engine is off and run down, unless it rolls or is the driven one', () => {
+  const slots = new Int32Array(3).fill(-1), age = new Float32Array(3)
+  const cars: CarSample[] = [car(205, 205, 0), car(206, 205, 0), car(207, 205, 6), car(208, 205, 0, 0, true)]
+  const spent = new Uint8Array([1, 0, 1, 1])
+  assignVoices(cars, 200, 205, 1 / 60, slots, age, spent)
+  assert.deepEqual([...slots].sort(), [1, 2, 3], 'the one that idles, the one that rolls, and the player\'s')
+  // Without the marks every car is as before.
+  slots.fill(-1)
+  assignVoices(cars.slice(0, 2), 200, 205, 1 / 60, slots, age)
+  assert.deepEqual([...slots].sort(), [-1, 0, 1])
+})
+
+test('a throttle shut after a pull: an open pipe crackles from its tips, a petrol turbocharger sighs, a diesel does neither', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => events.push(e)
+  // A coupe with the side-exit pipe, a sedan (a turbocharged four) and a van (a diesel), each pulled hard and lifted.
+  const pull = (kind: number, pipe: number): CarSample[] => [{ ...car(203, 205, 18, 0), kind, pipe, throttle: 1, vx: 0, vz: 18 }]
+  const lifts = (cars: CarSample[], times: number): { v: TrainVoice; crackles: number; bangs: { v: number; t: number; tau: number }[]; sighs: { v: number; t: number; tau: number }[] } => {
+    let crackles = 0
+    const bangs: { v: number; t: number; tau: number }[] = [], sighs: { v: number; t: number; tau: number }[] = []
+    let v = voiceOf(s, 0)
+    for (let n = 0; n < times; n++) {
+      cars[0] = { ...cars[0], throttle: 1 }
+      for (let i = 0; i < 150; i++) tick(s, frame({ cars }))
+      v = voiceOf(s, 0)
+      const pops = v.popGain.param.events.length, air = v.airGain.param.events.length
+      assert.equal(strikesOf(v.popGain.param, pops).length, 0)
+      cars[0] = { ...cars[0], throttle: 0 }
+      tick(s, frame({ cars }))
+      const now = ctx.currentTime
+      const burst = strikesOf(v.popGain.param, pops)
+      if (burst.length > 0) crackles++
+      for (const b of burst) assert.ok(b.t > now && b.t < now + 2, 'a bang is still to come when it is set')
+      bangs.push(...burst)
+      sighs.push(...strikesOf(v.airGain.param, air))
+      // Held shut, nothing more comes of the same lift.
+      for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+      assert.equal(strikesOf(v.popGain.param, pops).length, burst.length, 'one lift, one burst')
+    }
+    return { v, crackles, bangs, sighs }
+  }
+  const coupe = pull(KIND.coupe, 5)
+  for (let i = 0; i < 5; i++) tick(s, frame({ cars: coupe }))
+  const loud = lifts(coupe, 8)
+  assert.ok(loud.v.rpm > 0)
+  assert.ok(loud.crackles >= 4 && loud.crackles <= 8, `an eight through a side exit crackled on ${loud.crackles} lifts of 8`)
+  // As loud as the pipe is: the engine's exhaust and the side exit's own gain, whatever the load has fallen to.
+  const full = TRAIN.pop * POWERTRAINS.eight.exhaust * pipeOf(5).gain
+  for (const b of loud.bangs) {
+    assert.ok(b.v > 0 && b.v <= full + 1e-9)
+    near(b.tau, TRAIN.popTau, 1e-12)
+  }
+  assert.ok(loud.bangs.some((b) => b.v >= full * 0.6), 'a bang')
+  assert.ok(loud.bangs.some((b) => b.v < full * 0.5), 'and the smaller ones that trail it')
+  assert.equal(loud.sighs.length, 0, 'no turbocharger on it')
+  // A voice that leaves its car calls off the bangs still to come: they are not the next car's.
+  const last = loud.v.popGain.param.events.at(-1)!
+  assert.ok(last.kind !== 'cancel')
+  // A band of the noise, brighter through an open pipe, out at the tips and nowhere else.
+  const gate = ctx.of(FakeGain).find((g) => g.gain === loud.v.popGain.param)!
+  assert.deepEqual(gate.outputs, [loud.v.tail.node])
+  assert.deepEqual(loud.v.popBand.outputs, [gate])
+  assert.equal(loud.v.popBand.type, 'bandpass')
+  near(loud.v.popBand.frequency.target, TRAIN.popHz * Math.sqrt(pipeOf(5).bright), 1e-6)
+  assert.ok(events.some((e) => e.kind === 'engine' && e.detail === 'crackle' && e.phase === 'change'))
+  s.dispose()
+
+  const t = new Soundscape()
+  t.unlock()
+  const sedan = pull(KIND.sedan, 0)
+  for (let i = 0; i < 5; i++) tick(t, frame({ cars: sedan }))
+  const voice = (trainsOf(t).voices.find((x) => x.car === 0))!
+  const before = voice.airGain.param.events.length
+  for (let i = 0; i < 150; i++) tick(t, frame({ cars: sedan }))
+  sedan[0] = { ...sedan[0], throttle: 0 }
+  tick(t, frame({ cars: sedan }))
+  const sigh = strikesOf(voice.airGain.param, before)
+  assert.equal(sigh.length, 1, 'the boost is let go once')
+  assert.equal(voice.airBand.frequency.target, VENT.blowOff.hz)
+  assert.ok(sigh[0].v > VENT.blowOff.level * 0.3 && sigh[0].v <= VENT.blowOff.level + 1e-9)
+  near(sigh[0].tau, VENT.blowOff.tau, 1e-12)
+  for (let i = 0; i < 60; i++) tick(t, frame({ cars: sedan }))
+  assert.equal(strikesOf(voice.airGain.param, before).length, 1)
+  // A light foot builds no boost worth letting go.
+  sedan[0] = { ...sedan[0], throttle: 0.3, speed: 8, vz: 8 }
+  for (let i = 0; i < 150; i++) tick(t, frame({ cars: sedan }))
+  sedan[0] = { ...sedan[0], throttle: 0 }
+  for (let i = 0; i < 30; i++) tick(t, frame({ cars: sedan }))
+  assert.equal(strikesOf(voice.airGain.param, before).length, 1)
+  t.dispose()
+
+  const d = new Soundscape()
+  d.unlock()
+  const van = pull(KIND.van, 5)
+  for (let n = 0; n < 4; n++) {
+    van[0] = { ...van[0], throttle: 1 }
+    for (let i = 0; i < 150; i++) tick(d, frame({ cars: van }))
+    van[0] = { ...van[0], throttle: 0 }
+    for (let i = 0; i < 60; i++) tick(d, frame({ cars: van }))
+  }
+  const diesel = trainsOf(d).voices.find((x) => x.car === 0)!
+  assert.equal(strikesOf(diesel.popGain.param).length, 0, 'a diesel does not crackle')
+  assert.equal(strikesOf(diesel.airGain.param).length, 0, 'and has no throttle to shut on its boost')
+  d.dispose()
+}))
+
+test('air brakes exhaust once as a coach comes to rest, and a squeal is captioned as one', withFakes(() => {
+  const s = new Soundscape()
+  s.unlock()
+  const events: CaptionEvent[] = []
+  s.onSound = (e) => events.push(e)
+  const cars: CarSample[] = [
+    { ...car(203, 205, 8, 0), kind: KIND.coach, throttle: 0.2, vx: 0, vz: 8 },
+    { ...car(197, 205, 8, 0), kind: KIND.sedan, throttle: 0.2, vx: 0, vz: 8 },
+  ]
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  const coach = voiceOf(s, 0), sedan = voiceOf(s, 1)
+  assert.equal(strikesOf(coach.airGain.param).length, 0)
+  for (let k = 0; k < 2; k++) cars[k] = { ...cars[k], speed: 0, vz: 0, throttle: 0 }
+  tick(s, frame({ cars }))
+  const hiss = strikesOf(coach.airGain.param)
+  assert.equal(hiss.length, 1)
+  near(hiss[0].v, VENT.brakes.level, 1e-9)
+  near(hiss[0].tau, VENT.brakes.tau, 1e-12)
+  assert.equal(coach.airBand.frequency.target, VENT.brakes.hz)
+  assert.equal(coach.airBand.Q.target, VENT.brakes.q)
+  assert.equal(strikesOf(sedan.airGain.param).length, 0, 'a car has none')
+  assert.ok(events.some((e) => e.kind === 'engine' && e.source === 0 && e.detail === 'air'))
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars }))
+  assert.equal(strikesOf(coach.airGain.param).length, 1, 'once for one stop')
+  // Creeping forward in a queue is not a stop from speed.
+  cars[0] = { ...cars[0], speed: 1.2, vz: 1.2 }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  cars[0] = { ...cars[0], speed: 0, vz: 0 }
+  for (let i = 0; i < 30; i++) tick(s, frame({ cars }))
+  assert.equal(strikesOf(coach.airGain.param).length, 1)
+
+  // The sedan's tail steps out: its tyres' line reads as a squeal, then ends with it.
+  const tyres = () => events.filter((e) => e.kind === 'tyres' && e.source === 1)
+  const had = tyres().length
+  cars[1] = { ...cars[1], speed: 10, vz: 10, vx: 5 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  const first = tyres()[had]
+  assert.ok(first && first.phase === 'start' && first.detail === 'squeal', JSON.stringify(first))
+  const track = new CaptionTrack()
+  track.push(first, { x: 200, z: 205, yaw: 0 })
+  assert.match(captionText(track.lines(first.t)[0]), /\[tyres squealing\]/)
+  cars[1] = { ...cars[1], speed: 0, vz: 0, vx: 0 }
+  for (let i = 0; i < 10; i++) tick(s, frame({ cars }))
+  assert.equal(tyres().at(-1)!.phase, 'stop')
+  s.dispose()
+}))
+
+test('a car behind the buildings is duller and quieter by ratio, and more of it is the street\'s echo; a voice takes a hidden car as it is, and nothing hides a driver\'s own', withFakes(() => {
+  // The numbers: in the open nothing is touched; half the shade is half the way in octaves and in decibels.
+  assert.equal(behindCutoff(0), BEHIND.open)
+  assert.equal(behindLevel(0), 1)
+  near(behindCutoff(1), BEHIND.deep, 1e-9)
+  near(behindLevel(1), BEHIND.level, 1e-12)
+  near(behindCutoff(0.5), Math.sqrt(BEHIND.open * BEHIND.deep), 1e-6)
+  near(behindLevel(0.5), Math.sqrt(BEHIND.level), 1e-12)
+  assert.deepEqual([undefined, Number.NaN, -1, 0, 0.25, 1, 2, Infinity].map(shadeOf), [0, 0, 0, 0, 0.25, 1, 1, 1])
+  assert.ok(BEHIND.deep > 300 && BEHIND.deep < 1500, 'the engine\'s own note still gets round a corner')
+  assert.ok(BEHIND.level > 0.2 && BEHIND.level < 0.7 && BEHIND.wetter > 0 && BEHIND.wetter <= 1)
+  assert.ok(BEHIND.glide > OCCLUSION.glide * 2, 'a car goes behind a corner by degrees; a talker steps behind a wall')
+  assert.ok(BEHIND.open >= CABIN.open, 'open is open')
+
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
+  assert.ok(cabin)
+  // The graph: both of a voice's places pass through one low-pass and one level on their way to the bus, born open;
+  // the echo's send is taken after them, so what rings in this street is what got round the corner.
+  for (const v of trainsOf(s).voices) {
+    const wall = ctx.of(FakeBiquad).find((b) => b.frequency === v.wallCut.param)!
+    const level = ctx.of(FakeGain).find((gn) => gn.gain === v.wallGain.param)!
+    assert.ok(wall && level)
+    assert.equal(wall.type, 'lowpass')
+    assert.equal(wall.frequency.value, BEHIND.open)
+    assert.equal(wall.frequency.automationRate, 'k-rate')
+    assert.equal(level.gain.value, 1)
+    /** A node's outputs, read through a call (an assertion on one reading narrows nothing for the next). */
+    const outs = (n: FakeNode): FakeNode[] => n.outputs
+    const send = ctx.of(FakeGain).find((gn) => gn.gain === sendOf(v as unknown as VoiceView)!.param)!
+    assert.ok(send)
+    assert.deepEqual(outs(wall), [level])
+    assert.deepEqual(outs(level), [cabin, send], 'to the bus, and into the send')
+    for (const place of [v.pan.node, v.tail.node]) assert.deepEqual(outs(place), [wall], 'through the wall, and by no other way')
+  }
+
+  // Three cars 30 m off, alike but for the buildings between: in plain view, half hidden, deep behind a block.
+  const cars: CarSample[] = [{ ...car(200, 235, 9, 0), kind: KIND.sedan }, { ...car(201, 235, 9, 0), kind: KIND.sedan, shade: 0.5 }, { ...car(199, 235, 9, 0), kind: KIND.sedan, shade: 1 }]
+  for (let i = 0; i < 12; i++) tick(s, frame({ cars, room: CANYON }))
+  const open = voiceOf(s, 0), half = voiceOf(s, 1), deep = voiceOf(s, 2)
+  assert.equal(open.wallCut.param.target, BEHIND.open)
+  assert.equal(open.wallGain.param.target, 1)
+  near(half.wallCut.param.target, behindCutoff(0.5), 1e-6)
+  near(half.wallGain.param.target, behindLevel(0.5), 1e-9)
+  near(deep.wallCut.param.target, BEHIND.deep, 1e-6)
+  near(deep.wallGain.param.target, BEHIND.level, 1e-9)
+  // A voice takes its car while it is silent: the wall is set there and then, not swept down from the open.
+  for (const v of [half, deep]) {
+    const kinds = [v.wallCut.param, v.wallGain.param].map((p) => p.events.filter((e) => e.kind !== 'cancel').map((e) => e.kind))
+    assert.deepEqual(kinds, [['set'], ['set']], 'one step, at the hand-over')
+  }
+  // The engine and the tyres are what they are for any car at that speed and distance: the wall alone tells them apart.
+  near(deep.engineGain.param.target, open.engineGain.param.target, open.engineGain.param.target * 0.02)
+  near(deep.tyreGain.param.target, open.tyreGain.param.target, open.tyreGain.param.target * 0.02)
+  // More of a hidden car is the street's echo.
+  for (let i = 0; i < 60; i++) tick(s, frame({ cars, room: CANYON }))
+  const wet = (v: TrainVoice) => sendOf(v as unknown as VoiceView)!.param.target
+  assert.ok(wet(open) > 0)
+  near(wet(half) / wet(open), 1 + BEHIND.wetter * 0.5, 0.02)
+  near(wet(deep) / wet(open), 1 + BEHIND.wetter, 0.02)
+
+  // The first car drives behind the block: its wall closes at the slow glide, to where the shade says.
+  cars[0] = { ...cars[0], shade: 0.75 }
+  const before = open.wallCut.param.events.length
+  tick(s, frame({ cars, room: CANYON }))
+  const closing = open.wallCut.param.events[open.wallCut.param.events.length - 1]
+  assert.ok(open.wallCut.param.events.length > before)
+  assert.equal(closing.kind, 'target')
+  assert.equal((closing as { tau: number }).tau, BEHIND.glide)
+  near(closing.v, behindCutoff(0.75), 1e-6)
+  near(open.wallGain.param.target, behindLevel(0.75), 1e-9)
+  // And out again.
+  cars[0] = { ...cars[0], shade: 0 }
+  tick(s, frame({ cars, room: CANYON }))
+  assert.equal(open.wallCut.param.target, BEHIND.open)
+  assert.equal(open.wallGain.param.target, 1)
+  s.dispose()
+
+  // The driven car is never hidden from its driver, in the seat or from the camera behind it, whatever the frame says.
+  for (const interior of [true, false]) {
+    const own = new Soundscape()
+    own.unlock()
+    const mine: CarSample[] = [{ ...car(200, 205, 9, 0, true), kind: KIND.coupe, shade: 1 }]
+    for (let i = 0; i < 12; i++) tick(own, frame({ cars: mine, interior, room: CANYON }))
+    const v = voiceOf(own, 0)
+    assert.equal(v.wallCut.param.target, BEHIND.open, `interior ${interior}`)
+    assert.equal(v.wallGain.param.target, 1)
+    own.dispose()
+  }
+}))
+
+test('a street answers a car: its voice again off each facade, from its mirror image, later by the longer way, and never its lowest notes', withFakes(() => {
+  near(echoDelay(10, 10 + 3.43), 0.01, 1e-9)
+  assert.equal(echoDelay(10, 10), 0)
+  assert.equal(echoDelay(10, 4), 0, 'never before the sound itself')
+  assert.ok(ECHO.gain > 0.3 && ECHO.gain < 1 && ECHO.from > 80 && ECHO.from < 400 && ECHO.maxDelay > 0.1 && ECHO.maxDelay <= 1)
+  // Without a delay line in the browser nothing is added to a voice, which every other test's exact counts show.
+  const plain = new Soundscape()
+  plain.unlock()
+  for (const v of trainsOf(plain).voices) { assert.equal(v.echoes, null); assert.equal(v.echoIn, null) }
+  plain.dispose()
+
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  assert.equal(ctx.of(FakeDelay).length, VOICE.count * 2, 'two facades a voice')
+  assert.equal(ctx.of(FakePanner).length, pannersOf(VOICE.count, MURMUR.sources) + VOICE.count * 2)
+  assert.equal(s.status().hrtf, true, 'the echoes\' plain panners do not make the soundscape any less HRTF')
+  /** A node's outputs, read through a call (an assertion on one reading narrows nothing for the next). */
+  const outs = (n: FakeNode): FakeNode[] => n.outputs
+  for (const v of trainsOf(s).voices) {
+    const wall = ctx.of(FakeBiquad).find((b) => b.frequency === v.wallCut.param)!
+    const mix = v.echoIn!
+    assert.ok(mix && v.echoes)
+    // Everything the voice sounds goes into the mix once: its nine levels (the depth of the roughness is no sound).
+    const feeds = ctx.of(FakeGain).filter((gn) => gn.outputs.includes(mix))
+    const levels = [v.engineGain, v.pipeNear, v.pipeFar, v.tyreGain, v.raspGain, v.whineGain, v.squealGain, v.popGain, v.airGain].map((k) => k.param)
+    assert.deepEqual(new Set(feeds.map((gn) => gn.gain)), new Set(levels))
+    assert.equal(feeds.length, 9)
+    // The mix loses its lows, then runs down one delay line a facade to a plain panner, and on through the voice's wall.
+    assert.equal(outs(mix).length, 1)
+    const thin = outs(mix)[0] as FakeBiquad
+    assert.ok(thin instanceof FakeBiquad)
+    assert.equal(thin.type, 'highpass')
+    assert.equal(thin.frequency.value, ECHO.from)
+    assert.equal(outs(thin).length, 2)
+    for (const [k, e] of v.echoes!.entries()) {
+      const line = outs(thin)[k] as FakeDelay
+      assert.ok(line instanceof FakeDelay)
+      assert.equal(line.max, ECHO.maxDelay)
+      assert.equal(line.delayTime, e.delay.param)
+      const level = outs(line)[0] as FakeGain
+      assert.equal(level.gain, e.gain.param)
+      assert.equal(level.gain.value, 0, 'born silent')
+      assert.deepEqual(outs(level), [e.pan.node])
+      assert.equal(e.pan.node.panningModel, 'equalpower', 'a wall is to one side or the other: no ear\'s detail is spent on it')
+      assert.equal(v.pan.node.panningModel, 'HRTF')
+      assert.equal(e.pan.node.refDistance, VOICE.refDistance)
+      assert.equal(e.pan.node.rolloffFactor, VOICE.rolloff, 'the longer way costs what distance costs the car')
+      assert.deepEqual(outs(e.pan.node), [wall], 'heard through the same buildings as the car')
+    }
+  }
+
+  // A 14 m street along z with the listener (200, 1.7, 205) on its east side; a sedan 10 m up it.
+  const street: Room = { x0: 193, z0: 85, x1: 207, z1: 325, height: 30, kind: 'canyon' }
+  const out = { engine: [0, 0, 0] as [number, number, number], exhaust: [0, 0, 0] as [number, number, number] }
+  emittersOf(KIND.sedan, pipeOf(0), out)
+  const cars: CarSample[] = [{ ...car(199, 215, 0, 0), kind: KIND.sedan }]
+  tick(s, frame({ cars, room: street }))
+  const v = voiceOf(s, 0)
+  // A voice that has just taken a car gives no echo until the delay lines have run out of the last one.
+  for (const e of v.echoes!) assert.equal(e.gain.param.target, 0)
+  for (let i = 0; i < 12; i++) tick(s, frame({ cars, room: street }))
+  for (const e of v.echoes!) assert.equal(e.gain.param.target, 0, `${12 / 60} s is not yet ${ECHO.maxDelay} s`)
+  for (let i = 0; i < 12; i++) tick(s, frame({ cars, room: street }))
+  const direct = Math.hypot(199 - 200, out.engine[1] - 1.7, 215 - 205)
+  for (const [k, e] of v.echoes!.entries()) {
+    const ix = 2 * (k === 0 ? street.x0 : street.x1) - 199
+    near(e.pan.node.positionX.target, ix, 0.02)
+    near(e.pan.node.positionY.target, out.engine[1], 1e-6)
+    near(e.pan.node.positionZ.target, 215, 0.02)
+    near(e.delay.param.target, echoDelay(direct, Math.hypot(ix - 200, out.engine[1] - 1.7, 215 - 205)), 1e-4)
+    assert.ok(e.delay.param.target > 0.003 && e.delay.param.target < 0.06, `a few metres more: ${e.delay.param.target} s`)
+    assert.equal(e.gain.param.target, ECHO.gain)
+  }
+  assert.ok(v.echoes![0].pan.node.positionX.target < street.x0 && v.echoes![1].pan.node.positionX.target > street.x1, 'each from behind its own wall')
+  // A facade with a cross street's mouth where the sound would strike it gives none (the engine's bits), and comes back.
+  const said = (bounce: number | undefined, room: Room | null = street, interior = false, player = false): number[] => {
+    const list: CarSample[] = [{ ...car(199, 215, 0, 0, player), kind: KIND.sedan, bounce }]
+    for (let i = 0; i < 3; i++) tick(s, frame({ cars: list, room: room ?? undefined, interior }))
+    return v.echoes!.map((e) => e.gain.param.target)
+  }
+  assert.deepEqual(said(1), [ECHO.gain, 0])
+  assert.deepEqual(said(2), [0, ECHO.gain])
+  assert.deepEqual(said(0), [0, 0])
+  assert.deepEqual(said(3), [ECHO.gain, ECHO.gain])
+  assert.deepEqual(said(undefined), [ECHO.gain, ECHO.gain], 'both, where nobody has looked')
+  // No street, no echo: a crossing, the open, no room at all; a street the car is not in; a wall too far to be heard apart.
+  assert.deepEqual(said(3, { ...street, kind: 'crossing' }), [0, 0])
+  assert.deepEqual(said(3, OPEN), [0, 0])
+  assert.deepEqual(said(3, null), [0, 0])
+  assert.deepEqual(said(3, { ...street, x0: 199.5 }), [0, 0], 'the car is not between these facades')
+  assert.deepEqual(said(3, { ...street, x0: 40 }), [0, ECHO.gain], `a wall 160 m off answers later than ${ECHO.maxDelay} s`)
+  // A street that runs along x has its facades at z0 and z1.
+  const across: Room = { x0: 80, z0: 201, x1: 320, z1: 219, height: 30, kind: 'canyon' }
+  assert.deepEqual(said(3, across), [ECHO.gain, ECHO.gain])
+  near(v.echoes![0].pan.node.positionZ.target, 2 * across.z0 - 215, 0.02)
+  near(v.echoes![1].pan.node.positionZ.target, 2 * across.z1 - 215, 0.02)
+  near(v.echoes![0].pan.node.positionX.target, 199, 0.02)
+  // The driver in the cabin hears none of their own; from the camera behind the car they do.
+  assert.deepEqual(said(3, street, true, true), [0, 0])
+  assert.deepEqual(said(3, street, false, true), [ECHO.gain, ECHO.gain])
+  // A voice that leaves its car takes its echoes down with every other level.
+  for (let i = 0; i < 3; i++) tick(s, frame({ cars: [{ ...car(199, 215, 0, 0), kind: KIND.sedan }], room: street }))
+  tick(s, frame({ cars: [], room: street }))
+  for (const e of v.echoes!) assert.equal(e.gain.param.target, 0)
+  s.dispose()
+}))
+
+// ---------------------------------------------------------------------------- six speakers
+
+/** A sound's place on a surround output (audio.ts Spatial): what a source joins, the six channels out, a gain a speaker. */
+interface RingView { node: FakeGain; out: FakeMerger; hrtf: boolean; shares: ({ param: FakeParam } | null)[] }
+const ringOf = (pan: unknown) => pan as RingView
+/** Where a place's six gains are heading, by channel (0 at the subwoofer's). */
+const sharesOf = (pan: unknown): number[] => ringOf(pan).shares.map((k) => (k ? k.param.target : 0))
+interface SixView {
+  six: boolean; exit: FakeNode; limiter: FakeCompressor; bus: FakeNode
+  voices: { pan: unknown; tail: unknown; echoes: { pan: unknown }[] | null }[]
+  beds: { pan: unknown }[]; tonePan: unknown; cues: { pan: unknown }[]; speech: { pan: unknown }
+}
+const sixOf = (s: Soundscape) => (s as unknown as { graph: SixView }).graph
+/** A node's connections, read through a call (an assertion on one reading narrows nothing for the next). */
+const outs = (n: FakeNode): FakeNode[] => n.outputs
+const [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR] = [0, 1, 2, 4, 5]
+
+test('an output with six channels is driven as six speakers: every sound a share in each, a limiter a pair, the bottom of it all to the subwoofer', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const s = new Soundscape()
+  assert.equal(s.speakers, 2, 'two until there is a graph')
+  s.unlock()
+  const ctx = ctxOf()
+  const g = sixOf(s)
+  assert.equal(s.speakers, 6)
+  assert.equal(g.six, true)
+  assert.deepEqual(s.status(), { state: 'running', voices: 0, hrtf: false, volume: 0.8 })
+  assert.equal(ctx.of(FakePanner).length, 0, 'a panner makes two channels of a sound: none is built')
+  const output = ctx.destination as FakeOutput
+  assert.equal(output.channelCount, 6)
+  assert.equal(output.channelInterpretation, 'speakers')
+
+  // Every sound's place: one channel in, a gain a ring speaker, each into its own channel of six, born silent.
+  const places = [...g.voices.flatMap((v) => [v.pan, v.tail, ...v.echoes!.map((e) => e.pan)]), ...g.beds.map((b) => b.pan), g.tonePan, ...g.cues.map((c) => c.pan), g.speech.pan]
+  assert.equal(places.length, pannersOf(VOICE.count, MURMUR.sources) + VOICE.count * 2, 'as many places as the two-channel graph has panners')
+  for (const p of places) {
+    const r = ringOf(p)
+    assert.ok(r.node instanceof FakeGain && r.out instanceof FakeMerger)
+    assert.equal(r.hrtf, false)
+    assert.deepEqual(channelsOf(r.node).slice(0, 2), [1, 'explicit'], 'whatever joins it is one sound')
+    assert.equal(r.out.ways, 6)
+    assert.equal(r.shares.length, 6)
+    assert.equal(r.shares[SPEAKERS.low], null, 'nothing is panned to the subwoofer')
+    assert.equal(r.node.links.length, 5)
+    const channels: number[] = []
+    for (const l of r.node.links) {
+      const speaker = l.to as FakeGain
+      assert.ok(speaker instanceof FakeGain)
+      assert.equal(speaker.gain.value, 0)
+      assert.equal(speaker.links.length, 1)
+      assert.equal(speaker.links[0].to, r.out)
+      assert.equal(speaker.links[0].output, 0)
+      assert.equal(r.shares[speaker.links[0].input]!.param, speaker.gain, 'the gain kept for a channel is the one that feeds it')
+      channels.push(speaker.links[0].input)
+    }
+    assert.deepEqual(channels.sort(), [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR])
+    assert.ok(reachesDestination(ctx, r.out))
+  }
+
+  // The way out. The master is six channels whatever joins it: the chime, which has no place, is the centre's.
+  const master = ctx.of(FakeGain).find((n) => n.gain === graphOf(s).master.param)!
+  assert.deepEqual(channelsOf(master), [6, 'explicit', 'speakers'])
+  const chime = (s as unknown as { graph: { chime: { gain: FakeGain } } }).graph.chime.gain
+  assert.deepEqual(outs(chime), [master])
+  const limiters = ctx.of(FakeCompressor)
+  assert.equal(limiters.length, 4)
+  for (const l of limiters) assert.deepEqual([l.threshold.value, l.knee.value, l.ratio.value], [-10, 6, 8], 'set alike: the same make-up gain and the same delay on every speaker')
+  const exit = g.exit as FakeMerger
+  assert.ok(exit instanceof FakeMerger)
+  assert.equal(exit.ways, 6)
+  assert.deepEqual(outs(exit), [ctx.destination])
+  assert.deepEqual(ctx.nodes.filter((n) => n.outputs.includes(ctx.destination)), [exit], 'nothing reaches the output but through it')
+  assert.equal(outs(master).length, 2)
+  const split = outs(master).find((n) => n instanceof FakeSplitter) as FakeSplitter
+  assert.equal(split.ways, 6)
+  // Each ring channel's road from the master to the exit: through which limiter, and out on which channel.
+  const road = new Map<number, { limiter: FakeCompressor; to: number }>()
+  for (const l of split.links) {
+    if (l.to instanceof FakeCompressor) {
+      assert.equal(l.to.links.length, 1)
+      assert.equal(l.to.links[0].to, exit)
+      road.set(l.output, { limiter: l.to, to: l.to.links[0].input })
+      continue
+    }
+    const two = l.to as FakeMerger
+    assert.ok(two instanceof FakeMerger)
+    assert.equal(two.ways, 2)
+    const limiter = outs(two)[0] as FakeCompressor
+    const back = outs(limiter)[0] as FakeSplitter
+    assert.ok(limiter instanceof FakeCompressor && back instanceof FakeSplitter)
+    assert.equal(back.ways, 2)
+    const o = back.links.find((b) => b.output === l.input)!
+    assert.equal(o.to, exit)
+    road.set(l.output, { limiter, to: o.input })
+  }
+  assert.deepEqual([...road.keys()].sort(), [SIX_L, SIX_R, SIX_C, SIX_SL, SIX_SR])
+  for (const [from, r] of road) assert.equal(r.to, from, 'a channel comes out where it went in')
+  assert.equal(road.get(SIX_L)!.limiter, road.get(SIX_R)!.limiter, 'left and right are held down together')
+  assert.equal(road.get(SIX_L)!.limiter, g.limiter, 'by the graph\'s own limiter')
+  assert.equal(road.get(SIX_SL)!.limiter, road.get(SIX_SR)!.limiter, 'and the two surrounds')
+  const three = new Set([road.get(SIX_L)!.limiter, road.get(SIX_C)!.limiter, road.get(SIX_SL)!.limiter])
+  assert.equal(three.size, 3)
+  // The subwoofer: everything the master carries as one channel, quiet, under a double low-pass, through a limiter of its own.
+  const low = outs(master).find((n) => n instanceof FakeGain) as FakeGain
+  assert.deepEqual(channelsOf(low), [1, 'explicit', 'speakers'])
+  assert.equal(low.gain.value, SPEAKERS.sub.level)
+  const under = [outs(low)[0] as FakeBiquad, outs(outs(low)[0])[0] as FakeBiquad]
+  for (const f of under) {
+    assert.ok(f instanceof FakeBiquad)
+    assert.deepEqual([f.type, f.frequency.value, f.Q.value], ['lowpass', SPEAKERS.sub.cut, 0.707])
+  }
+  const sub = outs(under[1])[0] as FakeCompressor
+  assert.ok(sub instanceof FakeCompressor && !three.has(sub))
+  assert.deepEqual(sub.links, [{ to: exit, output: 0, input: SPEAKERS.low }])
+
+  // The room's tail: the convolver's two channels to the front pair, and later and lower to the surround on each side.
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
+  assert.equal(g.bus, cabin)
+  const convolver = ctx.of(FakeConvolver)[0]
+  assert.equal(outs(convolver).length, 1)
+  const two = outs(convolver)[0] as FakeGain
+  assert.ok(two instanceof FakeGain)
+  assert.deepEqual(channelsOf(two), [2, 'explicit', 'speakers'])
+  assert.equal(two.gain.value, 1)
+  const halves = outs(two)[0] as FakeSplitter
+  assert.ok(halves instanceof FakeSplitter)
+  assert.equal(halves.ways, 2)
+  assert.equal(halves.links.length, 4)
+  let round: FakeNode | null = null
+  for (const side of [0, 1]) {
+    const mine = halves.links.filter((l) => l.output === side).map((l) => l.to)
+    const front = mine.find((n) => n instanceof FakeGain) as FakeGain, late = mine.find((n) => n instanceof FakeDelay) as FakeDelay
+    assert.ok(front && late)
+    assert.equal(front.gain.value, SPEAKERS.tail.front)
+    assert.equal(front.links.length, 1)
+    assert.equal(front.links[0].input, side, 'left to left, right to right')
+    assert.equal(late.delayTime.value, SPEAKERS.tail.delays[side])
+    assert.ok(late.max >= SPEAKERS.tail.delays[side])
+    const rear = outs(late)[0] as FakeGain
+    assert.equal(rear.gain.value, SPEAKERS.tail.rear)
+    assert.equal(rear.links[0].input, 4 + side, 'and to the surround on the same side')
+    round ??= front.links[0].to
+    assert.equal(front.links[0].to, round)
+    assert.equal(rear.links[0].to, round)
+  }
+  assert.ok(round instanceof FakeMerger)
+  assert.deepEqual(outs(round), [cabin], 'muffled with everything else in the cabin')
+  assert.notEqual(SPEAKERS.tail.delays[0], SPEAKERS.tail.delays[1], 'the two sides are not one tail')
+  s.dispose()
+}))
+
+test('six speakers: a car is where it is round the listener, follows a turning head, and never steps', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  const s = new Soundscape()
+  s.unlock()
+  const ear = { x: 200, y: 1.7, z: 205, yaw: 0, pitch: 0 }
+  // A sedan 20 m off, 60° to the right of where the listener looks (down −z), nose on to +z.
+  const deg = Math.PI / 180
+  const at = { x: ear.x + 20 * Math.sin(60 * deg), z: ear.z - 20 * Math.cos(60 * deg) }
+  const sedan = { ...car(at.x, at.z, 0, 0), kind: KIND.sedan }
+  for (let i = 0; i < 4; i++) tick(s, frame({ listener: ear, cars: [sedan] }))
+  const v = voiceOf(s, 0)
+  const want = new Float32Array(6)
+  const expect = (hx: number, hy: number, hz: number) => ringGains(hx, hy, hz, distanceGain(Math.hypot(hx, hy, hz), VOICE.refDistance, VOICE.rolloff), want)
+  expect(at.x - ear.x, VOICE.height - ear.y, at.z + VOICE.nose - ear.z)
+  let got = sharesOf(v.pan)
+  for (let c = 0; c < 6; c++) near(got[c], want[c], 1e-6, `channel ${c}: ${got[c]} for ${want[c]}`)
+  assert.ok(got[SIX_R] > 0.05 && got[SIX_SR] > 0.05, 'between the right speaker and the right surround')
+  assert.ok(got[SIX_L] + got[SIX_C] + got[SIX_SL] < 0.02 * got[SIX_R], 'and next to nothing anywhere else')
+  // The distance is the panner's own law: the squares of the five add up to its square.
+  near(Math.hypot(...got), distanceGain(Math.hypot(at.x - ear.x, VOICE.height - ear.y, at.z + VOICE.nose - ear.z), VOICE.refDistance, VOICE.rolloff), 1e-6)
+  const right = ringOf(v.pan).shares[SIX_R]!.param
+  assert.deepEqual(right.events.filter((e) => e.kind !== 'cancel').map((e) => e.kind), ['set'], 'a voice takes its car at once, from nothing, and then holds')
+  // The car drives on: every gain glides, as a panner's position would.
+  const n = right.events.length
+  tick(s, frame({ listener: ear, cars: [{ ...sedan, x: at.x + 1.5 }] }))
+  const glide = right.events.at(-1)!
+  assert.ok(right.events.length > n)
+  assert.deepEqual([glide.kind, glide.tau], ['target', 0.03])
+  // Nothing moved: nothing is sent.
+  const sent = ringOf(v.pan).shares.map((k) => (k ? k.param.events.length : 0))
+  tick(s, frame({ listener: ear, cars: [{ ...sedan, x: at.x + 1.5 }] }))
+  assert.deepEqual(ringOf(v.pan).shares.map((k) => (k ? k.param.events.length : 0)), sent)
+  // The head turns a little to the right (yaw is to the left): the car comes round toward the front.
+  tick(s, frame({ listener: { ...ear, yaw: -40 * deg }, cars: [sedan] }))
+  tick(s, frame({ listener: { ...ear, yaw: -40 * deg }, cars: [sedan] }))
+  got = sharesOf(v.pan)
+  assert.ok(got[SIX_C] > 0.02 && got[SIX_R] > got[SIX_C] && got[SIX_SR] < 0.01, `20° to the right now: ${got}`)
+  assert.equal(right.events.at(-1)!.kind, 'target')
+  // About face in one pass (a camera cut): the car is behind on the left at once, in a few milliseconds and no step.
+  tick(s, frame({ listener: { ...ear, yaw: 140 * deg }, cars: [sedan] }))
+  got = sharesOf(v.pan)
+  assert.ok(got[SIX_SL] > 0.05 && got[SIX_R] < 0.01 && got[SIX_C] < 0.01, `behind on the left now: ${got}`)
+  const left = ringOf(v.pan).shares[SIX_SL]!.param
+  const cut = left.events.at(-1)!
+  assert.deepEqual([cut.kind, cut.tau], ['target', SPEAKERS.cut])
+  assert.ok(SPEAKERS.cut < 0.03 / 2 && SPEAKERS.cut >= 0.002, 'faster than a car drives round, slower than a click')
+  // A sound set down somewhere new (the same cue voice, used again): its gains go over in SPEAKERS.snap.
+  for (let i = 0; i <= CUE.slots; i++) { ctxOf().currentTime += 0.6; assert.equal(s.cue(ear.x - 10, ear.z), true) }
+  const again = sixOf(s).cues.map((c) => ringOf(c.pan).shares[SIX_SL]!.param).find((p) => p.events.some((e) => e.kind === 'target'))!
+  assert.ok(again, 'one cue voice was used twice')
+  assert.deepEqual(again.events.map((e) => e.kind), ['cancel', 'set', 'cancel', 'target'])
+  assert.equal(again.events.at(-1)!.tau, SPEAKERS.snap)
+  assert.ok(SPEAKERS.snap * 4 < 0.01, 'arrived before the cue sounds, a hundredth of a second on')
+  s.dispose()
+}))
+
+test('two channels all the same: when asked for, where the output has fewer than six, and where the six cannot be had', withFakes(() => {
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  const plain = new Soundscape()
+  plain.unlock()
+  const base = ctxOf().nodes.map((n) => n.constructor.name)
+  assert.equal(plain.speakers, 2)
+  plain.dispose()
+  const two = (why: string, set?: (s: Soundscape) => void, opts?: ConstructorParameters<typeof Soundscape>[0]) => {
+    const s = new Soundscape(opts)
+    set?.(s)
+    s.unlock()
+    const ctx = ctxOf()
+    assert.equal(s.speakers, 2, why)
+    assert.equal(s.status().hrtf, true, why)
+    assert.deepEqual(ctx.nodes.map((n) => n.constructor.name), base, `${why}: node for node the two-channel graph`)
+    assert.equal((ctx.destination as FakeOutput).channelCount, 2, why)
+    assert.deepEqual(ctx.of(FakeGain).filter((n) => channelsOf(n).some((c) => c !== undefined)), [], `${why}: no node's channels are touched`)
+    s.dispose()
+  }
+  FakeContext.six = 6
+  two('asked for two', (s) => s.setSpeakers('stereo'))
+  FakeContext.bare = true
+  two('no node to join six channels')
+  FakeContext.bare = false
+  FakeOutput.stubborn = true
+  two('an output that will not be set')
+  FakeOutput.stubborn = false
+  FakeContext.delays = false
+  {
+    const s = new Soundscape()
+    s.unlock()
+    assert.equal(s.speakers, 2, 'no delay line for the room\'s tail')
+    assert.equal(ctxOf().of(FakeMerger).length, 0)
+    s.dispose()
+  }
+  FakeContext.delays = true
+  for (const max of [1, 2, 4, 5]) { FakeContext.six = max; two(`an output of ${max}`) }
+  // Asked for two and then for whatever there is, before the first gesture: six again.
+  FakeContext.six = 8
+  const s = new Soundscape()
+  s.setSpeakers('stereo')
+  s.setSpeakers('auto')
+  s.unlock()
+  assert.equal(s.speakers, 6, 'eight speakers are driven as six')
+  assert.equal((ctxOf().destination as FakeOutput).channelCount, 6)
+  // Once there is a graph the choice is made.
+  s.setSpeakers('stereo')
+  assert.equal(s.speakers, 6)
+  s.dispose()
+  assert.equal(s.speakers, 2)
+}))
+
+test('six speakers in split screen: each player\'s sounds round their own head, each leaving the shared output alone when they go', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  const share = sharedAudioContext()
+  const a = new Soundscape({ context: share, space: 'head', voices: 2, beds: 1 })
+  const b = new Soundscape({ context: share, space: 'head', voices: 2, beds: 1 })
+  a.unlock()
+  b.unlock()
+  const ctx = ctxOf()
+  assert.equal(FakeContext.instances.length, 1)
+  assert.deepEqual([a.speakers, b.speakers], [6, 6])
+  assert.equal(ctx.of(FakePanner).length, 0)
+  const exits = [sixOf(a).exit, sixOf(b).exit]
+  assert.notEqual(exits[0], exits[1])
+  assert.deepEqual(ctx.nodes.filter((n) => n.outputs.includes(ctx.destination)), exits)
+  // One car, dead ahead of player 1 and to the right of player 2 (who looks down −x: yaw is to the left).
+  const sedan = { ...car(0, -(10 + VOICE.nose), 0, Math.PI), kind: KIND.sedan }
+  for (let i = 0; i < 3; i++) {
+    ctx.currentTime += 1 / 60
+    a.update(frame({ listener: { x: 0, y: VOICE.height, z: 0, yaw: 0, pitch: 0 }, cars: [sedan] }))
+    b.update(frame({ listener: { x: 0, y: VOICE.height, z: 0, yaw: Math.PI / 2, pitch: 0 }, cars: [sedan] }))
+  }
+  const ga = sharesOf(voiceOf(a, 0).pan), gb = sharesOf(voiceOf(b, 0).pan)
+  assert.ok(ga[SIX_C] > 0.1 && ga[SIX_L] + ga[SIX_R] + ga[SIX_SL] + ga[SIX_SR] < 1e-3, `ahead of player 1: ${ga}`)
+  assert.ok(gb[SIX_R] > 0.05 && gb[SIX_SR] > 0.05 && gb[SIX_C] + gb[SIX_L] + gb[SIX_SL] < 1e-3, `to the right of player 2: ${gb}`)
+  near(Math.hypot(...ga), Math.hypot(...gb), 1e-6, 'as far from both')
+  a.dispose()
+  assert.deepEqual(outs(exits[0]), [], 'player 1\'s six channels leave the output')
+  assert.deepEqual(outs(exits[1]), [ctx.destination], 'player 2\'s stay')
+  assert.notEqual(ctx.state, 'closed')
+  b.dispose()
+  // A host's own output node is two channels, whatever the context's output has.
+  FakeContext.instances = []
+  const own = new Soundscape()
+  own.unlock()
+  const node = new FakeGain(ctxOf())
+  own.dispose()
+  const share2 = { acquire: () => node.ctx as unknown as AudioContext, release: () => {} }
+  const hosted = new Soundscape({ context: share2, output: node as unknown as AudioNode })
+  hosted.unlock()
+  assert.equal(hosted.speakers, 2)
+  assert.equal(hosted.status().hrtf, true)
+  hosted.dispose()
+}))
+
+test('six speakers: a peer\'s voice has its place among them, and both ends of the place are let go when the peer leaves', withFakes(() => {
+  FakeContext.six = 6
+  FakeContext.delays = true
+  FakeContext.reverb = true
+  FakeContext.streams = true
+  const s = new Soundscape()
+  s.unlock()
+  const ctx = ctxOf()
+  const p = s.attachPeer({ id: 'remote' } as unknown as MediaStream, 1, 'Mara')!
+  assert.ok(p)
+  assert.equal(ctx.of(FakePanner).length, 0)
+  const pv = peersOf(s).peers.get(1)! as unknown as { gain: FakeGain; wall: FakeBiquad; pan: unknown }
+  const place = ringOf(pv.pan)
+  assert.deepEqual(outs(pv.wall), [place.node], 'the voice joins the place\'s one-channel end')
+  const cabin = ctx.of(FakeBiquad).find((b) => b.frequency === graphOf(s).cabin.param)!
+  assert.equal(outs(place.out).length, 2, 'the six channels join the bus and the room\'s send')
+  assert.ok(outs(place.out).includes(cabin))
+  assert.ok(reachesDestination(ctx, place.out))
+  // To the listener's left (who looks down −z from x 200): the left speaker and the left surround.
+  tick(s, frame())
+  p.place(190, 205, 0)
+  const got = sharesOf(pv.pan)
+  assert.ok(got[SIX_L] > 0.05 && got[SIX_SL] > got[SIX_L] && got[SIX_R] + got[SIX_SR] + got[SIX_C] < 1e-3, `to the left: ${got}`)
+  p.detach()
+  tick(s, frame(), SPEECH.fade * 6 + 0.01)
+  assert.deepEqual(outs(place.out), [], 'the six channels leave the bus')
+  assert.deepEqual(outs(place.node), [], 'and the voice\'s end leaves its speakers')
+  s.dispose()
 }))

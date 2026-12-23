@@ -86,6 +86,10 @@ import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
 import { Customizer } from './07_Execute_Actions/Customizer.tsx'
 import { StoreCard } from './07_Execute_Actions/StoreCard.tsx'
+import { GarageCard } from './07_Execute_Actions/GarageCard.tsx'
+import { createCarConsole } from './07_Execute_Actions/carConsole.ts'
+import { STOCK, type Build } from './07_Execute_Actions/carBuild.ts'
+import type { VehicleKind } from './07_Execute_Actions/car.ts'
 import { HomeCard, type FurnishHooks } from './07_Execute_Actions/HomeCard.tsx'
 import { createShopkeeper, progressionPurse, type Shopkeeper } from './07_Execute_Actions/shopkeeper.ts'
 import { changeLookLocked, heldWords, type Owns } from './07_Execute_Actions/lookLock.ts'
@@ -98,6 +102,7 @@ import { loadHomes, saveHomes, type HomeRecord } from './05_Observe_Environment/
 import { carry, loadStaff, postOf, postTo, saveStaff, standDownAt, type StaffRecord } from './05_Observe_Environment/staffStore.ts'
 import { loadProfile, seedFromName, type Profile } from './05_Observe_Environment/profile.ts'
 import { loadLook, saveLook } from './05_Observe_Environment/lookStore.ts'
+import { loadGarage, saveGarage, withGarageBuild, type Garage } from './05_Observe_Environment/garageStore.ts'
 import { describeLook, heightScale, LOOK_SLOTS, lookFromSeed, lookSwatch, type Look, type LookChange } from './03_Spawn_Agents/look.ts'
 import { PLAYER_INDEX } from './03_Spawn_Agents/crowdCompute.ts'
 import { clampPlayers } from './07_Execute_Actions/viewports.ts'
@@ -761,6 +766,9 @@ function readOptions(): Options {
     quality: quality === null || quality === 'auto' ? 'auto' : quality === 'lite' ? -1 : quality === 'peak' ? 5 : Math.round(num('quality', 3, -1, 5)),
     targetFps: Math.round(num('fps', 0, 0, 240)),
     audio: q.get('audio') !== '0',
+    // Six speakers where the sound output has them (speakers.ts); ?speakers=2 plays through two channels all the same
+    // (headphones on a surround sound card). Read once, at boot.
+    speakers: q.get('speakers') === '2' ? 'stereo' : undefined,
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.
@@ -1157,6 +1165,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // The frame loop's view of it: the open shop's index, or null.
   const storeOpenRef = useRef<number | null>(null)
   const [trying, setTrying] = useState<{ id: number; look: Look } | null>(null)
+  // The Garage (07_Execute_Actions/GarageCard.tsx): the operator's builds, one a body style, kept on this machine
+  // (garageStore.ts); whether its card is open; and the build being tried on there (worn by the car, never kept).
+  const [garage, setGarage] = useState<Garage>(loadGarage)
+  const garageRef = useRef(garage)
+  const [garageOpen, setGarageOpen] = useState(false)
+  const garageOpenRef = useRef(false)
+  const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
   // or a sky floor's 7 or 8; its deed is homeGrid.ts deedOf), or null, and the frame loop's view of it.
   const [homeOpen, setHomeOpen] = useState<number | null>(null)
@@ -1354,6 +1369,31 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(home)
   }, [])
   const closeHome = useCallback(() => setHomeOpen(null), [])
+  // The Garage's card: B at the wheel of a stopped car, the HUD's chip or the Menu's item opens it (the engine's
+  // onGarage, after its own checks: at the wheel only, and the car standing still). One card at a time: it puts the
+  // others away, and any of them opening, Sloane's card or the console puts it away (the effect below). Closing it
+  // takes the try-on off and gives the eye back to the seat.
+  const openGarage = useCallback(() => {
+    if (termOpenRef.current) return
+    setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setGarageOpen(true)
+  }, [])
+  const closeGarage = useCallback(() => { setGarageOpen(false); setGarageTry(null) }, [])
+  // A build kept: saved, and worn at once by its body style's car (the effect below hands the engine the garage).
+  const keepBuild = useCallback((kind: VehicleKind['id'], build: Build) => {
+    const next = withGarageBuild(garageRef.current, kind, build)
+    if (next === garageRef.current) return
+    garageRef.current = next
+    saveGarage(next)
+    setGarage(next)
+  }, [])
+  const keepBuildRef = useRef(keepBuild)
+  const askGarage = useCallback(() => { engineRef.current?.openGarage() }, [])
+  const tryBuild = useCallback((kind: VehicleKind['id'], build: Build | null) => setGarageTry(build ? { kind, build } : null), [])
+  const turnGarage = useCallback((turn: number, lift: number) => engineRef.current?.turnCarShow(turn, lift), [])
+  const frameGarage = useCallback((x: number, y: number) => engineRef.current?.frameCarShow(x, y), [])
+  useEffect(() => { if (engine) engine.onGarage = openGarage }, [engine, openGarage])
+  useEffect(() => { engine?.setGarage(garage, garageOpen ? garageTry : null) }, [engine, garage, garageTry, garageOpen])
+  useEffect(() => { if (lookOpen || storeOpen !== null || homeOpen !== null || termOpen || sloaneOpen) closeGarage() }, [lookOpen, storeOpen, homeOpen, termOpen, sloaneOpen, closeGarage])
   // The doorstep card is player 1's: in split screen only seat 0's pads press or move through it (input.ts).
   const playerOnePad = useCallback((padIndex: number) => engineRef.current?.input.playerOnePad(padIndex) ?? true, [])
   // Which homes the player owns, for the HUD's chip and the minimaps: the shopkeeper's every change (a purchase here or
@@ -1552,6 +1592,18 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     if (homeWas.current && homeOpen === null) walkRef.current.note('home')
     homeWas.current = homeOpen !== null
   }, [lookOpen, storeOpen, homeOpen])
+  // The Garage's card holds the game's input as the other cards do, and the city's camera circles the car at the
+  // wheel while it is open. After the effect above, so its word on the input is the last one when both change at
+  // once (the Garage opening puts another card away); an engine that arrives under the open card starts suspended.
+  useEffect(() => {
+    garageOpenRef.current = garageOpen
+    engine?.input.suspend(garageOpen || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null || termOpenRef.current)
+    engine?.setCarShow(garageOpen)
+  }, [garageOpen, engine])
+  // Out of the car (a teleport, the console's own moves) or into a headset (the card is not drawn there, and the
+  // game's input must not stay suspended), the card goes.
+  const garageGone = hud !== null && (hud.customer.car === undefined || hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')
+  useEffect(() => { if (garageOpen && garageGone) closeGarage() }, [garageOpen, garageGone, closeGarage])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2505,6 +2557,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             agents: e.recruitHost().agents,
             owns: (line) => keeper.owns(line.id),
           }),
+          // The operator's car builds: App's state is the one source (the Garage card and the console share it).
+          car: createCarConsole({
+            atWheel: () => e.garageCar()?.kind ?? null,
+            build: (kind) => garageRef.current[kind] ?? STOCK,
+            keep: (kind, build) => keepBuildRef.current(kind, build),
+            purse: keeper.purse,
+          }),
         }))
         // The fallback without a microphone, in the browser's console: recruit("Rust").
         Object.assign(window, { recruit: (skill: string) => r.recruit(skill) })
@@ -2637,6 +2696,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onModelFile: PAGE_MODEL_REFUSAL() === null ? onModelFile : undefined,
     onHud: () => setHudVisible((v) => !v),
     hudVisible,
+    // The Garage's card, at the wheel (on foot, or with the car still moving, the engine says what to do first).
+    onGarage: hud.input.mode === 'vehicle' ? askGarage : undefined,
     ghost: hud.output.ghost === true,
     rain: hud.output.matrix === true,
     // The headset item only where a session can be asked for; the tap itself is the user activation.
@@ -2718,20 +2779,29 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
-      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
-      {/* No touch controls under a home's doorstep card: the avatar is held still there, and the card takes the taps. */}
-      {engine && hud && !termOpen && homeOpen === null && (
-        <TouchControls
-          input={engine.input}
-          driving={hud.input.mode === 'vehicle'}
-          nearVehicle={hud.input.nearVehicle}
-          menu={menuHost ?? undefined}
-        />
+      {/* The Garage's card open: the HUD's panels and Sloane's chip step aside, so the room the card leaves is the car's. */}
+      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      {/* No touch controls under the Garage's card either: its stage takes the drags, and the pedals would stand in it. */}
+      {!garageOpen && (
+        <>
+          {/* No touch controls under a home's doorstep card: the avatar is held still there, and the card takes the taps. */}
+          {engine && hud && !termOpen && homeOpen === null && (
+            <TouchControls
+              input={engine.input}
+              driving={hud.input.mode === 'vehicle'}
+              nearVehicle={hud.input.nearVehicle}
+              menu={menuHost ?? undefined}
+            />
+          )}
+        </>
       )}
       {/* Never over a halted city: the way-out card (RecoveryCard.tsx) holds focus on Restart, and Sloane's name field,
           shown as the veil finishes fading, would take it (a halt in the veil's last second, as the browser smoke's
           thrown frame is). The look card and the action card step aside the same way below. */}
+      {/* Under the Garage's card she steps out of the car's room, mounted still (what was said is kept): a box that
+          is none of the layout while she shows, and nothing at all while the card is open. */}
       {hud && (
+        <div className={garageOpen ? 'hidden' : 'contents'} data-sloane-room={garageOpen ? 'garage' : undefined}>
         <Concierge
           visible={veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null}
           profile={profile}
@@ -2759,6 +2829,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           zoom={zoom}
           onOpen={setSloaneOpen}
         />
+        </div>
       )}
       {/* The conversation with the person near (TalkLayer.tsx), where Sloane's card stands: hers cannot be open meanwhile
           (opening it closes the conversation), and her chip stays. Mounted with the HUD, so its screen-reader line exists
@@ -2824,6 +2895,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           whereFor={whereFor}
           onClose={closeStore}
           dark={hud.customer.daylight < 0.35}
+        />
+      )}
+      {hud && (
+        <GarageCard
+          visible={garageOpen && veilDone && !termOpen && locked === null}
+          purse={keeper.purse}
+          garage={garage}
+          car={hud.customer.car ? { kind: hud.customer.car.kind as VehicleKind['id'], showroom: hud.customer.car.showroom } : null}
+          onTry={tryBuild}
+          onKeep={keepBuild}
+          onTurn={turnGarage}
+          onFrame={frameGarage}
+          padFrom={playerOnePad}
+          onClose={closeGarage}
         />
       )}
       {hud && (
