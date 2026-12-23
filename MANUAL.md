@@ -7713,14 +7713,17 @@ the production page finds no physics object in the page and has every crafted me
 
 **Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI run,
 the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh page-nightglass`). It
-draws sixteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, blend, texel-extent, storage,
-alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back end in Chrome on the
-software adapter, and with the reference renderer in Node. It compares them picture by picture and word by word
-within the spec's ledger, and compiles 256 shader entries, any compiler message counting as a failure. One scene has
-a known exception. On SwiftShader, `texel-extent` is deferred for two words, where SwiftShader itself reads the wrong
-mip level (a page without Nightglass shows the same); every other word of that scene is still compared. To run the
-same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository,
-then:
+draws twenty-two scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, depth, blend, msaa,
+sampling, lod, texel-extent, storage, alu, discard-deriv, constants, bindings, indirect, unwritten-position, limits,
+fuzz-int) twice: with the WebGPU back end in Chrome on the software adapter, and with the reference renderer in Node.
+It compares them picture by picture and word by word within the spec's ledger, and compiles 289 shader entries,
+any compiler message counting as a failure. The `depth` scene draws its unclipped pictures only where the adapter
+offers unclipped depth (the software adapter does), and the page then opens the device with it, so the check compares
+them; on an adapter that does not offer it, the check leaves those pictures out and names them. One scene has a known
+exception. On SwiftShader, `texel-extent` is deferred for two words, where
+SwiftShader itself reads the wrong mip level (a page without Nightglass shows the same); every other word of that
+scene is still compared. To run the same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve`
+on a computer with the repository, then:
 - **Android:** run `adb reverse tcp:8123 tcp:8123`, and open `http://localhost:8123/` in Chrome on the phone.
 - **iPhone:** make a certificate for the computer's LAN address with mkcert, and trust mkcert's root on the phone.
   Run the check with `--serve --tls cert.pem key.pem --host <lan address>`, and open `https://<lan address>:8123/` in
