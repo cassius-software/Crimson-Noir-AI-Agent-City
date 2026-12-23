@@ -250,6 +250,15 @@ test('a listed name is caught in prose, in a comment and in any case, with its l
   for (const fine of ['the post chain\'s last matrix over the finished frame', 'the build matrix\'s tenth target', 'matrix.mjs --targets all', 'M toggles rain mode', 'Crimson Noir Script', 'a marvellous day', 'legos', 'the city simulation', 'a jedinstvo of things']) {
     assert.deepEqual(scan(fine), [], fine)
   }
+  // The Garage's rule (16 December 2026): no car maker, no parts or tyre maker, no other racing game, film or magazine.
+  for (const word of [['Toy', 'ota'], ['Por', 'sche'], ['Lambor', 'ghini'], ['B', 'MW'], ['Che', 'vy'], ['Rolls-', 'Royce'], ['Aston', ' Martin'], ['Cyber', 'truck'], ['Brem', 'bo'], ['Pi', 'relli'], ['Re', 'caro'], ['Nitrous Oxide', ' Systems'], ['Midnight', ' Club'], ['Need for', ' Speed'], ['Gran', ' Turismo'], ['Forza', ' Horizon'], ['Fast and the', ' Furious'], ['Fast &', ' Furious'], ['DUB', ' Edition']]) {
+    assert.equal(scan(`A build like a ${word.join('')} one, they said.`).length, 1, word.join(''))
+  }
+  assert.match(scan(`the ${['Fer', 'rari'].join('')} red`)[0], /a car maker's name.*say the body style/)
+  // What is not one: the words the Garage and the city do use.
+  for (const fine of ['a ducktail and a high wing', 'civic credits', 'the gullwing coupe', 'a ford across the brook', 'cars dodge it', 'a mini loft', 'the driver\'s seat', 'forza, said the coach', 'an audit of the audio', 'a dubbed line', 'the midnight blue club stripe']) {
+    assert.deepEqual(scan(fine), [], fine)
+  }
   // The older tests keep their own patterns as regular expressions; written that way they are not prose.
   assert.deepEqual(scan(String.raw`const FORBIDDEN = /\bthe matrix\b|\bmatrix[- ](?:style|like|rain|code|effect)\b|\bdigital rain\b|\bxbox\b|\bnintendo\b|\bjoy-?cons?\b/i`), [])
 })

@@ -719,3 +719,30 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
   and checked by three rounds of independent AI review, not by a lawyer, so a sample of them deserves one;
 - clearance of the product's name and of the names in §7 in the trademark registers, which no web search replaces;
 - the ORC question of §4.
+
+## 9. Names in the Garage (16 December 2026)
+
+The owner asked for a car customizer as broad as another publisher's street-racing game, and for his copyright and
+trademark rules to hold there too, car brands included. What that means in the repository:
+
+- **Nothing of that game is used:** not its title, a car, a part's name, a menu's layout, a picture, a sound or a
+  track. The Garage (`src/07_Execute_Actions/carBuild.ts`, `carShop.ts`, `GarageCard.tsx`) was designed from the
+  city's own vehicles and its own shops' price lists. A customizer with paint, wheels, body kits and lights is a
+  genre's mechanic, which nobody owns; a particular game's expression of it is what was kept out.
+- **No maker's name:** the city's eleven vehicles were already named by body style (an executive sedan, a gullwing
+  coupe, a box truck), and no body is drawn after a production car's: each is the fleet's own extruded side profile
+  (`fleetView.ts` `PROFILES`). The Garage adds no make, model, trim level, badge or logo.
+- **No parts maker's name:** every option is named by its shape or colour in common words (five spoke, mesh, deep
+  dish, splitter, diffuser, ducktail, swan-neck wing, whitewall, colour shift, crimson). The eight presets are
+  named by their look (Executive, Track day, Show night, Overland, Heritage and so on). "Ducktail" and "whale tail"
+  are trade words for a spoiler's shape, used across makers; neither is anybody's mark as far as a web search shows.
+- **The gate now refuses the obvious ones:** `tools/license/policy.json` lists car makers, parts and tyre makers,
+  and the titles of other racing games, films and one magazine, so a line that names one fails CI wherever it is
+  written, the changelog included. Names that are also plain words (a river crossing, a verb, a small thing, a
+  planet, a big cat) are left off the list, since they would refuse ordinary prose; a person still has to watch for
+  those.
+
+What this does not settle: a web search and a list are not a clearance search. Before the Garage's preset names or
+any part name is put on something sold (a pack, a poster, a shop page), counsel should run them through the
+registers in classes 9 and 41 (games) and 12 (vehicles and their parts). Trade dress is a separate question from
+names: if a later slice draws bodies or parts closer to particular production cars, that needs its own look.
