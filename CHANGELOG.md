@@ -14,13 +14,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ## [Unreleased]
 
-## [1.2.0-stable-beta] - 2026-12-23
-
-Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
-follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
-the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
-an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
-
 ### Added
 
 - **People walk the whole of Lakefront Metro's map: the crowd's street window follows the players.** Everyone used
@@ -53,6 +46,15 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   counted the 322 people the window placed. Two independent review rounds confirmed 22 findings, each answered with a
   fix or a measurement. How it looks and runs on a real phone or GPU is unverified (CI's pictures are
   software WebGPU).
+
+## [1.2.0-stable-beta] - 2026-12-23
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
+
+### Added
 
 - **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
   prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
