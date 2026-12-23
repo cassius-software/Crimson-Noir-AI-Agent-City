@@ -15,17 +15,19 @@
 //! channel, and a stop; a page that starts loading stops every answer it asked for. Everywhere else those three
 //! commands answer that there is none.
 //! Every app also carries the notices of the Rust crates it is built with, inside the binary, and lends the page the
-//! text (notices.rs).
+//! text (notices.rs). And every app answers its web view when the page asks for the microphone (mic.rs): allowed for
+//! this window, refused for any other web view, every other kind left to the web view's own default.
 //! What breaks if it is removed? There is no desktop app; the page is only a file for a browser.
 
 mod gpu;
 mod hid;
+mod mic;
 mod model;
 mod model_file;
 mod notices;
 mod runner;
 
-use tauri::webview::PageLoadEvent;
+use tauri::webview::{PageLoadEvent, PermissionKind, PermissionResponse};
 use tauri::Manager;
 
 /// Builds and runs the app. Called from main.rs (and from a mobile entry point, should one ever exist).
@@ -49,8 +51,25 @@ pub fn run() {
                 runner::page_loading(webview.app_handle());
             }
         })
+        // The web view asks before the page may use the microphone (or the camera, pointer lock, ...): mic.rs answers,
+        // by the asking web view's label alone (never its address, which Android's web view would look up on the very
+        // thread that asks).
+        .on_permission_request(|webview, kind| permission(webview.label(), kind))
         .run(tauri::generate_context!())
         .expect("the Crimson Noir desktop app could not start");
+}
+
+/// Tauri's question in mic.rs's kinds, and mic.rs's answer in Tauri's: the microphone is the one kind told apart.
+fn permission(label: &str, kind: PermissionKind) -> PermissionResponse {
+    let kind = match kind {
+        PermissionKind::Microphone => mic::Kind::Microphone,
+        _ => mic::Kind::Other,
+    };
+    match mic::answer(kind, label) {
+        mic::Answer::Allow => PermissionResponse::Allow,
+        mic::Answer::Deny => PermissionResponse::Deny,
+        mic::Answer::Default => PermissionResponse::Default,
+    }
 }
 
 /// Mica behind the window, dark, on Windows 11; best effort, because the page is complete without it.

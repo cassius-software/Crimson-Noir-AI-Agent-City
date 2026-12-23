@@ -17,7 +17,9 @@
  * the names shellRunner sends, compiled only with the native-runner feature on Linux (off by default, so no shipped
  * build compiles llama.cpp), answering none, 'offline' and false everywhere else, waiting for an answer off Tauri's
  * async workers, a page load stopping every answer, no socket and no process, the plan the page asks for, and the
- * installer's model lent to the page nowhere the runner is compiled.
+ * installer's model lent to the page nowhere the runner is compiled. And it pins the shell's answer to its web view's
+ * microphone question (src-tauri/src/mic.rs, registered in lib.rs by the window's label, never its address) and the
+ * one sentence src-tauri/Info.plist gives the macOS and iOS apps.
  * What breaks if it is removed? A half-injected global could mount the title bar in a tab, a dependency could
  * quietly put Tauri's client into every browser build, or a shell that hangs or answers oddly could hold the page's
  * figure or throw at boot; the request could reach the runner in a shape it refuses, or an answer lose its tail.
@@ -98,6 +100,41 @@ test('the shell registers gpu_memory, reads hardware adapters only through DXGI,
   const app = /\[\[package\]\]\nname = "crimson-noir-app"[\s\S]*?dependencies = \[([^\]]*)\]/.exec(lock)
   assert.ok(app?.[1].includes('"windows"'), 'the committed lockfile carries the edge, so a build does not have to add it')
   assert.equal([...lock.matchAll(/^name = "windows"$/gm)].length, 1, 'one windows crate in the tree, not a second copy')
+})
+
+test('every app answers its web view\'s microphone question by the window\'s label (allowed for the app\'s window, refused for any other, every other kind left to the web view), and the macOS and iOS apps carry the sentence the system shows', () => {
+  const lib = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8')
+  assert.match(lib, /^mod mic;$/m)
+  assert.match(lib, /^use tauri::webview::\{PageLoadEvent, PermissionKind, PermissionResponse\};$/m)
+  assert.equal(lib.split('.on_permission_request(').length - 1, 1, 'one answer, on the builder: every web view the app makes asks it')
+  assert.match(lib, /\n {8}\.on_permission_request\(\|webview, kind\| permission\(webview\.label\(\), kind\)\)\n {8}\.run\(tauri::generate_context!\(\)\)/)
+  // Tauri's microphone is mic.rs's; every other kind (Tauri's list is open to more) is Other; each answer is Tauri's own.
+  const fn = /\nfn permission\(label: &str, kind: PermissionKind\) -> PermissionResponse \{\n([\s\S]*?)\n\}\n/.exec(lib)?.[1] ?? ''
+  assert.match(fn, /let kind = match kind \{\n {8}PermissionKind::Microphone => mic::Kind::Microphone,\n {8}_ => mic::Kind::Other,\n {4}\};/)
+  assert.match(fn, /match mic::answer\(kind, label\) \{\n {8}mic::Answer::Allow => PermissionResponse::Allow,\n {8}mic::Answer::Deny => PermissionResponse::Deny,\n {8}mic::Answer::Default => PermissionResponse::Default,\n {4}\}/)
+  // The label alone, never the address: Android's web view looks its address up on the thread that is asking, and
+  // would wait out a timeout first.
+  const handler = lib.slice(lib.indexOf('.on_permission_request('), lib.indexOf('.run(tauri::generate_context!())'))
+  assert.doesNotMatch(handler + fn, /\burl\(/)
+  const mic = readFileSync(new URL('../../src-tauri/src/mic.rs', import.meta.url), 'utf8')
+  const code = mic.slice(0, mic.indexOf('#[cfg(test)]')).replace(/^\s*\/\/.*$/gm, '')
+  assert.doesNotMatch(code, /\btauri\b|^\s*use\b|\bextern crate\b/m, 'mic.rs imports nothing, so `rustc --test` runs it alone')
+  assert.match(code, /pub fn answer\(kind: Kind, label: &str\) -> Answer \{\n {4}match kind \{\n {8}Kind::Microphone if label == MAIN => Answer::Allow,\n {8}Kind::Microphone => Answer::Deny,\n {8}Kind::Other => Answer::Default,\n {4}\}\n\}/)
+  for (const t of ['the_main_window_may_use_the_microphone', 'any_other_web_view_is_refused_the_microphone', 'every_other_kind_keeps_the_web_view_default_whoever_asks']) {
+    assert.match(mic, new RegExp(`#\\[test\\]\\n {4}fn ${t}\\(\\) \\{`), `${t}: run by native-e2e.yml's cargo test of the shell`)
+  }
+  const conf = JSON.parse(readFileSync(new URL('../../src-tauri/tauri.conf.json', import.meta.url), 'utf8')) as { app: { windows: { label: string }[] } }
+  assert.deepEqual(conf.app.windows.map((w) => w.label), [/pub const MAIN: &str = "([^"]+)";/.exec(code)?.[1]], 'the app\'s one window is the one allowed the microphone')
+  // The sentence the system shows (src-tauri/Info.plist, merged into the macOS and iOS apps' own): one key and nothing
+  // else, so the bundle's name, identifier and versions stay Tauri's.
+  const plist = readFileSync(new URL('../../src-tauri/Info.plist', import.meta.url), 'utf8')
+  const body = plist.replace(/<!--[\s\S]*?-->/g, '')
+  assert.match(body, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<!DOCTYPE plist [^\n]*>\n\n?<plist version="1\.0">\n<dict>\n\t<key>NSMicrophoneUsageDescription<\/key>\n\t<string>[^<]+<\/string>\n<\/dict>\n<\/plist>\n$/)
+  const sentence = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]+)<\/string>/.exec(body)?.[1] ?? ''
+  assert.match(sentence, /^[A-Z][a-z ,]+\.$/, 'one plain sentence: nothing to escape, no mark')
+  assert.ok(sentence.length >= 40 && sentence.length <= 120, sentence)
+  assert.match(sentence, /microphone switch is on/, 'it says when it hears: while the pill says so')
+  assert.doesNotMatch(sentence, /apple|mac|ios|iphone|ipad|siri|windows|android|google|microsoft|webkit|tauri|chrome|safari/i, 'no other company\'s names')
 })
 
 /** A shell carrying `model` (bytes): `app_model` answers its name and size, `app_model_read` reads it as model.rs does. */

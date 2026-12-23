@@ -4,7 +4,8 @@
 /**
  * Why does this file exist? It pins the microphone's wiring through the page, which no Node test can run (App.tsx,
  * Hud.tsx, TouchControls.tsx and Concierge.tsx are React over a browser): the one line that decides whether a first
- * visit opens the microphone at boot and that it ships false; that the page opens the device only on a kept switch,
+ * visit opens the microphone at boot and that it ships true, and the app's own line, which ships false, with the app
+ * told from a browser by the page's environment; that the page opens the device only on a kept switch,
  * on a press, on the console's word or beside the recogniser; that V and the right stick's click (not M, which is
  * rain mode, nor L3, the run latch) reach the engine as one action the host's switch takes; that the HUD's pill is a
  * real button with the device's state in its name, shown while the device is open even with the HUD hidden; that
@@ -16,6 +17,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { micDefault, type MicPlace } from '../04_Connect_Hardware/microphone.ts'
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
 const APP = read('../App.tsx')
@@ -31,7 +33,16 @@ const COMMANDS = read('./terminal/commands.ts')
 test('the microphone opens at boot: one line, true; the page opens the device only at boot (the kept switch, else the line), on a press, the console or beside the recogniser', () => {
   assert.match(MIC, /^export const MIC_OPEN_BY_DEFAULT = true$/m, 'the one line (the owner\'s word, 2026-11-07)')
   assert.match(MIC, /return s\.kept \? s\.on : byDefault/, 'a kept choice (a mute too) wins over the line')
-  assert.equal(MIC.match(/MIC_OPEN_BY_DEFAULT/g)?.length, 5, 'declared, read by opensAtBoot twice and the console line, named in the doc comment; set nowhere else')
+  assert.equal(MIC.match(/MIC_OPEN_BY_DEFAULT/g)?.length, 5, 'declared, read by micDefault and opensAtBoot\'s default, named in two doc comments; set nowhere else')
+  // An app's first launch opens it too: its own line, true (the owner's word, 2026-12-19), read by micDefault alone;
+  // the microphone is told whether it is in an app (pageEnv's `native`, the Tauri globals) and on which system (the
+  // user agent).
+  assert.match(MIC, /^export const MIC_OPEN_IN_APPS = true$/m)
+  assert.match(MIC, /return place === 'browser' \? MIC_OPEN_BY_DEFAULT : MIC_OPEN_IN_APPS/)
+  assert.equal(MIC.match(/MIC_OPEN_IN_APPS/g)?.length, 5, 'declared, read by micDefault, named in three doc comments; set nowhere else')
+  assert.doesNotMatch(APP, /MIC_OPEN_IN_APPS\s*=|MIC_OPEN_BY_DEFAULT\s*=/)
+  assert.match(APP, /const \[mic\] = useState\(\(\) => \{\n\s+const env = pageEnv\(\)\n\s+return new Microphone\(micEnv\(\), undefined, undefined, micPlace\(env\.native, platformOf\(env\.ua, env\.touchPoints, env\.standalone\)\.os\)\)\n\s+\}\)/)
+  assert.equal(APP.match(/new Microphone\(/g)?.length, 1, 'one microphone, told its place')
   assert.match(APP, /if \(mic\.opensAtBoot\(\)\) \{ unasked = true; void mic\.listen\(\) \}/, 'the boot asks the kept switch (else the one line) first, and its open is not the visitor\'s ask')
   const opens = APP.match(/mic\.listen\(\)/g) ?? []
   assert.equal(opens.length, 3, 'the boot, the recogniser already listening, and the console: nowhere else')
@@ -59,7 +70,7 @@ test('V and the right stick\'s click are the mute (M is rain mode, L3 the run la
 })
 
 test('the HUD\'s pill: a button named by the device\'s state, fed every snapshot, shown while the device is open even with the HUD hidden', () => {
-  assert.match(APP, /s\.supplier\.voice = \{ phase: mic\.phase, detail: mic\.silent \? mic\.silentDetail : mic\.hushed \? HUSHED_DETAIL : mic\.state\.detail, speaking: speaker\.speaking, path: mic\.path, words: \(recruiter !== null && recruiter\.mic\.state === 'listening'\) \|\| \(mic\.hearing && PAGE_SPEECH\(\)\.ready\), silent: mic\.silent, hushed: mic\.hushed, note: speechNote\(PAGE_SPEECH\(\)\.state\), speech: PAGE_SPEECH\(\)\.word\(\), said: performance\.now\(\) - said\.at < SAID_MS \? said\.text : '', heard: said\.n, heardText: said\.text \}\n(?:\s*\/\/[^\n]*\n)*\s*if \(crew\) \{ s\.supplier\.lanes = crew\.lines\(\); s\.supplier\.team = crew\.line\(\) \}\n\s+if \(recruiter\) s\.supplier\.recruiting = hudLine\(/, 'written before the recruiter\'s line, every HUD interval')
+  assert.match(APP, /s\.supplier\.voice = \{ phase: mic\.phase, detail: mic\.silent \? mic\.silentDetail : mic\.hushed \? mic\.hushedDetail : mic\.state\.detail, speaking: speaker\.speaking, path: mic\.path, words: \(recruiter !== null && recruiter\.mic\.state === 'listening'\) \|\| \(mic\.hearing && PAGE_SPEECH\(\)\.ready\), silent: mic\.silent, hushed: mic\.hushed, note: speechNote\(PAGE_SPEECH\(\)\.state\), speech: PAGE_SPEECH\(\)\.word\(\), said: performance\.now\(\) - said\.at < SAID_MS \? said\.text : '', heard: said\.n, heardText: said\.text \}\n(?:\s*\/\/[^\n]*\n)*\s*if \(crew\) \{ s\.supplier\.lanes = crew\.lines\(\); s\.supplier\.team = crew\.line\(\) \}\n\s+if \(recruiter\) s\.supplier\.recruiting = hudLine\(/, 'written before the recruiter\'s line, every HUD interval')
   assert.match(APP, /<Hud s=\{hud\}[^\n]* mic=\{mic\} onMic=\{onMic\}[^\n]*\/>/)
   assert.match(HUD, /const micNeeded = voice \? micOpen \|\| voice\.phase === 'opening' \|\| voice\.phase === 'blocked' \|\| voice\.phase === 'error' \|\| voice\.phase === 'unavailable' : false/)
   assert.match(HUD, /const micShown = voice && \(micOpen \|\| \(visible && \(!compact \|\| micNeeded\)\)\)\n\s+const micPill = micShown && <MicPill voice=\{voice\} mic=\{mic\} onMic=\{onMic\}/, 'always while open; at rest on a desktop; on a phone only opening, open or failed (the Menu is the switch there)')
@@ -100,6 +111,19 @@ test('Sloane and the microphone: her voice is told to the detector, a barge-in c
   assert.doesNotMatch(APP, /mic\.dispose\(\)/)
   assert.match(APP, /const wake = \(\) => mic\.resume\(\)/, 'a gesture wakes a context opened at boot')
   assert.match(COMMANDS, /\{ name: 'mic', usage: 'mic \[on\|off\]'/)
+})
+
+test('the console\'s help for mic is true in a browser and in every app: a first visit or launch opens it at the start, in either', () => {
+  const help = COMMANDS.match(/\{ name: 'mic', usage: 'mic \[on\|off\]', summary: "([^"]*)" \}/)?.[1] ?? ''
+  assert.ok(help.length > 0, 'the help line for mic')
+  // What the page does (microphone.ts micDefault): the line below has to change with either flag.
+  assert.equal(micDefault('browser'), true)
+  for (const place of ['windows', 'mac', 'linux', 'android', 'ios', 'app'] as MicPlace[]) assert.equal(micDefault(place), true, place)
+  assert.doesNotMatch(help, /(?:^|[;:,] )open(?:s|ed)? as the city starts/, 'never opened at the start with no place named')
+  assert.doesNotMatch(help, /wait(?:s)? for (?:a|your first) press/, 'neither place waits for a first press')
+  assert.match(help, /on a first visit, in a browser or an app, it opens as the city starts;/)
+  assert.match(help, /after that it opens at the start if you left it on/, 'the kept switch, in both places')
+  assert.match(help, /mute releases the device \(V, the right stick's click, the pill, the touch Menu\)$/)
 })
 
 test('the page\'s own recogniser: one per page over the site\'s own fetch; sentences reach it only while it reads and only when Sloane is not speaking; what it reads goes the recruiter\'s way, vouched for', () => {
