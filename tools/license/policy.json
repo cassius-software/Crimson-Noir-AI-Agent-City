@@ -104,6 +104,7 @@
     "files": [
       { "path": "brand/marks/", "origin": "Drawn for this product as hand-written SVG (brand/STYLE.md, Marks).", "rights": "The owner's." },
       { "path": "src-tauri/icons/", "origin": "Rendered from brand/marks/crimson-noir-mark.svg by `npx tauri icon` (MANUAL.md, Desktop app).", "rights": "The owner's." },
+      { "path": "brand/art/", "origin": "Drawn by tools/brand/art.mjs from brand/tokens.json and the mark's shapes (src/brand.ts MARK_SKYLINE): the Windows installers' art and the home-screen icons (MANUAL.md, Desktop app).", "rights": "The owner's." },
       { "path": "crimson_noir_os/docs/screenshots/", "origin": "Screenshots of Crimson Noir OS running in QEMU, taken by crimson_noir_os/tools/boot_test.py.", "rights": "The owner's: pictures of the product's own screen." },
       { "path": "docs/track-b-console.png", "origin": "A screenshot of the page's console in Chromium (MANUAL.md).", "rights": "The owner's: a picture of the product's own screen." },
       { "path": "world/previews/", "origin": "Pictures of the pilot region drawn by the product from the open government data NOTICE.md credits (Map data); in the repository since its first commit, 30 September 2026.", "rights": "The owner's pictures; the data under the Open Government Licences NOTICE.md names." },

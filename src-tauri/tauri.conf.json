@@ -23,7 +23,8 @@
         "resizable": true,
         "decorations": false,
         "transparent": true,
-        "shadow": true
+        "shadow": true,
+        "theme": "Dark"
       }
     ],
     "security": {
@@ -60,7 +61,13 @@
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
+        "sidebarImage": "../brand/art/installer-sidebar.bmp",
+        "headerImage": "../brand/art/installer-header.bmp",
         "displayLanguageSelector": false
+      },
+      "wix": {
+        "dialogImagePath": "../brand/art/msi-dialog.bmp",
+        "bannerPath": "../brand/art/msi-banner.bmp"
       }
     }
   }
