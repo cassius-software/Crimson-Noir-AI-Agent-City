@@ -5706,11 +5706,11 @@ One command builds every shipped form of the city from a checkout, on the machin
 shell, so it is the same command in cmd.exe, PowerShell and sh). It builds the page once (`tsc -b`, `vite build`),
 then each target, and every app is the same Tauri 2 shell (`src-tauri/`) around that page; the UEFI targets carry no
 page, so a run of those alone builds none. Nothing it makes is signed.
-The version, `1.0.0-stable-beta`, carries a pre-release tag, which WiX and rpm refuse in a version. The `.msi` is
-given WiX's own version, the numbers alone (`1.0.0`, `bundle.windows.wix.version`), and the `.rpm` the numbers as its
-Version with the tag in its Release (`1.0.0-0.stable.beta`, as Fedora numbers pre-releases, so the final `1.0.0-1`
+The version, `1.2.0-stable-beta`, carries a pre-release tag, which WiX and rpm refuse in a version. The `.msi` is
+given WiX's own version, the numbers alone (`1.2.0`, `bundle.windows.wix.version`), and the `.rpm` the numbers as its
+Version with the tag in its Release (`1.2.0-0.stable.beta`, as Fedora numbers pre-releases, so the final `1.2.0-1`
 sorts after it). The `.rpm` is packaged by `tauri bundle` from the binary the build just made, so nothing is compiled
-with the shorter version: the app inside every installer says `1.0.0-stable-beta`.
+with the shorter version: the app inside every installer says `1.2.0-stable-beta`.
 The Android and Xcode projects are generated through npm's own script (`node npm-cli.js run -- tauri android init`,
 under the same Node), because Gradle and Xcode call the Tauri CLI back with the command `init` ran through, and
 `npm run -- tauri` exists on every machine where a bare `node tauri` does not.
@@ -5822,8 +5822,8 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
   `crimson_noir_os-aarch64.img` and `.iso`) and its riscv64 media (`BOOTRISCV64.EFI`, `crimson_noir_os-riscv64.img`
   and `.iso`), then `SHA256SUMS` over every built file and `current.json`, which records
   the commit, run and time that made each target's files. The notes list every file with its commit. The apps' file
-  names carry the version in `package.json` at the commit they were built from (`1.0.0-stable-beta` today; the `.rpm`
-  as `1.0.0-0.stable.beta`); the zipped `.app`, the OS media and their notices carry none. The commit, and each
+  names carry the version in `package.json` at the commit they were built from (`1.2.0-stable-beta` today; the `.rpm`
+  as `1.2.0-0.stable.beta`); the zipped `.app`, the OS media and their notices carry none. The commit, and each
   file's row in the notes, tell one current build from the next. A file's address stays the same from one build to the next while its name does
   (except for the few seconds the tag is made again, below):
   `https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/download/current/<file>`.
@@ -7877,7 +7877,7 @@ described in Networking above.
   - `pending()` kept the acknowledged inputs after a correction; seven tests checked less than their names said, and
     the smoke test's honest walk passed only if a snapshot landed in a 200 ms window; three source files had no
     header (a test now holds every one to it).
-- **Version:** 1.0.0-stable-beta (`package.json`, `brand.ts`, `src-tauri/Cargo.toml`; set from 1.4.0 by the Phase 2 directive, so it sorts below the earlier numbers; the OS crate and its sealed containment stay at 0.9.0), tagged `v1.0.0-stable-beta` and listed in `CHANGELOG.md`; before it the release tag was `v1.1.0-stable-release` (Phase 19, baked from main with the proofs; the first under the proprietary licence); `v1.0.1-stable-release` and `v1.0.0-stable-release` are the earlier ones.
+- **Version:** 1.2.0-stable-beta (`package.json`, `brand.ts`, `src-tauri/Cargo.toml`; the owner's choice of 2026-12-20, which sorts above every earlier number; the OS crate and its sealed containment stay at 0.9.0), with the release tag `v1.2.0-stable-beta`, and listed in `CHANGELOG.md`; before it came `v1.0.0-stable-beta` (2026-10-12; set from 1.4.0 by the Phase 2 directive, so it sorts below the numbers before it), and before that the release tag was `v1.1.0-stable-release` (Phase 19, baked from main with the proofs; the first under the proprietary licence); `v1.0.1-stable-release` and `v1.0.0-stable-release` are the earlier ones.
 
 **1.4.0-beta.1 (Agent City v1.0 Stable Beta)**: the operator's directive for Phases 7 to 10. The architecture
 behind it, item by item with the tests that prove each, is `docs/agent-city-v1-beta-blueprint.md`.
