@@ -1245,8 +1245,10 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     sends you to System Settings > Privacy & Security > Microphone (Settings on an iPhone or iPad). The iOS app is
     built unsigned, and nobody has installed it.
   - Linux (WebKitGTK): the app used to leave the question to WebKitGTK's own default, which turns the microphone
-    down. WebKitGTK's settings offer the page a microphone by default from 2.46 on (read in WebKit's source, not yet
-    seen in CI); where it offers none, the pill says the web view offers no microphone.
+    down. WebKitGTK's settings offer the page a microphone by default from 2.46 on (read in WebKit's source); the
+    end-to-end runs now record the runner's WebKitGTK release and fail unless the page has `navigator.mediaDevices`
+    from 2.46 on (`tools/browser/nativeE2e.mjs`, in `native-e2e.yml` and on the build matrix's installed `.deb`;
+    neither had run when this was written); where it offers none, the pill says the web view offers no microphone.
     Sound comes in through GStreamer and the desktop's sound server, which has not been tried; a refusal sends you to
     the desktop's sound settings.
   - Android: the `.apk` now declares the two permissions the web view asks for (`RECORD_AUDIO` and
@@ -1297,10 +1299,40 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     first ("Sloane, make it night") goes to the goal dialogue as if typed; with a question or the goal prompt open on
     the card, whatever you say is the answer. Nothing heard while she speaks, or in the 1.5 s after, is taken, so her
     own line never becomes yours; when you cut her off, what you say is kept.
-  - Where there is no pack (`dist/index.html` opened from a file or served by `npm run preview`, and the Windows,
-    Linux, macOS, Android, iOS, NixOS and OS builds, none of which carries one yet), the browser's own on-device
-    recognition stands in where the browser promises one (see Recruitment); otherwise the pill shows the level and
-    speech only.
+  - Where there is no pack (`dist/index.html` opened from a file or served by `npm run preview`, an app built without
+    it, and the NixOS and OS builds, which carry none yet), the browser's own on-device recognition stands in where
+    the browser promises one (see Recruitment); otherwise the pill shows the level and speech only. The tooltip of
+    **no words** says why: "this site serves none" on a site with no pack beside the page, "this build of the app
+    carries no speech pack" in such an app, and "only the web copy and the apps carry one" for any other page (one
+    opened from a file, or the plain page served without the web copy's manifest, as `npm run preview` serves it).
+  - **In the apps** (`src-tauri/src/speech.rs`, `speech_pack.rs`, `src-tauri/tauri.speech.conf.json`, `desktopShell.ts`
+    `shellSpeechFetch`, `speechPack.ts` `speechFrom`). The apps the project's workflows build carry the same pack inside
+    them, as part of their page: `tools/build/matrix.mjs --speech <the pack's folder>` (and `windows-app.yml`) builds
+    the page once, writes the app's page folder `dist-app/` (the page and `speech/`, every file checked against the pin,
+    by `tools/web/speechPack.mjs app`), and builds every app from it with `src-tauri/tauri.speech.conf.json`, which also
+    puts the pack's licences beside the app (`licenses/speech/`). An app built without it (`npm run app:build`, or
+    `matrix.mjs` without `--speech`) carries none. Nothing is downloaded in an app, so mobile data, a 2G link or a data
+    saver hold nothing back. On Windows and Android the page comes from `http://tauri.localhost` and fetches `speech/`
+    as it would from a site. On macOS, Linux, the iPhone and the iPad it comes from `tauri://localhost`, which the
+    page's air gap does not fetch from, so the page reads each file through the app's shell instead (`app_speech_read`:
+    read only, by offset, 4 MiB at a time, the manifest and the pin's four files and nothing else of the page folder).
+    In an app the console's `mic` names the system web view's recognition, never the browser's.
+  - What is proven in the apps, and how. In Node, on every CI run: the shell's command and its wiring, read as text,
+    and the page's reader against a stand-in shell (`desktopShell.test.ts`); which way each kind of page reaches the
+    pack (`speechPack.test.ts`); an app's own sentence when it has none (`speechEngine.test.ts`); the page folder, the
+    overlay and the merged config (`speechTool.test.ts`); the build plans and the workflows (`buildMatrix.test.ts`,
+    `webApp.test.ts`, `nativeRunner.test.ts`). The Rust module's own tests (`speech_pack.rs`) run in
+    `native-e2e.yml`'s `cargo test`. `native-e2e.yml` builds the Linux debug app with the pack inside and reads every
+    file through its shell in WebKitGTK with the page's own code, each held to the pin's size and SHA-256, and the
+    build matrix's installed `.deb` does the same (`nativeE2e.mjs`). The build matrix's package audits fail a Linux
+    package, or the macOS app, its `.dmg` or its zip, without the pack's six licence texts in `licenses/speech/` at
+    their committed files' sizes, and the `.deb` or the `.app` whose copy is not the committed file byte for byte
+    (`tools/build/linuxAudit.mjs`, `macAudit.mjs`; their tests run them on packages and apps made in the test). None
+    of that had run when this was written. Not verified: the Windows and Android apps' own fetch of `speech/` (CI
+    starts neither), the macOS and iPhone apps' reads, the model running in any app's web view, the web views' Cache
+    Storage on these addresses, whether the Windows, Android and iPhone apps carry the six texts beside them (no check
+    reads them there), and how much each app grows (about 41 MB; the macOS app, built for two processors, may carry
+    it twice).
   - Its limits. The model is small and English only: it mishears, more so with an accent, noise or a far microphone,
     and it understands no other language. A sentence is at most 12 s; a longer one is read in parts and passed on as
     one. A word said over and over ("no, no, no") and a number's repeated digits are kept; a model that loses the
@@ -1312,7 +1344,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     pack under Node, and then in a desktop Chromium through a fake microphone, on a first visit and on a second that
     must download nothing (`tools/browser/speech.mjs`). A real microphone, a phone, Safari and Firefox were not tried
     by anyone.
-  - `mic` in the console prints the microphone's state and the recogniser's; `mic on` and `mic off` are the switch,
+  - `mic` in the console prints the microphone's state and the recogniser's (in an app, the system web view's
+    recognition rather than the browser's); `mic on` and `mic off` are the switch,
     and `mic on`, once the microphone is open, also asks for the pack again, past a data saver's wait or an earlier
     failure.
 - **The glass** (`brand/STYLE.md`, `src/brand/tokens.css`). Everything laid over the city (the HUD, Sloane's card,

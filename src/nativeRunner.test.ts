@@ -15,7 +15,9 @@
  * sources, one answer with its channel held back, then the console alone opened from the recovery card and an ask
  * typed into it), on the paths that can change them (every module those two and the page's router import among them,
  * and the console's own files), its steps in order, GitHub's own actions alone, outside ci.yml and the self-healing
- * checks. The crate's
+ * checks; and the app built with the speech pack inside, the web view recorded (its WebKitGTK release, origin, secure
+ * context and navigator.mediaDevices, required from 2.46) and the pack read through the shell with the page's own
+ * shellSpeechFetch, each file held to the pin (the two in-page scripts run here on a fake shell). The crate's
  * behaviour is tested by its own Rust tests (native/llm/tests); this file keeps their frame.
  * What breaks if it is removed? A floating binding version, an OpenMP dependency, a network call in the runner, or a
  * workflow that silently skips the real model could all land unseen.
@@ -23,10 +25,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DRAIN_MS } from './07_Execute_Actions/desktopShell.ts'
+import { DRAIN_MS, shellSpeechFetch } from './07_Execute_Actions/desktopShell.ts'
+import {
+  APP_NO_SPEECH, SPEECH_PACK, fetchSpeechFile, speechManifestText, speechOffered,
+} from './09_Cognition/speechPack.ts'
 import { CONSOLE_TALKS_LINE } from './07_Execute_Actions/bootFailure.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -220,7 +226,10 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
   const CONSOLE = ['src/App.tsx', 'src/07_Execute_Actions/RecoveryCard.tsx', 'src/07_Execute_Actions/bootFailure.ts', 'src/07_Execute_Actions/operator.ts',
     'src/07_Execute_Actions/terminal/Terminal.tsx', 'src/07_Execute_Actions/terminal/bridge.ts', 'src/07_Execute_Actions/terminal/commands.ts', 'src/07_Execute_Actions/terminal/consoleBridge.ts']
   assert.ok(CONSOLE.every((f) => !BUNDLED.includes(f)), 'listed once')
-  const PATHS = ['src-tauri/**', 'native/llm/**', ...BUNDLED, ...CONSOLE, 'src/main.tsx', 'index.html', 'tools/browser/tinyGguf.mjs', 'tools/browser/nativeE2e.mjs', '.github/workflows/native-e2e.yml']
+  // The app is built with the speech pack inside, as every shipped app is: the tool that writes its page folder too.
+  const PATHS = ['src-tauri/**', 'native/llm/**', ...BUNDLED, ...CONSOLE, 'src/main.tsx', 'index.html',
+    'tools/browser/tinyGguf.mjs', 'tools/web/speechPack.mjs', 'tools/browser/nativeE2e.mjs',
+    '.github/workflows/native-e2e.yml']
   const on = flow.slice(flow.indexOf('\non:\n'), flow.indexOf('\npermissions:'))
   const listed = (block: string): string[] => [...block.matchAll(/^ {6}- (.+)$/gm)].map((m) => m[1])
   assert.deepEqual(listed(on.slice(on.indexOf('pull_request:'), on.indexOf('push:'))), PATHS)
@@ -228,7 +237,9 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
   assert.match(on, /push:\n {4}branches: \[main\]/)
   assert.match(on, /\n {2}workflow_dispatch:\n?$/)
   // The steps in order: Rust with clippy, the libraries (with WebKitWebDriver, Xvfb, cmake and libclang), the page, the
-  // tiny model where the overlay takes it from, the app with the feature and that overlay, the shell's Rust tests and
+  // speech pack by the page's pin (cached under web.yml's key, fetched only on a miss) and the app's page folder with
+  // it inside, the tiny model's overlay and the speech pack's merged into the one JSON TAURI_CONFIG takes, the tiny
+  // model where the overlay takes it from, the app with the feature and both overlays, the shell's Rust tests and
   // clippy with the runner and the tiny model then with the feature off (the stub every shipped build runs),
   // tauri-driver, then the run under Xvfb.
   const order = [
@@ -236,26 +247,40 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
     'libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev webkit2gtk-driver xvfb cmake libclang-dev',
     'npm ci --no-audit --no-fund',
     'run: npm run build',
+    'run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"',
+    'path: ${{ runner.temp }}/speech-pack\n          key: ${{ steps.speech.outputs.key }}\n',
+    'if: steps.speech-cache.outputs.cache-hit != \'true\'\n'
+      + '        run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"\n',
+    'run: node tools/web/speechPack.mjs app --from dist --speech "$RUNNER_TEMP/speech-pack" --out dist-app\n',
+    'config=$(node tools/web/speechPack.mjs config src-tauri/tauri.tiny.conf.json src-tauri/tauri.speech.conf.json)\n'
+      + '          echo "E2E_CONFIG=$config" >> "$GITHUB_ENV"\n',
     'node tools/browser/tinyGguf.mjs src-tauri/models',
-    'TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo build --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol\n',
+    'TAURI_CONFIG="$E2E_CONFIG" cargo build --manifest-path src-tauri/Cargo.toml --locked '
+      + '--features tiny-model,tauri/custom-protocol\n',
     'test -f src-tauri/target/debug/models/tiny-a.gguf',
-    'TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo test --manifest-path src-tauri/Cargo.toml --locked --features tiny-model,tauri/custom-protocol\n',
-    'TAURI_CONFIG="$(cat src-tauri/tauri.tiny.conf.json)" cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --features tiny-model,tauri/custom-protocol -- -D warnings\n',
+    'TAURI_CONFIG="$E2E_CONFIG" cargo test --manifest-path src-tauri/Cargo.toml --locked '
+      + '--features tiny-model,tauri/custom-protocol\n',
+    'TAURI_CONFIG="$E2E_CONFIG" cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets '
+      + '--features tiny-model,tauri/custom-protocol -- -D warnings\n',
     'cargo test --manifest-path src-tauri/Cargo.toml --locked\n',
     'cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings\n',
     'cargo install tauri-driver --version "$TAURI_DRIVER_VERSION" --locked',
     'xvfb-run -a node tools/browser/nativeE2e.mjs --app src-tauri/target/debug/crimson-noir-app',
   ].map((s) => flow.indexOf(s))
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `in order: ${order}`)
-  // Nothing that must run is skipped or allowed to fail: only the report's upload and the cache trim run always.
+  // Nothing that must run is skipped or allowed to fail: only the speech model's fetch is skipped, when the cache holds
+  // the pack (the folder's step checks every file against the pin either way), and the report's upload and the cache
+  // trim run always.
   assert.doesNotMatch(flow, /continue-on-error/)
-  assert.deepEqual([...flow.matchAll(/^[ \t]*(?:- )?if:\s*(.*)$/gm)].map((m) => m[1]), ['always()', 'always()'])
+  const conditions = [...flow.matchAll(/^[ \t]*(?:- )?if:\s*(.*)$/gm)].map((m) => m[1])
+  assert.deepEqual(conditions, ['steps.speech-cache.outputs.cache-hit != \'true\'', 'always()', 'always()'])
+  assert.ok(!/TAURI_CONFIG="\$\(cat/.test(flow), 'each tiny-model build reads the merged config, the pack\'s too')
   // Not in ci.yml (every change, and its failures wake the self-healing workflow) nor in the self-healing checks.
   for (const other of [read(ROOT, '.github', 'workflows', 'ci.yml'), read(ROOT, 'tools', 'selfheal', 'checks.sh')]) {
     assert.ok(!other.includes('native-e2e') && !other.includes('nativeE2e') && !other.includes('tiny-model'))
   }
-  // The script speaks WebDriver with fetch alone, starts tauri-driver and nothing else, and adds no dependency: vite
-  // (already the page's build tool) and Node's own modules.
+  // The script speaks WebDriver with fetch alone, starts tauri-driver and nothing else (but dpkg-query, once, for the
+  // web view's release), and adds no dependency: vite (already the page's build tool) and Node's own modules.
   const script = read(ROOT, 'tools', 'browser', 'nativeE2e.mjs')
   assert.match(script, /^#!\/usr\/bin\/env node\n\/\/ Copyright \(c\) 2026 Julian Cassius Subban\n\/\/ SPDX-License-Identifier: MIT\n/)
   const imports = [...script.matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1]).sort()
@@ -268,7 +293,7 @@ test('native-e2e.yml drives the shell\'s commands in WebKitGTK with the tiny mod
   // IIFE kept in memory), injected after the page's module ran and again after the reload, and asked through.
   assert.match(script, /const SHELL = 'src\/07_Execute_Actions\/desktopShell\.ts'/)
   assert.match(script, /const MIND = 'src\/09_Cognition\/nativeMind\.ts'/)
-  assert.match(script, /`import \{ shellRunner \} from \$\{from\(SHELL\)\}`/)
+  assert.match(script, /`import \{ shellRunner, shellSpeechFetch \} from \$\{from\(SHELL\)\}`/)
   assert.match(script, /`import \{ createNativeMind, LOADING_APP \} from \$\{from\(MIND\)\}`/)
   assert.match(script, /mkdtempSync\(join\(tmpdir\(\), 'native-e2e-'\)\)/, 'the entry is written to a temporary folder')
   assert.match(script, /write: false, minify: false, target: 'es2022', lib: \{ entry, formats: \['iife'\]/)
@@ -378,6 +403,99 @@ test('nativeE2e.mjs opens the console alone from the card and types an ask into 
   const consoleMs = Number(/^const CONSOLE_MS = ([\d_]+)$/m.exec(script)?.[1].replaceAll('_', ''))
   const scriptMs = Number(/^const SCRIPT_MS = ([\d_]+)$/m.exec(script)?.[1].replaceAll('_', ''))
   assert.ok(consoleMs > 0 && consoleMs <= scriptMs - 20_000, `${consoleMs} ms against ${scriptMs} ms`)
+})
+
+const SPEECH_E2E_TEST = 'nativeE2e.mjs records the web view and reads the speech pack inside the app through the shell '
+  + 'with the page\'s own code, each file held to the pin, in the tiny-model app and in the installed one'
+test(SPEECH_E2E_TEST, async () => {
+  const script = read(ROOT, 'tools', 'browser', 'nativeE2e.mjs')
+  // The page's own way to the pack, bundled from its sources with the runner.
+  assert.match(script, /^const SPEECH = 'src\/09_Cognition\/speechPack\.ts'$/m)
+  assert.match(script, /`import \{ SPEECH_PACK, fetchSpeechFile, speechOffered \} from \$\{from\(SPEECH\)\}`/)
+  assert.match(script, /'  shellSpeechFetch, SPEECH_PACK, speechOffered, fetchSpeechFile,',/)
+  // The web view: WebKitGTK's release as dpkg has it installed (the one other process, started once), the origin,
+  // the secure context and navigator.mediaDevices, which must be there from WebKitGTK 2.46 on.
+  assert.match(script, /^const WEBKIT_PACKAGE = 'libwebkit2gtk-4\.1-0'$/m)
+  assert.match(script, /^const MEDIA_FROM = Object\.freeze\(\{ major: 2, minor: 46 \}\)$/m)
+  assert.equal([...script.matchAll(/\bexecFileSync\(/g)].length, 1)
+  assert.ok(script.includes("execFileSync('dpkg-query', ['-W', '-f=${Version}\\\\n', WEBKIT_PACKAGE],"))
+  assert.ok(script.includes('\n  origin: location.origin,\n  secure: self.isSecureContext === true,\n'
+    + '  mediaDevices: typeof navigator.mediaDevices,\n'))
+  assert.match(script, /check\(gtk !== null && gtk\.version !== null,/)
+  assert.ok(script.includes('if (gtk.major > MEDIA_FROM.major || (gtk.major === MEDIA_FROM.major && gtk.minor >= '
+    + "MEDIA_FROM.minor)) {\n    check(env.mediaDevices === 'object',"))
+  assert.doesNotMatch(script, /getUserMedia\(/, 'capture is not tried under automation')
+  // Both runs: the web view with the first checks, the pack as soon as the page's own code is in the page.
+  const packaged = script.slice(script.indexOf('async function packaged()'), script.indexOf('\nasync function run()'))
+  const run = script.slice(script.indexOf('\nasync function run()'), script.indexOf('\nconst driver = spawn('))
+  assert.match(packaged, /webView\('the installed app\\'s web view', env\)/)
+  assert.ok(packaged.includes("await inject('the installed app\\'s page')\n"
+    + "  await speechThroughShell('the installed app')\n"))
+  assert.match(run, /webView\('the web view', env\)/)
+  assert.match(run, /await inject\('the first page'\)\n {2}await speechThroughShell\('the app'\)\n/)
+  // Held to the pin the page was built with: the manifest offers it, each file its size and SHA-256.
+  assert.match(script, /check\(offer\.offered === true && offer\.error === null,/)
+  assert.match(script, /check\(!r\.error && r\.bytes === f\.bytes && r\.sha256 === f\.sha256,/)
+  assert.match(script, /report\.speech = \{ id: pin\.id, manifestMs: offer\.ms, files, bytes: total, readMs: ms \}/)
+
+  // The two in-page scripts, run here with the page's own functions on a pin of small files, through a shell that
+  // lends them as app_speech_read does (by offset, base64, empty at the end, refused past it).
+  const raw = (name: string): string => {
+    const head = `const ${name} = String.raw\``
+    const at = script.indexOf(head)
+    assert.ok(at > 0, name)
+    return script.slice(at + head.length, script.indexOf('`\n', at + head.length))
+  }
+  const prelude = raw('PRELUDE')
+  const files = new Map(SPEECH_PACK.files.map((f, i) => [f.file, randomBytes(5000 + 3000 * i)]))
+  const pin = { ...SPEECH_PACK, files: SPEECH_PACK.files.map((f) => {
+    const b = files.get(f.file)!
+    return { ...f, bytes: b.length, sha256: createHash('sha256').update(b).digest('hex') }
+  }) }
+  const CHUNK = 4096
+  type Shell = { none?: boolean; flip?: string }
+  const inPage = async (body: string, shell: Shell | null, ...args: unknown[]): Promise<Record<string, unknown>> => {
+    const lend = (file: string, offset: number, len: number): string => {
+      if (shell?.none) throw APP_NO_SPEECH
+      const whole = file === 'manifest.json' ? Buffer.from(speechManifestText(pin)) : Buffer.from(files.get(file)!)
+      if (shell?.flip === file) whole[whole.length - 1] ^= 1
+      if (offset > whole.length) throw 'past the end'
+      return whole.subarray(offset, offset + len).toString('base64')
+    }
+    const win: Record<string, unknown> = {}
+    if (shell) {
+      const invoke = async (command: string, a: { file: string; offset: number; len: number }): Promise<string> => {
+        assert.equal(command, 'app_speech_read')
+        return lend(a.file, a.offset, a.len)
+      }
+      win.__TAURI__ = { core: { invoke } }
+    }
+    win.__nativeE2e = Object.freeze({
+      SPEECH_PACK: pin, fetchSpeechFile,
+      shellSpeechFetch: () => shellSpeechFetch(win, CHUNK, pin),
+      speechOffered: (read: Parameters<typeof speechOffered>[0]) => speechOffered(read, pin),
+    })
+    const f = new Function('window', 'args', `return (async () => {${prelude}\n${body}\n})()`)
+    return await f(win, args) as Record<string, unknown>
+  }
+  const offer = await inPage(raw('SPEECH_OFFER'), {})
+  assert.deepEqual([offer.lent, offer.offered, offer.error, offer.pin], [true, true, null, pin])
+  assert.ok(Number.isInteger(offer.ms))
+  for (const f of pin.files) {
+    const r = await inPage(raw('SPEECH_FILE'), {}, f.file)
+    assert.deepEqual([r.file, r.bytes, r.sha256, r.pieces, r.error],
+      [f.file, f.bytes, f.sha256, Math.ceil(f.bytes / CHUNK), undefined])
+    assert.ok(Number.isInteger(r.readMs) && Number.isInteger(r.hashMs), f.file)
+    // A byte the shell got wrong is a hash the check refuses.
+    const bad = await inPage(raw('SPEECH_FILE'), { flip: f.file }, f.file)
+    assert.equal(bad.bytes, f.bytes)
+    assert.notEqual(bad.sha256, f.sha256, `${f.file}: one byte wrong`)
+  }
+  // An app built without the pack: the manifest is not offered; outside a shell there is nothing to read through.
+  assert.deepEqual([(await inPage(raw('SPEECH_OFFER'), { none: true })).offered], [false])
+  const missing = await inPage(raw('SPEECH_FILE'), { none: true }, pin.files[0].file)
+  assert.match((missing.error as { message: string }).message, /did not send .* \(HTTP 404\)/)
+  assert.deepEqual(await inPage(raw('SPEECH_OFFER'), null), { lent: false, pin })
 })
 
 test('main sets GGML_NO_BACKTRACE first, where the runner is compiled, so llama.cpp never starts a debugger on the app', () => {

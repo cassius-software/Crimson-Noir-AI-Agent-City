@@ -11,3 +11,8 @@ src-tauri/notices/RUST-CRATES.txt -text
 # line ends, one with LF), so git converts neither on checkout: src/09_Cognition/modelLadder.test.ts compares each
 # file's git blob id with the one Hugging Face gives.
 third_party/model-ladder/LICENSE* -text
+
+# The speech pack's vocabulary is one of the four files the page's pin holds to a size and a SHA-256
+# (src/09_Cognition/speechPack.ts), and every app build, on Windows runners too, checks it against that pin before
+# packing it (tools/web/speechPack.mjs app). So git converts no line end in it: Windows' checkout gave it a CR.
+third_party/moonshine-tiny-en/tokens.json -text

@@ -20,7 +20,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  APP_LISTED_AS, LEVELS, MIC_CONSTRAINTS, MIC_KEY, MIC_OPEN_BY_DEFAULT, MIC_OPEN_IN_APPS, Microphone, VOICE_DEFAULTS, isOpen, loadVoiceSettings, micDefault, micEnv, micPlace, micWords, opensAtBoot, phaseWord, type MicPlace,
+  APP_LISTED_AS, LEVELS, MIC_CONSTRAINTS, MIC_KEY, MIC_OPEN_BY_DEFAULT, MIC_OPEN_IN_APPS, Microphone, VOICE_DEFAULTS,
+  isOpen, loadVoiceSettings, micDefault, micEnv, micPlace, micWords, opensAtBoot, phaseWord, recognitionWords,
+  type MicPlace,
   HUSHED_DETAIL, HUSHED_WORD, SILENT_DETAIL, SILENT_MS, SILENT_WORD, pillLabel, pillWord, refusal, saveVoiceSettings, tapMeans, voiceStatus, type AnalyserLike, type MicUtterance, type ContextLike, type KeyStore, type MicEnv, type MicState,
   type NodeLike, type StreamLike, type TrackLike, type WorkletNodeLike,
 } from './microphone.ts'
@@ -688,6 +690,34 @@ test('in an app the first launch opens it as a browser\'s first visit does (MIC_
   const lines = voiceStatus(new Microphone(fake().env, memoryStore(), undefined, 'linux'), false, '')
   assert.match(lines[3], /^boot {6}opens at boot {2}\(kept switch none; the app's default open\)$/)
   assert.match(voiceStatus(new Microphone(fake().env, memoryStore()), false, '')[3], /\(kept switch none; the default open\)$/)
+})
+
+const RECOGNITION_TEST = 'the console\'s line for a recogniser of the browser\'s own is the browser\'s in a browser, '
+  + 'as it was, and the system web view\'s in an app'
+test(RECOGNITION_TEST, () => {
+  assert.deepEqual(recognitionWords('browser'), {
+    none: "the browser's on-device recognition: none in this browser "
+      + "(the page's own reads where its speech pack is served)",
+    available: "the browser's on-device recognition: available "
+      + "(the page's own reads first; recruit listen asks for the browser's)",
+    listening: 'the browser\'s on-device recognition listening (recruitment.ts): '
+      + 'a skill asked for, or "Sloane, ..." for a goal',
+  })
+  assert.equal(recognitionWords('linux').none, "the system web view's on-device recognition: none in this app "
+    + "(the page's own reads where the app carries its speech pack)")
+  for (const place of APPS) {
+    const w = recognitionWords(place)
+    assert.deepEqual(w, recognitionWords('app'), `${place}: one wording for every app`)
+    for (const [k, v] of Object.entries(w)) {
+      assert.doesNotMatch(v, /browser|served/i, `${place}.${k}: ${v}`)
+      assert.doesNotMatch(v, /Chrome|Edge|WebView2|WebKit|Safari|Google|Microsoft|Apple/,
+        `${place}.${k}: no other company's names`)
+    }
+  }
+  // The console's status line takes it as the microphone's place gives it (App.tsx, the mic bridge).
+  const app = new Microphone(fake().env, memoryStore(), undefined, 'windows')
+  assert.match(voiceStatus(app, false, recognitionWords(app.place).none)[4],
+    /^words {5}the system web view's on-device recognition: none in this app/)
 })
 
 test('in an app a refusal, a missing microphone or none at all name the app and the system\'s settings, never the browser; a browser\'s words are as they were', async () => {

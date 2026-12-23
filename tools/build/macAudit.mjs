@@ -14,12 +14,15 @@
  *   package --app <app> --file <model file> --bytes <n> [--dmg <file>] [--zip <file>]
  *     The .app holds Contents/Resources/models/<file> (where the runner looks: Tauri's resource folder) at exactly <n>
  *     bytes, with LICENSE and NOTICE beside it, llama.cpp's LICENSE and NOTICE where src-tauri/tauri.model.conf.json
- *     puts them (bundle.macOS.files), and the notices of the Rust crates the app is built with
+ *     puts them (bundle.macOS.files), the notices of the Rust crates the app is built with
  *     (Contents/Resources/licenses/RUST-CRATES.txt, src-tauri/tauri.conf.json bundle.resources) at exactly the
- *     committed file's size; no file is the tiny test model (tiny-a.gguf) and the binary does not hold its name,
- *     unless <file> is that model. The .dmg is attached read-only (hdiutil attach -readonly -nobrowse) and its
- *     .app checked the same way, then detached; the zip is listed (unzip -l) and checked the same way. The .dmg and the
- *     zip are each larger than nine tenths of the model and under 2 GiB, GitHub's limit for one release asset.
+ *     committed file's size, and the six licence texts of the speech pack the app's page carries, where
+ *     src-tauri/tauri.speech.conf.json puts them (Contents/Resources/licenses/speech/, each at its third_party/
+ *     file's size, and byte for byte that file in the .app and the .dmg's); no file is the tiny test model
+ *     (tiny-a.gguf) and the binary does not hold its name, unless <file> is that model. The .dmg is attached read-only
+ *     (hdiutil attach -readonly -nobrowse) and its .app checked the same way, then detached; the zip is listed
+ *     (unzip -l) and checked the same way, by its sizes. The .dmg and the zip are each larger than nine tenths of the
+ *     model and under 2 GiB, GitHub's limit for one release asset.
  *   archs --app <app>
  *     lipo -archs lists both slices, arm64 and x86_64.
  *   libraries --app <app>
@@ -57,16 +60,20 @@
  * been read.
  * .github/workflows/build-matrix.yml runs every command in the macOS job after the build, before any upload, and
  * `microphone --ipa` in the iOS job, which is best effort.
- * What breaks if it is removed? A macOS app without the model, its licence or its notice, with one slice missing, a
- * Homebrew library, a newer macOS than promised, Metal in the Intel slice, the download, HTTP or subprocess code of
- * llama.cpp's common library inside, or no sentence for the microphone, would reach the release unseen.
+ * What breaks if it is removed? A macOS app without the model, its licence or its notice, or without the speech
+ * pack's licences, with one slice missing, a Homebrew library, a newer macOS than promised, Metal in the Intel slice,
+ * the download, HTTP or subprocess code of llama.cpp's common library inside, or no sentence for the microphone, would
+ * reach the release unseen.
  */
 import { spawnSync } from 'node:child_process'
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BANNED_STRINGS, BANNED_SYMBOLS, NETWORK_IMPORTS, PROCESS_IMPORTS, TINY, bannedStrings, compareVersions, noticesBytes } from './linuxAudit.mjs'
+import {
+  BANNED_STRINGS, BANNED_SYMBOLS, NETWORK_IMPORTS, PROCESS_IMPORTS, SPEECH_TEXTS, TINY, bannedStrings, compareVersions,
+  noticesBytes, speechBytesProblems, speechTextProblems,
+} from './linuxAudit.mjs'
 import { ASSET_LIMIT } from '../verify/site_budget.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -75,8 +82,12 @@ const conf = (name) => JSON.parse(readFileSync(join(ROOT, 'src-tauri', name), 'u
 /** The two slices of the universal binary, as lipo names them, and the Rust target each is built for. */
 export const ARCHS = Object.freeze(['arm64', 'x86_64'])
 export const TRIPLES = Object.freeze({ arm64: 'aarch64-apple-darwin', x86_64: 'x86_64-apple-darwin' })
+/** Tauri's resource folder in the .app. */
+export const RESOURCES = 'Contents/Resources/'
+/** The speech pack's six licence texts, where the speech overlay puts them in the resource folder: linuxAudit.mjs's. */
+export { SPEECH_TEXTS }
 /** Where the runner looks for the carried model in the .app: `models/` in Tauri's resource folder. */
-export const MODEL_DIR = 'Contents/Resources/models/'
+export const MODEL_DIR = `${RESOURCES}models/`
 /** llama.cpp's LICENSE and NOTICE in the .app, where the model overlay puts them (bundle.macOS.files, under Contents/). */
 export const MAC_FILES = Object.freeze(Object.keys(conf('tauri.model.conf.json').bundle.macOS.files).map((p) => `Contents/${p.replace(/^\//, '')}`).sort())
 /**
@@ -127,10 +138,13 @@ export function insideApp(entries, app) {
 /**
  * Pure. What is wrong with one .app, given its entries (paths inside it): the model at MODEL_DIR<file> at exactly
  * `bytes`, LICENSE and NOTICE beside it (not empty), llama.cpp's texts (`files`) where the overlay puts them (not
- * empty), the Rust crates' notices (`notices`) at exactly the committed file's size, and no tiny test model in it
- * unless `file` is that model.
+ * empty), the Rust crates' notices (`notices`) at exactly the committed file's size, the speech pack's licence texts
+ * (`speech`) in the resource folder at their committed files' sizes (linuxAudit.mjs speechTextProblems), and no tiny
+ * test model in it unless `file` is that model.
  */
-export function appProblems(name, entries, { file, bytes, files = MAC_FILES, notices = NOTICES }) {
+export function appProblems(name, entries, {
+  file, bytes, files = MAC_FILES, notices = NOTICES, speech = SPEECH_TEXTS,
+}) {
   const problems = []
   const at = new Map(entries.filter((e) => !e.dir).map((e) => [e.path, e]))
   const model = at.get(`${MODEL_DIR}${file}`)
@@ -149,6 +163,7 @@ export function appProblems(name, entries, { file, bytes, files = MAC_FILES, not
   const held = at.get(notices.path)
   if (!held) problems.push(`${name}: no ${notices.path} (the Rust crates the app is built with travel with their notices)`)
   else if (held.size !== notices.bytes) problems.push(`${name}: ${notices.path} is ${held.size} bytes; the committed notices are ${notices.bytes}`)
+  problems.push(...speechTextProblems(name, at, RESOURCES, speech))
   if (file !== TINY) {
     for (const e of entries) if (basename(e.path) === TINY) problems.push(`${name}: holds the tiny test model (${e.path}), which only the end-to-end test's build carries`)
   }
@@ -436,7 +451,7 @@ function packageOne(label, app, { file, bytes }) {
   const entries = entriesOf(app)
   const model = entries.find((e) => e.path === `${MODEL_DIR}${file}`)
   console.log(`${label}: ${entries.length} entries; ${MODEL_DIR}${file} ${model ? `${model.size} bytes` : 'missing'}`)
-  return appProblems(label, entries, { file, bytes })
+  return [...appProblems(label, entries, { file, bytes }), ...speechBytesProblems(label, app, RESOURCES)]
 }
 
 async function packageCmd(args) {

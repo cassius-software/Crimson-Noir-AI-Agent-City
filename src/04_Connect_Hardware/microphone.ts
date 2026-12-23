@@ -204,6 +204,38 @@ export function micWords(place: MicPlace): MicWords {
   })
 }
 
+/** The console's `words` line for the on-device recogniser the browser brings of its own (08_Swarm/recruitment.ts). */
+export interface RecognitionWords {
+  /** It has none. */
+  readonly none: string
+  /** It has one, not reading now. */
+  readonly available: string
+  /** It is reading now. */
+  readonly listening: string
+}
+
+/**
+ * Pure. That line in a place's words: in a browser it is the browser's; in an app it is the app's system web view's,
+ * and the page's own reads from the speech pack the app carries, not one served beside the page.
+ */
+export function recognitionWords(place: MicPlace): RecognitionWords {
+  const goal = 'a skill asked for, or "Sloane, ..." for a goal'
+  if (place === 'browser') {
+    const its = "the browser's on-device recognition"
+    return Object.freeze({
+      none: `${its}: none in this browser (the page's own reads where its speech pack is served)`,
+      available: `${its}: available (the page's own reads first; recruit listen asks for the browser's)`,
+      listening: `${its} listening (recruitment.ts): ${goal}`,
+    })
+  }
+  const its = "the system web view's on-device recognition"
+  return Object.freeze({
+    none: `${its}: none in this app (the page's own reads where the app carries its speech pack)`,
+    available: `${its}: available (the page's own reads first; recruit listen asks for the web view's)`,
+    listening: `${its} listening (recruitment.ts): ${goal}`,
+  })
+}
+
 /**
  * The pill's word: the page speaking (Sloane) over an open microphone reads Speaking; an open microphone that sends
  * nothing reads Mic silent, and one that has sent only exact silence since it opened No sound yet (never while it

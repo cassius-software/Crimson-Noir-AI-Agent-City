@@ -1219,11 +1219,37 @@ test('the Windows workflow fetches the app\'s model by its pin, checks it on eve
   const cache = at('key: ${{ steps.model.outputs.key }}')
   const fetchStep = at('if: steps.model-cache.outputs.cache-hit != \'true\'')
   const place = at('run: node tools/web/siteModel.mjs app --from "$RUNNER_TEMP/app-model"')
-  const build = at('npm run app:build -- --config src-tauri/tauri.model.conf.json')
-  const msi = at('bundle --bundles msi --config src-tauri/tauri.model.conf.json --config')
+  // The speech pack, inside the app's page folder as every app carries it: pinned, cached under web.yml's key,
+  // fetched only on a miss, and written with the page built once, every file checked, before the installer's build.
+  const speech = at('run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"')
+  const speechCache = at('key: ${{ steps.speech.outputs.key }}')
+  const speechFetch = at('run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"')
+  const page = at('\n          npm run build\n')
+  const folder = at('node tools/web/speechPack.mjs app --from dist --speech "$RUNNER_TEMP/speech-pack" --out dist-app')
+  const build = at('npm run app:build -- --config src-tauri/tauri.model.conf.json '
+    + '--config src-tauri/tauri.speech.conf.json\n')
+  const msi = at('bundle --bundles msi --config src-tauri/tauri.model.conf.json \\\n'
+    + '            --config src-tauri/tauri.speech.conf.json --config "$wix"\n')
   const carries = at('it does not carry the $MODEL_BYTES-byte model')
   const tidy = at('run: rm -rf src-tauri/target/release/bundle src-tauri/target/release/models')
-  assert.ok(pin < cache && cache < fetchStep && fetchStep < place && place < build && build < msi && msi < carries && carries < tidy, 'pin, cache, fetch, check and place, installer, .msi, size check, tidy')
+  const steps = [pin, cache, fetchStep, place, speech, speechCache, speechFetch, page, folder, build, msi, carries,
+    tidy]
+  assert.ok(steps.every((i, k) => k === 0 || i > steps[k - 1]), 'pin, cache, fetch, check and place; the speech '
+    + 'pack\'s pin, cache and fetch; the page, its folder with the pack, installer, .msi, size check, tidy')
+  assert.equal(yml.split('steps.speech.outputs.key').length - 1, 1, 'one speech cache')
+  const speechCacheStep = yml.slice(yml.lastIndexOf('- id: speech-cache', speechCache),
+    yml.indexOf('- name:', speechCache))
+  assert.match(speechCacheStep, /path: \$\{\{ runner\.temp \}\}\/speech-pack\n/, 'web.yml\'s path, under its key')
+  assert.doesNotMatch(speechCacheStep, /restore-keys/, 'a new pin never restores an old pack')
+  const speechFetchStep = yml.slice(yml.lastIndexOf('- name:', speechFetch), speechFetch)
+  assert.match(speechFetchStep, /\n {8}if: steps\.speech-cache\.outputs\.cache-hit != 'true'\n/,
+    'fetched only on a miss')
+  const folderStep = yml.slice(yml.lastIndexOf('- name:', folder), folder)
+  assert.doesNotMatch(folderStep, /\bif:/, 'the folder, and its check, on every build')
+  const web = readFileSync(new URL('../.github/workflows/web.yml', import.meta.url), 'utf8')
+  const shared = ['run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"', 'path: ${{ runner.temp }}/speech-pack',
+    'key: ${{ steps.speech.outputs.key }}']
+  for (const line of shared) assert.ok(web.includes(line), `web.yml's own: ${line}`)
   const collect = yml.slice(yml.lastIndexOf('- name:', carries), yml.indexOf('- uses:', carries))
   assert.match(collect, /\n\s+env:\n\s+MODEL_BYTES: \$\{\{ steps\.model\.outputs\.bytes \}\}\n/, 'the size check reads the pinned size')
   assert.match(collect, /: "\$\{MODEL_BYTES:\?/, 'and fails, rather than checking against 0, when it has none')

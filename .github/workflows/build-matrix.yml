@@ -32,9 +32,10 @@
 # (tools/build/macos-slices.cmake, handed to the build by tools/build/matrix.mjs); the .app holds the model under
 # Contents/Resources/models/.
 # After the build, before any upload, tools/build/linuxAudit.mjs checks each Linux package (the model, its licence and
-# its notice where the runner looks, nothing of the end-to-end test's build), the glibc floor of every file the .deb
-# installs, and the binary (no download, HTTP or subprocess code of llama.cpp's common library, no network import);
-# the x86-64 job then installs its .deb on the runner and asks the installed app for one short answer through
+# its notice where the runner looks, the speech pack's six licence texts beside the app, nothing of the end-to-end
+# test's build), the glibc floor of every file the .deb installs, and the binary (no download, HTTP or subprocess
+# code of llama.cpp's common library, no network import); the x86-64 job then installs its .deb on the runner and
+# asks the installed app for one short answer through
 # tools/browser/nativeE2e.mjs (--packaged) in WebKitGTK under a virtual display, then one short ask typed into its
 # console alone (?boot=tty), answered by the carried model. tools/build/macAudit.mjs checks the macOS app, its .dmg
 # (attached read-only) and its zip the same way (each also under GitHub's 2 GiB), the microphone's sentence in its
@@ -44,6 +45,13 @@
 # same sentence from the .ipa's Info.plist, best effort as that job is; the Android build declares the microphone's two
 # permissions and reads them back from the signed .apk inside "Build the target" (tools/build/matrix.mjs).
 # Windows on Arm, the phones and the UEFI media build as before: no runner and no model.
+# Every app (all but the UEFI targets) carries the speech pack inside its page folder (dist-app/: the page and
+# speech/, the four files of src/09_Cognition/speechPack.ts SPEECH_PACK with their manifest and six licences, and
+# src-tauri/tauri.speech.conf.json, which also puts the licences beside the app): the pack is cached under web.yml's
+# key, its model fetched from the npm registry only on a miss, and every file checked against the pin as
+# tools/build/matrix.mjs --speech writes the folder. The x86-64 job's installed app reads it back through the shell
+# (nativeE2e.mjs --packaged), each file's size and SHA-256 held to the pin. linuxAudit.mjs and macAudit.mjs hold the
+# six licences beside the Linux and macOS apps to the committed texts.
 # Last before each upload, every job runs tools/verify/site_budget.mjs on out/<target>/: a file of 2 GiB or more,
 # which GitHub refuses as a release asset, fails the job. The tool comes from this workflow's own commit (a sparse
 # checkout of github.sha), since the commit built may predate it.
@@ -61,6 +69,10 @@ on:
       - native/llm/**
       - src/09_Cognition/siteModel.ts
       - tools/web/siteModel.mjs
+      - src/09_Cognition/speechPack.ts
+      - tools/web/speechPack.mjs
+      - third_party/moonshine-tiny-en/**
+      - third_party/onnxruntime-web/**
       - third_party/qwen2.5-1.5b-instruct/**
       - third_party/llama.cpp/**
       - tools/browser/nativeE2e.mjs
@@ -239,12 +251,30 @@ jobs:
         run: |
           node tools/web/siteModel.mjs app --from "$RUNNER_TEMP/app-model"
           df -h /
+      # The speech pack (src/09_Cognition/speechPack.ts SPEECH_PACK) inside every app, as the page folder the shell is
+      # built from (dist-app/): cached under web.yml's key, the model's two files fetched from the npm registry's
+      # tarball of the pinned package only when the cache lacks them; matrix.mjs --speech checks every file against the
+      # pin as it writes the folder. The UEFI targets carry no page.
+      - id: speech
+        name: The speech pack, by the page's own pin, for every app
+        if: ${{ !startsWith(matrix.target, 'uefi-') }}
+        run: node tools/web/speechPack.mjs pin >> "$GITHUB_OUTPUT"
+      - id: speech-cache
+        if: ${{ !startsWith(matrix.target, 'uefi-') }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech-pack
+          key: ${{ steps.speech.outputs.key }}
+      - name: The speech model from the npm registry, at the pinned version (only when the cache does not hold it)
+        if: ${{ !startsWith(matrix.target, 'uefi-') && steps.speech-cache.outputs.cache-hit != 'true' }}
+        run: node tools/web/speechPack.mjs fetch --to "$RUNNER_TEMP/speech-pack"
       - name: Build the target (the page once, then the shell)
         # The cache restores src-tauri/target with the bundles of earlier versions; they go first, so the script
-        # collects only this version's files.
+        # collects only this version's files. --speech: every app is built with the speech pack inside (a UEFI target
+        # has no page and takes none).
         run: |
           rm -rf src-tauri/target/release/bundle src-tauri/target/*/release/bundle
-          node tools/build/matrix.mjs --targets "${{ matrix.target }}" --out out
+          node tools/build/matrix.mjs --targets "${{ matrix.target }}" --out out --speech "$RUNNER_TEMP/speech-pack"
       - name: The Linux packages carry the model, its LICENSE and NOTICE where the runner looks, and nothing of the end-to-end test's build
         if: startsWith(matrix.target, 'linux-')
         env:

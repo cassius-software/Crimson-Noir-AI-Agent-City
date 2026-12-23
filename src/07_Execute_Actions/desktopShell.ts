@@ -13,11 +13,15 @@
  * hand App.tsx the same offer and fetch the web copy gets from its site (09_Cognition/siteModel.ts), so the page holds
  * the app's model to its pin exactly as it holds the site's. And it is the page's one way to the model the app runs
  * itself (shellRunner: `native_model`, `native_generate`, `native_stop`), which 09_Cognition/nativeMind.ts asks.
+ * And it is the page's way to the speech pack inside the macOS, Linux and iOS apps (shellSpeechFetch over
+ * src-tauri/src/speech.rs `app_speech_read`), read with the same reader as the model.
  * What breaks if it is removed? The title bar cannot tell a window from a tab, and has nothing to drive; the Windows
- * app gives auto no GPU figure, and carries a model the page cannot reach; the page cannot ask the app's own model.
+ * app gives auto no GPU figure, and carries a model the page cannot reach; the page cannot ask the app's own model;
+ * the macOS, Linux and iOS apps carry a speech pack the page cannot reach.
  */
 import type { NativeHost } from '../09_Cognition/nativeMind.ts'
 import { SITE_DIR, type SiteFetch, type SiteModelOffer, type SiteModelPin } from '../09_Cognition/siteModel.ts'
+import { APP_NO_SPEECH, SPEECH_DIR, SPEECH_PACK } from '../09_Cognition/speechPack.ts'
 
 /** The window commands the title bar uses, as Tauri's `getCurrentWindow()` exposes them. */
 export interface ShellWindow {
@@ -154,45 +158,101 @@ export function fromBase64(text: string): Uint8Array {
   return out
 }
 
+/** One read of a file the shell lends: the piece at `offset`, empty at the file's end. */
+type ShellRead = (offset: number) => Promise<Uint8Array>
+
 /**
- * A fetch of the model the app carries, in the shape the site's fetch has (siteModel.ts SiteFetch), or null in a
- * browser: it answers only for `models/<pin.file>` and refuses any other path. Its response streams the file read by
- * read (`app_model_read`, at most `chunk` bytes each, the next asked only once the last is taken), so the page holds
- * no more of it than the browser's own file does; the first read is made before the response is handed back, so a
- * file that cannot be read says so as the fetch's own refusal. The shell ends the file with an empty read; the size
- * and SHA-256 are checked by the caller (fetchSiteModel), which counts every byte. The request's signal stops it
- * between reads.
+ * A reader of one file the shell lends the page, piece by piece: `ask(offset)` asks the shell for the piece at
+ * `offset` (at most `chunk` bytes, as base64 text); `what` names the file in the refusals ("its model"). The answer is
+ * checked to be text, base64, and no longer than was asked for.
  */
-export function shellModelFetch(pin: SiteModelPin, g: object = globalThis, chunk = APP_READ_BYTES): SiteFetch | null {
-  const invoke = shellInvoke(g)
-  if (!invoke) return null
-  const read = async (offset: number): Promise<Uint8Array> => {
-    const text = await invoke('app_model_read', { offset, len: chunk })
-    if (typeof text !== 'string') throw new Error('the app answered a read of its model with something other than text')
+function shellReader(ask: (offset: number) => Promise<unknown>, chunk: number, what: string): ShellRead {
+  return async (offset) => {
+    const text = await ask(offset)
+    if (typeof text !== 'string') throw new Error(`the app answered a read of ${what} with something other than text`)
     const bytes = fromBase64(text)
     if (bytes.byteLength > chunk) throw new Error(`the app sent ${bytes.byteLength} bytes for a read of ${chunk}`)
     return bytes
   }
+}
+
+/**
+ * A response that streams one file the shell lends, read by read (`read`), the next asked only once the last is
+ * taken, so the page holds no more of it than the shell's own copy; the first read is made before the response is
+ * handed back, so a file that cannot be read says so as the fetch's own refusal. The shell ends the file with an
+ * empty read. `signal` stops it between reads. One read is in flight at a time.
+ */
+async function shellResponse(read: ShellRead, signal: AbortSignal | null | undefined, headers: Record<string, string>) {
+  signal?.throwIfAborted()
+  // The first piece, read now; `offset` is how far the reads have come.
+  let first: Uint8Array | null = await read(0)
+  let offset = first.byteLength
+  const body = new ReadableStream<Uint8Array>({
+    async pull(ctl) {
+      let piece = first
+      first = null
+      if (piece === null) {
+        signal?.throwIfAborted()
+        piece = await read(offset)
+        offset += piece.byteLength
+      }
+      if (piece.byteLength === 0) ctl.close()
+      else ctl.enqueue(piece)
+    },
+  }, { highWaterMark: 0 })
+  return new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream', ...headers } })
+}
+
+/**
+ * A fetch of the model the app carries, in the shape the site's fetch has (siteModel.ts SiteFetch), or null in a
+ * browser: it answers only for `models/<pin.file>` and refuses any other path. Its response streams the file read by
+ * read (`app_model_read`, at most `chunk` bytes each, the next asked only once the last is taken: shellResponse), so
+ * the page holds no more of it than the browser's own file does; the first read is made before the response is handed
+ * back, so a file that cannot be read says so as the fetch's own refusal. The shell ends the file with an empty read;
+ * the size and SHA-256 are checked by the caller (fetchSiteModel), which counts every byte. The request's signal stops
+ * it between reads.
+ */
+export function shellModelFetch(pin: SiteModelPin, g: object = globalThis, chunk = APP_READ_BYTES): SiteFetch | null {
+  const invoke = shellInvoke(g)
+  if (!invoke) return null
+  const read = shellReader((offset) => invoke('app_model_read', { offset, len: chunk }), chunk, 'its model')
   return async (path, init) => {
     if (path !== `${SITE_DIR}${pin.file}`) throw new Error(`${path} is not the model this app carries`)
-    init.signal?.throwIfAborted()
-    // The first piece, read now; `offset` is how far the reads have come.
-    let first: Uint8Array | null = await read(0)
-    let offset = first.byteLength
-    const body = new ReadableStream<Uint8Array>({
-      async pull(ctl) {
-        let piece = first
-        first = null
-        if (piece === null) {
-          init.signal?.throwIfAborted()
-          piece = await read(offset)
-          offset += piece.byteLength
-        }
-        if (piece.byteLength === 0) ctl.close()
-        else ctl.enqueue(piece)
-      },
-    }, { highWaterMark: 0 })
-    return new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': String(pin.bytes) } })
+    return shellResponse(read, init.signal, { 'content-length': String(pin.bytes) })
+  }
+}
+
+/**
+ * A fetch of the speech pack inside the app (src-tauri/src/speech.rs `app_speech_read`), in the shape the site's fetch
+ * has, or null in a browser. For the apps whose page is served from tauri://localhost (macOS, Linux, iOS), which the
+ * page's air gap does not fetch from: the Windows and Android apps serve their page over http://tauri.localhost and
+ * fetch the same folder with the page's own fetch (App.tsx PAGE_SPEECH picks one by the page's protocol). It answers
+ * only for `speech/manifest.json` and the pin's four files (speechPack.ts APP_SPEECH_FILES, the shell's own list) and
+ * refuses any other path; each streams read by read as the model does (shellResponse, the same reader). An app
+ * built without the pack answers that it carries none (APP_NO_SPEECH), which this fetch answers as a 404, so the page
+ * takes it for no pack (speechOffered) and says so in the app's words; any other refusal is the fetch's own, asked
+ * again later.
+ * The size and SHA-256 of every file are the caller's to check (speechPack.ts fetchSpeechFile, speech.worker.ts).
+ */
+export function shellSpeechFetch(g: object = globalThis, chunk = APP_READ_BYTES, pin = SPEECH_PACK): SiteFetch | null {
+  const invoke = shellInvoke(g)
+  if (!invoke) return null
+  // Each file the shell lends, with its pinned size (the manifest has none).
+  const sizes = new Map<string, number | null>([['manifest.json', null]])
+  for (const f of pin.files) sizes.set(f.file, f.bytes)
+  return async (path, init) => {
+    const file = path.startsWith(SPEECH_DIR) ? path.slice(SPEECH_DIR.length) : ''
+    const bytes = sizes.get(file)
+    if (bytes === undefined) throw new Error(`${path} is not a file of the speech pack this app carries`)
+    const ask = (offset: number): Promise<unknown> => invoke('app_speech_read', { file, offset, len: chunk })
+    const headers: Record<string, string> = bytes === null ? {} : { 'content-length': String(bytes) }
+    try {
+      return await shellResponse(shellReader(ask, chunk, 'its speech pack'), init.signal, headers)
+    } catch (e) {
+      // Tauri rejects with the command's own text.
+      if ((e instanceof Error ? e.message : e) === APP_NO_SPEECH) return new Response(null, { status: 404 })
+      throw e
+    }
   }
 }
 
