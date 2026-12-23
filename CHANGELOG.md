@@ -41,15 +41,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   no microphone, so these are static checks. Not verified: the microphone in any app on real hardware, Windows'
   privacy switch with WebView2, macOS's question for an unsigned app, Android's dialog, and sound through WebKitGTK.
 
-## [1.2.0-stable-beta] - 2026-12-23
-
-Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
-follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
-the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
-an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
-
-### Added
-
 - **Every app carries the speech pack inside it, and its page reads it there.** The page's own recogniser (Moonshine
   Tiny and ONNX Runtime's WebAssembly module, the same four files and 41 MB the web copy serves) now goes inside the
   apps as part of their page: `tools/web/speechPack.mjs app` writes the app's page folder, `dist-app/` (the plain page
@@ -87,6 +78,15 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   iOS reads, the model running in any app's web view, whether the Windows, Android and iOS apps carry the six texts
   beside them (no check reads them there), and how much each app grows (the macOS universal app may carry the pack
   twice).
+
+## [1.2.0-stable-beta] - 2026-12-23
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
+
+### Added
 
 - **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
   prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
