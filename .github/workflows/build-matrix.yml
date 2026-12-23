@@ -37,9 +37,12 @@
 # the x86-64 job then installs its .deb on the runner and asks the installed app for one short answer through
 # tools/browser/nativeE2e.mjs (--packaged) in WebKitGTK under a virtual display, then one short ask typed into its
 # console alone (?boot=tty), answered by the carried model. tools/build/macAudit.mjs checks the macOS app, its .dmg
-# (attached read-only) and its zip the same way (each also under GitHub's 2 GiB), then both slices (lipo), their
-# libraries (macOS's own alone: otool -L), the lowest macOS of each (otool -l), their symbols (each slice's linker map,
-# the binary's strings, nm -u -m) and the settings each slice was built with; nothing starts the built macOS app here.
+# (attached read-only) and its zip the same way (each also under GitHub's 2 GiB), the microphone's sentence in its
+# Info.plist (src-tauri/Info.plist's, word for word), then both slices (lipo), their libraries (macOS's own alone:
+# otool -L), the lowest macOS of each (otool -l), their symbols (each slice's linker map, the binary's strings,
+# nm -u -m) and the settings each slice was built with; nothing starts the built macOS app here. The iOS job reads the
+# same sentence from the .ipa's Info.plist, best effort as that job is; the Android build declares the microphone's two
+# permissions and reads them back from the signed .apk inside "Build the target" (tools/build/matrix.mjs).
 # Windows on Arm, the phones and the UEFI media build as before: no runner and no model.
 # Last before each upload, every job runs tools/verify/site_budget.mjs on out/<target>/: a file of 2 GiB or more,
 # which GitHub refuses as a release asset, fails the job. The tool comes from this workflow's own commit (a sparse
@@ -283,6 +286,9 @@ jobs:
             echo "::error::expected one .dmg and one zipped .app in out/macos-universal"; exit 1
           fi
           node tools/build/macAudit.mjs package --app "$MAC_APP" --file "$MODEL_FILE" --bytes "$MODEL_BYTES" --dmg "${dmg[0]}" --zip "${zip[0]}"
+      - name: The macOS app's Info.plist gives the sentence the system shows when the app asks for the microphone (NSMicrophoneUsageDescription), word for word as src-tauri/Info.plist does
+        if: matrix.target == 'macos-universal'
+        run: node tools/build/macAudit.mjs microphone --app "$MAC_APP"
       - name: Both slices in the macOS app's binary, arm64 and x86_64 (lipo -archs)
         if: matrix.target == 'macos-universal'
         run: node tools/build/macAudit.mjs archs --app "$MAC_APP"
@@ -300,6 +306,14 @@ jobs:
         run: |
           node tools/build/macAudit.mjs slices --app "$MAC_APP" --target src-tauri/target
           df -h /
+      - name: The iOS app's Info.plist, inside the .ipa, gives the microphone's sentence too (best effort, as this job is)
+        if: matrix.target == 'ios-ipa'
+        run: |
+          ipa=(out/ios-ipa/*.ipa)
+          if [ ${#ipa[@]} -ne 1 ] || [ ! -f "${ipa[0]}" ]; then
+            echo "::error::expected one .ipa in out/ios-ipa"; exit 1
+          fi
+          node tools/build/macAudit.mjs microphone --ipa "${ipa[0]}"
       - name: What was built holds the notices of the Rust crates it is built with, whole (the program itself; the phones' packages are read as archives)
         if: ${{ !startsWith(matrix.target, 'uefi-') }}
         # src-tauri/notices/RUST-CRATES.txt is compiled into the app (src-tauri/src/notices.rs) and shipped among its
