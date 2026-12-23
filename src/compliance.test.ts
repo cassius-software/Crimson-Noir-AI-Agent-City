@@ -5,11 +5,15 @@
  * Why does this file exist? It keeps the commercial build legally clean.
  * - Every runtime dependency ships its licence text: the build fails otherwise. That includes Rapier, which rides
  *   in the physics worker's own bundle, so the page's chunks never showed it.
+ * - The notice every page embeds says which builds carry the speech model: every app the build matrix and the Windows
+ *   workflow build with the speech pack, and none of them among the builds said to carry none; the owner's release
+ *   note on it says the apps carry the weights too.
  * - The product, its tests, its build and its README name no third-party game platform, film or console brand
  *   that the operator asked scrubbed.
  * - The controller hints use no console maker's button symbols.
- * What breaks if it is removed? A licence could silently drop out of dist/index.html again, or a brand name or
- * trademarked button symbol could creep back into the UI, the code or the README.
+ * What breaks if it is removed? A licence could silently drop out of dist/index.html again, an app could ship a notice
+ * that denies carrying the model it carries, or a brand name or trademarked button symbol could creep back into the
+ * UI, the code or the README.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -23,6 +27,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SELF = fileURLToPath(import.meta.url)
 // The scanner defence is plain JavaScript (tools/ carries no types); a computed specifier keeps the page's typecheck off it.
 const HELD: string = '../tools/test/held.mjs'
+// The build plans are plain JavaScript under tools/ too, loaded the same way.
+const MATRIX: string = '../tools/build/matrix.mjs'
 /** readFileSync that waits out a file a Windows on-access scanner holds (tools/test/held.mjs): the walks in this file read hundreds. */
 const { readHeld } = (await import(HELD)) as { readHeld(path: string, encoding: 'utf8'): string }
 
@@ -101,6 +107,68 @@ test('noticesComment: the shipped part of NOTICE.md and each package\'s full tex
   assert.match(c, /Shipped\./)
   assert.doesNotMatch(c, /For counsel only/)
   assert.match(c, /@dimforge\/rapier3d-simd-compat 0\.21\.0 \(Apache-2\.0\)\n\nApache License\nVersion 2\.0/)
+})
+
+const SPEECH_NOTICE_TEST = 'the shipped notice says which builds carry the speech model: every app built with the '
+  + 'pack, and none of them where it says which carry none; the release note says the apps carry the weights'
+test(SPEECH_NOTICE_TEST, async () => {
+  const md = readFileSync(join(ROOT, 'NOTICE.md'), 'utf8')
+  const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
+  const shipped = md.slice(0, md.indexOf(OPERATOR_NOTES)).split(/\n\s*\n/).map(flat)
+  const speech = shipped.filter((p) => p.startsWith('**The speech pack'))
+  assert.equal(speech.length, 1, 'one paragraph on the speech pack')
+  const sentences = speech[0].split(/(?<=[a-z)`]\.) (?=[A-Z*])/)
+
+  // The apps that carry it: each build matrix target whose plan, given the pack, builds with the speech overlay, and
+  // the Windows workflow, which builds with it too. Each is named by its platform's word in the notice.
+  type Step = { argv?: string[] }
+  type Target = { id: string; plan?: (ctx: object) => Step[] }
+  type Matrix = { TARGETS: Target[]; SPEECH_CONFIG: string; planOf(t: Target, ctx: object): Step[] }
+  const m = (await import(MATRIX)) as Matrix
+  const word: Record<string, string> = {
+    windows: 'Windows', linux: 'Linux', macos: 'macOS', android: 'Android', ios: 'iPhone',
+  }
+  const ctx = { out: '/tmp/out', version: '1.0.0', media: false, dryRun: true, speech: '/tmp/speech-pack' }
+  const carriers = new Set<string>()
+  for (const t of m.TARGETS) {
+    const carries = t.plan && m.planOf(t, ctx).some((s) => s.argv?.includes(m.SPEECH_CONFIG))
+    if (carries) carriers.add(word[t.id.split('-')[0]])
+  }
+  const windows = readFileSync(join(ROOT, '.github', 'workflows', 'windows-app.yml'), 'utf8')
+  if (windows.includes(`--config ${m.SPEECH_CONFIG}`)) carriers.add('Windows')
+  assert.deepEqual([...carriers].sort(), ['Android', 'Linux', 'Windows', 'iPhone', 'macOS'])
+  for (const w of carriers) assert.ok(sentences[0].includes(w), `the first sentence names the ${w} app as a carrier`)
+  for (const how of ['tools/build/matrix.mjs --speech', 'windows-app.yml']) assert.ok(sentences[0].includes(how), how)
+  // Which builds carry none: never one of those apps (the sentence this replaced named the Windows app and the Linux
+  // packages, and every page an app is built from embeds this paragraph).
+  const none = sentences.filter((x) => /carr(?:y|ies) no speech model/.test(x))
+  assert.equal(none.length, 1, 'one sentence says which builds carry none')
+  for (const w of carriers) assert.ok(!none[0].includes(w), `"${none[0]}" names the ${w} app`)
+  for (const build of ['`dist/index.html`', 'without the pack', 'NixOS', 'OS media']) {
+    assert.ok(none[0].includes(build), build)
+  }
+  // The six texts go with the pack wherever it goes, and beside the installed apps where the speech overlay puts them.
+  const overlay = JSON.parse(readFileSync(join(ROOT, m.SPEECH_CONFIG), 'utf8')) as {
+    bundle: { resources: Record<string, string> }
+  }
+  for (const to of Object.values(overlay.bundle.resources)) {
+    assert.ok(speech[0].includes(`\`${to.replace(/^licenses\/speech\//, 'speech/')}\``), to)
+  }
+  for (const where of ['`licenses/speech/`', `\`${m.SPEECH_CONFIG}\``]) assert.ok(speech[0].includes(where), where)
+  // A build that carries the speech model is never said to carry no model at all.
+  for (const p of shipped) assert.doesNotMatch(p, /carr(?:y|ies) no model\b/, p.slice(0, 80))
+  const trademark = shipped.find((p) => p.includes('The one speech recognition model the product offers'))
+  assert.ok(trademark?.includes('the web copy serves beside its page and the apps carry inside theirs'))
+
+  // The owner's note before a release: the weights are in every app, so its open points hold back the apps too.
+  const at = md.indexOf('\n15. **The speech pack')
+  const note = flat(md.slice(at, md.indexOf('\n### ', at)))
+  assert.ok(note.startsWith('15. **The speech pack the web copy serves and the apps carry.**'), note.slice(0, 80))
+  assert.doesNotMatch(note, /not in [^.]*any app or release build/)
+  assert.match(note, /weights are not in this repository or in `dist\/index\.html`, but they are in every app/)
+  for (const flow of ['`build-matrix.yml`', '`windows-app.yml`', 'numbered release', '`current` pre-release']) {
+    assert.ok(note.includes(flow), flow)
+  }
 })
 
 // ---------------------------------------------------------------------------------------------------

@@ -77,6 +77,7 @@ at all, where Sloane still answers through a model on this machine or in the app
 | Enter / exit a car | E | south face button | Enter car / Exit car |
 | Browse a shop (on foot inside a storefront) | E (a car in reach keeps E for its door), or B | south face button | tap the Browse chip |
 | Open a home's card, or furnish a home you own (on foot inside it) | E (a car in reach keeps E for its door), or B | south face button (with no car near) | tap the For sale or Furnish chip |
+| Open the Garage (at the wheel of a car that stands still) | B, or click the Garage chip | menu button, then Garage | tap the Garage chip, or Menu: Garage |
 | Handbrake | Space | east face button | Handbrake |
 | Right the car | R | north face button | Reset |
 | Ping (mark a spot or a person where you look) | Q, or the middle mouse button | right shoulder button | Ping |
@@ -270,6 +271,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?ragdoll=0` | Turns the balance machine off: no pedestrian is ever promoted to a physical body (default: on; see The balance machine under The ethical kernel) |
 | `?rigs=capsules` | Draws a fallen pedestrian's physical rig as grey capsules in place of their figure (default: their own body wears the rig) |
 | `?audio=0` | Start with the soundscape muted |
+| `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
 | `?contrast=high`, `?contrast=normal` | High contrast for every card for this visit, or none even where the system asks for more (default `auto`: the operating system's own switch; see Accessibility under Onboarding and the spatial HUD) |
 | `?vision=protan`, `deutan`, `tritan` | A colour-vision filter over the finished frame for this visit (`none` turns a kept one off) |
@@ -1194,12 +1196,13 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   any compact window) the pill is a round badge on the minimap's lower-left corner instead (a microphone, struck
   through when it could not open, and the pill's coloured dot; no meter), so it takes no row above Sloane's chip,
   and it shows only while the microphone is open, opening or could not open: the Menu's Microphone item is the
-  switch there, and a tap on the badge does what the pill's does. The microphone opens
+  switch there, and a tap on the badge does what the pill's does. In a browser the microphone opens
   as the city starts (`MIC_OPEN_BY_DEFAULT` in `microphone.ts` is the one line, true), so on a first visit the
-  browser asks its permission then. After that your choice is kept (key `civic-simulation:voice:v1`): left on, it
-  opens again on the next visit; muted, it stays muted; and a no at the browser's prompt is kept like a mute, so the
-  page does not ask again every time it starts (press the pill to be asked again). A missing microphone or a page
-  that is not secure keeps nothing. Open, an on-device voice activity detector (energy over
+  browser asks its permission then; an app opens it as it starts too (The microphone in the apps, below). After that
+  your choice is kept (key `civic-simulation:voice:v1`): left on, it opens again on the next visit; muted, it stays
+  muted; and a no at the browser's prompt is kept like a mute, so the page does not ask again every time it starts
+  (press the pill to be asked again). A missing microphone or a page that is not secure keeps nothing. Open, an
+  on-device voice activity detector (energy over
   the room's floor, zero crossings, spectral flatness, in an audio worklet where the browser has one and polled from
   the page where it has not) drives the meter and the **Hearing you** state. It reads the crossings and the flatness
   over the band your microphone actually carries, so the hiss of a headset that records at 16 kHz, or of a call
@@ -1217,6 +1220,59 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   quarters as long.) With headphones, talking over her works after
   that; through speakers whose sound the browser does not cancel, you need to be clearly louder than her and may need
   to keep talking. A line whose loudness swings widely can still cut itself. A screen reader hears the microphone's state change wherever it was switched.
+- **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
+  `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
+  app's web view, and the web view asks the app. The app says yes for its one window (`main` in
+  `src-tauri/tauri.conf.json`) and no for any other web view, and leaves every other request (the camera, pointer
+  lock and the rest) to the web view's own default. It goes by the window's name, never by the page's address.
+  - An app's first launch opens the microphone as it starts, as the web copy does (`MIC_OPEN_IN_APPS` in
+    `microphone.ts`, true: the owner's choice). On Windows and Linux no question comes first, since the app itself
+    says yes, so the pill reading **Listening** is what tells you; a press of it (or `V`, the Menu's Microphone item,
+    `mic off`) mutes it and releases the device. After that the kept switch decides, as in a browser: left on, the
+    next launch opens it; muted or refused, it stays off until you press the pill.
+  - In an app the pill never sends you to the browser. A refusal names the app and the place in the system's
+    settings that lets it use the microphone; a missing microphone names the same place. Where the web view gives the
+    page no microphone at all, the pill says "this app's system web view offers no microphone".
+  - Windows (WebView2): the app's yes stands in for WebView2's own prompt. Whether Windows' privacy switch for
+    desktop apps can still stop it, and what the page then hears, is untried; a refusal sends you to Settings >
+    Privacy & security > Microphone, to allow desktop apps there.
+  - macOS, and the iPhone and iPad app (WebKit): the app's `Info.plist` now gives the sentence the system shows when it
+    asks for the microphone (`NSMicrophoneUsageDescription`: "The city hears what you say to the people in it, and
+    only while its microphone switch is on."); the apps built before gave none. The system's question is the only
+    one for the microphone. For the camera and other requests the shell's answer changes from yes to WebKit's own
+    prompt (read in the pinned web view's source; the app gives no camera sentence, and what a player sees has not
+    been tried). A refusal
+    sends you to System Settings > Privacy & Security > Microphone (Settings on an iPhone or iPad). The iOS app is
+    built unsigned, and nobody has installed it.
+  - Linux (WebKitGTK): the app used to leave the question to WebKitGTK's own default, which turns the microphone
+    down. WebKitGTK's settings offer the page a microphone by default from 2.46 on (read in WebKit's source); the
+    end-to-end runs now record the runner's WebKitGTK release and fail unless the page has `navigator.mediaDevices`
+    from 2.46 on (`tools/browser/nativeE2e.mjs`, in `native-e2e.yml` and on the build matrix's installed `.deb`;
+    neither had run when this was written); where it offers none, the pill says the web view offers no microphone.
+    Sound comes in through GStreamer and the desktop's sound server, which has not been tried; a refusal sends you to
+    the desktop's sound settings.
+  - Android: the `.apk` now declares the two permissions the web view asks for (`RECORD_AUDIO` and
+    `MODIFY_AUDIO_SETTINGS`); the one built before declared neither, and Android does not grant a permission an app
+    has not declared. Android asks when the app first opens it, at its first launch. From Android 11, after two
+    refusals it stops asking, and the pill sends you to the app's permissions in the system settings.
+  - Where the web view has no WebGPU, as WebKitGTK has had none in every version tried, the app shows the recovery
+    card instead of the city.
+  - What is proven, and how. In Node, on every CI run: the app's yes and no, and that it is wired to the window's
+    name and never to its address (`desktopShell.test.ts`, which reads the Rust as text); the shape of the sentence in
+    `src-tauri/Info.plist`; the pill's words for each system, the browser's unchanged, and an app's first launch
+    opening it (`microphone.test.ts`, `voiceWiring.test.ts`); the two lines `withMicPermissions` adds to Tauri's Android
+    manifest, and its failure when the manifest's INTERNET line is gone (`buildMatrix.test.ts`); the plist check over
+    a `.app`, an `.ipa` and a binary plist (`macAudit.test.ts`). When the shell changes, `native-e2e.yml` runs the
+    shell's Rust tests, `mic.rs`'s among them, and builds and lints the shell on Linux. The build matrix reads the
+    sentence back from the built macOS app (`macAudit.mjs microphone`) and from the iOS `.ipa` (best effort, as that
+    job is), adds the two Android permissions after `tauri android init`, and fails unless `aapt2 dump permissions`
+    finds both in the signed `.apk`; none of that had run when this was written. These are static checks: CI starts
+    no Windows, macOS, iPhone or Android app, the Linux app it starts is never asked for the microphone, and no runner
+    has one.
+  - What only a hand check can show: on Windows, what the app shows at the first press, what the pill says with
+    Windows' switch off, and a sentence heard; on a Mac, the system's question with this unsigned app and its
+    sentence; on an Android phone, the system's dialog and a second refusal; on Linux, sound through the desktop's
+    sound server. No app has heard a real voice yet.
 - **Words** (`09_Cognition/speechEngine.ts`, `speechPack.ts`, `speech.worker.ts`). The page turns what you say into
   words with a recogniser of its own, on your device, so it does not depend on the browser having one (a few
   browsers do, and most have none). On the published web copy, when the microphone opens the page gets the **speech
@@ -1243,10 +1299,40 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     first ("Sloane, make it night") goes to the goal dialogue as if typed; with a question or the goal prompt open on
     the card, whatever you say is the answer. Nothing heard while she speaks, or in the 1.5 s after, is taken, so her
     own line never becomes yours; when you cut her off, what you say is kept.
-  - Where there is no pack (`dist/index.html` opened from a file or served by `npm run preview`, and the Windows,
-    Linux, macOS, Android, iOS, NixOS and OS builds, none of which carries one yet), the browser's own on-device
-    recognition stands in where the browser promises one (see Recruitment); otherwise the pill shows the level and
-    speech only.
+  - Where there is no pack (`dist/index.html` opened from a file or served by `npm run preview`, an app built without
+    it, and the NixOS and OS builds, which carry none yet), the browser's own on-device recognition stands in where
+    the browser promises one (see Recruitment); otherwise the pill shows the level and speech only. The tooltip of
+    **no words** says why: "this site serves none" on a site with no pack beside the page, "this build of the app
+    carries no speech pack" in such an app, and "only the web copy and the apps carry one" for any other page (one
+    opened from a file, or the plain page served without the web copy's manifest, as `npm run preview` serves it).
+  - **In the apps** (`src-tauri/src/speech.rs`, `speech_pack.rs`, `src-tauri/tauri.speech.conf.json`, `desktopShell.ts`
+    `shellSpeechFetch`, `speechPack.ts` `speechFrom`). The apps the project's workflows build carry the same pack inside
+    them, as part of their page: `tools/build/matrix.mjs --speech <the pack's folder>` (and `windows-app.yml`) builds
+    the page once, writes the app's page folder `dist-app/` (the page and `speech/`, every file checked against the pin,
+    by `tools/web/speechPack.mjs app`), and builds every app from it with `src-tauri/tauri.speech.conf.json`, which also
+    puts the pack's licences beside the app (`licenses/speech/`). An app built without it (`npm run app:build`, or
+    `matrix.mjs` without `--speech`) carries none. Nothing is downloaded in an app, so mobile data, a 2G link or a data
+    saver hold nothing back. On Windows and Android the page comes from `http://tauri.localhost` and fetches `speech/`
+    as it would from a site. On macOS, Linux, the iPhone and the iPad it comes from `tauri://localhost`, which the
+    page's air gap does not fetch from, so the page reads each file through the app's shell instead (`app_speech_read`:
+    read only, by offset, 4 MiB at a time, the manifest and the pin's four files and nothing else of the page folder).
+    In an app the console's `mic` names the system web view's recognition, never the browser's.
+  - What is proven in the apps, and how. In Node, on every CI run: the shell's command and its wiring, read as text,
+    and the page's reader against a stand-in shell (`desktopShell.test.ts`); which way each kind of page reaches the
+    pack (`speechPack.test.ts`); an app's own sentence when it has none (`speechEngine.test.ts`); the page folder, the
+    overlay and the merged config (`speechTool.test.ts`); the build plans and the workflows (`buildMatrix.test.ts`,
+    `webApp.test.ts`, `nativeRunner.test.ts`). The Rust module's own tests (`speech_pack.rs`) run in
+    `native-e2e.yml`'s `cargo test`. `native-e2e.yml` builds the Linux debug app with the pack inside and reads every
+    file through its shell in WebKitGTK with the page's own code, each held to the pin's size and SHA-256, and the
+    build matrix's installed `.deb` does the same (`nativeE2e.mjs`). The build matrix's package audits fail a Linux
+    package, or the macOS app, its `.dmg` or its zip, without the pack's six licence texts in `licenses/speech/` at
+    their committed files' sizes, and the `.deb` or the `.app` whose copy is not the committed file byte for byte
+    (`tools/build/linuxAudit.mjs`, `macAudit.mjs`; their tests run them on packages and apps made in the test). None
+    of that had run when this was written. Not verified: the Windows and Android apps' own fetch of `speech/` (CI
+    starts neither), the macOS and iPhone apps' reads, the model running in any app's web view, the web views' Cache
+    Storage on these addresses, whether the Windows, Android and iPhone apps carry the six texts beside them (no check
+    reads them there), and how much each app grows (about 41 MB; the macOS app, built for two processors, may carry
+    it twice).
   - Its limits. The model is small and English only: it mishears, more so with an accent, noise or a far microphone,
     and it understands no other language. A sentence is at most 12 s; a longer one is read in parts and passed on as
     one. A word said over and over ("no, no, no") and a number's repeated digits are kept; a model that loses the
@@ -1258,7 +1344,8 @@ reading order. The rects tile the canvas exactly, in whole pixels.
     pack under Node, and then in a desktop Chromium through a fake microphone, on a first visit and on a second that
     must download nothing (`tools/browser/speech.mjs`). A real microphone, a phone, Safari and Firefox were not tried
     by anyone.
-  - `mic` in the console prints the microphone's state and the recogniser's; `mic on` and `mic off` are the switch,
+  - `mic` in the console prints the microphone's state and the recogniser's (in an app, the system web view's
+    recognition rather than the browser's); `mic on` and `mic off` are the switch,
     and `mic on`, once the microphone is open, also asks for the pack again, past a data saver's wait or an earlier
     failure.
 - **The glass** (`brand/STYLE.md`, `src/brand/tokens.css`). Everything laid over the city (the HUD, Sloane's card,
@@ -2352,7 +2439,8 @@ maximised stood scrolled up at an older line until the next Enter.
   `access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|glass auto|on|off|reset]`,
   `lang [list|auto|<tag>]`,
   `ping [go|look|gather|wait|clear]`,
-  `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
+  `look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]`,
+  `car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]`, `hal [pair hid|serial|ble]`,
   `robot [relay <ws url> <token>|relay off|spawn <id> [<x> <z>]|urdf <url> [<name>]|demo [<name>]|cell [<kind> <station>]|mode <id> twin|leader|watch|sim|set <id> <joint> <q>|arm <id>|disarm <id>|calibrate <id> <joint>|fit <id> <joint>|shape <id> [<seed>|off]|remove <id>]`,
   `recruit [<skill>|rally <agent> [<x> <z>]|listen|stop|install|dismiss]`, `memory [<agent>|forget <agent>|forget all]`,
   `clear`, `history`, `echo [text]`, `uname [-asnrvmi]`, `whoami`, `version`, `boot [gui|tty|status]`,
@@ -2457,6 +2545,18 @@ maximised stood scrolled up at an older line until the next Enter.
   card's words ("Silk tie: sold at Verrin & Vale Tailors, Midtown Avenue, for 120 cr (level 1); buy it there to wear
   it"), and a preset, a code, `random` or `reset` is worn with what the shops still hold put back, the first line
   saying what ("worn without what the shops still hold: …").
+- `car` shows the build of the car at the wheel (on foot, the executive sedan's), one line per section and its code;
+  `car show <body style>` another body style's, and `car style <body style>` works on that one until `car style auto`
+  hands the choice back to the car at the wheel. `car parts` lists the slots that body has with what each is set to,
+  and `car parts <slot>` one slot's options with their level and price. `car <slot> <n|name>` sets one slot
+  (`car paint crimson`, `car rim mesh`, `car ride low`, `car spoiler 3`; Tab completes the slots): a colour or an
+  option you own is kept at once, and a part the workshop sells that you have not bought is refused with what it
+  asks ("Spoiler: high wing: needs level 7"). `car buy <slot> <n|name>` buys that part through the one purse every
+  shop uses and fits it. `car preset <name>` wears one of the eight presets, `car code CN-…` a shared build,
+  `car random [<seed>]` a drawn one and `car reset` the car as it came; each is kept with what the workshop still
+  holds put back, the first line saying what, and `car buy` alone then buys what that build was waiting for, in
+  order, as far as the purse and the level go (see The Garage under Vehicles). A change or a purchase is one
+  commerce check, as `look`'s is.
 - `recruit <skill>` asks someone nearby with that skill over; `recruit rally <agent> [<x> <z>]` asks an Active
   recruit to walk to the newest ping's sidewalk point, or to a typed one (the page checks its own copy, the
   physics worker decides); `recruit listen`, `recruit stop`, `recruit install` and `recruit dismiss` run the voice
@@ -4232,7 +4332,7 @@ macOS app's model, below).
     way is System Settings › Privacy & Security › Open Anyway after the refusal; right-click › Open works only up to
     macOS 14. None of this has been tried on a Mac.
   - The build matrix's macOS job fetches and checks the file as the Linux jobs do, and fails before any upload unless
-    `tools/build/macAudit.mjs` passes six checks. `package`: the `.app`, the `.app` inside the `.dmg` (attached
+    `tools/build/macAudit.mjs` passes seven checks. `package`: the `.app`, the `.app` inside the `.dmg` (attached
     read-only) and the `.app` inside the zip each hold the model at exactly its size with its licence and notice and
     llama.cpp's texts, nothing holds the tiny test model, and the `.dmg` and the zip are each under GitHub's 2 GiB.
     `archs`: `lipo -archs` lists arm64 and x86_64. `libraries`: every library either slice loads (`otool -L`) is
@@ -4241,7 +4341,9 @@ macOS app's model, below).
     Apple linker map (which `src-tauri/build.rs` writes) keeps none of the download, HTTP or subprocess code of
     llama.cpp's common library, the binary holds none of its strings, and neither slice imports a network call
     (`nm -u -m`). `slices`: llama.cpp's build output shows Metal and no x86 flag for arm64, no Metal and the six x86
-    flags for x86_64, and only the arm64 slice holds Metal's shader strings.
+    flags for x86_64, and only the arm64 slice holds Metal's shader strings. `microphone`: the `.app`'s
+    `Contents/Info.plist` gives `NSMicrophoneUsageDescription` word for word as `src-tauri/Info.plist` does (The
+    microphone in the apps); the iOS job runs it on its `.ipa` too, best effort.
   - `native-llm.yml`'s Apple silicon job reads a few greedy tokens of the 1.5B model with the macOS plan (every layer on
     the GPU) and prints the devices llama.cpp found and where the model's weights went, read from llama.cpp's own log of
     its weight buffers (the GPU only when a buffer that is not the processor's holds some, so a listed GPU is not taken
@@ -4249,10 +4351,11 @@ macOS app's model, below).
   - The city needs WebGPU from WKWebView, macOS's web view. Where it gives none, the app shows the recovery card,
     which names WebKit; the console alone (Track B) reaches the same runner. Neither has been seen on a Mac.
 
-  What is verified: the six checks of `macAudit.mjs`, each passing a good input and failing a bad one by name, run end
+  What is verified: the seven checks of `macAudit.mjs`, each passing a good input and failing a bad one by name, run end
   to end over small universal Mach-O binaries built in the container with clang, ld64.lld and llvm-lipo and read with
   llvm-otool, llvm-lipo and llvm-nm, which print as Apple's tools do (`macAudit.test.ts`; the `.dmg` is the one input
-  not made there). ld64.lld's map names archive members in classic ld64's form (`lib.rlib(member.o)`), so ld-prime's
+  not made there; the microphone's check reads plists, `.app` folders and zipped `.ipa` files made there). ld64.lld's
+  map names archive members in classic ld64's form (`lib.rlib(member.o)`), so ld-prime's
   (`lib.rlib[N](member.o)`, Xcode 15 on, the macOS runner's linker) is pinned from a fixture and from those maps
   rewritten to it; the parse of a real ld-prime map is not verified until CI runs. Also verified: the build step, the
   overlay, the per-slice settings as literals (the build step's four variables, and `macos-slices.cmake`'s condition,
@@ -4260,7 +4363,7 @@ macOS app's model, below).
   runner compiled for Linux and macOS alone, the plan's GPU on Apple silicon alone, the desktop test's plan, and how it
   reads where the weights went from llama.cpp's log lines (Rust tests, `desktopShell.test.ts`, `nativeRunner.test.ts`).
   llama.cpp's CMake configuration was run in the container for each slice as Darwin with `macos-slices.cmake`: the
-  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the six
+  x86_64 slice printed Metal off and the six flags, the arm64 slice kept Metal on. CI builds the app, runs the seven
   checks and runs the 1.5B model on Apple silicon; none of that had run when this was written. Not verified: the macOS
   build itself, the app in WKWebView, how fast Metal answers, any run on an Intel Mac, and Gatekeeper with this unsigned
   app.
@@ -5068,8 +5171,9 @@ Under the cinema camera, measured in headless Brave on this machine (AMD integra
 
 `07_Execute_Actions/audio.ts` is a procedural Web Audio soundscape with no audio files and
 HRTF-panned sources:
-- **Cars:** the nearest cars get engine notes that follow a 5-speed gearbox, plus tyre noise, with
-  Doppler.
+- **Cars:** the nearest cars are voiced, each with its own kind's powertrain (an engine's note at its nose, the
+  exhaust at its tips, a motor's or a turbocharger's whine, tyre noise and a squeal when it slides), through its own
+  gearbox, with Doppler; a parked car is silent until its door shuts and its starter turns (see Vehicles, Car sound).
 - **Crowd:** a murmur on the sidewalks scales with crowd density and daylight.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
@@ -5087,12 +5191,46 @@ HRTF-panned sources:
   impulse response is rendered, not loaded: deterministic noise under an exact exp(−6.908·t/rt60) envelope
   (−60 dB at rt60), 12 ms of predelay, the highs fading first, scaled to unit energy so the send alone sets
   wetness. Rooms are bucketed to 5 m, so it is re-rendered only when the room really changes, and swapped behind
-  silent sends. Near voices are dry and far voices wet, which is what tells the ear the size of the space.
+  silent sends. Near voices are dry and far voices wet, which is what tells the ear the size of the space. The
+  impulse is rendered at the audio context's own sample rate: a convolver takes a buffer at that rate and no other
+  (every looped sound here is made at 24 kHz and resampled by its source, which a convolver will not do), and one
+  that refuses its impulse all the same costs the room, never the rest of the sound.
 - **Walls and eavesdropping.** A voice heard through a building loses level and highs by a wall table
   (`transmissionLoss`: masonry is number for number the occlusion the speech voice has always had; glass is
   lighter), and one heard from another street is halved again but never silent (`eavesdrop`), so you can listen
   in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
-  worker, so every voice there is dry.
+  worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
+  shadow with a depth (see Vehicles, Car sound, Behind the buildings).
+- **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
+  An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
+  instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a
+  share of itself in each of the five speakers that stand round the listener (centre ahead, left and right 30° to
+  either side, the surrounds 110° round). The two speakers its direction lies between share it by the vector law at
+  constant power, so a sound at a speaker plays from that speaker alone, a sound going round the listener never
+  steps (behind the head included) and is as loud wherever it is; one overhead, underfoot or inside the head comes
+  from all five, since a ring on the floor has no height to give. The room's tail comes from the front pair and, 17
+  and 23 ms later and a little lower, from the surround on the same side. The chime, which has no place, is the
+  centre's. The subwoofer is fed the bottom of everything, under 110 Hz and 16 dB down: a receiver plays that
+  channel hotter, and one with small speakers already sends their bass there. The limiter is a two-channel node, so
+  there is one for the front pair, one for the surrounds, one for the centre and one for the subwoofer, all set
+  alike; while one works, a loud sound between a front speaker and a surround leans a little toward the quieter of
+  the two. `audio` in the console says `six speakers` when this is the graph, and a toast says so once when the
+  sound starts, with the way back to two. It is decided when the sound starts
+  (the first click or key press): `?speakers=2` plays through two channels all the same, which is what headphones
+  on a surround sound card want, and after the output device changes the page must be loaded again to choose anew.
+  An output with two channels, or one that does not say, gets exactly the graph it always had, node for node. What
+  it is not: heard by anyone, or run on a real six-speaker output. No machine this was built on has one, so the real
+  graph was rendered offline in Chrome in six channels, twenty-five scenes (four of them on the two-channel graph,
+  to compare), and each channel read. A coupe driven round the listener goes round all five speakers, centre, right,
+  right surround, left surround, left, with no step and no click. A head turned full circle moves an idling car
+  round within 4° (the direction the five levels add up to). A car underfoot is within a decibel in all five. A head
+  turned about in one frame adds no step. The chime is in the centre alone. A cue, a voice and the walk signal are
+  in the two speakers on their side, the nearer the louder; the crowd's murmur is in the four corners and not the
+  centre. The tail of a burst of noise in a street is 2 dB lower in the surround than in the front speaker and 17.0
+  and 23.0 ms behind it. The subwoofer's channel is 30 dB or more down above 250 Hz. The six channels together
+  carry 0.1 to 3.5 dB less than the two headphone channels of the same scene, and none peaks higher than a
+  headphone channel does. Checked by `speakers.test.ts` (9 tests) and five of `audio.test.ts`, which build the
+  six-speaker graph on a fake audio context and follow every channel to the output.
 - **Closed captions** (`07_Execute_Actions/captions.ts`). Every sound's start, change and stop is reported by the
   soundscape as a plain event (`onSound`), and `CaptionTrack` turns the stream into at most a few lines: one line
   per continuing sound, refreshed rather than repeated; a change retexts its line in place; a stopped line stays
@@ -5408,7 +5546,7 @@ Every source file opens with "Why does this file exist? / What breaks if it is r
 | 04_Connect_Hardware | `input.ts`, `hal.ts`, `dualsense.ts`, `lineLink.ts`, `gamepad.ts`, `seats.ts`, `peripheralPolicy.ts`, `jointState.ts`, `urdf.ts`, `actuatorFit.ts`, `robotLink.ts`, `TouchControls.tsx` | Keyboard/mouse/touch/gamepad (the ping among the actions), the hardware bus and its drivers (the HAL/1 door of the joint bridge among them); the seating plan for four local players and the per-seat pad intent; the default-deny gate for actuating peripherals (`docs/hal-peripherals-spec.md`), wired through the joint bridge: the joint vocabulary and its judges, the URDF reader, the step-response fit and round-trip meter, and the page's robot bridge (three doors, the gate, the lease, the calibration; `docs/joint-bridge-spec.md`) |
 | 05_Observe_Environment | `telemetry.ts`, `governor.ts`, `profile.ts`, `lookStore.ts` | SIPOC X snapshot (the dissolve, the pings, the drawing switch, the players, the session and the captions among its optional fields), frame statistics, quality governor (and its hold while the model in this page works), the visitor's name and look |
 | 06_Make_Decisions | `traffic.ts`, `tracks.ts`, `trackDriver.ts`, `routingWasm.ts`, `routing.wasm.ts` (generated from `native/routing`), `intent.ts` | The track arithmetic as WebAssembly, with `tracks.ts` its reference; AI drivers: the street-hopping driver and the track follower, sharing one reaction check and hazard episode; the fixed track network (the car rings, the train loop, the drone corridors, the plane racetrack, the headway seats, the box hold); the goal-question intent engine |
-| 07_Execute_Actions | `engine.ts`, `simClient.ts`, `simProtocol.ts`, `physics.worker.ts`, `simHost.ts`, `simCore.ts`, `physics.ts`, `vehicles.ts`, `car.ts`, `carRig.ts`, `fleetView.ts`, `trackFleet.ts`, `ragdollRealm.ts`, `articulated.ts`, `jointRealm.ts`, `jointBridge.ts`, `rigView.ts`, `sanctuary.ts`, `player.ts`, `head.ts`, `controls.ts`, `viewports.ts`, `quality.ts`, `audio.ts`, `acoustics.ts`, `captions.ts`, `postfx.ts`, `cinema.ts`, `shutter.ts`, `volumetrics.ts`, `ghost.ts`, `contact.ts`, `dissolve.ts`, `netView.ts`, `operator.ts`, `harness.ts`, `spatial.ts`, `Hud.tsx`, `BootVeil.tsx`, `Concierge.tsx`, `Customizer.tsx`, `glyphs.ts`, `terminal/` (`Terminal.tsx`, `bridge.ts`, `consoleBridge.ts`, `commands.ts`, `repl.ts`) | Frame loop; the physics realm (worker entry, its message door, the simulation core, Rapier world, fleet on its tracks, the car rules the page and the room share (the rig, the substep, the exit point, the fleet's plan), the scheduled craft and their pose stream, the balance machine over the pedestrians near the operator and its rig stream, the robots' bodies (a servo chain built from a manifest, the pool of them with their twin filter and modes, the shared joint buffer the page reads them from), sanctuary, up to four avatars) and the page's end of it (client, protocol, fleet drawing, rig drawing, first-person heads, per-seat controls, the split-screen arithmetic); quality applier, soundscape (with its speech voice, rooms, peer voices and the sound-event stream), room acoustics, the caption track, post chain, the cinema camera (24 fps pacer, 180° shutter, ND and film response), sun shafts, ghost view, the passage envelope and the code dissolve's envelope, the network ghosts, operator facade and physics harnesses (the spatial sweep's plan among them), HUD, boot veil, concierge, the wardrobe card, control glyphs, console (with R0, its stack machine) |
+| 07_Execute_Actions | `engine.ts`, `simClient.ts`, `simProtocol.ts`, `physics.worker.ts`, `simHost.ts`, `simCore.ts`, `physics.ts`, `vehicles.ts`, `car.ts`, `carRig.ts`, `fleetView.ts`, `trackFleet.ts`, `ragdollRealm.ts`, `articulated.ts`, `jointRealm.ts`, `jointBridge.ts`, `rigView.ts`, `sanctuary.ts`, `player.ts`, `head.ts`, `controls.ts`, `viewports.ts`, `quality.ts`, `audio.ts`, `acoustics.ts`, `speakers.ts`, `captions.ts`, `postfx.ts`, `cinema.ts`, `shutter.ts`, `volumetrics.ts`, `ghost.ts`, `contact.ts`, `dissolve.ts`, `netView.ts`, `operator.ts`, `harness.ts`, `spatial.ts`, `Hud.tsx`, `BootVeil.tsx`, `Concierge.tsx`, `Customizer.tsx`, `glyphs.ts`, `terminal/` (`Terminal.tsx`, `bridge.ts`, `consoleBridge.ts`, `commands.ts`, `repl.ts`) | Frame loop; the physics realm (worker entry, its message door, the simulation core, Rapier world, fleet on its tracks, the car rules the page and the room share (the rig, the substep, the exit point, the fleet's plan), the scheduled craft and their pose stream, the balance machine over the pedestrians near the operator and its rig stream, the robots' bodies (a servo chain built from a manifest, the pool of them with their twin filter and modes, the shared joint buffer the page reads them from), sanctuary, up to four avatars) and the page's end of it (client, protocol, fleet drawing, rig drawing, first-person heads, per-seat controls, the split-screen arithmetic); quality applier, soundscape (with its speech voice, rooms, peer voices and the sound-event stream), room acoustics, the caption track, post chain, the cinema camera (24 fps pacer, 180° shutter, ND and film response), sun shafts, ghost view, the passage envelope and the code dissolve's envelope, the network ghosts, operator facade and physics harnesses (the spatial sweep's plan among them), HUD, boot veil, concierge, the wardrobe card, control glyphs, console (with R0, its stack machine) |
 | 08_Swarm | `recruitment.ts`, `taskRouter.ts`, `memory.ts`, `ping.ts` | The swarm's hash-chained memory and weight ledger; the operator's voice: on-device continuous speech recognition, the request parser, the main-thread proximity match, the request to the physics worker, the rally request, and the console and `recruit()` fallback; the task gateway that binds skill-bound work to the tethered swarm; the swarm's episodic memory (IndexedDB, by world seed and pedestrian); the ping's pick, board and rally plan |
 | 09_Cognition | `localCompute.ts`, `claudeApi.ts`, `router.ts`, `pageMind.ts`, `modelFit.ts`, `prefixCache.ts`, `kvPager.wasm.ts` (generated from `native/kv-pager-wasm`), `localSpeech.ts`, `inPage.ts`, `inPagePlan.ts`, `inPageCaps.ts`, `gguf.ts`, `modelStore.ts`, `modelStore.worker.ts`, `siteModel.ts`, `wllamaRuntime.ts` | The prompt-prefix page table over kv-pager as WebAssembly; the operator's model providers and voice: the router (`claude` through a gateway on this machine with the operator's key; `ollama` and `llamacpp` on this machine) and its one maker for the city and the console alone (`pageMind.ts`), the local client in both wire formats and the Claude client, the system prompt opening with the 14A core and then the tethered people's skills and memories, the streamed answer, the speech client for a speech server on this machine, the audio for the soundscape, the cut when the tether breaks, and every failure as one sentence; auto's sizing of Ollama's model by the GPUs' memory; the model in this page (`inpage`): its device policy, what the browser offers, the GGUF header check, the file kept in the page's storage (copied by a worker of its own), the one model the web copy serves beside the page (its pin, its manifest and its download, checked as it streams), and the one adapter over wllama |
 | 10_Network | `replication.ts`, `replication.node.ts`, `mirror.node.ts`, `garage.node.ts`, `plane.node.ts`, `netClient.ts`, `telemetry.ts`, `robotRelay.node.ts`, `sparkplugHost.node.ts`, `sparkplug.ts`, `mqttCodec.ts` | The network room: the plain-data protocol core and authoritative room both sides share (validated both ways, rate-limited, screened under 14A, every input judged by an authority and refused ones corrected), the Node-only WebSocket host (HMAC session tokens checked at the upgrade, one connection per player, never bundled), the headless Ring-0 mirror it judges with (the city of the seed in Rapier, the realm's own character controller, the Ring-0 audit) and its garage (every player's car replayed with the page's own car physics, every door checked), an open-plane authority for the protocol's tests, and the opt-in page client that speaks ws or wss only to `localhost` or `127.0.0.1` (the host on this machine, or the local end of a tunnel or proxy), reports the realm's steps and doors, snaps to corrections, and reconciles the room's snapshots into the poses `netView.ts` draws; the robots' loopback relay (`npm run serve:robots`: the page's one socket and the robots' peers, a second gate on every setpoint, a Sparkplug B host application over MQTT when a broker is named) and the Sparkplug B and MQTT codecs both ends share |
@@ -5463,6 +5601,161 @@ AI drivers keep the right-hand lane, turn on Bézier paths, brake feed-forward t
 (`v²/2d`) and hold it until green. They keep a safe following distance and steer by pure pursuit. By default they
 drive the fixed track network below; `?tracks=0` restores the random street-hopping routes of the earlier
 releases, byte for byte (the same seats, drivers and paint from the same stream).
+
+### The Garage (car builds)
+
+Every car you may take can be built into your own. At the wheel of a car that stands still, **B**, the HUD's
+**Garage** chip or the Menu's **Garage** item opens the Garage's card (`07_Execute_Actions/GarageCard.tsx`); on foot
+the key says "Take the wheel of a parked car first.", and with the car still rolling "Stop the car first.". While
+the card is open the city's own camera circles the car (a drag, the arrow keys or a pad's right stick turn it, and it
+rises over the roof when a wall leaves it no room beside the car), and every choice is worn by the car at once. The
+console's `car` edits the same builds (see Ring-0 console).
+
+- **A build** (`carBuild.ts`) is thirty-eight slots in six sections, every name the city's own and none a maker's:
+  - **Paint:** forty-seven colours or the factory's; eight finishes (gloss, metallic, pearl, candy, satin, matte,
+    chrome, colour shift); a second colour laid as one of six two-tones (roof, lower body, bonnet and boot, a nose or a
+    tail fade, the upper half); four trims; eight kinds of glass, five of them mirrors; eight cabin linings.
+  - **Wheels:** sixteen rims, drawn spoke by spoke, in seven sizes and eight finishes, with a rim lip, a tyre wall
+    (a whitewall or a stripe), brake calipers in seven colours behind them, and four centre caps (a spinner turns on
+    its own; a floating cap stays level while the wheel turns).
+  - **Stance:** six ride heights from slammed to lifted, four cambers, four track widths.
+  - **Body:** seven front bumpers, five rear, four side skirts, six bonnets, eleven spoilers and wings, six roof
+    pieces, four arch treatments up to a wide body, seven exhaust layouts, and the kit's finish (body colour, gloss
+    black, carbon weave, the second colour).
+  - **Lights:** seven head-lamp tints, four tail lamps (a light bar across the tail among them), running lights,
+    underglow in fifteen colours with four modes (steady, breathing, pulse, chase), and a cabin light.
+  - **Vinyl:** two layers, each one of nineteen designs (stripes, sweeps, a checker band, flames, fades, a circuit
+    trace, chevrons, a roundel and more) in any colour and four finishes.
+- **What fits what.** A body style takes what its family can carry (`carBuild.ts` `BODY_FAMILY`, `optionsFor`): the
+  sedan and the coupe a saloon's kit (splitters, canards, diffusers, bonnet scoops and vents, every wing); the SUV and
+  the van a wagon's (a bull bar, a skid plate, running boards, roof rails, a cargo box, a light bar, a roof spoiler or
+  a roof wing); the utility rig and the box truck a hauler's (a bull bar, a step bar, running boards, a light bar,
+  stacks); the pod and the coach a lip, a valance and a sill (the coach a roof spoiler too); the courier robot, the
+  guided vehicle and the forklift paint, wheels, lights and vinyl only. The card shows a body only the slots and
+  options it has, and an option carried over from another body is fitted back (`fitBuild`). The card's arrows step
+  through the body styles; one that is not the car at the wheel is drawn from the side (`carBlueprint.ts`).
+- **One build a body style, kept on this machine** (`05_Observe_Environment/garageStore.ts`, this browser's
+  localStorage under `civic-simulation:garage:v1`; nothing leaves the device). The car you take wears the build kept
+  for its body style, and a car you leave keeps it where it stands until you take another of its kind. The other
+  cars of the city are as they came.
+- **The workshop's price list** (`carShop.ts`): every colour is free, and so is the car as it came. Every other
+  option, 189 of them, is a licence bought once with civic credits, from 150 cr (level 1) to 12,000 cr (the
+  colour-shift finish, level 10), the level asked rising to 11; once bought it fits every car that can carry it. An
+  option you do not own is **tried on**: the car wears it while the card is open, nothing is saved, and it stands in
+  the card's Waiting list with its level and price, where **Buy** (or **Buy all**) takes it through the one purse
+  every shop uses (see The operator's progression) and keeps it. Closing the card puts a try-on away. The purchases
+  live in the progression record's unlock bits, a space of their own (`progression.ts` `UNLOCK_SPACE.car`).
+- **Whole builds.** Eight presets (Factory, Executive, Crimson noir, Track day, Show night, Colour shift, Overland,
+  Heritage), a drawn build, the car as it came, and a **build code** (`CN-…`, copy yours to share it, paste one to
+  wear it; a code with one character wrong is refused). What such a build asks for that you do not own waits the
+  same way.
+- **How it is drawn** (`builtCar.ts`). A built car is the fleet's own body shape with a material of its own: the
+  paint and its finish (flake that sparkles, a clear coat, a colour that turns with the angle), the vinyls and the
+  two-tone laid on the body's own regions, the glass, the lamps and the lining. Its wheel arches are open, with a
+  dark well behind each wheel, so the rim, the tyre wall and the caliper show. The kit (`carKit.ts`) is plain
+  prisms fitted to each body's own outline: nothing reaches into a wheel's arch, under the road at the lowest
+  stance, or past the reach of the dissolve (`carKit.test.ts`). The car as it came draws nothing extra. A build
+  changes how a car looks and nothing about how it drives: the chassis, its mass and the First Law's stopping
+  envelope are the kind's own.
+- **On a small screen** the card is a sheet along the bottom, at most 58% of the screen's height, and the car stands
+  in the room above it: on a phone held upright the camera stands back until the whole car fits that room
+  (`engine.ts` `garageFit`). With a pad the d-pad walks the card, the shoulder buttons change section, and the east
+  button or the menu button closes it.
+- **The stage.** While the card is open the HUD and Sloane's chip step aside, so nothing lies over the car, and the
+  camera starts above head height (1.9 m), so a passer-by between it and the car does not fill the picture. The
+  listener is outside the cabin: the engine idles where it stands, and an exhaust you choose is fitted at once and
+  the engine revved once to hear it (see Car sound).
+
+What is checked: the build's packing, codes and fitting (`carBuild.test.ts`), the kit's shapes on every body
+(`carKit.test.ts`), the price list and its purchases through the progression keeper (`carShop.test.ts`), the saved
+garage (`garageStore.test.ts`), the console's command (`carConsole.test.ts`), the side drawing (`carBlueprint.test.ts`),
+the built car's meshes and uniforms (`builtCar.test.ts`), the wiring of the key, the chip, the Menu and the card
+(`garageWiring.test.ts`), and that every built-car material builds to WGSL in the main and the shadow pass with every
+view variable set before a branch reads it (`shadowShaders.test.ts`). In a browser the card and five built bodies
+(the sedan, the coupe, the SUV, the van and the utility rig) were looked at on a software WebGPU adapter in the
+cloud, at desktop sizes and at a phone's size held upright and on its side; no real GPU, phone or pad has drawn it yet.
+
+### Car sound
+
+Every vehicle sounds like what it is. The numbers are in `07_Execute_Actions/carSound.ts` (pure functions, no Web
+Audio); `audio.ts` plays them on the car voices of the soundscape (see Spatial audio). Nothing is recorded: there
+is no sample of any real car in the city.
+
+- **Seven powertrains** (`POWERTRAINS`, `KIND_POWERTRAIN`): the sedan an in-line four; the SUV a six with one pipe a
+  bank; the coupe a cross-plane eight; the van and the utility rig a diesel four; the coach and the box truck a
+  diesel six; the pod an electric motor; the courier robot, the guided vehicle and the forklift a small one.
+- **A note worked out from the firing order.** A piston engine is a train of exhaust pulses, one a cylinder every two
+  turns of the crank, so its wave is the sum of each cylinder's pulse at its own crank angle through its bank's pipe
+  (`exhaustSpectrum`): a four hums at twice the crank's rate and next to nothing between; a six growls at one and a
+  half times; a cross-plane eight fires evenly as a whole and unevenly on each bank, which is the lope under its
+  note. No two cylinders fire quite alike, so the half orders are small, not absent. The pulses ring in the pipe:
+  two resonances that stay where they are while the note moves through them.
+- **Two places a car.** The engine's own note (the intake, the valve gear) sounds at its nose and the exhaust at its
+  tips, each through its own HRTF panner for a car within 14 m; beyond 26 m, where the ear cannot tell a car's two
+  ends apart, both sound from the engine's place. In the driver's seat the engine is ahead of you and the exhaust
+  behind.
+- **A gearbox of its own** (`gearOf`, `rpmOf`): each powertrain has its ratios, its idle and its redline. In light
+  driving the box shifts early; a floored throttle holds each gear towards the redline and kicks down, and lifting
+  off shifts up. At a standstill the throttle raises the revs against the torque converter. The revs the ear follows
+  gather faster than they shed (a flywheel), and an upshift under load cuts the torque for a moment. The sedan in
+  light driving shifts exactly where the city's one engine used to.
+- **Load is heard.** The exhaust is more than twice as loud floored as idling at the same revs, and brighter; on a
+  closed throttle it falls away. A diesel knocks, loudest at idle; a turbocharger whistles, trailing the throttle;
+  an electric motor has no pulses at all, only the whine of its poles far above them, and at low speed the soft
+  alert tone a quiet vehicle plays so that people on foot hear it coming.
+- **Tyres.** Road noise rises with speed; a tyre squeals when the car slides sideways (from 1.2 m/s across its own
+  heading) or the handbrake locks the wheels at speed, higher the harder it slides.
+- **Started, and switched off** (`STARTER`, `starterAt`, `DOOR`). A parked car with nobody at its wheel is silent and
+  holds none of the pool's voices. Taking it shuts the door (a click of the latch and a low thud, a short rendered
+  sound like the cues), then the starter turns the engine at 230 rpm, dragged down at each compression and whirring,
+  for about half a second (a diesel nearer one); the engine catches, flares to nearly twice its idle and settles. A
+  driver who pulls away first is not made to wait: the engine is simply running. Leaving a car, its engine runs down
+  for 0.8 s, the door shuts behind you, and it is a parked car again. An electric vehicle has nothing to turn over.
+  A car the city already has running is never started in front of you.
+- **Off the throttle** (`crackleOf`, `blowOffOf`). A throttle shut after a hard pull from 2,400 rpm or more lets
+  unburnt fuel crackle at the tips: one to four bangs about a tenth of a second apart and, through an open pipe,
+  smaller ones trailing off. How often is the engine's and the pipe's doing (a factory four once in a long while, the
+  eight through a side exit on most lifts; a diesel and a motor never), and each bang is as loud as its pipe. The
+  sedan's turbocharger lets its boost go with a short sigh. In the Garage the rev that follows a change of exhaust
+  ends on a shut throttle too, so an open pipe often answers with a crackle.
+- **Air brakes.** A coach or a box truck that comes to rest after rolling faster than 2 m/s exhausts its brakes: a
+  hiss of about half a second at the vehicle. Creeping forward in a queue does not.
+- **Behind the buildings** (`acoustics.ts` `shadowOf`, `audio.ts` `BEHIND`). A car with a building between it and
+  your head is in that building's shadow. Sound bends round a corner, less of it and duller the further it has to
+  bend, so the shadow has a depth: when the straight line is stopped, the car and then your head are tried 2, 6 and
+  14 m to either side across the line of sight, and the first step that finds a way round sets the depth (a quarter,
+  a half, three quarters; none within reach is the whole of it). One more line, raised 6 m above both ends, tells a
+  single storey from a tower: sound also comes over a low roof, so such a shadow is never deeper than 0.7. A voice's
+  two places pass through one low-pass and one level, both moved by ratio with the depth, down to 650 Hz and 0.32
+  deep behind a block, over a quarter of a second; the street's echo is fed what got round the corner, and a little
+  more of it. The driven car is never in shadow. The city's buildings are indexed by block (`boxGrid`), so every
+  car within earshot is asked every frame, from each player's own head on a split screen.
+- **The street answers** (`acoustics.ts` `imageOf`, `bounces`; `audio.ts` `ECHO`). Between the facades of a street
+  a car is heard again off each of them: its voice, less everything under 160 Hz, runs down a delay line to a plain
+  panner placed at the car's mirror image in that wall, so the echo comes from behind the wall, later by the longer
+  way (a few to some tens of milliseconds across a 14 m street) and quieter by that way and by 0.6. A bounce counts
+  only where the line from your head to the image strikes a wall, not the mouth of a cross street, and nothing
+  stands in either leg. There is none at a crossing or on open ground, for a car in another street, off a wall more
+  than a quarter of a second away, or in the driver's seat; from the camera behind your own car there is. It is
+  heard most on a crackle, a blip of the throttle and a door. A browser without a delay line gets the voice alone.
+- **The Garage's exhausts are pipes** (`PIPES`, one for each option of the build's exhaust slot): each is louder and
+  brighter than the factory pipe and rings more, a side exit sounds from the sill, and stacks from above the cab.
+- **What it is not.** The balance was set by measurement, not by ear: the real sound graph was rendered offline in
+  Chrome for twenty-nine scenes (standing starts, pass-bys, the Garage's rev, a slide, the cabin, a car started and
+  switched off, lifts, a coach pulling up in a street, a coupe driving behind a tower block, a coupe revved and
+  driven between facades with their echoes and without) and its levels and spectra read. Nobody has listened to it on
+  a speaker or a headset yet. At speed a crackle sits in the same band as the tyres and the master limiter holds
+  both down, so how well it stands out there is for an ear to say; in the Garage it measures 12 to 20 dB over the
+  idle. A door is heard only for a car that has a voice, the cars the city parks never start or stop by themselves,
+  and a build's exhaust is heard only on the car you take.
+
+What is checked: the firing orders, spectra, gearboxes, levels, pipes, squeal, emitter places, the starter, the
+crackle, the door and the air let go (`carSound.test.ts`, 23 tests), that a voice takes its car's powertrain,
+places the exhaust, follows the throttle, revs in the Garage, starts and stops with its car, crackles at the tips,
+sighs, hisses, closes up behind a building, is answered by its street and fades whole before it changes car
+(`audio.test.ts`), and that the shadow's index stops exactly the lines a search of every building stops, deepens
+by degrees behind a corner and is the same from either end, and that a facade answers only where it stands
+(`acoustics.test.ts`).
 
 ### The fixed track network
 
@@ -5681,9 +5974,9 @@ under the same Node), because Gradle and Xcode call the Tauri CLI back with the 
 | `windows-arm64` | the same, cross-compiled (`--target aarch64-pc-windows-msvc`) | Windows x64 | built by the workflow; not run on a Windows on Arm machine |
 | `linux-x64` | `.deb`, `.rpm` and `.AppImage`, each with the native runner and Sloane's model | Linux x64 with WebKitGTK 4.1 and GTK 3 development packages, cmake and libclang, and the model in `src-tauri/models/` | built by the workflow on `ubuntu-22.04`, the packages checked, and the `.deb` installed on the runner and asked for one short answer under a virtual display; not installed on a desktop; WebGPU in WebKitGTK unverified |
 | `linux-arm64` | `.deb`, `.rpm` and `.AppImage`, each with the native runner and Sloane's model | a Linux arm64 machine (no cross-compilation: WebKitGTK must be the target's own), with the same | built by the workflow on `ubuntu-22.04-arm` and the packages checked; not run on a device |
-| `macos-universal` | one universal `.app` (Apple silicon and Intel; zipped) and `.dmg`, unsigned and not notarized, each with the native runner and Sloane's model, for macOS 11 or later | macOS with Xcode and cmake, and the model in `src-tauri/models/` | CI builds it on `macos-15` and checks the `.app`, the `.dmg`, the zip and both slices (`tools/build/macAudit.mjs`), and fails on any check; not yet run when this was written; not opened on a Mac. Gatekeeper refuses it at first: `xattr -dr com.apple.quarantine` on the `.app`, or Privacy & Security › Open Anyway (macOS 15 on; right-click › Open up to 14); not tried on a Mac |
-| `android-apk` | an arm64-v8a `.apk`, signed with the Android debug key (so a phone with "install unknown apps" takes it), or with the keystore `CRIMSON_ANDROID_KEYSTORE` names (`…_PASSWORD`, `CRIMSON_ANDROID_KEY_ALIAS`, `…_KEY_PASSWORD`) | any OS with the Android SDK, an NDK and Java 17 (`ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`) | built by the workflow; not installed on a phone. WebGPU in the Android System WebView needs Android 12 or later and a current WebView |
-| `ios-ipa` | an arm64 `.ipa`, unsigned (`tauri ios build --no-sign`: Xcode's archive with code signing off, `Payload/*.app` zipped) | macOS with Xcode | built by the workflow (best effort: its failure does not fail the run); not run on a device. It cannot be installed as it is: a device needs it re-signed (a free Apple ID with a sideloading tool, seven days at a time; a paid developer account for TestFlight or the App Store). The home-screen web copy (below) needs none of that |
+| `macos-universal` | one universal `.app` (Apple silicon and Intel; zipped) and `.dmg`, unsigned and not notarized, each with the native runner and Sloane's model, for macOS 11 or later | macOS with Xcode and cmake, and the model in `src-tauri/models/` | CI builds it on `macos-15` and checks the `.app` (the microphone's sentence in its `Info.plist` too), the `.dmg`, the zip and both slices (`tools/build/macAudit.mjs`), and fails on any check; not yet run when this was written; not opened on a Mac. Gatekeeper refuses it at first: `xattr -dr com.apple.quarantine` on the `.app`, or Privacy & Security › Open Anyway (macOS 15 on; right-click › Open up to 14); not tried on a Mac |
+| `android-apk` | an arm64-v8a `.apk`, signed with the Android debug key (so a phone with "install unknown apps" takes it), or with the keystore `CRIMSON_ANDROID_KEYSTORE` names (`…_PASSWORD`, `CRIMSON_ANDROID_KEY_ALIAS`, `…_KEY_PASSWORD`) | any OS with the Android SDK, an NDK and Java 17 (`ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`) | built by the workflow, which fails unless the signed `.apk` declares the microphone's two permissions (`aapt2 dump permissions`); not installed on a phone. WebGPU in the Android System WebView needs Android 12 or later and a current WebView |
+| `ios-ipa` | an arm64 `.ipa`, unsigned (`tauri ios build --no-sign`: Xcode's archive with code signing off, `Payload/*.app` zipped) | macOS with Xcode | built by the workflow (best effort: its failure does not fail the run), with the microphone's sentence read from the `.ipa`'s `Info.plist`; not run on a device. It cannot be installed as it is: a device needs it re-signed (a free Apple ID with a sideloading tool, seven days at a time; a paid developer account for TestFlight or the App Store). The home-screen web copy (below) needs none of that |
 | `uefi-x64` | `BOOTX64.EFI`, and `crimson_noir_os.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted in QEMU with OVMF by the workflow; the release media still come from `build-release.yml`, which does the same before it publishes |
 | `uefi-arm64` | `BOOTAA64.EFI`, and `crimson_noir_os-aarch64.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted by the workflow on QEMU's Arm `virt` machine with edk2 (AAVMF): the self-test with the x86-64 image's fingerprint, the tutorial, the terminal typed over the serial line, power-off. Not booted on Arm hardware. The keyboard is the serial console (below) |
 | `uefi-riscv64` | `BOOTRISCV64.EFI`, and `crimson_noir_os-riscv64.img` and `.iso` where `sh`, mtools, sgdisk and xorriso are installed | anywhere cargo is | built, baked a second time and compared, and booted by the workflow on QEMU's RISC-V `virt` machine with edk2 over OpenSBI: the self-test with the build's fingerprint, the tutorial, the terminal typed over the serial line, power-off. Not booted on a RISC-V machine. The keyboard is the serial console, and the firmware must offer a framebuffer (below) |
@@ -7561,7 +7854,12 @@ The verdicts show in the page and in the terminal. No phone has run it yet.
   page's device was lost within five seconds, and the Mac's kernel log names the cause: the virtual GPU hung, was
   restarted, and the kernel then took no more GPU work from Safari. The check reads that from the kernel's own lines
   and reports the city as NOT JUDGED, a warning on the run: not passed, and not the page's failure. With the GPU gone
-  the page must still show its card or its still-starting line, with Restart, and that is checked.
+  the page must still show its card or its still-starting line, with Restart, and that is checked. The hang has a
+  second shape, met in one run of thirty up to 20 December 2026: a command times out, the kernel begins a restart of
+  the GPU thousands of times a minute and refuses nobody, and Safari stops answering its driver. The check reads
+  those lines as a hang too. What the driver could then not read of that page (its words, its script's end, its
+  errors) and a Safari that would not start for the next page are NOT JUDGED as well; a page that was read is judged
+  on what was read, and the run's first Safari session is never excused.
 - **Not verified:** a real iPhone, iPad or Mac, and any Safari older than the one the older leg opens: this
   workflow opens none, so whether Safari 15, 16 or 17 reads the page's script (and shows the page's own card) or
   cannot (and is left with the watchdog's) is not known; the unit tests pin only what each card says to such a user

@@ -12,7 +12,9 @@
  * where the manifest says they are. Once fetched they are kept in the browser's Cache Storage (speechStore), so a
  * later visit asks the network for nothing and understands words offline; the worker that reads them
  * (speech.worker.ts) hashes every byte before it runs any, kept or fresh: a file that is not the pin's is forgotten
- * and fetched once more past every cache, and refused if it is still not.
+ * and fetched once more past every cache, and refused if it is still not. The apps built with the pack carry the same
+ * folder inside themselves, as part of their page (tools/web/speechPack.mjs app), and the page reads it from there
+ * (speechFrom).
  * Licences: the model is Moonshine Tiny (English), MIT, by Useful Sensors, Inc.; the runtime is ONNX Runtime Web,
  * MIT, by Microsoft (third_party/moonshine-tiny-en/NOTICE, third_party/onnxruntime-web/1.31.1/NOTICE).
  * What breaks if it is removed? Nothing names what the recogniser may run, so nothing can be fetched or checked: the
@@ -67,6 +69,32 @@ export const SPEECH_PACK: SpeechPackPin = Object.freeze({
 export const SPEECH_DIR = 'speech/'
 /** The manifest tools/web/speechPack.mjs writes beside the pack: `{"v":1,"id","files":[{"role","file","bytes","sha256"}]}`. */
 export const SPEECH_MANIFEST = `${SPEECH_DIR}manifest.json`
+/**
+ * What an app built with the pack lends the page of it where the page cannot fetch its own folder (macOS, Linux and
+ * iOS, on tauri://localhost): the manifest and the pin's four files, and nothing else of its page folder
+ * (src-tauri/src/speech_pack.rs FILES, pinned to this list).
+ */
+export const APP_SPEECH_FILES: readonly string[] = Object.freeze([
+  'manifest.json',
+  ...SPEECH_PACK.files.map((f) => f.file),
+])
+/** The shell's answer, and the console's word, where an app was built without the pack (speech_pack.rs NONE). */
+export const APP_NO_SPEECH = 'this build of the app carries no speech pack'
+
+/**
+ * Where a page gets the speech pack. 'site': the web copy, from its own site (the one page that links a web app
+ * manifest, as the site's model's rule has it). 'app': an app whose page is served over http from the app's own host
+ * (the Windows and Android apps), which fetches the pack inside it from its own origin like any site. 'shell': an app
+ * whose page is not (the tauri: scheme of the macOS, Linux and iOS apps, which the page's air gap does not fetch from),
+ * which asks the shell for it (07_Execute_Actions/desktopShell.ts shellSpeechFetch). null: a page with none (a file
+ * opened alone, a preview, the NixOS launcher's page). Pure.
+ */
+export type SpeechFrom = 'site' | 'app' | 'shell' | null
+export function speechFrom(app: boolean, protocol: string, manifestLinked: boolean): SpeechFrom {
+  const http = protocol === 'http:' || protocol === 'https:'
+  if (app) return http ? 'app' : 'shell'
+  return http && manifestLinked ? 'site' : null
+}
 
 /** The pack's whole size in bytes. */
 export const speechBytes = (pin: SpeechPackPin = SPEECH_PACK): number => pin.files.reduce((n, f) => n + f.bytes, 0)
