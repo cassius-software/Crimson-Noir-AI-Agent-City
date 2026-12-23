@@ -185,6 +185,32 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   that refuses one costs the room and nothing else, and the tests' stand-in refuses a mismatched buffer as a browser
   does. What it is not: seen fixed in headless Chrome only (an offline render with a room, and the built page); no
   other browser, and no speaker, has played it.
+- **The Safari check took a second shape of the hosted Mac's GPU hang for the page's failure.** On GitHub's Macs the
+  virtual GPU hangs at every start of the city; `tools/browser/safari.mjs` reads the kernel's own lines for it and
+  reports the city as NOT JUDGED. It knew one shape: the restarts the kernel signalled (`GPURestartSignaled`) and the
+  app it then refused. On 20 December 2026 (`safari (macos-26)` on pull request 219, one `iphone` run of thirty) the
+  hang came another way: a command timed out, the kernel's progress timer began a restart of the GPU 37,968 times in
+  three and a half minutes (`progressTimerCheckInterrupt(): GPURestartBegin`), refused nobody, and Safari stopped
+  answering its driver. The check found no hang and failed three checks that were the Mac's: the city, the page's
+  script (which the driver could no longer read) and the next page's Safari session, which never started. Now
+  `hangOf` takes those lines as a hang too (`begun`, beside the restarts signalled; the restarts the first shape
+  begins from `hardware_error_interrupt` are not counted a second time), and the first reading of the log asks for
+  them. With a hang known, what the driver could not read of a page is not judged: its words and Restart, its
+  script's end, and its errors, where the error check used to pass on a page nobody had read. A Safari that will
+  not start for a page after the GPU was given work is not judged either. Nothing else is excused: the run's first
+  session, a page that was read, a Mac that is no virtual machine and a run without `--virtual-gpu` are judged as
+  before. `safariCheck.test.ts` holds the second shape in that run's own kernel messages. Not verified: the change
+  on a Mac in that hang, which cannot be called up; the next run that meets it is the proof.
+- **The sandbox's escape probe left a tmpfs on `/mnt` where it ran as root.** `tools/sandbox/probe.sh` tries to
+  mount a tmpfs as one of its escapes (`priv.mount`). On an unconfined host where it runs as root, which a cloud
+  container is and GitHub's runners are not, the mount succeeded and stayed: an empty file system covered `/mnt` and
+  whatever that host kept there until someone unmounted it. The probe now tries the mount on a directory of its own
+  under `/tmp`, takes the mount off again and removes the directory. The verdict is still the mount's alone: the
+  unmount cannot turn an escape into a denial. `tools/selfheal/sandbox.test.mjs` compares the host's mounts of that
+  kind before and after the probe, and that the directory is gone.
+- **`docs/ip-audit.md` still called the old `stable-beta` release published.** Julian deleted that release on
+  20 December 2026; its boot file carried a retired name. The audit's first finding now says so, with what GitHub
+  lists on 23 December, and the release is off the list of what is left for the owner. Its tag remains.
 
 ## [1.2.0-stable-beta] - 2026-12-23
 
