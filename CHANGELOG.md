@@ -14,13 +14,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ## [Unreleased]
 
-## [1.2.0-stable-beta] - 2026-12-23
-
-Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
-follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
-the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
-an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
-
 ### Added
 
 - **`cnsdebug` steps through a run of a Crimson Noir Script file.** With the console's operating layer, `/bin/cnsdebug`
@@ -67,6 +60,15 @@ an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so 
   `man cnslist` and `man noir` name it, and `docs/crimson-noir-script.md` has a new part, "Stepping through one:
   `cnsdebug`", whose examples `cnsbin.test.ts` runs as written. Tests: 34 in `noirscript/stepper.test.ts`, 2 in
   `fuzz.test.ts`, 3 in `program.test.ts`, 1 each in `lines.test.ts` and `resume.test.ts`, and 11 in `cnsbin.test.ts`.
+
+## [1.2.0-stable-beta] - 2026-12-23
+
+Everything merged into main since `v1.0.0-stable-beta` (2026-10-12): 166 pull requests, #24 to #216, whose entries
+follow. The release's tag is `v1.2.0-stable-beta`, made by `build-release.yml` on the owner's word; what CI showed on
+the tagged commit is in the release's notes. As before, what needs real hardware (a GPU, a Windows desktop, a Mac,
+an iPhone, a UEFI machine) is unverified from the cloud, and each entry says so where that is so.
+
+### Added
 
 - **The browser check says how much memory the GPU process held.** After each scenario `tools/browser/smoke.mjs`
   prints one `info` row, `the GPU process held at most N GiB at one time`: the high-water mark of the memory of the
