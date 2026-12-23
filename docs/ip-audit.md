@@ -537,11 +537,13 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
    `crimson_noir_os/docs/screenshots/08-terminal-ready.png` and `09-terminal.png` still showed the old header, and
    `crimson_noir_os/README.md` and `agent_handoff_state.md` still spelled the mark in their notes about the rename.
    The screenshots were retaken from this commit's x86-64 image in QEMU and the notes reworded.
-   **Not fixed:** the boot file `BOOTX64.EFI` on the published release tagged `stable-beta` (7 October 2026) still
-   contains the old name (read from the downloaded file's strings). The numbered releases after it and the
-   `current` pre-release do not. On 28 November 2026 Julian asked for that release to be deleted. Deleting a
-   published release is a step only the owner's account can take (the assistant's access reads releases and cannot
-   delete one), and the release was still published when this was written.
+   **Closed on 20 December 2026:** the boot file `BOOTX64.EFI` on the release tagged `stable-beta` (7 October 2026)
+   contained the old name (read from the downloaded file's strings). The numbered releases after it and the
+   `current` pre-release do not. On 28 November 2026 Julian asked for that release to be deleted, a step only the
+   owner's account can take (the assistant's access reads releases and cannot delete one), and on 20 December 2026
+   he deleted it. Read on 23 December 2026: GitHub answers "Not Found" for a release of that tag and lists three
+   releases, `current`, `v1.2.0-stable-beta` and `v1.0.0-stable-beta`. The tag `stable-beta` itself remains: a tag
+   names source, and no built file hangs on it now.
 2. **"Matrix mode" in the manual, the changelog and forty comment lines.** The labels a user sees have said "rain
    mode" since the rename; a heading and two sentences of `MANUAL.md`, one changelog entry and comments in 22 source
    files had not followed. They now say "rain mode". Identifiers and file names (`matrixMode.ts` and the like) are
@@ -706,7 +708,6 @@ rewrites the list after a lockfile changes, and its diff is the review of what t
 
 **Left for the owner and for counsel.** None of this can be settled by a check:
 
-- the `stable-beta` release (point 1): the owner asked for it to be deleted, and only his account can do it;
 - the cover picture (point 5): the owner means to replace it; until then its plan and terms are unread;
 - the MPL-2.0 reading of §3, and the position on the LGPL system libraries the AppImage carries and the Linux app
   links (a written offer of their source, or a pointer to the distribution's), §3's `libdbus` question with them;
