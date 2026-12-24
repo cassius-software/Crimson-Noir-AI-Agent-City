@@ -131,6 +131,19 @@ test('the manual and the changelog say that a barge-in the cover holds back leav
   }
 })
 
+test('the manual and the changelog say that while a provider voice plays her line nothing is read, so a sharp city sound can still cut her off', () => {
+  // The poll feeds no reading while the soundscape speaks and the speaker says a line (above): a provider voice's line
+  // through the city's own sound, the whole of it. A barge-in can only come while she speaks, so with a provider voice
+  // the guard does not act; the 62 false barge-ins held back were measured with her voice kept off the city's meter, as
+  // the browser's own voice is.
+  for (const [name, doc] of Object.entries(coverDocs())) {
+    assert.match(doc, /provider voice[^.]*the meter cannot tell her from the city, so nothing is read while such a line plays/, name)
+    assert.match(doc, /a sharp (?:sound of the city|city sound) can still cut her off then/, name)
+    assert.match(doc, /works with the browser's own voice/, name)
+    assert.match(doc, /kept out of the city's meter as the browser's own voice is/, `${name}: how the 62 were measured`)
+  }
+})
+
 test('the voice and conversation pins this sits beside are as they were', () => {
   assert.equal(count(/talk\?\.hear\(/), 1)
   assert.equal(count(/speech\.read\(/), 1)

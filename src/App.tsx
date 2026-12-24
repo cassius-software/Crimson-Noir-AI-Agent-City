@@ -1132,8 +1132,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // dropped by the ear (heardNow) if they end while she still speaks, as anything said over her is. A line said through
   // the city's own sound by the mouth the detector already allows for (a provider voice of Sloane's or of a hired
   // person's: the soundscape speaking while the speaker does) is fed as no reading, so her words never cover the
-  // visitor's barge-in. The output's own latency (the soundscape's audio context reports it) lengthens the hold: the
-  // loudspeaker plays what the meter read that much later.
+  // visitor's barge-in; the meter cannot tell her from the city, so a sharp city sound under such a line is not covered
+  // and can still cut her off (the guard works with the browser's own voice, which the meter never hears).
+  // The output's own latency (the soundscape's audio context reports it) lengthens the hold: the loudspeaker plays what
+  // the meter read that much later.
   const [cityCover] = useState(() => new CityCover())
   useEffect(() => {
     let poll: number | null = null
