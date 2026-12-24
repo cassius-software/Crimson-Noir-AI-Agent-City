@@ -29,20 +29,19 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
-- **On Android a sharp sound of the city no longer cuts Sloane off or reaches a street conversation as often.**
-  There the microphone runs without the echo canceller (#224) and hears the phone's loudspeaker. The microphone now
-  says so (`Microphone.echoOff`), and while it does the page reads the city's meter at its exit every 50 ms, in the
-  band a phone's loudspeaker plays (a read-only `Soundscape.bandLevel()`), into a cover (`cityCover.ts`): for 500 ms
-  after a reading that jumps over the street's own level, plus the output latency the browser reports (800 ms at
-  most), a barge-in does not stop her, and a sentence whose speech started then goes on only if it starts with her
-  name (then as any line to her: an open street conversation ends), else nowhere. A sentence the visitor speaks into
-  afresh after that, or one that runs to the microphone's 12-second cut, is not held back, and a provider voice's own
-  lines through the city's sound are not read. The detector is unchanged. On two recordings of the city's real
-  output, with a phone's loudspeaker modelled and the detector from main (not on a phone), the cover was on 8 to
-  10 % of the time at the wheel, 7 to 9 % on a quiet street and under 2 % on a busy one; it held back 363 of the 456
-  false sentences and all 38 false barge-ins the city set off with Sloane 10 to 20 dB under it. The price: of the
-  visitor's sentences that did not start with her name, 20 to 21 % were dropped at the wheel, 6 to 14 % on a quiet
-  street and up to 5 % on a busy one, and 3 to 4 % of the visitor's barge-ins were held back.
+- **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the
+  echo canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and
+  while it does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a
+  read-only `Soundscape.bandLevel()`), into a cover (`cityCover.ts`): for 500 ms after a reading that jumps over the
+  street's own level, plus the output latency the browser reports (800 ms at most), a barge-in does not stop her. A
+  provider voice's own lines through the city's sound are not read. Nothing else changes: the detector is the same,
+  and every heard line goes on as before. Measured offline, on two recordings of the city's real output with a
+  phone's loudspeaker and room modelled, main's detector and synthetic voices; no phone was tried. With Sloane 10 to
+  20 dB under the city, the city set off 62 false barge-ins over sound paths of 100, 300 and 400 ms, and all 62 were
+  held back; so were 4 to 5 % of the visitor's own barge-ins (86 of 2,152 with the latency this test browser
+  reported, 102 with the hold lengthened by the whole path). Not fixed yet: on Android a sharp city sound or a busy
+  street's murmur can still be heard as words, so a stray line may reach an open street conversation. A fuller fix
+  follows.
 - **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
   owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
   in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read
