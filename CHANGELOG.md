@@ -15,6 +15,52 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ## [Unreleased]
 
+### Added
+
+- **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
+  voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
+  last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
+  (`output -30 dB (peak -18)`). On every change the browser job now turns the sound on in its `desktop` and `lite`
+  (Android phone) scenarios with a key press and fails unless the sound runs, the mean of twelve readings is 42 dB
+  under full level or more and none is over full level (`tools/browser/smoke.mjs` `soundHeard`); until now every
+  scenario ran with `audio=0` and no check anywhere read a level. `?speaker=small` and `?speaker=full` choose the
+  voicing for a small speaker or for headphones and full speakers; Android and iOS default to small, everything
+  else to full (`speakers.ts` `smallSpeaker`).
+
+### Fixed
+
+- **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
+  owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
+  in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read
+  from source and are not confirmed on a phone.
+  - *The mix was too quiet to hear, on any device.* Metered at the output in Chrome, the city on foot where it
+    starts reached about 54 dB under full level as a mean (its peaks 39 under), 42 with five or six cars near and 23
+    to 24 at the wheel with the engine idling. A street with no car near had no sound at all. Now the city has an
+    air (`AIR`: the roar of far traffic, two beds of one rendered loop east and west of the head, from the first
+    press, halved at night, muffled in a cabin), and a leveller stands between the master and the limiter (`LEVEL`: a
+    compressor from 50 dB under full level at 4 to 1, 50 ms in and 0.8 s out) that brings the quiet passages up and
+    leaves the loud ones about where they were. A small speaker has its lows under 110 Hz cut before the leveller
+    and its level lifted by 6 dB after it; six speakers, which the two-channel node cannot serve, have their master
+    trimmed up by 8 dB instead. Measured after, on the page's own meter (a desktop's voicing; a phone's in
+    brackets): a quiet street 32 dB under full level (26), five or six cars near 27 to 28 (21 to 22), idling at the
+    wheel 19 (13), driving flat out 14 with peaks 5 under (9, peaks 2 under), nothing over full level.
+  - *On Android the open microphone moved the city's sound to the call volume.* The microphone opens as the city
+    starts and asked for the echo canceller, which on Android is the phone's own: Chrome puts the phone in call mode
+    to use it (its `audio_manager_android.cc`), and every sound a page starts after that plays as a call, at the call
+    volume and muted with that slider at its lowest. On Android the microphone is now asked for without the echo
+    canceller (`MIC_CONSTRAINTS_ANDROID`; noise suppression and gain control stay, every other system is asked as
+    before). Until the detector is given the city's own mix to set against the microphone, a sharp sound of the city
+    played through an Android phone's loudspeaker may be taken for speech; with headphones it cannot.
+  - *A phone on a slow link could start from an older saved copy and stay on it for the whole visit.* The new
+    build was kept in the background and ran only at a later launch. Now, when the new build's worker takes over, no
+    window is left on the build before: a page says which build it is to a worker on its way in, and on the
+    takeover a page of another build loads itself again from the copy just kept, at once where nobody has touched
+    it and behind a bar with Reload and Later where someone has. A page from before pages could say so is loaded
+    again by the worker (`tools/web/pwa.mjs` `inPage`, `renew`).
+  What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
+  checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
+  owner's phone is the test.
+
 ## [1.3.0-stable-beta] - 2026-12-24
 
 Everything merged into main since `v1.2.0-stable-beta` (2026-12-23): five pull requests, #202, #208, #218, #220 and

@@ -31,7 +31,7 @@ import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
 import {
-  isOpen as micIsOpen, Microphone, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
+  isOpen as micIsOpen, Microphone, micConstraints, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
 } from './04_Connect_Hardware/microphone.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
@@ -81,6 +81,7 @@ import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
 import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
+import { smallSpeaker } from './07_Execute_Actions/speakers.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -785,6 +786,9 @@ function readOptions(): Options {
     // Six speakers where the sound output has them (speakers.ts); ?speakers=2 plays through two channels all the same
     // (headphones on a surround sound card). Read once, at boot.
     speakers: q.get('speakers') === '2' ? 'stereo' : undefined,
+    // A phone's or a tablet's own speaker plays no lows: the sound is voiced for it (audio.ts LEVEL.small). The system
+    // decides; ?speaker=full (headphones on a phone) or ?speaker=small says otherwise. Read once, at boot.
+    smallSpeaker: smallSpeaker(q.get('speaker'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.
@@ -1106,9 +1110,12 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // settings of the system the user agent names. The pill, V, the right stick's click and the Menu's item mute and
   // unmute it, the switch kept between visits; one per shell, disposed with it. The engine hands the presses here and
   // never opens one itself.
+  // On Android the echo canceller is left out of what the device is asked for (micConstraints): with it Chrome puts
+  // the phone in call mode and the city's sound goes out at the call volume (microphone.ts MIC_CONSTRAINTS_ANDROID).
   const [mic] = useState(() => {
     const env = pageEnv()
-    return new Microphone(micEnv(), undefined, undefined, micPlace(env.native, platformOf(env.ua, env.touchPoints, env.standalone).os))
+    const os = platformOf(env.ua, env.touchPoints, env.standalone).os
+    return new Microphone(micEnv(), undefined, undefined, micPlace(env.native, os), micConstraints(os))
   })
   const onMic = useCallback(() => { void mic.toggle() }, [mic])
   // Closed, not disposed, on unmount: React's development double mount runs this cleanup and then the shell again with

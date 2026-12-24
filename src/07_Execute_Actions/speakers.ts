@@ -48,6 +48,18 @@ export const SPEAKERS = {
   tail: { front: 0.8, rear: 0.6, delays: [0.017, 0.023] as readonly [number, number] },
 } as const
 
+/**
+ * Whether the output is taken for a small speaker (audio.ts LEVEL.small): a phone's or a tablet's own, which plays
+ * next to nothing under a few hundred hertz. The page cannot ask what is plugged in, so the system decides: Android
+ * and iOS are small, everything else is not. `word` is the visitor's own say (?speaker=small or ?speaker=full) and
+ * wins either way: headphones on a phone are not small.
+ */
+export function smallSpeaker(word: string | null | undefined, os: string): boolean {
+  if (word === 'small') return true
+  if (word === 'full') return false
+  return os === 'android' || os === 'ios'
+}
+
 const RAD = Math.PI / 180
 /** Each ring speaker's direction as a unit vector in plan (x to the right, y ahead), and its channel. */
 const RING = SPEAKERS.ring.map(([channel, deg]) => ({ channel, deg, x: Math.sin(deg * RAD), y: Math.cos(deg * RAD) }))
