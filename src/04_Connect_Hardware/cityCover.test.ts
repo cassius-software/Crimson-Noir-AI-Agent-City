@@ -1,0 +1,231 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? It is the evidence for the city cover (cityCover.ts): the floor falls to a lower reading at
+ * once and rises at COVER.rise dB a second, never over the reading; a reading whose mean or peak stands COVER.rmsOver
+ * or COVER.peakOver over the floor is a sharp moment, and the cover holds COVER.holdMs after the last one; a null or
+ * broken reading covers nothing and leaves the floor alone; a long gap starts the floor afresh; a steady bed of the
+ * city, a slow swell and a held engine note never cover; and the city's real sharp sounds, as the meter read them at
+ * the exit of main's soundscape in a desktop browser (an engine started and revved at the wheel, a parked car started on a quiet
+ * street, a chime), cover from the first reading after their onset through the onset and 450 ms. It also shows that
+ * `CoverStarts` gives a sentence the cover at its first start, across runs inside the utterance tap's hang and across
+ * a cut at the tap's cap, and that a run too short to keep does not carry its cover to the next sentence.
+ * What breaks if it is removed? A change to the floor or the thresholds could cover the whole street (a visitor's
+ * every line taken only as a line to Sloane by name) or nothing (a chime cutting Sloane off again on Android), and no
+ * test would say so.
+ */
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { CityCover, COVER, CoverStarts } from './cityCover.ts'
+import { UTTERANCE } from './utterance.ts'
+
+/** A seeded generator in [0, 1) (mulberry32): the same bed every run. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Feeds readings every COVER.pollMs from `start` (ms); returns the time after the last. */
+function feedAll(c: CityCover, start: number, levels: { rms: number; peak: number }[]): number {
+  let t = start
+  for (const l of levels) {
+    c.feed(t, l)
+    t += COVER.pollMs
+  }
+  return t
+}
+
+test('COVER: the tuning is frozen, finite and in the ranges the design note measured', () => {
+  assert.ok(Object.isFrozen(COVER))
+  for (const [k, v] of Object.entries(COVER)) assert.ok(Number.isFinite(v) && v > 0, k)
+  assert.equal(COVER.pollMs, 50)
+  assert.ok(COVER.holdMs >= 450 + COVER.pollMs, 'the hold reaches past onset + 450 ms from the first reading after it')
+  assert.ok(COVER.holdMs <= 600, 'about half a second')
+  assert.ok(COVER.gapMs > COVER.pollMs * 4)
+})
+
+test('the floor: the first reading sets it; it falls to a lower reading at once and rises at COVER.rise dB a second, never over the reading', () => {
+  const c = new CityCover()
+  assert.ok(Number.isNaN(c.floor) && Number.isNaN(c.peakFloor))
+  c.feed(1000, { rms: -20, peak: -10 })
+  assert.equal(c.floor, -20)
+  assert.equal(c.peakFloor, -10)
+  assert.equal(c.covered(1000), false, 'the first reading only sets the floor')
+  c.feed(1050, { rms: -26, peak: -15 })
+  assert.equal(c.floor, -26, 'down at once')
+  assert.equal(c.peakFloor, -15)
+  c.feed(1100, { rms: -26 + COVER.rmsOver - 1, peak: -15 + COVER.peakOver - 1 })
+  assert.equal(c.covered(1100), false, 'under both thresholds')
+  assert.ok(Math.abs(c.floor - (-26 + COVER.rise * 0.05)) < 1e-9, 'up by rise × dt')
+  assert.ok(Math.abs(c.peakFloor - (-15 + COVER.rise * 0.05)) < 1e-9)
+  c.feed(1150, { rms: c.floor + 0.01, peak: c.peakFloor + 0.01 })
+  const f = c.floor
+  c.feed(1200, { rms: f + 0.001, peak: c.peakFloor + 0.001 })
+  assert.ok(c.floor <= f + 0.001 + 1e-9, 'never over the reading')
+  assert.equal(c.covered(1200), false)
+})
+
+test('a sharp moment: the mean or the peak far enough over its floor; the cover holds COVER.holdMs after the last one', () => {
+  for (const which of ['rms', 'peak'] as const) {
+    const c = new CityCover()
+    let t = feedAll(c, 0, Array.from({ length: 20 }, () => ({ rms: -20, peak: -10 })))
+    const over = which === 'rms' ? COVER.rmsOver : COVER.peakOver
+    c.feed(t, which === 'rms' ? { rms: -20 + over - 0.01, peak: -10 } : { rms: -20, peak: -10 + over - 0.01 })
+    assert.equal(c.covered(t), false, `${which}: just under the threshold is not sharp`)
+    t += COVER.pollMs
+    feedAll(c, t, Array.from({ length: 10 }, () => ({ rms: -20, peak: -10 })))
+    const c2 = new CityCover()
+    t = feedAll(c2, 0, Array.from({ length: 20 }, () => ({ rms: -20, peak: -10 })))
+    c2.feed(t, which === 'rms' ? { rms: -20 + over, peak: -10 } : { rms: -20, peak: -10 + over })
+    assert.equal(c2.sharpAt, t, `${which}: at the threshold is sharp`)
+    assert.equal(c2.covered(t), true)
+    assert.equal(c2.covered(t + COVER.holdMs - 1), true)
+    assert.equal(c2.covered(t + COVER.holdMs), false, 'the hold ends')
+    // A second sharp moment inside the hold carries it on from there.
+    const end = feedAll(c2, t + COVER.pollMs, [{ rms: -20, peak: -10 }, { rms: -20, peak: -10 }])
+    c2.feed(end, { rms: -20, peak: -10 + COVER.peakOver + 1 })
+    assert.equal(c2.covered(end + COVER.holdMs - 1), true)
+  }
+  assert.equal(new CityCover().covered(0), false, 'nothing covers before any reading')
+  assert.equal(new CityCover().covered(Number.MAX_SAFE_INTEGER), false)
+})
+
+test('a null or broken reading covers nothing and leaves the floor where it was; a long gap starts the floor afresh', () => {
+  const c = new CityCover()
+  const t = feedAll(c, 0, Array.from({ length: 10 }, () => ({ rms: -18, peak: -8 })))
+  const floor = c.floor, peakFloor = c.peakFloor
+  for (const bad of [null, undefined, 3, 'loud', {}, { rms: Number.NaN, peak: -1 }, { rms: -1, peak: Number.POSITIVE_INFINITY }, { rms: '-1', peak: 'x' }]) {
+    c.feed(t, bad as never)
+    assert.equal(c.floor, floor)
+    assert.equal(c.peakFloor, peakFloor)
+    assert.equal(c.covered(t), false)
+  }
+  c.feed(Number.NaN, { rms: 0, peak: 0 })
+  assert.equal(c.covered(t), false, 'no clock, no reading')
+  // The sound went off (null readings) for longer than gapMs: the next reading only sets the floor, however loud.
+  for (let u = t; u < t + COVER.gapMs + 200; u += COVER.pollMs) c.feed(u, null)
+  const back = t + COVER.gapMs + 200
+  c.feed(back, { rms: -2, peak: 0 })
+  assert.equal(c.covered(back), false, 'after a gap the first reading is the new floor, not a sharp moment')
+  assert.equal(c.floor, -2)
+  // A clock that went back starts afresh too.
+  c.feed(back - 500, { rms: -30, peak: -20 })
+  assert.equal(c.floor, -30)
+  assert.equal(c.covered(back - 500), false)
+  // A reset forgets the floor and the cover.
+  c.feed(back - 450, { rms: -30, peak: -20 + COVER.peakOver + 2 })
+  assert.equal(c.covered(back - 450), true)
+  c.reset()
+  assert.equal(c.covered(back - 450), false)
+  assert.ok(Number.isNaN(c.floor) && Number.isNaN(c.peakFloor))
+  assert.equal(c.sharpAt, Number.NEGATIVE_INFINITY)
+})
+
+test('a steady bed never covers: the busy street, the quiet street and the cabin with their own swing, a slow swell, a held engine note', () => {
+  // The meter's spread on a steady stretch, measured (design note): within about ±2 dB of its middle on foot and at the wheel.
+  const beds: [string, number, number][] = [['busy street', -15, -6], ['quiet street', -19, -10], ['cabin', -12, -4]]
+  for (const [name, rms, peak] of beds) {
+    const rnd = seeded(name.length * 7919)
+    const c = new CityCover()
+    const ten = Array.from({ length: (10 * 60_000) / COVER.pollMs }, () => ({ rms: rms + (rnd() * 4 - 2), peak: peak + (rnd() * 4 - 2) }))
+    feedAll(c, 0, ten)
+    assert.equal(c.sharpAt, Number.NEGATIVE_INFINITY, `${name}: ten minutes, no sharp moment`)
+  }
+  // A car passing: the street swells 10 dB over three seconds and falls back.
+  const c = new CityCover()
+  const swell = Array.from({ length: 200 }, (_, k) => {
+    const s = 10 * Math.sin((Math.PI * Math.min(Math.max(k - 40, 0), 60)) / 60) ** 2
+    return { rms: -18 + s, peak: -9 + s }
+  })
+  feedAll(c, 0, swell)
+  assert.equal(c.sharpAt, Number.NEGATIVE_INFINITY, 'a swell is not sharp')
+  // An engine note climbing at 12 dB a second and held there.
+  const c2 = new CityCover()
+  feedAll(c2, 0, Array.from({ length: 200 }, (_, k) => ({ rms: -20 + Math.min(12, (12 * k * COVER.pollMs) / 1000), peak: -11 + Math.min(12, (12 * k * COVER.pollMs) / 1000) })))
+  assert.equal(c2.sharpAt, Number.NEGATIVE_INFINITY, 'a climb slower than the floor may follow, at the limit, is not sharp')
+})
+
+/**
+ * Real readings of Soundscape.level() (main's soundscape on a scripted street in a desktop browser, design note: mic-city-cover),
+ * every 50 ms as the page's timer took them: [ms from the sound's onset at the exit, rms dBFS, peak dBFS].
+ */
+const REAL: Record<string, [number, number, number][]> = {
+  'an engine started and revved at the wheel, the street outside cut off': [[-1485, -13.9, -6.9], [-1435, -15.3, -7.1], [-1386, -13.6, -5.7], [-1325, -14.5, -6.3], [-1276, -15.3, -7.7], [-1229, -14.6, -6.3], [-1186, -15.9, -7.3], [-1133, -13.9, -5.4], [-1084, -13.9, -6.1], [-1035, -15.9, -6.2], [-985, -15.2, -5.6], [-924, -15.4, -5.1], [-875, -14.1, -6.9], [-829, -14.4, -6.1], [-785, -14.4, -5.9], [-736, -13.4, -4.4], [-683, -13.5, -4.3], [-634, -14.7, -6.4], [-585, -15.6, -5.5], [-524, -12.9, -4.8], [-474, -15.5, -5.8], [-431, -16.4, -7.9], [-376, -15.6, -7.4], [-335, -15.9, -8.1], [-286, -15, -5.7], [-234, -15.5, -6.8], [-164, -17.3, -3.7], [-123, -18.5, -10.1], [-77, -15.3, -7.5], [-25, -19.8, -9.2], [16, -12.3, -2.3], [65, -14.2, -5.2], [115, -16.5, -6.6], [164, -13.7, -3.7], [216, -12.2, -3.5], [274, -12.8, -4], [324, -11.6, -3.6], [367, -12.4, -4.1], [417, -12.6, -3.7], [466, -12.7, -3.9], [515, -13, -3.4], [565, -12.9, -3.1], [614, -13.1, -4.1], [675, -13, -3.3], [724, -13.3, -4.6], [768, -13.8, -4.3]],
+  'a chime on the quiet street': [[-1493, -21.2, -11], [-1443, -19.9, -11.6], [-1397, -19.5, -12], [-1353, -21.6, -10.9], [-1304, -20.3, -12], [-1255, -20.9, -11.8], [-1203, -21.2, -10.7], [-1153, -21.2, -13.3], [-1092, -21.5, -12.3], [-1043, -21.6, -12.2], [-996, -22.3, -14.6], [-953, -20.5, -10.8], [-904, -22.1, -12.3], [-854, -20.8, -10.4], [-805, -21, -11.4], [-753, -20.5, -10.4], [-695, -20.3, -11.4], [-642, -20.8, -11.9], [-599, -20.3, -12.6], [-552, -21.4, -12.4], [-503, -22.4, -13.8], [-454, -20.7, -11.6], [-404, -21.7, -12.9], [-355, -22.3, -13.1], [-294, -22.7, -12.9], [-245, -21.7, -11.9], [-198, -21.1, -10.3], [-155, -22, -11.9], [-102, -22.4, -13.2], [-53, -22.8, -14.8], [-4, -22.7, -13.2], [46, -10.6, -4], [106, -24.9, -15.1], [156, -10.7, -5.8], [202, -11.6, -6.8], [246, -17.2, -8.8], [295, -29.1, -20.1], [347, -26.8, -17.3], [397, -25.8, -16.9], [446, -25.1, -16.4], [507, -23.1, -13.3], [556, -23.3, -14.4], [603, -21.5, -11.8], [646, -22.9, -13.5], [696, -22.8, -13.8], [745, -21.7, -13.6], [797, -23.9, -14.4]],
+  'a parked car started and revved on the quiet street': [[-1479, -19.1, -10.7], [-1430, -18.3, -9.5], [-1380, -18.5, -10.7], [-1331, -20.4, -11], [-1270, -19.4, -10.3], [-1227, -20.4, -10.5], [-1180, -16.7, -8.9], [-1131, -18.4, -9.5], [-1079, -18.9, -9.4], [-1029, -18.7, -10.2], [-980, -18.6, -11.2], [-919, -20.8, -12.3], [-870, -23.1, -11.8], [-826, -20.6, -10.5], [-780, -18.7, -10.3], [-730, -18.5, -9.1], [-681, -18, -10.7], [-629, -17.8, -9.5], [-579, -13.1, -4], [-518, -14, -5.5], [-475, -14.5, -6.3], [-423, -14.7, -6], [-379, -15.5, -6.4], [-330, -16.8, -6.2], [-280, -18.5, -8.4], [-228, -20, -10.5], [-179, -19.9, -13], [-121, -21.9, -13.5], [-69, -21.6, -13], [-28, -21.6, -11.7], [21, -13.3, -2.6], [71, -15.9, -6.1], [120, -24.9, -15.8], [169, -18, -9], [222, -15.9, -7.9], [280, -17.3, -7.8], [329, -17.2, -9], [373, -18, -8.9], [419, -16.8, -8], [471, -16.7, -8.3], [521, -17.7, -7.8], [570, -17.4, -7.7], [619, -16.8, -8], [680, -17.8, -8.3], [730, -17.1, -8.9], [773, -15.5, -8.4]],
+}
+
+test('a real rev, a real start and a real chime cover from the first reading after the onset through the onset and 450 ms', () => {
+  const ONSET = 60_000
+  for (const [name, rows] of Object.entries(REAL)) {
+    const c = new CityCover()
+    const first = rows.find(([ms]) => ms > 0)![0]
+    for (const [ms, rms, peak] of rows) {
+      c.feed(ONSET + ms, { rms, peak })
+      if (ms < 0) continue
+      for (let u = ONSET + ms; u < ONSET + ms + COVER.pollMs && u <= ONSET + 450; u++) assert.equal(c.covered(u), true, `${name}: covered at onset + ${u - ONSET} ms`)
+    }
+    assert.ok(first <= COVER.pollMs, `${name}: the first reading after the onset comes within one poll (${first} ms)`)
+    assert.equal(c.sharpAt >= ONSET + first, true)
+    for (let u = ONSET + first; u <= ONSET + 450; u += 5) assert.equal(c.covered(u), true, `${name}: held at onset + ${u - ONSET} ms`)
+    // Before the onset the same street did not cover (only the parked car's door and first turn came earlier).
+    const before = new CityCover()
+    for (const [ms, rms, peak] of rows) if (ms < -700) before.feed(ONSET + ms, { rms, peak })
+    assert.equal(before.sharpAt, Number.NEGATIVE_INFINITY, `${name}: the second before is a bed`)
+  }
+})
+
+test('CoverStarts: a sentence keeps the cover at its first start, across runs inside the hang and across a cut', () => {
+  const hang = UTTERANCE.hang * 1000
+  const s = new CoverStarts()
+  // A sentence started under the cover: its later runs (inside the hang) are not covered, the sentence still is.
+  s.speech(0, true, true)
+  assert.equal(s.last, true)
+  s.speech(400, false, false)
+  s.speech(400 + hang - 10, true, false)
+  s.speech(1500, false, false)
+  assert.equal(s.utterance(false), true)
+  // The next sentence starts clear: not covered, even if a run inside it was.
+  s.speech(3000, true, false)
+  assert.equal(s.last, false)
+  s.speech(3400, false, true)
+  s.speech(3500, true, true)
+  s.speech(3900, false, false)
+  assert.equal(s.utterance(false), false)
+  // A sentence cut at the tap's cap goes on covered in the next piece.
+  s.speech(5000, true, true)
+  assert.equal(s.utterance(true), true)
+  s.speech(17_000, false, false)
+  assert.equal(s.utterance(false), true)
+  assert.equal(s.utterance(false), false, 'a closing piece with nothing open is not covered')
+  // A covered run too short to keep (no utterance came) does not carry its cover to the next sentence.
+  s.speech(20_000, true, true)
+  s.speech(20_100, false, false)
+  s.speech(20_100 + hang + 50, true, false)
+  s.speech(21_000, false, false)
+  assert.equal(s.utterance(false), false)
+  // The same start twice, and an end with no run, change nothing.
+  s.speech(22_000, true, false)
+  s.speech(22_010, true, true)
+  s.speech(22_400, false, false)
+  s.speech(22_410, false, true)
+  assert.equal(s.utterance(false), false)
+  // A reset forgets the open sentence.
+  s.speech(30_000, true, true)
+  s.reset()
+  assert.equal(s.last, false)
+  assert.equal(s.utterance(false), false)
+  // The hang can be given.
+  const t = new CoverStarts(100)
+  t.speech(0, true, true)
+  t.speech(200, false, false)
+  t.speech(350, true, false)
+  assert.equal(t.last, false, 'past its own hang a run starts a new sentence')
+})
