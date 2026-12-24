@@ -30,7 +30,9 @@ import type { LookBridge, ModelBridge, NetBridge, PendingAct, TerminalBridge } f
 import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
-import { HUSHED_DETAIL, isOpen as micIsOpen, Microphone, voiceStatus, type MicUtterance } from './04_Connect_Hardware/microphone.ts'
+import {
+  isOpen as micIsOpen, Microphone, micConstraints, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
+} from './04_Connect_Hardware/microphone.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
@@ -43,7 +45,9 @@ import { TEAM_TICK_MS, TeamRunner } from './08_Swarm/team.ts'
 import { TaskRouter } from './08_Swarm/taskRouter.ts'
 import { deferredLedger, followRecruiter, indexedDbLedger, memoryBridge, SwarmMemory } from './08_Swarm/memory.ts'
 import { airgapInstalled, loopbackFetch } from './02_Define_The_Rules/airgap.ts'
-import { shellGpuMemory, shellModel, shellModelFetch, shellRunner } from './07_Execute_Actions/desktopShell.ts'
+import {
+  shellGpuMemory, shellModel, shellModelFetch, shellRunner, shellSpeechFetch,
+} from './07_Execute_Actions/desktopShell.ts'
 import { licenceLine } from './09_Cognition/gguf.ts'
 import type { InPageMind } from './09_Cognition/inPage.ts'
 import type { PageDevice } from './09_Cognition/pageMind.ts'
@@ -57,7 +61,7 @@ import { bindBrain, createBrainReadout, readBrain, subscribeBrain, type SiteFact
 import CopyWorker from './09_Cognition/modelStore.worker.ts?worker&inline'
 import SpeechWorker from './09_Cognition/speech.worker.ts?worker&inline'
 import { SpeechEngine, speechNote, type Heard, type SpeechWorkerLike } from './09_Cognition/speechEngine.ts'
-import { speechSize, speechStore } from './09_Cognition/speechPack.ts'
+import { APP_NO_SPEECH, speechFrom, speechSize, speechStore } from './09_Cognition/speechPack.ts'
 import { createWllamaRuntime } from './09_Cognition/wllamaRuntime.ts'
 import { canShareMemory } from './07_Execute_Actions/sharedBridge.ts'
 import { trackWorker } from './07_Execute_Actions/longTasks.ts'
@@ -77,7 +81,8 @@ import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
-import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
+import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
+import { smallSpeaker } from './07_Execute_Actions/speakers.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -87,6 +92,10 @@ import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
 import { Customizer } from './07_Execute_Actions/Customizer.tsx'
 import { StoreCard } from './07_Execute_Actions/StoreCard.tsx'
+import { GarageCard } from './07_Execute_Actions/GarageCard.tsx'
+import { createCarConsole } from './07_Execute_Actions/carConsole.ts'
+import { STOCK, type Build } from './07_Execute_Actions/carBuild.ts'
+import type { VehicleKind } from './07_Execute_Actions/car.ts'
 import { HomeCard, type FurnishHooks } from './07_Execute_Actions/HomeCard.tsx'
 import { createShopkeeper, progressionPurse, type Shopkeeper } from './07_Execute_Actions/shopkeeper.ts'
 import { changeLookLocked, heldWords, type Owns } from './07_Execute_Actions/lookLock.ts'
@@ -99,6 +108,7 @@ import { loadHomes, saveHomes, type HomeRecord } from './05_Observe_Environment/
 import { carry, loadStaff, postOf, postTo, saveStaff, standDownAt, type StaffRecord } from './05_Observe_Environment/staffStore.ts'
 import { loadProfile, seedFromName, type Profile } from './05_Observe_Environment/profile.ts'
 import { loadLook, saveLook } from './05_Observe_Environment/lookStore.ts'
+import { loadGarage, saveGarage, withGarageBuild, type Garage } from './05_Observe_Environment/garageStore.ts'
 import { describeLook, heightScale, LOOK_SLOTS, lookFromSeed, lookSwatch, type Look, type LookChange } from './03_Spawn_Agents/look.ts'
 import { PLAYER_INDEX } from './03_Spawn_Agents/crowdCompute.ts'
 import { clampPlayers } from './07_Execute_Actions/viewports.ts'
@@ -338,20 +348,32 @@ function speechWorker(): SpeechWorkerLike {
 }
 /**
  * The page's own speech recogniser (09_Cognition/speechEngine.ts), one per page: it reads what the microphone hears
- * into words on this device, in any browser that runs it, from the speech pack the site serves beside the page
- * (speechPack.ts, over siteFetch: the page's own site and nowhere else). It starts nothing until the microphone is
- * open. Only the web copy serves a pack, and only the web copy links a web app manifest (the site model's rule too):
- * the launcher, a preview and the apps are not asked. Where the browser says nothing of its connection (Safari,
- * Firefox), a phone or a tablet is taken as possibly on mobile data: the pack then waits for the visitor's own press.
+ * into words on this device, in any browser or app that runs it, from the speech pack (speechPack.ts speechFrom): the
+ * web copy's from its own site, beside the page (over siteFetch: the page's own site and nowhere else); an app's from
+ * inside the app, with the same fetch where its page is served over http (Windows, Android) and through the shell
+ * where it is not (macOS, Linux, iOS: desktopShell.ts shellSpeechFetch). It starts nothing until the microphone is
+ * open. Only the web copy links a web app manifest (the site model's rule too): the launcher and a preview are not
+ * asked. In the web copy, where the browser says nothing of its connection (Safari, Firefox), a phone or a tablet is
+ * taken as possibly on mobile data: the pack then waits for the visitor's own press. An app carries the pack, so it
+ * waits for nothing, and one built without it says so in its own words.
  */
-const PAGE_SPEECH = once(() => new SpeechEngine({
-  fetch: siteFetch,
-  worker: speechWorker,
-  served: () => /^https?:$/.test(window.location.protocol) && document.querySelector('link[rel="manifest"]') !== null,
-  link: () => readLink(navigator),
-  unknown: () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'this browser does not say whether this device is on mobile data' : null),
-  store: speechStore(typeof caches === 'undefined' ? null : caches),
-}))
+const PAGE_SPEECH = once(() => {
+  const linked = document.querySelector('link[rel="manifest"]') !== null
+  const from = speechFrom(pageEnv().native, window.location.protocol, linked)
+  const app = from === 'app' || from === 'shell'
+  return new SpeechEngine({
+    fetch: (from === 'shell' ? shellSpeechFetch() : null) ?? siteFetch,
+    worker: speechWorker,
+    served: () => from !== null,
+    ...(app ? { none: APP_NO_SPEECH } : {
+      link: () => readLink(navigator),
+      unknown: () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+        ? 'this browser does not say whether this device is on mobile data'
+        : null),
+    }),
+    store: speechStore(typeof caches === 'undefined' ? null : caches),
+  })
+})
 /** How long the pill shows the sentence it last understood. */
 const SAID_MS = 6_000
 /** The module that builds the page's cognition router and its providers, for the city and the console alike. */
@@ -764,6 +786,12 @@ function readOptions(): Options {
     quality: quality === null || quality === 'auto' ? 'auto' : quality === 'lite' ? -1 : quality === 'peak' ? 5 : Math.round(num('quality', 3, -1, 5)),
     targetFps: Math.round(num('fps', 0, 0, 240)),
     audio: q.get('audio') !== '0',
+    // Six speakers where the sound output has them (speakers.ts); ?speakers=2 plays through two channels all the same
+    // (headphones on a surround sound card). Read once, at boot.
+    speakers: q.get('speakers') === '2' ? 'stereo' : undefined,
+    // A phone's or a tablet's own speaker plays no lows: the sound is voiced for it (audio.ts LEVEL.small). The system
+    // decides; ?speaker=full (headphones on a phone) or ?speaker=small says otherwise. Read once, at boot.
+    smallSpeaker: smallSpeaker(q.get('speaker'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.
@@ -1088,11 +1116,19 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [roster] = useState(() => new Roster())
   const [agents, setAgents] = useState(() => roster.list())
   useEffect(() => roster.onChange(() => setAgents(roster.list())), [roster])
-  // The microphone (04_Connect_Hardware/microphone.ts): opened as the city starts (MIC_OPEN_BY_DEFAULT, the one line)
-  // unless the visitor muted it or said no at the browser's prompt on an earlier visit; the pill, V, the right stick's
-  // click and the Menu's item mute and unmute it, the switch kept between visits; one per shell, disposed with it. The
-  // engine hands the presses here and never opens one itself.
-  const [mic] = useState(() => new Microphone())
+  // The microphone (04_Connect_Hardware/microphone.ts): in a browser, opened as the city starts (MIC_OPEN_BY_DEFAULT,
+  // the one line) unless the visitor muted it or said no at the browser's prompt on an earlier visit; in an app (Tauri,
+  // as pageEnv's `native` tells), opened as it starts too (MIC_OPEN_IN_APPS), and its words name the app and the
+  // settings of the system the user agent names. The pill, V, the right stick's click and the Menu's item mute and
+  // unmute it, the switch kept between visits; one per shell, disposed with it. The engine hands the presses here and
+  // never opens one itself.
+  // On Android the echo canceller is left out of what the device is asked for (micConstraints): with it Chrome puts
+  // the phone in call mode and the city's sound goes out at the call volume (microphone.ts MIC_CONSTRAINTS_ANDROID).
+  const [mic] = useState(() => {
+    const env = pageEnv()
+    const os = platformOf(env.ua, env.touchPoints, env.standalone).os
+    return new Microphone(micEnv(), undefined, undefined, micPlace(env.native, os), micConstraints(os))
+  })
   const onMic = useCallback(() => { void mic.toggle() }, [mic])
   // Closed, not disposed, on unmount: React's development double mount runs this cleanup and then the shell again with
   // the same microphone, which must still open; close() drops any open still in flight and releases the device.
@@ -1164,6 +1200,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // The frame loop's view of it: the open shop's index, or null.
   const storeOpenRef = useRef<number | null>(null)
   const [trying, setTrying] = useState<{ id: number; look: Look } | null>(null)
+  // The Garage (07_Execute_Actions/GarageCard.tsx): the operator's builds, one a body style, kept on this machine
+  // (garageStore.ts); whether its card is open; and the build being tried on there (worn by the car, never kept).
+  const [garage, setGarage] = useState<Garage>(loadGarage)
+  const garageRef = useRef(garage)
+  const [garageOpen, setGarageOpen] = useState(false)
+  const garageOpenRef = useRef(false)
+  const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
   // or a sky floor's 7 or 8; its deed is homeGrid.ts deedOf), or null, and the frame loop's view of it.
   const [homeOpen, setHomeOpen] = useState<number | null>(null)
@@ -1361,6 +1404,31 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(home)
   }, [])
   const closeHome = useCallback(() => setHomeOpen(null), [])
+  // The Garage's card: B at the wheel of a stopped car, the HUD's chip or the Menu's item opens it (the engine's
+  // onGarage, after its own checks: at the wheel only, and the car standing still). One card at a time: it puts the
+  // others away, and any of them opening, Sloane's card or the console puts it away (the effect below). Closing it
+  // takes the try-on off and gives the eye back to the seat.
+  const openGarage = useCallback(() => {
+    if (termOpenRef.current) return
+    setLookOpen(false); setStoreOpen(null); setTrying(null); setHomeOpen(null); setGarageOpen(true)
+  }, [])
+  const closeGarage = useCallback(() => { setGarageOpen(false); setGarageTry(null) }, [])
+  // A build kept: saved, and worn at once by its body style's car (the effect below hands the engine the garage).
+  const keepBuild = useCallback((kind: VehicleKind['id'], build: Build) => {
+    const next = withGarageBuild(garageRef.current, kind, build)
+    if (next === garageRef.current) return
+    garageRef.current = next
+    saveGarage(next)
+    setGarage(next)
+  }, [])
+  const keepBuildRef = useRef(keepBuild)
+  const askGarage = useCallback(() => { engineRef.current?.openGarage() }, [])
+  const tryBuild = useCallback((kind: VehicleKind['id'], build: Build | null) => setGarageTry(build ? { kind, build } : null), [])
+  const turnGarage = useCallback((turn: number, lift: number) => engineRef.current?.turnCarShow(turn, lift), [])
+  const frameGarage = useCallback((x: number, y: number) => engineRef.current?.frameCarShow(x, y), [])
+  useEffect(() => { if (engine) engine.onGarage = openGarage }, [engine, openGarage])
+  useEffect(() => { engine?.setGarage(garage, garageOpen ? garageTry : null) }, [engine, garage, garageTry, garageOpen])
+  useEffect(() => { if (lookOpen || storeOpen !== null || homeOpen !== null || termOpen || sloaneOpen) closeGarage() }, [lookOpen, storeOpen, homeOpen, termOpen, sloaneOpen, closeGarage])
   // The doorstep card is player 1's: in split screen only seat 0's pads press or move through it (input.ts).
   const playerOnePad = useCallback((padIndex: number) => engineRef.current?.input.playerOnePad(padIndex) ?? true, [])
   // Which homes the player owns, for the HUD's chip and the minimaps: the shopkeeper's every change (a purchase here or
@@ -1559,6 +1627,18 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     if (homeWas.current && homeOpen === null) walkRef.current.note('home')
     homeWas.current = homeOpen !== null
   }, [lookOpen, storeOpen, homeOpen])
+  // The Garage's card holds the game's input as the other cards do, and the city's camera circles the car at the
+  // wheel while it is open. After the effect above, so its word on the input is the last one when both change at
+  // once (the Garage opening puts another card away); an engine that arrives under the open card starts suspended.
+  useEffect(() => {
+    garageOpenRef.current = garageOpen
+    engine?.input.suspend(garageOpen || lookOpenRef.current || storeOpenRef.current !== null || homeOpenRef.current !== null || termOpenRef.current)
+    engine?.setCarShow(garageOpen)
+  }, [garageOpen, engine])
+  // Out of the car (a teleport, the console's own moves) or into a headset (the card is not drawn there, and the
+  // game's input must not stay suspended), the card goes.
+  const garageGone = hud !== null && (hud.customer.car === undefined || hud.supplier.xr.state === 'vr' || hud.supplier.xr.state === 'ar')
+  useEffect(() => { if (garageOpen && garageGone) closeGarage() }, [garageOpen, garageGone, closeGarage])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1652,7 +1732,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           // The screen reader's line (announcer.ts): the district, a vehicle beside you, a seat taken or left, a toast.
           if (accessRef.current.announce) { const said = announcer.next(s, now); if (said) s.customer.announce = said }
           // The microphone's pill: its phase, Sloane speaking over it, which detector, and whether words are recognised.
-          s.supplier.voice = { phase: mic.phase, detail: mic.silent ? mic.silentDetail : mic.hushed ? HUSHED_DETAIL : mic.state.detail, speaking: speaker.speaking, path: mic.path, words: (recruiter !== null && recruiter.mic.state === 'listening') || (mic.hearing && PAGE_SPEECH().ready), silent: mic.silent, hushed: mic.hushed, note: speechNote(PAGE_SPEECH().state), speech: PAGE_SPEECH().word(), said: performance.now() - said.at < SAID_MS ? said.text : '', heard: said.n, heardText: said.text }
+          s.supplier.voice = { phase: mic.phase, detail: mic.silent ? mic.silentDetail : mic.hushed ? mic.hushedDetail : mic.state.detail, speaking: speaker.speaking, path: mic.path, words: (recruiter !== null && recruiter.mic.state === 'listening') || (mic.hearing && PAGE_SPEECH().ready), silent: mic.silent, hushed: mic.hushed, note: speechNote(PAGE_SPEECH().state), speech: PAGE_SPEECH().word(), said: performance.now() - said.at < SAID_MS ? said.text : '', heard: said.n, heardText: said.text }
           // The team at work (08_Swarm/team.ts; Sloane's, or the first walk's swarm): its lanes for the Concierge, its one line for the MIC chip.
           if (crew) { s.supplier.lanes = crew.lines(); s.supplier.team = crew.line() }
           if (recruiter) s.supplier.recruiting = hudLine(recruiter, router?.running ?? 0, activityText(answering, engine.speaking, modelPhase ?? keepLine))
@@ -1935,7 +2015,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           talk = null
           e.onTalk = null
         }
-        // The microphone opens as the city starts: on a first visit (the one line), or as the visitor left it (on, not muted).
+        // The microphone opens as the city starts: on a first visit in a browser (the one line) or an app's first
+        // launch (its own line, MIC_OPEN_IN_APPS), or as the visitor left it (on, not muted).
         if (mic.opensAtBoot()) { unasked = true; void mic.listen() }
         // The operator's progression (progress.ts, the page's one keeper). The city's own deeds earn into it: the engine
         // says which (a boarding, the clock, ghost and rain keys), someone recruited arriving, a spoken request understood.
@@ -2465,6 +2546,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // T, the pad's talk button (West, or the d-pad's up one-handed left) arrive through the engine as one press.
         e.onTalk = (how) => talk?.press(how)
         setTalkCtl(talker)
+        const recognition = recognitionWords(mic.place)
         setBridge(Object.freeze({
           ...engineBridge,
           // The map this shell walks, for the console's `map` status line (the choice itself is remap's).
@@ -2474,9 +2556,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           concierge: conciergeBridge(speaker),
           mic: Object.freeze({
             status: () => [
+              // In the place's words (microphone.ts recognitionWords): an app's are its system web view's.
               ...voiceStatus(mic, speaker.speaking, words()
-                ? r.mic.state === 'listening' ? "the browser's on-device recognition listening (recruitment.ts): a skill asked for, or \"Sloane, ...\" for a goal" : "the browser's on-device recognition: available (the page's own reads first; recruit listen asks for the browser's)"
-                : "the browser's on-device recognition: none in this browser (the page's own reads where its speech pack is served)"),
+                ? r.mic.state === 'listening' ? recognition.listening : recognition.available
+                : recognition.none),
               `${speech.word()}${speech.ready ? ` · ${speech.counts.heard} sentence${speech.counts.heard === 1 ? '' : 's'} understood` : speech.claims || speech.phase === 'absent' || !speech.served ? '' : ' · mic on asks for it again'}`,
             ],
             // The visitor's own ask also asks again for the speech pack (past a data saver's wait or an earlier failure),
@@ -2531,6 +2614,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             lookOf: (agent) => e.lookOf(agent),
             agents: e.recruitHost().agents,
             owns: (line) => keeper.owns(line.id),
+          }),
+          // The operator's car builds: App's state is the one source (the Garage card and the console share it).
+          car: createCarConsole({
+            atWheel: () => e.garageCar()?.kind ?? null,
+            build: (kind) => garageRef.current[kind] ?? STOCK,
+            keep: (kind, build) => keepBuildRef.current(kind, build),
+            purse: keeper.purse,
           }),
         }))
         // The fallback without a microphone, in the browser's console: recruit("Rust").
@@ -2664,6 +2754,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     onModelFile: PAGE_MODEL_REFUSAL() === null ? onModelFile : undefined,
     onHud: () => setHudVisible((v) => !v),
     hudVisible,
+    // The Garage's card, at the wheel (on foot, or with the car still moving, the engine says what to do first).
+    onGarage: hud.input.mode === 'vehicle' ? askGarage : undefined,
     ghost: hud.output.ghost === true,
     rain: hud.output.matrix === true,
     // The headset item only where a session can be asked for; the tap itself is the user activation.
@@ -2745,20 +2837,29 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       {/* The picker's file input: no accept (a phone greys out a .gguf it has no type for), and hidden by its size
           and opacity, never by display, so every browser still opens it from a click. */}
       <input ref={fileRef} type="file" multiple tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0" />
-      <Hud s={hud} adapter={adapter} visible={hudVisible} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
-      {/* No touch controls under a home's doorstep card: the avatar is held still there, and the card takes the taps. */}
-      {engine && hud && !termOpen && homeOpen === null && (
-        <TouchControls
-          input={engine.input}
-          driving={hud.input.mode === 'vehicle'}
-          nearVehicle={hud.input.nearVehicle}
-          menu={menuHost ?? undefined}
-        />
+      {/* The Garage's card open: the HUD's panels and Sloane's chip step aside, so the room the card leaves is the car's. */}
+      <Hud s={hud} adapter={adapter} visible={hudVisible && !garageOpen} terminalOpen={termOpen} mapLayer={engine?.mapLayer ?? null} highContrast={high} captionPx={CAPTION_PX[access.captions]} mic={mic} onMic={onMic} onBrowse={openStore} onGarage={askGarage} homes={engine?.homes ?? null} onHome={openHome} onTalkChip={onTalkChip} />
+      {/* No touch controls under the Garage's card either: its stage takes the drags, and the pedals would stand in it. */}
+      {!garageOpen && (
+        <>
+          {/* No touch controls under a home's doorstep card: the avatar is held still there, and the card takes the taps. */}
+          {engine && hud && !termOpen && homeOpen === null && (
+            <TouchControls
+              input={engine.input}
+              driving={hud.input.mode === 'vehicle'}
+              nearVehicle={hud.input.nearVehicle}
+              menu={menuHost ?? undefined}
+            />
+          )}
+        </>
       )}
       {/* Never over a halted city: the way-out card (RecoveryCard.tsx) holds focus on Restart, and Sloane's name field,
           shown as the veil finishes fading, would take it (a halt in the veil's last second, as the browser smoke's
           thrown frame is). The look card and the action card step aside the same way below. */}
+      {/* Under the Garage's card she steps out of the car's room, mounted still (what was said is kept): a box that
+          is none of the layout while she shows, and nothing at all while the card is open. */}
       {hud && (
+        <div className={garageOpen ? 'hidden' : 'contents'} data-sloane-room={garageOpen ? 'garage' : undefined}>
         <Concierge
           visible={veilDone && hudVisible && !termOpen && !lookOpen && storeOpen === null && homeOpen === null && locked === null}
           profile={profile}
@@ -2787,6 +2888,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           zoom={zoom}
           onOpen={setSloaneOpen}
         />
+        </div>
       )}
       {/* The conversation with the person near (TalkLayer.tsx), where Sloane's card stands: hers cannot be open meanwhile
           (opening it closes the conversation), and her chip stays. Mounted with the HUD, so its screen-reader line exists
@@ -2852,6 +2954,20 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           whereFor={whereFor}
           onClose={closeStore}
           dark={hud.customer.daylight < 0.35}
+        />
+      )}
+      {hud && (
+        <GarageCard
+          visible={garageOpen && veilDone && !termOpen && locked === null}
+          purse={keeper.purse}
+          garage={garage}
+          car={hud.customer.car ? { kind: hud.customer.car.kind as VehicleKind['id'], showroom: hud.customer.car.showroom } : null}
+          onTry={tryBuild}
+          onKeep={keepBuild}
+          onTurn={turnGarage}
+          onFrame={frameGarage}
+          padFrom={playerOnePad}
+          onClose={closeGarage}
         />
       )}
       {hud && (

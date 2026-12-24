@@ -8,7 +8,11 @@
  * masonry wall table is the occlusion table audio.ts has always used, number for number; eavesdropping reduces to it
  * when no rooms are known, is fainter across rooms but never silent, and gets wetter with distance; the rendered
  * impulse is deterministic, silent through its predelay, −60 dB at rt60, fades its highs first, and has unit energy;
- * and the room key only changes when a room's bucket does.
+ * and the room key only changes when a room's bucket does. And it proves a building's shadow on a sound out of doors:
+ * the index by block stops exactly the lines a plain search of every box stops, a kerb or a deck underfoot stops
+ * none, and a car driven behind a corner goes from plain view to deep shadow by degrees, never as deep behind one
+ * storey as behind a tower. And a street's first echoes: a source's mirror image in each facade of a canyon, and a
+ * bounce counted only where a wall stands to throw it back and nothing stands in its way.
  * What breaks if it is removed? A wrong room, a tail that never ends or a click of a swapped impulse would only be
  * found by ear in a browser.
  */
@@ -16,9 +20,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, transmissionLoss, type Room,
+  ACOUSTICS, BOUNCE, SHADOW, blocked, bounces, boxGrid, eavesdrop, imageOf, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, sameRoom, shadowOf, transmissionLoss, type Room,
 } from './acoustics.ts'
-import { muffle, SYNTH_RATE } from './audio.ts'
+import { muffle, SYNTH_RATE, VOICE, wallsBetween } from './audio.ts'
 import { CITY, LAKE, generateCity, type Box } from '../01_Initialize_World/city.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
@@ -264,6 +268,206 @@ test('roomKey is stable within a bucket and changes with kind, width, length or 
   assert.equal(keys.size, 1, 'walking along the sidewalk keeps the key')
 })
 
+// ---------------------------------------------------------------------------------------------------
+// A building's shadow on a sound out of doors
+
+test('the index by block stops the lines a search of every box stops, on the real city, and looks at a fraction of it', () => {
+  const boxes = generateCity(1337)
+  const tall = boxes.filter((b) => b[4] >= SHADOW.low)
+  assert.ok(tall.length > 2000 && tall.length < boxes.length, `${tall.length} of ${boxes.length}`)
+  const grid = boxGrid(boxes)
+  assert.equal(grid.cell, CITY.pitch)
+  let listed = 0, most = 0
+  for (const list of grid.cells.values()) { listed += list.length; most = Math.max(most, list.length) }
+  assert.ok(listed >= tall.length - grid.wide.length, 'every tall box is somewhere')
+  assert.ok(most * 9 < tall.length / 5, `a line in earshot crosses nine cells at most: ${most} boxes a cell`)
+  let stopped = 0
+  for (let k = 0; k < 6000; k++) {
+    // From streets, sidewalks and lots alike, to every side, out to earshot and a little beyond; some lines level,
+    // some from a camera high over a car.
+    const ax = 40 + (k * 7.31) % 560, az = 40 + (k * 3.77) % 560, ay = k % 5 === 0 ? 9 : 1.6
+    const angle = k * 0.618, d = 2 + (k * 1.37) % (VOICE.maxDistance * VOICE.release + 20)
+    const bx = ax + Math.cos(angle) * d, bz = az + Math.sin(angle) * d
+    const plain = wallsBetween(tall, { x: ax, y: ay, z: az }, { x: bx, y: VOICE.height, z: bz }, 1) > 0
+    assert.equal(blocked(grid, ax, ay, az, bx, VOICE.height, bz), plain, `line ${k}: (${ax}, ${ay}, ${az}) to (${bx}, ${bz})`)
+    if (plain) stopped++
+  }
+  assert.ok(stopped > 1500 && stopped < 5500, `${stopped} of 6000 stopped: both answers are well tried`)
+})
+
+test('what throws a shadow: a wall as tall as a person and more, in the line; not a kerb, a roof overhead, or a box that is not a number', () => {
+  const wall: Box = [10, 0, -5, 11, 8, 5]
+  const grid = boxGrid([wall])
+  assert.equal(blocked(grid, 0, 1.6, 0, 20, 0.6, 0), true)
+  assert.equal(blocked(grid, 20, 0.6, 0, 0, 1.6, 0), true, 'either way')
+  assert.equal(blocked(grid, 0, 1.6, 0, 9.9, 0.6, 0), false, 'the line ends before the wall')
+  assert.equal(blocked(grid, 0, 1.6, 6, 20, 0.6, 6), false, 'past its end')
+  assert.equal(blocked(grid, 0, 9, 0, 20, 9, 0), false, 'over it')
+  assert.equal(blocked(grid, 10.5, 1.6, 0, 20, 0.6, 0), true, 'an ear inside it hears through it')
+  assert.equal(blocked(grid, 0, 1.6, 0, 0, 1.6, 0), false, 'a line of no length, in the open')
+  assert.equal(blocked(grid, 0, Number.NaN, 0, 20, 0.6, 0), false, 'a line that is not a number is stopped by nothing')
+  // A kerb, a planter, a deck: under SHADOW.low nothing is indexed at all. A roof slab overhead is, and is not in the way.
+  const low = boxGrid([[10, 0, -5, 11, SHADOW.low - 0.1, 5], [10, 0, -5, 11, 0.3, 5]])
+  assert.equal(low.cells.size + low.wide.length, 0)
+  const slab = boxGrid([[5, 11.8, 1, 15, 12.3, 9]])
+  assert.equal(slab.cells.size, 1)
+  assert.equal(blocked(slab, 0, 1.6, 5, 20, 0.6, 5), false)
+  assert.equal(boxGrid([[5, 11.8, -5, 15, 12.3, 5]]).cells.size, 2, 'a box on the line between two cells is in both')
+  assert.equal(boxGrid([[Number.NaN, 0, 0, 1, 9, 1], [0, 0, 0, Infinity, 9, 1]]).cells.size, 0)
+  // West and north of the origin (the city's first lot starts at −33), across cell lines, and a box wider than the
+  // index lists cell by cell: all found.
+  const far = boxGrid([[-33, 0, -33, -7, 12, -7], [-2000, 0, 300, 2000, 6, 301]])
+  assert.equal(far.wide.length, 1)
+  assert.equal(blocked(far, -40, 1.6, -20, -1, 0.6, -20), true)
+  assert.equal(blocked(far, -40, 1.6, -5, -1, 0.6, -5), false)
+  assert.equal(blocked(far, 900, 1.6, 290, 900, 0.6, 310), true, 'the wide one, far from any listed cell')
+  assert.equal(blocked(far, 900, 1.6, 290, 900, 0.6, 299), false)
+  // A cell size that is no size falls back to a block's pitch.
+  assert.equal(boxGrid([wall], 0).cell, SHADOW.cell)
+  assert.equal(boxGrid([wall], Number.NaN).cell, SHADOW.cell)
+  assert.equal(blocked(boxGrid([wall], 7), 0, 1.6, 0, 20, 0.6, 0), true)
+})
+
+test('shadowOf: nothing in plain view, by degrees behind a corner, never as deep behind one storey as behind a tower', () => {
+  const n = SHADOW.sides.length
+  assert.ok(n >= 3 && SHADOW.sides.every((v, i) => v > 0 && (i === 0 || v > SHADOW.sides[i - 1])), 'nearest first')
+  // A tower block: 26 m square, 60 m tall, its near corner at (20, 10). The ear is on the street south-west of it.
+  const tower: Box = [20, 0, 10, 46, 60, 36]
+  const grid = boxGrid([tower])
+  const ear = [0, 1.6, 0] as const
+  assert.equal(shadowOf(grid, ...ear, 10, VOICE.height, 30), 0, 'down the cross street, in plain view')
+  // A car driven east along the far side of the block, from plain view to behind its middle.
+  const shades: number[] = []
+  for (let x = 6; x <= 60; x += 0.25) shades.push(shadowOf(grid, ...ear, x, VOICE.height, 40))
+  assert.equal(shades[0], 0)
+  assert.equal(Math.max(...shades), 1, 'deep behind the block no way round is in reach')
+  const deepest = shades.indexOf(1)
+  for (let i = 1; i <= deepest; i++) assert.ok(shades[i] >= shades[i - 1], `it only deepens on the way in: ${shades[i - 1]} then ${shades[i]} at ${6 + i * 0.25} m`)
+  assert.deepEqual([...new Set(shades.slice(0, deepest + 1))], [0, ...SHADOW.sides.map((_, k) => (k + 1) / (n + 1)), 1], 'every step, in order: by degrees, not at a stroke')
+  // Each step is as wide as its reach: the first lasts about the first reach, measured across the line of sight.
+  const first = shades.indexOf(1 / (n + 1)), second = shades.indexOf(2 / (n + 1))
+  assert.ok((second - first) * 0.25 > SHADOW.sides[0] * 0.5 && (second - first) * 0.25 < SHADOW.sides[1] * 2, `${(second - first) * 0.25} m of the first step`)
+  // The same from either end (a sound's shadow is): the two places swapped give the same depth, at every step.
+  for (let x = 6; x <= 60; x += 1.5) assert.equal(shadowOf(grid, x, VOICE.height, 40, ...ear), shadowOf(grid, ...ear, x, VOICE.height, 40), `swapped at ${x} m`)
+  // So an ear that has only a step to take to see round the corner hears a car far down the street as barely hidden.
+  assert.equal(shadowOf(grid, 24, 1.6, 40, 0, VOICE.height, 0), 1 / (n + 1))
+  // One storey: the raised line clears the roof, so it is never deeper than SHADOW.roofed. A tower's is.
+  const shop = boxGrid([[20, 0, 10, 46, 4.6, 36]])
+  assert.equal(shadowOf(shop, ...ear, 40, VOICE.height, 40), SHADOW.roofed)
+  assert.equal(shadowOf(grid, ...ear, 40, VOICE.height, 40), 1)
+  assert.equal(shadowOf(shop, ...ear, 23, VOICE.height, 40), shadowOf(grid, ...ear, 23, VOICE.height, 40), 'a shallow shadow is as shallow behind either')
+  assert.ok(SHADOW.roofed > n / (n + 1) - 0.1 && SHADOW.roofed < 1)
+  assert.ok(SHADOW.over > 4.6 - 1.6 && SHADOW.over < 12, 'over a storey, not over a block')
+  // An ear indoors hears every car through the building; a place that is not a number is in the open; a source at
+  // the ear's own spot inside a wall has no line of sight to turn across and is as hidden as can be.
+  assert.equal(shadowOf(grid, 33, 1.6, 23, 100, VOICE.height, 23), 1)
+  assert.equal(shadowOf(grid, ...ear, Number.NaN, VOICE.height, 40), 0)
+  assert.equal(shadowOf(grid, Number.NaN, 1.6, 0, 40, VOICE.height, 40), 0)
+  assert.equal(shadowOf(boxGrid([]), ...ear, 40, VOICE.height, 40), 0)
+  assert.equal(shadowOf(grid, 33, 1.6, 23, 33, VOICE.height, 23), 1)
+})
+
+test('shadowOf on the real city: a car down the same street is in plain view, one a block over behind the lots is not', () => {
+  const grid = boxGrid(generateCity(1337))
+  const street = CITY.pitch * 8, ear = [street + CITY.lane, 1.6, CITY.pitch * 8.5] as const
+  for (let z = CITY.pitch * 7; z <= CITY.pitch * 10; z += 4) assert.equal(shadowOf(grid, ...ear, street, VOICE.height, z), 0, `on the street at z ${z}`)
+  // The next street east, across the middle of the block. Through its towers there is no way round in reach; level
+  // with a gap between two towers the sound still has the podium's roof to come over, and is never in plain view.
+  // (Nearer the block's corners the way round by the cross street is short, and the shadow shallower.)
+  let deep = 0, lines = 0
+  for (let z = CITY.pitch * 8 + 14; z <= CITY.pitch * 9 - 14; z += 1) {
+    const over = shadowOf(grid, street + CITY.lane, 1.6, z, street + CITY.pitch, VOICE.height, z)
+    assert.ok(over >= SHADOW.roofed, `behind the block at z ${z}: ${over}`)
+    lines++
+    if (over === 1) deep++
+  }
+  assert.ok(deep >= lines * 0.6, `${deep} of ${lines} lines through a tower`)
+  assert.ok(shadowOf(grid, street + CITY.lane, 1.6, CITY.pitch * 8 + 8, street + CITY.pitch, VOICE.height, CITY.pitch * 8 + 8) < SHADOW.roofed, 'by the corner')
+  // At the crossing ahead a car on the cross street comes out from behind the corner lot: hidden, then in view.
+  const hidden = shadowOf(grid, ...ear, street + 30, VOICE.height, CITY.pitch * 9)
+  const seen = shadowOf(grid, ...ear, street + 2, VOICE.height, CITY.pitch * 9)
+  assert.ok(hidden > 0 && seen === 0, `${hidden} then ${seen}`)
+})
+
+// ---------------------------------------------------------------------------------------------------
+// A street's first echoes
+
+test('imageOf: a source mirrored in each facade of a canyon, across its narrow span; nothing outside a canyon or for a source in another street', () => {
+  const out = { x: -1, z: -1 }
+  const street: Room = { x0: -7, z0: -100, x1: 7, z1: 100, height: 30, kind: 'canyon' }
+  assert.equal(imageOf(street, 0, 2, 30, out), true)
+  assert.deepEqual(out, { x: -16, z: 30 }, 'as far behind the west wall as it stands in front of it')
+  assert.equal(imageOf(street, 1, 2, 30, out), true)
+  assert.deepEqual(out, { x: 12, z: 30 })
+  // A street that runs along x: its facades are the faces at z0 and z1.
+  const avenue: Room = { x0: -100, z0: 313, x1: 100, z1: 327, height: 12, kind: 'canyon' }
+  assert.equal(imageOf(avenue, 0, 40, 318, out), true)
+  assert.deepEqual(out, { x: 40, z: 308 })
+  assert.equal(imageOf(avenue, 1, 40, 318, out), true)
+  assert.deepEqual(out, { x: 40, z: 336 })
+  // Not between the facades, on one, not a number, no canyon, no room: false, and `out` is left as it was.
+  for (const [room, sx, sz] of [[street, 9, 30], [street, -7, 30], [street, 7, 30], [street, Number.NaN, 30], [street, 2, Number.NaN], [avenue, 40, 330],
+    [{ ...street, kind: 'crossing' }, 2, 30], [{ ...street, kind: 'open' }, 2, 30], [undefined, 2, 30]] as const) {
+    for (const side of [0, 1] as const) assert.equal(imageOf(room as Room | undefined, side, sx, sz, out), false, `${JSON.stringify(room)} ${sx} ${sz}`)
+  }
+  assert.deepEqual(out, { x: 40, z: 336 })
+  // The real city: mid-block on a sidewalk the room is a canyon of the street's width, and a car on that street has
+  // its two images one street's width, less twice its own distance, behind each lot line.
+  const boxes = generateCity(1337)
+  const x = CITY.pitch * 8 + CITY.lane, z = CITY.pitch * 8.5
+  const room = roomAt(boxes, x, z)
+  assert.equal(room.kind, 'canyon')
+  assert.equal(imageOf(room, 0, CITY.pitch * 8 - 2, z + 10, out), true)
+  near(out.x, 2 * room.x0 - (CITY.pitch * 8 - 2), 1e-9)
+  assert.ok(out.x < room.x0 && out.z === z + 10)
+})
+
+test('bounces: a facade throws a sound back where a wall stands and nothing is in the way; a cross street\'s mouth throws nothing', () => {
+  // A 14 m street along z. Its east side is one long building; its west side has a cross street's mouth from z −10 to 10.
+  const street: Room = { x0: -7, z0: -100, x1: 7, z1: 100, height: 12, kind: 'canyon' }
+  const east: Box = [7, 0, -100, 33, 12, 100], southWest: Box = [-33, 0, -100, -7, 12, -10], northWest: Box = [-33, 0, 10, -7, 12, 100]
+  const grid = boxGrid([east, southWest, northWest])
+  const ear = [3, 1.6, -30] as const
+  assert.equal(bounces(grid, street, ...ear, 0, 0.6, -50), 3, 'a car down the street: both facades')
+  // A car up the street, past the mouth: the west bounce would strike at z ≈ 5, where there is no wall.
+  const strike = -30 + (30 - -30) * ((-7 - 3) / (-14 - 3))
+  assert.ok(strike > -10 + 1 && strike < 10 - 1, `the west bounce point is in the mouth: z ${strike}`)
+  assert.equal(bounces(grid, street, ...ear, 0, 0.6, 30), 2, 'the east facade alone')
+  // The same from the other end: the ear and the car swapped strike the same points.
+  assert.equal(bounces(grid, street, 0, 0.6, 30, ...ear), 2)
+  // Something standing in the street between the ear and the east bounce point: that bounce is lost, the west one is not.
+  const eastStrike = -30 + (-50 - -30) * ((7 - 3) / (14 - 3))
+  const kiosk: Box = [5, 0, eastStrike - 0.2, 6.6, 4, eastStrike + 2.2]
+  assert.equal(bounces(boxGrid([east, southWest, northWest, kiosk]), street, ...ear, 0, 0.6, -50), 1)
+  // A wall too low to be indexed throws nothing back (it is in no sound's way either).
+  assert.equal(bounces(boxGrid([[7, 0, -100, 33, SHADOW.low - 0.5, 100], southWest, northWest]), street, ...ear, 0, 0.6, -50), 1)
+  // No canyon, no room, a car in another street, a place that is not a number: nothing.
+  assert.equal(bounces(grid, { ...street, kind: 'crossing' }, ...ear, 0, 0.6, -50), 0)
+  assert.equal(bounces(grid, undefined, ...ear, 0, 0.6, -50), 0)
+  assert.equal(bounces(grid, street, ...ear, 40, 0.6, -50), 0)
+  assert.equal(bounces(grid, street, ...ear, Number.NaN, 0.6, -50), 0)
+  assert.equal(bounces(grid, street, 3, Number.NaN, -30, 0, 0.6, -50), 0)
+  assert.ok(BOUNCE.clear > 0 && BOUNCE.clear < 1 && BOUNCE.behind > 0 && BOUNCE.behind < 2)
+})
+
+test('bounces on the real city: both lot lines answer a car beside you on your street, the cross street\'s mouths do not, and no other street\'s car is answered', () => {
+  const boxes = generateCity(1337)
+  const grid = boxGrid(boxes)
+  const street = CITY.pitch * 8, ex = street + CITY.lane, ez = CITY.pitch * 8.5
+  const room = roomAt(boxes, ex, ez)
+  assert.equal(room.kind, 'canyon')
+  assert.ok(room.x1 - room.x0 < room.z1 - room.z0, 'the street runs along z')
+  // Along the block the ear stands in, every car on the roadway has both echoes.
+  for (let z = CITY.pitch * 8 + 9; z <= CITY.pitch * 9 - 9; z += 1) assert.equal(bounces(grid, room, ex, 1.6, ez, street - 2, VOICE.height, z), 3, `beside the block at z ${z}`)
+  // Further up the street the bounce points move along the facades and out into the crossing's mouths: somewhere
+  // there, one echo and then the other is lost, and beyond the next block's lots they are back.
+  const seen = new Set<number>()
+  for (let z = CITY.pitch * 9; z <= CITY.pitch * 10.5; z += 0.5) seen.add(bounces(grid, room, ex, 1.6, ez, street - 2, VOICE.height, z))
+  assert.ok(seen.has(3) && (seen.has(0) || seen.has(1) || seen.has(2)), `past the crossing: ${[...seen].join(', ')}`)
+  // A car one street over is in another canyon.
+  assert.equal(bounces(grid, room, ex, 1.6, ez, street + CITY.pitch, VOICE.height, ez), 0)
+})
+
 test('acoustics.ts imports only city.ts and degrees.ts (the causal order)', () => {
   const src = readFileSync(new URL('./acoustics.ts', import.meta.url), 'utf8')
   const imports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])
@@ -287,7 +491,23 @@ test('wiring: the engine finds the listener\'s and the speaker\'s rooms per 2 m 
   assert.match(audio, /if \(typeof ctx\.createConvolver === 'function'\) \{/, 'the dry graph where there is no convolver')
   assert.match(audio, /typeof ctx\.createMediaStreamSource !== 'function'/, 'no peer source where there is none')
   assert.match(audio, /const m = eavesdrop\(Math\.hypot\(sp\.x - L\.x, sp\.z - L\.z\), walls, f\.room, sp\.room\)/, 'speech follows through eavesdrop')
-  assert.match(audio, /renderImpulse\(rt60, SYNTH_RATE, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
+  // The impulse is rendered at the context's own rate: a convolver refuses a buffer at any other (audio.test.ts's
+  // stand-in refuses it too), and this line once read SYNTH_RATE, which silenced the city in every real browser.
+  assert.match(audio, /const rate = ctx\.sampleRate\n      buffer = ctx\.createBuffer\(1, impulseLength\(rt60, rate\), rate\)\n      renderImpulse\(rt60, rate, REVERB\.seed, buffer\.getChannelData\(0\)\)/)
+  assert.doesNotMatch(audio, /impulseLength\(rt60, SYNTH_RATE\)/)
+  // A car's shadow: the buildings the talk layer counts, indexed once, asked of every car in earshot but the driven one.
+  assert.match(engine, /this\.talkBoxes = p\.talkBoxes\n    this\.shadows = boxGrid\(p\.talkBoxes\)\n/)
+  assert.match(engine, /const EARSHOT = VOICE\.maxDistance \* VOICE\.release\n/)
+  const sound = engine.slice(engine.indexOf('  private soundFrame('), engine.indexOf('  private listen('))
+  assert.match(sound, /c\.shade = i === driving \|\| !\(dx \* dx \+ dz \* dz <= EARSHOT \* EARSHOT\) \? 0 : shadowOf\(this\.shadows, ex, ey, ez, c\.x, VOICE\.height, c\.z\)/)
+  assert.match(sound, /const ex = cam\.position\.x, ey = cam\.position\.y, ez = cam\.position\.z\n/, 'from this head: each player of a split screen has their own')
+  // A street's echoes: asked once the head's room is known, of the cars in earshot, for each player's own head.
+  const bounced = engine.slice(engine.indexOf('  private bounced('), engine.indexOf('  /** Walls of the physics realm'))
+  assert.match(bounced, /c\.bounce = !canyon \|\| !\(dx \* dx \+ dz \* dz <= EARSHOT \* EARSHOT\) \? 0 : bounces\(this\.shadows, room, ex, ey, ez, c\.x, VOICE\.height, c\.z\)/)
+  assert.match(bounced, /const room = f\.room, canyon = room !== undefined && room\.kind === 'canyon'/)
+  assert.ok(listen.indexOf('f.room =') < listen.indexOf('this.bounced(f, cam)') && listen.indexOf('this.bounced(f, cam)') < listen.indexOf('this.audio.update(f)'), 'after the room, before the soundscape')
+  const forOther = engine.slice(engine.indexOf('  private listenFor('), engine.indexOf('  private bounced('))
+  assert.ok(forOther.indexOf('f.room =') < forOther.indexOf('this.bounced(f, cam)') && forOther.indexOf('this.bounced(f, cam)') < forOther.indexOf('v.audio.update(f)'))
   // Nothing of this crosses to the worker: the protocol and the realm name no room, no caption, no peer.
   for (const file of ['./simProtocol.ts', './simCore.ts', './physics.worker.ts']) {
     const text = readFileSync(new URL(file, import.meta.url), 'utf8')

@@ -5,13 +5,14 @@
 /**
  * Why does this file exist? It is the one command that builds every shipped form of Crimson Noir: Agent City from this
  * checkout, on the machine that can build it: `npm run build:matrix [-- --targets <ids>|all|host] [--out <dir>]
- * [--dry-run] [--list] [--skip-page]`. Ten targets (TARGETS below): the desktop app for Windows x64 and arm64 (the
- * NSIS installer, the .msi and the bare .exe), Linux x64 and arm64 (.deb, .rpm and .AppImage), macOS (one universal
- * .app and .dmg), the Android .apk, the iOS .ipa, and Crimson Noir OS's UEFI application for x86-64, for aarch64 and
- * for riscv64 (and their bootable media where the media tools are installed). The page (dist/index.html) is built once, for the
- * targets that carry it (the UEFI application does not), and every app is a Tauri 2 shell around it (src-tauri). The
- * version 1.2.0-stable-beta carries a pre-release tag, which WiX and rpm refuse in a version: the .msi takes the
- * numbers alone (1.2.0) and the .rpm the numbers as its Version with the tag in its Release (0.stable.beta), while
+ * [--dry-run] [--list] [--skip-page] [--speech <dir>]`. Ten targets (TARGETS below): the desktop app for Windows x64
+ * and arm64 (the NSIS installer, the .msi and the bare .exe), Linux x64 and arm64 (.deb, .rpm and .AppImage), macOS
+ * (one universal .app and .dmg), the Android .apk, the iOS .ipa, and Crimson Noir OS's UEFI application for x86-64,
+ * for aarch64 and for riscv64 (and their bootable media where the media tools are installed). The page
+ * (dist/index.html) is built once, for the targets that carry it (the UEFI application does not), and every app is a
+ * Tauri 2 shell around it (src-tauri). The
+ * version 1.3.0-stable-beta carries a pre-release tag, which WiX and rpm refuse in a version: the .msi takes the
+ * numbers alone (1.3.0) and the .rpm the numbers as its Version with the tag in its Release (0.stable.beta), while
  * the app inside each says its full version (installerVersion, rpmRelease). Nothing here is signed: the Windows and Linux
  * files run as they are; the macOS app is unsigned (Gatekeeper refuses it at first: `xattr -dr
  * com.apple.quarantine` on the .app, or Privacy & Security › Open Anyway on macOS 15 and later, right-click › Open up
@@ -30,6 +31,12 @@
  *   built, skipped or failed, and why (the workflow's summary reads it).
  * - A target named by hand that this machine cannot build, or that fails, exits 1; under `all` and `host` only a
  *   failed build does.
+ * - `--speech <dir>`: every app carries the speech pack (the folder speechPack.mjs fetch fills): the page and the
+ *   pack are put together in dist-app/ once, after the page is built, and every Tauri step builds from it
+ *   (SPEECH_CONFIG); without it every build is as it was.
+ * The Android project, made afresh by every build (`tauri android init`), gets the two permissions the microphone
+ * needs after its INTERNET line (withMicPermissions), and the signed .apk is read back with aapt2 to show both are
+ * declared (apkPermissions); a build without them fails.
  * What breaks if it is removed? Each platform's build is a page of instructions again, and the release carries only
  * the Windows app and the OS media.
  */
@@ -59,7 +66,7 @@ export const TRIPLES = Object.freeze({
 
 /**
  * The installers' own version for an app version: its three numbers alone. WiX takes major.minor.patch (an optional
- * fourth number) and nothing else, and rpm refuses a hyphen in its Version tag, so 1.2.0-stable-beta is 1.2.0 to
+ * fourth number) and nothing else, and rpm refuses a hyphen in its Version tag, so 1.3.0-stable-beta is 1.3.0 to
  * both; the app inside keeps its full version (the Tauri build is never given this one).
  */
 export function installerVersion(version) {
@@ -70,7 +77,7 @@ export function installerVersion(version) {
 
 /**
  * The .rpm's Release for an app version: `1` for a plain release; for a pre-release, `0.` and its tag with dots
- * (1.2.0-stable-beta: Version 1.2.0, Release 0.stable.beta), so the final 1.2.0 (Release 1) sorts after it, as
+ * (1.3.0-stable-beta: Version 1.3.0, Release 0.stable.beta), so the final 1.3.0 (Release 1) sorts after it, as
  * Fedora's packaging guidelines number pre-releases.
  */
 export function rpmRelease(version) {
@@ -80,7 +87,7 @@ export function rpmRelease(version) {
 
 /**
  * The bare Windows executable's published name: its own name with the version and the architecture
- * (crimson-noir-app_1.2.0-stable-beta_x64.exe), as the installers carry them, so the x64 and arm64 builds never share a
+ * (crimson-noir-app_1.3.0-stable-beta_x64.exe), as the installers carry them, so the x64 and arm64 builds never share a
  * name on a release that carries both (one would replace the other there).
  */
 export function portableName(exe, version, arch) {
@@ -285,6 +292,43 @@ function npmCli() {
 const NO_PAGE_BUILD = JSON.stringify({ build: { beforeBuildCommand: '' } })
 
 /**
+ * The overlay that builds an app from its page folder with the speech pack inside (APP_PAGE: the page and speech/,
+ * which tools/web/speechPack.mjs app writes, every byte checked against the page's pin) and bundles the pack's six
+ * licences beside the app. With `--speech <the pack's folder>` the folder is assembled once, after the page is built,
+ * and every Tauri step of every target that carries the page gets this overlay last among its --config (withSpeech);
+ * without it every build is exactly as before (dist/, no pack), so a local build needs no network.
+ */
+export const SPEECH_CONFIG = 'src-tauri/tauri.speech.conf.json'
+/** The apps' page folder the speech overlay builds from (its build.frontendDist). */
+export const APP_PAGE = 'dist-app'
+
+/**
+ * `steps` with SPEECH_CONFIG after the last --config of every Tauri build and bundle step; any other step (an `init`,
+ * a program that is not Tauri) is left as it is.
+ */
+export function withSpeech(steps) {
+  return steps.map((s) => {
+    if (s.kind !== 'run' || s.cmd !== process.execPath || s.argv?.[0] !== TAURI) return s
+    const last = s.argv.lastIndexOf('--config')
+    if (last < 0) return s
+    return { ...s, argv: [...s.argv.slice(0, last + 2), '--config', SPEECH_CONFIG, ...s.argv.slice(last + 2)] }
+  })
+}
+
+/** A target's steps in this run: its plan, and the speech overlay where `ctx.speech` names a pack and it has a page. */
+export function planOf(t, ctx) {
+  const steps = t.plan(ctx)
+  return ctx.speech && t.page !== false ? withSpeech(steps) : steps
+}
+
+/** The step that writes the apps' page folder from the built page (dist/) and the pack in `speech`. */
+export function appPageStep(speech) {
+  const tool = join(ROOT, 'tools', 'web', 'speechPack.mjs')
+  const page = join(ROOT, 'dist')
+  return step(process.execPath, [tool, 'app', '--from', page, '--speech', speech, '--out', join(ROOT, APP_PAGE)])
+}
+
+/**
  * The ten targets, in the order the plan names them. `hosts`: the operating systems that build it (process.platform);
  * `arch`: the host architecture it needs (process.arch), absent where the host's architecture does not matter (a
  * cross-compiled or interpreted target); `tools`: the programs that must be on PATH; `env`: the variables that must be
@@ -293,7 +337,9 @@ const NO_PAGE_BUILD = JSON.stringify({ build: { beforeBuildCommand: '' } })
  * and the macOS .dmg, each carrying the model); `page`: false for a target that does not carry the page;
  * `unsupported`: the reason no machine builds it yet (none today). A program step may carry `env`, variables set for
  * that program alone (the macOS build's: macEnv). Besides programs, a plan's steps are `need` (a file that must be
- * there, with how to put it there) and `tidy` (folders removed once used).
+ * there, with how to put it there), `tidy` (folders removed once used), and the Android build's own three:
+ * `android-mic` (the microphone's permissions into the generated manifest), `sign-apk` and `apk-permissions` (the
+ * signed .apk's permissions read back).
  */
 export const TARGETS = Object.freeze([
   {
@@ -351,8 +397,10 @@ export const TARGETS = Object.freeze([
     plan: () => [
       rustupTarget(TRIPLES.android),
       tauriInit('android'),
+      { kind: 'android-mic' },
       fetches(tauri('android', 'build', '--ci', '--config', NO_PAGE_BUILD, '--apk', '--target', 'aarch64')),
       { kind: 'sign-apk' },
+      { kind: 'apk-permissions' },
     ],
     collect: ({ out }) => globs(join(out, 'android-apk'), (n) => n.endsWith('.apk')),
     note: 'WebGPU in the Android System WebView needs Android 12 or later and a current WebView; not run on a phone yet',
@@ -529,7 +577,80 @@ function zipDir(dir, outDir, name) {
   return zip
 }
 
-/** The newest build-tools folder of the Android SDK (apksigner and zipalign live there). */
+/**
+ * The two permissions the Android app needs for the microphone. When the page opens it, the web view (wry 0.57.0,
+ * RustWebChromeClient.kt) asks Android for both at run time and gives the page the microphone only if both are
+ * granted; Android refuses a run-time request for a permission the manifest does not declare. Tauri's template
+ * declares INTERNET alone, and `tauri android init` writes the project afresh on every build, so the build adds these
+ * (withMicPermissions) between the two.
+ */
+export const MIC_PERMISSIONS = Object.freeze(['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'])
+
+/** The manifest of the Android project `tauri android init` writes (gitignored: src-tauri/.gitignore). */
+export const ANDROID_MANIFEST = 'src-tauri/gen/android/app/src/main/AndroidManifest.xml'
+
+/** Pure. Whether a manifest declares `permission` with a <uses-permission> element. */
+function declares(xml, permission) {
+  return new RegExp(`<uses-permission\\s+android:name="${permission.replace(/\./g, '\\.')}"`).test(xml)
+}
+
+/**
+ * Pure. The manifest with each of MIC_PERMISSIONS it does not declare yet declared on a line of its own after the
+ * template's INTERNET line, in that line's indentation and line ending; a manifest that declares both comes back as it
+ * was, so a second run changes nothing. It throws when there is a permission to add and no INTERNET line to add it
+ * after: Tauri's template changed, and the anchor here must be looked at again.
+ */
+export function withMicPermissions(xml) {
+  const missing = MIC_PERMISSIONS.filter((p) => !declares(xml, p))
+  if (missing.length === 0) return xml
+  const anchor = /^([ \t]*)<uses-permission\s+android:name="android\.permission\.INTERNET"\s*\/>[ \t]*(\r?\n)/m.exec(xml)
+  if (!anchor) throw new Error(`${ANDROID_MANIFEST} has no <uses-permission android:name="android.permission.INTERNET" /> line to declare the microphone's permissions after: Tauri's template changed (tools/build/matrix.mjs withMicPermissions)`)
+  const [line, indent, eol] = anchor
+  const at = anchor.index + line.length
+  return `${xml.slice(0, at)}${missing.map((p) => `${indent}<uses-permission android:name="${p}" />${eol}`).join('')}${xml.slice(at)}`
+}
+
+/** Pure. The permissions an .apk asks for, from what `aapt2 dump permissions` prints (`uses-permission: name='...'`). */
+export function dumpedPermissions(text) {
+  return [...text.matchAll(/^uses-permission(?:-sdk-23)?: name='([^']+)'/gm)].map((m) => m[1])
+}
+
+/** Pure. Each of MIC_PERMISSIONS an .apk's permissions (dumpedPermissions) leave out. */
+export function missingMicPermissions(permissions) {
+  return MIC_PERMISSIONS.filter((p) => !permissions.includes(p))
+}
+
+/** The microphone's permissions into the generated Android manifest (withMicPermissions), written only if changed. */
+function micManifest() {
+  const path = join(ROOT, ANDROID_MANIFEST)
+  if (!existsSync(path)) throw new Error(`${ANDROID_MANIFEST} is missing: \`tauri android init\` did not write the project`)
+  const xml = readFileSync(path, 'utf8')
+  const next = withMicPermissions(xml)
+  if (next !== xml) writeFileSync(path, next)
+  console.log(`    ${next === xml ? 'already declared' : 'declared'}: ${MIC_PERMISSIONS.join(', ')}`)
+}
+
+/**
+ * Every signed .apk in the output folder read back with aapt2 (`aapt2 dump permissions`, from the build-tools folder
+ * signApk uses): it throws unless each declares both of MIC_PERMISSIONS.
+ */
+function apkPermissions(ctx) {
+  const tools = buildTools(process.env.ANDROID_HOME)
+  if (!tools) throw new Error(`no build-tools under ${process.env.ANDROID_HOME}: sdkmanager "build-tools;35.0.0"`)
+  const aapt2 = join(tools, `aapt2${WINDOWS ? '.exe' : ''}`)
+  const apks = globs(join(ctx.out, 'android-apk'), (n) => n.endsWith('.apk'))
+  if (apks.length === 0) throw new Error('no signed .apk to read the permissions of')
+  for (const [apk, name] of apks) {
+    const r = run(aapt2, ['dump', 'permissions', apk], { capture: true })
+    if (!r.ok) throw new Error(`aapt2 dump permissions failed on ${name}: ${(r.err || r.out).trim().slice(0, 400)}`)
+    const found = dumpedPermissions(r.out)
+    console.log(`    ${name}: ${found.join(', ') || 'no permissions'}`)
+    const missing = missingMicPermissions(found)
+    if (missing.length) throw new Error(`${name} does not declare ${missing.join(' and ')}: the microphone would be refused on Android`)
+  }
+}
+
+/** The newest build-tools folder of the Android SDK (apksigner, zipalign and aapt2 live there). */
 function buildTools(sdk) {
   const dir = join(sdk, 'build-tools')
   if (!existsSync(dir)) return null
@@ -584,6 +705,15 @@ function walk(dir) {
     if (statSync(p).isDirectory()) out.push(...walk(p))
   }
   return out
+}
+
+/** The apps' page folder (appPageStep), after the page: the page and the pack in `speech`, checked. */
+function assembleAppPage(speech, dryRun) {
+  const s = appPageStep(speech)
+  console.log(`  page: ${show(s.cmd, s.argv)}`)
+  if (dryRun) return
+  const r = run(s.cmd, s.argv)
+  if (!r.ok) throw new Error(`the apps' page folder (${APP_PAGE}/) could not be assembled with the speech pack`)
 }
 
 /** The page: tsc -b, then vite build, as `npm run build` runs them, under this Node. */
@@ -647,7 +777,8 @@ export function main(argv) {
   const arg = (name) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined }
   const flag = (name) => argv.includes(`--${name}`)
   if (flag('help') || argv.includes('-h')) {
-    console.log('usage: node tools/build/matrix.mjs [--list] [--targets <id,...>|all|host] [--out <dir>] [--dry-run] [--skip-page] [--summary <reports dir>]')
+    console.log('usage: node tools/build/matrix.mjs [--list] [--targets <id,...>|all|host] [--out <dir>] [--dry-run] '
+      + '[--skip-page] [--speech <the speech pack\'s folder>] [--summary <reports dir>]')
     return 0
   }
   if (flag('list')) { for (const l of listLines()) console.log(l); return 0 }
@@ -658,7 +789,13 @@ export function main(argv) {
   let selected
   try { selected = select(arg('targets')) } catch (e) { console.error(e.message); return 1 }
   const media = !WINDOWS && ['sh', 'mformat', 'sgdisk', 'xorriso'].every(onPath)
-  const ctx = { out, version, media, dryRun }
+  const speechAt = arg('speech')
+  if (flag('speech') && (!speechAt || speechAt.startsWith('--'))) {
+    console.error('--speech needs the speech pack\'s folder (node tools/web/speechPack.mjs fetch --to <dir> fills it)')
+    return 1
+  }
+  const speech = speechAt ? resolve(speechAt) : null
+  const ctx = { out, version, media, dryRun, speech }
   const results = []
   let failed = false
   const todo = []
@@ -676,6 +813,7 @@ export function main(argv) {
       if (flag('skip-page')) console.log('  page: kept (--skip-page)')
       else if (todo.every((t) => t.page === false)) console.log('  page: not needed (no target here carries it)')
       else buildPage(dryRun)
+      if (speech && todo.some((t) => t.page !== false)) assembleAppPage(speech, dryRun)
     } catch (e) {
       console.error(`::error::${e.message}`)
       return 1
@@ -685,7 +823,7 @@ export function main(argv) {
     console.log(`${t.id}:`)
     const files = []
     try {
-      for (const s of t.plan(ctx)) {
+      for (const s of planOf(t, ctx)) {
         if (s.kind === 'run') {
           console.log(`  ${show(s.cmd, s.argv, s.cwd)}`)
           for (const [k, v] of Object.entries(s.env ?? {})) console.log(`    with ${k}=${v}`)
@@ -699,9 +837,15 @@ export function main(argv) {
         } else if (s.kind === 'tidy') {
           console.log(`  remove ${s.what}`)
           if (!dryRun) for (const p of s.paths()) { rmSync(p, { recursive: true, force: true }); console.log(`    removed ${relative(ROOT, p)}`) }
+        } else if (s.kind === 'android-mic') {
+          console.log(`  declare the microphone's permissions in ${ANDROID_MANIFEST}`)
+          if (!dryRun) micManifest()
         } else if (s.kind === 'sign-apk') {
           console.log('  sign the .apk (zipalign, apksigner)')
           if (!dryRun) signApk(ctx)
+        } else if (s.kind === 'apk-permissions') {
+          console.log('  read the signed .apk\'s permissions back (aapt2 dump permissions): the microphone\'s two must be there')
+          if (!dryRun) apkPermissions(ctx)
         }
       }
       if (!dryRun) {

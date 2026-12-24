@@ -116,9 +116,10 @@ const CORE = [
   { name: 'haptics', usage: 'haptics [on|off]', summary: "controller rumble and phone vibration: the guardrails' feel and a check's tap (the triggers' resistance stays)" },
   { name: 'ping', usage: 'ping [go|look|gather|wait|clear]', summary: 'mark where you look for your swarm (view-only; shown on the minimap and captioned; Q); alone, the marks standing' },
   { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, hair, curl, headwear, facial hair, hearing devices, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
+  { name: 'car', usage: 'car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]', summary: "your car builds from the workshop: paint, wheels, stance, body kit, lights and vinyl for the car at the wheel (or the body style car style names); a part is bought once and fits every car that can take it" },
   { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice and look; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
   { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
-  { name: 'mic', usage: 'mic [on|off]', summary: "the microphone: the HUD's pill, the on-device voice detector and barge-in over Sloane; open as the city starts unless you muted it, and mute releases the device (V, the right stick's click, the pill, the touch Menu)" },
+  { name: 'mic', usage: 'mic [on|off]', summary: "the microphone: the HUD's pill, the on-device voice detector and barge-in over Sloane; on a first visit, in a browser or an app, it opens as the city starts; after that it opens at the start if you left it on, and mute releases the device (V, the right stick's click, the pill, the touch Menu)" },
   { name: 'access', usage: 'access [contrast auto|high|normal|vision none|protan|deutan|tritan|text 100|125|150|175|200|captions normal|large|huge|dwell on|off|scan on|off|pad both|left|right|announce on|off|keys auto|on|off|fade on|off|glass auto|on|off|reset]', summary: 'accessibility: high contrast for every card, a colour-vision filter over the frame (protan, deutan, tritan), the text size of every card, the caption size, the dwell click, single-switch scanning, a one-handed pad layout, the screen reader\'s lines, the on-screen keys, the interface resting while nothing needs it, the glass blurred or solid; kept between visits (?contrast= ?vision= ?ui= ?captions= ?dwell= ?scan= ?pad= ?announce= ?keys= ?fade= ?glass= for one visit)' },
   { name: 'lang', usage: 'lang [list|auto|<tag>]', summary: "the language of the page's words: the device's own by default, or one you pick (kept between visits; ?lang= for one visit); list shows each with how much of it is translated" },
   { name: 'goal', usage: 'goal <words...>', summary: 'tell the city a goal in plain words, as you would tell Sloane: what can be done now is done, the rest is explained' },
@@ -1027,6 +1028,20 @@ export const LOOK_TATTOO_ARGS = [
 /** The eight inks by name (tattoo.ts TATTOO_INKS), sorted: one ink colours every zone of a look. */
 export const LOOK_INK_ARGS = ['black', 'brick red', 'forest green', 'gold leaf', 'grey wash', 'indigo', 'luminescent', 'white'] as const
 const LOOK_ACTIONS = ['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'] as const
+/**
+ * `car`'s words, written out here because the console imports nothing of the city's at runtime (commands.test.ts holds
+ * each list to its source): a build's slots (carBuild.ts BUILD_SLOT_NAMES), the presets' ids (BUILD_PRESETS) and the
+ * body styles' ids (car.ts VEHICLE_KINDS).
+ */
+export const CAR_SLOT_ARGS = [
+  'paint', 'finish', 'accent', 'twoTone', 'trim', 'glass', 'cabin', 'rim', 'rimSize', 'rimFinish', 'rimLip', 'tyre', 'caliper', 'cap', 'ride', 'camber', 'track',
+  'frontBumper', 'rearBumper', 'skirts', 'bonnet', 'spoiler', 'roof', 'flares', 'exhaust', 'partFinish', 'headlamp', 'tailLamp', 'running', 'glow', 'glowMode', 'cabinGlow',
+  'vinyl', 'vinylColour', 'vinylFinish', 'vinyl2', 'vinyl2Colour', 'vinyl2Finish',
+] as const
+export const CAR_PRESET_ARGS = ['stock', 'executive', 'crimson-noir', 'track', 'show', 'chameleon', 'overland', 'heritage'] as const
+export const CAR_STYLE_ARGS = ['sedan', 'pod', 'van', 'coach', 'courier', 'suv', 'coupe', 'utility', 'truck', 'agv', 'forklift'] as const
+/** `car`'s own first words; a slot's name is the other first word it takes. */
+const CAR_ACTIONS = ['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'] as const
 /** The words `lang` completes: auto, list and every offered language's tag (src/lang/locales.ts offered()), sorted by
  *  code unit. The console does not import the catalogs; commands.test.ts pins this list to them. */
 export const LANG_ARGS = ['auto', 'de', 'en', 'es', 'fr', 'list', 'pt-BR'] as const
@@ -1046,6 +1061,9 @@ const ARGS: Record<string, readonly string[]> = {
   haptics: ['off', 'on'],
   ping: ['clear', ...PING_KINDS],
   look: [...LOOK_ACTIONS, ...LOOK_SLOT_ARGS].sort(),
+  car: [...CAR_ACTIONS, ...CAR_SLOT_ARGS].sort(),
+  'car style': ['auto', ...CAR_STYLE_ARGS].sort(),
+  'car preset': [...CAR_PRESET_ARGS].sort(),
   agent: ['dismiss', 'forget', 'hire', 'new', 'voices'],
   sloane: ['off', 'on', 'say', 'voice', 'voices'],
   mic: ['off', 'on'],
@@ -2048,6 +2066,27 @@ const HANDLERS: Record<Name, Handler> = {
     const change = lookChange(a, args.slice(1))
     if (typeof change === 'string') return fail(change)
     return { lines: l.set(change).map(out) }
+  },
+
+  // The operator's car builds (carConsole.ts): the body style at the wheel, or the one `car style` named.
+  car(args, b) {
+    const c = b.car
+    if (!c) throw new Error('car not available on this bridge')
+    const a = args[0] ?? 'show'
+    const rest = args.slice(1)
+    if (a === 'show') return { lines: c.show(rest.length ? rest.join(' ') : undefined).map(out) }
+    if (a === 'style') return rest.length ? { lines: c.style(rest.join(' ')).map(out) } : fail(`usage: car style <${CAR_STYLE_ARGS.join('|')}|auto>`)
+    if (a === 'parts') return rest.length > 1 ? fail('usage: car parts [<slot>]') : { lines: c.parts(rest[0]).map(out) }
+    if (a === 'buy') return rest.length === 1 ? fail('usage: car buy [<slot> <n|name>]') : { lines: c.buy(rest[0], rest.length > 1 ? rest.slice(1).join(' ') : undefined).map(out) }
+    if (a === 'reset') return rest.length ? fail(usage('car')) : { lines: c.set({ kind: 'reset' }).map(out) }
+    if (a === 'random') {
+      if (rest.length > 1) return fail(usage('car'))
+      if (rest.length && !/^\d{1,9}$/.test(rest[0])) return fail(`car: the seed must be a number, not '${rest[0]}'`)
+      return { lines: c.set({ kind: 'random', seed: rest.length ? Number(rest[0]) : Number.NaN }).map(out) }
+    }
+    if (a === 'preset') return rest.length ? { lines: c.set({ kind: 'preset', name: rest.join(' ') }).map(out) } : fail(`usage: car preset <${CAR_PRESET_ARGS.join('|')}>`)
+    if (a === 'code') return rest.length === 1 ? { lines: c.set({ kind: 'code', code: rest[0] }).map(out) } : fail('usage: car code <CN-XXXXX-...>')
+    return rest.length ? { lines: c.set({ kind: 'slot', slot: a, value: rest.join(' ') }).map(out) } : fail(`usage: car ${a} <n|name> (car parts lists the slots)`)
   },
 
   /** The roster (08_Swarm/roster.ts). A raw line: names and roles keep their spaces. */

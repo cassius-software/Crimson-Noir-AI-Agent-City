@@ -110,6 +110,9 @@ test('the Nightglass parser points a failed scene at the scenes, a corpus messag
   assert.deepEqual(parseNightglass('nightglass: quads ok (1 picture, max 0; 39 ms)\nnightglass: texel-extent deferred (fails on x)\n').map((f) => f.test), ['page-nightglass'], 'nothing it knows: the tail, as an unknown check')
   const none = parseNightglass('nightglass: no Chrome or Chromium found (set CHROME=/path/to/chrome or pass --chrome)\n')
   assert.deepEqual(none, [{ check: 'page-nightglass', test: 'page-nightglass', message: 'nightglass: no Chrome or Chromium found (set CHROME=/path/to/chrome or pass --chrome)', file: null, line: null }])
+  // A scene that failed because the page did not open the device with a feature the adapter offers points at the page.
+  const unopened = parseNightglass('nightglass: depth FAIL (unclipped depth16: the GPU run has no such picture; the adapter offers depth-unclipped, and the page did not open the device with it; 30 ms; rules: A3)\n')
+  assert.deepEqual(unopened.map((f) => [f.test, f.file]), [['depth', 'src/01_Initialize_World/nightglassCheck.ts']])
   // Two runs of the same failure, their times apart, have one signature.
   assert.equal(signature(parseNightglass(NIGHTGLASS)), signature(parseNightglass(NIGHTGLASS.replace('1414 ms', '1502 ms').replace('20001 ms', '20004 ms'))))
 })

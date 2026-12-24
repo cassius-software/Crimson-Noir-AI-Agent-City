@@ -139,6 +139,7 @@ test('which commands earn: doing something does, reading the city does not', () 
     ['say', ['design: hello'], 5], ['sloane', ['say hello'], 5],
     ['rain', ['on'], 6], ['ghost', ['off'], 6], ['time', ['21:00'], 6], ['xr', ['vr'], 6], ['record', ['start'], 6],
     ['look', ['preset', 'navy', 'suit'], 7], ['look', ['random'], 7],
+    ['car', ['paint', 'crimson'], 7], ['car', ['buy', 'spoiler', 'lip'], 7], ['car', ['preset', 'track'], 7], ['car', ['reset'], 7],
   ]
   for (const [name, args, skill] of earns) assert.equal(commandSkill(name, args), skill, `${name} ${args.join(' ')}`)
   const reads: [string, string[]][] = [
@@ -150,7 +151,7 @@ test('which commands earn: doing something does, reading the city does not', () 
     ['recruit', ['rust']], ['recruit', ['listen']], ['ask', []], ['ask', ['provider claude']],
     ['ask', ['connect claude http://127.0.0.1:1']], ['ask', ['server http://127.0.0.1:11434']], ['ping', []], ['ping', ['clear']],
     ['say', ['voice anna']], ['sloane', ['voices']], ['rain', []], ['ghost', []], ['time', []], ['xr', []], ['xr', ['off']],
-    ['record', ['stop']], ['look', []], ['look', ['show']], ['help', []], ['stats', []], ['progress', []], ['progress', ['reroll']],
+    ['record', ['stop']], ['look', []], ['look', ['show']], ['car', []], ['car', ['show']], ['car', ['parts', 'rim']], ['car', ['style', 'coupe']], ['help', []], ['stats', []], ['progress', []], ['progress', ['reroll']],
     ['goal', ['fix the build']], ['operator', ['unlock']], ['map', ['city']], ['haptics', ['off']],
   ]
   for (const [name, args] of reads) assert.equal(commandSkill(name, args), -1, `${name} ${args.join(' ')}`)

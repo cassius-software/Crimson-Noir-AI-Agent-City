@@ -24,7 +24,10 @@ import {
   ASK_MS, DEAD_LOADS, JOIN_MS, LOAD_MS, READ_MS, RETRY_MS, STALL_MS, SpeechEngine, TRIES, WAITING_MAX, speechNote, speechWord,
   type Heard, type SpeechPhase, type SpeechReply, type SpeechRequest, type SpeechState, type SpeechWorkerLike,
 } from './speechEngine.ts'
-import { SPEECH_MANIFEST, SPEECH_PACK, speechManifestText, type SpeechFile, type SpeechPackPin, type SpeechRole, type SpeechStore } from './speechPack.ts'
+import {
+  APP_NO_SPEECH, SPEECH_MANIFEST, SPEECH_PACK, speechManifestText, type SpeechFile, type SpeechPackPin, type SpeechRole,
+  type SpeechStore,
+} from './speechPack.ts'
 
 const sha = (b: Uint8Array | ArrayBuffer): string => createHash('sha256').update(new Uint8Array(b)).digest('hex')
 /** Lets every settled promise's continuation run (the engine awaits the keep, the site and the worker in turn). */
@@ -122,7 +125,7 @@ interface Rig {
   opts: { served: boolean; makeWorker: (() => FakeWorker) | null }
 }
 
-function rig(o: { store?: boolean; kept?: SpeechRole[] } = {}): Rig {
+function rig(o: { store?: boolean; kept?: SpeechRole[]; app?: boolean } = {}): Rig {
   const { pin, data } = tinyPack()
   const time = clock()
   const asked: string[] = []
@@ -157,8 +160,8 @@ function rig(o: { store?: boolean; kept?: SpeechRole[] } = {}): Rig {
     worker: () => { const w = opts.makeWorker ? opts.makeWorker() : new FakeWorker(); workers.push(w); return w },
     served: () => opts.served,
     store: o.store === false ? undefined : store,
-    link: () => link.value,
-    unknown: () => unknown.value,
+    // An app (App.tsx PAGE_SPEECH): its own words for no pack, and no wait for the connection (the pack is inside it).
+    ...(o.app ? { none: APP_NO_SPEECH } : { link: () => link.value, unknown: () => unknown.value }),
     pin,
     now: time.now,
     setTimeout: time.setTimeout,
@@ -339,7 +342,7 @@ test('no pack on this site is final for the visit: a copy not served with one (a
   file.opts.served = false
   assert.equal(file.engine.served, false)
   const s = await file.engine.start()
-  assert.deepEqual([s.phase, s.detail], ['absent', 'only the web copy has one'])
+  assert.deepEqual([s.phase, s.detail], ['absent', 'only the web copy and the apps carry one'])
   assert.deepEqual([file.asked, file.ops], [[], []], 'nothing is asked or read')
   for (const manifest of [() => new Response('nope', { status: 404 }), () => new Response(speechManifestText(SPEECH_PACK)), () => new Response('<html></html>')]) {
     const r = rig()
@@ -356,6 +359,33 @@ test('no pack on this site is final for the visit: a copy not served with one (a
     r.engine.stop()
     assert.equal(r.engine.phase, 'absent', 'a stop does not forget it')
   }
+})
+
+const APP_TEST = 'an app built without the pack says so in its own words, not the web copy\'s; an app with it gets it '
+  + 'unasked, on any connection'
+test(APP_TEST, async () => {
+  // The shell's answer (desktopShell.ts shellSpeechFetch: a 404) or the page folder's fallback (index.html, which
+  // Tauri answers for a file it does not hold on http://tauri.localhost): no manifest of the pin either way.
+  const page = (): Response => new Response('<!doctype html><html></html>')
+  for (const manifest of [() => new Response(null, { status: 404 }), page]) {
+    const r = rig({ app: true })
+    r.serve.manifest = manifest
+    const a = await r.engine.start()
+    assert.deepEqual([a.phase, a.detail], ['absent', APP_NO_SPEECH])
+    assert.equal(r.engine.word(),
+      'words: this page has no speech pack beside it (this build of the app carries no speech pack)')
+    assert.notEqual(r.engine.word(), rig().engine.word(), 'not the web copy\'s sentence')
+    assert.equal(speechNote(r.engine.state), '')
+    await r.engine.start(true)
+    assert.deepEqual(r.asked, ['speech/manifest.json'], 'not asked again')
+  }
+  assert.equal(APP_NO_SPEECH, 'this build of the app carries no speech pack')
+  // With the pack inside it: no hold for mobile data or a data saver, so the city's own open gets it.
+  const r = rig({ app: true })
+  r.link.value = { ...CELLULAR, saveData: true }
+  r.unknown.value = 'a guess'
+  assert.equal((await r.engine.start()).phase, 'ready', 'neither is asked in an app')
+  assert.deepEqual(r.asked, ['speech/manifest.json', ...r.pin.files.map((f) => `speech/${f.file}`)])
 })
 
 test('a site that could not say just now is asked again later, no sooner than after a failure', async () => {
