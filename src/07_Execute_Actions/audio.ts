@@ -104,6 +104,8 @@ export interface SoundscapeOptions {
   beds?: number
   /** Where the limiter goes (default: the context's destination). */
   output?: AudioNode
+  /** The output is a small speaker, a phone's or a tablet's own (LEVEL.small): the lows come off and the rest is lifted. */
+  small?: boolean
 }
 
 /**
@@ -479,6 +481,55 @@ export function muffle(walls: number): { cutoff: number; gain: number } {
   return transmissionLoss(walls, 'masonry')
 }
 
+/**
+ * The city's air: the roar of the traffic too far away to be given a voice, which a street is never without. One
+ * rendered loop (renderAir) played by two beds at different rates, so they never line up, one to the east of the
+ * listener and one to the west: turning the head turns the city. They join the bus as everything outdoors does, so a
+ * cabin muffles them, and a night keeps only a share. The air is the ground the other sounds stand on: it is not
+ * counted among status().voices and is not captioned.
+ */
+export const AIR = {
+  /** The loop, s; the band its roar lies in, Hz (a road heard from far off sits under 1 kHz); how deep its swell goes. */
+  seconds: 8,
+  low: 90,
+  high: 900,
+  swell: 0.25,
+  /** The crossfade that closes the loop, s. */
+  seam: 0.25,
+  /** How far east and west of the listener the two beds stand, m (their panners' reference distance: no loss). */
+  distance: 40,
+  /** Each bed's playback rate; as many beds as rates. */
+  rates: [0.94, 1.07],
+  /** Its level by day before the master (the loop has unit power), and the share of it a night keeps. */
+  level: 0.0028,
+  night: 0.5,
+  /** Seconds its level takes to follow the hour and the cabin. */
+  glide: 0.8,
+} as const
+
+/**
+ * The way out, between the master and the limiter. A street is tens of decibels quieter than a cabin with its engine
+ * running, and a loudspeaker has no such range to give: before this stage the city on foot reached the output about
+ * 54 dB under full level, which no phone plays and few rooms let through. The leveller is a compressor with a low
+ * threshold and a gentle ratio that listens slowly: it leaves the loud passages near where they were and brings the
+ * quiet ones up (the node adds its own make-up gain), as an ear settles into a quiet street. A small speaker (a
+ * phone's or a tablet's, SoundscapeOptions.small) plays next to nothing under a few hundred hertz, so there the lows
+ * are taken off before the leveller, which would otherwise hold everything down for a rumble nobody hears, and the
+ * result is lifted. Six speakers have no leveller (the node takes two channels): their master is trimmed up instead.
+ */
+export const LEVEL = {
+  threshold: -50,
+  knee: 12,
+  ratio: 4,
+  attack: 0.05,
+  release: 0.8,
+  small: { cut: 110, lift: 2 },
+  six: 2.5,
+} as const
+
+/** The meter at the graph's exit (Soundscape.level): how many samples one reading takes in. */
+export const METER = 2048
+
 /** Sample rate of the pre-rendered buffers (≥ 22.05 kHz for older WebKit; everything synthesized sits below 7 kHz). */
 export const SYNTH_RATE = 24000
 const SPEED_OF_SOUND = 343
@@ -637,6 +688,72 @@ export function murmurLayout(lx: number, lz: number, out: Float32Array | number[
 export function murmurSwell(t: number, i: number): number {
   const w = 0.6 * Math.sin(2 * Math.PI * 0.07 * t + i * 1.9) + 0.4 * Math.sin(2 * Math.PI * 0.19 * t + i * 4.1)
   return 0.775 + 0.225 * w
+}
+
+/** The air's level 0..1 for the hour: whole by day, AIR.night of it in the dead of night. */
+export function airLevel(daylight: number): number {
+  return AIR.night + (1 - AIR.night) * clamp01(daylight)
+}
+
+/** Samples in the air's loop at `sampleRate`. */
+export function airLength(sampleRate: number): number {
+  return Math.round(sampleRate * AIR.seconds)
+}
+
+/**
+ * The air's loop: noise through a high-pass at AIR.low and two low-passes at AIR.high (a far road's roar, with no
+ * hiss on top of it), swelling slowly by AIR.swell, at unit power. The swell runs a whole number of times through the
+ * loop and the seam is an equal-power crossfade into what the noise did next, so `out` loops without a click.
+ */
+export function renderAir(out: Float32Array, sampleRate: number, seed: number): void {
+  const n = out.length
+  if (n === 0) return
+  const rng = createRng(seed)
+  const seam = Math.min(n, Math.round(sampleRate * AIR.seam))
+  const settle = Math.round(sampleRate * 0.1)
+  const lowpass = 1 - Math.exp((-2 * Math.PI * AIR.high) / sampleRate), highpass = 1 - Math.exp((-2 * Math.PI * AIR.low) / sampleRate)
+  const tail = new Float32Array(seam)
+  let a = 0, b = 0, under = 0
+  for (let i = -settle; i < n + seam; i++) {
+    const white = rng() * 2 - 1
+    a += lowpass * (white - a)
+    b += lowpass * (a - b)
+    under += highpass * (b - under)
+    const y = b - under
+    if (i < 0) continue
+    if (i < n) out[i] = y
+    else tail[i - n] = y
+  }
+  // What followed the loop's end is faded out over the loop's start as the start fades in: the end runs on into it.
+  for (let i = 0; i < seam; i++) {
+    const t = (i + 0.5) / seam
+    out[i] = out[i] * Math.sin((t * Math.PI) / 2) + tail[i] * Math.cos((t * Math.PI) / 2)
+  }
+  let power = 0
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * 2 * Math.PI
+    out[i] *= 1 + AIR.swell * (0.6 * Math.sin(t + 0.7) + 0.4 * Math.sin(3 * t + 2.1))
+    power += out[i] * out[i]
+  }
+  const k = power > 0 ? 1 / Math.sqrt(power / n) : 0
+  for (let i = 0; i < n; i++) out[i] *= k
+}
+
+/**
+ * A reading of the meter: the mean (root mean square) and the peak of `samples` in dB relative to full level,
+ * floored at −120 (silence, or a sample that is not a number, which counts as nothing).
+ */
+export function levelOf(samples: ArrayLike<number>): { rms: number; peak: number } {
+  let sum = 0, peak = 0
+  for (let i = 0; i < samples.length; i++) {
+    const v = samples[i]
+    if (!(v === v)) continue
+    sum += v * v
+    const m = v < 0 ? -v : v
+    if (m > peak) peak = m
+  }
+  const db = (x: number): number => (x > 1e-6 ? 20 * Math.log10(x) : -120)
+  return { rms: samples.length > 0 ? db(Math.sqrt(sum / samples.length)) : -120, peak: db(peak) }
 }
 
 const topCar = new Int32Array(MAX_VOICES)
@@ -1223,6 +1340,13 @@ interface Bed {
   source: AudioBufferSourceNode | null
 }
 
+/** One bed of the city's air (AIR): its loop, playing from the moment the graph is built, its level and its place. */
+interface Air {
+  pan: Spatial
+  gain: Knob
+  source: AudioBufferSourceNode
+}
+
 interface Tone {
   axis: 'ew' | 'ns'
   buffer: AudioBuffer
@@ -1316,6 +1440,11 @@ interface Graph {
   /** What leaves for the output: the limiter, or a surround output's six channels (`six`) with a limiter a pair. */
   exit: AudioNode
   six: boolean
+  /** The master's make-up gain: MASTER_TRIM, and LEVEL.six times it on six speakers, which have no leveller. */
+  trim: number
+  /** The meter at the exit (level()), where the browser has an AnalyserNode. */
+  meter: AnalyserNode | null
+  air: Air[]
   voices: CarVoice[]
   /** Each powertrain's three waves (engine, exhaust, whine); a motor has no exhaust (null: the oscillator keeps its last, at no level). */
   waves: Readonly<Record<PowertrainId, readonly [PeriodicWave, PeriodicWave | null, PeriodicWave]>>
@@ -1378,6 +1507,8 @@ export class Soundscape {
   private readonly voiceCount: number
   private readonly bedCount: number
   private readonly output: AudioNode | null
+  /** Whether the output is taken for a small speaker (SoundscapeOptions.small; LEVEL.small): read by the browser check. */
+  readonly small: boolean
   private murmur = 0
   /**
    * The host's one listener for every sound's start, change and stop (captions.ts CaptionTrack.push), called with a
@@ -1419,6 +1550,7 @@ export class Soundscape {
     this.voiceCount = poolSize(opts.voices, VOICE.count, MAX_VOICES)
     this.bedCount = poolSize(opts.beds, MURMUR.sources, MURMUR.sources)
     this.output = opts.output ?? null
+    this.small = opts.small === true
     this.slots = new Int32Array(this.voiceCount).fill(-1)
     this.age = new Float32Array(this.voiceCount)
     this.spaceHead = opts.space === 'head' ? { on: false, cut: false, ring: false, at: this.listenerAt, basis: this.basis, out: { x: 0, y: 0, z: 0 } } : null
@@ -1680,6 +1812,14 @@ export class Soundscape {
     rv?.beds.glide(wet * eavesdrop(MURMUR.spread, 0).reverbSend, now, REVERB.glide)
     this.captionMurmur(g.babbleJob ? 0 : level * outside, now)
 
+    // The city's air, east and west of the head at its own height: lower at night, and in a cabin with the rest.
+    const airNow = airLevel(f.daylight) * AIR.level * outside
+    for (let i = 0; i < g.air.length; i++) {
+      const a = g.air[i]
+      a.pan.place(L.x + (i % 2 === 0 ? AIR.distance : -AIR.distance), L.y, L.z, now, 0.3)
+      a.gain.glide(airNow, now, AIR.glide)
+    }
+
     if (Number.isFinite(f.intersection.x + f.intersection.z)) {
       g.tonePan.place(f.intersection.x, APS.height, f.intersection.z, now, 0.05)
       rv?.tones.glide(wet * eavesdrop(Math.hypot(f.intersection.x - L.x, f.intersection.z - L.z), 0).reverbSend, now, REVERB.glide)
@@ -1893,7 +2033,7 @@ export class Soundscape {
     const ctx = this.ctx, g = this.graph
     if (!ctx || !g || ctx.state === 'closed') return
     const now = ctx.currentTime
-    g.master.glide(on ? volumeToGain(this.volume) * MASTER_TRIM : 0, now, 0.05)
+    g.master.glide(on ? volumeToGain(this.volume) * g.trim : 0, now, 0.05)
     clearTimeout(this.suspendTimer)
     this.suspendTimer = undefined
     if (on) {
@@ -1908,7 +2048,7 @@ export class Soundscape {
   setVolume(v: number): void {
     this.volume = clamp01(Number.isFinite(v) ? v : 0)
     const ctx = this.ctx, g = this.graph
-    if (ctx && g && this.enabled) g.master.glide(volumeToGain(this.volume) * MASTER_TRIM, ctx.currentTime, 0.05)
+    if (ctx && g && this.enabled) g.master.glide(volumeToGain(this.volume) * g.trim, ctx.currentTime, 0.05)
   }
 
   /**
@@ -2228,6 +2368,18 @@ export class Soundscape {
     return { state, voices, hrtf: g?.hrtf ?? false, volume: this.volume }
   }
 
+  /**
+   * What the output is being given at this moment: the mean and the peak of the last METER samples at the graph's
+   * exit, after the limiter, in dB relative to full level (levelOf). Null while nothing sounds (not running) or where
+   * the browser has no AnalyserNode. status() says the sound runs; this says whether there is anything to hear.
+   */
+  level(): { rms: number; peak: number } | null {
+    const g = this.graph, ctx = this.ctx
+    if (!g || !g.meter || !ctx || ctx.state !== 'running' || !this.enabled) return null
+    g.meter.getFloatTimeDomainData(METERED)
+    return levelOf(METERED)
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -2252,6 +2404,7 @@ export class Soundscape {
       g.babbleJob = null
       for (const v of g.voices) for (const s of v.sources) stopQuietly(s)
       for (const b of g.beds) if (b.source) stopQuietly(b.source)
+      for (const a of g.air) stopQuietly(a.source)
       if (g.tones.ew.source) stopQuietly(g.tones.ew.source)
       if (g.tones.ns.source) stopQuietly(g.tones.ns.source)
       for (const c of g.cues) if (c.source) stopQuietly(c.source)
@@ -2294,10 +2447,24 @@ export class Soundscape {
     }
     const limiter = limit()
     if (!six) limiter.connect(this.output ?? ctx.destination)
+    const trim = six ? MASTER_TRIM * LEVEL.six : MASTER_TRIM
     const master = ctx.createGain()
-    master.gain.value = this.enabled ? volumeToGain(this.volume) * MASTER_TRIM : 0
-    if (!six) master.connect(limiter)
+    master.gain.value = this.enabled ? volumeToGain(this.volume) * trim : 0
+    if (!six) leveller(ctx, master, limiter, this.small)
     const exit: AudioNode = six ? sixWayOut(ctx, master, limiter, limit) : limiter
+    // The meter hears what the output is given. It runs on into the output through a gain of nothing: an engine that
+    // only works the nodes on a path to the output works this one too.
+    let meter: AnalyserNode | null = null
+    if (typeof ctx.createAnalyser === 'function') {
+      meter = ctx.createAnalyser()
+      meter.fftSize = METER
+      meter.smoothingTimeConstant = 0
+      exit.connect(meter)
+      const unheard = ctx.createGain()
+      unheard.gain.value = 0
+      meter.connect(unheard)
+      unheard.connect(ctx.destination)
+    }
     // The check chime is head-locked: it joins the master itself, never the cabin bus, a panner or a reverb send, so
     // on/off, the volume and the limiter apply while the car's low-pass and the street's room do not.
     const chimeGain = ctx.createGain()
@@ -2509,6 +2676,28 @@ export class Soundscape {
       beds.push({ pan, input, gain: new Knob(input.gain, 0.002), source: null })
     }
 
+    // The city's air plays from the first moment, at a day's level until the first control pass says what hour it is:
+    // a soundscape that is running is never silent. Its panners only weigh left against right (no HRTF: it has no
+    // place to be heard at, and two more convolutions would be spent on a roar).
+    const airLoop = ctx.createBuffer(1, airLength(SYNTH_RATE), SYNTH_RATE)
+    renderAir(airLoop.getChannelData(0), SYNTH_RATE, 0xa1e5)
+    const air: Air[] = AIR.rates.map((rate, i) => {
+      const pan = new Spatial(ctx, AIR.distance, 1, this.head, 'equalpower')
+      pan.out.connect(bus)
+      const input = ctx.createGain()
+      input.gain.value = 0
+      input.connect(pan.node)
+      const source = ctx.createBufferSource()
+      source.buffer = airLoop
+      source.loop = true
+      source.playbackRate.value = rate
+      source.connect(input)
+      source.start(now, (i * AIR.seconds) / AIR.rates.length)
+      const gain = new Knob(input.gain, 0, 0.02)
+      gain.glide(AIR.level, now, AIR.glide)
+      return { pan, gain, source }
+    })
+
     const tonePan = new Spatial(ctx, APS.refDistance, APS.rolloff, this.head)
     hrtf &&= tonePan.hrtf
     tonePan.out.connect(bus)
@@ -2572,7 +2761,7 @@ export class Soundscape {
       ? [l.positionX, l.positionY, l.positionZ, l.forwardX, l.forwardY, l.forwardZ, l.upX, l.upY, l.upZ].map((p, i) => new Knob(kRate(p), i < 3 ? 0.01 : 0.001))
       : null
     return {
-      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
+      master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, trim, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
     }
   }
@@ -2798,6 +2987,40 @@ function surroundOutput(ctx: AudioContext, want: 'auto' | 'stereo'): boolean {
   } catch {
     return false
   }
+}
+
+/** The meter's scratch (Soundscape.level). */
+const METERED = new Float32Array(METER)
+
+/**
+ * The master's way out to two speakers: through the leveller into the limiter (LEVEL). A small speaker has its lows
+ * taken off before the leveller and its level lifted after it.
+ */
+function leveller(ctx: AudioContext, master: GainNode, limiter: DynamicsCompressorNode, small: boolean): void {
+  let from: AudioNode = master
+  if (small) {
+    const lows = ctx.createBiquadFilter()
+    lows.type = 'highpass'
+    lows.frequency.value = LEVEL.small.cut
+    lows.Q.value = 0.707
+    from.connect(lows)
+    from = lows
+  }
+  const level = ctx.createDynamicsCompressor()
+  level.threshold.value = LEVEL.threshold
+  level.knee.value = LEVEL.knee
+  level.ratio.value = LEVEL.ratio
+  level.attack.value = LEVEL.attack
+  level.release.value = LEVEL.release
+  from.connect(level)
+  from = level
+  if (small) {
+    const lift = ctx.createGain()
+    lift.gain.value = LEVEL.small.lift
+    from.connect(lift)
+    from = lift
+  }
+  from.connect(limiter)
 }
 
 /**

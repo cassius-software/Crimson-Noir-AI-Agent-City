@@ -182,6 +182,11 @@ export interface EngineOptions {
    */
   speakers?: 'stereo'
   /**
+   * The output is a small speaker, a phone's or a tablet's own (speakers.ts smallSpeaker; ?speaker=small or
+   * ?speaker=full says so outright): its lows come off and the rest is lifted (audio.ts LEVEL.small). Read once, at boot.
+   */
+  smallSpeaker?: boolean
+  /**
    * Closed captions of every spatial sound (captions.ts; default on, ?captions=0 off): each sound's start, change and
    * stop as a HUD line with its bearing and distance, speech with its words. setCaptions() turns them at run time.
    */
@@ -1111,7 +1116,8 @@ export class Engine {
     // per context); alone, player 1's soundscape owns its context and its listener is the head, as ever.
     const players = p.options.players
     const share = players > 1 ? sharedAudioContext() : null
-    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds }) : new Soundscape())
+    const small = p.options.smallSpeaker === true
+    const soundscape = () => (share ? new Soundscape({ context: share, space: 'head', voices: SPLIT.voices, beds: SPLIT.beds, small }) : new Soundscape({ small }))
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
@@ -4192,7 +4198,10 @@ export class Engine {
         const st = audio.status()
         const split = this.views.length > 1 ? ` · ${this.views.length} players` : ''
         const through = st.hrtf ? 'HRTF' : audio.speakers === 6 ? 'six speakers' : 'stereo'
-        return `audio: ${st.state} · ${st.voices} voices · ${through} · volume ${Math.round(st.volume * 100)}%${split}`
+        // What reaches the output at this moment, where it can be read: 'running' alone says nothing about that.
+        const heard = audio.level()
+        const output = heard ? ` · output ${Math.round(heard.rms)} dB (peak ${Math.round(heard.peak)})` : ''
+        return `audio: ${st.state} · ${st.voices} voices · ${through} · volume ${Math.round(st.volume * 100)}%${output}${split}`
       },
       // pair() must stay synchronous up to requestDevice/requestPort: the Enter keydown is the user gesture.
       hal: Object.freeze({ summary: () => hal.summary(), devices: () => hal.devices(), pair: (k: 'hid' | 'serial' | 'bluetooth') => hal.pair(k), get shellHid() { return hal.shellHid } }),

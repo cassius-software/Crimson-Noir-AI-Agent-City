@@ -341,6 +341,29 @@ export function micEnv(g: object = globalThis): MicEnv {
 /** The constraints asked of the device: the browser's own echo cancellation (the page's voice is not the visitor's), noise suppression and gain. */
 export const MIC_CONSTRAINTS = Object.freeze({ audio: Object.freeze({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }) })
 
+/**
+ * The same asked on Android, without the echo canceller. There the canceller is the phone's own, and Chrome puts the
+ * phone in call mode to use it (chromium media/audio/android/audio_manager_android.cc, MakeAudioInputStream: an input
+ * stream with a platform effect sets MODE_IN_COMMUNICATION; the canceller is the one platform effect Android has).
+ * Every sound the page starts after that is played as call audio: at the call volume, not the media volume, and muted
+ * outright while the call slider is at its lowest. The microphone opens as the city starts, before the first tap
+ * starts the city's sound, so the whole soundscape went out that way. Noise suppression and gain control are the
+ * browser's own code there and stay. The price: the microphone hears the phone's loudspeaker, so a sharp sound of the
+ * city can be taken for a voice until the detector is given the city's own mix to set against it.
+ */
+export const MIC_CONSTRAINTS_ANDROID = Object.freeze({ audio: Object.freeze({ echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 }) })
+
+/** What getUserMedia is asked for (MIC_CONSTRAINTS, or Android's). */
+export type MicConstraints = typeof MIC_CONSTRAINTS | typeof MIC_CONSTRAINTS_ANDROID
+
+/**
+ * Pure. The constraints for a system (bootFailure.ts platformOf's `os`): Android's own set in a browser, an in-app
+ * view and the Android app alike (all three are Chrome's engine), MIC_CONSTRAINTS everywhere else.
+ */
+export function micConstraints(os: string): MicConstraints {
+  return os === 'android' ? MIC_CONSTRAINTS_ANDROID : MIC_CONSTRAINTS
+}
+
 /** Levels the meter keeps: the newest LEVELS readings, a ring. */
 export const LEVELS = 48
 
@@ -381,6 +404,8 @@ export class Microphone extends EventTarget {
   readonly #now: () => number
   /** A browser, or an app on a system: which line decides the first boot, and whose words the pill says. */
   readonly #place: MicPlace
+  /** What the device is asked for (micConstraints: Android's set leaves the echo canceller out). */
+  readonly #constraints: MicConstraints
   readonly #words: MicWords
   #settings: VoiceSettings
   #phase: MicPhase = 'off'
@@ -422,12 +447,13 @@ export class Microphone extends EventTarget {
   /** Which path analyses the audio: the worklet, the page (AnalyserNode), or none yet. */
   path: 'worklet' | 'page' | 'none' = 'none'
 
-  constructor(env: MicEnv = micEnv(), store?: KeyStore | null, now: () => number = () => (typeof performance === 'undefined' ? Date.now() : performance.now()), place: MicPlace = 'browser') {
+  constructor(env: MicEnv = micEnv(), store?: KeyStore | null, now: () => number = () => (typeof performance === 'undefined' ? Date.now() : performance.now()), place: MicPlace = 'browser', constraints: MicConstraints = MIC_CONSTRAINTS) {
     super()
     this.#env = env
     this.#store = store
     this.#now = now
     this.#place = place
+    this.#constraints = constraints
     this.#words = micWords(place)
     this.#settings = loadVoiceSettings(store === undefined ? browserStore() : store)
   }
@@ -504,7 +530,7 @@ export class Microphone extends EventTarget {
     this.#set('opening', this.#words.opening)
     let stream: StreamLike
     try {
-      stream = await media.getUserMedia(MIC_CONSTRAINTS as unknown as { audio: Record<string, unknown> })
+      stream = await media.getUserMedia(this.#constraints as unknown as { audio: Record<string, unknown> })
     } catch (e) {
       if (generation !== this.#generation) return this.state
       const [phase, detail] = refusal(e, this.#place)

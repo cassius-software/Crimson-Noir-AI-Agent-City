@@ -272,6 +272,8 @@ and moved with no button held, and as a drag with the mouse free.
 | `?rigs=capsules` | Draws a fallen pedestrian's physical rig as grey capsules in place of their figure (default: their own body wears the rig) |
 | `?audio=0` | Start with the soundscape muted |
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
+| `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
+| `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
 | `?contrast=high`, `?contrast=normal` | High contrast for every card for this visit, or none even where the system asks for more (default `auto`: the operating system's own switch; see Accessibility under Onboarding and the spatial HUD) |
 | `?vision=protan`, `deutan`, `tritan` | A colour-vision filter over the finished frame for this visit (`none` turns a kept one off) |
@@ -1220,6 +1222,15 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   quarters as long.) With headphones, talking over her works after
   that; through speakers whose sound the browser does not cancel, you need to be clearly louder than her and may need
   to keep talking. A line whose loudness swings widely can still cut itself. A screen reader hears the microphone's state change wherever it was switched.
+  **On Android the microphone is asked for without the echo canceller** (`microphone.ts` `MIC_CONSTRAINTS_ANDROID`,
+  `micConstraints`; in a browser, an in-app view and the Android app alike). There the canceller is the phone's
+  own, and Chrome puts the phone in call mode to use it (its `audio_manager_android.cc`: an input stream with a
+  platform effect sets the communication mode, and every output stream made while it is on is played as a call).
+  The microphone opens as the city starts, before the first tap starts the sound, so the whole soundscape went
+  out at the call volume instead of the media volume, and was muted outright with the call slider at its lowest.
+  Noise suppression and gain control are the browser's own code there and stay on. The price: on Android the
+  microphone hears the phone's loudspeaker uncancelled, so a sharp sound of the city can be taken for a voice;
+  with headphones it cannot. This is read from Chrome's source and not yet confirmed on a phone.
 - **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
   `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
   app's web view, and the web view asks the app. The app says yes for its one window (`main` in
@@ -5175,6 +5186,12 @@ HRTF-panned sources:
   exhaust at its tips, a motor's or a turbocharger's whine, tyre noise and a squeal when it slides), through its own
   gearbox, with Doppler; a parked car is silent until its door shuts and its starter turns (see Vehicles, Car sound).
 - **Crowd:** a murmur on the sidewalks scales with crowd density and daylight.
+- **The city's air:** the roar of the traffic too far off to be given a voice, which a street is never without. One
+  rendered loop of low noise (90 to 900 Hz, eight seconds, swelling slowly, closed without a click) played by two
+  beds at different rates, one to the east of your head and one to the west, so turning your head turns the city.
+  It plays from the moment the sound starts, at half its level by night, and a cabin muffles it with the rest of
+  the street. It is the ground the other sounds stand on: `audio` does not count it among its voices and it has
+  no caption. Before it, a street with no car near was silent.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
 - **Driving:** inside a car, the exterior is muffled.
@@ -5201,6 +5218,27 @@ HRTF-panned sources:
   in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
   worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
   shadow with a depth (see Vehicles, Car sound, Behind the buildings).
+- **Loud enough to hear** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of decibels quieter
+  than a cabin with its engine running, and a loudspeaker has no such range to give. Until 2026-12-24 the city on
+  foot reached the output about 54 dB under full level (the mean; its peaks 39 under), which no phone plays and
+  few rooms let through: the sound's state read `running` and there was nothing to hear. Between the master and
+  the limiter there is now a leveller, a compressor with a low threshold (50 dB under full level), a 4 to 1
+  ratio and slow ears (50 ms in, 0.8 s out): it brings the quiet passages up, as an ear settles into a quiet
+  street, and leaves the loud ones about where they were. A phone's or a tablet's own speaker plays next to
+  nothing under a few hundred hertz, so there (Android and iOS; `?speaker=small` anywhere) the lows under 110 Hz
+  are taken off before the leveller, which would otherwise hold everything down for a rumble nobody hears, and
+  the result is lifted by 6 dB; `?speaker=full` is for headphones on a phone. Six speakers have no leveller (the
+  node takes two channels): their master is trimmed up by 8 dB instead. Measured in Chrome on the page's own
+  meter, which reads what leaves the limiter (a desktop's full voicing; a phone's small one in brackets): a
+  quiet street where the city starts 32 dB under full level as a mean (26), where it was 54 to 55; five or six
+  cars near 27 to 28 (21 to 22), where it was 42; at the wheel with the engine idling 19 (13), where it was 23
+  to 24; driving flat out 14 with peaks 5 under (9, peaks 2 under), no sample over full level. `audio` in the
+  console prints
+  that reading (`output -30 dB (peak -18)`) whenever the sound runs, and on every change the browser job turns the
+  sound on in its `desktop` and `lite` scenarios and fails unless the mean of twelve readings is 42 dB under full
+  level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is no longer taken for sound. What it
+  is not: heard by a person on a real phone from here. The numbers are a headless browser's; how it sounds on a
+  given speaker is that speaker's owner's to say.
 - **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
   An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
   instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a
@@ -6198,7 +6236,14 @@ by `tools/web/pwa.mjs`:
   by its own worker). Another name: that launch runs the host's page, streamed from the one fixed address `index.html`
   (the worker asks for that address, not the one that was opened, so `?players=2` or `?kernel=lite` are not downloads
   of their own; only with neither a copy nor a page from the host to answer with does it pass the browser's own
-  request on), and the new build's own worker keeps it in the background and drops the older copy. So a newly
+  request on), and the new build's own worker keeps it in the background and drops the older copy. **When that
+  worker takes over, no window is left on the build before.** A launch on a slow link starts from the older copy
+  (the pace rule below), and used to stay on it until some later launch. Now the page's head script tells a worker
+  on its way in which build the page is; taking over, the worker tells a page of another build its own, and that
+  page loads itself again from the copy just kept: at once where nobody has touched it yet, else a bar offers
+  **Reload** and **Later** (a city that started again under someone's hands would look like a crash). It does so
+  by itself once for a build and never twice. A page from before pages could say which build they are is loaded
+  again by the worker itself, touched or not: it has no bar to show, and it is the build being replaced. So a newly
   published build is what the next launch runs, with no second reload, once the host serves its name (GitHub Pages
   lets its delivery network keep an answer for up to ten minutes); before, a new build ran only on the launch after
   the one that fetched it. What that costs: on the launch that brings a new build the page is downloaded while the
@@ -6298,10 +6343,14 @@ second load is cross-origin isolated and costs the host its build word, not the 
 running), a second build published over a link that goes quiet a megabyte into its page leaves the launch to the copy
 (the page loads again by itself, once, and the build before starts), over a link that goes quiet in the page's first
 bytes it is answered by the copy itself with no second load, the same build over a whole link is what the very next
-load runs (isolated, then kept by its own worker, the older copy dropped), and with the host stopped the city starts
-from the phone's copy of that build with its touch controls. `src/webApp.test.ts` holds the policy change, the icons,
+load runs (isolated, then kept by its own worker, which leaves that page as it was, the older copy dropped), a third
+build's worker taking over loads a page again that never said which build it is, and with the host stopped the city
+starts from the phone's copy of the newest build with its touch controls. (A page that said its build loading itself
+again, and its bar, are held on a stand-in page only.)
+`src/webApp.test.ts` holds the policy change, the icons,
 the registration at the page's load and the service worker's answers against a scripted host and a clock the test
-turns (every deadline, refusal, pace and query string, a newer worker's install waiting for a launch's page, and
+turns (every deadline, refusal, pace and query string, a newer worker's install waiting for a launch's page, the
+takeover's three kinds of page and the page's own script on a stand-in page, and
 `models/` and `speech/` left to the network, the page's keep of the speech pack never cleared), and the placing of the site's model and the speech pack beside the web copy only; `src/bootWatchdog.test.ts` holds the page's one load again and the card after it. Not verified, and needing a real
 iPhone: Safari's WebGPU in the physics worker, the home-screen launch, the isolation headers from a service worker in
 Safari on the copy and on a page streamed from the host, Safari ending a page whose download was given up so that it
