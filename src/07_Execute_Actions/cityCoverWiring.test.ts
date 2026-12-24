@@ -43,13 +43,14 @@ test('the imports: the cover and its sentence starts from cityCover.ts, the addr
 test('the poll: the meter read every COVER.pollMs, only while the microphone runs without an echo canceller and the page is shown; stopped on a close, a hide and unmount', () => {
   const poll = effectAfter(/\n  useEffect\(\(\) => \{\n\s+let poll: number \| null = null\n/)
   assert.match(poll, /if \(!mic\.echoOff \|\| document\.hidden\) \{\n\s+stop\(\)\n\s+if \(!mic\.echoOff\) coverStarts\.reset\(\)\n\s+return\n\s+\}/, 'no echoOff (the canceller on, the microphone closed or muted) or a hidden page: no poll')
-  assert.match(poll, /if \(poll === null\) poll = window\.setInterval\(\(\) => \{ cityCover\.feed\(performance\.now\(\), engineRef\.current\?\.audio\.bandLevel\(\) \?\? null\) \}, COVER\.pollMs\)/, 'the soundscape\'s own meter in the band a phone\'s loudspeaker plays, through the engine\'s public audio; no engine yet is a null reading')
+  assert.match(poll, /if \(poll === null\) poll = window\.setInterval\(read, COVER\.pollMs\)/)
+  assert.match(poll, /const read = \(\): void => \{\n\s+const a = engineRef\.current\?\.audio\n\s+cityCover\.feed\(performance\.now\(\), a && !\(a\.speaking && speaker\.speaking\) \? a\.bandLevel\(\) : null\)\n\s+\}/, 'the soundscape\'s own meter in the band a phone\'s loudspeaker plays, through the engine\'s public audio; no engine yet is a null reading, and so is a line the speaker says through the soundscape (a provider voice: the detector allows for it, and her words must not cover a barge-in)')
   assert.doesNotMatch(poll, /audio\.level\(\)/, 'not the whole band, which the leveller\'s lows fill')
   assert.match(poll, /const stop = \(\): void => \{\n\s+if \(poll !== null\) window\.clearInterval\(poll\)\n\s+poll = null\n\s+cityCover\.reset\(\)\n\s+\}/, 'a stop forgets the floor, so a reopen starts afresh')
   assert.match(poll, /mic\.addEventListener\('change', check\)/, 'every change of the microphone (open, closed, muted) is checked')
   assert.match(poll, /document\.addEventListener\('visibilitychange', check\)/, 'a hide stops it, a show starts it')
-  assert.match(poll, /\n\s+check\(\)\n\s+return \(\) => \{\n\s+mic\.removeEventListener\('change', check\)\n\s+mic\.removeEventListener\('speech', onCitySpeech\)\n\s+document\.removeEventListener\('visibilitychange', check\)\n\s+stop\(\)\n\s+coverStarts\.reset\(\)\n\s+\}\n\s+\}, \[mic, cityCover, coverStarts\]\)$/, 'and on unmount')
-  assert.equal(count(/window\.setInterval\(\(\) => \{ cityCover\.feed/), 1, 'one poll')
+  assert.match(poll, /\n\s+check\(\)\n\s+return \(\) => \{\n\s+mic\.removeEventListener\('change', check\)\n\s+mic\.removeEventListener\('speech', onCitySpeech\)\n\s+document\.removeEventListener\('visibilitychange', check\)\n\s+stop\(\)\n\s+coverStarts\.reset\(\)\n\s+\}\n\s+\}, \[mic, speaker, cityCover, coverStarts\]\)$/, 'and on unmount')
+  assert.equal(count(/window\.setInterval\(read, COVER\.pollMs\)/), 1, 'one poll')
   assert.equal(count(/cityCover\.feed\(/), 1, 'fed nowhere else')
 })
 

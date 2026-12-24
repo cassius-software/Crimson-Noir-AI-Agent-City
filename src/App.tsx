@@ -1129,13 +1129,19 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // COVER.pollMs into one CityCover while the microphone is open that way and the page is shown, and no longer on a close, a
   // hide or unmount; each run of speech the detector starts takes the cover as it stands then (CoverStarts), so a
   // sentence is judged by where it started. The detector is unchanged: the cover only holds back what is done with
-  // what it heard (the barge-in below, and where a sentence goes in the shell's ear).
+  // what it heard (the barge-in below, and where a sentence goes in the shell's ear). A line said through the city's
+  // own sound by the mouth the detector already allows for (a provider voice of Sloane's or of a hired person's: the
+  // soundscape speaking while the speaker does) is fed as no reading, so her words never cover the visitor's barge-in.
   const [cityCover] = useState(() => new CityCover())
   const [coverStarts] = useState(() => new CoverStarts())
   // The shell's ear reads the sentence starts through a ref: that effect's deps are the city's own (accessWiring.test.ts).
   const coverStartsRef = useRef(coverStarts)
   useEffect(() => {
     let poll: number | null = null
+    const read = (): void => {
+      const a = engineRef.current?.audio
+      cityCover.feed(performance.now(), a && !(a.speaking && speaker.speaking) ? a.bandLevel() : null)
+    }
     const stop = (): void => {
       if (poll !== null) window.clearInterval(poll)
       poll = null
@@ -1147,7 +1153,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         if (!mic.echoOff) coverStarts.reset()
         return
       }
-      if (poll === null) poll = window.setInterval(() => { cityCover.feed(performance.now(), engineRef.current?.audio.bandLevel() ?? null) }, COVER.pollMs)
+      if (poll === null) poll = window.setInterval(read, COVER.pollMs)
     }
     const onCitySpeech = (ev: Event) => {
       const on = (ev as CustomEvent<boolean>).detail === true
@@ -1165,7 +1171,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       stop()
       coverStarts.reset()
     }
-  }, [mic, cityCover, coverStarts])
+  }, [mic, speaker, cityCover, coverStarts])
   // Accessibility (access.ts): high contrast in force now; the settings behind refs for the console's bridge, which is
   // built once with the engine; the colour-vision filter handed to the post chain as it changes.
   const high = highContrast(access, prefersMore)
