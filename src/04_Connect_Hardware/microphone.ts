@@ -514,8 +514,8 @@ export class Microphone extends EventTarget {
   get hearing(): boolean { return this.#hear }
   /**
    * Whether the open device runs without an echo canceller (echoOffOf over its audio track and what was asked): it
-   * hears the page's own loudspeaker, so a sharp sound of the city can read as a voice (App.tsx guards the barge-in and
-   * the heard lines then: cityCover.ts). False while it is not open. Read when asked, nothing kept.
+   * hears the page's own loudspeaker, so a sharp sound of the city can read as a voice (App.tsx guards the barge-in
+   * then: cityCover.ts). False while it is not open. Read when asked, nothing kept.
    */
   get echoOff(): boolean {
     return this.open && echoOffOf(this.#tracks[0], this.#constraints)

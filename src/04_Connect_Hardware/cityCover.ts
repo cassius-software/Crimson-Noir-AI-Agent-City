@@ -6,21 +6,17 @@
  * MIC_CONSTRAINTS_ANDROID, Microphone.echoOff) it hears the phone's own loudspeaker. Sloane's own voice is the
  * detector's to allow for (vad.ts learns her echo at each line's start) and the city's steady sound sinks into its
  * noise floor, but a sharp sound of the city (an engine revved, a crackle, a door, a chime, a ping) can read as a
- * voice: it would cut Sloane off (barge-in) and be read as words. This says when the city has just made such a sound,
- * from the meter the city's own sound already has at its exit, read in the band a phone's loudspeaker plays (audio.ts
- * Soundscape.bandLevel(): the mean and the peak of what the output is given, after the limiter, above 450 Hz):
- * `CityCover` keeps a slow floor of that level (it falls at once to a lower reading and rises slowly, so the steady
- * air and a held engine note become the floor) and marks a sharp moment when a reading stands far enough over it; for
- * COVER.holdMs after the last one, and the output's own latency, the city is `covered`. While it is, App.tsx lets no
- * barge-in stop Sloane and takes a sentence that started then only if it names Sloane (`CoverStarts` keeps which
- * sentence started when, and clears a sentence someone speaks into or one as long as the tap's cap). The detector
- * itself is not changed: a visitor is never harder to hear, only some of what they say over a sharp city sound is not
- * acted on. Pure: no timers, no browser objects; the caller hands in its clock (ms) and the readings, and a Node test
- * runs it.
- * What breaks if it is removed? On Android a revved engine, a chime or a ping can cut Sloane off and become a line to
- * the person in the street the player is talking with.
+ * voice and cut Sloane off (barge-in). This says when the city has just made such a sound, from the meter the city's
+ * own sound already has at its exit, read in the band a phone's loudspeaker plays (audio.ts Soundscape.bandLevel():
+ * the mean and the peak of what the output is given, after the limiter, above 450 Hz): `CityCover` keeps a slow floor
+ * of that level (it falls at once to a lower reading and rises slowly, so the steady air and a held engine note become
+ * the floor) and marks a sharp moment when a reading stands far enough over it; for COVER.holdMs after the last one,
+ * and the output's own latency, the city is `covered`. While it is, App.tsx lets no barge-in stop Sloane. Nothing else
+ * is held back: the detector itself is not changed, and every line it hears goes on as it would without the cover (a
+ * sharp sound can still be read as words). Pure: no timers, no browser objects; the caller hands in its clock (ms) and
+ * the readings, and a Node test runs it.
+ * What breaks if it is removed? On Android a revved engine, a chime or a ping can cut Sloane off.
  */
-import { UTTERANCE } from './utterance.ts'
 
 /**
  * The tuning, checked on the review's two recordings of the real exit of main's soundscape in a desktop Chromium
@@ -121,69 +117,5 @@ export class CityCover {
     this.peakFloor = Number.NaN
     this.#at = Number.NEGATIVE_INFINITY
     this.#sharp = Number.NEGATIVE_INFINITY
-  }
-}
-
-/**
- * Which sentence started under the cover. The microphone's `speech` events start and end the detector's runs, and
- * the utterance tap (utterance.ts) keeps one sentence across runs that come back within UTTERANCE.hang of the last
- * one's end; a sentence cut at the tap's cap goes on in the next piece. So a sentence's cover is the cover at the
- * first start after the last sentence was handed over, or after a run ended more than the hang ago (a run too short
- * to keep was dropped without a word). Two things clear it, because a sharp sound of the city is a short thing and a
- * voice is not: a run inside the sentence that starts uncovered (someone speaks past the city's sharp moment, and the
- * tap joined their words to it), and the tap's cap (a sentence as long as UTTERANCE.max seconds is no half-second city
- * sound: the detector kept on by the city's own start, say, with the visitor's answers in it), for that piece and
- * every piece after it. Pure, on the caller's clock (ms).
- */
-export class CoverStarts {
-  /** The cover at the start of the sentence being gathered (null: none is open). */
-  #open: boolean | null = null
-  /** When the last run ended (ms), and whether one runs now. */
-  #endedAt = Number.NEGATIVE_INFINITY
-  #running = false
-  /** The cover of the sentence last started, for a recogniser that does not read the microphone's sentences. */
-  last = false
-  readonly #hangMs: number
-
-  constructor(hangMs: number = UTTERANCE.hang * 1000) {
-    this.#hangMs = hangMs
-  }
-
-  /** The detector's run started (`on`) or ended at `now`; `covered` is the cover at that moment. */
-  speech(now: number, on: boolean, covered: boolean): void {
-    if (!on) {
-      if (this.#running) this.#endedAt = now
-      this.#running = false
-      return
-    }
-    if (this.#running) return
-    this.#running = true
-    if (this.#open === null || now - this.#endedAt > this.#hangMs) {
-      this.#open = covered === true
-      this.last = this.#open
-    } else if (covered !== true) {
-      // A run that starts clear inside the sentence: the sentence is someone's, not only the city's.
-      this.#open = false
-      this.last = false
-    }
-  }
-
-  /**
-   * A sentence was handed over (`cut`: at the tap's cap, its rest still to come): whether it started under the cover
-   * and kept it. A cut piece never does, nor any piece after a cut (the sentence's cover is cleared until it ends).
-   */
-  utterance(cut: boolean): boolean {
-    const was = this.#open === true && !cut
-    this.#open = cut ? false : null
-    if (cut) this.last = false
-    return was
-  }
-
-  /** Forgets every run (the microphone closed). */
-  reset(): void {
-    this.#open = null
-    this.#endedAt = Number.NEGATIVE_INFINITY
-    this.#running = false
-    this.last = false
   }
 }
