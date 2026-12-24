@@ -8,8 +8,9 @@
  * (Microphone.echoOff) and the page is shown, and is stopped on a close, a hide and unmount; that the cover is taken at
  * each start of speech; that a barge-in is held back only while covered and only then; that a sentence that started
  * covered is marked for the page's recogniser before it is read; and that what comes back marked, or what the
- * browser's recogniser hears after a covered start, never reaches a street conversation and reaches Sloane only by
- * name. It also checks that the pins of the voice and conversation wiring this sits beside are untouched.
+ * browser's recogniser hears after a covered start, goes on only if it names Sloane, and then as on main (an open
+ * street conversation sees it and ends itself; it never becomes that conversation's turn). It also checks that the pins
+ * of the voice and conversation wiring this sits beside are untouched.
  * What breaks if it is removed? The poll could run with the echo canceller on (on every desktop) or never stop, or a
  * refactor could drop the barge guard or the sentence guard, and on Android a chime would again cut Sloane off and
  * become a line to the person in the street, with every unit test green.
@@ -67,16 +68,19 @@ test('the barge guard: heard before the barge-in and keeps it from stopping Sloa
   assert.equal(count(/mic\.addEventListener\('barge', /), 2, 'the guard and the barge-in, nothing else')
 })
 
-test('the sentence guard: a sentence started covered is marked before it is read; marked, it reaches nobody unless it names Sloane, and never a street conversation', () => {
+test('the sentence guard: a sentence started covered is marked before it is read; marked, it goes on only if it names Sloane, then as on main, and is never a street conversation\'s turn', () => {
   assert.match(APP, /const onCityUtterance = \(ev: Event\) => \{\n\s+const u = \(ev as CustomEvent<MicUtterance>\)\.detail\n\s+if \(coverStartsRef\.current\.utterance\(u\.cut\) && mic\.echoOff\) speech\.cover\(u\.samples\)\n\s+\}\n\s+mic\.addEventListener\('utterance', onCityUtterance\)\n/, 'every sentence passes CoverStarts (it keeps its count), marked only while echoOff')
   assert.ok(APP.indexOf("mic.addEventListener('utterance', onCityUtterance)") < APP.indexOf("mic.addEventListener('utterance', onUtterance)"), 'marked before it is read')
   assert.match(APP, /mic\.removeEventListener\('utterance', onUtterance\)\n\s+mic\.removeEventListener\('utterance', onCityUtterance\)\n/, 'let go with the city')
   // What the page's recogniser read: dropped quietly unless it names Sloane first, before the pill shows it or the recruiter reads it.
   assert.match(APP, /const h = \(ev as CustomEvent<Heard>\)\.detail\n(?:\s*\/\/[^\n]*\n)*\s+if \(h\.covered === true && !addressesSloane\(h\.text\)\) return\n\s+cityRead = h\.covered === true\n\s+said\.text = h\.text\n/)
-  // In onHeard, before the echo guard and the conversation: a covered line goes to Sloane by name, or nowhere.
-  assert.match(APP, /const t = \(ev as CustomEvent<\{ transcript: string \}>\)\.detail\.transcript\n(?:\s*\/\/[^\n]*\n)*\s+if \(vouched \? cityRead : mic\.echoOff && coverStartsRef\.current\.last\) \{\n\s+if \(addressesSloane\(t\) && \(vouched \|\| heardNow\(speaker\.speaking, performance\.now\(\), quietAt\)\) && parseRequest\(t\) === null\) setHeard\(\{ id: \+\+heardId, text: t \}\)\n\s+return\n\s+\}\n\s+if \(!vouched && !heardNow\(speaker\.speaking, performance\.now\(\), quietAt\)\) return\n\s+if \(parseRequest\(t\) === null && !talk\?\.hear\(t\)\) setHeard\(\{ id: \+\+heardId, text: t \}\)\n/)
-  const guard = APP.slice(APP.indexOf('if (vouched ? cityRead : mic.echoOff && coverStartsRef.current.last) {'), APP.indexOf('if (!vouched && !heardNow(speaker.speaking'))
-  assert.doesNotMatch(guard, /talk/, 'no street conversation in the covered branch')
+  // In onHeard, before the echo guard and the conversation: a covered line that does not name Sloane goes nowhere; one
+  // that names her goes on as on main, so an open street conversation sees it and ends itself (talk.ts hear never takes
+  // a line to her: it ends the conversation and answers false, and greets() refuses one), and she has it.
+  assert.match(APP, /const t = \(ev as CustomEvent<\{ transcript: string \}>\)\.detail\.transcript\n(?:\s*\/\/[^\n]*\n)*\s+if \(\(vouched \? cityRead : mic\.echoOff && coverStartsRef\.current\.last\) && !addressesSloane\(t\)\) return\n\s+if \(!vouched && !heardNow\(speaker\.speaking, performance\.now\(\), quietAt\)\) return\n\s+if \(parseRequest\(t\) === null && !talk\?\.hear\(t\)\) setHeard\(\{ id: \+\+heardId, text: t \}\)\n/)
+  const guard = APP.slice(APP.indexOf('if ((vouched ? cityRead : mic.echoOff && coverStartsRef.current.last)'), APP.indexOf('if (parseRequest(t) === null && !talk?.hear(t))'))
+  assert.ok(guard.length > 0 && guard.indexOf('!addressesSloane(t)) return') > 0, 'a covered line reaches the conversation only past addressesSloane(t)')
+  assert.doesNotMatch(guard, /setHeard|talk/, 'no second way to Sloane or to the conversation in the covered guard')
   assert.equal(count(/let cityRead = false/), 1)
   assert.equal(count(/cityRead = /), 2, 'declared, then set only from the recogniser\'s mark')
 })

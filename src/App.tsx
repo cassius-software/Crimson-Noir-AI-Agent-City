@@ -2028,11 +2028,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         const onHeard = (ev: Event) => {
           const t = (ev as CustomEvent<{ transcript: string }>).detail.transcript
           // Started over a sharp sound of the city (the page's recogniser marks its own; the browser's is judged by the
-          // last sentence the microphone started): never a street conversation's, and Sloane's only by name, else nothing.
-          if (vouched ? cityRead : mic.echoOff && coverStartsRef.current.last) {
-            if (addressesSloane(t) && (vouched || heardNow(speaker.speaking, performance.now(), quietAt)) && parseRequest(t) === null) setHeard({ id: ++heardId, text: t })
-            return
-          }
+          // last sentence the microphone started): only a line that names Sloane goes on, and it goes on as any other
+          // (an open street conversation sees it and ends itself, as a line to her does; talk.ts never takes one, so it
+          // is never a street conversation's); any other such line is dropped quietly.
+          if ((vouched ? cityRead : mic.echoOff && coverStartsRef.current.last) && !addressesSloane(t)) return
           if (!vouched && !heardNow(speaker.speaking, performance.now(), quietAt)) return
           if (parseRequest(t) === null && !talk?.hear(t)) setHeard({ id: ++heardId, text: t })
         }
