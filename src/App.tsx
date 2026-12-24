@@ -148,6 +148,11 @@ import { useLang } from './lang/useLang.ts'
 
 const HUD_INTERVAL_MS = 100
 /**
+ * When Sloane says the nitrous is on (nitrousVoice.ts). One for the page's whole life, outside every component: she says
+ * the line once a visit, however often the city under it is built again.
+ */
+const nitrousVoice = new NitrousVoice()
+/**
  * Frames in a row that may throw once the city is up before it halts as a frame-loop fault (bootFailure.ts): one
  * transient throw costs a frame, not the session; a throw on every frame is a stopped city with a card, not a frozen one.
  */
@@ -1269,6 +1274,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const walking = walk && !fw.passed
   // Sloane's card (not her chip) on screen: in a wide window too narrow for both, the walk's card steps aside for it.
   const [sloaneOpen, setSloaneOpen] = useState(false)
+  // What Sloane's nitrous line keeps quiet under, besides her own voice and a conversation in the street
+  // (nitrousVoice.ts): the first walk, and a card that asks the player something (a city action waiting for its Allow,
+  // her own card). The frame loop's view of the three.
+  const nitrousHushRef = useRef(false)
+  useEffect(() => { nitrousHushRef.current = walking || act !== null || sloaneOpen }, [walking, act, sloaneOpen])
   // The quiet screen (idleFade.ts): the HUD, the thumb controls and Sloane's chip rest, faded, while nothing needs them,
   // and come back for their own news, a press on them or a tap on the city. In force by the player's switch (access
   // fade) unless high contrast, scanning or the dwell click need every control at full strength; its host is on the
@@ -1688,8 +1698,6 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     /** Whether the HUD has had its first snapshot (the veil lifts on it), and how many frames in a row have thrown. */
     let shown = false
     let throws = 0
-    /** When Sloane says the nitrous is on (nitrousVoice.ts): asked at each HUD reading. */
-    const nitrousVoice = new NitrousVoice()
     /** Stops watching for the page's return after a graphics reset in the background (reloadWhenVisible). */
     let unwatch = noop
 
@@ -1728,9 +1736,10 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           if (storeOpenRef.current !== null && ((s.customer.shop?.index ?? -1) !== storeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeStore()
           // Out of the home whose card is open, or into a headset, the doorstep card goes the same way.
           if (homeOpenRef.current !== null && ((s.customer.home?.room ?? -1) !== homeOpenRef.current || s.supplier.xr.state === 'vr' || s.supplier.xr.state === 'ar')) closeHome()
-          // Sloane says the nitrous is on as a burn lights, never over a line of hers or a conversation in the street;
-          // the toast shows her words where no voice can be heard (on the next reading).
-          const lit = nitrousVoice.next(s.customer.nitrous?.burning === true, now, speaker.speaking || talkingRef.current)
+          // Sloane says the nitrous is on once a visit, as a burn lights, by this frame's own real clock: never over a
+          // line of hers or within a minute of one, nor during a conversation in the street, the first walk or a card
+          // that asks something. The toast shows her words where no voice can be heard (on the next reading).
+          const lit = nitrousVoice.next(s.customer.nitrous?.burning === true, now, speaker.speaking, talkingRef.current || nitrousHushRef.current)
           if (lit) { void speaker.speak(lit); engine.toast('Sloane', lit) }
           shown = true
         }

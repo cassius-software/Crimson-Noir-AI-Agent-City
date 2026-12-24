@@ -5632,8 +5632,10 @@ The realm's `meta` carries `kind` beside `suv`; the HUD names the kind when you 
     and its light in a soft pool on the road behind, strong at night and faint by day. Neither is drawn in rain mode.
   - **In the hands:** the grips shake and a DualSense's lightbar turns blue while it burns, wherever the limiter's hum
     and the First Law's thump leave them free.
-  - **Sloane** says "Nitrous system online." as a burn lights, at most once in twenty seconds and never over another
-    line of hers or a conversation in the street; her words also show as a toast (`nitrousVoice.ts`).
+  - **Sloane** says "Nitrous system online." once a visit, at the first burn that lights while she is free to speak:
+    never over a line of hers or within a minute of one she said aloud, never during the first walk, a conversation
+    in the street or while a card asks something (a city action waiting for its Allow, her own card), and never
+    late. The minute is counted in real seconds. Her words also show as a toast (`nitrousVoice.ts`).
   - Not built: a headset's controller has no nitrous control yet, and a network room does not carry a burn.
 - **Wheels:** visual wheel spin comes from Rapier.
 

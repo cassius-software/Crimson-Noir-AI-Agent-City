@@ -31,8 +31,12 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     no lens, tremor or longer shutter; rain mode draws no flame.
   - **Heard:** each burning car is a positioned voice of its own through the head-related panners (a jet, a low roar, a
     rising whine, the valve's crack and a shutting hush with two pops, a reverb send), the driver hears the line hiss
-    in the cabin, and the captions name it. Sloane says "Nitrous system online." as a burn lights, at most once in
-    twenty seconds and never over another line.
+    in the cabin, and the captions name it. Sloane says "Nitrous system online." once a visit, at the first burn that
+    lights while she is free to speak (`nitrousVoice.ts`): never over a line of hers or within a minute of one she
+    said aloud, never during the first walk, a conversation in the street or while a card asks something (a city
+    action waiting for its Allow, her own card), never late, and by real seconds, not the city's clock. Her words
+    also show as a toast. The line was asked for by name, so it stays although it is about something the player
+    did themselves; in everything else it is paced as a line she says without being asked.
   - **Felt:** the grips shake and a DualSense's lightbar turns blue, wherever the limiter's hum and the thump leave them.
   - **With the quiet screen:** the speedometer, whose foot carries the gauge, stays lit while the tank burns
     (`idleFade.ts`, a rule beside the one for the posted limit, tested in `idleFade.test.ts`), and the Nitrous button
