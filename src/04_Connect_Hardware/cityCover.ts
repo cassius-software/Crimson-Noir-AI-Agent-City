@@ -104,7 +104,11 @@ export class CityCover {
  * the utterance tap (utterance.ts) keeps one sentence across runs that come back within UTTERANCE.hang of the last
  * one's end; a sentence cut at the tap's cap goes on in the next piece. So a sentence's cover is the cover at the
  * first start after the last sentence was handed over, or after a run ended more than the hang ago (a run too short
- * to keep was dropped without a word). Pure, on the caller's clock (ms).
+ * to keep was dropped without a word). Two things clear it, because a sharp sound of the city is a short thing and a
+ * voice is not: a run inside the sentence that starts uncovered (someone speaks past the city's sharp moment, and the
+ * tap joined their words to it), and the tap's cap (a sentence as long as UTTERANCE.max seconds is no half-second city
+ * sound: the detector kept on by the city's own start, say, with the visitor's answers in it), for that piece and
+ * every piece after it. Pure, on the caller's clock (ms).
  */
 export class CoverStarts {
   /** The cover at the start of the sentence being gathered (null: none is open). */
@@ -132,13 +136,21 @@ export class CoverStarts {
     if (this.#open === null || now - this.#endedAt > this.#hangMs) {
       this.#open = covered === true
       this.last = this.#open
+    } else if (covered !== true) {
+      // A run that starts clear inside the sentence: the sentence is someone's, not only the city's.
+      this.#open = false
+      this.last = false
     }
   }
 
-  /** A sentence was handed over (`cut`: at the tap's cap, its rest still to come): whether it started under the cover. */
+  /**
+   * A sentence was handed over (`cut`: at the tap's cap, its rest still to come): whether it started under the cover
+   * and kept it. A cut piece never does, nor any piece after a cut (the sentence's cover is cleared until it ends).
+   */
   utterance(cut: boolean): boolean {
-    const was = this.#open === true
-    if (!cut) this.#open = null
+    const was = this.#open === true && !cut
+    this.#open = cut ? false : null
+    if (cut) this.last = false
     return was
   }
 

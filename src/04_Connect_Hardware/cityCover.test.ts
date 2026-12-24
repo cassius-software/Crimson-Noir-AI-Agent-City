@@ -9,8 +9,9 @@
  * city, a slow swell and a held engine note never cover; and the city's real sharp sounds, as the meter read them at
  * the exit of main's soundscape in a desktop browser (an engine started and revved at the wheel, a parked car started on a quiet
  * street, a chime), cover from the first reading after their onset through the onset and 450 ms. It also shows that
- * `CoverStarts` gives a sentence the cover at its first start, across runs inside the utterance tap's hang and across
- * a cut at the tap's cap, and that a run too short to keep does not carry its cover to the next sentence.
+ * `CoverStarts` gives a sentence the cover at its first start, across runs inside the utterance tap's hang that start
+ * covered too; that a run starting clear inside it, or the tap's cap, clears it (the cut piece and every piece after);
+ * and that a run too short to keep does not carry its cover to the next sentence.
  * What breaks if it is removed? A change to the floor or the thresholds could cover the whole street (a visitor's
  * every line taken only as a line to Sloane by name) or nothing (a chime cutting Sloane off again on Android), and no
  * test would say so.
@@ -182,14 +183,15 @@ test('a real rev, a real start and a real chime cover from the first reading aft
   }
 })
 
-test('CoverStarts: a sentence keeps the cover at its first start, across runs inside the hang and across a cut', () => {
+test('CoverStarts: a sentence keeps the cover at its first start, across runs inside the hang that start covered too', () => {
   const hang = UTTERANCE.hang * 1000
   const s = new CoverStarts()
-  // A sentence started under the cover: its later runs (inside the hang) are not covered, the sentence still is.
+  // A sentence started under the cover: a later run inside the hang that starts covered too (the same sharp sound,
+  // a second burst of it) keeps the sentence covered.
   s.speech(0, true, true)
   assert.equal(s.last, true)
-  s.speech(400, false, false)
-  s.speech(400 + hang - 10, true, false)
+  s.speech(250, false, false)
+  s.speech(250 + hang - 10, true, true)
   s.speech(1500, false, false)
   assert.equal(s.utterance(false), true)
   // The next sentence starts clear: not covered, even if a run inside it was.
@@ -199,11 +201,6 @@ test('CoverStarts: a sentence keeps the cover at its first start, across runs in
   s.speech(3500, true, true)
   s.speech(3900, false, false)
   assert.equal(s.utterance(false), false)
-  // A sentence cut at the tap's cap goes on covered in the next piece.
-  s.speech(5000, true, true)
-  assert.equal(s.utterance(true), true)
-  s.speech(17_000, false, false)
-  assert.equal(s.utterance(false), true)
   assert.equal(s.utterance(false), false, 'a closing piece with nothing open is not covered')
   // A covered run too short to keep (no utterance came) does not carry its cover to the next sentence.
   s.speech(20_000, true, true)
@@ -228,4 +225,53 @@ test('CoverStarts: a sentence keeps the cover at its first start, across runs in
   t.speech(200, false, false)
   t.speech(350, true, false)
   assert.equal(t.last, false, 'past its own hang a run starts a new sentence')
+})
+
+test('CoverStarts: a run that starts clear inside a covered sentence clears it (the visitor spoke past the sharp sound)', () => {
+  const hang = UTTERANCE.hang * 1000
+  const s = new CoverStarts()
+  // A ping set the detector off under the cover; the visitor began 0.3 s after it ended, inside the hang, so the tap
+  // joined their words to it: the sentence is theirs and goes on as on main.
+  s.speech(0, true, true)
+  s.speech(300, false, false)
+  s.speech(300 + hang - 50, true, false)
+  assert.equal(s.last, false, 'the browser recogniser\'s stand-in clears too')
+  s.speech(2500, false, false)
+  assert.equal(s.utterance(false), false)
+  // A covered run after the clear one does not bring the cover back.
+  s.speech(5000, true, true)
+  s.speech(5300, false, false)
+  s.speech(5400, true, false)
+  s.speech(5700, false, false)
+  s.speech(5800, true, true)
+  s.speech(6000, false, false)
+  assert.equal(s.utterance(false), false)
+})
+
+test('CoverStarts: a sentence that reaches the tap\'s cap is never covered, in its cut piece or in any piece after it', () => {
+  // The city's sound starting while the microphone listens: the first readings jump (a sharp moment), the detector hears
+  // the start through the loudspeaker and stays on for half a minute (its floor rises slowly while it says speech), and
+  // the visitor's answers fall inside that one run. The tap cuts it at its cap twice; none of it is a short city sound.
+  const s = new CoverStarts()
+  const c = new CityCover()
+  c.feed(250, { rms: -41, peak: -31 })
+  c.feed(300, { rms: -15, peak: -3.7 })
+  assert.equal(c.covered(340), true, 'the sound\'s first full reading is a sharp moment')
+  s.speech(340, true, c.covered(340))
+  assert.equal(s.last, true)
+  assert.equal(s.utterance(true), false, 'the first piece, cut at the cap')
+  assert.equal(s.last, false)
+  assert.equal(s.utterance(true), false, 'the second piece, cut again')
+  s.speech(33_000, false, false)
+  assert.equal(s.utterance(false), false, 'the closing piece')
+  // The next sentence is judged afresh.
+  s.speech(40_000, true, true)
+  s.speech(40_400, false, false)
+  assert.equal(s.utterance(false), true)
+  // The same with no clock at all: a covered start with no end, then cut, cut, the rest.
+  const t = new CoverStarts()
+  t.speech(0, true, true)
+  assert.equal(t.utterance(true), false)
+  assert.equal(t.utterance(true), false)
+  assert.equal(t.utterance(false), false)
 })
