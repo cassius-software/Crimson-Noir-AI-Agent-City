@@ -8,7 +8,8 @@
  * - the block (screenNow, nowLine): what the person's screen shows at the moment of the ask, taken from the HUD's own
  *   snapshot (05_Observe_Environment/telemetry.ts SipocSnapshot) and the brain readout (09_Cognition/brainReadout.ts):
  *   the city's clock, where they stand, on foot or at the wheel, the people and vehicles in the streets with their
- *   units, the people at work indoors, the picture quality and frame rate, and which model answers. One short
+ *   units, how many of those people wait at lights or are on crosswalks, the people at work indoors, the picture
+ *   quality and frame rate, and which model answers. One short
  *   paragraph, built the same way every time, set just before the person's last turn (voice.ts chatPrompt), so the
  *   framing and the older turns before it stay the prefix a runtime has already read;
  * - the check (ungrounded): a reply is read for figures, a sentence at a time, and one that states a figure neither
@@ -27,6 +28,10 @@
  * thing, or see a count spelled some other way. Its effect on what a small model says is not measured here: the block
  * is what it is shown, and the check is what the page will not pass on. The console alone (?boot=tty) runs no city,
  * has no screen to read and is not checked.
+ * It is also the page's one list of the city's figures (ScreenNow, and cityCounts for the counts in their order with
+ * their words): anything else that shows the person a figure of the city outside the HUD reads it from here, through
+ * the same screenNow over the same snapshot, so what Sloane may say and what a card shows cannot differ. A figure that
+ * is not in the list is one she would be stopped for saying: it is added here first.
  * What breaks if it is removed? Sloane's chat goes back to framing and turns alone: every number she gives about the
  * city is the model's guess, and nothing stops one from being shown as the city's own.
  */
@@ -45,6 +50,9 @@ export interface ScreenNow {
   /** People in the streets and vehicles, as the physics realm counts them. */
   readonly people: number
   readonly vehicles: number
+  /** Of the people in the streets: those waiting at a light, and those on a crosswalk (the HUD's own two rows). */
+  readonly waiting: number
+  readonly crossing: number
   /** People at a desk in the indoor workplaces; null where the region has none to count. */
   readonly working: number | null
   /** The picture quality tier's name (Lite, Medium, Ultra...) and whether the governor chose it. */
@@ -78,6 +86,8 @@ export function screenNow(s: SipocSnapshot, brain: BrainNow | null = null): Scre
     speedKmh: onFoot ? 0 : whole(s.customer.speedKmh),
     people: whole(s.process.pedestrians),
     vehicles: whole(s.process.vehicles),
+    waiting: whole(s.process.waiting),
+    crossing: whole(s.process.crossing),
     working: typeof s.process.working === 'number' ? whole(s.process.working) : null,
     quality: s.quality.label,
     auto: s.quality.auto,
@@ -85,6 +95,30 @@ export function screenNow(s: SipocSnapshot, brain: BrainNow | null = null): Scre
     model,
     local: brain?.local === true,
   }
+}
+
+/** One of the city's counts: which it is, how many, and the words that say what is counted. */
+export interface CityCount {
+  readonly key: 'people' | 'vehicles' | 'waiting' | 'crossing' | 'working'
+  readonly count: number
+  /** What is counted, to follow the number: "people in the streets", "people waiting at lights". */
+  readonly label: string
+}
+
+/**
+ * The city's counts in the list's one order, each with its words: the people and the vehicles in the streets, those
+ * of the people who wait at lights and who are on crosswalks, and the people at work indoors (left out where the
+ * region has none to count). The block, the line said in place of a guess, the check's allowed figures and any card
+ * that shows the city's numbers read this list and no other.
+ */
+export function cityCounts(n: ScreenNow): readonly CityCount[] {
+  return [
+    { key: 'people', count: n.people, label: 'people in the streets' },
+    { key: 'vehicles', count: n.vehicles, label: 'vehicles in the streets' },
+    { key: 'waiting', count: n.waiting, label: 'people waiting at lights' },
+    { key: 'crossing', count: n.crossing, label: 'people on crosswalks' },
+    ...(n.working === null ? [] : [{ key: 'working' as const, count: n.working, label: 'people at work indoors' }]),
+  ]
 }
 
 /**
@@ -96,6 +130,7 @@ export function nowLine(n: ScreenNow): string {
     `city clock ${n.clock}`,
     n.onFoot ? `on foot at ${n.place}` : `driving at ${n.speedKmh} km/h at ${n.place}`,
     `${n.people} people and ${n.vehicles} vehicles in the streets`,
+    `of those people ${n.waiting} waiting at lights and ${n.crossing} on crosswalks`,
     ...(n.working === null ? [] : [`${n.working} people at work indoors`]),
     `picture quality ${n.quality} at ${n.fps} frames a second`,
     ...(n.model === null ? [] : [`your words come from the model ${n.model}${n.local ? ' on this device' : ''}`]),
@@ -113,7 +148,7 @@ const said = (n: number): string => n.toLocaleString('en-US')
 export function groundedLine(n: ScreenNow): string {
   const where = n.onFoot ? `you are on foot at ${n.place}` : `you are driving at ${said(n.speedKmh)} km/h at ${n.place}`
   const indoors = n.working === null ? '' : `, and ${said(n.working)} people at work indoors`
-  return `I would rather not guess at numbers. What your screen shows right now: it is ${n.clock} in the city, ${where}, with ${said(n.people)} people and ${said(n.vehicles)} vehicles in the streets${indoors}.`
+  return `I would rather not guess at numbers. What your screen shows right now: it is ${n.clock} in the city, ${where}, with ${said(n.people)} people and ${said(n.vehicles)} vehicles in the streets (${said(n.waiting)} waiting at lights, ${said(n.crossing)} on crosswalks)${indoors}.`
 }
 
 /** A clock time read from text: the hour as written, the minute where one was, and am or pm where said. */
@@ -267,7 +302,7 @@ export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''):
   const given = figuresIn(shown)
   const [hour, minute] = n.clock.split(':').map(Number)
   const clocked = Number.isFinite(hour) && Number.isFinite(minute)
-  const counts = [n.people, n.vehicles, n.fps, n.speedKmh, ...(n.working === null ? [] : [n.working])]
+  const counts = [...cityCounts(n).map((c) => c.count), n.fps, n.speedKmh]
   // The place's own numbers (3rd Ave & 5th St) are hers to say as they stand; they are not counts, so they bear out no plural.
   const placed = figuresIn(n.place)
   const allowed = new Set<number>([...counts.flatMap(rounded), ...placed.numbers, ...placed.ordinals, ...given.numbers, ...given.ordinals, ...FRAMED_COUNTS])
@@ -284,8 +319,9 @@ export function ungrounded(reply: string, n: ScreenNow, shown = '', asked = ''):
     }
     const city = about || CITY_NOUN.test(sentence)
     for (const v of f.numbers) {
-      // Asked the time, a number that could be an hour is one: the clock's, or not said.
-      if (timed && v <= 24 && Number.isInteger(v)) {
+      // Asked the time, a number that could be an hour is one: the clock's, or not said. A number that is exactly one
+      // of the screen's own counts ("12 on crosswalks") is that count.
+      if (timed && v <= 24 && Number.isInteger(v) && !(v > 0 && counts.includes(v))) {
         if (clocked && onTheClock({ hour: v, minute: null, half: null }, hour, minute)) continue
         if (clocked && v === minute) continue
         return `the hour ${v}`

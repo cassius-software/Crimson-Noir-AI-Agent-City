@@ -1091,6 +1091,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [hud, setHud] = useState<SipocSnapshot | null>(null)
   /** The snapshot the HUD last drew from, for what reads the screen outside a render (Sloane's chat: onboarding/screenNow.ts). */
   const hudRef = useRef<SipocSnapshot | null>(null)
+  /**
+   * What the person's screen shows now, as the page's one list of the city's figures (onboarding/screenNow.ts): read
+   * from the snapshot the HUD last drew from, so nothing is read from the engine for it, and from the brain readout.
+   * Null before the HUD's first snapshot. Sloane's chat is shown it and held to it; anything else that shows a figure
+   * of the city reads it through this same function.
+   */
+  const onScreen = useCallback((): ScreenNow | null => (hudRef.current ? screenNow(hudRef.current, readBrain()) : null), [])
   const [hudVisible, setHudVisible] = useState(true)
   // The adapter's line: the first visit's probe (adapterHint) until the engine's own device names it (onStage, Engine.create).
   const [adapter, setAdapter] = useState(adapterHint)
@@ -2498,11 +2505,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         setSloane(sloaneVoice(mind, SLOANE_REWORD_MS, () => local.settings().provider !== 'scripted' && !pageCold()))
         // Sloane in conversation, in the same order: talk on the card gets the model's reply, with no deadline of its own
         // (the router's waits bound it, a load in this page among them); none with the scripted provider.
-        // In the city she is shown what the screen shows at each ask (the snapshot the HUD last drew from, so nothing is
-        // read from the engine for it, and the brain readout) and held to it (onboarding/screenNow.ts): a reply that
-        // states a figure the screen does not show is not said. Before the HUD's first snapshot there is no screen to
-        // read, and the reply goes as it did.
-        const onScreen = (): ScreenNow | null => (hudRef.current ? screenNow(hudRef.current, readBrain()) : null)
+        // In the city she is shown what the screen shows at each ask (onScreen, above) and held to it
+        // (onboarding/screenNow.ts): a reply that states a figure the screen does not show is not said. Before the
+        // HUD's first snapshot there is no screen to read, and the reply goes as it did.
         // What she keeps of the person between visits (onboarding/acquaintance.ts), with the name they gave her as the
         // profile holds it now: this visit is noted once the city's mind stands, and her chat is shown the rest.
         sloaneMemory.visit()
@@ -2737,7 +2742,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       if ((window as { recruit?: unknown }).recruit) delete (window as { recruit?: unknown }).recruit
       engine?.dispose()
     }
-  }, [boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer, sloaneMemory])
+  }, [boot, wearLook, link, roster, speaker, walk, keeper, openStore, closeStore, openHome, closeHome, mic, onMic, onAccess, announcer, sloaneMemory, onScreen])
 
   // The open home's name and street address as the engine knows them (the city's grid, or a region's own streets).
   const opened = homeOpen !== null ? engine?.homes.find((h) => h.home === deedOf(homeOpen)) : undefined

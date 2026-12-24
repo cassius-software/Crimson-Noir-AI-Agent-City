@@ -1553,20 +1553,25 @@ reading order. The rects tile the canvas exactly, in whole pixels.
 
   In the city the model is also shown what your screen shows at the moment you ask
   (`onboarding/screenNow.ts`): the city's clock, where you stand (on foot, or at the wheel with your speed), the
-  people and vehicles in the streets, the people at work indoors, the picture quality and frame rate, and which model
-  is answering, in one short paragraph set just before your last message. It is read from the snapshot the HUD last
-  drew from and from the brain readout, so it is what the HUD itself shows. The reply is then held to it. As it
+  people and vehicles in the streets, how many of those people wait at lights or are on crosswalks, the people at
+  work indoors, the picture quality and frame rate, and which model is answering, in one short paragraph set just
+  before your last message. It is read from the snapshot the HUD last drew from and from the brain readout, so it is
+  what the HUD itself shows. That file is the page's one list of the city's figures (`ScreenNow`, and `cityCounts`
+  for the counts in their order with their words): anything else that shows you a figure of the city outside the
+  HUD is to read it from the same list through the same reader (`App.tsx` `onScreen`), so what Sloane may say and
+  what a card shows cannot differ. The reply is then held to it. As it
   streams, each step is read for figures, and a reply that states one the screen does not show is not said: the
   model is stopped at that word and the card answers instead with the page's own line ("I would rather not guess at
   numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at …, with 1,204 people and 96
-  vehicles in the streets"). The rules, all arithmetic over the text:
+  vehicles in the streets (27 waiting at lights, 9 on crosswalks)"). The rules, all arithmetic over the text:
   - a clock time ("21:45", "3 pm") must be the clock's: the same minute, or the hour alone (the next hour too once
     the half is past), in 24-hour or 12-hour form with the right am or pm;
   - in a sentence about the city (it names people, vehicles, traffic, frames, workplaces and the like, or your
     question did), a number of ten or more must be one the screen shows, exactly or rounded to one or two figures
     ("about 1,200"), and "dozens", "hundreds" or "thousands" must be borne out by a count at least twice that size;
   - when you ask how many or how fast of something in the city, or the time, every number in the answer is held to
-    it, however small.
+    it, however small (asked the time, a number that is exactly one of the screen's counts is taken for that count,
+    not for an hour).
 
   A figure you said yourself, one Sloane was let say earlier in the conversation, the numbers in your place's own
   name and the sixteen workplaces are hers to repeat. Numbers under ten outside a direct question, numbers in a

@@ -17,18 +17,18 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { SipocSnapshot } from '../../05_Observe_Environment/telemetry.ts'
-import { FRAMED_COUNTS, figuresIn, groundedLine, nowLine, screenNow, settled, ungrounded, type ScreenNow } from './screenNow.ts'
+import { FRAMED_COUNTS, cityCounts, figuresIn, groundedLine, nowLine, screenNow, settled, ungrounded, type ScreenNow } from './screenNow.ts'
 
 /** The parts of the HUD's snapshot the block reads, as a street at night would give them. */
 const snapshot = (over: { mode?: 'foot' | 'vehicle'; speedKmh?: number; working?: number; district?: string; auto?: boolean; fps?: number } = {}): SipocSnapshot => ({
   input: { mode: over.mode ?? 'foot', nearVehicle: false },
-  process: { pedestrians: 1204, vehicles: 96, ...(over.working !== undefined && { working: over.working }) },
+  process: { pedestrians: 1204, vehicles: 96, waiting: 27.2, crossing: 9, ...(over.working !== undefined && { working: over.working }) },
   output: { fps: over.fps ?? 58.4 },
   quality: { tier: 4, label: 'Ultra', auto: over.auto ?? true },
   customer: { clock: '21:40', district: over.district ?? 'Harbour · 3rd Ave & 5th St', speedKmh: over.speedKmh ?? 0 },
 }) as unknown as SipocSnapshot
 
-const NIGHT: ScreenNow = { clock: '21:40', place: 'Harbour · 3rd Ave & 5th St', onFoot: true, speedKmh: 0, people: 1204, vehicles: 96, working: 320, quality: 'Ultra', auto: true, fps: 58, model: 'site-model.gguf', local: true }
+const NIGHT: ScreenNow = { clock: '21:40', place: 'Harbour · 3rd Ave & 5th St', onFoot: true, speedKmh: 0, people: 1204, vehicles: 96, waiting: 27, crossing: 9, working: 320, quality: 'Ultra', auto: true, fps: 58, model: 'site-model.gguf', local: true }
 
 test('screenNow: the HUD\'s own readings, whole numbers, on foot or at the wheel, and a model named only by a plain name', () => {
   assert.deepEqual(screenNow(snapshot({ working: 320 }), { model: 'site-model.gguf', local: true }), NIGHT)
@@ -52,23 +52,56 @@ test('screenNow: the HUD\'s own readings, whole numbers, on foot or at the wheel
 })
 
 test('nowLine: one parenthesis, the same order every time, every count with its unit, in plain digits', () => {
-  assert.equal(nowLine(NIGHT), "(On the person's screen now: city clock 21:40; on foot at Harbour · 3rd Ave & 5th St; 1204 people and 96 vehicles in the streets; 320 people at work indoors; picture quality Ultra at 58 frames a second; your words come from the model site-model.gguf on this device. These are the only figures you have about the city: give them exactly, and say you do not know any other.)")
-  assert.equal(nowLine({ ...NIGHT, onFoot: false, speedKmh: 48, working: null, model: null }), "(On the person's screen now: city clock 21:40; driving at 48 km/h at Harbour · 3rd Ave & 5th St; 1204 people and 96 vehicles in the streets; picture quality Ultra at 58 frames a second. These are the only figures you have about the city: give them exactly, and say you do not know any other.)")
+  assert.equal(nowLine(NIGHT), "(On the person's screen now: city clock 21:40; on foot at Harbour · 3rd Ave & 5th St; 1204 people and 96 vehicles in the streets; of those people 27 waiting at lights and 9 on crosswalks; 320 people at work indoors; picture quality Ultra at 58 frames a second; your words come from the model site-model.gguf on this device. These are the only figures you have about the city: give them exactly, and say you do not know any other.)")
+  assert.equal(nowLine({ ...NIGHT, onFoot: false, speedKmh: 48, working: null, model: null }), "(On the person's screen now: city clock 21:40; driving at 48 km/h at Harbour · 3rd Ave & 5th St; 1204 people and 96 vehicles in the streets; of those people 27 waiting at lights and 9 on crosswalks; picture quality Ultra at 58 frames a second. These are the only figures you have about the city: give them exactly, and say you do not know any other.)")
   assert.match(nowLine({ ...NIGHT, model: 'claude-opus-5-5', local: false }), /; your words come from the model claude-opus-5-5\. These/)
   // Short enough for a slow phone to read at every turn, and one line.
-  assert.ok(nowLine(NIGHT).length < 400, `${nowLine(NIGHT).length} characters`)
+  assert.ok(nowLine(NIGHT).length < 450, `${nowLine(NIGHT).length} characters`)
   assert.doesNotMatch(nowLine(NIGHT), /\n/)
   // Every figure of the block is one the check lets her say.
   assert.equal(ungrounded(nowLine(NIGHT), NIGHT), null)
 })
 
 test('groundedLine: the same facts in the page\'s own words, which the check itself passes', () => {
-  assert.equal(groundedLine(NIGHT), 'I would rather not guess at numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at Harbour · 3rd Ave & 5th St, with 1,204 people and 96 vehicles in the streets, and 320 people at work indoors.')
-  assert.equal(groundedLine({ ...NIGHT, onFoot: false, speedKmh: 48, working: null }), 'I would rather not guess at numbers. What your screen shows right now: it is 21:40 in the city, you are driving at 48 km/h at Harbour · 3rd Ave & 5th St, with 1,204 people and 96 vehicles in the streets.')
+  assert.equal(groundedLine(NIGHT), 'I would rather not guess at numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at Harbour · 3rd Ave & 5th St, with 1,204 people and 96 vehicles in the streets (27 waiting at lights, 9 on crosswalks), and 320 people at work indoors.')
+  assert.equal(groundedLine({ ...NIGHT, onFoot: false, speedKmh: 48, working: null }), 'I would rather not guess at numbers. What your screen shows right now: it is 21:40 in the city, you are driving at 48 km/h at Harbour · 3rd Ave & 5th St, with 1,204 people and 96 vehicles in the streets (27 waiting at lights, 9 on crosswalks).')
   for (const asked of ['', 'what time is it?', 'how many people are here?', 'how fast am I going?']) {
     assert.equal(ungrounded(groundedLine(NIGHT), NIGHT, '', asked), null, asked)
     assert.equal(ungrounded(groundedLine({ ...NIGHT, onFoot: false, speedKmh: 48 }), { ...NIGHT, onFoot: false, speedKmh: 48 }, '', asked), null, asked)
   }
+})
+
+test('cityCounts: the one list of the city\'s counts, in one order with their words, and every one of them is hers to say', () => {
+  assert.deepEqual(cityCounts(NIGHT), [
+    { key: 'people', count: 1204, label: 'people in the streets' },
+    { key: 'vehicles', count: 96, label: 'vehicles in the streets' },
+    { key: 'waiting', count: 27, label: 'people waiting at lights' },
+    { key: 'crossing', count: 9, label: 'people on crosswalks' },
+    { key: 'working', count: 320, label: 'people at work indoors' },
+  ])
+  // Where the region has no workplaces to count there is no such row: never a zero that reads as a fact.
+  assert.deepEqual(cityCounts({ ...NIGHT, working: null }).map((c) => c.key), ['people', 'vehicles', 'waiting', 'crossing'])
+  // A card that shows these rows shows nothing she would be stopped for saying, and nothing her block lacks: each count
+  // said with its own words passes the check, asked outright or not, and stands in the block and in the line said in
+  // place of a guess.
+  for (const c of cityCounts(NIGHT)) {
+    const sentence = `There are ${c.count} ${c.label}.`
+    assert.equal(ungrounded(sentence, NIGHT), null, sentence)
+    assert.equal(ungrounded(sentence, NIGHT, '', 'how many people are out, and how many cars?'), null, sentence)
+    assert.equal(ungrounded(sentence, NIGHT, '', 'what time is it?'), null, `${sentence} (asked the time, a listed count is that count, not an hour)`)
+    assert.ok(nowLine(NIGHT).includes(` ${c.count} `), `the block holds ${c.key}`)
+    assert.ok(groundedLine(NIGHT).includes(c.count.toLocaleString('en-US')), `the line said in place of a guess holds ${c.key}`)
+  }
+  // The two the HUD's wide panel shows as "Waiting at lights" and "On crosswalks" are read from the same snapshot.
+  const s = screenNow(snapshot({ working: 320 }))
+  assert.deepEqual([s.waiting, s.crossing], [27, 9], 'whole numbers')
+  // A count that is not the list's is still stopped, rounded ones pass, and asked the time a number that is no count is an hour.
+  assert.equal(ungrounded('About 30 people are waiting at lights.', NIGHT), null)
+  assert.equal(ungrounded('There are 45 people waiting at lights.', NIGHT), 'the number 45')
+  assert.equal(ungrounded('4.', NIGHT, '', 'how many people are on crosswalks?'), 'the number 4')
+  assert.equal(ungrounded('9.', NIGHT, '', 'how many people are on crosswalks?'), null)
+  assert.equal(ungrounded('It is 21:40, and 9 people are on crosswalks.', NIGHT, '', 'what time is it?'), null)
+  assert.equal(ungrounded('It is about 8.', NIGHT, '', 'what time is it?'), 'the hour 8')
 })
 
 test('figuresIn: digits with their units, number words, clock times, loose plurals; a word with digits and letters is a name', () => {
@@ -144,7 +177,7 @@ test('ungrounded: a count of the city\'s must be the screen\'s, exactly or round
   assert.equal(ungrounded('I can send 20 sub-agents.', NIGHT), 'the number 20')
   assert.equal(ungrounded('Thousands of people fill the streets!', NIGHT), 'a count in the 1,000s')
   assert.equal(ungrounded('Millions of people live here.', NIGHT), 'a count in the 1,000,000s')
-  assert.equal(ungrounded('Dozens of people are about.', { ...NIGHT, people: 20, vehicles: 3, working: null, fps: 5 }), 'a count in the dozens')
+  assert.equal(ungrounded('Dozens of people are about.', { ...NIGHT, people: 20, vehicles: 3, waiting: 4, crossing: 1, working: null, fps: 5 }), 'a count in the dozens')
   // At the wheel the car's speed is a count too.
   assert.equal(ungrounded('You are doing 48 km/h.', { ...NIGHT, onFoot: false, speedKmh: 48 }), null)
   assert.equal(ungrounded('You are doing 90 km/h.', { ...NIGHT, onFoot: false, speedKmh: 48 }), 'the number 90')

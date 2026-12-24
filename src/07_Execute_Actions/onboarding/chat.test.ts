@@ -113,7 +113,7 @@ test('chatPrompt by place: her card in the city keeps its framing; the console a
 })
 
 /** What a person's screen shows on a street at night (screenNow.ts ScreenNow), for the block and the check. */
-const NIGHT: ScreenNow = { clock: '21:40', place: 'Harbour · 3rd Ave & 5th St', onFoot: true, speedKmh: 0, people: 1204, vehicles: 96, working: 320, quality: 'Ultra', auto: true, fps: 58, model: 'site-model.gguf', local: true }
+const NIGHT: ScreenNow = { clock: '21:40', place: 'Harbour · 3rd Ave & 5th St', onFoot: true, speedKmh: 0, people: 1204, vehicles: 96, waiting: 27, crossing: 9, working: 320, quality: 'Ultra', auto: true, fps: 58, model: 'site-model.gguf', local: true }
 
 test('chatPrompt with the screen: the block stands just before the person\'s last turn, in the city alone, and nothing else moves', () => {
   const turns: ChatTurn[] = [you('hi'), { who: 'sloane', text: 'Hello there.' }, you('what time is it?')]
@@ -770,7 +770,9 @@ test('App: the card gets Sloane\'s conversation, the picker, the browser\'s refu
   const src = read('App.tsx')
   // In the city, with what the screen shows: the snapshot the HUD last drew from (never a fresh read of the engine,
   // which would publish one) and the brain readout; null until the HUD has drawn once.
-  assert.match(src, /const onScreen = \(\): ScreenNow \| null => \(hudRef\.current \? screenNow\(hudRef\.current, readBrain\(\)\) : null\)\n/)
+  // One reader for the shell, made once (a [] callback): her chat and anything else that shows the city's figures use it.
+  assert.match(src, /const onScreen = useCallback\(\(\): ScreenNow \| null => \(hudRef\.current \? screenNow\(hudRef\.current, readBrain\(\)\) : null\), \[\]\)\n/)
+  assert.equal((src.match(/screenNow\(/g) ?? []).length, 1, 'the snapshot is read into the list in one place')
   // What she keeps of the person between visits: one ledger for the page, this visit noted once the mind stands, and
   // her chat handed the screen, the ledger and the name the profile holds now (never a name read at boot).
   assert.match(src, /const \[sloaneMemory\] = useState\(\(\) => createAcquaintance\(\)\)/)

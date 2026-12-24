@@ -40,9 +40,11 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   framing and the last eight turns and nothing of the city, so a question such as the time or how many people are
   about could only be answered with a guess. In the city her prompt now carries one short paragraph of what the
   screen shows at the moment of the ask (`onboarding/screenNow.ts`: the clock, where you stand, the people and
-  vehicles in the streets with their units, the people at work indoors, the picture quality and frame rate, which
-  model answers), read from the snapshot the HUD last drew from and set just before your last message, so the
-  framing and the older turns stay a prefix a runtime has already read. Her reply is then checked against it as it
+  vehicles in the streets with their units, how many of those people wait at lights or are on crosswalks, the
+  people at work indoors, the picture quality and frame rate, which model answers), read from the snapshot the HUD
+  last drew from and set just before your last message, so the framing and the older turns stay a prefix a runtime
+  has already read. That file is now the page's one list of the city's figures (`cityCounts` gives the counts in
+  one order with their words, `App.tsx` `onScreen` is the one reader), for any card that shows them to share. Her reply is then checked against it as it
   streams: a clock time that is not the clock's, a count of ten or more in a sentence about the city that the
   screen does not show (exact, or rounded to one or two figures), a "thousands" no count bears out, or, to a
   question that asks how many or how fast, any number at all, stops the model and the card answers with the page's
