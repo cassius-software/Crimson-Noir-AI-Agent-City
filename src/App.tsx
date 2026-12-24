@@ -33,6 +33,7 @@ import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './0
 import {
   isOpen as micIsOpen, Microphone, micConstraints, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
 } from './04_Connect_Hardware/microphone.ts'
+import { CityCover, COVER, CoverStarts } from './04_Connect_Hardware/cityCover.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
@@ -123,7 +124,7 @@ import { Onboarding, type Outcome } from './07_Execute_Actions/onboarding/Onboar
 import { CONCIERGE_NAME, loadMapChoice, loadOnboarding, mapWanted, needsOnboarding, onboardingPackFor, placeWanted, saveMapChoice, type MapChoice, type SavedOnboarding } from './07_Execute_Actions/onboarding/script.ts'
 import { personChat, SLOANE_REWORD_MS, scriptedVoice, sloaneChat, sloaneVoice, type Chat, type Voice } from './07_Execute_Actions/onboarding/voice.ts'
 import { ConciergeSpeaker, conciergeBridge, synthEnv, type ConciergeOut } from './07_Execute_Actions/onboarding/speaker.ts'
-import { heardNow } from './07_Execute_Actions/onboarding/heard.ts'
+import { addressesSloane, heardNow } from './07_Execute_Actions/onboarding/heard.ts'
 import { familyOf, useMentor } from './07_Execute_Actions/onboarding/useMentor.ts'
 import { FirstWalkCard } from './07_Execute_Actions/onboarding/FirstWalk.tsx'
 import { createExam } from './07_Execute_Actions/onboarding/exam.ts'
@@ -1121,6 +1122,48 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Closed, not disposed, on unmount: React's development double mount runs this cleanup and then the shell again with
   // the same microphone, which must still open; close() drops any open still in flight and releases the device.
   useEffect(() => () => { mic.close() }, [mic])
+  // The city cover (cityCover.ts), only while the microphone runs without an echo canceller (Android: Microphone.echoOff;
+  // it hears the phone's own loudspeaker). The city's meter at its exit (the engine's Soundscape.level()) is read every
+  // COVER.pollMs into one CityCover while the microphone is open that way and the page is shown, and no longer on a close, a
+  // hide or unmount; each run of speech the detector starts takes the cover as it stands then (CoverStarts), so a
+  // sentence is judged by where it started. The detector is unchanged: the cover only holds back what is done with
+  // what it heard (the barge-in below, and where a sentence goes in the shell's ear).
+  const [cityCover] = useState(() => new CityCover())
+  const [coverStarts] = useState(() => new CoverStarts())
+  // The shell's ear reads the sentence starts through a ref: that effect's deps are the city's own (accessWiring.test.ts).
+  const coverStartsRef = useRef(coverStarts)
+  useEffect(() => {
+    let poll: number | null = null
+    const stop = (): void => {
+      if (poll !== null) window.clearInterval(poll)
+      poll = null
+      cityCover.reset()
+    }
+    const check = (): void => {
+      if (!mic.echoOff || document.hidden) {
+        stop()
+        if (!mic.echoOff) coverStarts.reset()
+        return
+      }
+      if (poll === null) poll = window.setInterval(() => { cityCover.feed(performance.now(), engineRef.current?.audio.level() ?? null) }, COVER.pollMs)
+    }
+    const onCitySpeech = (ev: Event) => {
+      const on = (ev as CustomEvent<boolean>).detail === true
+      const now = performance.now()
+      coverStarts.speech(now, on, on && mic.echoOff && cityCover.covered(now))
+    }
+    mic.addEventListener('change', check)
+    mic.addEventListener('speech', onCitySpeech)
+    document.addEventListener('visibilitychange', check)
+    check()
+    return () => {
+      mic.removeEventListener('change', check)
+      mic.removeEventListener('speech', onCitySpeech)
+      document.removeEventListener('visibilitychange', check)
+      stop()
+      coverStarts.reset()
+    }
+  }, [mic, cityCover, coverStarts])
   // Accessibility (access.ts): high contrast in force now; the settings behind refs for the console's bridge, which is
   // built once with the engine; the colour-vision filter handed to the post chain as it changes.
   const high = highContrast(access, prefersMore)
@@ -1134,7 +1177,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Sloane's voice and the microphone: the detector allows for the page's own voice (the pill reads Speaking) and learns
   // her echo at each line's start, a line that cuts the one still playing included; speech starting while Sloane
   // speaks cuts the line (barge-in).
+  // Without an echo canceller (Microphone.echoOff) a voice that starts within COVER.holdMs of a sharp sound of the city
+  // (cityCover.ts) does not cut her off: this hears the barge-in first and keeps it from the one below.
   useEffect(() => {
+    const held = (ev: Event) => { if (mic.echoOff && cityCover.covered(performance.now())) ev.stopImmediatePropagation() }
+    mic.addEventListener('barge', held)
     const untell = speaker.onSpeaking((on) => mic.setSpeaking(on))
     const unline = speaker.onLine(() => mic.newLine())
     const barge = () => speaker.stop()
@@ -1144,8 +1191,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       unline()
       mic.setSpeaking(false)
       mic.removeEventListener('barge', barge)
+      mic.removeEventListener('barge', held)
     }
-  }, [mic, speaker])
+  }, [mic, speaker, cityCover])
   // Words the visitor said near the open microphone that were not a recruitment request: Sloane's (Concierge.tsx heard).
   const [heard, setHeard] = useState<{ id: number; text: string } | null>(null)
   useEffect(() => {
@@ -1960,6 +2008,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // A line the visitor cut (a barge-in: the detector hears speech as she stops) leaves no quiet tail: what follows
         // is theirs, the words they cut her off to say.
         const unquiet = speaker.onSpeaking((on) => { if (!on && !mic.speech) quietAt = performance.now() })
+        // A sentence that started over a sharp sound of the city (cityCover.ts, only without an echo canceller) is marked
+        // for the recogniser before it is read, so what is read of it comes back marked (speechEngine.ts Heard.covered).
+        const onCityUtterance = (ev: Event) => {
+          const u = (ev as CustomEvent<MicUtterance>).detail
+          if (coverStartsRef.current.utterance(u.cut) && mic.echoOff) speech.cover(u.samples)
+        }
+        mic.addEventListener('utterance', onCityUtterance)
         // A sentence from the microphone, for the page's own recogniser: judged against Sloane's voice now, as it ends
         // (reading it takes a moment, and she may have begun a line by then), so what is read is vouched for.
         const onUtterance = (ev: Event) => {
@@ -1969,8 +2024,15 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         }
         mic.addEventListener('utterance', onUtterance)
         let vouched = false
+        let cityRead = false
         const onHeard = (ev: Event) => {
           const t = (ev as CustomEvent<{ transcript: string }>).detail.transcript
+          // Started over a sharp sound of the city (the page's recogniser marks its own; the browser's is judged by the
+          // last sentence the microphone started): never a street conversation's, and Sloane's only by name, else nothing.
+          if (vouched ? cityRead : mic.echoOff && coverStartsRef.current.last) {
+            if (addressesSloane(t) && (vouched || heardNow(speaker.speaking, performance.now(), quietAt)) && parseRequest(t) === null) setHeard({ id: ++heardId, text: t })
+            return
+          }
           if (!vouched && !heardNow(speaker.speaking, performance.now(), quietAt)) return
           if (parseRequest(t) === null && !talk?.hear(t)) setHeard({ id: ++heardId, text: t })
         }
@@ -1979,6 +2041,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // else Sloane's; and the pill shows it for a moment, so the visitor sees they were understood.
         const onSpeechHeard = (ev: Event) => {
           const h = (ev as CustomEvent<Heard>).detail
+          // A sentence started over a sharp sound of the city reaches nobody unless it names Sloane first (dropped quietly).
+          if (h.covered === true && !addressesSloane(h.text)) return
+          cityRead = h.covered === true
           said.text = h.text
           said.at = performance.now()
           said.n++
@@ -1990,6 +2055,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           mic.removeEventListener('change', onMicChange)
           mic.removeEventListener('speech', onMicSpeech)
           mic.removeEventListener('utterance', onUtterance)
+          mic.removeEventListener('utterance', onCityUtterance)
           speech.removeEventListener('change', onSpeechChange)
           speech.removeEventListener('heard', onSpeechHeard)
           mic.hear(false)

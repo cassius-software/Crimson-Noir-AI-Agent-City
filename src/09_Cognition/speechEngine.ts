@@ -81,6 +81,9 @@ export interface Heard {
   readonly seconds: number
   readonly ms: number
   readonly sure: number
+  /** Present, and true, when the speech of the sentence (or of a part joined into it) started over a sharp sound of
+   *  the city (`cover`): App.tsx takes such a line only as one said to Sloane by name. */
+  readonly covered?: boolean
 }
 
 export interface SpeechEvents {
@@ -192,11 +195,13 @@ export class SpeechEngine extends EventTarget {
   #refetching = 0
   /** Utterances waiting to be read (`after`: the one before it, which ended a sentence, was dropped as late, so what is
    *  held of a cut sentence goes on alone first), and the one being read (its id, its length, its watchdog). */
-  #waiting: { samples: Float32Array; cut: boolean; after?: boolean }[] = []
-  #current: { id: number; seconds: number; cut: boolean; timer: unknown } | null = null
+  #waiting: { samples: Float32Array; cut: boolean; after?: boolean; covered?: boolean }[] = []
+  #current: { id: number; seconds: number; cut: boolean; timer: unknown; covered?: boolean } | null = null
   #nextId = 1
   /** The text of a sentence cut at the cap, waiting for its rest (and the timer that passes it on alone). */
-  #held: { text: string; seconds: number; ms: number; sure: number; timer: unknown } | null = null
+  #held: { text: string; seconds: number; ms: number; sure: number; timer: unknown; covered?: boolean } | null = null
+  /** Utterances marked before they are read as started over a sharp sound of the city (`cover`). */
+  readonly #covers = new WeakSet<Float32Array>()
   /** Waiting because the connection says not to download unasked (not because the site could not be asked). */
   #linkHeld = false
   #disposed = false
@@ -451,12 +456,22 @@ export class SpeechEngine extends EventTarget {
   }
 
   /**
+   * Marks an utterance, before it is read, as one whose speech started over a sharp sound of the city (App.tsx with
+   * 04_Connect_Hardware/cityCover.ts, only where the microphone runs without an echo canceller): its reading, and a
+   * sentence it is joined into, is passed on with `covered: true`. Kept by the samples themselves, so a mark on
+   * samples never read holds nothing.
+   */
+  cover(samples: Float32Array): void {
+    if (samples instanceof Float32Array) this.#covers.add(samples)
+  }
+
+  /**
    * Reads an utterance (16 kHz samples; `cut` when the microphone cut it at its cap and the rest follows). Returns
    * false, and keeps nothing, unless the recogniser is ready. Readings come back in order as `heard`.
    */
   read(samples: Float32Array, cut = false): boolean {
     if (this.#phase !== 'ready' || this.#worker === null || samples.length === 0) return false
-    this.#waiting.push({ samples, cut })
+    this.#waiting.push({ samples, cut, ...(this.#covers.has(samples) ? { covered: true } : {}) })
     while (this.#waiting.length > WAITING_MAX) {
       const old = this.#waiting.shift()!
       this.#count('late', old.samples.length / 16_000)
@@ -477,7 +492,7 @@ export class SpeechEngine extends EventTarget {
     const id = this.#nextId++
     const seconds = next.samples.length / 16_000
     const timer = this.#setTimeout(() => this.#crashed(worker, 'it stopped answering'), READ_MS + seconds * 4_000)
-    this.#current = { id, seconds, cut: next.cut, timer }
+    this.#current = { id, seconds, cut: next.cut, timer, ...(next.covered ? { covered: true } : {}) }
     try {
       worker.postMessage({ t: 'read', id, samples: next.samples }, [next.samples.buffer as ArrayBuffer])
     } catch (e) {
@@ -504,7 +519,7 @@ export class SpeechEngine extends EventTarget {
       // The rest of a cut sentence gave nothing: what was held goes on alone.
       if (!cur.cut) this.flush()
     } else {
-      this.#said({ text: m.reading.text, seconds: cur.seconds, ms: m.ms, sure: m.reading.sure }, cur.cut)
+      this.#said({ text: m.reading.text, seconds: cur.seconds, ms: m.ms, sure: m.reading.sure, ...(cur.covered ? { covered: true } : {}) }, cur.cut)
     }
     this.#emit('change', this.state)
     this.#pump()
@@ -516,7 +531,7 @@ export class SpeechEngine extends EventTarget {
     if (held) {
       this.#clearTimeout(held.timer)
       this.#held = null
-      h = { text: `${held.text} ${h.text}`, seconds: held.seconds + h.seconds, ms: held.ms + h.ms, sure: Math.min(held.sure, h.sure) }
+      h = { text: `${held.text} ${h.text}`, seconds: held.seconds + h.seconds, ms: held.ms + h.ms, sure: Math.min(held.sure, h.sure), ...(held.covered || h.covered ? { covered: true } : {}) }
     }
     if (cut) {
       this.#held = { ...h, timer: this.#setTimeout(() => this.flush(), JOIN_MS) }
@@ -533,7 +548,7 @@ export class SpeechEngine extends EventTarget {
     this.#clearTimeout(held.timer)
     this.#held = null
     this.counts.heard++
-    this.#emit('heard', { text: held.text, seconds: held.seconds, ms: held.ms, sure: held.sure })
+    this.#emit('heard', { text: held.text, seconds: held.seconds, ms: held.ms, sure: held.sure, ...(held.covered ? { covered: true } : {}) })
   }
 
   #count(why: string, seconds: number): void {
