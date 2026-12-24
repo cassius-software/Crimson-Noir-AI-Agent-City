@@ -1127,12 +1127,13 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // engine's Soundscape.bandLevel(): level() is filled by the leveller's lifted lows, which such a speaker barely plays,
   // and hardly moves for a ping, a chime or a tyre that the microphone hears plainly), is read every
   // COVER.pollMs into one CityCover while the microphone is open that way and the page is shown, and no longer on a close, a
-  // hide or unmount. The cover holds back only the barge-in below: the detector is unchanged, and every line it hears
-  // goes on as it would without the cover (the shell's ear). A line said through the city's own sound by the mouth the
-  // detector already allows for (a provider voice of Sloane's or of a hired person's: the soundscape speaking while the
-  // speaker does) is fed as no reading, so her words never cover the visitor's barge-in. The output's own latency (the
-  // soundscape's audio context reports it) lengthens the hold: the loudspeaker plays what the meter read that much
-  // later.
+  // hide or unmount. The cover holds back only the barge-in below; the detector and the shell's ear are main's. A held
+  // barge-in leaves her talking, so the words that set it off (the visitor's, or the city's heard as a voice) are
+  // dropped by the ear (heardNow) if they end while she still speaks, as anything said over her is. A line said through
+  // the city's own sound by the mouth the detector already allows for (a provider voice of Sloane's or of a hired
+  // person's: the soundscape speaking while the speaker does) is fed as no reading, so her words never cover the
+  // visitor's barge-in. The output's own latency (the soundscape's audio context reports it) lengthens the hold: the
+  // loudspeaker plays what the meter read that much later.
   const [cityCover] = useState(() => new CityCover())
   useEffect(() => {
     let poll: number | null = null

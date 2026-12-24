@@ -6,9 +6,11 @@
  * Node test can run), in the style of voiceWiring.test.ts: that the city's meter in a phone loudspeaker's band (the
  * engine's Soundscape.bandLevel()) is read into one CityCover every COVER.pollMs only while the microphone runs
  * without an echo canceller (Microphone.echoOff) and the page is shown, and is stopped on a close, a hide and unmount;
- * that a barge-in is held back only while covered and only then; and that the cover holds back nothing else: every
- * line the microphone hears reaches the recogniser, the street conversation and Sloane exactly as on main. It also
- * checks that the pins of the voice and conversation wiring this sits beside are untouched.
+ * that a barge-in is held back only while covered and only then; that the cover reads into nothing else: the shell's
+ * ear, which takes the microphone's lines to the recogniser, the street conversation and Sloane, is main's line for line
+ * (so a held barge-in leaves her talking, and a line the visitor ends over her is dropped there, as anything said over
+ * her is); and that the manual and the changelog say so. It also checks that the pins of the voice and conversation
+ * wiring this sits beside are untouched.
  * What breaks if it is removed? The poll could run with the echo canceller on (on every desktop) or never stop, a
  * refactor could drop the barge guard (on Android a chime would again cut Sloane off), or a guard could creep into the
  * shell's ear and drop the visitor's own lines quietly, with every unit test green.
@@ -61,7 +63,7 @@ test('the barge guard: heard before the barge-in and keeps it from stopping Sloa
   assert.equal(count(/mic\.addEventListener\('barge', /), 2, 'the guard and the barge-in, nothing else')
 })
 
-test('the cover holds back nothing but the barge-in: every heard line goes to the recogniser, the street conversation and Sloane as on main', () => {
+test('the cover is read by the barge guard alone, and the shell\'s ear (recogniser, street conversation, Sloane) is as on main', () => {
   assert.equal(count(/cityCover\.covered\(/), 1, 'read by the barge guard alone')
   assert.equal(count(/\bcityCover\b(?!\.ts)/), 7, 'made once, fed, timed and reset by the poll, read by the barge guard, and in the two effects\' deps: nowhere else')
   // The shell's ear, from the microphone's sentence to what either recogniser heard, line for line as on main.
@@ -96,6 +98,37 @@ test('the cover holds back nothing but the barge-in: every heard line goes to th
   assert.equal(count(/mic\.addEventListener\('utterance', /), 1, 'one listener takes the microphone\'s sentences, and it reads them all')
   assert.equal(count(/speech\.addEventListener\('heard', /), 1)
   assert.equal(count(/r\.addEventListener\('heard', /), 1)
+})
+
+/** The manual's paragraph on the city cover and the changelog's bullet for it, white space folded. */
+function coverDocs(): { manual: string; changelog: string } {
+  const fold = (s: string): string => s.replace(/\s+/g, ' ')
+  const manual = read('../../MANUAL.md')
+  const at = manual.indexOf('**The city cover**')
+  assert.ok(at >= 0, 'the manual has the city cover')
+  const changes = read('../../CHANGELOG.md')
+  const unreleased = changes.slice(changes.indexOf('## [Unreleased]'), changes.indexOf('\n## [', changes.indexOf('## [Unreleased]') + 1))
+  const from = unreleased.indexOf('- **On Android a sharp sound of the city is kept from cutting Sloane off.**')
+  assert.ok(from >= 0, 'the changelog has the city cover under Unreleased')
+  const to = unreleased.indexOf('\n- **', from + 1)
+  return {
+    manual: fold(manual.slice(at, manual.indexOf('\n- **', at))),
+    changelog: fold(unreleased.slice(from, to < 0 ? undefined : to)),
+  }
+}
+
+test('the manual and the changelog say that a barge-in the cover holds back leaves her talking, and that what the visitor says over her then is not heard', () => {
+  // The shell's ear is main's (above): what ends while she speaks is not read (heardNow), and a held barge-in is what
+  // keeps her speaking. Measured on the shipped code: of 86 of the visitor's 2,152 barge-ins held back, 80 had a
+  // sentence, and every one of the 80 ended while her line still played (102 and 88 with the hold lengthened by the
+  // whole sound path).
+  for (const [name, doc] of Object.entries(coverDocs())) {
+    assert.doesNotMatch(doc, /every (?:heard )?line (?:it hears )?goes on as (?:it would without the cover|before)/, `${name}: not every heard line goes on`)
+    assert.doesNotMatch(doc, /Nothing else (?:is held back|changes)/, `${name}: the words of a held barge-in are held back too`)
+    assert.match(doc, /she keeps talking/, name)
+    assert.match(doc, /is not heard, as nothing said over her is/, name)
+    assert.match(doc, /80 of them/, `${name}: the measured count of lost lines`)
+  }
 })
 
 test('the voice and conversation pins this sits beside are as they were', () => {

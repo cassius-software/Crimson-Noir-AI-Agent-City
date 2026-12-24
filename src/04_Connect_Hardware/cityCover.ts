@@ -12,9 +12,10 @@
  * of that level (it falls at once to a lower reading and rises slowly, so the steady air and a held engine note become
  * the floor) and marks a sharp moment when a reading stands far enough over it; for COVER.holdMs after the last one,
  * and the output's own latency, the city is `covered`. While it is, App.tsx lets no barge-in stop Sloane. Nothing else
- * is held back: the detector itself is not changed, and every line it hears goes on as it would without the cover (a
- * sharp sound can still be read as words). Pure: no timers, no browser objects; the caller hands in its clock (ms) and
- * the readings, and a Node test runs it.
+ * is changed: the detector and the page's ear are as on main (a sharp sound can still be read as words). So a held
+ * barge-in leaves her talking, and the words that set it off are dropped if they end while she still speaks, as
+ * anything said over her is. Pure: no timers, no browser objects; the caller hands in its clock (ms) and the readings,
+ * and a Node test runs it.
  * What breaks if it is removed? On Android a revved engine, a chime or a ping can cut Sloane off.
  */
 
