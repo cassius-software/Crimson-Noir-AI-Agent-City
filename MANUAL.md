@@ -1553,17 +1553,18 @@ reading order. The rects tile the canvas exactly, in whole pixels.
 
   In the city the model is also shown what your screen shows at the moment you ask
   (`onboarding/screenNow.ts`): the city's clock, where you stand (on foot, or at the wheel with your speed), the
-  people and vehicles in the streets, how many of those people wait at lights or are on crosswalks, the people at
-  work indoors, the picture quality and frame rate, and which model is answering, in one short paragraph set just
-  before your last message. It is read from the snapshot the HUD last drew from and from the brain readout, so it is
+  people in the city (the HUD's Population: the whole crowd, those indoors among them) and the vehicles in the
+  streets, how many of those people wait at lights, are on crosswalks or are at work indoors, the picture quality and
+  frame rate, and which model is answering, in one short paragraph set just before your last message. It is read from the snapshot the HUD last drew from and from the brain readout, so it is
   what the HUD itself shows. That file is the page's one list of the city's figures (`ScreenNow`, and `cityCounts`
   for the counts in their order with their words): anything else that shows you a figure of the city outside the
   HUD is to read it from the same list through the same reader (`App.tsx` `onScreen`), so what Sloane may say and
   what a card shows cannot differ. The reply is then held to it. As it
   streams, each step is read for figures, and a reply that states one the screen does not show is not said: the
   model is stopped at that word and the card answers instead with the page's own line ("I would rather not guess at
-  numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at …, with 1,204 people and 96
-  vehicles in the streets (27 waiting at lights, 9 on crosswalks)"). The rules, all arithmetic over the text:
+  numbers. What your screen shows right now: it is 21:40 in the city, you are on foot at …, with 1,204 people in all
+  (27 waiting at lights, 9 on crosswalks, 320 at work indoors) and 96 vehicles in the streets"). The rules, all
+  arithmetic over the text:
   - a clock time ("21:45", "3 pm") must be the clock's: the same minute, or the hour alone (the next hour too once
     the half is past), in 24-hour or 12-hour form with the right am or pm;
   - in a sentence about the city (it names people, vehicles, traffic, frames, workplaces and the like, or your

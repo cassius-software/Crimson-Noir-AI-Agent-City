@@ -7,9 +7,9 @@
  * could only make an answer up. This file gives her the facts and holds her to them, in two halves:
  * - the block (screenNow, nowLine): what the person's screen shows at the moment of the ask, taken from the HUD's own
  *   snapshot (05_Observe_Environment/telemetry.ts SipocSnapshot) and the brain readout (09_Cognition/brainReadout.ts):
- *   the city's clock, where they stand, on foot or at the wheel, the people and vehicles in the streets with their
- *   units, how many of those people wait at lights or are on crosswalks, the people at work indoors, the picture
- *   quality and frame rate, and which model answers. One short
+ *   the city's clock, where they stand, on foot or at the wheel, the people in the city and the vehicles in the
+ *   streets with their units, how many of those people wait at lights, are on crosswalks or are at work indoors, the
+ *   picture quality and frame rate, and which model answers. One short
  *   paragraph, built the same way every time, set just before the person's last turn (voice.ts chatPrompt), so the
  *   framing and the older turns before it stay the prefix a runtime has already read;
  * - the check (ungrounded): a reply is read for figures, a sentence at a time, and one that states a figure neither
@@ -47,13 +47,17 @@ export interface ScreenNow {
   readonly onFoot: boolean
   /** The car's speed in whole km/h; 0 on foot. */
   readonly speedKmh: number
-  /** People in the streets and vehicles, as the physics realm counts them. */
+  /**
+   * People in the city: the whole crowd, whatever each is doing (the HUD's Population row). Those at work indoors are
+   * among them, so this is never "people in the streets".
+   */
   readonly people: number
+  /** Vehicles in the streets. */
   readonly vehicles: number
-  /** Of the people in the streets: those waiting at a light, and those on a crosswalk (the HUD's own two rows). */
+  /** Of those people: the ones waiting at a light, and the ones on a crosswalk (the HUD's own two rows). */
   readonly waiting: number
   readonly crossing: number
-  /** People at a desk in the indoor workplaces; null where the region has none to count. */
+  /** Of those people: the ones at a desk in the indoor workplaces; null where the region has none to count. */
   readonly working: number | null
   /** The picture quality tier's name (Lite, Medium, Ultra...) and whether the governor chose it. */
   readonly quality: string
@@ -101,19 +105,19 @@ export function screenNow(s: SipocSnapshot, brain: BrainNow | null = null): Scre
 export interface CityCount {
   readonly key: 'people' | 'vehicles' | 'waiting' | 'crossing' | 'working'
   readonly count: number
-  /** What is counted, to follow the number: "people in the streets", "people waiting at lights". */
+  /** What is counted, to follow the number: "people in the city", "people waiting at lights". */
   readonly label: string
 }
 
 /**
- * The city's counts in the list's one order, each with its words: the people and the vehicles in the streets, those
- * of the people who wait at lights and who are on crosswalks, and the people at work indoors (left out where the
- * region has none to count). The block, the line said in place of a guess, the check's allowed figures and any card
+ * The city's counts in the list's one order, each with its words: the people in the city and the vehicles in the
+ * streets, then three counts that are parts of those people: who waits at lights, who is on a crosswalk, and who is
+ * at work indoors (left out where the region has none to count). The block, the line said in place of a guess, the check's allowed figures and any card
  * that shows the city's numbers read this list and no other.
  */
 export function cityCounts(n: ScreenNow): readonly CityCount[] {
   return [
-    { key: 'people', count: n.people, label: 'people in the streets' },
+    { key: 'people', count: n.people, label: 'people in the city' },
     { key: 'vehicles', count: n.vehicles, label: 'vehicles in the streets' },
     { key: 'waiting', count: n.waiting, label: 'people waiting at lights' },
     { key: 'crossing', count: n.crossing, label: 'people on crosswalks' },
@@ -129,9 +133,8 @@ export function nowLine(n: ScreenNow): string {
   const parts = [
     `city clock ${n.clock}`,
     n.onFoot ? `on foot at ${n.place}` : `driving at ${n.speedKmh} km/h at ${n.place}`,
-    `${n.people} people and ${n.vehicles} vehicles in the streets`,
-    `of those people ${n.waiting} waiting at lights and ${n.crossing} on crosswalks`,
-    ...(n.working === null ? [] : [`${n.working} people at work indoors`]),
+    `${n.people} people in the city and ${n.vehicles} vehicles in the streets`,
+    `of those people ${n.waiting} waiting at lights${n.working === null ? ' and' : ','} ${n.crossing} on crosswalks${n.working === null ? '' : ` and ${n.working} at work indoors`}`,
     `picture quality ${n.quality} at ${n.fps} frames a second`,
     ...(n.model === null ? [] : [`your words come from the model ${n.model}${n.local ? ' on this device' : ''}`]),
   ]
@@ -147,8 +150,8 @@ const said = (n: number): string => n.toLocaleString('en-US')
  */
 export function groundedLine(n: ScreenNow): string {
   const where = n.onFoot ? `you are on foot at ${n.place}` : `you are driving at ${said(n.speedKmh)} km/h at ${n.place}`
-  const indoors = n.working === null ? '' : `, and ${said(n.working)} people at work indoors`
-  return `I would rather not guess at numbers. What your screen shows right now: it is ${n.clock} in the city, ${where}, with ${said(n.people)} people and ${said(n.vehicles)} vehicles in the streets (${said(n.waiting)} waiting at lights, ${said(n.crossing)} on crosswalks)${indoors}.`
+  const indoors = n.working === null ? '' : `, ${said(n.working)} at work indoors`
+  return `I would rather not guess at numbers. What your screen shows right now: it is ${n.clock} in the city, ${where}, with ${said(n.people)} people in all (${said(n.waiting)} waiting at lights, ${said(n.crossing)} on crosswalks${indoors}) and ${said(n.vehicles)} vehicles in the streets.`
 }
 
 /** A clock time read from text: the hour as written, the minute where one was, and am or pm where said. */
