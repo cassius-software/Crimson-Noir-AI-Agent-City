@@ -3597,3 +3597,22 @@ test('bandLevel() reads the same meter in the phone band, says nothing when leve
   assert.equal(bare.bandLevel(), null)
   bare.dispose()
 }))
+
+test('latency: the context\'s base and output latency as the browser reports them, 0 for what it does not report', withFakes(() => {
+  const s = new Soundscape()
+  assert.equal(s.latency, 0, 'no context before the first press')
+  s.unlock()
+  const ctx = ctxOf() as unknown as { baseLatency?: unknown; outputLatency?: unknown }
+  assert.equal(s.latency, 0, 'a browser that reports neither')
+  ctx.baseLatency = 0.01
+  near(s.latency, 0.01, 1e-12)
+  ctx.outputLatency = 0.15
+  near(s.latency, 0.16, 1e-12, 'read when asked: an output that changes changes it')
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -0.2, '0.1', null]) {
+    ctx.outputLatency = bad
+    near(s.latency, 0.01, 1e-12, `outputLatency ${String(bad)} counts as none`)
+  }
+  Object.defineProperty(ctx, 'outputLatency', { configurable: true, get() { throw new Error('InvalidStateError') } })
+  assert.equal(s.latency, 0, 'a getter that throws is no answer')
+  s.dispose()
+}))

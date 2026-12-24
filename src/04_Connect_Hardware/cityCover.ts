@@ -7,14 +7,16 @@
  * detector's to allow for (vad.ts learns her echo at each line's start) and the city's steady sound sinks into its
  * noise floor, but a sharp sound of the city (an engine revved, a crackle, a door, a chime, a ping) can read as a
  * voice: it would cut Sloane off (barge-in) and be read as words. This says when the city has just made such a sound,
- * from the meter the city's own sound already has at its exit (audio.ts Soundscape.level(): the mean and the peak of
- * what the output is given, after the limiter): `CityCover` keeps a slow floor of that level (it falls at once to a
- * lower reading and rises slowly, so the steady air and a held engine note become the floor) and marks a sharp moment
- * when a reading stands far enough over it; for COVER.holdMs after the last one the city is `covered`. While it is,
- * App.tsx lets no barge-in stop Sloane and takes a sentence that started then only as a line to Sloane by name
- * (`CoverStarts` keeps which sentence started when). The detector itself is not changed: a visitor is never harder to
- * hear, only some of what they say over a sharp city sound is not acted on. Pure: no timers, no browser objects; the
- * caller hands in its clock (ms) and the readings, and a Node test runs it.
+ * from the meter the city's own sound already has at its exit, read in the band a phone's loudspeaker plays (audio.ts
+ * Soundscape.bandLevel(): the mean and the peak of what the output is given, after the limiter, above 450 Hz):
+ * `CityCover` keeps a slow floor of that level (it falls at once to a lower reading and rises slowly, so the steady
+ * air and a held engine note become the floor) and marks a sharp moment when a reading stands far enough over it; for
+ * COVER.holdMs after the last one, and the output's own latency, the city is `covered`. While it is, App.tsx lets no
+ * barge-in stop Sloane and takes a sentence that started then only if it names Sloane (`CoverStarts` keeps which
+ * sentence started when, and clears a sentence someone speaks into or one as long as the tap's cap). The detector
+ * itself is not changed: a visitor is never harder to hear, only some of what they say over a sharp city sound is not
+ * acted on. Pure: no timers, no browser objects; the caller hands in its clock (ms) and the readings, and a Node test
+ * runs it.
  * What breaks if it is removed? On Android a revved engine, a chime or a ping can cut Sloane off and become a line to
  * the person in the street the player is talking with.
  */
@@ -34,13 +36,20 @@ export const COVER = Object.freeze({
   rmsOver: 8,
   /** How far a reading's peak must stand over the floor of peaks, dB: 4 covered 16 to 17 % of the quiet street, 6 caught a fifth fewer of the detector's false starts than 5. */
   peakOver: 5,
-  /** How long a sharp moment covers, ms: the first reading after an onset came within 50 ms, so this holds through onset + 450 ms, past the detector's onset while she speaks (about 256 ms). */
+  /**
+   * How long a sharp moment covers, ms, before the output's own latency is added (CityCover.latencyMs): the first
+   * reading after an onset came within 50 ms, so this holds through onset + 450 ms. It assumes the rest of the way, from
+   * the loudspeaker through the room and the microphone's own input path to the detector's onset (43 ms; about 256 ms
+   * while she speaks), takes at most about 200 ms while she speaks and 400 ms otherwise.
+   */
   holdMs: 500,
+  /** The most of the output's reported latency added to the hold, ms (so at most 800 in all): a browser that reports more (a wireless speaker) is held no longer, so the visitor is never held back for long. */
+  latencyMaxMs: 300,
   /** A gap between readings longer than this starts the floor afresh, ms: after it the old floor says nothing of the city now (the recordings' longest gap was 81 ms). */
   gapMs: 1_000,
 } as const)
 
-/** A reading of the city's meter (Soundscape.level()): dB relative to full level, or null while nothing sounds. */
+/** A reading of the city's meter (Soundscape.bandLevel()): dB relative to full level, or null while nothing sounds. */
 export type CityLevel = { readonly rms: number; readonly peak: number } | null
 
 /** The cover: fed the meter's readings with the time they were taken, it says whether the city was just sharp. */
@@ -51,6 +60,7 @@ export class CityCover {
   /** When the last reading came and when the last sharp moment was, ms (−Infinity: none). */
   #at = Number.NEGATIVE_INFINITY
   #sharp = Number.NEGATIVE_INFINITY
+  #latency = 0
   readonly #o: typeof COVER
 
   constructor(o: Partial<typeof COVER> = {}) {
@@ -82,9 +92,22 @@ export class CityCover {
     this.#at = now
   }
 
-  /** Whether `now` (ms) is within COVER.holdMs of the last sharp moment. */
+  /**
+   * The output's own latency, ms: how long after the meter reads a sound the loudspeaker plays it (Soundscape.latency,
+   * the audio context's base and output latency, as the browser reports them). It is added to the hold, up to
+   * COVER.latencyMaxMs; anything not a finite number over 0 counts as none.
+   */
+  get latencyMs(): number { return this.#latency }
+  set latencyMs(ms: number) {
+    this.#latency = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.min(ms, this.#o.latencyMaxMs) : 0
+  }
+
+  /** How long a sharp moment covers now, ms: COVER.holdMs and the output's latency (latencyMs). */
+  get holdMs(): number { return this.#o.holdMs + this.#latency }
+
+  /** Whether `now` (ms) is within the hold (holdMs) of the last sharp moment. */
   covered(now: number): boolean {
-    return now - this.#sharp < this.#o.holdMs
+    return now - this.#sharp < this.holdMs
   }
 
   /** When the last sharp moment was (ms; −Infinity: none since the start or the last reset). */

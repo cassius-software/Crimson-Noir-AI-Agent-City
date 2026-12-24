@@ -98,6 +98,39 @@ test('a sharp moment: the mean or the peak far enough over its floor; the cover 
   assert.equal(new CityCover().covered(Number.MAX_SAFE_INTEGER), false)
 })
 
+test('the output\'s latency lengthens the hold, up to COVER.latencyMaxMs (800 ms in all); anything else counts as none', () => {
+  assert.ok(COVER.holdMs + COVER.latencyMaxMs <= 800, 'never held back for long')
+  const sharpAt = (c: CityCover): number => {
+    const t = feedAll(c, 0, Array.from({ length: 10 }, () => ({ rms: -20, peak: -10 })))
+    c.feed(t, { rms: -20, peak: -10 + COVER.peakOver + 1 })
+    return t
+  }
+  // A phone that reports 150 ms of output latency (the context's base and output latency): the hold runs 650 ms.
+  const c = new CityCover()
+  assert.equal(c.latencyMs, 0)
+  assert.equal(c.holdMs, COVER.holdMs)
+  c.latencyMs = 150
+  const t = sharpAt(c)
+  assert.equal(c.holdMs, COVER.holdMs + 150)
+  assert.equal(c.covered(t + COVER.holdMs + 149), true, 'covered while the loudspeaker plays the sound that much later')
+  assert.equal(c.covered(t + COVER.holdMs + 150), false)
+  // A wireless speaker reporting a second: no more than the cap.
+  c.latencyMs = 1_000
+  assert.equal(c.latencyMs, COVER.latencyMaxMs)
+  assert.equal(c.covered(t + COVER.holdMs + COVER.latencyMaxMs - 1), true)
+  assert.equal(c.covered(t + COVER.holdMs + COVER.latencyMaxMs), false)
+  // No answer, a broken one, or a negative one: none.
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -40, '120', null, undefined]) {
+    c.latencyMs = bad as never
+    assert.equal(c.latencyMs, 0, String(bad))
+    assert.equal(c.covered(t + COVER.holdMs), false)
+  }
+  // A reset forgets the floor and the cover, not the output's latency (the poll sets it at every reading).
+  c.latencyMs = 80
+  c.reset()
+  assert.equal(c.latencyMs, 80)
+})
+
 test('a null or broken reading covers nothing and leaves the floor where it was; a long gap starts the floor afresh', () => {
   const c = new CityCover()
   const t = feedAll(c, 0, Array.from({ length: 10 }, () => ({ rms: -18, peak: -8 })))

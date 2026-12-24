@@ -2429,6 +2429,22 @@ export class Soundscape {
     return bandLevelOf(METERED, ctx.sampleRate, lowHz)
   }
 
+  /**
+   * How long after the meter reads a sound the speakers play it, seconds: the audio context's baseLatency and
+   * outputLatency as the browser reports them (each counted only as a finite number of 0 or more), 0 with no context.
+   * Read when asked (an output that changes changes it). Read-only (cityCover.ts adds it to its hold).
+   */
+  get latency(): number {
+    const ctx = this.ctx as (AudioContext & { baseLatency?: unknown; outputLatency?: unknown }) | null
+    if (!ctx) return 0
+    const part = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+    try {
+      return part(ctx.baseLatency) + part(ctx.outputLatency)
+    } catch {
+      return 0
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true

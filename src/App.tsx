@@ -1132,6 +1132,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // what it heard (the barge-in below, and where a sentence goes in the shell's ear). A line said through the city's
   // own sound by the mouth the detector already allows for (a provider voice of Sloane's or of a hired person's: the
   // soundscape speaking while the speaker does) is fed as no reading, so her words never cover the visitor's barge-in.
+  // The output's own latency (the soundscape's audio context reports it) lengthens the hold: the loudspeaker plays
+  // what the meter read that much later.
   const [cityCover] = useState(() => new CityCover())
   const [coverStarts] = useState(() => new CoverStarts())
   // The shell's ear reads the sentence starts through a ref: that effect's deps are the city's own (accessWiring.test.ts).
@@ -1140,6 +1142,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     let poll: number | null = null
     const read = (): void => {
       const a = engineRef.current?.audio
+      cityCover.latencyMs = a ? 1000 * a.latency : 0
       cityCover.feed(performance.now(), a && !(a.speaking && speaker.speaking) ? a.bandLevel() : null)
     }
     const stop = (): void => {
