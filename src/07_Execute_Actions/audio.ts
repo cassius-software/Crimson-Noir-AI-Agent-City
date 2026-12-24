@@ -40,6 +40,7 @@ import {
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
 import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
+import { BEEP, beepSamples, type CityFacts } from './soundCheck.ts'
 
 export interface AudioFrame {
   dt: number
@@ -1444,6 +1445,8 @@ interface Graph {
   trim: number
   /** The meter at the exit (level()), where the browser has an AnalyserNode. */
   meter: AnalyserNode | null
+  /** The master's node itself: the sound check's beep joins it as the chime does (beep()). */
+  mix: GainNode
   air: Air[]
   voices: CarVoice[]
   /** Each powertrain's three waves (engine, exhaust, whine); a motor has no exhaust (null: the oscillator keeps its last, at no level). */
@@ -1482,6 +1485,8 @@ export class Soundscape {
   private enabled = true
   private volume = 0.8
   private failed = false
+  /** Why the sound stack was released (fail): the error's own words, for the sound check's report. '' while it stands. */
+  private failure = ''
   private disposed = false
   private pending = 0
   private suspendTimer: ReturnType<typeof setTimeout> | undefined
@@ -1572,8 +1577,8 @@ export class Soundscape {
         if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility)
         // Disabled before the first gesture: keep the (possibly already running) context asleep.
         if (!this.enabled) void ctx.suspend().catch(noop)
-      } catch {
-        this.fail()
+      } catch (e) {
+        this.fail(e)
         return
       }
     }
@@ -1589,7 +1594,7 @@ export class Soundscape {
     const dt = Math.min(this.pending, 0.1)
     this.pending = 0
     // Sound is never worth the frame: an audio stack that throws is switched off for good instead.
-    try { this.control(f, ctx, g, dt) } catch { this.fail() }
+    try { this.control(f, ctx, g, dt) } catch (e) { this.fail(e) }
   }
 
   /** One control pass: listener, room, car voices, murmur beds, walk tones, speech and peers; their captions. */
@@ -2099,8 +2104,8 @@ export class Soundscape {
       const detail = k
       this.emit('chime', 'start', 0, Number.NaN, Number.NaN, now, label === undefined ? { detail } : { detail, label })
       return true
-    } catch {
-      this.fail()
+    } catch (e) {
+      this.fail(e)
       return false
     }
   }
@@ -2157,8 +2162,8 @@ export class Soundscape {
       this.giveWay(g.chime, now)
       this.emit(kind, 'start', index, x, z, now, label === undefined ? undefined : { label })
       return true
-    } catch {
-      this.fail()
+    } catch (e) {
+      this.fail(e)
       return false
     }
   }
@@ -2380,6 +2385,62 @@ export class Soundscape {
     return levelOf(METERED)
   }
 
+  /**
+   * What the sound says of itself, for the sound check's report (soundCheck.ts): the state, the output's own word for
+   * its state (a browser has more than this file's three: a phone can interrupt an output), its rate, delays and
+   * clock, the switch and the volume, the voicing, the level, and why the stack was released if it was.
+   */
+  probe(): CityFacts {
+    const ctx = this.ctx, g = this.graph
+    const st = this.status()
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : -1)
+    return {
+      state: st.state,
+      context: ctx ? String(ctx.state) : '',
+      rate: ctx ? ctx.sampleRate : 0,
+      baseLatency: ctx ? num((ctx as { baseLatency?: number }).baseLatency) : -1,
+      outputLatency: ctx ? num((ctx as { outputLatency?: number }).outputLatency) : -1,
+      time: ctx ? ctx.currentTime : 0,
+      channels: ctx ? num(ctx.destination?.channelCount) : 0,
+      mostChannels: ctx ? num(ctx.destination?.maxChannelCount) : 0,
+      enabled: this.enabled,
+      volume: this.volume,
+      small: this.small,
+      speakers: this.speakers,
+      hrtf: g?.hrtf ?? false,
+      voices: st.voices,
+      failure: this.failure,
+      level: this.level(),
+    }
+  }
+
+  /**
+   * The sound check's beep (soundCheck.ts beepSamples) through the city's own mixer: it joins the master as the chime
+   * does, so the switch, the volume, the leveller and the limiter apply, and it leaves by the output everything else
+   * leaves by. False where nothing can sound (no gesture yet, switched off, the output asleep).
+   */
+  beep(): boolean {
+    const ctx = this.ctx, g = this.graph
+    if (!ctx || !g || !this.enabled || ctx.state !== 'running') return false
+    try {
+      const samples = beepSamples(ctx.sampleRate)
+      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
+      buffer.getChannelData(0).set(samples)
+      const src = ctx.createBufferSource()
+      src.buffer = buffer
+      const gain = ctx.createGain()
+      gain.gain.value = BEEP.city
+      src.connect(gain)
+      gain.connect(g.mix)
+      src.onended = () => { src.disconnect(); gain.disconnect() }
+      src.start(ctx.currentTime + 0.01)
+      return true
+    } catch (e) {
+      this.fail(e)
+      return false
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -2387,8 +2448,9 @@ export class Soundscape {
   }
 
   /** The audio stack threw (at creation or mid-frame): release it and report 'unsupported' from now on. */
-  private fail(): void {
+  private fail(why?: unknown): void {
     this.failed = true
+    this.failure = why instanceof Error ? `${why.name}: ${why.message}` : why === undefined ? 'not said' : String(why)
     this.teardown()
   }
 
@@ -2763,6 +2825,7 @@ export class Soundscape {
     return {
       master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, trim, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
+      mix: master,
     }
   }
 

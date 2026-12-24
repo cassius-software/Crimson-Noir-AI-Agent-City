@@ -30,6 +30,7 @@ import { CAR, KIND } from './car.ts'
 import { DOOR, PIPES, POWERTRAINS, STARTER, VENT, alertHz, doorLength, emittersOf, exhaustLevel, gearOf, loudnessOf, pipeOf, rpmOf, wheelRadiusOf, whineOf } from './carSound.ts'
 import { CaptionTrack, captionText, type CaptionEvent } from './captions.ts'
 import { SPEAKERS, ringGains } from './speakers.ts'
+import { BEEP } from './soundCheck.ts'
 import { CITY, LAKE, generateBuildings, inLot, type Box } from '../01_Initialize_World/city.ts'
 import { createRng } from '../02_Define_The_Rules/degrees.ts'
 import { AUDIBLE_RADIUS } from '../03_Spawn_Agents/skills.ts'
@@ -3530,4 +3531,82 @@ test('six speakers are metered at the way out to all six', withFakes(() => {
   meter.heard = new Float32Array(METER).fill(-0.5)
   near(s.level()!.peak, -6.0206, 1e-3)
   s.dispose()
+}))
+
+test("probe() says what the sound is: its state, the output's own word, the voicing, the level, and why it stopped", withFakes(() => {
+  FakeContext.meter = true
+  const s = new Soundscape({ small: true })
+  const before = s.probe()
+  assert.equal(before.state, 'locked')
+  assert.equal(before.context, '', 'no output before the first press')
+  assert.equal(before.rate, 0)
+  assert.equal(before.level, null)
+  assert.equal(before.failure, '')
+  s.unlock()
+  const ctx = ctxOf()
+  ctx.currentTime = 3.5
+  const p = s.probe()
+  assert.equal(p.state, 'running')
+  assert.equal(p.context, 'running')
+  assert.equal(p.rate, 48000)
+  assert.equal(p.time, 3.5)
+  assert.equal(p.enabled, true)
+  near(p.volume, 0.8, 1e-9)
+  assert.equal(p.small, true)
+  assert.equal(p.speakers, 2)
+  assert.deepEqual(p.level, { rms: -120, peak: -120 })
+  // A browser that does not say its delays is not made to: -1, never NaN.
+  assert.equal(p.baseLatency, -1)
+  assert.equal(p.outputLatency, -1)
+  // An output the browser interrupted is not running, and the probe passes the browser's own word on.
+  ctx.state = 'interrupted'
+  assert.equal(s.probe().state, 'suspended')
+  assert.equal(s.probe().context, 'interrupted')
+  ctx.state = 'running'
+  // A stack that throws is released, and now the reason is kept.
+  tick(s, frame({ cars: [car(200, 210, 10)] }))
+  const v = graphOf(s).voices.find((x) => x.car === 0)!
+  v.freq.param.setTargetAtTime = () => { throw new TypeError('something unforeseen') }
+  tick(s, frame({ cars: [car(200, 211, 12)] }), 0.05)
+  const after = s.probe()
+  assert.equal(after.state, 'unsupported')
+  assert.equal(after.failure, 'TypeError: something unforeseen')
+  assert.equal(after.context, '', 'the output is gone')
+  s.dispose()
+}))
+
+test("beep() plays the sound check's beep through the master, and nothing where nothing can sound", withFakes(() => {
+  const s = new Soundscape()
+  assert.equal(s.beep(), false, 'nothing before the first press')
+  s.unlock()
+  const ctx = ctxOf()
+  const master = ctx.of(FakeGain).find((g) => g.outputs.some((o) => o instanceof FakeCompressor))!
+  const sources = ctx.of(FakeBufferSource).length
+  ctx.currentTime = 2
+  assert.equal(s.beep(), true)
+  const src = ctx.of(FakeBufferSource)[sources]
+  assert.equal(ctx.of(FakeBufferSource).length, sources + 1)
+  assert.equal(src.buffer!.length, Math.round(BEEP.seconds * 48000))
+  assert.equal(src.buffer!.sampleRate, 48000)
+  let peak = 0
+  for (const x of src.buffer!.data) peak = Math.max(peak, Math.abs(x))
+  near(peak, BEEP.level, 0.02)
+  near(src.started, 2.01, 1e-9)
+  // Its own gain, into the master itself: the switch, the volume, the leveller and the limiter apply.
+  const gain = src.outputs[0] as FakeGain
+  assert.ok(gain instanceof FakeGain)
+  near(gain.gain.value, BEEP.city, 1e-9)
+  assert.deepEqual(gain.outputs, [master])
+  src.onended!()
+  assert.deepEqual(src.outputs, [])
+  assert.deepEqual(gain.outputs, [])
+  // Switched off or asleep there is no beep, and no source is made for one.
+  s.setEnabled(false)
+  assert.equal(s.beep(), false)
+  s.setEnabled(true)
+  ctx.state = 'suspended'
+  assert.equal(s.beep(), false)
+  assert.equal(ctx.of(FakeBufferSource).length, sources + 1)
+  s.dispose()
+  assert.equal(s.beep(), false)
 }))

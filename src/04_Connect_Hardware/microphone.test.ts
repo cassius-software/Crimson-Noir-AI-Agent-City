@@ -270,6 +270,36 @@ test('on Android the device is asked for without the echo canceller, in a browse
   assert.equal((app.match(/new Microphone\(/g) ?? []).length, 1)
 })
 
+test('facts(): what the microphone says of itself for the sound check, with what each track gave of what was asked', async () => {
+  const f = fake()
+  const m = new Microphone(f.env, memoryStore(), undefined, 'browser', micConstraints('android'))
+  // Closed: a phase, no context, no tracks, and what it will ask for.
+  assert.deepEqual(m.facts(), { phase: 'off', detail: '', path: 'none', context: '', askedEcho: false, tracks: [] })
+  await m.listen()
+  const track = f.streams[0].track as FakeTrack & { getSettings?(): Record<string, unknown> }
+  // A track that says nothing of its settings reads 'not said', never a guess.
+  let facts = m.facts()
+  assert.equal(facts.phase, 'listening')
+  assert.equal(facts.path, 'worklet')
+  assert.equal(facts.askedEcho, false)
+  assert.equal(facts.context, 'running')
+  assert.deepEqual(facts.tracks, [{ state: 'live', muted: false, echo: 'not said', noise: 'not said', gain: 'not said' }])
+  // What the device gave: a phone may keep its echo canceller on whatever was asked, and that is the news.
+  track.getSettings = () => ({ echoCancellation: true, noiseSuppression: true, autoGainControl: false, deviceId: 'never shown', label: 'never shown' })
+  track.hold(true)
+  facts = m.facts()
+  assert.deepEqual(facts.tracks, [{ state: 'live', muted: true, echo: 'on', noise: 'on', gain: 'off' }])
+  assert.ok(!JSON.stringify(facts).includes('never shown'), "no device's name or id")
+  // A track that throws when asked is still a track.
+  track.getSettings = () => { throw new Error('no') }
+  assert.equal(m.facts().tracks[0].echo, 'not said')
+  m.mute()
+  assert.deepEqual(m.facts().tracks, [])
+  assert.equal(m.facts().phase, 'muted')
+  // Everywhere else the canceller is asked for, and the facts say so.
+  assert.equal(new Microphone(fake().env, memoryStore()).facts().askedEcho, true)
+})
+
 test('the worklet speaks: levels fill the meter, speech turns the pill, a barge-in only while the page is speaking', async () => {
   const f = fake()
   const m = new Microphone(f.env, memoryStore())

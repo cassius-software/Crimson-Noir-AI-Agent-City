@@ -77,6 +77,7 @@ import { PadMenu } from './07_Execute_Actions/PadMenu.tsx'
 import { isEditableTarget } from './04_Connect_Hardware/input.ts'
 import type { SipocSnapshot } from './05_Observe_Environment/telemetry.ts'
 import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
+import { SoundCheckCard, type SoundCheckHost } from './07_Execute_Actions/SoundCheckCard.tsx'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
@@ -1194,6 +1195,19 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const garageRef = useRef(garage)
   const [garageOpen, setGarageOpen] = useState(false)
   const garageOpenRef = useRef(false)
+  // The sound check (07_Execute_Actions/SoundCheckCard.tsx): open from the first render where the address asks for it
+  // (?soundcheck), over everything. Who reads speech is known only inside the city's own effect, which says so here.
+  const [soundCheck, setSoundCheck] = useState(() => { try { return new URLSearchParams(window.location.search).has('soundcheck') } catch { return false } })
+  const soundEars = useRef<() => string>(() => 'the city has not started')
+  const adapterRef = useRef(adapter)
+  adapterRef.current = adapter
+  const [soundHost] = useState<SoundCheckHost>(() => ({
+    city: () => engineRef.current?.audio ?? null,
+    mic,
+    ears: () => soundEars.current(),
+    get adapter() { return adapterRef.current },
+  }))
+  const closeSoundCheck = useCallback(() => setSoundCheck(false), [])
   const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
   // or a sky floor's 7 or 8; its deed is homeGrid.ts deedOf), or null, and the frame loop's view of it.
@@ -1950,6 +1964,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           }
         }
         speech.addEventListener('change', onSpeechChange)
+        // The sound check's report says who reads speech: the browser's own recogniser, where it runs, is the phone's.
+        soundEars.current = () => `the page's own recogniser ${speech.phase}${speech.held ? ' (held back by the connection)' : ''} · the browser's ${r.mic.state}${r.mic.detail ? ` (${r.mic.detail})` : ''} · sentences go to ${mic.hearing ? "the page's own" : browserLive() ? "the browser's" : 'neither'}`
         // Speech starting is the moment to try again for a pack that could not be had a while ago (start() holds off by itself).
         const onMicSpeech = (ev: Event) => { if ((ev as CustomEvent<boolean>).detail && !speech.claims) void speech.start() }
         mic.addEventListener('speech', onMicSpeech)
@@ -2632,6 +2648,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               // The physics realm as the harness sees it: the mirrored state, the command queue (dbg* accepted), the next state.
               sim: e.debugSim(),
               engine: e,
+              // The sound check's card (SoundCheckCard.tsx), opened as ?soundcheck opens it.
+              soundCheck: () => setSoundCheck(true),
             },
           })
         }
@@ -2965,6 +2983,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           failing, like a failed boot, gets the recovery card (bootFailure.ts). Both have Restart, focused. */}
       {failure === null && locked !== null && <LockScreen reason={locked} />}
       {failure && <RecoveryCard failure={failure} adapter={adapter} onConsole={toConsole} kept={keptCognition} />}
+      {/* The sound check (?soundcheck), over everything from the first render: a city that never starts can still
+          say what its device plays. */}
+      {soundCheck && <SoundCheckCard host={soundHost} onClose={closeSoundCheck} />}
     </main>
   )
 }
