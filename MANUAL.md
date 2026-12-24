@@ -1231,6 +1231,19 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   Noise suppression and gain control are the browser's own code there and stay on. The price: on Android the
   microphone hears the phone's loudspeaker uncancelled, so a sharp sound of the city can be taken for a voice;
   with headphones it cannot. This is read from Chrome's source and not yet confirmed on a phone.
+  **The city cover** (`cityCover.ts`, after #224): while the microphone runs without the echo canceller
+  (`Microphone.echoOff`), open and with the page shown, the page reads the city's own meter at its exit every 50 ms
+  (`Soundscape.level()`). For about half a second after a sharp sound of the city (a reading that jumps over the
+  street's own level), a voice does not cut Sloane off, and a line whose speech started then goes to her only if it
+  starts with her name. It never goes to a street conversation; any other such line is dropped quietly. The detector
+  itself is unchanged. Driving with revs covers more often than walking a busy street: on two recordings of the city's
+  real output, the cover was on for under 1 % of the time on a busy street, about 2 % at the wheel and about 9 % on a
+  quiet side street, where the city's chimes and pings stand out most. With a phone's loudspeaker modelled (not a
+  phone), it held back about a quarter of the speech the city alone set off, and about three quarters of the
+  barge-ins it set off while Sloane was 10 to 20 dB quieter than the city (as loud as the city, she was cut by none).
+  It sees little of what the city does on a busy street or at the wheel, where the meter barely moves for a chime or
+  a rev. Where a provider voice plays through the city's own sound it is in that meter too, so a sharp word of hers
+  can cover; the browser's own voice is not.
 - **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
   `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
   app's web view, and the web view asks the app. The app says yes for its one window (`main` in

@@ -29,6 +29,15 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **On Android a sharp sound of the city no longer cuts Sloane off or reaches a street conversation as often.**
+  There the microphone runs without the echo canceller (#224) and hears the phone's loudspeaker. The microphone now
+  says so (`Microphone.echoOff`), and while it does the page reads the city's meter at its exit every 50 ms into a
+  cover (`cityCover.ts`): for 500 ms after a reading that jumps over the street's own level, a barge-in does not stop
+  her, and a line whose speech started then goes to her only if it starts with her name, else nowhere. The detector
+  is unchanged. On two recordings of the city's real output, with a phone's loudspeaker modelled and the detector
+  from main, the cover was on under 1 % of the time on a busy street, about 2 % at the wheel and about 9 % on a quiet
+  street; it held back about a quarter of the city's false speech starts and false lines, and about three quarters
+  of its false barge-ins when Sloane was 10 to 20 dB quieter than the city. Not tried on a phone.
 - **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
   owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
   in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read
