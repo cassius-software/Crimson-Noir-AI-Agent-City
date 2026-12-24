@@ -756,6 +756,43 @@ export function levelOf(samples: ArrayLike<number>): { rms: number; peak: number
   return { rms: samples.length > 0 ? db(Math.sqrt(sum / samples.length)) : -120, peak: db(peak) }
 }
 
+/** The meter's phone band (Soundscape.bandLevel): a phone's own loudspeaker plays almost nothing under about this, Hz. */
+export const BAND_LOW = 450
+/** Seconds of the band's filters left out at the start of each reading, so the window's own start is no step (the
+ *  filters' ring has fallen some 50 dB by then). */
+const BAND_SETTLE = 0.003
+
+/**
+ * A reading of the meter in the band a phone's own loudspeaker plays: `samples` (at `rate` Hz) through two
+ * second-order high-passes at `lowHz` (Butterworth, as such a speaker rolls off its lows), then the mean and the peak
+ * in dB relative to full level as levelOf reads them. The filters start as if the first sample had always been there,
+ * and their first BAND_SETTLE seconds are left out. A sample that is not a number counts as nothing; a rate or a band
+ * that makes no sense reads the whole band (levelOf). Allocation-free. Soundscape.bandLevel reads the meter with it.
+ */
+export function bandLevelOf(samples: ArrayLike<number>, rate: number, lowHz: number = BAND_LOW): { rms: number; peak: number } {
+  if (!(rate > 0) || !(lowHz > 0) || !(lowHz < rate / 2)) return levelOf(samples)
+  const w = (2 * Math.PI * lowHz) / rate, c = Math.cos(w), al = Math.sin(w) * Math.SQRT1_2, a0 = 1 + al
+  const b0 = (1 + c) / 2 / a0, b1 = -(1 + c) / a0, a1 = (-2 * c) / a0, a2 = (1 - al) / a0
+  const n = samples.length, skip = Math.min(n, Math.ceil(rate * BAND_SETTLE))
+  const at0 = n > 0 ? samples[0] : 0
+  let x1 = at0 === at0 ? at0 : 0, x2 = x1, y1 = 0, y2 = 0, u1 = 0, u2 = 0, z1 = 0, z2 = 0
+  let sum = 0, peak = 0
+  for (let i = 0; i < n; i++) {
+    let x = samples[i]
+    if (!(x === x)) x = 0
+    const y = b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2
+    x2 = x1; x1 = x; y2 = y1; y1 = y
+    const z = b0 * y + b1 * u1 + b0 * u2 - a1 * z1 - a2 * z2
+    u2 = u1; u1 = y; z2 = z1; z1 = z
+    if (i < skip) continue
+    sum += z * z
+    const m = z < 0 ? -z : z
+    if (m > peak) peak = m
+  }
+  const db = (v: number): number => (v > 1e-6 ? 20 * Math.log10(v) : -120)
+  return { rms: n > skip ? db(Math.sqrt(sum / (n - skip))) : -120, peak: db(peak) }
+}
+
 const topCar = new Int32Array(MAX_VOICES)
 const topScore = new Float64Array(MAX_VOICES)
 const before = new Int32Array(MAX_VOICES)
@@ -2378,6 +2415,18 @@ export class Soundscape {
     if (!g || !g.meter || !ctx || ctx.state !== 'running' || !this.enabled) return null
     g.meter.getFloatTimeDomainData(METERED)
     return levelOf(METERED)
+  }
+
+  /**
+   * The same meter read in the band a phone's own loudspeaker plays (bandLevelOf over the same last METER samples,
+   * above `lowHz`): what a microphone beside that speaker hears of the city, where the leveller's lifted lows that fill
+   * level() are not. Null as level() is. Read-only: the graph is not touched (cityCover.ts reads it on Android).
+   */
+  bandLevel(lowHz: number = BAND_LOW): { rms: number; peak: number } | null {
+    const g = this.graph, ctx = this.ctx
+    if (!g || !g.meter || !ctx || ctx.state !== 'running' || !this.enabled) return null
+    g.meter.getFloatTimeDomainData(METERED)
+    return bandLevelOf(METERED, ctx.sampleRate, lowHz)
   }
 
   dispose(): void {

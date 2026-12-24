@@ -3,14 +3,14 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It pins the city cover's wiring through the page (App.tsx, React over a browser, which no
- * Node test can run), in the style of voiceWiring.test.ts: that the city's meter (the engine's Soundscape.level()) is
- * read into one CityCover every COVER.pollMs only while the microphone runs without an echo canceller
- * (Microphone.echoOff) and the page is shown, and is stopped on a close, a hide and unmount; that the cover is taken at
- * each start of speech; that a barge-in is held back only while covered and only then; that a sentence that started
- * covered is marked for the page's recogniser before it is read; and that what comes back marked, or what the
- * browser's recogniser hears after a covered start, goes on only if it names Sloane, and then as on main (an open
- * street conversation sees it and ends itself; it never becomes that conversation's turn). It also checks that the pins
- * of the voice and conversation wiring this sits beside are untouched.
+ * Node test can run), in the style of voiceWiring.test.ts: that the city's meter in a phone loudspeaker's band (the
+ * engine's Soundscape.bandLevel()) is read into one CityCover every COVER.pollMs only while the microphone runs
+ * without an echo canceller (Microphone.echoOff) and the page is shown, and is stopped on a close, a hide and unmount;
+ * that the cover is taken at each start of speech; that a barge-in is held back only while covered and only then;
+ * that a sentence that started covered is marked for the page's recogniser before it is read; and that what comes
+ * back marked, or what the browser's recogniser hears after a covered start, goes on only if it names Sloane, and then
+ * as on main (an open street conversation sees it and ends itself; it never becomes that conversation's turn). It also
+ * checks that the pins of the voice and conversation wiring this sits beside are untouched.
  * What breaks if it is removed? The poll could run with the echo canceller on (on every desktop) or never stop, or a
  * refactor could drop the barge guard or the sentence guard, and on Android a chime would again cut Sloane off and
  * become a line to the person in the street, with every unit test green.
@@ -43,7 +43,8 @@ test('the imports: the cover and its sentence starts from cityCover.ts, the addr
 test('the poll: the meter read every COVER.pollMs, only while the microphone runs without an echo canceller and the page is shown; stopped on a close, a hide and unmount', () => {
   const poll = effectAfter(/\n  useEffect\(\(\) => \{\n\s+let poll: number \| null = null\n/)
   assert.match(poll, /if \(!mic\.echoOff \|\| document\.hidden\) \{\n\s+stop\(\)\n\s+if \(!mic\.echoOff\) coverStarts\.reset\(\)\n\s+return\n\s+\}/, 'no echoOff (the canceller on, the microphone closed or muted) or a hidden page: no poll')
-  assert.match(poll, /if \(poll === null\) poll = window\.setInterval\(\(\) => \{ cityCover\.feed\(performance\.now\(\), engineRef\.current\?\.audio\.level\(\) \?\? null\) \}, COVER\.pollMs\)/, 'the soundscape\'s own meter, through the engine\'s public audio; no engine yet is a null reading')
+  assert.match(poll, /if \(poll === null\) poll = window\.setInterval\(\(\) => \{ cityCover\.feed\(performance\.now\(\), engineRef\.current\?\.audio\.bandLevel\(\) \?\? null\) \}, COVER\.pollMs\)/, 'the soundscape\'s own meter in the band a phone\'s loudspeaker plays, through the engine\'s public audio; no engine yet is a null reading')
+  assert.doesNotMatch(poll, /audio\.level\(\)/, 'not the whole band, which the leveller\'s lows fill')
   assert.match(poll, /const stop = \(\): void => \{\n\s+if \(poll !== null\) window\.clearInterval\(poll\)\n\s+poll = null\n\s+cityCover\.reset\(\)\n\s+\}/, 'a stop forgets the floor, so a reopen starts afresh')
   assert.match(poll, /mic\.addEventListener\('change', check\)/, 'every change of the microphone (open, closed, muted) is checked')
   assert.match(poll, /document\.addEventListener\('visibilitychange', check\)/, 'a hide stops it, a show starts it')

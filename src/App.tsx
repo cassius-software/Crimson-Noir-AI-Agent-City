@@ -1123,7 +1123,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // the same microphone, which must still open; close() drops any open still in flight and releases the device.
   useEffect(() => () => { mic.close() }, [mic])
   // The city cover (cityCover.ts), only while the microphone runs without an echo canceller (Android: Microphone.echoOff;
-  // it hears the phone's own loudspeaker). The city's meter at its exit (the engine's Soundscape.level()) is read every
+  // it hears the phone's own loudspeaker). The city's meter at its exit, in the band a phone's loudspeaker plays (the
+  // engine's Soundscape.bandLevel(): level() is filled by the leveller's lifted lows, which such a speaker barely plays,
+  // and hardly moves for a ping, a chime or a tyre that the microphone hears plainly), is read every
   // COVER.pollMs into one CityCover while the microphone is open that way and the page is shown, and no longer on a close, a
   // hide or unmount; each run of speech the detector starts takes the cover as it stands then (CoverStarts), so a
   // sentence is judged by where it started. The detector is unchanged: the cover only holds back what is done with
@@ -1145,7 +1147,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         if (!mic.echoOff) coverStarts.reset()
         return
       }
-      if (poll === null) poll = window.setInterval(() => { cityCover.feed(performance.now(), engineRef.current?.audio.level() ?? null) }, COVER.pollMs)
+      if (poll === null) poll = window.setInterval(() => { cityCover.feed(performance.now(), engineRef.current?.audio.bandLevel() ?? null) }, COVER.pollMs)
     }
     const onCitySpeech = (ev: Event) => {
       const on = (ev as CustomEvent<boolean>).detail === true
