@@ -23,18 +23,20 @@
 import { UTTERANCE } from './utterance.ts'
 
 /**
- * The tuning. Every number was chosen on two recordings of the real exit of main's soundscape in a desktop browser (7 min each:
- * a busy street on foot, three minutes at the wheel, a quiet side street; design note: mic-city-cover), with main's
- * detector (vad.ts) hearing them through a modelled phone loudspeaker at 48 paths of level and delay.
+ * The tuning, checked on the review's two recordings of the real exit of main's soundscape in a desktop Chromium
+ * (recS1 10 min, recS2 8 min: a busy street on foot, four and five minutes at the wheel with eight kinds of vehicle, a
+ * quiet side street; design note: mic-city-cover), read in the phone band (Soundscape.bandLevel) as the page reads it,
+ * with main's detector (vad.ts) hearing them through modelled phone loudspeakers at 10 paths each: 517 false speech
+ * starts in all, 93 left with these numbers.
  */
 export const COVER = Object.freeze({
-  /** How often the page reads the meter, ms: about one meter window (2,048 samples is 43 to 46 ms); the readings came 41 to 61 ms apart (p1 to p99). */
+  /** How often the page reads the meter, ms: about one meter window (2,048 samples is 43 to 46 ms); the readings came 38 to 61 ms apart (p1 to p99). */
   pollMs: 50,
-  /** How fast the floor may rise, dB a second (1.5 dB a reading): 20 to 60 held back the same false starts on both runs; 30 kept the quiet street under 10 % covered. */
+  /** How fast the floor may rise, dB a second (1.5 dB a reading): 15 put one quiet street over 10 % covered (10.2 %); 60 left 119 false starts. */
   rise: 30,
-  /** How far a reading's mean must stand over the floor to be sharp, dB: at the wheel the peak sits 2 to 4 dB under the limiter, so a sharp sound can show only here; 6 to 10 caught the same. */
+  /** How far a reading's mean must stand over the floor to be sharp, dB: 6 left 79 false starts and 10 left 115, at much the same share covered (within a point); 8 is the middle. */
   rmsOver: 8,
-  /** How far a reading's peak must stand over the floor of peaks, dB: 4 covered 16 to 17 % of the quiet street, 6 caught a fifth fewer of the detector's false starts than 5. */
+  /** How far a reading's peak must stand over the floor of peaks, dB: 4 covered 14 % of the quiet street and up to 6.5 % of the busy one; 6 left 111 false starts. */
   peakOver: 5,
   /**
    * How long a sharp moment covers, ms, before the output's own latency is added (CityCover.latencyMs): the first
@@ -45,7 +47,7 @@ export const COVER = Object.freeze({
   holdMs: 500,
   /** The most of the output's reported latency added to the hold, ms (so at most 800 in all): a browser that reports more (a wireless speaker) is held no longer, so the visitor is never held back for long. */
   latencyMaxMs: 300,
-  /** A gap between readings longer than this starts the floor afresh, ms: after it the old floor says nothing of the city now (the recordings' longest gap was 81 ms). */
+  /** A gap between readings longer than this starts the floor afresh, ms: after it the old floor says nothing of the city now (the recordings' longest gap was 122 ms). */
   gapMs: 1_000,
 } as const)
 

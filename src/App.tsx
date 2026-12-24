@@ -1188,8 +1188,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Sloane's voice and the microphone: the detector allows for the page's own voice (the pill reads Speaking) and learns
   // her echo at each line's start, a line that cuts the one still playing included; speech starting while Sloane
   // speaks cuts the line (barge-in).
-  // Without an echo canceller (Microphone.echoOff) a voice that starts within COVER.holdMs of a sharp sound of the city
-  // (cityCover.ts) does not cut her off: this hears the barge-in first and keeps it from the one below.
+  // Without an echo canceller (Microphone.echoOff) a voice that starts within the cover's hold after a sharp sound of the
+  // city (cityCover.ts) does not cut her off: this hears the barge-in first and keeps it from the one below.
   useEffect(() => {
     const held = (ev: Event) => { if (mic.echoOff && cityCover.covered(performance.now())) ev.stopImmediatePropagation() }
     mic.addEventListener('barge', held)

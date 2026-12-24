@@ -8,7 +8,9 @@
  * broken reading covers nothing and leaves the floor alone; a long gap starts the floor afresh; a steady bed of the
  * city, a slow swell and a held engine note never cover; and the city's real sharp sounds, as the meter read them at
  * the exit of main's soundscape in a desktop browser (an engine started and revved at the wheel, a parked car started on a quiet
- * street, a chime), cover from the first reading after their onset through the onset and 450 ms. It also shows that
+ * street, a chime), cover from the first reading after their onset through the onset and 450 ms, and so do a ping, a
+ * parked car's start and a cue as the page now reads them, in a phone loudspeaker's band (Soundscape.bandLevel); the
+ * output's reported latency lengthens the hold, up to COVER.latencyMaxMs. It also shows that
  * `CoverStarts` gives a sentence the cover at its first start, across runs inside the utterance tap's hang that start
  * covered too; that a run starting clear inside it, or the tap's cap, clears it (the cut piece and every piece after);
  * and that a run too short to keep does not carry its cover to the next sentence.
@@ -210,6 +212,39 @@ test('a real rev, a real start and a real chime cover from the first reading aft
     assert.equal(c.sharpAt >= ONSET + first, true)
     for (let u = ONSET + first; u <= ONSET + 450; u += 5) assert.equal(c.covered(u), true, `${name}: held at onset + ${u - ONSET} ms`)
     // Before the onset the same street did not cover (only the parked car's door and first turn came earlier).
+    const before = new CityCover()
+    for (const [ms, rms, peak] of rows) if (ms < -700) before.feed(ONSET + ms, { rms, peak })
+    assert.equal(before.sharpAt, Number.NEGATIVE_INFINITY, `${name}: the second before is a bed`)
+  }
+})
+
+/**
+ * Real readings of Soundscape.bandLevel() (bandLevelOf over each 2,048-sample window at the page's own reading times, on
+ * the review's recordings of main's soundscape in a desktop Chromium, recS1 and recS2; design note: mic-city-cover):
+ * [ms from the sound's onset in the band a phone's loudspeaker plays, rms dBFS, peak dBFS]. The page's whole-band
+ * readings (level()) of the same moments made no sharp moment after any of the three onsets: the quiet street's lifted
+ * lows filled them.
+ */
+const REAL_BAND: Record<string, [number, number, number][]> = {
+  'a ping on the quiet street': [[-1470, -29.6, -20.1], [-1417, -29.3, -20.2], [-1371, -30.3, -20.8], [-1327, -30.6, -19.4], [-1278, -30.3, -19.6], [-1229, -30.2, -20.7], [-1179, -30.1, -19.4], [-1127, -30.1, -20.2], [-1069, -29.6, -18.9], [-1023, -29.4, -19.4], [-968, -30.2, -21.2], [-930, -29.4, -20], [-878, -29.7, -18.3], [-828, -30.5, -20.2], [-779, -29.5, -19.6], [-730, -30.2, -19.7], [-669, -30.2, -21.6], [-619, -30.1, -21.5], [-570, -29, -20.1], [-529, -28.9, -20.2], [-480, -30.1, -19.6], [-428, -29.5, -18.6], [-378, -28.3, -18.6], [-329, -28.3, -18.2], [-268, -27.8, -17.7], [-219, -29.9, -19.4], [-178, -29.3, -19.8], [-129, -29.7, -20.2], [-79, -28.3, -18.9], [-30, -28.8, -20], [22, -17.9, -9.5], [72, -21.3, -13.4], [132, -32, -22.5], [182, -24.4, -16.5], [231, -25, -16.5], [272, -25.1, -17.2], [321, -29.3, -19.1], [370, -30.6, -20.2], [423, -32.3, -21.4], [472, -29.8, -21.1], [530, -29.1, -18.8], [579, -31, -18.4], [626, -31.7, -22.6], [672, -30, -20.8], [722, -30.5, -21.2], [771, -29.7, -20.2]],
+  'a parked car started on the quiet street': [[-1459, -27.5, -17.1], [-1407, -28.4, -17.7], [-1349, -27.8, -19.4], [-1299, -28.8, -18.4], [-1259, -29.1, -19], [-1209, -29, -19.1], [-1157, -28.8, -20], [-1108, -27.6, -17.8], [-1059, -27.4, -16.8], [-1009, -27.9, -17], [-948, -28.1, -19.2], [-899, -28.5, -17.6], [-858, -27.3, -16.6], [-809, -27.9, -17], [-760, -28.1, -17.6], [-707, -27.8, -16.4], [-658, -27.9, -18.4], [-609, -28.7, -17.8], [-548, -28.2, -18.5], [-501, -27.9, -18.8], [-458, -27.9, -18.2], [-408, -26.2, -16.3], [-359, -27.7, -17.7], [-310, -28.3, -19], [-257, -27, -18], [-208, -28.1, -18.8], [-147, -26.9, -12.4], [-104, -35.3, -23.3], [-48, -33.4, -23.8], [-8, -30, -19.4], [42, -24.5, -15.5], [91, -23.6, -13.7], [143, -23.5, -14.4], [192, -23.4, -13.7], [251, -22.8, -13.4], [297, -23.5, -13.3], [343, -23.7, -14.3], [393, -23.6, -13.8], [442, -23.6, -13.7], [491, -23.3, -14], [541, -22.9, -14.2], [593, -27.3, -17.8], [651, -29.2, -19.7], [698, -28.7, -18.9], [782, -29.2, -19.1]],
+  'a cue on the quiet street': [[-1494, -29.3, -19.1], [-1444, -28.1, -17.6], [-1392, -28.3, -18.5], [-1343, -28, -18.3], [-1288, -28.8, -19.4], [-1244, -28.1, -19.3], [-1192, -29.1, -19.2], [-1142, -28.7, -19.7], [-1093, -28.5, -17.5], [-1044, -28.6, -17.9], [-994, -28.6, -19.7], [-942, -28.1, -19.1], [-890, -27.5, -18.8], [-843, -27.5, -18.1], [-794, -26.8, -18.1], [-742, -27.2, -18.1], [-692, -28.1, -18.5], [-643, -28, -17.8], [-594, -27.4, -18.9], [-542, -27.9, -18.4], [-484, -27.9, -17.8], [-443, -28.2, -18.3], [-394, -28, -19.4], [-344, -28.6, -19.2], [-292, -28.9, -19.1], [-243, -28.8, -19.8], [-193, -28.8, -18.4], [-144, -27.8, -18.9], [-86, -28.9, -16.9], [-42, -27.2, -17.3], [7, -23.6, -12.3], [56, -17.4, -11.1], [106, -23.7, -16.5], [158, -28.8, -17.2], [207, -27.8, -16.5], [257, -22.5, -15.1], [318, -22.5, -14.9], [358, -23, -15.5], [408, -23.2, -14.9], [457, -26.5, -17.3], [506, -30, -21.8], [558, -30, -20.7], [608, -27.6, -19.1], [657, -27.8, -19.3], [712, -26.8, -16.5], [756, -26.4, -18.4]],
+}
+
+test('real phone-band readings: a ping, a parked car\'s start and a cue cover from the first reading after the onset through the onset and 450 ms', () => {
+  const ONSET = 60_000
+  for (const [name, rows] of Object.entries(REAL_BAND)) {
+    const c = new CityCover()
+    const first = rows.find(([ms]) => ms > 0)![0]
+    assert.ok(first <= COVER.pollMs, `${name}: the first reading after the onset comes within one poll (${first} ms)`)
+    rows.forEach(([ms, rms, peak], k) => {
+      c.feed(ONSET + ms, { rms, peak })
+      if (ms === first) assert.equal(c.sharpAt, ONSET + first, `${name}: the first reading after the onset is a sharp moment`)
+      if (ms < first) return
+      // Covered as the page would ask between this reading and the next, up to onset + 450 ms.
+      const next = k + 1 < rows.length ? rows[k + 1][0] : ms + COVER.pollMs
+      for (let u = ONSET + ms; u < ONSET + next && u <= ONSET + 450; u++) assert.equal(c.covered(u), true, `${name}: covered at onset + ${u - ONSET} ms`)
+    })
     const before = new CityCover()
     for (const [ms, rms, peak] of rows) if (ms < -700) before.feed(ONSET + ms, { rms, peak })
     assert.equal(before.sharpAt, Number.NEGATIVE_INFINITY, `${name}: the second before is a bed`)

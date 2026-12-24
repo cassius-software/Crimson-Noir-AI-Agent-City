@@ -31,13 +31,18 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 - **On Android a sharp sound of the city no longer cuts Sloane off or reaches a street conversation as often.**
   There the microphone runs without the echo canceller (#224) and hears the phone's loudspeaker. The microphone now
-  says so (`Microphone.echoOff`), and while it does the page reads the city's meter at its exit every 50 ms into a
-  cover (`cityCover.ts`): for 500 ms after a reading that jumps over the street's own level, a barge-in does not stop
-  her, and a line whose speech started then goes to her only if it starts with her name, else nowhere. The detector
-  is unchanged. On two recordings of the city's real output, with a phone's loudspeaker modelled and the detector
-  from main, the cover was on under 1 % of the time on a busy street, about 2 % at the wheel and about 9 % on a quiet
-  street; it held back about a quarter of the city's false speech starts and false lines, and about three quarters
-  of its false barge-ins when Sloane was 10 to 20 dB quieter than the city. Not tried on a phone.
+  says so (`Microphone.echoOff`), and while it does the page reads the city's meter at its exit every 50 ms, in the
+  band a phone's loudspeaker plays (a read-only `Soundscape.bandLevel()`), into a cover (`cityCover.ts`): for 500 ms
+  after a reading that jumps over the street's own level, plus the output latency the browser reports (800 ms at
+  most), a barge-in does not stop her, and a sentence whose speech started then goes on only if it starts with her
+  name (then as any line to her: an open street conversation ends), else nowhere. A sentence the visitor speaks into
+  afresh after that, or one that runs to the microphone's 12-second cut, is not held back, and a provider voice's own
+  lines through the city's sound are not read. The detector is unchanged. On two recordings of the city's real
+  output, with a phone's loudspeaker modelled and the detector from main (not on a phone), the cover was on 8 to
+  10 % of the time at the wheel, 7 to 9 % on a quiet street and under 2 % on a busy one; it held back 363 of the 456
+  false sentences and all 38 false barge-ins the city set off with Sloane 10 to 20 dB under it. The price: of the
+  visitor's sentences that did not start with her name, 20 to 21 % were dropped at the wheel, 6 to 14 % on a quiet
+  street and up to 5 % on a busy one, and 3 to 4 % of the visitor's barge-ins were held back.
 - **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
   owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
   in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read

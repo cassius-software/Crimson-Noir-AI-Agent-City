@@ -1232,18 +1232,26 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   microphone hears the phone's loudspeaker uncancelled, so a sharp sound of the city can be taken for a voice;
   with headphones it cannot. This is read from Chrome's source and not yet confirmed on a phone.
   **The city cover** (`cityCover.ts`, after #224): while the microphone runs without the echo canceller
-  (`Microphone.echoOff`), open and with the page shown, the page reads the city's own meter at its exit every 50 ms
-  (`Soundscape.level()`). For about half a second after a sharp sound of the city (a reading that jumps over the
-  street's own level), a voice does not cut Sloane off, and a line whose speech started then goes to her only if it
-  starts with her name. It never goes to a street conversation; any other such line is dropped quietly. The detector
-  itself is unchanged. Driving with revs covers more often than walking a busy street: on two recordings of the city's
-  real output, the cover was on for under 1 % of the time on a busy street, about 2 % at the wheel and about 9 % on a
-  quiet side street, where the city's chimes and pings stand out most. With a phone's loudspeaker modelled (not a
-  phone), it held back about a quarter of the speech the city alone set off, and about three quarters of the
-  barge-ins it set off while Sloane was 10 to 20 dB quieter than the city (as loud as the city, she was cut by none).
-  It sees little of what the city does on a busy street or at the wheel, where the meter barely moves for a chime or
-  a rev. Where a provider voice plays through the city's own sound it is in that meter too, so a sharp word of hers
-  can cover; the browser's own voice is not.
+  (`Microphone.echoOff`), open and with the page shown, the page reads the city's own meter at its exit every 50 ms,
+  in the band a phone's loudspeaker plays (`Soundscape.bandLevel()`, above 450 Hz). For about half a second after a
+  sharp sound of the city (a reading that jumps over the street's own level), a voice does not cut Sloane off, and a
+  sentence whose speech started then goes on only if it starts with her name. Then it goes on as any line to her
+  does: an open street conversation ends and she takes it; it never becomes a turn in that conversation. Any other
+  such sentence is dropped quietly. The half second is lengthened by the output latency the browser reports, to at
+  most 800 ms; it assumes the rest of the way (the room, the microphone's input and the detector) takes under about
+  200 ms while she speaks. A sentence is not held back if the visitor starts a fresh burst of speech in it after the
+  half second, nor if it runs to the microphone's 12-second cut. A line of hers, or of a hired person, played
+  through the city's own sound by a provider voice is not read by the cover. The detector itself is unchanged.
+  Measured on two recordings of the city's real output (not on a phone: a phone's loudspeaker and room were
+  modelled, with main's detector and synthetic voices), the cover was on 8 to 10 % of the time at the wheel, 7 to
+  9 % on a quiet side street and under 2 % on a busy street; driving with revs covers most. It held back about four
+  in five of the false sentences the city alone set off (456 to 93) and every false barge-in it set off while Sloane
+  was 10 to 20 dB quieter than the city (38 to 0). The price: of the visitor's sentences that did not start with her
+  name, about one in five at the wheel was dropped (20 to 21 %), 6 to 14 % on a quiet side street and up to 5 % on a
+  busy street, two in three of them because the city had kept the detector hearing a covered sound when the visitor
+  began; about 3 to 4 % of the visitor's own barge-ins were held back. It does not catch everything: a tyre squeal, a
+  parked car's blip, some pings and cues, and the murmur of a busy street still read as speech, and in split screen
+  only player one's sound is read.
 - **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
   `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
   app's web view, and the web view asks the app. The app says yes for its one window (`main` in
