@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
+import { SPEAKERS, ringGains, smallSpeaker, speakerCount } from './speakers.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
 const RAD = Math.PI / 180
@@ -186,4 +186,23 @@ test('wiring: two channels can be asked for in the address, and the ask reaches 
   assert.doesNotMatch(read('./speakers.ts'), /^import /m)
   const manual = read('../../MANUAL.md')
   assert.ok(manual.includes('| `?speakers=2` |'), 'the option is written up')
+})
+
+test('a small speaker is a phone\'s or a tablet\'s own, unless the visitor says otherwise', () => {
+  // The page cannot ask what is plugged in: the system decides.
+  for (const os of ['android', 'ios']) assert.equal(smallSpeaker(null, os), true, os)
+  for (const os of ['windows', 'mac', 'linux', 'chromeos', 'other', '']) assert.equal(smallSpeaker(null, os), false, os)
+  assert.equal(smallSpeaker(undefined, 'android'), true)
+  // The visitor's word wins either way: headphones on a phone are not small, a laptop's speakers may be.
+  for (const os of ['android', 'ios', 'windows', 'other']) {
+    assert.equal(smallSpeaker('full', os), false, os)
+    assert.equal(smallSpeaker('small', os), true, os)
+  }
+  // Any other word is no word.
+  for (const word of ['', 'SMALL', 'big', '1', 'true']) {
+    assert.equal(smallSpeaker(word, 'android'), true, word)
+    assert.equal(smallSpeaker(word, 'windows'), false, word)
+  }
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
+  assert.ok(manual.includes('| `?speaker=small` |') && manual.includes('| `?speaker=full` |'), 'both words are written up')
 })

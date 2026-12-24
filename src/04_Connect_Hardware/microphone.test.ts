@@ -20,8 +20,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  APP_LISTED_AS, LEVELS, MIC_CONSTRAINTS, MIC_KEY, MIC_OPEN_BY_DEFAULT, MIC_OPEN_IN_APPS, Microphone, VOICE_DEFAULTS,
-  isOpen, loadVoiceSettings, micDefault, micEnv, micPlace, micWords, opensAtBoot, phaseWord, recognitionWords,
+  APP_LISTED_AS, LEVELS, MIC_CONSTRAINTS, MIC_CONSTRAINTS_ANDROID, MIC_KEY, MIC_OPEN_BY_DEFAULT, MIC_OPEN_IN_APPS, Microphone, VOICE_DEFAULTS,
+  isOpen, loadVoiceSettings, micConstraints, micDefault, micEnv, micPlace, micWords, opensAtBoot, phaseWord, recognitionWords,
   type MicPlace,
   HUSHED_DETAIL, HUSHED_WORD, SILENT_DETAIL, SILENT_MS, SILENT_WORD, pillLabel, pillWord, refusal, saveVoiceSettings, tapMeans, voiceStatus, type AnalyserLike, type MicUtterance, type ContextLike, type KeyStore, type MicEnv, type MicState,
   type NodeLike, type StreamLike, type TrackLike, type WorkletNodeLike,
@@ -239,6 +239,35 @@ test('a first visit: opened at boot (the line); listen() opens the device with e
   assert.equal(m.word(), 'Listening')
   assert.deepEqual(await m.listen(), s, 'listening already: nothing more')
   assert.equal(f.asked.length, 1)
+})
+
+test('on Android the device is asked for without the echo canceller, in a browser, an in-app view and the app alike; everywhere else with it', async () => {
+  // The phone's own canceller puts Chrome in call mode there, and the city's sound goes out at the call volume.
+  assert.deepEqual(MIC_CONSTRAINTS_ANDROID, { audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+  assert.ok(Object.isFrozen(MIC_CONSTRAINTS_ANDROID) && Object.isFrozen(MIC_CONSTRAINTS_ANDROID.audio))
+  assert.equal(micConstraints('android'), MIC_CONSTRAINTS_ANDROID)
+  for (const os of ['ios', 'windows', 'mac', 'linux', 'chromeos', 'other', '']) assert.equal(micConstraints(os), MIC_CONSTRAINTS, os)
+  const uas = [
+    'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36',
+  ]
+  for (const ua of uas) assert.equal(micConstraints(platformOf(ua, 5).os), MIC_CONSTRAINTS_ANDROID, ua)
+  assert.equal(micConstraints(platformOf('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1', 5).os), MIC_CONSTRAINTS)
+  assert.equal(micConstraints(platformOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36').os), MIC_CONSTRAINTS)
+  // A microphone built with them asks the device for exactly them; nothing else about the opening changes.
+  const f = fake()
+  const m = new Microphone(f.env, memoryStore(), undefined, 'browser', micConstraints('android'))
+  assert.equal(m.opensAtBoot(), true, 'it still opens as the city starts')
+  const s = await m.listen()
+  assert.deepEqual([s.phase, m.path], ['listening', 'worklet'])
+  assert.deepEqual(f.asked, [MIC_CONSTRAINTS_ANDROID])
+  await m.mute()
+  await m.listen()
+  assert.deepEqual(f.asked, [MIC_CONSTRAINTS_ANDROID, MIC_CONSTRAINTS_ANDROID], 'and every later opening asks the same')
+  // The page builds its one microphone through micConstraints, with the system it is on.
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
+  assert.match(app, /new Microphone\(micEnv\(\), undefined, undefined, micPlace\(env\.native, os\), micConstraints\(os\)\)/)
+  assert.equal((app.match(/new Microphone\(/g) ?? []).length, 1)
 })
 
 test('the worklet speaks: levels fill the meter, speech turns the pill, a barge-in only while the page is speaking', async () => {

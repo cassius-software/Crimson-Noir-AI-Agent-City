@@ -9,7 +9,8 @@ Version numbers: the product version lives in `package.json`, `src/brand.ts` and
 release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
 `1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
 `v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
-choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
+choice, 2026-12-20) sorts above all four, and `1.3.0-stable-beta` follows it. The `1.1.0` to `1.4.0` in `MANUAL.md`'s
+History are the earlier numbers that directive replaced. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
@@ -55,6 +56,13 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
     keeps its tank, the electric ones too. Tested in `burnView.test.ts` and `audio.test.ts`; seen in a cloud
     container's browser on the software adapter at night, on a lowered sedan with twin, quad and side-exit tips and a
     utility rig with stacks.
+  - **In the levelled mix:** the burn's voices join the bus as every car's do, so the leveller and the limiter that
+    make the city audible (below) carry them too, and the cabin's hiss and valve join the master before both.
+    Measured at the page's output in a cloud container's Chromium, which draws two to three frames a second, at
+    the wheel of a sedan: throttle held -15.3 dBFS mean, a whole tank burning -13.7 (highest sample -4.0); through
+    a small speaker's voicing (`?speaker=small`) -9.6 and -10.7 (highest sample -2.1). So a burn is told by its
+    own sounds more than by loudness, least of all on a phone's speaker, and nothing reached full scale. Nobody
+    has heard it yet.
   - **Built when a wheel is first taken, not at boot:** the flames and their light on the road stay hidden until a
     player first sits at a wheel (`burnView.ts`), so three builds their two materials then, well before a tank can
     light. The boot draws every material for the first time in one frame, and with these two in it beside rain mode's
@@ -75,6 +83,61 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   - **Not checked:** nobody has heard the sound or seen the picture on a real GPU; the pictures looked at were the
     software adapter's at its Minimal and High tiers. No real pad, phone or headset. A headset's controller has no
     nitrous control yet, and a network room does not carry a burn.
+- **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
+  voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
+  last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
+  (`output -30 dB (peak -18)`). On every change the browser job now turns the sound on in its `desktop` and `lite`
+  (Android phone) scenarios with a key press and fails unless the sound runs, the mean of twelve readings is 42 dB
+  under full level or more and none is over full level (`tools/browser/smoke.mjs` `soundHeard`); until now every
+  scenario ran with `audio=0` and no check anywhere read a level. `?speaker=small` and `?speaker=full` choose the
+  voicing for a small speaker or for headphones and full speakers; Android and iOS default to small, everything
+  else to full (`speakers.ts` `smallSpeaker`).
+
+### Fixed
+
+- **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
+  owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
+  in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read
+  from source and are not confirmed on a phone.
+  - *The mix was too quiet to hear, on any device.* Metered at the output in Chrome, the city on foot where it
+    starts reached about 54 dB under full level as a mean (its peaks 39 under), 42 with five or six cars near and 23
+    to 24 at the wheel with the engine idling. A street with no car near had no sound at all. Now the city has an
+    air (`AIR`: the roar of far traffic, two beds of one rendered loop east and west of the head, from the first
+    press, halved at night, muffled in a cabin), and a leveller stands between the master and the limiter (`LEVEL`: a
+    compressor from 50 dB under full level at 4 to 1, 50 ms in and 0.8 s out) that brings the quiet passages up and
+    leaves the loud ones about where they were. A small speaker has its lows under 110 Hz cut before the leveller
+    and its level lifted by 6 dB after it; six speakers, which the two-channel node cannot serve, have their master
+    trimmed up by 8 dB instead. Measured after, on the page's own meter (a desktop's voicing; a phone's in
+    brackets): a quiet street 32 dB under full level (26), five or six cars near 27 to 28 (21 to 22), idling at the
+    wheel 19 (13), driving flat out 14 with peaks 5 under (9, peaks 2 under), nothing over full level.
+  - *On Android the open microphone moved the city's sound to the call volume.* The microphone opens as the city
+    starts and asked for the echo canceller, which on Android is the phone's own: Chrome puts the phone in call mode
+    to use it (its `audio_manager_android.cc`), and every sound a page starts after that plays as a call, at the call
+    volume and muted with that slider at its lowest. On Android the microphone is now asked for without the echo
+    canceller (`MIC_CONSTRAINTS_ANDROID`; noise suppression and gain control stay, every other system is asked as
+    before). Until the detector is given the city's own mix to set against the microphone, a sharp sound of the city
+    played through an Android phone's loudspeaker may be taken for speech; with headphones it cannot.
+  - *A phone on a slow link could start from an older saved copy and stay on it for the whole visit.* The new
+    build was kept in the background and ran only at a later launch. Now, when the new build's worker takes over, no
+    window is left on the build before: a page says which build it is to a worker on its way in, and on the
+    takeover a page of another build loads itself again from the copy just kept, at once where nobody has touched
+    it and behind a bar with Reload and Later where someone has. A page from before pages could say so is loaded
+    again by the worker (`tools/web/pwa.mjs` `inPage`, `renew`).
+  What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
+  checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
+  owner's phone is the test.
+
+## [1.3.0-stable-beta] - 2026-12-24
+
+Everything merged into main since `v1.2.0-stable-beta` (2026-12-23): five pull requests, #202, #208, #218, #220 and
+#221, whose entries follow. It exists because `v1.2.0-stable-beta` is silent in a browser: the first entry under Fixed
+says why, and the owner asked for a fixed beta the same day. The release's tag is `v1.3.0-stable-beta`, made by
+`build-release.yml` on the owner's word; what CI showed on the tagged commit is in the release's notes. As before, what
+needs real hardware (a GPU, a Windows desktop, a Mac, an iPhone, a UEFI machine) is unverified from the cloud, and each
+entry says so where that is so.
+
+### Added
+
 - **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
   join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
   another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
@@ -5451,6 +5514,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.3.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.3.0-stable-beta
 [1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release
