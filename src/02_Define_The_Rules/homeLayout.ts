@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the furnishing rules for the homes' rooms (01_Initialize_World/properties.ts): the
- * shape of each of Lintel & Lumen's nine furniture lines on the floor plan (homeGrid.ts), how a piece turns, which
+ * shape of each of Lintel & Lumen's nineteen furniture lines on the floor plan (homeGrid.ts), how a piece turns, which
  * cells it fills and which it leaves walkable, the one rule that says whether a piece may go where the player puts it
  * (canPlace), how a saved layout is fitted to a home when it is drawn (fitLayout), how many kinds of furniture stand
  * in a home (comfortOf: a rest at home's comfort), the floor and wall finishes, the show homes' layouts, and the boxes
@@ -128,9 +128,17 @@ const line = (id: number, name: string, w: number, d: number, wall: boolean, cap
   Object.freeze({ id, name, w, d, wall, cap, boxes: Object.freeze(boxes), station: station && Object.freeze(station) })
 
 /**
- * The nine furniture lines, by catalogue id. The sofa's seat runs between its arms rather than under them, so no two
- * of its boxes share a face; nothing else differs from the plan's table. Screens and the hologram's field are lit,
- * because glass this low would draw as a shop's glazing; the bar is coffee and juice only.
+ * The furniture lines, by catalogue id. The first nine (160 to 168): the sofa's seat runs between its arms rather than
+ * under them, so no two of its boxes share a face; nothing else differs from the plan's table. Screens and the
+ * hologram's field are lit, because glass this low would draw as a shop's glazing; the bar is coffee and juice only.
+ *
+ * The second collection (169 to 178) is the everyday pieces of a home: a bed, an armoire, a kitchen counter and its
+ * island, a table, a lamp, a wall display, a server rack, a plant and an armchair. Heights are a real piece's; only a
+ * width or a depth is trimmed to whole cells. Each stands on the floor, because a piece with no box below SOLID_FROM
+ * would have no solid: the wall display hangs over its credenza and the kitchen's cupboards over its counter. No two
+ * boxes of a piece share a face: where two would, one steps in (the mattress inside the frame, the armoire's doors
+ * inside its carcass) or stops where the other starts (the worktop lies on the base, and the armchair's seat runs
+ * between its arms as the sofa's does).
  */
 export const SHAPES: Readonly<Record<number, Shape>> = Object.freeze({
   160: line(160, 'Curved walnut executive desk', 3, 2, false, 2, [
@@ -176,6 +184,55 @@ export const SHAPES: Readonly<Record<number, Shape>> = Object.freeze({
     part(0, 0.05, 2, 0.95, 0, 0.76, 'deck'), // the desk
     part(0.3, 0.1, 1.7, 0.25, 0.76, 1.45, 'lit'), // the screen
   ], [1, 1.5]), // the front row is the seat
+  169: line(169, 'Oak platform bed', 2, 3, false, 2, [
+    part(0, 0.15, 2, 3, 0, 0.3, 'deck'), // the frame
+    part(0.06, 0.22, 1.94, 2.94, 0.3, 0.58, 'trim'), // the mattress
+    part(0, 0, 2, 0.15, 0, 1.1, 'deck'), // the headboard
+    part(0.2, 0.3, 1.8, 0.8, 0.58, 0.7, 'trim'), // the pillows
+  ]),
+  170: line(170, 'Mirrored oak armoire', 2, 1, true, 2, [
+    part(0, 0, 2, 0.76, 0, 2.1, 'deck'), // the carcass
+    part(0.06, 0.76, 1.94, 0.79, 0.08, 2.02, 'trim'), // the doors
+  ]),
+  171: line(171, 'Galley kitchen counter', 3, 1, true, 2, [
+    part(0, 0, 3, 0.78, 0, 0.88, 'deck'), // the base
+    part(0, 0, 3, 0.8, 0.88, 0.91, 'trim'), // the worktop
+    part(0, 0, 3, 0.45, 1.45, 2.2, 'deck'), // the wall cupboards
+    part(1.1, 0, 1.9, 0.55, 1.15, 1.45, 'rail'), // the hood
+  ]),
+  172: line(172, 'Limestone kitchen island', 2, 1, false, 1, [
+    part(0.06, 0.12, 1.94, 0.88, 0, 0.88, 'masonry'), // the body
+    part(0, 0.05, 2, 0.95, 0.88, 0.91, 'trim'), // the top
+  ]),
+  173: line(173, 'Oak dining table and bench', 3, 2, false, 1, [
+    part(0.15, 0.55, 2.85, 1.85, 0.72, 0.76, 'deck'), // the top
+    part(0.5, 0.9, 0.65, 1.5, 0, 0.72, 'deck'), // the two trestles
+    part(2.35, 0.9, 2.5, 1.5, 0, 0.72, 'deck'),
+    part(0.3, 0.05, 2.7, 0.4, 0, 0.45, 'deck'), // the bench
+  ]),
+  174: line(174, 'Daylight floor lamp', 1, 1, false, 4, [
+    part(0.3, 0.3, 0.7, 0.7, 0, 0.04, 'rail'), // the base
+    part(0.47, 0.47, 0.53, 0.53, 0.04, 1.45, 'rail'), // the post
+    part(0.3, 0.3, 0.7, 0.7, 1.45, 1.75, 'lit'), // the shade
+  ]),
+  175: line(175, 'Wall display and credenza', 3, 1, true, 1, [
+    part(0.1, 0, 2.9, 0.6, 0, 0.55, 'deck'), // the credenza
+    part(0.3, 0, 2.7, 0.08, 0.85, 1.95, 'lit'), // the screen on the wall over it
+  ]),
+  176: line(176, 'Quiet server rack', 1, 2, false, 2, [
+    part(0.12, 0.1, 0.88, 1.4, 0, 2.0, 'rail'), // the cabinet
+    part(0.25, 1.4, 0.75, 1.43, 0.4, 1.8, 'lit'), // the status strip on its door
+  ]),
+  177: line(177, 'Jade plant in a stone planter', 1, 1, false, 6, [
+    part(0.25, 0.25, 0.75, 0.75, 0, 0.45, 'concrete'), // the planter
+    part(0.15, 0.15, 0.85, 0.85, 0.45, 1.5, 'planted'), // the plant
+  ]),
+  178: line(178, 'Wool lounge armchair', 1, 1, false, 4, [
+    part(0.1, 0.3, 0.9, 0.95, 0, 0.42, 'trim'), // the seat, between the arms
+    part(0.1, 0.05, 0.9, 0.3, 0, 0.85, 'trim'), // the back
+    part(0.02, 0.3, 0.1, 0.95, 0, 0.6, 'trim'), // the two arms
+    part(0.9, 0.3, 0.98, 0.95, 0, 0.6, 'trim'),
+  ]),
 })
 
 /** The furniture lines' ids, in catalogue order. */

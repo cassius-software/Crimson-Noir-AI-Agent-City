@@ -7,14 +7,16 @@
  * lines inside the shops' own range of the look space; the spaces, the level cap and the verdicts the progression
  * engine's own (progression.ts); every worn line on sale dresses every body in something the wardrobe has; the deeds
  * and the furniture are on sale and dress nobody (furniture opened with furnishing, so no piece was sold before it
- * could be placed), and the cheapest piece on sale is the bookcase; a line on order is never sold; the progression
- * keeper (progress.ts createProgress) buys a line once, takes its price from the record, sets its bit and keeps both
- * across a reload, and refuses with the first reason; a new operator claims the free loft and is told the level the
- * brownstone and each piece of furniture need, and a keeper at those levels buys them; a keeper that refuses leaves no
- * bit; the atelier's four limbs are on sale, each the limb, side and finish its name says; the ink studio's twelve
- * designs are the wardrobe's first twelve, in order, under names that say what each draws, and its two inks the
- * wardrobe's gold leaf and luminescent, on sale; an ink tried on a look with no design borrows the olive branch for the
- * mirror alone (previewItem), never for what is bought; the 14A screen passes every name.
+ * could be placed), and the cheapest piece on sale is the floor lamp; the second collection's ten lines are pinned, and
+ * its bed, table and lamp ask level 1 and cost a new operator's starting credits together; a line on order is never
+ * sold; the progression keeper (progress.ts createProgress) buys a line once, takes its price from the record, sets its
+ * bit and keeps both across a reload, and refuses with the first reason; a new operator claims the free loft, buys
+ * those three basics, and is told the level the brownstone and every other piece of furniture need, and a keeper at
+ * those levels buys them; a keeper that refuses leaves no bit; the atelier's four limbs are on sale, each the limb,
+ * side and finish its name says; the ink studio's twelve designs are the wardrobe's first twelve, in order, under names
+ * that say what each draws, and its two inks the wardrobe's gold leaf and luminescent, on sale; an ink tried on a look
+ * with no design borrows the olive branch for the mirror alone (previewItem), never for what is bought; the 14A screen
+ * passes every name.
  * What breaks if it is removed? A shop could sell a line twice, sell a line nobody can wear, take credits for nothing,
  * or set a bit another thread's line means.
  */
@@ -77,7 +79,7 @@ test('deeds and furniture are on sale (furnishing opened its kind); without a ki
   const deeds = CATALOGUE.filter((i) => i.kind === 'deed')
   const furniture = CATALOGUE.filter((i) => i.kind === 'furniture')
   assert.equal(deeds.length, 7)
-  assert.equal(furniture.length, 9, 'the nine lines the home card places (homeLayout.ts SHAPES)')
+  assert.equal(furniture.length, 19, 'the nineteen lines the home card places (homeLayout.ts SHAPES)')
   assert.ok(deeds.every((d) => d.shop === 'designHouse' && onSale(d)), 'the deeds are on sale')
   assert.ok(furniture.every((f) => f.shop === 'designHouse' && onSale(f)), 'every piece is on sale now that it can be placed')
   assert.ok(furniture.every((f) => f.wear === null && f.space === 'furniture' && f.index === f.id - 160), 'a piece is a licence bit, never worn')
@@ -87,9 +89,10 @@ test('deeds and furniture are on sale (furnishing opened its kind); without a ki
   // A kind in the open set never puts a worn line on sale: those answer to the wardrobe alone (here one without the umbrella).
   const noUmbrella = LOOK_SLOTS.filter((s) => s !== 'umbrella')
   assert.equal(onSale(itemById(132)!, noUmbrella, new Set<ItemKind>(['wear', 'deed', 'furniture'])), false)
-  // The cheapest piece on sale (the design house's warning on a deed's row measures against it) is the bookcase.
-  assert.equal(cheapestOnSale('furniture'), 1100)
-  assert.equal(itemById(164)?.name, 'Floor-to-ceiling bookcase')
+  // The cheapest piece on sale (the design house's warning on a deed's row measures against it) is the floor lamp.
+  assert.equal(cheapestOnSale('furniture'), 40)
+  assert.equal(itemById(174)?.name, 'Daylight floor lamp')
+  assert.equal(itemById(174)?.price, 40)
   assert.equal(cheapestOnSale('furniture', LOOK_SLOTS, new Set<ItemKind>(['deed'])), null, 'nothing on sale, no price')
   assert.equal(cheapestOnSale('deed'), 0, 'the free loft')
 })
@@ -339,7 +342,7 @@ test('the progression keeper behind the shopkeeper: a new operator\'s level and 
   assert.equal(k.buy(5).verdict, GATE.level)
   assert.equal(k.buy(48).verdict, GATE.credits, 'the forearm\'s designs are on sale, above a new operator\'s purse')
   assert.equal(k.buy(133).verdict, GATE.level, 'the headphones are on sale, above a new operator\'s level')
-  assert.equal(k.buy(160).verdict, GATE.level, 'furniture is on sale, above a new operator\'s level')
+  assert.equal(k.buy(160).verdict, GATE.level, 'the desk is on sale, above a new operator\'s level')
   assert.equal(k.buy(4242).verdict, GATE.unavailable)
   assert.equal(k.purse.credits(), STARTING_CREDITS - tie.price)
   // The gate refuses what is not a purchase.
@@ -359,16 +362,19 @@ test('the progression keeper sells homes: a new operator claims the Micro-Loft f
   const k = createShopkeeper({ purse: progressionPurse(createProgress({ store: s, seed: () => 1337, now: () => 0 })) })
   let calls = 0
   k.onChange(() => { calls++ })
-  // The design house's card: the free loft for sale, the other six deeds gated by level, and every piece of furniture
-  // on sale but above a new operator's level 1 (the bookcase and the sofa ask level 2), each saying which level it needs.
+  // The design house's card: the free loft for sale, the other six deeds gated by level, the three basics (the bed,
+  // the table and the lamp, level 1) for sale, and every other piece of furniture on sale but above a new operator's
+  // level 1 (the bookcase and the sofa ask level 2), each saying which level it needs.
   const rows = k.rows('designHouse', null)
   assert.deepEqual(rows.filter((r) => r.item.kind === 'deed').map((r) => r.verdict),
     [GATE.bought, GATE.level, GATE.level, GATE.level, GATE.level, GATE.level, GATE.level])
   assert.deepEqual(rows.filter((r) => r.item.kind === 'deed').slice(1).map((r) => r.why),
     ['needs level 3', 'needs level 6', 'needs level 10', 'needs level 14', 'needs level 17', 'needs level 20'])
-  for (const r of rows.filter((row) => row.item.kind === 'furniture')) {
-    assert.equal(r.verdict, GATE.level, r.item.name)
-    assert.equal(r.why, `needs level ${r.item.level}`)
+  const furniture = rows.filter((row) => row.item.kind === 'furniture')
+  assert.deepEqual(furniture.filter((r) => r.item.level === 1).map((r) => r.item.id), [169, 173, 174], 'the basics')
+  for (const r of furniture) {
+    assert.equal(r.verdict, r.item.level === 1 ? GATE.bought : GATE.level, r.item.name)
+    assert.equal(r.why, r.item.level === 1 ? 'for sale' : `needs level ${r.item.level}`)
     assert.ok(!/on order/.test(r.why))
   }
   assert.ok(rows.every((r) => !r.worn))
@@ -398,6 +404,77 @@ test('the progression keeper sells homes: a new operator claims the Micro-Loft f
   assert.equal(k3.purse.credits(), 1000)
   assert.equal(p.owns('property', 1), true)
   assert.match(k3.buy(226).message, /Pierside Timber Loft: needs level 6/)
+})
+
+test('the second collection: ten lines, 169 to 178, by group, level and price; the bed, the table and the lamp ask level 1 and cost the starting credits together', () => {
+  const second = CATALOGUE.filter((i) => i.kind === 'furniture' && i.id > 168)
+  assert.deepEqual(second.map((i) => [i.id, i.group, i.name, i.level, i.price]), [
+    [169, 'Living', 'Oak platform bed', 1, 60],
+    [170, 'Living', 'Mirrored oak armoire', 3, 1800],
+    [171, 'Kitchen', 'Galley kitchen counter', 4, 2600],
+    [172, 'Kitchen', 'Limestone kitchen island', 5, 3400],
+    [173, 'Kitchen', 'Oak dining table and bench', 1, 50],
+    [174, 'Lighting', 'Daylight floor lamp', 1, 40],
+    [175, 'Office', 'Wall display and credenza', 8, 12000],
+    [176, 'Office', 'Quiet server rack', 7, 9000],
+    [177, 'Living', 'Jade plant in a stone planter', 2, 300],
+    [178, 'Living', 'Wool lounge armchair', 2, 700],
+  ])
+  assert.ok(second.every((i) => i.shop === 'designHouse' && i.space === 'furniture' && i.index === i.id - 160 && i.wear === null && onSale(i)))
+  // Plain words for plain things: each name passes the 14A screen, shouts nothing, presses nobody (the words the
+  // progression's text is held to, progress.test.ts) and promises no benefit to body or mind.
+  for (const { name } of second) {
+    assert.ok(screen(name).admissible, `${name} fails the screen`)
+    assert.match(name, /^[A-Z][a-z]+(?: [a-z]+)+$/, `${name}: sentence case, words and spaces only`)
+    assert.doesNotMatch(name, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss|status effect)\b/i, name)
+    assert.doesNotMatch(name, /\b(?:health\w*|heal\w*|memory|productiv\w*|wellness|therap\w*|cure\w*)\b/i, name)
+  }
+  // The first nine keep their ids, names, levels and prices, and the whole range stays in catalogue order before the deeds.
+  const furniture = CATALOGUE.filter((i) => i.kind === 'furniture')
+  assert.deepEqual(furniture.slice(0, 9).map((i) => [i.id, i.group, i.name, i.level, i.price]), [
+    [160, 'Office', 'Curved walnut executive desk', 3, 2400],
+    [161, 'Office', 'Six-screen console station', 6, 7500],
+    [162, 'Office', 'Holographic city table', 10, 22000],
+    [163, 'Living', 'Modular sectional sofa', 2, 1600],
+    [164, 'Living', 'Floor-to-ceiling bookcase', 2, 1100],
+    [165, 'Living', 'Espresso and juice bar', 5, 4200],
+    [166, 'Living', 'Acoustic grand piano', 9, 16000],
+    [167, 'Living', 'Hydroponic green wall', 4, 2800],
+    [168, 'Staff', 'Agent workstation', 3, 1500],
+  ])
+  assert.deepEqual(furniture.map((i) => i.id), Array.from({ length: 19 }, (_, k) => 160 + k), 'ids 160 to 178, none skipped: the page\'s mask of owned lines is as long as the list')
+  assert.ok(CATALOGUE.indexOf(furniture[18]) < CATALOGUE.findIndex((i) => i.kind === 'deed'))
+  assert.equal(new Set(furniture.map((i) => i.name)).size, 19, 'no two lines share a name')
+  // The card lists a shop's lines under their groups in catalogue order, so a new group opens where its first line stands.
+  assert.deepEqual([...new Set(itemsOf('designHouse').map((i) => i.group))], ['Office', 'Living', 'Staff', 'Kitchen', 'Lighting', 'Deeds'])
+  // The basics wait on no long play: level 1, and together exactly what a new operator starts with.
+  const basics = second.filter((i) => i.level === 1)
+  assert.deepEqual(basics.map((i) => i.name), ['Oak platform bed', 'Oak dining table and bench', 'Daylight floor lamp'])
+  assert.ok(basics.reduce((sum, i) => sum + i.price, 0) <= STARTING_CREDITS, 'a bed, a table and a light on the first day')
+  assert.equal(60 + 50 + 40, STARTING_CREDITS)
+  // A new operator buys all three, each row saying it is for sale until it is owned; the next line up asks a level.
+  const s = memory()
+  const p = createProgress({ store: s, seed: () => 1337, now: () => 0 })
+  const k = createShopkeeper({ purse: progressionPurse(p) })
+  assert.equal(k.purse.credits(), STARTING_CREDITS)
+  for (const i of basics) {
+    const row = k.rows('designHouse', null).find((r) => r.item.id === i.id)!
+    assert.deepEqual([row.verdict, row.why, row.owned], [GATE.bought, 'for sale', false], i.name)
+    const bought = k.buy(i.id)
+    assert.equal(bought.verdict, GATE.bought, bought.message)
+    assert.equal(p.owns('furniture', i.id - 160), true, `${i.name}: its furniture bit`)
+  }
+  assert.equal(k.purse.credits(), 0, 'the starting credits, to the last one')
+  assert.deepEqual(k.rows('designHouse', null).filter((r) => r.owned).map((r) => r.item.id), [169, 173, 174])
+  assert.equal(k.buy(169).verdict, GATE.owned, 'a line is a licence, bought once')
+  assert.match(k.buy(177).message, /Jade plant in a stone planter: needs level 2/)
+  // With the credits spent on something else first, a basic says how many more it needs, never a level.
+  const spent = createShopkeeper({ purse: progressionPurse(fakeProgress(1, 45)) })
+  assert.equal(spent.buy(174).verdict, GATE.bought)
+  const bed = spent.rows('designHouse', null).find((r) => r.item.id === 169)!
+  assert.deepEqual([bed.verdict, bed.why], [GATE.credits, 'needs 55 more credits'])
+  assert.equal(whyOf(itemById(173)!, GATE.credits, 5), 'needs 45 more credits')
+  assert.equal(whyOf(itemById(173)!, GATE.bought, 150), 'for sale')
 })
 
 test('furniture through the same gate: a level 2 keeper with 3,000 cr buys a bookcase and a sofa, sets their bits, and is told the workstation\'s level', () => {

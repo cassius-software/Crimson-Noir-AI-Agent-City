@@ -136,6 +136,18 @@ export const CATALOGUE: readonly StoreItem[] = Object.freeze([
   item(166, 'designHouse', 'furniture', 'Living', 'Acoustic grand piano', 9, 16000),
   item(167, 'designHouse', 'furniture', 'Living', 'Hydroponic green wall', 4, 2800),
   item(168, 'designHouse', 'furniture', 'Staff', 'Agent workstation', 3, 1500),
+  // The second collection: the everyday pieces of a home. The bed, the table and the lamp ask level 1 and together
+  // cost a new operator's starting credits (progression.ts STARTING_CREDITS), so the basics wait on no long play.
+  item(169, 'designHouse', 'furniture', 'Living', 'Oak platform bed', 1, 60),
+  item(170, 'designHouse', 'furniture', 'Living', 'Mirrored oak armoire', 3, 1800),
+  item(171, 'designHouse', 'furniture', 'Kitchen', 'Galley kitchen counter', 4, 2600),
+  item(172, 'designHouse', 'furniture', 'Kitchen', 'Limestone kitchen island', 5, 3400),
+  item(173, 'designHouse', 'furniture', 'Kitchen', 'Oak dining table and bench', 1, 50),
+  item(174, 'designHouse', 'furniture', 'Lighting', 'Daylight floor lamp', 1, 40),
+  item(175, 'designHouse', 'furniture', 'Office', 'Wall display and credenza', 8, 12000),
+  item(176, 'designHouse', 'furniture', 'Office', 'Quiet server rack', 7, 9000),
+  item(177, 'designHouse', 'furniture', 'Living', 'Jade plant in a stone planter', 2, 300),
+  item(178, 'designHouse', 'furniture', 'Living', 'Wool lounge armchair', 2, 700),
   item(224, 'designHouse', 'deed', 'Deeds', 'Metro-Line Micro-Loft', 1, 0),
   item(225, 'designHouse', 'deed', 'Deeds', 'Midtown Brownstone', 3, 4000),
   item(226, 'designHouse', 'deed', 'Deeds', 'Pierside Timber Loft', 6, 18000),

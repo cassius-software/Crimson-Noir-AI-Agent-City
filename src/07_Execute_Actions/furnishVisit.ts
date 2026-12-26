@@ -124,6 +124,16 @@ const SHORT: Readonly<Record<number, string>> = Object.freeze({
   166: 'Piano',
   167: 'Green wall',
   168: 'Workstation',
+  169: 'Oak bed',
+  170: 'Armoire',
+  171: 'Kitchen',
+  172: 'Island',
+  173: 'Table',
+  174: 'Floor lamp',
+  175: 'Media wall',
+  176: 'Rack',
+  177: 'Jade plant',
+  178: 'Lounge chair',
 })
 
 export const nameOf = (id: number): string => SHORT[id] ?? itemById(id)?.name ?? `line ${id}`

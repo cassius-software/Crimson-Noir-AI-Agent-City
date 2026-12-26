@@ -33,6 +33,8 @@ function memory(): ProfileStore & { map: Map<string, string> } {
 const throwing: ProfileStore = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') }, removeItem: () => { throw new Error('denied') } }
 
 const piece = (id: number, c: number, r: number, rot: number): Piece => ({ id, c, r, rot })
+/** An id no furniture line has or will have: the first past the 31 bits the page's mask of owned lines holds (160 to 190). */
+const NO_LINE = 191
 /** A stored value with these homes. */
 const stored = (homes: unknown, v: unknown = 1) => JSON.stringify({ v, homes })
 /** A good stored home with one piece, for the homes around the one under test. */
@@ -182,6 +184,7 @@ test('a piece that is not a piece is dropped, and its siblings are kept', () => 
   const bad: [string, unknown][] = [
     ['no such line', [159, 0, 24, 0]],
     ['the line after the last', [Math.max(...SHAPE_IDS) + 1, 0, 24, 0]],
+    ['a line no build will have', [NO_LINE, 0, 24, 0]],
     ['a deed, not furniture', [224, 0, 24, 0]],
     ['id a fraction', [163.5, 0, 24, 0]],
     ['id as text', ['163', 0, 24, 0]],
@@ -202,10 +205,13 @@ test('a piece that is not a piece is dropped, and its siblings are kept', () => 
     assert.deepEqual(plain([r[0]]), plain([layoutOf(1, 2, [piece(164, 0, 20, 0), piece(168, 31, 31, 3)])]), name)
     assert.deepEqual(plain([r[1]]), plain([goodLayout]), `${name}: the next home kept`)
   }
-  // Every furniture line, every turn and the grid's corners are pieces.
+  // Every furniture line, every turn and the grid's corners are pieces: 24 to a home, over as many homes as that takes.
   const every = SHAPE_IDS.flatMap((id, k) => [0, 1, 2, 3].map((rot) => [id, (k * 7 + rot) % GRID, rot === 3 ? GRID - 1 : rot * 5, rot]))
-  const many = loaded(stored([[0, 0, every.slice(0, 24)], [0, 0, every.slice(24)], null, null, null, null, null]))
-  assert.equal((many[0]?.pieces.length ?? 0) + (many[1]?.pieces.length ?? 0), SHAPE_IDS.length * 4)
+  assert.ok(every.length <= HOME_COUNT * SAVED_MAX, 'the seven homes hold them all')
+  const halls = Array.from({ length: HOME_COUNT }, (_h, i) => (i * SAVED_MAX < every.length ? [0, 0, every.slice(i * SAVED_MAX, (i + 1) * SAVED_MAX)] : null))
+  const many = loaded(stored(halls))
+  assert.equal(many.reduce((n, home) => n + (home?.pieces.length ?? 0), 0), SHAPE_IDS.length * 4)
+  assert.deepEqual(many.flatMap((home) => home?.pieces ?? []).map((p) => [p.id, p.c, p.r, p.rot]), every, 'each as it was stored, in order')
 })
 
 test('whether a piece fits or is owned is not judged when it loads', () => {
@@ -227,7 +233,7 @@ test('a save is checked first: a record that would not load back the same is nev
     ['null', null],
     ['a floor that does not exist', withHome(freshHomes(), 0, layoutOf(FLOORS.length, 0, []))],
     ['a wall that is a fraction', withHome(freshHomes(), 0, layoutOf(0, 1.5, []))],
-    ['a line that does not exist', withHome(freshHomes(), 0, layoutOf(0, 0, [piece(170, 0, 20, 0)]))],
+    ['a line that does not exist', withHome(freshHomes(), 0, layoutOf(0, 0, [piece(NO_LINE, 0, 20, 0)]))],
     ['a turn of 4', withHome(freshHomes(), 0, layoutOf(0, 0, [piece(163, 0, 20, 4)]))],
     ['a cell off the grid', withHome(freshHomes(), 0, layoutOf(0, 0, [piece(163, 0, 32, 0)]))],
     ['NaN', withHome(freshHomes(), 0, layoutOf(0, 0, [piece(163, Number.NaN, 20, 0)]))],
@@ -287,7 +293,7 @@ test('a home past 24 pieces keeps its placed pieces and the first not placed her
   assert.deepEqual(plain([back[1]]), plain([r[1]]))
   // Trimming never hides a bad piece among the first 24: that record is still refused, and the last good save stays.
   const kept = s.map.get(HOME_KEY)
-  assert.equal(saveHomes(withHome(r, home, { floor: 0, wall: 0, pieces: [piece(170, 0, 20, 0), ...crowded.pieces] }), s), false)
+  assert.equal(saveHomes(withHome(r, home, { floor: 0, wall: 0, pieces: [piece(NO_LINE, 0, 20, 0), ...crowded.pieces] }), s), false)
   assert.equal(s.map.get(HOME_KEY), kept)
 })
 
@@ -356,7 +362,7 @@ test('the sky record: its own key and two rooms, each read on its own; the hall 
   assert.equal(halls.get(HOME_KEY), s.map.get(HOME_KEY), 'one failing does not stop the other')
   // A sky floor that would not load back the same is refused on its own: its last good save stays.
   const keptSky = s.map.get(SKY_KEY)
-  assert.equal(saveHomes(withHome(withHome(r, 1, layoutOf(2, 4, [])), 7, layoutOf(0, 0, [piece(170, 13, 9, 0)])), s), false)
+  assert.equal(saveHomes(withHome(withHome(r, 1, layoutOf(2, 4, [])), 7, layoutOf(0, 0, [piece(NO_LINE, 13, 9, 0)])), s), false)
   assert.equal(s.map.get(SKY_KEY), keptSky)
   assert.equal(s.map.get(HOME_KEY), '{"v":1,"homes":[null,[2,4,[]],null,null,null,null,null]}', 'the homes still saved')
 })

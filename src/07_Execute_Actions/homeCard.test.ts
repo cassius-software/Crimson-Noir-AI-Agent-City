@@ -259,11 +259,11 @@ test('the furnishing view says the plan\'s words for every verdict, and each fur
   assert.deepEqual(keys, ['ok', 'outside', 'overlap', 'doorway', 'wall', 'copies', 'full', 'you', 'sealed', 'seat', 'unowned'])
   assert.ok(visitSrc.includes("VERDICT_WORDS[v].replace(/^N\\b/, String(shapeOf(id)?.cap ?? ''))"), 'N becomes the line\'s cap')
   for (const words of VERDICTS) clean('a verdict', words.replace(/^N\b/, '2'))
-  // The nine lines, 160 to 168: each a furniture line in the catalogue, named shortly, no two with one initial on the plan.
+  // The nineteen lines, 160 to 178: each a furniture line in the catalogue, named shortly, no two with one initial on the plan.
   const ids = [...visitSrc.slice(visitSrc.indexOf('const SHORT'), visitSrc.indexOf('})', visitSrc.indexOf('const SHORT'))).matchAll(/\n\s*(\d+):/g)].map((m) => Number(m[1]))
-  assert.deepEqual(ids, [160, 161, 162, 163, 164, 165, 166, 167, 168])
-  assert.equal(SHORT.length, 9)
-  assert.equal(new Set(SHORT.map((n) => n[0])).size, 9, 'each piece\'s initial on the plan is its own')
+  assert.deepEqual(ids, [160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178])
+  assert.equal(SHORT.length, 19)
+  assert.equal(new Set(SHORT.map((n) => n[0])).size, 19, 'each piece\'s initial on the plan is its own')
   for (const [i, name] of SHORT.entries()) {
     const item = itemById(ids[i])
     assert.ok(item && item.kind === 'furniture' && item.index === ids[i] - 160, `line ${ids[i]} is furniture`)
