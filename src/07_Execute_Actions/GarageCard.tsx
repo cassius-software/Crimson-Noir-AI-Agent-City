@@ -3,7 +3,7 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It is the Garage's card: the operator's builds (carBuild.ts), one a body style, edited by
- * section (paint, wheels, stance, body, lights, vinyl), with the workshop's price list (carShop.ts) on every option
+ * section (paint, wheels, stance, body, lights, vinyl, performance), with the workshop's price list (carShop.ts) on every option
  * it sells. At the wheel of a stopped car the city's own camera circles that car while the card is open, and every
  * choice is worn at once: an option that is free or owned is kept there and then; one the workshop still holds is
  * tried on (the car shows it, nothing is saved) and stands in the Waiting list with its level and price, where Buy
@@ -13,7 +13,8 @@
  * asks for that is not owned waits the same way. The room the card leaves is a stage: a drag, the arrow keys or a
  * pad's right stick turn the camera, and the card tells the host where the middle of that room is, so the car stands
  * beside the card and not behind it. Esc, the close button, Done or a pad's east button puts it away; the try-on
- * goes with it.
+ * goes with it. The Performance section opens with the dyno (DynoPanel.tsx): what the build looked at is worth, in
+ * a power curve and in times, against the car as it came.
  * What breaks if it is removed? Builds can only be made at the console (`car`), and nothing shows the parts for sale.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
@@ -23,6 +24,7 @@ import {
   sameBuild, withBuildSlot, type Build, type BuildGroup, type BuildSlot,
 } from './carBuild.ts'
 import { blueprint } from './carBlueprint.ts'
+import { DynoPanel } from './DynoPanel.tsx'
 import { buyLines, fitOwned, heldBy, lineFor, ownsWith, quote, totalOf, whyNot, withoutLine, type CarLine } from './carShop.ts'
 import { GATE, credits } from './storeCatalog.ts'
 import type { Purse } from './shopkeeper.ts'
@@ -366,7 +368,9 @@ export function GarageCard({ visible, purse, garage, car, onTry, onKeep, onTurn,
         aria-label="Garage"
         data-garage={kind}
         data-garage-tab={showing}
-        className="pointer-events-auto relative flex max-h-[min(44rem,100%)] w-[min(27rem,100%)] flex-col rounded-noir-panel noir-glass-card outline-none max-sm:max-h-[58%]"
+        // On a phone the card leaves the car its room above; the Performance section changes nothing the eye can see
+        // on the car, so there the card takes that room for its dyno and its parts.
+        className={`pointer-events-auto relative flex max-h-[min(44rem,100%)] w-[min(27rem,100%)] flex-col rounded-noir-panel noir-glass-card outline-none ${showing === 'Performance' ? 'max-sm:max-h-[90%]' : 'max-sm:max-h-[58%]'}`}
       >
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">
@@ -404,6 +408,7 @@ export function GarageCard({ visible, purse, garage, car, onTry, onKeep, onTurn,
 
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-5 pb-2">
           {!(atWheel && car?.showroom) && <div className="mb-3"><SideDrawing kind={kind} build={shown} /></div>}
+          {showing === 'Performance' && <DynoPanel kind={kind} build={shown} trying={held.length > 0} />}
           {slotsOf(showing, kind).map(optionRow)}
 
           <details className="mt-1" data-group="whole">
@@ -434,7 +439,7 @@ export function GarageCard({ visible, purse, garage, car, onTry, onKeep, onTurn,
         </div>
 
         {held.length > 0 && (
-          <div className={`max-h-40 overflow-y-auto border-t px-5 py-2 ${T.rule}`} data-waiting={held.length}>
+          <div className={`max-h-40 shrink-0 overflow-y-auto border-t px-5 py-2 max-sm:max-h-24 ${T.rule}`} data-waiting={held.length}>
             <div className="flex items-center justify-between gap-2">
               <span className={`text-[11px] font-semibold uppercase tracking-wide ${T.warn}`}>Waiting · {credits(total)}</span>
               {held.length > 1 && (

@@ -27,9 +27,9 @@ function* builds(n: number): Generator<Build> {
   let s = 0x2545f491
   const next = (): number => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s }
   for (let i = 0; i < n; i++) {
-    const b: Build = { ...STOCK }
+    const b: Record<string, number> = { ...STOCK }
     for (const slot of PERFORMANCE) b[slot] = next() % BUILD_SLOTS[slot].options.length
-    yield b
+    yield b as unknown as Build
   }
 }
 
