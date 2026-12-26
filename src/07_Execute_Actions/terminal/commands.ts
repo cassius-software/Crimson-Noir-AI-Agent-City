@@ -115,7 +115,7 @@ const CORE = [
   { name: 'captions', usage: 'captions [on|off]', summary: 'closed captions for every sound: engines, signals, speech, pings (view-only)' },
   { name: 'haptics', usage: 'haptics [on|off]', summary: "controller rumble and phone vibration: the guardrails' feel and a check's tap (the triggers' resistance stays)" },
   { name: 'ping', usage: 'ping [go|look|gather|wait|clear]', summary: 'mark where you look for your swarm (view-only; shown on the minimap and captioned; Q); alone, the marks standing' },
-  { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, hair, curl, headwear, facial hair, hearing devices, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
+  { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|shuffle <section> [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, a mole, a scar, a birthmark, eye colour, makeup, hair, curl, hair dyes and highlights, headwear, facial hair, hearing devices, studs, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
   { name: 'car', usage: 'car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]', summary: "your car builds from the workshop: paint, wheels, stance, body kit, lights and vinyl for the car at the wheel (or the body style car style names); a part is bought once and fits every car that can take it" },
   { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice and look; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
   { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
@@ -969,8 +969,10 @@ const PING_WORDS: Record<PingKind, string> = { go: 'go there', look: 'look there
 /** The look's slots, bodies and presets, as typed after `look` (commands.test.ts pins them to 03_Spawn_Agents/look.ts, not imported here). */
 export const LOOK_SLOT_ARGS = [
   'body', 'height', 'mass', 'muscle', 'shoulders', 'hips', 'legs', 'posture', 'head', 'brow', 'jaw', 'chin', 'cheek', 'nose', 'eyes', 'lips',
-  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'hairStyle', 'curl', 'hairColour', 'headwear', 'headwearColour',
-  'facialHair', 'hearing', 'prosthetic', 'prostheticFinish',
+  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone',
+  'iris', 'irisLeft', 'eyeMakeup', 'eyeShade', 'lipColour', 'lipFinish', 'blush', 'blushPlace',
+  'hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'headwear', 'headwearColour',
+  'facialHair', 'hearing', 'earStuds', 'noseStud', 'studMetal', 'prosthetic', 'prostheticFinish',
   'layer', 'cut', 'top', 'topWeave', 'trim', 'bottomCut', 'bottom', 'bottomWeave', 'shirt', 'footwear', 'shoes', 'shoeFinish', 'heel', 'tie', 'tieStyle', 'scarf', 'lapelPin',
   'eyewear', 'frames', 'headphones', 'watch', 'bag', 'bagStyle', 'cup', 'umbrella',
   'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR',
@@ -1027,7 +1029,12 @@ export const LOOK_TATTOO_ARGS = [
 ] as const
 /** The eight inks by name (tattoo.ts TATTOO_INKS), sorted: one ink colours every zone of a look. */
 export const LOOK_INK_ARGS = ['black', 'brick red', 'forest green', 'gold leaf', 'grey wash', 'indigo', 'luminescent', 'white'] as const
-const LOOK_ACTIONS = ['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'] as const
+const LOOK_ACTIONS = ['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show', 'shuffle'] as const
+/** The sections `look shuffle` draws again (03_Spawn_Agents/look.ts LOOK_SECTIONS' shuffled ones; the skin and the build never are). */
+export const LOOK_SHUFFLE_ARGS = ['accessories', 'clothes', 'face', 'hair', 'makeup', 'tattoos'] as const
+/** The colour names a look's named palettes offer (look.ts LOOK_COLOUR_NAMES), sorted: the eyes, the dyes, the lips, the eye shades, the blushes, the studs' metals. */
+export const LOOK_EYE_ARGS = ['amber', 'black brown', 'blue', 'brown', 'dark brown', 'deep blue', 'green', 'grey', 'grey green', 'hazel', 'light blue', 'light brown'] as const
+export const LOOK_DYE_ARGS = ['blue', 'burgundy', 'copper', 'grey', 'platinum', 'rose', 'teal', 'violet'] as const
 /**
  * `car`'s words, written out here because the console imports nothing of the city's at runtime (commands.test.ts holds
  * each list to its source): a build's slots (carBuild.ts BUILD_SLOT_NAMES), the presets' ids (BUILD_PRESETS) and the
@@ -1128,6 +1135,26 @@ const ARGS: Record<string, readonly string[]> = {
   'look legwear': ['as hashed', 'bare', 'opaque', 'sheer'],
   'look tattooCalf': LOOK_TATTOO_ARGS,
   'look tattooAnkleR': LOOK_TATTOO_ARGS,
+  'look shuffle': LOOK_SHUFFLE_ARGS,
+  'look hairColour': LOOK_DYE_ARGS,
+  'look highlight': ['crown', 'dipped ends', 'front pieces', 'none', 'split', 'streaks', 'wide streaks'],
+  'look highlightColour': LOOK_DYE_ARGS,
+  'look iris': ['as hashed', ...LOOK_EYE_ARGS].sort(),
+  'look irisLeft': [...LOOK_EYE_ARGS, 'matching'].sort(),
+  'look lipColour': ['berry', 'bright pink', 'chestnut', 'coral', 'mauve', 'none', 'peach', 'plum', 'rose', 'soft pink', 'terracotta', 'true red', 'wine'],
+  'look lipFinish': ['gloss', 'matte', 'satin'],
+  'look eyeMakeup': ['none', 'smoky', 'soft wash', 'upper line', 'winged line'],
+  'look eyeShade': ['black', 'copper', 'dark brown', 'deep blue', 'forest green', 'lilac', 'plum'],
+  'look blush': ['berry', 'coral', 'none', 'peach', 'rose', 'soft pink'],
+  'look blushPlace': ['cheek apple', 'cheekbone', 'nose and cheeks'],
+  'look mole': ['chin', 'left cheek', 'left cheekbone', 'left upper lip', 'none', 'right cheek', 'right cheekbone', 'right upper lip'],
+  'look scar': ['chin', 'left brow', 'left cheek', 'none', 'nose bridge', 'right brow', 'right cheek', 'right forehead', 'upper lip'],
+  'look scarTone': ['by skin', 'darker', 'lighter'],
+  'look birthmark': ['left brow', 'left cheek', 'left jaw', 'none', 'right cheek', 'right forehead'],
+  'look birthmarkTone': ['brown', 'dark', 'grey', 'wine'],
+  'look earStuds': ['both', 'left', 'none', 'right'],
+  'look noseStud': ['left', 'none', 'right'],
+  'look studMetal': ['black steel', 'rose gold', 'silver', 'titanium', 'yellow gold'],
   progress: ['reroll', 'reset', 'table', 'train'],
   'progress train': ['commerce', 'computers', 'optics', 'piloting', 'robotics', 'security', 'swarm', 'voice'],
   'progress reset': ['--yes'],
@@ -1613,6 +1640,11 @@ function lookChange(action: string, rest: readonly string[]): LookChange | strin
     if (rest.length > 1) return usage('look')
     if (rest.length && !/^\d{1,9}$/.test(rest[0])) return `look: the seed must be a number, not '${rest[0]}'`
     return { kind: 'random', seed: rest.length ? Number(rest[0]) : Number.NaN }
+  }
+  if (action === 'shuffle') {
+    if (rest.length < 1 || rest.length > 2) return `usage: look shuffle <${LOOK_SHUFFLE_ARGS.join('|')}> [<seed>]`
+    if (rest.length === 2 && !/^\d{1,9}$/.test(rest[1])) return `look: the seed must be a number, not '${rest[1]}'`
+    return { kind: 'shuffle', section: rest[0], seed: rest.length === 2 ? Number(rest[1]) : Number.NaN }
   }
   if (action === 'preset') return rest.length ? { kind: 'preset', name: rest.join(' ') } : 'usage: look preset <name>'
   if (action === 'build') return rest.length === 1 ? { kind: 'build', name: rest[0] } : `usage: look build <${LOOK_BUILD_ARGS.join('|')}>`

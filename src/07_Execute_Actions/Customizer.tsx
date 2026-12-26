@@ -154,6 +154,7 @@ function slotLabel(slot: LookSlot, body: LookBody, layer: number = LAYER.jacket)
     case 'scar': return 'Scar'
     case 'scarTone': return 'Scar tone'
     case 'birthmark': return 'Birthmark'
+    case 'birthmarkTone': return 'Birthmark tone'
     case 'earStuds': return 'Ear studs'
     case 'noseStud': return 'Nose stud'
     case 'studMetal': return 'Stud metal'

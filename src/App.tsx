@@ -505,7 +505,7 @@ function netBridge(net: NetControls, store: { load(): string | null; save(value:
  * The console's look knob (terminal/bridge.ts LookBridge) over App's own look state, so the React state, the saved
  * look (lookStore.ts) and the player's body stay one thing: a change goes through `wear` (wearLook), which saves
  * it and re-dresses agent PLAYER_INDEX through the engine; `show` reads what is worn now, or what a pedestrian
- * wears (the engine's word, else the hash's look for that index). `random` without a seed draws one here, so the
+ * wears (the engine's word, else the hash's look for that index). `random` or `shuffle` without a seed draws one here, so the
  * pure change stays deterministic. Every change passes the shops' lock (lookLock.ts changeLookLocked, over `owns`):
  * a slot or a garment a shop sells and nobody bought is refused in the lock's words, and a preset, a code, a seed's
  * look or the reset is worn with what the shops still hold put back, the first line saying what.
@@ -518,7 +518,7 @@ function lookBridge(host: { worn(): Look; seed(): number; wear(look: Look): void
       return describeLook(host.lookOf(agent) ?? lookFromSeed(agent))
     },
     set: (change: LookChange): string[] => {
-      const seeded = change.kind === 'random' && !Number.isFinite(change.seed) ? { kind: 'random' as const, seed: Math.floor(Math.random() * 0x7fffffff) } : change
+      const seeded = (change.kind === 'random' || change.kind === 'shuffle') && !Number.isFinite(change.seed) ? { ...change, seed: Math.floor(Math.random() * 0x7fffffff) } : change
       const r = changeLookLocked(host.worn(), seeded, host.seed(), host.owns)
       if (r.look === null) throw new Error(r.error)
       host.wear(r.look)

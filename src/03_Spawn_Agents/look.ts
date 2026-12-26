@@ -77,7 +77,7 @@ export const LOOK_PALETTE = Object.freeze({
   headwear: Object.freeze([0x1c1c22, 0xe9e4da, 0x1f2a44, 0x6a1e2a, 0x3f5e5a, 0xb59a72, 0x5a5e66, 0xc77d4a]),
   eyes: Object.freeze([0x1b110e, 0x391d01, 0x59442f, 0x104d74, 0x816234, 0x587560, 0x4a82a8, 0x7d8188, 0x938a64, 0xb9882c, 0x87a192, 0x75b1cb]),
   dyes: Object.freeze([0xf1e7d2, 0xc5601a, 0x5f0d37, 0xdf9ec5, 0x573d7c, 0x4285c7, 0x257d71]),
-  lips: Object.freeze([0xe0909f, 0xe89c7c, 0xea6a50, 0xcc6680, 0x9c6a8e, 0xd61c7c, 0xbe1230, 0xb04a2c, 0x7a3020, 0x8c1c54, 0x5e1226, 0x52224e]),
+  lips: Object.freeze([0xe0909f, 0xe89c7c, 0xea6a50, 0x9c6a8e, 0xd61c7c, 0xbe1230, 0xcc6680, 0xb04a2c, 0x7a3020, 0x8c1c54, 0x5e1226, 0x52224e]),
   shades: Object.freeze([0x1c1a1d, 0x4a2f25, 0xc06a32, 0x6b3358, 0x27407a, 0x3f5f3a, 0xb59ad6]),
   blushes: Object.freeze([0xe88fa0, 0xf0946c, 0xd0506e, 0xe8553a, 0xa8244e]),
   metals: Object.freeze([0xffdf97, 0xfdd7bf, 0xfcfaf6, 0xc2bcb3, 0x555559]),
@@ -92,8 +92,8 @@ export type PaletteName = keyof typeof LOOK_PALETTE
  */
 export const LOOK_COLOUR_NAMES = Object.freeze({
   eyes: Object.freeze(['black brown', 'dark brown', 'brown', 'deep blue', 'light brown', 'green', 'blue', 'grey', 'hazel', 'amber', 'grey green', 'light blue']),
-  dyes: Object.freeze(['platinum', 'copper', 'deep red', 'rose', 'violet', 'blue', 'teal']),
-  lips: Object.freeze(['soft pink', 'peach', 'coral', 'rose', 'mauve', 'bright pink', 'true red', 'terracotta', 'chestnut', 'berry', 'wine', 'plum']),
+  dyes: Object.freeze(['platinum', 'copper', 'burgundy', 'rose', 'violet', 'blue', 'teal']),
+  lips: Object.freeze(['soft pink', 'peach', 'coral', 'mauve', 'bright pink', 'true red', 'rose', 'terracotta', 'chestnut', 'berry', 'wine', 'plum']),
   shades: Object.freeze(['black', 'dark brown', 'copper', 'plum', 'deep blue', 'forest green', 'lilac']),
   blushes: Object.freeze(['soft pink', 'peach', 'rose', 'coral', 'berry']),
   metals: Object.freeze(['yellow gold', 'rose gold', 'silver', 'titanium', 'black steel']),
@@ -117,7 +117,7 @@ export type LookFaceSlider = (typeof LOOK_FACE_SLIDERS)[number]
  */
 export const LOOK_SLOTS = [
   'body', ...LOOK_BODY_SLIDERS, ...LOOK_FACE_SLIDERS,
-  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark',
+  'skin', 'age', 'undertone', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone',
   'iris', 'irisLeft', 'eyeMakeup', 'eyeShade', 'lipColour', 'lipFinish', 'blush', 'blushPlace',
   'hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'headwear', 'headwearColour',
   'facialHair', 'hearing', 'earStuds', 'noseStud', 'studMetal', 'prosthetic', 'prostheticFinish',
@@ -140,7 +140,7 @@ export const LOOK_GENOME_SLOTS = [
   'tattooHand', 'tattooHandR', 'tattooNeck', 'tattooNape', 'tattooInk', 'sleeves', 'tattooForearm', 'tattooForearmR',
   'legwear', 'tattooCalf', 'tattooAnkleR', 'shoeFinish', 'tieStyle', 'bagStyle', 'umbrella', 'headphones', 'heel',
   'highlight', 'highlightColour', 'iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace',
-  'mole', 'scar', 'scarTone', 'birthmark', 'earStuds', 'noseStud', 'studMetal',
+  'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal',
 ] as const satisfies readonly LookSlot[]
 
 /** The slots a look had before the genome's later words (the thirty-two of the four words): every one is required. */
@@ -569,7 +569,9 @@ export const EYE_MAKEUP = Object.freeze({ none: 0, wash: 1, line: 2, wing: 3, sm
 /** Where blush sits (the makeup word's [9, 23, 2]): on the apple of the cheek, swept along the cheekbone, or across the nose and both cheeks. */
 export const BLUSH_PLACE = Object.freeze({ apple: 0, cheekbone: 1, across: 2 })
 /** A healed scar's tone (the marks word's [10, 8, 2]): by the skin (0: darker on light skin, paler on deep skin, as scars mostly heal), or chosen. Never red: a healed mark. */
-export const SCAR_TONE = Object.freeze({ bySkin: 0, pale: 1, dark: 2 })
+export const SCAR_TONE = Object.freeze({ bySkin: 0, lighter: 1, darker: 2 })
+/** A birthmark's tone (the marks word's [10, 20, 2]): a brown patch (0), a wine one, a grey one or a dark one, each a tint of the wearer's own skin (crowd.ts), so each shows on every tone. */
+export const BIRTHMARK_TONE = Object.freeze({ brown: 0, wine: 1, grey: 2, dark: 3 })
 /** Ear studs (the marks word's [10, 13, 2]) and a nose stud ([10, 15, 2]), each side the person's own. */
 export const EAR_STUDS = Object.freeze({ none: 0, left: 1, right: 2, both: 3 })
 export const NOSE_STUD = Object.freeze({ none: 0, left: 1, right: 2 })
@@ -645,9 +647,10 @@ export const WARDROBE = Object.freeze({
   eyeMakeup: Object.freeze(['none', 'soft wash', 'upper line', 'winged line', 'smoky']),
   blushPlace: Object.freeze(['cheek apple', 'cheekbone', 'nose and cheeks']),
   mole: Object.freeze(['none', 'left upper lip', 'right upper lip', 'left cheek', 'right cheek', 'left cheekbone', 'right cheekbone', 'chin']),
-  scar: Object.freeze(['none', 'left brow', 'right brow', 'forehead', 'nose bridge', 'left cheek', 'right cheek', 'upper lip', 'chin']),
-  scarTone: Object.freeze(['by skin', 'pale', 'dark']),
-  birthmark: Object.freeze(['none', 'brown jaw patch', 'brown forehead patch', 'wine cheek patch', 'wine brow patch', 'blue grey temple patch', 'dark cheek patch']),
+  scar: Object.freeze(['none', 'left brow', 'right brow', 'right forehead', 'nose bridge', 'left cheek', 'right cheek', 'upper lip', 'chin']),
+  scarTone: Object.freeze(['by skin', 'lighter', 'darker']),
+  birthmark: Object.freeze(['none', 'left cheek', 'right cheek', 'left jaw', 'right forehead', 'left brow']),
+  birthmarkTone: Object.freeze(['brown', 'wine', 'grey', 'dark']),
   earStuds: Object.freeze(['none', 'left', 'right', 'both']),
   noseStud: Object.freeze(['none', 'left', 'right']),
   outfits: Object.freeze([
@@ -696,7 +699,7 @@ export const LONG_HAIR_BIT = 2 + LOOK_PIECE_BIT.longHair
  * four (0 matching), the lip colour at four (0 none) and its finish at two, the eye makeup at three and its shade at
  * three, the blush at three and its place at two; bits 25 to 31 are spare. Word 10 is the marks word: a mole's place
  * at four bits, a scar's at four and its tone at two, a birthmark at three, the ear studs at two, the nose stud at two
- * and the studs' metal at three (each 0 none, as before); bits 20 to 31 are spare. Words 11 to 15 (LOOK_WORDS) are
+ * and the studs' metal at three (each 0 none, as before), then the birthmark's tone at two; bits 22 to 31 are spare. Words 11 to 15 (LOOK_WORDS) are
  * spare, and unpackGenome requires every spare bit of the words from 4 on to be zero, so
  * a reader older than a field refuses a look that sets it rather than drop it. Every width is pinned to hold its
  * slot's largest option count (with its high bits, for a slot that has them).
@@ -785,6 +788,7 @@ export const LOOK_FIELD: Readonly<Record<LookSlot, readonly [word: number, shift
   earStuds: [10, 13, 2],
   noseStud: [10, 15, 2],
   studMetal: [10, 17, 3],
+  birthmarkTone: [10, 20, 2],
 })
 
 /**
@@ -949,6 +953,7 @@ export function lookOptions(body: LookBody, slot: LookSlot, layer: number = LAYE
     case 'scar': return named(WARDROBE.scar)
     case 'scarTone': return named(WARDROBE.scarTone)
     case 'birthmark': return named(WARDROBE.birthmark)
+    case 'birthmarkTone': return named(WARDROBE.birthmarkTone)
     case 'earStuds': return named(WARDROBE.earStuds)
     case 'noseStud': return named(WARDROBE.noseStud)
     case 'studMetal': return tones('metals')
@@ -1683,7 +1688,7 @@ export function lookFromSeed(seed: number): Look {
     // scar or birthmark and no studs: those are a person's own choices, each 0 here as before they existed.
     highlight: HIGHLIGHT.none, highlightColour: 0,
     iris: 0, irisLeft: 0, lipColour: 0, lipFinish: LIP_FINISH.satin, eyeMakeup: EYE_MAKEUP.none, eyeShade: 0, blush: 0, blushPlace: BLUSH_PLACE.apple,
-    mole: 0, scar: 0, scarTone: SCAR_TONE.bySkin, birthmark: 0, earStuds: EAR_STUDS.none, noseStud: NOSE_STUD.none, studMetal: 0,
+    mole: 0, scar: 0, scarTone: SCAR_TONE.bySkin, birthmark: 0, birthmarkTone: BIRTHMARK_TONE.brown, earStuds: EAR_STUDS.none, noseStud: NOSE_STUD.none, studMetal: 0,
   }
   return Object.freeze(look)
 }
@@ -2144,7 +2149,7 @@ export interface LookSection {
   readonly shuffle: boolean
 }
 export const LOOK_SECTIONS: readonly LookSection[] = Object.freeze(([
-  { name: 'skin', shuffle: false, slots: ['skin', 'undertone', 'age', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark'] },
+  { name: 'skin', shuffle: false, slots: ['skin', 'undertone', 'age', 'vitiligo', 'freckles', 'mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone'] },
   { name: 'hair', shuffle: true, slots: ['hairStyle', 'curl', 'hairColour', 'highlight', 'highlightColour', 'facialHair', 'headwear', 'headwearColour'] },
   { name: 'face', shuffle: true, slots: [...LOOK_FACE_SLIDERS, 'iris', 'irisLeft'] },
   { name: 'makeup', shuffle: true, slots: ['lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace'] },
@@ -2172,7 +2177,7 @@ export const LOOK_SHUFFLE_KEEPS: ReadonlySet<LookSlot> = new Set<LookSlot>([
  * its parents is on (a shade with no eye makeup, a metal with no stud, would be a row that changes nothing).
  */
 export const LOOK_SLOT_PARENTS: Readonly<Partial<Record<LookSlot, readonly LookSlot[]>>> = Object.freeze({
-  highlightColour: ['highlight'], eyeShade: ['eyeMakeup'], blushPlace: ['blush'], scarTone: ['scar'], studMetal: ['earStuds', 'noseStud'],
+  highlightColour: ['highlight'], eyeShade: ['eyeMakeup'], blushPlace: ['blush'], scarTone: ['scar'], birthmarkTone: ['birthmark'], studMetal: ['earStuds', 'noseStud'],
 })
 /** Whether a row changes what is seen on `look`: false for a follower (LOOK_SLOT_PARENTS) whose parents are all off. */
 export function lookSlotActive(look: Look, slot: LookSlot): boolean {
