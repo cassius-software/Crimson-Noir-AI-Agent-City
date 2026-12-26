@@ -541,7 +541,8 @@ export function Hud({ s, adapter, visible, terminalOpen = false, mapLayer = null
   // the level and the credits, the XP as a bar under them, and for those few seconds what the check paid in the
   // line's own place, so nothing on the screen moves when a check lands.
   const pr = s.supplier.progress
-  const progressChip = pr && !compact && <ProgressChip p={pr} panel={panel} muted={muted} onOpen={onProgress} />
+  const over = [recChip, micChip, ghostChip, s.output.rendering === false].filter(Boolean).length
+  const progressChip = pr && !compact && <ProgressChip p={pr} panel={panel} muted={muted} above={over} onOpen={onProgress} />
   const wallet = pr && compact && <WalletLine p={pr} muted={muted} />
 
   // Render off (the console's render knob): the black canvas says why, and how to draw again. It outlives the
@@ -1064,6 +1065,21 @@ const GLOW_FRESH_MS = 300
 let glowedAt = -Infinity
 
 /**
+ * The most the wide chip's work part may take of the screen, as a max-height: all of it, or nothing in a window too low
+ * for it. The chip shares the screen's left edge with Sloane's chip and the minimap under hers, so in the HUD's own
+ * pixels (the window's over --ui-zoom, less the on-screen keys) the window has to hold this chip's foot with that part
+ * in it (188 px down, under the header and the microphone's pill), the HUD's gap (8 px), and her chip's top (274 px up:
+ * 34 px of it, 15 rem from the foot, Concierge.tsx CHIP_AT.wide): 29.375 rem. On top of that go the chips standing
+ * `above` this one (one line, its padding, border and gap: 2.40625 rem each), a fresh check's own `lines` (1.03125 rem
+ * each), and 2 rem in a window so narrow that the header's words take a second line (under 26.625 rem across). The 999
+ * makes it all or nothing within a pixel of the window's height.
+ */
+const workFold = (above: number, lines: number): string => {
+  const room = `${29.375 + above * 2.40625 + lines * 1.03125}rem + clamp(0px, (26.625rem - 100vw / var(--ui-zoom, 1)) * 999, 2rem)`
+  return `clamp(0px, ((100dvh - var(--keys-height, 0px)) / var(--ui-zoom, 1) - (${room})) * 999, 3rem)`
+}
+
+/**
  * The operator's progression: the standing on one line and, while a success is fresh, what it was and paid on a second.
  * A screen reader reads it in full words (the label) as plain text beside the symbols it hides, as GlyphKey does,
  * because a name on a container whose content is all hidden is skipped by some readers' browse modes. Never a live
@@ -1075,8 +1091,12 @@ let glowedAt = -Infinity
  * (02_Define_The_Rules/grind.ts): the job in hand with its count and a thin bar of its share done, the run beside it
  * while there is one, and for as long as it is fresh the job just done or the mark just reached in white, in the
  * job's own line, so the chip's size does not change for it. The bar is titanium: the crimson is the XP's.
+ * In a window too low for it (workFold: at 200 % text, one under 940 px tall) that part folds away, so the chip never
+ * reaches down under Sloane's chip or the minimap for it; a check's own lines and the chips standing `above` this one
+ * take their room first, so there the job makes way for as long as they show. It is still on the progress card and in
+ * the chip's spoken words.
  */
-function ProgressChip({ p, panel, muted, onOpen }: { p: HudProgress; panel: string; muted: string; onOpen?: () => void }) {
+function ProgressChip({ p, panel, muted, above = 0, onOpen }: { p: HudProgress; panel: string; muted: string; above?: number; onOpen?: () => void }) {
   const ring = useRef<HTMLSpanElement>(null)
   const cueAt = p.cueAt
   const young = p.cueAge <= GLOW_FRESH_MS
@@ -1104,7 +1124,8 @@ function ProgressChip({ p, panel, muted, onOpen }: { p: HudProgress; panel: stri
       {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${p.bonus ? 'text-noir-amber' : muted}`} data-bonus={p.bonus || undefined}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
       {p.cue && p.found && <span aria-hidden className="max-w-full truncate pl-4 font-medium text-white" data-found>Found: {p.found}</span>}
       {p.job && (
-        <span aria-hidden className="flex w-full max-w-full flex-col pl-4" data-hud="job" data-work={p.work ? '' : undefined}>
+        <span aria-hidden className="flex w-full max-w-full flex-col overflow-hidden pl-4" style={{ maxHeight: workFold(above, p.cue ? (p.found ? 2 : 1) : 0) }}
+          data-hud="job" data-work={p.work ? '' : undefined}>
           <span className={`flex max-w-full items-baseline gap-2 font-medium ${p.work ? 'text-white' : muted}`}>
             <span className="min-w-0 truncate" data-job="line">{p.work || p.job}</span>
             {p.run && !p.work && <span className="shrink-0 text-noir-titanium-100" data-job="run">{p.run}</span>}

@@ -17,6 +17,58 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Work that repeats: jobs, a run and marks.** The owner asked on 26 December 2026 for the currency to work like a
+  video game's grind. A check paid once and led nowhere until the next level; now there is always something small to
+  finish next, a reason to make the next check, and a record of what has been done for good. All of it is the
+  product's own rules over the same sealed record (`02_Define_The_Rules/grind.ts`, pure and tested alone), on top of
+  the checks, the levels, the surprises and the shops, which are as they were:
+  - **Jobs.** Three at a time, of three different kinds: metres to drive, metres to walk, checks that pay, checks in
+    one skill, or different skills to earn in. A short, a standard or a long one pays 1, 2.5 or 6 times a success's
+    payout at the operator's level and 40, 100 or 240 XP. A job done pays at once and another kind takes its place;
+    swapping one is free. The first three are the same for everyone (walk 300 m, drive 1,000 m, three checks that
+    pay), and a record from before gets them and keeps everything else. Only metres made on player 1's own input
+    count, by the same test as the checks a distance earns.
+  - **The run.** Checks that pay in a row, up to ten, each adding 5% to the next one's credits. A miss halves it, a
+    hero point's reroll that mends the miss gives it back, and time away leaves it as it was.
+  - **Marks.** Seven a skill, at 10, 25, 50, 100, 200, 400 and 800 checks made in it, each paying once.
+  - **Counts, never clocks.** Nothing expires, nothing is taken away for being away, nothing is staked, nothing can
+    be bought, and no reward turns on the date. No level, shop line or home is locked behind a job. Every number is
+    printed (`progress table`). `docs/progression.md` ("The work that repeats") gives the study behind each choice
+    and the law it was read against, which is not legal advice.
+  - **On the screen:** the wide chip has the job in hand under the standing, with its count, a thin bar and `Run 3`; a
+    phone's header line gives its place in turn to what a check paid, a job just done and a job's count while it
+    moves, with the job's bar beside the XP's, and the header's box does not change. In a window too low for the
+    chip's new line (under 940 px tall at 200 % text) it folds away rather than reach under Sloane's chip and the
+    minimap. The progress card opens on the jobs, each with a **Swap** button, then the run with its whole rule, and
+    says each skill's marks. A job done or a mark reached makes a toast.
+  - **In the ears:** a check on a run plays the same chime one step up a major scale for each check of the run, to an
+    octave, never louder, and its caption says so; a job done or a mark reached has a figure of its own after it, two
+    taps on a pad and two on a phone.
+  - **At the console:** `progress jobs` and `progress swap <1-3>`, a line for both in `progress`, and the rules in
+    `progress table`.
+  - **What credits are, in so many words.** The progress card, `progress table` and the manual now end on two
+    sentences the project's legal check asked for: credits are points in this simulation with no cash value, never
+    bought, sold, traded, sent or exchanged outside it; and the record is kept on the device, sent nowhere, and
+    erased by a reset. Tests keep them true: the rules read no clock, the odds are constants, no file of the product
+    takes a payment, and the network layer imports none of the progression. `NOTICE.md` and `docs/ip-audit.md` list
+    the surprises, the distance checks, jobs, the run and marks as the product's own mechanics.
+
+  What was shown: 36 new tests (19 of the rules in `grind.test.ts`, 11 of the keeper, the words, the console, the HUD
+  and the card in `progress.test.ts`, 4 of the sounds in `audio.test.ts`, 2 of the wiring in
+  `progressWiring.test.ts`), and three browser scenarios (`tools/browser/smoke.mjs`, in the cloud container's Chrome
+  on a software GPU). `earn`: a new operator's chip shows the walk, a paying check moves the job that counts them, the
+  keeper is handed the metres walked on W and driven under the throttle and none from a teleport, a script's walk or a
+  rolling car, 30 m at the wheel show as `Drive: 25 of 1,000 m` with the bar at that share, and as an iPhone on its
+  side the header's box is the same through all of it. `luck`: the second and third paying checks in a row get the
+  run's 5% and 10%, the third finishes the job of three, and the record, the chip, the console and a toast all say the
+  same 150 credits and 40 XP. `card`, 31 checks: the jobs lead the progress card, each with its count, its bar, what
+  it pays and its button, over the run's whole rule; **Swap** by the mouse puts another kind of job in that row,
+  counted from zero, says so, saves it and leaves the other two alone; a pad's d-pad goes from Close through the three
+  Swap buttons to Train; every skill says how far its first mark is; and the card closes on the two sentences. What
+  was not shown: a real phone, pad or headset; a person hearing the sounds; a 300 m walk, a 1,000 m drive or a mark
+  finished end to end in a browser (their payouts are tested in node); a screen reader on any of it; and whether the
+  numbers feel right over hours of play.
+
 - **A progress card that needs no console.** Until now the only way to spend a skill increase or a hero point, or to
   read the skills, the rests and the odds, was the console's `progress`, which a phone or a pad player rarely opens.
   `07_Execute_Actions/ProgressCard.tsx` shows the same things as a card: the level and the XP to the next, the

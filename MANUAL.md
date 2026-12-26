@@ -3105,21 +3105,22 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
 - **The progress card** needs no console. Click the HUD's chip (free the mouse with Esc first), tap a phone's header
   panel, or choose Progress in the Menu (the touch Menu, or a pad's menu). While the quiet screen has the header at
   rest, the first tap wakes it, as it wakes any panel, and the next tap opens the card; a check that pays lights the
-  header for as long as its line says what was paid. It shows the level and the XP to the next,
-  the credits, the hero points, the resolve and the round's actions; your three jobs, each with its count, a bar,
-  what it pays and a **Swap** button, then your run; the eight skills, each with its rank, what
-  earns it, `Ready` or how many seconds it still rests, and its marks; the last check as the console prints it; the surprises'
-  odds, how many paying checks are left until a bonus is certain and how many bonuses and finds there have been;
-  what pays in the city; and, last, what credits are and where your record is kept. While a skill increase is unspent, each skill that can rise has a **Train** button, and
-  while a hero point may reroll the last check there is a **Reroll** button; the card says what each press did, or
-  why there is no reroll. The city keeps running under the card, and while it is up the keys, the mouse and the pad
-  are the card's, as under the wardrobe: the arrows and Page Up and Page Down scroll it, a pad's d-pad moves between
-  its buttons, the south button presses the one in focus (the first press of the d-pad lands on Close, the next three on the jobs' Swap buttons), a stick
-  scrolls, and east or the menu button closes it (with a one-handed layout, east or the Close button). After a
-  press by a key or a pad the focus stays on that button, or moves to the next skill's Train when the button is
-  gone, so several increases are spent one press each; Enter held down presses once. Esc, the × or Done puts it
-  away. One card at a time: opening it puts the wardrobe, a shop's card or a home's doorstep card
-  away, and the console or any of those opening puts it away. Under the console the Menu offers no Progress item.
+  header for as long as its line says what was paid. It shows the level and the XP to the next, the credits, the hero
+  points, the resolve and the round's actions; your three jobs, each with its count, a bar, what it pays and a
+  **Swap** button, then your run; the eight skills, each with its rank, what earns it, `Ready` or how many seconds it
+  still rests, and its marks; the last check as the console prints it; the surprises' odds, how many paying checks are
+  left until a bonus is certain and how many bonuses and finds there have been; what pays in the city; and, last, what
+  credits are and where your record is kept. While a skill increase is unspent, each skill that can rise has a
+  **Train** button, and while a hero point may reroll the last check there is a **Reroll** button; the card says what
+  each press did, or why there is no reroll. The city keeps running under the card, and while it is up the keys, the
+  mouse and the pad are the card's, as under the wardrobe: the arrows and Page Up and Page Down scroll it, a pad's
+  d-pad moves between its buttons (the first press lands on Close, the next three on the jobs' Swap buttons), the
+  south button presses the one in focus, a stick scrolls, and east or the menu button closes it (with a one-handed
+  layout, east or the Close button). After a press by a key or a pad the focus stays on that button, or moves to the
+  next skill's Train when the button is gone, so several increases are spent one press each; Enter held down presses
+  once. Esc, the × or Done puts it away. One card at a time: opening it puts the wardrobe, a shop's card or a home's
+  doorstep card away, and the console or any of those opening puts it away. Under the console the Menu offers no
+  Progress item.
 - **What earns.** At the console: `noir`, `r0` and `run` for computers, the robots' commands for robotics,
   `harness run` and the verifications for security, `recruit rally`, asking, `swarm run`, `act ok` and pings for swarm
   command, `say` and `sloane say` for voice, `rain`, `ghost`, `time`, `xr` and `record start` for optics, `look` for
@@ -3132,32 +3133,34 @@ and nowhere else. The design and its numbers are in `docs/progression.md`.
   earns as a keyboard does: by playing. The pace above still decides: a stretch covered while its skill rests is not
   banked, and the next one is offered a few metres on. A script's, a harness's or an agent's act earns nothing, and
   neither does a key held down, a car that rolls with no pedal pressed or a walk the page made for you.
-- **Cues.** Every success and critical success, at the console or in the city, plays a short chime in your ears
-  (an arpeggio, or a chord for a critical success, captioned as `[chime: Piloting, success]`), taps a controller once
-  or twice on its rumble while no guardrail holds it, the screen is not split and the page is shown, vibrates a phone
+- **Cues.** Every success and critical success, at the console or in the city, plays a short chime in your ears (an
+  arpeggio, or a chord for a critical success, captioned as `[chime: Piloting, success]`), taps a controller once or
+  twice on its rumble while no guardrail holds it, the screen is not split and the page is shown, vibrates a phone
   once or twice, and shows on the HUD's progress chip. The chime never covers a cue or a ping: at the ear it is
   quieter than the recruitment cue from anyone near enough to be asked over, it waits for a cue or a ping still
   sounding, and one that starts over it fades it out. A hero point's reroll that stayed a success is not cued again.
   On a run the same chime plays higher, one note of a major scale for each paying check in a row before it, up to an
   octave at seven, and its caption says so (`[chime: Piloting on a run of 3, success]`). A job done or a mark reached
   has its own sound after the check's chime (two short notes and a held pair above them, captioned
-  `[chime: Job done: Walk 300 m]`), two taps, and a toast that says what it paid. The chip, under the
-  status chips at the top left, reads `Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺` (◆ an action left,
-  ◇ one spent, ↺ the reaction ready; `· prepared +2` at the end while a rest at home adds to checks), and for four seconds after a check which degree, in which skill and what it
-  paid, with one soft ring around it (none when the system asks for reduced motion). Under that the chip names the
-  job in hand, the one a step last moved or else the one nearest its goal (`Walk: 150 of 300 m`), with `Run 3` beside
-  it from two paying checks in a row and a second thin bar for the job; for four seconds after a job is done or a
-  mark reached the line says that instead. On a phone, upright or on its
-  side, the standing is a line of the header panel instead, always on screen: `Level 3 · 1,250 credits` with the XP
-  toward the next level as a thin bar under it, and for those four seconds what the check paid
-  (`+40 XP, +150 credits`) in the line's own place, so nothing on the screen moves. The job has a second thin bar
-  beside the XP's, and the same line takes turns: what a check paid first, then a job done or a mark reached
-  (`Job done · +150 credits`), then for four seconds after a job's count moves the job itself (`Walk: 25 of 300 m`),
-  and otherwise the standing; the H key or the menu's Hide HUD
-  hides it with the rest. During the first walk on a phone held upright that line stands where the header's signals
-  line usually is, so the header is no taller while the walk's strip is under it; the signals line is back when the
-  walk is over. A check the city earns makes no toast unless it found something or had a windfall: the chip and the
-  chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
+  `[chime: Job done: Walk 300 m]`), two taps, and a toast that says what it paid. The chip, under the status chips at
+  the top left, reads `Level 3 · 420 of 1,000 XP · 1,250 credits · hero 2 · ◆◆◇ ↺` (◆ an action left, ◇ one spent, ↺
+  the reaction ready; `· prepared +2` at the end while a rest at home adds to checks), and for four seconds after a
+  check which degree, in which skill and what it paid, with one soft ring around it (none when the system asks for
+  reduced motion). Under that the chip names the job in hand, the one a step last moved or else the one nearest its
+  goal (`Walk: 150 of 300 m`), with `Run 3` beside it from two paying checks in a row and a thin bar of the job's
+  share under it; for four seconds after a job is done or a mark reached the line says that instead. In a window too
+  low for it the job's line folds away from the chip rather than run down under Sloane's chip and the minimap: at
+  200 % text in one under 940 px tall, at 150 % under 705 px, and at 100 % in none, unless other chips stand above it.
+  The progress card has the job there, and so do the chip's spoken words. On a phone, upright or on its side, the
+  standing is a line of the header panel instead, always on screen: `Level 3 · 1,250 credits` with the XP toward the
+  next level as a thin bar under it, and for those four seconds what the check paid (`+40 XP, +150 credits`) in the
+  line's own place, so nothing on the screen moves. The job has a second thin bar beside the XP's, and the same line
+  takes turns: what a check paid first, then a job done or a mark reached (`Job done · +150 credits`), then for four
+  seconds after a job's count moves the job itself (`Walk: 25 of 300 m`), and otherwise the standing; the H key or the
+  menu's Hide HUD hides it with the rest. During the first walk on a phone held upright that line stands where the
+  header's signals line usually is, so the header is no taller while the walk's strip is under it; the signals line is
+  back when the walk is over. A check the city earns makes no toast unless it found something or had a windfall: the
+  chip and the chime's caption report it. Captions only describe sounds that play, so with the sound off (`audio off`,
   `?audio=0`) the chip alone shows it; `audio 0` silences the city and keeps every caption. `haptics off` or
   `?haptics=0` stills the tap and the vibration. How they feel on real controllers and phones is unverified.
 
@@ -3423,7 +3426,9 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   over the progress chip up to 590 px, at every width. At 200 % in wide windows under about 560 px tall (700x500,
   853x533 and 960x540 among them) Sloane's chip lies over the top of the minimap. Her chip lies over the microphone's
   pill at 200 % from 680 to 805 px tall in windows 853 px across and wider, 700 to 825 px at 768 and 800 px across and
-  745 to 870 px at 640 and 700 px across, and at 150 % from 510 to 600 px tall at every width (1024x576 among them). At
+  745 to 870 px at 640 and 700 px across, and at 150 % from 510 to 600 px tall at every width (1024x576 among them). It
+  lies over the progress chip, whose job line has folded away by then, at 200 % from 755 to 880 px, 775 to 900 px and
+  820 to 945 px tall at the same widths, at 150 % from 565 to 655 px and at 125 % up to 545 px. At
   200 % her open card, centred, covers the pill in every window under 1100 px across at any height from 540 to 1080 px:
   the whole pill at 760 px across and less, its switch out of reach; from 790 to 940 px all but its left end, its centre
   taking no click; from 950 to 1090 px only its right part. `V` still switches the microphone. Where the conversation's

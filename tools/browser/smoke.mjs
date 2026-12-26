@@ -5872,6 +5872,20 @@ const SCENARIOS = {
         check(false, `earn: after 30 m with the throttle held the chip's job line is the drive's`, 'never at the wheel')
       }
       await p.shot('earn-desktop')
+      // The chip shares the screen's left edge with Sloane's chip and the minimap under hers. Where the text is so large
+      // that the job's line would take the chip under them, that line folds away (Hud.tsx workFold), and with a little
+      // more room it is back, clear of her chip. The size is the variable the settings write (access.ts applyAccess), put
+      // back after; only the layout is read, in a window 540 px tall: 450 px of the HUD's own at 1.2, where the line
+      // would lie over her chip, and 491 at 1.1 (900 and 982 px of window at 200 % text).
+      const column = (zoom) => p.eval(`(() => { const root = document.documentElement, was = root.style.getPropertyValue('--ui-zoom')
+        root.style.setProperty('--ui-zoom', '${zoom}')
+        const box = (q) => document.querySelector(q)?.getBoundingClientRect(), c = box('[data-hint="progress"]'), d = box('canvas[width="208"][height="208"]')
+        const s = box('[data-concierge-pill]'), j = box('[data-hint="progress"] [data-hud="job"]')
+        root.style.setProperty('--ui-zoom', was)
+        return c && d && s && j ? { sloane: Math.round(s.top - c.bottom), disc: Math.round(d.top - c.bottom), job: Math.round(j.height) } : null })()`)
+      const plain = await column(1), low = await column(1.2), roomy = await column(1.1)
+      check([plain, roomy].every((at) => at?.job > 15 && at.sloane > 0 && at.disc > 0) && low?.job === 0 && low.sloane > 0 && low.disc > 0,
+        `earn: where large text would take the chip under Sloane's and the minimap its job line folds away and both stand clear, and with a little more room the line is back`, JSON.stringify({ plain, low, roomy }))
       // The console's list of the same board.
       const opened = await p.openConsole()
       const listed = opened ? await p.command('progress jobs', /progress swap <1-3>/) : null

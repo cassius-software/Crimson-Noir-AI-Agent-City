@@ -301,7 +301,19 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}\{p\.jobSaid \? `\. \$\{p\.jobSaid\}` : ''\}\{onOpen \? '\. Open your progress' : ''\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way), and what a press does')
   // The work that repeats on the wide chip: the job in hand always, a job just done in its line (so the chip keeps its
   // size), the run beside it, and a bar of its share; hidden from a screen reader, which has the words above.
-  assert.match(chip, /\{p\.job && \(\n\s+<span aria-hidden className="flex w-full max-w-full flex-col pl-4" data-hud="job" data-work=\{p\.work \? '' : undefined\}>/)
+  assert.match(chip, /\{p\.job && \(\n\s+<span aria-hidden className="flex w-full max-w-full flex-col overflow-hidden pl-4" style=\{\{ maxHeight: workFold\(above, p\.cue \? \(p\.found \? 2 : 1\) : 0\) \}\}\n\s+data-hud="job" data-work=\{p\.work \? '' : undefined\}>/)
+  // In a window too low for it that part folds away instead of reaching under Sloane's chip and the minimap: all or
+  // nothing within a pixel of height, by the window less the on-screen keys in the HUD's own pixels, a check's lines, the
+  // chips above and a header on two lines taking their room first. The numbers are the layout's, in rem of 16 px.
+  const fold = between(HUD, 'const workFold = ', '\n}\n')
+  assert.match(fold, /const room = `\$\{29\.375 \+ above \* 2\.40625 \+ lines \* 1\.03125\}rem \+ clamp\(0px, \(26\.625rem - 100vw \/ var\(--ui-zoom, 1\)\) \* 999, 2rem\)`/)
+  assert.match(fold, /return `clamp\(0px, \(\(100dvh - var\(--keys-height, 0px\)\) \/ var\(--ui-zoom, 1\) - \(\$\{room\}\)\) \* 999, 3rem\)`/)
+  const herChip = /\n {2}wide: 'bottom-\[min\(calc\(max\(([\d.]+)rem,env\(safe-area-inset-bottom\)\)_\+_([\d.]+)rem\),calc\(100%_-_max\([\d.]+rem,env\(safe-area-inset-top\)\)_-_([\d.]+)rem\)\)\]/.exec(read('./Concierge.tsx'))
+  assert.ok(herChip, 'where her chip stands on a wide screen, and how tall it is')
+  assert.equal(29.375, 188 / 16 + 8 / 16 + Number(herChip[1]) + Number(herChip[2]) + Number(herChip[3]), 'the chip\'s foot, the gap, and her chip\'s top from the window\'s foot')
+  assert.equal(1.03125 * 16, 11 * 1.5, 'an 11 px line at 1.5')
+  assert.equal(2.40625 * 16, 11 * 1.5 + 12 + 2 + 8, 'a chip of one line, its padding and border, and the column\'s gap')
+  assert.match(HUD, /const over = \[recChip, micChip, ghostChip, s\.output\.rendering === false\]\.filter\(Boolean\)\.length\n/, 'the chips that can stand between the microphone\'s pill and this one')
   assert.match(chip, /<span className="min-w-0 truncate" data-job="line">\{p\.work \|\| p\.job\}<\/span>\n\s+\{p\.run && !p\.work && <span className="shrink-0 text-noir-titanium-100" data-job="run">\{p\.run\}<\/span>\}/)
   assert.match(chip, /data-wallet="job">\n\s+<span className="block h-full bg-noir-titanium-200" style=\{\{ width: `\$\{\(p\.jobShare \* 100\)\.toFixed\(1\)\}%` \}\} \/>/)
   before(chip, 'data-found>', 'data-hud="job"', 'under the check\'s own lines')
@@ -326,7 +338,7 @@ test('the progress card opens from the chip, a phone\'s header and the Menu, and
   // The HUD: the wide chip is a button when there is a card to open, and a phone's whole header is (a clear button
   // over the panel, which is its positioned box); with no host both are as they were.
   assert.match(HUD, /^ {2}onProgress\?: \(\) => void$/m)
-  assert.match(HUD, /const progressChip = pr && !compact && <ProgressChip p=\{pr\} panel=\{panel\} muted=\{muted\} onOpen=\{onProgress\} \/>/)
+  assert.match(HUD, /const progressChip = pr && !compact && <ProgressChip p=\{pr\} panel=\{panel\} muted=\{muted\} above=\{over\} onOpen=\{onProgress\} \/>/)
   assert.match(HUD, /const wallet = pr && compact && <WalletLine p=\{pr\} muted=\{muted\} \/>/)
   const chip = between(HUD, 'function ProgressChip(', '\n}\n')
   assert.match(chip, /const Chip = onOpen \? 'button' : 'div'/)

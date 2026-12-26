@@ -292,13 +292,13 @@ layer imports none of the progression.
   outside the simulation is staked, won or disposed of by chance, and nothing can be turned into anything that has
   one. A job, the run and a mark involve no chance of their own. The surprises are chance with no stake and no
   prize of that kind.
-- **Paid chance in games.** *Sutherland v. Electronic Arts Inc.*, 2023 BCSC 372, let a deceptive-practices claim
-  over loot boxes bought with money go on; the action was later certified, and in June 2026 the British Columbia
-  Court of Appeal (*Electronic Arts Inc. v. Sutherland*) dismissed the appeal and the cross-appeal: the striking of
-  the unlawful-gaming theory stands, and so do the certified consumer-protection claims. The legal check read
-  reports of these decisions and not the judgments, so no citation is given for the later two. The case is about
-  chance sold for money, to consumers in another province; a product sold online answers to the consumer law of
-  wherever its buyers are. This product sells nothing and prints every odd.
+- **Paid chance in games.** *Sutherland v. Electronic Arts Inc.*, 2023 BCSC 372, struck the theory that loot boxes
+  bought with money are unlawful gaming and let a deceptive-practices claim over them go on; the action was certified
+  as a class action (2024 BCSC 2202, 5 December 2024); and in June 2026 the British Columbia Court of Appeal dismissed
+  the appeal and the cross-appeal (*Electronic Arts Inc. v. Sutherland*, 2026 BCCA 245), so the gaming theory stays
+  struck and the consumer-protection claims go on. Nothing in it has been proved at a trial. The case is about chance
+  sold for money, to consumers in another province; a product sold online answers to the consumer law of wherever its
+  buyers are. This product sells nothing and prints every odd.
 - **Consumer protection.** Ontario's Consumer Protection Act, 2002 (S.O. 2002, c. 30, Sched. A; sections 14, 15 and
   17) forbids false, misleading, deceptive and unconscionable representations in consumer transactions; the federal
   Competition Act's rules on misleading representations apply to public statements with or without a sale. The
@@ -321,8 +321,9 @@ layer imports none of the progression.
 - *Nothing expires and nothing is taken away for being away.* That is what "counts, never clocks" means. The product
   does have two clocks, the six-second round and a skill's one-minute rest; they pace earning, they change no odds,
   and nothing sells their removal.
-- *No odds or payouts depend on the player*: not on time played, time away, what is owned, or any estimate of the
-  person. The one counter that changes a chance (the paying checks gone without a bonus) is on the card.
+- *No odds depend on the player*: not on time played, time away, what is owned, or any estimate of the person; and a
+  payout depends on the level alone, by the printed table. The one counter that changes a chance (the paying checks
+  gone without a bonus) is on the card.
 - *Words.* The product's text and anything written about it in public say "credits", "points", "jobs", "bonuses with
   printed odds". They do not say or imply real pay or real assets, and they do not use clinical or casino words for
   the loop; `progress.test.ts` scans the progression's text for both lists.
@@ -335,15 +336,21 @@ no licence is open to a private developer.
 **Before each release:** read https://www.ontario.ca/laws/statute/23c23 again for a proclamation of the 2023 Act, and
 check that the two standing sentences are still true of the code.
 
-**Not confirmed by the legal check:** the neutral citations of the certification and appeal decisions; the full text
-of 2023 BCSC 372 on the Criminal Code theory; whether the 2023 Act was proclaimed after the copy that was read was
-stored; the consumer law of other provinces for sales there.
+**How the cases were read, and what is not confirmed.** The legal check read the 2024 decision itself, but for its
+last pages, and that decision says what the 2023 one struck; the 2026 decision was read in two law firms' summaries,
+because the public copy refuses automated readers. Not confirmed: the full texts of 2023 BCSC 372 and 2026 BCCA 245;
+whether the 2023 Act was proclaimed after the copy that was read was stored; the consumer law of other provinces for
+sales there. A bill in committee in Ottawa in December 2026 (C-34, on social media and chatbot services) is not law
+and names no game reward; it is worth reading again if it passes.
 
 ### How it is shown
 
 - **The HUD.** A wide screen's chip has a line under the standing: the job in hand (the one whose count last
   moved; the one nearest its goal before any has) with its count, a thin titanium bar of its share, and `Run 3`
-  beside it from two paying checks in a row. A job just done takes that line for four seconds, in white. A phone
+  beside it from two paying checks in a row. A job just done takes that line for four seconds, in white. The chip
+  shares the screen's left edge with Sloane's chip and the minimap, so in a window too low for all three (`Hud.tsx`
+  `workFold`: under 940 px tall at 200 % text) the line folds away, all of it at once, and a check's own lines take
+  its room first. A phone
   has no room for a line, so its header's line gives its place in turn: to what a check paid, then to a job just
   done (`Job done · +150 credits`), then to the job's count while it is moving (`Drive: 1,175 of 2,500 m`), and back
   to the standing once the player stops; the job's bar stands beside the XP's in the same 2 px row, so the header's
