@@ -35,9 +35,12 @@ export const LINE_BLOCK: Readonly<Partial<Record<BuildSlot, readonly [from: numb
   exhaust: [176, 8], partFinish: [184, 4],
   headlamp: [188, 8], tailLamp: [196, 4], running: [200, 4], glow: [204, 16], glowMode: [220, 4], cabinGlow: [224, 8],
   vinyl: [232, 32], vinylFinish: [264, 4],
+  // The Performance group (carBuild.ts word 5, carPerf.ts): four indices a slot.
+  intake: [268, 4], exhaustSystem: [272, 4], engine: [276, 4], boost: [280, 4], map: [284, 4], finalDrive: [288, 4],
+  compound: [292, 4], brakes: [296, 4], springs: [300, 4], weight: [304, 4],
 })
 /** One past the last index a block uses today; the rest of the space is kept for parts to come. */
-export const LINES_END = 268
+export const LINES_END = 308
 
 /** [level, price] of each option from 1 up, by sold slot. A single pair prices every option of the slot alike. */
 type Tag = readonly [level: number, price: number]
@@ -74,6 +77,18 @@ const PRICES: Readonly<Partial<Record<BuildSlot, readonly Tag[]>>> = Object.free
   cabinGlow: [[2, 400]],
   vinyl: [[1, 250], [1, 250], [1, 250], [1, 250], [1, 250], [2, 450], [2, 450], [3, 600], [4, 900], [3, 600], [5, 1200], [2, 400], [6, 1600], [5, 1300], [3, 600], [2, 400], [2, 350], [4, 900], [8, 2400]],
   vinylFinish: [[1, 150], [3, 500], [6, 1500]],
+  // Performance is the long earn: each stage asks more level and more credits than the one before, and the parts that
+  // change a car most (an engine build, forced induction, a race shell) are the last a garage affords.
+  intake: [[2, 600], [5, 1800], [9, 5200]],
+  exhaustSystem: [[2, 700], [5, 2000], [8, 4800]],
+  engine: [[4, 2400], [8, 6500], [11, 14000]],
+  boost: [[6, 5200], [10, 11000], [8, 7800]],
+  map: [[3, 900], [6, 2600], [10, 6000]],
+  finalDrive: [[4, 1500], [4, 1500]],
+  compound: [[2, 800], [6, 2800], [10, 7000]],
+  brakes: [[2, 600], [5, 2200], [9, 5600]],
+  springs: [[3, 900], [6, 2600], [9, 5400]],
+  weight: [[4, 1400], [7, 3600], [11, 9000]],
 })
 
 /** One line of the price list: an option of a slot, its number in the `car` space, the level it asks and its price. */

@@ -1037,6 +1037,7 @@ export const CAR_SLOT_ARGS = [
   'paint', 'finish', 'accent', 'twoTone', 'trim', 'glass', 'cabin', 'rim', 'rimSize', 'rimFinish', 'rimLip', 'tyre', 'caliper', 'cap', 'ride', 'camber', 'track',
   'frontBumper', 'rearBumper', 'skirts', 'bonnet', 'spoiler', 'roof', 'flares', 'exhaust', 'partFinish', 'headlamp', 'tailLamp', 'running', 'glow', 'glowMode', 'cabinGlow',
   'vinyl', 'vinylColour', 'vinylFinish', 'vinyl2', 'vinyl2Colour', 'vinyl2Finish',
+  'intake', 'exhaustSystem', 'engine', 'boost', 'map', 'finalDrive', 'compound', 'brakes', 'springs', 'weight',
 ] as const
 export const CAR_PRESET_ARGS = ['stock', 'executive', 'crimson-noir', 'track', 'show', 'chameleon', 'overland', 'heritage'] as const
 export const CAR_STYLE_ARGS = ['sedan', 'pod', 'van', 'coach', 'courier', 'suv', 'coupe', 'utility', 'truck', 'agv', 'forklift'] as const
