@@ -49,7 +49,9 @@ export interface TalkVoice {
 /**
  * A person as the conversation knows them. `label` is what the label over their head, the chip and the toasts call
  * them; `name` is what the transcript and the prompt call them (a pedestrian's number without the skill, or the
- * roster name); `line` is the short line under the label; `skill` and `skill2` fill the scripted lines.
+ * roster name); `line` is the short line under the label; `skill` and `skill2` fill the scripted lines. With the
+ * town preview on (`?town=1`) the screen draws resident.ts shownAs of this record instead, a name that stays and what
+ * the person is doing now; the record itself is the same either way, so captions, voices and prompts do not change.
  */
 export interface TalkWho {
   readonly row: number

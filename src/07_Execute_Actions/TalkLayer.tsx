@@ -57,6 +57,8 @@ export function TalkLabel({ talk, family }: { talk: TalkController; family?: Gly
   const ui = useTalk(talk)
   const label = useRef<HTMLDivElement | null>(null)
   const who = ui.state === 'off' ? null : ui.who
+  // What the screen calls them (talk.ts TalkUi.shown): today's words, or with the town preview on their name and what they are doing now.
+  const shown = who ? ui.shown : null
   // The pad hand the accessibility settings chose (padNav.ts): a left hand talks with the d-pad's up.
   const hand = pageHand()
   const key = ui.state === 'near' && family ? glyph('talk', family, hand) : ''
@@ -91,17 +93,17 @@ export function TalkLabel({ talk, family }: { talk: TalkController; family?: Gly
   // Measured once per change of what it says, never per frame.
   useLayoutEffect(() => {
     talk.setLabelWidth(label.current?.offsetWidth ?? 0)
-  }, [talk, who, ui.turn, key])
+  }, [talk, who, shown, ui.turn, key])
   return (
     <div ref={layer} className="ui-zoom pointer-events-none absolute inset-0 overflow-hidden" data-talk="layer">
       {/* The brand's ink, solid, in the glass's hairline (brand/tokens.css): it moves every frame, and a blur under it
           would be drawn again every frame. */}
       <div ref={attach} aria-hidden="true" data-talk="label" className="max-w-[16rem] rounded-noir-control border border-noir-divider bg-noir-ink/92 px-2.5 py-1 font-noir-text text-[13px] leading-tight whitespace-nowrap text-noir-titanium-100 shadow-[0_6px_20px_rgba(0,0,0,0.35)] antialiased select-none">
-        {who && (
+        {who && shown && (
           <div key={`${who.row}:${ui.serial}`} className="flex items-center gap-2 transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
             <div className="min-w-0">
-              <bdi className="block truncate font-semibold">{who.label}</bdi>
-              <span className="block truncate text-[11px] text-noir-titanium-300">{who.line}</span>
+              <bdi className="block truncate font-semibold">{shown.title}</bdi>
+              <span className="block truncate text-[11px] text-noir-titanium-300">{shown.line}</span>
             </div>
             {key && <GlyphKey glyph={key} kind={kind} />}
             {ui.turn && <Mark turn={ui.turn} />}
@@ -482,8 +484,8 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
     const el = list.current
     if (el) el.scrollTop = el.scrollHeight
   }, [ui.lines])
-  const who = ui.who
-  if (!who) return null
+  const who = ui.who, shown = ui.shown
+  if (!who || !shown) return null
   const type = (text: string) => {
     setDraft(text)
     keep.type(text)
@@ -527,14 +529,20 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
       ref={panel}
       data-talk="panel"
       data-turn={ui.turn ?? undefined}
-      aria-label={`Conversation with ${who.label}`}
+      aria-label={`Conversation with ${shown.title}`}
       className={`noir-glass-card pointer-events-auto ${at} flex flex-col rounded-noir-panel ${tight ? 'px-4 py-3' : 'px-5 py-4'} ${enter}`}
     >
       <div className="flex shrink-0 items-start gap-2 leading-tight">
         <div className="min-w-0 flex-1">
-          <bdi className="block truncate text-[14px] font-semibold tracking-tight">{who.label}</bdi>
+          <bdi className="block truncate text-[14px] font-semibold tracking-tight">
+            {shown.title}
+            {/* The town preview's bridge to the number captions and the console use; nothing is drawn without it. The
+                space is for a screen reader and a copy: the gap on screen is the margin. */}
+            {shown.number && ' '}
+            {shown.number && <span className={`ms-1.5 text-[11px] font-normal tracking-normal ${muted}`} data-talk="number">{shown.number}</span>}
+          </bdi>
           <span className={`block truncate text-[11px] ${muted}`}>
-            {who.line}
+            {shown.line}
             {far && <> · <span aria-hidden>{far.arrow} </span>{far.metres} m<span className="sr-only"> {far.word}</span></>}
           </span>
         </div>
@@ -548,7 +556,7 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
       <ol ref={list} aria-live="off" className={`${tight ? 'mt-2' : 'mt-3'} flex max-h-[8.5rem] min-h-0 shrink flex-col gap-1 overflow-y-auto overscroll-contain text-[13px] leading-snug`} data-talk="transcript">
         {ui.lines.map((l) => (
           <li key={l.id} data-who={l.who} className={l.live ? 'opacity-80' : undefined}>
-            <span className={`font-semibold ${muted}`}>{l.who === 'you' ? 'You' : <bdi>{who.name}</bdi>}: </span>
+            <span className={`font-semibold ${muted}`}>{l.who === 'you' ? 'You' : <bdi>{shown.speaker}</bdi>}: </span>
             <bdi>{l.text}</bdi>
           </li>
         ))}
@@ -568,7 +576,7 @@ function Conversation({ talk, ui, family, at, spot, tight, compact, voice }: {
           spellCheck
           maxLength={HEARD_MAX}
           dir="auto"
-          aria-label={`Say to ${who.name}`}
+          aria-label={`Say to ${shown.speaker}`}
           placeholder={family === 'keyboard' ? 'Say something · Enter to send' : 'Say something'}
           className={`noir-field min-w-0 flex-1 px-3 py-2 ${compact ? 'text-[16px]' : 'text-[14px]'}`}
         />

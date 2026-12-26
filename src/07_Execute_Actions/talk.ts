@@ -41,6 +41,7 @@
  * the street can be talked to.
  */
 import { mix, parseRequest } from '../03_Spawn_Agents/skills.ts'
+import { shownAs, type ResidentDoing, type ResidentShown } from '../08_Swarm/resident.ts'
 import { contextLines } from '../08_Swarm/shortTerm.ts'
 import type { AgentContext } from '../08_Swarm/shortTerm.ts'
 import { blankScan, LINK_OFF, linkStep, TALK_RUN, TALK_SCAN_MS, type TalkEnd, type TalkEye, type TalkLink, type TalkScan } from '../08_Swarm/talkLink.ts'
@@ -83,6 +84,8 @@ export const TRANSCRIPT_LINES = 8
 export const WAITING_PHASE = 'waiting for the model to finish another answer'
 /** What a press with nobody near says. */
 export const NOBODY_LINE = 'Nobody close enough to talk to. Walk up to someone.'
+/** Scans in a row a new reading of what the person is doing must stand before the line under their name changes. */
+export const NOW_CONFIRM = 2
 
 /** How a conversation was asked for: T, the pad's talk button, or a tap on the chip. */
 export type TalkHow = 'keyboard' | 'pad' | 'tap'
@@ -108,6 +111,9 @@ export type TalkTurn = 'listening' | 'thinking' | 'speaking'
  * screen this frame (NaN both ways when it is not drawn). `context` is what is known about a person, for the prompt.
  * `out` is where a hired agent's provider voice is heard (at their head). `caption` starts and stops the wordless
  * caption of a browser voice. `hour` is the city's clock hour for the opener; without it the opener is a day one.
+ * `doing` is what the person on a row is doing now (resident.ts ResidentDoing; null when nothing is known), asked only
+ * with the `town` option on: once when the controller is made (a host may start keeping its readings at the first
+ * call, as the engine does) and then once a scan for the person offered or talked with.
  */
 export interface TalkHost {
   readonly agents: number
@@ -120,6 +126,7 @@ export interface TalkHost {
   out(row: number, label: string): ConciergeOut
   caption(row: number, label: string, on: boolean): void
   hour?(): number
+  doing?(row: number): ResidentDoing | null
 }
 
 /** The controller's time and timers: the page's own by default, a test's fake when given. */
@@ -143,7 +150,12 @@ export interface TalkLabelEl {
  * recruiter). `partner` is the staring setter, told the row on opening and null on closing. `onOpen` is told as a
  * conversation opens and closes. `onSloane` takes a typed line said to Sloane. `toast` says an ending the player did
  * not choose. `micOpen` says whether a microphone is open (a pad opening then asks for no focus, so a virtual keyboard
- * does not cover the screen while the player speaks).
+ * does not cover the screen while the player speaks). `town` is the town preview (townPreview.ts, the link switch
+ * `?town=1`, read once by the page). Off or left out, every word is today's. On, what the label, the chip, the panel,
+ * the HUD's message and the screen reader call a person is resident.ts shownAs: a passer-by shows a name that stays
+ * and a line of what they are doing now, read from TalkHost.doing on the scan already made and changed only once the
+ * same new reading has stood NOW_CONFIRM scans. Captions, a voice at a head and the model's prompt keep the number
+ * form either way (TalkWho is not changed).
  */
 export interface TalkOptions {
   host: TalkHost
@@ -155,6 +167,7 @@ export interface TalkOptions {
   onSloane(text: string): void
   toast(title: string, body: string): void
   micOpen?(): boolean
+  town?: boolean
   clock?: TalkClock
 }
 
@@ -171,12 +184,14 @@ export interface TalkLine {
  * conversation; `turn` is null unless open. `who` is the person offered or talked with. `serial` names the proposal
  * (the chip hands it back on a tap). `lines` is the transcript, at most TRANSCRIPT_LINES, oldest first. `status` is the
  * panel's small line. `focus` counts the requests to focus the field. `said` is the line for the screen reader's
- * polite status, new each time `saidId` changes. `preview` is true for the debug partner (preview()).
+ * polite status, new each time `saidId` changes. `preview` is true for the debug partner (preview()). `shown` is what
+ * the label and the panel call `who` (resident.ts shownAs), null with nobody: the same record until its words change.
  */
 export interface TalkUi {
   readonly state: 'off' | 'near' | 'open'
   readonly turn: TalkTurn | null
   readonly who: TalkWho | null
+  readonly shown: ResidentShown | null
   readonly serial: number
   readonly lines: readonly TalkLine[]
   readonly status: string
@@ -188,8 +203,9 @@ export interface TalkUi {
 
 /**
  * What the HUD's chip and the announcer read (telemetry.ts HudTalk), at its 10 Hz tick: the state, the proposal's
- * serial, the person's label and line, and where they stand from the player (captions.ts bearing: an arrow, a word,
- * rounded metres; '' and NaN while unknown). The same object comes back while nothing in it changed.
+ * serial, the person's label and line as the screen shows them (TalkUi.shown: its title and line), and where they stand
+ * from the player (captions.ts bearing: an arrow, a word, rounded metres; '' and NaN while unknown). The same object
+ * comes back while nothing in it changed.
  */
 export interface TalkHud {
   readonly state: 'near' | 'open' | 'thinking' | 'speaking'
@@ -231,6 +247,10 @@ const pageClock: TalkClock = {
 /** A heard or typed line as a turn: white space folded, at most HEARD_MAX characters. */
 const fold = (text: string): string => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, HEARD_MAX)
 
+/** Whether two readings of what a person is doing are the same (nothing known equals nothing known). */
+const sameDoing = (a: ResidentDoing | null, b: ResidentDoing | null): boolean =>
+  (a ? a.activity : -1) === (b ? b.activity : -1) && (a ? a.room : null) === (b ? b.room : null)
+
 /** One open conversation: who with, what was said, and where the person's turn stands. */
 interface Conv {
   readonly row: number
@@ -271,6 +291,7 @@ export class TalkController {
   readonly #o: TalkOptions
   readonly #host: TalkHost
   readonly #clock: TalkClock
+  readonly #town: boolean
   readonly #subs = new Set<() => void>()
   readonly #scanOut: TalkScan = blankScan()
   readonly #pose: ListenerPose = { x: Number.NaN, z: Number.NaN, yaw: 0 }
@@ -278,6 +299,12 @@ export class TalkController {
   #state: TalkLink = LINK_OFF
   /** The person offered or talked with (or the debug partner). */
   #who: TalkWho | null = null
+  /** What the screen calls a person (#faceFor), whom it was made for, the reading it shows and one waiting to stand. */
+  #face: ResidentShown | null = null
+  #faceOf: TalkWho | null = null
+  #doing: ResidentDoing | null = null
+  #doingNext: ResidentDoing | null = null
+  #doingN = 0
   #conv: Conv | null = null
   #ask: Ask | null = null
   #preview: 'near' | 'open' | null = null
@@ -322,6 +349,9 @@ export class TalkController {
     this.#o = o
     this.#host = o.host
     this.#clock = o.clock ?? pageClock
+    this.#town = o.town === true
+    // Asked once before anybody is near, so the host is already keeping what people are doing when someone is offered.
+    this.#read(-1)
     this.#ui = this.#snapshot()
   }
 
@@ -495,9 +525,9 @@ export class TalkController {
     const conv = this.#conv
     const state = !conv ? 'near' : conv.turn === 'listening' ? 'open' : conv.turn
     const b = bearing(this.#pose, this.#curX, this.#curZ, this.#bear)
-    const h = this.#hud
-    if (h && h.state === state && h.serial === this.#serial && h.label === who.label && h.line === who.line && h.arrow === b.arrow && h.word === b.word && Object.is(h.metres, b.metres)) return h
-    this.#hud = Object.freeze({ state, serial: this.#serial, label: who.label, line: who.line, arrow: b.arrow, word: b.word, metres: b.metres })
+    const h = this.#hud, face = this.#faceFor(who)
+    if (h && h.state === state && h.serial === this.#serial && h.label === face.title && h.line === face.line && h.arrow === b.arrow && h.word === b.word && Object.is(h.metres, b.metres)) return h
+    this.#hud = Object.freeze({ state, serial: this.#serial, label: face.title, line: face.line, arrow: b.arrow, word: b.word, metres: b.metres })
     return this.#hud
   }
 
@@ -590,6 +620,7 @@ export class TalkController {
     }
     this.#follow()
     if (changed) this.#emit()
+    else if (this.#watch()) this.#emit(true)
   }
 
   /** Talking is blocked: the link goes off, and an open conversation closes as 'away'. */
@@ -626,7 +657,7 @@ export class TalkController {
     if (real) this.#link(row)
     this.#o.onOpen(true)
     if (how === 'keyboard' || (how === 'pad' && !(this.#o.micOpen?.() ?? false))) this.#focus++
-    const lead = `Talking to ${who.label}, ${who.skill} and ${who.skill2}. Speak or type; ${FINISH_HINT[how]}.`
+    const lead = `Talking to ${this.#faceFor(who).title}, ${who.skill} and ${who.skill2}. Speak or type; ${FINISH_HINT[how]}.`
     if (how === 'voice') {
       this.#announce(lead)
       this.#emit()
@@ -780,7 +811,7 @@ export class TalkController {
   #say(conv: Conv, text: string, keep: boolean, closing: boolean, lead = ''): void {
     this.#show(conv, text, false)
     if (keep) this.#keep(conv, 'them', text)
-    this.#announce(`${lead}${conv.who.name}: ${text}`)
+    this.#announce(`${lead}${this.#faceFor(conv.who).speaker}: ${text}`)
     conv.turn = 'speaking'
     conv.status = SPEAKING
     conv.closing = closing
@@ -882,7 +913,7 @@ export class TalkController {
     if (conv.real) this.#unlink()
     this.#o.onOpen(false)
     const left = LEFT[why]
-    if (left && conv.real) this.#o.toast('Talk', `${conv.who.label} ${left}`)
+    if (left && conv.real) this.#o.toast('Talk', `${this.#faceFor(conv.who).title} ${left}`)
     this.#emit()
   }
 
@@ -925,20 +956,78 @@ export class TalkController {
     conv.live = -1
   }
 
+  /** What `row` is measured doing: null with the town preview off, with a host that has no reading, and when it fails. */
+  #read(row: number): ResidentDoing | null {
+    if (!this.#town) return null
+    try {
+      return this.#host.doing?.(row) ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * What the screen calls `who` (resident.ts shownAs): made when the person changes, their reading taken at once, and
+   * the same record after that until #watch changes its line.
+   */
+  #faceFor(who: TalkWho): ResidentShown {
+    if (this.#face === null || this.#faceOf !== who) {
+      this.#faceOf = who
+      this.#doing = who.role === 'stranger' ? this.#read(who.row) : null
+      this.#doingNext = null
+      this.#doingN = 0
+      this.#face = shownAs(who, this.#town, this.#doing)
+    }
+    return this.#face
+  }
+
+  /**
+   * The line under a passer-by's name follows what they are doing (the town preview alone): read on each scan while
+   * they are offered or talked with, and shown once the same new reading has stood NOW_CONFIRM scans in a row, so it
+   * never flickers. True when the words shown changed.
+   */
+  #watch(): boolean {
+    const who = this.#who
+    if (!this.#town || who === null || who.role !== 'stranger' || this.#face === null || this.#faceOf !== who) return false
+    const d = this.#read(who.row)
+    if (sameDoing(d, this.#doing)) {
+      this.#doingN = 0
+      return false
+    }
+    if (this.#doingN > 0 && sameDoing(d, this.#doingNext)) this.#doingN++
+    else {
+      this.#doingNext = d
+      this.#doingN = 1
+    }
+    if (this.#doingN < NOW_CONFIRM) return false
+    this.#doing = d
+    this.#doingN = 0
+    const next = shownAs(who, true, d)
+    if (next.line === this.#face.line) return false
+    this.#face = next
+    return true
+  }
+
   #announce(text: string): void {
     this.#said = text
     this.#saidId++
   }
 
-  #snapshot(): TalkUi {
+  /**
+   * `sameLines` is for the one publish that changes no line of the conversation (the line under a name moved on): it
+   * hands out the array already published, so a reader who scrolled back in the panel is not thrown to its end.
+   */
+  #snapshot(sameLines = false): TalkUi {
     const conv = this.#conv
     const who = this.#who
+    const kept = sameLines && conv !== null && conv.lines.length === this.#ui.lines.length && conv.lines.every((l, i) => l === this.#ui.lines[i])
     return Object.freeze({
       state: conv ? 'open' : who ? 'near' : 'off',
       turn: conv ? conv.turn : null,
       who,
+      shown: who ? this.#faceFor(who) : null,
       serial: this.#serial,
-      lines: Object.freeze(conv ? conv.lines.slice() : []),
+      lines: kept ? this.#ui.lines : Object.freeze(conv ? conv.lines.slice() : []),
       status: conv ? conv.status : '',
       focus: this.#focus,
       said: this.#said,
@@ -947,8 +1036,8 @@ export class TalkController {
     })
   }
 
-  #emit(): void {
-    this.#ui = this.#snapshot()
+  #emit(sameLines = false): void {
+    this.#ui = this.#snapshot(sameLines)
     for (const fn of this.#subs) {
       try { fn() } catch { /* a listener's fault is not the conversation's */ }
     }

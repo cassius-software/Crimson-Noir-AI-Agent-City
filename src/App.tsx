@@ -87,6 +87,7 @@ import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuPro
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
 import { Concierge, type AppModelLine } from './07_Execute_Actions/Concierge.tsx'
+import { townPreview } from './07_Execute_Actions/townPreview.ts'
 import { TalkController } from './07_Execute_Actions/talk.ts'
 import { TalkLabel, TalkPanel } from './07_Execute_Actions/TalkLayer.tsx'
 import { talkWho } from './08_Swarm/talkLines.ts'
@@ -757,6 +758,9 @@ function remap(choice: 'city' | 'lakefront' | 'default'): void {
 }
 
 const noop = (): void => {}
+
+// The town preview (07_Execute_Actions/townPreview.ts): on only with ?town=1, for this visit; read once, here.
+const town = townPreview(new URLSearchParams(window.location.search))
 
 function readOptions(): Options {
   const q = new URLSearchParams(window.location.search)
@@ -2556,6 +2560,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           onSloane: (text) => setHeard({ id: ++heardId, text }),
           toast: (title, body) => e.toast(title, body),
           micOpen: () => mic.open,
+          town,
         })
         talker.setBlocked(true)
         talk = talker
@@ -2902,6 +2907,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           beside={walking && fw.card !== null}
           zoom={zoom}
           onOpen={setSloaneOpen}
+          city={town && act === null && !garageOpen ? hud : null}
         />
         </div>
       )}
