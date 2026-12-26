@@ -198,6 +198,19 @@
  *   and an agent named by hand, 5 opens the Staff tab, the workstation's row in its list puts the cursor on the
  *   workstation and Enter posts the agent there (saved, listed by engine.homeSeats, drawn; the row and the agent's
  *   button say so), every staff button at least 48 px tall, and after a reload the agent still stands there;
+ * - town: the town preview's tiles, "The city now" (07_Execute_Actions/CityTiles.tsx), behind ?town=1: on a phone held
+ *   upright at 360 by 552 the button stands whole on Sloane's card, a tap stands three tiles in its place with the
+ *   snapshot's people and the city clock, they come forward in turn and clear by themselves on the real clock (their
+ *   box outlasting them, unseen), a tap or a drag on them over a thumb control reaches no control, nor does a quick
+ *   second tap on the button or the lift of a finger that was down when their time ran out, and the console hides
+ *   them for good; at 412 by 915, 667 by 375 and 568 by 320 all three stand whole, and at 320 by 568 with 200 % text
+ *   none fits and her line stands alone, and a turn of the phone there cuts no tile; the first walk's strip stays
+ *   above them; on a desktop there is no button without the switch, a click, Esc and a walking key each clear the
+ *   tiles, and with the first walk on they stand beside its card. And the preview's other half, residents' names (08_Swarm/resident.ts), on
+ *   the faked Android phone held upright at 360 by 800: a stand-in partner (window.__SIM__.talk) is named on the Talk
+ *   chip, on the label over them and at the head of the conversation, with the line of what they are doing, their
+ *   number beside the name and their given name in the transcript and on the field; no number form is left on the
+ *   panel, and nothing is cut short;
  * - quiet: the quiet screen (07_Execute_Actions/idleFade.ts): on a phone held upright at 360 by 552, left alone, the
  *   header, the minimap, the stick, the buttons and Sloane's chip fade to their groups' levels (brand/tokens.json
  *   glass.rest) and keep their boxes; a tap on the city brings all of it back, a press on the header's box the header
@@ -227,7 +240,7 @@
  * isolation headers, writes a screenshot per scenario to --out (default: a temporary directory), and the console's
  * transcript where a scenario types in it, prints one row per check (and an `info` row for what is recorded, not
  * asserted) and exits 1 if any fails.
- * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,quiet,fail].
+ * Usage: node tools/browser/smoke.mjs [--chrome <path>] [--out <dir>] [--only desktop,phone,controls,bigscreen,split,file,ultra,peak,lite,tty,pwa,inpage,sitemodel,launcher,actions,walk,walkshop,walkhome,walkphone,lakefront,homes,furnish,rest,town,quiet,fail].
  * `--shard i/n` runs only part i of n of those scenarios (shard.mjs: split by how long each took in CI), as CI's
  * browser jobs do.
  * Needs `npm run build`.
@@ -5549,6 +5562,370 @@ const SCENARIOS = {
    * browser so one cannot leave the next a broken profile. The exception check stays; the GPU-error check is left out
    * where a lost or missing GPU is the point.
    */
+  /**
+   * The town preview's tiles, "The city now" (07_Execute_Actions/CityTiles.tsx, onboarding/cityNow.ts), behind ?town=1.
+   * A phone held upright at 360 by 552, by touch, on the Lite profile's own crowd: the button stands whole on Sloane's
+   * card; a tap stands three tiles in the card's place with the city's own figures (the people are the snapshot's);
+   * her line holds the clock and the people; the field has let go; the tiles come forward in turn and clear by
+   * themselves, timed by the page's own real clock, their box outlasting them unseen, and stay cleared; a tap on the
+   * tiles over a thumb control, and a drag that ends with no click, clear them and reach no control; a quick second
+   * tap on the button clears nothing; a finger down when their time is up keeps the box until it lifts, and the lift
+   * presses nothing; a touch on the top bar clears them; the console hides them for good. The same page at 412 by 915,
+   * 667 by 375 and 568 by 320: all three tiles whole and her line whole. With the first walk on: its strip stays
+   * above the tiles' box. At 320 by 568 and 200 % text: none fits and her line stands alone; and turned from sideways
+   * to upright while they stand, no tile is cut. A desktop with a mouse: no button and no such words without the
+   * switch; with it, a click on a tile, Esc, a click outside and a walking key each clear, and with the first walk
+   * on the tiles stand beside its card.
+   * First, on a page of its own (Sloane's card keeps people from being offered): the preview's other half, residents'
+   * names (08_Swarm/resident.ts). The faked Android phone held upright at 360 by 800: the person beside you is named,
+   * with what they are doing now, on the chip, the label and the conversation's head, and nothing of it is cut short.
+   */
+  async town(chrome, origin) {
+    // ---------------------------------------------------------------- residents' names (08_Swarm/resident.ts)
+    {
+      const p = await androidPhone(chrome)
+      try {
+        await p.b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: ANDROID.dpr, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+        await p.goto(`${origin}/?debug&onboarding=0&audio=0&town=1`)
+        await p.booted()
+        const { NOW_PHRASE, nowLine, residentGiven, residentName } = await import('../../src/08_Swarm/resident.ts')
+        const { talkWho } = await import('../../src/08_Swarm/talkLines.ts')
+        const { WORKPLACE_KINDS } = await import('../../src/01_Initialize_World/interiors.ts')
+        const row = await p.eval(`Math.max(1, Math.min(1234, window.__SIM__.engine.talkHost().agents - 1))`)
+        const who = talkWho(row, null, null, null), name = residentName(row), given = residentGiven(row)
+        // Every line that says what somebody is doing; today's skills line is not one of them.
+        const lines = new Set(Object.keys(NOW_PHRASE).flatMap((code) => [null, ...WORKPLACE_KINDS].map((room) => nowLine(who.skill, { activity: Number(code), room }))))
+        // The stand-in is read once, when it comes near: wait for the engine's first copy of what people are doing.
+        const doing = await p.waitFor(`(() => { const d = window.__SIM__.engine.talkHost().doing(${row}); return d && Number.isInteger(d.activity) ? d : null })()`, 30_000).catch(() => null)
+        check(doing !== null && !lines.has(who.line), 'town: the page reads from the crowd what the person is doing', JSON.stringify(doing))
+        await p.eval(`window.__SIM__.talk('near')`)
+        const chip = await p.waitFor(`(() => { const c = ${TALK_CHIP}; return c && c.label ? c : null })()`, 15_000).catch(() => null)
+        check(chip?.label === name && chip.name.includes(name) && !/Pedestrian/.test(chip.name), 'town: the Talk chip names the person beside you', `${chip?.label} (${chip?.name}); expected ${name}`)
+        const label = await p.eval(`(() => { const e = document.querySelector('[data-talk="label"]'); const b = e?.querySelector('bdi'), l = e?.querySelector('bdi + span'); if (!b || !l) return null
+          return { title: b.textContent, line: l.textContent, cut: b.scrollWidth > b.clientWidth || l.scrollWidth > l.clientWidth, wide: e.offsetWidth } })()`)
+        check(label?.title === name && lines.has(label.line) && !label.cut, 'town: the label over them shows their name and a line of what they are doing, neither cut short', JSON.stringify(label))
+        info('town: what the page reads them doing', `${JSON.stringify(doing)}; line "${label?.line}"`)
+        await p.eval(`window.__SIM__.talk('open')`)
+        const head = await p.waitFor(`(() => { const e = document.querySelector('[data-talk="panel"]'); if (!e || e.getAnimations().length > 0) return null
+          const b = e.querySelector('bdi'), n = e.querySelector('[data-talk="number"]'), l = b?.nextElementSibling
+          const them = [...e.querySelectorAll('[data-talk="transcript"] > li[data-who="them"] > span')].map((s) => s.textContent)
+          return them.length === 0 ? null : { aria: e.getAttribute('aria-label'), title: b?.firstChild?.textContent ?? '', number: n?.textContent ?? '', line: l?.textContent ?? '', them,
+            cut: !!b && b.scrollWidth > b.clientWidth, all: e.textContent, field: e.querySelector('input')?.getAttribute('aria-label') } })()`, 20_000).catch(() => null)
+        check(head?.title === name && head.number === `No. ${row}` && head.aria === `Conversation with ${name}` && !head.cut, 'town: the conversation is headed by the name and its number, not cut short', JSON.stringify({ ...head, all: undefined }))
+        check(!!head && head.them.every((t) => t === `${given}: `) && head.field === `Say to ${given}`, 'town: the transcript and the field call them by their given name', `${head?.them.join('|')}; ${head?.field}`)
+        check(!!head && !/Pedestrian/.test(head.all) && [...lines].some((l) => head.line.startsWith(l)), 'town: no number form is left on the panel, and its second line says what they are doing', head?.line)
+        await p.shot('town-talk')
+        await p.eval(`window.__SIM__.talk(null)`)
+        await p.waitFor(`!document.querySelector('[data-talk="panel"]')`, 10_000).catch(() => {})
+        p.health('town')
+      } finally {
+        await p.b.close()
+      }
+    }
+
+    // ---------------------------------------------------------------- the tiles, "The city now"
+    const TOWN = `${LIGHT}&town=1`
+    const TAP_MS = 60
+    const { CITY_SHOW } = await import('../../src/07_Execute_Actions/onboarding/cityNow.ts')
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    // The middle of what can be touched of `find`: the part of it inside `within` (her card scrolls on a short screen).
+    const spotOf = (p, find, within = 'null') => p.eval(`(() => { const e = ${find}; if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(), w = ${within}, c = w ? w.getBoundingClientRect() : r
+      const t = Math.max(r.top, c.top), b = Math.min(r.bottom, c.bottom); return r.width > 0 && b > t ? [Math.round(r.left + r.width / 2), Math.round((t + b) / 2)] : null })()`)
+    // A tap as a finger makes it, down and up TAP_MS apart by the events' own clock (the quiet scenario says why).
+    const tap = async (p, [x, y], id) => {
+      const t = Date.now() / 1000
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: t, touchPoints: [{ x, y, id, radiusX: 4, radiusY: 4, force: 1 }] })
+      await p.b.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: t + TAP_MS / 1000, touchPoints: [] })
+    }
+    const click = async (p, [x, y]) => { await p.mouse('mouseMoved', x, y); await p.mouse('mousePressed', x, y, 1); await p.mouse('mouseReleased', x, y) }
+    // The tiles can be out of sight with their box still there (it outlasts them, to take a late touch): `up` is the
+    // tiles in sight, `gone` the box itself gone.
+    const up = (p) => p.eval(`!!document.querySelector('[data-city-tiles]:not([data-gone])')`)
+    const gone = (p, ms) => p.waitFor(`!document.querySelector('[data-city-tiles]')`, ms).then(() => true, () => false)
+    // What is drawn: the box, each tile, her line, whether any tile is cut, and whether Sloane stands anywhere else.
+    const READ = `(() => {
+      const box = document.querySelector('[data-city-tiles]'); if (!box) return null
+      const rect = (e) => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) } }
+      const line = box.querySelector('[data-city-line]'), a = rect(box.querySelector('[data-tiles]')), l = rect(line), o = rect(box)
+      const tiles = [...box.querySelectorAll('[data-tile]')].map((t) => ({ kind: t.getAttribute('data-tile'), state: t.getAttribute('data-state'), title: t.querySelector('.noir-label')?.textContent ?? '', figure: t.querySelector(':scope > div > .tabular-nums')?.textContent ?? '',
+        bars: [...t.querySelectorAll('[data-bar]')].map((b) => [...b.children].map((c) => c.textContent).filter(Boolean).join(' ')), ...rect(t) }))
+      return { place: box.getAttribute('data-city-tiles'), box: o, w: innerWidth, h: innerHeight, tiles, line: box.querySelector('[data-city-line] p')?.textContent ?? '', lineBox: l,
+        named: box.getAttribute('aria-label'), told: document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? '', held: document.activeElement === box,
+        cut: tiles.filter((t) => t.t < a.t - 1 || t.b > a.b + 1 || t.l < a.l - 1 || t.r > a.r + 1 || t.l < 0 || t.r > innerWidth).map((t) => t.kind),
+        lineWhole: l.t >= o.t - 1 && l.b <= innerHeight + 1 && l.l >= -1 && l.r <= innerWidth + 1 && line.scrollHeight <= line.clientHeight + 1,
+        pill: !!document.querySelector('[data-concierge-pill]'), card: !!document.querySelector('aside[data-concierge]'), focus: document.activeElement?.tagName ?? '' }
+    })()`
+    /**
+     * Written in the page, by the page's own clock, from before the tap: when the tiles' box came, each change of the
+     * tile brought forward (with the edge and the dimming it was drawn with, and every figure), when the tiles went
+     * out of sight, and how long after that their box went. The checks read it afterwards, so a slow screenshot
+     * between two steps misses nothing.
+     */
+    const WATCH = `(() => {
+      const log = window.__townLog = []
+      let from = null, last, left = null
+      const note = () => {
+        const there = document.querySelector('[data-city-tiles]')
+        if (!there && left !== null) { log.push({ boxAfter: Math.round(performance.now() - left) }); left = null }
+        const box = there && !there.hasAttribute('data-gone') ? there : null
+        if (!box) { if (from !== null) { log.push({ ms: Math.round(performance.now() - from), gone: true }); from = null; last = undefined; left = there ? performance.now() : null; if (!there) log.push({ boxAfter: 0 }) } return }
+        if (from === null) from = performance.now()
+        const forward = box.getAttribute('data-forward')
+        if (forward === last) return
+        last = forward
+        const tiles = [...box.querySelectorAll('[data-tile]')]
+        log.push({ ms: Math.round(performance.now() - from), forward, edged: tiles.filter((t) => getComputedStyle(t).outlineStyle === 'solid').map((t) => t.getAttribute('data-tile')), dimmed: tiles.filter((t) => getComputedStyle(t.firstElementChild).opacity === '0.6').map((t) => t.getAttribute('data-tile')), figures: box.querySelector('[data-tiles]').textContent })
+      }
+      new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-forward', 'data-gone'] })
+    })()`
+    // Her card's goal prompt, from her chip: by touch on a phone, by the mouse on a desktop.
+    const openCard = async (p, touch, id) => {
+      const chip = await p.waitFor(`!!document.querySelector('[data-concierge="chip"]')`, 30_000).then(() => spotOf(p, `document.querySelector('[data-concierge="chip"]')`), () => null)
+      if (!chip) return false
+      if (touch) await tap(p, chip, id); else await click(p, chip)
+      return p.waitFor(`!!document.querySelector('aside[data-concierge="goal"]')`, 15_000).then(() => true, () => false)
+    }
+    // The tiles, opened from her card, and (unless `fresh`) past their first moment, when a touch clears nothing.
+    const openTiles = async (p, touch, id, fresh = false) => {
+      if (!(await openCard(p, touch, id))) return false
+      const at = await spotOf(p, `document.querySelector('[data-city-now]')`, `document.querySelector('aside[data-concierge]')`)
+      if (!at) return false
+      if (touch) await tap(p, at, id + 1); else await click(p, at)
+      const came = await p.waitFor(`!!document.querySelector('[data-city-tiles]')`, 15_000).then(() => true, () => false)
+      if (came && !fresh) await sleep(CITY_SHOW.openMs + 200)
+      return came
+    }
+    const skipName = async (p) => {
+      await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
+      await p.waitFor(`!!document.querySelector('[data-concierge-pill]')`, 30_000).catch(() => {})
+    }
+    const view = async (p, width, height) => {
+      await p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true, screenOrientation: height > width ? { type: 'portraitPrimary', angle: 0 } : { type: 'landscapePrimary', angle: 90 } })
+      await p.frames(3)
+      await sleep(400)
+    }
+    const fitted = async (p, name, id, shot, want) => {
+      const opened = await openTiles(p, true, id)
+      const seen = await p.eval(READ)
+      check(opened && seen !== null && seen.tiles.length === want && seen.cut.length === 0 && seen.lineWhole, label(`${name}: ${want} of the 3 tiles ${want === 1 ? 'fits' : 'fit'}, each one whole, and her line is whole`), JSON.stringify({ place: seen?.place, tiles: seen?.tiles.map((t) => [t.kind, t.l, t.t, t.r, t.b]), cut: seen?.cut, box: seen?.box, line: seen?.lineBox, lineWhole: seen?.lineWhole }))
+      await p.shot(shot)
+      if (await up(p)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
+      return seen
+    }
+    const label = (what) => `town: ${what}`
+
+    // ---------------------------------------------------------------- a phone held upright, by touch
+    let p = await androidPhone(chrome)
+    try {
+      await p.b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 552, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      // The Lite profile's own crowd, as on the owner's phone: 2,500 simulated, 2,499 besides the player.
+      await p.goto(`${origin}/?${TOWN.replace('&crowd=512', '')}`)
+      await p.booted()
+      const mark = await p.windowErrorMark()
+      await skipName(p)
+      const carded = await openCard(p, true, 60)
+      const button = await p.eval(`(() => { const b = document.querySelector('[data-city-now]'), card = document.querySelector('aside[data-concierge]'); if (!b || !card) return null; const r = b.getBoundingClientRect(), c = card.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { words: b.textContent, top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height), card: [Math.round(c.top), Math.round(c.bottom)], whole: r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, hit: !!e && b.contains(e), goal: !!b.closest('[data-chips]'), goals: document.querySelectorAll('[data-chip="goal"]').length } })()`)
+      check(carded && button !== null && button.words === 'The city now' && button.whole && button.hit && button.height >= 48 && !button.goal && button.goals === 5,
+        label('at 360 by 552 with ?town=1 the button The city now stands whole on Sloane\'s card, a finger tall, apart from her five goals'), JSON.stringify(button))
+      await p.shot('town-phone-card')
+      const people = await p.eval(`window.__SIM__.snapshot().process.pedestrians`)
+      const want = people.toLocaleString('en-US')
+      await p.eval(WATCH)
+      const at = button ? await spotOf(p, `document.querySelector('[data-city-now]')`, `document.querySelector('aside[data-concierge]')`) : null
+      if (at) await tap(p, at, 61)
+      const opened = await p.waitFor(`!!document.querySelector('[data-city-tiles]')`, 15_000).then(() => true, () => false)
+      const first = await p.eval(READ)
+      const clock = first?.tiles[0]?.figure ?? ''
+      check(opened && first !== null && first.place === 'tall' && first.tiles.length === 3 && first.tiles.every((t) => t.state === 'ready') && first.tiles.map((t) => `${t.kind}:${t.title}`).join('|') === 'clock:City clock|people:People in the city|bars:Right now'
+        && /^\d\d:\d\d$/.test(clock) && people === 2499 && first.tiles[1].figure === want && first.tiles[2].bars.length === 3 && /^Waiting to cross \d[\d,]*$/.test(first.tiles[2].bars[0]) && /^Crossing \d[\d,]*$/.test(first.tiles[2].bars[1]) && /^At work (?:\d[\d,]*|Not counted here)$/.test(first.tiles[2].bars[2]),
+        label(`a tap stands three tiles in the card's place: the city clock, the snapshot's ${want} people, and three bars with their counts`), JSON.stringify(first?.tiles.map((t) => [t.kind, t.state, t.figure, ...t.bars])))
+      check(first !== null && first.line === `It is ${clock} and ${want} people are in the city. Touch to clear.`, label('her one line holds the clock and the people as their tiles draw them, and how to clear'), JSON.stringify(first?.line))
+      check(first !== null && !first.pill && !first.card && first.focus !== 'INPUT', label('one Sloane on screen (no chip, no card), and the field has let go of the keyboard'), `chip ${first?.pill}, card ${first?.card}, focus ${first?.focus}`)
+      check(first !== null && first.held && first.named === 'The city now' && first.told.startsWith(`It is ${clock} and ${want} people are in the city.`), label('a screen reader lands on the tiles: their box holds the reader\'s place, named The city now and described by her line'), JSON.stringify({ held: first?.held, named: first?.named, told: first?.told }))
+      check(first !== null && first.cut.length === 0 && first.lineWhole && first.box.t >= 132 && first.box.b === first.h, label('at 360 by 552 all three tiles are whole, her line is whole under them, and the box runs from under the top bar to the foot'), JSON.stringify({ box: first?.box, tiles: first?.tiles.map((t) => [t.kind, t.l, t.t, t.r, t.b]), line: first?.lineBox }))
+      await p.shot('town-phone-tiles')
+      await p.waitFor(`document.querySelector('[data-city-tiles]')?.getAttribute('data-forward') === 'people'`, 10_000).catch(() => {})
+      await p.shot('town-phone-forward')
+      const cleared = await gone(p, 25_000)
+      const log = await p.eval(`window.__townLog.splice(0)`)
+      const steps = log.filter((e) => !e.gone && e.boxAfter === undefined)
+      const end = log.find((e) => e.gone)
+      const boxAfter = log.find((e) => e.boxAfter !== undefined)?.boxAfter
+      check(cleared && steps.map((e) => e.forward).join() === ',clock,people,bars,' && steps.every((e) => e.forward === null ? e.edged.length === 0 && e.dimmed.length === 0 : e.edged.join() === e.forward && e.dimmed.length === 2 && !e.dimmed.includes(e.forward)) && steps.every((e) => e.figures === steps[0].figures),
+        label('the tiles come forward one after another (a crimson edge, the other two dim, none at the start and the end), and every figure stands still'), JSON.stringify(steps.map((e) => [e.ms, e.forward, e.edged.join('+'), e.dimmed.join('+')])))
+      // By the page's own clock: 1.5 s, then 3 s each, clear at 12 s. Late by a slow frame, never early.
+      const late = steps.slice(1).map((e, i) => e.ms - [1_500, 4_500, 7_500, 10_500][i])
+      check(end !== undefined && late.length === 4 && late.every((ms) => ms >= -20 && ms <= 2_500) && end.ms >= 11_980 && end.ms <= 15_000, label('each step comes on the real clock, and the tiles clear by themselves 12 s after they came'), `late by ${late.join(', ')} ms; gone at ${end?.ms} ms`)
+      check(boxAfter !== undefined && boxAfter >= CITY_SHOW.catchMs - 20 && boxAfter <= CITY_SHOW.catchMs + 2_500, label('their box outlasts them, unseen, for a touch already on its way'), `the box went ${boxAfter} ms after the tiles`)
+      await sleep(2_000)
+      check(!(await up(p)) && await p.eval(`!!document.querySelector('[data-concierge-pill]')`), label('cleared, they stay cleared: her chip is back and nothing opens them again'))
+
+      // A tap on the tiles where a thumb control lies under them: the tiles take it, the control gets none of it.
+      await p.eval(`(() => { window.__townHits = []; for (const b of document.querySelectorAll('[data-touch]')) for (const t of ['pointerdown', 'pointerup', 'click', 'touchstart', 'touchend']) b.addEventListener(t, () => window.__townHits.push(b.getAttribute('data-touch') + ' ' + t), true) })()`)
+      const covered = []
+      for (const [name, find] of [['a round button', `[...document.querySelectorAll('[data-touch="tap"]')].find((b) => b.getBoundingClientRect().width > 0)`], ['the Menu button', `document.querySelector('[data-touch="menu"]')`], ['the stick', `document.querySelector('[data-touch="stick"]')`]]) {
+        const spot = await spotOf(p, find)
+        const again = spot !== null && await openTiles(p, true, 62)
+        const over = again && await p.eval(`!!document.elementFromPoint(${spot?.[0]}, ${spot?.[1]})?.closest('[data-city-tiles]')`)
+        await p.eval(`window.__townHits.splice(0)`)
+        if (over) await tap(p, spot, 64)
+        const went = over && await gone(p, 5_000)
+        await sleep(700)
+        covered.push({ name, spot, over, went, hits: await p.eval(`window.__townHits.splice(0)`), menu: await p.eval(`!!document.querySelector('[role="menu"]')`) })
+        if (await up(p)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
+      }
+      check(covered.every((c) => c.over && c.went && c.hits.length === 0 && !c.menu), label('a tap on the tiles over a round button, the Menu button and the stick clears them and presses none of the three'), JSON.stringify(covered))
+      // A drag ends with no click: cleared a moment after the lift, and still nothing under it is reached.
+      const dragOpen = await openTiles(p, true, 66)
+      const box = (await p.eval(READ))?.box
+      await p.eval(`window.__townHits.splice(0)`)
+      if (dragOpen && box) {
+        const x = Math.round((box.l + box.r) / 2), y = box.b - 40
+        await p.touch('touchStart', [[x, y, 68]])
+        await p.touch('touchMove', [[x - 60, y - 30, 68]])
+        await p.touch('touchEnd', [])
+      }
+      const dragGone = dragOpen && await gone(p, 5_000)
+      await sleep(700)
+      const dragHits = await p.eval(`window.__townHits.splice(0)`)
+      check(dragOpen && dragGone && dragHits.length === 0, label('a drag over the tiles, which ends with no click, clears them too and reaches no control'), JSON.stringify(dragHits))
+      // A second tap on the button a quarter of a second after the first (no answer yet on a slow phone): taken, and
+      // the tiles stand. Both taps are sent before anything is waited for.
+      const twiceCard = await openCard(p, true, 86)
+      const twiceAt = twiceCard ? await spotOf(p, `document.querySelector('[data-city-now]')`, `document.querySelector('aside[data-concierge]')`) : null
+      await p.eval(`window.__townHits.splice(0)`)
+      if (twiceAt) { await tap(p, twiceAt, 87); await sleep(250 - TAP_MS); await tap(p, twiceAt, 88) }
+      const twiceCame = twiceAt !== null && await p.waitFor(`!!document.querySelector('[data-city-tiles]')`, 15_000).then(() => true, () => false)
+      await sleep(CITY_SHOW.openMs + CITY_SHOW.catchMs + 600)
+      const twice = { came: twiceCame, up: await up(p), hits: await p.eval(`window.__townHits.splice(0)`) }
+      check(twice.came && twice.up && twice.hits.length === 0, label('a quick second tap on the button does not clear the tiles it meets, and presses nothing under them'), JSON.stringify(twice))
+      if (await p.eval(`!!document.querySelector('[data-city-tiles]')`)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
+      // A finger that is down on a tile, over a round button, when the tiles' time is up: they go out of sight, their
+      // box stays under the finger, and the lift presses nothing. (The touch is sent well before the end and lifted
+      // only once the tiles are seen to be out of sight, so nothing here races the page.)
+      const round = await spotOf(p, `[...document.querySelectorAll('[data-touch="tap"]')].find((b) => b.getBoundingClientRect().width > 0)`)
+      const heldOpen = round !== null && await openTiles(p, true, 90)
+      const heldOver = heldOpen && await p.eval(`!!document.elementFromPoint(${round?.[0]}, ${round?.[1]})?.closest('[data-city-tiles]')`)
+      await p.waitFor(`document.querySelector('[data-city-tiles]')?.getAttribute('data-forward') === 'bars'`, 15_000).catch(() => {})
+      await p.eval(`window.__townHits.splice(0)`)
+      if (heldOver) await p.touch('touchStart', [[round[0], round[1], 92]])
+      const outOfSight = heldOver && await p.waitFor(`!!document.querySelector('[data-city-tiles][data-gone]')`, 15_000).then(() => true, () => false)
+      await sleep(CITY_SHOW.catchMs + 400)
+      const kept = await p.eval(`!!document.querySelector('[data-city-tiles][data-gone]')`)
+      if (heldOver) await p.touch('touchEnd', [])
+      const heldGone = heldOver && await gone(p, 5_000)
+      await sleep(700)
+      const heldHits = await p.eval(`window.__townHits.splice(0)`)
+      check(heldOver && outOfSight && kept && heldGone && heldHits.length === 0, label('a finger down on a tile when the time is up: the tiles go, their box waits for the lift, and the lift presses nothing under it'), JSON.stringify({ over: heldOver, outOfSight, kept, gone: heldGone, hits: heldHits }))
+      // A touch above the box (the top bar) is a touch outside: cleared as her card is.
+      const topOpen = await openTiles(p, true, 70)
+      if (topOpen) await tap(p, [100, 40], 72)
+      check(topOpen && await gone(p, 5_000), label('a touch on the top bar, above the tiles, clears them'))
+      // Hidden with her layer (the console): gone, and not back when the console closes.
+      const hideOpen = await openTiles(p, true, 74)
+      await p.tap('Backquote', '`', 192)
+      const hid = hideOpen && await gone(p, 10_000)
+      await p.tap('Escape', 'Escape', 27)
+      const back = await p.waitFor(`!!document.querySelector('[data-concierge-pill]')`, 10_000).then(() => true, () => false)
+      check(hid && back && !(await up(p)), label('the console hides Sloane and the tiles with her, and when it closes her chip is back and they are not'))
+
+      // The other sizes the layouts are fitted to, on the same page.
+      await view(p, 412, 915)
+      await fitted(p, '412 by 915', 76, 'town-412x915', 3)
+      await view(p, 667, 375)
+      const sideways = await fitted(p, '667 by 375', 78, 'town-667x375', 3)
+      await view(p, 568, 320)
+      await fitted(p, '568 by 320', 80, 'town-568x320', 3)
+      check(sideways !== null && sideways.place === 'short' && sideways.tiles.length === 3 && new Set(sideways.tiles.map((t) => t.t)).size === 1, label('held sideways the three tiles stand in one row'), JSON.stringify(sideways?.tiles.map((t) => [t.kind, t.l, t.t])))
+      const heard = [...await p.windowErrors(mark), ...p.errors]
+      check(heard.length === 0, label('no error on the phone from the first tap to the last'), heard.slice(0, 3).join(' | '))
+
+      // With the first walk on (a page of its own): its strip stays above the tiles' box and on top there.
+      await p.b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 552, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await p.goto(`${origin}/?${TOWN}&tutorial=1`)
+      await p.booted()
+      await p.waitFor(`!!document.querySelector('aside[data-concierge="ask"]')`, 30_000).catch(() => {})
+      await skipName(p)
+      const walkOpen = await openTiles(p, true, 84)
+      const strip = await p.eval(`(() => { const s = document.querySelector('[data-walk-strip]'), box = document.querySelector('[data-city-tiles]'); if (!s || !box) return { strip: !!s, box: !!box }; const r = s.getBoundingClientRect(), b = box.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { strip: true, box: true, stripBottom: Math.round(r.bottom), boxTop: Math.round(b.top), onTop: !!e && s.contains(e) } })()`)
+      check(walkOpen && strip.strip && strip.box && strip.stripBottom <= strip.boxTop + 1 && strip.onTop, label('with the first walk on, its strip stays above the tiles\' box and on top there'), JSON.stringify(strip))
+      await p.shot('town-phone-walk')
+
+      // The smallest phone at the largest text (a page of its own: the text size comes from the link, for this visit).
+      await p.b.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+      await p.goto(`${origin}/?${TOWN}&ui=200`)
+      await p.booted()
+      await skipName(p)
+      await fitted(p, '320 by 568 at 200 % text', 94, 'town-320x568-200', 0)
+      // The same text size, the phone turned while the tiles stand: what is drawn is measured for the new place (a tile
+      // that fitted sideways is left out upright, whole; none is cut).
+      await view(p, 640, 360)
+      const turnOpen = await openTiles(p, true, 96, true)
+      const before = await p.eval(READ)
+      await view(p, 360, 640)
+      const turned = await p.eval(READ)
+      check(turnOpen && before !== null && turned !== null && before.place === 'short' && turned.place === 'tall' && turned.cut.length === 0 && turned.lineWhole, label('at 200 % text, turned upright while the tiles stand: no tile is cut and her line is whole'), JSON.stringify({ before: [before?.place, before?.tiles.length, before?.cut], turned: [turned?.place, turned?.tiles.length, turned?.cut, turned?.lineWhole] }))
+      info(label(`640 by 360 at 200 % text shows ${before?.tiles.length ?? 0} of 3 tiles; turned to 360 by 640 it shows ${turned?.tiles.length ?? 0}`))
+      await p.shot('town-turned-200')
+      if (await p.eval(`!!document.querySelector('[data-city-tiles]')`)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
+    } finally {
+      await p.b.close()
+    }
+
+    // ---------------------------------------------------------------- a desktop, by mouse and keys
+    p = await open(chrome)
+    try {
+      await p.goto(`${origin}/?${LIGHT}`)
+      await p.booted()
+      await skipName(p)
+      const plain = await openCard(p, false, 0)
+      const none = await p.eval(`({ button: !!document.querySelector('[data-city-now]'), words: /The city now/.test(document.body.innerText), goals: document.querySelectorAll('[data-chip="goal"]').length })`)
+      check(plain && !none.button && !none.words && none.goals === 5, label('without ?town=1 Sloane\'s card has her five goals, no such button, and the page no such words'), JSON.stringify(none))
+      await p.goto(`${origin}/?${TOWN}`)
+      await p.booted()
+      const mark = await p.windowErrorMark()
+      await skipName(p)
+      const ways = []
+      for (const [name, act] of [
+        ['a click on a tile', async () => { const c = await spotOf(p, `document.querySelector('[data-tile="people"]')`); if (c) await click(p, c) }],
+        ['Esc', () => p.tap('Escape', 'Escape', 27)],
+        ['a click outside the tiles', () => click(p, [40, 300])],
+        ['a walking key', () => p.tap('KeyW', 'w', 87)],
+      ]) {
+        const opened = await openTiles(p, false, 0)
+        const seen = await p.eval(READ)
+        if (name === 'a click on a tile') {
+          check(opened && seen !== null && seen.place === 'wide' && seen.tiles.length === 3 && new Set(seen.tiles.map((t) => t.t)).size === 1 && seen.cut.length === 0 && seen.lineWhole && / Click or press Esc to clear\.$/.test(seen.line), label('on a desktop the three tiles stand in one row in the middle, whole, and her line says how to clear with a mouse or a key'), JSON.stringify({ tiles: seen?.tiles.map((t) => [t.kind, t.l, t.t, t.r, t.b]), line: seen?.line }))
+          await p.shot('town-desktop-tiles')
+        }
+        await act()
+        ways.push({ name, opened, cleared: opened && await gone(p, 5_000) })
+        if (await up(p)) { await p.tap('Escape', 'Escape', 27); await gone(p, 5_000) }
+        if (await p.eval(`!!document.pointerLockElement`)) { await p.eval(`document.exitPointerLock()`); await sleep(300) }
+      }
+      check(ways.every((w) => w.opened && w.cleared), label('on a desktop a click on a tile, Esc, a click outside and a walking key each clear the tiles'), JSON.stringify(ways))
+      const heard = [...await p.windowErrors(mark), ...p.errors]
+      check(heard.length === 0, label('no error on the desktop'), heard.slice(0, 3).join(' | '))
+
+      // With the first walk on, its card stands on the right of a desktop: the tiles stand beside it, none under it.
+      await p.goto(`${origin}/?${TOWN}&tutorial=1`)
+      await p.booted()
+      await p.waitFor(`!!document.querySelector('aside[data-concierge="ask"]')`, 30_000).catch(() => {})
+      await skipName(p)
+      const besideOpen = await openTiles(p, false, 0, true)
+      const beside = await p.eval(`(() => { const box = document.querySelector('[data-city-tiles]'), walk = document.querySelector('section[data-walk]'); if (!box || !walk) return { box: !!box, walk: !!walk }
+        const w = walk.getBoundingClientRect(), parts = [...box.querySelectorAll('[data-tile]'), box.querySelector('[data-city-line]')]
+        const under = parts.filter((e) => { const r = e.getBoundingClientRect(); return r.left < w.right && r.right > w.left && r.top < w.bottom && r.bottom > w.top }).length
+        return { box: true, walk: true, place: box.getAttribute('data-city-tiles'), tiles: box.querySelectorAll('[data-tile]').length, under, right: Math.round(box.getBoundingClientRect().right), walkLeft: Math.round(w.left) } })()`)
+      check(besideOpen && beside.box && beside.walk && beside.place === 'beside' && beside.tiles > 0 && beside.under === 0, label('on a desktop with the first walk on, the tiles stand beside the walk\'s card and none of them under it'), JSON.stringify(beside))
+      await p.shot('town-desktop-walk')
+      await p.tap('Escape', 'Escape', 27)
+      await gone(p, 5_000)
+    } finally {
+      await p.b.close()
+    }
+  },
   /**
    * The quiet screen (07_Execute_Actions/idleFade.ts, idleFadeHost.ts, index.css): left alone, the interface fades to
    * its groups' levels and keeps its places and its presses; what brings it back does, and no more than it should.

@@ -287,6 +287,7 @@ and moved with no button held, and as a drag with the mouse free.
 | `?haptics=0` | Start with the controller's rumble and the phone's vibration off: the guardrails' feel and a check's tap (`haptics on` turns them on; the triggers' resistance stays; see The operator's progression) |
 | `?boot=tty` | Track B: the Ring-0 console alone, full screen, with no canvas, no engine, no WebGPU, no physics worker and no audio; `operator unlock`, then `ask <words>`, talks to Sloane through the page's own model router; `boot gui` reloads the city (see Ring-0 console) |
 | `?tutorial=1`, `?tutorial=0` | Sloane's first walk, the first-run tutorial in six stages that ends when the console opens on its last stage (or at the console's exit program, from any stage): `?tutorial=1` opens on it (again, after a pass), `?tutorial=0` keeps it away for this visit; `?onboarding=0` keeps it away too (see The first walk) |
+| `?town=1` | The town preview for this visit, switched off unless the link says so (nothing is kept, and no button, key or console command sets it): the goal prompt on Sloane's card gains the button **The city now**, which shows three tiles of the city's own figures (see The city now under Onboarding and the spatial HUD), and the people beside you go by a name that stays, with what they are doing now (see Talking to people). Any other value, or none, leaves the page as it is |
 | `?profile` | GPU timestamps |
 | `?debug` | Exposes `window.__SIM__` test hooks; off by default |
 
@@ -1602,6 +1603,27 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   model file, the picker gives way to its reason. "Where I looked" opens the router's own list of what it tried. How
   well a model converses, and how fast, depends on the model and the device and is not verified here, for the site's
   model as for any other.
+- **The city now (a preview, off unless the link says `?town=1`).** With `?town=1` in the address, for that visit
+  only, the fresh goal prompt on Sloane's card carries one more button, **The city now** (not at the wheel). A tap
+  folds the card away and stands three tiles in its place for about twelve seconds of real time: **City clock**,
+  **People in the city** (the field the wide HUD shows as Population) and **Right now**, three bars for **Waiting to
+  cross**, **Crossing** and **At work**, each with its own count, drawn against the largest of the three; on a map
+  that counts nobody at work that row reads "Not counted here". The tiles stand on a crimson line with Sloane's mark
+  at its start and one line beside it ("It is 21:40 and 2,499 people are in the city."), said aloud where the sound
+  is on. Every figure is read once, at the tap, from the snapshot the page keeps for the top bar, and stands still
+  while shown. The tiles come forward one after another (the others dim, the one forward takes a crimson edge) and
+  clear by themselves; a touch or a click clears them sooner, and so do Esc, a walking key, getting into a car and
+  anything that hides Sloane (the console, the wardrobe, a shop's or a home's card). A touch on a tile is taken by
+  the tiles: it clears them and presses nothing under them. When they go, their box stays a moment longer, unseen,
+  so a touch that was already on its way on a slow phone presses nothing either; a finger still down keeps it until
+  the lift. A touch in their first moment clears nothing: a quick second tap on the button does not shut what it
+  opened. Held upright they stand from under the top bar to the foot of the screen, over the thumb controls;
+  sideways they stand at the foot, and on a desktop in the middle, or beside the first walk's card while that
+  stands. A tile that does not fit is left out whole, so at a larger text size a small phone shows fewer: at 200 %
+  on a 320 by 568 screen none, and her line alone gives the clock and the people. A screen reader lands on the
+  tiles, named **The city now** and described by her line. No AI model is asked and no sound is needed
+  (`07_Execute_Actions/onboarding/cityNow.ts`, `07_Execute_Actions/CityTiles.tsx`). Without the switch the card is
+  as it was.
 - **Sloane's first five minutes.** A visitor who has just walked in from the onboarding is watched quietly
   (`09_Cognition/tutorial.ts`, fed by `07_Execute_Actions/onboarding/useMentor.ts`): when they have done nothing
   for thirty seconds, Sloane says one line in the card, a question and then the how ("Ever wonder what's
@@ -3324,6 +3346,20 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   script answers and nothing is sent to the gateway. A look auto makes for a passer-by passes the gateway over and does
   not stand as auto's look, so Sloane's next answer looks as before. A hired agent's provider voice is said by the
   speech provider you set up (see Speech); passers-by never use it.
+- **Names (the town preview).** Opened with `?town=1`, the people of the crowd go by a name that stays
+  (`08_Swarm/resident.ts`): the crowd row picks one of 4,096 pairs of a given and a family name from two lists of 64
+  made for this city, the same on every visit and every device and different for each of the first 4,095 people.
+  That covers the Lite profile's crowd (2,500); the other profiles' crowds are larger (5,000 to 14,000 unless the
+  link sets one), so there the names come round again, up to four people to a name at 14,000, and the number in the
+  panel tells two of them apart. The label and the **Talk to …** chip show the name (`Nasim Lindrow`), and the line
+  under it says what the person is doing now: `Out walking`, `Waiting to cross`, `Crossing`, `Stepping back`,
+  `Coming over`, `Standing by`, `At work` (with the room for someone at a station: `Rust · At work, Fleet Bay`) or
+  `To or from work`. It is read from the crowd a few times a second and changes only once the same new reading has
+  stood two scans. The panel is headed by the name with its number beside it (`No. 1234`); the transcript and the
+  screen reader use the given name (`Nasim:`), and the HUD's message reads "Nasim Lindrow walked on." Someone you
+  asked over keeps today's line under their name, and a hired agent keeps the name and the line you gave them.
+  Captions (`[Pedestrian 1234 (Rust) speaking]`), a voice at a head, the AI model's prompt and the console still use
+  the number. Without `?town=1` nothing here changes.
 - **Not here.** Talking in a headset or as players 2 to 4 of a split screen; shop clerks and home staff; a pad held
   left-handed and read without its d-pad has no talk button (the chip and a greeting still work). Real browser voices,
   screen readers, phones, Safari and Firefox are unverified, and so are a partner's head turning, seen in a running city
