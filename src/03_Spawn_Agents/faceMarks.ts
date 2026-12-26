@@ -85,7 +85,7 @@ export const SCAR_BROWS: readonly number[] = Object.freeze([1, 2])
  * taken toward a pale one (`toward`, linear) by `base + range × its luminance`: a small step on deep skin, where a
  * little light is a wide difference, and most of the way on the palest, where only a near-white line still reads as
  * lighter. By the skin (look.ts SCAR_TONE.bySkin) it is the darker where the skin's luminance is above SCAR_SPLIT and
- * the lighter below, as scars mostly heal on light and on deep skin.
+ * the lighter below: the one that shows there (scars heal both ways on every skin, so both can be chosen on any).
  */
 export const SCAR_DARKER: SkinTint = tint(1.26, 1, 0.9, 0.84)
 export const SCAR_LIGHTER = Object.freeze({ toward: Object.freeze([0.98, 0.96, 0.95] as [number, number, number]), base: 0.04, range: 0.7 })

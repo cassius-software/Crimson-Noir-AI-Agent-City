@@ -115,7 +115,7 @@ const CORE = [
   { name: 'captions', usage: 'captions [on|off]', summary: 'closed captions for every sound: engines, signals, speech, pings (view-only)' },
   { name: 'haptics', usage: 'haptics [on|off]', summary: "controller rumble and phone vibration: the guardrails' feel and a check's tap (the triggers' resistance stays)" },
   { name: 'ping', usage: 'ping [go|look|gather|wait|clear]', summary: 'mark where you look for your swarm (view-only; shown on the minimap and captioned; Q); alone, the marks standing' },
-  { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|shuffle <section> [<seed>]|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, a mole, a scar, a birthmark, eye colour, makeup, hair, curl, hair dyes and highlights, headwear, facial hair, hearing devices, studs, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves)" },
+  { name: 'look', usage: 'look [show [<agent>]|<slot> <n|name>|preset <name>|build <name>|face <name>|garment <name>|code <code>|random [<seed>]|shuffle <section> [<seed>]|save [<name>]|saved|wear <name|number>|forget <name|number>|reset]', summary: "your look from the crowd's wardrobe (body, build, height, mass, muscle, shoulders, hips, legs, posture, head, face shape, skin, vitiligo, freckles, a mole, a scar, a birthmark, eye colour, makeup, hair, curl, hair dyes and highlights, headwear, facial hair, hearing devices, studs, prosthetic, garments, cuts, top, weaves, trouser and skirt cuts, bottom, shirt, shoe style, shoes, shoe finish, heel, tie, tie style, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, tattoos and their ink, sleeves), and up to eight saved to wear again" },
   { name: 'car', usage: 'car [show [<body style>]|style <body style|auto>|parts [<slot>]|<slot> <n|name>|buy [<slot> <n|name>]|preset <name>|code <code>|random [<seed>]|reset]', summary: "your car builds from the workshop: paint, wheels, stance, body kit, lights and vinyl for the car at the wheel (or the body style car style names); a part is bought once and fits every car that can take it" },
   { name: 'agent', usage: 'agent [new <name>|<name> pronouns|role|voice|look|name <value...>|hire <name> [<skill>]|dismiss <name>|forget <name>|voices]', summary: 'your own agents: name, pronouns, role, voice and look; hire one into a pedestrian with a skill (they answer ask and say as themselves)' },
   { name: 'sloane', usage: 'sloane [on|off|voice <name>|voices|say <text...>]', summary: "the concierge's spoken voice: the speech provider's voice at your own head when say has one, else the browser's offline voice" },
@@ -1029,7 +1029,7 @@ export const LOOK_TATTOO_ARGS = [
 ] as const
 /** The eight inks by name (tattoo.ts TATTOO_INKS), sorted: one ink colours every zone of a look. */
 export const LOOK_INK_ARGS = ['black', 'brick red', 'forest green', 'gold leaf', 'grey wash', 'indigo', 'luminescent', 'white'] as const
-const LOOK_ACTIONS = ['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show', 'shuffle'] as const
+const LOOK_ACTIONS = ['build', 'code', 'face', 'forget', 'garment', 'preset', 'random', 'reset', 'save', 'saved', 'show', 'shuffle', 'wear'] as const
 /** The sections `look shuffle` draws again (03_Spawn_Agents/look.ts LOOK_SECTIONS' shuffled ones; the skin and the build never are). */
 export const LOOK_SHUFFLE_ARGS = ['accessories', 'clothes', 'face', 'hair', 'makeup', 'tattoos'] as const
 /** The colour names a look's named palettes offer (look.ts LOOK_COLOUR_NAMES), sorted: the eyes, the dyes, the lips, the eye shades, the blushes, the studs' metals. */
@@ -2083,7 +2083,7 @@ const HANDLERS: Record<Name, Handler> = {
     return { lines: [out(`ping: ${PING_WORDS[kind]}: ${pickText(pick)}`)] }
   },
 
-  // The player's own look (the host keeps it between visits); `show <agent>` reads what a pedestrian wears.
+  // The player's own look (the host keeps it, and the saved ones, between visits); `show <agent>` reads what a pedestrian wears.
   look(args, b) {
     const l = lookOf(b)
     const a = args[0] ?? 'show'
@@ -2093,6 +2093,12 @@ const HANDLERS: Record<Name, Handler> = {
       const agent = agentOf(args[1])
       return agent === null ? fail(`look: not a pedestrian's number: '${args[1]}'`, usage('look')) : { lines: l.show(agent).map(out) }
     }
+    // The saved looks (05_Observe_Environment/savedLooks.ts): a name may have spaces, so it is the rest of the line.
+    const rest = args.slice(1).join(' ')
+    if (a === 'save') return { lines: [out(l.save(rest || undefined))] }
+    if (a === 'saved') return args.length > 1 ? fail('usage: look saved') : { lines: l.saved().map(out) }
+    if (a === 'wear') return rest ? { lines: l.wear(rest).map(out) } : fail('usage: look wear <name|number>')
+    if (a === 'forget') return rest ? { lines: [out(l.forget(rest))] } : fail('usage: look forget <name|number>')
     const change = lookChange(a, args.slice(1))
     if (typeof change === 'string') return fail(change)
     return { lines: l.set(change).map(out) }

@@ -1876,22 +1876,26 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   before rain mode and the dissolve see it. The hair comes in five styles (short, long, bob, bun, bald), each a
   set of pieces of the loft. The features are drawn by the near body's eye pass alone: the shadow map and the far
   body (past the level-of-detail cut) leave them out, so the shadow shader and the distant crowd cost what they
-  did. The iris keeps the colour the street's hash gives it (the words have no room for it).
+  did. An iris wears the colour the look chose for it, or the one the street's hash gives where it chose none (see
+  Eye colour, dyes and highlights).
 - **The wardrobe** (`03_Spawn_Agents/look.ts`) is the crowd's own, and closed by construction. A look is
-  sixty-six slots: the body, eight body sliders (height, mass, muscle, shoulders, hips, legs, posture, head),
-  seven face sliders (brow, jaw, chin, cheek, nose, eyes, lips), and the fifty dress slots (skin, age,
-  undertone, vitiligo, freckles, hair style, curl, hair colour, headwear, headwear colour, facial hair, hearing
-  devices, prosthetic, prosthetic finish, layer, cut, top, top weave, trim, bottom cut, bottom, bottom weave, shirt,
+  eighty-four slots: the body, eight body sliders (height, mass, muscle, shoulders, hips, legs, posture, head),
+  seven face sliders (brow, jaw, chin, cheek, nose, eyes, lips), and the sixty-eight dress slots (skin, age,
+  undertone, vitiligo, freckles, a mole, a scar and its tone, a birthmark and its tone, the eyes' colour and the left
+  eye's own, eye makeup and its shade, lip colour and its finish, blush and its place, hair style, curl, hair colour,
+  highlights and their colour, headwear, headwear colour, facial hair, hearing
+  devices, ear studs, a nose stud and the studs' metal, prosthetic, prosthetic finish, layer, cut, top, top weave, trim, bottom cut, bottom, bottom weave, shirt,
   shoe style, shoes, shoe finish, heel, tie, tie style, scarf, lapel pin, eyewear, frames, headphones, watch, bag, bag style, cup, umbrella, the tattoos on the left hand, the
   right hand, the neck and the nape with their one ink, the sleeves, the tattoos on the left and right forearms, the legs, and the tattoos on the left calf and the right ankle), every one an index into the crowd's catalogue: the four bodies `crowd.ts` draws (suit, smart casual, pantsuit, skirt
   suit), its eleven optional pieces (tie, bag, cup, long hair, glasses, the hair cap, a bob, a bun, the face, a
-  coat, a scarf), its twenty-one colour palettes verbatim (`look.test.ts` reads them out of `crowd.ts`'s source, so
+  coat, a scarf), its twenty-nine colour palettes verbatim (`look.test.ts` reads them out of `crowd.ts`'s source, so
   they cannot drift), the ninth hair colour the shader mixes in, and the sliders' steps. The height is 32 steps from 1.50 m to 2.05 m; mass, muscle,
   shoulders, hips, leg length, posture and the seven face sliders are sixteen steps each; the head and the age
   eight. The module ships no colour, piece or body of its own, so nothing stored, typed or shared can dress anyone
   in anything the crowd does not wear today: `validateLook` accepts nothing but an object with those slots, each
   within its body's options (the genome's later slots, vitiligo, freckles, the accessory word's four, the tattoo
-  word's five, the sleeves, the forearms, the legs, the calf and the ankle among them, may be left out and read as none). A
+  word's five, the sleeves, the forearms, the legs, the calf, the ankle, the highlights, the makeup, the marks and the
+  studs among them, may be left out and read as none). A
   look kept before the layers existed (twenty-nine slots) is upgraded on the way
   in with the jacket, a matching trim and no scarf (`upgradeFaceLook`); one kept before the face existed (twenty
   slots) with the base face, the middle age and a neutral undertone, its hair style carried (`upgradeFigureLook`);
@@ -1946,6 +1950,38 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   rectangle, their softer, broader, narrower or more defined kin, and four that move one feature); each sets the
   head and the seven face sliders, and any slider moved after is your own. At the console: `look hairStyle afro`,
   `look curl 4C`, `look headwear hijab`, `look headwearColour 3`, `look face heart`.
+- **Eye colour, dyes and highlights.** An **Eye colour** row holds twelve colours, darkest first (black brown, dark
+  brown, brown, deep blue, light brown, green, blue, grey, hazel, amber, grey green, light blue), after the one the
+  street's hash gives; a **Left eye** row gives the left eye (the person's own left) a colour of its own. The **Hair
+  colour** row holds the eight natural colours, grey, and seven dyes: platinum, copper, burgundy, rose, violet, blue
+  and teal. A dye is on the head's hair alone and does not grey with the age; the brows and the beard stay dark brown.
+  A **Highlights** row lays a second colour, any of the sixteen from the **Highlight colour** row, over any style:
+  streaks (twenty-two round the head), wide streaks (ten), front pieces (the two locks beside the face), split (the
+  left half), crown (the top, fading at the temples) and dipped ends (the last few centimetres of a longer style). The
+  streaks are of uneven widths, blend to their own average as the person walks away, and meet at the crown without
+  shimmer. Both crowds draw the dyes and the highlights; the eyes are the near body's. At the console: `look iris
+  hazel`, `look irisLeft light blue`, `look hairColour teal`, `look highlight dipped ends`, `look highlightColour rose`.
+- **Makeup.** A **Lip colour** row (none, soft pink, peach, coral, mauve, bright pink, true red, rose, terracotta,
+  chestnut, berry, wine, plum) with a **Lip finish** (satin, matte, gloss, each with its own sheen and cover); an **Eye
+  makeup** row (none, soft wash, upper line, winged line, smoky) with an **Eye shade** (black, dark brown, copper, plum,
+  deep blue, forest green, lilac), drawn round the eye where the eyes' slider has set it; and a **Blush** row (none, soft
+  pink, peach, rose, coral, berry) with a **Blush place** (the apples of the cheeks, the cheekbones, or across the nose
+  and cheeks). The same rows are on every body, and each starts at none. A blush is first dimmed to no more than twice
+  the skin's own brightness and laid on a little more strongly where the skin is deeper, so every one of the five shows
+  on all eighteen tones and none turns to chalk. At the console: `look lipColour wine`, `look eyeMakeup winged line`.
+- **A mole, a scar, a birthmark and studs.** A **Mole** row (none, or one on either side of the upper lip, either cheek,
+  either cheekbone or the chin), a **Scar** row (none, or one thin healed line through a brow, on the forehead, across
+  the bridge of the nose, on a cheek, the upper lip or the chin; a brow's hair is parted along it) with a **Scar tone**
+  (by the skin, lighter or darker; never red), and a **Birthmark** row (none, or a patch on a cheek, along the jaw, on
+  the forehead or round the end of a brow) with a **Birthmark tone** (brown, wine, grey, dark). Every one is a tint of
+  the wearer's own skin, so it follows it from the lightest tone to the deepest. **Ear studs** (none, left, right, both)
+  and a **Nose stud** (none, left, right) share one **Stud metal**: yellow gold, rose gold, silver, titanium or black
+  steel. The makeup, the marks and the studs are paint on the near body's face and ears (`faceMarks.ts` holds the
+  numbers, `crowdFace.ts` the shader's text written from them): no piece is added, and the far crowd and the shadow
+  pass draw none. None of them is anyone's on the street yet, none is for sale, and none stands for a faith, a people
+  or a group. What the choices rest on, and what was left out on purpose, is in
+  [docs/research/character-options.md](docs/research/character-options.md). At the console: `look mole right upper
+  lip`, `look scar left brow`, `look birthmark left cheek`, `look earStuds both`, `look studMetal rose gold`.
 - **Facial hair, hearing devices and prosthetics.** A **Facial hair** row (none, stubble, moustache, goatee, short
   beard, full beard, long beard) paints the face in the hair's colour, greying with the hair; the long beard is a
   shape of its own below the chin. A **Hearing devices** row (none, hearing aids, cochlear implant, cochlear implants,
@@ -2109,11 +2145,13 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   shoe's finish, the tie's style and the bag's in bits 21 to 28 (29 to 31 are spare); word 7, the tattoo word, holds a design (one of sixty-four, or
   none) on each hand, the neck and the nape and their ink in its low thirty-one bits, its top bit the shader's street
   flag that no look may set; word 8 holds the designs on the two forearms, the left calf and the right ankle in its
-  low twenty-eight bits (the sleeves and the legs are two bits each of word 5); words 9 to 15 are spare and must be zero. Every field of the later words is 0 for "as before", so a look of the older layouts is the
+  low twenty-eight bits (the sleeves and the legs are two bits each of word 5, the highlights and their colour the
+  seven above them); word 9 holds the eyes' colours and the makeup, word 10 the mole, the scar, the birthmark and the
+  studs; words 11 to 15 are spare and must be zero. Every field of the later words is 0 for "as before", so a look of the older layouts is the
   same look with them zero, and the crowd draws it the same. `crowd.figure` holds sixteen words a person (the
   figure, face and wardrobe words, the rig slot word, then the genome's words 4 to 15); the fragment stage reads the
-  skin, cloth and accessory words through one flat varying (and word 8, a chosen look's forearm, calf and ankle designs, from `crowd.figure`
-  itself), and the vertex stage never reads the accessory word. `lookFromSeed(i)` reproduces, bit for bit, the choice the crowd's hash makes for agent `i`,
+  skin, cloth and accessory words through one flat varying (and words 8, 9 and 10, a chosen look's forearm, calf and
+  ankle designs, its eyes and makeup and its marks and studs, from `crowd.figure` itself), and the vertex stage never reads the accessory word. `lookFromSeed(i)` reproduces, bit for bit, the choice the crowd's hash makes for agent `i`,
   sliders, face, hair style, age, undertone, layer, trim and scarf included (the hashed crowd draws its stature
   from a per-body range, men 1.64 m to 2.00 m and women 1.55 m to 1.87 m, and every other slider over its whole
   range; a woman's hair that is not short is long, a bob or a bun in thirds, one man in twenty-five is bald), so an
@@ -2126,7 +2164,7 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   later words are not all zero (a Monk tone, vitiligo, freckles, a weave, a cut, a shoe style, a watch) adds a tail
   carrying those words up to the last that is not zero, with its own check: eight symbols for the skin word alone,
   `-XXXXXXXX`, fifteen with the cloth word, `-XXXXXXXX-XXXXXXX`, twenty-one with the accessory word,
-  `-XXXXXXXX-XXXXXXXX-XXXXX`. Its head's check then covers every word, so the head cut off alone is refused rather than
+  `-XXXXXXXX-XXXXXXXX-XXXXX`, forty with the makeup word and forty-seven with the marks and the studs. Its head's check then covers every word, so the head cut off alone is refused rather than
   read as the look in an older tone; a look without them keeps the very code it always had. A twenty-one-symbol
   code from before the layers, a fifteen-symbol code from before the face, and an eight-symbol code from before the
   sliders, still read, upgraded the same way as a stored look. Eight named presets, two per body (navy suit,
@@ -2185,8 +2223,9 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   (`recruit dismiss` does).
 - **Limits.** Recruits who are not on your roster are not dressed automatically, though `look show <agent>`
   reads what any pedestrian wears. A voice profile shapes only the browser's voice (pitch and rate); a provider
-  voice is the provider's to sound like. The tie's cloth, the bag's leather, the skirt suit's hose and the iris keep
-  their hashed colours (the words have no slot for them). The sliders reshape the walking body and its shadow; a
+  voice is the provider's to sound like. The tie's cloth, the bag's leather and the skirt suit's hose keep
+  their hashed colours (the words have no slot for them). Makeup, moles, scars, birthmarks, studs and a chosen eye
+  colour are the near body's alone: past its cut-off a person's face is plain skin. The sliders reshape the walking body and its shadow; a
   pedestrian the realm has promoted to a physical body (a trip, a shove, the balance machine) wears the rig with
   their own body, suit, face and hair, but the rig is the rig's one size (a 1.75 m adult), so a tall or short
   person's joints sit a few centimetres off its shapes for as long as the fall lasts (`?rigs=capsules` shows the rig
@@ -2567,17 +2606,22 @@ maximised stood scrolled up at an older line until the next Enter.
   worker re-checks (see Pings and the rally).
 - `look` shows the look you wear, one line per slot and its code; `look show <agent>` a pedestrian's.
   `look <slot> <n|name>` sets one slot (`body`, `height`, `mass`, `muscle`, `shoulders`, `hips`, `legs`,
-  `posture`, `head`, `skin`, `hairStyle`, `hairColour`, `layer`, `top`, `trim`, `bottom`, `shirt`, `footwear`, `shoes`,
+  `posture`, `head`, `skin`, `mole`, `scar`, `scarTone`, `birthmark`, `birthmarkTone`, `iris`, `irisLeft`, `eyeMakeup`,
+  `eyeShade`, `lipColour`, `lipFinish`, `blush`, `blushPlace`, `hairStyle`, `hairColour`, `highlight`, `highlightColour`,
+  `earStuds`, `noseStud`, `studMetal`, `layer`, `top`, `trim`, `bottom`, `shirt`, `footwear`, `shoes`,
   `shoeFinish`, `heel`, `tie`, `tieStyle`, `scarf`, `lapelPin`, `eyewear`, `frames`, `headphones`, `watch`, `bag`, `bagStyle`, `cup`, `umbrella`, `tattooHand`, `tattooHandR`, `tattooNeck`,
   `tattooNape`, `tattooInk`, `sleeves`, `tattooForearm`, `tattooForearmR`, `legwear`, `tattooCalf`, `tattooAnkleR`; a height takes a step or metres, `look height 1.80`; a tattoo zone a design's name, which
   Tab completes, `look tattooHand compass rose`, or `none`), `look preset <name>` one of the eight presets,
   `look code XXXXX-XXXXX-XXXXX` a shared look (an old eight-symbol code still reads), `look random [<seed>]` the
-  look the hash gives some other number, and
+  look the hash gives some other number, `look shuffle <section> [<seed>]` a new draw of one section and nothing else
+  (`hair`, `face`, `makeup`, `clothes`, `accessories` or `tattoos`; never the skin or the build), `look save [<name>]`
+  the look you wear into one of eight places, `look saved` what they hold, `look wear <name|number>` one of them on,
+  `look forget <name|number>` one of them gone, and
   `look reset` the look your own seed gives (see The character customizer). Every value is checked against the
   wardrobe, and against the shop locks: a slot or a garment a shop sells and you have not bought is refused in the
   card's words ("Silk tie: sold at Verrin & Vale Tailors, Midtown Avenue, for 120 cr (level 1); buy it there to wear
-  it"), and a preset, a code, `random` or `reset` is worn with what the shops still hold put back, the first line
-  saying what ("worn without what the shops still hold: …").
+  it"), and a preset, a code, a saved look, `random`, `shuffle` or `reset` is worn with what the shops still hold put
+  back, the first line saying what ("worn without what the shops still hold: …").
 - `car` shows the build of the car at the wheel (on foot, the executive sedan's), one line per section and its code;
   `car show <body style>` another body style's, and `car style <body style>` works on that one until `car style auto`
   hands the choice back to the car at the wheel. `car parts` lists the slots that body has with what each is set to,

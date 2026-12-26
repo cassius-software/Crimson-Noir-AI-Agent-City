@@ -555,7 +555,7 @@ export const DYED_BROW = 1
 /**
  * The lips' finish (the makeup word's [9, 12, 2]): satin (0: the lip's own sheen, as before), matte or gloss, on a
  * lip colour or on the bare lip. The roughness each gives the lip's slot and how far a lip colour covers the lip
- * under it (a gloss is the sheerest), from measured lipstick films (docs/research/character-options.md).
+ * under it (a gloss is the sheerest) are judgement: no published figures were found (docs/research/character-options.md).
  */
 export const LIP_FINISH = Object.freeze({ satin: 0, matte: 1, gloss: 2 })
 export const LIP_FINISH_ROUGHNESS: readonly number[] = Object.freeze([0.5, 0.8, 0.22])
@@ -568,7 +568,7 @@ export const LIP_FINISH_COVER: readonly number[] = Object.freeze([0.9, 0.95, 0.8
 export const EYE_MAKEUP = Object.freeze({ none: 0, wash: 1, line: 2, wing: 3, smoky: 4 })
 /** Where blush sits (the makeup word's [9, 23, 2]): on the apple of the cheek, swept along the cheekbone, or across the nose and both cheeks. */
 export const BLUSH_PLACE = Object.freeze({ apple: 0, cheekbone: 1, across: 2 })
-/** A healed scar's tone (the marks word's [10, 8, 2]): by the skin (0: darker on light skin, paler on deep skin, as scars mostly heal), or chosen. Never red: a healed mark. */
+/** A healed scar's tone (the marks word's [10, 8, 2]): by the skin (0: darker on light skin, paler on deep skin, where each shows), or chosen: scars heal both ways on every skin. Never red: a healed mark. */
 export const SCAR_TONE = Object.freeze({ bySkin: 0, lighter: 1, darker: 2 })
 /** A birthmark's tone (the marks word's [10, 20, 2]): a brown patch (0), a wine one, a grey one or a dark one, each a tint of the wearer's own skin (crowd.ts), so each shows on every tone. */
 export const BIRTHMARK_TONE = Object.freeze({ brown: 0, wine: 1, grey: 2, dark: 3 })

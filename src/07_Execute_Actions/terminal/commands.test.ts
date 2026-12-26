@@ -516,6 +516,8 @@ function fakePing(calls: string[]): FakePing {
 
 interface FakeLook extends LookBridge {
   changes: LookChange[]
+  /** The saved looks' names, at most eight. */
+  kept: string[]
 }
 
 const WORN = ['body       suit  [1/4]', 'height     5  [5/8]', 'code       ABCD-EFGH']
@@ -524,6 +526,7 @@ const WORN = ['body       suit  [1/4]', 'height     5  [5/8]', 'code       ABCD-
 function fakeLook(calls: string[]): FakeLook {
   const l: FakeLook = {
     changes: [],
+    kept: [],
     show: (agent) => {
       calls.push(`look show ${agent ?? 'me'}`)
       if (agent === 99) throw new Error('no pedestrian 99 (0-50)')
@@ -535,6 +538,28 @@ function fakeLook(calls: string[]): FakeLook {
       if (change.kind === 'code' && change.code === 'ZZZZ-ZZZZ') throw new Error("not a look code: 'ZZZZ-ZZZZ' (eight symbols, XXXX-XXXX)")
       if (change.kind === 'slot' && change.value === '99') throw new Error(`${change.slot} has 8 options (1-8)`)
       return [`${change.kind.padEnd(11)}set`, ...WORN.slice(1)]
+    },
+    save: (name) => {
+      calls.push(`look save ${name ?? '(no name)'}`)
+      if (l.kept.length === 8) throw new Error('all eight places are taken: name one to replace it, or forget one')
+      l.kept.push(name ?? `look ${l.kept.length + 1}`)
+      return `'${l.kept[l.kept.length - 1]}' kept in place ${l.kept.length}`
+    },
+    saved: () => {
+      calls.push('look saved')
+      return l.kept.length ? l.kept.map((n, i) => `${i + 1}  ${n}  ABCD-EFGH`) : ['no looks saved yet']
+    },
+    wear: (which) => {
+      calls.push(`look wear ${which}`)
+      if (which !== '1' && !l.kept.includes(which)) throw new Error(`no look named '${which}': look saved lists them`)
+      return WORN
+    },
+    forget: (which) => {
+      calls.push(`look forget ${which}`)
+      const i = l.kept.indexOf(which)
+      if (i < 0) throw new Error(`no look named '${which}': look saved lists them`)
+      l.kept.splice(i, 1)
+      return `'${which}' forgotten: place ${i + 1} is free`
     },
   }
   return l
@@ -842,7 +867,7 @@ test('help lists every command with usage, in two groups; help <cmd> explains on
   assert.match(all, /captions \[on\|off\]/)
   assert.match(all, /haptics \[on\|off\]/)
   assert.match(all, /ping \[go\|look\|gather\|wait\|clear\]/)
-  assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|shuffle <section> \[<seed>\]\|reset\]/)
+  assert.match(all, /look \[show \[<agent>\]\|<slot> <n\|name>\|preset <name>\|build <name>\|face <name>\|garment <name>\|code <code>\|random \[<seed>\]\|shuffle <section> \[<seed>\]\|save \[<name>\]\|saved\|wear <name\|number>\|forget <name\|number>\|reset\]/)
   assert.match(all, /car \[show \[<body style>\]\|style <body style\|auto>\|parts \[<slot>\]\|<slot> <n\|name>\|buy \[<slot> <n\|name>\]\|preset <name>\|code <code>\|random \[<seed>\]\|reset\]/)
   assert.match(all, /boot \[gui\|tty\|status\]/)
   assert.match(all, /r0 <words\.\.\.>\|r0 reset\|r0 words/)
@@ -1197,7 +1222,7 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
     'swarm', 'swarm status', 'swarm roles', 'swarm guardrails', 'swarm audit', 'swarm plan x', 'swarm run x', 'swarm stop',
     'say voice v', 'say stop', 'memory', 'memory 7', 'memory forget 7', 'api', 'api clock', 'get', 'set physics.car.power 1', 'harness', 'harness list', 'harness run sanctuary', 'sim',
     'record', 'record status', 'record start', 'record start camera', 'record stop', 'render', 'render off', 'captions', 'captions on', 'haptics', 'haptics off', 'ping', 'ping go', 'ping clear',
-    'look', 'look show 7', 'look reset', 'look top 2', 'car', 'car show coupe', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car style coupe', 'car reset',
+    'look', 'look show 7', 'look reset', 'look top 2', 'look save', 'look saved', 'look wear 1', 'look forget 1', 'car', 'car show coupe', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car style coupe', 'car reset',
     'recruit', 'recruit rally 7', 'recruit rally 7 1 2', 'topic', 'topic list', 'topic list ~/#', 'topic get ~/x', 'topic tree', 'topic watch',
     'robot', 'robot demo', 'robot relay', 'robot relay off', 'robot mode sim:demo sim', 'robot set sim:demo elbow 1', 'robot disarm sim:demo', 'robot remove sim:demo',
     'lanes', 'lanes ledger', 'lanes ledger verify', 'lanes stop']) {
@@ -1232,7 +1257,7 @@ test('air gap: a failing or offline bridge becomes error lines, never an excepti
   // A bridge whose host keeps no look (no `look`): likewise.
   const bare = fake()
   Object.assign(bare, { look: undefined })
-  for (const c of ['look', 'look show 7', 'look reset', 'look preset navy suit']) assert.match(only(run(c, bare, [])).text, /look not available/, c)
+  for (const c of ['look', 'look show 7', 'look reset', 'look preset navy suit', 'look save', 'look saved', 'look wear 1', 'look forget 1']) assert.match(only(run(c, bare, [])).text, /look not available/, c)
   // A bridge whose host keeps no car builds (no `car`): likewise.
   Object.assign(bare, { car: undefined })
   for (const c of ['car', 'car show', 'car parts', 'car paint 3', 'car buy rim 1', 'car preset track', 'car reset']) assert.match(only(run(c, bare, [])).text, /^car: car not available on this bridge$/, c)
@@ -1862,7 +1887,7 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('haptics '), ['haptics off', 'haptics on'])
   assert.deepEqual(complete('ping '), ['ping clear', 'ping gather', 'ping go', 'ping look', 'ping wait'])
   assert.deepEqual(complete('ping g'), ['ping gather', 'ping go'])
-  assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show', 'shuffle'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
+  assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'forget', 'garment', 'preset', 'random', 'reset', 'save', 'saved', 'show', 'shuffle', 'wear'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
   assert.deepEqual(complete('car '), [...['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'], ...CAR_SLOT_ARGS].sort().map((a) => `car ${a}`))
   assert.deepEqual(complete('car s'), ['car show', 'car skirts', 'car spoiler', 'car style'])
   assert.deepEqual(complete('car style '), ['auto', ...CAR_STYLE_ARGS].sort().map((a) => `car style ${a}`))
@@ -2444,6 +2469,34 @@ test('look eyes, makeup, marks, studs, dyes and highlights: each row completes t
   for (const l of ['look shuffle', 'look shuffle hair 1 2']) assert.deepEqual(texts(run(l, b, [])), ['usage: look shuffle <accessories|clothes|face|hair|makeup|tattoos> [<seed>]'], l)
   assert.deepEqual(texts(run('look shuffle hair x', b, [])), ["look: the seed must be a number, not 'x'"])
   assert.equal(b.look.changes.length, 4, 'a refused line touches nothing')
+})
+
+test('look save, saved, wear, forget: the look worn put by under the rest of the line, listed, worn and forgotten by name or number; the host\'s refusals are lines', () => {
+  const b = fake()
+  assert.deepEqual(texts(run('look saved', b, [])), ['no looks saved yet'])
+  assert.deepEqual(texts(run('look save', b, [])), ["'look 1' kept in place 1"])
+  assert.deepEqual(texts(run('look save  Sunday   best', b, [])), ["'Sunday best' kept in place 2"], 'a name may have spaces')
+  assert.deepEqual(texts(run('look save "Mara\'s coat"', b, [])), ["'Mara's coat' kept in place 3"], 'an apostrophe goes in double quotes, as anywhere in the console')
+  assert.deepEqual(texts(run('look saved', b, [])), ['1  look 1  ABCD-EFGH', '2  Sunday best  ABCD-EFGH', "3  Mara's coat  ABCD-EFGH"])
+  assert.deepEqual(texts(run('look wear Sunday best', b, [])), WORN)
+  assert.deepEqual(texts(run('look wear 1', b, [])), WORN)
+  assert.deepEqual(texts(run('look forget Sunday best', b, [])), ["'Sunday best' forgotten: place 2 is free"])
+  assert.deepEqual(b.calls, ['look saved', 'look save (no name)', 'look save Sunday best', "look save Mara's coat", 'look saved', 'look wear Sunday best', 'look wear 1', 'look forget Sunday best'])
+  assert.deepEqual(b.look.changes, [], 'the host wears it, as the code it is')
+  // The host's refusals are lines.
+  assert.deepEqual(run('look wear Monday', b, []).lines, [{ kind: 'err', text: "look: no look named 'Monday': look saved lists them" }])
+  assert.deepEqual(run('look forget Monday', b, []).lines, [{ kind: 'err', text: "look: no look named 'Monday': look saved lists them" }])
+  b.look.kept = Array.from({ length: 8 }, (_, i) => `look ${i + 1}`)
+  assert.deepEqual(run('look save ninth', b, []).lines, [{ kind: 'err', text: 'look: all eight places are taken: name one to replace it, or forget one' }])
+  // Malformed lines touch nothing.
+  b.calls.length = 0
+  assert.deepEqual(texts(run('look saved now', b, [])), ['usage: look saved'])
+  assert.deepEqual(texts(run('look wear', b, [])), ['usage: look wear <name|number>'])
+  assert.deepEqual(texts(run('look forget', b, [])), ['usage: look forget <name|number>'])
+  assert.deepEqual(b.calls, [])
+  assert.deepEqual(b.operator.opCalls, [])
+  assert.deepEqual(complete('look sav'), ['look save', 'look saved'])
+  assert.ok(complete('look w').includes('look wear') && complete('look f').includes('look forget'))
 })
 
 test('look tattoos: the eight zones complete the designs by name, the ink its eight, the sleeves full or rolled and the legs as hashed, bare, sheer or opaque, the lists are the wardrobe\'s; a design, a 1-based number, none, an ink, the sleeves and the legs reach the host as typed', () => {

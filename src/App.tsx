@@ -109,6 +109,7 @@ import { loadHomes, saveHomes, type HomeRecord } from './05_Observe_Environment/
 import { carry, loadStaff, postOf, postTo, saveStaff, standDownAt, type StaffRecord } from './05_Observe_Environment/staffStore.ts'
 import { loadProfile, seedFromName, type Profile } from './05_Observe_Environment/profile.ts'
 import { loadLook, saveLook } from './05_Observe_Environment/lookStore.ts'
+import { SavedLooks, savedLooksBridge } from './05_Observe_Environment/savedLooks.ts'
 import { loadGarage, saveGarage, withGarageBuild, type Garage } from './05_Observe_Environment/garageStore.ts'
 import { describeLook, heightScale, LOOK_SLOTS, lookFromSeed, lookSwatch, type Look, type LookChange } from './03_Spawn_Agents/look.ts'
 import { PLAYER_INDEX } from './03_Spawn_Agents/crowdCompute.ts'
@@ -508,22 +509,25 @@ function netBridge(net: NetControls, store: { load(): string | null; save(value:
  * wears (the engine's word, else the hash's look for that index). `random` or `shuffle` without a seed draws one here, so the
  * pure change stays deterministic. Every change passes the shops' lock (lookLock.ts changeLookLocked, over `owns`):
  * a slot or a garment a shop sells and nobody bought is refused in the lock's words, and a preset, a code, a seed's
- * look or the reset is worn with what the shops still hold put back, the first line saying what.
+ * look or the reset is worn with what the shops still hold put back, the first line saying what. The saved looks
+ * (savedLooks.ts, over `saved`) are worn as their codes, so the lock holds back the same of them.
  */
-function lookBridge(host: { worn(): Look; seed(): number; wear(look: Look): void; lookOf(agent: number): Look | null; agents: number; owns: Owns }): LookBridge {
+function lookBridge(host: { worn(): Look; seed(): number; wear(look: Look): void; lookOf(agent: number): Look | null; agents: number; owns: Owns; saved: SavedLooks }): LookBridge {
+  const set = (change: LookChange): string[] => {
+    const seeded = (change.kind === 'random' || change.kind === 'shuffle') && !Number.isFinite(change.seed) ? { ...change, seed: Math.floor(Math.random() * 0x7fffffff) } : change
+    const r = changeLookLocked(host.worn(), seeded, host.seed(), host.owns)
+    if (r.look === null) throw new Error(r.error)
+    host.wear(r.look)
+    return r.held.length ? [`worn without what the shops still hold: ${heldWords(r.held)}`, ...describeLook(r.look)] : describeLook(r.look)
+  }
   return Object.freeze({
     show: (agent?: number): string[] => {
       if (agent === undefined || agent === PLAYER_INDEX) return describeLook(host.worn())
       if (!Number.isInteger(agent) || agent < 0 || agent >= host.agents) throw new Error(`no pedestrian ${agent} (0-${host.agents - 1})`)
       return describeLook(host.lookOf(agent) ?? lookFromSeed(agent))
     },
-    set: (change: LookChange): string[] => {
-      const seeded = (change.kind === 'random' || change.kind === 'shuffle') && !Number.isFinite(change.seed) ? { ...change, seed: Math.floor(Math.random() * 0x7fffffff) } : change
-      const r = changeLookLocked(host.worn(), seeded, host.seed(), host.owns)
-      if (r.look === null) throw new Error(r.error)
-      host.wear(r.look)
-      return r.held.length ? [`worn without what the shops still hold: ${heldWords(r.held)}`, ...describeLook(r.look)] : describeLook(r.look)
-    },
+    set,
+    ...savedLooksBridge(host.saved, { worn: host.worn, wearCode: (code) => set({ kind: 'code', code }) }),
   })
 }
 
@@ -1105,6 +1109,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // or, unnamed, the hash's for the player's body. The wardrobe card is Sloane's to open.
   const [look, setLook] = useState<Look | null>(loadLook)
   const [lookOpen, setLookOpen] = useState(false)
+  // The looks put by to wear again (savedLooks.ts): one store for the page, so the console's `look save` and the card
+  // (the Customizer below, which is to be handed it as a prop) show the same eight places.
+  const [savedLooks] = useState(() => new SavedLooks())
+  // As the engine effect reads it: the store never changes, so it is no dep of the effect (accessWiring.test.ts pins them).
+  const savedLooksRef = useRef(savedLooks)
   // The player's own agents (08_Swarm/roster.ts): the card's second tab and the console's `agent` share it; the engine
   // reads who a hired pedestrian goes by for their prompts, and `say` speaks them in their own provider voice.
   const [roster] = useState(() => new Roster())
@@ -2650,6 +2659,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
             lookOf: (agent) => e.lookOf(agent),
             agents: e.recruitHost().agents,
             owns: (line) => keeper.owns(line.id),
+            saved: savedLooksRef.current,
           }),
           // The operator's car builds: App's state is the one source (the Garage card and the console share it).
           car: createCarConsole({
