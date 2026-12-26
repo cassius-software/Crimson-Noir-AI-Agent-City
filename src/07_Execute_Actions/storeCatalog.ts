@@ -5,7 +5,8 @@
  * Why does this file exist? It is what the five storefronts (01_Initialize_World/storefronts.ts) sell and the rule a
  * purchase passes: every catalogue line with its stable id, its shop, the operator level it asks and its price in
  * civic credits, the bit it owns in the progression record's unlock spaces (look, property, furniture: the
- * progression engine's purchase gate, docs/progression.md), and what it does when worn (the look slots it sets,
+ * progression engine's purchase gate, docs/progression.md; the fourth space, car, is the workshop's, carShop.ts), and
+ * what it does when worn (the look slots it sets,
  * through look.ts withLookSlot, so nothing a shop sells can dress anyone in anything the crowd does not wear); and
  * the words for the gate's verdicts. A worn line's bit is also what opens it in the wardrobe: until it is set, the
  * card and the console lock what the line sells on the player's own look (lookLock.ts).
@@ -33,7 +34,7 @@ export { MAX_LEVEL }
  * The progression record's unlock spaces and their sizes (progression.ts UNLOCK_SPACE): an item's bit is an index in
  * one of them, and keeps its meaning for ever once shipped.
  */
-export const SPACE_SIZE = Object.freeze({ look: UNLOCK_SPACE.look.size, property: UNLOCK_SPACE.property.size, furniture: UNLOCK_SPACE.furniture.size })
+export const SPACE_SIZE = Object.freeze({ look: UNLOCK_SPACE.look.size, property: UNLOCK_SPACE.property.size, furniture: UNLOCK_SPACE.furniture.size, car: UNLOCK_SPACE.car.size })
 export type Space = keyof typeof SPACE_SIZE
 /**
  * Where the shops number their lines in each space (agreed with the progression and customizer threads): worn lines

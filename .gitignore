@@ -25,6 +25,9 @@ dist-ssr
 dist-pilot
 # The installable copy for a phone (npm run build:web, tools/web/pwa.mjs)
 dist-web
+# The apps' page folder: the page and the speech pack inside every app (tools/web/speechPack.mjs app,
+# src-tauri/tauri.speech.conf.json)
+dist-app
 
 # Rust build output of the native crates (their wasm is committed as generated .ts modules)
 native/*/target

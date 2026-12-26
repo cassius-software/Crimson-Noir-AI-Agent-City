@@ -19,8 +19,9 @@ import { test } from 'node:test'
 import type { SiteFetch } from './siteModel.ts'
 import { SITE_DIR, siteUrl } from './siteModel.ts'
 import {
-  SERVED_DIRS, SPEECH_CACHE, SPEECH_DIR, SPEECH_MANIFEST, SPEECH_PACK, fetchSpeechFile, parseSpeechManifest, speechBytes, speechFile, speechManifestText,
-  speechOffered, speechPath, speechSize, speechStore, type CachesLike, type SpeechFile, type SpeechPackPin,
+  APP_NO_SPEECH, APP_SPEECH_FILES, SERVED_DIRS, SPEECH_CACHE, SPEECH_DIR, SPEECH_MANIFEST, SPEECH_PACK, fetchSpeechFile,
+  parseSpeechManifest, speechBytes, speechFile, speechFrom, speechManifestText, speechOffered, speechPath, speechSize,
+  speechStore, type CachesLike, type SpeechFile, type SpeechPackPin,
 } from './speechPack.ts'
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -95,6 +96,24 @@ test('the size, the folder and the paths: 41 MB in all, speech/ beside models/, 
   // The page names no address the pack comes from: where the files are fetched from is the tool's to know.
   const src = read('./speechPack.ts')
   assert.doesNotMatch(src, /https?:\/\//, 'no address in the page\'s source')
+})
+
+const FROM_TEST = 'where a page gets the pack: the web copy from its site; an app from inside itself, by its own fetch '
+  + 'over http and through the shell elsewhere; nothing else'
+test(FROM_TEST, () => {
+  assert.equal(speechFrom(false, 'https:', true), 'site', 'the web copy')
+  assert.equal(speechFrom(false, 'http:', true), 'site', 'the web copy served on this machine')
+  assert.equal(speechFrom(false, 'http:', false), null, 'a preview, the NixOS launcher\'s page: no manifest link')
+  assert.equal(speechFrom(false, 'file:', true), null, 'a file opened alone')
+  assert.equal(speechFrom(true, 'http:', false), 'app', 'Windows and Android (http://tauri.localhost)')
+  assert.equal(speechFrom(true, 'https:', false), 'app')
+  assert.equal(speechFrom(true, 'tauri:', false), 'shell', 'macOS, Linux and iOS (tauri://localhost)')
+  assert.equal(speechFrom(true, 'tauri:', true), 'shell', 'a manifest link changes nothing in an app')
+  // What the shell lends, and what it says where it carries none (src-tauri/src/speech_pack.rs; desktopShell.test.ts
+  // holds that file's list and sentence to these).
+  assert.deepEqual([...APP_SPEECH_FILES], ['manifest.json', ...SPEECH_PACK.files.map((f) => f.file)])
+  assert.ok(Object.isFrozen(APP_SPEECH_FILES))
+  assert.equal(APP_NO_SPEECH, 'this build of the app carries no speech pack')
 })
 
 test('the manifest offers only exactly the pin', () => {

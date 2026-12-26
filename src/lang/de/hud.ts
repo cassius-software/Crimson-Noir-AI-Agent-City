@@ -12,6 +12,7 @@ import type { Translation } from '../catalog.ts'
 
 export const hud = {
   enterVehicle: ['Einsteigen', '05aqrq5'],
+  garage: ['Garage', '1ia81ho'],
   browse: ['{shop} ansehen', '0c9yuup'],
   furnish: ['{home} einrichten', '1g9rb7l'],
   forSale: ['Zu verkaufen: {home}', '1kgqsho'],

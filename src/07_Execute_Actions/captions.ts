@@ -32,7 +32,8 @@ export type SoundPhase = 'start' | 'change' | 'stop'
  * at clock time `t` (seconds); NaN for both when the sound has no place (the cabin, the chime), which the track then
  * shows as text alone. `text` is a speaker's exact words, `label` a display name the host supplies (a skill bearer's
  * label, a peer's name, a ping's label, the title of the skill a chime confirms or what it refused), `agent` the
- * speaker's number, and `detail` the kind's own word: engine 'approaching' | 'passing' | 'up' | 'down' | 'idle', murmur
+ * speaker's number, and `detail` the kind's own word: engine 'approaching' | 'passing' | 'up' | 'down' | 'idle' |
+ * 'starting' | 'door' | 'crackle' | 'air', tyres 'squeal' (their roll has none), murmur
  * 'quiet' | 'busy', walk-signal 'ns' | 'ew', speech 'muffled' | 'clear', chime 'success' | 'critical' | 'refused'.
  */
 export interface CaptionEvent {
@@ -192,10 +193,14 @@ export function soundText(e: CaptionEvent): string {
         case 'up': return '[car shifting up]'
         case 'down': return '[car shifting down]'
         case 'idle': return '[car idling]'
+        case 'starting': return '[car starting]'
+        case 'door': return '[car door]'
+        case 'crackle': return '[exhaust crackling]'
+        case 'air': return '[air brakes]'
         default: return e.phase === 'start' ? '[car nearby]' : ''
       }
     case 'tyres':
-      return e.phase === 'stop' ? '' : '[tyre noise]'
+      return e.phase === 'stop' ? '' : e.detail === 'squeal' ? '[tyres squealing]' : '[tyre noise]'
     case 'murmur':
       if (e.phase === 'stop') return ''
       return e.detail === 'busy' ? '[crowd murmur, busy]' : e.detail === 'quiet' ? '[crowd murmur, quiet]' : e.phase === 'start' ? '[crowd murmur]' : ''

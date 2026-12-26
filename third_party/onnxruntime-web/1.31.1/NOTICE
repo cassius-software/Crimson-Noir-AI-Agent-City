@@ -18,6 +18,12 @@ This directory records the runtime the page's own speech recogniser runs its mod
   ort-wasm-simd-threaded.wasm   14848852 bytes, sha256 4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d
   (SHA256SUMS beside this file has the same line)
 
+- The same module is carried inside the apps as part of their page: tools/web/speechPack.mjs app writes it, with the
+  same check, into the app's page folder (dist-app/speech/, beside the page file, with the four texts above under the
+  same names), and src-tauri/tauri.speech.conf.json builds the app from that folder and puts the four texts beside the
+  app among its resources (licenses/speech/). The project's workflows build every app that way (tools/build/matrix.mjs
+  --speech, .github/workflows/windows-app.yml); an app built without the pack's folder carries none.
+
 Licence: MIT. Copyright (c) Microsoft Corporation. The npm package carries no licence file of its own (its
 package.json says MIT); LICENSE and ThirdPartyNotices.txt here are the files of the same names at the tag v1.31.1 of
 the project's repository (github.com/microsoft/onnxruntime), byte for byte. ThirdPartyNotices.txt lists the

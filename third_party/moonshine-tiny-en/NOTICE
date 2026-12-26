@@ -10,6 +10,14 @@ with tokens.json, this NOTICE and LICENSE beside them. The page fetches them fro
 open, checks the same sizes and SHA-256, and runs them in a worker that fetches nothing (its network is held to the
 page's own site and this machine). No audio leaves the device.
 
+The same files are carried inside the apps as part of their page: tools/web/speechPack.mjs app writes them, with the
+same check, into the app's page folder (dist-app/speech/, beside the page file, with this NOTICE and LICENSE as
+MODEL-NOTICE and MODEL-LICENSE), and src-tauri/tauri.speech.conf.json builds the app from that folder and puts the
+same two texts beside the app among its resources (licenses/speech/). The project's workflows build every app that
+way (tools/build/matrix.mjs --speech, .github/workflows/windows-app.yml); an app built without the pack's folder
+carries none. In an app the page reads the files from its own folder where it can, and otherwise through the app's
+shell, which lends exactly these files, read only (src-tauri/src/speech.rs).
+
   encoder_model.onnx           7937661 bytes, sha256 c6fc4b7bc5af75c0591fd157a1f3829b533d18e9769a888fd95a62e470dd4f4a
   decoder_model_merged.onnx   20243286 bytes, sha256 eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367
   tokens.json                   307261 bytes, sha256 23a600089d29502c8966c95cb1b6318e015bbaf23e130fab6f4bb078402c9420

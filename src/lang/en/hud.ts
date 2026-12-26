@@ -13,6 +13,11 @@
 export const hud = {
   /** A chip by a parked car's door, after the key's symbol: get in. */
   enterVehicle: 'Enter vehicle',
+  /**
+   * A button at the wheel of a car that stands still, after the key's symbol where there is one: opens the Garage, the
+   * card where the car is restyled (paint, wheels, body parts). The same word as the Menu's item (menu.ts garage).
+   */
+  garage: 'Garage',
   /** A button inside a shop: opens its catalogue. {shop} is the shop's name, drawn bold. */
   browse: 'Browse {shop}',
   /** A button inside the player's own home: opens its furnishing view. {home} is the home's name, drawn bold. */

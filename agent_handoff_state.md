@@ -5,7 +5,11 @@ Written under the operator's Phase 13 protocol ("if you approach limits, write y
 
 ## Where things stand (updated as work lands)
 
-- The second stable beta (2026-12): the product version is 1.2.0-stable-beta, for the release tag
+- The third stable beta (2026-12): the product version is 1.3.0-stable-beta, for the release tag
+  `v1.3.0-stable-beta`. The owner asked for it on 2026-12-23, because `v1.2.0-stable-beta` is silent in a browser
+  (the first entry under Fixed in `CHANGELOG.md`). The number is the release thread's choice and sorts above every
+  earlier tag, and the release is made the same way as the second.
+- The second stable beta (2026-12): the product version was then 1.2.0-stable-beta, for the release tag
   `v1.2.0-stable-beta` (the owner's choice, 2026-12-20; it sorts above every earlier tag). `CHANGELOG.md` lists what it
   holds under that heading, and the release's notes say what CI showed on the tagged commit. The tag is made by
   `build-release.yml` ("Run workflow" with the tag as its input) on the owner's word, never by an agent on its own.

@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: MIT
 // Auxiliary tooling of Crimson Noir OS / Agent City, open source under the MIT License (LICENSES/MIT.txt).
 /**
- * Why does this file exist? It puts the speech pack beside the web copy (dist-web/speech/): the four files the page's
+ * Why does this file exist? It puts the speech pack beside the web copy (dist-web/speech/), and inside every app (the
+ * apps' page folder dist-app/, which tauri.speech.conf.json embeds in each app): the four files the page's
  * own speech recogniser runs (src/09_Cognition/speechPack.ts SPEECH_PACK: the runtime's WebAssembly module, the
  * model's encoder and decoder, its vocabulary), with a manifest that names exactly the page's pin and the licences of
  * the model and the runtime beside them. The pack is what lets the microphone understand words in any browser that
@@ -27,6 +28,13 @@
  *   node tools/web/speechPack.mjs place --from <dir> --out dist-web
  *                                                             the same check while copying them into dist-web/speech/,
  *                                                             then manifest.json and the licences beside them
+ *   node tools/web/speechPack.mjs app --from dist --speech <dir> --out dist-app
+ *                                                             the page folder every app is built from: the plain page
+ *                                                             (dist/index.html, never the web copy's) and speech/
+ *                                                             written as place writes it (appPack;
+ *                                                             src-tauri/tauri.speech.conf.json builds from it)
+ *   node tools/web/speechPack.mjs config <file>...            prints the Tauri configs merged into one JSON as Tauri
+ *                                                             merges each --config (for TAURI_CONFIG, which takes one)
  *   node tools/web/speechPack.mjs read --from <dir> <clip.wav>...
  *                                                             reads 16-bit PCM WAV clips with the pack, under Node,
  *                                                             through the page's own detector, tap and reader, and
@@ -35,12 +43,14 @@
  *   node tools/web/speechPack.mjs tokens <tokenizer.json>     writes third_party/moonshine-tiny-en/tokens.json from
  *                                                             the model's tokenizer file (once per model)
  * Nothing is written unless every byte matches: a copy goes to a .part file, renamed into place once its hash is right.
- * What breaks if it is removed? The web copy serves no speech pack, so the microphone understands words only where
- * the browser brings its own on-device recogniser (not on a phone, not in Safari).
+ * What breaks if it is removed? The web copy serves no speech pack and the apps carry none, so the microphone
+ * understands words only where the browser brings its own on-device recogniser (not on a phone, not in Safari).
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
@@ -182,15 +192,21 @@ export function checkPack({ from, root = ROOT }) {
 }
 
 /**
- * Copies the pack into `<out>/speech/` while checking it, then writes the manifest and the licences beside it.
- * Refuses a folder that is not the web copy (its index.html names no web app manifest: dist/ never gets a pack) and
- * leaves nothing behind when a check fails. Resolves to the files written, relative to `out`.
+ * Whether a page's HTML links a web app manifest: a `<link>` element whose rel is manifest, as tools/web/pwa.mjs writes
+ * into the web copy's page. The bare text is not enough: every built page's own script asks for that link by name
+ * (App.tsx), so the words `rel="manifest"` are in the plain page too.
  */
-export function placePack({ from, out, root = ROOT }) {
-  const page = join(out, 'index.html')
-  if (!existsSync(page) || !readFileSync(page, 'utf8').includes('rel="manifest"')) {
-    throw new Error(`${out} is not the web copy (tools/web/pwa.mjs writes it): the speech pack goes beside that page only`)
-  }
+export function linksManifest(html) {
+  return /<link\b[^>]*\brel\s*=\s*["']?manifest["'\s/>]/i.test(html)
+}
+
+/**
+ * The one writer of a speech/ folder, for the web copy (placePack) and the apps (appPack): the folder `<out>/speech/`
+ * is cleared, the four files are checked against the pin byte for byte (nothing is written when one is not the pin's)
+ * and written, then the manifest that names exactly the pin and the six licences. Resolves to the files written,
+ * relative to `out`.
+ */
+function writePack({ from, out, root }) {
   const dir = join(out, SPEECH_DIR)
   rmSync(dir, { recursive: true, force: true })
   const bytes = checkPack({ from, root })
@@ -207,6 +223,56 @@ export function placePack({ from, out, root = ROOT }) {
     written.push(name)
   }
   return written.map((f) => `${SPEECH_DIR}${f}`)
+}
+
+/**
+ * Copies the pack into `<out>/speech/` while checking it, then writes the manifest and the licences beside it.
+ * Refuses a folder that is not the web copy (its index.html names no web app manifest: dist/ never gets a pack) and
+ * leaves nothing behind when a check fails. Resolves to the files written, relative to `out`.
+ */
+export function placePack({ from, out, root = ROOT }) {
+  const page = join(out, 'index.html')
+  if (!existsSync(page) || !linksManifest(readFileSync(page, 'utf8'))) {
+    throw new Error(`${out} is not the web copy (tools/web/pwa.mjs writes it): the speech pack goes beside that page `
+      + 'only')
+  }
+  return writePack({ from, out, root })
+}
+
+/**
+ * The page folder every app is built from (dist-app/, src-tauri/tauri.speech.conf.json's frontendDist): the built page
+ * from `page` (dist/, which holds the page alone: tools/verify/page_dist.mjs) and the pack from `from` beside it, in
+ * speech/, through the web copy's own writer (writePack: every byte checked against the pin first). Refuses a page
+ * that links a web app manifest (the web copy's, which tools/web/pwa.mjs makes for a browser: an app's page is the
+ * plain build), a page folder that holds anything but the page, and `out` being the page folder itself. `out` is made
+ * afresh, so nothing of an older build stays, and nothing is left when a check fails. Resolves to the files written,
+ * relative to `out`.
+ */
+export function appPack({ page, from, out, root = ROOT }) {
+  const html = join(page, 'index.html')
+  if (!existsSync(html)) throw new Error(`${page} holds no built page (npm run build writes dist/index.html)`)
+  if (linksManifest(readFileSync(html, 'utf8'))) {
+    throw new Error(`${html} links a web app manifest: that is the web copy's page, and an app is built from the plain `
+      + 'page (dist/)')
+  }
+  const others = readdirSync(page).filter((n) => n !== 'index.html')
+  if (others.length) {
+    throw new Error(`${page} holds more than the page (${others.join(', ')}): an app's page folder is the page and its `
+      + 'speech pack alone')
+  }
+  if (resolve(out) === resolve(page)) {
+    throw new Error(`${out} is the page's own folder: the app's page folder is a folder of its own (dist-app)`)
+  }
+  rmSync(out, { recursive: true, force: true })
+  try {
+    mkdirSync(out, { recursive: true })
+    const written = writePack({ from, out, root })
+    copyFileSync(html, join(out, 'index.html'))
+    return ['index.html', ...written]
+  } catch (e) {
+    rmSync(out, { recursive: true, force: true })
+    throw e
+  }
 }
 
 /** A WAV file's first channel and its rate: 8, 16, 24 or 32-bit integer or 32 or 64-bit float samples, plain or
@@ -289,6 +355,31 @@ export async function readClips({ from, clips, root = ROOT }) {
   return out
 }
 
+/**
+ * `patch` merged into `target` as Tauri merges each --config into the app's configuration (a JSON merge patch, RFC
+ * 7396): objects merge key by key, null removes a key, anything else (an array among them) replaces what was there.
+ * Neither argument is changed.
+ */
+export function mergePatch(target, patch) {
+  const object = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+  if (!object(patch)) return patch
+  const out = object(target) ? { ...target } : {}
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete out[k]
+    else out[k] = mergePatch(out[k], v)
+  }
+  return out
+}
+
+/**
+ * The Tauri configs in `files` merged in order into one (mergePatch), for a build that takes a single JSON in
+ * TAURI_CONFIG rather than one --config each (native-e2e.yml's cargo build: the tiny model's overlay and the speech
+ * pack's).
+ */
+export function mergedConfig(files) {
+  return files.reduce((all, f) => mergePatch(all, JSON.parse(readFileSync(f, 'utf8'))), {})
+}
+
 /** Whether every word of `expect` is in `text`, in any order, letters and digits only, any case. */
 export function saysAll(text, expect) {
   const words = (s) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
@@ -332,6 +423,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(`speechPack: the pack is the pin's (${SPEECH_PACK.id}: ${SPEECH_PACK.files.map((f) => `${f.file} ${f.bytes}`).join(', ')})`)
     } else if (command === 'place') {
       console.log(`speechPack: ${placePack({ from: need('from'), out: need('out') }).join(', ')}`)
+    } else if (command === 'config') {
+      const files = process.argv.slice(3).map((f) => resolve(f))
+      if (!files.length) { console.error('speechPack: config <tauri config file>...'); process.exit(2) }
+      console.log(JSON.stringify(mergedConfig(files)))
+    } else if (command === 'app') {
+      const out = need('out')
+      console.log(`speechPack: ${appPack({ page: need('from'), from: need('speech'), out }).join(', ')} in ${out}`)
     } else if (command === 'read') {
       const flags = new Set(['--from', '--expect'])
       const clips = process.argv.slice(3).filter((a, i, all) => !a.startsWith('--') && !flags.has(all[i - 1]))
@@ -348,7 +446,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (!file) { console.error('speechPack: tokens <tokenizer.json>'); process.exit(2) }
       console.log(`speechPack: ${JSON.stringify(writeTokens(resolve(file)))}`)
     } else {
-      console.error('usage: node tools/web/speechPack.mjs pin | fetch --to <dir> | unpack --tarball <file> --to <dir> | check --from <dir> | place --from <dir> --out dist-web | read --from <dir> [--expect "<words>"] <clip.wav>... | tokens <tokenizer.json>')
+      console.error('usage: node tools/web/speechPack.mjs pin | fetch --to <dir> | unpack --tarball <file> --to <dir> '
+        + '| check --from <dir> | place --from <dir> --out dist-web | app --from dist --speech <dir> --out dist-app | '
+        + 'config <tauri config file>... | read --from <dir> [--expect "<words>"] <clip.wav>... '
+        + '| tokens <tokenizer.json>')
       process.exit(2)
     }
   } catch (e) {

@@ -76,6 +76,7 @@ test('every English line of the HUD, word for word as it was drawn before', () =
   const cam = (fps: number, shutterS: number, ndStops: number): CameraStats => ({ fps, shutterS, ndStops } as CameraStats)
   const want: [MsgKey, Record<string, string | number>, string][] = [
     ['hud.enterVehicle', {}, 'Enter vehicle'],
+    ['hud.garage', {}, 'Garage'],
     ['hud.browse', { shop: 'Corner Books' }, 'Browse Corner Books'],
     ['hud.furnish', { home: 'Harbour Loft' }, 'Furnish Harbour Loft'],
     ['hud.forSale', { home: 'Harbour Loft' }, 'For sale: Harbour Loft'],

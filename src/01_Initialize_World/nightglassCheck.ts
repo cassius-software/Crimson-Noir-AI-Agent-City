@@ -4,7 +4,7 @@
 /**
  * Why does this file exist? It is the page side of the browser check (design section 14.2): what runs in a real
  * browser's WebGPU while tools/browser/nightglass.mjs runs the same scenes on the reference renderer in Node and
- * compares. runOnGpu() asks for the adapter and a device (the features the adapter offers among float32-filterable
+ * compares. runOnGpu() asks for the adapter and a device (every feature the adapter offers among float32-filterable
  * and depth-clip-control, default limits), prepares it for Nightglass (prepareNightglassGpu, whose refusal ends the
  * run), compiles the corpus (every module lowered to WGSL, each module's compilation messages read, every pipeline
  * made with layout 'auto', all in parallel), then runs each scene of nightglassScenes.ts on webgpuBackend() inside a
@@ -14,7 +14,10 @@
  * The file also holds what the page and the Node side must agree on: the paths results are posted to, the time a
  * scene may take, the descriptor a corpus entry's pipeline is made with, and the scenes the check runs and reports
  * but does not count on an adapter with a known fault outside the ledger (DEFERRED, with the evidence, and pinned to
- * the words that fault changes and the values it gives: anything else wrong in such a scene still fails).
+ * the words that fault changes and the values it gives: anything else wrong in such a scene still fails), and which
+ * of a scene's pictures are left out of the comparison because the adapter does not offer the feature they need
+ * (unopened: a picture whose feature the adapter offers is always compared, so a page that did not open the device
+ * with that feature fails instead of skipping it).
  * What breaks if it is removed? The browser check would have no page: nothing would run the WebGPU back end on a real
  * GPU or hand the lowered WGSL to a real compiler, and a back end, lowering or browser change that draws wrong would
  * be found on a phone instead of in CI.
@@ -35,7 +38,7 @@ import type { ColorOutput, VertexFormat, WgslOut } from '../07_Execute_Actions/t
 import { compilationLines, refusalReason } from './gpuPipelines.ts'
 import { compareOutput, packOutput } from './nightglassCompare.ts'
 import type { ImageTolerance, SceneOutput, ScenePicture } from './nightglassCompare.ts'
-import { prepareNightglassGpu, webgpuBackend } from './nightglassGpu.ts'
+import { nightglassFeatures, prepareNightglassGpu, webgpuBackend } from './nightglassGpu.ts'
 import type { NightglassGpuFacts } from './nightglassGpu.ts'
 import { FORMAT_MAP } from './nightglassPlan.ts'
 import { SCENES, corpus } from './nightglassScenes.ts'
@@ -61,8 +64,13 @@ export interface CheckInfo {
   /** The adapter in one line (gpuDevice.ts adapterLine), e.g. "google / swiftshader". */
   readonly adapter: string
   readonly kind: string
-  /** Nightglass's optional abilities the device has. */
+  /** Nightglass's optional abilities the device has (what the page opened it with). */
   readonly features: readonly string[]
+  /**
+   * Nightglass's optional abilities the adapter offers. The page opens the device with every one of them, so one here
+   * and not in `features` is the page's fault, and unopened does not let the pictures that need it drop out.
+   */
+  readonly offered: readonly string[]
   /** P5: fine derivatives tell the lanes of a quad apart. */
   readonly fine: boolean
   /**
@@ -158,6 +166,26 @@ export function deferralOf(scene: string, adapter: string): Deferral | null {
 const hex = (w: number): string => `0x${(w >>> 0).toString(16).padStart(8, '0')}`
 
 /**
+ * A scene's reference run without the pictures it makes only with a feature the adapter does not offer (Scene
+ * `needs`; `features`, the device's, and `offered`, the adapter's, as the page's info lists them, or null when the
+ * page said nothing), and those pictures, each with the feature it needs: the page could not draw them, so they are
+ * not compared, and the check says so. Every other picture is compared. A picture whose feature the adapter offers is
+ * compared even when the device lacks it (the page should have opened the device with it), so it fails as missing,
+ * and `unasked` names those features for the line: a page that stops asking for a feature cannot make the pictures
+ * that need it drop out of the check.
+ */
+export function unopened(
+  scene: Scene, ref: SceneOutput, features: readonly string[] | null, offered: readonly string[] | null,
+): { readonly ref: SceneOutput; readonly skipped: readonly string[]; readonly unasked: readonly string[] } {
+  const needs = scene.needs ?? {}
+  const lacks = (name: string): boolean => features !== null && Object.hasOwn(needs, name) && !features.includes(needs[name])
+  const left = (name: string): boolean => lacks(name) && !(offered ?? []).includes(needs[name])
+  const skipped = ref.pictures.filter((p) => left(p.name)).map((p) => `${p.name} (needs ${needs[p.name]})`)
+  const unasked = [...new Set(ref.pictures.filter((p) => lacks(p.name) && !left(p.name)).map((p) => needs[p.name]))]
+  return { ref: skipped.length === 0 ? ref : { pictures: ref.pictures.filter((p) => !left(p.name)), words: ref.words }, skipped, unasked }
+}
+
+/**
  * Why a run of a deferred scene goes beyond the deferral's known fault, in words, or null when that fault explains
  * every difference. Each of the deferral's words must hold the reference's value or the known one; then, with those
  * words put back to the reference's, every picture and every word of the run must match the reference as it must on
@@ -208,9 +236,10 @@ export interface EntryModule {
 
 /**
  * The pipeline a corpus entry is made into, with layout 'auto' (so the WGSL alone decides the layout), or null for a
- * module compiled on its own. A render entry's buffers, attachments and depth are the back end's own reading
+ * module compiled on its own. A render entry's buffers, attachments, depth and samples are the back end's own reading
  * (nightglassGpu.ts createRenderPipeline): stride 0 for a buffer with no attributes, trailing empty attachments
- * trimmed, a strip with no index format.
+ * trimmed, a strip with no index format. A pipeline that keeps depth unclipped is made clipped here: the corpus is
+ * compiled on any device, and the feature that pipeline needs only changes its rasterisation, not its WGSL.
  */
 export function corpusPipeline(e: CorpusEntry, modules: readonly EntryModule[]): { readonly kind: 'compute'; readonly desc: GPUComputePipelineDescriptor } | { readonly kind: 'render'; readonly desc: GPURenderPipelineDescriptor } | null {
   if (e.kind === 'module') return null
@@ -228,6 +257,7 @@ export function corpusPipeline(e: CorpusEntry, modules: readonly EntryModule[]):
       })),
     },
     primitive: { topology: e.topology === 'triangle-strip' ? 'triangle-strip' : 'triangle-list' },
+    multisample: { count: e.samples ?? 1 },
   }
   if (e.depth !== undefined) desc.depthStencil = { format: FORMAT_MAP[e.depth.format] as GPUTextureFormat, depthWriteEnabled: e.depth.write ?? false, depthCompare: e.depth.compare ?? 'always' }
   if (modules[1] !== undefined) {
@@ -398,7 +428,7 @@ export async function runOnGpu(options: RunOptions): Promise<void> {
       await error(`prepare refused the device: ${facts.refused}`)
       return
     }
-    const info: CheckInfo = { adapter: facts.line, kind: facts.kind, features: facts.features, fine: facts.fine, startedMs, adapterMs, deviceMs, preparedMs: ms() }
+    const info: CheckInfo = { adapter: facts.line, kind: facts.kind, features: facts.features, offered: nightglassFeatures(adapter.features), fine: facts.fine, startedMs, adapterMs, deviceMs, preparedMs: ms() }
     await shown(await post(CHECK_PATHS.info, JSON.stringify(info)), show)
     if (options.noCorpus !== true) {
       phase = 'corpus'

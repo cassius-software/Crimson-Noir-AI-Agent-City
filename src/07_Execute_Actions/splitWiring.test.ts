@@ -53,7 +53,7 @@ test('wiring: a seat, a head and a control set per player; the pinned step reque
   const ctor = between(src, '  private constructor(p: {', '  static async create(')
   assert.match(ctor, /this\.input\.setPlayers\(players\)/)
   assert.match(ctor, /p\.sim\.setPlayers\(controls\)/, 'their records ride every step request')
-  assert.match(ctor, /new Soundscape\(\{ context: share, space: 'head', voices: SPLIT\.voices, beds: SPLIT\.beds \}\)/, 'Design B per player')
+  assert.match(ctor, /new Soundscape\(\{ context: share, space: 'head', voices: SPLIT\.voices, beds: SPLIT\.beds, small \}\)/, 'Design B per player (each voiced for the page\'s one output: small)')
   assert.match(ctor, /const share = players > 1 \? sharedAudioContext\(\) : null/, 'one shared context, only when split')
   const frame = between(src, '  frame(nowMs: number): void {', '  /** One drawn frame')
   assert.match(frame, /readControls\(input, driving >= 0, foot, drive\)/, 'player 1 through controls.ts')
