@@ -1957,7 +1957,7 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   and teal. A dye is on the head's hair alone and does not grey with the age; the brows and the beard stay dark brown.
   A **Highlights** row lays a second colour, any of the sixteen from the **Highlight colour** row, over any style:
   streaks (twenty-two round the head), wide streaks (ten), front pieces (the two locks beside the face), split (the
-  left half), crown (the top, fading at the temples) and dipped ends (the last few centimetres of a longer style). The
+  left half), crown (the top, fading at the temples) and dipped ends (the lower part of a longer style, fading in). The
   streaks are of uneven widths, blend to their own average as the person walks away, and meet at the crown without
   shimmer. Both crowds draw the dyes and the highlights; the eyes are the near body's. At the console: `look iris
   hazel`, `look irisLeft light blue`, `look hairColour teal`, `look highlight dipped ends`, `look highlightColour rose`.

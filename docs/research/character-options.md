@@ -61,7 +61,7 @@ ten of its tones [11].
 | Blush | A pale pink laid plainly on deep skin reads as chalk | Each pigment is first dimmed to no more than twice the skin's own brightness, then laid a little more strongly on deeper skin |
 
 The eye and blush findings are the review's own calculations, not published results. The game lays blush more
-strongly than the review suggested, about 0.29 on the lightest reference tone to 0.45 on the deepest, where 1 would
+strongly than the review suggested, about 0.28 on the lightest reference tone to 0.40 on the deepest, where 1 would
 hide the skin. That is judgement.
 
 A study of 763 women in four groups found that raters usually chose the face with more contrast between features and

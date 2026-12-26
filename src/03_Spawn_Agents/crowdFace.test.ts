@@ -21,10 +21,10 @@ import { crowdHash } from './crowdBody.ts'
 import { FACE_INCLUDES, FACE_WGSL } from './crowdFace.ts'
 import {
   BIRTHMARKS, BIRTHMARK_TINTS, BLUSH_PLACES, BLUSH_STRENGTH, EYE_PAINT, FACE_FRAME, HIGHLIGHT_PAINT, LIP_BARE, MOLE_COVER, MOLE_RADIUS, MOLE_SPOTS,
-  SCAR_BROWS, SCAR_LINES, STUDS, STUD_METALNESS, birthmarkSwatch, blushSwatch, linearOf, lipSwatch, lumaOf, mixOf, moleSwatch, restOf, scarSwatch, swatchOf, tintOf,
+  SCAR_BROWS, SCAR_LINES, STUDS, STUD_METALNESS, birthmarkSwatch, blushSwatch, hangAt, linearOf, lipSwatch, lumaOf, mixOf, moleSwatch, restOf, scarSwatch, swatchOf, tintOf,
   type FacePoint,
 } from './faceMarks.ts'
-import { BONE, FACE, HAIRLINE, PIECE, SLOT, humanoidMesh } from './humanoid.ts'
+import { BONE, FACE, FACE_NEUTRAL, HAIRLINE, PIECE, SHAPE_NEUTRAL, SLOT, faceRings, humanoidMesh } from './humanoid.ts'
 import {
   BIRTHMARK_TONE, BLUSH_PLACE, EAR_STUDS, EYE_MAKEUP, HIGHLIGHT, LIP_FINISH_COVER, LOOK_COLOUR_NAMES, LOOK_FIELD, LOOK_PALETTE, NOSE_STUD, SCAR_TONE, STUD_ROUGHNESS, WARDROBE,
   type LookSlot,
@@ -435,6 +435,46 @@ test('streaks and wide streaks: separate stripes round the head of uneven widths
   assert.ok(mean(HIGHLIGHT.wideStreaks, 0.0002) > mean(HIGHLIGHT.streaks, 0.0002))
 })
 
+test('on the long hair and a tail the stripes run straight down with the lock, a bob and a bun have their own, and the long hair\'s front pieces go on down its front', () => {
+  const front = faceRings(0, SHAPE_NEUTRAL, FACE_NEUTRAL, false), side = faceRings(0, SHAPE_NEUTRAL, FACE_NEUTRAL, true)
+  const { hang } = HIGHLIGHT_PAINT
+  for (const [piece, rows] of [[PIECE.LONG_HAIR, hang.longHair], [PIECE.BOB, hang.bob], [PIECE.PONYTAIL, hang.ponytail], [PIECE.BUN, hang.bun]] as const) {
+    const rings = front.flatMap((r, i) => (r.piece === piece ? [{ y: r.y, rx: (r.right - r.left) / 2, z: (side[i].left + side[i].right) / 2, rz: (side[i].right - side[i].left) / 2 }] : []))
+    assert.ok(rings.length >= 3, 'the rings were read')
+    if (rows.length > 1) for (const r of rings) {
+      const [behind, wide] = hangAt(rows, r.y)
+      // The bob's rings are deeper behind their centre than before it: its centre is where the two halves meet.
+      if (piece !== PIECE.BOB) assert.ok(Math.abs(behind + r.z) < 0.002, `${piece} at ${r.y}: its centre is ${(-r.z).toFixed(3)} back, not ${behind.toFixed(3)}`)
+      if (piece !== PIECE.BOB) assert.ok(Math.abs(wide - r.rx / r.rz) < 0.1, `${piece} at ${r.y}: ${(r.rx / r.rz).toFixed(2)} times wider than deep, not ${wide.toFixed(2)}`)
+    }
+    if (piece === PIECE.BOB) continue
+    // A column of the loft is one angle on every ring: it keeps its colour from the first ring to the last, between them too.
+    for (const kind of [HIGHLIGHT.streaks, HIGHLIGHT.wideStreaks]) {
+      let bent = 0, lit = 0
+      for (let k = 0; k < 360; k++) {
+        const th = ((k + 0.5) * Math.PI) / 180, seen: number[] = []
+        for (let i = 1; i < rings.length; i++) for (const t of [0, 0.5, 1]) {
+          const mix = (a: number, b: number) => a + (b - a) * t, a = rings[i - 1], b = rings[i]
+          seen.push(share(kind, [mix(a.rx, b.rx) * Math.sin(th), mix(a.y, b.y), mix(a.z, b.z) + mix(a.rz, b.rz) * Math.cos(th)], piece, 0.0002))
+        }
+        if (Math.max(...seen) - Math.min(...seen) > 0.4) bent++
+        if (seen[0] > 0.4) lit++
+      }
+      // A tail is drawn as if as deep as it is wide: a millimetre's drift at a stripe's edge. A bun is a coil, its stripes too.
+      if (piece !== PIECE.BUN) assert.ok(bent < (piece === PIECE.LONG_HAIR ? 26 : 90), `piece ${piece}: ${bent} of 360 columns change colour on the way down`)
+      assert.ok(lit > 40 && lit < 220, `piece ${piece}: ${lit} of 360 columns take the second colour`)
+    }
+  }
+  // The front pieces: beside the neck on both sides, all the way down, and not at the back.
+  for (const y of [1.62, 1.5, 1.4]) for (const s of [-1, 1]) {
+    const [behind, wide] = hangAt(hang.longHair, y), rx = 0.11
+    const at = (th: number): V3 => [s * rx * Math.sin(th), y, -behind + (rx / wide) * Math.cos(th)]
+    assert.equal(share(HIGHLIGHT.frontPieces, at(0.6), PIECE.LONG_HAIR), 1)
+    assert.equal(share(HIGHLIGHT.frontPieces, at(2.5), PIECE.LONG_HAIR), 0)
+  }
+  for (const piece of [PIECE.PONYTAIL, PIECE.BUN]) assert.equal(share(HIGHLIGHT.frontPieces, [0.02, 1.68, -0.1], piece), 0, 'gathered hair has none')
+})
+
 test('FACE_INCLUDES: every faceX( and crowdHash( call in each function is an include of it (transitively), every include is a function, and the three the crowd calls reach them all', () => {
   const parts = new Map([...FACE_WGSL.matchAll(/fn (\w+)\(/g)].map((m, i, all) => [m[1], FACE_WGSL.slice(m.index, all[i + 1]?.index ?? FACE_WGSL.length)]))
   assert.deepEqual([...parts.keys()], ['faceOval', 'faceLine', 'faceTint', 'faceScar', 'faceSkin', 'faceHair'])
@@ -466,5 +506,5 @@ test('source hygiene: the WGSL uses nothing wgslHost.ts or a GPU compiler would 
   assert.doesNotMatch(FACE_WGSL, /\blet \w+=array</, 'an array indexed at run time is a var')
   assert.equal([...FACE_WGSL.matchAll(/\bpow\(max\(/g)].length, [...FACE_WGSL.matchAll(/\bpow\(/g)].length)
   for (const m of FACE_WGSL.matchAll(/\bsqrt\((\w+)/g)) assert.ok(m[1] === 'ys' || m[1] === 'max', `sqrt of ${m[1]}: never of a negative`)
-  assert.ok(FACE_WGSL.length < 5_600, `the module is ${FACE_WGSL.length} characters: the near fragment has room for about 16 thousand more (shadowShaders.test.ts NEAR_TARGET)`)
+  assert.ok(FACE_WGSL.length < 6_200, `the module is ${FACE_WGSL.length} characters: the near fragment has room for about 16 thousand more (shadowShaders.test.ts NEAR_TARGET)`)
 })

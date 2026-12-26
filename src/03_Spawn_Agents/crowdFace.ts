@@ -23,7 +23,7 @@ import { crowdHash } from './crowdBody.ts'
 import {
   BIRTHMARKS, BIRTHMARK_COVER, BIRTHMARK_EDGE, BIRTHMARK_TINTS, BIRTHMARK_WAVES, BLUSH_PLACES, BLUSH_STRENGTH, EYE_PAINT, FACE_FRAME, HIGHLIGHT_PAINT, LUMA,
   MOLE_COVER, MOLE_PIXELS, MOLE_RADIUS, MOLE_SPOTS, MOLE_TINT, SCAR_COVER, SCAR_DARKER, SCAR_HALF_WIDTH, SCAR_LIGHTER, SCAR_LINES, SCAR_SPLIT, SCAR_TAPER, STUDS, STUD_PIXELS,
-  type SkinTint,
+  type HangRow, type SkinTint,
 } from './faceMarks.ts'
 import { BONE, PIECE, SLOT } from './humanoid.ts'
 import { BLUSH_PLACE, EYE_MAKEUP, HIGHLIGHT, LOOK_FIELD, SCAR_TONE } from './look.ts'
@@ -164,7 +164,8 @@ fn faceSkin(skinIn: vec3f, rest: vec3f, bone: f32, slot: f32, w9: u32, w10: u32,
       if (em == ${EYE_MAKEUP.wash}u) {
         c = clamp((1.0 - length((e - ${vec(...WASH.at)}) / ${vec(WASH.a, WASH.b)})) / ${lit(WASH.edge)}, 0.0, 1.0) * (${lit(WASH.base + WASH.range)} - ${lit(WASH.range)} * sqrt(max(dot(skin, lum), 0.0)));
       } else if (em == ${EYE_MAKEUP.smoky}u) {
-        c = clamp(1.0 - dOut / ${lit(SMOKY.reach)}, 0.0, 1.0) * mix(${lit(SMOKY.lower)}, 1.0, clamp(e.y / ${lit(SMOKY.rise)} + 0.5, 0.0, 1.0)) * ${lit(SMOKY.cover)};
+        let away = clamp(dOut / ${lit(SMOKY.reach)}, 0.0, 1.0);
+        c = (1.0 - away * away) * mix(${lit(SMOKY.lower)}, 1.0, clamp(e.y / ${lit(SMOKY.rise)} + 0.5, 0.0, 1.0)) * ${lit(SMOKY.cover)};
       } else {
         c = clamp((${lit(LINE.thickness)} - dOut) / pq + 0.5, 0.0, 1.0) * clamp(e.y / ${lit(LINE.rise)} + 0.5, 0.0, 1.0);
         if (em == ${EYE_MAKEUP.wing}u) { c = max(c, faceLine(e, ${vec(...WING_MID)}, ${vec(...WING_HALF)}, ${vec(WING.thickness / 2, WING.thickness / 4, 0)}, pq)); }
@@ -189,12 +190,18 @@ fn faceSkin(skinIn: vec3f, rest: vec3f, bone: f32, slot: f32, w9: u32, w10: u32,
   return vec4f(mix(skin, metal, st), st);
 }`
 
-const { streaks: THIN, wideStreaks: WIDE, vary: VARY, frontPieces: FRONT, crown: CROWN, ends: ENDS } = HIGHLIGHT_PAINT
+const { streaks: THIN, wideStreaks: WIDE, vary: VARY, frontPieces: FRONT, crown: CROWN, hang: HANG, ends: ENDS } = HIGHLIGHT_PAINT
+/** One column of a hanging piece's rows (faceMarks.ts hangAt) as WGSL over rest.y. */
+const down = (rows: readonly HangRow[], column: 1 | 2): string => rows.slice(1).reduce((text, r, i) => {
+  const from = rows[i], fall = from[0] - r[0]
+  return r[column] === from[column] ? text : `${text} + ${lit((r[column] - from[column]) / fall)} * clamp(${lit(from[0])} - rest.y, 0.0, ${lit(fall)})`
+}, lit(rows[0][column]))
 
 /**
  * The hair with its second colour: faceHair(base, second, rest, piece, kind, px) → the colour, `kind` the look's
- * highlight (look.ts HIGHLIGHT; 0 returns the base). `a` is the angle round the head's own axis, 0 at the front and
- * positive toward the person's left. Streaks are stripes of that angle, each stripe's width its own (a hash of its
+ * highlight (look.ts HIGHLIGHT; 0 returns the base). `a` is the angle round the head's own axis, or round the piece's
+ * where it hangs away from the head (the long hair's for its front pieces too), 0 at the front and positive toward the
+ * person's left. Streaks are stripes of that angle, each stripe's width its own (a hash of its
  * number), box-filtered across a pixel and, as a pixel nears a stripe's spacing (far off, and at the crown where the
  * stripes meet), faded to the share of the head they colour, so the far body wears the same hair in one flat mix and
  * nothing changes as a person comes close. The caller keeps the brows and the beard out of it.
@@ -203,7 +210,15 @@ const FACE_HAIR = `
 fn faceHair(base: vec3f, second: vec3f, rest: vec3f, piece: f32, kind: u32, px: f32) -> vec3f {
   if (kind == 0u || kind > ${HIGHLIGHT.ends}u) { return base; }
   let p = u32(piece + 0.5);
-  let back = rest.z ${less(HIGHLIGHT_PAINT.axisZ)};
+  var behind = ${lit(-HIGHLIGHT_PAINT.axisZ)};
+  var wd = 1.0;
+  if (p == ${PIECE.LONG_HAIR}u) { behind = ${down(HANG.longHair, 1)}; wd = ${down(HANG.longHair, 2)}; }
+  if (kind <= ${HIGHLIGHT.wideStreaks}u) {
+    if (p == ${PIECE.BOB}u) { behind = ${down(HANG.bob, 1)}; }
+    if (p == ${PIECE.PONYTAIL}u) { behind = ${down(HANG.ponytail, 1)}; }
+    if (p == ${PIECE.BUN}u) { behind = ${down(HANG.bun, 1)}; }
+  }
+  let back = (rest.z + behind) * wd;
   let a = atan2(rest.x, back);
   var c = 0.0;
   if (kind <= ${HIGHLIGHT.wideStreaks}u) {
@@ -213,7 +228,7 @@ fn faceHair(base: vec3f, second: vec3f, rest: vec3f, piece: f32, kind: u32, px: 
     let t = (a / 6.2831853 + 0.5) * n;
     let i = floor(t);
     let w = hw * (${lit(VARY.least)} + ${lit(VARY.spread)} * crowdHash(i + ${lit(VARY.salt)}));
-    let e = px * n / (6.2831853 * max(length(vec2f(rest.x, back)), 0.0002));
+    let e = px * n / (6.2831853 * max(length(vec2f(rest.x / wd, back)), 0.0002));
     let d = abs(t - i - 0.5);
     c = mix(clamp((w - d) / e + 0.5, 0.0, 1.0) - clamp(0.5 - (w + d) / e, 0.0, 1.0), 2.0 * hw, clamp(2.0 * e - 0.5, 0.0, 1.0)) * ${lit(HIGHLIGHT_PAINT.streakCover)};
   } else if (kind == ${HIGHLIGHT.frontPieces}u) {

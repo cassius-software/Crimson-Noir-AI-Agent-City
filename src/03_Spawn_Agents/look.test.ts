@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BODY_NAMES, FACE_NEUTRAL, HEIGHT_BASE, PIECE, SHAPE_NEUTRAL, heelPose, shapeFactors } from './humanoid.ts'
+import { BODY_NAMES, FACE_NEUTRAL, HEIGHT_BASE, PIECE, SHAPE_NEUTRAL, faceRings, heelPose, shapeFactors } from './humanoid.ts'
 import {
   bodyShapeOf, buildOf, changeLook, describeLook, faceShapeNameOf, faceShapeOf, LOOK_FACE_SHAPE_SLIDERS, LOOK_FACE_SHAPES, lookFaceShape, withFaceShape, faceValue, formatLookCode, GREY_HAIR, HAIR, HAIR_PIECE_STYLES, HAIR_PIECES, HAIR_STYLES, HAIR_TEXTURE_STYLES, hairBits, HEADWEAR, heightScale, LAYER, LEGACY_LOOK_FIELD,
   LEGACY_LOOK_SLOTS, LONG_HAIR_BIT, LOOK_BODIES, LOOK_BODY_SLIDERS, LOOK_BUILD_SLIDERS, LOOK_BUILDS, LOOK_FACE_SLIDERS, LOOK_FIELD, LOOK_FIELD_HIGH, LOOK_GENOME_SLOTS, LOOK_HASH, LOOK_HASHED_COLOUR,
@@ -2359,4 +2359,30 @@ test('shuffleSection: one section drawn again, the same from the same seed, alwa
   assert.match(changeLook(base, { kind: 'shuffle', section: 'skin', seed: 9 }, 0).error ?? '', /^the skin is never shuffled: it is yours to choose \(hair, face, makeup, clothes, accessories, tattoos\)$/)
   assert.match(changeLook(base, { kind: 'shuffle', section: 'hat', seed: 9 }, 0).error ?? '', /^no section named 'hat': hair, face, makeup, clothes, accessories, tattoos$/)
   assert.equal(changeLook(base, { kind: 'shuffle', section: 'hair', seed: Number.NaN }, 0).error, 'the seed must be a number')
+})
+
+// --- Everyone is an adult ---------------------------------------------------------------------------------------
+
+test('every person the wardrobe can make is an adult: 1.50 m or taller, the head no more than a seventh of the height at any slider, and no name that says otherwise', () => {
+  assert.equal(Math.min(...Array.from({ length: WARDROBE.stature.steps }, (_, i) => statureOf(i))), 1.5)
+  // Each body at each end of every slider that moves the head, the legs or the height (chin to crown, the hair aside).
+  for (const body of BODIES) {
+    for (const height of [0, 1, 31]) for (const head of [0, LOOK_SLIDER_MIDDLE.head, lookSize(body, 'head') - 1]) for (const legs of [0, 15]) for (const jaw of [0, 15]) for (const chin of [0, 15]) {
+      const look: Look = { ...lookFromSeed(body), body, height, head, legs, jaw, chin }
+      assert.notEqual(validateLook(look), null)
+      const skull = faceRings(body, bodyShapeOf(look), faceShapeOf(look)).filter((r) => r.tube === 0).map((r) => r.y)
+      const share = (Math.max(...skull) - Math.min(...skull)) / statureOf(height)
+      assert.ok(share > 0.08 && share < 1 / 7, `body ${body}, height ${height}, head ${head}: the head is ${share.toFixed(3)} of the height`)
+    }
+  }
+  // The street, the presets and a shuffle of every section stay on the same heights: no road leads under them.
+  const shuffled = LOOK_SECTIONS.filter((s) => s.shuffle).flatMap((s) => Array.from({ length: 40 }, (_, seed) => shuffleSection(lookFromSeed(seed), s.name, seed)!))
+  for (const look of [...LOOK_PRESETS.map((p) => p.look), ...Array.from({ length: 400 }, (_, seed) => lookFromSeed(seed)), ...shuffled]) assert.ok(bodyShapeOf(look).height >= 1.5)
+  const names = [
+    ...LOOK_SLOTS.flatMap((slot) => BODIES.flatMap((body) => lookOptions(body, slot).map((o) => o.name))), ...LOOK_SLOTS, ...BODY_NAMES,
+    ...[LOOK_PRESETS, LOOK_BUILDS, LOOK_FACE_SHAPES, LOOK_GARMENTS, LOOK_LOWER_GARMENTS, LOOK_SECTIONS].flatMap((list) => list.map((x: { name: string }) => x.name)),
+  ]
+  assert.ok(names.length > 800)
+  const young = names.filter((n) => /child|\bkids?\b|baby|infant|toddler|teen|girl|\bboy|school|uniform|minor|junior|youth|\byoung/i.test(n))
+  assert.deepEqual(young, [], 'no option, preset, build, shape or section is named for anyone under eighteen')
 })

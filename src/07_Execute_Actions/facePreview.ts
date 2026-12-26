@@ -19,7 +19,7 @@
  */
 import {
   BIRTHMARKS, BIRTHMARK_EDGE, BIRTHMARK_WAVES, BLUSH_PLACES, EYE_PAINT, FACE_FRAME, HIGHLIGHT_PAINT, MOLE_RADIUS, MOLE_SPOTS, SCAR_BROWS, SCAR_HALF_WIDTH,
-  SCAR_LINES, SCAR_TAPER, STUDS, birthmarkSwatch, blushSwatch, linearOf, lipSwatch, lumaOf, mixOf, moleSwatch, restOf, scarSwatch, swatchOf, type FacePoint,
+  SCAR_LINES, SCAR_TAPER, STUDS, birthmarkSwatch, blushSwatch, hangAt, linearOf, lipSwatch, lumaOf, mixOf, moleSwatch, restOf, scarSwatch, swatchOf, type FacePoint,
 } from '../03_Spawn_Agents/faceMarks.ts'
 import { FACE_NEUTRAL, HAIRLINE, PIECE, SHAPE_NEUTRAL, SLOT, faceRings, skullFront, type SilhouetteRing } from '../03_Spawn_Agents/humanoid.ts'
 import {
@@ -330,7 +330,8 @@ function frontMarks(look: Look, rings: Rings, features: Features, earsShown: boo
         out.push(...nested(4, ink(smoky.cover), (f) => Array.from({ length: 36 }, (_, i) => {
           const th = (i / 36) * Math.PI * 2, edge = eyeEdge(th)
           const strength = lerp(smoky.lower, 1, clamp01((edge * Math.sin(th)) / smoky.rise + 0.5))
-          return polar(Math.max(0, edge + smoky.reach * (1 - f / strength)), th)
+          const left = 1 - f / strength
+          return polar(Math.max(0, edge + smoky.reach * (left > 0 ? Math.sqrt(left) : left)), th)
         })))
       } else {
         // The upper half of the eye's outline, the line's thickness out: the eye's white covers all but the line.
@@ -399,8 +400,12 @@ const ENDS_BY_PIECE: Readonly<Record<number, { readonly top: number; readonly sp
  * a point, for a piece (humanoid.ts PIECE) and a pattern (look.ts HIGHLIGHT).
  */
 export function hairMix(kind: number, piece: number, x: number, y: number, z: number): number {
-  const { axisZ, streaks, wideStreaks, vary, streakCover, frontPieces: front, crown } = HIGHLIGHT_PAINT
-  const a = Math.atan2(x, z - axisZ)
+  const { axisZ, streaks, wideStreaks, vary, streakCover, frontPieces: front, crown, hang } = HIGHLIGHT_PAINT
+  // Round the head's axis, or the piece's own where it hangs away from the head.
+  const striped = kind === HIGHLIGHT.streaks || kind === HIGHLIGHT.wideStreaks
+  const own = piece === PIECE.LONG_HAIR ? hang.longHair : !striped ? null : piece === PIECE.BOB ? hang.bob : piece === PIECE.PONYTAIL ? hang.ponytail : piece === PIECE.BUN ? hang.bun : null
+  const [behind, wide] = own ? hangAt(own, y) : [-axisZ, 1]
+  const a = Math.atan2(x, (z + behind) * wide)
   switch (kind) {
     case HIGHLIGHT.streaks: case HIGHLIGHT.wideStreaks: {
       const { count, half } = kind === HIGHLIGHT.wideStreaks ? wideStreaks : streaks

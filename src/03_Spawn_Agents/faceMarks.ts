@@ -135,21 +135,21 @@ export const BLUSH_PLACES = Object.freeze({
  * skin would otherwise read as chalk), then laid at `base + range × (1 - sqrt(luminance))`: a little stronger on
  * deep skin, where the same pigment shows less.
  */
-export const BLUSH_STRENGTH = Object.freeze({ base: 0.28, range: 0.2, lift: 2 })
+export const BLUSH_STRENGTH = Object.freeze({ base: 0.27, range: 0.15, lift: 2 })
 
 /**
  * Eye makeup (look.ts EYE_MAKEUP order after none), measured from an eye's centre with +x toward its outer corner:
  * a soft wash over the lid (an oval; stronger on deep skin, base + range × (1 - sqrt(luminance))), a line along the
  * upper lashes (its thickness outside the eye white's edge), that line with a wing drawn out from the outer corner
- * (a stroke from `from` to `to`, tapering to nothing), and a smoky surround (a halo out to `reach`, the lower half
- * at `lower` of the upper). The line is on the upper half alone: it fades in over `rise` about the eye's level, as
- * the smoky surround's upper strength does.
+ * (a stroke from `from` to `to`, tapering to nothing), and a smoky surround (a halo that holds near the eye and is
+ * gone at `reach`, by 1 - the square of the way there; the lower half at `lower` of the upper). The line is on the
+ * upper half alone: it fades in over `rise` about the eye's level, as the smoky surround's upper strength does.
  */
 export const EYE_PAINT = Object.freeze({
   wash: Object.freeze({ at: [0.012, 0.15] as FacePoint, a: 0.26, b: 0.095, edge: 0.35, base: 0.55, range: 0.2 }),
-  line: Object.freeze({ thickness: 0.03, cover: 0.95, rise: 0.03 }),
-  wing: Object.freeze({ from: [0.19, 0.01] as FacePoint, to: [0.33, 0.085] as FacePoint, thickness: 0.024 }),
-  smoky: Object.freeze({ reach: 0.11, lower: 0.6, cover: 0.75, rise: 0.04 }),
+  line: Object.freeze({ thickness: 0.034, cover: 0.95, rise: 0.03 }),
+  wing: Object.freeze({ from: [0.185, 0.004] as FacePoint, to: [0.345, 0.095] as FacePoint, thickness: 0.044 }),
+  smoky: Object.freeze({ reach: 0.11, lower: 0.6, cover: 0.8, rise: 0.04 }),
 })
 
 /**
@@ -170,16 +170,21 @@ export const STUD_METALNESS = 0.9
 /** A mole is drawn no smaller than this share of a pixel across its half, dimmed in step (as the studs are). */
 export const MOLE_PIXELS = 0.75
 
+/** A hanging piece's own centre line, top to bottom: at a height (m), how far behind the rest origin its centre is, and how many times wider than deep it is there. */
+export type HangRow = readonly [y: number, behind: number, wide: number]
+const hang = (rows: HangRow[]): readonly HangRow[] => Object.freeze(rows.map((r) => Object.freeze(r)))
 /**
  * The hair's second colour (look.ts HIGHLIGHT), from the rest position: the head's axis is `axisZ` behind the rest
- * origin, and an angle round it is 0 at the front and positive toward the person's own left. Streaks are `count`
+ * origin, and an angle round it is 0 at the front and positive toward the person's own left. A piece that hangs or
+ * stands away from the head has its own axis (`hang`, humanoid.ts's rings: the long hair and the bob drift back as they
+ * fall, a tail is a hand's breadth behind), so a stripe runs straight down it as a lock does. Streaks are `count`
  * stripes round the head, each `half` of a stripe's spacing wide at its half on average (one stripe to the next the
  * width varies from `least` of that to `least + spread`, by a hash of its number and `salt`, chosen so the widths average
  * out to the half and the two sides of the head carry alike), and where a pixel grows past a stripe they fade to their
- * average, so nothing shimmers far off; `streakCover` leaves a little of the hair's own colour in each. The front pieces lie between two angles either side of the face (`from` to
- * `to`, radians, with soft edges `edgeIn` and `edgeOut`). The crown is the hair above `from` (m), full `span` higher
- * (a full rounded style's from `volumeFrom`). Dipped ends colour a length piece below `top`, full `span` lower; a
- * bun is dipped whole.
+ * average, so nothing shimmers far off; `streakCover` leaves a little of the hair's own colour in each. The front pieces
+ * lie between two angles either side of the face (`from` to `to`, radians, with soft edges `edgeIn` and `edgeOut`), on
+ * down the front of the long hair. The crown is the hair above `from` (m), full `span` higher (a full rounded style's
+ * from `volumeFrom`). Dipped ends colour a length piece below `top`, full `span` lower; a bun is dipped whole.
  */
 export const HIGHLIGHT_PAINT = Object.freeze({
   axisZ: -0.015,
@@ -189,8 +194,26 @@ export const HIGHLIGHT_PAINT = Object.freeze({
   streakCover: 0.85,
   frontPieces: Object.freeze({ from: 0.15, to: 0.95, edgeIn: 0.08, edgeOut: 0.12 }),
   crown: Object.freeze({ from: 1.728, volumeFrom: 1.79, span: 0.035 }),
-  ends: Object.freeze({ longHair: Object.freeze({ top: 1.6, span: 0.09 }), bob: Object.freeze({ top: 1.64, span: 0.05 }), ponytail: Object.freeze({ top: 1.63, span: 0.08 }) }),
+  hang: Object.freeze({
+    longHair: hang([[1.66, 0.075, 2], [1.56, 0.1, 2.2], [1.44, 0.15, 2.667], [1.33, 0.158, 2.875]]),
+    bob: hang([[1.71, 0.012, 1], [1.65, 0.03, 1], [1.6, 0.04, 1], [1.58, 0.05, 1]]),
+    ponytail: hang([[1.7, 0.108, 1], [1.62, 0.13, 1], [1.52, 0.135, 1], [1.42, 0.15, 1]]),
+    bun: hang([[1.705, 0.118, 1]]),
+  }),
+  ends: Object.freeze({ longHair: Object.freeze({ top: 1.56, span: 0.1 }), bob: Object.freeze({ top: 1.64, span: 0.05 }), ponytail: Object.freeze({ top: 1.63, span: 0.08 }) }),
 })
+
+/** A hanging piece's centre line at a height: straight between its rows and held past its ends. */
+export function hangAt(rows: readonly HangRow[], y: number): readonly [behind: number, wide: number] {
+  let [, behind, wide] = rows[0]
+  for (let i = 1; i < rows.length; i++) {
+    const [y0, b0, w0] = rows[i - 1], [y1, b1, w1] = rows[i]
+    const t = Math.min(1, Math.max(0, (y0 - y) / (y0 - y1)))
+    behind += (b1 - b0) * t
+    wide += (w1 - w0) * t
+  }
+  return [behind, wide]
+}
 
 // --- The same arithmetic on the CPU, for the card's picture -------------------------------------------------------
 
