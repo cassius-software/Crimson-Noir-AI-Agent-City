@@ -299,6 +299,23 @@ const FRAME_STALL_MS = 60_000
 
 /** The share of its limit above which a wait that was met is listed (nearLimit): past it, a slower runner fails it. */
 const NEAR_LIMIT = 0.5
+/**
+ * The frames a second at which a wait for what a control did counts its seconds (Page.shown): a page that draws
+ * slower has the frames instead, as many as its seconds hold at this rate, each as long as it takes. What such a wait
+ * is for comes a frame at a time: the page reads its controls once a frame and steps the realm by the frame's own
+ * time, a twentieth of a second at the most (engine.ts frame()), so on any machine that draws fewer than twenty
+ * frames a second it takes the same count of frames. Counted on this cloud machine (2026-12-23), on its four
+ * processors and on one of them alike: the realm's second 20 or 21 frames on the desktop page (9 or fewer on a
+ * phone's), a car's first half metre 9 to 12, the avatar's on foot 6, a button of the pad 1 or 2, and nothing else
+ * more than 2. In seconds alone those waits were limits on the runner: on the one processor (the `controls` scenario
+ * in 1,154 s, against 319 to 601 s in 32 runs of ci) the realm's second ran out once at its 30 s and the car's half
+ * metre twice at its 10 s, the second time with the car at 0.19 m, which failed three rows of the gamepad's checks
+ * on a page with nothing wrong. At three frames a second a wait of thirty seconds has ninety frames, one of ten has
+ * thirty and a button's three have nine: two and a half times what each was counted to need, or more. And ci, which
+ * drew the scenario's desktop page at 1.6 to 3.7 frames a second in those runs (twelve frames between two rows of
+ * its log took 3.3 to 7.3 s), is told of a control that is really broken in about twice the time it was, at the most.
+ */
+const SHOWN_FPS = 3
 /** The met waits of the scenario that is running, each as { expression, ms, took }; `open` hears them from every browser. */
 let waits = []
 const heardWait = (expression, ms, took, met) => { if (met) waits.push({ expression, ms, took }) }
@@ -313,11 +330,18 @@ const gpuLine = (bytes) => `the GPU process held at most ${(bytes / 2 ** 30).toF
 /**
  * The waits among `list` that took more than NEAR_LIMIT of their limit, the nearest to it first, one line each for
  * the log: what it waited for, how long, and of what limit. A wait that passes at nine tenths of its limit is a
- * failure on the next slower runner; this says so while the run is still green.
+ * failure on the next slower runner; this says so while the run is still green. A wait of Page.shown fails past its
+ * seconds only, and then on the frames the page drew since it began or on a page that drew none for FRAME_STALL_MS:
+ * it is as near its limit as its seconds, or as the nearer of those two if that is less, and its line names what it
+ * counted.
  */
 function nearLimit(list, share = NEAR_LIMIT) {
-  return list.filter((w) => w.took > share * w.ms).sort((a, b) => b.took / b.ms - a.took / a.ms)
-    .map((w) => `${Math.round(100 * w.took / w.ms)} % of its limit (${(w.took / 1000).toFixed(1)} of ${(w.ms / 1000).toFixed(0)} s): ${w.expression.replace(/\s+/g, ' ').slice(0, 160)}`)
+  const shown = (w) => w.of > 0
+  const stopped = (w) => w.still / FRAME_STALL_MS
+  const used = (w) => (shown(w) ? Math.min(w.took / w.ms, Math.max(w.drawn / w.of, stopped(w))) : w.took / w.ms)
+  const counted = (w) => (!shown(w) ? '' : `, ${w.drawn} of ${w.of} frames${stopped(w) > w.drawn / w.of ? `, ${(w.still / 1000).toFixed(1)} of ${(FRAME_STALL_MS / 1000).toFixed(0)} s with no frame` : ''}`)
+  return list.filter((w) => (shown(w) ? used(w) > share : w.took > share * w.ms)).sort((a, b) => used(b) - used(a))
+    .map((w) => `${Math.round(shown(w) ? 100 * used(w) : 100 * w.took / w.ms)} % of its limit (${(w.took / 1000).toFixed(1)} of ${(w.ms / 1000).toFixed(0)} s${counted(w)}): ${w.expression.replace(/\s+/g, ' ').slice(0, 160)}`)
 }
 
 /**
@@ -598,6 +622,44 @@ class Page {
       seen = await this.waitFor(`window.__smokeFrames > ${from} && window.__smokeFrames`, FRAME_STALL_MS).catch((e) => {
         throw /^timed out/.test(e?.message ?? '') ? new Error(`no animation frame in ${FRAME_STALL_MS} ms, after ${from - start} of the ${n} frames waited for`) : e
       })
+    }
+  }
+  /**
+   * Polls `expression` until it is truthy and returns its value, as waitFor does, on a limit of two parts: it gives
+   * up only when `ms` have passed and the page has also drawn, since the wait began, the frames those seconds hold at
+   * SHOWN_FPS. A machine that draws sixty frames a second has its seconds, as before; one that draws a frame in two
+   * seconds has its frames, each as long as it takes. Past its seconds the wait also ends when the page draws no
+   * frame for FRAME_STALL_MS: a page that has stopped is not waited for. A wait that is met is kept with what it
+   * counted for the scenario's list of near waits (nearLimit); one that was not is the failed check itself.
+   */
+  async shown(expression, ms = 60_000, every = 250) {
+    const frames = Math.ceil(ms / 1000 * SHOWN_FPS)
+    const gone = (e) => { if (this.b.closed) throw e }
+    const start = Date.now()
+    let from, seen, seenAt = start, still = 0
+    for (;;) {
+      // The count of frames and the expression are asked together, not one after the other, so this wait asks as
+      // often as waitFor does: a button held until the page shows what it did is let go as soon. The count goes
+      // first: the frames it tells of were all drawn before the expression was last looked at. (As in waitFor, an
+      // expression that throws is not ready yet, and a browser that has gone will never be.)
+      const [n, v] = await Promise.all([this.eval('window.__smokeFrames').catch((e) => { gone(e); return null }), this.eval(expression).catch(gone)])
+      const now = Date.now(), late = now - start > ms
+      // (The longest the page went without a frame once the seconds were up: what a page that stopped is judged on.)
+      if (late) still = Math.max(still, now - seenAt)
+      if (n !== null) {
+        if (!Number.isFinite(n)) throw new Error(`the page counts no animation frames (window.__smokeFrames is ${n})`)
+        from ??= n
+        // (A count that is lower than the last one began again with a new document: what was drawn before is kept.)
+        if (n < seen) from -= seen - n
+        if (n !== seen) { seen = n; seenAt = now }
+      }
+      const drawn = from === undefined ? 0 : seen - from
+      if (v) { waits.push({ expression, ms, took: now - start, drawn, of: frames, still }); return v }
+      if (late) {
+        if (drawn >= frames) throw new Error(`timed out after ${ms} ms and ${drawn} frames waiting for ${expression}`)
+        if (now - seenAt > FRAME_STALL_MS) throw new Error(`no animation frame in ${FRAME_STALL_MS} ms, after ${drawn} of the ${frames} frames given to ${expression}`)
+      }
+      await new Promise((r) => setTimeout(r, every))
     }
   }
   key(type, code, key, vk) {
@@ -1510,7 +1572,8 @@ async function pressEveryControl(p, family, d) {
   const pressed = []
   const say = (action, ok, detail) => { if (check(ok, d[action].label, detail)) pressed.push(action) }
   const at = () => p.eval(CTL.at)
-  const until = (x, ms = 10_000) => p.waitFor(x, ms).then(() => true, () => false)
+  // (Every wait here is for what a control did, which the page shows a frame at a time: seconds, and frames too.)
+  const until = (x, ms = 10_000) => p.shown(x, ms).then(() => true, () => false)
 
   // On foot. Walk, then the same walk with the run on: paced by the realm's clock.
   const m0 = await at()
@@ -1690,11 +1753,12 @@ function padFamily(p) {
    * In the menu a button is let go as soon as the page shows what it did, not after a count of frames: a direction or
    * a press held there acts again after 380 ms (keysPad.ts KEYS_PAD), and with the menu's glass over the city three
    * frames on a software GPU took 1.3 to 1.5 s, so one counted press of the d-pad stepped three items and the
-   * highlight went round the twelve of them without ever landing on the last.
+   * highlight went round the twelve of them without ever landing on the last. Nor is it let go before the page has
+   * had the frames to read it (Page.shown), however long those take.
    */
   const pressUntil = async (b, seen, ms = 3_000) => {
     await button(b, true)
-    const ok = await p.waitFor(seen, ms).then(() => true, () => false)
+    const ok = await p.shown(seen, ms).then(() => true, () => false)
     await button(b, false)
     await p.frames(2)
     return ok
@@ -1707,10 +1771,13 @@ function padFamily(p) {
    * Start opens the menu, the d-pad steps the highlight to the item whose words match, the shorter way round (it
    * wraps at both ends: PadMenu.tsx), and the south button presses it, which closes the menu. An item the menu does
    * not hold, or that the highlight never reaches, is not pressed: the east button closes the menu, and the check
-   * that asked for the item fails on what it reads back.
+   * that asked for the item fails on what it reads back. A direction that moves nothing twice running is a menu the
+   * d-pad does not step, and the loop is left there, not held two dozen times over, each as long as a press may
+   * take: the check that asked for the item fails either way, and says so minutes sooner.
    */
   const menu = async (words) => {
     if (!await pressUntil(9, `!!document.querySelector('[data-pad-menu] [data-at]')`, 10_000)) return
+    let unmoved = 0
     for (let i = 0; i < 24; i++) {
       const m = await p.eval(MENU)
       if (!m) return
@@ -1718,7 +1785,8 @@ function padFamily(p) {
       if (want < 0 || m.at < 0) break
       if (want === m.at) { await pressUntil(0, MENU_SHUT); return }
       const down = (want - m.at + n) % n
-      await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)
+      if (await pressUntil(down <= n - down ? 13 : 12, `(${MENU})?.at !== ${m.at}`)) unmoved = 0
+      else if (++unmoved > 1) break
     }
     await pressUntil(1, MENU_SHUT)
   }
