@@ -1,0 +1,278 @@
+// Copyright (c) 2026 Julian Cassius Subban. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-CrimsonNoir-Proprietary
+// Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
+/**
+ * Why does this file exist? It is the face's marks and makeup and the hair's second colour on the GPU: the WGSL the
+ * crowd's fragment stage (crowd.ts) runs for a person who wears a chosen look. faceSkin() paints, on the head's skin
+ * and in this order, a birthmark, a scar, a mole, blush, the eye makeup and the studs, each where faceMarks.ts puts
+ * it and each a tint of the wearer's own skin or one of the look's pigments (look.ts LOOK_FIELD's words 9 and 10);
+ * faceScar() is the scar alone, which the brow's hair reads too, so a scar through a brow parts it; faceHair() mixes
+ * a second colour into the hair by the highlight's pattern, for the near body and the far one alike. Everything is
+ * drawn from the rest position, so a mark keeps its place as the head turns and as the face sliders reshape it, with
+ * no texture, no sampler and no uniform of its own. The text is built at load from faceMarks.ts's numbers and
+ * look.ts's fields, so the shader, the card's picture and the tests read one set; the comments live here beside the
+ * WGSL they describe, and the text itself is squeezed of spare whitespace once, at load.
+ *
+ * A person of the street wears none of it: both words are zero for anyone without a chosen look, and faceSkin
+ * returns the skin as it came on its first line.
+ * What breaks if it is removed? The wardrobe's marks, makeup, studs and highlights are rows on a card that change
+ * nothing on the body.
+ */
+import { wgslFn } from 'three/tsl'
+import { crowdHash } from './crowdBody.ts'
+import {
+  BIRTHMARKS, BIRTHMARK_COVER, BIRTHMARK_EDGE, BIRTHMARK_TINTS, BIRTHMARK_WAVES, BLUSH_PLACES, BLUSH_STRENGTH, EYE_PAINT, FACE_FRAME, HIGHLIGHT_PAINT, LUMA,
+  MOLE_COVER, MOLE_PIXELS, MOLE_RADIUS, MOLE_SPOTS, MOLE_TINT, SCAR_COVER, SCAR_HALF_WIDTH, SCAR_LINES, SCAR_SPLIT, SCAR_TAPER, SCAR_TINT, STUDS, STUD_PIXELS,
+  type SkinTint,
+} from './faceMarks.ts'
+import { BONE, PIECE, SLOT } from './humanoid.ts'
+import { BLUSH_PLACE, EYE_MAKEUP, HIGHLIGHT, LOOK_FIELD, SCAR_TONE } from './look.ts'
+
+/**
+ * A computed number as the shortest WGSL f32 literal that reads back as the same f32 (a cosine is seventeen digits in
+ * a double; its literal is seven or eight).
+ */
+const lit = (n: number): string => {
+  if (Number.isInteger(n)) return `${n}.0`
+  for (let p = 1; p <= 17; p++) {
+    const s = String(Number(n.toPrecision(p)))
+    if (Math.fround(Number(s)) === Math.fround(n)) return s.includes('.') || s.includes('e') ? s : `${s}.0`
+  }
+  return `${n}`
+}
+const vec = (...n: number[]): string => `vec${n.length}f(${n.map(lit).join(', ')})`
+/** `- n` as WGSL, for a number that may be negative (the squeeze closes `- -n` into a decrement). */
+const less = (n: number): string => (n < 0 ? `+ ${lit(-n)}` : `- ${lit(n)}`)
+const rad = (degrees: number): number => (degrees * Math.PI) / 180
+/** A field of a genome word as WGSL: `(w >> shift) & mask`. */
+const field = (word: string, [, shift, width]: readonly [number, number, number]): string => `((${word} >> ${shift}u) & ${(1 << width) - 1}u)`
+/** A tint as (gain, power). */
+const tintOf = (t: SkinTint): string => vec(...t.gain, t.power)
+
+const { u: U, y: Y, eye: EYE } = FACE_FRAME
+
+/** How far `d` is from an oval's centre in the oval's own measure (1 on its edge), the oval turned by the angle whose cosine and sine are `cs`. */
+const FACE_OVAL = `
+fn faceOval(d: vec2f, ab: vec2f, cs: vec2f) -> f32 {
+  return length(vec2f(d.x * cs.x + d.y * cs.y, d.y * cs.x - d.x * cs.y) / ab);
+}`
+
+/**
+ * How much of a pixel `pq` wide a stroke covers at `q`: the stroke runs from `a - h` to `a + h` with round ends, and
+ * its half-width is `w.x` at the first end, `w.y` at the middle and `w.z` at the last. A box filter across the
+ * stroke, so a line thinner than a pixel dims instead of breaking up.
+ */
+const FACE_LINE = `
+fn faceLine(q: vec2f, a: vec2f, h: vec2f, w: vec3f, pq: f32) -> f32 {
+  let d = q - a;
+  let t = clamp(dot(d, h) / dot(h, h), -1.0, 1.0);
+  let hw = mix(w.y, select(w.x, w.z, t > 0.0), abs(t));
+  let e = length(d - h * t);
+  return clamp((hw - e) / pq + 0.5, 0.0, 1.0) - clamp(0.5 - (hw + e) / pq, 0.0, 1.0);
+}`
+
+/**
+ * A tint of the skin (faceMarks.ts SkinTint as (gain, power)): the skin to the power, by the gain, capped at white.
+ * One channel at a time: wgslHost.ts, which the tests run this text through, raises scalars alone.
+ */
+const FACE_TINT = `
+fn faceTint(skin: vec3f, g: vec4f) -> vec3f {
+  return min(vec3f(pow(max(skin.x, 0.0), g.w), pow(max(skin.y, 0.0), g.w), pow(max(skin.z, 0.0), g.w)) * g.xyz, vec3f(1.0));
+}`
+
+/**
+ * The scar (the marks word's scar and its tone): the healed line's colour over the skin, and how much of this
+ * fragment it covers. Each line is its centre and half its length as a vector, in the face's frame; none is drawn on
+ * the back of the head. By the skin, a scar is the darker tint on skin lighter than SCAR_SPLIT and the paler one below.
+ */
+const FACE_SCAR = `
+fn faceScar(skin: vec3f, rest: vec3f, w10: u32, px: f32) -> vec4f {
+  let n = ${field('w10', LOOK_FIELD.scar)};
+  if (n == 0u || n > ${SCAR_LINES.length}u || rest.z < 0.0) { return vec4f(skin, 0.0); }
+  var sc = array<vec4f, ${SCAR_LINES.length}>(${SCAR_LINES.map((s) => vec(s.at[0], s.at[1], (s.length / 2) * Math.cos(rad(s.tilt)), (s.length / 2) * Math.sin(rad(s.tilt)))).join(', ')});
+  let s = sc[n - 1u];
+  let tone = ${field('w10', LOOK_FIELD.scarTone)};
+  let dk = tone == ${SCAR_TONE.darker}u || (tone == ${SCAR_TONE.bySkin}u && dot(skin, ${vec(...LUMA)}) > ${lit(SCAR_SPLIT)});
+  let tint = faceTint(skin, select(${tintOf(SCAR_TINT.lighter)}, ${tintOf(SCAR_TINT.darker)}, dk));
+  return vec4f(mix(skin, tint, ${lit(SCAR_COVER)}), faceLine((rest.xy - ${vec(0, Y)}) / ${lit(U)}, s.xy, s.zw, ${vec(SCAR_HALF_WIDTH * SCAR_TAPER, SCAR_HALF_WIDTH, SCAR_HALF_WIDTH * SCAR_TAPER)}, px / ${lit(U)}));
+}`
+
+const { apple: APPLE, cheekbone: CHEEKBONE, across: ACROSS } = BLUSH_PLACES
+const { wash: WASH, line: LINE, wing: WING, smoky: SMOKY } = EYE_PAINT
+const WING_MID = [(WING.from[0] + WING.to[0]) / 2, (WING.from[1] + WING.to[1]) / 2]
+const WING_HALF = [(WING.to[0] - WING.from[0]) / 2, (WING.to[1] - WING.from[1]) / 2]
+
+/**
+ * The head's skin with a chosen look's marks and makeup: faceSkin(skin, rest, bone, slot, w9, w10, shift, blush,
+ * shade, metal, px) → (colour, how much of the fragment is a stud's metal). `shift` is how far the eyes' slider has
+ * moved each eye outward (m): the eyes slide over the skull, so the paint round them follows; every other slider
+ * moves the skin the paint is on. `blush`, `shade` and `metal` are the look's pigments, read from the palette by the
+ * caller; `px` is a pixel's width on the rest body.
+ *
+ * `q` is the fragment in the face's frame (faceMarks.ts FACE_FRAME) and `m` the same with the two sides folded onto
+ * the person's left, for what is worn on both. Only the front of the head takes the marks and the makeup (they are
+ * laid flat onto it from the front); the studs are on the ear's own skin and the nose's.
+ */
+const FACE_SKIN = `
+fn faceSkin(skinIn: vec3f, rest: vec3f, bone: f32, slot: f32, w9: u32, w10: u32, shift: f32, blush: vec3f, shade: vec3f, metal: vec3f, px: f32) -> vec4f {
+  if ((w9 | w10) == 0u || u32(slot + 0.5) != ${SLOT.SKIN}u || u32(bone + 0.5) != ${BONE.HEAD}u) { return vec4f(skinIn, 0.0); }
+  var skin = skinIn;
+  let lum = ${vec(...LUMA)};
+  let q = (rest.xy - ${vec(0, Y)}) / ${lit(U)};
+  let m = vec2f(abs(q.x), q.y);
+  let pq = px / ${lit(U)};
+  if (rest.z > 0.0) {
+    let b = ${field('w10', LOOK_FIELD.birthmark)};
+    if (b > 0u && b <= ${BIRTHMARKS.length}u) {
+      var bo = array<vec4f, ${BIRTHMARKS.length}>(${BIRTHMARKS.map((p) => vec(p.at[0], p.at[1], p.a, p.b)).join(', ')});
+      var bt = array<vec3f, ${BIRTHMARKS.length}>(${BIRTHMARKS.map((p) => vec(Math.cos(rad(p.tilt)), Math.sin(rad(p.tilt)), p.ragged)).join(', ')});
+      var tn = array<vec4f, ${BIRTHMARK_TINTS.length}>(${BIRTHMARK_TINTS.map(tintOf).join(', ')});
+      let o = bo[b - 1u];
+      let t = bt[b - 1u];
+      let k = faceOval(q - o.xy, o.zw, t.xy) + t.z * (${BIRTHMARK_WAVES.map((v) => `sin(dot(q, ${vec(...v)}))`).join(' + ')}) * 0.5;
+      skin = mix(skin, faceTint(skin, tn[${field('w10', LOOK_FIELD.birthmarkTone)}]), clamp((1.0 - k) / ${lit(BIRTHMARK_EDGE)}, 0.0, 1.0) * ${lit(BIRTHMARK_COVER)});
+    }
+    let s = faceScar(skin, rest, w10, px);
+    skin = mix(skin, s.xyz, s.w);
+    let mo = ${field('w10', LOOK_FIELD.mole)};
+    if (mo > 0u && mo <= ${MOLE_SPOTS.length}u) {
+      var ms = array<vec2f, ${MOLE_SPOTS.length}>(${MOLE_SPOTS.map((p) => vec(p[0], p[1])).join(', ')});
+      let r = max(${lit(MOLE_RADIUS)}, ${lit(MOLE_PIXELS)} * pq);
+      let k = ${lit(MOLE_RADIUS)} / r;
+      skin = mix(skin, faceTint(skin, ${tintOf(MOLE_TINT)}), clamp((r - length(q - ms[mo - 1u])) / pq + 0.5, 0.0, 1.0) * k * k * ${lit(MOLE_COVER)});
+    }
+    if (${field('w9', LOOK_FIELD.blush)} > 0u) {
+      let place = ${field('w9', LOOK_FIELD.blushPlace)};
+      let ys = max(dot(skin, lum), 0.0);
+      var c = 0.0;
+      if (place == ${BLUSH_PLACE.across}u) {
+        let v = (q.y ${less(ACROSS.y)}) / ${lit(ACROSS.half)};
+        c = max(1.0 - v * v, 0.0) * clamp((${lit(ACROSS.reach)} - m.x) / ${lit(ACROSS.fade)}, 0.0, 1.0);
+      } else {
+        let k = select(faceOval(m - ${vec(...APPLE.at)}, ${vec(APPLE.a, APPLE.b)}, ${vec(Math.cos(rad(APPLE.tilt)), Math.sin(rad(APPLE.tilt)))}), faceOval(m - ${vec(...CHEEKBONE.at)}, ${vec(CHEEKBONE.a, CHEEKBONE.b)}, ${vec(Math.cos(rad(CHEEKBONE.tilt)), Math.sin(rad(CHEEKBONE.tilt)))}), place == ${BLUSH_PLACE.cheekbone}u);
+        c = max(1.0 - k * k, 0.0);
+      }
+      skin = mix(skin, blush * min(1.0, ${lit(BLUSH_STRENGTH.lift)} * ys / max(dot(blush, lum), 0.0001)), c * c * (${lit(BLUSH_STRENGTH.base + BLUSH_STRENGTH.range)} - ${lit(BLUSH_STRENGTH.range)} * sqrt(ys)));
+    }
+    let em = ${field('w9', LOOK_FIELD.eyeMakeup)};
+    if (em > 0u && em <= ${EYE_MAKEUP.smoky}u) {
+      let e = vec2f(m.x - ${lit(EYE.x)} - shift / ${lit(U)}, q.y);
+      let r = length(e);
+      let dOut = r - r / max(length(e / ${vec(EYE.a, EYE.b)}), 0.0001);
+      var c = 0.0;
+      if (em == ${EYE_MAKEUP.wash}u) {
+        c = clamp((1.0 - length((e - ${vec(...WASH.at)}) / ${vec(WASH.a, WASH.b)})) / ${lit(WASH.edge)}, 0.0, 1.0) * (${lit(WASH.base + WASH.range)} - ${lit(WASH.range)} * sqrt(max(dot(skin, lum), 0.0)));
+      } else if (em == ${EYE_MAKEUP.smoky}u) {
+        c = clamp(1.0 - dOut / ${lit(SMOKY.reach)}, 0.0, 1.0) * mix(${lit(SMOKY.lower)}, 1.0, clamp(e.y / ${lit(SMOKY.rise)} + 0.5, 0.0, 1.0)) * ${lit(SMOKY.cover)};
+      } else {
+        c = clamp((${lit(LINE.thickness)} - dOut) / pq + 0.5, 0.0, 1.0) * clamp(e.y / ${lit(LINE.rise)} + 0.5, 0.0, 1.0);
+        if (em == ${EYE_MAKEUP.wing}u) { c = max(c, faceLine(e, ${vec(...WING_MID)}, ${vec(...WING_HALF)}, ${vec(WING.thickness / 2, WING.thickness / 4, 0)}, pq)); }
+        c = c * ${lit(LINE.cover)};
+      }
+      skin = mix(skin, shade, c);
+    }
+  }
+  let side = select(2u, 1u, rest.x > 0.0);
+  let rp = ${lit(STUD_PIXELS)} * px;
+  var st = 0.0;
+  if ((${field('w10', LOOK_FIELD.earStuds)} & side) != 0u && abs(rest.x) > ${lit(STUDS.ear.x)}) {
+    let r = max(${lit(STUDS.ear.r)}, rp);
+    let k = ${lit(STUDS.ear.r)} / r;
+    st = clamp((r - length(rest.yz - ${vec(STUDS.ear.y, STUDS.ear.z)})) / px + 0.5, 0.0, 1.0) * k * k;
+  }
+  if ((${field('w10', LOOK_FIELD.noseStud)} & side) != 0u) {
+    let r = max(${lit(STUDS.nose.r)}, rp);
+    let k = ${lit(STUDS.nose.r)} / r;
+    st = max(st, clamp((r - length(vec3f(abs(rest.x), rest.yz) - ${vec(STUDS.nose.x, STUDS.nose.y, STUDS.nose.z)})) / px + 0.5, 0.0, 1.0) * k * k);
+  }
+  return vec4f(mix(skin, metal, st), st);
+}`
+
+const { streaks: THIN, wideStreaks: WIDE, vary: VARY, frontPieces: FRONT, crown: CROWN, ends: ENDS } = HIGHLIGHT_PAINT
+
+/**
+ * The hair with its second colour: faceHair(base, second, rest, piece, kind, px) → the colour, `kind` the look's
+ * highlight (look.ts HIGHLIGHT; 0 returns the base). `a` is the angle round the head's own axis, 0 at the front and
+ * positive toward the person's left. Streaks are stripes of that angle, each stripe's width its own (a hash of its
+ * number), box-filtered across a pixel and, as a pixel nears a stripe's spacing (far off, and at the crown where the
+ * stripes meet), faded to the share of the head they colour, so the far body wears the same hair in one flat mix and
+ * nothing changes as a person comes close. The caller keeps the brows and the beard out of it.
+ */
+const FACE_HAIR = `
+fn faceHair(base: vec3f, second: vec3f, rest: vec3f, piece: f32, kind: u32, px: f32) -> vec3f {
+  if (kind == 0u || kind > ${HIGHLIGHT.ends}u) { return base; }
+  let p = u32(piece + 0.5);
+  let back = rest.z ${less(HIGHLIGHT_PAINT.axisZ)};
+  let a = atan2(rest.x, back);
+  var c = 0.0;
+  if (kind <= ${HIGHLIGHT.wideStreaks}u) {
+    let wide = kind == ${HIGHLIGHT.wideStreaks}u;
+    let n = select(${lit(THIN.count)}, ${lit(WIDE.count)}, wide);
+    let hw = select(${lit(THIN.half)}, ${lit(WIDE.half)}, wide);
+    let t = (a / 6.2831853 + 0.5) * n;
+    let i = floor(t);
+    let w = hw * (${lit(VARY.least)} + ${lit(VARY.spread)} * crowdHash(i + 7.0));
+    let e = px * n / (6.2831853 * max(length(vec2f(rest.x, back)), 0.005));
+    let d = abs(t - i - 0.5);
+    c = mix(clamp((w - d) / e + 0.5, 0.0, 1.0) - clamp(0.5 - (w + d) / e, 0.0, 1.0), 2.0 * hw, clamp(2.0 * e - 0.5, 0.0, 1.0)) * ${lit(HIGHLIGHT_PAINT.streakCover)};
+  } else if (kind == ${HIGHLIGHT.frontPieces}u) {
+    c = clamp((abs(a) - ${lit(FRONT.from)}) / ${lit(FRONT.edgeIn)}, 0.0, 1.0) * clamp((${lit(FRONT.to)} - abs(a)) / ${lit(FRONT.edgeOut)}, 0.0, 1.0);
+  } else if (kind == ${HIGHLIGHT.split}u) {
+    c = clamp(rest.x / px + 0.5, 0.0, 1.0);
+  } else if (kind == ${HIGHLIGHT.crown}u) {
+    c = clamp((rest.y - select(${lit(CROWN.from)}, ${lit(CROWN.volumeFrom)}, p == ${PIECE.VOLUME}u)) / ${lit(CROWN.span)}, 0.0, 1.0);
+  } else {
+    let top = select(select(select(select(0.0, 9.0, p == ${PIECE.BUN}u || p == ${PIECE.TOP_BUN}u), ${lit(ENDS.ponytail.top)}, p == ${PIECE.PONYTAIL}u), ${lit(ENDS.bob.top)}, p == ${PIECE.BOB}u), ${lit(ENDS.longHair.top)}, p == ${PIECE.LONG_HAIR}u);
+    let span = select(select(${lit(ENDS.longHair.span)}, ${lit(ENDS.ponytail.span)}, p == ${PIECE.PONYTAIL}u), ${lit(ENDS.bob.span)}, p == ${PIECE.BOB}u);
+    c = clamp((top - rest.y) / span, 0.0, 1.0);
+  }
+  return mix(base, second, c);
+}`
+
+/** The same squeeze crowdTattoo.ts gives its text: spare whitespace out, nothing else changed. */
+const squeeze = (src: string): string => src
+  .replace(/\s+/g, ' ')
+  .replace(/ ?([{}()[\],;:=+*/<>&|!?^%]) ?/g, '$1')
+  .replace(/ ?- ?/g, '-')
+  .trim()
+
+/** The functions by name, in the order a reader meets their calls bottom up; each its own wgslFn. */
+const FUNCTIONS: ReadonlyMap<string, string> = new Map([
+  ['faceOval', FACE_OVAL], ['faceLine', FACE_LINE], ['faceTint', FACE_TINT], ['faceScar', FACE_SCAR], ['faceSkin', FACE_SKIN], ['faceHair', FACE_HAIR],
+].map(([name, src]) => [name, squeeze(src)]))
+
+/**
+ * The module's WGSL as three writes it into the stage (crowdBody.ts crowdHash, which faceHair calls, comes before it
+ * from its own wgslFn): what crowdFace.test.ts runs through wgslHost.ts.
+ */
+export const FACE_WGSL: string = [...FUNCTIONS.values()].join('')
+
+/**
+ * Which functions each function calls (its wgslFn includes, so three writes each once per shader). A call the table
+ * misses would build in Node and fail only when a GPU compiles the module: crowdFace.test.ts checks every `faceX(`
+ * and `crowdHash(` in the text against this table, transitively.
+ */
+export const FACE_INCLUDES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  faceScar: Object.freeze(['faceTint', 'faceLine']),
+  faceSkin: Object.freeze(['faceOval', 'faceLine', 'faceTint', 'faceScar']),
+  faceHair: Object.freeze(['crowdHash']),
+})
+
+type Includes = Parameters<typeof wgslFn>[1]
+const built = new Map<string, ReturnType<typeof wgslFn>>([['crowdHash', crowdHash]])
+/** The TSL function of a WGSL `fn`, its includes built first from the table (each once; crowdHash is crowdBody.ts's). */
+const fn = (name: string): ReturnType<typeof wgslFn> => {
+  const have = built.get(name)
+  if (have) return have
+  const includes = (FACE_INCLUDES[name] ?? []).map(fn)
+  const made = wgslFn(FUNCTIONS.get(name)!, includes as Includes)
+  built.set(name, made)
+  return made
+}
+
+/** The near body's face: faceSkin(skin, rest, bone, slot, w9, w10, shift, blush, shade, metal, px) → (colour, stud). */
+export const faceSkin = fn('faceSkin')
+/** The scar alone, for the brow it parts: faceScar(skin, rest, w10, px) → (the scar's colour, its cover). */
+export const faceScar = fn('faceScar')
+/** Both bodies' hair with its second colour: faceHair(base, second, rest, piece, kind, px) → the colour. */
+export const faceHair = fn('faceHair')

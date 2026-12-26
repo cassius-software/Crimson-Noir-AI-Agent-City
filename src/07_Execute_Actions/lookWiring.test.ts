@@ -20,7 +20,8 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { InstancedMesh, MeshStandardNodeMaterial } from 'three/webgpu'
-import { LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_NONE, LOOK_PRESETS, LOOK_V2_SLOTS, LOOK_V3_SLOTS, LOOK_V4_SLOTS, LOOK_WORDS, lookFromSeed, packFace, packFigure, packLook, upgradeFaceLook, upgradeFigureLook, upgradeLegacyLook, validateLook, type Look, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { LEGACY_LOOK_SLOTS, LEGWEAR, LEGWEAR_VEIL, LOOK_FIELD, LOOK_NONE, LOOK_PRESETS, LOOK_V2_SLOTS, LOOK_V3_SLOTS, LOOK_V4_SLOTS, LOOK_WORDS, lookFromSeed, packFace, packFigure, packLook, upgradeFaceLook, upgradeFigureLook, upgradeLegacyLook, validateLook, type Look, type LookSlot } from '../03_Spawn_Agents/look.ts'
+import { faceHair, faceScar, faceSkin } from '../03_Spawn_Agents/crowdFace.ts'
 import { tattoo, tattooZones } from '../03_Spawn_Agents/crowdTattoo.ts'
 import { TATTOO_BY_FAMILY, TATTOO_FAMILIES, TATTOO_FRAMES, TATTOO_LEG_ZONES, TATTOO_SLEEVE, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { LOOK_KEY, clearLook, loadLook, saveLook } from '../05_Observe_Environment/lookStore.ts'
@@ -147,7 +148,7 @@ test('crowd.ts: the words override the hashed mask, figure, face and wardrobe in
   for (const line of [
     'const pickedSkin = select(custom, ownSkin, skin)', 'const pickedHair = select(custom, ownHair, hair)',
     'const toned = pickedSkin.mul(tint)', 'const greyed = mix(pickedHair, grey, smoothstep(0.5, 1, age)).toVar()',
-    'const wornHair = hairPaint(greyed, wornSkin, hairTexture, curl, rig, slot, near).toVar()',
+    'const wornHair = hairPaint(headHair, wornSkin, hairTexture, curl, rig, slot, near).toVar()',
     'const skin = pick(PALETTE.monk, h(1))', 'const ownSkin = colour(PALETTE.skin, select(skinAt.lessThan(lastSkin), skinAt, lastSkin))',
     'const skinAt = field(\'skin\').bitOr(gene(LOOK_FIELD_HIGH.skin!).shiftLeft(uint(LOOK_FIELD.skin[2])))',
     'top = select(custom, ownTop, top)', 'bottom = select(custom, ownBottom, bottom)',
@@ -163,14 +164,14 @@ test('crowd.ts: the words override the hashed mask, figure, face and wardrobe in
   assert.match(crowd, /monk: hex\(\[[^\]]+\]\),\n/, 'the Monk tones follow the older ones in the table (PALETTE order)')
   assert.ok(crowd.indexOf('  monk: hex(') === crowd.indexOf('  skin: hex(') + crowd.slice(crowd.indexOf('  skin: hex(')).indexOf('\n') + 1, 'monk is the very next palette after skin')
   assert.match(fragment, /const outfit = WARDROBE\.outfits\[variant\]/, 'this body\'s cloths, from the same catalogue')
-  // The tie, the bag, the hose and the iris stay hashed (the words have no room for them).
+  // The tie, the bag and the hose stay hashed (the words have no room for them); the iris is the hash's until the look names one (word 9, below).
   assert.match(fragment, /const tieCloth = variant === 0 \? pick\(PALETTE\.ties, h\(5\)\) : shirt/)
   assert.match(fragment, /let accent: V3 = tieCloth\n/, 'the tie in its hashed cloth, its style painted over it')
   assert.match(fragment, /pick\(PALETTE\.bags, h\(12\)\)/)
   assert.ok(fragment.includes('const hose = mix(inked ? inked.xyz : wornSkin, vec3(0.08, 0.07, 0.07), veil)'), 'the hose, the sock and a flat\'s glimpse of either: the skin (inked where it shows) under one veil')
   assert.ok(fragment.includes('const veil = select(legCover.equal(uint(LEGWEAR.hashed)), step(0.55, h(11)), '), 'legs as hashed: one link, as before')
   assert.match(fragment, /const legwear = variant === 3 \? hose : bottom/)
-  assert.match(fragment, /const iris = pick\(PALETTE\.iris, h\(LOOK_HASHED_COLOUR\.iris\)\)/)
+  assert.match(fragment, /const hashedIris = pick\(PALETTE\.iris, h\(LOOK_HASHED_COLOUR\.iris\)\)/)
   assert.match(fragment, /const slots: V3\[\] = \[worn, shirt, select\(turtleNeck, knitShirt, select\(watchHere, watchColour, select\(armHere, limbColour, skinShown\)\)\), hairShown, bottomShown, shoes, accent, prop, select\(booted, bootColour, select\(legHere, limbColour, legwear\)\), frame, white, iris, lip, scarf, fabric, device\]/, 'every slot, the bottom in its weave and its cut\'s lines, a watch over the wrist, a prosthetic over the hand or the bare shin and a boot over both, the headwear\'s cloth and the devices last')
   // The accessory word (word 6, the genome quad's third lane): posed() reads three of its fields alone, the umbrella,
   // the headphones and the heel, the meshes it shows; the fragment decodes the rest as lookFromSeed draws it, from the
@@ -249,16 +250,17 @@ test('crowd.ts: the near body inks its skin (crowdTattoo.ts) from genome words 7
   // (look.ts packGenome: quad 0 the old words, quad 1 words 4 to 7, quad 2 words 8 to 11); the street's is zero.
   assert.ok(fragment.includes('const word8 = select(custom, b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS)).add(uint(2))).x, uint(0))'))
   assert.equal(FIGURE_QUADS, 4)
-  assert.ok(fragment.includes('facialPaint(inked ? inked.xyz : wornSkin, greyed, facialHair, rig, slot, near)'), 'the beard paints over the ink')
-  before(fragment, inked, 'const skinShown = select(kippah, headCloth, facialPaint(inked ? inked.xyz : wornSkin', 'inked before the skin is shown')
-  assert.ok(fragment.includes('wornSkin, ...(inked && inkShown ? [inked, inkShown] : []), greyed, wornHair, skinShown,'), 'declared once with the shared values, or every branch calls it again (and where it shows, which both lit inks read)')
+  assert.ok(fragment.includes('facialPaint(madeUp ? madeUp.xyz : wornSkin, greyed, facialHair, rig, slot, near)'), 'the beard paints over the ink and the makeup')
+  before(fragment, inked, 'const madeUp = inked ? (faceSkin(inked.xyz, ', 'inked before the face is made up, over the ink')
+  before(fragment, 'const madeUp = inked ? (faceSkin(inked.xyz, ', 'const skinShown = select(kippah, headCloth, facialPaint(madeUp ? madeUp.xyz : wornSkin', 'and made up before the skin is shown')
+  assert.ok(fragment.includes('wornSkin, ...(inked && inkShown ? [inked, inkShown] : []), greyed, headHair, wornHair, ...(near ? [word9, word10] : []), ...(browCut ? [browCut] : []), ...(madeUp ? [madeUp] : []), skinShown,'), 'declared once with the shared values, or every branch calls it again (and where it shows, which both lit inks read)')
   // Where a chosen look's ink shows: on the skin, where nothing covers it, declared before the shared list.
   assert.ok(fragment.includes('const beardOver = facialHair.greaterThanEqual(uint(FACIAL_HAIR.fullBeard)).and(rest.y.greaterThan(1.548)).and(rest.z.greaterThan(-0.03))'), 'facialPaint\'s full beard\'s cover')
   assert.ok(fragment.includes('const inkShown = inked ? (select(custom.and(skinSlot.greaterThan(SLOT.SKIN - 0.5)).and(skinSlot.lessThan(SLOT.SKIN + 0.5)).and(turtleNeck.or(watchHere).or(armHere).or(beardOver).not()), inked.w,\n      select(custom.and(bareLeg), inked.w.mul(float(1).sub(veil)), float(0))) as unknown as F1).toVar() as unknown as F1 : null'), 'a chosen look\'s ink, on the skin (a bared forearm\'s too), where nothing covers it, and on a bare leg as far as the veil lets it')
   before(fragment, 'const inkShown = inked ?', 'const shared = [', 'declared with the colour')
   assert.match(crowd, /^type V4 = Node<'vec4'>$/m)
   // wornSkin itself stays bare: the lips and the skin-matched prosthetic read it, not the ink; the hose veils the ink.
-  assert.ok(fragment.includes('const hose = mix(inked ? inked.xyz : wornSkin, ') && fragment.includes('const lip = wornSkin.mul(') && fragment.includes('wornSkin.mul(0.96)'))
+  assert.ok(fragment.includes('const hose = mix(inked ? inked.xyz : wornSkin, ') && fragment.includes('const bareLip = wornSkin.mul(vec3(...LIP_BARE))') && fragment.includes('wornSkin.mul(0.96)'))
   // Words 4 to 7 alone ride the varying; a field of a later word cannot be read as word 7.
   assert.ok(fragment.includes('if (w < 4 || w > 7) throw new Error(`genome word ${w} is not in the fragment\'s flat varying (words 4 to 7)`)'))
   // The lit inks: after the sheen is set, before the wraps that dim and add to the emissive.
@@ -279,6 +281,54 @@ test('crowd.ts: the near body inks its skin (crowdTattoo.ts) from genome words 7
     assert.equal(inks(m.colorNode), mesh.name.endsWith('lod0'), `${mesh.name}: the colour ${mesh.name.endsWith('lod0') ? 'inks' : 'has no ink'}`)
     // The dissolve gives every body an emissive; only the near one's carries the ink's glow.
     assert.equal(inks(m.emissiveNode), mesh.name.endsWith('lod0'), `${mesh.name}: the luminescent glow on the near body alone`)
+  }
+})
+
+test('crowd.ts: the near body\'s face wears the look\'s marks, makeup and studs (crowdFace.ts) from genome words 9 and 10, over the ink and under the beard; its irises and its lips are the look\'s where it names them; both bodies\' hair takes the dye and the second colour, never the brows or the beard; a stud has its metal\'s sheen', () => {
+  const crowd = read('../03_Spawn_Agents/crowd.ts')
+  const fragment = between(crowd, 'm.castShadowPositionNode = posed(false)', 'applyCodeDissolve(m, vDissolve, feet, PEOPLE_DISSOLVE_INK)')
+  // Words 9 and 10 are past the flat varying: the person's third quad's second and third words (quad 2 holds words 8 to
+  // 11), the near body's alone, zero for anyone who wears no chosen look.
+  assert.ok(fragment.includes('const faceWords = b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS)).add(uint(2)))'))
+  assert.ok(fragment.includes('const word9 = near ? select(custom, faceWords.y, uint(0)).toVar() as unknown as U1 : uint(0)'), 'the makeup word')
+  assert.ok(fragment.includes('const word10 = near ? select(custom, faceWords.z, uint(0)).toVar() as unknown as U1 : uint(0)'), 'the marks word')
+  for (const slot of ['iris', 'irisLeft', 'lipColour', 'lipFinish', 'eyeMakeup', 'eyeShade', 'blush', 'blushPlace'] as const) assert.equal(LOOK_FIELD[slot][0], 9, `${slot} is the makeup word's`)
+  for (const slot of ['mole', 'scar', 'scarTone', 'birthmark', 'birthmarkTone', 'earStuds', 'noseStud', 'studMetal'] as const) assert.equal(LOOK_FIELD[slot][0], 10, `${slot} is the marks word's`)
+  for (const slot of ['highlight', 'highlightColour'] as const) assert.equal(LOOK_FIELD[slot][0], 5, `${slot} rides the varying, so the far body reads it too`)
+  // The face: the inked skin in, the pigments from the palette by the look's index, the eyes' slider from the face word
+  // (the person's first quad's second word), so the paint round the eyes moves with them (humanoid.ts FACE.eyes).
+  assert.ok(fragment.includes('const madeUp = inked ? (faceSkin(inked.xyz, positionGeometry, rig.x, slot, word9, word10, eyeShift, at(PALETTE.blushes, made(word9, LOOK_FIELD.blush).sub(uint(1))),\n      at(PALETTE.shades, made(word9, LOOK_FIELD.eyeShade)), at(PALETTE.metals, made(word10, LOOK_FIELD.studMetal)), footprint) as unknown as V4).toVar() as unknown as V4 : null'))
+  assert.equal(LOOK_FIELD.eyes[0], 2, 'the eyes\' slider is in the face word')
+  assert.ok(fragment.includes('const eyeShift = float(b.figure.element(uint(vSeed.add(0.5)).mul(uint(FIGURE_QUADS))).y.shiftRight(uint(LOOK_FIELD.eyes[1])).bitAnd(uint((1 << LOOK_FIELD.eyes[2]) - 1)))\n      .sub(LOOK_SLIDER_MIDDLE.slider).mul(FACE.eyes.spread / LOOK_SLIDER_MIDDLE.slider)'))
+  // A scar through a brow parts its hair, the face's piece alone.
+  assert.ok(fragment.includes('const browCut = near ? (faceScar(wornSkin, positionGeometry, word10, footprint) as unknown as V4).toVar() as unknown as V4 : null'))
+  assert.ok(fragment.includes('const hairOrCut = browCut ? mix(wornHair, browCut.xyz, select(pieceIs(PIECE.FACE), browCut.w, float(0))) : wornHair'))
+  // The dye and the second colour: the head's hair alone; the brows and the beard keep the natural colour, greyed.
+  assert.ok(fragment.includes('const dyed = custom.and(hairAt.greaterThanEqual(uint(DYE_FROM)))'))
+  assert.ok(fragment.includes('const ownHair = select(dyed, at(PALETTE.hair, uint(DYED_BROW)), natural(hairAt))'))
+  assert.ok(fragment.includes('const ownFace = rig.z.greaterThan(PIECE.FACE - 0.5).and(rig.z.lessThan(PIECE.FACE + 0.5)).or(rig.z.greaterThan(PIECE.BEARD - 0.5).and(rig.z.lessThan(PIECE.BEARD + 0.5)))'))
+  assert.ok(fragment.includes('const headHair = select(ownFace, greyed, faceHair(select(dyed, at(PALETTE.dyes, hairAt.sub(uint(DYE_FROM))), greyed), hairTone(gene(LOOK_FIELD.highlightColour)), positionGeometry, rig.z,\n      select(custom, gene(LOOK_FIELD.highlight), uint(0)), footprint) as unknown as V3).toVar() as unknown as V3'))
+  // The eyes: the person's own left is +x (humanoid.ts); a left eye of its own only where the look gives one.
+  assert.ok(fragment.includes('const irisAt = select(rest.x.greaterThan(0).and(irisLeft.notEqual(uint(0))), irisLeft, made(word9, LOOK_FIELD.iris))'))
+  assert.ok(fragment.includes('const iris = near ? select(irisAt.equal(uint(0)), hashedIris, at(PALETTE.eyes, irisAt.sub(uint(1)))) : hashedIris'))
+  assert.ok(fragment.includes('const lip = near ? mix(bareLip, at(PALETTE.lips, lipAt.sub(uint(1))), select(lipAt.equal(uint(0)), float(0), byLipFinish(LIP_FINISH_COVER))) : bareLip'))
+  assert.ok(fragment.includes('roughOf[SLOT.LIP] = byLipFinish(LIP_FINISH_ROUGHNESS)'), 'the finish is the lips\' sheen')
+  // A stud's metal, after the slots' sheen and before the wraps.
+  const stud = between(fragment, 'if (madeUp) {', '\n    }\n')
+  assert.ok(stud.includes('m.metalnessNode = mix(m.metalnessNode as F1, float(STUD_METALNESS), stud)') && stud.includes('m.roughnessNode = mix(m.roughnessNode as F1, STUD_ROUGHNESS.reduceRight('))
+  before(fragment, 'm.metalnessNode = select(chrome, ', 'if (madeUp) {', 'after the sheen')
+  before(fragment, 'if (madeUp) {', 'applyMatrixMode(m, ', 'before the rain mode')
+  // Built: the near bodies' colour reaches the face's paint and the brow's cut, the far bodies' neither; both reach the hair's.
+  const text = (f: unknown) => (f as { code: string }).code
+  const view = new CrowdView(16)
+  for (const mesh of view.meshes) {
+    const m = materialOf(mesh)
+    const near = mesh.name.endsWith('lod0')
+    const calls = (root: unknown, f: unknown) => [...reach(root)].some((n) => (n as { code?: unknown }).code === text(f))
+    assert.equal(calls(m.colorNode, faceSkin), near, `${mesh.name}: the face's paint on the near body alone`)
+    assert.equal(calls(m.colorNode, faceScar), near, `${mesh.name}: the brow's cut on the near body alone`)
+    assert.equal(calls(m.metalnessNode, faceSkin), near, `${mesh.name}: the studs' sheen on the near body alone`)
+    assert.ok(calls(m.colorNode, faceHair), `${mesh.name}: the hair's second colour on both`)
   }
 })
 
