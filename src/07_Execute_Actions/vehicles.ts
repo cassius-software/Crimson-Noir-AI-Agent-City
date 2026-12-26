@@ -22,9 +22,9 @@
  */
 import type { CarBodyState } from './simProtocol.ts'
 import { RAPIER, type Physics } from './physics.ts'
-import { CAR, CAR_TUNE_RANGE, clampTuning, RIDE_HEIGHT, type CarTuning, type DriveMode } from './car.ts'
+import { CAR, CAR_TUNE_RANGE, clampPerf, clampTuning, RIDE_HEIGHT, type CarPerf, type CarTuning, type DriveMode } from './car.ts'
 import {
-  ackermann, buildCarRig, carState, carSubstep, clampSpeed, forwardSpeedOf, headingOf, NOT_PEOPLE, planFleet, rebuildCarRig, yawQuat, type CarRig, type FleetBays,
+  ackermann, buildCarRig, carState, carSubstep, clampSpeed, fitPerf, forwardSpeedOf, headingOf, NOT_PEOPLE, planFleet, rebuildCarRig, yawQuat, type CarRig, type FleetBays,
 } from './carRig.ts'
 import { MODES, POSE } from './simProtocol.ts'
 import type { VehicleFootprint } from './sanctuary.ts'
@@ -456,8 +456,26 @@ export class Fleet {
     const old = this.#rigs[v.index]
     this.#byCollider.delete(old.collider.handle)
     const rig = rebuildCarRig(this.#physics.world, old, s, v.suv, this.#tuning.grip)
+    // A build's numbers stay with the car through a rebuild (none in a network room: simCore.ts takes them off there).
+    if (old.perf) fitPerf(rig, old.perf, this.#tuning.grip)
     this.#rigs[v.index] = rig
     this.#byCollider.set(rig.collider.handle, v.index)
+  }
+
+  /**
+   * Gives car `v` what the operator's build makes of it (car.ts CarPerf; clamped into PERF_RANGE here, whatever was
+   * sent), or with null makes it the fleet's own again. Returns the record the car now has. The realm gives one only
+   * to the car at the operator's wheel, out of a network room, and takes it back when they leave it (simCore.ts).
+   */
+  setPerf(v: Vehicle, perf: unknown): CarPerf | null {
+    const next = perf === null || perf === undefined ? null : Object.freeze(clampPerf(perf))
+    fitPerf(this.#rigs[v.index], next, this.#tuning.grip)
+    return next
+  }
+
+  /** The record car `v` was given with setPerf (frozen: nothing written to it reaches the car), or null for a car as the fleet made it. */
+  perfOf(v: Vehicle): CarPerf | null {
+    return this.#rigs[v.index].perf
   }
 
   /** The raw Rapier handles: only on a Fleet built with exposeRig (tests, the ?debug harness); throws otherwise. */
@@ -961,7 +979,7 @@ export class Fleet {
   setTuning(key: keyof CarTuning, value: number): number {
     const v = clampTuning(key, value)
     this.#tuning[key] = v
-    if (key === 'grip') for (const car of this.vehicles) for (let w = 0; w < 4; w++) this.#rigs[car.index].controller.setWheelFrictionSlip(w, CAR.frictionSlip * v)
+    if (key === 'grip') for (const car of this.vehicles) for (let w = 0; w < 4; w++) this.#rigs[car.index].controller.setWheelFrictionSlip(w, CAR.frictionSlip * v * (this.#rigs[car.index].perf?.grip ?? 1))
     return v
   }
 }

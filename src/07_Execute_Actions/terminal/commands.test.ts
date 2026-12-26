@@ -1864,7 +1864,7 @@ test('completion: command names, then arguments, as whole lines', () => {
   assert.deepEqual(complete('ping g'), ['ping gather', 'ping go'])
   assert.deepEqual(complete('look '), [...['build', 'code', 'face', 'garment', 'preset', 'random', 'reset', 'show'], ...LOOK_SLOT_ARGS].sort().map((a) => `look ${a}`))
   assert.deepEqual(complete('car '), [...['buy', 'code', 'parts', 'preset', 'random', 'reset', 'show', 'style'], ...CAR_SLOT_ARGS].sort().map((a) => `car ${a}`))
-  assert.deepEqual(complete('car s'), ['car show', 'car skirts', 'car spoiler', 'car style'])
+  assert.deepEqual(complete('car s'), ['car show', 'car skirts', 'car spoiler', 'car springs', 'car style'])
   assert.deepEqual(complete('car style '), ['auto', ...CAR_STYLE_ARGS].sort().map((a) => `car style ${a}`))
   assert.deepEqual(complete('car style co'), ['car style coach', 'car style coupe', 'car style courier'])
   assert.deepEqual(complete('car preset '), [...CAR_PRESET_ARGS].sort().map((a) => `car preset ${a}`))

@@ -577,6 +577,7 @@ export class SimCore {
       kernel: this.#kernelStats(),
       physics: { stepMs: st.stepMs, steps: st.steps, bodies: st.bodies, colliders: st.colliders, ccd: st.ccd, workerMs: this.#workerMs },
       tuning: { ...this.#fleet.tuning },
+      perf: this.#driving[0] ? this.#fleet.perfOf(this.#driving[0]) : null,
       haptics,
       crowd: {
         stats: { ...(this.#crowd?.readout?.stats ?? { nudges: 0, waiting: 0, crossing: 0, retreating: 0, working: 0 }) },
@@ -787,6 +788,8 @@ export class SimCore {
         this.#sanctuary.ghost(0, on)
         // The authored car: the room's authority replays it with the authored tuning.
         if (on) for (const key of TUNING_KEYS) fleet.setTuning(key, 1)
+        // And with no build's numbers on any car: the room replays every car as it came.
+        if (on) for (const v of fleet.vehicles) if (fleet.perfOf(v)) fleet.setPerf(v, null)
         // A new session's room holds no car for player 1: every car left parked before it (in a session before, or
         // out of one) goes back to where the room expects a car it does not hold: a bay car to its bay, any other to
         // its ring's traffic. The other local players get out first (their doors are refused in the room), so their
@@ -917,6 +920,13 @@ export class SimCore {
         // car, so it stops for people (only the operator's own controls pass through them). It is ruled after this
         // step's sensing (step()), so never on a reading one step staler than the player's own controls.
         this.#intents.set(v.index, { throttle: finite(cmd.throttle), brake: finite(cmd.brake), steer: finite(cmd.steer) })
+        return
+      }
+      case 'carPerf': {
+        // The page sends this by itself when the operator takes a car or keeps a build: on foot (they left again
+        // before it arrived) and in a network room it is not an error, there is only nothing to give it to.
+        const v = this.#driving[0]
+        if (v && !this.#room) fleet.setPerf(v, cmd.perf)
         return
       }
       case 'tune': {
@@ -1104,6 +1114,8 @@ export class SimCore {
       // carRig.ts exitPoint: the realm's rule and the room's check of it are one function.
       const { x: ex, z: ez } = exitPoint(t.x, t.z, h, this.#glass)
       v.mode = 'parked'
+      // A build's numbers are the operator's while they drive: the car they leave is the fleet's own again.
+      if (fleet.perfOf(v)) fleet.setPerf(v, null)
       // In a network room a car stops where its driver leaves it: its brakes would otherwise answer the bouncer, whose
       // pedestrians only this page sees, and the room's authority holds the car where it was left. A car the room took
       // the player out of (a forced exit: a correction) is one the room does not hold: a bay car back in its bay, any
