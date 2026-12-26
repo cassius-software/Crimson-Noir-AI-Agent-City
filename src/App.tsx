@@ -1110,7 +1110,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [look, setLook] = useState<Look | null>(loadLook)
   const [lookOpen, setLookOpen] = useState(false)
   // The looks put by to wear again (savedLooks.ts): one store for the page, so the console's `look save` and the card
-  // (the Customizer below, which is to be handed it as a prop) show the same eight places.
+  // (the Customizer below, by its `saved` prop) show the same eight places.
   const [savedLooks] = useState(() => new SavedLooks())
   // As the engine effect reads it: the store never changes, so it is no dep of the effect (accessWiring.test.ts pins them).
   const savedLooksRef = useRef(savedLooks)
@@ -2984,6 +2984,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           roster={roster}
           onAgentLook={wearAgentLook}
           onHear={onHear}
+          saved={savedLooks}
           keeper={keeper}
         />
       )}
