@@ -22,7 +22,7 @@ import { wgslFn } from 'three/tsl'
 import { crowdHash } from './crowdBody.ts'
 import {
   BIRTHMARKS, BIRTHMARK_COVER, BIRTHMARK_EDGE, BIRTHMARK_TINTS, BIRTHMARK_WAVES, BLUSH_PLACES, BLUSH_STRENGTH, EYE_PAINT, FACE_FRAME, HIGHLIGHT_PAINT, LUMA,
-  MOLE_COVER, MOLE_PIXELS, MOLE_RADIUS, MOLE_SPOTS, MOLE_TINT, SCAR_COVER, SCAR_HALF_WIDTH, SCAR_LINES, SCAR_SPLIT, SCAR_TAPER, SCAR_TINT, STUDS, STUD_PIXELS,
+  MOLE_COVER, MOLE_PIXELS, MOLE_RADIUS, MOLE_SPOTS, MOLE_TINT, SCAR_COVER, SCAR_DARKER, SCAR_HALF_WIDTH, SCAR_LIGHTER, SCAR_LINES, SCAR_SPLIT, SCAR_TAPER, STUDS, STUD_PIXELS,
   type SkinTint,
 } from './faceMarks.ts'
 import { BONE, PIECE, SLOT } from './humanoid.ts'
@@ -83,7 +83,7 @@ fn faceTint(skin: vec3f, g: vec4f) -> vec3f {
 /**
  * The scar (the marks word's scar and its tone): the healed line's colour over the skin, and how much of this
  * fragment it covers. Each line is its centre and half its length as a vector, in the face's frame; none is drawn on
- * the back of the head. By the skin, a scar is the darker tint on skin lighter than SCAR_SPLIT and the paler one below.
+ * the back of the head. By the skin, a scar is the darker tint on skin lighter than SCAR_SPLIT and the lighter below.
  */
 const FACE_SCAR = `
 fn faceScar(skin: vec3f, rest: vec3f, w10: u32, px: f32) -> vec4f {
@@ -92,8 +92,9 @@ fn faceScar(skin: vec3f, rest: vec3f, w10: u32, px: f32) -> vec4f {
   var sc = array<vec4f, ${SCAR_LINES.length}>(${SCAR_LINES.map((s) => vec(s.at[0], s.at[1], (s.length / 2) * Math.cos(rad(s.tilt)), (s.length / 2) * Math.sin(rad(s.tilt)))).join(', ')});
   let s = sc[n - 1u];
   let tone = ${field('w10', LOOK_FIELD.scarTone)};
-  let dk = tone == ${SCAR_TONE.darker}u || (tone == ${SCAR_TONE.bySkin}u && dot(skin, ${vec(...LUMA)}) > ${lit(SCAR_SPLIT)});
-  let tint = faceTint(skin, select(${tintOf(SCAR_TINT.lighter)}, ${tintOf(SCAR_TINT.darker)}, dk));
+  let ys = dot(skin, ${vec(...LUMA)});
+  let dk = tone == ${SCAR_TONE.darker}u || (tone == ${SCAR_TONE.bySkin}u && ys > ${lit(SCAR_SPLIT)});
+  let tint = select(mix(skin, ${vec(...SCAR_LIGHTER.toward)}, ${lit(SCAR_LIGHTER.base)} + ${lit(SCAR_LIGHTER.range)} * ys), faceTint(skin, ${tintOf(SCAR_DARKER)}), dk);
   return vec4f(mix(skin, tint, ${lit(SCAR_COVER)}), faceLine((rest.xy - ${vec(0, Y)}) / ${lit(U)}, s.xy, s.zw, ${vec(SCAR_HALF_WIDTH * SCAR_TAPER, SCAR_HALF_WIDTH, SCAR_HALF_WIDTH * SCAR_TAPER)}, px / ${lit(U)}));
 }`
 
@@ -211,8 +212,8 @@ fn faceHair(base: vec3f, second: vec3f, rest: vec3f, piece: f32, kind: u32, px: 
     let hw = select(${lit(THIN.half)}, ${lit(WIDE.half)}, wide);
     let t = (a / 6.2831853 + 0.5) * n;
     let i = floor(t);
-    let w = hw * (${lit(VARY.least)} + ${lit(VARY.spread)} * crowdHash(i + 7.0));
-    let e = px * n / (6.2831853 * max(length(vec2f(rest.x, back)), 0.005));
+    let w = hw * (${lit(VARY.least)} + ${lit(VARY.spread)} * crowdHash(i + ${lit(VARY.salt)}));
+    let e = px * n / (6.2831853 * max(length(vec2f(rest.x, back)), 0.0002));
     let d = abs(t - i - 0.5);
     c = mix(clamp((w - d) / e + 0.5, 0.0, 1.0) - clamp(0.5 - (w + d) / e, 0.0, 1.0), 2.0 * hw, clamp(2.0 * e - 0.5, 0.0, 1.0)) * ${lit(HIGHLIGHT_PAINT.streakCover)};
   } else if (kind == ${HIGHLIGHT.frontPieces}u) {

@@ -70,8 +70,8 @@ export const SCAR_LINES: readonly ScarLine[] = Object.freeze(([
   { at: [-0.62, 0.33], length: 0.24, tilt: 105 },
   { at: [-0.42, 0.7], length: 0.34, tilt: 8 },
   { at: [0, -0.3], length: 0.2, tilt: 0 },
-  { at: [0.84, -0.5], length: 0.36, tilt: 120 },
-  { at: [-0.84, -0.5], length: 0.36, tilt: 60 },
+  { at: [0.86, -0.57], length: 0.36, tilt: 120 },
+  { at: [-0.86, -0.57], length: 0.36, tilt: 60 },
   { at: [0.13, -1.01], length: 0.13, tilt: 80 },
   { at: [-0.1, -1.5], length: 0.24, tilt: 5 },
 ] as ScarLine[]).map((s) => Object.freeze(s)))
@@ -81,11 +81,14 @@ export const SCAR_TAPER = 0.4
 /** The scar's options (1-based) that run through a brow: the brow's hair is parted along them. */
 export const SCAR_BROWS: readonly number[] = Object.freeze([1, 2])
 /**
- * A healed scar's two tones: darker (a browner line) and lighter (a greyer one), neither red. By the skin
- * (look.ts SCAR_TONE.bySkin) it is the darker where the skin's luminance is above SCAR_SPLIT and the lighter below,
- * as scars mostly heal on light and on deep skin.
+ * A healed scar's two tones, neither red. The darker is a browner line, a tint of the skin. The lighter is the skin
+ * taken toward a pale one (`toward`, linear) by `base + range × its luminance`: a small step on deep skin, where a
+ * little light is a wide difference, and most of the way on the palest, where only a near-white line still reads as
+ * lighter. By the skin (look.ts SCAR_TONE.bySkin) it is the darker where the skin's luminance is above SCAR_SPLIT and
+ * the lighter below, as scars mostly heal on light and on deep skin.
  */
-export const SCAR_TINT = Object.freeze({ darker: tint(1.26, 1, 0.9, 0.84), lighter: tint(0.62, 0.8, 0.744, 0.736) })
+export const SCAR_DARKER: SkinTint = tint(1.26, 1, 0.9, 0.84)
+export const SCAR_LIGHTER = Object.freeze({ toward: Object.freeze([0.98, 0.96, 0.95] as [number, number, number]), base: 0.04, range: 0.7 })
 export const SCAR_SPLIT = 0.35
 export const SCAR_COVER = 0.85
 
@@ -171,7 +174,8 @@ export const MOLE_PIXELS = 0.75
  * The hair's second colour (look.ts HIGHLIGHT), from the rest position: the head's axis is `axisZ` behind the rest
  * origin, and an angle round it is 0 at the front and positive toward the person's own left. Streaks are `count`
  * stripes round the head, each `half` of a stripe's spacing wide at its half on average (one stripe to the next the
- * width varies from `least` of that to `least + spread`), and where a pixel grows past a stripe they fade to their
+ * width varies from `least` of that to `least + spread`, by a hash of its number and `salt`, chosen so the widths average
+ * out to the half and the two sides of the head carry alike), and where a pixel grows past a stripe they fade to their
  * average, so nothing shimmers far off; `streakCover` leaves a little of the hair's own colour in each. The front pieces lie between two angles either side of the face (`from` to
  * `to`, radians, with soft edges `edgeIn` and `edgeOut`). The crown is the hair above `from` (m), full `span` higher
  * (a full rounded style's from `volumeFrom`). Dipped ends colour a length piece below `top`, full `span` lower; a
@@ -181,7 +185,7 @@ export const HIGHLIGHT_PAINT = Object.freeze({
   axisZ: -0.015,
   streaks: Object.freeze({ count: 22, half: 0.15 }),
   wideStreaks: Object.freeze({ count: 10, half: 0.22 }),
-  vary: Object.freeze({ least: 0.4, spread: 1.2 }),
+  vary: Object.freeze({ least: 0.4, spread: 1.2, salt: 48 }),
   streakCover: 0.85,
   frontPieces: Object.freeze({ from: 0.15, to: 0.95, edgeIn: 0.08, edgeOut: 0.12 }),
   crown: Object.freeze({ from: 1.728, volumeFrom: 1.79, span: 0.035 }),
@@ -209,8 +213,9 @@ export const mixOf = (a: readonly number[], b: readonly number[], k: number): [n
 /** The scar's colour on a skin swatch, for a tone (look.ts SCAR_TONE: 0 by the skin, 1 lighter, 2 darker). */
 export function scarSwatch(skinHex: number, tone: number): number {
   const skin = linearOf(skinHex)
-  const darker = tone === 2 || (tone === 0 && lumaOf(skin) > SCAR_SPLIT)
-  return swatchOf(mixOf(skin, tintOf(skin, darker ? SCAR_TINT.darker : SCAR_TINT.lighter), SCAR_COVER))
+  const ys = lumaOf(skin)
+  const darker = tone === 2 || (tone === 0 && ys > SCAR_SPLIT)
+  return swatchOf(mixOf(skin, darker ? tintOf(skin, SCAR_DARKER) : mixOf(skin, SCAR_LIGHTER.toward, SCAR_LIGHTER.base + SCAR_LIGHTER.range * ys), SCAR_COVER))
 }
 /** A mole's colour on a skin swatch. */
 export const moleSwatch = (skinHex: number): number => swatchOf(mixOf(linearOf(skinHex), tintOf(linearOf(skinHex), MOLE_TINT), MOLE_COVER))
