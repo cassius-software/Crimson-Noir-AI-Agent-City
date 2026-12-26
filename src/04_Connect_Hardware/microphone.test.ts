@@ -26,6 +26,7 @@ import {
   HUSHED_DETAIL, HUSHED_WORD, SILENT_DETAIL, SILENT_MS, SILENT_WORD, pillLabel, pillWord, refusal, saveVoiceSettings, tapMeans, voiceStatus, type AnalyserLike, type MicUtterance, type ContextLike, type KeyStore, type MicEnv, type MicState,
   type NodeLike, type StreamLike, type TrackLike, type WorkletNodeLike,
 } from './microphone.ts'
+import { echoOffOf } from './microphone.ts'
 import { UTTERANCE, utteranceOptions } from './utterance.ts'
 import { VAD, VAD_PROCESSOR, VadCore, type VadMessage } from './vad.ts'
 import { platformOf } from '../07_Execute_Actions/bootFailure.ts'
@@ -831,4 +832,70 @@ test('in an app a refusal, a missing microphone or none at all name the app and 
   assert.equal(quiet.hushedDetail, micWords('windows').hushed)
   assert.doesNotMatch(quiet.silentDetail + quiet.hushedDetail, /browser/)
   assert.equal(new Microphone(fake().env, memoryStore()).hushedDetail, HUSHED_DETAIL, 'a browser\'s as before')
+})
+
+test('echoOff: true only while open and the track says its echo canceller is off; with no word from the track, only when Android\'s set was asked; false when closed', async () => {
+  // Every shape a track's settings can take, with each set of constraints: the track's boolean wins; anything else is
+  // no word, and then the set asked for decides.
+  const shapes: [string, TrackLike['getSettings'] | undefined, boolean | null][] = [
+    ['no getSettings', undefined, null],
+    ['echo cancellation off', () => ({ echoCancellation: false }), true],
+    ['echo cancellation on', () => ({ echoCancellation: true }), false],
+    ['the field missing', () => ({}), null],
+    ['a word instead of a boolean ("remote-only")', () => ({ echoCancellation: 'remote-only' }), null],
+    ['a word instead of a boolean ("all")', () => ({ echoCancellation: 'all' }), null],
+    ['a number', () => ({ echoCancellation: 0 }), null],
+    ['null settings', () => null, null],
+    ['undefined settings', () => undefined, null],
+    ['a getSettings that throws', () => { throw new Error('gone') }, null],
+  ]
+  for (const asked of [MIC_CONSTRAINTS, MIC_CONSTRAINTS_ANDROID]) {
+    const android = asked === MIC_CONSTRAINTS_ANDROID
+    for (const [name, getSettings, word] of shapes) {
+      const expected = word === null ? android : word
+      const track = { enabled: true, stop() {}, ...(getSettings ? { getSettings } : {}) } as TrackLike
+      assert.equal(echoOffOf(track, asked), expected, `${name}, ${android ? 'Android\'s set' : 'the usual set'}`)
+      // Through a microphone: closed it is false whatever the track would say; open it is the same answer; closed again false.
+      const f = fake()
+      const m = new Microphone(f.env, memoryStore(), undefined, android ? 'android' : 'browser', asked)
+      assert.equal(m.echoOff, false, `${name}: false before it opens`)
+      const opening = m.listen()
+      assert.equal(m.phase, 'opening')
+      assert.equal(m.echoOff, false, `${name}: false while it opens`)
+      await opening
+      if (getSettings) Object.assign(f.streams[0].track, { getSettings })
+      assert.equal(m.echoOff, expected, `${name}, ${android ? 'Android\'s set' : 'the usual set'}: open`)
+      m.mute()
+      assert.equal(m.echoOff, false, `${name}: false once muted`)
+      await m.listen()
+      if (getSettings) Object.assign(f.streams[1].track, { getSettings })
+      assert.equal(m.echoOff, expected, `${name}: the same on the next opening`)
+      m.close()
+      assert.equal(m.echoOff, false, `${name}: false once closed`)
+    }
+  }
+  // No track at all: the set asked for. Gone from under the page (unplugged): false.
+  assert.equal(echoOffOf(null, MIC_CONSTRAINTS_ANDROID), true)
+  assert.equal(echoOffOf(undefined, MIC_CONSTRAINTS), false)
+  const f = fake()
+  const m = new Microphone(f.env, memoryStore(), undefined, 'android', MIC_CONSTRAINTS_ANDROID)
+  await m.listen()
+  assert.equal(m.echoOff, true)
+  f.streams[0].track.unplug()
+  assert.equal(m.phase, 'error')
+  assert.equal(m.echoOff, false, 'a device that went away hears nothing')
+  // Read when asked: a track whose word changes is followed, and asking changes nothing (no device asked again).
+  await m.listen()
+  const t = f.streams[1].track as FakeTrack & { getSettings?: () => { echoCancellation: boolean } }
+  t.getSettings = () => ({ echoCancellation: true })
+  assert.equal(m.echoOff, false)
+  t.getSettings = () => ({ echoCancellation: false })
+  assert.equal(m.echoOff, true)
+  assert.equal(f.asked.length, 2, 'reading it opens nothing')
+  // A microphone open with no Web Audio at all still says what its track says.
+  const bare = fake({ context: false })
+  const n = new Microphone(bare.env, memoryStore(), undefined, 'browser', MIC_CONSTRAINTS)
+  await n.listen()
+  Object.assign(bare.streams[0].track, { getSettings: () => ({ echoCancellation: false }) })
+  assert.deepEqual([n.path, n.echoOff], ['none', true])
 })

@@ -24,6 +24,7 @@ import {
   volumeToGain, cueLength, renderCue, chimeLength, renderChime, sharedAudioContext, toHeadSpace, wallsBetween, type AudioFrame, type CarSample,
   BEHIND, ECHO, behindCutoff, behindLevel, echoDelay, shadeOf,
   AIR, LEVEL, METER, airLength, airLevel, levelOf, renderAir,
+  BAND_LOW, bandLevelOf,
 } from './audio.ts'
 import { ACOUSTICS, eavesdrop, impulseLength, renderImpulse, roomAt, roomKey, sabineRt60, type Room } from './acoustics.ts'
 import { CAR, KIND } from './car.ts'
@@ -3648,4 +3649,88 @@ test("beep() plays the sound check's beep through the master, and nothing where 
   assert.equal(ctx.of(FakeBufferSource).length, sources + 1)
   s.dispose()
   assert.equal(s.beep(), false)
+}))
+
+test('bandLevelOf reads the band a phone\'s loudspeaker plays: a voice-band tone whole, the lows and a steady offset as nothing', () => {
+  const rate = 48_000
+  const tone = (hz: number, amp: number, n = METER): Float32Array => Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate + 0.3))
+  assert.equal(BAND_LOW, 450)
+  // Well inside the band a tone reads as levelOf reads it (within a fraction of a dB: the filters' slope is far below).
+  for (const hz of [1_500, 3_000, 6_000]) {
+    const x = tone(hz, 0.5)
+    near(bandLevelOf(x, rate).rms, levelOf(x).rms, 0.15)
+    near(bandLevelOf(x, rate).peak, levelOf(x).peak, 0.3)
+  }
+  // At the band's edge a Butterworth pair is 6 dB down; an octave and more under it, far down.
+  near(bandLevelOf(tone(BAND_LOW, 0.5), rate).rms - levelOf(tone(BAND_LOW, 0.5)).rms, -6.02, 0.6)
+  assert.ok(bandLevelOf(tone(200, 0.5), rate).rms - levelOf(tone(200, 0.5)).rms < -25, 'an octave and more under the band')
+  assert.ok(bandLevelOf(tone(60, 0.5), rate).rms - levelOf(tone(60, 0.5)).rms < -60, 'the lowest rumble')
+  // A loud low hum with a quiet tone on top: the meter's whole band is the hum's, the phone band the tone's.
+  const mix = Float32Array.from(tone(80, 0.6), (v, i) => v + 0.05 * Math.sin((2 * Math.PI * 2_000 * i) / rate))
+  assert.ok(levelOf(mix).rms > -8)
+  near(bandLevelOf(mix, rate).rms, levelOf(tone(2_000, 0.05)).rms, 0.5)
+  // The window's start is no step: a steady offset reads as nothing, and silence is silence.
+  assert.deepEqual(bandLevelOf(new Float32Array(METER).fill(0.5), rate), { rms: -120, peak: -120 })
+  assert.deepEqual(bandLevelOf(new Float32Array(METER), rate), { rms: -120, peak: -120 })
+  assert.deepEqual(bandLevelOf([], rate), { rms: -120, peak: -120 })
+  // A sample that is not a number counts as nothing; a rate or a band that makes no sense reads the whole band.
+  const holed = tone(3_000, 0.5)
+  holed[1000] = Number.NaN
+  near(bandLevelOf(holed, rate).rms, levelOf(tone(3_000, 0.5)).rms, 0.2)
+  for (const [r, lo] of [[0, 450], [Number.NaN, 450], [rate, 0], [rate, rate / 2], [rate, Number.NaN]] as const) {
+    assert.deepEqual(bandLevelOf(tone(100, 0.5), r, lo), levelOf(tone(100, 0.5)))
+  }
+  // The band can be given.
+  assert.ok(bandLevelOf(tone(700, 0.5), rate, 2_000).rms < bandLevelOf(tone(700, 0.5), rate).rms - 20)
+})
+
+test('bandLevel() reads the same meter in the phone band, says nothing when level() says nothing, and touches no node', withFakes(() => {
+  FakeContext.meter = true
+  const s = new Soundscape()
+  assert.equal(s.bandLevel(), null, 'nothing before the first press')
+  s.unlock()
+  const ctx = ctxOf()
+  const [meter] = ctx.of(FakeAnalyser)
+  const nodes = ctx.nodes.length
+  const wiring = ctx.nodes.map((n) => n.outputs.length)
+  const rate = ctx.sampleRate
+  // A low hum and a quiet chirp of the city: level() hears the hum, bandLevel() the chirp.
+  meter.heard = Float32Array.from({ length: METER }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 70 * i) / rate) + 0.05 * Math.sin((2 * Math.PI * 2_500 * i) / rate))
+  assert.ok(s.level()!.rms > -10)
+  near(s.bandLevel()!.rms, bandLevelOf(meter.heard, rate).rms, 1e-9)
+  near(s.bandLevel()!.rms, -29.03, 0.3)
+  assert.ok(s.bandLevel(5_000)!.rms < s.bandLevel()!.rms - 10, 'its band can be given')
+  assert.equal(ctx.nodes.length, nodes, 'no node made')
+  assert.deepEqual(ctx.nodes.map((n) => n.outputs.length), wiring, 'no connection made')
+  s.setEnabled(false)
+  assert.equal(s.bandLevel(), null)
+  s.setEnabled(true)
+  assert.ok(s.bandLevel() !== null)
+  s.dispose()
+  assert.equal(s.bandLevel(), null)
+  // Where the browser has no AnalyserNode there is nothing to read.
+  FakeContext.meter = false
+  const bare = new Soundscape()
+  bare.unlock()
+  assert.equal(bare.bandLevel(), null)
+  bare.dispose()
+}))
+
+test('latency: the context\'s base and output latency as the browser reports them, 0 for what it does not report', withFakes(() => {
+  const s = new Soundscape()
+  assert.equal(s.latency, 0, 'no context before the first press')
+  s.unlock()
+  const ctx = ctxOf() as unknown as { baseLatency?: unknown; outputLatency?: unknown }
+  assert.equal(s.latency, 0, 'a browser that reports neither')
+  ctx.baseLatency = 0.01
+  near(s.latency, 0.01, 1e-12)
+  ctx.outputLatency = 0.15
+  near(s.latency, 0.16, 1e-12, 'read when asked: an output that changes changes it')
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -0.2, '0.1', null]) {
+    ctx.outputLatency = bad
+    near(s.latency, 0.01, 1e-12, `outputLatency ${String(bad)} counts as none`)
+  }
+  Object.defineProperty(ctx, 'outputLatency', { configurable: true, get() { throw new Error('InvalidStateError') } })
+  assert.equal(s.latency, 0, 'a getter that throws is no answer')
+  s.dispose()
 }))

@@ -33,6 +33,7 @@ import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './0
 import {
   isOpen as micIsOpen, Microphone, micConstraints, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
 } from './04_Connect_Hardware/microphone.ts'
+import { CityCover, COVER } from './04_Connect_Hardware/cityCover.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
@@ -1126,6 +1127,49 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Closed, not disposed, on unmount: React's development double mount runs this cleanup and then the shell again with
   // the same microphone, which must still open; close() drops any open still in flight and releases the device.
   useEffect(() => () => { mic.close() }, [mic])
+  // The city cover (cityCover.ts), only while the microphone runs without an echo canceller (Android: Microphone.echoOff;
+  // it hears the phone's own loudspeaker). The city's meter at its exit, in the band a phone's loudspeaker plays (the
+  // engine's Soundscape.bandLevel(): level() is filled by the leveller's lifted lows, which such a speaker barely plays,
+  // and hardly moves for a ping, a chime or a tyre that the microphone hears plainly), is read every
+  // COVER.pollMs into one CityCover while the microphone is open that way and the page is shown, and no longer on a close, a
+  // hide or unmount. The cover holds back only the barge-in below; the detector and the shell's ear are main's. A held
+  // barge-in leaves her talking, so the words that set it off (the visitor's, or the city's heard as a voice) are
+  // dropped by the ear (heardNow) if they end while she still speaks, as anything said over her is. A line said through
+  // the city's own sound by the mouth the detector already allows for (a provider voice of Sloane's or of a hired
+  // person's: the soundscape speaking while the speaker does) is fed as no reading, so her words never cover the
+  // visitor's barge-in; the meter cannot tell her from the city, so a sharp city sound under such a line is not covered
+  // and can still cut her off (the guard works with the browser's own voice, which the meter never hears).
+  // The output's own latency (the soundscape's audio context reports it) lengthens the hold: the loudspeaker plays what
+  // the meter read that much later.
+  const [cityCover] = useState(() => new CityCover())
+  useEffect(() => {
+    let poll: number | null = null
+    const read = (): void => {
+      const a = engineRef.current?.audio
+      cityCover.latencyMs = a ? 1000 * a.latency : 0
+      cityCover.feed(performance.now(), a && !(a.speaking && speaker.speaking) ? a.bandLevel() : null)
+    }
+    const stop = (): void => {
+      if (poll !== null) window.clearInterval(poll)
+      poll = null
+      cityCover.reset()
+    }
+    const check = (): void => {
+      if (!mic.echoOff || document.hidden) {
+        stop()
+        return
+      }
+      if (poll === null) poll = window.setInterval(read, COVER.pollMs)
+    }
+    mic.addEventListener('change', check)
+    document.addEventListener('visibilitychange', check)
+    check()
+    return () => {
+      mic.removeEventListener('change', check)
+      document.removeEventListener('visibilitychange', check)
+      stop()
+    }
+  }, [mic, speaker, cityCover])
   // Accessibility (access.ts): high contrast in force now; the settings behind refs for the console's bridge, which is
   // built once with the engine; the colour-vision filter handed to the post chain as it changes.
   const high = highContrast(access, prefersMore)
@@ -1139,7 +1183,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Sloane's voice and the microphone: the detector allows for the page's own voice (the pill reads Speaking) and learns
   // her echo at each line's start, a line that cuts the one still playing included; speech starting while Sloane
   // speaks cuts the line (barge-in).
+  // Without an echo canceller (Microphone.echoOff) a voice that starts within the cover's hold after a sharp sound of the
+  // city (cityCover.ts) does not cut her off: this hears the barge-in first and keeps it from the one below.
   useEffect(() => {
+    const held = (ev: Event) => { if (mic.echoOff && cityCover.covered(performance.now())) ev.stopImmediatePropagation() }
+    mic.addEventListener('barge', held)
     const untell = speaker.onSpeaking((on) => mic.setSpeaking(on))
     const unline = speaker.onLine(() => mic.newLine())
     const barge = () => speaker.stop()
@@ -1149,8 +1197,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       unline()
       mic.setSpeaking(false)
       mic.removeEventListener('barge', barge)
+      mic.removeEventListener('barge', held)
     }
-  }, [mic, speaker])
+  }, [mic, speaker, cityCover])
   // Words the visitor said near the open microphone that were not a recruitment request: Sloane's (Concierge.tsx heard).
   const [heard, setHeard] = useState<{ id: number; text: string } | null>(null)
   useEffect(() => {
