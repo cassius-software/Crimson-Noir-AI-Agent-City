@@ -438,12 +438,24 @@ export function workToast(n: GrindNews): { title: string; body: string } | null 
   }
 }
 
-/** The run as a sentence: what it adds to the next check that pays, or how one starts. */
+/**
+ * The run as a sentence, with its whole rule each time (the step, the most it adds, what a miss does): what it adds
+ * to the next check that pays, or how one starts. A multiplier is never shown without the rule that makes it.
+ */
 export function runLine(rec: ProgressRecord): string {
   const run = rec[AT.run]
-  if (run <= 0) return `No run: each check that pays in a row adds ${RUN_STEP_PCT}% to the next one's credits, up to ${RUN_MAX * RUN_STEP_PCT}%. A miss halves the run.`
-  return `Run of ${run}: the next check that pays gets ${runAdds(run)}% more credits${run >= RUN_MAX ? ' (the most a run adds)' : ''}. A miss halves the run.`
+  const rule = `each check that pays in a row adds ${RUN_STEP_PCT}% to the next one's credits, up to ${RUN_MAX * RUN_STEP_PCT}%. A miss halves the run.`
+  if (run <= 0) return `No run: ${rule}`
+  return `Run of ${run}: the next check that pays gets ${runAdds(run)}% more credits${run >= RUN_MAX ? ', the most a run adds' : ''}. E${rule.slice(1)}`
 }
+
+/**
+ * What credits are and where the record is kept, as the card and the console's table say them: the two standing
+ * sentences every surface that describes the economy carries (docs/progression.md, "The law it was read against").
+ * They are true of the code as it is: no file sells a credit or sends the record. Change the code and these together.
+ */
+export const CREDITS_TERMS = 'Credits are points in this simulation. They have no cash value and cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it.'
+export const RECORD_TERMS = 'Your record is kept on this device and is sent nowhere. A reset at the console erases it for good.'
 
 /** A skill's marks as the card and the console write them: 'mark II · 13 more checks to mark III'. */
 export function markLine(uses: number): string {
@@ -566,6 +578,8 @@ export function tableLines(): string[] {
       ' a job done pays at once and another takes its place; nothing about a job runs out',
     `  run: each check that pays in a row adds ${RUN_STEP_PCT}% to the next one's credits, up to ${RUN_MAX * RUN_STEP_PCT}%; a miss halves the run, and time away leaves it as it was`,
     `  marks: at ${MARK_AT.map(grouped).join(', ')} checks made in one skill, each pays once: ${MARK_PAY.join(', ')} payouts at your level`,
+    '  credits: points in this simulation, with no cash value; they cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it',
+    '  record: kept on this device and sent nowhere; progress reset --yes erases it',
   ]
 }
 
@@ -916,7 +930,11 @@ export interface CardView {
   readonly jobs: readonly CardJob[]
   readonly jobsNote: string
   readonly run: string
+  /** What credits are, and where the record is kept: CREDITS_TERMS and RECORD_TERMS, a line each. */
+  readonly terms: readonly string[]
 }
+
+const TERMS: readonly string[] = Object.freeze([CREDITS_TERMS, RECORD_TERMS])
 
 /** What pays in the city, as the card lists it (the distances are cityDeeds.ts's own). */
 const WAYS: readonly string[] = Object.freeze([
@@ -990,6 +1008,7 @@ export function cardOf(p: Progress): CardView {
     jobs: Object.freeze(jobs),
     jobsNote: `${counted(rec[AT.jobsDone], 'job')} done so far. A job done pays at once and another takes its place. Nothing about a job runs out, and Swap gives another kind, counted from zero.`,
     run: runLine(rec),
+    terms: TERMS,
   })
 }
 

@@ -271,6 +271,11 @@ export function ProgressCard({ visible, keeper, pad = true, padFrom, onClose }: 
               {v.ways.map((line) => <li key={line} className="py-0.5">{line}</li>)}
             </ul>
           </section>
+
+          <section className="mt-3" data-group="terms">
+            <h3 className={T.head}>Credits and your record</h3>
+            {v.terms.map((line, i) => <p key={i} className={`mt-1 text-[11px] leading-snug ${T.muted}`} data-terms={i}>{line}</p>)}
+          </section>
         </div>
 
         {/* Under the rule, beside Done: what the last press did, in white, in the place of the standing sentence (the

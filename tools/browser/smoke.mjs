@@ -5730,7 +5730,10 @@ const SCENARIOS = {
    * desktop first (the chip, the clock key's check, whose metres count toward the deeds paid by distance and whose do
    * not, the boarding), then a phone on its side and upright (the header's line, a check paid in its place, the HUD
    * hidden and shown). The deeds' own distances (250 m driven, 120 m walked) and the keeper's pace are node's to prove
-   * (cityDeeds.test.ts): here a few metres show whose metres the engine counts.
+   * (cityDeeds.test.ts): here a few metres show whose metres the engine counts. With them, the work that repeats
+   * (02_Define_The_Rules/grind.ts): the job in hand on the chip, the metres the engine hands the keeper for the jobs
+   * (the operator's own and no others), a job's count and bar moving for 30 m at the wheel, and on the phone the
+   * header's line giving its place to the job's count while it moves.
    */
   async earn(chrome, origin) {
     const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('civic-simulation:progress:v1')).words; return { level: w[14], xp: w[15], credits: w[16], checks: w[27], skills: w.slice(28, 36) } } catch { return null } })()`)
@@ -5739,6 +5742,14 @@ const SCENARIOS = {
     const meters = (p) => p.eval(`(() => { const e = window.__SIM__.engine, x = window.__SIM__.snapshot().experience; return { drive: e.deedMeters[0], walk: e.deedMeters[1], driven: x.distanceDriven, walked: x.distanceWalked } })()`)
     const seen = (p) => p.eval('window.__earnSeen ?? []')
     const m2 = (n) => Number(n).toFixed(2)
+    /** The chip's job line: its words, the run beside it, the bar's width in percent, and whether it shows a job just done. */
+    const jobLine = (p) => p.eval(`(() => { const j = document.querySelector('[data-hint="progress"] [data-hud="job"]'); return j && { line: j.querySelector('[data-job="line"]')?.textContent ?? '', run: j.querySelector('[data-job="run"]')?.textContent ?? '',
+      bar: parseFloat(j.querySelector('[data-wallet="job"] > span')?.style.width ?? ''), done: j.hasAttribute('data-work') } })()`)
+    /** The record's three jobs' counts (words 46 to 48), the jobs done (49) and the run (51). */
+    const work = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('civic-simulation:progress:v1')).words; return { at: w.slice(46, 49), done: w[49], run: w[51] } } catch { return null } })()`)
+    /** Counts the metres the engine hands the host for the jobs (engine.onTravel), by deed, and passes them on. */
+    const TRAVEL_SPY = `(() => { const e = window.__SIM__.engine, to = e.onTravel; window.__travel = [0, 0]; e.onTravel = (d, m) => { window.__travel[d] += m; to?.(d, m) }; return typeof to === 'function' })()`
+    const travelled = (p) => p.eval('window.__travel.slice()')
 
     // A desktop: the chip, the clock key, and whose metres count.
     const p = await open(chrome)
@@ -5750,6 +5761,10 @@ const SCENARIOS = {
       const chip = await p.waitFor(`(() => { const c = document.querySelector('[data-hint="progress"]'); return c && { text: c.querySelector('.truncate')?.textContent ?? '', label: c.querySelector('.sr-only')?.textContent ?? '', wallet: !!document.querySelector('[data-hint="wallet"]') } })()`, 15_000).catch(() => null)
       check(chip?.text === 'Level 1 · 0 of 1,000 XP · 150 credits · hero 1 · ◆◆◆ ↺' && chip.wallet === false && /^Level 1, 0 of 1,000 experience points, 150 credits, 1 hero point, /.test(chip.label),
         `earn: on a desktop the HUD's chip shows the new operator's standing, and the header holds no line of it`, JSON.stringify(chip))
+      const j0 = await jobLine(p)
+      check(j0?.line === 'Walk: 0 of 300 m' && j0.run === '' && j0.bar === 0 && !j0.done && / Job: Walk 300 m, 0 of 300 metres done\. Open your progress$/.test(chip?.label ?? ''),
+        `earn: under the standing the chip shows the first job with its count and an empty bar, and a screen reader hears it in words`, JSON.stringify({ ...j0, label: chip?.label }))
+      const spied = await p.eval(TRAVEL_SPY)
 
       await p.eval(earnWatch('[data-hint="progress"]', '[data-hint="progress"]'))
       await p.tap('BracketRight', ']', 221)
@@ -5758,6 +5773,9 @@ const SCENARIOS = {
       check(clocked && r1?.skills[6] === 1 && r1.xp === 40 && r1.credits === 300, `earn: the clock key earns an Optics check, a success that pays 40 XP and 150 credits`, JSON.stringify(r1))
       const said = await p.waitFor(`(window.__earnSeen ?? []).some((r) => r.includes('Success in Optics and cinema · +40 XP, +150 credits'))`, 10_000).then(() => true, () => false)
       check(said, `earn: the chip says what the check was and what it paid`, (await seen(p)).join(' | ').slice(0, 400))
+      const j1 = await jobLine(p), k1 = await work(p)
+      check(j1?.line === 'Checks that pay: 1 of 3' && Math.abs(j1.bar - 33.3) < 0.05 && k1?.at[2] === 1 && k1.run === 1 && j1.run === '',
+        `earn: that paying check moves the job that counts them, which is now the job in hand on the chip, a third of its bar; one check alone is not yet a run`, JSON.stringify({ ...j1, ...k1 }))
 
       // On foot by the W key: the metres count. The start looks along a street; a wall in the way is turned from.
       const w0 = await meters(p)
@@ -5774,6 +5792,8 @@ const SCENARIOS = {
       const w1 = await meters(p)
       check(walkedOn && w1.walk - w0.walk > 2 && Math.abs((w1.walk - w0.walk) - (w1.walked - w0.walked)) < 0.75,
         `earn: metres walked on the W key count toward the walk deed`, `walked ${m2(w1.walked - w0.walked)} m, counted ${m2(w1.walk - w0.walk)} m`)
+      const t1 = await travelled(p)
+      check(spied && Math.abs(t1[1] - (w1.walk - w0.walk)) < 0.05 && t1[0] === 0, `earn: and the same metres are handed to the keeper for the jobs that count walking`, `handed ${m2(t1[1])} m walked, ${m2(t1[0])} m driven`)
 
       // A teleport back to where the walk began is not a walk at all.
       const here = await p.eval('(() => { const a = window.__SIM__.engine.sim.state.avatar; return { x: a.x, z: a.z } })()')
@@ -5796,6 +5816,8 @@ const SCENARIOS = {
       await p.frames(4)
       const w3 = await meters(p)
       check(scripted && w3.walk - w2.walk < 0.05, `earn: a walk a script made counts for nothing`, `walked ${m2(w3.walked - w2.walked)} m, counted ${m2(w3.walk - w2.walk)} m`)
+      const t3 = await travelled(p)
+      check(Math.abs(t3[1] - t1[1]) < 0.05 && t3[0] === 0, `earn: nor do the teleport and the script's walk hand the jobs a metre`, `handed ${m2(t3[1] - t1[1])} m more`)
 
       // The nearest car, parked: the door key earns Piloting.
       const car = await p.eval(nearestCarParked(0))
@@ -5828,11 +5850,34 @@ const SCENARIOS = {
         await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[window.__SIM__.engine.sim.state.driving * 28 + 8]) < 0.1`, 20_000).catch(() => {})
         const d3 = await meters(p)
         check(d3.drive - d2.drive < 0.05, `earn: a car rolling with no pedal pressed counts for nothing`, `rolled ${m2(d3.driven - d2.driven)} m, counted ${m2(d3.drive - d2.drive)} m`)
+        const t4 = await travelled(p)
+        check(Math.abs(t4[0] - (d3.drive - d0.drive)) < 0.05, `earn: the jobs are handed the metres under the throttle and none of the roll`, `handed ${m2(t4[0])} m driven, the deed counted ${m2(d3.drive - d0.drive)} m`)
+
+        // Thirty metres at the wheel: the job that counts driving moves in whole stretches, on the chip and in the record.
+        await p.key('keyDown', 'KeyW', 'w', 87)
+        const far = await p.waitFor(`window.__travel[0] >= 30`, 180_000).then(() => true, () => false)
+        const moving = far && await p.waitFor(`/^Drive: \\d+ of 1,000 m$/.test(document.querySelector('[data-hint="progress"] [data-job="line"]')?.textContent ?? '')`, 10_000).then(() => true, () => false)
+        await p.key('keyUp', 'KeyW', 'w', 87)
+        await p.waitFor('window.__SIM__.engine.drive.fwd === 0', 10_000).catch(() => {})
+        await p.frames(6)
+        const t5 = await travelled(p), j5 = await jobLine(p), k5 = await work(p)
+        const count = Number(/^Drive: (\d+) of 1,000 m$/.exec(j5?.line ?? '')?.[1] ?? NaN)
+        check(far && moving && count >= 25 && count <= Math.floor(t5[0]) && count === k5?.at[1] && Math.abs(j5.bar - count / 10) < 0.06,
+          `earn: after 30 m with the throttle held the chip's job line is the drive's, its count in whole metres as the record holds it, and its bar that share`, `handed ${m2(t5[0])} m; ${JSON.stringify({ ...j5, ...k5 })}`)
+        check(j5?.run === 'Run 2' && k5?.run === 2, `earn: two paying checks in a row are a run, said beside the job`, JSON.stringify({ run: j5?.run, record: k5?.run }))
+        await p.waitFor(`Math.abs(window.__SIM__.engine.sim.state.poses[window.__SIM__.engine.sim.state.driving * 28 + 8]) < 0.1`, 30_000).catch(() => {})
       } else {
         check(false, `earn: metres driven with the throttle held count toward the drive deed`, 'never at the wheel')
         check(false, `earn: a car rolling with no pedal pressed counts for nothing`, 'never at the wheel')
+        check(false, `earn: after 30 m with the throttle held the chip's job line is the drive's`, 'never at the wheel')
       }
       await p.shot('earn-desktop')
+      // The console's list of the same board.
+      const opened = await p.openConsole()
+      const listed = opened ? await p.command('progress jobs', /progress swap <1-3>/) : null
+      check(/^jobs: 0 jobs done so far$/m.test(listed ?? '') && /^ {2}1 {2}Walk 300 m\s+\d+ of 300 m\s+pays 150 credits and 40 XP \(short\)$/m.test(listed ?? '') && /^ {2}2 {2}Drive 1,000 m\s+\d+ of 1,000 m\s+pays 150 credits and 40 XP \(short\)$/m.test(listed ?? '') &&
+        /^ {2}3 {2}Make 3 checks that pay\s+2 of 3\s+pays 150 credits and 40 XP \(short\)$/m.test(listed ?? '') && /^ {2}run of 2: the next check that pays gets 10% more credits\. Each check that pays in a row adds 5% to the next one's credits, up to 50%\. A miss halves the run\.$/m.test(listed ?? ''),
+        `earn: the console's progress jobs lists the three jobs with their counts and pay, and the run`, (listed ?? 'the console never said so').slice(0, 600))
       const errs = (await p.snap()).errors
       check(errs.length === 0, 'earn: the engine recorded no error', errs.join(' | ').slice(0, 300))
       p.health('earn')
@@ -5883,6 +5928,24 @@ const SCENARIOS = {
       check(rows.length >= 2 && places.size === 1 && !places.has('no box'), `earn: the header panel's box is the same through all of it, so a check moves nothing on the screen`, [...places].join(' | '))
       await q.shot('earn-phone-side')
 
+      // The work that repeats, in the same box: the bar's row holds the job's bar beside the XP's, and while a job's
+      // count moves the line shows it. Twenty-five metres are handed to the page's own handler here, as the engine hands
+      // them for a walk on the stick (the desktop part above shows whose metres the engine hands over).
+      const lineIs = () => q.eval(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c && { line: c.getAttribute('data-line'), text: c.querySelector('.truncate')?.textContent ?? '',
+        job: parseFloat(c.querySelector('[data-wallet="job"] > div')?.style.width ?? ''), label: c.querySelector('.sr-only')?.textContent ?? '' } })()`)
+      const l0 = await lineIs()
+      check(l0?.line === 'standing' && Math.abs(l0.job - 33.3) < 0.05 && / Job: Make 3 checks that pay, 1 of 3 done$/.test(l0.label),
+        `earn: on the phone the job in hand has a bar beside the XP's, and a screen reader hears the job after the standing`, JSON.stringify(l0))
+      await q.eval(`(() => { const e = window.__SIM__.engine; for (let i = 0; i < 5; i++) e.onTravel(1, 5) })()`)
+      const ticking = await q.waitFor(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c?.getAttribute('data-line') === 'job' && c.querySelector('.truncate')?.textContent === 'Walk: 25 of 300 m' })()`, 10_000).then(() => true, () => false)
+      const l1 = await lineIs()
+      await q.shot('earn-phone-job')
+      const rested = await q.waitFor(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c?.getAttribute('data-line') === 'standing' && c.querySelector('.truncate')?.textContent === 'Level 1 · 300 credits' })()`, 20_000).then(() => true, () => false)
+      const l2 = await lineIs()
+      const places2 = new Set((await seen(q)).map((r) => r.split(' @ ')[1]))
+      check(ticking && l1?.job === 8.3 && rested && l2?.job === 8.3 && places2.size === 1,
+        `earn: while a job's count moves the header's line shows it ('Walk: 25 of 300 m', a twelfth of its bar), then the standing again, and the header's box never changes`, JSON.stringify({ l1, l2, places: [...places2] }))
+
       // Held upright: the same line, and the header it made taller stays clear of the minimap and of Sloane's chip.
       await q.b.send('Emulation.setDeviceMetricsOverride', { width: IPHONE.height, height: IPHONE.width, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
       await q.waitFor(`innerWidth === ${IPHONE.height} && innerHeight === ${IPHONE.width}`, 15_000).catch(() => {})
@@ -5909,13 +5972,16 @@ const SCENARIOS = {
    * A paying check's surprises (02_Define_The_Rules/progression.ts bonusOf and find, 07_Execute_Actions/finds.ts,
    * progress.ts surpriseToast, Hud.tsx), on LUCKY_OPERATOR's record: a plain success, a bonus and a find, each read
    * from the record, the console, the chip and the toast; then the bonus on a phone's header line. The odds and the
-   * rule are node's to prove (progression.test.ts); here the page shows what the rule decided.
+   * rule are node's to prove (progression.test.ts); here the page shows what the rule decided. The three paying checks
+   * in a row are also a run and finish the first board's job of three (grind.ts): the run's share of each payout, the
+   * job's pay, its toast and its line on the chip are read here too.
    */
   async luck(chrome, origin) {
     const KEY = 'civic-simulation:progress:v1'
     // Credits (16), the count to a sure bonus (22), bonuses (41) and finds (42); the tailor's overcoat in slate is
     // catalogue line 4, whose bit is look 512 + 4: word 64 + 16, bit 4.
-    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return { xp: w[15], credits: w[16], dry: w[22], checks: w[27], bonuses: w[41], finds: w[42], coat: (w[80] >>> 4) & 1, skills: w.slice(28, 36) } } catch { return null } })()`)
+    // The work that repeats: the jobs done (49) and the run (51).
+    const record = (p) => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return { xp: w[15], credits: w[16], dry: w[22], checks: w[27], bonuses: w[41], finds: w[42], coat: (w[80] >>> 4) & 1, skills: w.slice(28, 36), jobsDone: w[49], run: w[51] } } catch { return null } })()`)
     const checksAre = (p, n, ms = 15_000) => p.waitFor(`(() => { try { return JSON.parse(localStorage.getItem('${KEY}')).words[27] === ${n} } catch { return false } })()`, ms).then(() => true, () => false)
     const seen = (p) => p.eval('window.__earnSeen ?? []')
     /** Beside the nearest car, parked, with its door in reach; false when no car could be reached. */
@@ -5951,12 +6017,12 @@ const SCENARIOS = {
       if (near) await p.tap('KeyE', 'e', 69)
       const second = near && await checksAre(p, 2)
       const r2 = await record(p)
-      check(second && r2?.skills[1] === 1 && r2.credits === 300 + 374 && r2.xp === 90 && r2.dry === 0 && r2.bonuses === 1,
-        `luck: the boarding's check has a bonus: its 187 credits are doubled, its 50 XP is not, and the record counts the bonus and starts the count again`, near ? JSON.stringify(r2) : 'no car in reach')
+      check(second && r2?.skills[1] === 1 && r2.credits === 300 + 374 + 18 && r2.xp === 90 && r2.dry === 0 && r2.bonuses === 1 && r2.run === 2,
+        `luck: the boarding's check has a bonus: its 187 credits are doubled, its 50 XP is not, and the record counts the bonus and starts the count again; made on a run of 1, it gets 5% more credits, 18`, near ? JSON.stringify(r2) : 'no car in reach')
       const named = await p.waitFor(`(() => { const c = document.querySelector('[data-hint="progress"] [data-bonus]'); return c && { bonus: c.getAttribute('data-bonus'), text: c.textContent, amber: c.className.includes('text-noir-amber'), label: document.querySelector('[data-hint="progress"] .sr-only')?.textContent ?? '' } })()`, 10_000).catch(() => null)
       const rows = await seen(p)
-      check(rows.some((r) => r.includes('Success in Piloting · Bonus ×2 · +50 XP, +374 credits')), `luck: the chip names the bonus and what the check paid with it`, rows.join(' | ').slice(0, 500))
-      check(!named || (named.bonus === '×2' && named.amber && / Success in Piloting, bonus, 2 times the payout: 50 experience points, 374 credits\. Open your progress$/.test(named.label)),
+      check(rows.some((r) => r.includes('Success in Piloting · Bonus ×2 · +50 XP, +374 credits, +18 for a run of 1 / Checks that pay: 2 of 3')), `luck: the chip names the bonus, what the check paid with it and what the run added, over the job it moved`, rows.join(' | ').slice(0, 500))
+      check(!named || (named.bonus === '×2' && named.amber && / Success in Piloting, bonus, 2 times the payout: 50 experience points, 374 credits, 18 credits more for a run of 1\. Job: Make 3 checks that pay, 2 of 3 done\. Run of 2: 10 percent more credits on the next check that pays\. Open your progress$/.test(named.label)),
         `luck: while it is fresh the chip's line is amber and a screen reader hears the bonus in words`, named ? JSON.stringify(named) : 'the four seconds had passed when the page was asked (the line above saw it)')
       await p.shot('luck-bonus')
 
@@ -5967,12 +6033,17 @@ const SCENARIOS = {
       const r3 = await record(p)
       check(/Swarm command: .* success · \+60 XP, \+225 credits/.test(out ?? '') && /found: Overcoat in slate \(Verrin & Vale Tailors, 500 credits there\)\. It is yours, with nothing to pay \(1 in 16 for a paying check\)/.test(out ?? ''),
         `luck: the console says what the check found, who sells it and for how much, that it is the operator's, and the odds`, (out ?? 'the console never said so').slice(0, 400))
-      check(third && r3?.coat === 1 && r3.finds === 1 && r3.credits === 300 + 374 + 225 && r3.dry === 1,
-        `luck: the record holds the overcoat's bit and counts the find; the credits are the three checks' pay and nothing was debited`, JSON.stringify(r3))
+      check(third && r3?.coat === 1 && r3.finds === 1 && r3.credits === 300 + 374 + 18 + 225 + 22 + 150 && r3.dry === 1,
+        `luck: the record holds the overcoat's bit and counts the find; the credits are the three checks' pay, the run's shares (18 and 22) and the job's 150, and nothing was debited`, JSON.stringify(r3))
+      check(/^ {2}run of 2: 10% more credits on this payout, \+22$/m.test(out ?? '') && /^ {2}job done: Make 3 checks that pay · \+150 credits, \+40 XP$/m.test(out ?? '') && r3?.jobsDone === 1 && r3.run === 3 && r3.xp === 90 + 60 + 40,
+        `luck: the third paying check in a row gets the run's 10%, and it finishes the job of three: the console says both, and the record counts the job and its 40 XP`, (out ?? '').split('\n').filter((l) => /run of|job done/.test(l)).join(' | ') + ' ' + JSON.stringify(r3))
+      const doneToast = await p.waitFor(`(() => { const t = [...document.querySelectorAll('[data-hud="panel"]')].find((e) => e.firstElementChild?.textContent === 'Job done: Make 3 checks that pay'); return t && t.lastElementChild.textContent })()`, 15_000).catch(() => null)
+      check(doneToast === 'It paid 150 credits and 40 XP. Another job has taken its place.', `luck: a toast says the job is done and what it paid, beside the find's`, String(doneToast))
       const toast = await p.waitFor(`(() => { const t = [...document.querySelectorAll('[data-hud="panel"]')].find((e) => e.firstElementChild?.textContent === 'Found: Overcoat in slate'); return t && t.lastElementChild.textContent })()`, 15_000).catch(() => null)
       check(toast === 'Verrin & Vale Tailors asks 500 credits for it. It is yours, with nothing to pay.', `luck: a toast says what was found, from whom and that nothing was paid`, String(toast))
       const rows3 = await seen(p)
-      check(rows3.some((r) => r.includes('Success in Swarm command · +60 XP, +225 credits / Found: Overcoat in slate')), `luck: the chip names the find under what the check paid`, rows3.slice(-4).join(' | ').slice(0, 500))
+      check(rows3.some((r) => r.includes('Success in Swarm command · +60 XP, +225 credits, +22 for a run of 2 / Found: Overcoat in slate / Job done: Make 3 checks that pay · +150 credits, +40 XP')),
+        `luck: the chip names the find under what the check paid, and the job done in the job's own line`, rows3.slice(-4).join(' | ').slice(0, 700))
       await p.shot('luck-find')
       const status = opened ? await p.command('progress', /surprises: /) : null
       check(/surprises: a bonus is certain within 11 paying checks · 1 bonus and 1 find so far/.test(status ?? ''), 'luck: progress counts the bonus and the find, and says when a bonus is certain', (status ?? '').split('\n').filter((l) => /surprises/.test(l)).join(' '))
@@ -6005,10 +6076,10 @@ const SCENARIOS = {
       if (enter) await tapAt(q, enter, 44)
       const second = !!enter && await checksAre(q, 2, 20_000)
       const r2 = await record(q)
-      check(second && r2?.credits === 300 + 374 && r2.bonuses === 1, `luck: on the phone the Menu's clock and the Enter car button earn the same two checks, the second with its bonus`, enter ? JSON.stringify(r2) : `first ${first}, near ${near}, no Enter car button`)
+      check(second && r2?.credits === 300 + 374 + 18 && r2.bonuses === 1, `luck: on the phone the Menu's clock and the Enter car button earn the same two checks, the second with its bonus and the run's share`, enter ? JSON.stringify(r2) : `first ${first}, near ${near}, no Enter car button`)
       await q.waitFor(`(window.__earnSeen ?? []).some((r) => r.startsWith('×2 +50 XP, +374 credits'))`, 10_000).catch(() => {})
       const rows = await seen(q)
-      check(rows.some((r) => r.startsWith('×2 +50 XP, +374 credits @ ')), `luck: the header's line leads with the bonus's multiple`, rows.join(' | ').slice(0, 400))
+      check(rows.some((r) => r.startsWith('×2 +50 XP, +374 credits, +18 for a run of 1 @ ')), `luck: the header's line leads with the bonus's multiple`, rows.join(' | ').slice(0, 400))
       const fresh = await q.eval(`(() => { const c = document.querySelector('[data-hint="wallet"]'); return c && { bonus: c.getAttribute('data-bonus'), amber: c.querySelector('.truncate').className.includes('text-noir-amber'), text: c.querySelector('.truncate').textContent } })()`)
       check(fresh?.bonus !== '×2' || fresh.amber, `luck: while the bonus is fresh the line is amber`, JSON.stringify(fresh))
       await q.shot('luck-phone')
@@ -6042,6 +6113,9 @@ const SCENARIOS = {
         skills: [...c.querySelectorAll('[data-skill]')].map((li) => ({ name: li.getAttribute('data-skill'), state: li.querySelector('[data-state]')?.textContent ?? null, train: li.querySelector('[data-action="train"]')?.textContent ?? null })),
         last: [...c.querySelectorAll('[data-last]')].map((e) => e.textContent), reroll: t('[data-action="reroll"]'), why: t('[data-reroll-why]'),
         surprises: [...c.querySelectorAll('[data-surprise]')].map((e) => e.textContent), ways: c.querySelectorAll('[data-group="ways"] li').length, said: t('[data-said]'),
+        jobs: [...c.querySelectorAll('[data-job]')].map((li) => ({ title: li.querySelector('[data-title]')?.textContent ?? '', count: li.querySelector('[data-count]')?.textContent ?? '', pays: li.querySelector('[data-pays]')?.textContent ?? '',
+          bar: parseFloat(li.querySelector('[data-bar] > div')?.style.width ?? ''), swap: li.querySelector('[data-action="swap"]')?.getAttribute('aria-label') ?? null })),
+        run: t('[data-run]'), jobsNote: t('[data-jobs-note]'), terms: [...c.querySelectorAll('[data-group="terms"] [data-terms]')].map((e) => e.textContent), marks: [...c.querySelectorAll('[data-mark]')].map((e) => e.textContent),
         box: [r.left, r.top, r.right, r.bottom].map(Math.round), w: innerWidth, h: innerHeight, focus: c.contains(document.activeElement),
         // Where the focus is: on the card itself, or on a button (its action, and its skill's row).
         onCard: document.activeElement === c, action: document.activeElement?.getAttribute?.('data-action') ?? null, row: document.activeElement?.closest?.('[data-skill]')?.getAttribute('data-skill') ?? null } })()`
@@ -6123,8 +6197,27 @@ const SCENARIOS = {
         `card: eight skills, the one just used resting and the others ready, and a Train button on each while a skill increase is unspent`, JSON.stringify(c1?.skills.map((k) => `${k.name} ${k.state} ${k.train}`)))
       check(c1?.last[0] === 'Optics and cinema: 11 +4 = 15 vs DC 13, success · +40 XP, +150 credits' && c1.reroll === 'Reroll it · 1 hero point',
         `card: the last check as the console prints it, and the reroll's button while a hero point is left`, brief(c1))
-      check(c1?.surprises.length === 3 && /a bonus \(×2 credits\) 1 in 8, a windfall \(×5\) 1 in 64, a find from the shops 1 in 16/.test(c1.surprises[0]) && c1.surprises[1] === 'A bonus is certain within 11 paying checks.' && c1.surprises[2] === '0 bonuses and 0 finds so far.' && c1.ways === 6,
+      check(c1?.surprises.length === 3 && /a bonus \(×2 credits\) 1 in 8, a windfall \(×5\) 1 in 64, a find from the shops 1 in 16/.test(c1.surprises[0]) && c1.surprises[1] === 'A bonus is certain within 11 paying checks.' && c1.surprises[2] === '0 bonuses and 0 finds so far.' && c1.ways === 7,
         `card: the surprises' odds, the count to the sure bonus, the count so far and what pays are on it`, JSON.stringify(c1 && { surprises: c1.surprises, ways: c1.ways }))
+      check(c1?.terms.length === 2 && c1.terms[0] === 'Credits are points in this simulation. They have no cash value and cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it.' &&
+        c1.terms[1] === 'Your record is kept on this device and is sent nowhere. A reset at the console erases it for good.',
+        `card: it closes on what credits are (points, with no cash value, never bought, sold or sent) and where the record is kept`, JSON.stringify(c1?.terms))
+      // The jobs, first on the card: the board as the keeper has it after one paying check, the run, and each skill's marks.
+      check(c1?.jobs.length === 3 && c1.jobs[0].title === 'Walk 300 m' && c1.jobs[0].count === '0 of 300 m' && c1.jobs[0].bar === 0 && c1.jobs[0].pays === 'Pays 150 credits and 40 XP' && c1.jobs[0].swap === 'Swap Walk 300 m for another kind of job' &&
+        c1.jobs[1].title === 'Drive 1,000 m' && c1.jobs[2].title === 'Make 3 checks that pay' && c1.jobs[2].count === '1 of 3' && Math.abs(c1.jobs[2].bar - 33.3) < 0.05,
+        `card: the three jobs lead the card, each with its count, a bar, what it pays and a Swap button named in full`, JSON.stringify(c1?.jobs))
+      check(c1?.run === "Run of 1: the next check that pays gets 5% more credits. Each check that pays in a row adds 5% to the next one's credits, up to 50%. A miss halves the run." && /^0 jobs done so far\. A job done pays at once and another takes its place\. Nothing about a job runs out/.test(c1.jobsNote ?? '') &&
+        c1.marks.length === 8 && c1.marks.every((m) => /^No mark yet · \d+ more checks? to mark I$/.test(m)) && c1.marks[6] === 'No mark yet · 9 more checks to mark I',
+        `card: under them the run with its whole rule and how jobs go, and each skill says how far its first mark is`, JSON.stringify(c1 && { run: c1.run, note: c1.jobsNote, marks: c1.marks }))
+      // Swap, by the mouse: another kind of job in that row, from zero, said in the card's words and saved.
+      const jobWord = () => p.eval(`(() => { try { const w = JSON.parse(localStorage.getItem('${KEY}')).words; return [w[43], w[46]] } catch { return null } })()`)
+      const word0 = await jobWord()
+      const swapped = up && !!(await clickOn(p, '[data-progress-card] [data-job="0"] [data-action="swap"]', 10_000))
+      await p.waitFor(`/swapped/.test(${SAID})`, 10_000).catch(() => {})
+      const cs = await card(p), word1 = await jobWord()
+      check(swapped && /^Walk 300 m swapped\. New job: .+\. It pays [\d,]+ credits and \d+ XP\.$/.test(cs?.said ?? '') && cs.jobs[0].title !== 'Walk 300 m' && cs.said.includes(`New job: ${cs.jobs[0].title}. `) && /^0 of /.test(cs.jobs[0].count) &&
+        word1?.[0] !== word0?.[0] && word1?.[1] === 0 && cs.jobs[1].title === 'Drive 1,000 m' && cs.jobs[2].count === '1 of 3' && new Set(cs.jobs.map((j) => j.title)).size === 3 && cs.onCard,
+        `card: Swap puts another kind of job in that row, counted from zero, leaves the other two as they were, says so and saves it; the focus is back on the card`, JSON.stringify(cs && { said: cs.said, jobs: cs.jobs.map((j) => `${j.title} (${j.count})`), words: [word0, word1] }))
       // The city's keys are the card's while it is up: the clock key moves no clock.
       // (The city's clock runs by itself, a few thousandths of an hour between two looks; the key adds a whole hour.)
       const ahead = (from, to) => ((to - from) % 24 + 24) % 24
@@ -6159,12 +6252,21 @@ const SCENARIOS = {
       check(padUp && scrolled && dist(at0, at1) < 0.05, `card: the pad menu's Progress item opens the card, and a stick pushed scrolls it and moves nobody`, `picked ${picked}, up ${padUp}, scrolled ${scrolled}, moved ${dist(at0, at1).toFixed(3)} m`)
       const before = await record(p)
       const onClose = padUp && await pad.pressUntil(13, `document.activeElement?.getAttribute('aria-label') === 'Close' && !!document.activeElement.closest('[data-progress-card]')`)
-      const onTrain = onClose && await pad.pressUntil(13, `document.activeElement?.getAttribute('data-action') === 'train'`)
+      // Down from Close the jobs come first: a press each for their three Swap buttons, and the next is the first Train.
+      const FOCUS = `(() => { const a = document.activeElement; return a && a.closest('[data-progress-card]')
+        ? (a.getAttribute('data-action') ?? '') + ':' + (a.closest('[data-job]')?.getAttribute('data-job') ?? a.closest('[data-skill]')?.getAttribute('data-skill') ?? '') : '' })()`
+      const path = []
+      for (let i = 0; onClose && i < 8 && !(path[path.length - 1] ?? '').startsWith('train:'); i++) {
+        const was = await p.eval(FOCUS)
+        if (!await pad.pressUntil(13, `${FOCUS} !== ${JSON.stringify(was)}`)) break
+        path.push(await p.eval(FOCUS))
+      }
+      const onTrain = onClose && path.join(' ') === 'swap:0 swap:1 swap:2 train:computers'
       const trained = onTrain && await pad.pressUntil(0, `${SAID} !== ''`)
       const r2 = await record(p), c2 = await card(p)
       // That skill cannot rise again at this level, so its button is gone: the focus is on the next skill's.
       check(trained && c2?.said === 'Computers is expert now (+6)' && r2?.ranks[0] === 2 && r2.increases === 1 && c2.skills[0].train === null && c2.skills.slice(1).every((k) => k.train === 'Train to expert') && c2.action === 'train' && c2.row === 'piloting',
-        `card: the d-pad moves to Close and then to a Train button, the south button presses it, the skill is trained and saved, and the focus moves on to the next skill's Train`, `on Close ${onClose}, on Train ${onTrain}; ${brief(c2)}; ${JSON.stringify(r2)}`)
+        `card: the d-pad moves to Close, down the jobs' three Swap buttons and on to a Train button, the south button presses it, the skill is trained and saved, and the focus moves on to the next skill's Train`, `on Close ${onClose}, then ${path.join(' ') || 'nowhere'}; ${brief(c2)}; ${JSON.stringify(r2)}`)
       const second = trained && await pad.pressUntil(0, `${SAID} === 'Piloting is expert now (+6)'`)
       const r2b = await record(p), c2b = await card(p), at2 = await p.eval(CTL.at)
       check(second && r2b?.ranks[1] === 2 && r2b.increases === 0 && c2b.skills.every((k) => k.train === null) && c2b.onCard,

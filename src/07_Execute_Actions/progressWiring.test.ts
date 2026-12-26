@@ -21,7 +21,7 @@
  * a stale listener could drive a stopped city, or a Node test could build the page's keeper, with no test going red.
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -428,4 +428,32 @@ test('ProgressCard: a view of the keeper\'s words, with the pad borrowed from th
   assert.deepEqual([count(CARD, /\$\{T\.pill\}/g), count(CARD, /\$\{T\.act\}/g), count(CARD, /\$\{T\.primary\}/g)], [2, 2, 1], 'Close and Swap; Train and Reroll; Done')
   assert.doesNotMatch(CARD, /\b(?:bg|text|border|ring|outline)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d|backdrop-/, 'the palette\'s own colours and the glass\'s classes only')
   assert.doesNotMatch(code(CARD), /localStorage|pageProgress\(|\.earn\(|\.spend\(/, 'it keeps nothing and earns nothing: the host hands it the keeper')
+})
+
+test('the odds are the same for everyone, always: no clock in the rules, no sale anywhere, the record never on the wire', () => {
+  // The rules read no clock, so no reward and no odds can turn on the hour, on time played or on time away (the
+  // keeper's two pacing limits, the round and a skill's rest, slow earning and change no odds).
+  for (const file of ['../02_Define_The_Rules/progression.ts', '../02_Define_The_Rules/grind.ts', '../02_Define_The_Rules/cityDeeds.ts', './finds.ts']) {
+    assert.doesNotMatch(code(read(file)), /\bDate\b|\bperformance\b|setTimeout|setInterval|requestAnimationFrame|\bnow\(/, `${file} reads no clock`)
+  }
+  // A surprise is drawn from the record's seed and the dice's position; its odds are constants the table prints, and
+  // the one counter that changes them (the paying checks gone without a bonus) is shown on the card.
+  const rules = code(read('../02_Define_The_Rules/progression.ts'))
+  assert.match(rules, /^export const LUCK_IN = 256\nexport const WINDFALL_CHANCE = 4\nexport const BONUS_CHANCE = 32\nexport const FIND_CHANCE = 16$/m)
+  assert.match(rules, /const luck = createRng\(diceSeed\(rec\[AT\.seed\] \^ LUCK_SALT, position\)\)\n\s+const drawn = bonusOf\(Math\.floor\(luck\(\) \* LUCK_IN\), rec\[AT\.dry\]\)/)
+  assert.doesNotMatch(between(rules, 'export function bonusOf(', '\n}\n'), /level|credits|uses|checks|\brec\b/, 'the draw and the dry count alone: nothing about the operator')
+  // Nothing is sold for money: no file of the product takes a payment, so nothing random can be bought or eased by one.
+  const sources = (dir: URL): URL[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? sources(new URL(`${e.name}/`, dir)) : /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [new URL(e.name, dir)] : [])
+  const all = sources(new URL('../', import.meta.url))
+  assert.ok(all.length > 300, 'the product\'s sources were found')
+  for (const file of all) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /PaymentRequest|paypal|applePay|googlePay|StoreKit|BillingClient|in-app purchase/i, `${file.pathname} takes no payment`)
+  }
+  // The record stays on the device: the network layer imports none of the progression.
+  const net = all.filter((f) => f.pathname.includes('/10_Network/'))
+  assert.ok(net.length > 5, 'the network layer was found')
+  for (const file of net) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /from '[^']*(?:progression|grind|cityDeeds|finds|progressStore|07_Execute_Actions\/progress)(?:\.ts)?'/, `${file.pathname} imports none of the progression`)
+  }
 })

@@ -30,7 +30,7 @@ import { JOB, JOB_SLOTS, RUN_MAX, boardOf, settleBoard, type GrindNews, type Job
 import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  HUD_CUE_MS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
+  CREDITS_TERMS, HUD_CUE_MS, RECORD_TERMS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, cardSwap, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
   jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines,
   workBrief, workCueOf, workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
 } from './progress.ts'
@@ -368,7 +368,7 @@ test('the console: `progress` and its forms', () => {
   for (const name of OPERATOR_SKILLS) assert.ok(status.some((l) => l.trimStart().startsWith(name)), name)
   assert.ok(status.some((l) => /next check DC 13 \(easy\)/.test(l)))
   const table = texts(run('progress table', b, []))
-  assert.equal(table.length, 1 + 20 + 9, 'the heading, the levels, and a line each for the check, the degrees, the breadth, the pace, the surprises, a rest, the jobs, the run and the marks')
+  assert.equal(table.length, 1 + 20 + 11, 'the heading, the levels, and a line each for the check, the degrees, the breadth, the pace, the surprises, a rest, the jobs, the run, the marks, what credits are and where the record is kept')
   assert.match(table[1], /^\s+1\s+13\s+150\s+1,750$/)
   assert.match(table[20], /^\s+20\s+38\s+400,000\s+4,900,000$/)
   assert.deepEqual(texts(run('progress train computers', b, [])), ['progress: no skill increase to spend: one comes with every level from 2'])
@@ -756,6 +756,13 @@ test('the card for a new operator: the standing, eight skills ready, no check ye
   ])
   assert.equal(v.ways.length, 7)
   assert.equal(v.ways[6], 'On top of all of these: a job done, the run, and a skill\'s marks')
+  // The card closes on what credits are and where the record is kept, word for word.
+  assert.deepEqual(v.terms, [
+    'Credits are points in this simulation. They have no cash value and cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it.',
+    'Your record is kept on this device and is sent nowhere. A reset at the console erases it for good.',
+  ])
+  assert.deepEqual(v.terms, [CREDITS_TERMS, RECORD_TERMS])
+  assert.ok(Object.isFrozen(v.terms))
   assert.match(v.ways[0], /^Every 250 m you drive, and boarding a parked car \(Piloting\)$/)
   assert.match(v.ways[1], /^Every 120 m you walk or run, /)
   // Each skill the city pays in without the console is named among the ways, and the console's three in its line.
@@ -843,7 +850,7 @@ test('the card while prepared, with a surprise on the last check, and its text\'
   assert.match(cardOf(p).last[0], / \+2 prepared = /, 'and the last check shows it was added')
   // Every line the card can show, a surprise's among them, by the product's own rules for this text.
   const lines: string[] = []
-  const take = (v: ReturnType<typeof cardOf>) => lines.push(v.level, v.toNext, v.credits, v.round, v.roundSaid, v.prepared, v.increases, ...v.last, v.reroll ?? '', v.rerollWhy, ...v.surprises, ...v.ways, ...v.skills.flatMap((k) => [k.title, k.rank, k.does, k.state, k.train ?? '']))
+  const take = (v: ReturnType<typeof cardOf>) => lines.push(v.level, v.toNext, v.credits, v.round, v.roundSaid, v.prepared, v.increases, ...v.last, v.reroll ?? '', v.rerollWhy, ...v.surprises, ...v.ways, ...v.terms, v.run, v.jobsNote, ...v.skills.flatMap((k) => [k.title, k.rank, k.does, k.state, k.train ?? '']))
   take(cardOf(p))
   const k = createProgress({ store: null, seed: () => 6448, now: () => 0, finds: [SCARF] })
   for (const skill of ['optics', 'piloting', 'swarm'] as const) { k.earn(skill); take(cardOf(k)) }
@@ -1037,9 +1044,9 @@ test('the work\'s words: each kind of job as a title, a count and a HUD line; th
   assert.equal(nearestJob(p.record)?.slot, 0, 'with nothing begun, the first')
   assert.equal(runLine(p.record), 'No run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.')
   p.record[AT.run] = 3
-  assert.equal(runLine(p.record), 'Run of 3: the next check that pays gets 15% more credits. A miss halves the run.')
+  assert.equal(runLine(p.record), 'Run of 3: the next check that pays gets 15% more credits. Each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.')
   p.record[AT.run] = RUN_MAX
-  assert.equal(runLine(p.record), 'Run of 10: the next check that pays gets 50% more credits (the most a run adds). A miss halves the run.')
+  assert.equal(runLine(p.record), 'Run of 10: the next check that pays gets 50% more credits, the most a run adds. Each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.')
   assert.deepEqual([0, 9, 10, 24, 25, 399, 800, 9999].map(markLine), [
     'no mark yet · 10 more checks to mark I', 'no mark yet · 1 more check to mark I', 'mark I · 15 more checks to mark II', 'mark I · 1 more check to mark II',
     'mark II · 25 more checks to mark III', 'mark V · 1 more check to mark VI', 'mark VII', 'mark VII',
@@ -1112,17 +1119,20 @@ test('the console: progress says the jobs and the run in one line, progress jobs
   assert.ok(statusLines(p).some((l) => l.endsWith('· run of 4 (+20% credits on the next check that pays) (progress jobs)')))
   const listed = jobLines(p)
   assert.equal(listed[0], 'jobs: 1 job done so far')
-  assert.deepEqual(listed.slice(-2), ['  run of 4: the next check that pays gets 20% more credits. A miss halves the run.', '  marks: piloting mark II · optics mark I'])
+  assert.deepEqual(listed.slice(-2), ['  run of 4: the next check that pays gets 20% more credits. Each check that pays in a row adds 5% to the next one\'s credits, up to 50%. A miss halves the run.', '  marks: piloting mark II · optics mark I'])
   assert.match(texts(run('progress swap 1', b, []))[0], /^job 1 \(Walk 300 m\) swapped: /)
   assert.deepEqual(texts(run('progress swap', b, [])), ['usage: progress [table|jobs|swap <1-3>|train <skill>|reroll|reset [--yes]]'])
   assert.deepEqual(texts(run('progress jobs now', b, [])), ['usage: progress [table|jobs|swap <1-3>|train <skill>|reroll|reset [--yes]]'])
   assert.match(texts(run('progress swap 9', b, []))[0], /^progress: progress swap <1-3>: which job to swap/)
   const table = tableLines()
-  assert.equal(table[table.length - 3], '  jobs: 3 at a time, of 3 different kinds; a short, a standard or a long one pays x1.0, x2.5, x6.0 a success\'s payout at your level and 40, 100, 240 XP' +
+  assert.equal(table[table.length - 5], '  jobs: 3 at a time, of 3 different kinds; a short, a standard or a long one pays x1.0, x2.5, x6.0 a success\'s payout at your level and 40, 100, 240 XP' +
     ' (drive 1,000, 2,500, 5,000 m · walk 300, 700, 1,500 m · 3, 6, 12 checks that pay · 2, 4, 8 checks in one skill · 2, 3, 4 different skills);' +
     ' a job done pays at once and another takes its place; nothing about a job runs out')
-  assert.equal(table[table.length - 2], '  run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%; a miss halves the run, and time away leaves it as it was')
-  assert.equal(table[table.length - 1], '  marks: at 10, 25, 50, 100, 200, 400, 800 checks made in one skill, each pays once: 1, 2, 3, 5, 8, 12, 20 payouts at your level')
+  assert.equal(table[table.length - 4], '  run: each check that pays in a row adds 5% to the next one\'s credits, up to 50%; a miss halves the run, and time away leaves it as it was')
+  assert.equal(table[table.length - 3], '  marks: at 10, 25, 50, 100, 200, 400, 800 checks made in one skill, each pays once: 1, 2, 3, 5, 8, 12, 20 payouts at your level')
+  // What credits are and where the record is kept close the table: the two sentences every description of the economy carries.
+  assert.equal(table[table.length - 2], '  credits: points in this simulation, with no cash value; they cannot be bought, sold, traded, sent to anyone or exchanged for anything outside it')
+  assert.equal(table[table.length - 1], '  record: kept on this device and sent nowhere; progress reset --yes erases it')
   // A command that earns prints the work's lines under its check: a run's share on the second paying check in a row.
   const q = createProgress({ store: null, seed: () => 365, now: () => t.now })
   const qb = progressBridge(q)
@@ -1237,7 +1247,7 @@ test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency
   const lines: string[] = [...jobLines(p), ...tableLines().slice(-3), runLine(p.record), ...statusLines(p)]
   const take = (): void => {
     const v = cardOf(p), h = hudProgress(p, null, t.now, workCueOf(p.news(), t.now))
-    lines.push(...v.jobs.flatMap((j) => [j.title, j.count, j.pays, j.swap]), v.jobsNote, v.run, ...v.skills.map((k) => k.mark), ...v.ways, h.job, h.run, h.work, h.workBrief, h.jobSaid)
+    lines.push(...v.jobs.flatMap((j) => [j.title, j.count, j.pays, j.swap]), v.jobsNote, v.run, ...v.skills.map((k) => k.mark), ...v.ways, ...v.terms, h.job, h.run, h.work, h.workBrief, h.jobSaid)
     const n = p.news(), c = p.last()
     if (n) { lines.push(...workLines(n), workWords(n), workBrief(n)); const toast = workToast(n); if (toast) lines.push(toast.title, toast.body) }
     if (n && c) lines.push(cueLabel(c, n))
@@ -1257,6 +1267,8 @@ test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency
   assert.doesNotMatch(text, /!/, 'nothing exclaimed')
   assert.doesNotMatch(text, /\b(hurry|expir\w*|lose|losing|lost|streak|daily|come back|countdown|last chance|don'?t miss|limited time|only today|before it)\b/i, 'no urgency, nothing to come back for')
   assert.doesNotMatch(text, /matrix|pathfinder|pf2e|paizo|golarion|pavlov|dopamine|addict|condition|jackpot|loot|gacha|slot machine|drop token|grind/i)
+  // Nor a word of real pay or of a habit made on purpose (the legal check's list, docs/progression.md).
+  assert.doesNotMatch(text, /skinner|compuls|hooked|casino|get paid|earn money|income|invest|real estate/i, 'credits are points, and the words never say otherwise')
   assert.doesNotMatch(text, /undefined|NaN|\[object|Infinity/)
   for (const file of ['../02_Define_The_Rules/grind.ts']) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8')
