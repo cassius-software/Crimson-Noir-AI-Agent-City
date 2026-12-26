@@ -52,6 +52,36 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+- **The town preview, behind `?town=1`: Sloane shows the city in three tiles, and the people beside you have
+  names.** Both are off unless the link says `?town=1`, for that visit only; nothing is kept and no button, key or
+  console command sets it (`07_Execute_Actions/townPreview.ts`). Without the switch every word and every control is
+  as before, and the unit tests hold that for both halves.
+  - **The city now.** The goal prompt on Sloane's card gains one button, **The city now** (not at the wheel). A tap
+    folds the card away and stands three tiles in its place for about twelve seconds of real time: the city clock,
+    the people in the city (the HUD's Population), and three bars for **Waiting to cross**, **Crossing** and **At
+    work**, each with its own count. They stand on a crimson line with Sloane's mark and one written line ("It is
+    21:40 and 2,499 people are in the city."), said aloud where the sound is on. Every figure is read once, at the
+    tap, from the snapshot the page already keeps for the top bar, and stands still while shown; the tiles come
+    forward one after another and clear by themselves, and a touch, a click, Esc, a walking key or getting into a
+    car clears them sooner. A touch on a tile clears them and presses no control under it; however they go their
+    box stays a moment, unseen, for a second tap or a touch already on its way, and a quick second tap on the
+    button does not shut what it opened. A tile that does not fit is left out whole. No AI model is asked and no sound is needed
+    (`onboarding/cityNow.ts`, `CityTiles.tsx`).
+  - **Names.** The label over the person offered, the **Talk to …** chip, the conversation's head, its transcript
+    and the screen reader use a name that stays (`08_Swarm/resident.ts`: the crowd row picks a given and a family
+    name from two lists of 64 made for this city, the same on every visit and device, different for the first
+    4,095 people: the Lite profile's whole crowd, while a larger crowd shares names and the panel's number tells
+    people apart), and the line under it says what they are doing now (`Out walking`, `Waiting to cross`,
+    `Crossing`, `At work, Fleet Bay` …), changed only when the same reading has stood two scans. The panel shows
+    the number beside the name (`No. 1234`); captions, a voice at a head, the AI model's prompt and the console
+    keep the number, and a hired agent keeps their own name.
+  - The browser job gains a `town` scenario (`tools/browser/smoke.mjs`): on a faked Android phone it reads the
+    names at 360 px wide, opens the tiles at 360 by 552 by touch, times each step by the page's own clock, and
+    taps, double-taps and drags over the thumb controls, taps the button twice (upright and sideways) and holds
+    a finger down as the time runs out, to show no control is pressed and no new push is held up. It checks all
+    three tiles whole at 412 by 915, 667 by 375 and 568 by 320 and on a desktop (beside the first walk's card
+    too), and at 200 % text that none fits at 320 by 568, where her line stands alone, and that a turn of the
+    phone cuts none. Neither half has been seen on a real phone yet.
 
 ### Fixed
 

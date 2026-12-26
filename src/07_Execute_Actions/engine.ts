@@ -855,6 +855,12 @@ export class Engine {
   /** A partner's own provider voice is the one speaking (talkOut): it follows them, from row talkVoiceRow. */
   private talkVoice = false
   private talkVoiceRow = -1
+  /**
+   * Every pedestrian's activity code as the crowd wrote it (skills.ts ACTIVITY), copied from the same crowd frames as
+   * crowdPose for the town preview's line of what a person is doing (talkDoing). Null until that first asks, so a
+   * page that never asks copies nothing.
+   */
+  private talkCodes: Float32Array | null = null
   /** A scan's scratch, reused so the 4 Hz scan allocates nothing: the nearest rows, their distances and scores, the eye, a speech point, the voice's place. */
   private readonly talkRows = new Int32Array(TALK_POOL)
   private readonly talkDists = new Float32Array(TALK_POOL)
@@ -2776,6 +2782,7 @@ export class Engine {
         if (this.crowdPose.length !== 4 * n) this.crowdPose = new Float32Array(4 * n)
         this.crowdPose.set(frame.subarray(0, 4 * n))
         if (!(this.places && !this.streets)) this.people.observe(frame, n, s.simTime)
+        if (this.talkCodes) this.talkCodesCopy(frame, n)
         this.crowdCopiedAt = now
       }
     }
@@ -2998,8 +3005,8 @@ export class Engine {
    * reads this page's own copies alone (the crowd's pose copy, the newest state, the head's camera, the world's boxes
    * and a region's buildings) and sends the physics realm nothing: a person talked with keeps walking, and the label
    * and the voice follow them. Every member is safe on a halted or disposed engine: blocked says so, a scan finds
-   * nobody, place is off the screen, context is null, a caption is dropped and out's play throws (the speaker then
-   * falls back as it does for Sloane).
+   * nobody, place is off the screen, context is null, doing is null, a caption is dropped and out's play throws (the
+   * speaker then falls back as it does for Sloane).
    */
   talkHost(): TalkHost {
     return Object.freeze({
@@ -3025,6 +3032,7 @@ export class Engine {
       out: (row: number, label: string) => this.talkOut(row, label),
       caption: (row: number, label: string, on: boolean) => this.talkCaption(row, label, on),
       hour: () => this.hours,
+      doing: (row: number) => this.talkDoing(row),
     })
   }
 
@@ -3049,6 +3057,34 @@ export class Engine {
     e.yaw = this.rig.pose.yaw
     e.speed = av.speed
     return e
+  }
+
+  /**
+   * The crowd's activity codes out of a crowd frame (received(), at crowdPose's pace, before the upload hands the frame
+   * back): the fourth float of each pedestrian's pose block, kept as written.
+   */
+  private talkCodesCopy(frame: Float32Array, n: number): void {
+    if (frame.length < 3 * 4 * n) return
+    let codes = this.talkCodes
+    if (!codes || codes.length !== n) codes = this.talkCodes = new Float32Array(n)
+    for (let i = 0, o = 8 * n + 3; i < n; i++, o += 4) codes[i] = frame[o]
+  }
+
+  /**
+   * What the person on `row` is doing (TalkHost.doing; asked only with the town preview on, once a scan, for the one
+   * person offered or talked with): the activity code the crowd wrote for them (talkCodes, at most CROWD_COPY_MS old)
+   * and, for someone at a station, the kind of the workplace they stand in, from the pose copy and the world's rooms.
+   * The first call starts the copy. Null when nothing is known of them: the city stopped, no copy yet, no such
+   * pedestrian, a code that is not a whole number, or a place that is not a number (someone at rest).
+   */
+  private talkDoing(row: number): { activity: number; room: string | null } | null {
+    if (this.halted || this.disposed) return null
+    const codes = (this.talkCodes ??= new Float32Array(0)), pose = this.crowdPose, o = 4 * row
+    if (!(Number.isInteger(row) && row > 0 && row < codes.length && o + 2 < pose.length)) return null
+    const activity = codes[row], x = pose[o], z = pose[o + 2]
+    if (!(Number.isInteger(activity) && activity >= 0 && Number.isFinite(x + z))) return null
+    const room = activity === ACTIVITY.working ? this.rooms.find((r) => insideRoom(r, x, z))?.kind ?? null : null
+    return { activity, room }
   }
 
   /**

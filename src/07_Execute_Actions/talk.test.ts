@@ -43,6 +43,11 @@ import {
   type TalkClock, type TalkHost, type TalkLabelEl, type TalkOptions,
 } from './talk.ts'
 import { escapeAction, FieldDraft } from './talkField.ts'
+// For the town preview's tests at the end of this file.
+import { ACTIVITY } from '../03_Spawn_Agents/skills.ts'
+import { residentGiven, residentName, type ResidentDoing } from '../08_Swarm/resident.ts'
+import { newIdentity } from '../08_Swarm/roster.ts'
+import { NOW_CONFIRM } from './talk.ts'
 
 const SOURCE = readFileSync(new URL('./talk.ts', import.meta.url), 'utf8')
 /** The source without its comments (a line comment starts at // not preceded by a colon, as in URLs). */
@@ -1131,4 +1136,233 @@ test('talk.ts at the source: the setter only in #link and #unlink, no model aske
   const forbidden = /^const FORBIDDEN = \/(.+)\/([a-z]*)$/m.exec(bootloader)
   assert.ok(forbidden, 'the house regex is read from bootloader.test.ts')
   assert.doesNotMatch(SOURCE, new RegExp(forbidden[1], forbidden[2]))
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The town preview (the `town` option): a name that stays and what the person is doing now
+
+/**
+ * A controller over the same fakes with the town preview on or off, and a host that says what each row is doing
+ * (`doing`; left out, the host has no such member). `asked` lists every row the host was asked about.
+ */
+function townRig(town: boolean | undefined, doing?: (row: number) => ResidentDoing | null, who: (row: number) => TalkWho = (row) => talkWho(row, null, null, null)) {
+  const c = clockOf()
+  const h = hostOf()
+  const ch = chatOf()
+  const sp = speakerOf('browser')
+  const asked: number[] = []
+  const toasts: [string, string][] = []
+  const host: TalkHost = doing ? { ...h.host, doing: (row) => { asked.push(row); return doing(row) } } : h.host
+  const ctl = new TalkController({
+    host, chat: ch.chat, speaker: sp.speaker, who,
+    partner: () => {}, onOpen: () => {}, onSloane: () => {},
+    toast: (title, body) => { toasts.push([title, body]) },
+    ...(town === undefined ? {} : { town }),
+    clock: c.clock,
+  })
+  const step = async (ms: number): Promise<void> => {
+    const end = c.t + ms
+    while (c.t < end) {
+      c.advance(Math.min(50, end - c.t))
+      ctl.tick(c.t)
+      await flush()
+    }
+  }
+  const near = async (row = 7, d = 2): Promise<void> => {
+    h.people.set(row, { d })
+    await step(2 * TALK_SCAN_MS + 50)
+    assert.equal(ctl.ui().state, 'near')
+    assert.equal(ctl.ui().who?.row, row)
+  }
+  return { c, h, ch, sp, ctl, asked, toasts, step, near }
+}
+
+const walking = (): ResidentDoing => ({ activity: ACTIVITY.routine, room: null })
+
+test('town preview off or left out: the host is never asked what anyone is doing, and every word shown is today\'s', async () => {
+  for (const town of [false, undefined]) {
+    const r = townRig(town, () => ({ activity: ACTIVITY.working, room: 'fleetBay' }))
+    assert.equal(r.ctl.ui().shown, null, 'nobody: nothing shown')
+    await r.near()
+    const who = who7()
+    assert.deepEqual(r.ctl.ui().shown, { title: who.label, line: who.line, speaker: who.name, number: '' })
+    assert.equal(r.ctl.hud()?.label, who.label)
+    assert.equal(r.ctl.hud()?.line, who.line)
+    r.ctl.press('tap', r.ctl.ui().serial)
+    await flush()
+    assert.equal(r.ctl.ui().said, `Talking to ${who.label}, ${who.skill} and ${who.skill2}. Speak or type; Done to finish. ${who.name}: ${openerFor(who, 12)}`)
+    await r.step(4 * TALK_SCAN_MS)
+    r.h.people.set(7, { d: TALK_RELEASE + 1 })
+    await r.step(2 * TALK_SCAN_MS)
+    assert.deepEqual(r.toasts, [['Talk', `${who.label} walked on.`]])
+    assert.deepEqual(r.asked, [], 'no reading asked for, at the start or on any scan')
+  }
+})
+
+test('town preview on: the label, the chip, the lead, the transcript\'s speaker and the toast use the name; the caption, the voice and the model keep the number', async () => {
+  const r = townRig(true, walking)
+  assert.deepEqual(r.asked, [-1], 'asked once before anybody is near, so the host starts keeping its readings')
+  await r.near()
+  const who = who7(), name = residentName(7), given = residentGiven(7)
+  assert.ok(name.length > 0 && name.startsWith(`${given} `))
+  assert.deepEqual(r.ctl.ui().shown, { title: name, line: `${who.skill} · Out walking`, speaker: given, number: 'No. 7' })
+  assert.ok(Object.isFrozen(r.ctl.ui().shown))
+  assert.deepEqual(r.ctl.ui().who, who, 'the record of who they are is today\'s')
+  assert.equal(r.ctl.hud()?.label, name, 'the chip and the announcer read the name')
+  assert.equal(r.ctl.hud()?.line, `${who.skill} · Out walking`)
+  r.ctl.press('tap', r.ctl.ui().serial)
+  await flush()
+  assert.equal(r.ctl.ui().said, `Talking to ${name}, ${who.skill} and ${who.skill2}. Speak or type; Done to finish. ${given}: ${openerFor(who, 12)}`)
+  assert.deepEqual(r.h.captions[0], [7, who.label, true], 'the caption keeps the number and the skill')
+  assert.equal(r.ctl.send('what do you do all day?'), 'sent')
+  const call = r.ch.calls[0]
+  assert.equal(call.name, 'Pedestrian 7', 'the model is asked as today')
+  assert.match(call.prompt, /\nPedestrian 7:$/)
+  assert.ok(!call.prompt.includes(given), 'no name in the prompt')
+  call.settle({ kind: 'said', text: 'I keep the lights on.' })
+  await flush()
+  assert.equal(r.ctl.ui().said, `${given}: I keep the lights on.`)
+  await r.step(4 * TALK_SCAN_MS)
+  r.h.people.set(7, { d: TALK_RELEASE + 1 })
+  await r.step(2 * TALK_SCAN_MS)
+  assert.equal(r.ctl.ui().state, 'off')
+  assert.equal(r.ctl.ui().shown, null)
+  assert.deepEqual(r.toasts, [['Talk', `${name} walked on.`]])
+})
+
+test('town preview on: the line changes only once the same new reading has stood two scans, and a scan that changes nothing makes no new snapshot', async () => {
+  assert.equal(NOW_CONFIRM, 2)
+  let now: ResidentDoing | null = walking()
+  const r = townRig(true, () => now)
+  await r.near()
+  const skill = who7().skill
+  let told = 0
+  r.ctl.subscribe(() => { told++ })
+  const first = r.ctl.ui(), hud = r.ctl.hud(), n = r.asked.length
+  await r.step(4 * TALK_SCAN_MS)
+  assert.equal(r.ctl.ui(), first, 'the same reading: the same snapshot')
+  assert.equal(r.ctl.hud(), hud, 'and the same chip')
+  assert.equal(told, 0)
+  assert.equal(r.asked.length - n, 4, 'one reading a scan, for the one person')
+  assert.ok(r.asked.slice(n).every((row) => row === 7))
+  // A new reading for one scan only: never shown.
+  now = { activity: ACTIVITY.crossing, room: null }
+  await r.step(TALK_SCAN_MS)
+  assert.equal(r.ctl.ui(), first, 'one scan is not enough')
+  now = walking()
+  await r.step(2 * TALK_SCAN_MS)
+  assert.equal(r.ctl.ui(), first, 'back before it stood: nothing changed')
+  // Two readings taking turns: neither stands.
+  for (let i = 0; i < 6; i++) {
+    now = i % 2 ? { activity: ACTIVITY.crossing, room: null } : { activity: ACTIVITY.waiting, room: null }
+    await r.step(TALK_SCAN_MS)
+  }
+  assert.equal(r.ctl.ui(), first)
+  // The same new reading on two scans: shown, on the same offer.
+  now = { activity: ACTIVITY.waiting, room: null }
+  await r.step(2 * TALK_SCAN_MS)
+  const second = r.ctl.ui()
+  assert.notEqual(second, first)
+  assert.equal(second.shown?.line, `${skill} · Waiting to cross`)
+  assert.equal(second.shown?.title, first.shown?.title, 'the name stays')
+  assert.equal(second.serial, first.serial, 'the same proposal: the chip still opens them')
+  assert.equal(second.who, first.who)
+  assert.equal(r.ctl.hud()?.line, `${skill} · Waiting to cross`)
+  assert.equal(told, 1, 'one change told')
+  // At a station in a room, then nothing known: today\'s line comes back, after two scans as well.
+  now = { activity: ACTIVITY.working, room: 'fleetBay' }
+  await r.step(2 * TALK_SCAN_MS)
+  assert.match(r.ctl.ui().shown?.line ?? '', /At work, Fleet Bay$/)
+  now = null
+  await r.step(TALK_SCAN_MS)
+  assert.match(r.ctl.ui().shown?.line ?? '', /At work, Fleet Bay$/)
+  await r.step(TALK_SCAN_MS)
+  assert.equal(r.ctl.ui().shown?.line, who7().line)
+  // A reading whose words are the same makes no new snapshot.
+  const kept = r.ctl.ui()
+  now = { activity: 99, room: null }
+  await r.step(3 * TALK_SCAN_MS)
+  assert.equal(r.ctl.ui(), kept, 'an unknown code reads as nothing known: the same words')
+})
+
+test('town preview on: a change of the line under the name hands out the transcript already published, so a reader who scrolled back stays put', async () => {
+  let now: ResidentDoing | null = walking()
+  const r = townRig(true, () => now)
+  await r.near()
+  r.ctl.press('tap', r.ctl.ui().serial)
+  await flush()
+  await r.step(4 * TALK_SCAN_MS)
+  const open = r.ctl.ui()
+  assert.equal(open.state, 'open')
+  assert.ok(open.lines.length > 0, 'their opening line is in the transcript')
+  let told = 0
+  r.ctl.subscribe(() => { told++ })
+  now = { activity: ACTIVITY.waiting, room: null }
+  await r.step(2 * TALK_SCAN_MS)
+  const after = r.ctl.ui()
+  assert.equal(told, 1, 'one change told')
+  assert.match(after.shown?.line ?? '', /Waiting to cross$/)
+  assert.equal(after.lines, open.lines, 'the very array: the panel\'s scroll effect keys on it')
+  // A line said afterwards is a new array, as on any other day.
+  assert.equal(r.ctl.send('hello there'), 'sent')
+  assert.notEqual(r.ctl.ui().lines, open.lines)
+})
+
+test('town preview on: a host with no reading, or one that throws, shows today\'s line under the name and never breaks a tick', async () => {
+  const none = townRig(true)
+  await none.near()
+  assert.deepEqual(none.ctl.ui().shown, { title: residentName(7), line: who7().line, speaker: residentGiven(7), number: 'No. 7' })
+  const bad = townRig(true, () => { throw new Error('no reading') })
+  await bad.near()
+  await bad.step(4 * TALK_SCAN_MS)
+  assert.equal(bad.ctl.ui().shown?.title, residentName(7))
+  assert.equal(bad.ctl.ui().shown?.line, who7().line)
+  assert.ok(bad.asked.length >= 5, 'asked and survived')
+})
+
+test('town preview on: someone called over keeps today\'s line under their name; a hired agent is unchanged; neither is asked about', async () => {
+  const called = townRig(true, walking, (row) => talkWho(row, null, { skill: 'Rust', state: 'Active' }, null))
+  await called.near()
+  assert.deepEqual(called.ctl.ui().shown, { title: residentName(7), line: 'Rust · with you', speaker: residentGiven(7), number: 'No. 7' })
+  await called.step(4 * TALK_SCAN_MS)
+  assert.equal(called.ctl.ui().shown?.line, 'Rust · with you')
+  const ada = newIdentity('Ada')
+  assert.ok(ada)
+  const crew = townRig(true, walking, (row) => talkWho(row, { ...ada, agent: row }, null, null))
+  await crew.near()
+  const who = crew.ctl.ui().who
+  assert.deepEqual(crew.ctl.ui().shown, { title: 'Ada', line: who?.line, speaker: 'Ada', number: '' })
+  assert.equal(crew.ctl.hud()?.label, 'Ada')
+  await crew.step(4 * TALK_SCAN_MS)
+  crew.ctl.press('tap', crew.ctl.ui().serial)
+  await flush()
+  assert.match(crew.ctl.ui().said, /^Talking to Ada, /)
+  assert.deepEqual(called.asked, [-1])
+  assert.deepEqual(crew.asked, [-1])
+})
+
+test('town preview on: the smoke run\'s stand-in partner shows a name and its number', async () => {
+  const r = townRig(true, walking)
+  r.ctl.preview('near')
+  const who = talkWho(1234, null, null, null)
+  assert.deepEqual(r.ctl.ui().shown, { title: residentName(1234), line: `${who.skill} · Out walking`, speaker: residentGiven(1234), number: 'No. 1234' })
+  assert.equal(r.ctl.hud()?.label, residentName(1234))
+  r.ctl.preview('open')
+  await flush()
+  assert.match(r.ctl.ui().said, new RegExp(`^Talking to ${residentName(1234)}, `))
+  r.ctl.preview(null)
+  assert.equal(r.ctl.ui().shown, null)
+  assert.deepEqual(r.toasts, [], 'a stand-in leaves without a message')
+})
+
+test('talk.ts at the source: the name reaches the screen\'s words alone; the caption, the voice sink and the model take the unchanged record', () => {
+  assert.match(CODE, /personPrompt\(conv\.who, about, conv\.turns\), conv\.who\.name/, 'the model: the number form')
+  assert.match(CODE, /this\.#host\.out\(conv\.row, who\.label\)/, 'a voice at a head: the number form')
+  assert.match(CODE, /this\.#host\.caption\(conv\.row, who\.label, on\)/, 'the caption: the number form')
+  assert.equal([...CODE.matchAll(/this\.#faceFor\(/g)].length, 5, 'the chip, the lead, a said line, the toast and the snapshot')
+  assert.equal([...CODE.matchAll(/this\.#host\.doing\?\.\(/g)].length, 1, 'one place asks the host')
+  const read = CODE.slice(CODE.indexOf('  #read(row: number): ResidentDoing | null {'))
+  assert.match(read.slice(0, read.indexOf('\n  }\n')), /if \(!this\.#town\) return null\n\s*try \{\n\s*return this\.#host\.doing\?\.\(row\) \?\? null\n\s*\} catch \{\n\s*return null\n\s*\}/, 'never without the switch, and a fault is nothing known')
+  assert.match(CODE, /this\.#town = o\.town === true\n/, 'on only for true')
+  assert.doesNotMatch(CODE, /location|URLSearchParams/, 'the controller never reads the address')
 })

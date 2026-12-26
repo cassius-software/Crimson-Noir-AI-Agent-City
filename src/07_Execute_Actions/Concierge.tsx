@@ -27,6 +27,8 @@
  * Only the card and the chip take pointer events. Placement never covers the centre of view: desktop,
  * below the centre and above the HUD's bottom-centre prompts; phone upright, the band under the header and
  * minimap (clear of the on-screen keyboard); phone in landscape, bottom-centre between the thumbs.
+ * The tiles of "The city now" (the town preview; CityTiles.tsx) are a layer apart with a rule of its own: they stand
+ * in place of the card only on the visitor's tap and for a bounded time, and that rule is written there.
  */
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ORC_NOTICE } from '../02_Define_The_Rules/degrees.ts'
@@ -42,6 +44,8 @@ import type { LaneLine } from '../08_Swarm/team.ts'
 import { phaseLine, type Chat, type ChatTurn, type Voice } from './onboarding/voice.ts'
 import { CONCIERGE_NAME } from './onboarding/script.ts'
 import { heardGoal } from './onboarding/heard.ts'
+import { CITY_WORDS, cityFigures, cityShow, type CityShow, type CitySource } from './onboarding/cityNow.ts'
+import { CityTiles } from './CityTiles.tsx'
 import { insideKeys } from '../04_Connect_Hardware/keyboardSense.ts'
 import { keysView } from '../04_Connect_Hardware/keysHost.ts'
 import { languageName, tr } from '../lang/store.ts'
@@ -63,7 +67,7 @@ const SLOANE = {
   nudgeMs: 14000,
 } as const
 
-type View = 'ask' | 'greet' | 'help' | 'chip' | 'goal' | 'nudge'
+type View = 'ask' | 'greet' | 'help' | 'chip' | 'goal' | 'nudge' | 'show'
 type Mood = 'new' | 'back' | 'renamed' | 'skipped'
 
 /** Keys that mean the player is under way: the open card steps aside. */
@@ -373,9 +377,12 @@ export interface ConciergeProps {
   zoom?: number
   /** Optional: told whether Sloane's card (not her chip) is on screen, so the first walk's card can step aside for it in a narrow window. */
   onOpen?(open: boolean): void
+  /** Optional: the town preview (`?town=1`). The HUD's snapshot while "The city now" may be offered and shown, else
+   *  null: with none the button is not drawn and the tiles are never up. Read once, at the tap. */
+  city?: CitySource | null
 }
 
-export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen }: ConciergeProps) {
+export function Concierge({ visible, profile, onProfile, family, overlay = family === 'touch', driving, settleMs = SLOANE.settleMs, travelled, onIntent, goal, onLook, onLanguage, nudge = null, onGoal, onGoalSent, onSay, heard = null, reword = null, chat = null, onPickModel, noPageModel = null, appModel = null, siteModel = null, lanes = null, beside = false, zoom = 1, onOpen, city = null }: ConciergeProps) {
   useLang()
   const small = useSyncExternalStore(SMALL.subscribe, SMALL.matches, SMALL.server)
   const room = besideRoom(zoom)
@@ -737,6 +744,17 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     if (!clip?.writeText) { setCopied('shown'); return }
     clip.writeText(md).then(() => setCopied('yes'), () => setCopied('shown'))
   }
+  // "The city now" (the town preview): the figures are read once here, at the tap, and stand still while the tiles are
+  // up. The field lets go of the keyboard first, so a phone's keyboard drops; her line is said through the same voice.
+  const [shown, setShown] = useState<CityShow | null>(null)
+  const showCity = () => {
+    if (!city) return
+    inputRef.current?.blur()
+    const show = cityShow(cityFigures(city))
+    setShown(show)
+    open('show')
+    onSay?.(show.line)
+  }
 
   // A profile that arrives after mount (a host that loads it late) answers the first question: welcome back.
   if (profile !== seenProfile) {
@@ -751,6 +769,8 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     setSeenDriving(driving)
     if (view !== 'chip') settle()
   }
+  // The tiles clear, and stay cleared, when her layer is hidden or the host stops offering them.
+  if (view === 'show' && (!visible || !city || !shown)) settle()
   // A new line from the mentor opens the card, unless the player is mid-question or mid-goal (it waits its turn: the
   // next line comes with its own id). A nudge is never shown twice.
   if (nudge && nudge.id !== seenNudge) {
@@ -774,7 +794,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   // (in the goal dialogue, it backs out one step). Space on one of the card's own buttons (a chip reached
   // with Tab) presses it, as Enter does; it is not a step.
   const onWindowKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || isEditable(e.target)) return
+    // The tiles clear on a walking key or Esc even where another listener has taken the key's default (input.ts does
+    // for the arrows and Space once a press has left their box holding the focus).
+    if ((e.defaultPrevented && view !== 'show') || e.isComposing || isEditable(e.target)) return
     if (e.key === 'Escape') {
       if (view === 'ask') cancelAsk()
       else if (view === 'goal') backOut()
@@ -785,6 +807,9 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
     }
   })
   const onWindowPointer = useEffectEvent((e: PointerEvent) => {
+    // The tiles have their own rule for a press outside them (CityTiles.tsx: none in their first moment, then a
+    // finger or a mouse).
+    if (view === 'show') return
     // A press on the on-screen keys is typing in the card's field, not a step away from it.
     if (e.pointerType === 'mouse' || cardRef.current?.contains(e.target as Node) || insideKeys(e.target)) return
     settle()
@@ -873,6 +898,7 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
   }, [footOf])
 
   if (!visible) return null
+  if (view === 'show' && shown) return <CityTiles show={shown} place={layout === 'wide' && beside && roomy ? 'beside' : layout} touch={overlay} mark={<SloaneMark size={28} speaking />} boxRef={cardRef} onClear={settle} />
 
   // The chip is a panel of the brand's glass and the card a card of it (brand/tokens.css: noir-glass, noir-glass-card),
   // the same at noon and at midnight. On them: the dimmest titanium the glass carries for what is said aside, a hairline
@@ -1031,6 +1057,11 @@ export function Concierge({ visible, profile, onProfile, family, overlay = famil
               them give way and scroll (WIDE_CARD_AT), in a box that holds its own positioned words too (a keycap's
               spoken name), so none of them makes the whole card scroll. Elsewhere this wrapper is not a box at all. */}
           <div ref={bodyRef} className={wide ? 'relative -mx-1 -mb-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1' : 'contents'} data-card-body>
+            {city && phase === 'goal' && !driving && (
+              <div className="mt-2">
+                <button type="button" onClick={showCity} className={chip} data-city-now>{CITY_WORDS.button}</button>
+              </div>
+            )}
             {talking && brief && (
               <p className={`mt-1 truncate text-[12px] leading-snug ${muted}`} data-you>
                 <span className="sr-only">You said: </span>“<bdi>{brief.goal}</bdi>”
