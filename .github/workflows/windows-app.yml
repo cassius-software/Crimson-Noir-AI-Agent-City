@@ -3,7 +3,7 @@
 # Auxiliary tooling of Crimson Noir OS / Agent City, open source under the MIT License (LICENSES/MIT.txt).
 # Why does this file exist? It builds the one-click Windows app (src-tauri: a Tauri 2 window around dist/index.html)
 # where it can only be built, on a Windows runner, and puts the result where a person finds it: the NSIS installer, the
-# .msi (from the same build; WiX takes the version's numbers alone, 1.2.0 for 1.2.0-stable-beta, and the app inside
+# .msi (from the same build; WiX takes the version's numbers alone, 1.3.0 for 1.3.0-stable-beta, and the app inside
 # keeps its own) and the bare executable as workflow artifacts on every pull request and push to main, and, when a tag
 # starting with v is pushed, on that tag's GitHub Release beside the OS media that build-release.yml bakes. The two
 # workflows run on the same tag push; this one waits for the release build-release.yml creates and only makes one

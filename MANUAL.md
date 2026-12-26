@@ -272,6 +272,11 @@ and moved with no button held, and as a drag with the mouse free.
 | `?rigs=capsules` | Draws a fallen pedestrian's physical rig as grey capsules in place of their figure (default: their own body wears the rig) |
 | `?audio=0` | Start with the soundscape muted |
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
+| `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
+| `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
+| `?soundcheck` | Open the sound check over the city as it starts: a beep played four ways, a question after each, and a report of what the device says (see Spatial audio, Sound check) |
+| `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
+| `?output=quick` | Ask the browser for the fast kind of sound output. The default everywhere else |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
 | `?contrast=high`, `?contrast=normal` | High contrast for every card for this visit, or none even where the system asks for more (default `auto`: the operating system's own switch; see Accessibility under Onboarding and the spatial HUD) |
 | `?vision=protan`, `deutan`, `tritan` | A colour-vision filter over the finished frame for this visit (`none` turns a kept one off) |
@@ -1220,6 +1225,34 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   quarters as long.) With headphones, talking over her works after
   that; through speakers whose sound the browser does not cancel, you need to be clearly louder than her and may need
   to keep talking. A line whose loudness swings widely can still cut itself. A screen reader hears the microphone's state change wherever it was switched.
+  **On Android the microphone is asked for without the echo canceller** (`microphone.ts` `MIC_CONSTRAINTS_ANDROID`,
+  `micConstraints`; in a browser, an in-app view and the Android app alike). There the canceller is the phone's
+  own, and Chrome puts the phone in call mode to use it (its `audio_manager_android.cc`: an input stream with a
+  platform effect sets the communication mode, and every output stream made while it is on is played as a call).
+  The microphone opens as the city starts, before the first tap starts the sound, so the whole soundscape went
+  out at the call volume instead of the media volume, and was muted outright with the call slider at its lowest.
+  Noise suppression and gain control are the browser's own code there and stay on. The price: on Android the
+  microphone hears the phone's loudspeaker uncancelled, so a sharp sound of the city can be taken for a voice;
+  with headphones it cannot. This is read from Chrome's source and not yet confirmed on a phone.
+  **The city cover** (`cityCover.ts`, after #224). On Android the microphone runs without the echo canceller, so it
+  hears the city through the phone's loudspeaker; the microphone says so (`Microphone.echoOff`). While it does, open
+  and with the page shown, the page reads the city's own meter at its exit every 50 ms, in the band a phone's
+  loudspeaker plays (`Soundscape.bandLevel()`, above 450 Hz). For about half a second after a sharp sound of the city
+  (a reading that jumps over the street's own level), longer by the output latency the browser reports (800 ms at
+  most), speaking does not cut Sloane off. Then she keeps talking, and if she is still talking when you finish, what
+  you said is not heard, as nothing said over her is; say it again when she stops. This works with the browser's own
+  voice. With a provider voice (her lines, or a hired person's, played through the city's own sound), the meter cannot
+  tell her from the city, so nothing is read while such a line plays, and a sharp sound of the city can still cut her
+  off then. The detector is unchanged, and so is what the page does with a line it hears. Measured on two recordings
+  of the city's real output (not on a phone: a phone's loudspeaker and room were modelled, with main's detector and
+  synthetic voices, hers kept out of the city's meter as the browser's own voice is), the city set off 62 false
+  barge-ins while Sloane was 10 to 20 dB quieter than it, over sound paths of 100, 300 and 400 ms, and the cover held
+  back every one. The price: about 4 to 5 in 100 of your own barge-ins started inside that half second and were held
+  back, and nearly every one of them lost what you said (of 2,152, 86 were held back with the output latency this test
+  browser reported and 80 of them were not heard; with the hold lengthened by the whole sound path, 102 and 88). **Not
+  fixed yet:** on Android a sharp sound of the city, or the murmur of a busy street, can still be heard as words, so a
+  stray line may reach an open street conversation (or Sloane, when none is open). A fuller fix follows. In split
+  screen only player one's sound is read.
 - **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
   `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
   app's web view, and the web view asks the app. The app says yes for its one window (`main` in
@@ -5175,6 +5208,12 @@ HRTF-panned sources:
   exhaust at its tips, a motor's or a turbocharger's whine, tyre noise and a squeal when it slides), through its own
   gearbox, with Doppler; a parked car is silent until its door shuts and its starter turns (see Vehicles, Car sound).
 - **Crowd:** a murmur on the sidewalks scales with crowd density and daylight.
+- **The city's air:** the roar of the traffic too far off to be given a voice, which a street is never without. One
+  rendered loop of low noise (90 to 900 Hz, eight seconds, swelling slowly, closed without a click) played by two
+  beds at different rates, one to the east of your head and one to the west, so turning your head turns the city.
+  It plays from the moment the sound starts, at half its level by night, and a cabin muffles it with the rest of
+  the street. It is the ground the other sounds stand on: `audio` does not count it among its voices and it has
+  no caption. Before it, a street with no car near was silent.
 - **Walk signals:** an accessible walk-signal tone plays at the nearest intersection during a walk
   phase: a cuckoo for north–south, a chirp for east–west.
 - **Driving:** inside a car, the exterior is muffled.
@@ -5201,6 +5240,82 @@ HRTF-panned sources:
   in round a corner. Browsers without a `ConvolverNode` get the dry graph. A region's walls live in the physics
   worker, so every voice there is dry. A car is not a voice in a room: what a building does to its sound is a
   shadow with a depth (see Vehicles, Car sound, Behind the buildings).
+- **Loud enough to hear** (`audio.ts` `LEVEL`, `AIR`, `Soundscape.level`). A street is tens of decibels quieter
+  than a cabin with its engine running, and a loudspeaker has no such range to give. Until 2026-12-24 the city on
+  foot reached the output about 54 dB under full level (the mean; its peaks 39 under), which no phone plays and
+  few rooms let through: the sound's state read `running` and there was nothing to hear. Between the master and
+  the limiter there is now a leveller, a compressor with a low threshold (50 dB under full level), a 4 to 1
+  ratio and slow ears (50 ms in, 0.8 s out): it brings the quiet passages up, as an ear settles into a quiet
+  street, and leaves the loud ones about where they were. A phone's or a tablet's own speaker plays next to
+  nothing under a few hundred hertz, so there (Android and iOS; `?speaker=small` anywhere) the lows under 110 Hz
+  are taken off before the leveller, which would otherwise hold everything down for a rumble nobody hears, and
+  the result is lifted by 6 dB; `?speaker=full` is for headphones on a phone. Six speakers have no leveller (the
+  node takes two channels): their master is trimmed up by 8 dB instead. Measured in Chrome on the page's own
+  meter, which reads what leaves the limiter (a desktop's full voicing; a phone's small one in brackets): a
+  quiet street where the city starts 32 dB under full level as a mean (26), where it was 54 to 55; five or six
+  cars near 27 to 28 (21 to 22), where it was 42; at the wheel with the engine idling 19 (13), where it was 23
+  to 24; driving flat out 14 with peaks 5 under (9, peaks 2 under), no sample over full level. `audio` in the
+  console prints
+  that reading (`output -30 dB (peak -18)`) whenever the sound runs, and on every change the browser job turns the
+  sound on in its `desktop` and `lite` scenarios and fails unless the mean of twelve readings is 42 dB under full
+  level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is no longer taken for sound. What it
+  is not: heard by a person on a real phone from here. The numbers are a headless browser's; how it sounds on a
+  given speaker is that speaker's owner's to say.
+- **Fast and steady outputs** (`speakers.ts` `outputKind`, `OUTPUT_HINT`; `Soundscape.setOutputKind`). A page asks
+  the browser for a sound output with a hint, and on Android the hint decides which output of the phone plays it.
+  In Chromium's source (`third_party/blink/renderer/modules/media/audio/audio_device_factory.cc`,
+  `media/audio/android/aaudio_stream_wrapper.cc`) the hint `balanced`, which the city used everywhere until now,
+  opens the phone's low-latency output, the one calls and games use; the hint `playback` opens an output in the
+  power-saving mode, the mode a video's or a song's sound plays in. Where the first
+  cannot be opened the browser plays into a stand-in that goes nowhere and reports no fault
+  (`media/audio/audio_output_resampler.cc`): the sound's state reads `running`, its clock moves, its meter reads a
+  level, and the phone is silent, while videos play. That is the picture one Android phone gave after the louder
+  mix, in two browsers, with the microphone off. It is read from source and not shown on that phone: the sound
+  check below is what shows it, one beep through each kind. So the city asks for the steady kind on Android
+  (`playback`: a tenth of a second or so later, which a city can spare and an instrument could not) and the fast
+  kind everywhere else, as before. `?output=steady` and `?output=quick` say otherwise for a visit, and the sound
+  check's own switch keeps a choice for the device (`civic-simulation:sound-output:v1`). The kind is read once,
+  when the first press makes the output; a shared output (split screen) is of the kind its first player asks for.
+  The browser job reads the kind where it reads the level: steady on the Android phone (`lite`), fast on `desktop`.
+- **Sound check** (`07_Execute_Actions/soundCheck.ts`, `SoundCheckCard.tsx`; `?soundcheck`). A device can run the
+  city's sound, with the clock moving and the meter reading a level, and still give its owner nothing to hear: a
+  phone whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is
+  switched off in the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so
+  the page asks the one who can. Adding `?soundcheck` to the address opens a card over the city from the first
+  render (a city that never starts can still be checked). It plays one short two-note beep (660 Hz then 990 Hz,
+  0.9 s) a step, each started by a press, and asks "Did you hear the beep?" after each, with two buttons:
+  1. as a video plays: a sound file through a media player;
+  2. a new sound output of the fast kind, with nothing of the city in it;
+  3. a new sound output of the steady kind, the same;
+  4. through the city's own mixer (`Soundscape.beep`: the master, so the switch, the volume, the leveller and the
+     limiter apply, and the city's own output);
+  5. and 6. a new output of the city's kind and the city's mixer again, with the microphone released first. These
+     two are taken only where they can tell anything: steps 2, 3 and 4 were all not heard and the microphone was
+     open.
+
+  The answers make a verdict in plain words: the device plays the city; the device plays one kind of output and
+  the city is on the other (the card then offers a button that keeps the kind that plays for this device and
+  loads the page again); the open microphone silences it (heard only once released: the card then offers to keep
+  the microphone off, which is the pill's own mute, kept for the next visit); the device plays the city's kind of
+  sound and the city's own mixer is silent; only a sound file is heard; or nothing the page plays is heard at all
+  (the volume, a connected headset, the site's sound switched off in the browser). Under it, and at any moment
+  under "What this device says", is a report to photograph or copy: the verdict in one line, the build and
+  whether a saved copy served the page, the browser and the system as the page read them (with the touch points,
+  which tell a phone asking for the desktop site from a desktop), each step's answer with what its route saw (the
+  output's state, its rate, how far its clock moved, its delays, the level in the city's beep), the kind of output
+  the city asked for and who said so (the address, a kept choice, the system), the city's sound (its state and the
+  output's own word for it, which on a phone can be `interrupted`; the rate, the channels, the voicing, the
+  delays, the level, the voices, and why the stack was released if it was: `Soundscape.probe`; a stack that threw
+  used to switch itself off without keeping the reason), the microphone (its phase, who reads it, whether the
+  device was asked for its echo canceller and what each track says it gave: `Microphone.facts`), who reads speech
+  (the page's own recogniser or the browser's), and the sound devices the browser lists by name, never by id.
+  Nothing leaves the page: the report is the visitor's to send. The microphone the check released opens again
+  when the card closes unless it was chosen to stay off. The browser job runs the card through on an Android
+  phone with a microphone open (`controls`, `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to
+  the fast output, the steady output and the city, so that all six steps play from real presses, then "heard";
+  the city's beep must read on the meter, the verdict must be the microphone's, the report must say the city's
+  output is steady and the microphone's track has no echo canceller, and the microphone must open again when the
+  card closes. What it is not: a hearing. The verdict is only as good as the answers pressed.
 - **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
   An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
   instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a
@@ -5959,11 +6074,11 @@ One command builds every shipped form of the city from a checkout, on the machin
 shell, so it is the same command in cmd.exe, PowerShell and sh). It builds the page once (`tsc -b`, `vite build`),
 then each target, and every app is the same Tauri 2 shell (`src-tauri/`) around that page; the UEFI targets carry no
 page, so a run of those alone builds none. Nothing it makes is signed.
-The version, `1.2.0-stable-beta`, carries a pre-release tag, which WiX and rpm refuse in a version. The `.msi` is
-given WiX's own version, the numbers alone (`1.2.0`, `bundle.windows.wix.version`), and the `.rpm` the numbers as its
-Version with the tag in its Release (`1.2.0-0.stable.beta`, as Fedora numbers pre-releases, so the final `1.2.0-1`
+The version, `1.3.0-stable-beta`, carries a pre-release tag, which WiX and rpm refuse in a version. The `.msi` is
+given WiX's own version, the numbers alone (`1.3.0`, `bundle.windows.wix.version`), and the `.rpm` the numbers as its
+Version with the tag in its Release (`1.3.0-0.stable.beta`, as Fedora numbers pre-releases, so the final `1.3.0-1`
 sorts after it). The `.rpm` is packaged by `tauri bundle` from the binary the build just made, so nothing is compiled
-with the shorter version: the app inside every installer says `1.2.0-stable-beta`.
+with the shorter version: the app inside every installer says `1.3.0-stable-beta`.
 The Android and Xcode projects are generated through npm's own script (`node npm-cli.js run -- tauri android init`,
 under the same Node), because Gradle and Xcode call the Tauri CLI back with the command `init` ran through, and
 `npm run -- tauri` exists on every machine where a bare `node tauri` does not.
@@ -6075,8 +6190,8 @@ numbered releases are still cut by hand from a pushed tag (`build-release.yml`),
   `crimson_noir_os-aarch64.img` and `.iso`) and its riscv64 media (`BOOTRISCV64.EFI`, `crimson_noir_os-riscv64.img`
   and `.iso`), then `SHA256SUMS` over every built file and `current.json`, which records
   the commit, run and time that made each target's files. The notes list every file with its commit. The apps' file
-  names carry the version in `package.json` at the commit they were built from (`1.2.0-stable-beta` today; the `.rpm`
-  as `1.2.0-0.stable.beta`); the zipped `.app`, the OS media and their notices carry none. The commit, and each
+  names carry the version in `package.json` at the commit they were built from (`1.3.0-stable-beta` today; the `.rpm`
+  as `1.3.0-0.stable.beta`); the zipped `.app`, the OS media and their notices carry none. The commit, and each
   file's row in the notes, tell one current build from the next. A file's address stays the same from one build to the next while its name does
   (except for the few seconds the tag is made again, below):
   `https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/download/current/<file>`.
@@ -6198,7 +6313,14 @@ by `tools/web/pwa.mjs`:
   by its own worker). Another name: that launch runs the host's page, streamed from the one fixed address `index.html`
   (the worker asks for that address, not the one that was opened, so `?players=2` or `?kernel=lite` are not downloads
   of their own; only with neither a copy nor a page from the host to answer with does it pass the browser's own
-  request on), and the new build's own worker keeps it in the background and drops the older copy. So a newly
+  request on), and the new build's own worker keeps it in the background and drops the older copy. **When that
+  worker takes over, no window is left on the build before.** A launch on a slow link starts from the older copy
+  (the pace rule below), and used to stay on it until some later launch. Now the page's head script tells a worker
+  on its way in which build the page is; taking over, the worker tells a page of another build its own, and that
+  page loads itself again from the copy just kept: at once where nobody has touched it yet, else a bar offers
+  **Reload** and **Later** (a city that started again under someone's hands would look like a crash). It does so
+  by itself once for a build and never twice. A page from before pages could say which build they are is loaded
+  again by the worker itself, touched or not: it has no bar to show, and it is the build being replaced. So a newly
   published build is what the next launch runs, with no second reload, once the host serves its name (GitHub Pages
   lets its delivery network keep an answer for up to ten minutes); before, a new build ran only on the launch after
   the one that fetched it. What that costs: on the launch that brings a new build the page is downloaded while the
@@ -6298,10 +6420,14 @@ second load is cross-origin isolated and costs the host its build word, not the 
 running), a second build published over a link that goes quiet a megabyte into its page leaves the launch to the copy
 (the page loads again by itself, once, and the build before starts), over a link that goes quiet in the page's first
 bytes it is answered by the copy itself with no second load, the same build over a whole link is what the very next
-load runs (isolated, then kept by its own worker, the older copy dropped), and with the host stopped the city starts
-from the phone's copy of that build with its touch controls. `src/webApp.test.ts` holds the policy change, the icons,
+load runs (isolated, then kept by its own worker, which leaves that page as it was, the older copy dropped), a third
+build's worker taking over loads a page again that never said which build it is, and with the host stopped the city
+starts from the phone's copy of the newest build with its touch controls. (A page that said its build loading itself
+again, and its bar, are held on a stand-in page only.)
+`src/webApp.test.ts` holds the policy change, the icons,
 the registration at the page's load and the service worker's answers against a scripted host and a clock the test
-turns (every deadline, refusal, pace and query string, a newer worker's install waiting for a launch's page, and
+turns (every deadline, refusal, pace and query string, a newer worker's install waiting for a launch's page, the
+takeover's three kinds of page and the page's own script on a stand-in page, and
 `models/` and `speech/` left to the network, the page's keep of the speech pack never cleared), and the placing of the site's model and the speech pack beside the web copy only; `src/bootWatchdog.test.ts` holds the page's one load again and the card after it. Not verified, and needing a real
 iPhone: Safari's WebGPU in the physics worker, the home-screen launch, the isolation headers from a service worker in
 Safari on the copy and on a page streamed from the host, Safari ending a page whose download was given up so that it
@@ -7713,14 +7839,17 @@ the production page finds no physics object in the page and has every crafted me
 
 **Nightglass, the console's own graphics interface (unreleased: nothing in the page uses it yet).** On every CI run,
 the browser job's first shard runs `tools/browser/nightglass.mjs` (`sh tools/selfheal/checks.sh page-nightglass`). It
-draws sixteen scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, blend, texel-extent, storage,
-alu, constants, bindings, indirect, unwritten-position, fuzz-int) twice: with the WebGPU back end in Chrome on the
-software adapter, and with the reference renderer in Node. It compares them picture by picture and word by word
-within the spec's ledger, and compiles 256 shader entries, any compiler message counting as a failure. One scene has
-a known exception. On SwiftShader, `texel-extent` is deferred for two words, where SwiftShader itself reads the wrong
-mip level (a page without Nightglass shows the same); every other word of that scene is still compared. To run the
-same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve` on a computer with the repository,
-then:
+draws twenty-two scenes (clears, memory, quads, facing, triangles, strips, vertex-reach, depth, blend, msaa,
+sampling, lod, texel-extent, storage, alu, discard-deriv, constants, bindings, indirect, unwritten-position, limits,
+fuzz-int) twice: with the WebGPU back end in Chrome on the software adapter, and with the reference renderer in Node.
+It compares them picture by picture and word by word within the spec's ledger, and compiles 289 shader entries,
+any compiler message counting as a failure. The `depth` scene draws its unclipped pictures only where the adapter
+offers unclipped depth (the software adapter does), and the page then opens the device with it, so the check compares
+them; on an adapter that does not offer it, the check leaves those pictures out and names them. One scene has a known
+exception. On SwiftShader, `texel-extent` is deferred for two words, where
+SwiftShader itself reads the wrong mip level (a page without Nightglass shows the same); every other word of that
+scene is still compared. To run the same scenes on a phone's GPU, start `node tools/browser/nightglass.mjs --serve`
+on a computer with the repository, then:
 - **Android:** run `adb reverse tcp:8123 tcp:8123`, and open `http://localhost:8123/` in Chrome on the phone.
 - **iPhone:** make a certificate for the computer's LAN address with mkcert, and trust mkcert's root on the phone.
   Run the check with `--serve --tls cert.pem key.pem --host <lan address>`, and open `https://<lan address>:8123/` in
@@ -8135,7 +8264,7 @@ described in Networking above.
   - `pending()` kept the acknowledged inputs after a correction; seven tests checked less than their names said, and
     the smoke test's honest walk passed only if a snapshot landed in a 200 ms window; three source files had no
     header (a test now holds every one to it).
-- **Version:** 1.2.0-stable-beta (`package.json`, `brand.ts`, `src-tauri/Cargo.toml`; the owner's choice of 2026-12-20, which sorts above every earlier number; the OS crate and its sealed containment stay at 0.9.0), with the release tag `v1.2.0-stable-beta`, and listed in `CHANGELOG.md`; before it came `v1.0.0-stable-beta` (2026-10-12; set from 1.4.0 by the Phase 2 directive, so it sorts below the numbers before it), and before that the release tag was `v1.1.0-stable-release` (Phase 19, baked from main with the proofs; the first under the proprietary licence); `v1.0.1-stable-release` and `v1.0.0-stable-release` are the earlier ones.
+- **Version:** 1.3.0-stable-beta (`package.json`, `brand.ts`, `src-tauri/Cargo.toml`; it sorts above every earlier number; the OS crate and its sealed containment stay at 0.9.0), with the release tag `v1.3.0-stable-beta`, and listed in `CHANGELOG.md`; before it came `v1.2.0-stable-beta` (2026-12-23; the owner's choice of 2026-12-20) and `v1.0.0-stable-beta` (2026-10-12; set from 1.4.0 by the Phase 2 directive, so it sorts below the numbers before it), and before that the release tag was `v1.1.0-stable-release` (Phase 19, baked from main with the proofs; the first under the proprietary licence); `v1.0.1-stable-release` and `v1.0.0-stable-release` are the earlier ones.
 
 **1.4.0-beta.1 (Agent City v1.0 Stable Beta)**: the operator's directive for Phases 7 to 10. The architecture
 behind it, item by item with the tests that prove each, is `docs/agent-city-v1-beta-blueprint.md`.

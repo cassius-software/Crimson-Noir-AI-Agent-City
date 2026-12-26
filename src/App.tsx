@@ -31,8 +31,9 @@ import { consoleBridge } from './07_Execute_Actions/terminal/consoleBridge.ts'
 import { LESSONS_KEY } from './07_Execute_Actions/terminal/lessons.ts'
 import { hudLine, onDeviceReady, recruitBridge, Recruiter, speechEnv } from './08_Swarm/recruitment.ts'
 import {
-  isOpen as micIsOpen, Microphone, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
+  isOpen as micIsOpen, Microphone, micConstraints, micEnv, micPlace, recognitionWords, voiceStatus, type MicUtterance,
 } from './04_Connect_Hardware/microphone.ts'
+import { CityCover, COVER } from './04_Connect_Hardware/cityCover.ts'
 import { accessBridge, accessFromQuery, applyAccess, applyGlass, CAPTION_PX, cycleScale, glassOf, glassTurns, highContrast, keepAccess, loadAccess, saveAccess, solidGlass, toggleContrast, toggleGlass, type AccessSettings, type GlassMachine } from './07_Execute_Actions/access.ts'
 import { toggleFade } from './07_Execute_Actions/access.ts'
 import { fadeFacts, fadeHeldBy, fadeInForce } from './07_Execute_Actions/idleFade.ts'
@@ -77,10 +78,12 @@ import { PadMenu } from './07_Execute_Actions/PadMenu.tsx'
 import { isEditableTarget } from './04_Connect_Hardware/input.ts'
 import type { SipocSnapshot } from './05_Observe_Environment/telemetry.ts'
 import { BootVeil } from './07_Execute_Actions/BootVeil.tsx'
+import { SoundCheckCard, type SoundCheckHost } from './07_Execute_Actions/SoundCheckCard.tsx'
 import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
 import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
+import { keptOutput, outputKind, smallSpeaker } from './07_Execute_Actions/speakers.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -785,6 +788,13 @@ function readOptions(): Options {
     // Six speakers where the sound output has them (speakers.ts); ?speakers=2 plays through two channels all the same
     // (headphones on a surround sound card). Read once, at boot.
     speakers: q.get('speakers') === '2' ? 'stereo' : undefined,
+    // A phone's or a tablet's own speaker plays no lows: the sound is voiced for it (audio.ts LEVEL.small). The system
+    // decides; ?speaker=full (headphones on a phone) or ?speaker=small says otherwise. Read once, at boot.
+    smallSpeaker: smallSpeaker(q.get('speaker'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
+    // The kind of output the sound asks the browser for (speakers.ts outputKind): the steady one on Android, where the
+    // quick one is another output of the phone and one Chrome plays into nothing, without a word, if it will not open.
+    // ?output=steady or ?output=quick says otherwise, and so does the choice the sound check kept. Read once, at boot.
+    steadyOutput: outputKind(q.get('output'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os, keptOutput()).kind === 'steady',
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.
@@ -1106,14 +1116,60 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // settings of the system the user agent names. The pill, V, the right stick's click and the Menu's item mute and
   // unmute it, the switch kept between visits; one per shell, disposed with it. The engine hands the presses here and
   // never opens one itself.
+  // On Android the echo canceller is left out of what the device is asked for (micConstraints): with it Chrome puts
+  // the phone in call mode and the city's sound goes out at the call volume (microphone.ts MIC_CONSTRAINTS_ANDROID).
   const [mic] = useState(() => {
     const env = pageEnv()
-    return new Microphone(micEnv(), undefined, undefined, micPlace(env.native, platformOf(env.ua, env.touchPoints, env.standalone).os))
+    const os = platformOf(env.ua, env.touchPoints, env.standalone).os
+    return new Microphone(micEnv(), undefined, undefined, micPlace(env.native, os), micConstraints(os))
   })
   const onMic = useCallback(() => { void mic.toggle() }, [mic])
   // Closed, not disposed, on unmount: React's development double mount runs this cleanup and then the shell again with
   // the same microphone, which must still open; close() drops any open still in flight and releases the device.
   useEffect(() => () => { mic.close() }, [mic])
+  // The city cover (cityCover.ts), only while the microphone runs without an echo canceller (Android: Microphone.echoOff;
+  // it hears the phone's own loudspeaker). The city's meter at its exit, in the band a phone's loudspeaker plays (the
+  // engine's Soundscape.bandLevel(): level() is filled by the leveller's lifted lows, which such a speaker barely plays,
+  // and hardly moves for a ping, a chime or a tyre that the microphone hears plainly), is read every
+  // COVER.pollMs into one CityCover while the microphone is open that way and the page is shown, and no longer on a close, a
+  // hide or unmount. The cover holds back only the barge-in below; the detector and the shell's ear are main's. A held
+  // barge-in leaves her talking, so the words that set it off (the visitor's, or the city's heard as a voice) are
+  // dropped by the ear (heardNow) if they end while she still speaks, as anything said over her is. A line said through
+  // the city's own sound by the mouth the detector already allows for (a provider voice of Sloane's or of a hired
+  // person's: the soundscape speaking while the speaker does) is fed as no reading, so her words never cover the
+  // visitor's barge-in; the meter cannot tell her from the city, so a sharp city sound under such a line is not covered
+  // and can still cut her off (the guard works with the browser's own voice, which the meter never hears).
+  // The output's own latency (the soundscape's audio context reports it) lengthens the hold: the loudspeaker plays what
+  // the meter read that much later.
+  const [cityCover] = useState(() => new CityCover())
+  useEffect(() => {
+    let poll: number | null = null
+    const read = (): void => {
+      const a = engineRef.current?.audio
+      cityCover.latencyMs = a ? 1000 * a.latency : 0
+      cityCover.feed(performance.now(), a && !(a.speaking && speaker.speaking) ? a.bandLevel() : null)
+    }
+    const stop = (): void => {
+      if (poll !== null) window.clearInterval(poll)
+      poll = null
+      cityCover.reset()
+    }
+    const check = (): void => {
+      if (!mic.echoOff || document.hidden) {
+        stop()
+        return
+      }
+      if (poll === null) poll = window.setInterval(read, COVER.pollMs)
+    }
+    mic.addEventListener('change', check)
+    document.addEventListener('visibilitychange', check)
+    check()
+    return () => {
+      mic.removeEventListener('change', check)
+      document.removeEventListener('visibilitychange', check)
+      stop()
+    }
+  }, [mic, speaker, cityCover])
   // Accessibility (access.ts): high contrast in force now; the settings behind refs for the console's bridge, which is
   // built once with the engine; the colour-vision filter handed to the post chain as it changes.
   const high = highContrast(access, prefersMore)
@@ -1127,7 +1183,11 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   // Sloane's voice and the microphone: the detector allows for the page's own voice (the pill reads Speaking) and learns
   // her echo at each line's start, a line that cuts the one still playing included; speech starting while Sloane
   // speaks cuts the line (barge-in).
+  // Without an echo canceller (Microphone.echoOff) a voice that starts within the cover's hold after a sharp sound of the
+  // city (cityCover.ts) does not cut her off: this hears the barge-in first and keeps it from the one below.
   useEffect(() => {
+    const held = (ev: Event) => { if (mic.echoOff && cityCover.covered(performance.now())) ev.stopImmediatePropagation() }
+    mic.addEventListener('barge', held)
     const untell = speaker.onSpeaking((on) => mic.setSpeaking(on))
     const unline = speaker.onLine(() => mic.newLine())
     const barge = () => speaker.stop()
@@ -1137,8 +1197,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
       unline()
       mic.setSpeaking(false)
       mic.removeEventListener('barge', barge)
+      mic.removeEventListener('barge', held)
     }
-  }, [mic, speaker])
+  }, [mic, speaker, cityCover])
   // Words the visitor said near the open microphone that were not a recruitment request: Sloane's (Concierge.tsx heard).
   const [heard, setHeard] = useState<{ id: number; text: string } | null>(null)
   useEffect(() => {
@@ -1187,6 +1248,19 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const garageRef = useRef(garage)
   const [garageOpen, setGarageOpen] = useState(false)
   const garageOpenRef = useRef(false)
+  // The sound check (07_Execute_Actions/SoundCheckCard.tsx): open from the first render where the address asks for it
+  // (?soundcheck), over everything. Who reads speech is known only inside the city's own effect, which says so here.
+  const [soundCheck, setSoundCheck] = useState(() => { try { return new URLSearchParams(window.location.search).has('soundcheck') } catch { return false } })
+  const soundEars = useRef<() => string>(() => 'the city has not started')
+  const adapterRef = useRef(adapter)
+  adapterRef.current = adapter
+  const [soundHost] = useState<SoundCheckHost>(() => ({
+    city: () => engineRef.current?.audio ?? null,
+    mic,
+    ears: () => soundEars.current(),
+    get adapter() { return adapterRef.current },
+  }))
+  const closeSoundCheck = useCallback(() => setSoundCheck(false), [])
   const [garageTry, setGarageTry] = useState<{ kind: VehicleKind['id']; build: Build } | null>(null)
   // The homes (01_Initialize_World/properties.ts): the room whose doorstep card is open (a hall's property index, 0 to 6,
   // or a sky floor's 7 or 8; its deed is homeGrid.ts deedOf), or null, and the frame loop's view of it.
@@ -1943,6 +2017,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           }
         }
         speech.addEventListener('change', onSpeechChange)
+        // The sound check's report says who reads speech: the browser's own recogniser, where it runs, is the phone's.
+        soundEars.current = () => `the page's own recogniser ${speech.phase}${speech.held ? ' (held back by the connection)' : ''} · the browser's ${r.mic.state}${r.mic.detail ? ` (${r.mic.detail})` : ''} · sentences go to ${mic.hearing ? "the page's own" : browserLive() ? "the browser's" : 'neither'}`
         // Speech starting is the moment to try again for a pack that could not be had a while ago (start() holds off by itself).
         const onMicSpeech = (ev: Event) => { if ((ev as CustomEvent<boolean>).detail && !speech.claims) void speech.start() }
         mic.addEventListener('speech', onMicSpeech)
@@ -2625,6 +2701,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
               // The physics realm as the harness sees it: the mirrored state, the command queue (dbg* accepted), the next state.
               sim: e.debugSim(),
               engine: e,
+              // The sound check's card (SoundCheckCard.tsx), opened as ?soundcheck opens it.
+              soundCheck: () => setSoundCheck(true),
             },
           })
         }
@@ -2958,6 +3036,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           failing, like a failed boot, gets the recovery card (bootFailure.ts). Both have Restart, focused. */}
       {failure === null && locked !== null && <LockScreen reason={locked} />}
       {failure && <RecoveryCard failure={failure} adapter={adapter} onConsole={toConsole} kept={keptCognition} />}
+      {/* The sound check (?soundcheck), over everything from the first render: a city that never starts can still
+          say what its device plays. */}
+      {soundCheck && <SoundCheckCard host={soundHost} onClose={closeSoundCheck} />}
     </main>
   )
 }

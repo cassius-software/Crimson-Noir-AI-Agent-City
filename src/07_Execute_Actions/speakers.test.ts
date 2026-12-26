@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
+import { OUTPUT_HINT, OUTPUT_KEY, SPEAKERS, keepOutput, keptOutput, outputKind, ringGains, smallSpeaker, speakerCount } from './speakers.ts'
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} ≉ ${b} (±${tol})`)
 const RAD = Math.PI / 180
@@ -186,4 +186,63 @@ test('wiring: two channels can be asked for in the address, and the ask reaches 
   assert.doesNotMatch(read('./speakers.ts'), /^import /m)
   const manual = read('../../MANUAL.md')
   assert.ok(manual.includes('| `?speakers=2` |'), 'the option is written up')
+})
+
+test('a small speaker is a phone\'s or a tablet\'s own, unless the visitor says otherwise', () => {
+  // The page cannot ask what is plugged in: the system decides.
+  for (const os of ['android', 'ios']) assert.equal(smallSpeaker(null, os), true, os)
+  for (const os of ['windows', 'mac', 'linux', 'chromeos', 'other', '']) assert.equal(smallSpeaker(null, os), false, os)
+  assert.equal(smallSpeaker(undefined, 'android'), true)
+  // The visitor's word wins either way: headphones on a phone are not small, a laptop's speakers may be.
+  for (const os of ['android', 'ios', 'windows', 'other']) {
+    assert.equal(smallSpeaker('full', os), false, os)
+    assert.equal(smallSpeaker('small', os), true, os)
+  }
+  // Any other word is no word.
+  for (const word of ['', 'SMALL', 'big', '1', 'true']) {
+    assert.equal(smallSpeaker(word, 'android'), true, word)
+    assert.equal(smallSpeaker(word, 'windows'), false, word)
+  }
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
+  assert.ok(manual.includes('| `?speaker=small` |') && manual.includes('| `?speaker=full` |'), 'both words are written up')
+})
+
+test('the kind of sound output: steady on Android, quick elsewhere, unless the address or a kept choice says otherwise', () => {
+  // The two kinds and the hint that asks the browser for each: the steady one is the hint a video's sound has.
+  assert.deepEqual(OUTPUT_HINT, { quick: 'balanced', steady: 'playback' })
+  // The system decides where nobody has spoken.
+  assert.deepEqual(outputKind(null, 'android'), { kind: 'steady', why: 'system' })
+  for (const os of ['ios', 'windows', 'mac', 'linux', 'chromeos', 'other', '']) assert.deepEqual(outputKind(null, os), { kind: 'quick', why: 'system' }, os)
+  assert.deepEqual(outputKind(undefined, 'android', null), { kind: 'steady', why: 'system' })
+  // A kept choice (the sound check's switch) wins over the system.
+  assert.deepEqual(outputKind(null, 'android', 'quick'), { kind: 'quick', why: 'kept' })
+  assert.deepEqual(outputKind(null, 'windows', 'steady'), { kind: 'steady', why: 'kept' })
+  // The address wins over both.
+  assert.deepEqual(outputKind('quick', 'android', 'steady'), { kind: 'quick', why: 'address' })
+  assert.deepEqual(outputKind('steady', 'windows', 'quick'), { kind: 'steady', why: 'address' })
+  // Any other word is no word, in the address or in the store.
+  for (const word of ['', 'STEADY', 'fast', 'playback', '1']) {
+    assert.deepEqual(outputKind(word, 'android', word), { kind: 'steady', why: 'system' }, word)
+    assert.deepEqual(outputKind(word, 'windows', word), { kind: 'quick', why: 'system' }, word)
+  }
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
+  assert.ok(manual.includes('| `?output=steady` |') && manual.includes('| `?output=quick` |'), 'both words are written up')
+})
+
+test('a choice of output is kept under its own key, and a store that is missing or refuses costs nothing', () => {
+  const held = new Map<string, string>()
+  const store = { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => { held.set(k, v) } }
+  assert.equal(keptOutput(store), null)
+  assert.equal(keepOutput('steady', store), true)
+  assert.deepEqual([...held], [[OUTPUT_KEY, 'steady']])
+  assert.equal(keptOutput(store), 'steady')
+  assert.equal(keepOutput('quick', store), true)
+  assert.equal(keptOutput(store), 'quick')
+  assert.equal(OUTPUT_KEY, 'civic-simulation:sound-output:v1')
+  // No store (a private window that gives none), and one that throws (storage switched off).
+  assert.equal(keptOutput(null), null)
+  assert.equal(keepOutput('steady', null), false)
+  const refuses = { getItem: (): string | null => { throw new Error('denied') }, setItem: (): void => { throw new Error('denied') } }
+  assert.equal(keptOutput(refuses), null)
+  assert.equal(keepOutput('steady', refuses), false)
 })

@@ -278,6 +278,11 @@ export interface TrackLike {
   muted?: boolean
   stop(): void
   addEventListener?(type: 'ended' | 'mute' | 'unmute', fn: () => void): void
+  /**
+   * What the browser made of the constraints (MediaStreamTrack.getSettings), where it says: `echoCancellation` is read
+   * by echoOff, and it with `noiseSuppression` and `autoGainControl` by facts() for the sound check's report.
+   */
+  getSettings?(): Record<string, unknown> | null | undefined
 }
 export interface StreamLike { getTracks(): TrackLike[]; getAudioTracks?(): TrackLike[] }
 export interface MediaLike { getUserMedia(c: { audio: Record<string, unknown> }): Promise<StreamLike> }
@@ -341,6 +346,41 @@ export function micEnv(g: object = globalThis): MicEnv {
 /** The constraints asked of the device: the browser's own echo cancellation (the page's voice is not the visitor's), noise suppression and gain. */
 export const MIC_CONSTRAINTS = Object.freeze({ audio: Object.freeze({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }) })
 
+/**
+ * The same asked on Android, without the echo canceller. There the canceller is the phone's own, and Chrome puts the
+ * phone in call mode to use it (chromium media/audio/android/audio_manager_android.cc, MakeAudioInputStream: an input
+ * stream with a platform effect sets MODE_IN_COMMUNICATION; the canceller is the one platform effect Android has).
+ * Every sound the page starts after that is played as call audio: at the call volume, not the media volume, and muted
+ * outright while the call slider is at its lowest. The microphone opens as the city starts, before the first tap
+ * starts the city's sound, so the whole soundscape went out that way. Noise suppression and gain control are the
+ * browser's own code there and stay. The price: the microphone hears the phone's loudspeaker, so a sharp sound of the
+ * city can be taken for a voice until the detector is given the city's own mix to set against it.
+ */
+export const MIC_CONSTRAINTS_ANDROID = Object.freeze({ audio: Object.freeze({ echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 }) })
+
+/** What getUserMedia is asked for (MIC_CONSTRAINTS, or Android's). */
+export type MicConstraints = typeof MIC_CONSTRAINTS | typeof MIC_CONSTRAINTS_ANDROID
+
+/**
+ * Pure. The constraints for a system (bootFailure.ts platformOf's `os`): Android's own set in a browser, an in-app
+ * view and the Android app alike (all three are Chrome's engine), MIC_CONSTRAINTS everywhere else.
+ */
+export function micConstraints(os: string): MicConstraints {
+  return os === 'android' ? MIC_CONSTRAINTS_ANDROID : MIC_CONSTRAINTS
+}
+
+/**
+ * Pure. Whether a microphone track runs without an echo canceller, so it hears the page's own loudspeaker: the track's
+ * own word where it gives one (getSettings().echoCancellation, a boolean), else whether the set asked for was
+ * Android's, which leaves the canceller out (MIC_CONSTRAINTS_ANDROID). No getSettings, a getSettings that throws or
+ * answers nothing, and a field missing or not a boolean (a newer browser may say "all" or "remote-only") are no word.
+ */
+export function echoOffOf(track: TrackLike | null | undefined, asked: MicConstraints): boolean {
+  let said: unknown
+  try { said = track?.getSettings?.()?.echoCancellation } catch { said = undefined }
+  return typeof said === 'boolean' ? !said : asked === MIC_CONSTRAINTS_ANDROID
+}
+
 /** Levels the meter keeps: the newest LEVELS readings, a ring. */
 export const LEVELS = 48
 
@@ -381,6 +421,8 @@ export class Microphone extends EventTarget {
   readonly #now: () => number
   /** A browser, or an app on a system: which line decides the first boot, and whose words the pill says. */
   readonly #place: MicPlace
+  /** What the device is asked for (micConstraints: Android's set leaves the echo canceller out). */
+  readonly #constraints: MicConstraints
   readonly #words: MicWords
   #settings: VoiceSettings
   #phase: MicPhase = 'off'
@@ -422,12 +464,13 @@ export class Microphone extends EventTarget {
   /** Which path analyses the audio: the worklet, the page (AnalyserNode), or none yet. */
   path: 'worklet' | 'page' | 'none' = 'none'
 
-  constructor(env: MicEnv = micEnv(), store?: KeyStore | null, now: () => number = () => (typeof performance === 'undefined' ? Date.now() : performance.now()), place: MicPlace = 'browser') {
+  constructor(env: MicEnv = micEnv(), store?: KeyStore | null, now: () => number = () => (typeof performance === 'undefined' ? Date.now() : performance.now()), place: MicPlace = 'browser', constraints: MicConstraints = MIC_CONSTRAINTS) {
     super()
     this.#env = env
     this.#store = store
     this.#now = now
     this.#place = place
+    this.#constraints = constraints
     this.#words = micWords(place)
     this.#settings = loadVoiceSettings(store === undefined ? browserStore() : store)
   }
@@ -472,6 +515,14 @@ export class Microphone extends EventTarget {
   get hushedDetail(): string { return this.#words.hushed }
   /** Whether the page asked for utterances. */
   get hearing(): boolean { return this.#hear }
+  /**
+   * Whether the open device runs without an echo canceller (echoOffOf over its audio track and what was asked): it
+   * hears the page's own loudspeaker, so a sharp sound of the city can read as a voice (App.tsx guards the barge-in
+   * then: cityCover.ts). False while it is not open. Read when asked, nothing kept.
+   */
+  get echoOff(): boolean {
+    return this.open && echoOffOf(this.#tracks[0], this.#constraints)
+  }
 
   /** Whether this page would open the microphone at boot (the kept switch, or the one line for its place). */
   opensAtBoot(byDefault = micDefault(this.#place)): boolean {
@@ -504,7 +555,7 @@ export class Microphone extends EventTarget {
     this.#set('opening', this.#words.opening)
     let stream: StreamLike
     try {
-      stream = await media.getUserMedia(MIC_CONSTRAINTS as unknown as { audio: Record<string, unknown> })
+      stream = await media.getUserMedia(this.#constraints as unknown as { audio: Record<string, unknown> })
     } catch (e) {
       if (generation !== this.#generation) return this.state
       const [phase, detail] = refusal(e, this.#place)
@@ -584,6 +635,28 @@ export class Microphone extends EventTarget {
     this.#hear = want
     this.#tap?.reset()
     this.#worklet?.port.postMessage({ hear: want })
+  }
+
+  /**
+   * What the microphone says of itself, for the sound check's report (07_Execute_Actions/soundCheck.ts): the phase,
+   * who reads the audio, its own context's state, whether the device was asked for its echo canceller, and each
+   * track's state with what the device gave of what was asked (a phone answers the echo canceller by putting its
+   * whole output in call mode: MIC_CONSTRAINTS_ANDROID). Never a device's name or id.
+   */
+  facts(): { phase: string; detail: string; path: string; context: string; askedEcho: boolean; tracks: { state: string; muted: boolean; echo: string; noise: string; gain: string }[] } {
+    const word = (v: unknown): string => (v === true ? 'on' : v === false ? 'off' : 'not said')
+    return {
+      phase: this.#phase,
+      detail: this.#detail,
+      path: this.path,
+      context: this.#ctx ? String(this.#ctx.state) : '',
+      askedEcho: this.#constraints.audio.echoCancellation === true,
+      tracks: this.#tracks.map((t) => {
+        let s: Record<string, unknown> = {}
+        try { s = t.getSettings?.() ?? {} } catch { /* a track that will not say */ }
+        return { state: t.readyState ?? 'not said', muted: t.muted === true, echo: word(s.echoCancellation), noise: word(s.noiseSuppression), gain: word(s.autoGainControl) }
+      }),
+    }
   }
 
   /** A gesture: a context the browser started asleep (opened at boot, without one) wakes up. */

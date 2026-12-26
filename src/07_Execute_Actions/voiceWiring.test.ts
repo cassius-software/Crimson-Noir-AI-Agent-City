@@ -60,7 +60,8 @@ test('the microphone opens at boot: one line, true; the page opens the device on
   assert.match(MIC, /return place === 'browser' \? MIC_OPEN_BY_DEFAULT : MIC_OPEN_IN_APPS/)
   assert.equal(MIC.match(/MIC_OPEN_IN_APPS/g)?.length, 5, 'declared, read by micDefault, named in three doc comments; set nowhere else')
   assert.doesNotMatch(APP, /MIC_OPEN_IN_APPS\s*=|MIC_OPEN_BY_DEFAULT\s*=/)
-  assert.match(APP, /const \[mic\] = useState\(\(\) => \{\n\s+const env = pageEnv\(\)\n\s+return new Microphone\(micEnv\(\), undefined, undefined, micPlace\(env\.native, platformOf\(env\.ua, env\.touchPoints, env\.standalone\)\.os\)\)\n\s+\}\)/)
+  // Told its place, and what to ask the device for on this system (micConstraints: Android's set has no echo canceller).
+  assert.match(APP, /const \[mic\] = useState\(\(\) => \{\n\s+const env = pageEnv\(\)\n\s+const os = platformOf\(env\.ua, env\.touchPoints, env\.standalone\)\.os\n\s+return new Microphone\(micEnv\(\), undefined, undefined, micPlace\(env\.native, os\), micConstraints\(os\)\)\n\s+\}\)/)
   assert.equal(APP.match(/new Microphone\(/g)?.length, 1, 'one microphone, told its place')
   assert.match(APP, /if \(mic\.opensAtBoot\(\)\) \{ unasked = true; void mic\.listen\(\) \}/, 'the boot asks the kept switch (else the one line) first, and its open is not the visitor\'s ask')
   const opens = APP.match(/mic\.listen\(\)/g) ?? []

@@ -9,13 +9,165 @@ Version numbers: the product version lives in `package.json`, `src/brand.ts` and
 release tag carries it with a `v` prefix. The directive for the first stable beta set that version to
 `1.0.0-stable-beta` from `1.4.0`, so that release sorts below the three before it (`v1.1.0-stable-release`,
 `v1.0.1-stable-release`, `v1.0.0-stable-release`) under npm, cargo and GitHub ordering. `1.2.0-stable-beta` (the owner's
-choice, 2026-12-20) sorts above all four. Crimson Noir OS keeps its own crate and containment
+choice, 2026-12-20) sorts above all four, and `1.3.0-stable-beta` follows it. The `1.1.0` to `1.4.0` in `MANUAL.md`'s
+History are the earlier numbers that directive replaced. Crimson Noir OS keeps its own crate and containment
 version, `0.9.0` (the technical design document's), which is sealed into `containment.lock` and unchanged.
 
 ## [Unreleased]
 
 ### Added
 
+- **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
+  voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
+  last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
+  (`output -30 dB (peak -18)`). On every change the browser job now turns the sound on in its `desktop` and `lite`
+  (Android phone) scenarios with a key press and fails unless the sound runs, the mean of twelve readings is 42 dB
+  under full level or more and none is over full level (`tools/browser/smoke.mjs` `soundHeard`); until now every
+  scenario ran with `audio=0` and no check anywhere read a level. `?speaker=small` and `?speaker=full` choose the
+  voicing for a small speaker or for headphones and full speakers; Android and iOS default to small, everything
+  else to full (`speakers.ts` `smallSpeaker`).
+- **A sound check that the device's owner runs (`?soundcheck`).** The louder mix below was measured on the page's
+  own meter and still gave one Android phone nothing to hear, with both volume sliders up, in two browsers, with
+  the microphone off: a level in the page says nothing of what leaves the speaker, and no check made from outside
+  can hear one. Adding `?soundcheck` to the address opens a card over the city that plays a two-note beep four
+  ways, one press each (a sound file as a video plays; a new sound output of the fast kind; one of the steady
+  kind; the city's own mixer), and asks after each whether it was heard; where none of the last three was heard
+  and the microphone was open, two more follow with the microphone released. The answers give a verdict in plain
+  words (the device plays the city; it plays one kind of output and the city is on the other; the open microphone
+  silences it; the city's own mixer is silent; only a sound file is heard; nothing the page plays is heard), and a
+  report to photograph or copy says what the device itself reports: the build, the browser, each route's state,
+  clock and delays, the kind of output the city asked for, the city's sound state, level and why it stopped if it
+  did (`Soundscape.probe`; a sound stack that threw used to switch itself off without keeping the reason), the
+  microphone and what its tracks say of the echo canceller (`Microphone.facts`), who reads speech, and the sound
+  devices by name. Where the check finds a cure the card offers it: the city moved to the kind of output the
+  device plays (kept for the device, the page loaded again), or the microphone kept off. Nothing leaves the page.
+  The browser job runs the card through on an Android phone with a microphone open (`controls`, `soundChecked`):
+  six real presses, the city's beep read on the meter, the microphone opened again after.
+- **A steady kind of sound output, and the city on it on Android (`?output=steady`, `?output=quick`).** A page asks
+  the browser for a sound output with a hint. Read from Chromium's source: on Android the hint the city used
+  (`balanced`) opens the phone's low-latency output, the hint `playback` opens the one every video uses, and where
+  the low-latency one cannot be opened the browser plays into a stand-in that goes nowhere and reports no fault, so
+  the page reads `running` with a level while the phone is silent and videos play. That fits what the phone above
+  gave; it is not shown on that phone, and the sound check is what will show it. The city now asks for the steady
+  kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
+  address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
+  and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
+
+### Fixed
+
+- **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
+  canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
+  does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
+  `Soundscape.bandLevel()`), into a cover (`cityCover.ts`): for 500 ms after a reading that jumps over the street's
+  own level, plus the output latency the browser reports (800 ms at most), a barge-in does not stop her. Then she
+  keeps talking, and a line the visitor finishes while she still speaks is not heard, as nothing said over her is.
+  This works with the browser's own voice: with a provider voice (her lines or a hired person's through the city's own
+  sound) the meter cannot tell her from the city, so nothing is read while such a line plays, and a sharp city sound
+  can still cut her off then. The detector is the same, and so is what the page does with a line it hears. Measured
+  offline, on two recordings of the city's real output with a phone's loudspeaker and room modelled, main's detector
+  and synthetic voices, Sloane's kept out of the city's meter as the browser's own voice is; no phone was tried. With
+  Sloane 10 to 20 dB under the city, the city set off 62 false barge-ins over sound paths of 100, 300 and 400 ms, and
+  all 62 were held back; so were 4 to 5 % of the visitor's own barge-ins, nearly all with their words lost (86 of
+  2,152 with the latency this test browser reported, 80 of them not heard; 102 with the hold lengthened by the whole
+  path, 88 of them not heard). Not fixed yet: on Android a sharp city sound or a busy street's murmur can still be
+  heard as words, so a stray line may reach an open street conversation. A fuller fix follows.
+- **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
+  owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
+  in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read
+  from source and are not confirmed on a phone.
+  - *The mix was too quiet to hear, on any device.* Metered at the output in Chrome, the city on foot where it
+    starts reached about 54 dB under full level as a mean (its peaks 39 under), 42 with five or six cars near and 23
+    to 24 at the wheel with the engine idling. A street with no car near had no sound at all. Now the city has an
+    air (`AIR`: the roar of far traffic, two beds of one rendered loop east and west of the head, from the first
+    press, halved at night, muffled in a cabin), and a leveller stands between the master and the limiter (`LEVEL`: a
+    compressor from 50 dB under full level at 4 to 1, 50 ms in and 0.8 s out) that brings the quiet passages up and
+    leaves the loud ones about where they were. A small speaker has its lows under 110 Hz cut before the leveller
+    and its level lifted by 6 dB after it; six speakers, which the two-channel node cannot serve, have their master
+    trimmed up by 8 dB instead. Measured after, on the page's own meter (a desktop's voicing; a phone's in
+    brackets): a quiet street 32 dB under full level (26), five or six cars near 27 to 28 (21 to 22), idling at the
+    wheel 19 (13), driving flat out 14 with peaks 5 under (9, peaks 2 under), nothing over full level.
+  - *On Android the open microphone moved the city's sound to the call volume.* The microphone opens as the city
+    starts and asked for the echo canceller, which on Android is the phone's own: Chrome puts the phone in call mode
+    to use it (its `audio_manager_android.cc`), and every sound a page starts after that plays as a call, at the call
+    volume and muted with that slider at its lowest. On Android the microphone is now asked for without the echo
+    canceller (`MIC_CONSTRAINTS_ANDROID`; noise suppression and gain control stay, every other system is asked as
+    before). Until the detector is given the city's own mix to set against the microphone, a sharp sound of the city
+    played through an Android phone's loudspeaker may be taken for speech; with headphones it cannot.
+  - *A phone on a slow link could start from an older saved copy and stay on it for the whole visit.* The new
+    build was kept in the background and ran only at a later launch. Now, when the new build's worker takes over, no
+    window is left on the build before: a page says which build it is to a worker on its way in, and on the
+    takeover a page of another build loads itself again from the copy just kept, at once where nobody has touched
+    it and behind a bar with Reload and Later where someone has. A page from before pages could say so is loaded
+    again by the worker (`tools/web/pwa.mjs` `inPage`, `renew`).
+  What CI shows: the unit tests on stand-in audio nodes and a stand-in worker, and the browser job's two sound
+  checks in headless Chrome. What it does not: how any of it sounds on a real phone. Nobody has listened; the
+  owner's phone is the test.
+- **The controls check waits on the page's frames, not on the runner's speed.** The `controls` browser scenario
+  (#199) waited in seconds for things the page does a frame at a time: it reads its controls once a frame and steps
+  the realm by the frame's own time, a twentieth of a second at the most. ci listed one such wait at 2.8 s of its 3 on
+  main (`189f17d`: a button of the pad, held until the pad menu's highlight moves). Read against 32 green runs of ci
+  and run slowed down on the cloud machine, that wait is not the weak one. On one of the machine's four processors
+  (the scenario in 1,154 s, against 319 to 601 s in those runs) it never ran out, and when it does the menu's loop
+  reads the menu and presses again. What failed there were 3 of the 77 rows, all in the gamepad's family and on a
+  page with nothing wrong: the wait for the car's first half metre ran out at its 10 s with the car at 0.19 m and
+  gathering speed. (In the keyboard's family the same wait ran out, and so did the wait for one second of the realm
+  at its 30 s, and its rows passed with the car at 0.33 m, 0.03 m over the bar.) Those waits now have a limit of two
+  parts (`Page.shown` in `tools/browser/smoke.mjs`): they give up only when their seconds are up and the page has
+  also drawn the frames those seconds hold at three frames a second (`SHOWN_FPS`), and past their seconds when the
+  page draws no frame for a minute. On a machine that draws fast the seconds are the limit, as before. Counted with
+  the new wait on four processors and on one alike, the realm's second is 20 or 21 frames on the desktop page, the
+  car's half metre 9 to 12, the avatar's on foot 6 and a button of the pad 1 or 2: each wait has two and a half times
+  its count or more. The changed check passed all 77 rows on the one processor (in 1,060 s) and on the four (in
+  465 s), with no wait listed near its limit either time; a run of an earlier copy, which also printed the waits it
+  met past their seconds, met eight of them on the one processor, the longest the realm's second at 38.2 s. The list
+  of waits near their limit counts such a wait by its seconds, or by what would end it past them if that is less,
+  and names what it counted. A pad menu whose d-pad moves nothing is left after two presses, not after
+  twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
+  scenario's desktop page at 1.6 to 3.7 frames a second in those 32 runs, so there a control that is really broken
+  is reported in up to about twice the time it was; every other scenario's waits are as they were.
+
+## [1.3.0-stable-beta] - 2026-12-24
+
+Everything merged into main since `v1.2.0-stable-beta` (2026-12-23): five pull requests, #202, #208, #218, #220 and
+#221, whose entries follow. It exists because `v1.2.0-stable-beta` is silent in a browser: the first entry under Fixed
+says why, and the owner asked for a fixed beta the same day. The release's tag is `v1.3.0-stable-beta`, made by
+`build-release.yml` on the owner's word; what CI showed on the tagged commit is in the release's notes. As before, what
+needs real hardware (a GPU, a Windows desktop, a Mac, an iPhone, a UEFI machine) is unverified from the cloud, and each
+entry says so where that is so.
+
+### Added
+
+- **Nightglass slice 2 is done: the browser check runs twenty-two scenes, and the spec holds its ledger.** Six scenes
+  join the browser check (`page-nightglass`): `depth` (every compare on depth16 and depth32f, `equal` redrawn by
+  another pipeline, the viewport's depth range, the near and far planes, read-only depth, and unclipped depth clamped
+  to the range), `msaa` (four samples in rgba8, rgba8-srgb and rgba16f, kept from one pass to the next, depth tested
+  per sample, resolved with store `any`; a pixel shaded anywhere but at its centre moves the rgba16f picture),
+  `sampling` (NaN coordinates, the hold at +-2^24, wrap modes, the layer and level clamps, nearest and linear mips,
+  sRGB decoded before filtering, r32f, views of some levels and layers), `lod` (the implicit level from fine rates of
+  change), `discard-deriv` (a discard parts quads and its helper runs on; fine rates; a write before the discard kept
+  and none after) and `limits` (the device's limits equal to the reference renderer's, and eight vertex buffers,
+  sixteen attributes, sixteen values between stages (or fifteen and the facing), eight colour attachments at 32 bytes,
+  256 invocations in a workgroup, variables of exactly `varBytes` in loops nested 32 deep, and blocks nested eight
+  deep, each met exactly). The corpus grows from 256 to 289 entries. `docs/nightglass.md` gains "The GPU back end":
+  how the host hands Nightglass a device, the ledger (the rules kept exactly, A1 to A26 with the tolerance the check
+  uses for each, and what is not pinned), where WebGPU is stricter or looser than the core, and the browser check;
+  `nightglassLedger.test.ts` holds the ledger to the scenes. The `depth` scene's two unclipped pictures need
+  `depth-unclipped`. The page opens the device with every such feature the adapter offers, and the check leaves a
+  picture out only where the adapter does not offer its feature. SwiftShader offers it, so all six of depth's pictures
+  are compared there. The deferral is unchanged: only words 18 and 19 of `texel-extent`, on SwiftShader. Locally, an
+  independent review confirmed 9 findings, all fixed: a page that stopped asking for unclipped depth let depth's
+  unclipped pictures drop out without a failure; `msaa` could not fail a GPU that shaded per sample or at the centroid
+  (planted in the lowering, they now fail it by 1689 and 329 pixels); `discard-deriv` held rates of interpolated
+  values tighter than A2 allows (now 2^-15, twice A2's bound for one value below 1); the ledger's account of clears,
+  and of A23 and A24, contradicted itself; three tests read fewer pictures, or a wider stretch of text, than their
+  titles promised; and this entry was missing. A second round on those fixes confirmed four more. Three are fixed: no
+  test showed that the page reports the features the adapter offers rather than those the device came back with;
+  self-heal pointed a feature the page did not open at the scenes instead of the page; and this entry's account of
+  `limits`. The fourth is kept as it is: the rates bound holds for any value below 1, and is about 4 % above the
+  tightest bound for this scene's values. Every other fault the first round planted in the back end and the lowering
+  was caught by a browser scene or a Node test. 1010 tests across the folder and the Nightglass test files, and the
+  full browser check ends "22 scenes, 0 failed, 1 deferred, ... corpus ok". Not verified on a real GPU or a phone, and
+  nothing in the page uses Nightglass yet.
 - **Every app asks for the microphone the way its system expects.** The shell now answers its web view's question
   about the microphone itself (`src-tauri/src/mic.rs`, registered in `src-tauri/src/lib.rs` with
   `on_permission_request`): yes for the app's one window (`main`), no for any other web view, and the web view's own
@@ -211,29 +363,6 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 - **`docs/ip-audit.md` still called the old `stable-beta` release published.** Julian deleted that release on
   20 December 2026; its boot file carried a retired name. The audit's first finding now says so, with what GitHub
   lists on 23 December, and the release is off the list of what is left for the owner. Its tag remains.
-- **The controls check waits on the page's frames, not on the runner's speed.** The `controls` browser scenario
-  (#199) waited in seconds for things the page does a frame at a time: it reads its controls once a frame and steps
-  the realm by the frame's own time, a twentieth of a second at the most. ci listed one such wait at 2.8 s of its 3 on
-  main (`189f17d`: a button of the pad, held until the pad menu's highlight moves). Read against 32 green runs of ci
-  and run slowed down on the cloud machine, that wait is not the weak one. On one of the machine's four processors
-  (the scenario in 1,154 s, against 319 to 601 s in those runs) it never ran out, and when it does the menu's loop
-  reads the menu and presses again. What failed there were 3 of the 77 rows, all in the gamepad's family and on a
-  page with nothing wrong: the wait for the car's first half metre ran out at its 10 s with the car at 0.19 m and
-  gathering speed. (In the keyboard's family the same wait ran out, and so did the wait for one second of the realm
-  at its 30 s, and its rows passed with the car at 0.33 m, 0.03 m over the bar.) Those waits now have a limit of two
-  parts (`Page.shown` in `tools/browser/smoke.mjs`): they give up only when their seconds are up and the page has
-  also drawn the frames those seconds hold at three frames a second (`SHOWN_FPS`), and past their seconds when the
-  page draws no frame for a minute. On a machine that draws fast the seconds are the limit, as before. Counted with
-  the new wait on four processors and on one alike, the realm's second is 20 or 21 frames on the desktop page, the
-  car's half metre 9 to 12, the avatar's on foot 6 and a button of the pad 1 or 2: each wait has two and a half times
-  its count or more. The changed check passed all 77 rows on the one processor (in 1,060 s) and on the four (in
-  465 s), with no wait listed near its limit either time; a run of an earlier copy, which also printed the waits it
-  met past their seconds, met eight of them on the one processor, the longest the realm's second at 38.2 s. The list
-  of waits near their limit counts such a wait by its seconds, or by what would end it past them if that is less,
-  and names what it counted. A pad menu whose d-pad moves nothing is left after two presses, not after
-  twenty-four. What it is not: tried on this one machine's software GPU only; ci drew the
-  scenario's desktop page at 1.6 to 3.7 frames a second in those 32 runs, so there a control that is really broken
-  is reported in up to about twice the time it was; every other scenario's waits are as they were.
 
 ## [1.2.0-stable-beta] - 2026-12-23
 
@@ -5384,6 +5513,7 @@ agent that opens `selfheal-*` pull requests and never merges, SIPOC telemetry an
 
 The first published media of Crimson Noir OS, before Phase 18.
 
+[1.3.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.3.0-stable-beta
 [1.2.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.2.0-stable-beta
 [1.0.0-stable-beta]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.0.0-stable-beta
 [1.1.0-stable-release]: https://github.com/cassius-software/Crimson-Noir-AI-Agent-City/releases/tag/v1.1.0-stable-release

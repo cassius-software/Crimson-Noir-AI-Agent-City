@@ -44,6 +44,7 @@ const web = (await import(PWA)) as {
   CACHED: readonly string[]
   HEAD: string
   BUILD_META: string
+  RENEWED_KEY: string
   PROBE: string
   PROBE_MS: number
   HEADERS_MS: number
@@ -185,7 +186,7 @@ const html = (body: BodyInit | null, extra: Record<string, string> = {}) => basi
  * The service worker run in a context with a fake Cache Storage holding `entries` per cache name, a host scripted by
  * `host` (asked with each request's address), and timers that run only when the test fires them.
  */
-function runWorker(entries: Record<string, Record<string, string>>, host: (url: string, asked: Asked) => Answer = () => 'fail', opts: { cache?: string; build?: string; onLine?: boolean; storage?: 'refuses'; copy?: () => BodyInit; locks?: unknown } = {}) {
+function runWorker(entries: Record<string, Record<string, string>>, host: (url: string, asked: Asked) => Answer = () => 'fail', opts: { cache?: string; build?: string; onLine?: boolean; storage?: 'refuses'; copy?: () => BodyInit; locks?: unknown; windows?: () => unknown } = {}) {
   const listeners = new Map<string, (event: unknown) => void>()
   const store = new Map(Object.entries(entries).map(([name, files]) => [name, new Map(Object.entries(files))]))
   const asked: Asked[] = []
@@ -205,10 +206,13 @@ function runWorker(entries: Record<string, Record<string, string>>, host: (url: 
     }
   }
   let skipped = 0
+  let claimed = 0
+  const listed: unknown[] = []
   const self = {
     location: new URL(`${SCOPE}sw.js`),
     navigator: { onLine: opts.onLine ?? true, ...(opts.locks ? { locks: opts.locks } : {}) },
-    clients: { claim: async () => {} },
+    // The open windows, where a test has any (opts.windows): a browser without the list has no matchAll at all.
+    clients: { claim: async () => { claimed++ }, ...(opts.windows ? { matchAll: async (query: unknown) => { listed.push(JSON.parse(JSON.stringify(query))); return opts.windows!() } } : {}) },
     skipWaiting: async () => { skipped++ },
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
   }
@@ -279,7 +283,9 @@ function runWorker(entries: Record<string, Record<string, string>>, host: (url: 
     now = until
     await settle()
   }
-  return { store, asked, timers, waits, request, start, lifecycle, settle, fire, advance, fetch, skipped: () => skipped, self }
+  /** A message to the worker from a page (`source`, a window with an id). */
+  const message = (data: unknown, source: unknown): void => { listeners.get('message')!({ data, source }) }
+  return { store, asked, timers, waits, request, start, lifecycle, settle, fire, advance, fetch, skipped: () => skipped, claimed: () => claimed, listed, message, self }
 }
 
 /** The addresses asked of the host, in order. */
@@ -550,7 +556,14 @@ test('a page from the host that keeps coming is never cut off, however long it t
   assert.equal((await next!.arrayBuffer()).byteLength, 5)
   assert.deepEqual(urls(w), [PROBE_URL, PAGE_URL, PROBE_URL, PAGE_URL])
   assert.doesNotMatch(web.worker(CACHE, BUILD), /AbortSignal\.timeout/, 'a timeout signal would cut a body at the deadline')
-  assert.doesNotMatch(web.worker(CACHE, BUILD), /\.navigate\(|resultingClientId/, 'the worker sends no page anywhere: a page that ends half way loads itself again (index.html, the watchdog)')
+  // Answering a page load, the worker sends no page anywhere: a page that ends half way loads itself again
+  // (index.html, the watchdog). Its one navigation is the takeover's (renew, further down), outside any page load.
+  const text = web.worker(CACHE, BUILD)
+  assert.doesNotMatch(text, /resultingClientId/)
+  assert.equal(text.split('.navigate(').length, 2, 'one navigation in the whole worker')
+  const renew = text.slice(text.indexOf('async function renew()'), text.indexOf("self.addEventListener('activate'"))
+  assert.ok(renew.includes('.navigate(') && text.indexOf('async function renew()') > 0, 'and it is the takeover\'s')
+  assert.doesNotMatch(text.slice(text.indexOf('function pumped('), text.indexOf("self.addEventListener('fetch'")), /renew\(|\.navigate\(|postMessage/, 'nothing a page load runs through reaches it')
 })
 
 test('a page from the host that stops, breaks or crawls is given up: the copy takes the answer over, or the body ends and the copy answers the next load', async () => {
@@ -989,6 +1002,212 @@ test('the speech pack\'s folder is left to the network too, and the page\'s own 
   await v.lifecycle('activate')
   assert.deepEqual([...v.store.keys()].sort(), [CACHE, keep].sort(), 'the older build\'s cache is gone, the pack\'s keep is not')
   assert.equal(v.store.get(keep)!.get('speech/tokens.json'), 'kept')
+})
+
+// ---------------------------------------------------------------------------- a takeover replaces an older page
+
+/** What a script run in another context handed over, as plain data of this one (deepEqual compares prototypes too). */
+const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
+
+/** An open window as the worker sees it: what it was sent, and where it was told to go. */
+function windowClient(id: string, url = `${SCOPE}?debug`, navigate: 'ok' | 'never' | 'refuses' | 'missing' = 'ok') {
+  const w = {
+    id, url, posted: [] as unknown[], went: [] as string[],
+    postMessage(data: unknown) { w.posted.push(plain(data)) },
+    ...(navigate === 'missing' ? {} : {
+      navigate(to: string): Promise<unknown> {
+        w.went.push(to)
+        if (navigate === 'refuses') return Promise.reject(new TypeError('This service worker is not the client\'s active service worker.'))
+        // A navigation's own request waits for the takeover to be over: an activation that waited for it would never end.
+        return navigate === 'never' ? new Promise(() => {}) : Promise.resolve(null)
+      },
+    }),
+  }
+  return w
+}
+
+test('a takeover leaves no window on the build before: a page that never said which build it is loads again from the new copy, one that said is told, one of this build is left alone', async () => {
+  const served = (url: string): Answer => (url === PAGE_URL ? html(pageOf(BUILD)) : basic(`body of ${url.slice(SCOPE.length)}`))
+  const silent = windowClient('a', `${SCOPE}?kernel=lite`, 'never'), older = windowClient('b'), same = windowClient('c'), gone = windowClient('d', SCOPE, 'refuses'), bare = windowClient('e', SCOPE, 'missing')
+  const w = runWorker({ [OTHER]: { 'index.html': 'the build before' } }, served, { windows: () => [silent, older, same, gone, bare] })
+  await w.lifecycle('install')
+  // Pages with the head script say which build they are while the worker is on its way in; anything else is not that.
+  w.message({ agentCity: 'page', build: 'ba9876543210' }, older)
+  w.message({ agentCity: 'page', build: BUILD }, same)
+  w.message({ agentCity: 'page', build: 7 }, silent)
+  w.message({ agentCity: 'else', build: BUILD }, silent)
+  w.message(null, silent)
+  w.message({ agentCity: 'page', build: BUILD }, null)
+  w.message({ agentCity: 'page', build: BUILD }, { id: 5 })
+  await w.lifecycle('activate')
+  assert.deepEqual([...w.store.keys()], [CACHE], 'the build before is dropped')
+  assert.equal(w.claimed(), 1)
+  assert.deepEqual(w.listed, [{ type: 'window' }], 'the windows, asked for once, after the claim')
+  // The page from before pages could say: loaded again at its own address, query and all, and not waited for.
+  assert.deepEqual([silent.went, silent.posted], [[`${SCOPE}?kernel=lite`], []])
+  // The page that said another build is told this one's word and sees to itself.
+  assert.deepEqual([older.went, older.posted], [[], [{ agentCity: 'build', build: BUILD }]])
+  assert.deepEqual([same.went, same.posted], [[], []], 'a page of this build is left alone')
+  // A window that refuses, or a browser whose windows cannot be navigated, stops nothing: the next load is this build's.
+  assert.deepEqual(gone.went, [SCOPE])
+  assert.deepEqual([bare.went, bare.posted], [[], []])
+  await w.settle()
+  // And the reload it asked for is answered from this build's copy.
+  const res = await w.request(`${SCOPE}?kernel=lite`, { mode: 'navigate' })
+  assert.equal(await res!.text(), pageOf(BUILD))
+})
+
+test('a first install, or a browser that lists no windows, touches no window', async () => {
+  const served = (url: string): Answer => (url === PAGE_URL ? html(pageOf(BUILD)) : basic(`body of ${url.slice(SCOPE.length)}`))
+  // Nothing was here before: the one open page is the page that registered this worker.
+  const first = windowClient('a')
+  const w = runWorker({}, served, { windows: () => [first] })
+  await w.lifecycle('install')
+  await w.lifecycle('activate')
+  assert.equal(w.claimed(), 1)
+  assert.deepEqual([w.listed, first.went, first.posted], [[], [], []])
+  // Its own cache again (the browser restarted the worker's activation): still no takeover.
+  const again = runWorker({ [CACHE]: { 'index.html': pageOf(BUILD) }, 'speech-pack:x': { a: 'b' } }, served, { windows: () => [first] })
+  await again.lifecycle('activate')
+  assert.deepEqual([again.listed, first.went], [[], []])
+  // A takeover where the list cannot be had, or throws: the activation still ends, and the claim was made.
+  const none = runWorker({ [OTHER]: { 'index.html': 'the build before' } }, served)
+  await none.lifecycle('activate')
+  assert.deepEqual([[...none.store.keys()], none.claimed()], [[], 1])
+  const refused = runWorker({ [OTHER]: { 'index.html': 'the build before' } }, served, { windows: () => { throw new Error('no clients') } })
+  await refused.lifecycle('activate')
+  assert.equal(refused.claimed(), 1)
+  // A worker that forgot who said what (the browser stopped it between install and takeover) loads every page again.
+  const forgot = windowClient('z')
+  const stopped = runWorker({ [OTHER]: { 'index.html': 'the build before' } }, served, { windows: () => [forgot] })
+  await stopped.lifecycle('activate')
+  assert.deepEqual([forgot.went, forgot.posted], [[`${SCOPE}?debug`], []])
+})
+
+/** The page's head script run in a page of `build` (none: a page without the meta), with what it did. */
+function runPage(build: string | null, o: { storage?: 'refuses'; renewed?: string; reg?: 'none' } = {}) {
+  const script = web.HEAD.match(/<script>([\s\S]*?)<\/script>/)![1]
+  const heard = new Map<string, ((event: unknown) => void)[]>()
+  const on = (type: string, fn: (event: unknown) => void) => { heard.set(type, [...(heard.get(type) ?? []), fn]) }
+  const fire = (type: string, event: unknown = {}) => { for (const fn of heard.get(type) ?? []) fn(event) }
+  const workerOf = (name: string) => ({ name, got: [] as unknown[], postMessage(data: unknown) { this.got.push(plain(data)) } })
+  const installing = workerOf('installing'), waiting = workerOf('waiting'), next = workerOf('next')
+  const regHeard: (() => void)[] = []
+  const reg = { installing: installing as ReturnType<typeof workerOf> | null, waiting: waiting as ReturnType<typeof workerOf> | null, addEventListener: (type: string, fn: () => void) => { if (type === 'updatefound') regHeard.push(fn) } }
+  const fromWorker: ((event: unknown) => void)[] = []
+  const calls: string[] = []
+  const serviceWorker = {
+    register: (url: string) => { calls.push(`register ${url}`); return Promise.resolve(reg) },
+    getRegistration: () => Promise.resolve(o.reg === 'none' ? undefined : reg),
+    addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === 'message') fromWorker.push(fn) },
+    startMessages: () => { calls.push('startMessages') },
+  }
+  const kept = new Map<string, string>(o.renewed ? [[web.RENEWED_KEY, o.renewed]] : [])
+  const sessionStorage = {
+    getItem: (k: string) => { if (o.storage === 'refuses') throw new Error('SecurityError'); return kept.get(k) ?? null },
+    setItem: (k: string, v: string) => { if (o.storage === 'refuses') throw new Error('SecurityError'); kept.set(k, v) },
+  }
+  interface El { tag: string; style: Record<string, string>; attrs: Record<string, string>; children: El[]; textContent: string; type: string; parent: El | null; clicks: (() => void)[]; append(...kids: El[]): void; appendChild(kid: El): void; remove(): void; setAttribute(k: string, v: string): void; addEventListener(type: string, fn: () => void): void }
+  const el = (tag: string): El => {
+    const e: El = {
+      tag, style: {}, attrs: {}, children: [], textContent: '', type: '', parent: null, clicks: [],
+      append(...kids) { for (const k of kids) e.appendChild(k) },
+      appendChild(kid) { kid.parent = e; e.children.push(kid) },
+      remove() { if (e.parent) e.parent.children.splice(e.parent.children.indexOf(e), 1); e.parent = null },
+      setAttribute(k, v) { e.attrs[k] = v },
+      addEventListener(type, fn) { if (type === 'click') e.clicks.push(fn) },
+    }
+    return e
+  }
+  const body = el('body')
+  const document = {
+    body, documentElement: el('html'),
+    querySelector: (q: string) => (q === 'meta[name="agent-city-build"]' && build !== null ? { getAttribute: (k: string) => (k === 'content' ? build : null) } : null),
+    createElement: el,
+  }
+  const location = { protocol: 'https:', reload: () => { calls.push('reload') } }
+  const context = createContext({ window: { isSecureContext: true }, location, navigator: { serviceWorker }, document, sessionStorage, console: { warn: () => {} }, addEventListener: on, Promise, Object })
+  new Script(script).runInContext(context)
+  const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)) }
+  /** What the worker in charge says to the page. */
+  const hear = (data: unknown) => { for (const fn of fromWorker) fn({ data }) }
+  return { calls, kept, body, reg, regHeard, installing, waiting, next, fire, hear, settle }
+}
+
+test('a page tells a worker on its way in which build it is: the one installing, the one waiting, and each one found later, once', async () => {
+  const p = runPage(BUILD)
+  assert.deepEqual(p.calls, ['startMessages'], 'the worker\'s word is heard before the page has finished arriving; nothing registers before load')
+  await p.settle()
+  const word = { agentCity: 'page', build: BUILD }
+  assert.deepEqual([p.installing.got, p.waiting.got], [[word], [word]])
+  // The registration at load is the same one: it is not watched twice.
+  p.fire('load')
+  await p.settle()
+  assert.deepEqual(p.calls, ['startMessages', 'register sw.js'])
+  assert.deepEqual([p.installing.got.length, p.waiting.got.length, p.regHeard.length], [1, 1, 1])
+  // A newer worker is found during the visit: it is told as it starts.
+  p.reg.installing = p.next
+  p.regHeard[0]()
+  assert.deepEqual(p.next.got, [word])
+  // A first visit has no registration until the page registers one: the worker it starts is told then.
+  const first = runPage(BUILD, { reg: 'none' })
+  await first.settle()
+  assert.deepEqual(first.installing.got, [])
+  first.fire('load')
+  await first.settle()
+  assert.deepEqual(first.installing.got, [word])
+  // A page that carries no build word (a build made without one) only registers.
+  const bare = runPage(null)
+  await bare.settle()
+  bare.fire('load')
+  await bare.settle()
+  assert.deepEqual([bare.calls, bare.installing.got], [['register sw.js'], []])
+  bare.hear({ agentCity: 'build', build: 'ba9876543210' })
+  assert.deepEqual(bare.calls, ['register sw.js'])
+})
+
+test('told that another build has taken over, a page nobody has touched loads itself again, once for a build; a page in use offers to, and waits for the word', async () => {
+  const newer = { agentCity: 'build', build: 'ba9876543210' }
+  // Its own build, or anything that is not the worker's word: nothing.
+  const same = runPage(BUILD)
+  for (const data of [{ agentCity: 'build', build: BUILD }, { agentCity: 'build', build: 12 }, { agentCity: 'page', build: 'ba9876543210' }, null, 'ba9876543210']) same.hear(data)
+  assert.deepEqual([same.calls, same.body.children.length, [...same.kept]], [['startMessages'], 0, []])
+  // Untouched: it loads again at once, and notes the build it did so for.
+  const fresh = runPage(BUILD)
+  fresh.hear(newer)
+  assert.deepEqual([fresh.calls, [...fresh.kept]], [['startMessages', 'reload'], [[web.RENEWED_KEY, 'ba9876543210']]])
+  assert.equal(fresh.body.children.length, 0)
+  // Storage that refuses changes nothing about that.
+  const sealed = runPage(BUILD, { storage: 'refuses' })
+  sealed.hear(newer)
+  assert.deepEqual(sealed.calls, ['startMessages', 'reload'])
+  // It already loaded again for that build and is still not it (a copy that would not take): no second time by itself.
+  const twice = runPage(BUILD, { renewed: 'ba9876543210' })
+  twice.hear(newer)
+  assert.deepEqual(twice.calls, ['startMessages'])
+  assert.equal(twice.body.children.length, 1, 'it offers instead')
+  // In use (a touch, a press or a key): a bar, and nothing more until the visitor says.
+  for (const type of ['pointerdown', 'keydown', 'touchstart']) {
+    const used = runPage(BUILD)
+    used.fire(type)
+    used.hear(newer)
+    used.hear(newer)
+    assert.deepEqual(used.calls, ['startMessages'], type)
+    assert.equal(used.body.children.length, 1, 'one bar, however often it is told')
+    const bar = used.body.children[0]
+    assert.equal(bar.attrs.role, 'status')
+    assert.deepEqual([bar.style.position, bar.style.zIndex], ['fixed', '2147483000'])
+    const [text, reload, later] = bar.children
+    assert.deepEqual([text.textContent, reload.textContent, later.textContent], ['A newer build of the city is ready.', 'Reload', 'Later'])
+    assert.deepEqual([reload.tag, reload.type, later.tag, later.type], ['button', 'button', 'button', 'button'])
+    // Later puts the bar away, and the next word brings it back.
+    later.clicks[0]()
+    assert.equal(used.body.children.length, 0)
+    used.hear(newer)
+    assert.equal(used.body.children.length, 1)
+    used.body.children[0].children[1].clicks[0]()
+    assert.deepEqual([used.calls, [...used.kept]], [['startMessages', 'reload'], [[web.RENEWED_KEY, 'ba9876543210']]])
+  }
 })
 
 // tools/web/siteModel.mjs is plain JavaScript; a computed specifier keeps the page's typecheck off it.
