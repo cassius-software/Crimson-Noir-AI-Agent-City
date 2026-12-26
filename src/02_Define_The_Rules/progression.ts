@@ -83,6 +83,18 @@ export const AT = Object.freeze({
   /** Bonuses and windfalls paid, and finds made, lifetime. */
   bonuses: 41,
   finds: 42,
+  /**
+   * The work that repeats (grind.ts, which owns these words' meaning; all zero in a record written before it, which
+   * is a board not yet drawn and no run). Three jobs, a word each for what the job is, then a word each for how far
+   * along it is.
+   */
+  jobs: 43,
+  jobAt: 46,
+  /** Jobs finished, lifetime, and jobs drawn so far (the board's place in its own stream of draws). */
+  jobsDone: 49,
+  jobsDrawn: 50,
+  /** Paying checks in a row; a miss halves it. */
+  run: 51,
   /** FNV-1a over every other word. */
   seal: 63,
   /** The unlock bits, UNLOCK_BITS of them. */
@@ -462,7 +474,7 @@ export interface Found {
 }
 
 /** A 32-bit mix of the seed and the dice's position (lowbias32), so each check has its own stream. */
-function diceSeed(seed: number, position: number): number {
+export function diceSeed(seed: number, position: number): number {
   let x = (seed ^ Math.imul(position + 1, 0x9e3779b1)) >>> 0
   x = Math.imul(x ^ (x >>> 16), 0x7feb352d)
   x = Math.imul(x ^ (x >>> 15), 0x846ca68b)
@@ -533,6 +545,15 @@ function pay(rec: ProgressRecord, xp: number, credits: number, hero: number): Le
   rec[AT.earned] = addCredits(rec[AT.earned], credits)
   rec[AT.hero] = Math.min(HERO_MAX, rec[AT.hero] + hero)
   return gainXp(rec, xp)
+}
+
+/**
+ * Pays `xp` and `credits` that no check rolled for (a job finished, a run's share, a mark's bounty: grind.ts), with
+ * the levels the XP brings, and seals. Amounts that are not positive whole numbers pay nothing.
+ */
+export function grant(rec: ProgressRecord, xp: number, credits: number): LevelUp[] {
+  const whole = (n: number): number => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
+  return pay(rec, whole(xp), whole(credits), 0)
 }
 
 /**

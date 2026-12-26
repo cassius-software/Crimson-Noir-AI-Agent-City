@@ -2479,7 +2479,7 @@ maximised stood scrolled up at an older line until the next Enter.
   `clear`, `history`, `echo [text]`, `uname [-asnrvmi]`, `whoami`, `version`, `boot [gui|tty|status]`,
   `map [city|lakefront|default|status]`, `rooms`, `r0 <words...>|r0 reset|r0 words`,
   `noir <source>|noir reset|noir words|noir asm <source>`, `agent [...]`, `sloane [...]`,
-  `goal <words...>`, `lanes [ledger [verify]|stop]`, `progress [table|train <skill>|reroll|reset [--yes]]`, `exit`.
+  `goal <words...>`, `lanes [ledger [verify]|stop]`, `progress [table|jobs|swap <1-3>|train <skill>|reroll|reset [--yes]]`, `exit`.
 - `topic` reads the unified namespace: every reading of the city, published each HUD tick into an in-page topic
   bus (`05_Observe_Environment/namespace.ts`) in the ISA-95 shape
   `Enterprise/JCS/Site/AgentCity/Area/{District}/Line/{Subsystem}/Cell/{Entity}/{Tag}`, the Area being the district you
