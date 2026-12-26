@@ -5,7 +5,10 @@
  * Why does this file exist? It says what each part of a build's Performance group (carBuild.ts) does to a car, as
  * numbers the physics can be given (car.ts CarPerf): the power and the drive force at the wheels, the tyres' grip, the
  * brakes, the mass, the springs and dampers, and the speed the gearing runs out at. One table a slot, each row an
- * option, each number argued from the vehicle-dynamics and engine literature rather than picked to feel fast:
+ * option, each number argued from the vehicle-dynamics and engine literature rather than picked to feel fast (below).
+ * Pure: no DOM, no three.js, no physics. The page asks perfOf for the car it dresses and sends the record to the
+ * physics worker (engine.ts, simCore.ts 'carPerf'); the dyno integrates the same record (carDyno.ts).
+ * What breaks if it is removed? A Performance part is a word on a card: the car that wears it drives as it came.
  *
  * - Power. An engine's power is its air flow times what the fuel gives: P = η_f · η_v · ρ_a,i · V_d · N · Q_HV · (F/A) / n_R
  *   (Heywood, Internal Combustion Engine Fundamentals, 2nd ed., 2018, section 2.9). An intake and an exhaust act on
@@ -35,10 +38,6 @@
  * - Gearing. The road speed at the redline in top gear is v = N_redline · 2π · r / (60 · g_top · g_final), from the
  *   same gearbox the car is heard to shift (carSound.ts POWERTRAINS). A shorter final drive multiplies the force at
  *   the wheels and divides that speed by the same number; a longer one the other way.
- *
- * Pure: no DOM, no three.js, no physics. The page asks perfOf for the car it dresses and sends the record to the
- * physics worker (engine.ts, simCore.ts 'carPerf'); the dyno integrates the same record (carDyno.ts).
- * What breaks if it is removed? A Performance part is a word on a card: the car that wears it drives as it came.
  */
 import { CAR, PERF_RANGE, STOCK_PERF, VEHICLE_KINDS, clampPerf, type CarPerf, type VehicleKind } from './car.ts'
 import type { Build } from './carBuild.ts'
