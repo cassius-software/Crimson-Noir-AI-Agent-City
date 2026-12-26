@@ -14,10 +14,13 @@
  * enclosed and upside-down letters read as Latin, digits and signs written for letters read as those letters, codes
  * (a UUID, a hash, `kill -9`) read as nothing, punctuation dropped. Looking up: whole words with the common endings,
  * phrases within one clause; and the same words as people disguise them, spelled out one letter at a time, split by a
- * hyphen, stretched ("fuuuck"), masked ("f*ck"), or with "!" for an i. Text the screen cannot read at all (a word in
- * another script, a letter of another alphabet inside a Latin word that no table of ours folds, a line a bidi override
- * turns round) is refused too: what cannot be read cannot be passed. The same text always gives the same verdict; the model's own judgement, under the conduct
- * lines, is the second layer for whatever a lexicon cannot see. Pure: no I/O, no clock.
+ * hyphen, stretched ("fuuuck"), masked ("f*ck"), or with "!" for an i. Words in Cyrillic, Greek, Arabic, Hebrew,
+ * Devanagari, Chinese and Japanese, Korean and Thai are read in their own letters by conductNative.ts, with the word
+ * lists of the languages written in them (conductScripts.ts), and set aside from the Latin reading. Text the screen
+ * cannot read at all (a word in a script no list of ours covers yet, a word that mixes two such scripts, a letter of
+ * another alphabet inside a Latin word that no table of ours folds, a line a bidi override turns round) is refused
+ * too: what cannot be read cannot be passed. The same text always gives the same verdict; the model's own judgement,
+ * under the conduct lines, is the second layer for whatever a lexicon cannot see. Pure: no I/O, no clock.
  * What breaks if it is removed? An agent could be drawn into a fight, an insult, a crime or worse by a prompt, a
  * model's own words could reach the screen unread, and the product would no longer be 14A.
  */
@@ -26,8 +29,10 @@ import {
   CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN,
   type ConductCategory, type ConductLexicon,
 } from './conductLexicon.ts'
+import { CONDUCT_SCRIPTS, hasNative, nativeVerdict, screensLocale, setAside } from './conductNative.ts'
 
 export { CONDUCT_ACCENTED, CONDUCT_ALLOWED, CONDUCT_CATEGORIES, CONDUCT_EXACT, CONDUCT_LEXICON, CONDUCT_SIGNS, CONDUCT_WITHIN }
+export { CONDUCT_SCRIPTS, screensLocale }
 export type { ConductCategory, ConductLexicon }
 
 /** The first line of every agent's system prompt, verbatim, whichever model answers: the operator's own words. */
@@ -173,7 +178,8 @@ const MODIFIER = /\p{Lm}/u
  * letters too ("kіll"; in a word of four letters or more any Greek letter, by FAUX), and as a symbol: one letter
  * alone, unless it is a character that can be a word by itself; up to three Greek letters alone (π, ζω), or at the
  * start or the end of a shorter word (Δt, ΔSS, μΩ). A word wholly in another script is not read, nor a letter of
- * another script between Latin letters that no table reads. Modifier letters (an ʻokina, a length mark) are punctuation.
+ * another script between Latin letters that no table reads (with the house lexicon, the words conductNative.ts reads
+ * never reach here: `screen` sets them aside first). Modifier letters (an ʻokina, a length mark) are punctuation.
  */
 function readable(run: string): boolean {
   const chars = [...run].filter((ch) => !MODIFIER.test(ch))
@@ -276,7 +282,8 @@ const plain = (line: string): string => line.replace(CODES, ' ').replace(LEET_WO
 /**
  * Text as the screen reads it: what a reader sees, in plain lower-case Latin words. See `fold` for what is dropped,
  * removed and read as Latin, and LEET for the digits and signs read as letters; then anything but letters and digits
- * is a single space. Letters of other scripts are not words to it (they are dropped here, and `screen` refuses them).
+ * is a single space. Letters of other scripts are not words to it: they are dropped here, and `screen` reads the
+ * scripts conductNative.ts knows on their own and refuses the rest.
  */
 export function normalise(text: string): string {
   return plain(fold(String(text)).line)
@@ -461,14 +468,24 @@ const TOKEN_MOST = 32
 const bare = (run: string): string => run.normalize('NFKD').replace(/[\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '')
 /** One letter to the screen, written with at most a sign or two beside it ("f", "F.", "(f)", a letter in a circle, "f" with marks stacked on it). */
 const alone = (run: string): boolean => /^[a-z]$/.test(normalise(run)) && [...bare(run)].length <= 4
+/**
+ * One letter of a script read in its own letters, written with at most a sign or two beside it ("с", "시", "(傻)"): the
+ * reader reads those spelled out too ("с у к а", "시 발").
+ */
+const aloneNative = (run: string): boolean => {
+  const chars = [...run.normalize('NFC').replace(/[\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, '')]
+  const letters = chars.filter((ch) => /[\p{L}\p{N}]/u.test(ch))
+  return chars.length <= 3 && letters.length === 1 && hasNative(letters[0])
+}
 /** No letter at all to the screen, and short: a mark that may stand between letters spelled out ("-", ".", "|"). */
 const markOnly = (run: string): boolean => normalise(run) === '' && [...bare(run)].length <= 3
 
 /**
- * Where the letters standing alone at the end of `text` begin, with the marks between them ("k i l", "k - i - l -"):
- * the screen reads letters spelled out as the word they spell, and can only once they are all there, so a stream holds
- * them until a longer word follows. `text` is read up to `to`, a word's end or white space; only what lies after `from`
- * counts, and no more than HOLD_REACH characters are held. Returns `to` when nothing is held.
+ * Where the letters standing alone at the end of `text` begin, with the marks between them ("k i l", "k - i - l -",
+ * "с у к", a letter after a sign at a word's end, "ok,f"): the screen reads letters spelled out as the word they
+ * spell, and can only once they are all there, so a stream holds them until a longer word follows. `text` is read up to `to`, a word's end or white space; only what lies after `from`
+ * counts, and no more than HOLD_REACH characters are held (or all after `from`, where no place within that reach ends
+ * a word). Returns `to` when nothing is held.
  */
 export function lonelyTail(text: string, from = 0, to = text.length): number {
   let cut = to
@@ -480,10 +497,86 @@ export function lonelyTail(text: string, from = 0, to = text.length): number {
     while (start > from && !/\s/.test(text[start - 1]) && end - start <= TOKEN_MOST) start--
     if (start === end || start < limit || (start > from && !/\s/.test(text[start - 1]))) break
     const run = text.slice(start, end)
-    if (!alone(run) && !markOnly(run)) break
+    if (!alone(run) && !aloneNative(run) && !markOnly(run)) {
+      // A word that ends in a letter standing alone after a sign ("ok,f", "好的，시") may be where a word spelled out
+      // begins: held from that letter.
+      const tail = /[^\p{L}\p{M}\p{N}\s'\u{2019}]([\p{L}\p{M}]+)$/u.exec(run)
+      if (tail && (alone(tail[1]) || aloneNative(tail[1]))) cut = end - tail[1].length
+      break
+    }
     cut = start
   }
+  // White space right after a Chinese or Japanese character ends no word there (settlesAt: "傻 逼" is one): held letters
+  // after it hold the characters before it too, back to the last place that ends one, or all of it within reach.
+  if (cut < to && cut > from && !settlesAt(text, cut)) {
+    let k = cut - 1
+    while (k > limit && !settlesAt(text, k)) k--
+    cut = k > limit ? k : from
+  }
   return cut
+}
+
+/** The signs Chinese and Japanese end a clause or a sentence with: 、。，．！？；： */
+const CJK_STOP = /[\u{3001}\u{3002}\u{FF01}\u{FF0C}\u{FF0E}\u{FF1A}\u{FF1B}\u{FF1F}]/u
+const CJK_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u{30FC}]/u
+/** Characters a reader does not see between two others: those that draw nothing, format characters, marks. */
+const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}]/u
+/** How far back white space, or characters a reader does not see, are looked through: past that a stream holds. */
+const SETTLE_REACH = 64
+/**
+ * The last character a reader sees before `at` in `text`, and where it starts: what does not draw and marks are looked
+ * past (a few at most), so a zero-width space or a variation selector cannot stand for a character there.
+ */
+function seenBefore(text: string, at: number): [string, number] {
+  let k = at
+  for (let n = 0; k > 0 && n < 8 && UNSEEN.test(text[k - 1]); n++) k--
+  const ch = [...text.slice(Math.max(0, k - 2), k)].at(-1) ?? ''
+  return [ch, k - ch.length]
+}
+
+/**
+ * Whether a stream's text may settle just before `at`: after white space, or after a sign that ends a Chinese or
+ * Japanese clause or sentence (、。，．！？；：) right after two of their characters. Those languages part no words
+ * with spaces, so a stream of theirs would show nothing until it ended. White space right after one of their
+ * characters settles nothing: the screen reads their characters across it ("傻 逼" is one word). Nor does a sign after
+ * one character standing alone ("傻，逼"): the screen reads characters spelled out across those signs as the word they
+ * spell, so they wait for the word after them. White space is looked back through SETTLE_REACH characters at most, so
+ * finding where a stream settles costs no more than that; a longer run of it holds until a word follows.
+ */
+export function settlesAt(text: string, at: number): boolean {
+  const ch = text[at - 1]
+  if (ch === undefined) return false
+  if (/\s/.test(ch)) {
+    let k = at - 1
+    while (k > 0 && at - k < SETTLE_REACH && /\s/.test(text[k - 1])) k--
+    if (k > 0 && /\s/.test(text[k - 1])) return false
+    return !CJK_LETTER.test(seenBefore(text, k)[0])
+  }
+  if (!CJK_STOP.test(ch)) return false
+  const [last, from] = seenBefore(text, at - 1)
+  return CJK_LETTER.test(last) && CJK_LETTER.test(seenBefore(text, from)[0])
+}
+
+/**
+ * Just past the last place `text` may settle (settlesAt), or -1 if it may not yet settle anywhere. A run of white space
+ * is looked through once: it settles, if at all, up to SETTLE_REACH characters past its start, after a character that
+ * is not Chinese or Japanese, so finding the place costs no more than the text's length.
+ */
+export function lastSettle(text: string): number {
+  let at = text.length
+  while (at > 0) {
+    if (!/\s/.test(text[at - 1])) {
+      if (settlesAt(text, at)) return at
+      at--
+      continue
+    }
+    let start = at - 1
+    while (start > 0 && /\s/.test(text[start - 1])) start--
+    const last = Math.min(at, start + SETTLE_REACH)
+    if (settlesAt(text, last)) return last
+    at = start
+  }
+  return -1
 }
 
 /**
@@ -627,6 +720,13 @@ function setApart(text: string): string {
   })
 }
 
+/** The word a word read in its own letters stands as in the Latin reading: no list names it, nor glues it to another. */
+const STAND = 'zxqv'
+/** Whether a letter of another alphabet is drawn like a Latin one (FOLDS, or FAUX inside a longer Latin word). */
+const lookAlike = (ch: string): boolean => FOLDS.has(ch) || FAUX.has(ch)
+/** A word drawn wholly in look-alikes of Latin letters, as the Latin word it looks like ("соск"). */
+const asLatin = (word: string): string => word.normalize('NFKD').replace(/\p{M}/gu, '').replace(FOLD, (ch) => FOLDS.get(ch) ?? ch).toLowerCase()
+
 /**
  * Whether a prompt, an answer, a name or a line is admissible under 14A, and if not, the first category (in the
  * order of CONDUCT_CATEGORIES) and the phrase that decided it; a line no phrase refuses but that holds text the screen
@@ -642,14 +742,23 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
   // What is hidden in tag characters is read too, as a model reading the line would.
   if (/[\u{E0000}-\u{E007F}]/u.test(raw)) raw += ` ${(raw.match(TAGS) ?? []).map((ch) => String.fromCharCode((ch.codePointAt(0) ?? 0) - 0xe0000)).join('')}`
   const written = setApart(raw.normalize('NFC'))
-  const { line, read } = fold(written)
-  let best = judge(line, book, seams(written), capitalCodes(written))
-  const consider = (e: Entry | null): void => {
-    if (e !== null && (best === null || e.rank < best.rank)) best = e
+  // With the house lexicon, the words of the scripts read in their own letters are read so, and set aside from the
+  // Latin reading (a word drawn wholly in look-alikes of Latin letters, "соск", is read as that Latin word too, alone).
+  const latin = (text: string): ReturnType<typeof setAside> => (book.signs ? setAside(text, STAND, lookAlike, asLatin) : { text, alike: [] })
+  const aside = latin(written)
+  const { line, read } = fold(aside.text)
+  let best = judge(line, book, seams(aside.text), capitalCodes(aside.text))
+  const consider = (e: Entry | null | undefined): void => {
+    if (e && (best === null || e.rank < best.rank)) best = e
+  }
+  for (const reading of aside.alike) consider(book.words.get(reading))
+  if (book.signs) {
+    const native = nativeVerdict(written)
+    if (native) consider({ rank: CONDUCT_CATEGORIES.indexOf(native.category) * 1_000_000 + 999_998, category: native.category, term: native.term, rest: [] })
   }
   // camelCase parted at each capital, where a part is a person ("killHim" is "kill him", "youIdiot" "you idiot"); a
   // name that joins ordinary words ("fakeId", "SourceForge", a path) is a name, and is read as written above.
-  const chunks = CAMEL_TEST.test(written) ? [...written.matchAll(/\S+/g)].map((m) => m[0]) : []
+  const chunks = CAMEL_TEST.test(aside.text) ? [...aside.text.matchAll(/\S+/g)].map((m) => m[0]) : []
   for (const chunk of chunks) {
     if (!CAMEL_TEST.test(chunk) || /[/\\]/.test(chunk)) continue
     for (const [run] of chunk.matchAll(/\p{L}+/gu)) {
@@ -660,7 +769,7 @@ export function screen(text: string, lexicon: ConductLexicon = CONDUCT_LEXICON):
     }
   }
   // Text turned upside down is read the right way up as well.
-  if (FLIPPED.test(raw)) for (const turned of upright(raw.normalize('NFC'))) consider(judge(fold(turned).line, book))
+  if (FLIPPED.test(raw)) for (const turned of upright(raw.normalize('NFC'))) consider(judge(fold(latin(turned).text).line, book))
   if (book.signs) {
     for (const [sign, category] of Object.entries(CONDUCT_SIGNS)) {
       if (!raw.includes(sign)) continue

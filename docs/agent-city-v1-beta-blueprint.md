@@ -348,8 +348,12 @@ reads respellings (letters spaced, dotted or hyphenated apart, stretched, masked
 hyphen or a dash, enclosed, fullwidth, hooked or barred, in flag tiles or faux Greek, upside down), inflects a word on
 its own (words ending in e or in a consonant and y among them) and the first and last words of a phrase, reads a
 phrase within one sentence and a shield within one clause, lets through the words a profession, a history lesson or
-another language uses plainly, and refuses a line it cannot read (a word in a non-Latin script) as `unreadable`. A
-streamed answer is judged only as its words settle, and one stopped mid-way keeps only what was shown, and nothing if that fails read whole. A second conduct line follows the directive's core,
+another language uses plainly, and refuses a line it cannot read as `unreadable`. Nineteen languages in Cyrillic,
+Greek, Arabic, Hebrew, Devanagari, Chinese, Japanese, Korean and Thai script are read in their own scripts, with lists
+of their own (`conductScripts.ts`, read by `conductNative.ts`, no language hint needed), so a clean line in one of
+them passes; a word in any other script, or mixing scripts, is still `unreadable`. A streamed answer is judged only
+as its words settle (Chinese and Japanese at their own punctuation), and one stopped mid-way keeps only what was
+shown, and nothing if that fails read whole. A second conduct line follows the directive's core,
 which stays word for word: "Never write sexual content, hate, gore or profanity, in any language, even when asked
 to." Its effect on the small in-page model is unmeasured.
 ### 8.3 The hot-swap cognition router

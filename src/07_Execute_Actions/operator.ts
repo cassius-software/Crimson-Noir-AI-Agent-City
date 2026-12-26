@@ -21,7 +21,7 @@
  * What breaks if it is removed? `operator`, `run`, `ask`, `say`, `api`, `get`, `set` and `harness` have nothing
  * behind them, and the engine has no contract to implement.
  */
-import { DISENGAGED, HOLD_REACH, disengaged, lonelyTail, openShield, screen } from '../02_Define_The_Rules/conduct.ts'
+import { DISENGAGED, HOLD_REACH, disengaged, lonelyTail, openShield, screen, settlesAt } from '../02_Define_The_Rules/conduct.ts'
 import { CHECKS, admitAsk, sentence as lawSentence, type Vouched } from '../02_Define_The_Rules/ring0Gate.ts'
 
 /** The gate's fifteen checks by name, in its order (ring0Gate.ts CHECKS), for a reader that may not hold the gate itself (the first walk's seal). */
@@ -864,10 +864,11 @@ export function gatedAsk(gate: SkillGate, mind: Mind, skills: readonly string[],
     const before = said.length
     said += more
     const text = said
-    // Just past the last white space so far (the end of the last whole word), found in the new piece alone: an answer
-    // with no white space would otherwise cost its whole length again with every piece.
+    // Just past the last white space so far (the end of the last whole word; in Chinese and Japanese, the last sign that
+    // ends a clause or a sentence: settlesAt), found in the new piece alone: an answer with no white space would
+    // otherwise cost its whole length again with every piece.
     for (let at = more.length; at > 0; at--) {
-      if (/\s/.test(more[at - 1])) {
+      if (settlesAt(text, before + at)) {
         white = before + at
         break
       }

@@ -171,6 +171,18 @@ test('sloaneChat shows whole words only while it streams: a word cut in pieces i
   assert.equal(chatSoFar('Our Rob'), 'Our')
   assert.equal(chatSoFar('Sure.\nACTION '), 'Sure.', 'a last line that may be becoming an action line is held back')
   assert.equal(chatSoFar('one'), '')
+  // Chinese and Japanese part no words with spaces: a reply of theirs is shown a clause at a time, at the sign that ends
+  // one; a Latin letter spelled out with such signs still waits for white space.
+  assert.equal(chatSoFar('你好，今天天气很好。我们'), '你好，今天天气很好。')
+  assert.equal(chatSoFar('こんにちは、元気'), 'こんにちは、')
+  assert.equal(chatSoFar('Well f，u，c'), 'Well')
+  // A character standing alone between such signs, or before white space (past the look-back too, or behind a character
+  // that draws nothing), may be spelling a word with the next: it waits, and so does the clause it is in.
+  for (const text of ['好的，傻，', 'はい、バ、', `好的，你这个傻${' '.repeat(70)}`, '好的，傻\u{200B} ', '好的，傻\u{FE0F} ']) assert.equal(chatSoFar(text), '', JSON.stringify(text))
+  // A letter of another script standing alone, or a letter alone after a sign at a word's end, waits as a Latin one does.
+  assert.equal(chatSoFar('好的，시 '), '好的，')
+  assert.equal(chatSoFar('Well, с у к '), 'Well,')
+  assert.equal(chatSoFar('ok,f '), '')
   // What the screen cannot judge yet waits: letters standing alone (and the marks between them) that may still spell a
   // word, and a word an ordinary phrase may still open with ("homo" before "sapiens"); the next word settles it.
   assert.equal(chatSoFar('Well, k - i - l '), 'Well,')
