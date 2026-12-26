@@ -60,6 +60,47 @@ export function smallSpeaker(word: string | null | undefined, os: string): boole
   return os === 'android' || os === 'ios'
 }
 
+/**
+ * The two kinds of sound output a page can ask a browser for, by what they are for. Quick is the short-delay output a
+ * call or an instrument wants (Web Audio's 'balanced' hint; 'interactive' is quicker still); steady is the one a
+ * video's sound takes ('playback'): a longer buffer, a little later, and far harder to starve.
+ */
+export type OutputKind = 'quick' | 'steady'
+/** The hint that asks for each (AudioContext latencyHint). */
+export const OUTPUT_HINT: Readonly<Record<OutputKind, 'balanced' | 'playback'>> = Object.freeze({ quick: 'balanced', steady: 'playback' })
+/** Where a visitor's own choice of output is kept (the sound check's switch writes it). */
+export const OUTPUT_KEY = 'civic-simulation:sound-output:v1'
+
+/**
+ * Which kind the city's sound asks for, and who said so. On Android it is the steady one. There Chrome plays the two
+ * kinds through different outputs of the phone (chromium media/audio/android/aaudio_stream_wrapper.cc: 'playback' in
+ * the power-saving mode every video and song uses, the others in the low-latency mode calls use), and where the
+ * low-latency one cannot be opened it plays into nothing and reports no fault (media/audio/audio_output_resampler.cc:
+ * "fall back to a fake audio output device"): the sound's state reads `running`, its clock moves, its meter reads a
+ * level, and the phone is silent. A city is no instrument: a tenth of a second later is nothing to it, and a phone
+ * busy drawing it starves a short buffer first. Everywhere else quick, as before. `word` is the address's own say
+ * (?output=steady or ?output=quick), then the kept choice (OUTPUT_KEY), then the system.
+ */
+export function outputKind(word: string | null | undefined, os: string, kept?: string | null): { kind: OutputKind; why: 'address' | 'kept' | 'system' } {
+  if (word === 'steady' || word === 'quick') return { kind: word, why: 'address' }
+  if (kept === 'steady' || kept === 'quick') return { kind: kept, why: 'kept' }
+  return { kind: os === 'android' ? 'steady' : 'quick', why: 'system' }
+}
+
+/** The part of a key-value store read here (localStorage is one; a test passes its own). */
+export interface OutputStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
+function pageStore(): OutputStore | null {
+  try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
+}
+/** The kept choice of output, or null: none kept, no store, or a store that will not be read. */
+export function keptOutput(store: OutputStore | null = pageStore()): string | null {
+  try { return store ? store.getItem(OUTPUT_KEY) : null } catch { return null }
+}
+/** Keeps a choice of output for the next visit. False where it could not be kept. */
+export function keepOutput(kind: OutputKind, store: OutputStore | null = pageStore()): boolean {
+  try { if (!store) return false; store.setItem(OUTPUT_KEY, kind); return true } catch { return false }
+}
+
 const RAD = Math.PI / 180
 /** Each ring speaker's direction as a unit vector in plan (x to the right, y ahead), and its channel. */
 const RING = SPEAKERS.ring.map(([channel, deg]) => ({ channel, deg, x: Math.sin(deg * RAD), y: Math.cos(deg * RAD) }))

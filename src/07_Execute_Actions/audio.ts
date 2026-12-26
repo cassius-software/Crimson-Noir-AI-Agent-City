@@ -39,7 +39,7 @@ import {
   renderDoor, squealHz, squealLevel, starterAt, starterWave, wheelRadiusOf, whineOf, whineWave,
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
-import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
+import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind } from './speakers.ts'
 import { BEEP, beepSamples, type CityFacts } from './soundCheck.ts'
 
 export interface AudioFrame {
@@ -83,7 +83,8 @@ export type AudioState = 'locked' | 'running' | 'suspended' | 'unsupported' | 'o
 
 /** One AudioContext held by several soundscapes (sharedAudioContext): opened by the first to acquire it, closed by the last to release it. */
 export interface AudioContextShare {
-  acquire(): AudioContext
+  /** `kind`: the output asked for if this call is the one that opens the context (speakers.ts OutputKind; quick if none). */
+  acquire(kind?: OutputKind): AudioContext
   release(): void
 }
 
@@ -117,9 +118,9 @@ export function sharedAudioContext(): AudioContextShare {
   let ctx: AudioContext | null = null
   let holders = 0
   return Object.freeze({
-    acquire: (): AudioContext => {
+    acquire: (kind: OutputKind = 'quick'): AudioContext => {
       if (!ctx || ctx.state === 'closed') {
-        ctx = new AudioContext({ latencyHint: 'balanced' })
+        ctx = new AudioContext({ latencyHint: OUTPUT_HINT[kind] })
         holders = 0
       }
       holders++
@@ -1506,6 +1507,8 @@ export class Soundscape {
   private readonly spaceHead: HeadFrame | null
   /** Six speakers where the output has them ('auto'), or the two-channel graph whatever it has (setSpeakers). */
   private want: 'auto' | 'stereo' = 'auto'
+  /** The kind of output asked of the browser when the context is made (setOutputKind; speakers.ts outputKind). */
+  private kind: OutputKind = 'quick'
   /** The shared context this soundscape holds (SoundscapeOptions.context), released at teardown; null: a context of its own. */
   private readonly share: AudioContextShare | null
   private held = false
@@ -1570,7 +1573,7 @@ export class Soundscape {
     if (!this.supported || this.failed || this.disposed) return
     if (!this.ctx) {
       try {
-        const ctx = this.share ? this.share.acquire() : new AudioContext({ latencyHint: 'balanced' })
+        const ctx = this.share ? this.share.acquire(this.kind) : new AudioContext({ latencyHint: OUTPUT_HINT[this.kind] })
         this.held = this.share !== null
         this.ctx = ctx
         this.graph = this.build(ctx)
@@ -2028,6 +2031,15 @@ export class Soundscape {
     this.want = want === 'stereo' ? 'stereo' : 'auto'
   }
 
+  /**
+   * The kind of output asked of the browser (speakers.ts outputKind): 'quick', the default, or 'steady', the one a
+   * video's sound takes, which a phone plays through another output of its own. Read when the context is made, at the
+   * first gesture: after that it changes nothing.
+   */
+  setOutputKind(kind: OutputKind): void {
+    this.kind = kind === 'steady' ? 'steady' : 'quick'
+  }
+
   /** The channels the graph plays through: 6 on a surround output, else 2 (as before the first gesture). */
   get speakers(): 2 | 6 {
     return this.graph?.six ? 6 : 2
@@ -2396,6 +2408,7 @@ export class Soundscape {
     const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : -1)
     return {
       state: st.state,
+      kind: this.kind,
       context: ctx ? String(ctx.state) : '',
       rate: ctx ? ctx.sampleRate : 0,
       baseLatency: ctx ? num((ctx as { baseLatency?: number }).baseLatency) : -1,

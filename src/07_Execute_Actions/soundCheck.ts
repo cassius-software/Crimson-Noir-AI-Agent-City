@@ -3,14 +3,16 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? A device can run the city's sound (audio.ts: the context's clock moves, the meter reads a
- * level) and still give its owner nothing to hear: a phone that plays the page's sound as a call, a site whose sound
- * is switched off in the browser, an output that went to a headset in a drawer. No check made from here can hear a
+ * level) and still give its owner nothing to hear: a phone whose fast sound output will not open, where the browser
+ * plays on into nothing and reports no fault; a phone that plays the page's sound as a call; a site whose sound is
+ * switched off in the browser; an output that went to a headset in a drawer. No check made from here can hear a
  * speaker, so the page asks the one who can. This is the sound check (SoundCheckCard.tsx, `?soundcheck`): one short
- * two-note beep played by each way a page has of making sound (a media element, as a video plays; a fresh sound
- * output, as the city plays; the city's own mixer; the city's kind of sound handed to a media element), then the
- * city's two again with the microphone released, each followed by one question, "Did you hear it?". The answers and
- * what the device says of itself become a verdict in plain words and a report to copy or photograph.
- * Here: the beep and its file form, the steps, the verdict, the report, and the three routes that need no city.
+ * two-note beep played by each way a page has of making sound (a media player, as a video plays; a new sound output of
+ * the fast kind; one of the steady kind, which a video's sound takes; the city's own mixer), each followed by one
+ * question, "Did you hear it?", and where none of the city's ways was heard and the microphone is open, two more with
+ * the microphone released. The answers and what the device says of itself become a verdict in plain words and a
+ * report to copy or photograph.
+ * Here: the beep and its file form, the steps, the verdict, the report, and the routes that need no city.
  * What breaks if it is removed? A silent device can only be guessed at from outside, as it was twice.
  */
 
@@ -74,16 +76,17 @@ export function wavOf(samples: Float32Array, rate: number): Uint8Array {
 // ---------------------------------------------------------------- the steps
 
 /** A way of making the beep. */
-export type RouteId = 'element' | 'fresh' | 'city' | 'stream'
-export type StepId = 'element' | 'fresh' | 'city' | 'stream' | 'freshQuiet' | 'cityQuiet'
-/** What was said of a step: heard, not heard, the beep could not be started at all, or the step was not needed. */
+export type RouteId = 'element' | 'quick' | 'steady' | 'city' | 'fresh'
+export type StepId = 'element' | 'quick' | 'steady' | 'city' | 'freshQuiet' | 'cityQuiet'
+/** What was said of a step: heard, not heard, the beep could not be started at all, or the step was passed over. */
 export type Answer = 'heard' | 'silent' | 'failed' | 'skipped'
 export type Answers = Partial<Record<StepId, Answer>>
 
 export interface Step {
   id: StepId
+  /** 'fresh' is a new output of the kind the city uses. */
   route: RouteId
-  /** The microphone is released before this step (and the step is left out where it was never open). */
+  /** The microphone is released before this step. */
   quiet: boolean
   /** The step's name on the card and in the report. */
   title: string
@@ -93,16 +96,25 @@ export interface Step {
 
 export const STEPS: readonly Step[] = Object.freeze([
   { id: 'element', route: 'element', quiet: false, title: 'The way a video plays', says: 'A sound file, played as any web page plays music or a video.' },
-  { id: 'fresh', route: 'fresh', quiet: false, title: 'The way the city plays', says: 'A new sound output of the kind the city uses, with nothing of the city in it.' },
+  { id: 'quick', route: 'quick', quiet: false, title: 'A fast sound output', says: 'A new sound output of the fast kind, the one games and calls use. Nothing of the city is in it.' },
+  { id: 'steady', route: 'steady', quiet: false, title: 'A steady sound output', says: "A new sound output of the steady kind, the one a video's sound takes. Nothing of the city is in it." },
   { id: 'city', route: 'city', quiet: false, title: "The city's own mixer", says: 'Through the city itself: its volume, its mixer and its output.' },
-  { id: 'stream', route: 'stream', quiet: false, title: "The city's kind of sound, the video's way", says: "A sound output of the city's kind, handed to a media player to play." },
-  { id: 'freshQuiet', route: 'fresh', quiet: true, title: 'The way the city plays, microphone off', says: 'The second beep again, now that the microphone is released.' },
-  { id: 'cityQuiet', route: 'city', quiet: true, title: "The city's own mixer, microphone off", says: 'The third beep again, now that the microphone is released.' },
+  { id: 'freshQuiet', route: 'fresh', quiet: true, title: 'A new sound output, microphone off', says: "A new output of the kind the city uses, now that the microphone is released." },
+  { id: 'cityQuiet', route: 'city', quiet: true, title: "The city's own mixer, microphone off", says: 'The city again, now that the microphone is released.' },
 ])
 
-/** The steps this device takes: the last two only where the microphone was open when the check began. */
-export function stepsFor(micOpen: boolean): readonly Step[] {
-  return micOpen ? STEPS : STEPS.filter((s) => !s.quiet)
+const heard = (a: Answer | undefined): boolean => a === 'heard'
+
+/**
+ * The steps this device takes, given what has been answered so far. Four for everyone: a sound file, a fast output, a
+ * steady output, the city. Two more, with the microphone released, only where they can tell anything: the city was
+ * not heard, neither was a new output of either kind (one that was heard with the microphone open clears it), and the
+ * microphone was open.
+ */
+export function stepsFor(answers: Answers, micOpen: boolean): readonly Step[] {
+  const base = STEPS.filter((s) => !s.quiet)
+  if (answers.city === undefined || heard(answers.city)) return base
+  return micOpen && !heard(answers.quick) && !heard(answers.steady) ? STEPS : base
 }
 
 // ---------------------------------------------------------------- the verdict
@@ -110,11 +122,13 @@ export function stepsFor(micOpen: boolean): readonly Step[] {
 export type Cause =
   /** The city's own mixer was heard: the device plays the city. */
   | 'heard'
+  /** A new output of the other kind than the city's is heard, and one of the city's kind is not: the city is on the wrong one. */
+  | 'switch'
   /** Heard only once the microphone was released. */
   | 'microphone'
-  /** A fresh output is heard and the city's own is not: the fault is in the city's mixer. */
+  /** A new output of the city's kind is heard and the city's own is not: the fault is in the city's mixer. */
   | 'mixer'
-  /** Only the media player's ways are heard: the city's kind of output is silent on this device, microphone or not. */
+  /** Only a sound file is heard: neither kind of output plays on this device, microphone or not. */
   | 'output'
   /** Nothing at all was heard: the page is silenced as a whole (volume, a site setting, another output). */
   | 'page'
@@ -128,55 +142,87 @@ export interface Verdict {
   headline: string
   /** What the one who ran the check can do now. */
   advice: string
+  /** 'switch': the kind of output the city should ask for instead. */
+  to?: 'quick' | 'steady'
 }
 
-const said = (a: Answer | undefined): boolean => a === 'heard'
+const KIND_WORD = Object.freeze({ quick: 'fast', steady: 'steady' })
 
-/** What the answers say, once every step the device takes has one (`steps`: stepsFor). */
-export function verdictOf(answers: Answers, steps: readonly Step[] = STEPS): Verdict {
+/**
+ * What the answers say, once every step the device takes has one. `cityKind` is the kind of output the city asks for
+ * (audio.ts Soundscape.probe), `micOpen` whether the microphone was open during the check (stepsFor).
+ */
+export function verdictOf(answers: Answers, cityKind: 'quick' | 'steady' = 'quick', micOpen = false): Verdict {
+  const steps = stepsFor(answers, micOpen)
   if (steps.some((s) => answers[s.id] === undefined)) {
     return { cause: 'open', headline: 'The check is not finished.', advice: 'Play each beep and say whether you heard it.' }
   }
-  const quiet = steps.some((s) => s.quiet)
-  if (said(answers.city)) {
+  const other = cityKind === 'quick' ? 'steady' : 'quick'
+  if (heard(answers.city)) {
+    // Said for the record where one kind of output is silent on this device: it is why the city uses the other.
+    const lost = !heard(answers[other]) && heard(answers[cityKind]) ? ` The ${KIND_WORD[other]} kind of output is silent on this device; the city uses the ${KIND_WORD[cityKind]} one.` : ''
     return {
       cause: 'heard',
       headline: 'This device plays the city.',
-      advice: 'The beep reached you through the city itself. If the streets are still silent with this card closed, send the report: the fault is then in what the city plays, not in how it reaches you.',
+      advice: `The beep reached you through the city itself.${lost} If the streets are still silent with this card closed, send the report: the fault is then in what the city plays, not in how it reaches you.`,
     }
   }
-  // The microphone is the cause only where releasing it changed something: the city's own beep, or a fresh output's.
-  if (quiet && (said(answers.cityQuiet) || (said(answers.freshQuiet) && !said(answers.fresh)))) {
-    return {
-      cause: 'microphone',
-      headline: 'The open microphone silences the city on this device.',
-      advice: said(answers.cityQuiet)
-        ? 'With the microphone off the city is heard. Keep it off to hear the city now, and send the report so that both can work together.'
-        : 'With the microphone off a new sound output is heard and the city is not until the page is loaded again. Keep the microphone off, load the page again, and send the report.',
-    }
-  }
-  if (said(answers.fresh)) {
+  if (heard(answers[cityKind])) {
     return {
       cause: 'mixer',
-      headline: "The device plays sound of the city's kind, and the city's own mixer is silent.",
+      headline: "The device plays the city's kind of sound, and the city's own mixer is silent.",
       advice: 'The fault is in the city. Send the report: it says what state the mixer is in.',
     }
   }
-  if (said(answers.element) || said(answers.stream)) {
+  if (heard(answers[other])) {
     return {
-      cause: 'output',
-      headline: said(answers.stream) ? "The city's kind of sound is heard only when a media player plays it." : 'Only a sound file is heard here.',
-      advice: 'The city can be made to play that way on this device. Send the report.',
+      cause: 'switch',
+      to: other,
+      headline: `This device plays the ${KIND_WORD[other]} kind of sound output and not the ${KIND_WORD[cityKind]} one, which the city is using.`,
+      advice: `Move the city to the ${KIND_WORD[other]} output with the button below: the page loads again and keeps the choice. Then send the report.`,
     }
   }
-  if (steps.every((s) => answers[s.id] !== 'heard')) {
+  if (heard(answers.cityQuiet) || heard(answers.freshQuiet)) {
+    return {
+      cause: 'microphone',
+      headline: 'The open microphone silences the city on this device.',
+      advice: heard(answers.cityQuiet)
+        ? 'With the microphone off the city is heard. Keep it off to hear the city now, and send the report so that both can work together.'
+        : 'With the microphone off a new sound output is heard, and the city is not until the page is loaded again. Keep the microphone off, load the page again, and send the report.',
+    }
+  }
+  if (heard(answers.element)) {
+    return {
+      cause: 'output',
+      headline: 'Only a sound file is heard here.',
+      advice: 'Neither kind of sound output the city can ask for is heard on this device. Send the report.',
+    }
+  }
+  if (steps.every((s) => !heard(answers[s.id]))) {
     return {
       cause: 'page',
       headline: 'Nothing this page plays is heard on this device.',
-      advice: "Not even a plain sound file was heard, so the city is not the cause. Check the media volume, whether a headset or a speaker is connected, and whether this site's sound is switched off in the browser (in Chrome: the lock or tune mark beside the address, then Sound). Then run the check again.",
+      advice: "Not even a plain sound file was heard, so the city is not the cause. Check the media volume, whether a headset or a speaker is connected, and whether this site's sound is switched off in the browser (in Chrome: the mark beside the address, then Sound). Then run the check again.",
     }
   }
   return { cause: 'unclear', headline: 'The answers do not fit one cause.', advice: 'Send the report as it is.' }
+}
+
+/**
+ * The address the page loads again at once the city is moved to the `to` kind of output (the 'switch' verdict's
+ * button). Where the choice was kept the address loses any `output` word of its own, which would outrank the kept
+ * one (speakers.ts outputKind); where it could not be kept (a window that keeps nothing) the address carries it for
+ * this visit. Everything else in the address stays: the sound check opens again, on the output that plays.
+ */
+export function addressFor(href: string, to: 'quick' | 'steady', kept: boolean): string {
+  try {
+    const url = new URL(href)
+    if (kept) url.searchParams.delete('output')
+    else url.searchParams.set('output', to)
+    return url.toString()
+  } catch {
+    return href
+  }
 }
 
 // ---------------------------------------------------------------- the report
@@ -184,6 +230,8 @@ export function verdictOf(answers: Answers, steps: readonly Step[] = STEPS): Ver
 /** What the city's sound says of itself (audio.ts Soundscape.probe), or null where the city has not started. */
 export interface CityFacts {
   state: string
+  /** The kind of output it asks the browser for (speakers.ts OutputKind). */
+  kind: 'quick' | 'steady'
   context: string
   rate: number
   /** Seconds, or -1 where the browser does not say. */
@@ -227,8 +275,12 @@ export interface SoundFacts {
   visible: string
   /** Whether the page has had a gesture (navigator.userActivation), or '' where the browser does not say. */
   touched: string
+  /** The kind of output the city asks for and who said so (speakers.ts outputKind), as the page read them at boot. */
+  output: string
   city: CityFacts | null
   mic: MicFacts
+  /** Whether the microphone was open at any step of the check. */
+  micOpen: boolean
   /** Who reads speech: the page's own recogniser's phase and the browser's recogniser's state. */
   ears: string
   /** The sound outputs and inputs the browser lists, by kind and name ('' where it lists none or gives no names). */
@@ -246,24 +298,26 @@ const dB = (n: number): string => (Number.isFinite(n) ? `${Math.round(n)} dB` : 
 const ms = (s: number): string => (s >= 0 ? `${Math.round(s * 1000)} ms` : 'not said')
 
 /** The report: one fact a line, plain enough to read on the card and whole enough to act on from a photograph. */
-export function reportOf(facts: SoundFacts, steps: readonly Step[], answers: Answers, played: Partial<Record<StepId, Played>>): string[] {
+export function reportOf(facts: SoundFacts, answers: Answers, played: Partial<Record<StepId, Played>>): string[] {
   const lines: string[] = []
-  const v = verdictOf(answers, steps)
-  lines.push(`Sound check: ${v.cause}`)
+  const kind = facts.city?.kind ?? 'quick'
+  const v = verdictOf(answers, kind, facts.micOpen)
+  lines.push(`Sound check: ${v.cause}${v.to ? ` to ${v.to}` : ''}`)
   lines.push(`build ${facts.version}${facts.build ? ` ${facts.build}` : ' (not the web copy)'} · saved copy ${facts.worker}`)
   lines.push(`device ${facts.os}${facts.device ? ` · ${facts.device}` : ''}`)
   lines.push(`browser ${facts.agent}`)
   lines.push(`page ${facts.visible}${facts.touched ? ` · touched ${facts.touched}` : ''} · graphics ${facts.adapter || 'not started'}`)
-  for (const s of steps) {
+  for (const s of stepsFor(answers, facts.micOpen)) {
     const a = answers[s.id]
     const p = played[s.id]
     lines.push(`${STEPS.indexOf(s) + 1} ${s.id}: ${a ?? 'not asked'}${p ? ` · ${p.note}` : ''}`)
   }
   const c = facts.city
+  lines.push(`city output asked for: ${facts.output}`)
   if (c === null) lines.push('city sound: the city has not started')
   else {
     lines.push(`city sound: ${c.state}${c.context && c.context !== c.state ? ` (output ${c.context})` : ''} · on ${yes(c.enabled)} · volume ${Math.round(c.volume * 100)}`)
-    lines.push(`city output: ${c.rate} Hz · ${c.channels} of ${c.mostChannels} channels · ${c.speakers} speakers · ${c.small ? 'small-speaker voicing' : 'full voicing'} · delay ${ms(c.baseLatency)} + ${ms(c.outputLatency)} · clock ${c.time.toFixed(1)} s`)
+    lines.push(`city output: ${c.kind} · ${c.rate} Hz · ${c.channels} of ${c.mostChannels} channels · ${c.speakers} speakers · ${c.small ? 'small-speaker voicing' : 'full voicing'} · delay ${ms(c.baseLatency)} + ${ms(c.outputLatency)} · clock ${c.time.toFixed(1)} s`)
     lines.push(`city level: ${c.level ? `${dB(c.level.rms)} (peak ${dB(c.level.peak)})` : 'no reading'} · ${c.voices} voices · head placing ${yes(c.hrtf)}`)
     if (c.failure) lines.push(`city sound stopped: ${c.failure}`)
   }
@@ -275,7 +329,7 @@ export function reportOf(facts: SoundFacts, steps: readonly Step[], answers: Ans
   return lines
 }
 
-// ---------------------------------------------------------------- the three routes that need no city
+// ---------------------------------------------------------------- the routes that need no city
 
 /** The browser's objects the routes use, by what is used of them (a test passes its own). */
 export interface RouteEnv {
@@ -288,7 +342,6 @@ export interface RouteEnv {
 }
 export interface PlayerLike {
   src: string
-  srcObject: unknown
   volume: number
   muted: boolean
   readonly paused: boolean
@@ -308,7 +361,6 @@ export interface RouteContext {
   readonly destination: unknown
   createBuffer(channels: number, length: number, rate: number): { getChannelData(c: number): Float32Array }
   createBufferSource(): RouteSource
-  createMediaStreamDestination?(): RouteNode & { stream: unknown }
   resume(): Promise<void>
   close(): Promise<void>
 }
@@ -376,12 +428,16 @@ function contextNote(ctx: RouteContext, before: number): string {
   return `output ${ctx.state} at ${ctx.sampleRate} Hz · clock moved ${moved.toFixed(1)} s · delay ${ms(base)} + ${ms(out)}`
 }
 
-/** A fresh output of the city's kind (the same hint the city gives), the beep straight into it. */
-export async function playFresh(env: RouteEnv = routeEnv()): Promise<Played> {
+/**
+ * A fresh output asked for with `hint` (speakers.ts OUTPUT_HINT: 'balanced' is the quick kind, 'playback' the steady
+ * one), the beep straight into it. A browser that could not open the device may still report a running output whose
+ * clock moves; the note says what the output reported, and only an ear says whether it sounded.
+ */
+export async function playFresh(hint: 'balanced' | 'playback', env: RouteEnv = routeEnv()): Promise<Played> {
   if (!env.Context) return { ok: false, note: 'this browser has no sound output for a page' }
   let ctx: RouteContext | null = null
   try {
-    ctx = new env.Context({ latencyHint: 'balanced' })
+    ctx = new env.Context({ latencyHint: hint })
     if (ctx.state !== 'running') await within(ctx.resume().catch(() => undefined), env, undefined)
     const before = ctx.currentTime
     const samples = beepSamples(ctx.sampleRate)
@@ -396,41 +452,6 @@ export async function playFresh(env: RouteEnv = routeEnv()): Promise<Played> {
     return { ok: ctx.state === 'running' && moved > BEEP.seconds / 2, note: contextNote(ctx, before) }
   } catch (e) {
     return { ok: false, note: `sound output failed (${words(e)})` }
-  } finally {
-    if (ctx) void ctx.close().catch(() => undefined)
-  }
-}
-
-/** An output of the city's kind whose sound a media element plays (the context itself plays nothing). */
-export async function playStream(env: RouteEnv = routeEnv()): Promise<Played> {
-  if (!env.Context || !env.player) return { ok: false, note: 'this browser has no sound output or no media player for a page' }
-  let ctx: RouteContext | null = null
-  try {
-    ctx = new env.Context({ latencyHint: 'playback' })
-    if (typeof ctx.createMediaStreamDestination !== 'function') return { ok: false, note: 'this browser cannot hand a sound output to a media player' }
-    if (ctx.state !== 'running') await within(ctx.resume().catch(() => undefined), env, undefined)
-    const out = ctx.createMediaStreamDestination()
-    const a = env.player()
-    a.volume = 1
-    a.muted = false
-    a.srcObject = out.stream
-    const answer = await within(a.play().then(() => 'playing', (e) => `refused (${words(e)})`), env, 'no answer')
-    if (answer !== 'playing') return { ok: false, note: `media player ${answer}` }
-    const before = ctx.currentTime
-    const samples = beepSamples(ctx.sampleRate)
-    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
-    buffer.getChannelData(0).set(samples)
-    const src = ctx.createBufferSource()
-    src.buffer = buffer
-    src.connect(out)
-    src.start()
-    await env.wait(BEEP.seconds * 1000 + TAIL_MS * 2)
-    const moved = ctx.currentTime - before
-    a.pause()
-    a.srcObject = null
-    return { ok: ctx.state === 'running' && moved > BEEP.seconds / 2, note: `media player playing · ${contextNote(ctx, before)}` }
-  } catch (e) {
-    return { ok: false, note: `handing the sound to a media player failed (${words(e)})` }
   } finally {
     if (ctx) void ctx.close().catch(() => undefined)
   }

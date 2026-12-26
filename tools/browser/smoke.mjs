@@ -2019,7 +2019,7 @@ const SOUND_READINGS = 12
  * "running" says the audio clock runs, not that there is anything to hear. `small` is whether this page should take
  * its output for a small speaker (a phone's: audio.ts LEVEL.small). The sound is turned off again after.
  */
-async function soundHeard(p, name, small) {
+async function soundHeard(p, name, small, kind) {
   const had = await p.eval(`document.activeElement?.getAttribute('aria-label') === 'Ring-0 command line'`)
   const open = had || await p.openConsole()
   const on = open ? await p.command('audio on', /audio: \w+/) : null
@@ -2044,30 +2044,42 @@ async function soundHeard(p, name, small) {
   check(/ · output -?\d+ dB \(peak -?\d+\)/.test(line), `${name}: the console's audio line says what reaches the output`, line)
   const voiced = await p.eval('window.__SIM__.engine.audio.small')
   check(voiced === small, `${name}: the output is taken for ${small ? 'a small speaker (a phone\'s: its lows cut, its level lifted)' : 'a full one (no cut, no lift)'}`, `small ${voiced}`)
+  // The kind of output asked of the browser (speakers.ts outputKind): the steady one on Android, the fast one elsewhere.
+  const asked = await p.eval('window.__SIM__.engine.audio.probe().kind')
+  check(asked === kind, `${name}: the sound asks the browser for the ${kind === 'steady' ? 'steady kind of output (Android\'s: the one a video\'s sound takes)' : 'fast kind of output'}`, `kind ${asked}`)
   if (open) await p.command('audio off', /audio: \w+/)
   if (open && !had) await p.tap('Escape', 'Escape', 27)
 }
 
 /** The sound check's six steps in the order the card takes them (soundCheck.ts STEPS). */
-const SOUND_STEPS = ['element', 'fresh', 'city', 'stream', 'freshQuiet', 'cityQuiet']
+const SOUND_STEPS = ['element', 'quick', 'steady', 'city', 'freshQuiet', 'cityQuiet']
+/**
+ * What the check presses after each beep: "nothing" to the fast output, the steady output and the city, the one
+ * pattern after which the card takes the two steps with the microphone released (soundCheck.ts stepsFor); then heard.
+ */
+const SOUND_ANSWERS = { element: 'heard', quick: 'silent', steady: 'silent', city: 'silent', freshQuiet: 'heard', cityQuiet: 'heard' }
 /** The least the city's own beep reads on the page's meter while it sounds, dB under full level. */
 const SOUND_BEEP_DB = -30
 
 /**
- * The sound check (07_Execute_Actions/SoundCheckCard.tsx), run through as its owner would on a page whose microphone
- * is open: the card opened (the debug hook that does what ?soundcheck does), every beep started by a real press and
- * answered "Yes, I heard it", so each route (a media player, a fresh output, the city's own mixer, an output handed
- * to a media player, then the fresh output and the mixer again with the microphone released) has to start and run in
- * a real browser; the city's beep has to read on the page's meter; the report has to say what the microphone's track
- * gave of the echo canceller; and the microphone the card released has to open again when it closes.
+ * The sound check (SoundCheckCard.tsx, `?soundcheck`) run through as its owner would on an Android phone whose
+ * microphone is open: the card opens over the running city, every beep starts from a real press and plays (a media
+ * player, a fast output, a steady output, the city's mixer, then a fresh output and the city again with the
+ * microphone released), the city's beep reads on the page's own meter, the answers pressed give the verdict they
+ * should (the microphone's), the report says the city's output is the steady kind and the microphone's track has no
+ * echo canceller, and closing the card opens the microphone again.
  * What it is not: heard. Every answer here is pressed by the check, not by an ear.
  */
 async function soundChecked(p, name) {
-  const micOpen = `['listening', 'speech'].includes(window.__SIM__.snapshot().supplier.voice.phase)`
+  // The microphone's state as the screen reader's line tells it (Hud.tsx micTold), in the page on every layout.
+  const phase = `((document.querySelector('[data-mic-told]')?.textContent ?? '').replace(/,.*$/, '') || 'not told')`
+  const micOpen = `(${phase} === 'Microphone listening')`
+  // The pass over every control before this one leaves the microphone as its last press left it: V opens it if not.
+  if (await p.eval(phase) !== 'Microphone listening') await p.tap('KeyV', 'v', 86)
   const hadMic = await p.waitFor(micOpen, 20_000).then(() => true, () => false)
   await p.eval(`(window.__SIM__.engine.setAudio('on'), window.__SIM__.soundCheck(), true)`)
   const up = await p.waitFor(`document.querySelector('[data-sound-check]') !== null && document.querySelector('[data-sound-report]')?.textContent.includes('microphone:')`, 20_000).then(() => true, () => false)
-  check(up && hadMic, `${name}: the sound check's card opens over the city, with the microphone open`, `card ${up}, microphone open ${hadMic}`)
+  check(up && hadMic, `${name}: the sound check's card opens over the city, with the microphone open`, `card ${up}, microphone ${await p.eval(phase)}`)
   if (!up) return
   const early = await p.eval(`document.querySelector('[data-sound-report]').textContent`)
   check(/^microphone: (listening|speech)[^\n]* asked for the echo canceller no$/m.test(early) && /^microphone track: live · echo canceller off · /m.test(early),
@@ -2081,26 +2093,28 @@ async function soundChecked(p, name) {
     if (!asked) { went.push(`${id}: never asked`); break }
     const played = await p.eval(`document.querySelector('[data-sound="heard"]') !== null`)
     went.push(`${id}: ${played ? 'played' : 'could not play'}`)
-    if (!await clickOn(p, played ? '[data-sound="heard"]' : '[data-sound="next"]', 15_000)) break
+    if (!await clickOn(p, played ? `[data-sound="${SOUND_ANSWERS[id] ?? 'heard'}"]` : '[data-sound="next"]', 15_000)) break
     await p.waitFor(`document.querySelector('[data-sound-step]')?.getAttribute('data-sound-step') !== ${JSON.stringify(id)}`, 10_000).catch(() => {})
   }
-  check(went.join(', ') === SOUND_STEPS.map((id) => `${id}: played`).join(', '), `${name}: all six beeps start from a press and play (a media player, a fresh output, the city's mixer, an output handed to a media player, then two with the microphone released)`, went.join(', '))
+  check(went.join(', ') === SOUND_STEPS.map((id) => `${id}: played`).join(', '), `${name}: all six beeps start from a press and play (a media player, a fast output, a steady output, the city's mixer, then a fresh output and the city with the microphone released)`, went.join(', '))
   const done = await p.waitFor(`document.querySelector('[data-sound-verdict]') !== null && /^6 cityQuiet: heard/m.test(document.querySelector('[data-sound-report]').textContent)`, 10_000).then(() => true, () => false)
   const verdict = await p.eval(`document.querySelector('[data-sound-verdict]')?.getAttribute('data-sound-verdict') ?? null`)
   const report = await p.eval(`document.querySelector('[data-sound-report]')?.textContent ?? ''`)
-  check(done && verdict === 'heard' && report.startsWith('Sound check: heard\n'), `${name}: every beep answered as heard gives the verdict that the device plays the city`, `verdict ${verdict}`)
-  const beep = /^3 city: heard · mixer running · level in the beep (-?\d+) dB \(peak (-?\d+)\) · clock moved (\d+\.\d) s$/m.exec(report)
-  check(beep !== null && Number(beep[1]) >= SOUND_BEEP_DB && Number(beep[2]) <= 0 && Number(beep[3]) >= 0.5,
-    `${name}: the city's own beep reads on the page's meter while it sounds (${SOUND_BEEP_DB} dB under full level or more, the output's clock moving)`, (report.match(/^3 city[^\n]*$/m) ?? ['no line'])[0])
-  const fresh = /^2 fresh: heard · output running at \d+ Hz · clock moved (\d+\.\d) s/m.exec(report)
-  const stream = /^4 stream: heard · media player playing · output running at \d+ Hz · clock moved (\d+\.\d) s/m.exec(report)
-  check(/^1 element: heard · media player moved \d+\.\d s$/m.test(report) && fresh !== null && Number(fresh[1]) >= 0.5 && stream !== null && Number(stream[1]) >= 0.5,
-    `${name}: the report says what each other route saw (the media player moved, each output ran and its clock moved)`, (report.match(/^[124] [a-z]+: [^\n]*$/gm) ?? []).join(' | '))
-  check(/^microphone: muted /m.test(report) && /^build \S+/m.test(report) && /^city sound: running · on yes · volume \d+$/m.test(report) && /^city output: \d+ Hz · /m.test(report) && /^speech: /m.test(report),
+  check(done && verdict === 'microphone' && report.startsWith('Sound check: microphone\n'), `${name}: nothing heard until the microphone is released, then heard, gives the verdict that the open microphone silences the city`, `verdict ${verdict}`)
+  const beeps = [...report.matchAll(/^[46] city(?:Quiet)?: (?:silent|heard) · mixer running · level in the beep (-?\d+) dB \(peak (-?\d+)\) · clock moved (\d+\.\d) s$/gm)]
+  check(beeps.length === 2 && beeps.every((b) => Number(b[1]) >= SOUND_BEEP_DB && Number(b[2]) <= 0 && Number(b[3]) >= 0.5),
+    `${name}: the city's own beep reads on the page's meter while it sounds, both times (${SOUND_BEEP_DB} dB under full level or more, the output's clock moving)`, (report.match(/^[46] city[^\n]*$/gm) ?? ['no line']).join(' | '))
+  const fresh = [...report.matchAll(/^[235] (?:quick|steady|freshQuiet): (?:silent|heard) · output running at \d+ Hz · clock moved (\d+\.\d) s/gm)]
+  check(/^1 element: heard · media player moved \d+\.\d s$/m.test(report) && fresh.length === 3 && fresh.every((f) => Number(f[1]) >= 0.5),
+    `${name}: the report says what each other route saw (the media player moved; the fast, the steady and the fresh output each ran and its clock moved)`, (report.match(/^[1235] [a-zA-Z]+: [^\n]*$/gm) ?? []).join(' | '))
+  check(/^city output asked for: steady \(this system's default\)$/m.test(report) && /^city output: steady · \d+ Hz · /m.test(report),
+    `${name}: the report says the city asked for the steady kind of output, Android's default, and plays on it`, (report.match(/^city output[^\n]*$/gm) ?? []).join(' | '))
+  check(/^microphone: muted /m.test(report) && /^build \S+/m.test(report) && /^city sound: running · on yes · volume \d+$/m.test(report) && /^speech: /m.test(report),
     `${name}: the card released the microphone for the last two beeps, and the report carries the build, the city's sound and who reads speech`, (report.match(/^(microphone|build|city sound|speech)[^\n]*$/gm) ?? []).join(' | '))
+  await p.shot('controls-soundcheck')
   await clickOn(p, '[data-sound="close"]', 10_000)
   const back = await p.waitFor(`document.querySelector('[data-sound-check]') === null && ${micOpen}`, 20_000).then(() => true, () => false)
-  check(back, `${name}: closing the card opens the microphone it released again`, await p.eval(`window.__SIM__.snapshot().supplier.voice.phase`))
+  check(back, `${name}: closing the card opens the microphone it released again`, await p.eval(phase))
   await p.eval(`(window.__SIM__.engine.setAudio('off'), true)`)
 }
 
@@ -2469,7 +2483,7 @@ const SCENARIOS = {
       }
       const talkErrors = await p.windowErrors(talkMark)
       check(talkErrors.length === 0, 'desktop: no error event reaches the page through the conversation\'s steps (T, the panel at 200 % and 150 % text, a long sentence in the pill, captions): no ResizeObserver loop', `${talkErrors.length} error events${talkErrors.length ? `: ${[...new Set(talkErrors)].slice(0, 4).join(' | ')}` : ''}`)
-      await soundHeard(p, 'desktop', false)
+      await soundHeard(p, 'desktop', false, 'quick')
       const e = await p.snap()
       check(e.errors.length === 0, 'desktop: the engine recorded no error', e.errors.join(' | ').slice(0, 300))
       await p.shot('desktop')
@@ -3706,7 +3720,7 @@ const SCENARIOS = {
       const back = await p.command('access glass auto', /access: glass {5}auto: /)
       const solidAgain = await p.eval(GLASS_STATE)
       check(/the lite profile has no frame to spare/.test(back ?? '') && solidAgain.attr === 'solid' && solidAgain.blurred === 0, 'lite: access glass auto makes it solid again, and names the lite profile as why', `${lastLine(back)}; ${glassLine(solidAgain)}`)
-      await soundHeard(p, 'lite', true)
+      await soundHeard(p, 'lite', true, 'steady')
       await p.shot('lite')
       p.health('lite')
     } finally { await p.b.close() }

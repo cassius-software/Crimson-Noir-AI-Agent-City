@@ -3,11 +3,12 @@
 // Proprietary core of Crimson Noir OS / Agent City. Not open source; licensed under the terms in LICENSE.
 /**
  * Why does this file exist? It holds the sound check to what it promises the one who runs it: a beep that is a beep
- * (two notes, no click, never over full level) and a sound file a media player will take; six steps, the last two
- * only where a microphone was open; a verdict that names the right cause for each pattern of answers, the pattern of
- * a phone that plays the city as a call among them; a report that says the build, the output's state, the level and
- * the microphone's echo canceller; routes that say why when the browser gives them nothing; and the card wired to
- * `?soundcheck` and written up in the manual.
+ * (two notes, no click, never over full level) and a sound file a media player will take; four steps for everyone
+ * (a sound file, a fast output, a steady output, the city) and two more with the microphone released only where they
+ * can tell anything; a verdict that names the right cause for each pattern of answers, the phone that plays one kind
+ * of output and not the other among them, and the phone that plays the city as a call; a report that says the build,
+ * the output's kind and state, the level and the microphone's echo canceller; routes that say why when the browser
+ * gives them nothing; and the card wired to `?soundcheck` and written up in the manual.
  * What breaks if it is removed? A wrong verdict sends the next fix after the wrong cause, on a device nobody here
  * can listen to.
  */
@@ -15,7 +16,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  BEEP, STEPS, beepSamples, playElement, playFresh, playStream, reportOf, stepsFor, verdictOf, wavOf,
+  BEEP, STEPS, addressFor, beepSamples, playElement, playFresh, reportOf, stepsFor, verdictOf, wavOf,
   type Answers, type PlayerLike, type RouteContext, type RouteEnv, type SoundFacts,
 } from './soundCheck.ts'
 
@@ -67,82 +68,140 @@ test('the sound file is 16-bit mono PCM in a WAV container, clipped rather than 
   assert.deepEqual([0, 1, 2, 3, 4].map((i) => v.getInt16(44 + i * 2, true)), [0, 16384, -16383, 32767, -32767])
 })
 
-test('six steps, the last two only where the microphone was open', () => {
-  assert.deepEqual(STEPS.map((s) => s.id), ['element', 'fresh', 'city', 'stream', 'freshQuiet', 'cityQuiet'])
-  assert.deepEqual(stepsFor(true).map((s) => s.id), STEPS.map((s) => s.id))
-  assert.deepEqual(stepsFor(false).map((s) => s.id), ['element', 'fresh', 'city', 'stream'])
-  assert.deepEqual(STEPS.filter((s) => s.quiet).map((s) => s.route), ['fresh', 'city'])
-  for (const s of STEPS) assert.ok(s.title.length > 0 && s.says.length > 0)
-})
-
 const all = (a: Partial<Record<string, 'heard' | 'silent' | 'failed' | 'skipped'>>): Answers => a as Answers
+const ids = (a: Answers, mic: boolean): string[] => stepsFor(a, mic).map((s) => s.id)
+
+test('four steps for everyone, and two with the microphone released only where they can tell anything', () => {
+  assert.deepEqual(STEPS.map((s) => s.id), ['element', 'quick', 'steady', 'city', 'freshQuiet', 'cityQuiet'])
+  assert.deepEqual(STEPS.map((s) => s.route), ['element', 'quick', 'steady', 'city', 'fresh', 'city'])
+  assert.deepEqual(STEPS.filter((s) => s.quiet).map((s) => s.id), ['freshQuiet', 'cityQuiet'])
+  for (const s of STEPS) assert.ok(s.title.length > 0 && s.says.length > 0)
+  const four = ['element', 'quick', 'steady', 'city']
+  // Until the city's own beep is answered, and whenever it was heard: four.
+  assert.deepEqual(ids({}, true), four)
+  assert.deepEqual(ids(all({ element: 'heard', quick: 'silent', steady: 'silent' }), true), four)
+  assert.deepEqual(ids(all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'heard' }), true), four)
+  // The city silent, both kinds of output silent, the microphone open: six.
+  assert.deepEqual(ids(all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'silent' }), true), STEPS.map((s) => s.id))
+  assert.deepEqual(ids(all({ element: 'silent', quick: 'failed', steady: 'silent', city: 'failed' }), true), STEPS.map((s) => s.id))
+  // No microphone to release: four.
+  assert.deepEqual(ids(all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'silent' }), false), four)
+  // An output heard with the microphone open clears the microphone: four.
+  assert.deepEqual(ids(all({ element: 'heard', quick: 'silent', steady: 'heard', city: 'silent' }), true), four)
+  assert.deepEqual(ids(all({ element: 'heard', quick: 'heard', steady: 'silent', city: 'silent' }), true), four)
+})
 
 test('the verdict names the cause each pattern of answers points to', () => {
   // Not finished.
-  assert.equal(verdictOf({}, stepsFor(false)).cause, 'open')
-  assert.equal(verdictOf(all({ element: 'heard', fresh: 'heard', city: 'heard' }), stepsFor(false)).cause, 'open')
+  assert.equal(verdictOf({}).cause, 'open')
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'heard', steady: 'heard' })).cause, 'open')
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'silent' }), 'quick', true).cause, 'open', 'two steps are still owed')
   // The city's own mixer was heard: whatever else was said, the device plays the city.
-  assert.equal(verdictOf(all({ element: 'heard', fresh: 'heard', city: 'heard', stream: 'heard' }), stepsFor(false)).cause, 'heard')
-  assert.equal(verdictOf(all({ element: 'silent', fresh: 'silent', city: 'heard', stream: 'failed', freshQuiet: 'heard', cityQuiet: 'heard' }), stepsFor(true)).cause, 'heard')
-  // A phone that plays the page as a call: a sound file is heard, the city's kind only once the microphone is released.
-  const call = verdictOf(all({ element: 'heard', fresh: 'silent', city: 'silent', stream: 'silent', freshQuiet: 'heard', cityQuiet: 'heard' }), stepsFor(true))
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'heard', steady: 'heard', city: 'heard' })).cause, 'heard')
+  assert.equal(verdictOf(all({ element: 'silent', quick: 'silent', steady: 'failed', city: 'heard' }), 'steady', true).cause, 'heard')
+  // ... and where one kind of output is silent on the device, that is said for the record.
+  const onSteady = verdictOf(all({ element: 'heard', quick: 'silent', steady: 'heard', city: 'heard' }), 'steady', true)
+  assert.equal(onSteady.cause, 'heard')
+  assert.match(onSteady.advice, /The fast kind of output is silent on this device; the city uses the steady one\./)
+  assert.doesNotMatch(verdictOf(all({ element: 'heard', quick: 'heard', steady: 'heard', city: 'heard' }), 'steady').advice, /silent on this device/)
+})
+
+test('a phone that plays one kind of output and not the one the city uses: the verdict says which to move to', () => {
+  // The city on the fast output, the phone plays only the steady one.
+  const toSteady = verdictOf(all({ element: 'heard', quick: 'silent', steady: 'heard', city: 'silent' }), 'quick', true)
+  assert.equal(toSteady.cause, 'switch')
+  assert.equal(toSteady.to, 'steady')
+  assert.match(toSteady.headline, /plays the steady kind of sound output and not the fast one, which the city is using/)
+  assert.match(toSteady.advice, /button below/)
+  // The other way about.
+  const toQuick = verdictOf(all({ element: 'heard', quick: 'heard', steady: 'silent', city: 'silent' }), 'steady')
+  assert.equal(toQuick.cause, 'switch')
+  assert.equal(toQuick.to, 'quick')
+  // A browser that could not start one kind at all counts as not heard.
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'failed', steady: 'heard', city: 'silent' }), 'quick').to, 'steady')
+  // The city's own kind is heard and the city is not: nothing to move, the fault is the city's.
+  const mixer = verdictOf(all({ element: 'heard', quick: 'silent', steady: 'heard', city: 'silent' }), 'steady', true)
+  assert.equal(mixer.cause, 'mixer')
+  assert.equal(mixer.to, undefined)
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'heard', steady: 'heard', city: 'failed' }), 'quick').cause, 'mixer')
+  assert.equal(verdictOf(all({ element: 'heard', quick: 'heard', steady: 'heard', city: 'silent' }), 'steady').cause, 'mixer')
+})
+
+test('where neither kind of output is heard: the microphone, the output, or the page as a whole', () => {
+  const none = { element: 'heard', quick: 'silent', steady: 'silent', city: 'silent' } as const
+  // A phone that plays the page as a call: heard only once the microphone is released.
+  const call = verdictOf(all({ ...none, freshQuiet: 'heard', cityQuiet: 'heard' }), 'quick', true)
   assert.equal(call.cause, 'microphone')
   assert.match(call.advice, /Keep it off/)
   // The city's own output was made while the microphone was open and stays as it was: a fresh one is heard.
-  const stale = verdictOf(all({ element: 'heard', fresh: 'silent', city: 'silent', stream: 'silent', freshQuiet: 'heard', cityQuiet: 'silent' }), stepsFor(true))
+  const stale = verdictOf(all({ ...none, freshQuiet: 'heard', cityQuiet: 'silent' }), 'steady', true)
   assert.equal(stale.cause, 'microphone')
   assert.match(stale.advice, /load the page again/)
-  // A fresh output is heard and the city's own is not, microphone or no.
-  assert.equal(verdictOf(all({ element: 'heard', fresh: 'heard', city: 'silent', stream: 'heard' }), stepsFor(false)).cause, 'mixer')
-  assert.equal(verdictOf(all({ element: 'heard', fresh: 'heard', city: 'failed', stream: 'heard', freshQuiet: 'heard', cityQuiet: 'failed' }), stepsFor(true)).cause, 'mixer', 'a fresh output heard with the microphone off counts for the microphone only when it was silent with it on')
-  // Only the media player's ways.
-  const viaPlayer = verdictOf(all({ element: 'heard', fresh: 'silent', city: 'silent', stream: 'heard', freshQuiet: 'silent', cityQuiet: 'silent' }), stepsFor(true))
-  assert.equal(viaPlayer.cause, 'output')
-  assert.match(viaPlayer.headline, /media player/)
-  assert.equal(verdictOf(all({ element: 'heard', fresh: 'silent', city: 'silent', stream: 'silent' }), stepsFor(false)).cause, 'output')
+  // Only a sound file, microphone or no.
+  const file = verdictOf(all({ ...none, freshQuiet: 'silent', cityQuiet: 'silent' }), 'quick', true)
+  assert.equal(file.cause, 'output')
+  assert.match(file.headline, /Only a sound file/)
+  assert.equal(verdictOf(all(none), 'steady', false).cause, 'output')
   // Nothing at all: the page as a whole is silenced, and the advice says where to look.
-  const nothing = verdictOf(all({ element: 'silent', fresh: 'silent', city: 'silent', stream: 'failed', freshQuiet: 'silent', cityQuiet: 'skipped' }), stepsFor(true))
+  const nothing = verdictOf(all({ element: 'silent', quick: 'silent', steady: 'failed', city: 'silent', freshQuiet: 'silent', cityQuiet: 'skipped' }), 'quick', true)
   assert.equal(nothing.cause, 'page')
   assert.match(nothing.advice, /media volume/)
   assert.match(nothing.advice, /site's sound/)
+  assert.equal(verdictOf(all({ element: 'silent', quick: 'silent', steady: 'silent', city: 'silent' })).cause, 'page')
 })
 
-test('a fresh output heard both with and without the microphone, and a silent city, is the mixer', () => {
-  const v = verdictOf(all({ element: 'heard', fresh: 'heard', city: 'silent', stream: 'heard', freshQuiet: 'heard', cityQuiet: 'silent' }), stepsFor(true))
-  assert.equal(v.cause, 'mixer')
+test('the address the page loads again at, once the city is moved to the output that plays', () => {
+  // Kept: the address needs no word, and loses one that would outrank the kept choice.
+  assert.equal(addressFor('https://example.test/city/?soundcheck&output=quick', 'steady', true), 'https://example.test/city/?soundcheck=')
+  assert.equal(new URL(addressFor('https://example.test/city/?soundcheck', 'steady', true)).searchParams.has('soundcheck'), true)
+  assert.equal(new URL(addressFor('https://example.test/city/?soundcheck', 'steady', true)).searchParams.has('output'), false)
+  // Not kept (a window that keeps nothing): the address carries the choice for this visit, once.
+  const carried = new URL(addressFor('https://example.test/city/?soundcheck&output=quick&debug', 'steady', false))
+  assert.deepEqual(carried.searchParams.getAll('output'), ['steady'])
+  assert.equal(carried.searchParams.has('soundcheck') && carried.searchParams.has('debug'), true)
+  assert.equal(new URL(addressFor('https://example.test/', 'quick', false)).searchParams.get('output'), 'quick')
+  // An address that is none is given back as it came.
+  assert.equal(addressFor('not an address', 'steady', true), 'not an address')
 })
 
 const FACTS: SoundFacts = {
   build: 'd271f6afc018', version: '1.3.0-stable-beta', worker: 'yes', agent: 'Mozilla/5.0 (Linux; Android 10; K)', device: 'Android 14', os: 'android · chrome',
-  adapter: 'mali', visible: 'visible', touched: 'yes',
-  city: { state: 'running', context: 'running', rate: 48000, baseLatency: 0.01, outputLatency: 0.04, time: 12.34, channels: 2, mostChannels: 2, enabled: true, volume: 0.8, small: true, speakers: 2, hrtf: true, voices: 5, failure: '', level: { rms: -25.4, peak: -11.2 } },
+  adapter: 'mali', visible: 'visible', touched: 'yes', output: "steady (this system's default)",
+  city: { state: 'running', kind: 'steady', context: 'running', rate: 48000, baseLatency: 0.01, outputLatency: 0.04, time: 12.34, channels: 2, mostChannels: 2, enabled: true, volume: 0.8, small: true, speakers: 2, hrtf: true, voices: 5, failure: '', level: { rms: -25.4, peak: -11.2 } },
   mic: { phase: 'listening', detail: 'on-device detector in an audio worklet', path: 'worklet', context: 'running', askedEcho: false, tracks: [{ state: 'live', muted: false, echo: 'off', noise: 'on', gain: 'on' }] },
+  micOpen: true,
   ears: "the page's own recogniser ready · the browser's off", devices: 'out: Speakerphone · in: 1 unnamed',
 }
 
 test('the report says the build, each answer, the output, the level and the microphone, one fact a line', () => {
-  const answers = all({ element: 'heard', fresh: 'silent', city: 'silent', stream: 'silent', freshQuiet: 'heard', cityQuiet: 'heard' })
-  const lines = reportOf(FACTS, stepsFor(true), answers, { fresh: { ok: true, note: 'output running at 48000 Hz' } })
+  const answers = all({ element: 'heard', quick: 'silent', steady: 'silent', city: 'silent', freshQuiet: 'heard', cityQuiet: 'heard' })
+  const lines = reportOf(FACTS, answers, { quick: { ok: true, note: 'output running at 48000 Hz' } })
   const text = lines.join('\n')
   assert.equal(lines[0], 'Sound check: microphone')
   assert.match(text, /build 1\.3\.0-stable-beta d271f6afc018 · saved copy yes/)
   assert.match(text, /^1 element: heard$/m)
-  assert.match(text, /^2 fresh: silent · output running at 48000 Hz$/m)
+  assert.match(text, /^2 quick: silent · output running at 48000 Hz$/m)
+  assert.match(text, /^3 steady: silent$/m)
   assert.match(text, /^6 cityQuiet: heard$/m)
+  assert.match(text, /^city output asked for: steady \(this system's default\)$/m)
   assert.match(text, /city sound: running · on yes · volume 80/)
-  assert.match(text, /48000 Hz · 2 of 2 channels · 2 speakers · small-speaker voicing · delay 10 ms \+ 40 ms · clock 12\.3 s/)
+  assert.match(text, /city output: steady · 48000 Hz · 2 of 2 channels · 2 speakers · small-speaker voicing · delay 10 ms \+ 40 ms · clock 12\.3 s/)
   assert.match(text, /city level: -25 dB \(peak -11 dB\) · 5 voices/)
   assert.match(text, /microphone: listening .* asked for the echo canceller no/)
   assert.match(text, /microphone track: live · echo canceller off · noise on · gain on/)
   assert.match(text, /speech: the page's own recogniser ready/)
   assert.match(text, /sound devices: out: Speakerphone/)
   for (const l of lines) assert.ok(!l.includes('\n'))
+  // The verdict that moves the city says where to, on the first line: a photograph of the top is enough.
+  const moved = reportOf({ ...FACTS, city: { ...FACTS.city!, kind: 'quick' } }, all({ element: 'heard', quick: 'silent', steady: 'heard', city: 'silent' }), {})
+  assert.equal(moved[0], 'Sound check: switch to steady')
+  assert.equal(moved.filter((l) => /^\d /.test(l)).length, 4, 'the steps this device took, no others')
   // A city that never started, an output the browser interrupted, a stack that was released: each is said.
-  const none = reportOf({ ...FACTS, city: null, build: '' }, stepsFor(false), {}, {}).join('\n')
+  const none = reportOf({ ...FACTS, city: null, build: '', micOpen: false }, {}, {}).join('\n')
   assert.match(none, /city sound: the city has not started/)
   assert.match(none, /not the web copy/)
-  assert.match(none, /^3 city: not asked$/m)
-  const cut = reportOf({ ...FACTS, city: { ...FACTS.city!, state: 'suspended', context: 'interrupted', failure: 'InvalidStateError: nope', level: null, baseLatency: -1, outputLatency: -1 } }, stepsFor(false), {}, {}).join('\n')
+  assert.match(none, /^4 city: not asked$/m)
+  const cut = reportOf({ ...FACTS, city: { ...FACTS.city!, state: 'suspended', context: 'interrupted', failure: 'InvalidStateError: nope', level: null, baseLatency: -1, outputLatency: -1 } }, {}, {}).join('\n')
   assert.match(cut, /city sound: suspended \(output interrupted\)/)
   assert.match(cut, /city sound stopped: InvalidStateError: nope/)
   assert.match(cut, /city level: no reading/)
@@ -153,7 +212,6 @@ test('the report says the build, each answer, the output, the level and the micr
 
 class FakePlayer implements PlayerLike {
   src = ''
-  srcObject: unknown = null
   volume = 0.2
   muted = true
   paused = true
@@ -193,16 +251,13 @@ class FakeRouteContext implements RouteContext {
     return { getChannelData: () => data }
   }
   createBufferSource() {
-    const self = this
-    return {
+    const src = {
       buffer: null as unknown,
-      connect(to: unknown) { self.joined.push(to); return to },
-      disconnect() { /* nothing held */ },
-      start() { self.started.push(this.buffer) },
+      connect: (to: unknown): unknown => { this.joined.push(to); return to },
+      disconnect: (): void => { /* nothing held */ },
+      start: (): void => { this.started.push(src.buffer) },
     }
-  }
-  createMediaStreamDestination() {
-    return { stream: { name: 'stream' }, connect: (to: unknown) => to, disconnect: () => undefined }
+    return src
   }
   resume(): Promise<void> {
     if (!FakeRouteContext.stuck) this.state = 'running'
@@ -258,52 +313,35 @@ test('a media player that refuses, errors or never answers is said, not thrown',
   assert.equal(none.ok, false)
 })
 
-test("a fresh output of the city's kind: the city's own hint, the beep at the output's rate, closed after", async () => {
-  const { env } = fakeEnv()
-  const p = await playFresh(env)
-  const ctx = FakeRouteContext.made[0]
-  assert.equal(p.ok, true)
-  assert.equal(ctx.hint, 'balanced')
-  assert.equal(ctx.started.length, 1)
-  assert.equal((ctx.started[0] as { getChannelData(c: number): Float32Array }).getChannelData(0).length, Math.round(BEEP.seconds * 44100))
-  assert.deepEqual(ctx.joined, [ctx.destination])
-  assert.match(p.note, /output running at 44100 Hz · clock moved 1\.\d s · delay 10 ms \+ 30 ms/)
-  assert.equal(ctx.closed, true)
+test('a fresh output of either kind: the hint it is asked with, the beep at its rate, closed after', async () => {
+  for (const hint of ['balanced', 'playback'] as const) {
+    const { env } = fakeEnv()
+    const p = await playFresh(hint, env)
+    const ctx = FakeRouteContext.made[0]
+    assert.equal(p.ok, true)
+    assert.equal(ctx.hint, hint)
+    assert.equal(ctx.started.length, 1)
+    assert.equal((ctx.started[0] as { getChannelData(c: number): Float32Array }).getChannelData(0).length, Math.round(BEEP.seconds * 44100))
+    assert.deepEqual(ctx.joined, [ctx.destination])
+    assert.match(p.note, /output running at 44100 Hz · clock moved 1\.\d s · delay 10 ms \+ 30 ms/)
+    assert.equal(ctx.closed, true)
+  }
 })
 
 test('an output whose clock never moves is no beep, and the note says what state it was left in', async () => {
   const { env } = fakeEnv()
   FakeRouteContext.stuck = true
-  const p = await playFresh(env)
+  const p = await playFresh('balanced', env)
   assert.equal(p.ok, false)
   assert.match(p.note, /output suspended at 44100 Hz · clock moved 0\.0 s/)
   assert.equal(FakeRouteContext.made[0].closed, true)
-  const none = await playFresh(fakeEnv({ Context: null }).env)
+  const none = await playFresh('playback', fakeEnv({ Context: null }).env)
   assert.equal(none.ok, false)
   assert.match(none.note, /no sound output/)
   class Throws { constructor() { throw new Error('no device') } }
-  const thrown = await playFresh(fakeEnv({ Context: Throws as unknown as RouteEnv['Context'] }).env)
+  const thrown = await playFresh('playback', fakeEnv({ Context: Throws as unknown as RouteEnv['Context'] }).env)
   assert.equal(thrown.ok, false)
   assert.match(thrown.note, /no device/)
-})
-
-test("the city's kind of sound handed to a media player: the player plays the output's stream", async () => {
-  const { env, player } = fakeEnv()
-  const p = await playStream(env)
-  const ctx = FakeRouteContext.made[0]
-  assert.equal(p.ok, true)
-  assert.equal(ctx.hint, 'playback')
-  assert.equal(ctx.started.length, 1)
-  assert.equal(ctx.joined.includes(ctx.destination), false, "nothing joins the output's own way out")
-  assert.equal(player.srcObject, null, 'let go after')
-  assert.equal(player.volume, 1)
-  assert.match(p.note, /media player playing · output running/)
-  assert.equal(ctx.closed, true)
-  const refused = new FakePlayer()
-  refused.refuse = new Error('blocked')
-  const no = await playStream(fakeEnv({}, refused).env)
-  assert.equal(no.ok, false)
-  assert.match(no.note, /refused/)
 })
 
 test('the card is wired to ?soundcheck, and the manual says so', () => {
@@ -314,4 +352,8 @@ test('the card is wired to ?soundcheck, and the manual says so', () => {
   const manual = read('../../MANUAL.md')
   assert.ok(manual.includes('| `?soundcheck` |'), 'the address option is in the table')
   assert.ok(manual.includes('Sound check'), 'and the card is written up')
+  // The card takes its routes' hints from the one table the city's own output reads (speakers.ts OUTPUT_HINT).
+  const card = read('./SoundCheckCard.tsx')
+  assert.match(card, /playFresh\(OUTPUT_HINT\[step\.route === 'fresh' \? cityKind\(host\) : step\.route\]\)/)
+  assert.match(card, /const next = addressFor\(window\.location\.href, to, keepOutput\(to\)\)/)
 })

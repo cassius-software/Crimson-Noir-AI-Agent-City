@@ -725,6 +725,45 @@ test('without Web Audio the soundscape is inert and says so', () => {
   assert.equal(s.status().state, 'unsupported')
 })
 
+test("the kind of output is asked of the browser when the context is made: the steady one is a video's", withFakes(() => {
+  const steady = new Soundscape()
+  steady.setOutputKind('steady')
+  assert.equal(steady.probe().kind, 'steady', 'said before the first gesture too')
+  steady.unlock()
+  assert.deepEqual(ctxOf().options, { latencyHint: 'playback' })
+  assert.equal(steady.probe().kind, 'steady')
+  // Said after the context is made, it changes nothing that plays: one context, the hint it was made with.
+  steady.setOutputKind('quick')
+  steady.unlock()
+  assert.equal(FakeContext.instances.length, 1)
+  assert.deepEqual(ctxOf().options, { latencyHint: 'playback' })
+  // Untold, and told anything else: quick, as before.
+  const plain = new Soundscape()
+  assert.equal(plain.probe().kind, 'quick')
+  plain.setOutputKind('loud' as unknown as 'quick')
+  plain.unlock()
+  assert.deepEqual(FakeContext.instances[1].options, { latencyHint: 'balanced' })
+}))
+
+test('a shared output is of the kind the soundscape that opens it asks for', withFakes(() => {
+  const share = sharedAudioContext()
+  const p1 = new Soundscape({ context: share, space: 'head' })
+  const p2 = new Soundscape({ context: share, space: 'head' })
+  p1.setOutputKind('steady')
+  p2.setOutputKind('steady')
+  p1.unlock()
+  p2.unlock()
+  assert.equal(FakeContext.instances.length, 1, 'one output for both')
+  assert.deepEqual(ctxOf().options, { latencyHint: 'playback' })
+  p1.dispose()
+  p2.dispose()
+  // Asked nothing, a shared output is quick, as before.
+  const plain = sharedAudioContext()
+  plain.acquire()
+  assert.deepEqual(FakeContext.instances[1].options, { latencyHint: 'balanced' })
+  plain.release()
+}))
+
 test('nothing is created before the gesture; unlock builds one HRTF graph and is idempotent', withFakes(() => {
   const s = new Soundscape()
   assert.equal(s.status().state, 'locked')

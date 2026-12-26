@@ -82,7 +82,7 @@ import { LockScreen, RecoveryCard } from './07_Execute_Actions/RecoveryCard.tsx'
 import { ActCard } from './07_Execute_Actions/ActCard.tsx'
 import { usePadNav } from './07_Execute_Actions/padNav.ts'
 import { AUTO_RELOAD_KEY, autoReload, BOOT_STAGE, classify, explainHalt, firstScreen, FRAME_FAULT, haltClass, KERNEL_RESTART_KEY, kernelRestartAddress, pageEnv, parseKernelRestart, platformOf, recentGpuLosses, type KernelRestartNote } from './07_Execute_Actions/bootFailure.ts'
-import { smallSpeaker } from './07_Execute_Actions/speakers.ts'
+import { keptOutput, outputKind, smallSpeaker } from './07_Execute_Actions/speakers.ts'
 import { GPU_BACK_FOR_MS, gpuBack, probeGpu, WebGPUUnavailableError, type GpuProbe } from './01_Initialize_World/gpuDevice.ts'
 import { crowdKernelOf } from './03_Spawn_Agents/crowdSensor.ts'
 import { KernelResetError } from './03_Spawn_Agents/crowdKernelMemory.ts'
@@ -790,6 +790,10 @@ function readOptions(): Options {
     // A phone's or a tablet's own speaker plays no lows: the sound is voiced for it (audio.ts LEVEL.small). The system
     // decides; ?speaker=full (headphones on a phone) or ?speaker=small says otherwise. Read once, at boot.
     smallSpeaker: smallSpeaker(q.get('speaker'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os),
+    // The kind of output the sound asks the browser for (speakers.ts outputKind): the steady one on Android, where the
+    // quick one is another output of the phone and one Chrome plays into nothing, without a word, if it will not open.
+    // ?output=steady or ?output=quick says otherwise, and so does the choice the sound check kept. Read once, at boot.
+    steadyOutput: outputKind(q.get('output'), platformOf(navigator.userAgent, navigator.maxTouchPoints).os, keptOutput()).kind === 'steady',
     // Closed captions of every spatial sound (captions.ts); ?captions=0 keeps the HUD's strip empty.
     captions: q.get('captions') !== '0',
     // Controller rumble and phone vibration (the guardrails' feel and a check's tap); ?haptics=0 starts them off.

@@ -274,7 +274,9 @@ and moved with no button held, and as a drag with the mouse free.
 | `?speakers=2` | Play through two channels even where the sound output has six or more. Absent, such an output is driven as six speakers and every other output as two. Decided when the sound starts (see Spatial audio, Six speakers) |
 | `?speaker=small` | Voice the sound for a small speaker (a phone's or a tablet's own): its lows are cut and its level lifted. The default on Android and iOS (see Spatial audio, Loud enough to hear) |
 | `?speaker=full` | Voice the sound for headphones or full speakers: no cut, no lift. The default everywhere else, and what headphones on a phone want |
-| `?soundcheck` | Open the sound check over the city as it starts: a beep played six ways, a question after each, and a report of what the device says (see Spatial audio, Sound check) |
+| `?soundcheck` | Open the sound check over the city as it starts: a beep played four ways, a question after each, and a report of what the device says (see Spatial audio, Sound check) |
+| `?output=steady` | Ask the browser for the steady kind of sound output, the one a video's sound takes. The default on Android (see Spatial audio, Fast and steady outputs) |
+| `?output=quick` | Ask the browser for the fast kind of sound output. The default everywhere else |
 | `?captions=0` | Start with the closed captions off (`captions on` turns them on; see Spatial audio) |
 | `?contrast=high`, `?contrast=normal` | High contrast for every card for this visit, or none even where the system asks for more (default `auto`: the operating system's own switch; see Accessibility under Onboarding and the spatial HUD) |
 | `?vision=protan`, `deutan`, `tritan` | A colour-vision filter over the finished frame for this visit (`none` turns a kept one off) |
@@ -5240,38 +5242,61 @@ HRTF-panned sources:
   level or more (`tools/browser/smoke.mjs` `soundHeard`): the state alone is no longer taken for sound. What it
   is not: heard by a person on a real phone from here. The numbers are a headless browser's; how it sounds on a
   given speaker is that speaker's owner's to say.
+- **Fast and steady outputs** (`speakers.ts` `outputKind`, `OUTPUT_HINT`; `Soundscape.setOutputKind`). A page asks
+  the browser for a sound output with a hint, and on Android the hint decides which output of the phone plays it.
+  In Chromium's source (`third_party/blink/renderer/modules/media/audio/audio_device_factory.cc`,
+  `media/audio/android/aaudio_stream_wrapper.cc`) the hint `balanced`, which the city used everywhere until now,
+  opens the phone's low-latency output, the one calls and games use; the hint `playback` opens an output in the
+  power-saving mode, the mode a video's or a song's sound plays in. Where the first
+  cannot be opened the browser plays into a stand-in that goes nowhere and reports no fault
+  (`media/audio/audio_output_resampler.cc`): the sound's state reads `running`, its clock moves, its meter reads a
+  level, and the phone is silent, while videos play. That is the picture one Android phone gave after the louder
+  mix, in two browsers, with the microphone off. It is read from source and not shown on that phone: the sound
+  check below is what shows it, one beep through each kind. So the city asks for the steady kind on Android
+  (`playback`: a tenth of a second or so later, which a city can spare and an instrument could not) and the fast
+  kind everywhere else, as before. `?output=steady` and `?output=quick` say otherwise for a visit, and the sound
+  check's own switch keeps a choice for the device (`civic-simulation:sound-output:v1`). The kind is read once,
+  when the first press makes the output; a shared output (split screen) is of the kind its first player asks for.
+  The browser job reads the kind where it reads the level: steady on the Android phone (`lite`), fast on `desktop`.
 - **Sound check** (`07_Execute_Actions/soundCheck.ts`, `SoundCheckCard.tsx`; `?soundcheck`). A device can run the
   city's sound, with the clock moving and the meter reading a level, and still give its owner nothing to hear: a
-  phone that plays a page's sound as a call, a site whose sound is switched off in the browser, an output that went
-  to a headset. Nothing run from outside can hear a speaker, so the page asks the one who can. Adding `?soundcheck`
-  to the address opens a card over the city from the first render (a city that never starts can still be checked).
-  It plays one short two-note beep (660 Hz then 990 Hz, 0.9 s) a step, each started by a press, and asks "Did you
-  hear the beep?" after each, with two buttons:
+  phone whose fast output will not open, a phone that plays a page's sound as a call, a site whose sound is
+  switched off in the browser, an output that went to a headset. Nothing run from outside can hear a speaker, so
+  the page asks the one who can. Adding `?soundcheck` to the address opens a card over the city from the first
+  render (a city that never starts can still be checked). It plays one short two-note beep (660 Hz then 990 Hz,
+  0.9 s) a step, each started by a press, and asks "Did you hear the beep?" after each, with two buttons:
   1. as a video plays: a sound file through a media player;
-  2. as the city plays: a new sound output of the city's kind, with nothing of the city in it;
-  3. through the city's own mixer (`Soundscape.beep`: the master, so the switch, the volume, the leveller and the
-     limiter apply, and the same output);
-  4. the city's kind of output handed to a media player to play;
-  5. and 6. steps 2 and 3 again with the microphone released first, taken only where the microphone was open.
+  2. a new sound output of the fast kind, with nothing of the city in it;
+  3. a new sound output of the steady kind, the same;
+  4. through the city's own mixer (`Soundscape.beep`: the master, so the switch, the volume, the leveller and the
+     limiter apply, and the city's own output);
+  5. and 6. a new output of the city's kind and the city's mixer again, with the microphone released first. These
+     two are taken only where they can tell anything: steps 2, 3 and 4 were all not heard and the microphone was
+     open.
 
-  The answers make a verdict in plain words: the device plays the city; the open microphone silences it (heard
-  only once released: the card then offers to keep the microphone off, which is the pill's own mute, kept for the
-  next visit); the device plays the city's kind of sound and the city's own mixer is silent; only the media
-  player's ways are heard; or nothing the page plays is heard at all (the volume, a connected headset, the site's
-  sound switched off in the browser). Under it, and at any moment under "What this device says", is a report to
-  photograph or copy: the build and whether a saved copy served the page, the browser and the system as the page
-  read them, each step's answer with what its route saw (the output's state, its rate, how far its clock moved,
-  the level in the city's beep), the city's sound (its state and the output's own word for it, which on a phone can
-  be `interrupted`; the rate, the channels, the voicing, the delays, the level, the voices, and why the stack was
-  released if it was: `Soundscape.probe`), the microphone (its phase, who reads it, whether the device was asked
-  for its echo canceller and what each track says it gave: `Microphone.facts`), who reads speech (the page's own
-  recogniser or the browser's), and the sound devices the browser lists by name, never by id. Nothing leaves the
-  page: the report is the visitor's to send. The microphone the check released opens again when the card closes
-  unless it was chosen to stay off. The browser job runs the card through on an Android phone with a microphone
-  (`controls`, `tools/browser/smoke.mjs` `soundChecked`): all six steps play from real presses, the city's beep
-  reads on the meter, the report says the microphone's track has no echo canceller, and the microphone opens again
-  when the card closes. What it is not: a hearing.
-  The verdict is only as good as the answers pressed.
+  The answers make a verdict in plain words: the device plays the city; the device plays one kind of output and
+  the city is on the other (the card then offers a button that keeps the kind that plays for this device and
+  loads the page again); the open microphone silences it (heard only once released: the card then offers to keep
+  the microphone off, which is the pill's own mute, kept for the next visit); the device plays the city's kind of
+  sound and the city's own mixer is silent; only a sound file is heard; or nothing the page plays is heard at all
+  (the volume, a connected headset, the site's sound switched off in the browser). Under it, and at any moment
+  under "What this device says", is a report to photograph or copy: the verdict in one line, the build and
+  whether a saved copy served the page, the browser and the system as the page read them (with the touch points,
+  which tell a phone asking for the desktop site from a desktop), each step's answer with what its route saw (the
+  output's state, its rate, how far its clock moved, its delays, the level in the city's beep), the kind of output
+  the city asked for and who said so (the address, a kept choice, the system), the city's sound (its state and the
+  output's own word for it, which on a phone can be `interrupted`; the rate, the channels, the voicing, the
+  delays, the level, the voices, and why the stack was released if it was: `Soundscape.probe`; a stack that threw
+  used to switch itself off without keeping the reason), the microphone (its phase, who reads it, whether the
+  device was asked for its echo canceller and what each track says it gave: `Microphone.facts`), who reads speech
+  (the page's own recogniser or the browser's), and the sound devices the browser lists by name, never by id.
+  Nothing leaves the page: the report is the visitor's to send. The microphone the check released opens again
+  when the card closes unless it was chosen to stay off. The browser job runs the card through on an Android
+  phone with a microphone open (`controls`, `tools/browser/smoke.mjs` `soundChecked`): it answers "nothing" to
+  the fast output, the steady output and the city, so that all six steps play from real presses, then "heard";
+  the city's beep must read on the meter, the verdict must be the microphone's, the report must say the city's
+  output is steady and the microphone's track has no echo canceller, and the microphone must open again when the
+  card closes. What it is not: a hearing. The verdict is only as good as the answers pressed.
 - **Six speakers** (`07_Execute_Actions/speakers.ts`). Headphones get every sound through a head's own filtering.
   An output that says it has six channels or more (a receiver, a surround sound card) is driven as six speakers
   instead: left, right, centre, subwoofer, left surround, right surround. Every sound keeps its place and gets a
