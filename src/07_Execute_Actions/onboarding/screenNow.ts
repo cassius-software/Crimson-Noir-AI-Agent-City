@@ -225,12 +225,26 @@ const halfOf = (w: string | undefined): 'am' | 'pm' | null => (w === undefined |
 const scales = (w: string | undefined): boolean => w !== undefined && (Object.hasOwn(SCALES, w) || w === 'dozen')
 /** A word made of number words alone: sixteen, twenty-four, hundred, dozen. */
 const numberWord = (w: string | undefined): boolean => w !== undefined && w !== '' && w.split('-').every((p) => Object.hasOwn(UNITS, p) || Object.hasOwn(TENS, p) || scales(p))
+/** Set phrases with a number in them that say no figure: always, all day, all round. */
+const PHRASE = /^(?:24\/7|24-hours?|twenty-four-hours?|360-degrees?)$/
+
+/**
+ * A number joined to the word it measures (10-story, forty-story, 300-meter): its value and that word. Null for a
+ * name (14-a) and for a number under ten, which a set phrase holds far more often than a figure (one-way, 2-lane).
+ */
+function joined(w: string): { readonly value: number; readonly unit: string } | null {
+  const parts = w.split('-')
+  const at = parts.findIndex((p) => !NUMBER.test(p) && !numberWord(p))
+  if (at < 1 || !/^[a-z]{3,}$/.test(parts[at])) return null
+  const { figures } = read(parts.slice(0, at).join(' '))
+  return figures.length === 1 && figures[0].kind === 'number' && figures[0].value >= 10 ? { value: figures[0].value, unit: parts[at] } : null
+}
 
 /**
  * The figures a text states, each where it stands. Words are read one at a time, less the marks around them: a clock
  * time, a number (a range such as 5-10 is its two numbers; 3rd is an ordinal), a run of number words (twenty-four, two
- * hundred and four), a loose plural. A word with digits and anything else in it is a name (14A, Qwen2.5-0.5B,
- * tiny-a.gguf) and states nothing.
+ * hundred and four), a loose plural, a number joined to the word it measures (10-story). Any other word with digits
+ * in it is a name (14A, Qwen2.5-0.5B, tiny-a.gguf) and states nothing.
  */
 function read(text: string): Reading {
   const figures: Figure[] = []
@@ -247,6 +261,7 @@ function read(text: string): Reading {
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     if (w === '') continue
+    if (PHRASE.test(w)) { close(); continue }
     const clock = CLOCK.exec(w)
     if (clock) {
       close()
@@ -272,6 +287,8 @@ function read(text: string): Reading {
       else add('number', unit === 'k' ? value * 1000 : value, i, i, unit === 'k' ? '' : unit)
     }
     if (found) continue
+    const measure = w.includes('-') ? joined(w) : null
+    if (measure !== null) { close(); add('number', measure.value, i, i, measure.unit); continue }
     if (/\d/.test(w)) { close(); continue }
     if (Object.hasOwn(LOOSE, w)) { close(); add('loose', LOOSE[w], i); continue }
     // Number words: "twenty-four" is two of them; "and" joins a run already open when a number word follows it.
@@ -323,7 +340,7 @@ export function settled(text: string): string {
   let before: string | undefined
   for (const m of text.matchAll(/\S+/g)) {
     const w = m[0].toLowerCase().replace(EDGES, '')
-    const number = NUMBER.test(w) || CLOCK.test(w) || numberWord(w) || Object.hasOwn(LOOSE, w)
+    const number = read(w).figures.length > 0
     // An "and" after a number may be the number's own ("two hundred and four") and closes nothing yet.
     if (JOINS.test(w) && !(before !== undefined && (numberWord(before) || NUMBER.test(before)))) cut = -1
     else if (number && cut < 0) cut = m.index
@@ -355,12 +372,14 @@ const PARTS: readonly (readonly [CityCount['key'], RegExp])[] = [
 const LINKS = /^(?:at|on|in|of|by|for|from|to|with|through|along|across|a|an|per|are|is|was|were|be|have|has|who|that|which|there|here)$/
 /** Words that say a count is the whole city's. */
 const WHOLE = /^(?:city|town|total|all|altogether|overall|streets?|roads?)$/
-/** Words after a number that end in s and name nothing it counts. */
-const NO_NOUN = /^(?:always|as|does|has|its?|is|less|others?|perhaps|plus|minus|sometimes|this|thus|was|yes)$/
+/** A plural noun by its shape: it ends in s, but not as anxious, homeless or this do. */
+const PLURAL = /^[a-z-]{2,}[^siu]s$/
+/** Words of that shape after a number that name nothing it counts ("415 indoors", "96 seems right"). */
+const NO_NOUN = /^(?:always|besides|does|downstairs|feels|indoors|looks|makes|means|others|outdoors|perhaps|remains|seems|sometimes|sounds|towards|upstairs)$/
 
 const nounOf = (w: string): Counted | null => NOUNS.find(([, re]) => re.test(w))?.[0] ?? null
 /** The noun right after a figure, any plural among them: "96 dogs" counts something, and nothing of the list's. */
-const afterOf = (w: string): Counted | null => nounOf(w) ?? (/^[a-z-]{3,}s$/.test(w) && !NO_NOUN.test(w) ? 'other' : null)
+const afterOf = (w: string): Counted | null => nounOf(w) ?? (PLURAL.test(w) && !NO_NOUN.test(w) ? 'other' : null)
 const partIn = (words: readonly string[]): Counted | null => PARTS.find(([, re]) => words.some((w) => re.test(w)))?.[0] ?? null
 /** The nouns among `words`, those of the list before any other. */
 const nounsIn = (words: readonly string[]): readonly Counted[] => {
@@ -401,7 +420,7 @@ function clause(r: Reading, k: number, step: 1 | -1): string[] {
  */
 function countedBy(r: Reading, k: number, sought: readonly Counted[] | null): readonly Counted[] | null {
   const f = r.figures[k]
-  if (f.unit !== '') return [f.unit === 'fps' ? 'frames' : f.unit === 'km/h' || f.unit === 'kmh' ? 'speed' : 'other']
+  if (f.unit !== '') return [nounOf(f.unit) ?? 'other']
   const ofWhole = (a: Figure | undefined, b: Figure | undefined): boolean =>
     a !== undefined && b !== undefined && /^(?:out )?of(?: (?:the|all|its|those|these|our))*$/.test(r.words.slice(a.to + 1, b.from).join(' '))
   // "320 of the 1,204 people are at work": the second is the whole, and what is said of its people is said of the first.
@@ -409,6 +428,7 @@ function countedBy(r: Reading, k: number, sought: readonly Counted[] | null): re
   const after = ofWhole(f, r.figures[k + 1]) ? clause(r, k + 1, 1).filter((w) => nounOf(w) !== 'people') : clause(r, k, 1)
   const before = clause(r, k, -1)
   if (/^kilomet(?:er|re)s? (?:per|an) hour/.test(after.join(' '))) return ['speed']
+  if (/^times (?:per|a|every) second/.test(after.join(' '))) return ['frames']
   // "Hundreds of cars", "27 of them": the "of" leads to the noun.
   const from = after[0] === 'of' ? 1 : 0
   const link = after.findIndex((w, i) => i >= from && LINKS.test(w))

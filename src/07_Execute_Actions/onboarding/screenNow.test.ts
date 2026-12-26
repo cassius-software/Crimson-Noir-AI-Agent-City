@@ -167,6 +167,10 @@ test('figuresIn: digits with their units, number words, clock times, loose plura
   assert.deepEqual(figuresIn('Hello there, how are you?'), { numbers: [], ordinals: [], times: [], loose: [] })
 })
 
+test('figuresIn: a number joined to the word it measures is a figure, and a set phrase with one in it is not', () => {
+  assert.deepEqual(figuresIn('a 10-story building, a forty-story tower, a 300-meter mast, a three-hundred-meter mast, a 1,204-person city').numbers, [10, 40, 300, 300, 1204])
+  assert.deepEqual(figuresIn('open 24/7, a 24-hour clock, a twenty-four-hour shop, a 360-degree view, a one-way street, a 2-lane road, floor 14-a, 3-d').numbers, [])
+})
 test('figuresIn: digits go on into the words after them, and a stop or a comma ends a number', () => {
   assert.deepEqual(figuresIn('5 thousand people, 2 dozen cars, 1 thousand two hundred, 3 hundred and five, 7 thousand.').numbers, [5000, 24, 1200, 305, 7000])
   assert.deepEqual(figuresIn('I count 5. Thousand thanks!').numbers, [5, 1000])
@@ -179,6 +183,7 @@ test('settled: a figure of a reply still arriving is held back until its clause 
     ['There are two hundred', 'There are'], ['There are two hundred and', 'There are'], ['There are two hundred and four', 'There are'],
     // "27 people" may go on to "waiting at lights": it is not judged, or shown, before the clause is whole.
     ['There are 27 people', 'There are'], ['There are 27 people waiting at', 'There are'], ['There are 27 people waiting at lights.', 'There are 27 people waiting at lights.'],
+    ['The tower is a 10-story', 'The tower is a'], ['Between 5-10', 'Between'], ['Open 24/7 for', 'Open 24/7 for'],
     ['It is 3', 'It is'], ['It is 3 pm', 'It is'], ['It is 3 pm.', 'It is 3 pm.'], ['It is 9:40', 'It is'], ['About 5 thousand people', 'About'], ['About 5 thousand people,', 'About 5 thousand people,'],
     ['Dozens of', ''], ['one thousand two hundred and thirty', ''],
     // A word that opens another clause ends the one before it, and what follows is held in its turn.
@@ -260,6 +265,7 @@ test('ungrounded: a number said of something must be that thing\'s count, not an
   for (const [reply, stray] of [
     ['There are 1,204 vehicles in the city.', 1204], ['There are 96 people in the city.', 96], ['About 320 people are waiting at the lights.', 320], ['27 people are working indoors.', 27],
     ['There are currently 320 people in the city.', 320], ['The city has a population of 96.', 96], ['Vehicles: 1,204.', 1204], ['You are getting 96 frames a second.', 96], ['Your frame rate is 27 fps.', 27],
+    ['It is a 96-person city.', 96], ['The tallest tower in the city is a 10-story one.', 10], ['Your frame rate is 96 times a second.', 96], ['1,204 anxious drivers are about.', 1204],
     ['There are 58 cars on the road and 1,204 people about.', 58], ['Of the 1,204 people in the city, 27 are at their desks.', 27], ['96 cars are waiting at the lights.', 96], ['320 office workers, and 58 vehicles.', 58],
   ] as const) assert.equal(ungrounded(reply, NIGHT), `the number ${stray}`, reply)
   // Said of the right thing, in the ways a model says it, they pass.
@@ -267,6 +273,10 @@ test('ungrounded: a number said of something must be that thing\'s count, not an
     'There are 27 people waiting at lights, 9 on crosswalks, and 320 at work indoors.', 'Of the 1,204 people in the city, 320 are at their desks.', '320 of the 1,204 people are at their desks.', 'Out of 1,204 people, 27 are waiting to cross.',
     'The city has a population of 1,204.', 'The number of vehicles in the streets is 96.', 'People: 1,204 - Vehicles: 96 - Waiting at lights: 27.', '320 office workers are in.', 'The frame rate is 58.', 'You run at 58 frames per second.',
     'There are 96 cars on the road and 1,204 people about.', 'I count 1,204 residents (27 waiting at signals, 320 working) and 96 cars.',
+    // Words in s that are no plural noun: an adverb, an adjective, a verb.
+    'There are 27 people waiting at the lights and 320 indoors.', '1,204 curious people are in the city.', 'Of cars I count 96 perhaps.', 'For the cars, 96 seems right.', 'Your frame rate is 58 times a second.',
+    // A number joined to its word, and set phrases that state none.
+    'It is a 1,204-person city.', 'The streets are alive 24/7, on a 24-hour clock.',
   ]) assert.equal(ungrounded(ok, NIGHT), null, ok)
   assert.equal(ungrounded('You are going 48 kilometers per hour.', { ...NIGHT, onFoot: false, speedKmh: 48 }), null)
   assert.equal(ungrounded('You are going 96 km/h.', { ...NIGHT, onFoot: false, speedKmh: 48 }), 'the number 96')
