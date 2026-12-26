@@ -278,6 +278,8 @@ export interface TrackLike {
   muted?: boolean
   stop(): void
   addEventListener?(type: 'ended' | 'mute' | 'unmute', fn: () => void): void
+  /** What the browser made of the constraints (MediaStreamTrack.getSettings): only `echoCancellation` is read (echoOff). */
+  getSettings?(): { echoCancellation?: unknown } | null | undefined
 }
 export interface StreamLike { getTracks(): TrackLike[]; getAudioTracks?(): TrackLike[] }
 export interface MediaLike { getUserMedia(c: { audio: Record<string, unknown> }): Promise<StreamLike> }
@@ -362,6 +364,18 @@ export type MicConstraints = typeof MIC_CONSTRAINTS | typeof MIC_CONSTRAINTS_AND
  */
 export function micConstraints(os: string): MicConstraints {
   return os === 'android' ? MIC_CONSTRAINTS_ANDROID : MIC_CONSTRAINTS
+}
+
+/**
+ * Pure. Whether a microphone track runs without an echo canceller, so it hears the page's own loudspeaker: the track's
+ * own word where it gives one (getSettings().echoCancellation, a boolean), else whether the set asked for was
+ * Android's, which leaves the canceller out (MIC_CONSTRAINTS_ANDROID). No getSettings, a getSettings that throws or
+ * answers nothing, and a field missing or not a boolean (a newer browser may say "all" or "remote-only") are no word.
+ */
+export function echoOffOf(track: TrackLike | null | undefined, asked: MicConstraints): boolean {
+  let said: unknown
+  try { said = track?.getSettings?.()?.echoCancellation } catch { said = undefined }
+  return typeof said === 'boolean' ? !said : asked === MIC_CONSTRAINTS_ANDROID
 }
 
 /** Levels the meter keeps: the newest LEVELS readings, a ring. */
@@ -498,6 +512,14 @@ export class Microphone extends EventTarget {
   get hushedDetail(): string { return this.#words.hushed }
   /** Whether the page asked for utterances. */
   get hearing(): boolean { return this.#hear }
+  /**
+   * Whether the open device runs without an echo canceller (echoOffOf over its audio track and what was asked): it
+   * hears the page's own loudspeaker, so a sharp sound of the city can read as a voice (App.tsx guards the barge-in
+   * then: cityCover.ts). False while it is not open. Read when asked, nothing kept.
+   */
+  get echoOff(): boolean {
+    return this.open && echoOffOf(this.#tracks[0], this.#constraints)
+  }
 
   /** Whether this page would open the microphone at boot (the kept switch, or the one line for its place). */
   opensAtBoot(byDefault = micDefault(this.#place)): boolean {

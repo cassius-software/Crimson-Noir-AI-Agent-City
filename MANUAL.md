@@ -1231,6 +1231,25 @@ reading order. The rects tile the canvas exactly, in whole pixels.
   Noise suppression and gain control are the browser's own code there and stay on. The price: on Android the
   microphone hears the phone's loudspeaker uncancelled, so a sharp sound of the city can be taken for a voice;
   with headphones it cannot. This is read from Chrome's source and not yet confirmed on a phone.
+  **The city cover** (`cityCover.ts`, after #224). On Android the microphone runs without the echo canceller, so it
+  hears the city through the phone's loudspeaker; the microphone says so (`Microphone.echoOff`). While it does, open
+  and with the page shown, the page reads the city's own meter at its exit every 50 ms, in the band a phone's
+  loudspeaker plays (`Soundscape.bandLevel()`, above 450 Hz). For about half a second after a sharp sound of the city
+  (a reading that jumps over the street's own level), longer by the output latency the browser reports (800 ms at
+  most), speaking does not cut Sloane off. Then she keeps talking, and if she is still talking when you finish, what
+  you said is not heard, as nothing said over her is; say it again when she stops. This works with the browser's own
+  voice. With a provider voice (her lines, or a hired person's, played through the city's own sound), the meter cannot
+  tell her from the city, so nothing is read while such a line plays, and a sharp sound of the city can still cut her
+  off then. The detector is unchanged, and so is what the page does with a line it hears. Measured on two recordings
+  of the city's real output (not on a phone: a phone's loudspeaker and room were modelled, with main's detector and
+  synthetic voices, hers kept out of the city's meter as the browser's own voice is), the city set off 62 false
+  barge-ins while Sloane was 10 to 20 dB quieter than it, over sound paths of 100, 300 and 400 ms, and the cover held
+  back every one. The price: about 4 to 5 in 100 of your own barge-ins started inside that half second and were held
+  back, and nearly every one of them lost what you said (of 2,152, 86 were held back with the output latency this test
+  browser reported and 80 of them were not heard; with the hold lengthened by the whole sound path, 102 and 88). **Not
+  fixed yet:** on Android a sharp sound of the city, or the murmur of a busy street, can still be heard as words, so a
+  stray line may reach an open street conversation (or Sloane, when none is open). A fuller fix follows. In split
+  screen only player one's sound is read.
 - **The microphone in the apps** (`src-tauri/src/mic.rs`, `src-tauri/Info.plist`, `tools/build/matrix.mjs`
   `withMicPermissions`, `microphone.ts` `micWords`). In an app the page's request for the microphone goes to the
   app's web view, and the web view asks the app. The app says yes for its one window (`main` in
