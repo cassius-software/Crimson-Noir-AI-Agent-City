@@ -53,12 +53,12 @@
     "floors": {
       "min": 1,
       "mean": 11.4,
-      "max": 168
+      "max": 146
     },
     "tallest": {
       "k": 128,
       "m": 174,
-      "floors": 168
+      "floors": 146
     }
   },
   "streets": {
@@ -73,7 +73,7 @@
       "kind": "spire",
       "k": 128,
       "m": 174,
-      "floors": 168
+      "floors": 146
     }
   ],
   "districts": [

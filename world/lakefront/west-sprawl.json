@@ -9,7 +9,7 @@
     "slug": "west-sprawl",
     "name": "West Sprawl",
     "biome": "suburban sprawl",
-    "character": "a wide suburban grid with towers around its hubs; Transit City is the main one"
+    "character": "a wide suburban grid with towers around its hubs; Sprawl Central is the main one"
   },
   "extent": {
     "k0": 0,
@@ -69,7 +69,7 @@
   },
   "landmarks": [
     {
-      "name": "Transit City",
+      "name": "Sprawl Central",
       "kind": "hub",
       "k": 64,
       "m": 128,

@@ -27,7 +27,7 @@ export interface Choice<T> { label: string; value: T; blurb: string }
 /** Where to start: one plain word per region, and what the visitor is told about it. */
 export const PLACES: readonly Choice<Zone>[] = Object.freeze([
   { label: 'Downtown', value: ZONE.metropolis, blurb: 'Tall towers by the lake, and The Spire, the tallest of all.' },
-  { label: 'West', value: ZONE.westSprawl, blurb: 'Quiet streets of houses, and a busy place called Transit City.' },
+  { label: 'West', value: ZONE.westSprawl, blurb: 'Quiet streets of houses, and a busy place called Sprawl Central.' },
   { label: 'East', value: ZONE.eastBluffs, blurb: 'Houses on the cliffs, looking out over the lake.' },
   { label: 'North', value: ZONE.northRidge, blurb: 'Wide streets up on the ridge, with towers around the stations.' },
   { label: 'Ravine', value: ZONE.grandRavine, blurb: 'A deep green valley running right through the city.' },

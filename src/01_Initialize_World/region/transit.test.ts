@@ -162,7 +162,7 @@ test('the drone corridors ride the window\'s walkable 4-block cells at 40 and 46
     const plane = windowPlaneCorridor(w.g, w.boxes, w.layout.bounds)!
     assert.ok(plane && plane.kind === 'plane' && plane.y === TRACKS.plane.altitude, name(w))
     const needles = needlesOf(w.boxes)
-    assert.ok(needles.length >= 1 && needles.some((b) => b[4] > 500), `${name(w)}: The Spire is a needle`)
+    assert.ok(needles.length >= 1 && needles.some((b) => b[4] > TRACKS.plane.altitude), `${name(w)}: The Spire is a needle`)
     const b = w.layout.bounds
     for (let s = 0; s < plane.length; s += 2) {
       const q = poseAt(plane, s)

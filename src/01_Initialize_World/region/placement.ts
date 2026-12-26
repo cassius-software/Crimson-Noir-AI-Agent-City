@@ -73,7 +73,7 @@ const work = (kind: WorkplaceKind, starter = false): Programmed => ({ type: 'wor
  * ZONE), each quarter's starters first. Sixteen workplaces, five shops, seven homes, each once.
  * - Lakefront Metropolis (the core): the tailor, the micro-loft and the console deck by its heart; the clearing floor,
  *   the server vault, the twin studio and the penthouse on tower lots.
- * - West Sprawl (the working suburb round Transit City): the prosthetics atelier, the robotics lab and the micro-fab by
+ * - West Sprawl (the working suburb round Sprawl Central): the prosthetics atelier, the robotics lab and the micro-fab by
  *   its heart; the warehouse and the fleet bay out in the grid, the timber loft down by the shore.
  * - The East Bluffs: the ink studio, the kitchen and the acoustics chamber by its heart; the response centre inland,
  *   the glass villa and the estate on the bluffs over the lake.

@@ -6,7 +6,7 @@
  * the two landmarks are spelled exactly as the brief says and every region is present on every seed; the lake fills the
  * south and every land block has a zone and a terrain; the core stands against the water with The Spire on the
  * waterfront as the tallest building; the ravines cut the grid and are crossed only by bridges; the sprawl has its
- * transit hubs (Transit City in the West Sprawl) as nodes of skyscrapers in a grid of houses; the car network stays one
+ * transit hubs (Sprawl Central in the West Sprawl) as nodes of skyscrapers in a grid of houses; the car network stays one
  * piece; the map becomes a valid region pack the engine's region path can build physics and a spawn from; no generated
  * name carries a forbidden word or a real name; the committed layouts under world/lakefront/ are the generator's current
  * output; and macroCity's own river-and-lake city is byte-for-byte what it was before the plan hook was added.
@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
-  LANDMARK, REGIONS, REGION_NAMES, TERRAIN, TERRAIN_NAMES, ZONE, ZONE_FORMAT, fbm, generateLakefront, lakefrontIndex, zoneLayout, zoneLayouts,
+  LANDMARK, REGIONS, SPIRE_FLOORS, REGION_NAMES, TERRAIN, TERRAIN_NAMES, ZONE, ZONE_FORMAT, fbm, generateLakefront, lakefrontIndex, zoneLayout, zoneLayouts,
 } from './lakefront.ts'
 import { LAKEFRONT_BLOCKS, LAKEFRONT_SEED, lakefrontFiles } from './lakefrontFiles.ts'
 import { LOT, STREET, fnv1a, generateMacroCity, serializeMacroCity, walkable, navCells } from './macroCity.ts'
@@ -51,7 +51,7 @@ test('the five regions and the landmarks, spelled exactly so, in zone order', ()
   assert.deepEqual(REGIONS.map((r) => r.id), [0, 1, 2, 3, 4])
   assert.deepEqual(REGIONS.map((r) => r.slug), ['lakefront-metropolis', 'west-sprawl', 'the-east-bluffs', 'north-ridge', 'the-grand-ravine'])
   assert.equal(LANDMARK.spire, 'The Spire')
-  assert.equal(LANDMARK.transitCity, 'Transit City')
+  assert.equal(LANDMARK.sprawlCentral, 'Sprawl Central')
 })
 
 test('fBm is deterministic, in [0, 1), and smooth', () => {
@@ -103,20 +103,20 @@ test('the core stands against the water with The Spire on the waterfront; the sp
     const [core, west, east, north, ravine] = l
     // The Spire: the tallest building on the map, in the core, on a land block whose south neighbour is the lake.
     const spire = core.landmarks.find((x) => x.kind === 'spire')
-    assert.ok(spire && spire.name === LANDMARK.spire && spire.floors === 168, `seed ${s}: The Spire`)
-    assert.equal(core.buildings.floors.max, 168)
+    assert.ok(spire && spire.name === LANDMARK.spire && spire.floors === SPIRE_FLOORS, `seed ${s}: The Spire`)
+    assert.equal(core.buildings.floors.max, SPIRE_FLOORS)
     assert.equal(map.zones[map.spire.m * B + map.spire.k], ZONE.metropolis)
     assert.equal(map.zones[(map.spire.m + 1) * B + map.spire.k], ZONE.lake, `seed ${s}: The Spire on the waterfront`)
-    for (const z of [west, east, north, ravine]) assert.ok(z.buildings.floors.max < 168)
+    for (const z of [west, east, north, ravine]) assert.ok(z.buildings.floors.max < SPIRE_FLOORS)
     // The core is dense: towers of 24 floors and more, plazas, the port lands.
     assert.ok(core.lots.downtown > 20 && core.lots.plaza > 0 && core.lots.industrial > 0, `seed ${s}: the core`)
-    // The sprawl: mostly houses, with hubs of skyscrapers; Transit City is in the West Sprawl.
+    // The sprawl: mostly houses, with hubs of skyscrapers; Sprawl Central is in the West Sprawl.
     for (const z of [west, east, north]) {
       assert.ok(z.lots.residential > z.area.blocks * 0.5, `seed ${s}: ${z.region.name} is mostly houses`)
       assert.ok(z.landmarks.some((h) => h.kind === 'hub' && h.floors >= 14), `seed ${s}: ${z.region.name} has a skyscraper hub`)
     }
-    assert.ok(west.landmarks.some((h) => h.name === LANDMARK.transitCity && h.floors >= 14), `seed ${s}: Transit City in the West Sprawl`)
-    assert.equal(map.hubs[0].name, LANDMARK.transitCity)
+    assert.ok(west.landmarks.some((h) => h.name === LANDMARK.sprawlCentral && h.floors >= 14), `seed ${s}: Sprawl Central in the West Sprawl`)
+    assert.equal(map.hubs[0].name, LANDMARK.sprawlCentral)
     // The bluffs are the east shore; the ridge is in the north.
     assert.ok(east.terrain.bluff > 0 && west.terrain.bluff === 0 && north.terrain.bluff === 0, `seed ${s}: bluffs east`)
     assert.ok(north.terrain.ridge > west.terrain.ridge && north.elevation.mean > core.elevation.mean, `seed ${s}: the ridge north`)
@@ -168,7 +168,7 @@ test('the map becomes a valid region pack the engine can build physics and a spa
   assert.ok(pack.roads.cls.length > 500)
   assert.ok(polygonCount(pack.water) > 0 && polygonCount(pack.buildings) > 1000)
   assert.ok(pack.buildings.height.every((h) => Number.isInteger(h) && h >= 33))
-  assert.equal(Math.max(...pack.buildings.height), 168 * 33, 'The Spire is 554 m')
+  assert.equal(Math.max(...pack.buildings.height), SPIRE_FLOORS * 33, 'The Spire is 481.8 m')
   assert.equal(new Set(pack.names).size, pack.names.length)
   assert.ok(pack.roads.name.every((i) => i > 0))
   assert.ok(pack.names.includes('Lake Aurel'))
@@ -204,8 +204,8 @@ test('world/lakefront/ is the generator\'s current output for the committed seed
   assert.equal(index.blocks, 256)
   assert.equal(index.size, 10240)
   assert.equal(index.spire.name, LANDMARK.spire)
-  assert.equal(index.spire.heightMetres, 554.4)
-  assert.equal(index.hubs[0].name, LANDMARK.transitCity)
+  assert.equal(index.spire.heightMetres, 481.8)
+  assert.equal(index.hubs[0].name, LANDMARK.sprawlCentral)
   assert.equal(index.hubs[0].region, 'West Sprawl')
   assert.doesNotMatch(JSON.stringify(files), REAL)
 })

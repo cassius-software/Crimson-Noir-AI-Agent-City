@@ -163,7 +163,7 @@ export const RACETRACK_REACH = Object.freeze({ along: TRACKS.plane.halfSize + TR
 /**
  * The racetrack over the window (tracks.ts planeCorridors): about the window's middle, moved as little as needed to lie
  * inside `bounds` (the region's: a window by the region's edge would send the planes 1.8 km out over its margin,
- * where nothing is built) when the region is wide enough for it; or, when a needle among `boxes` (The Spire, 554 m)
+ * where nothing is built) when the region is wide enough for it; or, when a needle among `boxes` (The Spire, 482 m)
  * comes within the envelope's half-length and TRANSIT.needleMargin of the track sampled every metre, about the nearest
  * middle a whole number of blocks away (held inside the bounds the same way) that clears every needle (rings of
  * TRANSIT.racetrackRings blocks, each ring in row order). Null when none within the rings does.

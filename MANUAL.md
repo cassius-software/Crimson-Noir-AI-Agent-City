@@ -713,7 +713,7 @@ beside it. The page inflates the pack itself (the browser's own gzip stream); no
 - `?map=lakefront` walks Lakefront Metro instead: a fictitious great-lake metropolis generated from the world seed
   (`?seed`) by `src/01_Initialize_World/lakefront.ts`, 64 blocks (2.56 km) across in the page and 256 (10.24 km) in
   the committed layouts. A massive lake fills the south behind a wandering shore with a harbour; a highly dense
-  financial core stands against the water with The Spire (168 floors, 554 m) on the waterfront; deep ravines, meandering
+  financial core stands against the water with The Spire (146 floors, 482 m) on the waterfront; deep ravines, meandering
   by fractal Brownian motion, slice the grid from the north to the lake and are crossed only by the arterials' bridges;
   and a suburban grid sprawls north, west and east with transit hubs, nodes of skyscrapers, inside it. Five regions
   under CC0 fictitious names: Lakefront Metropolis (the core and the old city), West Sprawl (its main hub is Transit

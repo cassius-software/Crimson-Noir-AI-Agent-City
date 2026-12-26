@@ -63,6 +63,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
   and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
 
+### Changed
+
+- **The Spire is lower and the West Sprawl's main hub has a new name, so neither copies a real place.** The Spire
+  now stands 146 floors (481.8 m), a plain square shaft with no observation pod; before, it stood within a metre of a
+  real waterfront tower's height. It is still the tallest building on the map. The hub that was called Transit City,
+  the name of a real light-rail plan, is now Sprawl Central: in the generator, its committed files under
+  `world/lakefront/`, the pack's credit line and the first walk's choice of district. `lakefront.test.ts` pins both.
+
 ### Fixed
 
 - **The 14A screen refuses a line that puts someone under 18 beside sex or nakedness.** It let such lines through: each
