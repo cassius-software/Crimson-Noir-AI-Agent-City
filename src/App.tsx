@@ -135,8 +135,10 @@ import { beaconOf, machineOf, useFirstWalk } from './07_Execute_Actions/onboardi
 import { ROOM, toWorld } from './01_Initialize_World/interiors.ts'
 import { yawFacing } from './07_Execute_Actions/head.ts'
 import { MAX_WALK_MS } from './07_Execute_Actions/scriptedWalk.ts'
-import { cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, surpriseToast, worthCue, type ProgressCue } from './07_Execute_Actions/progress.ts'
-import { SKILL_TITLE } from './02_Define_The_Rules/progression.ts'
+import {
+  cueLabel, cueOf, earnFromRecruiter, hudProgress, pageProgress, progressBridge, restOffer, restTake, surpriseToast, workCueOf, workToast, worthCue, worthWork,
+  type ProgressCue, type WorkCue,
+} from './07_Execute_Actions/progress.ts'
 import { agentBridge, identityLine, Roster, voiceProfile } from './08_Swarm/roster.ts'
 import { parseRequest, SKILLS } from './03_Spawn_Agents/skills.ts'
 import { FiveWhys } from './06_Make_Decisions/intent.ts'
@@ -1770,6 +1772,8 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
     /** The last success worth a cue (progress.ts cueOf), set by that listener and read by the loop for the HUD's chip:
      *  a plain variable, so a check earned inside a frame or a worker message touches no React state. */
     let cue: ProgressCue | null = null
+    /** The last job done or mark reached (progress.ts workCueOf), set and read the same way, for the HUD's line. */
+    let work: WorkCue | null = null
     /** The answer streaming in from the local model, for the HUD (null when none is). */
     let answering: { thinking: number; tail: string } | null = null
     /** The city router's model kept in this page (inPage.ts), shut down with the city; null until the engine is up. */
@@ -1808,7 +1812,7 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
           s.supplier.talk = talk?.hud()
           // The operator's progression chip: the keeper's own cache builds its strings only when what it shows changed
           // (a check, a purchase, the round's refill, the cue going stale), so this costs a few comparisons a tick.
-          s.supplier.progress = hudProgress(pageProgress(), cue, now)
+          s.supplier.progress = hudProgress(pageProgress(), cue, now, work)
           // The screen reader's line (announcer.ts): the district, a vehicle beside you, a seat taken or left, a toast.
           if (accessRef.current.announce) { const said = announcer.next(s, now); if (said) s.customer.announce = said }
           // The microphone's pill: its phase, Sloane speaking over it, which detector, and whether words are recognised.
@@ -2106,15 +2110,26 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
         // One listener cues every success, the console's and the city's alike: the chime and the tap (checkCue) at once,
         // and the HUD's chip from the loop. A reroll that climbs to a success is cued as any success is; one that stayed
         // a success paid nothing and is not cued again (worthCue).
+        // The work that repeats (grind.ts) rides on the same listener: the keeper says what each check and each stretch
+        // driven or walked came to. The run a check was made on raises its chime a step and is said on the chip; a job
+        // done or a mark reached has its own figure, a line on the HUD and a toast, on every screen.
         e.onDeed = (skill) => pageProgress().earn(skill) !== null
-        uncheck = pageProgress().subscribe((c) => {
+        e.onTravel = (deed, metres) => pageProgress().travel(deed, metres)
+        uncheck = pageProgress().subscribe((c, news) => {
+          const at = performance.now()
           if (worthCue(c)) {
-            cue = cueOf(c, performance.now())
-            e.checkCue(c.degree, SKILL_TITLE[c.skill])
+            cue = cueOf(c, at, news)
+            e.checkCue(c.degree, cueLabel(c, news), news?.runBefore ?? 0)
             // A find and a windfall are rare and worth a toast on every screen: what was found, from whom, and that
             // nothing was paid (progress.ts surpriseToast). A bonus is the chip's to say.
             const surprise = surpriseToast(c)
             if (surprise) e.toast(surprise.title, surprise.body)
+          }
+          work = workCueOf(news, at, work)
+          if (worthWork(news)) {
+            const done = workToast(news)
+            e.workCue(done?.title)
+            if (done) e.toast(done.title, done.body)
           }
         })
         unearn = earnFromRecruiter(pageProgress(), r)

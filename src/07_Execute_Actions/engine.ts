@@ -972,6 +972,12 @@ export class Engine {
    */
   onDeed: ((skill: OperatorSkill) => boolean) | null = null
   /**
+   * The host's too (App.tsx: the keeper's travel, for the jobs counted in metres): every stretch player 1 drove
+   * (DEED.drive) or walked (DEED.walk) on their own input, in metres, as received() measures it from the audited
+   * states, beside the deeds paid by distance and under the same test of whose input it was. Null: nothing is told.
+   */
+  onTravel: ((deed: number, metres: number) => void) | null = null
+  /**
    * The metres toward the deeds paid by distance (cityDeeds.ts): driven and walked by player 1's own input, counted
    * in received() from the audited states. `ownWalk` and `ownDrive` are frame()'s reading of the controls it sent:
    * the keys, the stick or the pedals held, never a script's walk, a card that holds the avatar or a room's correction.
@@ -2856,11 +2862,13 @@ export class Engine {
       if (d <= 0.5 + RUN * stepDt * 1.5) {
         this.walked += d
         if (this.ownWalk) this.distanceDeed(DEED.walk, d)
+        if (this.ownWalk) this.travelled(DEED.walk, d)
       }
     } else if (s.driving >= 0) {
       const d = Math.abs(s.poses[s.driving * POSE.stride + POSE.speed]) * stepDt
       this.driven += d
       if (this.ownDrive) this.distanceDeed(DEED.drive, d)
+      if (this.ownDrive) this.travelled(DEED.drive, d)
     }
     if (s.driving >= 0 && s.haptics.thump) this.pulseUntil = performance.now() + HAPTICS.pulseMs
     const waiters = this.waiters.splice(0)
@@ -2900,22 +2908,39 @@ export class Engine {
    * sends one rumble to every pad; on a phone, one short vibration or two. The first tap goes out at once unless a
    * guardrail signal holds the motors, and the guardrails always win; a hidden page gets no tap at all. This can run inside received() or frame()
    * (earn() calls its listeners at once), so it starts a pre-rendered buffer and sets two numbers, nothing more.
-   * Nothing once the city has stopped.
+   * Nothing once the city has stopped. `run` is the run the check was made on (grind.ts: the paying checks in a row
+   * before it), which raises the chime a step for each (audio.ts chimeRate) and never makes it louder.
    */
-  checkCue(degree: number, label?: string): void {
+  checkCue(degree: number, label?: string, run = 0): void {
     if (this.halted || this.disposed || !(degree >= SUCCESS)) return
     const critical = degree === CRIT_SUCCESS
-    this.audio.chime(critical ? 'critical' : 'success', label)
+    this.audio.chime(critical ? 'critical' : 'success', label, run)
+    this.tap(critical)
+  }
+
+  /**
+   * A job done or a mark reached (App.tsx: the same listener, from what the keeper says the work came to): its own
+   * figure in player 1's ears, after the chime of the check that finished it when there was one (audio.ts chime), and
+   * the two taps a critical success has. `label` is what its caption says ('Job done: Drive 1,000 m').
+   */
+  workCue(label?: string): void {
+    if (this.halted || this.disposed) return
+    this.audio.chime('job', label)
+    this.tap(true)
+  }
+
+  /** The hands' part of a cue: one tap, or two for `twice`, as checkCue's comment says; nothing with haptics off. */
+  private tap(twice: boolean): void {
     if (!this.hapticsOn) return
     const device = this.input.device
     if (device === 'touch') {
-      this.input.hal.vibrate(critical ? PULSE.phoneCritical : PULSE.phone)
+      this.input.hal.vibrate(twice ? PULSE.phoneCritical : PULSE.phone)
       return
     }
     // A hidden page runs no frame to end a tap, and the bus would keep it to replay on return: no tap at all then.
     if (device !== 'gamepad' || this.views.length > 1 || this.input.hal.asleep) return
     this.rewardAt = performance.now()
-    this.rewardTaps = critical ? 2 : 1
+    this.rewardTaps = twice ? 2 : 1
     // The limiter's hum or the thump on the motors: frame() keeps the guardrail and drops the tap.
     const st = this.sim.state
     const guarded = st.driving >= 0 && (this.rewardAt < this.pulseUntil || st.haptics.limited)
@@ -2940,6 +2965,12 @@ export class Engine {
   private distanceDeed(d: number, metres: number): void {
     if (!this.onDeed || !cover(this.deedMeters, d, metres)) return
     settle(this.deedMeters, d, this.deed(DEED_SKILL[d]))
+  }
+
+  /** Tells the host `metres` more of player 1's own driving or walking (onTravel). A host's error joins the engine's. */
+  private travelled(d: number, metres: number): void {
+    if (!this.onTravel || this.halted || this.disposed) return
+    try { this.onTravel(d, metres) } catch (e) { this.errors.push(`progress: ${e instanceof Error ? e.message : String(e)}`) }
   }
 
   /**

@@ -58,7 +58,10 @@ const ENTERED = between(RECEIVED, "if (ev.e === 'entered') {", "} else if (ev.e 
 const TOGGLE_XR = method(ENGINE, 'toggleXr(): void {')
 const DISTANCE_DEED = method(ENGINE, 'private distanceDeed(d: number, metres: number): void {')
 const TALKING_TO = method(ENGINE, 'setTalkingTo(agent: number | null): void {')
-const CHECK_CUE = method(ENGINE, 'checkCue(degree: number, label?: string): void {')
+const CHECK_CUE = method(ENGINE, 'checkCue(degree: number, label?: string, run = 0): void {')
+const WORK_CUE = method(ENGINE, 'workCue(label?: string): void {')
+const TAP = method(ENGINE, 'private tap(twice: boolean): void {')
+const TRAVELLED = method(ENGINE, 'private travelled(d: number, metres: number): void {')
 /** The effect that builds the city around the engine (its frame loop, the engine's wiring, its teardown). */
 const EFFECT = between(APP, '    const canvas = canvasRef.current\n', '  // The boot\'s failure first')
 const HALT = between(EFFECT, '        e.onHalt = (reason) => {', '\n        }\n')
@@ -78,22 +81,38 @@ test('engine: a check\'s tap joins the rumble alone, after the guardrails, and o
   assert.deepEqual(body.match(/\blightbar = [^\n;}]+/g)?.map((m) => m.trim()), ['lightbar = thump ? LIGHTBAR.thump : st.haptics.limited ? LIGHTBAR.limited : LIGHTBAR.rest'])
   assert.deepEqual(body.match(/\bhold = [^\n;}]+/g)?.map((m) => m.trim()), ['hold = st.haptics.limited ? HAPTICS.hold : 0'])
   // The guardrails' own resets leave the cue's fields alone.
-  for (const reset of [FRAME, RECEIVED]) assert.doesNotMatch(code(reset), /this\.reward(?:At|Taps) = /, 'only checkCue and setHaptics write the cue')
+  for (const reset of [FRAME, RECEIVED]) assert.doesNotMatch(code(reset), /this\.reward(?:At|Taps) = /, 'only the cue\'s tap and setHaptics write the cue')
   assert.match(ENGINE, /^import \{ PULSE, pulseLevel, type HalOutputs \} from '\.\.\/04_Connect_Hardware\/hal\.ts'$/m, 'the envelope is hal.ts\'s, tested there')
 })
 
 test('engine: checkCue chimes in player 1\'s ears alone, taps a pad only unsplit and unguarded, and vibrates a phone; all of it behind haptics', () => {
   assert.match(CHECK_CUE, /if \(this\.halted \|\| this\.disposed \|\| !\(degree >= SUCCESS\)\) return/, 'nothing once the city has stopped, nothing for a miss')
   assert.equal(count(CHECK_CUE, /this\.audio\.chime\(/g), 1, 'player 1\'s soundscape')
-  assert.doesNotMatch(code(CHECK_CUE), /views\[|for \(|forEach|\.map\(/, 'never every seat\'s soundscape')
-  before(CHECK_CUE, 'this.audio.chime(', 'if (!this.hapticsOn) return', 'the chime is sound, not haptics')
-  assert.match(CHECK_CUE, /if \(device === 'touch'\) \{\n\s+this\.input\.hal\.vibrate\(critical \? PULSE\.phoneCritical : PULSE\.phone\)/)
-  assert.match(CHECK_CUE, /if \(device !== 'gamepad' \|\| this\.views\.length > 1 \|\| this\.input\.hal\.asleep\) return/, 'the bus sends one rumble to every pad, so never in split screen; and no tap kept while the page is hidden')
-  before(CHECK_CUE, 'this.input.hal.asleep) return', 'this.rewardAt = performance.now()', 'a hidden page stamps no tap')
-  before(CHECK_CUE, 'this.input.hal.asleep) return', 'this.input.hal.output(', 'and sends none for the bus to replay on return (hal.test.ts asleep)')
-  assert.match(CHECK_CUE, /if \(!guarded\) this\.input\.hal\.output\(\{ rumble: PULSE\.level \}\)/, 'the first tap at once, on the rumble alone')
-  assert.doesNotMatch(CHECK_CUE, /\b(?:hold|snap|lightbar|trigger):/, 'the immediate tap carries nothing but the rumble')
-  assert.doesNotMatch(code(CHECK_CUE), /\bset[A-Z]\w*\(|await\b|new (?:Float32Array|AudioBuffer)\b/, 'it starts a buffer and sets numbers, nothing more')
+  assert.match(CHECK_CUE, /this\.audio\.chime\(critical \? 'critical' : 'success', label, run\)\n\s+this\.tap\(critical\)$/, 'the run raises the chime and nothing else; the hands get one tap or two by the degree')
+  // A job done or a mark reached: its own figure and two taps, by the same road, and nothing once the city has stopped.
+  assert.match(WORK_CUE, /if \(this\.halted \|\| this\.disposed\) return\n\s+this\.audio\.chime\('job', label\)\n\s+this\.tap\(true\)$/)
+  assert.equal(count(ENGINE_CODE, /this\.tap\(/g), 2, 'the two cues and nothing else tap')
+  for (const cue of [CHECK_CUE, WORK_CUE, TAP]) {
+    assert.doesNotMatch(code(cue), /views\[|for \(|forEach|\.map\(/, 'never every seat\'s soundscape')
+    assert.doesNotMatch(code(cue), /\bset[A-Z]\w*\(|await\b|new (?:Float32Array|AudioBuffer)\b/, 'it starts a buffer and sets numbers, nothing more')
+    assert.doesNotMatch(cue, /\b(?:hold|snap|lightbar|trigger):/, 'the immediate tap carries nothing but the rumble')
+  }
+  assert.match(TAP, /^[^\n]*\n\s+if \(!this\.hapticsOn\) return\n/, 'the chime is sound, not haptics: the tap alone is behind the setting')
+  assert.match(TAP, /if \(device === 'touch'\) \{\n\s+this\.input\.hal\.vibrate\(twice \? PULSE\.phoneCritical : PULSE\.phone\)/)
+  assert.match(TAP, /if \(device !== 'gamepad' \|\| this\.views\.length > 1 \|\| this\.input\.hal\.asleep\) return/, 'the bus sends one rumble to every pad, so never in split screen; and no tap kept while the page is hidden')
+  before(TAP, 'this.input.hal.asleep) return', 'this.rewardAt = performance.now()', 'a hidden page stamps no tap')
+  before(TAP, 'this.input.hal.asleep) return', 'this.input.hal.output(', 'and sends none for the bus to replay on return (hal.test.ts asleep)')
+  assert.match(TAP, /if \(!guarded\) this\.input\.hal\.output\(\{ rumble: PULSE\.level \}\)/, 'the first tap at once, on the rumble alone')
+})
+
+test('engine: the metres the jobs count are player 1\'s own, told beside the deeds paid by distance and under the same test', () => {
+  assert.match(ENGINE, /^ {2}onTravel: \(\(deed: number, metres: number\) => void\) \| null = null$/m)
+  assert.match(TRAVELLED, /if \(!this\.onTravel \|\| this\.halted \|\| this\.disposed\) return\n\s+try \{ this\.onTravel\(d, metres\) \} catch \(e\) \{ this\.errors\.push\(`progress: /, 'a host\'s error never breaks the frame')
+  assert.equal(count(ENGINE_CODE, /this\.travelled\(/g), 2)
+  assert.equal(count(code(RECEIVED), /this\.travelled\(/g), 2, 'both from the audited states, where the distance is measured')
+  assert.match(RECEIVED, /if \(this\.ownWalk\) this\.distanceDeed\(DEED\.walk, d\)\n\s+if \(this\.ownWalk\) this\.travelled\(DEED\.walk, d\)\n\s+\}/, 'inside the teleport test, and only a walk the player made')
+  assert.match(RECEIVED, /if \(this\.ownDrive\) this\.distanceDeed\(DEED\.drive, d\)\n\s+if \(this\.ownDrive\) this\.travelled\(DEED\.drive, d\)\n/)
+  assert.equal(count(ENGINE_CODE, /onTravel/g), 3, 'declared, tested and called once')
 })
 
 test('engine: the deeds are player 1\'s presses, boarding and own stretches, never a setter the console, a script or an agent\'s act shares', () => {
@@ -113,7 +132,7 @@ test('engine: the deeds are player 1\'s presses, boarding and own stretches, nev
   // debug hook's stand-in never reaches), once for each person named and never for nobody or the same person again.
   assert.match(TALKING_TO, /const was = this\.talkingTo\n\s+this\.talkingTo = [^\n]+\n(?:\s+\/\/[^\n]*\n)+\s+if \(this\.talkingTo >= 0 && this\.talkingTo !== was\) this\.deed\('voice'\)/)
   assert.match(read('./talk.ts'), /False for the debug partner: no link, no partner call, no caption\./, 'the stand-in is nobody\'s deed')
-  for (const sig of ['setGhost(on: boolean): string {', 'setMatrix(on: boolean): string {', 'debugSetHour(h: number): void {', 'cityKnobs(): CityKnobs {', 'interact(): void {', 'private xrHost(): XrHost {', 'checkCue(degree: number, label?: string): void {']) {
+  for (const sig of ['setGhost(on: boolean): string {', 'setMatrix(on: boolean): string {', 'debugSetHour(h: number): void {', 'cityKnobs(): CityKnobs {', 'interact(): void {', 'private xrHost(): XrHost {', 'checkCue(degree: number, label?: string, run = 0): void {']) {
     assert.doesNotMatch(code(method(ENGINE, sig)), /\bdeed\(|onDeed/, `${sig} earns nothing`)
   }
   // Once per press: each of the frame's deeds sits on a key's edge.
@@ -142,7 +161,7 @@ test('engine: a stretch earns only by player 1\'s own keys, stick or pedals, cou
   assert.match(DISTANCE_DEED, /if \(!this\.onDeed \|\| !cover\(this\.deedMeters, d, metres\)\) return\n\s+settle\(this\.deedMeters, d, this\.deed\(DEED_SKILL\[d\]\)\)/, 'nothing counted without a host; the host\'s answer settles the meter')
   assert.equal(count(ENGINE_CODE, /this\.distanceDeed\(/g), 2)
   assert.equal(count(code(RECEIVED), /this\.distanceDeed\(/g), 2, 'both from the audited states, where the distance is measured')
-  assert.match(RECEIVED, /if \(d <= 0\.5 \+ RUN \* stepDt \* 1\.5\) \{\n\s+this\.walked \+= d\n\s+if \(this\.ownWalk\) this\.distanceDeed\(DEED\.walk, d\)\n\s+\}/, 'a teleport is not a walk, and a walk nobody made is not a deed')
+  assert.match(RECEIVED, /if \(d <= 0\.5 \+ RUN \* stepDt \* 1\.5\) \{\n\s+this\.walked \+= d\n\s+if \(this\.ownWalk\) this\.distanceDeed\(DEED\.walk, d\)\n\s+if \(this\.ownWalk\) this\.travelled\(DEED\.walk, d\)\n\s+\}/, 'a teleport is not a walk, and a walk nobody made is not a deed')
   assert.match(RECEIVED, /const d = Math\.abs\(s\.poses\[s\.driving \* POSE\.stride \+ POSE\.speed\]\) \* stepDt\n\s+this\.driven \+= d\n\s+if \(this\.ownDrive\) this\.distanceDeed\(DEED\.drive, d\)/)
   // Whose move it is: read off the controls frame() built for player 1, before a script's walk takes the feet over.
   assert.deepEqual(ENGINE_CODE.match(/this\.own(?:Walk|Drive) = [^\n;}]+/g)?.map((m) => m.trim()), [
@@ -172,9 +191,17 @@ test('the keeper: built in App\'s city shell alone, never at module scope, never
 
 test('App: one keeper listener cues every success and is taken back on a halt and with the city; the deeds and the recruiter earn into the same keeper', () => {
   assert.equal(count(APP_CODE, /pageProgress\(\)\.subscribe\(/g), 1, 'one listener')
-  const listener = between(EFFECT, '        uncheck = pageProgress().subscribe((c) => {', '\n        })\n')
-  assert.match(listener, /if \(worthCue\(c\)\) \{\n\s+cue = cueOf\(c, performance\.now\(\)\)\n\s+e\.checkCue\(c\.degree, SKILL_TITLE\[c\.skill\]\)\n/, 'a success, but not a reroll that stayed one (progress.ts worthCue, tested there)')
-  assert.match(listener, /\n\s+const surprise = surpriseToast\(c\)\n\s+if \(surprise\) e\.toast\(surprise\.title, surprise\.body\)\n\s+\}$/, 'a find or a windfall is toasted, inside the same guard, in finished words (progress.ts surpriseToast, tested there)')
+  const listener = between(EFFECT, '        uncheck = pageProgress().subscribe((c, news) => {', '\n        })\n')
+  assert.match(listener, /const at = performance\.now\(\)\n\s+if \(worthCue\(c\)\) \{\n\s+cue = cueOf\(c, at, news\)\n\s+e\.checkCue\(c\.degree, cueLabel\(c, news\), news\?\.runBefore \?\? 0\)\n/, 'a success, but not a reroll that stayed one (progress.ts worthCue, tested there); the run it was made on raises its chime and is named in its caption')
+  assert.match(listener, /\n\s+const surprise = surpriseToast\(c\)\n\s+if \(surprise\) e\.toast\(surprise\.title, surprise\.body\)\n\s+\}\n/, 'a find or a windfall is toasted, inside the same guard, in finished words (progress.ts surpriseToast, tested there)')
+  // The work that repeats, on the same listener: the job in hand for the HUD from every step, and a job done or a
+  // mark reached cued and toasted once, outside the check's guard, since a stretch driven or walked is no check.
+  assert.match(listener, /\n {10}work = workCueOf\(news, at, work\)\n {10}if \(worthWork\(news\)\) \{\n\s+const done = workToast\(news\)\n\s+e\.workCue\(done\?\.title\)\n\s+if \(done\) e\.toast\(done\.title, done\.body\)\n {10}\}$/)
+  assert.equal(count(APP_CODE, /workToast\(/g), 1)
+  assert.equal(count(APP_CODE, /e\.workCue\(/g), 1)
+  assert.match(EFFECT, /^ {8}e\.onTravel = \(deed, metres\) => pageProgress\(\)\.travel\(deed, metres\)$/m, 'the engine\'s own metres reach the keeper, which counts them for the jobs')
+  assert.match(EFFECT, /s\.supplier\.progress = hudProgress\(pageProgress\(\), cue, now, work\)/, 'the HUD reads both cues from the loop')
+  assert.match(EFFECT, /^ {4}let work: WorkCue \| null = null$/m, 'a plain variable, as the check\'s cue is')
   assert.equal(count(APP_CODE, /surpriseToast\(/g), 1)
   assert.doesNotMatch(code(listener), /\bset[A-Z]\w*\(|await\b/, 'a check inside a frame or a worker message touches no React state')
   assert.match(EFFECT, /^ {8}e\.onDeed = \(skill\) => pageProgress\(\)\.earn\(skill\) !== null$/m, 'and the engine hears whether a check was made')
@@ -187,7 +214,7 @@ test('App: one keeper listener cues every success and is taken back on a halt an
   assert.match(EFFECT, /unfollow = \(\) => \{ unfollowMemory\(\); unmirror\(\); roster\.keepOnly\(\[\]\) \}/, 'unfollow is unchanged')
   // The HUD's chip: from the loop, read off the plain cue, before the snapshot goes to React.
   const loop = between(EFFECT, 'const loop = (now: number) => {', 'raf = requestAnimationFrame(loop)')
-  assert.match(loop, /s\.supplier\.progress = hudProgress\(pageProgress\(\), cue, now\)/)
+  assert.match(loop, /s\.supplier\.progress = hudProgress\(pageProgress\(\), cue, now, work\)/)
   before(loop, 's.supplier.progress = hudProgress(', 'setHud(s)', 'on the snapshot React sees')
   assert.equal(count(APP_CODE, /\bhudProgress\(/g), 1)
   assert.match(APP, /^ {4}haptics: q\.get\('haptics'\) !== '0',$/m, '?haptics=0 starts them off')
@@ -245,27 +272,39 @@ test('HUD: the progress chip reads the snapshot alone, goes with the H key, and 
   assert.doesNotMatch(hidden, /progressChip|ProgressChip p=|\{wallet\}|WalletLine p=/, 'game feedback: it goes with the H key')
   const line = between(HUD, 'function WalletLine(', '\n}\n')
   assert.match(line, /data-hint="wallet" data-cue=\{p\.cue \?\? undefined\}/, 'its own name: [data-hint="progress"] stays the wide chip')
-  assert.match(line, /\{paid \? \(p\.bonus \? `\$\{p\.bonus\} \$\{p\.delta\}` : p\.delta\) : p\.brief\}/, 'what the check paid in the standing\'s own place, a bonus\'s multiple leading it')
-  assert.match(line, /paid \? \(p\.cue === 'critical' \|\| p\.bonus \? 'text-noir-amber' : 'text-white'\) : muted/, 'amber for a critical success and for a bonus')
+  assert.match(line, /\{paid \? \(p\.bonus \? `\$\{p\.bonus\} \$\{p\.delta\}` : p\.delta\) : done \? p\.workBrief : moving \? p\.job : p\.brief\}/, 'what the check paid in the standing\'s own place, a bonus\'s multiple leading it; then a job just done, then the job while its count moves, then the standing')
+  assert.match(line, /const done = !paid && p\.workBrief !== ''\n\s+const moving = !paid && !done && p\.jobFresh && p\.job !== ''\n/, 'one at a time, the check first')
+  assert.match(line, /paid \? \(p\.cue === 'critical' \|\| p\.bonus \? 'text-noir-amber' : 'text-white'\) : done \? 'text-white' : muted/, 'amber for a critical success and for a bonus; white for a job done; the job\'s count in the standing\'s own tone')
+  assert.match(line, /data-line=\{paid \? 'paid' : done \? 'done' : moving \? 'job' : 'standing'\}/, 'which of them the line shows, for the browser\'s check')
+  assert.match(line, /style=\{\{ width: `\$\{\(p\.jobShare \* 100\)\.toFixed\(1\)\}%` \}\}/, 'the job in hand as a bar beside the XP\'s')
   assert.match(line, /data-bonus=\{\(paid && p\.bonus\) \|\| undefined\}/)
   assert.match(line, /const paid = p\.cue !== null && p\.delta !== ''/, 'a check that paid nothing leaves the standing up')
   assert.match(line, /style=\{\{ width: `\$\{\(p\.xp \* 100\)\.toFixed\(1\)\}%` \}\}/, 'the XP as a bar')
-  assert.match(line, /\n {6}<span className="sr-only">\{p\.label\}<\/span>\n/, 'read in the chip\'s full words')
+  assert.match(line, /\n {6}<span className="sr-only">\{p\.label\}\{p\.jobSaid \? `\. \$\{p\.jobSaid\}` : ''\}<\/span>\n/, 'read in the chip\'s full words, the job and the run after the standing')
   assert.doesNotMatch(line, /aria-live|role="status"|role="alert"|animate-|scale-|translate-|\.animate\(/, 'not a live region, and nothing moves')
   assert.doesNotMatch(between(line, 'data-wallet="xp"', '</div>\n      <span'), /<div className="[^"]*rounded-full[^"]*" style=/, 'the fill is square-ended: high contrast rings every empty rounded mark as a dot (index.css)')
   // The line's box is no taller than the status line's (an 11 px line at 1.5 under a 4 px margin: 20.5 px): 2 px over
-  // an 11 px line at 1.25, then 2 px over the 2 px bar: 19.75 px. And while the first walk's strip stands in the
+  // an 11 px line at 1.25, then 2 px over the 2 px bar: 19.75 px. The job's bar stands beside the XP's in that one
+  // 2 px row, so the work that repeats adds no height. And while the first walk's strip stands in the
   // column the status line steps aside for it, so the header is no taller there than it was before the standing: the
   // header and the strip are all the column holds beside the minimap (walkphone, the browser's check of it, fails on
   // a 360 x 552 page with 24 px more).
   assert.match(line, /<div className="mt-0\.5 max-w-full text-\[11px\] leading-tight font-semibold tabular-nums" data-hint="wallet"/)
-  assert.match(line, /<div aria-hidden className="mt-0\.5 h-0\.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">/)
+  assert.match(line, /<div aria-hidden className="mt-0\.5 flex w-full gap-1">\n\s+<div className="h-0\.5 min-w-0 flex-1 overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">/)
+  assert.match(line, /\{p\.job && \(\n\s+<div className="h-0\.5 min-w-0 flex-1 overflow-hidden rounded-full bg-noir-divider" data-wallet="job">\n\s+<div className="h-full bg-noir-titanium-200" style=/, 'the same 2 px, titanium: the crimson is the XP\'s')
+  assert.equal(count(line, /\bmt-|\bpt-|\bpb-|\bmb-|\bh-\[/g), 2, 'no other margin or height in the line: the two the comment counts')
   assert.match(CSS, /\n\[data-hud-row\]:has\(~ \[data-hud='walk-slot'\]:not\(:empty\)\) \[data-hud='status'\] \{\n {2}display: none;\n\}\n/, 'the status line steps aside while the strip is in the slot')
   assert.match(HUD, /<div className=\{short \? 'flex max-w-full flex-wrap items-start gap-2' : 'contents'\} data-hud-row>/, 'the row the rule starts from, a sibling of the slot')
   assert.match(HUD, /\{lifted && <div ref=\{holdWalkSlot\} className="max-w-full empty:hidden" data-hud="walk-slot" \/>\}/, 'the slot the rule reads, empty without a strip')
   before(HUD, 'data-hud-row>', 'data-hud="walk-slot"', 'the row comes before the slot, as the rule\'s sibling combinator needs')
   const chip = between(HUD, 'function ProgressChip(', '\n}\n')
-  assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}\{onOpen \? '\. Open your progress' : ''\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way), and what a press does')
+  assert.match(chip, /\n {6}<span className="sr-only">\{p\.label\}\{p\.jobSaid \? `\. \$\{p\.jobSaid\}` : ''\}\{onOpen \? '\. Open your progress' : ''\}<\/span>\n/, 'read in full words, as text a browse mode lands on (GlyphKey\'s way), and what a press does')
+  // The work that repeats on the wide chip: the job in hand always, a job just done in its line (so the chip keeps its
+  // size), the run beside it, and a bar of its share; hidden from a screen reader, which has the words above.
+  assert.match(chip, /\{p\.job && \(\n\s+<span aria-hidden className="flex w-full max-w-full flex-col pl-4" data-hud="job" data-work=\{p\.work \? '' : undefined\}>/)
+  assert.match(chip, /<span className="min-w-0 truncate" data-job="line">\{p\.work \|\| p\.job\}<\/span>\n\s+\{p\.run && !p\.work && <span className="shrink-0 text-noir-titanium-100" data-job="run">\{p\.run\}<\/span>\}/)
+  assert.match(chip, /data-wallet="job">\n\s+<span className="block h-full bg-noir-titanium-200" style=\{\{ width: `\$\{\(p\.jobShare \* 100\)\.toFixed\(1\)\}%` \}\} \/>/)
+  before(chip, 'data-found>', 'data-hud="job"', 'under the check\'s own lines')
   assert.doesNotMatch(chip, /role="group"|aria-label=/, 'no name on a container whose content is all hidden')
   assert.match(chip, /\{p\.delta \? `\$\{p\.cueText\} · \$\{p\.delta\}` : p\.cueText\}/, 'no separator left hanging when the check paid nothing')
   assert.match(chip, /\$\{p\.bonus \? 'text-noir-amber' : muted\}`\} data-bonus=\{p\.bonus \|\| undefined\}/, 'a bonus turns the check\'s line amber; its words name it (progress.ts hudProgress)')

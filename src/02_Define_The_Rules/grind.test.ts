@@ -168,6 +168,17 @@ test('travel: only the job that counts the deed moves, by whole metres, and neve
   assert.deepEqual(Array.from(r), words)
 })
 
+test('each step says which jobs it moved, one it finished included, and a step that moved none says none', () => {
+  const rec = fresh(3)
+  // The first board: walk 300 in slot 0, drive 1,000 in slot 1, three paying checks in slot 2.
+  assert.equal(travel(rec, DEED.walk, 25)?.moved, 0b001)
+  assert.equal(travel(rec, DEED.drive, 25)?.moved, 0b010)
+  assert.equal(afterCheck(rec, check(0, SUCCESS, 150)).moved, 0b100)
+  assert.equal(afterCheck(rec, check(0, FAILURE)).moved, 0, 'a miss in a skill no job asks for moves nothing')
+  const last = travel(rec, DEED.walk, 275)
+  assert.deepEqual([last?.moved, last?.done.length], [0b001, 1], 'the stretch that finishes a job moved it')
+})
+
 test('a job at its goal pays once, at once, at the operator\'s level, and another kind takes its slot', () => {
   const r = fresh(21)
   travel(r, DEED.drive, 990)

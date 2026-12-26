@@ -30,9 +30,9 @@ import { JOB, JOB_SLOTS, RUN_MAX, boardOf, settleBoard, type GrindNews, type Job
 import { PROGRESS_KEY, saveProgress } from '../05_Observe_Environment/progressStore.ts'
 import type { ProfileStore } from '../05_Observe_Environment/profile.ts'
 import {
-  HUD_CUE_MS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, checkLines, commandSkill, createProgress, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress, jobBrief,
-  jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines, workCueOf,
-  workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
+  HUD_CUE_MS, RUN_SHOWN, TRAVEL_STEP_M, cardOf, checkLines, commandSkill, createProgress, cueLabel, cueOf, earnFromRecruiter, foundWords, grouped, hudProgress,
+  jobBrief, jobCount, jobLines, jobTitle, markLine, nearestJob, pips, progressBridge, restOffer, restTake, runLine, statusLines, surpriseToast, tableLines,
+  workBrief, workCueOf, workLines, workToast, workWords, worthCue, worthWork, type Progress, type ProgressCue,
 } from './progress.ts'
 import { run, type CommandResult } from './terminal/commands.ts'
 import { offlineBridge, type TerminalBridge } from './terminal/bridge.ts'
@@ -1052,6 +1052,7 @@ test('what a step of the work came to, in words: under a check at the console, o
     marks: [{ skill: PILOTING, mark: 2, credits: 300 }],
     runBefore: 4, run: 5, runCredits: 37,
     levels: [{ level: 2, increase: true, boosts: [] }],
+    moved: 0b011,
   }
   assert.deepEqual(workLines(n), [
     '  run of 4: 20% more credits on this payout, +37',
@@ -1068,9 +1069,18 @@ test('what a step of the work came to, in words: under a check at the console, o
   const mark: GrindNews = { ...n, done: [], runCredits: 0, levels: [] }
   assert.deepEqual(workToast(mark), { title: 'Mark II in Piloting', body: '25 checks made in it. The mark\'s bounty: 300 credits.' })
   assert.deepEqual(workLines(mark), ['  mark II in Piloting (25 checks made in it): +300 credits'])
-  const plain: GrindNews = { done: [], marks: [], runBefore: 2, run: 3, runCredits: 15, levels: [] }
-  assert.deepEqual([worthWork(plain), worthWork(null), workToast(plain), workWords(plain), workCueOf(plain, 5), workCueOf(null, 5)], [false, false, null, '', null, null])
-  assert.deepEqual(workCueOf(one, 900), { text: 'Job done: Drive 2,500 m · +375 credits, +100 XP', at: 900 })
+  const plain: GrindNews = { done: [], marks: [], runBefore: 2, run: 3, runCredits: 15, levels: [], moved: 0 }
+  assert.deepEqual([worthWork(plain), worthWork(null), workToast(plain), workWords(plain), workBrief(plain), workCueOf(plain, 5), workCueOf(null, 5)], [false, false, null, '', '', null, null])
+  assert.deepEqual([workBrief(n), workBrief(mark)], ['Job done · +375 credits', 'Mark II · +300 credits'])
+  // The host's cue of the work: what moved last and when, what was done last and when; each step keeps what it did not change.
+  const first = workCueOf(one, 900)
+  assert.deepEqual(first, { moved: 0b011, movedAt: 900, text: 'Job done: Drive 2,500 m · +375 credits, +100 XP', brief: 'Job done · +375 credits', at: 900 })
+  assert.equal(workCueOf(plain, 950, first), first, 'a check that was no part of any job changes nothing')
+  assert.equal(workCueOf(null, 950, first), first)
+  const stretch: GrindNews = { ...plain, runCredits: 0, moved: 0b100 }
+  assert.deepEqual(workCueOf(stretch, 1000, first), { ...first, moved: 0b100, movedAt: 1000 }, 'a stretch moves the job in hand and leaves what was done')
+  assert.deepEqual(workCueOf(stretch, 1000), { moved: 0b100, movedAt: 1000, text: '', brief: '', at: -Infinity })
+  assert.deepEqual(workCueOf(mark, 1100, workCueOf(stretch, 1000)), { moved: 0b011, movedAt: 1100, text: 'Mark II in Piloting · +300 credits', brief: 'Mark II · +300 credits', at: 1100 })
   // Under a check, the work's lines come after the check's own and before the reroll's hint.
   const { p } = keeper()
   const c = p.earn('piloting')
@@ -1132,8 +1142,8 @@ test('the console: progress says the jobs and the run in one line, progress jobs
 test('the HUD: the job nearest its goal with its share, the run from two in a row, a job just done while it is fresh, and all of it in words for a screen reader', () => {
   const { p } = keeper()
   const idle = hudProgress(p, null, 0)
-  assert.deepEqual([idle.job, idle.jobShare, idle.run, idle.work], ['Walk: 0 of 300 m', 0, '', ''])
-  assert.equal(idle.jobSaid, 'Nearest job: Walk 300 m, 0 of 300 metres done')
+  assert.deepEqual([idle.job, idle.jobShare, idle.jobFresh, idle.run, idle.work, idle.workBrief], ['Walk: 0 of 300 m', 0, false, '', '', ''])
+  assert.equal(idle.jobSaid, 'Job: Walk 300 m, 0 of 300 metres done')
   assert.equal(idle.label, 'Level 1, 0 of 1,000 experience points, 150 credits, 1 hero point, 3 of 3 actions left this round, reaction ready', 'the standing\'s own label is the standing alone')
   assert.equal(hudProgress(p, null, 5), idle, 'nothing changed: the same object')
   for (let m = 0; m < 150; m += 5) p.travel(DEED.walk, 5)
@@ -1148,15 +1158,28 @@ test('the HUD: the job nearest its goal with its share, the run from two in a ro
   seal(p.record)
   const run = hudProgress(p, null, 10)
   assert.equal(run.run, 'Run 2')
-  assert.equal(run.jobSaid, 'Nearest job: Walk 300 m, 150 of 300 metres done. Run of 2: 10 percent more credits on the next check that pays')
-  const work = { text: 'Job done: Drive 1,000 m · +150 credits, +40 XP', at: 1000 }
+  assert.equal(run.jobSaid, 'Job: Walk 300 m, 150 of 300 metres done. Run of 2: 10 percent more credits on the next check that pays')
+  const work = { moved: 0, movedAt: -Infinity, text: 'Job done: Drive 1,000 m · +150 credits, +40 XP', brief: 'Job done · +150 credits', at: 1000 }
   const done = hudProgress(p, null, 1200, work)
-  assert.equal(done.work, work.text)
-  assert.match(done.jobSaid, /^Job done: Drive 1,000 m, 150 credits, 40 XP\. Nearest job: /)
+  assert.deepEqual([done.work, done.workBrief, done.jobFresh], [work.text, work.brief, false])
+  assert.match(done.jobSaid, /^Job done: Drive 1,000 m, 150 credits, 40 XP\. Job: /)
   assert.equal(hudProgress(p, null, 1000 + HUD_CUE_MS - 1, work).work, work.text)
   const stale = hudProgress(p, null, 1000 + HUD_CUE_MS, work)
-  assert.equal(stale.work, '', 'no longer fresh')
+  assert.deepEqual([stale.work, stale.workBrief], ['', ''], 'no longer fresh')
   assert.equal(stale.jobSaid, run.jobSaid)
+  // The job in hand is the one whose count last moved, not the one nearest its goal, and it is fresh for as long as a check is.
+  for (let m = 0; m < 100; m += 5) p.travel(DEED.drive, 5)
+  const driving = workCueOf(p.news(), 9000)
+  assert.equal(p.news(), null, 'a stretch is no check: the last check\'s news is not replaced')
+  assert.equal(driving, null)
+  const hand = { moved: 0b010, movedAt: 9000, text: '', brief: '', at: -Infinity }
+  const moving = hudProgress(p, null, 9100, hand)
+  assert.deepEqual([moving.job, moving.jobShare, moving.jobFresh, moving.work], ['Drive: 100 of 1,000 m', 0.1, true, ''])
+  assert.equal(moving.jobSaid, 'Job: Drive 1,000 m, 100 of 1,000 metres done. Run of 2: 10 percent more credits on the next check that pays')
+  const stopped = hudProgress(p, null, 9000 + HUD_CUE_MS, hand)
+  assert.deepEqual([stopped.job, stopped.jobFresh], ['Drive: 100 of 1,000 m', false], 'still the job in hand once the player stops, no longer fresh')
+  assert.equal(hudProgress(p, null, 9000 + HUD_CUE_MS + 50, hand), stopped, 'and the same object from then on')
+  assert.equal(hudProgress(p, null, 9200, { ...hand, moved: 0b1000 }).job, 'Walk: 150 of 300 m', 'a slot the board does not have falls back to the nearest')
   // A check made on a run says what the run added, beside what the check paid.
   const cue: ProgressCue = { degree: SUCCESS, skill: 1, xp: 40, credits: 150, hero: 0, bonus: 0, found: '', run: 3, extra: 22, at: 5000 }
   const paid = hudProgress(p, cue, 5000)
@@ -1168,6 +1191,11 @@ test('the HUD: the job nearest its goal with its share, the run from two in a ro
   assert.ok(n)
   assert.deepEqual([cueOf(c, 7, n).run, cueOf(c, 7, n).extra], [n.runCredits > 0 ? n.runBefore : 0, n.runCredits])
   assert.deepEqual([cueOf(c, 7).run, cueOf(c, 7).extra], [0, 0])
+  // The chime's caption names the run once it is one, as the raised chime does.
+  assert.equal(cueLabel(c, null), 'Piloting')
+  assert.equal(cueLabel(c, { ...n, runBefore: 1 }), 'Piloting')
+  assert.equal(cueLabel(c, { ...n, runBefore: 2 }), 'Piloting on a run of 2')
+  assert.equal(cueLabel(c, { ...n, runBefore: 10 }), 'Piloting on a run of 10')
 })
 
 test('the card: the three jobs with their counts and what each pays, how jobs go, the run, and each skill\'s marks', () => {
@@ -1203,9 +1231,10 @@ test('the work\'s text keeps the product\'s rules: nothing exclaimed, no urgency
   const lines: string[] = [...jobLines(p), ...tableLines().slice(-3), runLine(p.record), ...statusLines(p)]
   const take = (): void => {
     const v = cardOf(p), h = hudProgress(p, null, t.now, workCueOf(p.news(), t.now))
-    lines.push(...v.jobs.flatMap((j) => [j.title, j.count, j.pays, j.swap]), v.jobsNote, v.run, ...v.skills.map((k) => k.mark), ...v.ways, h.job, h.run, h.work, h.jobSaid)
-    const n = p.news()
-    if (n) { lines.push(...workLines(n), workWords(n)); const toast = workToast(n); if (toast) lines.push(toast.title, toast.body) }
+    lines.push(...v.jobs.flatMap((j) => [j.title, j.count, j.pays, j.swap]), v.jobsNote, v.run, ...v.skills.map((k) => k.mark), ...v.ways, h.job, h.run, h.work, h.workBrief, h.jobSaid)
+    const n = p.news(), c = p.last()
+    if (n) { lines.push(...workLines(n), workWords(n), workBrief(n)); const toast = workToast(n); if (toast) lines.push(toast.title, toast.body) }
+    if (n && c) lines.push(cueLabel(c, n))
   }
   take()
   for (let i = 0; i < 60; i++) {

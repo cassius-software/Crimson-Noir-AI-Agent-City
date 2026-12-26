@@ -1071,7 +1071,10 @@ let glowedAt = -Infinity
  * brings one soft ring in titanium (a warmer one, the palette's amber, for a critical success, which the words also
  * say): opacity alone, once, at most once a second, and none under reduced motion. Its dot is the operator's: crimson.
  * A bonus or a windfall on the payout turns the second line amber and is named in it ('Bonus ×2'); a find adds a
- * third line naming what was found, for as long as the check is fresh.
+ * third line naming what was found, for as long as the check is fresh. Under them, always, the work that repeats
+ * (02_Define_The_Rules/grind.ts): the job in hand with its count and a thin bar of its share done, the run beside it
+ * while there is one, and for as long as it is fresh the job just done or the mark just reached in white, in the
+ * job's own line, so the chip's size does not change for it. The bar is titanium: the crimson is the XP's.
  */
 function ProgressChip({ p, panel, muted, onOpen }: { p: HudProgress; panel: string; muted: string; onOpen?: () => void }) {
   const ring = useRef<HTMLSpanElement>(null)
@@ -1100,7 +1103,18 @@ function ProgressChip({ p, panel, muted, onOpen }: { p: HudProgress; panel: stri
       </span>
       {p.cue && <span aria-hidden className={`max-w-full truncate pl-4 font-medium ${p.bonus ? 'text-noir-amber' : muted}`} data-bonus={p.bonus || undefined}>{p.delta ? `${p.cueText} · ${p.delta}` : p.cueText}</span>}
       {p.cue && p.found && <span aria-hidden className="max-w-full truncate pl-4 font-medium text-white" data-found>Found: {p.found}</span>}
-      <span className="sr-only">{p.label}{onOpen ? '. Open your progress' : ''}</span>
+      {p.job && (
+        <span aria-hidden className="flex w-full max-w-full flex-col pl-4" data-hud="job" data-work={p.work ? '' : undefined}>
+          <span className={`flex max-w-full items-baseline gap-2 font-medium ${p.work ? 'text-white' : muted}`}>
+            <span className="min-w-0 truncate" data-job="line">{p.work || p.job}</span>
+            {p.run && !p.work && <span className="shrink-0 text-noir-titanium-100" data-job="run">{p.run}</span>}
+          </span>
+          <span className="mt-0.5 block h-0.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="job">
+            <span className="block h-full bg-noir-titanium-200" style={{ width: `${(p.jobShare * 100).toFixed(1)}%` }} />
+          </span>
+        </span>
+      )}
+      <span className="sr-only">{p.label}{p.jobSaid ? `. ${p.jobSaid}` : ''}{onOpen ? '. Open your progress' : ''}</span>
     </Chip>
   )
 }
@@ -1118,16 +1132,32 @@ function ProgressChip({ p, panel, muted, onOpen }: { p: HudProgress; panel: stri
  * minimap (the comment on the header says why), so while the strip stands there the status line steps aside for this
  * one (index.css, the rule on data-hud-row) and the header is no taller than it was without the standing. (A tap on
  * the header it stands in opens the progress card: the header's own button, in Hud.)
+ * The work that repeats (grind.ts) shares this box, since there is no room for a line of its own: the bar's row is two
+ * bars, the XP's in crimson and the job in hand's in titanium, and the line gives its place in turn, each for as long
+ * as it is fresh: to what a check paid first, then to a job just done or a mark just reached ('Job done · +150
+ * credits', in white), then to the job's count while it is moving ('Drive: 1,175 of 2,500 m', so it is seen ticking
+ * up while the player drives or walks), and back to the standing once the player stops.
  */
 function WalletLine({ p, muted }: { p: HudProgress; muted: string }) {
   const paid = p.cue !== null && p.delta !== ''
+  const done = !paid && p.workBrief !== ''
+  const moving = !paid && !done && p.jobFresh && p.job !== ''
+  const tone = paid ? (p.cue === 'critical' || p.bonus ? 'text-noir-amber' : 'text-white') : done ? 'text-white' : muted
   return (
-    <div className="mt-0.5 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined} data-bonus={(paid && p.bonus) || undefined}>
-      <div aria-hidden className={`truncate ${paid ? (p.cue === 'critical' || p.bonus ? 'text-noir-amber' : 'text-white') : muted}`}>{paid ? (p.bonus ? `${p.bonus} ${p.delta}` : p.delta) : p.brief}</div>
-      <div aria-hidden className="mt-0.5 h-0.5 w-full overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">
-        <div className="h-full bg-noir-crimson" style={{ width: `${(p.xp * 100).toFixed(1)}%` }} />
+    <div className="mt-0.5 max-w-full text-[11px] leading-tight font-semibold tabular-nums" data-hint="wallet" data-cue={p.cue ?? undefined} data-bonus={(paid && p.bonus) || undefined}
+      data-line={paid ? 'paid' : done ? 'done' : moving ? 'job' : 'standing'}>
+      <div aria-hidden className={`truncate ${tone}`}>{paid ? (p.bonus ? `${p.bonus} ${p.delta}` : p.delta) : done ? p.workBrief : moving ? p.job : p.brief}</div>
+      <div aria-hidden className="mt-0.5 flex w-full gap-1">
+        <div className="h-0.5 min-w-0 flex-1 overflow-hidden rounded-full bg-noir-divider" data-wallet="xp">
+          <div className="h-full bg-noir-crimson" style={{ width: `${(p.xp * 100).toFixed(1)}%` }} />
+        </div>
+        {p.job && (
+          <div className="h-0.5 min-w-0 flex-1 overflow-hidden rounded-full bg-noir-divider" data-wallet="job">
+            <div className="h-full bg-noir-titanium-200" style={{ width: `${(p.jobShare * 100).toFixed(1)}%` }} />
+          </div>
+        )}
       </div>
-      <span className="sr-only">{p.label}</span>
+      <span className="sr-only">{p.label}{p.jobSaid ? `. ${p.jobSaid}` : ''}</span>
     </div>
   )
 }

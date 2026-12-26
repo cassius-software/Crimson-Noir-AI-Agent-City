@@ -132,14 +132,21 @@ export interface HudProgress {
   cueAt: number
   /** Ms since the fresh check; Infinity with no cue. */
   cueAge: number
-  /** The job nearest its goal, in the HUD's width ('Drive: 1,175 of 2,500 m'), and its share done, 0 to 1; '' and 0 with no board. */
+  /**
+   * The job in hand (the one whose count last moved; the one nearest its goal before any has), in the HUD's width
+   * ('Drive: 1,175 of 2,500 m'), and its share done, 0 to 1; '' and 0 with no board. `jobFresh` while its count moved
+   * just now: a phone's header then shows it in place of the standing.
+   */
   job: string
   jobShare: number
+  jobFresh: boolean
   /** The run while it adds to the next check that pays ('Run 3'); '' under two in a row. */
   run: string
   /** A job just done or a mark just reached, while it is fresh ('Job done: Drive 1,000 m · +150 credits, +40 XP'); '' with none. */
   work: string
-  /** The three above in full words for a screen reader ('Nearest job: Drive 2,500 m, 1,175 of 2,500 metres done. Run of 3: …'); '' with no board. */
+  /** The same in a phone header's width, the first of them alone ('Job done · +150 credits'); '' with none. */
+  workBrief: string
+  /** The job, the run and what was just done in full words for a screen reader ('Job: Drive 2,500 m, 1,175 of 2,500 metres done. Run of 3: …'); '' with no board. */
   jobSaid: string
 }
 

@@ -34,7 +34,8 @@ export type SoundPhase = 'start' | 'change' | 'stop'
  * label, a peer's name, a ping's label, the title of the skill a chime confirms or what it refused), `agent` the
  * speaker's number, and `detail` the kind's own word: engine 'approaching' | 'passing' | 'up' | 'down' | 'idle' |
  * 'starting' | 'door' | 'crackle' | 'air', tyres 'squeal' (their roll has none), murmur
- * 'quiet' | 'busy', walk-signal 'ns' | 'ew', speech 'muffled' | 'clear', chime 'success' | 'critical' | 'refused'.
+ * 'quiet' | 'busy', walk-signal 'ns' | 'ew', speech 'muffled' | 'clear', chime 'success' | 'critical' | 'refused' |
+ * 'job' (a job done or a mark reached: its label is the whole of what it says).
  */
 export interface CaptionEvent {
   kind: SoundKind
@@ -228,6 +229,7 @@ export function soundText(e: CaptionEvent): string {
       return e.label ? `[ping: ${e.label}]` : '[ping]'
     case 'chime': {
       if (e.phase === 'stop') return ''
+      if (e.detail === 'job') return `[chime: ${e.label || 'job done'}]`
       const degree = e.detail === 'critical' ? 'critical success' : e.detail === 'refused' ? 'refused' : 'success'
       return e.label ? `[chime: ${e.label}, ${degree}]` : `[chime: ${degree}]`
     }

@@ -381,12 +381,12 @@ const jobPays = (credits: number, xp: number): string => `+${grouped(credits)} c
 const markName = (mark: number): string => `mark ${MARK_NUMERAL[mark - 1] ?? String(mark)}`
 
 /**
- * The job the HUD shows: the one nearest its goal (the first of those level), so the bar on screen is always the one
- * that fills soonest. Null only for a board with no job, which the keeper never leaves.
+ * The job nearest its goal (the first of those level) among the slots in `among` (bits, bit 0 the first job; every
+ * slot by default): the bar that fills soonest. Null for no job there, which over every slot the keeper never leaves.
  */
-export function nearestJob(rec: ProgressRecord): Job | null {
+export function nearestJob(rec: ProgressRecord, among = -1): Job | null {
   let best: Job | null = null
-  for (const j of boardOf(rec)) if (j && (best === null || j.at * best.goal > best.at * j.goal)) best = j
+  for (const j of boardOf(rec)) if (j && (among & (1 << j.slot)) !== 0 && (best === null || j.at * best.goal > best.at * j.goal)) best = j
   return best
 }
 
@@ -410,6 +410,13 @@ const markWords = (m: { skill: number; mark: number; credits: number }): string 
 
 /** A job done or a mark reached, as one line for the HUD: 'Job done: Drive 1,000 m · +150 credits, +40 XP'. '' for neither. */
 export const workWords = (n: GrindNews): string => [...n.done.map(doneWords), ...n.marks.map(markWords)].join(' · ')
+
+/** The same in a phone header's width, the first of them alone: 'Job done · +150 credits', 'Mark II · +300 credits'. '' for neither. */
+export function workBrief(n: GrindNews): string {
+  const d = n.done[0], m = n.marks[0]
+  if (d) return `Job done · +${grouped(d.credits)} credits`
+  return m ? `${markName(m.mark)[0].toUpperCase()}${markName(m.mark).slice(1)} · +${grouped(m.credits)} credits` : ''
+}
 
 /**
  * The toast for a job done or a mark reached, or null for neither: what it was and what it paid, and that the board
@@ -647,16 +654,41 @@ export interface ProgressCue {
 }
 
 /**
- * A job just done or a mark just reached, as the host keeps it beside the check's cue: its one line (workWords) and
- * when, on the clock hudProgress gets as `now`.
+ * What the host keeps of the work beside the check's cue, on the clock hudProgress gets as `now`: the jobs whose count
+ * last moved (bits, as GrindNews.moved; 0 before any has) and when, which is the work in hand, and the last job done
+ * or mark reached as one line (workWords), the same in a phone header's width (workBrief), and when.
  */
 export interface WorkCue {
+  readonly moved: number
+  readonly movedAt: number
   readonly text: string
+  readonly brief: string
   readonly at: number
 }
 
-/** The work's cue for news `n` at `at`, or null when it finished no job and reached no mark. */
-export const workCueOf = (n: GrindNews | null, at: number): WorkCue | null => (worthWork(n) ? Object.freeze({ text: workWords(n), at }) : null)
+/**
+ * The work's cue after news `n` at `at`, from the one before it (`was`). The same object when the step moved no job,
+ * finished none and reached no mark, so a check that was no part of any job changes nothing on the HUD's job line.
+ */
+export function workCueOf(n: GrindNews | null, at: number, was: WorkCue | null = null): WorkCue | null {
+  if (!n) return was
+  const did = worthWork(n)
+  if (n.moved === 0 && !did) return was
+  return Object.freeze({
+    moved: n.moved !== 0 ? n.moved : was?.moved ?? 0,
+    movedAt: n.moved !== 0 ? at : was?.movedAt ?? Number.NEGATIVE_INFINITY,
+    text: did ? workWords(n) : was?.text ?? '',
+    brief: did ? workBrief(n) : was?.brief ?? '',
+    at: did ? at : was?.at ?? Number.NEGATIVE_INFINITY,
+  })
+}
+
+/**
+ * What a check's chime is called in its caption: the skill, and the run it was made on once that is a run
+ * ('Piloting on a run of 3'), so the caption says what the raised chime says.
+ */
+export const cueLabel = (c: Check, n: GrindNews | null): string =>
+  n && n.runBefore >= RUN_SHOWN ? `${SKILL_TITLE[c.skill]} on a run of ${n.runBefore}` : SKILL_TITLE[c.skill]
 
 /** How long a check stays fresh on the HUD, ms: its words shown, and the phone's chip up. */
 export const HUD_CUE_MS = 4000
@@ -697,7 +729,8 @@ export function surpriseToast(c: Check): { title: string; body: string } | null 
 const sameCue = (a: ProgressCue | null, b: ProgressCue | null): boolean =>
   a === b || (a !== null && b !== null && a.at === b.at && a.degree === b.degree && a.skill === b.skill && a.xp === b.xp && a.credits === b.credits && a.hero === b.hero &&
     a.bonus === b.bonus && a.found === b.found && a.run === b.run && a.extra === b.extra)
-const sameWork = (a: WorkCue | null, b: WorkCue | null): boolean => a === b || (a !== null && b !== null && a.at === b.at && a.text === b.text)
+const sameWork = (a: WorkCue | null, b: WorkCue | null): boolean =>
+  a === b || (a !== null && b !== null && a.at === b.at && a.text === b.text && a.brief === b.brief && a.moved === b.moved && a.movedAt === b.movedAt)
 
 /** What the chip was last built from, per keeper, so a HUD tick with nothing new builds no strings. */
 interface HudMemo {
@@ -706,6 +739,7 @@ interface HudMemo {
   readonly fresh: boolean
   readonly work: WorkCue | null
   readonly worked: boolean
+  readonly inHand: boolean
   readonly out: HudProgress
 }
 const memos = new WeakMap<Progress, HudMemo>()
@@ -720,19 +754,23 @@ const SHOWN = [
  * ◆◆◇ ↺', then ' · prepared +2' while a rest at home adds to checks), the same in a phone header's width (`brief`,
  * the level and the credits, with the XP as a share for its bar), the same in full words for a screen reader,
  * and the fresh check (`cue`, made within HUD_CUE_MS of `now`): which degree, in which skill, and what it paid. Runs
- * the round clock first, so the pips refill on their own. With them goes the work that repeats: the job nearest its
- * goal with its share done, the run while it adds, and a job just done or a mark just reached (`work`, fresh as a
- * check is). Returns the same object while nothing it shows has changed, so calling it at the HUD's cadence costs a
- * few comparisons.
+ * the round clock first, so the pips refill on their own. With them goes the work that repeats: the job in hand with
+ * its share done (the one whose count last moved, by `work`; the one nearest its goal before any has), whether it
+ * moved just now (`jobFresh`, fresh as a check is: a phone's header shows the job's count in place of the standing
+ * for that long, so the count is seen ticking while the player drives or walks), the run while it adds, and a job
+ * just done or a mark just reached. Returns the same object while nothing it shows has changed, so calling it at the
+ * HUD's cadence costs a few comparisons.
  */
 export function hudProgress(p: Progress, cue: ProgressCue | null, now: number, work: WorkCue | null = null): HudProgress {
   p.round()
   const rec = p.record
   const age = cue === null ? Infinity : Math.max(0, now - cue.at)
   const fresh = cue !== null && cue.degree >= SUCCESS && age < HUD_CUE_MS
-  const worked = work !== null && Math.max(0, now - work.at) < HUD_CUE_MS
+  const worked = work !== null && work.text !== '' && Math.max(0, now - work.at) < HUD_CUE_MS
+  const inHand = work !== null && work.moved !== 0 && Math.max(0, now - work.movedAt) < HUD_CUE_MS
   const memo = memos.get(p)
-  if (memo && memo.fresh === fresh && memo.worked === worked && sameCue(memo.cue, cue) && sameWork(memo.work, work) && SHOWN.every((at, i) => memo.words[i] === rec[at])) {
+  if (memo && memo.fresh === fresh && memo.worked === worked && memo.inHand === inHand && sameCue(memo.cue, cue) && sameWork(memo.work, work) &&
+    SHOWN.every((at, i) => memo.words[i] === rec[at])) {
     return fresh ? Object.freeze({ ...memo.out, cueAge: age }) : memo.out
   }
   const level = rec[AT.level]
@@ -751,14 +789,14 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number, w
     `reaction ${reactionLeft(rec) ? 'ready' : 'spent'}`,
     ...(prep > 0 ? [`prepared: ${prep} added to every check`] : []),
   ].join(', ')
-  const job = nearestJob(rec)
+  const job = (work !== null && work.moved !== 0 ? nearestJob(rec, work.moved) : null) ?? nearestJob(rec)
   const run = rec[AT.run]
   const did = worked ? work.text : ''
   // The work in full words, for a screen reader, apart from the standing's own label: what was just done, the job
-  // nearest its goal, and the run.
+  // in hand, and the run.
   const jobSaid = [
     did ? did.replace(/ · /g, ', ').replace(/\+/g, '') : '',
-    job ? `Nearest job: ${jobTitle(job)}, ${jobCount(job).replace(/ m$/, ' metres')} done` : '',
+    job ? `Job: ${jobTitle(job)}, ${jobCount(job).replace(/ m$/, ' metres')} done` : '',
     run >= RUN_SHOWN ? `Run of ${run}: ${runAdds(run)} percent more credits on the next check that pays` : '',
   ].filter(Boolean).join('. ')
   let cueText = ''
@@ -797,10 +835,12 @@ export function hudProgress(p: Progress, cue: ProgressCue | null, now: number, w
     job: job ? jobBrief(job) : '',
     jobShare: job ? Math.min(1, Math.max(0, job.at / job.goal)) : 0,
     run: run >= RUN_SHOWN ? `Run ${run}` : '',
+    jobFresh: inHand,
     work: did,
+    workBrief: worked ? work.brief : '',
     jobSaid,
   })
-  memos.set(p, { words: Int32Array.from(SHOWN, (at) => rec[at]), cue, fresh, work, worked, out })
+  memos.set(p, { words: Int32Array.from(SHOWN, (at) => rec[at]), cue, fresh, work, worked, inHand, out })
   return out
 }
 

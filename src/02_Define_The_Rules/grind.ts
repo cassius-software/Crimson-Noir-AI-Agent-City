@@ -208,6 +208,8 @@ export interface GrindNews {
   readonly runCredits: number
   /** Levels the jobs' XP brought. */
   readonly levels: readonly LevelUp[]
+  /** The slots whose count this step moved, as bits (bit 0 the first job), one it finished included. */
+  readonly moved: number
 }
 
 /** How many marks `uses` lifetime checks in a skill have reached (0 to MARK_AT.length). */
@@ -244,8 +246,8 @@ function finish(rec: ProgressRecord, done: JobDone[], levels: LevelUp[]): void {
   }
 }
 
-const news = (done: JobDone[], marks: MarkUp[], runBefore: number, run: number, runCredits: number, levels: LevelUp[]): GrindNews =>
-  Object.freeze({ done: Object.freeze(done), marks: Object.freeze(marks), runBefore, run, runCredits, levels: Object.freeze(levels) })
+const news = (done: JobDone[], marks: MarkUp[], runBefore: number, run: number, runCredits: number, levels: LevelUp[], moved: number): GrindNews =>
+  Object.freeze({ done: Object.freeze(done), marks: Object.freeze(marks), runBefore, run, runCredits, levels: Object.freeze(levels), moved })
 
 /**
  * `metres` more driven (`deed` DEED.drive) or walked (DEED.walk) by the operator's own hands or feet: every job that
@@ -255,18 +257,18 @@ const news = (done: JobDone[], marks: MarkUp[], runBefore: number, run: number, 
 export function travel(rec: ProgressRecord, deed: number, metres: number): GrindNews | null {
   if (!(Number.isInteger(metres) && metres > 0)) return null
   const kind = deed === DEED.drive ? JOB.drive : deed === DEED.walk ? JOB.walk : -1
-  let moved = false
+  let moved = 0
   for (let i = 0; i < JOB_SLOTS; i++) {
     const j = jobOf(rec, i)
     if (!j || j.kind !== kind || j.at >= j.goal) continue
     rec[AT.jobAt + i] = Math.min(j.goal, j.at + metres)
-    moved = true
+    moved |= 1 << i
   }
-  if (!moved) return null
+  if (moved === 0) return null
   const done: JobDone[] = [], levels: LevelUp[] = []
   finish(rec, done, levels)
   seal(rec)
-  return news(done, [], rec[AT.run], rec[AT.run], 0, levels)
+  return news(done, [], rec[AT.run], rec[AT.run], 0, levels, moved)
 }
 
 /** A check's first roll, kept by whoever may reroll it: whether it paid, and the run it was made on. */
@@ -300,6 +302,7 @@ export function afterCheck(rec: ProgressRecord, c: Check, first: FirstRoll | nul
   const paid = c.degree >= SUCCESS
   const done: JobDone[] = [], marks: MarkUp[] = [], levels: LevelUp[] = []
   const held = clampInt(rec[AT.run] | 0, 0, RUN_MAX)
+  const was = [rec[AT.jobAt], rec[AT.jobAt + 1], rec[AT.jobAt + 2]]
   let runBefore = held, runCredits = 0
   if (c.reroll) {
     runBefore = first ? clampInt(first.runBefore | 0, 0, RUN_MAX) : held
@@ -328,9 +331,11 @@ export function afterCheck(rec: ProgressRecord, c: Check, first: FirstRoll | nul
   let extra = runCredits
   for (const m of marks) extra += m.credits
   if (extra > 0) grant(rec, 0, extra)
+  let moved = 0
+  for (let i = 0; i < JOB_SLOTS; i++) if (rec[AT.jobAt + i] !== was[i]) moved |= 1 << i
   finish(rec, done, levels)
   seal(rec)
-  return news(done, marks, runBefore, rec[AT.run], runCredits, levels)
+  return news(done, marks, runBefore, rec[AT.run], runCredits, levels, moved)
 }
 
 /**
