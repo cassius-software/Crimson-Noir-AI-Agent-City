@@ -21,12 +21,15 @@ export type MemoryAsk =
   | { readonly kind: 'forget' }
   | { readonly kind: 'recall' }
 
-/** The words as the patterns read them: one line, plain apostrophes, no mark at either end (their case is kept: a note is the person's own words). */
-const plain = (text: string): string =>
+/**
+ * The words as the patterns read them: one line, plain apostrophes, no mark at either end (their case is kept: a note
+ * is the person's own words). screenAsk.ts reads its questions the same way.
+ */
+export const plain = (text: string): string =>
   text.slice(0, 1024).normalize('NFKC').replace(/[’‘`´ʼ′]/g, "'").replace(/\s+/g, ' ').trim().replace(/^[\s"'“”.,;:!?…-]+|[\s"'“”.,;:!?…-]+$/g, '')
 
-/** How a sentence to Sloane may open before it says what it wants: her name, a please, a "can you". */
-const LEAD = String.raw`(?:(?:hey |hi |ok |okay )?sloane[,:]? )?(?:please |pls )?(?:(?:can|could|would|will) (?:you|u) (?:please |pls )?)?`
+/** How a sentence to Sloane may open before it says what it wants: her name, a please, a "can you" (the source of a pattern, for screenAsk.ts too). */
+export const LEAD = String.raw`(?:(?:hey |hi |ok |okay )?sloane[,:]? )?(?:please |pls )?(?:(?:can|could|would|will) (?:you|u) (?:please |pls )?)?`
 /**
  * Keep a note. With "that" (or a colon) anything may follow: "remember that the harbour is my favourite", "keep in mind
  * that ...", "don't forget that ...", "note that ...", "remember this: ...". Without it the note must open in the first

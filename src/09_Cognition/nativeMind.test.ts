@@ -178,6 +178,9 @@ test('the request: exactly the runner\'s fields, the same two messages every pro
   assert.equal(s.sent[1].maxTokens, ANSWER_TOKENS, 'the usual cap without the host\'s')
   await createNativeMind({ host: s.host, maxTokens: () => 512.5 }).answer(req(), () => {})
   assert.equal(s.sent[2].maxTokens, ANSWER_TOKENS, 'and in place of one the runner could not read')
+  // The app's model runs on this device: it is sent what is kept here (operator.ts AnswerRequest homePrompt).
+  await b.answer(req({ talk: true, homePrompt: 'hi, with what is kept here' }), () => {})
+  assert.deepEqual(s.sent[3].messages, [{ role: 'system', content: TALK_PROMPT }, { role: 'user', content: 'hi, with what is kept here' }])
   assert.notEqual(s.sent[0].id, s.sent[1].id)
   await assert.rejects(createNativeMind({ host: null }).answer(req(), () => {}), (e: unknown) => e instanceof CognitionError && e.code === 'offline' && e.message === NO_RUNNER)
 })

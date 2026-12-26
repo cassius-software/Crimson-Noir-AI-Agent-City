@@ -36,7 +36,7 @@ import { run as shell } from '../07_Execute_Actions/terminal/commands.ts'
 import { TaskRouter, type SwarmSource } from '../08_Swarm/taskRouter.ts'
 import {
   ANSWER_MIN_TOKENS, ANSWER_TOKENS, BASE_REALITY, BYTES_MAX, CONTEXT_MAX, CONTEXT_TOKENS, CognitionError, chat, contextOf, createLocalCompute, DEFAULT_API, DEFAULT_MODEL, DEFAULT_SERVER, generate, installedModels, installedSizes, loopbackServer,
-  placementOf, promptHash, sentence, systemFor, systemPrompt, TALK_PROMPT, type FetchLike,
+  placementOf, promptHash, promptHere, sentence, systemFor, systemPrompt, TALK_PROMPT, type FetchLike,
 } from './localCompute.ts'
 
 // ---------------------------------------------------------------- helpers
@@ -212,6 +212,21 @@ test('a server on this machine is sent the talk prompt for a conversation, and t
   assert.equal(a.promptHash, promptHash(TALK_PROMPT))
   await mind.answer({ tethers: [], prompt: 'make it night', signal: new AbortController().signal }, () => {})
   assert.equal(JSON.parse(String(calls[1].init?.body)).system, systemPrompt([]), 'not a conversation: as it was')
+})
+
+test('a request that says more to a model on this device: a server here is sent it, a model Ollama runs on its own cloud never', async () => {
+  const signal = new AbortController().signal
+  const ask = { tethers: [], prompt: 'what any model may be sent', homePrompt: 'with what is kept on this device', signal, talk: true }
+  const { f, calls } = fakeFetch(() => streamed(SAMPLE))
+  const mind = createLocalCompute({ fetch: f })
+  await mind.answer(ask, () => {})
+  assert.equal(JSON.parse(String(calls[0].init?.body)).prompt, 'with what is kept on this device')
+  for (const away of ['gpt-oss:120b-cloud', 'kimi-k3:cloud']) {
+    mind.setModel(away)
+    await mind.answer(ask, () => {})
+    assert.equal(JSON.parse(String(calls.at(-1)?.init?.body)).prompt, 'what any model may be sent', away)
+  }
+  assert.equal(promptHere({ prompt: 'p' }), 'p', 'nothing more to say here: the prompt as it is')
 })
 
 test('the system prompt carries what each bound person remembers, oldest first, and nothing of anyone else', () => {

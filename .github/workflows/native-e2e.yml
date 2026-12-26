@@ -57,6 +57,7 @@ on:
       - src/06_Make_Decisions/dispatch.ts
       - src/06_Make_Decisions/intent.ts
       - src/06_Make_Decisions/keepsake.ts
+      - src/06_Make_Decisions/screenAsk.ts
       - src/07_Execute_Actions/desktopShell.ts
       - src/07_Execute_Actions/onboarding/screenNow.ts
       - src/07_Execute_Actions/onboarding/voice.ts
@@ -112,6 +113,7 @@ on:
       - src/06_Make_Decisions/dispatch.ts
       - src/06_Make_Decisions/intent.ts
       - src/06_Make_Decisions/keepsake.ts
+      - src/06_Make_Decisions/screenAsk.ts
       - src/07_Execute_Actions/desktopShell.ts
       - src/07_Execute_Actions/onboarding/screenNow.ts
       - src/07_Execute_Actions/onboarding/voice.ts

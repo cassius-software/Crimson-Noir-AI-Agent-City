@@ -234,6 +234,14 @@ export interface AnswerRequest {
    */
   talk?: boolean
   /**
+   * The prompt as a model on this device is sent it, where that says more than `prompt`: Sloane's conversation with
+   * what she keeps of the person (onboarding/voice.ts sloaneChat), which stays on this device. The providers whose model
+   * runs here send it (09_Cognition/localCompute.ts promptHere); the gateway to the Claude API sends `prompt`, and so
+   * would any that does not know this field, so a slip can only leave the notes out, never send them away. Absent:
+   * `prompt` is all there is.
+   */
+  homePrompt?: string
+  /**
    * This request's own phase until its first word, as the model in this page reports it (09_Cognition/inPage.ts: its
    * turn behind another answer, its load, the share of the prompt read), and null once the first word comes or the
    * request ends. Only that provider reports one; a listener that throws costs the answer nothing. Absent: none.

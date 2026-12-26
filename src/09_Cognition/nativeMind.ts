@@ -26,7 +26,7 @@
  */
 import type { Answer, AnswerRequest, Mind, Piece } from '../07_Execute_Actions/operator.ts'
 import { WAITING } from './inPage.ts'
-import { ANSWER_TOKENS, CognitionError, FIRST_PIECE_MS, promptHash, STALL_MS, systemFor } from './localCompute.ts'
+import { ANSWER_TOKENS, CognitionError, FIRST_PIECE_MS, promptHash, promptHere, STALL_MS, systemFor } from './localCompute.ts'
 
 /** One message of the conversation (wire.json "request"). */
 export interface NativeMessage { role: 'system' | 'user' | 'assistant'; content: string }
@@ -395,7 +395,7 @@ export function createNativeMind(d: NativeDeps): NativeMind {
       try {
         // The runner reads the cap as a whole number (u32): anything else would be refused, so the usual cap goes.
         const cap = d.maxTokens?.() ?? ANSWER_TOKENS
-        const sent: GenRequest = { id, messages: [{ role: 'system', content: system }, { role: 'user', content: req.prompt }], maxTokens: Number.isSafeInteger(cap) && cap > 0 && cap < 2 ** 32 ? cap : ANSWER_TOKENS, think: false }
+        const sent: GenRequest = { id, messages: [{ role: 'system', content: system }, { role: 'user', content: promptHere(req) }], maxTokens: Number.isSafeInteger(cap) && cap > 0 && cap < 2 ** 32 ? cap : ANSWER_TOKENS, think: false }
         const r = await race(Promise.resolve().then(() => host.generate(sent, onEvent)), stop)
         const o = (typeof r === 'object' && r !== null ? r : {}) as { [k: string]: unknown }
         cost = costOf(o) ?? cost

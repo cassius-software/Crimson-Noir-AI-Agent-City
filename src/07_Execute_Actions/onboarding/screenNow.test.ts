@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { SipocSnapshot } from '../../05_Observe_Environment/telemetry.ts'
-import { FRAMED_COUNTS, cityCounts, figuresIn, groundedLine, nowLine, screenNow, settled, ungrounded, type ScreenNow } from './screenNow.ts'
+import { FRAMED_COUNTS, cityCounts, factLine, figuresIn, groundedLine, nowLine, screenNow, settled, ungrounded, type ScreenNow } from './screenNow.ts'
 
 /** The parts of the HUD's snapshot the block reads, as a street at night would give them. */
 const snapshot = (over: { mode?: 'foot' | 'vehicle'; speedKmh?: number; working?: number; district?: string; auto?: boolean; fps?: number } = {}): SipocSnapshot => ({
@@ -69,6 +69,48 @@ test('groundedLine: the same facts in the page\'s own words, which the check its
     assert.equal(ungrounded(groundedLine(NIGHT), NIGHT, '', asked), null, asked)
     assert.equal(ungrounded(groundedLine({ ...NIGHT, onFoot: false, speedKmh: 48 }), { ...NIGHT, onFoot: false, speedKmh: 48 }, '', asked), null, asked)
   }
+})
+
+test('factLine: each plain question answered in one sentence from the list, which the check itself passes', () => {
+  const said: [Parameters<typeof factLine>[0], string][] = [
+    [['time'], 'It is 21:40 in the city.'],
+    [['place'], 'You are on foot at Harbour · 3rd Ave & 5th St.'],
+    [['people'], 'There are 1,204 people in the city right now.'],
+    [['vehicles'], 'There are 96 vehicles in the streets right now.'],
+    [['waiting'], 'There are 27 people waiting at lights in the city right now.'],
+    [['crossing'], 'There are 9 people on crosswalks in the city right now.'],
+    [['working'], 'There are 320 people at work indoors in the city right now.'],
+    [['busy'], 'There are 1,204 people in the city and 96 vehicles in the streets right now.'],
+    [['speed'], 'You are on foot, and your screen shows a speed only at the wheel.'],
+    [['quality'], 'The picture quality is Ultra, chosen automatically.'],
+    [['frames'], 'The picture runs at 58 frames a second.'],
+    [['model'], 'When we talk, my words come from the model site-model.gguf, which runs on this device.'],
+    [['time', 'people'], 'It is 21:40 in the city. There are 1,204 people in the city right now.'],
+  ]
+  for (const [facts, line] of said) {
+    assert.equal(factLine(facts, NIGHT), line)
+    for (const asked of ['', 'how many people are in the city?', 'what time is it?']) assert.equal(ungrounded(line, NIGHT, '', asked), null, `${line} (${asked})`)
+  }
+  // At the wheel, a tier the person chose, a model that runs elsewhere.
+  const car: ScreenNow = { ...NIGHT, onFoot: false, speedKmh: 48, auto: false, model: 'claude-opus-5-5', local: false }
+  assert.equal(factLine(['speed'], car), 'You are driving at 48 km/h.')
+  assert.equal(factLine(['place'], car), 'You are driving at Harbour · 3rd Ave & 5th St.')
+  assert.equal(factLine(['quality'], car), 'The picture quality is Ultra.')
+  assert.equal(factLine(['model'], car), 'When we talk, my words come from the model claude-opus-5-5.')
+  // One and none, in plain words.
+  const quiet: ScreenNow = { ...NIGHT, people: 1, vehicles: 0, waiting: 1, crossing: 0, working: 1, fps: 1 }
+  assert.equal(factLine(['busy'], quiet), 'There is 1 person in the city and no vehicles in the streets right now.')
+  assert.equal(factLine(['waiting'], quiet), 'There is 1 person waiting at a light in the city right now.')
+  assert.equal(factLine(['crossing'], quiet), 'There are no people on crosswalks in the city right now.')
+  assert.equal(factLine(['crossing'], { ...quiet, crossing: 1 }), 'There is 1 person on a crosswalk in the city right now.')
+  assert.equal(factLine(['frames'], quiet), 'The picture runs at 1 frame a second.')
+  // A region with no workplaces to count says so, and never a zero.
+  assert.equal(factLine(['working'], { ...NIGHT, working: null }), 'Your screen holds no count of people at work indoors in this region.')
+  // What the screen does not hold yet is not made up: the question goes on to the conversation, whole.
+  assert.equal(factLine(['model'], { ...NIGHT, model: null }), null)
+  assert.equal(factLine(['frames'], { ...NIGHT, fps: 0 }), null)
+  assert.equal(factLine(['time', 'model'], { ...NIGHT, model: null }), null)
+  assert.equal(factLine([], NIGHT), null)
 })
 
 test('cityCounts: the one list of the city\'s counts, in one order with their words, and every one of them is hers to say', () => {
@@ -132,12 +174,17 @@ test('figuresIn: digits go on into the words after them, and a stop or a comma e
   assert.deepEqual(figuresIn('two hundred and people').numbers, [200], 'an "and" with no number after it joins nothing')
 })
 
-test('settled: a number at the very end of a reply still arriving is held back until what follows shows what it is', () => {
+test('settled: a figure of a reply still arriving is held back until its clause ends and says what it counts', () => {
   const steps: [string, string][] = [
     ['There are two hundred', 'There are'], ['There are two hundred and', 'There are'], ['There are two hundred and four', 'There are'],
-    ['There are two hundred and four people', 'There are two hundred and four people'],
-    ['It is 3', 'It is'], ['It is 3 pm', 'It is 3 pm'], ['It is 9:40', 'It is'], ['About 5', 'About'], ['About 5 thousand', 'About'], ['About 5 thousand people', 'About 5 thousand people'],
-    ['1,204 people and 96', '1,204 people and'], ['one thousand two hundred and thirty', ''],
+    // "27 people" may go on to "waiting at lights": it is not judged, or shown, before the clause is whole.
+    ['There are 27 people', 'There are'], ['There are 27 people waiting at', 'There are'], ['There are 27 people waiting at lights.', 'There are 27 people waiting at lights.'],
+    ['It is 3', 'It is'], ['It is 3 pm', 'It is'], ['It is 3 pm.', 'It is 3 pm.'], ['It is 9:40', 'It is'], ['About 5 thousand people', 'About'], ['About 5 thousand people,', 'About 5 thousand people,'],
+    ['Dozens of', ''], ['one thousand two hundred and thirty', ''],
+    // A word that opens another clause ends the one before it, and what follows is held in its turn.
+    ['1,204 people and', '1,204 people and'], ['1,204 people and 96', '1,204 people and'], ['1,204 people and 96 vehicles out', '1,204 people and'], ['There are 96 cars but', 'There are 96 cars but'],
+    // Only the clause still open is held.
+    ['It is 21:40, and 9 people are', 'It is 21:40, and'],
     // A stop or a comma closes the number: nothing is held.
     ['About 5,000.', 'About 5,000.'], ['It is 3,', 'It is 3,'], ['Sixteen!', 'Sixteen!'],
     // Words that are no number are never held, an "and" after one among them.
@@ -206,6 +253,40 @@ test('ungrounded: ordinary talk is left alone, and a question that asks for a fi
   // A figure the person said, or one she was let say before, is hers to repeat.
   assert.equal(ungrounded('Twenty-five agents it is: ask me to send them.', NIGHT, 'Person: can you send 25 agents to the lab?', 'can you send 25 agents to the lab?'), null)
   assert.equal(ungrounded('As I said, 1,204 people.', { ...NIGHT, people: 1300 }, 'Person: how many people?\nSloane: There are 1,204 people out.\nPerson: how many again?', 'how many again?'), null)
+})
+
+test('ungrounded: a number said of something must be that thing\'s count, not another\'s on the list', () => {
+  // The list's own numbers said of the wrong thing are as wrong as made-up ones.
+  for (const [reply, stray] of [
+    ['There are 1,204 vehicles in the city.', 1204], ['There are 96 people in the city.', 96], ['About 320 people are waiting at the lights.', 320], ['27 people are working indoors.', 27],
+    ['There are currently 320 people in the city.', 320], ['The city has a population of 96.', 96], ['Vehicles: 1,204.', 1204], ['You are getting 96 frames a second.', 96], ['Your frame rate is 27 fps.', 27],
+    ['There are 58 cars on the road and 1,204 people about.', 58], ['Of the 1,204 people in the city, 27 are at their desks.', 27], ['96 cars are waiting at the lights.', 96], ['320 office workers, and 58 vehicles.', 58],
+  ] as const) assert.equal(ungrounded(reply, NIGHT), `the number ${stray}`, reply)
+  // Said of the right thing, in the ways a model says it, they pass.
+  for (const ok of [
+    'There are 27 people waiting at lights, 9 on crosswalks, and 320 at work indoors.', 'Of the 1,204 people in the city, 320 are at their desks.', '320 of the 1,204 people are at their desks.', 'Out of 1,204 people, 27 are waiting to cross.',
+    'The city has a population of 1,204.', 'The number of vehicles in the streets is 96.', 'People: 1,204 - Vehicles: 96 - Waiting at lights: 27.', '320 office workers are in.', 'The frame rate is 58.', 'You run at 58 frames per second.',
+    'There are 96 cars on the road and 1,204 people about.', 'I count 1,204 residents (27 waiting at signals, 320 working) and 96 cars.',
+  ]) assert.equal(ungrounded(ok, NIGHT), null, ok)
+  assert.equal(ungrounded('You are going 48 kilometers per hour.', { ...NIGHT, onFoot: false, speedKmh: 48 }), null)
+  assert.equal(ungrounded('You are going 96 km/h.', { ...NIGHT, onFoot: false, speedKmh: 48 }), 'the number 96')
+  // A loose plural too: hundreds of people, not hundreds of cars.
+  assert.equal(ungrounded('Hundreds of people are about.', NIGHT), null)
+  assert.equal(ungrounded('Hundreds of cars are about.', NIGHT), 'a count in the 100s')
+  // What the list does not count has no number on it, the list's own among them; her framing's sixteen workplaces stand.
+  for (const [reply, stray] of [['There are 96 dogs in the city.', 96], ['There are 27 shops open.', 27], ['The tallest tower is 320 meters tall.', 320], ['We have 27 robots at work.', 27]] as const) assert.equal(ungrounded(reply, NIGHT), `the number ${stray}`, reply)
+  assert.equal(ungrounded('There are sixteen workplaces in the city.', NIGHT), null)
+  // A question narrower than the noun of its answer is what the number answers, unless the words say it is the whole city's.
+  assert.equal(ungrounded('There are 1,204 people.', NIGHT, '', 'how many people are at their desks, would you say?'), 'the number 1204')
+  assert.equal(ungrounded('There are 1,204 people in the city.', NIGHT, '', 'how many people are at their desks, would you say?'), null)
+  // What the person did is on no screen: no count of the list's answers it.
+  for (const no of ['1204', 'You passed 1,204 people today.', 'You passed 320 people in the city.', 'About 96.']) assert.notEqual(ungrounded(no, NIGHT, '', 'how many people did I pass?'), null, no)
+  assert.equal(ungrounded('I do not keep count of that, but there are 1,204 people in the city.', NIGHT, '', 'how many people did I pass?'), null)
+  // A figure said before is hers to repeat of the same thing, not of another.
+  const before = 'Person: how many people are there?\nSloane: There are 1,204 people in the city right now.\nPerson: and what else?'
+  const later: ScreenNow = { ...NIGHT, people: 1310 }
+  assert.equal(ungrounded('As I said, 1,204 people.', later, before, 'and what else?'), null)
+  assert.equal(ungrounded('There are 1,204 vehicles too.', later, before, 'and what else?'), 'the number 1204')
 })
 
 test('the counts her framing holds are the ones the check lets her say anywhere', () => {

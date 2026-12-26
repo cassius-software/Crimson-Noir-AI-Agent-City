@@ -953,6 +953,9 @@ test('what the runtime is handed: the shared system prompt and the prompt, its h
   const talk = await h.mind.answer({ ...req(undefined, memories), talk: true }, () => {})
   assert.deepEqual(h.r.chats[1].messages, [{ role: 'system', content: TALK_PROMPT }, { role: 'user', content: 'hi' }])
   assert.equal(talk.promptHash, promptHash(TALK_PROMPT))
+  // The page's model runs on this device: it is sent what is kept here (operator.ts AnswerRequest homePrompt).
+  await h.mind.answer({ ...req(), talk: true, homePrompt: 'hi, with what is kept here' }, () => {})
+  assert.deepEqual(h.r.chats[2].messages, [{ role: 'system', content: TALK_PROMPT }, { role: 'user', content: 'hi, with what is kept here' }])
   const place = placement({ ...CPU_DESKTOP, gpuMode: 'auto', gpuFailed: false })
   const { signal: chatSignal, onChunk, ...chat } = h.r.chats[0].o
   assert.ok(chatSignal instanceof AbortSignal && typeof onChunk === 'function')

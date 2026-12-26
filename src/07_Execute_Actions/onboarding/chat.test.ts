@@ -28,11 +28,14 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { memoryAsk } from '../../06_Make_Decisions/keepsake.ts'
+import { screenAsk } from '../../06_Make_Decisions/screenAsk.ts'
+import { FrameRate, withCloudFallback } from '../../09_Cognition/cloudFallback.ts'
 import type { FetchLike } from '../../09_Cognition/localCompute.ts'
 import { createMindRouter, type RouterRequest } from '../../09_Cognition/router.ts'
+import { withScriptedFallback } from '../../09_Cognition/scripted.ts'
 import type { AnswerRequest, Mind, Piece } from '../operator.ts'
 import { ACQUAINTANCE_KEY, createAcquaintance, readBook, recollect, type NoteStore } from './acquaintance.ts'
-import { groundedLine, nowLine, type ScreenNow } from './screenNow.ts'
+import { factLine, groundedLine, nowLine, type ScreenNow } from './screenNow.ts'
 import {
   CHAT_MAX, CHAT_TURNS, PERSON_MAX, PERSON_SENTENCES, PERSON_TURNS, SCRIPTED_CHOSEN, chatPrompt, chatSoFar, chatWords, personChat, personWords, phaseLine, sloaneChat, type ChatTurn, type PersonTurn,
 } from './voice.ts'
@@ -136,7 +139,7 @@ test('chatPrompt with the screen: the block stands just before the person\'s las
 })
 
 test('sloaneChat with the screen: she is shown it, a reply that keeps to it is said, and one that states another figure is stopped and answered from the screen', async () => {
-  const turns: ChatTurn[] = [you('how many people are out tonight?')]
+  const turns: ChatTurn[] = [you('tell me about the crowd tonight')]
   // Read once an ask: the block in the prompt is the reading the reply is held to.
   let reads = 0
   const screen = (): ScreenNow => { reads++; return NIGHT }
@@ -145,28 +148,33 @@ test('sloaneChat with the screen: she is shown it, a reply that keeps to it is s
   assert.equal(honest.asked[0]!.prompt, chatPrompt(turns, 'city', NIGHT))
   assert.equal(reads, 1)
 
-  // A made-up count: the model is stopped at that word, nothing from it on is shown, and the reply is the screen's facts.
+  // A made-up count: the model is stopped at the end of its clause, nothing from it on is shown, and the reply is the screen's facts.
   const guess = mindOf('Oh, plenty! There are about 5,000 people out tonight, and it only gets busier from here on in.')
   const parts: string[] = []
   const r = await sloaneChat(guess.mind, () => true, 'city', { screen }).reply(turns, live(), (t) => parts.push(t))
   assert.deepEqual(r, { kind: 'said', text: groundedLine(NIGHT), stray: 'the number 5000' })
   assert.equal(guess.seen.stopped, true, 'the model is stopped, not left to run on')
-  assert.ok(guess.seen.pieces < 10, `stopped at the figure (${guess.seen.pieces} pieces)`)
+  assert.ok(guess.seen.pieces < 11, `stopped at the clause (${guess.seen.pieces} pieces)`)
   assert.ok(parts.every((t) => !/5,000/.test(t)), 'the made-up figure is never shown')
   assert.equal(parts.at(-1), 'Oh, plenty! There are about')
+  // The screen's own number said of the wrong thing is stopped the same way, and never shown on its way there.
+  const swapped = mindOf('It is lively: 1,204 vehicles are out, and 96 people with them.')
+  const seen: string[] = []
+  assert.deepEqual(await sloaneChat(swapped.mind, () => true, 'city', { screen }).reply(turns, live(), (t) => seen.push(t)), { kind: 'said', text: groundedLine(NIGHT), stray: 'the number 1204' })
+  assert.equal(seen.at(-1), 'It is lively:')
 
   // The last word of a reply is still arriving at the last step: the whole reply is read once more at the end.
   const last = mindOf('It is 3 pm')
-  assert.deepEqual(await sloaneChat(last.mind, () => true, 'city', { screen }).reply([you('what time is it?')], live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the time 3pm' })
+  assert.deepEqual(await sloaneChat(last.mind, () => true, 'city', { screen }).reply([you('is it getting late, do you think?')], live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the time 3pm' })
   const right = mindOf('It is 9:40 pm')
-  assert.deepEqual(await sloaneChat(right.mind, () => true, 'city', { screen }).reply([you('what time is it?')], live()), { kind: 'said', text: 'It is 9:40 pm' })
-  // A number still growing is neither judged nor shown until the next word says what it is: "three hundred" is on
-  // its way to the screen's own 320, and never stops her halfway.
-  const spelled = mindOf('Three hundred and twenty people are at their desks tonight.')
+  assert.deepEqual(await sloaneChat(right.mind, () => true, 'city', { screen }).reply([you('is it getting late, do you think?')], live()), { kind: 'said', text: 'It is 9:40 pm' })
+  // A figure is neither judged nor shown until its clause says what it counts: "three hundred" is on its way to the
+  // screen's own 320, "320 people" to those at their desks, and neither stops her halfway.
+  const spelled = mindOf('Three hundred and twenty people are at their desks tonight. Quiet work, mostly, and well lit.')
   const steps: string[] = []
-  assert.deepEqual(await sloaneChat(spelled.mind, () => true, 'city', { screen }).reply([you('who is working?')], live(), (t) => steps.push(t)), { kind: 'said', text: 'Three hundred and twenty people are at their desks tonight.' })
-  assert.equal(steps[0], 'Three hundred and twenty people', 'the count is first shown once it is whole')
-  assert.ok(steps.every((t) => t.startsWith('Three hundred and twenty people')), 'and never a part of it')
+  assert.deepEqual(await sloaneChat(spelled.mind, () => true, 'city', { screen }).reply([you('who is working?')], live(), (t) => steps.push(t)), { kind: 'said', text: 'Three hundred and twenty people are at their desks tonight. Quiet work, mostly, and well lit.' })
+  assert.equal(steps[0], 'Three hundred and twenty people are at their desks tonight.', 'the count is first shown once its clause is whole')
+  assert.ok(steps.length > 3 && steps.every((t) => t.startsWith('Three hundred and twenty people are at their desks tonight.')), 'then word by word as before')
 
   // The 14A screen comes first: a refused word is held, whatever its figures.
   const both = mindOf('fuck, there are 5,000 people here')
@@ -188,10 +196,53 @@ test('sloaneChat with the screen: she is shown it, a reply that keeps to it is s
   assert.equal(alone.asked[0]!.prompt, chatPrompt(turns, 'console'))
 })
 
+test('sloaneChat with the screen: a plain question about what it shows is answered from that reading, at once, and no model is asked', async () => {
+  let reads = 0
+  const m = mindOf('There are 96 people in the city, I believe.')
+  const chat = sloaneChat(m.mind, () => true, 'city', { screen: () => { reads++; return NIGHT } })
+  for (const [asked, said] of [
+    ['How many people are in the city?', 'There are 1,204 people in the city right now.'],
+    ['Hey Sloane, can you tell me the time?', 'It is 21:40 in the city.'],
+    ['what time is it, and where am I?', 'It is 21:40 in the city. You are on foot at Harbour · 3rd Ave & 5th St.'],
+    ['is it busy right now?', 'There are 1,204 people in the city and 96 vehicles in the streets right now.'],
+  ] as const) {
+    const parts: string[] = []
+    assert.equal(factLine(screenAsk(asked)!, NIGHT), said, 'the page\'s own line')
+    assert.deepEqual(await chat.reply([you('hi'), { who: 'sloane', text: 'Hello there.' }, you(asked)], live(), (t) => parts.push(t)), { kind: 'said', text: said })
+    assert.deepEqual(parts, [], 'nothing streams: the line is whole at once')
+  }
+  assert.equal(m.asked.length, 0, 'no model was asked')
+  assert.equal(reads, 4, 'the screen is read once at each ask')
+
+  // It needs no model: with none answering (the scripted provider), the screen still says what it shows.
+  const off = sloaneChat(mindOf(failure('no-runtime', 'none')).mind, () => false, 'city', { screen: () => NIGHT })
+  assert.deepEqual(await off.reply([you('how many cars are there?')], live()), { kind: 'said', text: 'There are 96 vehicles in the streets right now.' })
+  assert.deepEqual(await off.reply([you('hello')], live()), { kind: 'none', why: SCRIPTED_CHOSEN })
+  // A stop that came first is a stop.
+  const stopped = new AbortController()
+  stopped.abort()
+  assert.deepEqual(await chat.reply([you('how many cars are there?')], stopped.signal), { kind: 'failed', why: 'stopped' })
+
+  // What the screen does not hold (no model is named yet) and what no screen shows go to the model, held to the screen.
+  const unnamed = mindOf('I would rather not say.')
+  assert.deepEqual(await sloaneChat(unnamed.mind, () => true, 'city', { screen: () => ({ ...NIGHT, model: null }) }).reply([you('what model are you?')], live()), { kind: 'said', text: 'I would rather not say.' })
+  assert.equal(unnamed.asked.length, 1)
+  const passed = mindOf('You passed 1,204 people.')
+  assert.deepEqual(await sloaneChat(passed.mind, () => true, 'city', { screen: () => NIGHT }).reply([you('how many people did I pass?')], live()), { kind: 'said', text: groundedLine(NIGHT), stray: 'the number 1204' })
+  // No screen to read, or the console alone: the question is the model's, as before.
+  for (const where of [{ screen: () => null }, {}]) {
+    const none = mindOf('I cannot see the city from here.')
+    assert.deepEqual(await sloaneChat(none.mind, () => true, 'city', where).reply([you('what time is it?')], live()), { kind: 'said', text: 'I cannot see the city from here.' })
+    assert.equal(none.asked.length, 1)
+  }
+  const alone = mindOf('No city runs here.')
+  assert.deepEqual(await sloaneChat(alone.mind, () => true, 'console', { screen: () => NIGHT }).reply([you('what time is it?')], live()), { kind: 'said', text: 'No city runs here.' })
+})
+
 test('the people of the street are not held to the screen: only Sloane is shown it', () => {
   const voice = read('07_Execute_Actions/onboarding/voice.ts')
   assert.equal((voice.match(/grounding\(/g) ?? []).length, 2, 'made in sloaneChat, defined once')
-  assert.match(voice, /converse\(mind, live, prompt, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by\'s converse takes no ground')
+  assert.match(voice, /converse\(mind, live, \{ prompt \}, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by\'s converse takes no ground')
 })
 
 /** A stand-in for the page's local storage. */
@@ -300,12 +351,15 @@ test('sloaneChat with her memory: an ordinary turn carries what she remembers to
   const m = mindOf('Welcome back, Sam. The city is at its best after dark, as you like it.')
   const chat = sloaneChat(m.mind, () => true, 'city', { screen: () => NIGHT, memory, name: () => name })
   assert.deepEqual(await chat.reply(turns, live()), { kind: 'said', text: 'Welcome back, Sam. The city is at its best after dark, as you like it.' })
-  assert.equal(m.asked[0]!.prompt, chatPrompt(turns, 'city', NIGHT, known))
+  // A model on this device is sent what she remembers; `prompt`, which any other is sent, is the same without it.
+  assert.equal(m.asked[0]!.homePrompt, chatPrompt(turns, 'city', NIGHT, known))
+  assert.equal(m.asked[0]!.prompt, chatPrompt(turns, 'city', NIGHT))
   // The name is read at every ask: one changed on her card is the one the next prompt carries.
   name = 'Alex'
   await chat.reply(turns, live())
-  assert.match(m.asked[1]!.prompt, /their name is Alex;/)
-  assert.doesNotMatch(m.asked[1]!.prompt, /Sam/)
+  assert.match(m.asked[1]!.homePrompt ?? '', /their name is Alex;/)
+  assert.doesNotMatch(`${m.asked[1]!.homePrompt}${m.asked[1]!.prompt}`, /Sam/)
+  assert.doesNotMatch(m.asked[1]!.prompt, /Alex|at night/)
 
   // A figure from what she remembers is hers to give, even to a question that asks the city for a number (7 is on
   // no part of the screen: the place's own 3rd and 5th would pass anyway).
@@ -324,6 +378,62 @@ test('sloaneChat with her memory: an ordinary turn carries what she remembers to
   const b = mindOf('Hello!')
   assert.deepEqual(await sloaneChat(b.mind, () => true, 'city', { memory: broken, name: () => { throw new Error('no profile') } }).reply(turns, live()), { kind: 'said', text: 'Hello!' })
   assert.equal(b.asked[0]!.prompt, chatPrompt(turns))
+  assert.equal(b.asked[0]!.homePrompt, undefined, 'nothing more for a model here')
+})
+
+test('what she keeps of the person stays on this device: a model here is sent the notes, the Claude gateway never, on any road to it', async () => {
+  const memory = createAcquaintance(notesOf(), () => MONDAY)
+  memory.keep('my daughter is called Mia')
+  const city = { screen: () => NIGHT, memory, name: () => 'Sam' }
+  const secret = /Mia|Sam|asked you to remember|What you know of this person/
+  // The notes read out earlier in the visit, and said again now: those turns stay here too.
+  const turns: ChatTurn[] = [
+    you('hello'), { who: 'sloane', text: 'Hello there.' },
+    you('what do you remember about me?'), { who: 'sloane', text: memory.recall('Sam') },
+    you('remember that Mia likes trams'), { who: 'sloane', text: 'I will remember that: "Mia likes trams".' },
+    you('what should I see first?'),
+  ]
+  const sent = (bodies: string[]): string => bodies.join('\n')
+
+  // The gateway found by auto, chosen by name, and handed the prompt while the frames are slow (cloudFallback.ts).
+  const auto = machine({ 8089: ['claude-opus-5-5'] })
+  assert.deepEqual(await sloaneChat(createMindRouter({ fetch: auto.f, lookMs: 50 }), () => true, 'city', city).reply(turns, live()), { kind: 'said', text: '8089 says hi.' })
+  const named = machine({ 8089: ['claude-opus-5-5'] })
+  const chosen = createMindRouter({ fetch: named.f, lookMs: 50 })
+  chosen.setProvider('claude')
+  assert.equal((await sloaneChat(withScriptedFallback(withCloudFallback(chosen, new FrameRate())), () => true, 'city', city).reply(turns, live())).kind, 'said')
+  const slow = machine({ 11434: ['gemma3:1b'], 8089: ['claude-opus-5-5'] })
+  const local = createMindRouter({ fetch: slow.f, lookMs: 50 })
+  local.setProvider('ollama')
+  const rate = new FrameRate()
+  for (let t = 0; t < 60; t++) rate.push(t * 60)
+  const page = withCloudFallback(local, rate)
+  assert.equal((await sloaneChat(withScriptedFallback(page), () => true, 'city', city).reply(turns, live())).kind, 'said')
+  assert.equal(page.fallback.offloaded, 1, 'the slow page handed it to the gateway')
+  for (const m of [auto, named, slow]) {
+    const body = sent(m.bodies['8089'] ?? [])
+    assert.match(body, /what should I see first\?/, 'the gateway was asked')
+    assert.match(body, /Hello there\./, 'with the rest of the conversation')
+    assert.doesNotMatch(body, secret)
+  }
+  // A model server on this machine is sent all of it.
+  const here = machine({ 11434: ['gemma3:1b'] })
+  await sloaneChat(createMindRouter({ fetch: here.f, lookMs: 50 }), () => true, 'city', city).reply(turns, live())
+  assert.match(sent(here.bodies['11434'] ?? []), /their name is Sam; they asked you to remember: \\"my daughter is called Mia\\"/)
+  assert.match(sent(here.bodies['11434'] ?? []), /remember that Mia likes trams/)
+  // A model Ollama runs on its own cloud is not on this device, whatever server is asked.
+  const away = machine({ 11434: ['gpt-oss:120b-cloud'] })
+  const over = createMindRouter({ fetch: away.f, lookMs: 50 })
+  over.setProvider('ollama')
+  over.setModel('gpt-oss:120b-cloud')
+  await sloaneChat(over, () => true, 'city', city).reply(turns, live())
+  assert.match(sent(away.bodies['11434'] ?? []), /what should I see first\?/)
+  assert.doesNotMatch(sent(away.bodies['11434'] ?? []), secret)
+  // A line of hers whose question has gone from the turns may be the notes read out: it stays here.
+  const m = mindOf('Try the harbour.')
+  await sloaneChat(m.mind, () => true, 'city', city).reply(turns.slice(3), live())
+  assert.doesNotMatch(m.asked[0]!.prompt, secret)
+  assert.match(m.asked[0]!.homePrompt ?? '', secret)
 })
 
 test('the card: her Help offers to erase what she keeps, in the words a person would say, and a forgetting drops the visit\'s earlier turns', () => {
@@ -644,6 +754,8 @@ test('personChat screens only the last PERSON_TURNS turns, and its refused, held
  */
 function machine(servers: Record<string, readonly string[] | 'down'>) {
   const calls: string[] = []
+  /** What each port was posted, as written. */
+  const bodies: Record<string, string[]> = {}
   const enc = new TextEncoder()
   const stream = (text: string, type: string): Response => new Response(new ReadableStream<Uint8Array>({ start(c) { c.enqueue(enc.encode(text)); c.close() } }), { status: 200, headers: { 'content-type': type } })
   const f: FetchLike = async (url, init) => {
@@ -654,6 +766,7 @@ function machine(servers: Record<string, readonly string[] | 'down'>) {
       return new Response(null, { status: 200 })
     }
     calls.push(url)
+    if (typeof init?.body === 'string') (bodies[port] ??= []).push(init.body)
     if (s === 'down') throw new TypeError('Failed to fetch')
     const said = `${port} says hi.`
     if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: s.map((name) => ({ name })) }), { status: 200 })
@@ -665,7 +778,7 @@ function machine(servers: Record<string, readonly string[] | 'down'>) {
     }
     return new Response('?', { status: 404 })
   }
-  return { f, calls, servers, gateway: () => calls.filter((u) => new URL(u).port === '8089') }
+  return { f, calls, bodies, servers, gateway: () => calls.filter((u) => new URL(u).port === '8089') }
 }
 
 test('personChat over the real router never reaches the Claude gateway, even when the host said yes; Sloane still does', async () => {
@@ -708,9 +821,9 @@ test('voice.ts: Sloane and the people of the street share one road (converse), a
   assert.ok(at('export function sloaneChat(') > 0 && at('export function sloaneChat(') < at('async function converse(') && at('async function converse(') < at('export function personChat('), 'converse after sloaneChat, personChat after converse')
   assert.equal((voice.match(/\.answer\(/g) ?? []).length, 2, 'the rewording\'s ask and the conversation\'s, one each')
   // Sloane: any provider, her prompt with what the screen shows where one was read, and the reply held to it (screenNow.ts).
-  assert.match(voice, /return converse\(mind, live, chatPrompt\(turns, where, now, remembered\), chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null \? undefined : grounding\(now, turns, remembered\)\)/, 'Sloane: any provider')
-  assert.match(voice, /converse\(mind, live, prompt, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by: kept on this device')
-  assert.match(voice, /const ask: RouterRequest = \{ tethers: \[\], signal: ctl\.signal, prompt, talk: true, cloud, onPhase: /)
+  assert.match(voice, /return converse\(mind, live, homePrompt === prompt \? \{ prompt \} : \{ prompt, homePrompt \}, chatWords, CHAT_MAX, CHAT_TURNS, true, turns, signal, onText, onPhase, now === null \? undefined : grounding\(now, turns, remembered\)\)/, 'Sloane: any provider')
+  assert.match(voice, /converse\(mind, live, \{ prompt \}, \(t\) => personWords\(t, name\), PERSON_MAX, PERSON_TURNS, false, turns, signal, onText, onPhase\)/, 'a passer-by: kept on this device')
+  assert.match(voice, /const ask: RouterRequest = \{ tethers: \[\], signal: ctl\.signal, \.\.\.put, talk: true, cloud, onPhase: /)
   assert.match(voice, /await mind\.answer\(ask, /)
   assert.match(voice, /^import type \{ RouterRequest \} from '\.\.\/\.\.\/09_Cognition\/router\.ts'$/m, 'only the type: voice.ts builds no router')
   assert.doesNotMatch(voice.slice(at('export function personChat(')), /setTimeout|AbortSignal\.timeout|\bperform\b/, 'no deadline and nothing acted on')
