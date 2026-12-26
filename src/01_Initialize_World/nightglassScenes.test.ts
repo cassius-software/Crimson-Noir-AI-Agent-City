@@ -7,14 +7,24 @@
  * - the gallery: every scene of nightglassScenes.ts run on softBackend(), its output pinned by SHA-256, run twice to
  *   the same bytes, and checked for sense (no one-colour picture, a class for every word, every picture equal to
  *   itself under its own tolerance, which also shows the reference meets WGSL's accuracy bounds where a word says so,
- *   every picture compared under an approximation's allowance only in a scene whose rules name it, and an edge budget
- *   ImageTolerance documents);
+ *   every picture compared under an approximation's allowance only in a scene whose rules name it, an edge budget
+ *   ImageTolerance documents, and every picture drawn only with a feature drawn on the reference renderer);
  * - what a scene sends the GPU where its output alone cannot show it: the strips' lists (two restarts in a row in a
  *   u16 and a u32 strip, one opening a strip, the pieces, a restart beside a base vertex), the memory scene's copies
  *   within one resource (in one call each: regions that touch end to end, and two in one level and layer), the
  *   indirect scene's indirect buffer written only by its own pass (no copy-dst use) and its draws bound where a buffer
  *   holds nothing or every instance element, unwritten-position's cells and the colours only its pipeline with every
  *   location taken gives, and a vertex buffer with no attributes before one with attributes;
+ * - what PR 9's scenes must be to test what they name: depth's compares keep their draws in the right bands, and its
+ *   range, planes, read-only tests and unclipped clamp land where the depths say (depth16 and depth32f each), and an
+ *   adapter without unclipped depth leaves out exactly the pictures that need it; each msaa picture mixes one, two and
+ *   three samples of a shape in more pixels than its edge budget, its edges clear of the samples, and its rgba16f one
+ *   moves far past its class where a pixel is shaded off its centre; sampling's exact cases read one texel and level
+ *   within 1/8 of each coordinate and level, its linear filters stay within f32's sub-texel precision, and every case
+ *   is drawn; lod's plane has no crease and runs from magnified to past the last level; discard-deriv parts quads,
+ *   keeps the write before its discard and none after, samples level 1 at texel centres, and takes rates of values
+ *   below 1; limits sits exactly at each limit it names (vertex buffers and attributes, values between stages, colour
+ *   attachment bytes as WebGPU counts them, workgroup invocations, varBytes, nesting);
  * - the manual's account of the check: the scenes it draws, in order, and the number of shader entries it compiles;
  * - compareImage and compareWords (nightglassCompare.ts) on synthetic pictures and words: each class accepts at its
  *   bound and refuses one step past it, the edge mask is made from the reference's edges alone, the 1 % and 25 %
@@ -29,9 +39,10 @@
  *   nightglassScenes.ts itself imports.
  * What breaks if it is removed? A scene could drift (a moved vertex, a changed class) and the browser check would
  * compare the GPU with a reference nobody reviewed; a scene could stop sending the GPU a case its pictures cannot show
- * (a second restart, a pipeline, a binding) and the check would still say ok; a comparison could quietly accept
- * everything, or refuse what the design allows; the page could fail to load a file the stripper refuses or a bare
- * import it cannot resolve; and the manual could describe a check that no longer runs.
+ * (a second restart, a pipeline, a binding) and the check would still say ok; limits could slip below a limit it
+ * names, or discard-deriv stop parting quads, and still pass; a comparison could quietly accept everything, or refuse
+ * what the design allows; the page could fail to load a file the stripper refuses or a bare import it cannot resolve;
+ * and the manual could describe a check that no longer runs.
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -40,11 +51,14 @@ import * as nodeModule from 'node:module'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FORMATS, createInstance, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
-import type { Format, Instance } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import { FORMATS, LENS_LIMITS, SOFT_LIMITS, createInstance, decodeTexel, encodeTexel, lens, placeValue, softBackend } from '../07_Execute_Actions/terminal/nightglass/index.ts'
+import type { Backend, Block, DataType, Format, Inst, Instance, LensModule, ValueType, Wrap } from '../07_Execute_Actions/terminal/nightglass/index.ts'
 import { MASK_SHARE, WGSL_ACCURACY, compareImage, compareOutput, compareWords, f32Of, packOutput, ulpOf, unpackOutput, wordOf } from './nightglassCompare.ts'
 import type { ImageTolerance, Interval, PixelClass, SceneOutput, ScenePicture, WordClass } from './nightglassCompare.ts'
-import { INDIRECT_BYTES, INDIRECT_DRAWS, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, corpus, edgeClearance, fuzzModule, lowerEntry } from './nightglassScenes.ts'
+import {
+  DEPTH_COMPARES, DERIV_RATES, DERIV_SHAPES, INDIRECT_BYTES, INDIRECT_DRAWS, LOD_VERTICES, MSAA_BACK, MSAA_COLOURS, MSAA_FIRST_SHAPES, MSAA_OFF_CENTRE, MSAA_SECOND_SHAPES, PALETTE, SAMPLE_PICTURES, SCENES, SCENE_PIPELINES, STRIP_DRAWS, UNWRITTEN_CELLS, cellCases, corpus,
+  derivTexel, edgeClearance, fuzzModule, lowerEntry,
+} from './nightglassScenes.ts'
 import type { Point, Tri } from './nightglassScenes.ts'
 
 const soft = () => createInstance({ backends: [softBackend()] })
@@ -67,14 +81,20 @@ const GALLERY: { readonly [scene: string]: string } = {
   'triangles': '59b85f07094aaebe0a0a6c081d75c581d92a6764fed67aa609c59fe1715798ea',
   'strips': '6a8bfb118eb3b99137da0a9e90f826f40111cabcb1e9daf688bac93dd4ebae68',
   'vertex-reach': 'f628bc465b7b7bc41dbbb2ea6b530b6a768b6fb488cb92f19d3d5f86dbcbccaa',
+  'depth': '67334b85bf6053a23c3039b43124af9d90653f7f119248b2854b3877ecb2a637',
   'blend': '1feab3445bd2d959f6d003f2adb07664fb99e4b79d9126b7c9b9f6a93829ce1a',
+  'msaa': 'c38f64ea0bcc9c71757a2b0799fc048b33261a9e6a339a2109e4b85961331136',
+  'sampling': 'bfb7bbe4f867c16366d7b5a3c59e772587f44503a0b349f9d0c4c673b95cecd5',
+  'lod': '94aa3e7fa04c3dfec25a6bf6b68e3593880328302db9b039ce2caba40d55ce0f',
   'texel-extent': 'd3af4cc5e7f3267bc6407b7b5ab67afc9d04dddb8f346cfdcbf4d8800b38ebc3',
   'storage': '55e4651f4f503a532ee2c5f1b2c1a9279ffc1af5e424c09ad08a528eb71915ca',
   'alu': '37591bcac0be16617e0c526f8ada758a983353baca04b7ad1cb8b690381b4048',
+  'discard-deriv': '7ca3874f2ad5313f53537e4efe255a0e7c2419cb7c1f848ab4fe6a6593fd2893',
   'constants': 'c3986b47bdb459e25b5bea957440e04c693962c4c7e0f0885c181089fd23c818',
   'bindings': 'ac91523dc2047ee0effabef2adb8575d607d590257d29e91bc909f9beb713bf1',
   'indirect': 'c8bbec266ad671c19da0bf5ab5c226b24160bd4268b63063970ae3f514570ebb',
   'unwritten-position': 'df7d3f468b5fa0595e1e27a6751b4a4dd49eda1a3c2d3d065ed921d09903e8c3',
+  'limits': 'b878846610f2591e4983d7df762c4a92d7db1648509229b18db5747ba4490d50',
   'fuzz-int': 'ba7a0864978e5e201d0d557202990af2265bd66492df569a7b8199d156852544',
 }
 
@@ -103,20 +123,25 @@ function classKey(c: PixelClass): string {
 
 /**
  * The ledger entries (design section 12.2) that allow each class the scenes compare a picture under: unorm8 within 1
- * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 and f16 within 2 (A4's blending), f32 within
- * A2's interpolation bound, and f32 within 1 ULP (A15's unorm8x4 attribute). A class that needs no entry is exact. A
- * picture whose edge budget is not 0 leans on A1 (rasterisation) or A17 (the unwritten position) as well, and one with
- * level steps on A8.
+ * unit (A2's interpolation or A6's writes), f16 within 1 (A6), unorm8 within 2 (A4's blending, A5's resolve with A26's
+ * interior sRGB pixels, A7's filtering at an explicit level, A8's implicit level), f16 within 2 (A4, A5), f32 within
+ * A2's interpolation bound, f32 within 2^-15 (A2's bound for the difference of two interpolated values below 1, a
+ * fine rate of change), f32 within 1 ULP (A15's unorm8x4 attribute), and depth16 within 1 step and depth32f within
+ * 2^-20 (A3's depth). A class that needs no entry is exact. A picture whose edge budget is not 0 leans on A1
+ * (rasterisation) or A17 (the unwritten position) as well, and one with level steps on A8.
  */
 const ALLOWED_BY: { readonly [cls: string]: readonly string[] } = {
   'exact': [],
   'u8 0': [],
   'u8 1': ['A2', 'A6'],
   'f16 1': ['A6'],
-  'u8 2': ['A4'],
-  'f16 2': ['A4'],
+  'u8 2': ['A4', 'A5', 'A7', 'A8'],
+  'f16 2': ['A4', 'A5'],
   [`f32 rel ${2 ** -16} abs ${2 ** -20}`]: ['A2'],
+  [`f32 rel 0 abs ${2 ** -15}`]: ['A2'],
   [`f32 rel ${2 ** -23} abs 0`]: ['A15'],
+  'depth16 1': ['A3'],
+  [`depth32 abs ${2 ** -20}`]: ['A3'],
 }
 
 /** How many different texels a picture holds. */
@@ -127,9 +152,10 @@ function distinctTexels(p: ScenePicture): number {
   return seen.size
 }
 
-test('gallery: the scenes are the sixteen of PRs 7 and 8, in the design\'s order, each naming its rules and approximations', () => {
+test('gallery: the scenes are the twenty-two of PRs 7 to 9, in the design\'s order, each naming its rules and approximations', () => {
   assert.deepEqual(SCENES.map((s) => s.name), [
-    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'alu', 'constants', 'bindings', 'indirect', 'unwritten-position', 'fuzz-int',
+    'clears', 'memory', 'quads', 'facing', 'triangles', 'strips', 'vertex-reach', 'depth', 'blend', 'msaa', 'sampling', 'lod', 'texel-extent', 'storage', 'alu', 'discard-deriv', 'constants',
+    'bindings', 'indirect', 'unwritten-position', 'limits', 'fuzz-int',
   ])
   assert.deepEqual(Object.keys(GALLERY), SCENES.map((s) => s.name), 'every scene has a pinned hash, and only the scenes')
   for (const s of SCENES) {
@@ -178,6 +204,12 @@ for (const scene of SCENES) {
       // The edge budget is one ImageTolerance documents: 0, 1 % of the pixels, or 2 % with four samples (A5's resolve).
       assert.ok(t.edge === 0 || t.edge === 0.01 || (t.edge === 0.02 && named.has('A5')), `${p.name}: an edge budget of ${t.edge}`)
       if (t.steps !== undefined) assert.ok(named.has('A8'), `${p.name}: level steps, which A8 allows, and the rules do not name it`)
+    }
+    // A picture drawn only with a feature is one the reference renderer, which has every feature, draws; and the scene
+    // opens its device with that feature whenever the adapter offers it.
+    for (const [picture, feature] of Object.entries(scene.needs ?? {})) {
+      assert.ok(out.pictures.some((p) => p.name === picture), `${picture}: named in needs, and drawn on the reference renderer`)
+      assert.ok(scene.device.optional?.includes(feature), `${picture}: needs ${feature}, which the scene's device takes when the adapter offers it`)
     }
     for (const w of out.words) {
       assert.equal(w.classes.length, w.words.length, `${w.name}: a class for every word`)
@@ -446,7 +478,9 @@ test('packOutput and unpackOutput: a round trip keeps pictures, words and classe
 
 test('grid scenes keep every edge of their shapes at least 1/8 pixel from every pixel centre', () => {
   const grids = SCENES.filter((s) => s.grid.length > 0)
-  assert.deepEqual(grids.map((s) => s.name), ['quads', 'facing', 'strips', 'vertex-reach', 'blend', 'texel-extent', 'storage', 'constants', 'bindings', 'indirect'])
+  assert.deepEqual(grids.map((s) => s.name), [
+    'quads', 'facing', 'strips', 'vertex-reach', 'depth', 'blend', 'sampling', 'lod', 'texel-extent', 'storage', 'discard-deriv', 'constants', 'bindings', 'indirect', 'limits',
+  ])
   for (const s of grids) {
     const least = edgeClearance(s.grid, 64, 64)
     assert.ok(least >= 1 / 8, `${s.name}: an edge passes ${least} px from a pixel centre`)
@@ -664,6 +698,201 @@ test('unwritten-position: the cells cover each vertex of B unwritten, two, all t
   assert.deepEqual([...taken].filter((c) => free.has(c)), [], 'cells 8 to 15 show only colours cells 0 to 7 never show')
 })
 
+/** The rgba8 bytes a colour is written as. */
+const bytesOf = (c: readonly number[]): string => c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(',')
+
+test('depth: each compare keeps its test draws exactly where it should, on depth16 and depth32f; the depth range, the planes, the read-only tests and the clamp land where the depths say', async () => {
+  const scene = SCENES.find((s) => s.name === 'depth')
+  assert.ok(scene !== undefined)
+  const out = await scene.run(soft())
+  // Which bands of a cell show its test draw: band 0 nearer, band 1 the base's own triangles drawn again by another
+  // pipeline (equal), band 2 farther.
+  const keeps: { readonly [compare: string]: string } = { 'never': '---', 'less': 'x--', 'equal': '-x-', 'less-equal': 'xx-', 'greater': '--x', 'not-equal': 'x-x', 'greater-equal': '-xx', 'always': 'xxx' }
+  assert.deepEqual(DEPTH_COMPARES.map((t) => t.compare), Object.keys(keeps), 'every compare, once')
+  const turned = (c: readonly number[]): readonly number[] => [1 - c[0], 1 - c[1], 1 - c[2], c[3]]
+  for (const format of ['depth16', 'depth32f']) {
+    const p = out.pictures.find((x) => x.name === `${format} colour`)
+    assert.ok(p !== undefined && p.format === 'rgba8')
+    const at = (x: number, y: number): string => Array.from(p.bytes.subarray((y * 64 + x) * 4, (y * 64 + x + 1) * 4)).join(',')
+    DEPTH_COMPARES.forEach(({ compare }, c) => {
+      const ox = 16 * (c % 4)
+      const oy = 16 * Math.floor(c / 4)
+      const shown = [0, 1, 2].map((b) => {
+        const here = at(ox + 7, oy + 3 + 5 * b)
+        const base = bytesOf(PALETTE[(c + b) % 10])
+        const test = bytesOf(turned(PALETTE[(c + b + (b === 1 ? 0 : 5)) % 10]))
+        assert.ok(here === base || here === test, `${format} ${compare} band ${b}: ${here}`)
+        return here === test ? 'x' : '-'
+      }).join('')
+      assert.equal(shown, keeps[compare], `${format}: ${compare}`)
+    })
+    const row = (y: number, xs: readonly number[]): string[] => xs.map((x) => at(x, y))
+    // The 0.5 test over the slope 0.25 + x / 64 flips at x = 16; over the flat 0.5, 0.4375 is kept and 0.5625 is not.
+    assert.deepEqual(row(36, [15, 16]), [bytesOf(PALETTE[3]), bytesOf(turned(PALETTE[6]))], `${format}: the depth range`)
+    assert.deepEqual(row(44, [8, 24]), [bytesOf(turned(PALETTE[7])), bytesOf(PALETTE[4])], `${format}: a depth range of no width`)
+    // The near and far planes cut the slope at x = 40 and x = 56.
+    const clear = bytesOf([0.125, 0.25, 0.375, 1])
+    assert.deepEqual(row(40, [39, 40, 55, 56]), [clear, bytesOf(PALETTE[5]), bytesOf(PALETTE[5]), clear], `${format}: the planes`)
+    // The read-only pass: less at 0.5 kept right of x = 32, greater-equal at 0.25 kept left of x = 16.
+    assert.deepEqual(row(52, [31, 32]), [bytesOf(PALETTE[9]), bytesOf(turned(PALETTE[1]))], `${format}: read-only less`)
+    assert.deepEqual(row(59, [15, 16]), [bytesOf(turned(PALETTE[2])), bytesOf(PALETTE[9])], `${format}: read-only greater-equal`)
+  }
+  // Unclipped, through the depth range 0.25 to 0.75: held to its ends where the slope runs past 0 and past 1, on
+  // depth16 (as the format stores each depth) and on depth32f.
+  const wanted = [1, 0.25, 0.25 + (32.5 - 16) / 64, 0.75, 0.75, 0.25]
+  for (const format of ['depth16', 'depth32f'] as const) {
+    const u = out.pictures.find((x) => x.name === `unclipped ${format}`)
+    assert.ok(u !== undefined && u.format === format, `unclipped ${format}`)
+    const size = FORMATS[format].bytes
+    const stored = (v: number): string => {
+      const b = new Uint8Array(size)
+      encodeTexel(format, [v], b, 0)
+      return Array.from(b).join(',')
+    }
+    const depth = (x: number, y: number): string => Array.from(u.bytes.subarray((y * 64 + x) * size, (y * 64 + x + 1) * size)).join(',')
+    assert.deepEqual([depth(0, 4), depth(4, 4), depth(32, 4), depth(60, 4), depth(4, 12), depth(60, 12)], wanted.map(stored), `unclipped ${format}`)
+  }
+})
+
+test('depth on an adapter without depth-unclipped: the run leaves out exactly the pictures its needs names, and draws every other one as with the feature', async () => {
+  const scene = SCENES.find((s) => s.name === 'depth')
+  assert.ok(scene !== undefined)
+  const inner = softBackend()
+  const without: Backend = {
+    name: inner.name,
+    adapters: () => inner.adapters().map((a) => ({ ...a, features: a.features.filter((f) => f !== 'depth-unclipped') })),
+    open: (adapter, features, limits) => inner.open(adapter, features, limits),
+  }
+  const full = await scene.run(soft())
+  const part = await scene.run(createInstance({ backends: [without] }))
+  const needs = scene.needs ?? {}
+  assert.ok(Object.keys(needs).length > 0)
+  assert.deepEqual(part.pictures.map((p) => p.name), full.pictures.map((p) => p.name).filter((n) => !Object.hasOwn(needs, n)))
+  for (const p of part.pictures) assert.equal(sha(p.bytes), sha(full.pictures.find((q) => q.name === p.name)?.bytes ?? new Uint8Array()), p.name)
+})
+
+/** A texel of an msaa picture in the format's units: the stored bytes of rgba8 and rgba8-srgb, the half floats of rgba16f. */
+function msaaUnits(format: Format, bytes: Uint8Array, offset: number): number[] {
+  if (format !== 'rgba16f') return Array.from(bytes.subarray(offset, offset + 4))
+  const t: number[] = []
+  decodeTexel(format, bytes, offset, t)
+  return t
+}
+
+test('msaa: each resolved picture (rgba8, rgba8-srgb, rgba16f) mixes one, two and three samples of a shape, in more pixels than the edge budget, so a resolve that kept one sample fails', async () => {
+  const scene = SCENES.find((s) => s.name === 'msaa')
+  assert.ok(scene !== undefined)
+  const out = await scene.run(soft())
+  for (const format of ['rgba8', 'rgba8-srgb', 'rgba16f'] as const) {
+    const p = out.pictures.find((x) => x.name === `msaa ${format}`)
+    assert.ok(p !== undefined && p.format === format, format)
+    const size = FORMATS[format].bytes
+    // The background and the shapes' colours as the format stores them, in its units and in its bytes.
+    const pureBytes = [MSAA_BACK, ...MSAA_COLOURS].map((c) => {
+      const b = new Uint8Array(size)
+      encodeTexel(format, c, b, 0)
+      return b
+    })
+    const pure = pureBytes.map((b) => msaaUnits(format, b, 0))
+    const texels = Array.from({ length: 64 * 64 }, (_, i) => msaaUnits(format, p.bytes, i * size))
+    const mixed = texels.filter((t) => !pure.some((c) => c.every((v, k) => v === t[k])))
+    assert.ok(mixed.length > 0.02 * 64 * 64 * 2, `${format}: ${mixed.length} mixed pixels`)
+    // The first shape's colour over the background, by one, two and three samples of four: exact in rgba8 (a whole
+    // number of units) and rgba16f (an exact binary fraction); in rgba8-srgb, whose resolve averages light, within
+    // the 1 unit by which that differs from averaging the stored bytes (A26).
+    const within = format === 'rgba8-srgb' ? 1 : 0
+    for (const k of [1, 2, 3]) {
+      const want = pure[0].map((b, i) => (b * (4 - k) + pure[1][i] * k) / 4)
+      assert.ok(texels.some((t) => t.every((v, i) => Math.abs(v - want[i]) <= within)), `${format}: ${k} of 4 samples: ${want.join(',')}`)
+    }
+    // Each mixed pixel replaced by the pure colour nearest it, as a resolve that kept one sample would leave it.
+    const gap = (a: readonly number[], t: readonly number[]): number => a.reduce((n, v, i) => n + Math.abs(v - t[i]), 0)
+    const near = (t: readonly number[]): Uint8Array => pureBytes[pure.reduce((a, c, i) => (gap(c, t) < gap(pure[a], t) ? i : a), 0)]
+    const one = { ...p, bytes: Uint8Array.from(texels.flatMap((t) => [...near(t)])) }
+    assert.equal(compareImage(p, one, scene.tolerance(p)).ok, false, `${format}: a resolve that kept one sample`)
+  }
+})
+
+test('msaa: shaded anywhere but at the pixel\'s centre, the rgba16f picture moves by MSAA_OFF_CENTRE x the squared distance in every pixel inside a shape, far past f16:2, and the 8-bit ones do not move', async () => {
+  const scene = SCENES.find((s) => s.name === 'msaa')
+  assert.ok(scene !== undefined)
+  // The scene's pipelines given a vertex lens that hands the fragment lens a position (0.125, 0.375) of a pixel past
+  // the one it draws at: a pixel's centre then reads the fourth standard sample's place, (0.625, 0.875) into the pixel,
+  // as a GPU that shaded each sample, or interpolated at a sample, would. Coverage stays as it is.
+  const b = lens('vertex')
+  const p = b.input(0, 'f32x4')
+  b.out(b.output(0, 'f32x4', { flat: true }), b.input(1, 'f32x4'))
+  b.out(b.output(1, 'f32x2'), b.add(b.pick(p, 'xy'), b.make('f32x2', 0.125, 0.375)))
+  const cw = b.pick(p, 'w')
+  b.position(b.make('f32x4', b.mul(b.sub(b.mul(b.pick(p, 'x'), 2 / 64), 1), cw), b.mul(b.sub(1, b.mul(b.pick(p, 'y'), 2 / 64)), cw), b.mul(b.pick(p, 'z'), cw), cw))
+  const offVertex = b.finish()
+  type Calls = Record<string, (...a: unknown[]) => unknown>
+  const moved = soft()
+  const open = (moved as unknown as Calls).open.bind(moved)
+  ;(moved as unknown as Calls).open = (...a: unknown[]) => {
+    const device = open(...a) as Calls
+    const create = device.createRenderPipeline.bind(device)
+    device.createRenderPipeline = (info: unknown) => {
+      const i = info as { readonly label?: string; readonly vertex: object }
+      return create(i.label?.startsWith('msaa ') === true ? { ...i, vertex: { ...i.vertex, lens: device.createLens(offVertex) } } : i)
+    }
+    return device
+  }
+  const [centre, off] = [await scene.run(soft()), await scene.run(moved)]
+  const pic = (o: SceneOutput, format: Format): ScenePicture => {
+    const x = o.pictures.find((q) => q.name === `msaa ${format}`)
+    assert.ok(x !== undefined)
+    return x
+  }
+  for (const format of ['rgba8', 'rgba8-srgb'] as const) assert.equal(sha(pic(off, format).bytes), sha(pic(centre, format).bytes), `${format} does not move`)
+  const shapes = MSAA_COLOURS.map((c) => c.map((v) => Math.round(v * 255)).join(','))
+  const half = (q: ScenePicture, i: number): number[] => msaaUnits('rgba16f', q.bytes, i * 8)
+  const shift = (10 / 64) * MSAA_OFF_CENTRE
+  let inside = 0
+  for (let i = 0; i < 64 * 64; i++) {
+    const k = shapes.indexOf(Array.from(pic(centre, 'rgba8').bytes.subarray(i * 4, i * 4 + 4)).join(','))
+    if (k < 0) continue
+    inside++
+    const colour = MSAA_COLOURS[k]
+    assert.deepEqual(half(pic(centre, 'rgba16f'), i), colour, `pixel ${i}: shaded at its centre, the colour alone`)
+    assert.deepEqual(half(pic(off, 'rgba16f'), i), [...colour.slice(0, 3).map((v) => v + shift), colour[3]], `pixel ${i}: shaded off its centre`)
+  }
+  assert.ok(inside > 0.02 * 64 * 64 * 4, `${inside} pixels inside a shape`)
+  const q = pic(centre, 'rgba16f')
+  assert.equal(compareImage(q, pic(off, 'rgba16f'), scene.tolerance(q)).ok, false, 'a run shaded off the centre fails msaa\'s rgba16f comparison')
+})
+
+test('msaa: every edge keeps clear of the four sample positions, a rectangle\'s (a quarter, a half or three quarters into a pixel) by 1/8 pixel, a slanted one by 1/64', () => {
+  const samples: readonly Point[] = [[0.375, 0.125], [0.875, 0.375], [0.125, 0.625], [0.625, 0.875]]
+  const key = (a: Point, b: Point): string => `${a[0]},${a[1]} ${b[0]},${b[1]}`
+  for (const shape of [...MSAA_FIRST_SHAPES, ...MSAA_SECOND_SHAPES]) {
+    const edges = new Set(shape.tris.flatMap((t) => [0, 1, 2].map((e) => key(t[e], t[(e + 1) % 3]))))
+    for (const t of shape.tris) {
+      for (let e = 0; e < 3; e++) {
+        const a = t[e]
+        const b = t[(e + 1) % 3]
+        if (edges.has(key(b, a))) continue
+        const dx = b[0] - a[0]
+        const dy = b[1] - a[1]
+        let least = Infinity
+        for (let y = Math.floor(Math.min(a[1], b[1])) - 1; y <= Math.ceil(Math.max(a[1], b[1])); y++) {
+          for (let x = Math.floor(Math.min(a[0], b[0])) - 1; x <= Math.ceil(Math.max(a[0], b[0])); x++) {
+            for (const [sx, sy] of samples) {
+              const px = x + sx
+              const py = y + sy
+              const k = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy)))
+              least = Math.min(least, Math.hypot(px - (a[0] + k * dx), py - (a[1] + k * dy)))
+            }
+          }
+        }
+        const slanted = dx !== 0 && dy !== 0
+        assert.ok(least >= (slanted ? 1 / 64 : 1 / 8), `${key(a, b)}: ${least} px from a sample`)
+        for (const v of [a, b]) assert.ok(Number.isInteger(v[0] * 16) && Number.isInteger(v[1] * 16), `${key(a, b)}: on the 1/16 pixel grid`)
+      }
+    }
+  }
+})
+
 test('a scene pipeline has a vertex buffer with no attributes before one with attributes', () => {
   const hits = SCENE_PIPELINES.filter((s) => s.kind === 'render' && s.buffers.some((b, i) => b.attributes.length === 0 && s.buffers.slice(i + 1).some((c) => c.attributes.length > 0)))
   assert.ok(hits.length > 0, 'a back end that dropped such a layout and numbered the buffers after it anew would read the wrong buffer')
@@ -698,6 +927,256 @@ test('constants: every draw the scene lists shows in its picture, and nothing it
     for (let y = b[1]; y < b[3] && !shows; y++) for (let x = b[0]; x < b[2] && !shows; x++) shows = !boxes.slice(i + 1).some((c) => inside(c, x, y))
     assert.ok(shows, `draw ${i} (${b.join(', ')}) is hidden by later draws`)
   })
+})
+
+test('sampling: where a picture is compared exactly, a nearest filter reads the same texel anywhere within 1/8 texel of each coordinate, and the same level within 1/8 of each level', () => {
+  /** texture.ts's wrap of a texel index into [0, n). */
+  const wrapIndex = (i: number, n: number, mode: Wrap): number => {
+    if (mode === 'clamp') return Math.min(n - 1, Math.max(0, i))
+    const period = mode === 'repeat' ? n : 2 * n
+    const r = i - period * Math.floor(i / period)
+    return r < n ? r : period - 1 - r
+  }
+  /** texture.ts's coordinate: NaN reads 0, and the size is held to 2^24. */
+  const hold = (u: number): number => (Number.isNaN(u) ? 0 : Math.max(-(2 ** 24), Math.min(2 ** 24, u)))
+  let measured = 0
+  let exactByConstruction = 0
+  const exact = SAMPLE_PICTURES.filter((p) => p.exact)
+  assert.deepEqual(exact.map((p) => p.image), ['rgba8', 'r32f'])
+  for (const p of exact) {
+    for (const g of p.groups) {
+      const s = g.sampler
+      assert.ok(s.mag === 'nearest' && s.min === 'nearest' && s.mip === 'nearest', `${p.name}: nearest filters and nearest mips only`)
+      const wrap: readonly Wrap[] = typeof s.wrap === 'string' ? [s.wrap, s.wrap] : s.wrap === undefined ? ['clamp', 'clamp'] : [s.wrap[0], s.wrap[1]]
+      const lodMin = s.lodMin ?? 0
+      const lodMax = s.lodMax ?? 32
+      const base = g.view?.levels.base ?? 0
+      const last = (g.view?.levels.count ?? 4) - 1
+      // The level a nearest mip picks: magnified at or below 0, else ceil(lod + 0.5) - 1, held to the view's last.
+      const pick = (lod: number): number => (lod <= 0 ? 0 : Math.min(Math.ceil(lod + 0.5) - 1, last))
+      for (const [u, v, level] of g.cases) {
+        const lod = Number.isNaN(level) ? lodMin : Math.min(lodMax, Math.max(lodMin, level))
+        const at = pick(lod)
+        assert.ok(pick(lod - 1 / 8) === at && pick(lod + 1 / 8) === at, `${p.name}: level ${level} lies 1/8 or less from a switch to another level`)
+        const size = Math.max(1, 8 >> (base + at))
+        for (const [c, mode] of [[u, wrap[0]], [v, wrap[1]]] as const) {
+          const x = hold(c)
+          // NaN's 0 and the hold's 2^24 are whole numbers of texels that every step of a GPU's addressing keeps exact.
+          if (x === 0 || Math.abs(x) === 2 ** 24) {
+            assert.ok(Number.isNaN(c) || Math.abs(c) >= 2 ** 24, `${p.name}: the coordinate ${c} lies on a texel edge`)
+            exactByConstruction++
+            continue
+          }
+          const t = x * size
+          // The texel just above t - 1/8 and the one just below t + 1/8: an edge exactly 1/8 away is far enough.
+          assert.equal(wrapIndex(Math.floor(t - 1 / 8), size, mode), wrapIndex(Math.ceil(t + 1 / 8) - 1, size, mode), `${p.name}: the coordinate ${c} (${mode}) lies less than 1/8 texel from an edge at level ${base + at}`)
+          measured++
+        }
+      }
+    }
+  }
+  assert.ok(measured > 300 && exactByConstruction > 50, `${measured} coordinates measured, ${exactByConstruction} exact by construction`)
+})
+
+test('sampling: where a picture is compared within A7, a linear filter wraps only texel positions an f32 holds to 1/256 texel; the hold\'s 2^24 meets it under clamp alone', () => {
+  let linear = 0
+  for (const p of SAMPLE_PICTURES.filter((q) => !q.exact)) {
+    for (const g of p.groups) {
+      const s = g.sampler
+      if (s.mag !== 'linear' && s.min !== 'linear') continue
+      const wrap: readonly Wrap[] = typeof s.wrap === 'string' ? [s.wrap, s.wrap] : s.wrap === undefined ? ['clamp', 'clamp'] : [s.wrap[0], s.wrap[1]]
+      for (const [u, v] of g.cases) {
+        for (const [c, mode] of [[u, wrap[0]], [v, wrap[1]]] as const) {
+          linear++
+          // 8 texels at the first level: below 2^15 texels an f32 keeps 8 bits below the texel's unit.
+          if (mode !== 'clamp' && !Number.isNaN(c)) assert.ok(Math.abs(c * 8) < 2 ** 15, `${p.name}: a linear filter wraps the coordinate ${c} (${mode})`)
+        }
+      }
+    }
+  }
+  assert.ok(linear > 200, `${linear} coordinates`)
+})
+
+test('sampling: each picture\'s groups fit its 16 rows of cells; every case of a group is drawn, and only cells below the last group sample nothing', () => {
+  for (const p of SAMPLE_PICTURES) {
+    const cells = cellCases(p)
+    assert.equal(cells.length, 256)
+    for (const g of p.groups) for (const c of g.cases) assert.ok(cells.includes(c), `${p.name}: a case is drawn`)
+    const used = cells.findLastIndex((c) => c !== null)
+    assert.ok(cells.slice(0, used + 1).every((c) => c !== null), `${p.name}: no empty cell between groups`)
+    assert.equal((used + 1) % 16, 0, `${p.name}: each group fills its last row`)
+  }
+})
+
+test('lod: one plane in perspective (1/w, u/w and v/w affine in the picture across both triangles, so they meet without a crease), its level running from magnified to past the last level', async () => {
+  // Each vertex: clip x, y, z, w, then u, v; the six vertices name four corners.
+  const corners = new Map<string, readonly number[]>()
+  for (let i = 0; i < 6; i++) {
+    const [x, y, , w, u, v] = LOD_VERTICES.subarray(i * 8, i * 8 + 8)
+    corners.set(`${(x / w + 1) * 32},${(1 - y / w) * 32}`, [(x / w + 1) * 32, (1 - y / w) * 32, 1 / w, u / w, v / w])
+  }
+  assert.deepEqual([...corners.keys()].sort(), ['0,0', '0,64', '64,0', '64,64'], 'the plane fills the picture')
+  const [a, b, c, d] = ['0,0', '64,0', '0,64', '64,64'].map((k) => corners.get(k) ?? [])
+  // An affine function of the picture takes at the fourth corner of a rectangle the sum of two corners less the third.
+  for (let k = 2; k < 5; k++) assert.ok(Math.abs(d[k] - (b[k] + c[k] - a[k])) < 1e-9, `quantity ${k}: not affine`)
+  const scene = SCENES.find((s) => s.name === 'lod')
+  assert.ok(scene !== undefined)
+  const p = (await scene.run(soft())).pictures[0]
+  const red = (x: number, y: number): number => p.bytes[(y * 64 + x) * 4]
+  for (let x = 0; x < 64; x++) {
+    assert.equal(red(x, 0), 136, 'the far edge reads the last level (40 + 16 x 6)')
+    assert.equal(red(x, 63), 40, 'the near edge is magnified and reads the first')
+    for (let y = 1; y < 64; y++) assert.ok(red(x, y) <= red(x, y - 1), `column ${x}: the level falls toward the near edge`)
+  }
+})
+
+test('discard-deriv: a discard parts quads, so surviving pixels take a discarded neighbour\'s own value in their rates; a write before the discard stays and none after it; the sample reads level 1 at its texel centres', async () => {
+  const scene = SCENES.find((s) => s.name === 'discard-deriv')
+  assert.ok(scene !== undefined)
+  const out = await scene.run(soft())
+  const d = out.pictures.find((p) => p.name === 'derivatives')
+  const w = out.words.find((x) => x.name === 'discard-deriv words')
+  assert.ok(d !== undefined && d.format === 'rgba32f' && w !== undefined)
+  const f = new Float32Array(d.bytes.buffer, d.bytes.byteOffset, d.bytes.byteLength / 4)
+  const words = w.words
+  const tris = scene.grid.flat()
+  const covered = (x: number, y: number): boolean => tris.some((t) => inside(t, x + 0.5, y + 0.5))
+  const discarded = (x: number, y: number): boolean => (3 * x + 5 * y) % 7 < 2
+  const SENTINEL = 0xeeeeeeee
+  let fromHelper = 0
+  let partial = 0
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const p = 64 * y + x
+      const [w0, w1, w2] = words.subarray(3 * p, 3 * p + 3)
+      if (!covered(x, y)) {
+        assert.deepEqual([w0, w1, w2], [SENTINEL, SENTINEL, SENTINEL], `${x},${y}: not covered, nothing written`)
+        continue
+      }
+      assert.equal(w0, x * 256 + y + 1, `${x},${y}: the write before the discard`)
+      if (discarded(x, y)) {
+        assert.deepEqual([w1, w2], [SENTINEL, SENTINEL], `${x},${y}: discarded, nothing written after`)
+        continue
+      }
+      // Level 1's texel at this pixel: the level is exactly 1, and the coordinate a texel centre (no A7, no A8).
+      const [r, g, b, a] = derivTexel(x % 32, y % 32, 1)
+      assert.equal(w1, (r | (g << 8) | (b << 16) | (a << 24)) >>> 0, `${x},${y}: the sample`)
+      // The fine rate along x, in the row: the plain rate is the other frag-coord, y + 0.5; next to a discarded pixel
+      // the helper's doubled value shows instead.
+      const nx = x ^ 1
+      const ny = y ^ 1
+      const plain = (k: number): number => (k === 0 ? y + 0.5 : x + 0.5)
+      const t = (px: number, py: number): number => (px + 0.5) * (py + 0.5) * (discarded(px, py) ? 2 : 1)
+      const at = 4 * p
+      assert.equal(f[at], (x & 1) === 0 ? t(nx, y) - t(x, y) : t(x, y) - t(nx, y), `${x},${y}: dx`)
+      assert.equal(f[at + 1], (y & 1) === 0 ? t(x, ny) - t(x, y) : t(x, y) - t(x, ny), `${x},${y}: dy`)
+      if (discarded(nx, y) && f[at] !== plain(0)) fromHelper++
+      if (discarded(x, ny) && f[at + 1] !== plain(1)) fromHelper++
+      if (!covered(nx, y) || !covered(x, ny)) partial++
+    }
+  }
+  assert.ok(fromHelper >= 400, `rates that take a discarded neighbour's own value: ${fromHelper}`)
+  assert.ok(partial >= 32, `surviving pixels in quads the shapes cover in part: ${partial}`)
+  // Only the rates of the interpolated values are compared within A2 (DERIV_RATES); the rates of frag-coord, the
+  // sample and the words are exact.
+  for (const p of out.pictures) {
+    if (p.name === 'interpolated') assert.equal(scene.tolerance(p), DERIV_RATES)
+    else assert.equal(scene.tolerance(p).cls.c, 'exact', p.name)
+  }
+  // DERIV_RATES takes each rate as a difference of two interpolated values below 1 in magnitude: slot 0's x and y,
+  // perspective-correct, at every pixel centre of a quad one of the triangles covers in part or whole (its helpers'
+  // centres included), stay below 1.
+  let most = 0
+  for (const tri of DERIV_SHAPES.flat()) {
+    const [[x0, y0, w0, a0], [x1, y1, w1, a1], [x2, y2, w2, a2]] = tri
+    const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+    const shape: Tri = [[x0, y0], [x1, y1], [x2, y2]]
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        if (![0, 1, 2, 3].some((k) => inside(shape, (x & ~1) + (k & 1) + 0.5, (y & ~1) + (k >> 1) + 0.5))) continue
+        const b1 = ((x + 0.5 - x0) * (y2 - y0) - (x2 - x0) * (y + 0.5 - y0)) / area
+        const b2 = ((x1 - x0) * (y + 0.5 - y0) - (x + 0.5 - x0) * (y1 - y0)) / area
+        const b0 = 1 - b1 - b2
+        const d = b0 / w0 + b1 / w1 + b2 / w2
+        for (const c of [0, 1]) most = Math.max(most, Math.abs((b0 * a0[c] / w0 + b1 * a1[c] / w1 + b2 * a2[c] / w2) / d))
+      }
+    }
+  }
+  assert.ok(most < 1, `slot 0's x and y reach ${most}`)
+  assert.deepEqual(DERIV_RATES.cls, { c: 'f32', rel: 0, abs: 2 * Math.max(2 ** -16 * 1, 2 ** -20) }, 'twice A2\'s bound for one value below 1')
+})
+
+/** Every instruction of a module's body, nested ones included, with the number of loops around it. */
+function instructions(body: readonly Inst[], loops = 0): { readonly i: Inst; readonly loops: number }[] {
+  return body.flatMap((i) => [
+    { i, loops },
+    ...(i.op === 'if' ? [...instructions(i.then, loops), ...instructions(i.else, loops)] : i.op === 'loop' ? instructions(i.body, loops + 1) : []),
+  ])
+}
+
+/** How deep the number fields of a block sit: the top block's fields at 0, a nested block's or an array's contents one deeper. */
+function fieldDepth(b: Block, level = 0): number {
+  const of = (t: DataType, l: number): number => (typeof t === 'string' ? l : 'struct' in t ? fieldDepth(t.struct, l + 1) : of(t.array, l + 1))
+  return Math.max(...b.fields.map((f) => of(f.type, level)))
+}
+
+test('limits: the scene sits at the limits it names', () => {
+  const pipe = (name: string) => {
+    const p = SCENE_PIPELINES.find((x) => x.name === name)
+    assert.ok(p !== undefined, name)
+    return p
+  }
+  const values = pipe('limits: 16 values')
+  const facing = pipe('limits: 15 values and front-facing')
+  assert.ok(values.kind === 'render' && facing.kind === 'render' && values.fragment !== null && facing.fragment !== null)
+  const reads = (m: LensModule, name: string): boolean => instructions(m.body).some(({ i }) => i.op === 'builtin' && i.name === name)
+  for (const p of [values, facing]) {
+    assert.equal(p.buffers.length, SOFT_LIMITS.vertexBuffers, `${p.name}: vertex buffers`)
+    assert.deepEqual(p.buffers.flatMap((b) => b.attributes.map((a) => a.slot)).sort((a, b) => a - b), Array.from({ length: SOFT_LIMITS.vertexAttributes }, (_, k) => k), `${p.name}: attributes`)
+    assert.equal(p.vertex.inputs.length, SOFT_LIMITS.vertexAttributes)
+    assert.equal(p.outputs.length, SOFT_LIMITS.colorAttachments, `${p.name}: colour attachments`)
+    // WebGPU's count: each format first rounds the count up to its alignment, then adds its cost.
+    let bytes = 0
+    let unaligned = 0
+    for (const o of p.outputs) {
+      assert.ok(o !== null)
+      bytes = Math.ceil(bytes / FORMATS[o.format].colorAlign) * FORMATS[o.format].colorAlign + FORMATS[o.format].colorCost
+      unaligned += FORMATS[o.format].colorCost
+    }
+    assert.equal(bytes, SOFT_LIMITS.colorBytes, `${p.name}: colour bytes`)
+    assert.ok(unaligned < bytes, `${p.name}: the count reaches the limit only through an alignment`)
+  }
+  assert.equal(values.vertex.outputs.length, SOFT_LIMITS.interStage)
+  assert.equal(values.fragment.inputs.length, SOFT_LIMITS.interStage)
+  assert.equal(reads(values.fragment, 'front-facing'), false)
+  assert.equal(facing.vertex.outputs.length, SOFT_LIMITS.interStage - 1)
+  assert.equal(facing.fragment.inputs.length, SOFT_LIMITS.interStage - 1)
+  assert.equal(reads(facing.fragment, 'front-facing'), true)
+  // Workgroups of the limit's invocations, one reaching the limit along x and one along z.
+  const groups = SCENE_PIPELINES.filter((p) => p.name.startsWith('limits: workgroup '))
+  assert.equal(groups.length, 2)
+  for (const g of groups) {
+    assert.ok(g.kind === 'compute')
+    assert.equal(g.module.group[0] * g.module.group[1] * g.module.group[2], SOFT_LIMITS.groupInvocations, g.name)
+  }
+  assert.ok(groups.some((g) => g.kind === 'compute' && g.module.group[0] === SOFT_LIMITS.groupSize[0]), 'x at its limit')
+  assert.ok(groups.some((g) => g.kind === 'compute' && g.module.group[2] === SOFT_LIMITS.groupSize[2]), 'z at its limit')
+  // Variables of exactly varBytes, each counted once at its rounded size, in loops nested to the depth bound.
+  const vars = pipe('limits: variables at varBytes')
+  assert.ok(vars.kind === 'compute')
+  const all = instructions(vars.module.body)
+  const size = (t: ValueType): number => {
+    const p = placeValue(t as Parameters<typeof placeValue>[0])
+    return Math.ceil(p.size / p.align) * p.align
+  }
+  assert.equal(all.reduce((n, { i }) => n + (i.op === 'var' ? size(i.t) : 0), 0), LENS_LIMITS.varBytes)
+  assert.equal(Math.max(...all.map(({ loops }) => loops)), LENS_LIMITS.depth)
+  // Blocks nested to the bound in both spaces.
+  const nested = pipe('limits: blocks nested 8 deep')
+  assert.ok(nested.kind === 'compute')
+  const blocks = nested.module.resources.flatMap((r) => (r.kind === 'uniform' || r.kind === 'storage' ? [r] : []))
+  assert.deepEqual(blocks.map((r) => r.kind).sort(), ['storage', 'uniform'])
+  for (const r of blocks) assert.equal(fieldDepth(r.block), LENS_LIMITS.nesting, `${r.kind}: the depth of its number fields`)
 })
 
 test('edgeClearance measures the distance from pixel centres to the edges', () => {

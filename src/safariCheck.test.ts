@@ -25,7 +25,7 @@ import { Script } from 'node:vm'
 // tools/ is plain JavaScript with no types; a computed specifier keeps the page's typecheck off it.
 const SAFARI: string = '../tools/browser/safari.mjs'
 interface Verdict { ok: boolean; unjudged: boolean; what: string; detail: string }
-interface Hang { at: string; atMs: number; restarts: number; gpu: string | null; refused: string | null }
+interface Hang { at: string; atMs: number; restarts: number; begun: number; gpu: string | null; refused: string | null }
 const safari = (await import(SAFARI)) as {
   VISITOR: string
   fileFor(root: string, pathname: string): string | null
@@ -554,6 +554,45 @@ test('hangOf: the kernel\'s own word that a GPU hung, when, which GPU, and whom 
   assert.equal(safari.stamp(new Date(2026, 10, 21, 23, 9, 3, 999).getTime()), '2026-11-21 23:09:03')
 })
 
+/**
+ * The same kernel on the hang's second shape (the run of 2026-12-20, pull request 219): a command times out, and the
+ * progress timer begins a restart of the GPU, the same line 37,968 times in three and a half minutes. Nothing is
+ * signalled and nobody is refused, and Safari stops answering its driver. Rebuilt from that job's digest of the log,
+ * which prints each kind of line once with its count: the messages are the run's own, and the time of the second
+ * restart stands in for one the digest did not print.
+ */
+const KERNEL_TIMED_OUT = [
+  '2026-12-20 03:49:11.320 F  kernel[0:1a2b] (IOGPUFamily) virtual void IOGPUScheduler::progressTimerCheckInterrupt(): command timeout detected - GPU start time 222889 ms, now 232891 ms, priority=0',
+  '2026-12-20 03:49:11.320 F  kernel[0:1a2b] (IOGPUFamily) virtual void IOGPUScheduler::progressTimerCheckInterrupt(): GPURestartBegin stamp[idx:12, 286208] type=2',
+  '2026-12-20 03:49:11.320 F  kernel[0:1a2b] (IOGPUFamily) GPU hang: AppleParavirtGPU HardwareDiagnosisReport (BEGIN)',
+  '2026-12-20 03:49:11.320 Df kernel[0:1a2b] (IOGPUFamily) Trying to restart GPU (Undefined)...',
+  '2026-12-20 03:49:11.321 F  kernel[0:1a2b] (IOGPUFamily) virtual void IOGPUScheduler::progressTimerCheckInterrupt(): GPURestartEnd stamp[idx:12, 286208] type=0',
+  '2026-12-20 03:49:11.326 F  kernel[0:1a2b] (IOGPUFamily) virtual void IOGPUScheduler::progressTimerCheckInterrupt(): GPURestartBegin stamp[idx:12, 286208] type=2',
+  '2026-12-20 03:49:11.326 F  kernel[0:1a2b] (IOGPUFamily) GPU hang: AppleParavirtGPU HardwareDiagnosisReport (BEGIN)',
+].join('\n')
+
+test('hangOf: a command that timed out and the restarts the progress timer then began are a hang too, with nothing signalled and nobody refused', () => {
+  const hang = safari.hangOf(KERNEL_TIMED_OUT)
+  assert.ok(hang)
+  assert.deepEqual([hang.at, hang.restarts, hang.begun, hang.gpu, hang.refused], ['2026-12-20 03:49:11.320', 0, 2, 'AppleParavirtGPU', null])
+  assert.equal(hang.atMs, new Date(2026, 11, 20, 3, 49, 11, 320).getTime())
+  assert.equal(safari.hangWords(hang), 'this Mac\'s kernel found its GPU (AppleParavirtGPU) hung at 03:49:11.320 and began 2 restarts of it after a command that timed out')
+  // What the first reading of the log asks for is the one line a restart leaves: a hang by itself, no GPU named yet.
+  const bare = safari.hangOf(KERNEL_TIMED_OUT.split('\n').filter((l) => /GPURestartBegin/.test(l)).join('\n'))
+  assert.deepEqual([bare?.at, bare?.restarts, bare?.begun, bare?.gpu], ['2026-12-20 03:49:11.320', 0, 2, null])
+  assert.equal(safari.hangWords({ ...bare!, begun: 1 }), 'this Mac\'s kernel found its GPU hung at 03:49:11.320 and began 1 restart of it after a command that timed out')
+  // Not a hang: a command that timed out with no restart begun, and the same lines from any process but the kernel.
+  assert.equal(safari.hangOf(KERNEL_TIMED_OUT.split('\n')[0]!), null)
+  assert.equal(safari.hangOf(KERNEL_TIMED_OUT.replace(/kernel\[0:1a2b\]/g, 'Safari[4592:1a2b]')), null)
+  // The first shape begins restarts too, from another function, one per restart it signalled: those are not counted
+  // a second time, and its words are what they were.
+  const first = safari.hangOf(`${KERNEL}\n2026-11-21 23:39:43.768 F  kernel[0:1a2b] (IOGPUFamily) void IOGPUScheduler::hardware_error_interrupt(IOInterruptEventSource *, int): GPURestartBegin stampIdx=12 type=1`)
+  assert.deepEqual([first?.restarts, first?.begun], [2, 0])
+  assert.equal(safari.hangWords(first!), safari.hangWords(safari.hangOf(KERNEL)!))
+  // Both shapes in one log are told as both.
+  assert.equal(safari.hangWords(safari.hangOf(`${KERNEL}\n${KERNEL_TIMED_OUT}`)!), 'this Mac\'s kernel found its GPU (AppleParavirtGPU) hung at 23:39:43.767 and signalled 2 restarts of it and began 2 restarts of it after a command that timed out, then took no more GPU work from com.apple.WebKit')
+})
+
 test('placed: a moment is put among the run\'s own spans: during one, between two, before or after them all', () => {
   const spans = [{ name: 'idle', from: 100, to: 200 }, { name: 'besideWorker', from: 205, to: 300 }, { name: 'the city', from: 900, to: 1500 }]
   assert.equal(safari.placed(100, spans), 'during idle')
@@ -612,6 +651,26 @@ test('judge: a start a hung GPU took is not judged, never passed, and the page m
   assert.deepEqual(failures(safari.judge('mac', probe({ computed: false }), reset, hang)), [])
 })
 
+test('judge: a page the driver could not read after a hang is not judged, in its words, its script\'s end or its errors; with no hang it fails as before', () => {
+  const hang = safari.hangOf(KERNEL_TIMED_OUT)!
+  // The end of the start in the run of 2026-12-20: every asking of the page threw, the last one too.
+  const deaf = { outcome: 'timeout', query: safari.VISITOR, ms: 561000, end: { threw: 'The operation was aborted due to timeout' } }
+  const v = safari.judge('mac', probe(), deaf, hang)
+  assert.deepEqual(v.map((c) => c.what.replace(/^.*?: /, '').replace(/ \(.*$/, '')), ['the city runs', 'with its GPU gone, the page is left with words and a way on', 'the page’s script ran to its end', 'no uncaught error on the page'])
+  assert.deepEqual(v.map((c) => [c.ok, c.unjudged]), [[false, true], [false, true], [false, true], [false, true]], 'nothing was seen, so nothing passes and nothing is the page\'s failure')
+  assert.match(v[0]!.detail, /^not seen: this Mac's kernel found its GPU \(AppleParavirtGPU\) hung at 03:49:11\.320 and began 2 restarts of it after a command that timed out; the page: still starting after 561 s: /)
+  for (const c of v.slice(1)) assert.equal(c.detail, 'not seen: the driver could not read the page (The operation was aborted due to timeout); this Mac\'s kernel found its GPU (AppleParavirtGPU) hung at 03:49:11.320 and began 2 restarts of it after a command that timed out')
+  // Without the kernel's word it is what that run printed: two failures, and no error on record.
+  assert.deepEqual(safari.judge('mac', probe(), deaf).map((c) => [c.ok, c.unjudged]), [[false, false], [false, false], [true, false]])
+  // A page that was read is judged on what was read, hang or no hang: a script that did not end and an error fail.
+  const read = { ...deaf, end: { card: null, running: null, veil: 'Still starting: starting the physics… Restart Open the console', bootDone: false, pageErrors: ['TypeError: x'] } }
+  assert.deepEqual(safari.judge('mac', probe(), read, hang).map((c) => [c.ok, c.unjudged]), [[false, true], [true, false], [false, false], [false, false]])
+  // And a city that runs owes everything, whatever the kernel wrote.
+  assert.deepEqual(failures(safari.judge('mac', probe(), running(), hang)), [])
+  // The verdict's line tells the second shape in its own words.
+  assert.equal(safari.verdictOf('mac', [{ state: 'ok', what: 'a' }, { state: 'not judged', what: 'b' }], hang).line, 'safari (mac): 1 check passed and 1 could NOT BE JUDGED: this Mac\'s kernel found its GPU (AppleParavirtGPU) hung at 03:49:11.320 and began 2 restarts of it after a command that timed out. What that took was not seen here, and nothing is claimed of it.')
+})
+
 test('verdictOf: checks not judged are counted apart and said aloud, a failure stays a failure, and the summary lists every check', () => {
   const hang = safari.hangOf(KERNEL)!
   const checks = [{ state: 'ok', what: 'mac: a Safari session' }, { state: 'not judged', what: 'mac-1 ?debug: the city runs | here' }, { state: 'ok', what: 'mac-1 ?debug: no uncaught error on the page' }]
@@ -659,7 +718,13 @@ test('the tool: Safari through safaridriver on this machine only, the two target
   // that kept a canvas drawn to.
   assert.match(TOOL, /const virtual = process\.platform === 'darwin' && run\('sysctl', \['-n', 'kern\.hv_vmm_present'\], \{ ms: 10_000 \}\)\.out\.trim\(\) === '1'/)
   assert.match(TOOL, /if \(!flag\('virtual-gpu'\) \|\| !virtual\) return null/)
-  assert.match(TOOL, /'process == "kernel" AND \(eventMessage CONTAINS "GPURestartSignaled" OR eventMessage CONTAINS "Deny submissions\/ignore app"\)'/)
+  assert.match(TOOL, /'process == "kernel" AND \(eventMessage CONTAINS "GPURestartSignaled" OR eventMessage CONTAINS "Deny submissions\/ignore app" OR eventMessage CONTAINS "progressTimerCheckInterrupt\(\): GPURestartBegin"\)'/)
+  // A Safari that will not start is excused by a hang only when it is asked for after the GPU was given work (a
+  // page's own Safari under --fresh-safari); the run's first session never is, and a run without one still ends 1.
+  assert.match(TOOL, /const excused = !session && afterWork && hung\(\) !== null\n/)
+  assert.match(TOOL, /const start = async \(label, afterWork = false\) => \{/)
+  assert.match(TOOL, /const session = await start\(label, true\)\n {4}if \(session\) console\.log\(`\$\{label\}: a Safari started for this page/)
+  assert.match(TOOL, /const session = await start\(target\)\n {4}if \(!session\) \{ save\(\); return 1 \}/)
   assert.match(TOOL, /for \(const c of judge\(target, probe, page, outcome === 'running' \? null : hung\(\)\)\) check\(c\.ok, `\$\{name\} \$\{c\.what\}`, c\.detail, c\.unjudged\)/)
   assert.match(TOOL, /return failed === 0 \? 0 : 1\n\}/)
   // A city counts as running only once the veil is out of the page: while it covers the city with its mark alone its

@@ -196,7 +196,10 @@ export function cargoMetadata(ws, run = spawnSync) {
 // The tree
 
 /** Directories never read, at any depth: other programs' output and caches (.gitignore names the same). */
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', 'dist', 'dist-ssr', 'dist-pilot', 'dist-web', 'out', 'gen', 'logs', '__pycache__', '.direnv', '.claude', '.cursor', '.continue', '.codeium', '.windsurf', '.vscode', '.idea'])
+const SKIP_DIRS = new Set([
+  '.git', 'node_modules', 'target', 'dist', 'dist-ssr', 'dist-pilot', 'dist-web', 'dist-app', 'out', 'gen', 'logs',
+  '__pycache__', '.direnv', '.claude', '.cursor', '.continue', '.codeium', '.windsurf', '.vscode', '.idea',
+])
 const skipped = (name, rel) => SKIP_DIRS.has(name) || name === 'result' || name.startsWith('result-') || rel === 'src-tauri/models'
 
 /** Every file of the checkout, as paths from the root with forward slashes, sorted. */

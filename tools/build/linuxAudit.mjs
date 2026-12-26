@@ -12,8 +12,10 @@
  *     Each package holds usr/lib/<product>/models/<file> (the resource folder the runner looks in: tauri.conf.json's
  *     productName) at exactly <n> bytes, with LICENSE and NOTICE beside it, and llama.cpp's LICENSE and NOTICE where
  *     src-tauri/tauri.model.conf.json puts them for every Linux package (usr/share/doc/...), and the notices of the
- *     Rust crates the app is built with (usr/lib/<product>/licenses/RUST-CRATES.txt, at the committed file's size);
- *     each is larger than nine tenths of the model;
+ *     Rust crates the app is built with (usr/lib/<product>/licenses/RUST-CRATES.txt, at the committed file's size),
+ *     and the six licence texts of the speech pack the app's page carries, where src-tauri/tauri.speech.conf.json
+ *     puts them (usr/lib/<product>/licenses/speech/, each at its third_party/ file's size, and byte for byte that
+ *     file in the .deb, which is unpacked); each is larger than nine tenths of the model;
  *     no package lists the tiny test model (tiny-a.gguf) and no binary (the one inside the .deb, and each --binary)
  *     holds its name, unless <file> is that model (the end-to-end rehearsal's build). The .deb is listed with
  *     dpkg-deb -c, the .rpm with rpm -qp, and the AppImage's squashfs with unsquashfs -lls at the offset its ELF
@@ -37,14 +39,16 @@
  *     debugger unless GGML_NO_BACKTRACE is set, which src-tauri/src/main.rs sets before anything else runs.
  * .github/workflows/build-matrix.yml runs all three in the Linux jobs after the build. Programs run with argument
  * vectors, never a shell; the .deb is unpacked without its .gguf files, so no copy of the model is made.
- * What breaks if it is removed? A package without the model, its licence or its notice, a binary that needs a newer
- * glibc than the distributions it is published for, or one that carries the download, HTTP or subprocess code of
- * llama.cpp's common library, would reach the release unseen.
+ * What breaks if it is removed? A package without the model, its licence or its notice, or without the speech pack's
+ * licences, a binary that needs a newer glibc than the distributions it is published for, or one that carries the
+ * download, HTTP or subprocess code of llama.cpp's common library, would reach the release unseen.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync } from 'node:fs'
+import {
+  closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -77,6 +81,52 @@ export const NOTICES = Object.freeze((() => {
   if (!found) throw new Error('src-tauri/tauri.conf.json names no notices/ file among bundle.resources')
   return { path: found[1], bytes: statSync(join(ROOT, 'src-tauri', found[0])).size }
 })())
+
+/** The speech overlay, which builds an app with the speech pack inside its page (tools/build/matrix.mjs --speech). */
+const SPEECH_OVERLAY = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.speech.conf.json'), 'utf8'))
+/**
+ * The speech pack's six licence texts (third_party/moonshine-tiny-en/, third_party/onnxruntime-web/), which the speech
+ * overlay puts among every app's resources: each as its path inside the resource folder (licenses/speech/...), the
+ * committed file it is copied from (`from`, from the repository's root) and that file's size, which the packaged copy
+ * must have. Sorted by path.
+ */
+export const SPEECH_TEXTS = Object.freeze(Object.entries(SPEECH_OVERLAY.bundle.resources)
+  .map(([src, path]) => {
+    const file = join(ROOT, 'src-tauri', src)
+    return Object.freeze({ path, from: relative(ROOT, file).replaceAll('\\', '/'), bytes: statSync(file).size })
+  })
+  .sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0)))
+
+/**
+ * Pure. What is wrong with the speech pack's licence texts in one package or app, given its files by path (`at`) and
+ * its resource folder (`prefix`): each of `texts` there, at exactly its committed file's size.
+ */
+export function speechTextProblems(name, at, prefix, texts = SPEECH_TEXTS) {
+  const problems = []
+  for (const t of texts) {
+    const path = `${prefix}${t.path}`
+    const e = at.get(path)
+    if (!e) problems.push(`${name}: no ${path} (the speech pack inside the app travels with its licences)`)
+    else if (e.size !== t.bytes) problems.push(`${name}: ${path} is ${e.size} bytes; ${t.from} is ${t.bytes}`)
+  }
+  return problems
+}
+
+/**
+ * The speech pack's licence texts in an unpacked package or a .app on disk (`root`, the resource folder at `prefix`
+ * below it): each byte for byte its committed file. One that is missing is left to speechTextProblems, which names it
+ * from the listing.
+ */
+export function speechBytesProblems(name, root, prefix, texts = SPEECH_TEXTS) {
+  const problems = []
+  for (const t of texts) {
+    const path = `${prefix}${t.path}`
+    if (!existsSync(join(root, path))) continue
+    const same = readFileSync(join(root, path)).equals(readFileSync(join(ROOT, t.from)))
+    if (!same) problems.push(`${name}: ${path} is not ${t.from} byte for byte`)
+  }
+  return problems
+}
 
 /** Where the runner looks for the carried model: `models/` in the resource folder, usr/lib/<product>/ once installed. */
 export function modelDir(product = PRODUCT) {
@@ -129,9 +179,12 @@ export function appImageOffset(head) {
  * Pure. What is wrong with one package, given its entries and its size: the model at `models/<file>` in the resource
  * folder at exactly `bytes`, LICENSE and NOTICE beside it (not empty), llama.cpp's texts (`files`) where the overlay
  * puts them (not empty), the Rust crates' notices (`notices`) in the resource folder at exactly the committed file's
- * size, the package larger than nine tenths of the model, and no tiny test model in it unless `file` is that model.
+ * size, the speech pack's licence texts (`speech`) there too (speechTextProblems), the package larger than nine
+ * tenths of the model, and no tiny test model in it unless `file` is that model.
  */
-export function packageProblems(name, entries, { file, bytes, size, product = PRODUCT, files = LINUX_FILES, notices = NOTICES }) {
+export function packageProblems(name, entries, {
+  file, bytes, size, product = PRODUCT, files = LINUX_FILES, notices = NOTICES, speech = SPEECH_TEXTS,
+}) {
   const problems = []
   const dir = modelDir(product)
   const at = new Map(entries.filter((e) => !e.dir).map((e) => [e.path, e]))
@@ -152,6 +205,7 @@ export function packageProblems(name, entries, { file, bytes, size, product = PR
   const held = at.get(crates)
   if (!held) problems.push(`${name}: no ${crates} (the Rust crates the app is built with travel with their notices)`)
   else if (held.size !== notices.bytes) problems.push(`${name}: ${crates} is ${held.size} bytes; the committed notices are ${notices.bytes}`)
+  problems.push(...speechTextProblems(name, at, `usr/lib/${product}/`, speech))
   if (!(size > Math.floor((bytes / 10) * 9))) problems.push(`${name} is ${size} bytes: it cannot carry the ${bytes}-byte model`)
   if (file !== TINY) {
     for (const e of entries) if (basename(e.path) === TINY) problems.push(`${name}: holds the tiny test model (${e.path}), which only the end-to-end test's build carries`)
@@ -437,6 +491,7 @@ async function packages(args) {
       const unpacked = await unpackDeb(path)
       try { for (const elf of elfFiles(unpacked)) binaries.push(elf) } catch (e) { rmSync(unpacked, { recursive: true, force: true }); throw e }
       args.cleanup.push(unpacked)
+      problems.push(...speechBytesProblems(found[0], unpacked, `usr/lib/${PRODUCT}/`))
     }
   }
   if (file !== TINY) {

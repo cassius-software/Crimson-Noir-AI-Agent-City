@@ -138,6 +138,11 @@ export const WEBGPU_LIMIT_NEEDS: readonly { readonly name: string; readonly need
 /** Nightglass's optional abilities and the WebGPU features they are. */
 const FEATURE_MAP: readonly (readonly [Feature, string])[] = Object.freeze([['float32-filter', 'float32-filterable'], ['depth-unclipped', 'depth-clip-control']] as const)
 
+/** Nightglass's optional abilities among a set of WebGPU features: a device's (what it was opened with) or an adapter's (what it offers). */
+export function nightglassFeatures(supported: { has(name: string): boolean }): Feature[] {
+  return FEATURE_MAP.filter(([, f]) => supported.has(f)).map(([n]) => n)
+}
+
 /** The text of P2's refusal. */
 const OLD_VIEWPORT = 'this browser keeps the old viewport rule; the reference renderer is used'
 
@@ -413,7 +418,7 @@ const NATIVE = (storage: WgslOptions['storage'], outputs: WgslOptions['outputs']
 export async function prepareNightglassGpu(device: GPUDevice, info: GPUAdapterInfo | null): Promise<NightglassGpuFacts | { readonly refused: string }> {
   const short = shortLimits(device.limits)
   if (short !== null) return { refused: short }
-  const features = FEATURE_MAP.filter(([, f]) => device.features.has(f)).map(([n]) => n)
+  const features = nightglassFeatures(device.features)
   const trash: { destroy(): void }[] = []
   const mapped: GPUBuffer[] = []
   const cleanup = async (): Promise<Problem | null> => trial(device, () => {

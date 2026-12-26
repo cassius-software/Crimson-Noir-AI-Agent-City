@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -117,8 +117,14 @@ test('the control takes the containment away and nothing else', () => {
 
 test('the probe script is well formed and, on this unconfined host, is a live control: it finds escapes and exits 1', { skip: process.platform !== 'linux' ? 'the probes are Linux probes' : false }, () => {
   assert.equal(spawnSync('sh', ['-n', join(REPO, 'tools/sandbox/probe.sh')]).status, 0, 'sh -n')
+  // Where the host lets root mount (a cloud container does), the probe's tmpfs must be gone again when it ends: left
+  // on /mnt it covered what that host kept there. The mounts of its kind (a tmpfs from "none"), before and after.
+  const ownKind = () => readFileSync('/proc/self/mountinfo', 'utf8').split('\n').filter((l) => / - tmpfs none /.test(l)).map((l) => l.split(' ')[4]).sort()
+  const before = ownKind()
   const r = spawnSync('sh', [join(REPO, 'tools/sandbox/probe.sh')], { cwd: REPO, encoding: 'utf8', timeout: 120000 })
   assert.equal(r.status, 1, `exits 1 on a host:\n${r.stdout}\n${r.stderr}`)
+  assert.deepEqual(ownKind(), before, 'the probe leaves no mount behind')
+  assert.deepEqual(readdirSync('/tmp').filter((f) => f.startsWith('probe-mount.')), [], 'nor the directory it tried the mount on')
   const { probes, summary } = parseProbes(r.stdout)
   assert.ok(summary && summary.total >= 30 && summary.escaped > 0 && summary.denied + summary.escaped === summary.total, `summary ${JSON.stringify(summary)}`)
   assert.equal(probes.length, summary.total, 'one line per probe')
