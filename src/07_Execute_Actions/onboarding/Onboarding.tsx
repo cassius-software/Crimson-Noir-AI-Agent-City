@@ -9,7 +9,9 @@
  * small map of the five regions appears as soon as it is built, with the visitor's start marked. At the end one button
  * walks in. A returning visitor never sees this (script.ts needsOnboarding); someone who knows their way around has a
  * skip link to the expert path (the procedural city, the page's own defaults). The words are the script's, or the
- * configured model's rewording of them when it answers in time (voice.ts). Built from the brand tokens alone
+ * configured model's rewording of them when it answers in time (voice.ts). The card speaks the player's language
+ * (src/lang/en/onboarding.ts), with a language button at its foot so a newcomer can switch before the first answer;
+ * the model rewords English lines only and Sloane's voice speaks the English line. Built from the brand tokens alone
  * (src/brand/tokens.css): black glass on ink, titanium words, crimson for the rule, a dot and the button that walks in.
  * What breaks if it is removed? A first visitor is dropped into the city with no idea what it is or what to do, and the
  * lakefront map is never built for them.
@@ -17,10 +19,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type JSX } from 'react'
 import { REGIONS, ZONE, type Zone } from '../../01_Initialize_World/lakefront.ts'
 import { LakefrontBuilder, type BuilderPort } from '../../01_Initialize_World/lakefrontClient.ts'
-import { STAGE_WORDS, type BuildStage } from '../../01_Initialize_World/lakefrontPack.ts'
+import type { BuildStage } from '../../01_Initialize_World/lakefrontPack.ts'
 import type { RegionPack } from '../../01_Initialize_World/region/pack.ts'
 import { NAME_MAX, saveProfile, sanitizeName, seedFromName } from '../../05_Observe_Environment/profile.ts'
 import { MonolithLogo } from '../../MonolithLogo.tsx'
+import { cycleLanguage } from '../../lang/browser.ts'
+import { LanguageGlyph } from '../../lang/LanguageGlyph.tsx'
+import { SOURCE } from '../../lang/locales.ts'
+import { languageName, tr, trEnglish } from '../../lang/store.ts'
+import { useLang } from '../../lang/useLang.ts'
 import { CONCIERGE_NAME } from '../Concierge.tsx'
 import {
   NO_ANSWERS, SKIPPED, answer, choicesFor, lineFor, nextStep, optionsFrom, outcomeOf, said, saveOnboarding, type Answers, type SavedOnboarding, type Step,
@@ -36,7 +43,11 @@ export interface Outcome {
   pack: RegionPack | null
 }
 
-interface Turn { who: 'sloane' | 'you'; text: string }
+/**
+ * A turn of the conversation so far, kept as what was asked and answered rather than as words, so a switch of language
+ * redraws the whole conversation; Sloane's turn keeps the model's rewording where there was one (English only).
+ */
+type Turn = { who: 'sloane'; step: Step; answers: Answers; reworded: string | null } | { who: 'you'; step: Step; answers: Answers }
 
 /** The ink shades the five regions and the lake are drawn in on the small map (titanium steps; crimson is the start). */
 const ZONE_INK: readonly string[] = ['#5a5a60', '#8c8c90', '#c8c8cc', '#2c2e36', '#e7e9ec', '#0a0a0e']
@@ -80,10 +91,13 @@ export interface OnboardingProps {
 }
 
 export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speaker }: OnboardingProps): JSX.Element {
+  // The card draws again when the player switches language (the button at its foot, or a key of the page's).
+  const lang = useLang()
+  const english = lang.tag === SOURCE
   const [step, setStep] = useState<Step>('name')
   const [answers, setAnswers] = useState<Answers>(NO_ANSWERS)
   const [turns, setTurns] = useState<Turn[]>([])
-  const [line, setLine] = useState('')
+  const [reworded, setReworded] = useState<{ step: Step; text: string } | null>(null)
   const [typed, setTyped] = useState('')
   const [stage, setStage] = useState<BuildStage | null>(null)
   const [zones, setZones] = useState<{ grid: Uint8Array; blocks: number } | null>(null)
@@ -111,26 +125,30 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
     return () => { b.dispose(); builderRef.current = null }
   }, [seed, port])
 
-  // Sloane's line for the step: the script at once, the model's rewording if it comes in time.
+  // Sloane's line for the step: the script at once, in the language in use; in English, the model's rewording if it
+  // comes in time (the model is asked and answers in English, so another language keeps the script's line).
   useEffect(() => {
+    if (!english) return
     const scripted = lineFor(step, answers, CONCIERGE_NAME)
-    setLine(scripted)
     const ctl = new AbortController()
-    void voice.say(scripted, ctl.signal).then((s) => { if (!ctl.signal.aborted && s !== scripted) setLine(s) })
+    void voice.say(scripted, ctl.signal).then((s) => { if (!ctl.signal.aborted && s !== scripted) setReworded({ step, text: s }) })
     return () => ctl.abort()
     // The answers a step's line reads were fixed when the step was entered.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, voice])
+  }, [step, voice, english])
+  const line = english && reworded?.step === step ? reworded.text : lineFor(step, answers, CONCIERGE_NAME)
 
   useEffect(() => { if (step === 'name') inputRef.current?.focus() }, [step])
 
   // Sloane speaks the lines after the sound question, once the visitor said On (before it nothing is known of their
-  // wish, so nothing sounds); the line is said as shown, and the model's rewording, if it comes, is not said twice.
+  // wish, so nothing sounds); the scripted line is said, and the model's rewording, if it comes, is not said twice.
+  // The voice speaks English (speaker.ts chooses English voices): the English of the line the card shows, in any
+  // language, as a film keeps its voices and subtitles the rest.
   const speakerRef = useRef(speaker)
   useEffect(() => { speakerRef.current = speaker }, [speaker])
   useEffect(() => {
     if (answers.audio !== true || step === 'name' || step === 'place' || step === 'time' || step === 'sound') return
-    void speakerRef.current?.speak(lineFor(step, answers, CONCIERGE_NAME))
+    void speakerRef.current?.speak(lineFor(step, answers, CONCIERGE_NAME, trEnglish))
     // The scripted line is said; a rewording arriving later changes the card, not the voice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, answers.audio])
@@ -141,9 +159,10 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
   const take = useCallback((value: unknown) => {
     const next = answer(answers, step, value)
     setAnswers(next)
-    setTurns((t) => [...t, { who: 'sloane', text: line }, { who: 'you', text: said(step, next) }])
+    const kept = reworded?.step === step ? reworded.text : null
+    setTurns((t) => [...t, { who: 'sloane', step, answers, reworded: kept }, { who: 'you', step, answers: next }])
     setStep(nextStep(step))
-  }, [answers, step, line])
+  }, [answers, step, reworded])
 
   const onName = (e: FormEvent) => {
     e.preventDefault()
@@ -170,7 +189,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
   }, [leaving])
 
   const building = stage !== 'ready' && !failed
-  const progress = failed ? 'The city could not be built; the first one will open instead.' : stage ? `${STAGE_WORDS[stage]}${stage === 'ready' ? '.' : '…'}` : 'Getting ready…'
+  const progress = failed ? tr('onboarding.buildFailed') : tr('onboarding.stage', { stage: stage ?? 'none' })
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="onboarding-title" data-onboarding={step} className="ui-zoom absolute inset-0 z-[1100] flex overflow-y-auto bg-noir-ink px-4 py-6 font-noir-text text-noir-titanium-200 antialiased">
@@ -179,16 +198,16 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
           <MonolithLogo size={28} title="" />
           <div className="min-w-0">
             <div id="onboarding-title" className="truncate text-[17px] font-semibold leading-[22px] text-noir-titanium-100">{CONCIERGE_NAME}</div>
-            <div className="noir-label">your guide</div>
+            <div className="noir-label">{tr('onboarding.guide')}</div>
           </div>
           <span className="ms-auto inline-block h-2 w-2 rounded-full bg-noir-crimson" aria-hidden="true" />
         </header>
         <div className="noir-rule" aria-hidden="true" />
 
-        <ol className="flex flex-col gap-2 text-[15px] leading-5" aria-label="What was said so far">
+        <ol className="flex flex-col gap-2 text-[15px] leading-5" aria-label={tr('onboarding.saidSoFar')}>
           {turns.map((t, i) => (
             <li key={i} className={t.who === 'sloane' ? 'max-w-[90%] text-noir-titanium-300' : 'max-w-[90%] self-end rounded-noir-control border border-noir-control-edge bg-noir-control px-3 py-1.5 text-noir-titanium-100'}>
-              {t.text}
+              {t.who === 'you' ? said(t.step, t.answers) : english && t.reworded !== null ? t.reworded : lineFor(t.step, t.answers, CONCIERGE_NAME)}
             </li>
           ))}
           <li className="text-noir-titanium-100" aria-live="polite" data-onboarding-line>{line}</li>
@@ -202,18 +221,18 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
               onChange={(e) => setTyped(e.target.value)}
               maxLength={NAME_MAX}
               autoComplete="off"
-              aria-label="Your name"
-              placeholder="Your name"
+              aria-label={tr('onboarding.yourName')}
+              placeholder={tr('onboarding.yourName')}
               className="noir-field min-w-0 flex-1 px-3 py-2 text-[15px]"
             />
-            <button type="submit" className="noir-button">{typed.trim() ? 'That’s me' : 'Skip'}</button>
+            <button type="submit" className="noir-button">{typed.trim() ? tr('onboarding.thatsMe') : tr('onboarding.skipName')}</button>
           </form>
         )}
 
         {choices && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Your answer">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={tr('onboarding.yourAnswer')}>
             {choices.map((c) => (
-              <button key={c.label} type="button" onClick={() => take(c.value)} title={c.blurb} className="noir-button" data-choice={c.label}>{c.label}</button>
+              <button key={c.label} type="button" onClick={() => take(c.value)} title={tr(c.words[1])} className="noir-button" data-choice={c.label}>{tr(c.words[0])}</button>
             ))}
           </div>
         )}
@@ -221,7 +240,7 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
         {step === 'ready' && (
           <div className="flex flex-col gap-3">
             <button type="button" onClick={() => void finish()} disabled={leaving} className="noir-button-primary self-start px-5 py-2.5 text-[15px] disabled:opacity-60" data-onboarding-enter>
-              {leaving ? 'Opening the door…' : building ? 'Walk in when it’s ready' : 'Walk in'}
+              {leaving ? tr('onboarding.opening') : building ? tr('onboarding.walkInWhenReady') : tr('onboarding.walkIn')}
             </button>
           </div>
         )}
@@ -230,13 +249,18 @@ export function Onboarding({ seed, onDone, port, voice = scriptedVoice(), speake
         <footer className="flex items-center gap-3">
           {zones && <ZoneMap zones={zones.grid} blocks={zones.blocks} start={answers.place} />}
           <div className="min-w-0 flex-1">
-            <div className="noir-label">Building your city</div>
+            <div className="noir-label">{tr('onboarding.building')}</div>
             <div className="mt-1 text-[13px] leading-[18px] text-noir-titanium-300" aria-live="polite" data-onboarding-stage={stage ?? ''}>{progress}</div>
           </div>
         </footer>
-        <div className="text-end">
-          <button type="button" onClick={skip} className="inline-flex min-h-[var(--noir-hit)] items-center text-[13px] text-noir-titanium-300 underline-offset-2 hover:text-noir-titanium-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-onboarding-skip>
-            I know my way around, skip this
+        <div className="flex flex-wrap items-center gap-x-3">
+          {/* The language, at hand before the first answer: Auto, then each language in turn (src/lang/browser.ts
+              cycleLanguage, as the Menu's item does), kept between visits. The globe finds it in any language. */}
+          <button type="button" onClick={() => cycleLanguage()} className="inline-flex min-h-[var(--noir-hit)] items-center text-[13px] text-noir-titanium-300 underline-offset-2 hover:text-noir-titanium-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-onboarding-lang>
+            <LanguageGlyph />{tr('menu.language', { name: languageName() })}
+          </button>
+          <button type="button" onClick={skip} className="ms-auto inline-flex min-h-[var(--noir-hit)] items-center text-[13px] text-noir-titanium-300 underline-offset-2 hover:text-noir-titanium-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-noir-crimson-tint" data-onboarding-skip>
+            {tr('onboarding.skipAll')}
           </button>
         </div>
       </div>

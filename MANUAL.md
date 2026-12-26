@@ -6844,7 +6844,9 @@ after a press, the Staff tab's words among them) and the control hints (what eac
 on the HUD's capture chip and in Sloane's list of controls; the glyphs stay as printed) and Sloane's card (the name
 question, the greetings, the goal dialogue's frame, the conversation's waits, the ways to get a model and the chip)
 and the wardrobe's own words (its tabs, slot names, views, buttons, tattoo zones and what covers one, the shop locks,
-the look code row and an agent's frame and voice rows), with numbers in the language's own digits and separators. The
+the look code row and an agent's frame and voice rows) and the first-visit card (Sloane's four questions and last
+line, the answers, the button that walks in, the build's progress and the skip link), with numbers in the language's
+own digits and separators. The
 wardrobe's choices are shown translated too (garments, cuts, accessories, designs, pronouns, voices), while what is
 stored, a look code and the console's `look set` keep the English names, so a code or a command works in every
 language. Sloane's goal chips are shown translated and send the English
@@ -6852,7 +6854,9 @@ goal the engine reads; a goal typed in another language is not understood yet, a
 stay as they are (a shop's, its lines', a home's, a person's). Words the city hands them ready made (a district's
 name, a toast, a caption, a quality tier's name, Sloane's team line, what an agent proposes, where a home stands, a
 rest's words, why a home waits, the goal engine's questions and plan, a mentor's nudge, the model's own words),
-Sloane's voice, the onboarding, the first walk and the console still speak English, and are next.
+Sloane's voice, the first walk and the console still speak English, and are next. On the first-visit card in another
+language Sloane's voice speaks the English of the line shown, as a film keeps its voices and subtitles the rest, and
+a configured model rewords English lines only (the card keeps the translated script's line).
 
 - **Which language.** `?lang=` for one visit, else the language chosen and kept (key `civic-simulation:lang:v1`),
   else the device's own where a catalog is complete for it (its region too: numbers are written as the device's
@@ -6862,8 +6866,9 @@ Sloane's voice, the onboarding, the first walk and the console still speak Engli
   translated again, so a preview never shows an out-of-date sentence.
 - **Choosing.** The touch Menu's and the pad's menu's **Language** item (the globe) steps through Auto, English,
   Français, Español, Português (Brasil) and Deutsch, the menu staying open; each is named in its own language, so a
-  player who cannot read the current one can still find theirs. Sloane's card has the same item under Help. The
-  console's `lang` does the same by tag.
+  player who cannot read the current one can still find theirs. Sloane's card has the same item under Help, and the
+  first-visit card at its foot, so a newcomer can switch before the first answer (the whole conversation so far is
+  redrawn in the language chosen). The console's `lang` does the same by tag.
 - **What is checked.** Every line of every language parses; a translation has only English's keys, the same values
   and choices, and the plural forms its own language uses; no line carries a direction override, a hidden character,
   markup, a web address or anything the 14A screen refuses (`src/lang/catalogs.test.ts`). A language written in a

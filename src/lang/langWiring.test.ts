@@ -45,6 +45,8 @@ const FURNISH_VISIT = read('../07_Execute_Actions/furnishVisit.ts')
 const GLYPHS = read('../07_Execute_Actions/glyphs.ts')
 const CUSTOMIZER = read('../07_Execute_Actions/Customizer.tsx')
 const WARDROBE_WORDS = read('../07_Execute_Actions/wardrobeWords.ts')
+const ONBOARDING = read('../07_Execute_Actions/onboarding/Onboarding.tsx')
+const ONBOARDING_SCRIPT = read('../07_Execute_Actions/onboarding/script.ts')
 const MENU_ITEMS = read('../04_Connect_Hardware/menuItems.ts')
 const COMMANDS = read('../07_Execute_Actions/terminal/commands.ts')
 const CONSOLE_BRIDGE = read('../07_Execute_Actions/terminal/consoleBridge.ts')
@@ -94,13 +96,19 @@ test('every surface with catalog words subscribes and makes its words while draw
   // The wardrobe: before its early return, with no part memoised past a switch (its memos hold shapes, not words).
   assert.match(between(CUSTOMIZER, 'export function Customizer(', '  if (!visible) return null'), /\n {2}useLang\(\)\n/)
   assert.ok(!/\bmemo\(/.test(CUSTOMIZER), 'no part of the wardrobe is memoised past a switch of language')
+  // The first-visit card: before its first state, and the script makes its words when asked (lineFor, said), so a
+  // switch of language redraws the whole conversation; its choices' memo holds the step's list, not words.
+  assert.match(between(ONBOARDING, 'export function Onboarding(', 'const [step, setStep]'), /\n {2}const lang = useLang\(\)\n/)
+  assert.ok(!/\bmemo\(/.test(ONBOARDING), 'no part of the first-visit card is memoised past a switch of language')
   // A word made at load would stay in the language of the moment the page started.
-  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS], ['HomeCard.tsx', HOME_CARD], ['furnishVisit.ts', FURNISH_VISIT], ['glyphs.ts', GLYPHS], ['Customizer.tsx', CUSTOMIZER], ['wardrobeWords.ts', WARDROBE_WORDS]] as const) {
+  for (const [name, src] of [['App.tsx', APP], ['Concierge.tsx', CONCIERGE], ['TouchControls.tsx', TOUCH], ['PadMenu.tsx', PAD_MENU], ['menuItems.ts', MENU_ITEMS], ['Hud.tsx', HUD], ['hudWords.ts', HUD_WORDS], ['ActCard.tsx', ACT_CARD], ['StoreCard.tsx', STORE_CARD], ['shopWords.ts', SHOP_WORDS], ['HomeCard.tsx', HOME_CARD], ['furnishVisit.ts', FURNISH_VISIT], ['glyphs.ts', GLYPHS], ['Customizer.tsx', CUSTOMIZER], ['wardrobeWords.ts', WARDROBE_WORDS], ['Onboarding.tsx', ONBOARDING], ['onboarding/script.ts', ONBOARDING_SCRIPT]] as const) {
     assert.doesNotMatch(code(src), /^(?:export )?(?:const|let|var) [^\n]*\btr(?:Parts)?\(/m, `${name}: no catalog word at load`)
   }
 })
 
-test('the Language item: in the Menu while open, in the pad\'s menu, on Sloane\'s card, and in both consoles', () => {
+test('the Language item: in the Menu while open, in the pad\'s menu, on Sloane\'s card, on the first-visit card, and in both consoles', () => {
+  // The first-visit card: at its foot, before the first answer, the same step as the Menu's (Auto, then each language).
+  assert.match(ONBOARDING, /<button type="button" onClick=\{\(\) => cycleLanguage\(\)\} [^\n]* data-onboarding-lang>\n\s+<LanguageGlyph \/>\{tr\('menu\.language', \{ name: languageName\(\) \}\)\}\n\s+<\/button>/)
   assert.match(between(APP, 'const menuHost: TouchMenuHost | null = ', '} : null'), /\n(?:\s*\/\/[^\n]*\n)*\s+onLanguage: \(\) => \{ cycleLanguage\(\) \},\n/)
   assert.match(APP, /onLook=\{openLook\}\n\s+onLanguage=\{cycleLanguage\}\n/)
   assert.match(CONCIERGE, /\{onLanguage && \(\n\s+<button type="button" onClick=\{onLanguage\} className=\{link\} data-action="language">\n\s+<LanguageGlyph \/>\{tr\('menu\.language', \{ name: languageName\(\) \}\)\}\n\s+<\/button>\n\s+\)\}/)

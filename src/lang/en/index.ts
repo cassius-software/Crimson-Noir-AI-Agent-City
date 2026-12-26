@@ -13,8 +13,9 @@ import { hud } from './hud.ts'
 import { lang } from './lang.ts'
 import { looks } from './looks.ts'
 import { menu } from './menu.ts'
+import { onboarding } from './onboarding.ts'
 import { shop } from './shop.ts'
 import { sloane } from './sloane.ts'
 import { wardrobe } from './wardrobe.ts'
 
-export const EN = { act, controls, home, hud, lang, looks, menu, shop, sloane, wardrobe } as const
+export const EN = { act, controls, home, hud, lang, looks, menu, onboarding, shop, sloane, wardrobe } as const

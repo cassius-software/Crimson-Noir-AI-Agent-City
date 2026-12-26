@@ -17,6 +17,21 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Languages, sixth slice: the first visit.** The first-visit card's words come from the catalogs
+  (`src/lang/en/onboarding.ts`, 42 lines): Sloane's four questions and last line, the answers a newcomer taps (the
+  five parts of the city, the three times of day, sound on or off) and what is said of each, the name field, the
+  button that walks in, the build's progress at the card's foot and the skip link. The card's foot also has the
+  Language item (the globe, the same step as the Menu's: Auto, then each language), so a newcomer can switch before the
+  first answer; the conversation is kept as what was asked and answered, so a switch redraws all of it. In another
+  language a configured model's rewording is not asked for (the model reads and writes English; the card keeps the
+  translated script) and Sloane's voice speaks the English of the line shown (`store.ts` `trEnglish`), as a film keeps
+  its voices and subtitles the rest. The answers keep their English names where the page and its checks find them
+  (`data-choice`), and English reads word for word as before: `onboarding/onboardingWords.test.ts` holds every line,
+  with and without a name and for every part of the city, to the old templates. French, Spanish, Brazilian Portuguese
+  and German have every line, still previews written by Claude and not yet read by a native speaker; a line that
+  names the newcomer has a second form for one who gave no name, so a language need not find a word for "friend".
+  No browser check walks through this card, so it was photographed in a local browser instead: switched to French
+  by its own button at 1280x720, and in German on an upright phone (390x844), with no error and nothing overflowing.
 - **Languages, fifth slice: right-to-left groundwork.** The wardrobe, the shop's and the home's cards, the pad's
   menu, the onboarding, the title bar and the recovery card now name their sides as start and end (`ms-`, `me-`,
   `ps-`, `pe-`, `text-start`, `text-end`), which reads the same left to right and turns round under `<html
