@@ -17,6 +17,16 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Added
 
+- **Your look has eyes, hair dyes, makeup, marks and studs of its own.** Eighteen new rows in the wardrobe, the same
+  on every body, all free and all "none" until chosen: twelve eye colours and a left eye of its own; seven dyes
+  beside the natural hair colours, and a second hair colour in streaks, wide streaks, front pieces, a split, the crown
+  or dipped ends; lip colour with a finish, eye makeup with a shade, and blush in three places; a mole, one healed
+  scar and one birthmark; and studs for the ears and the nose in five metals. They are paint on the face the city
+  already draws (`03_Spawn_Agents/crowdFace.ts`, written from `faceMarks.ts`), each mark and blush a tint of the
+  wearer's own skin that `crowdFace.test.ts` holds to showing on all eighteen tones. Old codes and kept looks read as
+  they did, and nobody on the street wears the new rows. The console's `look` sets every one.
+  `docs/research/character-options.md` gives the sources, says which numbers are judgement, and lists what was left
+  out on purpose.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it
@@ -55,6 +65,14 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
 
 ### Fixed
 
+- **A look drawn from a large number is a varied one again.** The look a profile starts with and the one Randomise
+  draws come from a 32-bit seed, and the wardrobe's hash counts in 32-bit floats, which stop telling whole numbers
+  apart past 16.7 million: most such looks had one value on every face slider and one colour on every cloth.
+  `look.ts` `foldSeed` mixes a large seed into the range the hash keeps apart. A visitor who never changed their look
+  wears a new, more varied one from now on; a look that was kept, and every pedestrian's, stays as it was.
+- **A street suit's shirt is the colour the wardrobe says it is.** The shader drew the shirt from the hash link next
+  to the one `lookFromSeed` reads, so `look show <agent>` named one shirt and the street showed another. The street's
+  suits change their shirts once with this.
 - **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
   canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
   does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
