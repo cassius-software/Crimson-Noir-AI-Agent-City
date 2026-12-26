@@ -78,9 +78,51 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   scenario ran with `audio=0` and no check anywhere read a level. `?speaker=small` and `?speaker=full` choose the
   voicing for a small speaker or for headphones and full speakers; Android and iOS default to small, everything
   else to full (`speakers.ts` `smallSpeaker`).
+- **A sound check that the device's owner runs (`?soundcheck`).** The louder mix below was measured on the page's
+  own meter and still gave one Android phone nothing to hear, with both volume sliders up, in two browsers, with
+  the microphone off: a level in the page says nothing of what leaves the speaker, and no check made from outside
+  can hear one. Adding `?soundcheck` to the address opens a card over the city that plays a two-note beep four
+  ways, one press each (a sound file as a video plays; a new sound output of the fast kind; one of the steady
+  kind; the city's own mixer), and asks after each whether it was heard; where none of the last three was heard
+  and the microphone was open, two more follow with the microphone released. The answers give a verdict in plain
+  words (the device plays the city; it plays one kind of output and the city is on the other; the open microphone
+  silences it; the city's own mixer is silent; only a sound file is heard; nothing the page plays is heard), and a
+  report to photograph or copy says what the device itself reports: the build, the browser, each route's state,
+  clock and delays, the kind of output the city asked for, the city's sound state, level and why it stopped if it
+  did (`Soundscape.probe`; a sound stack that threw used to switch itself off without keeping the reason), the
+  microphone and what its tracks say of the echo canceller (`Microphone.facts`), who reads speech, and the sound
+  devices by name. Where the check finds a cure the card offers it: the city moved to the kind of output the
+  device plays (kept for the device, the page loaded again), or the microphone kept off. Nothing leaves the page.
+  The browser job runs the card through on an Android phone with a microphone open (`controls`, `soundChecked`):
+  six real presses, the city's beep read on the meter, the microphone opened again after.
+- **A steady kind of sound output, and the city on it on Android (`?output=steady`, `?output=quick`).** A page asks
+  the browser for a sound output with a hint. Read from Chromium's source: on Android the hint the city used
+  (`balanced`) opens the phone's low-latency output, the hint `playback` opens the one every video uses, and where
+  the low-latency one cannot be opened the browser plays into a stand-in that goes nowhere and reports no fault, so
+  the page reads `running` with a level while the phone is silent and videos play. That fits what the phone above
+  gave; it is not shown on that phone, and the sound check is what will show it. The city now asks for the steady
+  kind on Android and the fast kind elsewhere (`speakers.ts` `outputKind`, `Soundscape.setOutputKind`); the
+  address or the sound check's kept choice says otherwise. The cost on Android is a longer delay between a cause
+  and its sound, of the order of a tenth of a second. The browser job checks the kind where it reads the level.
 
 ### Fixed
 
+- **On Android a sharp sound of the city is kept from cutting Sloane off.** There the microphone runs without the echo
+  canceller (#224) and hears the phone's loudspeaker. The microphone now says so (`Microphone.echoOff`), and while it
+  does the page reads the city's meter at its exit every 50 ms, in the band a phone's loudspeaker plays (a read-only
+  `Soundscape.bandLevel()`), into a cover (`cityCover.ts`): for 500 ms after a reading that jumps over the street's
+  own level, plus the output latency the browser reports (800 ms at most), a barge-in does not stop her. Then she
+  keeps talking, and a line the visitor finishes while she still speaks is not heard, as nothing said over her is.
+  This works with the browser's own voice: with a provider voice (her lines or a hired person's through the city's own
+  sound) the meter cannot tell her from the city, so nothing is read while such a line plays, and a sharp city sound
+  can still cut her off then. The detector is the same, and so is what the page does with a line it hears. Measured
+  offline, on two recordings of the city's real output with a phone's loudspeaker and room modelled, main's detector
+  and synthetic voices, Sloane's kept out of the city's meter as the browser's own voice is; no phone was tried. With
+  Sloane 10 to 20 dB under the city, the city set off 62 false barge-ins over sound paths of 100, 300 and 400 ms, and
+  all 62 were held back; so were 4 to 5 % of the visitor's own barge-ins, nearly all with their words lost (86 of
+  2,152 with the latency this test browser reported, 80 of them not heard; 102 with the hold lengthened by the whole
+  path, 88 of them not heard). Not fixed yet: on Android a sharp city sound or a busy street's murmur can still be
+  heard as words, so a stray line may reach an open street conversation. A fuller fix follows.
 - **The city can be heard.** After the echo fix below the sound's state read `running` in every browser, and on the
   owner's Android phone the published web copy was still silent from the start (2026-12-23, in Chrome and in an
   in-app view, with videos playing normally). Three causes were found. The first is measured; the other two are read

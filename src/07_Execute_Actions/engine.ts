@@ -187,6 +187,11 @@ export interface EngineOptions {
    */
   smallSpeaker?: boolean
   /**
+   * The city's sound asks the browser for the steady kind of output, the one a video's sound takes (speakers.ts
+   * outputKind: Android's default; ?output=steady or ?output=quick, or the choice the sound check kept).
+   */
+  steadyOutput?: boolean
+  /**
    * Closed captions of every spatial sound (captions.ts; default on, ?captions=0 off): each sound's start, change and
    * stop as a HUD line with its bearing and distance, speech with its words. setCaptions() turns them at run time.
    */
@@ -1121,6 +1126,7 @@ export class Engine {
     this.audio = soundscape()
     if (!p.options.audio) this.audio.setEnabled(false)
     if (p.options.speakers === 'stereo') this.audio.setSpeakers('stereo')
+    if (p.options.steadyOutput === true) this.audio.setOutputKind('steady')
     this.captionsOn = p.options.captions !== false
     this.hapticsOn = p.options.haptics !== false
     // Every sound's start, change and stop, captioned from where the head is (HeadRig.pose is the listener).
@@ -1135,6 +1141,7 @@ export class Engine {
       const audio = soundscape()
       if (!p.options.audio) audio.setEnabled(false)
       if (p.options.speakers === 'stereo') audio.setSpeakers('stereo')
+      if (p.options.steadyOutput === true) audio.setOutputKind('steady')
       views.push(this.viewOf(k as Seat, p.world.camera.clone(), new HeadRig(), { x: 0, z: 0, heading: 0 }, { steer: 0, fwd: 0, back: 0, handbrake: false }, audioFrameOf(cars), audio))
     }
     this.views = views

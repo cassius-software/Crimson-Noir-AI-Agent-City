@@ -39,7 +39,8 @@ import {
   renderDoor, squealHz, squealLevel, starterAt, starterWave, wheelRadiusOf, whineOf, whineWave,
   type Powertrain, type PowertrainId, type Start, type Vent,
 } from './carSound.ts'
-import { SPEAKERS, ringGains, speakerCount } from './speakers.ts'
+import { OUTPUT_HINT, SPEAKERS, ringGains, speakerCount, type OutputKind } from './speakers.ts'
+import { BEEP, beepSamples, type CityFacts } from './soundCheck.ts'
 
 export interface AudioFrame {
   dt: number
@@ -82,7 +83,8 @@ export type AudioState = 'locked' | 'running' | 'suspended' | 'unsupported' | 'o
 
 /** One AudioContext held by several soundscapes (sharedAudioContext): opened by the first to acquire it, closed by the last to release it. */
 export interface AudioContextShare {
-  acquire(): AudioContext
+  /** `kind`: the output asked for if this call is the one that opens the context (speakers.ts OutputKind; quick if none). */
+  acquire(kind?: OutputKind): AudioContext
   release(): void
 }
 
@@ -116,9 +118,9 @@ export function sharedAudioContext(): AudioContextShare {
   let ctx: AudioContext | null = null
   let holders = 0
   return Object.freeze({
-    acquire: (): AudioContext => {
+    acquire: (kind: OutputKind = 'quick'): AudioContext => {
       if (!ctx || ctx.state === 'closed') {
-        ctx = new AudioContext({ latencyHint: 'balanced' })
+        ctx = new AudioContext({ latencyHint: OUTPUT_HINT[kind] })
         holders = 0
       }
       holders++
@@ -754,6 +756,43 @@ export function levelOf(samples: ArrayLike<number>): { rms: number; peak: number
   }
   const db = (x: number): number => (x > 1e-6 ? 20 * Math.log10(x) : -120)
   return { rms: samples.length > 0 ? db(Math.sqrt(sum / samples.length)) : -120, peak: db(peak) }
+}
+
+/** The meter's phone band (Soundscape.bandLevel): a phone's own loudspeaker plays almost nothing under about this, Hz. */
+export const BAND_LOW = 450
+/** Seconds of the band's filters left out at the start of each reading, so the window's own start is no step (the
+ *  filters' ring has fallen some 50 dB by then). */
+const BAND_SETTLE = 0.003
+
+/**
+ * A reading of the meter in the band a phone's own loudspeaker plays: `samples` (at `rate` Hz) through two
+ * second-order high-passes at `lowHz` (Butterworth, as such a speaker rolls off its lows), then the mean and the peak
+ * in dB relative to full level as levelOf reads them. The filters start as if the first sample had always been there,
+ * and their first BAND_SETTLE seconds are left out. A sample that is not a number counts as nothing; a rate or a band
+ * that makes no sense reads the whole band (levelOf). Allocation-free. Soundscape.bandLevel reads the meter with it.
+ */
+export function bandLevelOf(samples: ArrayLike<number>, rate: number, lowHz: number = BAND_LOW): { rms: number; peak: number } {
+  if (!(rate > 0) || !(lowHz > 0) || !(lowHz < rate / 2)) return levelOf(samples)
+  const w = (2 * Math.PI * lowHz) / rate, c = Math.cos(w), al = Math.sin(w) * Math.SQRT1_2, a0 = 1 + al
+  const b0 = (1 + c) / 2 / a0, b1 = -(1 + c) / a0, a1 = (-2 * c) / a0, a2 = (1 - al) / a0
+  const n = samples.length, skip = Math.min(n, Math.ceil(rate * BAND_SETTLE))
+  const at0 = n > 0 ? samples[0] : 0
+  let x1 = at0 === at0 ? at0 : 0, x2 = x1, y1 = 0, y2 = 0, u1 = 0, u2 = 0, z1 = 0, z2 = 0
+  let sum = 0, peak = 0
+  for (let i = 0; i < n; i++) {
+    let x = samples[i]
+    if (!(x === x)) x = 0
+    const y = b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2
+    x2 = x1; x1 = x; y2 = y1; y1 = y
+    const z = b0 * y + b1 * u1 + b0 * u2 - a1 * z1 - a2 * z2
+    u2 = u1; u1 = y; z2 = z1; z1 = z
+    if (i < skip) continue
+    sum += z * z
+    const m = z < 0 ? -z : z
+    if (m > peak) peak = m
+  }
+  const db = (v: number): number => (v > 1e-6 ? 20 * Math.log10(v) : -120)
+  return { rms: n > skip ? db(Math.sqrt(sum / (n - skip))) : -120, peak: db(peak) }
 }
 
 const topCar = new Int32Array(MAX_VOICES)
@@ -1444,6 +1483,8 @@ interface Graph {
   trim: number
   /** The meter at the exit (level()), where the browser has an AnalyserNode. */
   meter: AnalyserNode | null
+  /** The master's node itself: the sound check's beep joins it as the chime does (beep()). */
+  mix: GainNode
   air: Air[]
   voices: CarVoice[]
   /** Each powertrain's three waves (engine, exhaust, whine); a motor has no exhaust (null: the oscillator keeps its last, at no level). */
@@ -1482,6 +1523,8 @@ export class Soundscape {
   private enabled = true
   private volume = 0.8
   private failed = false
+  /** Why the sound stack was released (fail): the error's own words, for the sound check's report. '' while it stands. */
+  private failure = ''
   private disposed = false
   private pending = 0
   private suspendTimer: ReturnType<typeof setTimeout> | undefined
@@ -1501,6 +1544,8 @@ export class Soundscape {
   private readonly spaceHead: HeadFrame | null
   /** Six speakers where the output has them ('auto'), or the two-channel graph whatever it has (setSpeakers). */
   private want: 'auto' | 'stereo' = 'auto'
+  /** The kind of output asked of the browser when the context is made (setOutputKind; speakers.ts outputKind). */
+  private kind: OutputKind = 'quick'
   /** The shared context this soundscape holds (SoundscapeOptions.context), released at teardown; null: a context of its own. */
   private readonly share: AudioContextShare | null
   private held = false
@@ -1565,15 +1610,15 @@ export class Soundscape {
     if (!this.supported || this.failed || this.disposed) return
     if (!this.ctx) {
       try {
-        const ctx = this.share ? this.share.acquire() : new AudioContext({ latencyHint: 'balanced' })
+        const ctx = this.share ? this.share.acquire(this.kind) : new AudioContext({ latencyHint: OUTPUT_HINT[this.kind] })
         this.held = this.share !== null
         this.ctx = ctx
         this.graph = this.build(ctx)
         if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility)
         // Disabled before the first gesture: keep the (possibly already running) context asleep.
         if (!this.enabled) void ctx.suspend().catch(noop)
-      } catch {
-        this.fail()
+      } catch (e) {
+        this.fail(e)
         return
       }
     }
@@ -1589,7 +1634,7 @@ export class Soundscape {
     const dt = Math.min(this.pending, 0.1)
     this.pending = 0
     // Sound is never worth the frame: an audio stack that throws is switched off for good instead.
-    try { this.control(f, ctx, g, dt) } catch { this.fail() }
+    try { this.control(f, ctx, g, dt) } catch (e) { this.fail(e) }
   }
 
   /** One control pass: listener, room, car voices, murmur beds, walk tones, speech and peers; their captions. */
@@ -2023,6 +2068,15 @@ export class Soundscape {
     this.want = want === 'stereo' ? 'stereo' : 'auto'
   }
 
+  /**
+   * The kind of output asked of the browser (speakers.ts outputKind): 'quick', the default, or 'steady', the one a
+   * video's sound takes, which a phone plays through another output of its own. Read when the context is made, at the
+   * first gesture: after that it changes nothing.
+   */
+  setOutputKind(kind: OutputKind): void {
+    this.kind = kind === 'steady' ? 'steady' : 'quick'
+  }
+
   /** The channels the graph plays through: 6 on a surround output, else 2 (as before the first gesture). */
   get speakers(): 2 | 6 {
     return this.graph?.six ? 6 : 2
@@ -2099,8 +2153,8 @@ export class Soundscape {
       const detail = k
       this.emit('chime', 'start', 0, Number.NaN, Number.NaN, now, label === undefined ? { detail } : { detail, label })
       return true
-    } catch {
-      this.fail()
+    } catch (e) {
+      this.fail(e)
       return false
     }
   }
@@ -2157,8 +2211,8 @@ export class Soundscape {
       this.giveWay(g.chime, now)
       this.emit(kind, 'start', index, x, z, now, label === undefined ? undefined : { label })
       return true
-    } catch {
-      this.fail()
+    } catch (e) {
+      this.fail(e)
       return false
     }
   }
@@ -2380,6 +2434,91 @@ export class Soundscape {
     return levelOf(METERED)
   }
 
+  /**
+   * What the sound says of itself, for the sound check's report (soundCheck.ts): the state, the output's own word for
+   * its state (a browser has more than this file's three: a phone can interrupt an output), its rate, delays and
+   * clock, the switch and the volume, the voicing, the level, and why the stack was released if it was.
+   */
+  probe(): CityFacts {
+    const ctx = this.ctx, g = this.graph
+    const st = this.status()
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : -1)
+    return {
+      state: st.state,
+      kind: this.kind,
+      context: ctx ? String(ctx.state) : '',
+      rate: ctx ? ctx.sampleRate : 0,
+      baseLatency: ctx ? num((ctx as { baseLatency?: number }).baseLatency) : -1,
+      outputLatency: ctx ? num((ctx as { outputLatency?: number }).outputLatency) : -1,
+      time: ctx ? ctx.currentTime : 0,
+      channels: ctx ? num(ctx.destination?.channelCount) : 0,
+      mostChannels: ctx ? num(ctx.destination?.maxChannelCount) : 0,
+      enabled: this.enabled,
+      volume: this.volume,
+      small: this.small,
+      speakers: this.speakers,
+      hrtf: g?.hrtf ?? false,
+      voices: st.voices,
+      failure: this.failure,
+      level: this.level(),
+    }
+  }
+
+  /**
+   * The sound check's beep (soundCheck.ts beepSamples) through the city's own mixer: it joins the master as the chime
+   * does, so the switch, the volume, the leveller and the limiter apply, and it leaves by the output everything else
+   * leaves by. False where nothing can sound (no gesture yet, switched off, the output asleep).
+   */
+  beep(): boolean {
+    const ctx = this.ctx, g = this.graph
+    if (!ctx || !g || !this.enabled || ctx.state !== 'running') return false
+    try {
+      const samples = beepSamples(ctx.sampleRate)
+      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
+      buffer.getChannelData(0).set(samples)
+      const src = ctx.createBufferSource()
+      src.buffer = buffer
+      const gain = ctx.createGain()
+      gain.gain.value = BEEP.city
+      src.connect(gain)
+      gain.connect(g.mix)
+      src.onended = () => { src.disconnect(); gain.disconnect() }
+      src.start(ctx.currentTime + 0.01)
+      return true
+    } catch (e) {
+      this.fail(e)
+      return false
+    }
+  }
+
+  /**
+   * The same meter read in the band a phone's own loudspeaker plays (bandLevelOf over the same last METER samples,
+   * above `lowHz`): what a microphone beside that speaker hears of the city, where the leveller's lifted lows that fill
+   * level() are not. Null as level() is. Read-only: the graph is not touched (cityCover.ts reads it on Android).
+   */
+  bandLevel(lowHz: number = BAND_LOW): { rms: number; peak: number } | null {
+    const g = this.graph, ctx = this.ctx
+    if (!g || !g.meter || !ctx || ctx.state !== 'running' || !this.enabled) return null
+    g.meter.getFloatTimeDomainData(METERED)
+    return bandLevelOf(METERED, ctx.sampleRate, lowHz)
+  }
+
+  /**
+   * How long after the meter reads a sound the speakers play it, seconds: the audio context's baseLatency and
+   * outputLatency as the browser reports them (each counted only as a finite number of 0 or more), 0 with no context.
+   * Read when asked (an output that changes changes it). Read-only (cityCover.ts adds it to its hold).
+   */
+  get latency(): number {
+    const ctx = this.ctx as (AudioContext & { baseLatency?: unknown; outputLatency?: unknown }) | null
+    if (!ctx) return 0
+    const part = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+    try {
+      return part(ctx.baseLatency) + part(ctx.outputLatency)
+    } catch {
+      return 0
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -2387,8 +2526,9 @@ export class Soundscape {
   }
 
   /** The audio stack threw (at creation or mid-frame): release it and report 'unsupported' from now on. */
-  private fail(): void {
+  private fail(why?: unknown): void {
     this.failed = true
+    this.failure = why instanceof Error ? `${why.name}: ${why.message}` : why === undefined ? 'not said' : String(why)
     this.teardown()
   }
 
@@ -2763,6 +2903,7 @@ export class Soundscape {
     return {
       master: new Knob(master.gain, 0.0005), cabin: new Knob(kRate(cabin.frequency), 0, 0.01), bus, limiter, exit, six, trim, meter, air, voices, waves, starter: waveOf(starterWave()), door, beds, babble, babbleJob,
       tones: { ew: tone('ew'), ns: tone('ns') }, tonePan, cue, ping, cues, chime, speech, reverb, peers: new Map(), fading: [], listener, hrtf,
+      mix: master,
     }
   }
 
