@@ -464,7 +464,7 @@ export function GarageCard({ visible, purse, garage, car, onTry, onKeep, onTurn,
           </div>
         )}
 
-        <p className={`min-h-[1.25rem] px-5 text-[12px] ${codeBad ? T.refused : T.muted}`} role="status" aria-live="polite" data-said>{said}</p>
+        <p className={`min-h-[1.25rem] shrink-0 px-5 text-[12px] ${codeBad ? T.refused : T.muted}`} role="status" aria-live="polite" data-said>{said}</p>
         <div className={`flex items-center justify-between gap-2 border-t px-5 py-3 ${T.rule}`}>
           <button type="button" onClick={() => put(STOCK, 'Back to the car as it came.')} disabled={isStock(shown)} className={`rounded-full px-2.5 py-0.5 text-[12px] ${T.pill}${isStock(shown) ? ' cursor-not-allowed' : ''}`} data-action="reset">As it came</button>
           <span className={`min-w-0 flex-1 text-center text-[11px] ${T.muted}`}>{held.length > 0 ? 'Trying on: not kept unless bought' : atWheel && car?.showroom ? 'Drag, the arrows or the right stick turn the camera' : ''}</span>
