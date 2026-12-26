@@ -1350,9 +1350,9 @@ function GuiShell({ options, plan, mentored, restarted = false, walk, voice, spe
   const [sloaneOpen, setSloaneOpen] = useState(false)
   // What Sloane's nitrous line keeps quiet under, besides her own voice and a conversation in the street
   // (nitrousVoice.ts): the first walk, and a card that asks the player something (a city action waiting for its Allow,
-  // her own card). The frame loop's view of the three.
+  // her own card, the sound check's "Did you hear the beep?"). The frame loop's view of the four.
   const nitrousHushRef = useRef(false)
-  useEffect(() => { nitrousHushRef.current = walking || act !== null || sloaneOpen }, [walking, act, sloaneOpen])
+  useEffect(() => { nitrousHushRef.current = walking || act !== null || sloaneOpen || soundCheck }, [walking, act, sloaneOpen, soundCheck])
   // The quiet screen (idleFade.ts): the HUD, the thumb controls and Sloane's chip rest, faded, while nothing needs them,
   // and come back for their own news, a press on them or a tap on the city. In force by the player's switch (access
   // fade) unless high contrast, scanning or the dwell click need every control at full strength; its host is on the

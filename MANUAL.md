@@ -5749,8 +5749,9 @@ The realm's `meta` carries `kind` beside `suv`; the HUD names the kind when you 
     and the First Law's thump leave them free.
   - **Sloane** says "Nitrous system online." once a visit, at the first burn that lights while she is free to speak:
     never over a line of hers or within a minute of one she said aloud, never during the first walk, a conversation
-    in the street or while a card asks something (a city action waiting for its Allow, her own card), and never
-    late. The minute is counted in real seconds. Her words also show as a toast (`nitrousVoice.ts`).
+    in the street or while a card asks something (a city action waiting for its Allow, her own card, the sound
+    check), and never late. The minute is counted in real seconds. Her words also show as a toast
+    (`nitrousVoice.ts`).
   - Not built: a headset's controller has no nitrous control yet, and a network room does not carry a burn.
 - **Wheels:** visual wheel spin comes from Rapier.
 

@@ -100,8 +100,8 @@ test('wiring: one voice for the page\'s life, asked at each HUD reading by the f
   assert.ok(loop > 0 && ask > loop && app.indexOf('const loop = (now: number) => {', loop + 1) === -1, 'asked inside the one frame loop')
   assert.doesNotMatch(app.slice(loop, ask), /\b(?:const|let) now\b/, 'the loop\'s own `now`, not a clock made inside it')
   assert.match(app, /raf = requestAnimationFrame\(loop\)/)
-  // The first walk, a city action waiting for its Allow, and her own card.
-  assert.match(app, /const nitrousHushRef = useRef\(false\)\n\s+useEffect\(\(\) => \{ nitrousHushRef\.current = walking \|\| act !== null \|\| sloaneOpen \}, \[walking, act, sloaneOpen\]\)/)
+  // The first walk, a city action waiting for its Allow, her own card, and the sound check.
+  assert.match(app, /const nitrousHushRef = useRef\(false\)\n\s+useEffect\(\(\) => \{ nitrousHushRef\.current = walking \|\| act !== null \|\| sloaneOpen \|\| soundCheck \}, \[walking, act, sloaneOpen, soundCheck\]\)/)
   assert.match(app, /const walking = walk && !fw\.passed\n/)
   // The engine knows nothing of the line: the valve, the tank and the burn are the realm's, the words the page's.
   for (const f of ['./engine.ts', './simCore.ts', './vehicles.ts', './carRig.ts']) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), /nitrousVoice|NITROUS_VOICE/, f)
