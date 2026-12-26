@@ -7,8 +7,9 @@
  * wheel's, or the one `car style` named. A slot is set by its name and an option's number or name; an option the
  * workshop sells and nobody bought is refused with its level and price, and `car buy` buys it through the one purse
  * every shop uses and fits it. A preset, a code, a drawn build or the reset is kept with what the workshop still
- * holds put back, the first line saying what, and `car buy` alone then buys what that build was waiting for. Nothing
- * here draws or saves: the host keeps the build (the page saves it and the city's view wears it).
+ * holds put back, the first line saying what, and `car buy` alone then buys what that build was waiting for. Every
+ * description of a build carries its dyno sheet in one line (carDyno.ts), so a Performance part's worth is read where
+ * it is fitted. Nothing here draws or saves: the host keeps the build (the page saves it and the city's view wears it).
  * What breaks if it is removed? The console has no `car` command, and a build can only be made on the card.
  */
 import { VEHICLE_KINDS, type VehicleKind } from './car.ts'
@@ -16,6 +17,9 @@ import {
   BUILD_GROUPS, BUILD_PRESETS, BUILD_SLOTS, BUILD_SLOT_NAMES, STOCK, buildFromSeed, describeBuild, fitBuild, fits, formatBuildCode, optionByName, optionCount,
   optionName, optionsFor, parseBuildCode, slotByName, withBuildSlot, type Build, type BuildSlot,
 } from './carBuild.ts'
+import { dynoOf, kmh } from './carDyno.ts'
+import { dynoStrip } from './carDynoChart.ts'
+import { perfOf } from './carPerf.ts'
 import { buyLines, fitOwned, heldBy, lineFor, ownsWith, quote, totalOf, whyNot, type CarLine } from './carShop.ts'
 import { GATE, credits } from './storeCatalog.ts'
 import type { Purse } from './shopkeeper.ts'
@@ -84,7 +88,12 @@ export function createCarConsole(host: CarHost): CarConsole {
     if (!fits(kind, s, v)) throw new Error(`a ${nameOf(kind).toLowerCase()} takes no ${optionName(s, v)} ${label} (car parts ${s} lists what fits)`)
     return v
   }
-  const described = (kind: KindId, b: Build): string[] => [`${nameOf(kind)}${host.atWheel() === kind ? ' (at the wheel)' : ''}`, ...describeBuild(b), `code ${formatBuildCode(b)}`]
+  // The build's dyno sheet in one line (carDyno.ts: the physics' own equations), before the code that closes every description.
+  const dynoLine = (kind: KindId, b: Build): string => {
+    const sheet = dynoOf({ kind, perf: perfOf(b, kind) }, 12)
+    return `dyno ${dynoStrip(sheet)} · top ${kmh(sheet.topSpeed)}`
+  }
+  const described = (kind: KindId, b: Build): string[] => [`${nameOf(kind)}${host.atWheel() === kind ? ' (at the wheel)' : ''}`, ...describeBuild(b), dynoLine(kind, b), `code ${formatBuildCode(b)}`]
 
   return Object.freeze({
     show(style?: string): string[] {

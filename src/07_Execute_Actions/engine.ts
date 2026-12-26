@@ -97,6 +97,7 @@ import { FleetView } from './fleetView.ts'
 import { BuiltCars } from './builtCar.ts'
 import type { Build } from './carBuild.ts'
 import { perfOf } from './carPerf.ts'
+import { pipeIndexOf } from './carSound.ts'
 import { EMPTY_GARAGE, type Garage } from '../05_Observe_Environment/garageStore.ts'
 import { CraftView } from './craftView.ts'
 import { buildTrackNetwork } from '../06_Make_Decisions/tracks.ts'
@@ -3811,6 +3812,8 @@ export class Engine {
       // exhaust its build wears (a car the fleet draws has the factory pipe).
       c.kind = kinds[i]; c.throttle = p[o + POSE.throttle]; c.vx = p[o + POSE.vx]; c.vz = p[o + POSE.vz]; c.handbrake = false
       c.pipe = this.built.buildOf(i)?.exhaust ?? 0
+      // And the exhaust system behind those tips, heard as soon as it is worn (carSound.ts pipeIndexOf).
+      c.pipe = pipeIndexOf(c.pipe, this.built.buildOf(i)?.exhaustSystem ?? 0)
       // A parked car has nobody at its wheel and its engine is off; taking it starts it.
       c.running = p[o + POSE.mode] !== PARKED
       // How far behind the buildings it is from this head (acoustics.ts shadowOf), asked of a car near enough to be

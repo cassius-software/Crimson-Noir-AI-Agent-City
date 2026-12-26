@@ -16,7 +16,7 @@ import { ENGINE, selectGear, engineRpm } from './audio.ts'
 import { CAR, KIND, VEHICLE_KINDS } from './car.ts'
 import { optionCount, optionName } from './carBuild.ts'
 import {
-  KIND_POWERTRAIN, PIPES, POWERTRAINS, alertHz, boostToward, cylindersOf, emittersOf, engineCutoff, engineLevel, engineSpectrum, engineWave, exhaustCutoff,
+  KIND_POWERTRAIN, PIPES, PIPE_SYSTEMS, POWERTRAINS, pipeIndexOf, alertHz, boostToward, cylindersOf, emittersOf, engineCutoff, engineLevel, engineSpectrum, engineWave, exhaustCutoff,
   exhaustLevel, exhaustSpectrum, exhaustWave, gearOf, harmonicsOf, KICKDOWN, loadOf, pipeOf, popsOnLift, powertrainOf, pulseStrength, raspLevel, revsToward, riseOf,
   rpmOf, shiftPoints, sideSlip, squealHz, squealLevel, wheelRadiusOf, wheelRpmOf, whineOf, whineWave, DOOR, STARTER, VENT, airBrakesOn, blowOffOf, crackleOf, doorLength, renderDoor,
   starterAt, starterWave, type Powertrain, type Start,
@@ -399,7 +399,7 @@ test('the Garage has one pipe for every exhaust a build can wear, each louder or
   }
   assert.equal(pipeOf(3), PIPES[3])
   assert.equal(pipeOf(-1), PIPES[0])
-  assert.equal(pipeOf(7), PIPES[0])
+  assert.equal(pipeOf(PIPES.length * PIPE_SYSTEMS.length), PIPES[0])
   assert.equal(pipeOf(1.5), PIPES[0])
   // The loudest pipe on the loudest engine at full voice, before the pool's own trim.
   assert.ok(exhaustLevel(POWERTRAINS.eight, POWERTRAINS.eight.redlineRpm, 1) * Math.max(...PIPES.map((p) => p.gain)) < 1.1)
@@ -612,4 +612,32 @@ test('a door shut is a click and then a thud: short, low, silent at both ends, t
   assert.equal(doorLength(Number.NaN), 0)
   renderDoor(48000, new Float32Array(0))
   assert.ok(DOOR.level > 0 && DOOR.level < 1)
+})
+
+test('an exhaust system behind the tips: each step louder, brighter and readier to crackle, and never past the loudest tips alone', () => {
+  assert.equal(PIPE_SYSTEMS.length, optionCount('exhaustSystem'))
+  assert.equal(optionName('exhaustSystem', 3), 'race exhaust')
+  assert.deepEqual(PIPE_SYSTEMS[0], { gain: 1, bright: 1, ring: 0, pops: 1 })
+  const loudest = Math.max(...PIPES.map((p) => p.gain))
+  for (let tip = 0; tip < PIPES.length; tip++) {
+    // The factory system is the tips' own pipe, the very object: a build without a system sounds as it did.
+    assert.equal(pipeIndexOf(tip, 0), tip)
+    assert.equal(pipeOf(pipeIndexOf(tip, 0)), PIPES[tip])
+    for (let system = 1; system < PIPE_SYSTEMS.length; system++) {
+      const p = pipeOf(pipeIndexOf(tip, system)), before = pipeOf(pipeIndexOf(tip, system - 1))
+      assert.ok(p.gain >= before.gain && p.gain <= loudest, `tip ${tip} system ${system}: gain ${p.gain}`)
+      assert.ok(p.bright > before.bright && p.ring > before.ring && p.pops > before.pops, `tip ${tip} system ${system}`)
+      assert.equal(p.at, PIPES[tip].at, 'the tips stay where they are')
+      assert.ok(Object.isFrozen(p))
+    }
+  }
+  // Behind hidden tips a race system is plainly louder; behind the loudest tips it is brighter, not louder.
+  assert.ok(pipeOf(pipeIndexOf(0, 3)).gain >= 1.3)
+  assert.equal(pipeOf(pipeIndexOf(5, 3)).gain, loudest)
+  // Every number is a pipe, and one that is no option is the factory's.
+  assert.equal(pipeIndexOf(9, 1), PIPES.length)
+  assert.equal(pipeIndexOf(2, 9), 2)
+  assert.equal(pipeIndexOf(Number.NaN, -1), 0)
+  // The exhaust's cutoff never leaves the audible band whatever the pipe.
+  for (let i = 0; i < PIPES.length * PIPE_SYSTEMS.length; i++) assert.ok(exhaustCutoff(POWERTRAINS.eight, POWERTRAINS.eight.redlineRpm, 1, pipeOf(i).bright) <= 16000)
 })

@@ -213,3 +213,24 @@ test('car parts lists the slots a body has, and a slot\'s options with what each
   h.wheel = 'coach'
   assert.ok(!c.parts().some((l) => /bonnet/.test(l)))
 })
+
+test('every description of a build carries its dyno sheet in one line, and a Performance part moves it', () => {
+  const h = host(12, 100000)
+  const c = createCarConsole(h)
+  const stock = c.show()
+  assert.equal(stock.at(-2), 'dyno 90 kW · 0 to 100 in 8.3 s · quarter mile 16.3 s · stops in 45.8 m · 1.00 g · top 180 km/h')
+  assert.match(stock.at(-1)!, /^code CN-0$/, 'the code still closes it')
+  // Forced induction, a soft tyre and the brakes to use it: more power, a shorter sprint, a shorter stop, more grip.
+  c.buy('boost', '1')
+  const tyres = c.buy('compound', '2')
+  assert.match(tyres.at(-2)!, / stops in 45\.8 m · 1\.20 g /, 'a tyre alone corners harder; the factory brakes still set the stop')
+  const built = c.buy('brakes', '1')
+  const line = built.at(-2)!
+  const read = (l: string): number[] => [...l.matchAll(/(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]))
+  const [kw, , , sprint, quarter, stop, grip] = read(line), [kw0, , , sprint0, quarter0, stop0, grip0] = read(stock.at(-2)!)
+  assert.ok(kw > kw0 * 1.25 && sprint < sprint0 && quarter < quarter0 && stop < stop0 && grip > grip0, line)
+  // An electric body has its own sheet, and no part of a burning engine moves it.
+  h.wheel = 'pod'
+  assert.match(c.show().at(-2)!, /^dyno \d+ kW · 0 to 100 in \d+\.\d s · /)
+  assert.throws(() => c.buy('boost', '1'), /takes no/)
+})
