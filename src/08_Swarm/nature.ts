@@ -302,6 +302,46 @@ export function validateNature(raw: unknown): Nature | null {
   return Object.freeze({ levels, drives, year: r.year, keeps: r.keeps })
 }
 
+/**
+ * `nature` with one thing changed, as a card's dials change it. Each returns a valid nature, or `nature` itself when
+ * what was asked is not one (a level that is not a level, letters that name no mind, a drive that is not a drive).
+ * A changed leaning or mind lets the drives follow the leanings again, as the console's words do; a drive set by
+ * hand stays until the next such change.
+ */
+export function withLevel(nature: Nature, trait: number, level: number): Nature {
+  if (!(Number.isInteger(trait) && trait >= 0 && trait < TRAITS.length) || !isLevel(level)) return nature
+  const levels = Object.freeze(nature.levels.map((v, i) => (i === trait ? level : v))) as unknown as Levels
+  return Object.freeze({ ...nature, levels, drives: drivesOf(levels, 0) })
+}
+
+/** `nature` read as the mind `letters` name (withMind), the drives following. */
+export function withMindOf(nature: Nature, letters: string): Nature {
+  const levels = withMind(nature.levels, letters)
+  return levels ? Object.freeze({ ...nature, levels, drives: drivesOf(levels, 0) }) : nature
+}
+
+/** `nature` with drive `n` in the place of the drive of its centre: the order of the three centres is kept. */
+export function withDrive(nature: Nature, n: number): Nature {
+  const d = DRIVES[n - 1]
+  if (!Number.isInteger(n) || !d) return nature
+  return Object.freeze({ ...nature, drives: Object.freeze(nature.drives.map((m) => (DRIVES[m - 1].centre === d.centre ? n : m))) as unknown as Drives })
+}
+
+/** `nature` with the drive of `centre` first, the other two in the order they had. */
+export function withLead(nature: Nature, centre: Centre): Nature {
+  const lead = nature.drives.find((n) => DRIVES[n - 1].centre === centre)
+  if (lead === undefined) return nature
+  return Object.freeze({ ...nature, drives: Object.freeze([lead, ...nature.drives.filter((n) => n !== lead)]) as unknown as Drives })
+}
+
+/** `nature` born in the year at `place` of the count, or keeping the count as `keeps`. */
+export function withYear(nature: Nature, place: number): Nature {
+  return inCount(place) ? Object.freeze({ ...nature, year: place }) : nature
+}
+export function withKeeps(nature: Nature, keeps: number): Nature {
+  return keeps === 0 || keeps === 1 || keeps === 2 ? Object.freeze({ ...nature, keeps }) : nature
+}
+
 /** A nature as the console and a card show it: four lines. */
 export function describeNature(nature: Nature): string[] {
   return [

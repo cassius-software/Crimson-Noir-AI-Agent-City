@@ -2196,8 +2196,14 @@ Sloane's chip has a **Look** button ("Change my look" in the full list) that ope
   twelve: type a name (one word, screened under 14A like any name the city shows) and press Add. Each tab sets their
   pronouns (they/them, she/her, he/him, any), a role in your words (one line, at most 48 characters, held to the same
   14A screen as names), a voice (one of twelve profiles, six that lean neither way, three lighter, three deeper, or a
-  voice name your speech provider lists), and a look over the same wardrobe. **Hear** says a line in that voice: a
-  profile shapes the browser's offline voice; a provider voice is said by the provider at your head.
+  voice name your speech provider lists), a nature, and a look over the same wardrobe. **Hear** says a line in that
+  voice: a profile shapes the browser's offline voice; a provider voice is said by the provider at your head.
+  **Nature** (`NatureEditor.tsx`) is who they are apart from what they do (see Their nature under Talking to people). It
+  starts as the one their name gives, and the tab says what it reads as, with a line they would say of themselves. **Set
+  it yourself** opens the dials, every one a button: five rows of six stops for the leanings (one, two or three marks to
+  either side, and no middle), the sixteen minds, a drive each from the gut, the heart and the head with which one comes
+  first, and the birth year's phase, its animal and how keenly they keep the count. Setting a leaning or a mind lets the
+  drives follow it; a drive you choose stays until you do. **As their name gives** goes back to the first one.
   `agent hire <name> [<skill>]` in the console asks someone nearby with that skill over as them, dresses that pedestrian in the
   agent's look, and from then on their prompts are told who they are ("You go by Nova (she/her), a quant analyst.")
   and `say` speaks them in their provider voice. A hire lasts while that person stays with you: one who leaves or is
@@ -3344,8 +3350,9 @@ hired agents (`07_Execute_Actions/talk.ts`, `talkField.ts`, `TalkLayer.tsx`; `08
   drawn apart from the leanings, which it never touches: the largest study of signs found they predict neither
   personality nor work, so here a year is a custom people keep keenly, lightly or hardly at all, and never a cause. A
   person of the crowd has the nature their number gives, the same on every visit and every device, and nothing is
-  stored; one of your own agents has the nature their name gives until you set one (`agent <name> nature …`, under
-  Ring-0 console), kept on this device with the rest of their record. Ask and they tell you: their sign ("what's your
+  stored; one of your own agents has the nature their name gives until you set one (the dials on their tab of the
+  wardrobe card, see Your agents under The character customizer, or `agent <name> nature …` under Ring-0 console), kept
+  on this device with the rest of their record. Ask and they tell you: their sign ("what's your
   sign?", "what year were you born?"), their mind ("what are you like?", "how do you think?") or what drives them ("what
   gets you up in the morning?"). The script answers those three, never a model, in three lines each built from the
   person's own year and keeping, the two faculties of their mind, and their drives; nobody recites a code or a number.

@@ -28,14 +28,20 @@ version, `0.9.0` (the technical design document's), which is sealed into `contai
   Asked their sign, their mind or what drives them, a person answers from their own nature, always by the script and
   never by a model; their manner (the strongest of company, warmth and nerve) drops or adds a closing sentence on some
   lines of small talk; a model that answers for them is told one more line of at most 240 characters. Your own agents
-  keep a nature on the roster: the one their name gives until `agent <name> nature <words>` sets one (`very outgoing, a
-  bit frank`, four letters for a mind, `drives 5 1 4`, `year fire horse`, `keeps keenly`, `none`). A nature never
-  decides what anyone can do, and nothing reads, scores or types the player. The names of two personality systems that
-  belong to other owners are now on the licence gate's list of marks the repository refuses. Unit tests only: every
-  answer and every mannered line, for every year, mind, order of drives, role, skill pair and sample name, passes the
-  14A screen, is never heard as a request for a recruit and keeps to three sentences of twenty syllables and 240
-  characters. Not yet: dials in the wardrobe card, Sloane's wording, and any effect on what people do. Unverified: the
-  manners in a real voice, and a small model holding to the line it is told.
+  keep a nature on the roster, the one their name gives until you set one: with the dials on their tab of the wardrobe
+  card (`NatureEditor.tsx`, folded under what the nature reads as until **Set it yourself** opens them: six stops for
+  each leaning, the sixteen minds, a drive from each centre and which comes first, the year's phase and animal and how
+  keenly it is kept, all buttons), or at the console with `agent <name> nature <words>` (`very outgoing, a bit frank`,
+  four letters for a mind, `drives 5 1 4`, `year fire horse`, `keeps keenly`, `none`). A nature never decides what
+  anyone can do, and nothing reads, scores or types the player. The names of two personality systems that belong to
+  other owners are now on the licence gate's list of marks the repository refuses. Unit tests: every answer and every
+  mannered line, for every year, mind, order of drives, role, skill pair and sample name, passes the 14A screen, is
+  never heard as a request for a recruit and keeps to three sentences of twenty syllables and 240 characters. In the
+  browser job the `desktop` scenario makes an agent at the console, sets a nature there, presses the dials with the
+  mouse and reads back what the card says, and `lite` opens them by touch on a phone 360 px wide, where each leaning
+  stands on one row; the tab no longer slides sideways there (its voice row now wraps). Not yet: Sloane's wording, and
+  any effect on what people do. Unverified: the dials on a real phone, the manners in a real voice, and a small model
+  holding to the line it is told.
 - **`audio` says what reaches the output, the browser check listens for it, and a phone's speaker gets its own
   voicing.** `Soundscape.level()` reads a meter at the graph's exit, after the limiter: the mean and the peak of the
   last 2,048 samples in dB under full level, or nothing while no sound runs. The console's `audio` line prints it

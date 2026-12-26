@@ -18,7 +18,8 @@
  * (lookStore.ts). On the player's own look, an option a shop sells is locked until it is bought (lookLock.ts): a
  * padlock and the price on it, the shop named under its row, and what the look wore when the card opened kept on.
  * "Agents": the player's own agents (08_Swarm/roster.ts), one tab each: a name, pronouns, a role in
- * the player's words, a voice (one of the twelve profiles, or a voice the speech provider knows), and the same
+ * the player's words, a voice (one of the twelve profiles, or a voice the speech provider knows), their nature
+ * (NatureEditor.tsx: the leanings, the mind, the drives and the birth year of 08_Swarm/nature.ts), and the same
  * wardrobe for their look, worn by the pedestrian hired as them the moment it changes; hiring itself is the
  * console's (agent hire <name> <skill>), so the card never reaches the swarm. There is no mirror by design: the
  * first-person eye never sees its own body, so the card previews with the silhouette and swatches alone; the
@@ -37,9 +38,11 @@ import {
 } from '../03_Spawn_Agents/look.ts'
 import { TATTOO_BY_FAMILY, TATTOO_FAMILIES, TATTOO_MOTIFS, TATTOO_ZONES } from '../03_Spawn_Agents/tattoo.ts'
 import { seedFromName } from '../05_Observe_Environment/profile.ts'
-import { PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity, type Roster } from '../08_Swarm/roster.ts'
+import type { Nature } from '../08_Swarm/nature.ts'
+import { natureOfIdentity, PRONOUNS, ROSTER_MAX, VOICE_PROFILES, voiceProfile, type AgentIdentity, type Roster } from '../08_Swarm/roster.ts'
 import { SHOP_INFO } from '../01_Initialize_World/storefronts.ts'
 import { fitLook, heldBy, heldWords, lockWords, wornFromShops, type Owns } from './lookLock.ts'
+import { NatureEditor } from './NatureEditor.tsx'
 import { credits, type StoreItem } from './storeCatalog.ts'
 import type { Shopkeeper } from './shopkeeper.ts'
 
@@ -847,6 +850,9 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
       setRefused(null)
     } catch (e) { setRefused(e instanceof Error ? e.message : String(e)) }
   }
+  const lean = (nature: Nature | null) => {
+    try { roster.set(id.name, 'nature', nature); setRefused(null) } catch (e) { setRefused(e instanceof Error ? e.message : String(e)) }
+  }
   const label = `text-[11px] font-semibold tracking-wider uppercase ${t.muted}`
   return (
     <div data-agent={id.name}>
@@ -885,7 +891,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
               <button key={p.name} type="button" role="radio" aria-checked={id.voice === p.name} title={p.blurb} onClick={() => change('voice', p.name)} className={`rounded-full px-2.5 py-0.5 text-[12px] capitalize ${id.voice === p.name ? t.pillOn : t.pill}`}>{p.name}</button>
             ))}
           </div>
-          <form onSubmit={(e) => { e.preventDefault(); if (voiceText.trim()) change('voice', voiceText) }} className="flex items-center gap-1.5">
+          <form onSubmit={(e) => { e.preventDefault(); if (voiceText.trim()) change('voice', voiceText) }} className="flex flex-wrap items-center gap-1.5">
             <input
               value={voiceText}
               onChange={(e) => setVoiceText(e.target.value)}
@@ -902,6 +908,7 @@ function AgentEditor({ id, roster, onAgentLook, onHear, onForget, t }: { id: Age
           </form>
         </div>
       </div>
+      <NatureEditor name={id.name} nature={natureOfIdentity(id)} own={id.nature !== null} onChange={lean} pill={t.pill} muted={t.muted} rule={t.rule} label={`${LABEL} ${label}`} />
       {refused && <p className={`mt-2 text-[11px] ${t.refused}`} role="alert">{refused}</p>}
       <div className={`mt-3 flex flex-wrap items-center gap-2 border-t pt-3 ${t.rule}`}>
         <span className={label}>Look</span>

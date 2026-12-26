@@ -134,8 +134,9 @@ Numbers are tabular (`font-variant-numeric: tabular-nums`) wherever they change 
   measured phone layout allows it. Left smaller on purpose, because their geometry is box-tested on phones and
   tablets: the HUD's mic pill (about 30 px) and, in its compact layout, its chips and mic badge, Sloane's chip parts and
   her card's Close (whose pressable area is 44 px), a conversation's Done (pressable 8 px past its edge), the first
-  walk's buttons on a phone, wardrobe swatches (40 px under a finger), the Menu sheet's rows (44 px) and the console's
-  touch buttons (40 px).
+  walk's buttons on a phone, wardrobe swatches (40 px under a finger), the stops of an agent's nature dials on a narrow
+  phone (48 px tall and a sixth of the card wide, 43 px on a phone 360 px wide), the Menu sheet's rows (44 px) and the
+  console's touch buttons (40 px).
 
 ## Motion
 

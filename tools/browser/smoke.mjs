@@ -2336,6 +2336,75 @@ const SCENARIOS = {
       }
       await p.eval(`window.__SIM__.talk(null)`)
 
+      // An agent's nature (08_Swarm/nature.ts, NatureEditor.tsx). At the console a new agent is printed with the nature
+      // their name gives, and words change it. On the wardrobe card's tab for them the dials then show it as the
+      // player's own; a leaning, a mind, a drive, which centre leads, the year and its keeping each change what the
+      // card says they read as; "As their name gives" hands the name's own back; and the console agrees at the end.
+      {
+        const consoleShut = () => p.waitFor(`!document.querySelector('[aria-label$="Ring-0 terminal"][data-open]')`, 10_000).then(() => true, () => false)
+        const reads = () => p.eval(`(() => { const n = document.querySelector('[data-nature]'); if (!n) return null; const q = (s) => n.querySelector(s)?.textContent ?? ''
+          return { own: n.getAttribute('data-nature'), line: q('[data-nature-line]'), mind: q('[data-nature-mind-line]'), drives: q('[data-nature-drives-line]'), year: q('[data-nature-year-line]'), says: q('[data-nature-says]'),
+            open: n.querySelector('[data-action="nature-dials"]')?.getAttribute('aria-expanded'), on: [...n.querySelectorAll('[role="radio"][aria-checked="true"]')].length, all: n.querySelectorAll('button').length } })()`)
+        /** Presses the dial `q` matches (brought into the card's view first) and waits until the card reads as `test` says. */
+        const press = async (q, test) => {
+          await p.eval(`document.querySelector(${JSON.stringify(q)})?.scrollIntoView({ block: 'center' })`)
+          const hit = await clickOn(p, q, 10_000)
+          return !!hit && await p.waitFor(`(() => { const n = document.querySelector('[data-nature]'); if (!n) return false; const q = (s) => n.querySelector(s)?.textContent ?? ''
+            const r = { own: n.getAttribute('data-nature'), line: q('[data-nature-line]'), mind: q('[data-nature-mind-line]'), drives: q('[data-nature-drives-line]'), year: q('[data-nature-year-line]') }; return (${test})(r) })()`, 10_000).then(() => true, () => false)
+        }
+        check(await p.openConsole(), 'desktop: the console opens for an agent of your own')
+        const added = await p.command('agent new Mira', /the nature their name gives/)
+        const worded = await p.command('agent Mira nature very outgoing, a bit frank, year fire horse', /year\s+Fire Horse/)
+        check(/^\s*nature\s+\S/m.test(added ?? '') && /^\s*mind\s+(?:outward|inward) · /m.test(added ?? '') && /^\s*drives\s+\d · \d · \d: to /m.test(added ?? '')
+          && /^\s*nature\s+very outgoing, /m.test(worded ?? '') && /a bit frank/.test(worded ?? '') && !/their name gives/.test(worded ?? ''),
+          'desktop: a new agent is printed with the nature their name gives, and words at the console change it (very outgoing, a bit frank, a Fire Horse year)',
+          `${lastLine(added)} | ${(worded ?? 'nothing printed in time').split('\n').map((l) => l.trim()).filter((l) => /^(?:nature|mind|drives|year)\s/.test(l)).join(' | ').slice(0, 300)}`)
+        await p.tap('Escape', 'Escape', 27)
+        await consoleShut()
+        const opened = !!(await clickOn(p, '[data-concierge="chip-look"]', 10_000)) && await p.waitFor(`!!document.querySelector('[data-customizer]')`, 10_000).then(() => true, () => false)
+        const tabbed = opened && !!(await clickOn(p, '[data-agent-tab="Mira"]', 10_000)) && await p.waitFor(`!!document.querySelector('[data-agent="Mira"] [data-nature]')`, 10_000).then(() => true, () => false)
+        const first = tabbed ? await reads() : null
+        check(!!first && first.own === 'own' && first.line.startsWith('Very outgoing') && first.year.startsWith('Fire Horse') && first.says.length > 20 && first.open === 'false' && first.all === 2,
+          "desktop: the wardrobe card's tab for the agent reads out the nature set at the console as their own, the dials folded away", JSON.stringify(first ?? { opened, tabbed }).slice(0, 400))
+        if (first) {
+          const unfolded = !!(await clickOn(p, '[data-action="nature-dials"]', 10_000)) && await p.waitFor(`!!document.querySelector('[data-nature-keeps]')`, 10_000).then(() => true, () => false)
+          const dials = await reads()
+          check(unfolded && dials?.open === 'true' && dials.on === 5 + 1 + 3 + 1 + 2 + 1 && dials.all === 2 + 30 + 16 + 9 + 3 + 17 + 3, 'desktop: "Set it yourself" opens the dials, one stop chosen in every group',
+            `${dials?.on} chosen of ${(dials?.all ?? 2) - 2}`)
+          const steps = [
+            ['a leaning', '[data-nature-dial="warmth"] [data-nature-level="3"]', `(r) => /very warm/i.test(r.line)`],
+            ['a mind', '[data-nature-mind="INTJ"]', `(r) => r.mind.endsWith('(INTJ)') && r.mind.startsWith('Inward · intuition first, thinking second')`],
+            ['a drive', '[data-nature-drive="9"]', `(r) => /to keep the peace/i.test(r.drives)`],
+            ['the centre that leads', '[data-nature-lead="gut"]', `(r) => r.drives.startsWith('To keep the peace')`],
+            ['the animal', '[data-nature-animal="Dragon"]', `(r) => r.year.startsWith('Fire Dragon')`],
+            ['the phase', '[data-nature-phase="Water"]', `(r) => r.year.startsWith('Water Dragon')`],
+            ['the keeping', '[data-nature-keeps="2"]', `(r) => /keeps the count keenly/.test(r.year)`],
+          ]
+          const missed = []
+          for (const [what, q, test] of steps) if (!(await press(q, test))) missed.push(what)
+          const set = await reads()
+          await p.eval(`document.querySelector('[data-nature]')?.scrollIntoView({ block: 'start' })`)
+          await p.shot('desktop-nature')
+          check(missed.length === 0 && set?.own === 'own', 'desktop: a leaning, a mind, a drive, the centre that leads, the year and its keeping each change what the card says the agent reads as',
+            missed.length ? `not changed: ${missed.join(', ')}; ${JSON.stringify(set).slice(0, 300)}` : `${set.line} | ${set.mind} | ${set.drives} | ${set.year}`)
+          const back = await press('[data-action="nature-name"]', `(r) => r.own === 'name'`)
+          const named = await reads()
+          check(back && !!named && named.line !== set?.line, 'desktop: "As their name gives" hands the agent the nature of their name again', JSON.stringify(named).slice(0, 300))
+        }
+        if (opened) {
+          await p.eval(`document.querySelector('[data-customizer] [data-action="done"]')?.scrollIntoView({ block: 'center' })`)
+          await clickOn(p, '[data-customizer] [data-action="done"]', 10_000)
+          await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).catch(() => {})
+        }
+        // The console agrees, and the agent is forgotten again so the rest of the visit has an empty roster.
+        const again = await p.openConsole()
+        const listed = again ? await p.command('agent', /Mira/) : null
+        const gone = again ? await p.command('agent forget Mira', /Mira|forgot|no agents/i) : null
+        check(/their name gives/.test(listed ?? '') && !!gone, 'desktop: the console lists the agent with their name\'s own nature again, and forgets them', `${lastLine(listed)} | ${lastLine(gone)}`)
+        await p.tap('Escape', 'Escape', 27)
+        await consoleShut()
+      }
+
       // A car: the nearest one is parked, the avatar stands beside it, E enters, W drives, E leaves.
       const car = await p.eval(nearestCarParked(0))
       let drove = false
@@ -3706,6 +3775,43 @@ const SCENARIOS = {
       // The glass on the lite profile (access.ts glassOf, tokens.css html[data-glass='solid']): solid ink, no blur.
       const glass = await p.eval(GLASS_STATE)
       check(glass.attr === 'solid' && glass.count > 0 && glass.blurred === 0, 'lite: the glass is solid: the root says so and no panel or card blurs what is behind it', glassLine(glass))
+      // The dials for an agent's nature on an upright phone (NatureEditor.tsx), at 360 px: the width of many phones, and
+      // narrower than the faked one. Folded until asked for; then each leaning's six stops stand on one row, every
+      // button is as tall as a finger needs and none reaches past the card's side, and the card does not slide sideways.
+      {
+        /** Taps the element `q` matches, brought into view first; false when no tap could land on it in time. */
+        const tapOn = async (q) => {
+          await p.eval(`document.querySelector(${JSON.stringify(q)})?.scrollIntoView({ block: 'center' })`)
+          const at = await p.waitFor(hitOf(q), 10_000).catch(() => null)
+          if (at) await tapAt(p, at, 45)
+          return !!at
+        }
+        const there = (q) => p.waitFor(`!!document.querySelector(${JSON.stringify(q)})`, 10_000).then(() => true, () => false)
+        const screen = (width, height) => p.b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: ANDROID.dpr, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } })
+        await screen(360, 740)
+        // Sloane asks a first visitor's name over the chip: skipped, as a visitor who wants the city would.
+        await p.eval(`[...document.querySelectorAll('aside[data-concierge] button')].find((b) => b.textContent.trim() === 'Skip')?.click()`)
+        const opened = await there('[data-concierge="chip-look"]') && await tapOn('[data-concierge="chip-look"]') && await there('[data-customizer]')
+        await p.eval(`(() => { const f = document.querySelector('[data-customizer] [data-row="tabs"] input'); if (!f) return
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, 'Mira'); f.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+        const added = opened && await tapOn('[data-action="agent-new"]') && await there('[data-agent="Mira"] [data-nature]')
+        const folded = await p.eval(`document.querySelectorAll('[data-nature] button').length`)
+        const unfolded = added && await tapOn('[data-action="nature-dials"]') && await there('[data-nature-keeps]')
+        const fit = unfolded ? await p.eval(`(() => { const n = document.querySelector('[data-nature]'), side = n.getBoundingClientRect()
+          let box = n.parentElement; while (box && getComputedStyle(box).overflowY !== 'auto') box = box.parentElement
+          const at = [...n.querySelectorAll('button')].map((b) => b.getBoundingClientRect()), stops = [...n.querySelectorAll('[data-nature-level]')].map((b) => b.getBoundingClientRect())
+          return { width: Math.round(side.width), rows: [...n.querySelectorAll('[data-nature-dial]')].map((d) => new Set([...d.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().top))).size),
+            stop: Math.round(Math.min(...stops.map((r) => r.width))), tall: Math.round(Math.min(...at.map((r) => r.height))), past: at.filter((r) => r.right > side.right + 1 || r.left < side.left - 1).length, sideways: box ? box.scrollWidth - box.clientWidth : null } })()`) : null
+        const leaned = !!fit && await tapOn('[data-nature-dial="warmth"] [data-nature-level="3"]') && await p.waitFor(`/very warm/i.test(document.querySelector('[data-nature="own"] [data-nature-line]')?.textContent ?? '')`, 10_000).then(() => true, () => false)
+        await p.eval(`document.querySelector('[data-nature-reads]')?.scrollIntoView({ block: 'start' })`)
+        await p.shot('lite-nature')
+        check(!!fit && folded === 2 && leaned && fit.rows.length === 5 && fit.rows.every((r) => r === 1) && fit.tall >= 48 && fit.stop >= 40 && fit.past === 0 && fit.sideways === 0,
+          'lite: on a phone 360 px wide the nature dials open at a tap, each leaning on one row, every button 48 px tall, and nothing pushes the card sideways', JSON.stringify(fit ?? { opened, added, folded, unfolded }))
+        await tapOn('[data-action="agent-forget"]')
+        await tapOn('[data-customizer] [data-action="done"]')
+        await p.waitFor(`!document.querySelector('[data-customizer]')`, 10_000).catch(() => {})
+        await screen(ANDROID.width, ANDROID.height)
+      }
       // The model in this page on the lite profile: picked from the Menu (the tap opens the picker), kept, loaded only
       // when asked, on the processor with the lite plan, the city held at Lite while it loads.
       const pick = await menuPick(p)

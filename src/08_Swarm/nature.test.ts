@@ -21,7 +21,8 @@ import { SKILLS, skillsOf } from '../03_Spawn_Agents/skills.ts'
 import {
   ANIMALS, CENTRES, DRIVES, FACULTIES, KEEPS_WORDS, LEVELS, MIND_LETTERS, PHASES, POLES, SLOANE_NATURE, TRAITS, YEARS, centreDrives, describeNature,
   driveScore, drivesLine, drivesOf, isLevel, mindLine, mindOf, natureLine, natureOf, natureOfName, natureWords, parseNature, traitWord, validateDrives,
-  validateLevels, validateNature, withMind, yearAnimal, yearName, yearNamed, yearPhase, yearPlace, type Level, type Levels, type Nature,
+  validateLevels, validateNature, withDrive, withKeeps, withLead, withLevel, withMind, withMindOf, withYear, yearAnimal, yearName, yearNamed, yearPhase, yearPlace,
+  type Level, type Levels, type Nature,
 } from './nature.ts'
 
 /** A crowd large enough to count shares in: the rows a full city has, and more. */
@@ -398,6 +399,54 @@ test('parseNature: the words the console takes change what they name and nothing
   no('keeps', /keeps is keenly, lightly or little/)
   no('keeps often', /keeps is keenly, lightly or little/)
   for (const odd of [42, {}, [], undefined]) assert.doesNotThrow(() => parseNature(odd as unknown as string, base))
+})
+
+test('the dials: one thing changed at a time, always a nature the roster keeps; a leaning or a mind lets the drives follow, a drive set by hand stays', () => {
+  const base: Nature = { levels: [2, -1, 1, -2, -1], drives: [3, 8, 6], year: 1, keeps: 2 }
+  // A leaning: that one level, and the drives as the leanings now give them.
+  const outgoing = withLevel(base, 0, 3)
+  assert.deepEqual(outgoing, { levels: [3, -1, 1, -2, -1], drives: drivesOf([3, -1, 1, -2, -1], 0), year: 1, keeps: 2 })
+  for (let t = 0; t < TRAITS.length; t++) for (const level of LEVELS) {
+    const next = withLevel(base, t, level)
+    assert.deepEqual(validateNature(next), next)
+    assert.ok(Object.isFrozen(next) && Object.isFrozen(next.levels))
+    assert.deepEqual(next.levels.filter((_, i) => i !== t), base.levels.filter((_, i) => i !== t))
+    assert.equal(next.levels[t], level)
+    assert.deepEqual([next.year, next.keeps], [base.year, base.keeps])
+  }
+  for (const [t, level] of [[5, 1], [-1, 1], [0, 0], [0, 4], [1.5, 1], [0, Number.NaN]]) assert.equal(withLevel(base, t, level), base, `${t} ${level}`)
+  // A mind: the sides it needs, how far they lean kept, the drives following.
+  for (const letters of MIND_LETTERS) {
+    const next = withMindOf(base, letters)
+    assert.equal(mindOf(next.levels).letters, letters)
+    assert.deepEqual(next.levels, withMind(base.levels, letters))
+    assert.deepEqual(next.drives, drivesOf(next.levels, 0))
+    assert.deepEqual(validateNature(next), next)
+  }
+  assert.equal(withMindOf(base, 'XXXX'), base)
+  // A drive takes the place of its centre's: the order of the centres stays, and the other two are untouched.
+  assert.deepEqual(withDrive(base, 2).drives, [2, 8, 6])
+  assert.deepEqual(withDrive(base, 9).drives, [3, 9, 6])
+  assert.deepEqual(withDrive(base, 5).drives, [3, 8, 5])
+  assert.deepEqual(withDrive(base, 3).drives, [3, 8, 6])
+  for (let n = 1; n <= 9; n++) assert.deepEqual(validateNature(withDrive(base, n)), withDrive(base, n))
+  for (const bad of [0, 10, 2.5, Number.NaN]) assert.equal(withDrive(base, bad), base, String(bad))
+  // A centre leads: its drive first, the other two as they stood. Every order of the three can be reached.
+  assert.deepEqual(withLead(base, 'gut').drives, [8, 3, 6])
+  assert.deepEqual(withLead(base, 'head').drives, [6, 3, 8])
+  assert.deepEqual(withLead(base, 'heart').drives, [3, 8, 6])
+  const reached = new Set<string>()
+  const walk = (n: Nature, depth: number): void => { reached.add(n.drives.join('')); if (depth) for (const c of CENTRES) walk(withLead(n, c), depth - 1) }
+  walk(base, 3)
+  assert.equal(reached.size, 6)
+  assert.equal(withLead(base, 'spleen' as unknown as 'gut'), base)
+  // A drive set by hand stays through a change of year or keeping, and goes when a leaning changes.
+  const byHand = withDrive(base, 2)
+  assert.deepEqual(withKeeps(withYear(byHand, 42), 0), { ...byHand, year: 42, keeps: 0 })
+  assert.deepEqual(withLevel(byHand, 4, 3).drives, drivesOf([2, -1, 1, -2, 3], 0))
+  for (const bad of [-1, 60, 1.5, Number.NaN]) assert.equal(withYear(base, bad), base, String(bad))
+  for (const bad of [-1, 3, 1.5, Number.NaN]) assert.equal(withKeeps(base, bad), base, String(bad))
+  for (const next of [withYear(base, 59), withKeeps(base, 1)]) assert.deepEqual(validateNature(next), next)
 })
 
 test('the module is pure and reads, scores or types nobody: no DOM, no engine, no clock, no randomness, no store, and only the hash from elsewhere', () => {
