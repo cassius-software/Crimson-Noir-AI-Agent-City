@@ -99,6 +99,9 @@ only the media's description under the marker is refreshed.
 
 **Writing the media**
 
+> Writing the image erases everything on the target drive. Check the device name twice (`lsblk` lists the drives), because
+> a wrong name erases a different disk. Turn Secure Boot back on when you have finished.
+
 - To make a bootable stick, write `crimson_noir_os.img` to it, for example
   `dd if=target/image/crimson_noir_os.img of=/dev/sdX bs=4M`, then boot it on a UEFI x86-64 machine with Secure Boot
   off. The image is unsigned. `crimson_noir_os-aarch64.img` is the same for a 64-bit Arm machine with UEFI firmware

@@ -37,8 +37,10 @@ export const MAX_BYTES = 14_817_000
  *  Tailwind's banner, three.js's removal note and a shader's credit, the SVG and MathML namespaces, the Apache
  *  licence text in Rapier's notice, and the guide the speech runtime (ONNX Runtime Web, in the speech worker) names in
  *  its message about threads without cross-origin isolation (web.dev: a sentence, never an address it asks for; the
- *  worker runs it on one thread, from bytes it is handed). */
-export const PAGE_HOSTS = ['github.com', 'react.dev', 'tailwindcss.com', 'web.dev', 'www.apache.org', 'www.shadertoy.com', 'www.w3.org']
+ *  worker runs it on one thread, from bytes it is handed), and the addresses of the three open government licences the
+ *  notice credits the surveyed map to (open.canada.ca, www.ontario.ca, www.toronto.ca: text beside each credit, as the
+ *  licences ask, never an address the page opens). */
+export const PAGE_HOSTS = ['github.com', 'open.canada.ca', 'react.dev', 'tailwindcss.com', 'web.dev', 'www.apache.org', 'www.ontario.ca', 'www.shadertoy.com', 'www.toronto.ca', 'www.w3.org']
 /** The hosts that come with the in-page runtime: wllama's Hugging Face and CDN paths (never called: setCompat(null), no
  *  download is ever asked for), and the LLVM and miniaudio licence texts in the runtime's NOTICE. */
 export const RUNTIME_HOSTS = ['cdn.jsdelivr.net', 'huggingface.co', 'llvm.org', 'unlicense.org']
